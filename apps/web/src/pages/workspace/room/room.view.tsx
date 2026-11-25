@@ -32,7 +32,7 @@ import {
   type ArtifactPaneContent,
   type ArtifactPaneSlots,
 } from "../pane/artifact-pane.tsx";
-import { InBox, useBoxPorts } from "../prompt/box-ports.tsx";
+import { ActionOnly, InBox, useBoxPorts } from "../prompt/box-ports.tsx";
 import { PluginSpace } from "../screens/plugin-space.tsx";
 import {
   choiceOnGone,
@@ -117,6 +117,8 @@ export type RoomContent = {
   documentPane: ArtifactPaneContent;
   /** Where each plugin tab that says so stands, beside the plan, each opening its tab. */
   tabStatus: readonly TabStatus[];
+  /** The same, for each plugin tab that says so at the top right of the room. */
+  topRight: readonly TabStatus[];
   /** The project view's pane, which takes focus as it opens. */
   paneRef: RefObject<HTMLElement | null>;
 };
@@ -135,6 +137,7 @@ export function RoomView({
   space,
   documentPane,
   tabStatus,
+  topRight,
   paneRef,
   paneParts,
   pluginSpace,
@@ -298,19 +301,23 @@ export function RoomView({
   const sheetShown = cover.kind === "space";
   // A screen in the plugin space reaches the box: its forward action, placeholder and Send.
   const ports = useBoxPorts();
-  const card = waitingCard(
-    waiting,
-    sheetShown ? undefined : openSpace,
-    space?.place === "box" ? pluginSpace : null,
-  );
   // Over the document it asks the person to accept, the card folds to its title above the typing
   // row and action, since the rest would repeat the page. Over a mockup or another document the
-  // person would see Approve without knowing what it approves, so the card shows. A screen open over
-  // the page already shows the question, so the card folds to the typing row alone then.
+  // person would see Approve without knowing what it approves, so the card shows.
   const askOverPage =
     projectShown && waitedOnShown && decides(waiting) ? waiting.title : null;
-  const decidesPage =
-    askOverPage !== null || (sheetShown && waiting?.kind === "screen");
+  const actionOnly = askOverPage !== null;
+  // A screen open in the main pane is itself what waits, so the box holds no card for it.
+  const card =
+    sheetShown && waiting?.kind === "screen"
+      ? undefined
+      : waitingCard(
+          waiting,
+          openSpace,
+          space?.place === "box" ? (
+            <ActionOnly value={actionOnly}>{pluginSpace}</ActionOnly>
+          ) : null,
+        );
   // Covered, the conversation is out of sight, so the box has the chat to pull up and its pill says
   // what is running. Full screen is the room's own conversation: what the chat was pulled up over
   // is put away.
@@ -333,6 +340,11 @@ export function RoomView({
             {...openingFrom(sidebar, opening)}
             menu={projectMenu}
           />
+        }
+        actions={
+          topRight.length === 0 ? undefined : (
+            <TabStatusControls tabStatus={topRight} className={styles.controls} />
+          )
         }
       >
         <div ref={mainRef} className={styles.main} data-slot="room-main">
@@ -400,7 +412,7 @@ export function RoomView({
               dock={projectShown && sketches > 0 ? sketchingDock(dock) : dock}
               ports={ports}
               waiting={card}
-              cardHidden={decidesPage}
+              actionOnly={actionOnly}
               cardAsk={askOverPage}
               chat={covered ? chat : undefined}
               chatStart={

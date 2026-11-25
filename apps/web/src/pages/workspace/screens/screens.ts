@@ -8,13 +8,12 @@ import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 import type { ComponentType } from "react";
 import {
   isScreen,
+  placesOf,
   ScreenActionBuilder,
   SpecialistBuilder,
+  type ScreenPlaces,
 } from "@corbits-builder/plugin";
-import type {
-  ScreenRender,
-  ShownScreen,
-} from "@corbits-builder/schemas/project";
+import type { ShownScreen } from "@corbits-builder/schemas/project";
 import { byAction, pluginFolder, screenWords } from "../roles.ts";
 import type { PluginTab } from "./plugin-screens.tsx";
 import {
@@ -25,12 +24,6 @@ import {
   type ViewResources,
   type ScreenHostProps,
 } from "./screen-question.tsx";
-
-export const SLOT = {
-  "main-page": "page",
-  "inline-chat": "chat",
-  "plugin-bar": "tab",
-} as const satisfies Record<ScreenRender, "page" | "chat" | "tab">;
 
 /** The plugins' files the interface bundles, by path from this folder. */
 export type ScreenFiles = {
@@ -46,8 +39,7 @@ export type ScreenFiles = {
 type Installed = {
   host: ComponentType<ScreenHostProps>;
   listed: ComponentType<ListedHostProps>;
-  /** The plugin draws it for the page, so it opens beside the room; any other answers in the box. */
-  page: boolean;
+  places: ScreenPlaces<unknown, unknown, unknown, unknown>;
 };
 
 let installed: ReadonlyMap<string, Installed> = new Map();
@@ -122,9 +114,7 @@ export function installScreens({
           }
           const host = screenHost(name, declared, { screen, view, data });
           const listed = listedHost(name, handle, view);
-          const page =
-            screen.render !== undefined && SLOT[screen.render] === "page";
-          return [[name, { host, listed, page }] as const];
+          return [[name, { host, listed, places: placesOf(screen) }] as const];
         });
       },
     ),
@@ -163,9 +153,6 @@ export function namesScreen(input: unknown) {
   return sharing.some(({ name }) => installed.has(key(name, action)));
 }
 
-/** A screen meant for a tab of its own, which the project view shows rather than the space. */
-export const inTab = (screen: ShownScreen) => SLOT[screen.render] === "tab";
-
 type PluginScreensRoom = {
   screens: readonly ShownScreen[];
   screenOf: ScreenLookup;
@@ -179,12 +166,13 @@ export function pluginTabs(room: PluginScreensRoom) {
   // In how many milliseconds the clock alone changes a drawn screen, so the room reads it again.
   let rereadIn: number | undefined;
   for (const screen of room.screens) {
-    const Listed = room.screenOf(screen)?.listed;
-    if (Listed === undefined) continue;
+    const installed = room.screenOf(screen);
+    if (installed === undefined) continue;
     const { changesIn } = screen;
     if (changesIn !== undefined)
       rereadIn = Math.min(rereadIn ?? Infinity, changesIn);
-    if (!inTab(screen)) continue;
+    if (installed.places["main-pane"] === undefined) continue;
+    const { listed: Listed } = installed;
     tabs.push({
       value: `plugin-${screen.plugin}-${screen.action}`,
       label:
@@ -195,7 +183,7 @@ export function pluginTabs(room: PluginScreensRoom) {
         Listed,
         listed: { state: screen.state, act: room.act, host: room.supplies },
       },
-      status: screen.status,
+      entries: screen.entries,
     });
   }
   return { tabs, rereadIn };

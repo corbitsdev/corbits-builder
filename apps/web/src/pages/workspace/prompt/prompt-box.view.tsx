@@ -246,7 +246,7 @@ type ChatStart = Pick<
 export function RoomDockView({
   dock,
   waiting,
-  cardHidden = false,
+  actionOnly = false,
   cardAsk = null,
   chat,
   chatStart,
@@ -261,9 +261,9 @@ export function RoomDockView({
    * question card, a plugin's screen or an approval. Absent while nothing does.
    */
   waiting?: ReactNode;
-  /** What waits stays out of sight, its buttons still in the row, where the page shows it. */
-  cardHidden?: boolean;
-  /** The title of a hidden card, shown above the words so Approve says what it agrees to. */
+  /** The page shows what waits, so the box shows only its buttons, in the row. */
+  actionOnly?: boolean;
+  /** The title of a folded card, shown above the words so Approve says what it agrees to. */
   cardAsk?: string | null;
   chat?: ReactNode;
   chatStart?: ChatStart | undefined;
@@ -341,7 +341,7 @@ export function RoomDockView({
     <RoomComposerView
       {...dock}
       waiting={waiting}
-      cardHidden={cardHidden}
+      actionOnly={actionOnly}
       cardAsk={cardAsk}
       chat={chat}
       chatStart={chatStart}
@@ -377,7 +377,7 @@ function RoomComposerView({
   commentsSending = false,
   onStop,
   waiting,
-  cardHidden,
+  actionOnly,
   cardAsk,
   chat,
   chatStart,
@@ -385,7 +385,7 @@ function RoomComposerView({
   answersShell,
 }: RoomComposer & {
   waiting: ReactNode;
-  cardHidden: boolean;
+  actionOnly: boolean;
   cardAsk: string | null;
   chat: ReactNode;
   chatStart?: ChatStart | undefined;
@@ -598,9 +598,9 @@ function RoomComposerView({
   );
   return (
     <Composer
-      // With nothing but the card to show, the box is its typing row alone.
+      // With nothing but the decision to show, the box is its typing row alone.
       bare={
-        cardHidden &&
+        actionOnly &&
         cardAsk === null &&
         restarts === null &&
         (comments === 0 || commentsBlocked === null)
@@ -610,12 +610,10 @@ function RoomComposerView({
         waiting !== undefined ||
         (comments > 0 && commentsBlocked !== null) ? (
           <>
-            <div className={styles.card} hidden={cardHidden}>
-              <InBox ports={ports} as={waiting === undefined ? null : "card"}>
-                {waiting}
-              </InBox>
-            </div>
-            {cardHidden && cardAsk !== null ? (
+            <InBox ports={ports} as={waiting === undefined ? null : "card"}>
+              {waiting}
+            </InBox>
+            {actionOnly && cardAsk !== null ? (
               <p className={styles.cardAsk} data-slot="card-ask">
                 {cardAsk}
               </p>

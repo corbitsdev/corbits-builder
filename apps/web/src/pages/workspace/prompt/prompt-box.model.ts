@@ -44,7 +44,7 @@ import type { SpaceScreenProps } from "../screens/plugin-screens.tsx";
 import { screenWords } from "../roles.ts";
 import { roomStatus, type RoomStatusFacts } from "./room-status.ts";
 import type { BoxWaiting } from "./prompt-box.view.tsx";
-import { SLOT, type ScreenLookup } from "../screens/screens.ts";
+import type { ScreenLookup } from "../screens/screens.ts";
 import type {
   HostSupplies,
   ListedHostProps,
@@ -269,13 +269,12 @@ export function usePromptBox(
           (screen) =>
             screen.plugin === first.plugin && screen.action === first.action,
         );
-  // A plugin draws a screen for the page or for the conversation. One for the page opens beside the
-  // room; any other is answered in the box, so it waits there until it is the box's card.
-  const forPage =
-    first?.from === "question"
-      ? questionScreen !== undefined && screenOf(questionScreen)?.page === true
-      : shown !== undefined && SLOT[shown.render] === "page";
-  const place = forPage ? "page" : "box";
+  // A screen in the main pane opens beside the room; any other is answered in the box, so it waits
+  // there until it is the box's card.
+  const firstScreen = first?.from === "question" ? questionScreen : shown;
+  const installed =
+    firstScreen === undefined ? undefined : screenOf(firstScreen);
+  const place = installed?.places["main-pane"] === undefined ? "box" : "page";
   const held =
     first !== undefined && place === "box" && card?.key !== first.key;
   function screenInSpace(): SpaceScreenProps | null {
