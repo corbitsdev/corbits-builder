@@ -27,7 +27,7 @@ import {
 import type { CallResult } from "./live-run.ts";
 import type { RoomSnapshot } from "../pane/load-room.ts";
 import { useRunStreams } from "./run-preview.ts";
-import type { ShownDocument } from "../screens/screen-question.tsx";
+import type { ShownDocument } from "@corbits-builder/plugin-ui/screen";
 import { useSessionMemory, withEntries } from "./session-memory.ts";
 import { LIVE_TAB } from "../tab-follow.ts";
 import type { TranscriptTurn } from "./visible-chat.ts";

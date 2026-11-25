@@ -20,19 +20,18 @@ import { humanFault } from "../../../human-fault.ts";
 import { keys } from "../../../queries/keys.ts";
 import type { DeliverableState } from "../pane/deliverable-block.tsx";
 import { parseBundle } from "../design/design-bundle.ts";
-import {
-  DESIGN_OPTION,
-  reviewApproval,
-  type ReviewedDesign,
-} from "../design/design-concept.ts";
+import { DESIGN_OPTION, reviewApproval } from "../design/design-concept.ts";
 import { designConcepts } from "../design/design-concepts.model.ts";
 import type { Dispatch } from "../chat/dispatch.ts";
 import type { RoomSnapshot } from "../pane/load-room.ts";
 import type {
   ChoosableConcept,
+  ReviewedDesign,
+  ShownDocument,
+} from "@corbits-builder/plugin-ui/screen";
+import type {
   HostSupplies,
   ListedHostProps,
-  ShownDocument,
 } from "../screens/screen-question.tsx";
 import { pluginTabs, screensFor, selectionNames } from "../screens/screens.ts";
 
