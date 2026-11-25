@@ -115,9 +115,7 @@ export type RoomContent = {
     shows: string | null;
   } | null;
   documentPane: ArtifactPaneContent;
-  /** Where each plugin tab that says so stands, beside the plan, each opening its tab. */
-  tabStatus: readonly TabStatus[];
-  /** The same, for each plugin tab that says so at the top right of the room. */
+  /** Where each plugin tab that says so stands, at the top right of the room, each opening its tab. */
   topRight: readonly TabStatus[];
   /** The project view's pane, which takes focus as it opens. */
   paneRef: RefObject<HTMLElement | null>;
@@ -136,7 +134,6 @@ export function RoomView({
   waiting,
   space,
   documentPane,
-  tabStatus,
   topRight,
   paneRef,
   paneParts,
@@ -341,8 +338,10 @@ export function RoomView({
             menu={projectMenu}
           />
         }
+        // An entry opens the project view, so it waits until there is one; a view over the
+        // conversation puts its way back in that corner, so the entries give way.
         actions={
-          topRight.length === 0 ? undefined : (
+          !projectReady || covered || topRight.length === 0 ? undefined : (
             <TabStatusControls tabStatus={topRight} className={styles.controls} />
           )
         }
@@ -354,14 +353,6 @@ export function RoomView({
             aria-label="Project conversation"
           >
             <div className={styles.conversation}>
-              <div className={styles.top}>
-                {projectReady && !projectOpen ? (
-                  <TabStatusControls
-                    tabStatus={tabStatus}
-                    className={styles.controls}
-                  />
-                ) : null}
-              </div>
               <RoomThread {...conversation.thread}>
                 <EmptyConversation empty={conversation.empty} />
               </RoomThread>
@@ -379,7 +370,7 @@ export function RoomView({
               {/* Open, the view covers the chat's corner, so the tabs' status moves next to its close button. */}
               {projectOpen ? (
                 <TabStatusControls
-                  tabStatus={tabStatus}
+                  tabStatus={topRight}
                   className={styles.pageControls}
                 />
               ) : null}

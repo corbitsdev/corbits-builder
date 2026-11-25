@@ -60,7 +60,6 @@ import { useProjectSidebar } from "../sidebar/project-sidebar.model.ts";
 import type { ProjectMenuHost } from "../../project-menu.model.ts";
 import type { RoomSession } from "../room-session.ts";
 import { useLiveTurn } from "../chat/live-turn.model.ts";
-import type { EntryPlace } from "@corbits-builder/schemas/project";
 import { screenWords } from "../roles.ts";
 
 /** The room with its first read in hand: everything here works on a loaded snapshot. */
@@ -375,17 +374,6 @@ export function useRoom({
     manualShown: userManual !== null,
     waitsOn,
   });
-  // Each screen's entry at a place, which opens the screen in the main pane.
-  const entriesAt = (at: EntryPlace) =>
-    pluginScreens.tabs.flatMap(({ value, label, entries }) =>
-      entries
-        .filter(({ place }) => place === at)
-        .map(({ status }) => ({
-          ...status,
-          tab: label,
-          onOpen: () => openProject(value),
-        })),
-    );
   const emptyConversation = () => {
     if (archived) return "archived";
     return shownTurns.length === 0 && !thinking ? "new" : null;
@@ -509,8 +497,15 @@ export function useRoom({
             }),
         plugins: pluginScreens.tabs,
       },
-      tabStatus: entriesAt("sidebar-left"),
-      topRight: entriesAt("top-right"),
+      topRight: pluginScreens.tabs.flatMap(({ value, label, entries }) =>
+        entries
+          .filter(({ place }) => place === "top-right")
+          .map(({ status }) => ({
+            ...status,
+            tab: label,
+            onOpen: () => openProject(value),
+          })),
+      ),
       paneRef: documentPaneRef,
     },
     projectMenu,

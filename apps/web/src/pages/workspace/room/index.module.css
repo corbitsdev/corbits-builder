@@ -30,22 +30,6 @@
   isolation: isolate;
 }
 
-/* The plugin tabs' controls float in the conversation's top corner, where the project view's
-   close button stands, clear of the scrollbar, so the turns scroll the pane's full height. Without a
-   control, there is nothing. */
-.top {
-  position: absolute;
-  top: var(--space-4);
-  right: var(--space-4);
-  z-index: 1;
-  display: flex;
-  align-items: center;
-}
-
-.top:empty {
-  display: none;
-}
-
 .controls {
   display: flex;
   flex: none;
@@ -85,11 +69,6 @@
 :is(.controls, .pageControls)
   > button.control[data-mark="failed"]:not(:disabled) {
   color: var(--wb-destructive);
-}
-
-/* With controls in the corner, the turns start below them, where the row that held them ended. */
-.conversation:has(> .top .control) [role="log"] {
-  padding-top: calc(var(--space-4) + 2.25rem + var(--space-5));
 }
 
 .conversation {
