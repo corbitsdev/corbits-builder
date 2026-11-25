@@ -32,8 +32,9 @@ import {
   type ArtifactPaneContent,
   type ArtifactPaneSlots,
 } from "../pane/artifact-pane.tsx";
-import { ActionOnly, InBox, useBoxPorts } from "../prompt/box-ports.tsx";
+import { InBox, useBoxPorts } from "../prompt/box-ports.tsx";
 import { PluginSpace } from "../screens/plugin-space.tsx";
+import { ActionOnly } from "../screens/screen-question.tsx";
 import {
   choiceOnGone,
   choiceOnTab,
@@ -342,7 +343,10 @@ export function RoomView({
         // conversation puts its way back in that corner, so the entries give way.
         actions={
           !projectReady || covered || topRight.length === 0 ? undefined : (
-            <TabStatusControls tabStatus={topRight} className={styles.controls} />
+            <TabStatusControls
+              tabStatus={topRight}
+              className={styles.controls}
+            />
           )
         }
       >

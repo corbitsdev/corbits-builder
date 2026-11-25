@@ -12,6 +12,7 @@ import type {
 } from "@corbits-builder/plugin-ui/screen";
 import { useQuestionOutcome } from "./question-outcome.tsx";
 import {
+  createContext,
   useContext,
   useEffect,
   useRef,
@@ -21,7 +22,7 @@ import {
 } from "react";
 import { type, type ArkErrors, type Type } from "arktype";
 import {
-  placesOf,
+  screenPlacement,
   validateInput,
   validateOutput,
   type Decision,
@@ -47,9 +48,14 @@ import { wording } from "../../../config.ts";
 import { Fault, InlineNote } from "../../../components.jsx";
 import { CommentCard, type CommentCardProps } from "../comment-card.tsx";
 import { MockupFrame, type MockupFrameProps } from "../design/mockup-frame.tsx";
-import { ActionOnly } from "../prompt/box-ports.tsx";
 import { SettledReply, useAnswer } from "./questions-card.tsx";
 import styles from "./screen-question.module.css";
+
+/**
+ * The room already shows what the screen waiting in the box is about, such as the document it asks
+ * to approve, so the box holds only the screen's decision.
+ */
+export const ActionOnly = createContext(false);
 
 const text = wording.questions;
 
@@ -107,24 +113,43 @@ export type ReplyBox = {
  * typed words as a note, and its label names the feedback. With no words and no feedback there's
  * nothing to send.
  */
-function sendBackOffer(
-  staging: boolean,
-  pending: string | null,
-  sendBack: { current: (message: string | undefined) => Promise<boolean> },
-): {
-  take: PromptTake | undefined;
-  label: string | null;
-  placeholder: string | undefined;
-} {
-  if (!staging) return { take: undefined, label: null, placeholder: undefined };
-  return {
-    take: (words) =>
-      words === "" && pending === null
-        ? false
-        : sendBack.current(words === "" ? undefined : words),
-    label: pending === null ? null : text.sendBack(pending),
-    placeholder: pending === null ? undefined : text.sendBackReply(pending),
-  };
+function usePromptSendBack<Out>(
+  settled: boolean,
+  decision: Declared<Out> | undefined,
+  offer: Offer<Out> | undefined,
+  answerWith: (chosen: Out) => Promise<boolean>,
+) {
+  const pending =
+    decision === undefined ? null : pendingItems(decision, offer?.sendBack);
+  // The prompt box sends the feedback back only where the decision sends it back as output.
+  const staging =
+    !settled &&
+    decision?.sendBack !== undefined &&
+    offer?.sendBack !== undefined;
+  const sendBack = useRef<(message: string | undefined) => Promise<boolean>>(
+    () => Promise.resolve(false),
+  );
+  const note = decision?.sendBack?.note;
+  const offered = offer?.sendBack;
+  if (note !== undefined && offered !== undefined)
+    sendBack.current = (message) =>
+      answerWith(sentBack(note, offered, message));
+  const back: {
+    take: PromptTake | undefined;
+    label: string | null;
+    placeholder: string | undefined;
+  } = !staging
+    ? { take: undefined, label: null, placeholder: undefined }
+    : {
+        take: (words) =>
+          words === "" && pending === null
+            ? false
+            : sendBack.current(words === "" ? undefined : words),
+        label: pending === null ? null : text.sendBack(pending),
+        placeholder: pending === null ? undefined : text.sendBackReply(pending),
+      };
+  usePromptSend(back.take, back.label);
+  usePromptPlaceholder(back.placeholder);
 }
 
 const SUPPLIED: ReadonlySet<string> = new Set<keyof ViewResources>([
@@ -264,7 +289,7 @@ export function screenHost<In, Out, Data, Prepared>(
   const { screen, view: View, data } = plugin;
   const readDraft = draftOf(screen.output);
   const { reads = [], host: supplied = [] } = builder;
-  const promptBox = placesOf(screen)["prompt-box"];
+  const promptBox = screenPlacement(screen).promptBox;
   const decision = promptBox?.decision;
   const offerOf = (
     input: Type<In>["infer"],
@@ -326,24 +351,7 @@ export function screenHost<In, Out, Data, Prepared>(
       if (!result.ok) throw new Error(result.text);
       return answering.send(QuestionAnswer.assert({ output: result.output }));
     };
-    const pending =
-      decision === undefined ? null : pendingItems(decision, offer?.sendBack);
-    // The prompt box sends the feedback back only where the decision sends it back as output.
-    const staging =
-      !settled &&
-      decision?.sendBack !== undefined &&
-      offer?.sendBack !== undefined;
-    const sendBack = useRef<(message: string | undefined) => Promise<boolean>>(
-      () => Promise.resolve(false),
-    );
-    const note = decision?.sendBack?.note;
-    const offered = offer?.sendBack;
-    if (note !== undefined && offered !== undefined)
-      sendBack.current = (message) =>
-        answerWith(sentBack(note, offered, message));
-    const back = sendBackOffer(staging, pending, sendBack);
-    usePromptSend(back.take, back.label);
-    usePromptPlaceholder(back.placeholder);
+    usePromptSendBack(settled, decision, offer, answerWith);
 
     useEffect(() => {
       if (settled) return;

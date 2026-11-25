@@ -10,12 +10,11 @@ import {
 } from "@corbits-builder/schemas/installed-workflows";
 import { Tier } from "@corbits-builder/schemas/models";
 import type {
-  EntryPlace,
   ReadyPlanOffer,
   Removes,
-  ScreenPlace,
   ScreenStatus,
 } from "@corbits-builder/schemas/project";
+import type { ScreenPlaces } from "./places.ts";
 import {
   PlanStepApproval,
   type PlanStepStateName,
@@ -766,68 +765,7 @@ export function saidOf(phrase: string, thing: string | undefined) {
 // A filed artifact at the version the person was shown, such as a document they approved.
 export type Shown = { artifactId: string; version: number };
 
-// The names of Out's fields that hold a Value, so a decision naming any other fails the type check.
-type FieldOf<Out, Value> = {
-  [Name in keyof Out]-?: NonNullable<Out[Name]> extends Value ? Name : never;
-}[keyof Out] &
-  string;
-
-// A screen whose answer accepts what it shows or sends it back with the person's feedback. The host
-// draws every control that answers it: accept while nothing is pending and nothing is typed, else the
-// prompt box's own Send, with accepting kept behind a confirmation. accept is what accepting is
-// called. sendBack, where feedback goes back as the screen's output, names the output's field the
-// typed note goes in, the field holding the pending items, and what one and several of them are
-// called; without it, what the person types answers in their own words. offer is what accepting and
-// sending back answer now, from what the host holds alone, so the host draws accept without the view;
-// undefined while there is nothing to accept.
-export type Decision<In, Out, Prepared, Resources> = {
-  accept: string;
-  sendBack?: {
-    note: FieldOf<Out, string>;
-    items: FieldOf<Out, readonly unknown[]>;
-    one: string;
-    many: string;
-  };
-  // From what the host holds while the screen waits: the checked input, what was prepared from it,
-  // what the interface supplies under the manifest's host, and what the person has chosen so far.
-  offer: (held: {
-    input: In;
-    data: Prepared;
-    resources: Resources;
-    draft: Partial<Out>;
-  }) => Offer<Out> | undefined;
-};
-
-// What a screen with a decision offers now: the answer accepting gives, or why it cannot be accepted
-// yet; and, where its decision sends back as output, that output with the pending items and no note.
-export type Offer<Output> = {
-  accept: { output: Output } | { unavailable: string };
-  sendBack?: Output;
-};
-
-// A line saying where a screen shown on its own stands, from its state, worked out in the hub;
-// undefined to show none. Pressing it opens the screen in the main pane.
-export type ScreenEntry<Prepared> = {
-  status: (state: Prepared) => ScreenStatus | undefined;
-};
-
-// What a screen needs at each place of the room it fills; the places share only the host's draft
-// and the prepared input. DEV.md says what each place draws.
-type PlaceNeeds<In, Out, Prepared, Resources> = Record<
-  EntryPlace,
-  ScreenEntry<Prepared>
-> & {
-  "main-pane": Record<string, never>;
-  "prompt-box": {
-    size: "sm" | "md";
-    reply?: string;
-    decision?: Decision<In, Out, Prepared, Resources>;
-  };
-};
-
-export type ScreenPlaces<In, Out, Prepared, Resources> = {
-  [Place in ScreenPlace]?: PlaceNeeds<In, Out, Prepared, Resources>[Place];
-};
+export type { Decision, Offer, ScreenEntry, ScreenPlaces } from "./places.ts";
 
 // A plan step as a screen reads it: where it stands, without its input or the person's marks.
 export type PlanStepRead = Pick<
@@ -952,10 +890,14 @@ export const defineScreen = <In, Out, Data, Prepared, Resources = unknown>(
   screen: Screen<In, Out, Data, Prepared, Resources>,
 ) => screen;
 
-export const placesOf = <In, Out, Data, Prepared, Resources>(
-  screen: Screen<In, Out, Data, Prepared, Resources>,
-): ScreenPlaces<Type<In>["infer"], Type<Out>["infer"], Prepared, Resources> =>
-  screen.places ?? { "prompt-box": { size: "md" } };
+export {
+  placeScreen,
+  placesOf,
+  screenPlacement,
+  type PlacedEntry,
+  type PromptBoxPlacement,
+  type ScreenPlacement,
+} from "./places.ts";
 
 // A workflow action's input and how the coordinator fills it, and the record its start may keep
 // for each run, which the host stores against the run when this schema takes it.
