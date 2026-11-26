@@ -471,7 +471,7 @@ test("execute on build-web-app is turned to plan add, which puts the plan's step
       "  writer write-requirements: can start now",
       "  designer looks (optional, the person may decline it): can start now",
       "  designer mockup: can start now",
-      '  writer write-build-plan: can start now; the step "Write the build plan" suggests first: a design option is filed',
+      '  writer write-build-plan: needs the person\'s go-ahead, which the step "Write the build plan" asks for: the person chose a design from the design options; the step "Write the build plan" suggests first: a design option is filed',
       '  coder build: needs the person\'s go-ahead, which the step "Build the app" asks for: the person approved a version of the build plan, or leaves approvals to you and the person chose a design from the design options',
       '  writer write (optional, the person may decline it): can start now; the step "Write the user manual" suggests first: the project has code, built or imported',
     ].join("\n"),
@@ -501,7 +501,15 @@ test("execute on build-web-app is turned to plan add, which puts the plan's step
   );
 });
 
-test("on build-web-app, the build plan is drafted while the person reviews a filed design, and the build waits for their choice and an approved plan, not a re-approval of its revision", async () => {
+test("on build-web-app, write-build-plan waits for design approval while the person decides approvals, proceeds under automatic approvals, and coder build does not wait on re-approval of a revised plan", async () => {
+  const writeBuildPlan = {
+    plugin: "writer",
+    action: "write-build-plan",
+    input: {
+      instruction:
+        "Write the build plan for the dog-walking app from the requirements and chosen design.",
+    },
+  };
   const reviewing = project([
     filed("product_requirements", true),
     filed("design_option"),
@@ -510,10 +518,44 @@ test("on build-web-app, the build plan is drafted while the person reviews a fil
     operation: "add",
     plan: "build-web-app",
   });
-  expect(added.content).toContain("  writer write-build-plan: can start now\n");
+  expect(added.content).toContain(
+    '  writer write-build-plan: needs the person\'s go-ahead, which the step "Write the build plan" asks for: the person chose a design from the design options\n',
+  );
   expect(added.content).toContain(
     '  coder build: needs the person\'s go-ahead, which the step "Build the app" asks for: the person approved a version of the build plan, or leaves approvals to you and the person chose a design from the design options',
   );
+
+  // While the person decides approvals themselves, write-build-plan is gated until they choose a design.
+  const refused = await reviewing.execute(writeBuildPlan);
+  expect(refused.isError).toBe(true);
+  expect(refused.content).toContain(
+    'The plan step "Write the build plan" asks for the person\'s go-ahead first:',
+  );
+  expect(refused.content).toContain(
+    "the person chose a design from the design options",
+  );
+  expect(reviewing.deployed).toEqual([]);
+
+  // Once the person chooses a design, write-build-plan starts cleanly.
+  reviewing.state.artifacts = [
+    filed("product_requirements", true),
+    filed("design_option"),
+    filed("design", true),
+  ];
+  expect((await reviewing.execute(writeBuildPlan)).isError).toBeUndefined();
+  expect(reviewing.deployed).toHaveLength(1);
+
+  // When approvals are left to Builder, write-build-plan proceeds without blocking on design choice.
+  const automatic = project(
+    [filed("product_requirements"), filed("design_option")],
+    [],
+    { agent_decides_approvals: "yes" },
+  );
+  await automatic.plan({ operation: "add", plan: "build-web-app" });
+  const started = await automatic.execute(writeBuildPlan);
+  expect(started.isError).toBeUndefined();
+  expect(JSON.parse(String(started.content)).started).toBe(true);
+  expect(automatic.deployed).toHaveLength(1);
 
   // A plan revised after the person approved it is a new version; the build does not wait on it
   // again and no approval screen opens. Putting it to them again is the coordinator's call.
@@ -524,7 +566,7 @@ test("on build-web-app, the build plan is drafted while the person reviews a fil
   ];
   expect(await reviewing.pause(coderBuild)).toBeUndefined();
   expect((await reviewing.execute(coderBuild)).isError).toBeUndefined();
-  expect(reviewing.deployed).toHaveLength(1);
+  expect(reviewing.deployed).toHaveLength(2);
 });
 
 test("build-web-app asks how many looks before the mockup step; the answer sets the preference and does the step, and handing approvals over skips it", async () => {

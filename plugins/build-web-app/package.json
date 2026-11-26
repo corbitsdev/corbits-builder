@@ -53,7 +53,8 @@
         ],
         "approval": {
           "of": [
-            "product_requirements"
+            "product_requirements",
+            "design"
           ],
           "when": "optional"
         }
