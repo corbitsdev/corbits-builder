@@ -34,6 +34,23 @@ test("check-stack passes only when every command in CHECKS.txt and BUILDER-CHECK
       code: 1,
       content: expect.stringContaining("check failed:"),
     });
+    // When CHECKS.txt already runs a build command, BUILDER-CHECKS.txt receives CHECK_APP_SKIP_BUILD=1
+    // so check-app does not rebuild a second time; CHECKS.txt itself never gets it.
+    expect(
+      await run(
+        'test -z "$CHECK_APP_SKIP_BUILD"\necho bun run build\n',
+        'test "$CHECK_APP_SKIP_BUILD" = "1"\n',
+      ),
+    ).toEqual({
+      code: 0,
+      content: expect.stringContaining("check passed:"),
+    });
+    expect(
+      await run("echo test\n", 'test -z "$CHECK_APP_SKIP_BUILD"\n'),
+    ).toEqual({
+      code: 0,
+      content: expect.stringContaining("check passed:"),
+    });
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }

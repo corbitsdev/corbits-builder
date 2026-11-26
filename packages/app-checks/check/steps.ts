@@ -34,3 +34,14 @@ export function uncoveredRequirements(
   const ids = [...new Set(section?.match(/\bIR-\d+\b/g))];
   return ids.filter((id) => !new RegExp(`\\b${id}\\b`).test(design));
 }
+
+// Evaluated in the browser page to collect text, horizontal overflow, and same-origin links.
+// Inline SVG <a href="..."> exposes href as SVGAnimatedString ({ baseVal }), not a string.
+export const PAGE_FACTS_SCRIPT = `({
+  text: document.body.innerText.trim().length,
+  overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+  links: [...document.querySelectorAll("a[href]")]
+    .map((a) => new URL(typeof a.href === "string" ? a.href : a.href.baseVal, location.href))
+    .filter((url) => url.origin === location.origin)
+    .map((url) => url.pathname + url.hash),
+})`;

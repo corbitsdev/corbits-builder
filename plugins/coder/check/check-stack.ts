@@ -37,9 +37,17 @@ if (own.length === 0) {
 }
 const commands = [...own, ...(await lines(BUILDER_FILE))];
 
+const ranBuild = own.some(
+  (line) =>
+    !line.startsWith("#") &&
+    /(?:^|\s|&&|\|\||;)(?:bun|npm|pnpm|yarn)\s+(?:run\s+)?build(?:\s|$|&&|\|\||;)/.test(
+      line,
+    ),
+);
 for (const [step, command] of commands.entries()) {
   const failed = await failedCommand(["/bin/sh", "-c", command], {
     CHECK_STACK_DEADLINE: String(DEADLINE),
+    ...(ranBuild && step >= own.length ? { CHECK_APP_SKIP_BUILD: "1" } : {}),
   });
   if (failed === undefined) continue;
   console.log(`check failed: ${command} exited non-zero`);

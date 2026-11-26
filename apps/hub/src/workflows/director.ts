@@ -270,6 +270,7 @@ function taskCalls(turns: readonly ConversationTurn[]) {
   const calls: {
     name: string;
     command: unknown;
+    path: unknown;
     check: CheckDetail | undefined;
     detail: unknown;
     isError: boolean;
@@ -285,9 +286,11 @@ function taskCalls(turns: readonly ConversationTurn[]) {
         });
       if (block.type === "tool_call") {
         const result = results.get(block.id);
+        const args = block.arguments as Record<string, unknown>;
         calls.push({
           name: block.name,
-          command: (block.arguments as Record<string, unknown>)["command"],
+          command: args["command"],
+          path: args["path"],
           check: readCheckDetail(result?.detail),
           detail: result?.detail,
           isError: result?.isError ?? true,
@@ -322,8 +325,17 @@ const ranShell = (call: TaskCall, pattern: RegExp) =>
   typeof call.command === "string" &&
   pattern.test(call.command);
 
-const changesFiles = (call: TaskCall) =>
-  WRITE_TOOLS.has(call.name) || ranShell(call, SHELL_WRITE);
+// Docs and scratch files whose edits do not alter the built app or invalidate check-stack.
+const NON_APP_WRITE = /(^|\/)(ACCEPTANCE\.md|README\.md)$|(^|\/)\.scratch\//;
+
+const changesFiles = (call: TaskCall) => {
+  if (WRITE_TOOLS.has(call.name)) {
+    if (typeof call.path === "string" && NON_APP_WRITE.test(call.path))
+      return false;
+    return true;
+  }
+  return ranShell(call, SHELL_WRITE);
+};
 
 // Run 36's coder passed check-app, kept editing, broke the app and would have replied done; a reply
 // counts as done only when no file changed after the last passing check. The coder's tools mark only
