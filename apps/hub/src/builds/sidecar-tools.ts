@@ -813,12 +813,15 @@ export function createSidecarCodingTools(policy: {
       const runBrowser = async (call: ToolCall, signal: AbortSignal) => {
         const url = await (await open(signal)).browser();
         if (browser?.url !== url) {
+          // oxlint-disable-next-line promise/prefer-await-to-then
           void browser?.tools.then(
             (tools) => tools.dispose?.(),
             () => undefined,
           );
+          // oxlint-disable-next-line promise/prefer-await-to-then
           const tools = browserTools(url).then((factory) => factory(env));
           browser = { url, tools };
+          // oxlint-disable-next-line promise/prefer-await-to-then
           tools.catch(() => {
             if (browser?.tools === tools) browser = undefined;
           });

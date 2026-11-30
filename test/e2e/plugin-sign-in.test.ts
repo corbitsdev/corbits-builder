@@ -156,6 +156,7 @@ const json = async <T>(
   credentials?: Record<string, string>,
 ) => JSON.parse(await send(method, path, body, credentials)) as T;
 const refusal = (call: Promise<unknown>) =>
+  // oxlint-disable-next-line promise/prefer-await-to-then
   call.then(
     () => "answered",
     (error: unknown) => String(error),

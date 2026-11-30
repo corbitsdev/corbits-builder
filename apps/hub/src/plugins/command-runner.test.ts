@@ -115,6 +115,7 @@ const lingering = (tag: string) => [
 // Resolves once the command marked with tag wrote its marker, or once it settled without one.
 const started = async (tag: string, settled: Promise<unknown>) => {
   let over = false;
+  // oxlint-disable-next-line promise/prefer-await-to-then
   void settled.finally(() => {
     over = true;
   });

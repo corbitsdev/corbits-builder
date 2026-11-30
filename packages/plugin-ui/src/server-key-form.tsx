@@ -338,6 +338,7 @@ export function ServerKeyForm({
   const issue = (ask: ServerKeyIssue) => {
     setPublicKey(undefined);
     setFault(undefined);
+    // oxlint-disable-next-line promise/prefer-await-to-then
     issueServerKey(project, name, ask).then(
       (issued) => {
         if (!current.current) return;
@@ -354,6 +355,7 @@ export function ServerKeyForm({
   // Opens on the connected server. Otherwise it shows the key to connect one with, and asks for a
   // new key only when none is waiting.
   useEffect(() => {
+    // oxlint-disable-next-line promise/prefer-await-to-then
     heldServerKey(project, name).then(
       (held) => {
         if (!current.current) return;

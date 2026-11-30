@@ -4,14 +4,18 @@
   "options": {
     "denyWarnings": true
   },
+  "plugins": ["typescript", "unicorn", "oxc", "import", "promise"],
   "jsPlugins": ["./lint/plugin.ts"],
   "rules": {
     "corbits-builder/no-tool-replay": "error",
     "corbits-builder/no-plan-state-check": "error",
     "eslint/eqeqeq": "error",
+    "eslint/no-empty": "error",
     "eslint/prefer-const": "error",
     "eslint/no-var": "error",
     "eslint/no-else-return": "error",
+    "promise/prefer-await-to-then": "error",
+    "promise/no-callback-in-promise": "off",
     "typescript/no-explicit-any": "error",
     "typescript/no-unnecessary-type-assertion": "error",
     "typescript/no-confusing-non-null-assertion": "error",
@@ -59,6 +63,10 @@
               "@corbits-builder/plugin-host/**"
             ],
             "message": "Only the hub imports the plugin host; a plugin author's types live in @corbits-builder/plugin."
+          },
+          {
+            "regex": "vendor/interchange/(packages|apps)/",
+            "message": "Import vendored Interchange through @intx/* packages, never by path."
           }
         ]
       }
@@ -130,7 +138,43 @@
     {
       "files": ["apps/hub/**"],
       "rules": {
-        "eslint/no-restricted-imports": "off"
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "vendor/interchange/(packages|apps)/",
+                "message": "Import vendored Interchange through @intx/* packages, never by path."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/web/**"],
+      "rules": {
+        "eslint/no-restricted-globals": [
+          "error",
+          {
+            "name": "EventSource",
+            "message": "Use openSharedEventSource from shared-event-source.ts instead of opening a new EventSource."
+          },
+          {
+            "name": "WebSocket",
+            "message": "Use openSharedEventSource from shared-event-source.ts instead of opening a new WebSocket."
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "apps/web/src/shared-event-source.ts",
+        "apps/web/**/*.test.ts",
+        "apps/web/**/*.test.tsx"
+      ],
+      "rules": {
+        "eslint/no-restricted-globals": "off"
       }
     },
     {

@@ -102,6 +102,7 @@ afterAll(async () => {
 type Hub = typeof local;
 
 const answered = (call: Promise<unknown>) =>
+  // oxlint-disable-next-line promise/prefer-await-to-then
   call.then(
     () => "answered",
     (error: unknown) => String(error),

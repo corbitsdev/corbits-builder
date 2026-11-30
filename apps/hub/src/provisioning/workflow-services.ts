@@ -289,8 +289,10 @@ export async function createWorkflowServices(options: {
   await restoreLocalSidecars(db, local, adapterManifest);
   const pending = new Set<Promise<unknown>>();
   const track = <T>(run: () => Promise<T>): Promise<T> => {
+    // oxlint-disable-next-line promise/prefer-await-to-then
     const task = Promise.resolve().then(run);
     pending.add(task);
+    // oxlint-disable-next-line promise/prefer-await-to-then
     void task.then(
       () => pending.delete(task),
       () => pending.delete(task),

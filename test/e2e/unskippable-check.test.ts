@@ -24,6 +24,7 @@ async function failed(
 }
 
 const outcome = (call: Promise<unknown>) =>
+  // oxlint-disable-next-line promise/prefer-await-to-then
   call.then(
     () => "answered",
     (error: unknown) => String(error),
