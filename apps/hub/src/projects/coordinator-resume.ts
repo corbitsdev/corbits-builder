@@ -5,7 +5,11 @@ import { workflowRun, workflowRunDispatch } from "@intx/db/schema";
 import type { RepoStore, WorkflowRunReader } from "@intx/hub-sessions";
 import { createArtifactService } from "../artifacts/service.ts";
 import { resumeContext, resumeMessage } from "../config/resume.ts";
-import { awaitingApproval } from "../config/preferences.ts";
+import {
+  awaitingApproval,
+  preferenceGuidance,
+  resolvePreferences,
+} from "../config/preferences.ts";
 import { projectCoordinator } from "../db/schema.ts";
 import { readDurableConversationTurns } from "../mail/conversation-turns.ts";
 import { hubRequestSession } from "../mail/hub-mail.ts";
@@ -15,23 +19,28 @@ import { earlierRunQuestions } from "../mail/earlier-questions.ts";
 import { getLogger } from "@intx/log";
 import { requestErrorMetadata } from "../request-error.ts";
 import { isRecord, readJson } from "../lib/json.ts";
+import { loadSettings } from "../settings/policy.ts";
+import { COORDINATOR } from "../workflows/coordinator-role.ts";
 
 const log = getLogger(["corbits-builder", "hub", "coordinator-resume"]);
 
 /**
  * Every mail to an unbounded run is a dispatched turn, so the hub mails nothing when it starts a
- * resumed project's coordinator. Until that run's first mail, the project's earlier coordinator
- * runs and its filed documents are the held context, delivered inside that first mail. A plugin
- * hint, when switched on, follows the person's own words in every mail they send.
+ * coordinator. Until that run's first mail, the project's standing preferences (and, for a resumed
+ * project, its earlier coordinator runs and filed documents) are the held context, delivered inside
+ * that first mail so turn 1 follows the person's preferences without altering the cached system
+ * prompt. A plugin hint, when switched on, follows the person's own words in every mail they send.
  */
 export function createCoordinatorResumeContext(deps: {
   db: DB["db"];
   runs: WorkflowRunReader;
   repoStore: RepoStore;
   pluginHint: PluginHint;
+  artifacts?: Pick<ReturnType<typeof createArtifactService>, "list">;
 }): MiddlewareHandler {
   const { db } = deps;
-  const artifacts = createArtifactService(db, deps.runs, deps.repoStore);
+  const artifacts =
+    deps.artifacts ?? createArtifactService(db, deps.runs, deps.repoStore);
 
   async function heldContext(tenantId: string, runId: string) {
     const [bound] = await db
@@ -71,7 +80,17 @@ export function createCoordinatorResumeContext(deps: {
         ),
       )
       .orderBy(asc(projectCoordinator.createdAt));
-    if (prior.length === 0) return undefined;
+    if (prior.length === 0) {
+      const settings = await loadSettings(db, tenantId, bound.projectId);
+      const preferences = resolvePreferences(settings.preferences.value);
+      return resumeContext({
+        turns: [],
+        questions: [],
+        awaiting: [],
+        withApp: false,
+        preferenceGuidance: preferenceGuidance(preferences, COORDINATOR),
+      });
+    }
     const turns = [];
     for (const { address } of prior)
       if (address)
@@ -90,10 +109,11 @@ export function createCoordinatorResumeContext(deps: {
     );
     turns.sort((left, right) => left.at - right.at);
     const actor = { tenantId, principalId: bound.principalId };
-    const { artifacts: filed, preferences } = await artifacts.list(
-      actor,
-      bound.projectId,
-    );
+    const {
+      artifacts: filed,
+      preferences,
+      preferenceGuidance: guidance,
+    } = await artifacts.list(actor, bound.projectId);
     return resumeContext({
       turns,
       questions,
@@ -101,6 +121,7 @@ export function createCoordinatorResumeContext(deps: {
         (artifact) => artifact.title,
       ),
       withApp: filed.some((artifact) => artifact.kind === "app"),
+      preferenceGuidance: guidance,
     });
   }
 
