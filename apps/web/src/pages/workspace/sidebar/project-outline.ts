@@ -111,8 +111,9 @@ export function outlineStep(step: PlanChild): OutlineStep {
 
 /**
  * The plan's steps as the coordinator saved them, in its order, each a row of its own: a ready-made
- * plan's group adds its steps and no row for itself, since the steps say what is happening. A step
- * links to the first thing it makes that the
+ * plan's group adds its steps and no row for itself, since the steps say what is happening. A group
+ * or a step outside one is listed until the hub marks it finished, so the plan clears as its work
+ * ends. A step links to the first thing it makes that the
  * project has: the app once it can be shown, or a document the project view can open.
  */
 export function outlinePlan(
@@ -135,9 +136,11 @@ export function outlinePlan(
       steps: [outlineStep(step)],
     };
   };
-  return plan.flatMap((entry) =>
-    "steps" in entry ? entry.steps.map(stepRow) : [stepRow(entry)],
-  );
+  return plan
+    .filter((entry) => !entry.finished)
+    .flatMap((entry) =>
+      "steps" in entry ? entry.steps.map(stepRow) : [stepRow(entry)],
+    );
 }
 
 /**

@@ -14,7 +14,9 @@ import documentPane, {
 } from "../pane/artifact-pane.stories.tsx";
 import {
   coordinatorPlan,
+  planGroup,
   planning,
+  planStep,
 } from "../sidebar/project-outline.fixtures.ts";
 import {
   fileRows,
@@ -281,7 +283,8 @@ export const Conversation: Story = {};
 /**
  * A plan the coordinator wrote from plugin actions, with no ready-made plan: research, a question
  * for the person, then a command-line tool built and tried. Its steps make nothing the project view
- * opens, so the sidebar lists each one as it stands, and nothing more.
+ * opens, so the sidebar lists each unfinished one as it stands, and nothing more: the two finished
+ * steps have cleared.
  */
 export const CoordinatorPlan: Story = {
   args: { sidebar: sidebarOf({}, coordinatorPlan.plan) },
@@ -289,8 +292,31 @@ export const CoordinatorPlan: Story = {
     const plan = within(canvasElement).getByRole("tree");
     const steps = within(plan).getAllByRole("treeitem");
     await expect(steps.map((step) => step.getAttribute("title"))).toEqual(
-      coordinatorPlan.plan.map((step) => step.title),
+      coordinatorPlan.plan
+        .filter((step) => !step.finished)
+        .map((step) => step.title),
     );
+  },
+};
+
+/**
+ * The build's plan finished and a publish plan under way: the finished plan's steps have cleared,
+ * and the sidebar lists only the steps of the plan still open.
+ */
+export const FinishedPlanCleared: Story = {
+  args: {
+    sidebar: sidebarOf({}, [
+      planGroup(
+        "web-app",
+        "Build a web app",
+        [planStep("build", "done", { title: "Build the app" })],
+        { state: "done", finished: true, plan: "web-app" },
+      ),
+      planGroup("publish", "Publish the app", [
+        planStep("ready", "failed", { title: "Check your app is ready" }),
+        planStep("send", "not_started", { title: "Publish the app" }),
+      ]),
+    ]),
   },
 };
 

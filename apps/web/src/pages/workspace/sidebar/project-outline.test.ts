@@ -87,25 +87,39 @@ describe("the plan", () => {
     expect(projectOutline(newProject).plan).toEqual([]);
   });
 
-  test("lists a plan the coordinator wrote step by step, each named and standing as saved", () => {
+  test("lists the unfinished steps of a plan the coordinator wrote, each named and standing as saved", () => {
     const rows = projectOutline(coordinatorPlan).plan;
     expect(rows.map((row) => [row.name, row.state])).toEqual([
-      ["Look at how other bakeries take orders", "done"],
-      ["Compare order formats", "done"],
       ["Ask which format to read", "needs_you"],
       ["Build the order import tool", "to_do"],
       ["Try the tool on last week's orders", "to_do"],
     ]);
   });
 
+  test("a finished group and a finished step outside one are no longer listed", () => {
+    const rows = outlinePlan([
+      planGroup("built", "Build", [planStep("build", "done")], {
+        state: "done",
+        finished: true,
+      }),
+      planStep("note", "done"),
+      planStep("declined", "skipped"),
+      planGroup("publish", "Publish", [
+        planStep("check", "done"),
+        planStep("send", "failed"),
+      ]),
+    ]);
+    expect(rows.map((row) => row.id)).toEqual(["check", "send"]);
+  });
+
   test("a step that makes nothing is a row of its own, opening nothing", () => {
-    const [look] = projectOutline(coordinatorPlan).plan;
-    expect(look).toMatchObject({ opens: null });
+    const [ask] = projectOutline(coordinatorPlan).plan;
+    expect(ask).toMatchObject({ opens: null });
   });
 
   test("each step row carries its own settings for its menu", () => {
     const rows = projectOutline(coordinatorPlan).plan;
-    expect(rows[3]!.steps).toEqual([
+    expect(rows[1]!.steps).toEqual([
       {
         id: "tool",
         name: "Build the order import tool",
@@ -114,7 +128,7 @@ describe("the plan", () => {
         declined: null,
       },
     ]);
-    expect(rows[4]!.steps[0]!.declined).toBe(false);
+    expect(rows[2]!.steps[0]!.declined).toBe(false);
   });
 
   test("a ready-made plan's steps are listed in order, with no row for the plan itself", () => {
@@ -130,7 +144,7 @@ describe("the plan", () => {
 
   test("a group's steps and steps outside it keep the plan's order", () => {
     const rows = outlinePlan([
-      planStep("first", "done"),
+      planStep("first", "failed"),
       planGroup("group", "A group", [planStep("inside", "running")]),
       planStep("last", "not_started"),
     ]);
@@ -138,7 +152,7 @@ describe("the plan", () => {
   });
 
   test("a step opens what it made once the project has it, and not before", () => {
-    const step = planStep("brief", "done", { makes: ["problem_brief"] });
+    const step = planStep("brief", "needs_you", { makes: ["problem_brief"] });
     expect(outlinePlan([step])[0]!.opens).toBeNull();
     expect(outlinePlan([step], [filed("problem_brief")])[0]).toMatchObject({
       opens: "problem_brief",
@@ -161,7 +175,7 @@ describe("the plan", () => {
   });
 
   test("of several things a step makes, it opens the first the project has", () => {
-    const step = planStep("write", "done", { makes: ["plan", "notes"] });
+    const step = planStep("write", "needs_you", { makes: ["plan", "notes"] });
     expect(outlinePlan([step], [filed("notes")])[0]!.opens).toBe("notes");
   });
 
