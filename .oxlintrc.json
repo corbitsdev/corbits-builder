@@ -189,6 +189,10 @@
                 "message": "A plugin reaches the host only through @corbits-builder/plugin, never the hub's or the plugin host's own modules."
               },
               {
+                "regex": "vendor/interchange/(packages|apps)/",
+                "message": "Import vendored Interchange through @intx/* packages, never by path."
+              },
+              {
                 "group": [
                   "@corbits-builder/*",
                   "@corbits-builder/*/**",
@@ -229,6 +233,10 @@
               {
                 "regex": "^@corbits-builder/(hub|plugin-host)(/|$)",
                 "message": "A plugin reaches the host only through @corbits-builder/plugin, never the hub's or the plugin host's own modules."
+              },
+              {
+                "regex": "vendor/interchange/(packages|apps)/",
+                "message": "Import vendored Interchange through @intx/* packages, never by path."
               },
               {
                 "group": [
@@ -274,6 +282,10 @@
                 "message": "A plugin reaches the host only through @corbits-builder/plugin, never the hub's or the plugin host's own modules."
               },
               {
+                "regex": "vendor/interchange/(packages|apps)/",
+                "message": "Import vendored Interchange through @intx/* packages, never by path."
+              },
+              {
                 "group": [
                   "@corbits-builder/*",
                   "@corbits-builder/*/**",
@@ -315,6 +327,10 @@
               {
                 "regex": "^@corbits-builder/(hub|plugin-host)(/|$)",
                 "message": "A plugin reaches the host only through @corbits-builder/plugin, never the hub's or the plugin host's own modules."
+              },
+              {
+                "regex": "vendor/interchange/(packages|apps)/",
+                "message": "Import vendored Interchange through @intx/* packages, never by path."
               },
               {
                 "group": [
@@ -360,6 +376,10 @@
                 "message": "A plugin reaches the host only through @corbits-builder/plugin, never the hub's or the plugin host's own modules."
               },
               {
+                "regex": "vendor/interchange/(packages|apps)/",
+                "message": "Import vendored Interchange through @intx/* packages, never by path."
+              },
+              {
                 "group": [
                   "@corbits-builder/*",
                   "@corbits-builder/*/**",
@@ -401,6 +421,10 @@
               {
                 "regex": "^@corbits-builder/(hub|plugin-host)(/|$)",
                 "message": "A plugin reaches the host only through @corbits-builder/plugin, never the hub's or the plugin host's own modules."
+              },
+              {
+                "regex": "vendor/interchange/(packages|apps)/",
+                "message": "Import vendored Interchange through @intx/* packages, never by path."
               },
               {
                 "group": [
@@ -466,6 +490,10 @@
               {
                 "group": ["**/*.model", "**/*.model.ts", "**/*.model.js"],
                 "message": "A view owns its props and a story draws the view; neither runs the page's model."
+              },
+              {
+                "regex": "vendor/interchange/(packages|apps)/",
+                "message": "Import vendored Interchange through @intx/* packages, never by path."
               }
             ]
           }
@@ -494,6 +522,10 @@
                 "group": ["**/*.view", "**/*.view.tsx", "**/*.view.jsx"],
                 "allowTypeImports": true,
                 "message": "A model returns the view's props; it never renders the view."
+              },
+              {
+                "regex": "vendor/interchange/(packages|apps)/",
+                "message": "Import vendored Interchange through @intx/* packages, never by path."
               }
             ]
           }
