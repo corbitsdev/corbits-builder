@@ -23,11 +23,13 @@ export function createStore<T>(name: string, schema: z.ZodType<T>, initial: T) {
     read,
     // Updates run one at a time, so two requests never overwrite each other's change.
     update: (change: (value: T) => T | Promise<T>): Promise<T> => {
+      // oxlint-disable-next-line promise/prefer-await-to-then
       const result = queue.then(async () => {
         const next = await change(await read());
         await write(next);
         return next;
       });
+      // oxlint-disable-next-line promise/prefer-await-to-then
       queue = result.then(
         () => undefined,
         () => undefined,

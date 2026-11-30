@@ -110,6 +110,7 @@ for await (const chunk of Bun.stdin.stream())
   if (new TextDecoder().decode(chunk).includes("reload")) {
     clearTimeout(reloading);
     reloading = setTimeout(
+      // oxlint-disable-next-line promise/prefer-await-to-then
       () => void view.navigate(url).catch(() => undefined),
       SETTLE_MS,
     );

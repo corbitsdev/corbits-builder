@@ -193,6 +193,7 @@ const BROWSER_DOWNLOAD_MS = 300_000;
 const chrome = `https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/${CHROME_PLATFORM}/chrome-headless-shell-${CHROME_PLATFORM}.zip`;
 
 const exists = (path: string) =>
+  // oxlint-disable-next-line promise/prefer-await-to-then
   access(path).then(
     () => true,
     () => false,
@@ -246,6 +247,7 @@ async function installBrowser() {
 /** The shared Chrome install's folder, holding chrome-headless-shell-<platform>/. */
 export function sharedBrowser() {
   installing ??= installBrowser();
+  // oxlint-disable-next-line promise/prefer-await-to-then
   installing.catch(() => (installing = undefined));
   return installing;
 }

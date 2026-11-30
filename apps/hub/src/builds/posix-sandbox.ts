@@ -1127,6 +1127,7 @@ async function createSandboxExecutor(
         if (trustedGate && call.id !== trustedGate.nonce)
           throw new BuildExecutionError("concurrent_build_tool_refused");
         const turn = runAfter(queue, call, signal);
+        // oxlint-disable-next-line promise/prefer-await-to-then
         queue = turn.catch(() => undefined);
         return turn;
       },

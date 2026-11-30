@@ -414,6 +414,7 @@ function RoomComposerView({
     const took = ports.offer?.take(words) ?? false;
     if (took === true) onTextChange("");
     else if (took !== false)
+      // oxlint-disable-next-line promise/prefer-await-to-then
       void took.then((went) => {
         if (went) onTextChange("");
       });

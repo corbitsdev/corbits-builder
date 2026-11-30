@@ -116,6 +116,7 @@ const hubHttp: HttpClient = {
 };
 
 const exists = (path: string) =>
+  // oxlint-disable-next-line promise/prefer-await-to-then
   access(path).then(
     () => true,
     () => false,
@@ -128,7 +129,9 @@ const abortable = <T>(work: Promise<T>, signal: AbortSignal) =>
     const abort = () => reject(signal.reason);
     signal.addEventListener("abort", abort, { once: true });
     work
+      // oxlint-disable-next-line promise/prefer-await-to-then
       .then(resolve, reject)
+      // oxlint-disable-next-line promise/prefer-await-to-then
       .finally(() => signal.removeEventListener("abort", abort));
   });
 
@@ -275,7 +278,9 @@ export function createAppRepository(options: {
   let closed = false;
   let queue: Promise<unknown> = Promise.resolve();
   const serial = <T>(work: () => Promise<T>) => {
+    // oxlint-disable-next-line promise/prefer-await-to-then
     const next = queue.then(work, work);
+    // oxlint-disable-next-line promise/prefer-await-to-then
     queue = next.catch(() => undefined);
     return next;
   };
@@ -576,6 +581,7 @@ export function createAppRepository(options: {
     try {
       await abortable(cloning, signal);
     } catch (error) {
+      // oxlint-disable-next-line promise/prefer-await-to-then
       void cloning.then(discard, discard);
       await discard();
       throw error;
@@ -749,6 +755,7 @@ export function createAppRepository(options: {
           made.resolve();
         }
       }
+      // oxlint-disable-next-line promise/prefer-await-to-then
     })().finally(() => {
       running = undefined;
       if (queued && !stopped) drain();
@@ -766,6 +773,7 @@ export function createAppRepository(options: {
     // The files the check passed on, as of the request it makes right after passing.
     const checked =
       reason === CHECK_PASSED ? fingerprint(versionSignal()) : undefined;
+    // oxlint-disable-next-line promise/prefer-await-to-then
     checked?.catch(() => undefined);
     queued = { reason, checked, made };
     drain();

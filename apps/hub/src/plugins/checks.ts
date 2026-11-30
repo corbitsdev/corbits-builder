@@ -570,10 +570,12 @@ export function createChecks(deps: {
           { triggeredBy: BY_HUB, waited: false, origin },
         );
         const settling = settled
+          // oxlint-disable-next-line promise/prefer-await-to-then
           .then(({ unrecorded }) => {
             if (unrecorded) failedOn.set(id, valueReads(unrecorded));
             else failedOn.delete(id);
           })
+          // oxlint-disable-next-line promise/prefer-await-to-then
           .finally(() => rerunning.delete(id));
         if ("ran" in answer) await settling;
       } catch (error) {

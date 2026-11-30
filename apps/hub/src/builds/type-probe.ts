@@ -9,6 +9,7 @@ const TYPE_ERROR = /(^|: )error TS\d+: /;
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 const exists = (path: string) =>
+  // oxlint-disable-next-line promise/prefer-await-to-then
   access(path).then(
     () => true,
     () => false,

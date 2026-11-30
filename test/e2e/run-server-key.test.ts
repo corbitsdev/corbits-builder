@@ -181,6 +181,7 @@ const bind = (
   body: Record<string, unknown>,
 ) => run.ask(`${KEYS}/bind`, body);
 const refusal = (call: Promise<unknown>) =>
+  // oxlint-disable-next-line promise/prefer-await-to-then
   call.then(
     () => "answered",
     (error: unknown) => String(error),

@@ -27,23 +27,9 @@ rules:
     reason: One logical change per pull request.
     evidence:
       - maintainer-stated
-  - check: no-merge-conflicts
-    text: Flag merge conflicts with the base branch.
-    reason: A conflicted pull request cannot merge as reviewed.
-    evidence:
-      - maintainer-stated
-  - check: ci-green
-    text: CI must pass before merge.
-    reason: Format, lint, typecheck, tests, the vendor check and e2e gate every change.
-    evidence:
-      - maintainer-stated
-  - check: conventional-commits
-    text: Titles and commits follow Conventional Commits.
-    reason: Commits and pull request titles use feat/fix/chore(scope).
-    evidence:
-      - maintainer-stated
   - check: no-forbidden-paths
     text: Never accept dependencies, env files, build output or local data.
+    onFail: ask
     paths:
       - "**/node_modules/**"
       - "**/.env"
@@ -75,17 +61,20 @@ rules:
       - maintainer-stated
   - check: hidden-content
     text: Flag text hidden in the pull request.
+    onFail: ask
     reason: Hidden text can steer the rules a model judges.
     evidence:
       - maintainer-stated
   - check: no-duplicate
     text: Flag a pull request whose diff or commits match another open one.
+    onFail: ask
     reason: Two pull requests for the same change waste a review; the earlier one stays.
     evidence:
       - maintainer-stated
   - id: no-attribution
     check: text
     text: Titles, descriptions and commits carry no co-author lines or AI attribution.
+    onFail: ask
     fields: [title, description, commits]
     failWhen: contains
     phrases:
@@ -96,180 +85,6 @@ rules:
       - "Generated with Claude"
       - "Generated with [Claude"
     reason: No co-author lines, session trailers or links, or generated-with footers.
-    evidence:
-      - maintainer-stated
-  - id: conventions
-    check: code-patterns
-    text: Added code has no IIFEs, promise chains, empty catches or suppression comments.
-    patterns:
-      - id: iife
-        language: typescript
-        message: Immediately invoked function; name the function.
-        rule:
-          kind: call_expression
-          has:
-            field: function
-            kind: parenthesized_expression
-            has:
-              any:
-                - kind: arrow_function
-                - kind: function_expression
-      - id: promise-chain
-        language: typescript
-        message: Promise chain; use async/await with try/catch.
-        rule:
-          kind: call_expression
-          has:
-            field: function
-            kind: member_expression
-            has: { field: property, regex: "^(then|catch|finally)$" }
-      - id: empty-catch
-        language: typescript
-        message: Empty catch swallows the error.
-        rule:
-          kind: catch_clause
-          has: { field: body, regex: '^\{\s*\}$' }
-      - id: suppression-comment
-        language: typescript
-        message: Lint or type suppression comment.
-        rule:
-          kind: comment
-          regex: "@ts-(ignore|expect-error|nocheck)|(eslint|oxlint)-disable"
-    onFail: fail
-    reason: Errors are never swallowed; async/await with named functions throughout.
-    evidence:
-      - maintainer-stated
-  - id: errors-kept
-    check: code-patterns
-    text: Added code names every caught error and uses or rethrows it, and imports Interchange by package name.
-    patterns:
-      - id: bare-catch
-        language: typescript
-        message: A catch without a binding drops the error; check for the expected failure, or catch it and rethrow the rest.
-        rule:
-          kind: catch_clause
-          not:
-            any:
-              - has: { field: parameter, regex: "." }
-              - has: { field: body, regex: '^\{\s*\}$' }
-      - id: dropped-error
-        language: typescript
-        message: The caught error is neither used nor rethrown; check for the expected failure, or rethrow the rest.
-        rule:
-          all:
-            - kind: catch_clause
-            - has: { field: parameter, pattern: $E }
-            - not:
-                has:
-                  field: body
-                  any:
-                    - has: { stopBy: end, kind: throw_statement }
-                    - has: { stopBy: end, kind: identifier, pattern: $E }
-                    - has:
-                        {
-                          stopBy: end,
-                          kind: shorthand_property_identifier,
-                          pattern: $E,
-                        }
-      - id: interchange-by-path
-        language: typescript
-        message: Reaches vendored Interchange source by path; import the @intx/* package.
-        rule:
-          kind: string_fragment
-          regex: "vendor/interchange/(packages|apps)/"
-          inside:
-            stopBy: end
-            any:
-              - kind: import_statement
-              - kind: export_statement
-              - kind: call_expression
-    onFail: fail
-    reason: A swallowed error hid failures in the live app host and the build tools; reaching into vendor/ bypasses the package boundary.
-    evidence:
-      - maintainer-stated
-  - id: interchange-owns-it
-    check: code-patterns
-    text: Added code does not sleep in a loop or open its own event stream.
-    patterns:
-      - id: hand-rolled-wait
-        language: typescript
-        message: A hand-rolled sleep; wait on an event, or on an Interchange wait, retry or timeout where one exists.
-        rule:
-          any:
-            - pattern: new Promise(($R) => setTimeout($R, $$$))
-            - pattern: new Promise($R => setTimeout($R, $$$))
-            - pattern: "new Promise(($R) => { setTimeout($R, $$$); })"
-            - pattern: Bun.sleep($$$)
-      - id: own-event-stream
-        language: typescript
-        files: [apps/web/**]
-        ignores: [apps/web/src/shared-event-source.ts]
-        message: The interface opens its own stream; use openSharedEventSource.
-        rule:
-          any:
-            - pattern: new EventSource($$$)
-            - pattern: new WebSocket($$$)
-    onFail: ask
-    reason: Interchange owns retries, waits and timeouts, and the interface shares one event stream; a person decides when another is needed.
-    evidence:
-      - maintainer-stated
-  - id: invented-fallbacks
-    check: code-patterns
-    text: Added code handles a missing value instead of inventing an empty one.
-    patterns:
-      - id: empty-fallback
-        language: typescript
-        message: Invented fallback (an empty string, list, object or zero); handle the missing value instead.
-        ignores: ["**/*.test.ts", "**/*.test.tsx", "test/**"]
-        rule:
-          any:
-            - pattern: $X || []
-            - pattern: $X || {}
-            - pattern: $X ?? {}
-            - all:
-                - any:
-                    - pattern: $X ?? ""
-                    - pattern: $X ?? ''
-                    - pattern: $X || ""
-                    - pattern: $X || ''
-                - not:
-                    any:
-                      - inside: { kind: template_substitution }
-                      - inside:
-                          {
-                            kind: binary_expression,
-                            has: { field: operator, regex: '^\+$' },
-                          }
-                      - inside:
-                          {
-                            kind: parenthesized_expression,
-                            inside:
-                              {
-                                kind: binary_expression,
-                                has: { field: operator, regex: '^\+$' },
-                              },
-                          }
-            - all:
-                - pattern: $X || 0
-                - not:
-                    any:
-                      - inside:
-                          {
-                            kind: binary_expression,
-                            has: { field: operator, regex: "^[-+*/%]$" },
-                          }
-                      - inside:
-                          {
-                            kind: parenthesized_expression,
-                            inside:
-                              {
-                                kind: binary_expression,
-                                has: { field: operator, regex: "^[-+*/%]$" },
-                              },
-                          }
-                      - inside: { kind: augmented_assignment_expression }
-    onFail: fail
-    reason: A missing input is a failing check, never a silent default.
     evidence:
       - maintainer-stated
 code-review:

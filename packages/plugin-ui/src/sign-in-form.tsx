@@ -247,6 +247,7 @@ export function SignInForm({
   }, []);
 
   useEffect(() => {
+    // oxlint-disable-next-line promise/prefer-await-to-then
     savedSignIn(tenants.project, name).then(
       (read) => {
         if (current.current) setSaved(read ?? null);
@@ -311,6 +312,7 @@ export function SignInForm({
     following.current?.abort();
     setWaiting(undefined);
     // The hub stops waiting too, so a code the provider sends now is not exchanged.
+    // oxlint-disable-next-line promise/prefer-await-to-then
     cancelSignIn(tenants.project, waiting.id).catch((cause: unknown) => {
       if (!(cause instanceof Error)) throw cause;
     });

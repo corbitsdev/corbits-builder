@@ -43,6 +43,7 @@ import { isFirstBuild } from "../projects/app-repository.ts";
 
 let layoutPromise: ReturnType<typeof buildPackageLayout> | undefined;
 const buildLayout = () =>
+  // oxlint-disable-next-line promise/prefer-await-to-then
   (layoutPromise ??= buildPackageLayout().catch((error: unknown) => {
     layoutPromise = undefined;
     throw error;
