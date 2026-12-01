@@ -35,36 +35,49 @@ type Filed = Pick<
   "kind" | "version" | "filedAt" | "approvedVersion" | "writtenFor"
 >;
 
-// The person approves a design by choosing among the options, so an option a plan step's run wrote
-// after the choice puts the choice to them again, as a later version of a document does.
-const designChosen = (artifacts: readonly Filed[]) => {
-  const design = artifacts.find(
+const chosenDesign = (artifacts: readonly Filed[]) =>
+  artifacts.find(
     ({ kind, version, approvedVersion }) =>
       kind === "design" && approvedVersion === version,
   );
+
+const optionAfterDesign = (
+  writtenFor: NonNullable<Filed["writtenFor"]>,
+  design: Filed | undefined,
+) =>
+  design === undefined ||
+  Date.parse(writtenFor.at) > Date.parse(design.filedAt);
+
+// The person approves a design by choosing among the options, so an option a plan step's run wrote
+// after the choice puts the choice to them again, as a later version of a document does.
+const designChosen = (artifacts: readonly Filed[]) => {
+  const design = chosenDesign(artifacts);
   return (
     design !== undefined &&
     !artifacts.some(
       ({ kind, writtenFor }) =>
         kind === "design_option" &&
         writtenFor !== undefined &&
-        writtenFor.at > design.filedAt,
+        optionAfterDesign(writtenFor, design),
     )
   );
 };
 
-/** The approval of each document, with the plan step whose run last wrote it: it is part of that step. */
-export const stepApprovals = (artifacts: readonly Filed[]) =>
-  artifacts.flatMap(({ kind, writtenFor }) =>
-    writtenFor === undefined
-      ? []
-      : [
-          {
-            step: writtenFor.step,
-            fact: approvalFact(kind === "design_option" ? "design" : kind),
-          },
-        ],
-  );
+/** The approval each unapproved document or design option waits on, with the plan step whose run last wrote it. */
+export const stepApprovals = (artifacts: readonly Filed[]) => {
+  const design = chosenDesign(artifacts);
+  return artifacts.flatMap((filed) => {
+    const { kind, writtenFor } = filed;
+    if (writtenFor === undefined) return [];
+    if (kind === "design_option")
+      return optionAfterDesign(writtenFor, design)
+        ? [{ step: writtenFor.step, fact: approvalFact("design") }]
+        : [];
+    if (isDocumentKind(kind) && !isApproved(filed))
+      return [{ step: writtenFor.step, fact: approvalFact(kind) }];
+    return [];
+  });
+};
 
 // The latest record of a check, with the facts it returns for its input.
 type Checked = {

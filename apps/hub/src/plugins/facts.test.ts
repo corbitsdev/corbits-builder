@@ -27,8 +27,8 @@ test("requirements stay approved once the person approved a version: a later ver
 });
 
 test("a version a plan step's run wrote after the approval puts the document to the person again", () => {
-  const written = (approvedVersion: number) => ({
-    ...filed("product_requirements", 2, approvedVersion),
+  const written = (approvedVersion: number, version = 2) => ({
+    ...filed("product_requirements", version, approvedVersion),
     writtenFor: { step: "requirements", version: 2, at: "2026-01-02" },
   });
   expect([...personFacts([written(1)])]).toEqual([]);
@@ -38,20 +38,50 @@ test("a version a plan step's run wrote after the approval puts the document to 
   expect(stepApprovals([written(1)])).toEqual([
     { step: "requirements", fact: "approved:product_requirements" },
   ]);
+  // An outside-plan revision after approval leaves the document approved and clears stepApprovals.
+  expect([...personFacts([written(2, 3)])]).toEqual([
+    "approved:product_requirements",
+  ]);
+  expect(stepApprovals([written(2, 3)])).toEqual([]);
+  // Non-approvable artifacts such as the built app never wait on approval.
+  expect(
+    stepApprovals([
+      {
+        ...filed("app", 1),
+        writtenFor: { step: "build", version: 1, at: "2026-01-02" },
+      },
+    ]),
+  ).toEqual([]);
 });
 
 test("an option a plan step's run wrote after the design was chosen puts the choice to the person again", () => {
-  const design = filed("design", 1, 1);
-  const option = (at: string) => ({
+  const design = {
+    ...filed("design", 1, 1),
+    filedAt: "2026-01-02T10:00:00.000Z",
+  };
+  const option = (step: string, at: string) => ({
     ...filed("design_option", 1),
-    writtenFor: { step: "mockup", version: 1, at },
+    writtenFor: { step, version: 1, at },
   });
-  expect([...personFacts([design, option("2026-01-01")])]).toEqual([
-    "design_chosen",
-  ]);
-  expect([...personFacts([design, option("2026-01-03")])]).toEqual([]);
-  expect(stepApprovals([option("2026-01-03")])).toEqual([
-    { step: "mockup", fact: "design_chosen" },
+  // Equivalent ISO timestamps must not treat the option as written after the chosen design.
+  expect([
+    ...personFacts([design, option("earlier", "2026-01-02T10:00:00Z")]),
+  ]).toEqual(["design_chosen"]);
+  expect(
+    stepApprovals([design, option("earlier", "2026-01-02T10:00:00Z")]),
+  ).toEqual([]);
+  expect([
+    ...personFacts([design, option("newer", "2026-01-03T00:00:00Z")]),
+  ]).toEqual([]);
+  expect(
+    stepApprovals([
+      design,
+      option("earlier", "2026-01-01T00:00:00Z"),
+      option("newer", "2026-01-03T00:00:00Z"),
+    ]),
+  ).toEqual([{ step: "newer", fact: "design_chosen" }]);
+  expect(stepApprovals([option("first", "2026-01-01T00:00:00Z")])).toEqual([
+    { step: "first", fact: "design_chosen" },
   ]);
 });
 

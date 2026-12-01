@@ -380,6 +380,60 @@ export async function runFailure(
   };
 }
 
+type ListedVersionRow = {
+  version: number;
+  authorId: string;
+  createdAt: string;
+};
+
+type VersionPageReader = (options: {
+  cursor?: number;
+  limit: number;
+}) => Promise<{
+  versions: readonly ListedVersionRow[];
+  nextCursor: string | null;
+}>;
+
+// When the listed version was filed and the newest version at or before it written for a plan step.
+// Opening the first page at version + 1 anchors on the listed version even if a concurrent write
+// advances the tip, and skips scanning older pages when no plan step has run yet.
+export async function listedVersion(
+  artifactId: string,
+  version: number,
+  stepOf: ReadonlyMap<string, string>,
+  readPage: VersionPageReader,
+): Promise<{
+  filedAt: string;
+  writtenFor?: ArtifactListItem["writtenFor"];
+}> {
+  let cursor: number | undefined = version + 1;
+  let filedAt: string | undefined;
+  const limit = stepOf.size === 0 ? 1 : MAX_LIST_LIMIT;
+  do {
+    const page = await readPage({ cursor, limit });
+    if (filedAt === undefined) {
+      const [at] = page.versions;
+      if (at?.version !== version)
+        throw new ProjectError(404, "artifact_not_found", {
+          artifactId,
+          version,
+        });
+      filedAt = at.createdAt;
+      if (stepOf.size === 0) return { filedAt };
+    }
+    for (const entry of page.versions) {
+      const step = stepOf.get(entry.authorId);
+      if (step !== undefined)
+        return {
+          filedAt,
+          writtenFor: { step, version: entry.version, at: entry.createdAt },
+        };
+    }
+    cursor = page.nextCursor === null ? undefined : Number(page.nextCursor);
+  } while (cursor !== undefined);
+  return { filedAt };
+}
+
 // Every version of the artifact, newest first, read a page at a time.
 async function* everyVersion(db: ArtifactDb, artifactId: string) {
   let cursor: number | undefined;
@@ -1220,27 +1274,20 @@ export function createArtifactService(
           ),
         );
       const stepOf = new Map(
-        stepRuns.map(({ author, step }) => [author, step]),
+        stepRuns.flatMap(({ author, step }) =>
+          step === null ? [] : ([[author, step]] as const),
+        ),
       );
       const artifacts: ArtifactListItem[] = [];
       for (const row of rows) {
         if (!row.contentSha256) continue;
         const approved = await approvedVersion(db, actor.tenantId, row.id);
-        const { versions } = await listArtifactVersions(db, row.id, {
-          limit: MAX_LIST_LIMIT,
-        });
-        const [newest] = versions;
-        if (newest?.version !== row.version)
-          throw new ProjectError(404, "artifact_not_found", {
-            artifactId: row.id,
-            version: row.version,
-          });
-        const [writtenFor] = versions.flatMap((version) => {
-          const step = stepOf.get(version.authorId);
-          return step
-            ? [{ step, version: version.version, at: version.createdAt }]
-            : [];
-        });
+        const versionInfo = await listedVersion(
+          row.id,
+          row.version,
+          stepOf,
+          (options) => listArtifactVersions(db, row.id, options),
+        );
         // When the person recorded it; an approval given through a deploy's ask has no such record.
         const [record] =
           approved === undefined
@@ -1261,12 +1308,14 @@ export function createArtifactService(
           title: row.title,
           version: row.version,
           sha256: row.contentSha256,
-          filedAt: newest.createdAt,
+          filedAt: versionInfo.filedAt,
           ...(approved === undefined ? {} : { approvedVersion: approved }),
           ...(record === undefined
             ? {}
             : { approvedAt: record.at.toISOString() }),
-          ...(writtenFor ? { writtenFor } : {}),
+          ...(versionInfo.writtenFor
+            ? { writtenFor: versionInfo.writtenFor }
+            : {}),
           ...(openQuestionCount ? { openQuestionCount } : {}),
         });
       }
