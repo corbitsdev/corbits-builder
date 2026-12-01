@@ -29,30 +29,7 @@ import { missingTexts, unfinishedText } from "./text.ts";
 
 // The fact that holds once the project has its app, which the work of the step that makes it returns.
 const APP_FACT = "app_exists";
-
-/**
- * The ready-made plans a project's catalog installs, in their manifests' words, each take-down with
- * what its action tells the person it removes.
- */
-export const readyPlanOffers = (catalog: Catalog): ReadyPlanOffer[] =>
-  catalog.plugins.filter(isReadyPlan).map(({ builder, description }) => {
-    const { takeDown, ends, firstRun } = builder;
-    const offer: ReadyPlanOffer = {
-      handle: builder.handle,
-      about: description || builder.when,
-      groups: builder.groups,
-      plugins: [...new Set(builder.steps.map(({ plugin }) => plugin))],
-    };
-    if (ends !== undefined) offer.ends = ends;
-    if (firstRun !== undefined) offer.firstRun = firstRun;
-    if (takeDown !== undefined) {
-      offer.takeDown = { ...takeDown };
-      const action = catalog.action(takeDown.plugin, takeDown.action);
-      if (action && isWorkflowAction(action) && action.removes)
-        offer.takeDown.removes = action.removes;
-    }
-    return offer;
-  });
+const DECLINED_SUMMARY = "declined by the person";
 
 /** What the host has recorded of a project, which a plan's state is worked out from. */
 export type PlanRecords = {
@@ -95,7 +72,35 @@ export type PlanRecords = {
   questions: readonly { plugin: string; action?: string }[];
 };
 
-const DECLINED_SUMMARY = "declined by the person";
+/** A step only the person may take out of the plan, with why. */
+export type ProtectedStep = {
+  step: PlanViewChild;
+  reason: "approval" | "done" | "started" | "underway";
+};
+
+/**
+ * The ready-made plans a project's catalog installs, in their manifests' words, each take-down with
+ * what its action tells the person it removes.
+ */
+export const readyPlanOffers = (catalog: Catalog): ReadyPlanOffer[] =>
+  catalog.plugins.filter(isReadyPlan).map(({ builder, description }) => {
+    const { takeDown, ends, firstRun } = builder;
+    const offer: ReadyPlanOffer = {
+      handle: builder.handle,
+      about: description || builder.when,
+      groups: builder.groups,
+      plugins: [...new Set(builder.steps.map(({ plugin }) => plugin))],
+    };
+    if (ends !== undefined) offer.ends = ends;
+    if (firstRun !== undefined) offer.firstRun = firstRun;
+    if (takeDown !== undefined) {
+      offer.takeDown = { ...takeDown };
+      const action = catalog.action(takeDown.plugin, takeDown.action);
+      if (action && isWorkflowAction(action) && action.removes)
+        offer.takeDown.removes = action.removes;
+    }
+    return offer;
+  });
 
 // Runs of one start overlap, so a run that ended by the time the newest began is an earlier try.
 export const completedAfterStart = (
@@ -262,12 +267,6 @@ export function planState(
     return view;
   });
 }
-
-/** A step only the person may take out of the plan, with why. */
-export type ProtectedStep = {
-  step: PlanViewChild;
-  reason: "approval" | "done" | "started" | "underway";
-};
 
 /**
  * The steps of a plan, as planState worked them out, that only the person may take out of it: one
