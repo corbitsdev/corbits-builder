@@ -9,6 +9,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@intx/types": "workspace:*"
+    "@corbits-builder/schemas": "workspace:*",
+    "@intx/types": "workspace:*",
+    "arktype": "catalog:"
   }
 }

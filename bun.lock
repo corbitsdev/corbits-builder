@@ -167,7 +167,9 @@
       "name": "@corbits-builder/agent-compaction",
       "version": "0.1.0",
       "dependencies": {
+        "@corbits-builder/schemas": "workspace:*",
         "@intx/types": "workspace:*",
+        "arktype": "catalog:",
       },
     },
     "packages/agent-director": {

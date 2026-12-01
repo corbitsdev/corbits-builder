@@ -6,6 +6,7 @@ import type {
   ReactorAction,
   ReactorDirector,
   ReactorInboundEvent,
+  ReactorState,
   ToolCall,
 } from "@intx/types/runtime";
 import type { DoneChecks } from "@corbits-builder/schemas/activity";
@@ -39,10 +40,13 @@ export { finishCheckFailureStreak, SIGN_IN_REJECTED };
 
 export type CompactionPolicy = {
   compactor: string;
-  shouldCompact: (
-    lastCycleUsage: { input: number; cacheRead: number } | null | undefined,
-    limit: number,
-  ) => string | undefined;
+  shouldCompact: (signal: {
+    usage: { input: number; cacheRead: number; cacheWrite: number } | undefined;
+    provider: string | undefined;
+    model: string | undefined;
+    idleMs: number;
+    limit: number;
+  }) => string | undefined;
 };
 
 export type FinishCheckHolds = {
@@ -294,6 +298,20 @@ const DirectorConfigSchema = type({
   },
 });
 
+function compactionSignal(state: ReactorState, limit: number) {
+  // The provider last saw the prompt when it wrote the last assistant turn.
+  const lastReply = state.turns.findLast((turn) => turn.role === "assistant");
+  let idleMs = 0;
+  if (lastReply) idleMs = Date.now() - lastReply.timestamp;
+  return {
+    usage: state.lastCycleUsage ?? undefined,
+    provider: state.lastCycleSource?.provider,
+    model: state.lastCycleSource?.model,
+    idleMs,
+    limit,
+  };
+}
+
 /** Creates a Builder agent director with optional pluggable compaction, brakes, and retry policy. */
 export function createDirector(
   packageName: string,
@@ -540,8 +558,7 @@ export function createDirector(
             list.some((action) => action.type === "infer")
           ) {
             const compactReason = compaction.shouldCompact(
-              state.lastCycleUsage,
-              limit,
+              compactionSignal(state, limit),
             );
             if (compactReason !== undefined) {
               compactedSinceInference = true;
