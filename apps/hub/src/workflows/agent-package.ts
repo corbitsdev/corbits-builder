@@ -47,6 +47,9 @@ import { nativePackageName } from "./package-name.ts";
 import { roleInference } from "./role-inference.ts";
 import { savedResultTools } from "./saved-result-tools.ts";
 
+// The longest writer step in stored runs took 276 s; ten minutes leaves room for a slower model.
+const STEP_TIMEOUT_MS = 600_000;
+
 // The host reports unexpected plugin failures and returns their refusals to the agent. It also
 // marks the credentials the plugin can do without as optional, so a run starts without them and the
 // tool's resolve of a missing one rejects instead.
@@ -80,9 +83,6 @@ function hostPluginTool(
       : {}),
   });
 }
-
-// The longest writer step in stored runs took 276 s; ten minutes leaves room for a slower model.
-const STEP_TIMEOUT_MS = 600_000;
 
 // oxlint-disable-next-line eslint/no-restricted-properties
 const inlined = process.env.BUILDER_AGENT;

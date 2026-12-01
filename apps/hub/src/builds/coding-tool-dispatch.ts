@@ -72,31 +72,6 @@ const log = getLogger(["corbits-builder", "hub", "sidecar-coding-tools"]);
 
 // A lone `&` (not `&&`, `2>&1` or `&>`), nohup, disown, and setsid background a command and hang.
 const BACKGROUND = /(?<![&|>])&(?![&>])|\b(nohup|disown|setsid)\b/;
-function runsInBackground(command: string): boolean {
-  return BACKGROUND.test(command.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "''"));
-}
-
-// The whole output is saved under its own hash. Call ids repeat within a conversation, and a
-// command that fails the same way twice must read the same, which the director's brake compares.
-export async function trimShellResult(
-  storage: Pick<ContextStore, "writeBlob">,
-  result: ToolResult,
-): Promise<ToolResult> {
-  if (typeof result.content !== "string") return result;
-  const { content, blob } = trimShellOutput(
-    result.content,
-    `shell-${Bun.hash(result.content).toString(36)}`,
-  );
-  if (!blob) return { ...result, content };
-  try {
-    await storage.writeBlob(blob.key, blob.bytes, blob.contentType);
-  } catch (error) {
-    // The command already ran, and a throw here fails every call of its parallel batch.
-    log.warn("Saving a long shell output failed", requestErrorMetadata(error));
-    return result;
-  }
-  return { ...result, content };
-}
 
 const WRITES = new Set(["write_file", "edit_file"]);
 const DESIGNER_TOOLS = new Set([
@@ -123,6 +98,32 @@ const doneChecksDefinition = {
 
 const READY_MS = 60_000;
 const READY_POLL_MS = 250;
+
+function runsInBackground(command: string): boolean {
+  return BACKGROUND.test(command.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "''"));
+}
+
+// The whole output is saved under its own hash. Call ids repeat within a conversation, and a
+// command that fails the same way twice must read the same, which the director's brake compares.
+export async function trimShellResult(
+  storage: Pick<ContextStore, "writeBlob">,
+  result: ToolResult,
+): Promise<ToolResult> {
+  if (typeof result.content !== "string") return result;
+  const { content, blob } = trimShellOutput(
+    result.content,
+    `shell-${Bun.hash(result.content).toString(36)}`,
+  );
+  if (!blob) return { ...result, content };
+  try {
+    await storage.writeBlob(blob.key, blob.bytes, blob.contentType);
+  } catch (error) {
+    // The command already ran, and a throw here fails every call of its parallel batch.
+    log.warn("Saving a long shell output failed", requestErrorMetadata(error));
+    return result;
+  }
+  return { ...result, content };
+}
 
 async function startUntilReady(
   executor: BuildExecutor,

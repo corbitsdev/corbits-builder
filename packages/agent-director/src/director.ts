@@ -96,6 +96,22 @@ const DoneConfig = type({
 });
 type Done = typeof DoneConfig.infer;
 
+const DirectorConfigSchema = type({
+  contextWindow: "number.integer > 0",
+  compactAt: "0 < number < 1",
+  "checkBeforeDone?": "string > 0 | null",
+  "fileBeforeDone?": "boolean",
+  "done?": type.or(DoneConfig, "null"),
+  "replyOnFailure?": "boolean",
+  "presents?": "string | null",
+  "asks?": "string[]",
+  timeouts: {
+    "+": "reject",
+    "totalTimeoutMs?": "number.integer > 0",
+    "inactivityTimeoutMs?": "number.integer > 0",
+  },
+});
+
 function toActionList(
   decided: ReactorAction | ReactorAction[],
 ): ReactorAction[] {
@@ -281,22 +297,6 @@ function findReplyHoldReason(
   }
   return undefined;
 }
-
-const DirectorConfigSchema = type({
-  contextWindow: "number.integer > 0",
-  compactAt: "0 < number < 1",
-  "checkBeforeDone?": "string > 0 | null",
-  "fileBeforeDone?": "boolean",
-  "done?": type.or(DoneConfig, "null"),
-  "replyOnFailure?": "boolean",
-  "presents?": "string | null",
-  "asks?": "string[]",
-  timeouts: {
-    "+": "reject",
-    "totalTimeoutMs?": "number.integer > 0",
-    "inactivityTimeoutMs?": "number.integer > 0",
-  },
-});
 
 function compactionSignal(state: ReactorState, limit: number) {
   // The provider last saw the prompt when it wrote the last assistant turn.
