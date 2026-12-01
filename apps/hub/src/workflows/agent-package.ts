@@ -25,8 +25,7 @@ import { toolFailure } from "./project-scope.ts";
 import {
   BrowserTools,
   createSidecarCodingTools,
-  FINISH_CHECK,
-} from "../builds/sidecar-tools.ts";
+} from "../builds/coding-tool-dispatch.ts";
 import {
   trimHistory,
   usageCompactionPolicy,
@@ -37,6 +36,7 @@ import {
 } from "@corbits-builder/agent-director";
 import { FINISH_CHECK_HOLDS } from "../config/checks.ts";
 import { MODEL_FAILURE_REPLIES } from "../config/models.ts";
+import { FINISH_CHECK } from "../builds/workspace-paths.ts";
 import { createSkillTools } from "../skills/tools.ts";
 import { createBlockedTools } from "./blocked.ts";
 import { createInputFileTools } from "./input-file-tools.ts";

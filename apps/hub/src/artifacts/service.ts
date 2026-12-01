@@ -1011,7 +1011,7 @@ export function createArtifactService(
   }
 
   // A workflow writes the app only as the coder's run: its tools hold no app write, and its
-  // sidecar files the app only when check-app passes (sidecar-tools.ts fileCheckedApp). A person's
+  // sidecar files the app only when check-app passes (workspace-paths.ts fileCheckedApp). A person's
   // write is an import.
   async function appWriteMetadata(
     writer: { kind: string; refId: string } | undefined,

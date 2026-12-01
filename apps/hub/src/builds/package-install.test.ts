@@ -10,7 +10,7 @@ import {
 } from "@corbits-builder/schemas/package-install";
 import { preapprovedPackages } from "../artifacts/approvals.ts";
 import { createPackageGate } from "./package-install.ts";
-import { createSidecarCodingTools } from "./sidecar-tools.ts";
+import { createSidecarCodingTools } from "./coding-tool-dispatch.ts";
 
 const plan = (packages: string[]) =>
   [
