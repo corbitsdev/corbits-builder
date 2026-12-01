@@ -1356,7 +1356,7 @@ test("finish-check failures persist across intervening edits, warn at 5, end as 
   });
   // Passing finish check resets streak to 0.
   expect(finishCheckFailureStreak([...fiveFails, ...mkCycle(6, true)])).toEqual(
-    { count: 0, latest: "" },
+    { count: 0, latest: undefined },
   );
   // A new task resets streak to 0.
   expect(
@@ -1364,7 +1364,7 @@ test("finish-check failures persist across intervening edits, warn at 5, end as 
       ...fiveFails,
       turn("user", [{ type: "text", text: "Next task." }]),
     ]),
-  ).toEqual({ count: 0, latest: "" });
+  ).toEqual({ count: 0, latest: undefined });
 
   // Director brake integration: warn once at 5, no duplicate warn on intervening edit, block at 8.
   const subject = compactingDirector("coder").factory(

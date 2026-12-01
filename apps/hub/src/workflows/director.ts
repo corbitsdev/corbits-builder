@@ -482,26 +482,31 @@ const CHECK_END_AFTER = 8;
 // Counts consecutive failed finish checks in the active task, ignoring intervening edits/reads.
 export function finishCheckFailureStreak(turns: readonly ConversationTurn[]) {
   let count = 0;
-  let latest = "";
+  let latest: string | undefined;
   for (const call of taskCalls(turns)) {
     if (!call.check) continue;
     if (!call.isError && call.check.checkPassed) break;
-    if (count === 0) latest = call.content;
+    if (count === 0 && call.content.length > 0) latest = call.content;
     count += 1;
   }
   return { count, latest };
 }
 
-const checkFailureNote = (
+function checkFailureNote(
   checkName: string,
   count: number,
-  latest: string,
+  latest: string | undefined,
   blocks: boolean,
-) => {
+) {
   const remaining = Math.max(0, CHECK_END_AFTER - count);
-  const summary = latest ? ` Latest: ${JSON.stringify(quoted(latest))}.` : "";
-  return `${REPEATED_FAILURE}${checkName} failed ${count} times in a row.${summary} Diagnose the root cause before editing again${blocks ? ` (${remaining} attempts left, or call ${REPORT_BLOCKED})` : ""}.`;
-};
+  let note = `${REPEATED_FAILURE}${checkName} failed ${count} times in a row.`;
+  if (latest !== undefined)
+    note += ` Latest: ${JSON.stringify(quoted(latest))}.`;
+  note += " Diagnose the root cause before editing again";
+  if (blocks)
+    note += ` (${remaining} attempts left, or call ${REPORT_BLOCKED})`;
+  return `${note}.`;
+}
 
 const quoted = (text: string) =>
   text.length > FAILURE_QUOTE_CHARS
@@ -551,10 +556,12 @@ function withBlockedExit(
       if (checkStreak.count < CHECK_WARN_AFTER) {
         checkWarned = false;
       } else if (blocks && checkStreak.count >= CHECK_END_AFTER) {
+        let reason = `${checkBeforeDone} failed ${checkStreak.count} times in a row.`;
+        if (checkStreak.latest !== undefined) {
+          reason = quoted(checkStreak.latest);
+        }
         return endBlocked(caps, {
-          reason: checkStreak.latest
-            ? quoted(checkStreak.latest)
-            : `${checkBeforeDone} failed ${checkStreak.count} times in a row.`,
+          reason,
           tried: `Ended by Builder after ${checkStreak.count} consecutive ${checkBeforeDone} failures in one task.`,
         });
       } else if (!checkWarned) {
