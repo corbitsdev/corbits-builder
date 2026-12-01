@@ -503,6 +503,20 @@ export type ProductApiClient = Readonly<{
     version?: number,
     signal?: AbortSignal,
   ): Promise<{ filename: string; archive: Blob }>;
+  /** The project's run logs, agent spans and audit events as a zip, with secrets removed. */
+  exportProjectTrace(
+    tenantId: string,
+    projectId: string,
+    signal?: AbortSignal,
+  ): Promise<{ filename: string; archive: Blob }>;
+  /**
+   * The same for every project of the workspace the person reads, in one zip; only for a person
+   * who may manage the workspace's settings.
+   */
+  exportDiagnostics(
+    tenantId: string,
+    signal?: AbortSignal,
+  ): Promise<{ filename: string; archive: Blob }>;
   /** Sets look tokens in the design's styles.css; never an approval. */
   saveDesignTweaks(
     tenantId: string,

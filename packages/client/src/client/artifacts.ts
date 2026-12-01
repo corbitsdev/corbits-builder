@@ -2,6 +2,7 @@ import type { MaterialReceipt } from "@corbits-builder/schemas/artifact";
 import {
   ProductApiError,
   projectPath,
+  tenantPath,
   type ClientDeps,
   type ProductApiClient,
 } from "./shared";
@@ -25,6 +26,8 @@ export function buildArtifactsMethods(
   | "appVersions"
   | "downloadApp"
   | "exportProjectArchive"
+  | "exportProjectTrace"
+  | "exportDiagnostics"
   | "saveDesignTweaks"
   | "projectPlan"
   | "runPluginAction"
@@ -157,6 +160,20 @@ export function buildArtifactsMethods(
       return download(
         `${projectPath(tenantId, projectId)}/export/archive${query}`,
         "project.zip",
+        signal,
+      );
+    },
+    exportProjectTrace(tenantId, projectId, signal) {
+      return download(
+        `${projectPath(tenantId, projectId)}/trace/archive`,
+        "trace.zip",
+        signal,
+      );
+    },
+    exportDiagnostics(tenantId, signal) {
+      return download(
+        `${tenantPath(tenantId)}/diagnostics/archive`,
+        "diagnostics.zip",
         signal,
       );
     },

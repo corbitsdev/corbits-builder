@@ -24,6 +24,7 @@
     "./preferences": "./src/preferences.ts",
     "./models": "./src/models.ts",
     "./audit": "./src/audit.ts",
+    "./diagnostics": "./src/diagnostics.ts",
     "./questions": "./src/questions.ts",
     "./approaches": "./src/approaches.ts",
     "./approval-round": "./src/approval-round.ts",

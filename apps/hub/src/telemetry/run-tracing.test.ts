@@ -28,7 +28,6 @@ function tracing(describeRun: (runId: string) => Promise<RunContext>) {
     },
     runExport: {
       send: () => {},
-      shutdown: async () => {},
     },
     describeRun,
   });

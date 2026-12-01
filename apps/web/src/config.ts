@@ -396,6 +396,8 @@ export const wording = {
     // Refusals a person reads in plain words instead of by status and code.
     refusals: {
       app_repository_unreadable: `${productName} cannot read this project's saved code right now.`,
+      diagnostics_management_required:
+        "Only someone who manages this workspace's settings can export its data.",
     } as Record<string, string | undefined>,
     unreadable: "Something went wrong. Reload the page.",
   },
@@ -411,6 +413,7 @@ export const wording = {
     },
     action: "Export",
   },
+  exportTrace: { action: "Export trace", saved: "Trace exported." },
   importProject: {
     action: "Import project",
     source: `A project ${productName} or the original Solution Builder exported`,
@@ -1504,6 +1507,14 @@ export const wording = {
       theme: "Theme",
       themeHint: `How ${productName} looks in this browser.`,
       themes: { light: "Light", system: "System", dark: "Dark" },
+    },
+    diagnostics: {
+      section: "Diagnostics",
+      lead: "For troubleshooting",
+      exportLabel: "Logs and traces",
+      exportHint:
+        "A zip of run logs, agent traces and audit events for every project you can open in this workspace, with secrets removed.",
+      exportData: "Export data",
     },
     account: {
       section: "Account",

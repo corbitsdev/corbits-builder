@@ -12,12 +12,15 @@ import { useEffect, useState } from "react";
 import {
   archiveProject,
   exportProject as exportProjectArchive,
+  exportProjectTrace,
   exportSections,
   renameProject,
   restoreProject,
   shipProject,
 } from "../api/projects.ts";
 import type { NoticeAction } from "../notice.ts";
+import { usePreference } from "../queries/preferences.ts";
+import { saveFile } from "../save-file.ts";
 import type {
   ExportDialogViewProps,
   RenameDialogViewProps,
@@ -72,12 +75,7 @@ async function exportProject(
     project.id,
     sections,
   );
-  const href = URL.createObjectURL(archive);
-  const link = document.createElement("a");
-  link.href = href;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(href);
+  saveFile(filename, archive);
   return note;
 }
 
@@ -126,12 +124,28 @@ export function useProjectMenu({
     }
   };
 
+  // Nothing in the project changes, so the host is told it was saved, not asked to read again.
+  const exportTrace = async () => {
+    try {
+      const { filename, archive } = await exportProjectTrace(project.id);
+      saveFile(filename, archive);
+      onNotice?.(wording.exportTrace.saved, true);
+    } catch (cause) {
+      onError(cause);
+    }
+  };
+  // The trace export is offered only to a person who turned it on in Settings.
+  let onExportTrace: (() => void) | null = null;
+  if (usePreference("export_trace") === "yes")
+    onExportTrace = () => void exportTrace();
+
   return {
     view: {
       archived: Boolean(project.archivedAt),
       shipped: Boolean(project.shippedAt),
       onRename: () => setRenaming(true),
       onExport: () => setExporting(true),
+      onExportTrace,
       onToggleShipped: () =>
         void act(() => shipProject(project.id, !project.shippedAt)),
       onToggleArchived: () =>

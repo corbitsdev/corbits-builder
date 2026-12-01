@@ -21,7 +21,7 @@ export function createRunTracing(options: {
     ): () => void;
   };
   runSpans: ReturnType<typeof createRunSpans>;
-  runExport: NonNullable<ReturnType<typeof createRunExport>>;
+  runExport: Pick<NonNullable<ReturnType<typeof createRunExport>>, "send">;
   describeRun: (runId: string) => Promise<RunContext>;
 }) {
   const { runSpans, runExport, describeRun } = options;

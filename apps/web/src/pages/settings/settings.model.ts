@@ -6,7 +6,10 @@ import { wording, type SettingsTab } from "../../config.ts";
 import { useTheme } from "@corbits/react-ui";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { exportDiagnostics } from "../../api/projects.ts";
 import { preferencesQuery } from "../../queries/preferences.ts";
+import { saveFile } from "../../save-file.ts";
 import type { HubUser } from "../../api/auth.ts";
 import type { SettingsSlots, SettingsViewProps } from "./settings.view.tsx";
 
@@ -142,6 +145,20 @@ export function useSettings({
       setSigningOut(false);
     }
   };
+  const [exporting, setExporting] = useState(false);
+  const exportData = async () => {
+    setExporting(true);
+    try {
+      const { filename, archive } = await exportDiagnostics();
+      saveFile(filename, archive);
+    } catch (cause) {
+      let reason = String(cause);
+      if (cause instanceof Error) reason = cause.message;
+      toast.error(reason);
+    } finally {
+      setExporting(false);
+    }
+  };
   return {
     view: {
       tab: activeTab,
@@ -151,6 +168,7 @@ export function useSettings({
         theme: mode,
         onThemeChange: setMode,
       },
+      diagnostics: { exporting, onExport: () => void exportData() },
       ...(back !== undefined ? { back } : {}),
       account: user && {
         name: user.name,

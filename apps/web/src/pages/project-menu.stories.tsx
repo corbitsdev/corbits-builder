@@ -51,6 +51,7 @@ const meta = {
     shipped: false,
     onRename: fn(),
     onExport: fn(),
+    onExportTrace: null,
     onToggleShipped: fn(),
     onToggleArchived: fn(),
     renameDialog: null,
@@ -63,6 +64,9 @@ type Story = StoryObj<typeof meta>;
 
 /** Press the button to open the menu. */
 export const Active: Story = {};
+
+/** The person turned the trace export on in Settings, so the menu offers it under Export. */
+export const WithTraceExport: Story = { args: { onExportTrace: fn() } };
 
 export const Shipped: Story = { args: { shipped: true } };
 

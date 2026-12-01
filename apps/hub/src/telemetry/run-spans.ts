@@ -65,6 +65,24 @@ export type FinishedSpan = {
 };
 
 const MAX_SPANS = 1000;
+const MAX_RECENT_SPANS = 5000;
+
+/** The finished spans the hub has seen since it started, the newest kept, for a diagnostics export. */
+export function createRecentSpans() {
+  const recent: FinishedSpan[] = [];
+  return {
+    send(spans: FinishedSpan[]): void {
+      recent.push(...spans);
+      if (recent.length > MAX_RECENT_SPANS)
+        recent.splice(0, recent.length - MAX_RECENT_SPANS);
+    },
+    ofProject(projectId: string): FinishedSpan[] {
+      return recent.filter(
+        (span) => span.attributes["corbits.project.id"] === projectId,
+      );
+    },
+  };
+}
 
 function finish(span: FinishedSpan, at: number, error: string): FinishedSpan {
   span.endTime = at;

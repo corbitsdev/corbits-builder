@@ -54,6 +54,7 @@ const meta = {
       theme: "system",
       onThemeChange: fn(),
     },
+    diagnostics: { exporting: false, onExport: fn() },
     account,
     back: { to: "Bakery orders", onBack: fn() },
   },
@@ -87,7 +88,15 @@ export const SigningOut: Story = {
   args: { tab: "preferences", account: { ...account, signingOut: true } },
 };
 
-/** Nobody is signed in, so the Preferences tab ends at Appearance. */
+/** The workspace's diagnostics zip is on its way from the hub. */
+export const ExportingData: Story = {
+  args: {
+    tab: "preferences",
+    diagnostics: { exporting: true, onExport: fn() },
+  },
+};
+
+/** Nobody is signed in, so the Preferences tab ends at Diagnostics. */
 export const PreferencesSignedOut: Story = {
   args: { tab: "preferences", account: null },
 };

@@ -134,6 +134,19 @@ export const PREFERENCES: readonly PreferenceEntry[] = [
     // Read by the interface only.
   },
   {
+    id: "export_trace",
+    label: "Export trace",
+    hint: "A project menu option that saves what its agents did, with secrets removed.",
+    group: "conversation",
+    topic: "Export trace",
+    options: [
+      { id: "no", label: "Hidden", guidance: "" },
+      { id: "yes", label: "Shown", guidance: "" },
+    ],
+    default: "no",
+    // Read by the interface only.
+  },
+  {
     id: "agent_decides_approvals",
     label: "Documents",
     hint: "Whether each document waits for your approval before the next.",

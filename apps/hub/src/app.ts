@@ -100,6 +100,9 @@ import {
 } from "./middleware/correlation.ts";
 import { createAvailabilityRoutes } from "./availability.ts";
 import { createGitTokenBoundary } from "./git-token-boundary.ts";
+import { createDiagnosticsRoutes } from "./diagnostics/routes.ts";
+import { createDiagnosticsService } from "./diagnostics/service.ts";
+import { createPgDiagnosticsStore } from "./diagnostics/store.ts";
 import { createSidecarWebSocket } from "./sidecar-websocket.ts";
 import { createAgentTokenBridge } from "./auth/agent-token-bridge.ts";
 import { prepareMailTriggeredSpecialistGrants } from "./auth/specialist-project-grant.ts";
@@ -110,7 +113,7 @@ import {
 import { createWorkflowServices } from "./provisioning/workflow-services.ts";
 import { createWorkflowRunStreamRoutes } from "./run-stream.ts";
 import { createRunExport } from "./telemetry/run-export.ts";
-import { createRunSpans } from "./telemetry/run-spans.ts";
+import { createRecentSpans, createRunSpans } from "./telemetry/run-spans.ts";
 import { createRunTracing } from "./telemetry/run-tracing.ts";
 import { createAgentActivity } from "./artifacts/activity.ts";
 import { createArtifactService } from "./artifacts/service.ts";
@@ -378,17 +381,21 @@ export async function createHubRuntime(
     const sidecarWebSocket = createSidecarWebSocket(sidecarRouter);
     const agentActivity = createAgentActivity(sidecarRouter.events);
     const runExport = createRunExport(env);
-    const runTracing = runExport
-      ? createRunTracing({
-          events: sidecarRouter.events,
-          runSpans: createRunSpans({
-            captureContent:
-              env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT,
-          }),
-          runExport,
-          describeRun: (runId) => runTelemetry(handle.db, runId),
-        })
-      : undefined;
+    const recentSpans = createRecentSpans();
+    // Spans are always kept for a diagnostics export, and also sent on when an exporter is set.
+    const runTracing = createRunTracing({
+      events: sidecarRouter.events,
+      runSpans: createRunSpans({
+        captureContent: env.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT,
+      }),
+      runExport: {
+        send(spans) {
+          recentSpans.send(spans);
+          runExport?.send(spans);
+        },
+      },
+      describeRun: (runId) => runTelemetry(handle.db, runId),
+    });
     const getSession: GetSession = async (headers) => {
       const hub = hubRequestSession(headers);
       if (hub) return hub;
@@ -588,6 +595,19 @@ export async function createHubRuntime(
       credentialCipher,
       { allowPrivateAddresses: env.SIDECAR_SSH_ALLOW_PRIVATE_ADDRESSES },
       pushRevoke,
+    );
+    app.route(
+      "/api/tenants/:tenantId",
+      createDiagnosticsRoutes(
+        handle.db,
+        createDiagnosticsService(
+          createPgDiagnosticsStore(
+            handle.db,
+            createWorkflowRunReader(agentRepoStore.repoStore),
+            recentSpans,
+          ),
+        ),
+      ),
     );
     app.route(
       "/api/tenants/:tenantId/projects",
@@ -794,7 +814,7 @@ export async function createHubRuntime(
         liveApps.runner.close();
         liveApps.proxy.close();
         agentActivity.dispose();
-        await runTracing?.dispose();
+        await runTracing.dispose();
         await runExport?.shutdown();
         sidecarWebSocket.close();
         await workflows.drain();

@@ -34,6 +34,8 @@ export type ProjectMenuViewProps = {
   shipped: boolean;
   onRename: () => void;
   onExport: () => void;
+  /** Saves the project's trace; null while the person has not turned the option on in Settings. */
+  onExportTrace: (() => void) | null;
   onToggleShipped: () => void;
   onToggleArchived: () => void;
   /** The rename dialog while it is open, else null. */
@@ -51,6 +53,7 @@ export function ProjectMenuView({
   shipped,
   onRename,
   onExport,
+  onExportTrace,
   onToggleShipped,
   onToggleArchived,
   renameDialog,
@@ -72,6 +75,11 @@ export function ProjectMenuView({
           <MenuItem onSelect={onRename}>Rename</MenuItem>
           <MenuSeparator />
           <MenuItem onSelect={onExport}>Export</MenuItem>
+          {onExportTrace !== null && (
+            <MenuItem onSelect={onExportTrace}>
+              {wording.exportTrace.action}
+            </MenuItem>
+          )}
           {archived ? null : (
             <MenuItem onSelect={onToggleShipped}>
               {shipped ? wording.action.reopen : wording.action.markShipped}

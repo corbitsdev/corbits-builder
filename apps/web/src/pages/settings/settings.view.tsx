@@ -67,6 +67,12 @@ type AppearanceProps = {
   onThemeChange: (theme: ThemeMode) => void;
 };
 
+type DiagnosticsProps = {
+  /** The export is on its way from the hub. */
+  exporting: boolean;
+  onExport: () => void;
+};
+
 type AccountProps = {
   name: string;
   email: string;
@@ -86,6 +92,8 @@ export type SettingsViewProps = SettingsSlots & {
     | { state: "ready" };
   /** The theme kept in this browser. */
   appearance: AppearanceProps;
+  /** The workspace's diagnostics, saved as a zip. */
+  diagnostics: DiagnosticsProps;
   /** Who is signed in; null when nobody is, and the Account section is left out. */
   account: AccountProps | null;
   /** Where Settings was opened; the arrow and Escape return there. */
@@ -102,6 +110,7 @@ export function SettingsView({
   workingPreferences,
   preferencesLoad,
   appearance,
+  diagnostics,
   account,
   back,
 }: SettingsViewProps) {
@@ -145,6 +154,7 @@ export function SettingsView({
               workingPreferences
             )}
             <Appearance {...appearance} />
+            <Diagnostics {...diagnostics} />
             {account ? <Account {...account} /> : null}
           </>
         )}
@@ -237,6 +247,19 @@ function Appearance({ theme, onThemeChange }: AppearanceProps) {
           choice={theme}
           onChoose={(mode) => onThemeChange(mode as ThemeMode)}
         />
+      </SettingsRow>
+    </SettingsGroup>
+  );
+}
+
+function Diagnostics({ exporting, onExport }: DiagnosticsProps) {
+  const copy = wording.settings.diagnostics;
+  return (
+    <SettingsGroup title={copy.section} lead={copy.lead}>
+      <SettingsRow label={copy.exportLabel} hint={copy.exportHint}>
+        <Button variant="outline" loading={exporting} onClick={onExport}>
+          {copy.exportData}
+        </Button>
       </SettingsRow>
     </SettingsGroup>
   );
