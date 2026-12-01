@@ -48,6 +48,7 @@ export type AppBuildRefusal = typeof AppBuildRefusal.infer;
 
 // A warmed designer or coder workspace holds the filed documents it works from here.
 export const INPUTS_DIRECTORY = ".inputs";
+export const SCRATCH_DIRECTORY = ".scratch";
 
 // Installs and builds are rebuilt by setup and check-app, .builder and the inputs come from filed
 // documents, and .scratch holds the coder's throwaway files, such as the screenshots it takes.
@@ -56,9 +57,38 @@ export const EXCLUDED_DIRECTORIES: ReadonlySet<string> = new Set([
   "dist",
   ".git",
   ".builder",
-  ".scratch",
+  SCRATCH_DIRECTORY,
   INPUTS_DIRECTORY,
 ]);
+
+const NON_APP_DOCS: ReadonlySet<string> = new Set([
+  "ACCEPTANCE.md",
+  "README.md",
+]);
+
+/**
+ * Whether a workspace path points only to a non-app doc (ACCEPTANCE.md, README.md) or throwaway
+ * .scratch/ file, resolving "." and ".." without node:path so browser and hub share one check.
+ * Excludes .builder/, dist/, etc. so designer edits and build outputs still invalidate checks.
+ */
+export function isNonAppPath(rawPath?: string): boolean {
+  if (!rawPath) return false;
+  const resolved: string[] = [];
+  for (const part of rawPath.replaceAll("\\", "/").split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (resolved.length === 0) return false;
+      resolved.pop();
+    } else {
+      resolved.push(part);
+    }
+  }
+  if (resolved.length === 0) return false;
+  return (
+    resolved.slice(0, -1).includes(SCRATCH_DIRECTORY) ||
+    NON_APP_DOCS.has(resolved.at(-1) ?? "")
+  );
+}
 
 // Secrets (environment files, keys, registry credentials) and local databases never leave the
 // workspace; an example environment file holds no secret and documents the app's settings.

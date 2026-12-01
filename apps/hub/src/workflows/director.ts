@@ -1,4 +1,5 @@
 import { FINISH_CHECK_HOLDS } from "../config/checks.ts";
+import { isNonAppPath } from "@corbits-builder/schemas/app-files";
 import { deflateSync } from "node:zlib";
 import { type } from "arktype";
 import { defaultDirectorFactory, defineDirector } from "@intx/agent/authoring";
@@ -270,6 +271,7 @@ function taskCalls(turns: readonly ConversationTurn[]) {
   const calls: {
     name: string;
     command: unknown;
+    path: string | undefined;
     check: CheckDetail | undefined;
     detail: unknown;
     isError: boolean;
@@ -285,9 +287,11 @@ function taskCalls(turns: readonly ConversationTurn[]) {
         });
       if (block.type === "tool_call") {
         const result = results.get(block.id);
+        const path = block.arguments["path"];
         calls.push({
           name: block.name,
-          command: (block.arguments as Record<string, unknown>)["command"],
+          command: block.arguments["command"],
+          path: typeof path === "string" ? path : undefined,
           check: readCheckDetail(result?.detail),
           detail: result?.detail,
           isError: result?.isError ?? true,
@@ -323,7 +327,9 @@ const ranShell = (call: TaskCall, pattern: RegExp) =>
   pattern.test(call.command);
 
 const changesFiles = (call: TaskCall) =>
-  WRITE_TOOLS.has(call.name) || ranShell(call, SHELL_WRITE);
+  WRITE_TOOLS.has(call.name)
+    ? !isNonAppPath(call.path)
+    : ranShell(call, SHELL_WRITE);
 
 // Run 36's coder passed check-app, kept editing, broke the app and would have replied done; a reply
 // counts as done only when no file changed after the last passing check. The coder's tools mark only

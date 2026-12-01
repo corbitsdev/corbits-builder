@@ -37,9 +37,42 @@ if (own.length === 0) {
 }
 const commands = [...own, ...(await lines(BUILDER_FILE))];
 
+// Match only lines where a build command runs directly (or in an && chain) so shell fallbacks
+// (||, ;, |, &) or echoed text cannot skip check-app's build when no real build succeeded.
+const BUILD_RUNNERS = new Set(["bun", "npm", "pnpm", "yarn"]);
+const isBuildCommand = (segment: string) => {
+  const tokens = segment.trim().split(/\s+/);
+  let index = 0;
+  while (index < tokens.length && tokens[index]!.includes("=")) index += 1;
+  const [runner, first, second] = tokens.slice(index);
+  return (
+    runner !== undefined &&
+    BUILD_RUNNERS.has(runner) &&
+    (first === "build" || (first === "run" && second === "build"))
+  );
+};
+const DIR_CHANGE = new Set(["cd", "pushd"]);
+const runsBuild = (line: string) => {
+  if (
+    line.startsWith("#") ||
+    line.includes("||") ||
+    line.includes(";") ||
+    line.includes("|")
+  )
+    return false;
+  const segments = line.split("&&");
+  return (
+    segments.every((segment) => {
+      const first = segment.trim().split(/\s+/)[0] ?? "";
+      return !segment.includes("&") && !DIR_CHANGE.has(first);
+    }) && segments.some(isBuildCommand)
+  );
+};
+const ranBuild = own.some(runsBuild);
 for (const [step, command] of commands.entries()) {
   const failed = await failedCommand(["/bin/sh", "-c", command], {
     CHECK_STACK_DEADLINE: String(DEADLINE),
+    ...(ranBuild && step >= own.length ? { CHECK_APP_SKIP_BUILD: "1" } : {}),
   });
   if (failed === undefined) continue;
   console.log(`check failed: ${command} exited non-zero`);

@@ -830,6 +830,48 @@ test("a coder's held reply says whether its finish check never ran, failed, or p
   ];
   expect(await heldFor(cleaned)).toContain("Make check-stack your last call");
   expect(await heldFor([...write, ...check(true)])).toBeUndefined();
+
+  // Editing docs or scratch files after a passing finish check does not invalidate it.
+  for (const path of [
+    "ACCEPTANCE.md",
+    "README.md",
+    "docs/README.md",
+    ".scratch/notes.md",
+    "sub/.scratch/todo.txt",
+  ]) {
+    expect(
+      await heldFor([
+        ...check(true),
+        call("doc", "write_file", { path, content: "" }),
+        result("doc"),
+      ]),
+    ).toBeUndefined();
+    expect(
+      await heldFor([
+        ...check(true),
+        call("doc-edit", "edit_file", { path, old: "a", new: "b" }),
+        result("doc-edit"),
+      ]),
+    ).toBeUndefined();
+  }
+
+  // Traversal paths, designer files under .builder/, and dist/ edits still invalidate the check.
+  for (const path of [
+    ".scratch/../src/app.ts",
+    "sub/.scratch/../../src/app.ts",
+    ".scratch\\..\\src\\app.ts",
+    "../README.md",
+    ".builder/designs/index.html",
+    "dist/index.html",
+  ]) {
+    expect(
+      await heldFor([
+        ...check(true),
+        call("escape", "write_file", { path, content: "" }),
+        result("escape"),
+      ]),
+    ).toContain("Files changed after check-stack last passed");
+  }
 });
 
 test("check_design validates DESIGN.md and .dark in styles.css and auto-files the design option on pass", async () => {

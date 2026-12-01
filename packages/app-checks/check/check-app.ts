@@ -9,7 +9,11 @@ import { stat } from "node:fs/promises";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { failedScript, uncoveredRequirements } from "./steps.ts";
+import {
+  failedScript,
+  PAGE_FACTS_SCRIPT,
+  uncoveredRequirements,
+} from "./steps.ts";
 
 if (process.argv[2] === "--help" || process.argv[2] === "-h") {
   console.log(
@@ -505,8 +509,10 @@ if (staticRoot) {
   origin = `http://127.0.0.1:${files.port}`;
   stop = () => files.stop(true);
 } else {
-  const failed = await failedScript("build");
-  if (failed !== undefined) fail("build", failed);
+  if (process.env["CHECK_APP_SKIP_BUILD"] !== "1") {
+    const failed = await failedScript("build");
+    if (failed !== undefined) fail("build", failed);
+  }
   const port = await freePort();
   origin = `http://127.0.0.1:${port}`;
   progress("checking the app: starting it");
@@ -710,14 +716,7 @@ while (queue.length && visited.length < MAX_PAGES && Date.now() < DEADLINE) {
       text: number;
       overflow: boolean;
       links: string[];
-    }>(`({
-      text: document.body.innerText.trim().length,
-      overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
-      links: [...document.querySelectorAll("a[href]")]
-        .map((a) => new URL(a.href, location.href))
-        .filter((url) => url.origin === location.origin)
-        .map((url) => url.pathname + url.hash),
-    })`);
+    }>(PAGE_FACTS_SCRIPT);
     if (facts.text === 0) report("blank", "the page shows no text");
     if (facts.overflow) report("scroll", "content is wider than the screen");
     for (const found of await view.evaluate<LayoutProblem[]>(LAYOUT_SCRIPT))
