@@ -272,6 +272,7 @@ function taskCalls(turns: readonly ConversationTurn[]) {
     { detail: unknown; isError: boolean; content: string }
   >();
   const calls: {
+    id: string;
     name: string;
     command: unknown;
     path: string | undefined;
@@ -294,6 +295,7 @@ function taskCalls(turns: readonly ConversationTurn[]) {
         const result = results.get(block.id);
         const path = block.arguments["path"];
         calls.push({
+          id: block.id,
           name: block.name,
           command: block.arguments["command"],
           path: typeof path === "string" ? path : undefined,
@@ -483,13 +485,15 @@ const CHECK_END_AFTER = 8;
 export function finishCheckFailureStreak(turns: readonly ConversationTurn[]) {
   let count = 0;
   let latest: string | undefined;
+  let firstCallId: string | undefined;
   for (const call of taskCalls(turns)) {
     if (!call.check) continue;
     if (!call.isError && call.check.checkPassed) break;
     if (count === 0 && call.content) latest = call.content;
+    firstCallId = call.id;
     count += 1;
   }
-  return { count, latest };
+  return { count, latest, firstCallId };
 }
 
 function checkFailureNote(
@@ -536,7 +540,7 @@ function withBlockedExit(
   let endings = 0;
   // Whether the current streak of identical failures or finish-check failures has had its note.
   let noted = false;
-  let checkWarned = false;
+  let warnedCheckStreak: string | undefined;
   // Records Builder's own block first when given one.
   const endBlocked = (caps: Caps, block: RunBlock | Record<string, never>) => {
     endings += 1;
@@ -554,7 +558,7 @@ function withBlockedExit(
     if (checkBeforeDone) {
       const checkStreak = finishCheckFailureStreak(turns);
       if (checkStreak.count < CHECK_WARN_AFTER) {
-        checkWarned = false;
+        warnedCheckStreak = undefined;
       } else if (blocks && checkStreak.count >= CHECK_END_AFTER) {
         let reason = `${checkBeforeDone} failed ${checkStreak.count} times in a row.`;
         if (checkStreak.latest !== undefined) {
@@ -564,8 +568,8 @@ function withBlockedExit(
           reason,
           tried: `Ended by Builder after ${checkStreak.count} consecutive ${checkBeforeDone} failures in one task.`,
         });
-      } else if (!checkWarned) {
-        checkWarned = true;
+      } else if (warnedCheckStreak !== checkStreak.firstCallId) {
+        warnedCheckStreak = checkStreak.firstCallId;
         return [
           caps.checkpoint("repeated-check-failures"),
           caps.compact(

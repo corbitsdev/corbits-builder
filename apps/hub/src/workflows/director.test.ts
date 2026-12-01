@@ -1335,6 +1335,15 @@ test("finish-check failures persist across intervening edits, warn at 5, end as 
   expect(inferred(afterEdit)).toBe(true);
   expect(noteOf(afterEdit)).toBeUndefined();
 
+  // A new streak after a pass warns again even without an intermediate count < 5 observation.
+  const secondStreak = await afterResults(subject, [
+    ...cycles(5),
+    checkPass,
+    ...cycles(5),
+  ]);
+  expect(noteOf(secondStreak)).toBeDefined();
+  expect(endCallOf(secondStreak)).toBeUndefined();
+
   const at8 = await afterResults(subject, cycles(8));
   expect(endCallOf(at8)?.arguments).toMatchObject({
     reason: "check failed #8",
@@ -1360,5 +1369,6 @@ test("finish-check failures persist across intervening edits, warn at 5, end as 
   expect(finishCheckFailureStreak([assignment, newTask])).toEqual({
     count: 0,
     latest: undefined,
+    firstCallId: undefined,
   });
 });
