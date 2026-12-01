@@ -44,6 +44,8 @@ export function ProjectSidebarView({
   files,
   sections,
 }: ProjectSidebarViewProps) {
+  const hasFiles = files !== undefined && files.files.length > 0;
+  const hasSections = sections !== undefined && sections.sections.length > 0;
   return (
     <SidebarShell
       label={wording.projectShell.sidebar}
@@ -66,14 +68,16 @@ export function ProjectSidebarView({
         )
       }
       more={
-        <>
-          {files === undefined || files.files.length === 0 ? null : (
-            <SidebarSurface>
-              <FilesList {...files} />
-            </SidebarSurface>
-          )}
-          {sections === undefined ? null : <SidebarSections {...sections} />}
-        </>
+        hasFiles || hasSections ? (
+          <>
+            {hasFiles ? (
+              <SidebarSurface>
+                <FilesList {...files} />
+              </SidebarSurface>
+            ) : null}
+            {hasSections ? <SidebarSections {...sections} /> : null}
+          </>
+        ) : null
       }
     />
   );

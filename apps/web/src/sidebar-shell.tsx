@@ -2,7 +2,8 @@
  * The sidebar, which knows nothing of what it holds: a stack of small cards, the title on top, then
  * the cards the page passes, with the control that expands and collapses it at the foot. Collapsed,
  * it holds the title and the cards that always show; expanded, the rest come in under them. Where
- * the window is narrow it is a drawer over the page, put away on Escape or a press beside it.
+ * the window is narrow it is a drawer over the page, put away on Escape or a press beside it. The
+ * control, and its shortcut, are there only while expanding would bring something in.
  */
 import {
   useEffect,
@@ -66,12 +67,19 @@ export function SidebarShell({
   header: ReactNode;
   /** The cards under the title, expanded or collapsed; a collapsed drawer leaves them out. */
   surfaces?: ReactNode;
-  /** The cards under those, shown only while expanded. */
+  /** The cards under those, shown only while expanded; null when there are none. */
   more?: ReactNode;
   /** Expands or collapses the sidebar, and puts the open drawer away. */
   onToggle: () => void;
 }) {
-  const moreId = `sidebar-more-${useId()}`;
+  const id = useId();
+  const keptId = `sidebar-kept-${id}`;
+  const moreId = `sidebar-more-${id}`;
+  // A collapsed drawer leaves out the cards that always show too, so there the toggle brings them in.
+  const controls = [
+    ...(drawer && surfaces !== null ? [keptId] : []),
+    ...(more === null ? [] : [moreId]),
+  ];
   // An open drawer lies over the page, so Escape or a press on the page puts it away, as a dialog's
   // would. Escape is heard before the page's own, which would otherwise close the view beneath.
   const rootRef = useRef<HTMLElement>(null);
@@ -112,12 +120,22 @@ export function SidebarShell({
       <div className={styles.stack}>
         <SidebarSurface>{header}</SidebarSurface>
         {surfaces === null ? null : (
-          <div className={styles.kept}>{surfaces}</div>
+          <div id={keptId} className={styles.kept}>
+            {surfaces}
+          </div>
         )}
-        <div id={moreId} className={styles.more}>
-          {more}
-        </div>
-        <SidebarToggle open={open} controls={moreId} onToggle={onToggle} />
+        {more === null ? null : (
+          <div id={moreId} className={styles.more}>
+            {more}
+          </div>
+        )}
+        {controls.length === 0 ? null : (
+          <SidebarToggle
+            open={open}
+            controls={controls.join(" ")}
+            onToggle={onToggle}
+          />
+        )}
       </div>
     </aside>
   );

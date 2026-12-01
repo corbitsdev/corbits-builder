@@ -1,6 +1,7 @@
 /**
  * What a project's options menu does, matching the project operations the
- * hub offers: rename, export, the shipped mark, archive, and delete.
+ * hub offers: rename, export, the shipped mark, and archive. The hub has no
+ * delete, so neither does the menu.
  */
 import { wording } from "../config.ts";
 import {
@@ -42,7 +43,7 @@ export type ProjectMenuHost = {
     complete?: boolean,
     action?: NoticeAction,
   ) => void;
-  /** The project was archived or deleted; a host showing it should leave. */
+  /** The project was archived; a host showing it should leave. */
   onGone?: () => void;
 };
 
@@ -136,11 +137,6 @@ export function useProjectMenu({
       onToggleArchived: () =>
         void act(async () => {
           if (project.archivedAt) return restoreProject(project.id);
-          await archiveProject(project.id);
-          onGone?.();
-        }),
-      onDelete: () =>
-        void act(async () => {
           await archiveProject(project.id);
           onGone?.();
         }),

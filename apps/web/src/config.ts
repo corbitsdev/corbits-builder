@@ -255,6 +255,7 @@ export const wording = {
   keyHint: { or: "or" },
   action: {
     archive: "Archive",
+    confirmArchive: "Yes, archive it",
     cancel: "Cancel",
     skipForNow: "Skip for now",
     retry: "Retry",

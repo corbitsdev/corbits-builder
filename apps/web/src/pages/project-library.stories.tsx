@@ -100,7 +100,6 @@ const menu: Omit<ProjectMenuViewProps, "trigger"> = {
   onExport: fn(),
   onToggleShipped: fn(),
   onToggleArchived: fn(),
-  onDelete: fn(),
   renameDialog: null,
   exportDialog: null,
 };
