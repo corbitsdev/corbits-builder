@@ -12,7 +12,7 @@ const MAX_JSON_DEPTH = 3;
 // Start at the secret word so long names without one are scanned only once. Escaped quotes
 // belong to the credential, so only an unescaped quote can end a quoted value.
 const SECRET_ASSIGNMENT =
-  /((?:password|passwd|passphrase|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|signing[_-]?key|credential)[A-Za-z0-9_.-]*)(["']?\s*[:=]\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s]+)/gi;
+  /((?:password|passwd|passphrase|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|signing[_-]?key|credential)[A-Za-z0-9_.-]*)(["']?\s*[:=]\s*)((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')[^\s,{}[\];]*|[^\s]+)/gi;
 
 const TEXT_SECRETS: readonly (readonly [RegExp, string])[] = [
   [

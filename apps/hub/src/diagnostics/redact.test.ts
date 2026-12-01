@@ -167,6 +167,28 @@ test.each(['prefix"secret-suffix', 'prefix\\"secret-suffix'])(
   },
 );
 
+test.each(['"', "'"])(
+  "a credential with a raw %s consumes its glued tail and preserves delimiters",
+  (quote) => {
+    for (const suffix of [
+      "",
+      ",status=ok",
+      "{",
+      "}",
+      "[",
+      "]",
+      ";status=ok",
+      " status=ok",
+      "\tstatus=ok",
+      "\nstatus=ok",
+    ]) {
+      expect(redact(`password=${quote}abc${quote}def${suffix}`)).toBe(
+        `password=${REDACTED}${suffix}`,
+      );
+    }
+  },
+);
+
 test.each([1, 2, 3])(
   "JSON encoded %i times is recursively redacted",
   (depth) => {
