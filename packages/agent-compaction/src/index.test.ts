@@ -210,6 +210,45 @@ test("a later write or identical read replaces what came before it for the same 
   expect(toolBlocks(output)).toEqual(toolBlocks(turns));
 });
 
+test("a later edit replaces the earlier read and write of the same file, unless the edit failed or the read is an input spec", async () => {
+  const stale = `old app${"\nconst a = 1;".repeat(100)}`;
+  const spec = `# Requirements${"\n- the app lists invoices".repeat(80)}`;
+  const edit = (path: string) => ({
+    path,
+    old_string: "const a = 1;",
+    new_string: "const a = 2;",
+  });
+  const turns = [
+    task,
+    ...used(
+      "a",
+      "write_file",
+      { path: "src/app.ts", content: stale },
+      "ok",
+      10,
+    ),
+    ...used("b", "read_file", { path: "src/app.ts" }, stale, 20),
+    ...used("c", "read_file", { path: "src/lib.ts" }, stale, 30),
+    ...used("d", "read_file", { path: ".inputs/requirements.md" }, spec, 40),
+    ...used("e", "edit_file", edit("./src/app.ts"), "ok", 50),
+    ...used("f", "edit_file", edit("src/lib.ts"), "no_match", 60, {
+      isError: true,
+    }),
+    ...used("g", "edit_file", edit(".inputs/requirements.md"), "ok", 70),
+  ];
+
+  const { output, decisions } = await compact(1_000_000, turns);
+
+  expect(output[1]?.content).not.toContainEqual(turns[1]?.content[1]);
+  expect(resultOf(output, 4).text).toBe(
+    "[superseded by a later edit_file of src/app.ts, not kept after compaction]",
+  );
+  expect(resultOf(output, 6).text).toBe(stale);
+  expect(resultOf(output, 8).text).toBe(spec);
+  expect(decisions["supersededResults"]).toBe(1);
+  expect(toolBlocks(output)).toEqual(toolBlocks(turns));
+});
+
 test("a later read of the same view replaces an earlier one, however its path and arguments were written", async () => {
   const stale = `old app${"\nconst a = 1;".repeat(100)}`;
   const fresh = `new app${"\nconst a = 2;".repeat(100)}`;

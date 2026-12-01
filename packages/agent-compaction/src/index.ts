@@ -173,7 +173,7 @@ function pairCalls(turns: readonly ConversationTurn[]) {
 function findSuperseded(turns: readonly ConversationTurn[]) {
   const calls = new Set<ContentBlock>();
   const results = new Map<ContentBlock, string>();
-  const written = new Set<string>();
+  const modified = new Map<string, string>();
   const reread = new Set<string>();
   let passed = false;
   const supersede = (result: ToolResultBlock, note: string) => {
@@ -191,8 +191,8 @@ function findSuperseded(turns: readonly ConversationTurn[]) {
       ]);
       let by: string | undefined;
       if (call.name === "read_file" && reread.has(view)) by = "read_file";
-      // A later write does not replace the read of an input spec: no saved result would hold it.
-      if (written.has(file) && !readsInputSpec(call)) by = "write_file";
+      // A later write or edit does not replace the read of an input spec: no saved result would hold it.
+      if (modified.has(file) && !readsInputSpec(call)) by = modified.get(file);
       if (by !== undefined) {
         calls.add(call);
         supersede(
@@ -200,8 +200,11 @@ function findSuperseded(turns: readonly ConversationTurn[]) {
           `[superseded by a later ${by} of ${file}, not kept after compaction]`,
         );
       }
-      if (result.isError !== true && call.name === "write_file") {
-        written.add(file);
+      if (
+        result.isError !== true &&
+        (call.name === "write_file" || call.name === "edit_file")
+      ) {
+        modified.set(file, call.name);
       }
       if (result.isError !== true && call.name === "read_file") {
         reread.add(view);
