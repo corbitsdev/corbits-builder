@@ -107,8 +107,33 @@ const LONG_WAY: readonly Turn[] = [
     }),
   ),
   turn(results(ok("c_build", "execute")), say("A coder is building it.")),
-  turn(user("Animated Weather"), say("Your app is built.")),
+  turn(
+    user("Animated Weather"),
+    execute("c_manual", "writer", "write", {
+      kind: "user_manual",
+      title: "Animated Weather App User Manual",
+      instruction: "Write a clear user manual for the Animated Weather App.",
+    }),
+  ),
+  turn(results(ok("c_manual", "execute")), say("A writer is documenting it.")),
+  turn(user("User manual filed"), say("Your app and user manual are ready.")),
 ];
+
+const MANUAL_RUN: Run = {
+  role: "writer",
+  turns: [
+    turn(
+      user(),
+      call("w_manual", "write_artifact", {
+        kind: "user_manual",
+        title: "Animated Weather App User Manual",
+        content:
+          "## In short\n- Open the app to see live weather animations and forecasts for your saved cities.\n\n## Getting started\nSearch for any city and save it to compare forecasts side by side.",
+      }),
+    ),
+    turn(results(ok("w_manual", "write_artifact")), say("User manual filed.")),
+  ],
+};
 
 /** The person approves the first version of the document of the kind once it is put to them. */
 async function approveFirst(project: ScriptedProject, kind: string) {
@@ -123,7 +148,7 @@ async function approveFirst(project: ScriptedProject, kind: string) {
 test("a new web app the long way: requirements approved, a design chosen, a build plan approved, the app built, and the plan finished", async () => {
   const project = await openProject({
     start: { idea: IDEA, title: "Animated Weather App" },
-    runs: await weatherRuns(LONG_WAY),
+    runs: { ...(await weatherRuns(LONG_WAY)), manual: MANUAL_RUN },
     toolReplay: TOOL_REPLAY,
   });
   try {
@@ -141,7 +166,8 @@ test("a new web app the long way: requirements approved, a design chosen, a buil
     expect(chosen.status).toBe(200);
     await approveFirst(project, "build_plan");
     await project.filed("app", 1);
-    await project.heard("Your app is built.");
+    await project.filed("user_manual", 1);
+    await project.heard("Your app and user manual are ready.");
 
     const design = await project.filed("design");
     expect(design.approvedVersion).toBe(design.version);
@@ -152,6 +178,7 @@ test("a new web app the long way: requirements approved, a design chosen, a buil
       "designer mockup",
       "writer write-build-plan",
       "coder build",
+      "writer write",
     ]);
     await project.finish();
   } finally {

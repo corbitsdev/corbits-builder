@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
+import { gateOf } from "@corbits-builder/plugin-host/coordinator";
 import { planState, type PlanRecords } from "@corbits-builder/plugin-host/plan";
 import { isFinished } from "@corbits-builder/plan";
 import {
@@ -11,6 +12,7 @@ import {
   type StoredPlanChild,
 } from "@corbits-builder/schemas/plan";
 import { CATALOG } from "./catalog.ts";
+import { personFacts, projectFacts } from "./facts.ts";
 import { createExecuteTools } from "./tools.ts";
 
 const deployment = {
@@ -471,9 +473,9 @@ test("execute on build-web-app is turned to plan add, which puts the plan's step
       "  writer write-requirements: can start now",
       "  designer looks (optional, the person may decline it): can start now",
       "  designer mockup: can start now",
-      '  writer write-build-plan: can start now; the step "Write the build plan" suggests first: a design option is filed',
+      '  writer write-build-plan: needs the person\'s go-ahead, which the step "Write the build plan" asks for: the person chose a design from the design options; the step "Write the build plan" suggests first: a design option is filed',
       '  coder build: needs the person\'s go-ahead, which the step "Build the app" asks for: the person approved a version of the build plan, or leaves approvals to you and the person chose a design from the design options',
-      '  writer write (optional, the person may decline it): can start now; the step "Write the user manual" suggests first: the project has code, built or imported',
+      '  writer write: can start now; the step "Write the user manual" suggests first: the project has code, built or imported',
     ].join("\n"),
   );
   const again = await idea.plan({ operation: "add", plan: "build-web-app" });
@@ -501,19 +503,88 @@ test("execute on build-web-app is turned to plan add, which puts the plan's step
   );
 });
 
-test("on build-web-app, the build plan is drafted while the person reviews a filed design, and the build waits for their choice and an approved plan, not a re-approval of its revision", async () => {
+test("on build-web-app, write-build-plan waits for design approval while the person decides approvals, proceeds under automatic approvals, and coder build does not wait on re-approval of a revised plan", async () => {
+  const writeBuildPlan = {
+    plugin: "writer",
+    action: "write-build-plan",
+    input: {
+      instruction:
+        "Write the build plan for the dog-walking app from the requirements and chosen design.",
+    },
+  };
+  const recordsFor = (
+    artifacts: Filed[],
+    preferences: Record<string, string> = {},
+  ): PlanRecords => ({
+    facts: projectFacts({
+      artifacts: artifacts.map((item) => ({ ...item, filedAt: "2026-01-01" })),
+      preferences,
+      checks: [],
+    }),
+    personFacts: personFacts(
+      artifacts.map((item) => ({ ...item, filedAt: "2026-01-01" })),
+    ),
+    asksApprovals: preferences["agent_decides_approvals"] !== "yes",
+    checks: [],
+    runs: [],
+    questions: [],
+  });
   const reviewing = project([
     filed("product_requirements", true),
     filed("design_option"),
   ]);
-  const added = await reviewing.plan({
-    operation: "add",
-    plan: "build-web-app",
-  });
-  expect(added.content).toContain("  writer write-build-plan: can start now\n");
-  expect(added.content).toContain(
-    '  coder build: needs the person\'s go-ahead, which the step "Build the app" asks for: the person approved a version of the build plan, or leaves approvals to you and the person chose a design from the design options',
+  await reviewing.plan({ operation: "add", plan: "build-web-app" });
+  const buildPlanStep = stepsOf(reviewing.state.plan[0]).find(
+    (step) => step.plugin === "writer" && step.action === "write-build-plan",
   );
+  if (!buildPlanStep) throw new Error("write-build-plan step missing");
+
+  // State machine: while the person decides approvals, write-build-plan waits on design_chosen.
+  const waitingRecords = recordsFor(reviewing.state.artifacts);
+  expect(gateOf(buildPlanStep, waitingRecords).goAhead).toEqual([
+    "design_chosen",
+  ]);
+  const waitingView = stepsOf(
+    planState(CATALOG, reviewing.state.plan, waitingRecords)[0],
+  ).find((step) => step.id === buildPlanStep.id);
+  expect(waitingView?.state).toBe("waiting");
+
+  const refused = await reviewing.execute(writeBuildPlan);
+  expect(refused.isError).toBe(true);
+  expect(reviewing.deployed).toEqual([]);
+
+  // Once the person chooses a design, the gate clears and write-build-plan starts cleanly.
+  reviewing.state.artifacts = [
+    filed("product_requirements", true),
+    filed("design_option"),
+    filed("design", true),
+  ];
+  const chosenRecords = recordsFor(reviewing.state.artifacts);
+  expect(gateOf(buildPlanStep, chosenRecords).goAhead).toEqual([]);
+  const readyView = stepsOf(
+    planState(CATALOG, reviewing.state.plan, chosenRecords)[0],
+  ).find((step) => step.id === buildPlanStep.id);
+  expect(readyView?.state).toBe("not_started");
+  expect((await reviewing.execute(writeBuildPlan)).isError).toBeUndefined();
+  expect(reviewing.deployed).toHaveLength(1);
+
+  // When approvals are left to Builder, the gate clears and write-build-plan proceeds without blocking.
+  const automatic = project(
+    [filed("product_requirements"), filed("design_option")],
+    [],
+    { agent_decides_approvals: "yes" },
+  );
+  await automatic.plan({ operation: "add", plan: "build-web-app" });
+  expect(
+    gateOf(
+      buildPlanStep,
+      recordsFor(automatic.state.artifacts, { agent_decides_approvals: "yes" }),
+    ).goAhead,
+  ).toEqual([]);
+  const started = await automatic.execute(writeBuildPlan);
+  expect(started.isError).toBeUndefined();
+  expect(JSON.parse(String(started.content)).started).toBe(true);
+  expect(automatic.deployed).toHaveLength(1);
 
   // A plan revised after the person approved it is a new version; the build does not wait on it
   // again and no approval screen opens. Putting it to them again is the coordinator's call.
@@ -524,7 +595,45 @@ test("on build-web-app, the build plan is drafted while the person reviews a fil
   ];
   expect(await reviewing.pause(coderBuild)).toBeUndefined();
   expect((await reviewing.execute(coderBuild)).isError).toBeUndefined();
-  expect(reviewing.deployed).toHaveLength(1);
+  expect(reviewing.deployed).toHaveLength(2);
+});
+
+test("on build-web-app, Write the user manual is required after app_exists and ends the plan once filed", async () => {
+  // With an app built but no user manual yet, build-web-app stays open with a required manual step.
+  const built = project([
+    filed("product_requirements", true),
+    filed("design", true),
+    filed("build_plan", true),
+    filed("app"),
+  ]);
+  await built.plan({ operation: "add", plan: "build-web-app" });
+  expect(built.state.plan).toHaveLength(1);
+  const manualStep = stepsOf(built.state.plan[0]).find(
+    (step) => step.plugin === "writer" && step.action === "write",
+  );
+  expect(manualStep).toBeDefined();
+  expect(manualStep?.optional).toBeUndefined();
+
+  // Once the user manual is filed, filed:user_manual holds and build-web-app ends without being added.
+  const documented = project([
+    filed("product_requirements", true),
+    filed("design", true),
+    filed("build_plan", true),
+    filed("app"),
+    filed("user_manual"),
+  ]);
+  expect(
+    projectFacts({
+      artifacts: documented.state.artifacts.map((item) => ({
+        ...item,
+        filedAt: "2026-01-01",
+      })),
+      preferences: {},
+      checks: [],
+    }).has("filed:user_manual"),
+  ).toBe(true);
+  await documented.plan({ operation: "add", plan: "build-web-app" });
+  expect(documented.state.plan).toEqual([]);
 });
 
 test("build-web-app asks how many looks before the mockup step; the answer sets the preference and does the step, and handing approvals over skips it", async () => {

@@ -11,6 +11,7 @@ export const DOCUMENT_KINDS = [
   "approaches",
   "product_requirements",
   "build_plan",
+  "user_manual",
 ] as const;
 
 // What is filed whole, never written as text, that a plugin may still name as filed.
