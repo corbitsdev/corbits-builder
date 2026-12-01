@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { expect, fn, within } from "storybook/test";
 import {
   SidebarScroll,
   SidebarShell,
@@ -130,6 +130,41 @@ export const BothTall: Story = {
 
 /** Nothing that always shows: the cards that come in on expanding stand under the title. */
 export const NoTop: Story = { args: { surfaces: null } };
+
+/** Nothing comes in on expanding, so there is no toggle and the shortcut does nothing. */
+export const NoMore: Story = {
+  args: { more: null },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).queryByRole("button")).toBeNull();
+  },
+};
+
+/**
+ * Nothing comes in on expanding, but a collapsed drawer leaves out the card that always shows, so
+ * the toggle stays to bring it in.
+ */
+export const NoMoreDrawer: Story = {
+  args: { more: null, drawer: true, open: false },
+  globals: { viewport: "mobile1" },
+  play: async ({ canvasElement }) => {
+    const toggle = within(canvasElement).getByRole("button", {
+      expanded: false,
+    });
+    const controls = toggle.getAttribute("aria-controls") ?? "";
+    await expect(controls).not.toBe("");
+    for (const id of controls.split(" "))
+      await expect(document.getElementById(id)).not.toBeNull();
+  },
+};
+
+/** A drawer with nothing to bring in at all is its title alone, with no toggle. */
+export const NothingDrawer: Story = {
+  args: { more: null, surfaces: null, drawer: true, open: false },
+  globals: { viewport: "mobile1" },
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).queryByRole("button")).toBeNull();
+  },
+};
 
 /** Collapsed: the title and the card that always shows, with the toggle under them. */
 export const Collapsed: Story = { args: { open: false } };

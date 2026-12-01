@@ -146,15 +146,37 @@ const foot = (
   ...sections: SidebarSectionsProps["sections"]
 ): SidebarSectionsProps => ({ sections, onOpen: fn() });
 
-/** A new project: no files yet, so no Files group, and no app, so no Preview row. */
+/**
+ * A new project: no files yet, so no Files group, and no app, so no Preview row. Expanding would
+ * bring in nothing, so there is no toggle.
+ */
 export const FilesNone: Story = {
-  args: { files: listed([]) },
+  args: { files: listed([]), sections: foot() },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.queryByRole("tree", { name: words.files })).toBeNull();
     await expect(
       canvas.queryByRole("button", { name: words.preview }),
     ).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: words.openSidebar }),
+    ).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: words.closeSidebar }),
+    ).toBeNull();
+  },
+};
+
+/** A new project in a narrow room: the collapsed drawer leaves the plan out, so the toggle brings it in. */
+export const FilesNoneDrawer: Story = {
+  args: { files: listed([]), drawer: true, open: false },
+  globals: { viewport: "mobile1" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("button", { name: words.openSidebar }),
+    );
+    await expect(canvas.getByRole("tree", { name: words.plan })).toBeVisible();
   },
 };
 
@@ -243,7 +265,7 @@ export const LongPlan: Story = {
  * them, with the toggle that expands it again under them; the rest waits until it expands.
  */
 export const Collapsed: Story = {
-  args: { ...buildingArgs, open: false },
+  args: { ...buildingArgs, files: listed(smallFiles), open: false },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("tree", { name: words.plan })).toBeVisible();
@@ -252,7 +274,7 @@ export const Collapsed: Story = {
 };
 
 export const CollapsedDark: Story = {
-  args: { ...buildingArgs, open: false },
+  args: { ...buildingArgs, files: listed(smallFiles), open: false },
   globals: { mode: "dark" },
 };
 
@@ -272,14 +294,18 @@ export const CollapsedOpensWhatWaitsOnYou: Story = {
 
 /** Expanding and collapsing bring in and take away the cards under the plan, which stays where it is. */
 export const PlanStaysPut: Story = {
-  args: { ...buildingArgs, open: false },
+  args: { ...buildingArgs, files: listed(smallFiles), open: false },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const before = canvas.getByRole("tree").getBoundingClientRect();
+    const before = canvas
+      .getByRole("tree", { name: words.plan })
+      .getBoundingClientRect();
     await userEvent.click(
       canvas.getByRole("button", { name: "Open the sidebar" }),
     );
-    const after = canvas.getByRole("tree").getBoundingClientRect();
+    const after = canvas
+      .getByRole("tree", { name: words.plan })
+      .getBoundingClientRect();
     await expect(after.top).toBe(before.top);
     await expect(after.left).toBe(before.left);
     await expect(after.width).toBe(before.width);
