@@ -19,7 +19,7 @@ import {
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
-import { ArrowDown, Maximize2 } from "lucide-react";
+import { Maximize2, X } from "lucide-react";
 import { wording } from "../../../config.ts";
 import { StatusPill, type StatusPillContent } from "./status-pill.tsx";
 import styles from "./chat-sheet.module.css";
@@ -92,7 +92,11 @@ export type ChatSheetProps = {
    * conversation that says so is out of sight. Absent, the conversation is in sight.
    */
   saysWork?: boolean | undefined;
-  /** The conversation, oldest first; the sheet scrolls to its end. Absent, there is nothing to pull up. */
+  /**
+   * The conversation, oldest first. It scrolls itself, in the room the history gives it; the
+   * history's custom properties say where its words go and what the header covers. Absent, there
+   * is nothing to pull up.
+   */
   children?: ReactNode;
   /**
    * Takes the chat full screen: the room puts away what the sheet was pulled up over, and its own
@@ -140,6 +144,7 @@ export function ChatSheet({
   const [state, setState] = useState<ChatSheetState>(defaultState);
   const [moving, setMoving] = useState(defaultPull !== undefined);
   const [held, setHeld] = useState(defaultPull !== undefined);
+  const sheetRef = useRef<HTMLDivElement>(null);
   const edgeRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef<HTMLDivElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
@@ -303,11 +308,27 @@ export function ChatSheet({
     )?.focus();
   }, [state, moving]);
 
-  // The newest line is the one to read, so the conversation opens at its end.
-  useLayoutEffect(() => {
-    const messages = messagesRef.current;
-    if (shown && messages !== null) messages.scrollTop = messages.scrollHeight;
-  }, [shown, state]);
+  // A press anywhere else on the page puts the chat back, as Escape does, and leaves focus to
+  // whatever was pressed. Not mid-pull, and not in a dialog, menu or list opened from the chat or the
+  // box, which is drawn outside the sheet but belongs to it.
+  useEffect(() => {
+    if (state !== "open" || moving || held) return;
+    const away = (event: globalThis.PointerEvent) => {
+      const target = event.target;
+      if (event.button !== 0 || !(target instanceof Element)) return;
+      if (
+        sheetRef.current?.contains(target) ||
+        target.closest(
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+        ) !== null
+      )
+        return;
+      height.current = openHeight();
+      glide("closed");
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [state, moving, held]);
 
   // Escape puts the chat back one step, wherever focus is, unless something inside used the key.
   useEffect(() => {
@@ -444,6 +465,7 @@ export function ChatSheet({
   const sheetState = moving ? "moving" : state;
   return (
     <div
+      ref={sheetRef}
       className={styles.sheet}
       data-slot="chat-sheet"
       data-state={sheetState}
@@ -485,7 +507,7 @@ export function ChatSheet({
               title={copy.chat.fullScreen}
               onClick={onFullScreen}
             >
-              <Maximize2 size={16} aria-hidden="true" />
+              <Maximize2 size={14} aria-hidden="true" />
             </button>
           )}
           <button
@@ -498,7 +520,7 @@ export function ChatSheet({
               go("closed", event.detail !== 0);
             }}
           >
-            <ArrowDown size={16} aria-hidden="true" />
+            <X size={14} aria-hidden="true" />
           </button>
         </header>
         <div

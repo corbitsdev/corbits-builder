@@ -124,8 +124,20 @@
   background: var(--wb-foreground);
 }
 
+/* Out over the sheet's right margin, its 11px, so the conversation's scroll bar can stand at the
+   sheet's edge, clear of the header's controls. The conversation scrolls itself in the room the
+   history gives it, and finds here where that room's parts are: */
 .history {
+  /* the band the header covers, which the scroll bar starts below; */
+  --chat-header: 24px;
+  /* where the words go from either edge, level with the words in the box below: its 14px inset
+     and 1px edge, and on the right the margin reached over; */
+  --chat-start: calc(14px + 1px);
+  --chat-end: calc(14px + 1px + 11px);
+  /* and the strip at the right edge kept for the scroll bar, which nothing covers. */
+  --chat-bar: 8px;
   position: relative;
+  margin-right: -11px;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -172,18 +184,29 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-1);
+  /* Wide enough that the controls' hit areas barely meet. */
+  gap: var(--space-2);
   flex: none;
-  padding: 0 var(--space-2) 0 var(--space-4);
+  height: var(--chat-header);
+  padding: 0 calc(var(--space-2) + 11px) 0 var(--space-4);
+}
+
+/* The fill stops short of the scroll bar, which runs on beside the header untouched. */
+.header::before {
+  content: "";
+  position: absolute;
+  inset: 0 var(--chat-bar) 0 0;
+  z-index: -1;
   background: var(--wb-background);
+  pointer-events: none;
 }
 
 .icon {
   position: relative;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: var(--chat-header);
+  height: var(--chat-header);
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -191,11 +214,11 @@
   color: var(--wb-muted-foreground);
 }
 
-/* 28px to look at, 36px to hit. */
+/* 24px to look at, 36px to hit. */
 .icon::before {
   content: "";
   position: absolute;
-  inset: -4px;
+  inset: -6px;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -205,16 +228,13 @@
   }
 }
 
-/* Level with the words in the box below: its 14px inset and 1px edge. */
+/* The conversation runs edge to edge and down to the box, scrolling itself, so its scroll bar and
+   its last lines meet the sheet's edge and the box rather than a band of padding around them. */
 .messages {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
   flex: 1 1 auto;
   min-height: 0;
-  padding: 0 calc(14px + 1px) var(--space-4);
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 /* Held at its full height, so when the composer runs out of room the history gives way and what
