@@ -132,10 +132,17 @@ export const coordinatorPlan: OutlineInput = {
 /** The app built and running, the manual still being written. */
 export const building: OutlineInput = {
   plan: [
-    planStep("brief", "done", { makes: ["problem_brief"] }),
-    planStep("design", "done", { makes: ["design"] }),
-    planStep("build", "done", { makes: ["app"] }),
-    planStep("manual", "not_started", { optional: true }),
+    planGroup(
+      "web-app",
+      "Build a web app",
+      [
+        planStep("brief", "done", { makes: ["problem_brief"] }),
+        planStep("design", "done", { makes: ["design"] }),
+        planStep("build", "done", { makes: ["app"] }),
+        planStep("manual", "not_started", { optional: true }),
+      ],
+      { plan: "web-app" },
+    ),
   ],
   documents: [
     filed("material:menu.pdf"),
