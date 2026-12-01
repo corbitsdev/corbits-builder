@@ -12,10 +12,13 @@ import {
   PLUGIN_HINT_LEAD,
 } from "@corbits-builder/plugin-host/text";
 
-// A resumed project's new coordinator starts with no history. The hub holds what it needs and
-// delivers it with the person's next message, so its first turn answers that message.
+// A new or resumed coordinator starts with no history. The hub holds what it needs—standing
+// preferences on every first turn, plus earlier session context when resuming—and delivers it
+// with the person's first message to that run.
 const RESUME_CONTEXT_LEAD =
   "Background: this project's conversation continues from an earlier session. This is where it stood, not a new request.";
+const PREFERENCE_CONTEXT_LEAD =
+  "Background: the person's standing settings for how they want to work (what they say in the conversation takes precedence).";
 const RESUME_CONTEXT_END = "\n\nThe person's new message:\n\n";
 
 // An opening the hub mailed on the person's behalf, which conversations kept from before the held
@@ -89,12 +92,13 @@ function screenLine(question: ScreenQuestion): string {
   return clip(`${shown} / Person answered: ${JSON.stringify(answer.output)}`);
 }
 
-/** The held context for a resumed coordinator, or undefined when there is nothing to carry. */
+/** The held context for a coordinator's first mail, or undefined when there is nothing to carry. */
 export function resumeContext(state: {
   turns: readonly ConversationTextTurn[];
   questions: readonly ConversationQuestion[];
   awaiting: readonly string[];
   withApp: boolean;
+  preferenceGuidance?: readonly string[];
 }): string | undefined {
   const said = [
     ...state.turns.map((turn) => ({ at: turn.at, line: turnLine(turn) })),
@@ -111,7 +115,10 @@ export function resumeContext(state: {
     if (size > CONTEXT_CHARS) break;
     lines.unshift(line);
   }
-  const parts = [
+  const preferenceLines = (state.preferenceGuidance ?? []).map(
+    (line) => "- " + line,
+  );
+  const resumeParts = [
     state.awaiting.length
       ? `Still waiting for the person's approval: ${state.awaiting.join(", ")}.`
       : "",
@@ -122,9 +129,22 @@ export function resumeContext(state: {
       ? "Earlier conversation, oldest first:\n\n" + lines.join("\n\n")
       : "",
   ].filter(Boolean);
-  return parts.length
-    ? [RESUME_CONTEXT_LEAD, ...parts].join("\n\n")
-    : undefined;
+  if (resumeParts.length > 0) {
+    const parts = [
+      ...(preferenceLines.length
+        ? [
+            "How the person wants to work (what they say in the conversation takes precedence):\n" +
+              preferenceLines.join("\n"),
+          ]
+        : []),
+      ...resumeParts,
+    ];
+    return [RESUME_CONTEXT_LEAD, ...parts].join("\n\n");
+  }
+  if (preferenceLines.length > 0) {
+    return [PREFERENCE_CONTEXT_LEAD, preferenceLines.join("\n")].join("\n");
+  }
+  return undefined;
 }
 
 export const resumeMessage = (context: string | undefined, message: string) =>
@@ -146,7 +166,10 @@ export function approvalDecisionLine({
 export function withoutResumeContext(text: string): string | undefined {
   if (text.startsWith(LEGACY_RESUME_OPENING)) return undefined;
   let message = text;
-  if (text.startsWith(RESUME_CONTEXT_LEAD)) {
+  if (
+    text.startsWith(RESUME_CONTEXT_LEAD) ||
+    text.startsWith(PREFERENCE_CONTEXT_LEAD)
+  ) {
     const end = text.indexOf(RESUME_CONTEXT_END);
     // Delivered text is trimmed, so a blank new message leaves the marker without its blank line.
     if (end === -1)
