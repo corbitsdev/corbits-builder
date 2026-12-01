@@ -52,13 +52,69 @@
 }
 
 /* The page's cards sit straight in the stack, one under another. */
-.kept,
-.more {
+.kept {
   display: contents;
 }
 
-.sidebar:not([data-open]) .more {
+/* The cards that come in on expanding share one box, whose height opens and closes so the toggle
+   under it slides instead of jumping. A short window squeezes it. */
+.more {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  /* Closing, the cards are cut off at the box's edge rather than painted over the toggle. The
+     margin keeps their shadow. */
+  overflow: clip;
+  overflow-clip-margin: var(--space-2);
+}
+
+/* Lifted over the page, the cards' shadow reaches further down. */
+.sidebar[data-drawer][data-open] .more {
+  overflow-clip-margin: var(--space-8);
+}
+
+.more:empty {
   display: none;
+}
+
+.more > .surface {
+  transition:
+    box-shadow var(--speed) var(--ease-out),
+    opacity var(--speed) var(--ease-out),
+    translate var(--speed) var(--ease-out);
+}
+
+/* Hiding waits for the close to finish, and takes the cards out of the tab order. */
+.sidebar:not([data-open]) .more {
+  height: 0;
+  margin-block-start: calc(-1 * var(--space-2));
+  visibility: hidden;
+  transition: visibility 0s linear var(--speed);
+}
+
+.sidebar:not([data-open]) .more > .surface {
+  opacity: 0;
+  translate: 0 calc(-1 * var(--space-1));
+}
+
+/* Easing a height to and from auto needs interpolate-size. Browsers without it open and close in
+   one frame. */
+@supports (interpolate-size: allow-keywords) {
+  .more {
+    interpolate-size: allow-keywords;
+    transition:
+      height var(--speed) var(--ease-out),
+      margin-block-start var(--speed) var(--ease-out);
+  }
+
+  .sidebar:not([data-open]) .more {
+    transition:
+      height var(--speed) var(--ease-out),
+      margin-block-start var(--speed) var(--ease-out),
+      visibility 0s linear var(--speed);
+  }
 }
 
 /* A drawer collapsed is its title alone, so it covers as little of the page as it can. */
@@ -110,10 +166,6 @@
   max-height: min(24rem, 100dvh - 6rem);
 }
 
-.more > .surface {
-  animation: global(fade-in) var(--speed) var(--ease-out);
-}
-
 /* Over the page as a drawer each card is lifted clear of the text beneath, as the room's floating
    cards are. */
 .sidebar[data-drawer][data-open] .surface {
@@ -124,9 +176,9 @@
 
 /* Expanded or collapsed from the keyboard, as the toggle marks, it changes at once. */
 .sidebar:has([data-instant]),
+.sidebar:has([data-instant]) .more,
 .sidebar:has([data-instant]) .surface {
   transition: none;
-  animation: none;
 }
 
 /* A quiet word under the last card, not a card of its own. On the page's ground, so over the page
@@ -147,18 +199,19 @@
   font-size: var(--text-xs);
   line-height: var(--text-xs--line-height);
   cursor: pointer;
-  transition:
-    background-color var(--duration-micro) var(--ease-out),
-    color var(--duration-micro) var(--ease-out);
 }
 
-.toggle[data-instant] {
-  transition: none;
-}
-
-.toggle:hover {
-  background: var(--wb-muted);
-  color: var(--wb-foreground);
+/* The fill eases in on hover but drops instantly when hover ends. The toggle slides out from
+   under the pointer as cards come and go; a fill that faded out would ride along to where it
+   lands. Touch leaves :hover set after a tap, so only a hovering pointer gets the fill. */
+@media (hover: hover) and (pointer: fine) {
+  .toggle:hover {
+    background: var(--wb-muted);
+    color: var(--wb-foreground);
+    transition:
+      background-color var(--duration-micro) var(--ease-out),
+      color var(--duration-micro) var(--ease-out);
+  }
 }
 
 .toggle:active {
