@@ -91,16 +91,7 @@ export type StoredSourceReader = (
   version: number,
 ) => Promise<StoredPackageSource | undefined>;
 
-export type SealedPackageAssignment = {
-  audience: string;
-  decisionNeeded?: string;
-  sources: readonly {
-    artifactId: string;
-    kind: string;
-    version: number;
-    sha256: string;
-  }[];
-};
+export type SealedPackageAssignment = PackageAssignmentRecord["assignment"];
 
 /**
  * The assignment a run that files a package was given, from the record its start kept for it; a run

@@ -160,7 +160,7 @@ module.exports = {
       comment:
         "Approval-package validation and assembly takes everything it reads as arguments, so it can move into a plugin: in the hub it reaches only wording, JSON parsing and the error it throws, and it reaches no route, database or artifact storage.",
       severity: "error",
-      from: { path: "^apps/hub/src/artifacts/approval-package\\.ts$" },
+      from: { path: "^apps/hub/src/approvals/approval-package\\.ts$" },
       to: {
         path: [
           "^apps/hub/src/",

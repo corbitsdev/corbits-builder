@@ -182,9 +182,9 @@ import {
   sealedAssignment,
   validateApprovalPackage,
   type StoredSourceReader,
-} from "./approval-package.ts";
-import { createPgApprovalRoundStore } from "./approval-round-store.ts";
-import { createApprovalRoundService } from "./approval-rounds.ts";
+} from "../approvals/approval-package.ts";
+import { createPgApprovalRoundStore } from "../approvals/approval-round-store.ts";
+import { createApprovalRoundService } from "../approvals/approval-rounds.ts";
 import { requestErrorMetadata } from "../request-error.ts";
 
 const log = getLogger(["corbits-builder", "hub", "artifacts"]);

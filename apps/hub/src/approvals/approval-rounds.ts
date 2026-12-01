@@ -8,12 +8,12 @@ import {
   ApprovalRound,
   ApprovalRoundList,
   RecordReviewerDecision,
+  ReviewerDecision,
   StartApprovalRound,
   TriageDecisionInput,
   type ApprovalReviewer,
   type ApprovalRoundStatus,
   type ExpiryPreset,
-  type ReviewerDecision,
   type ReviewerInput,
   type TriageItem,
   type WorkspaceReviewer,
@@ -37,14 +37,15 @@ const EXPIRY_MS: Readonly<Record<ExpiryPreset, number>> = {
   "30d": 30 * 24 * 60 * 60 * 1000,
 };
 
-export type StoredReviewer = {
-  id: string;
-  name: string;
-  persona: string;
-  email?: string;
-  goal?: string;
-  decision?: ReviewerDecision;
-};
+export const StoredReviewer = type({
+  id: "string",
+  name: "string",
+  persona: "string",
+  "email?": "string",
+  "goal?": "string",
+  "decision?": ReviewerDecision,
+});
+export type StoredReviewer = typeof StoredReviewer.infer;
 
 export type StoredApprovalRound = {
   roundId: string;
@@ -119,6 +120,10 @@ export type PackageZipReviewerFilter = {
   reviewerName?: string;
   persona?: string;
 };
+
+export type ApprovalRoundService = ReturnType<
+  typeof createApprovalRoundService
+>;
 
 function deriveRoundStatus(
   round: StoredApprovalRound,
@@ -698,10 +703,6 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
     },
   };
 }
-
-export type ApprovalRoundService = ReturnType<
-  typeof createApprovalRoundService
->;
 
 export function mountApprovalRoundRoutes(
   app: Hono<TenantEnv>,

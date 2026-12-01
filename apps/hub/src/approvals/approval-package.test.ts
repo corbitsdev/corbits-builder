@@ -17,76 +17,22 @@ import {
   type PackageDocument,
   type StoredPackageSource,
 } from "./approval-package.ts";
-import { mountArtifactRoutes } from "./routes.ts";
-import type { createArtifactService } from "./service.ts";
-import { createReadArtifactTools } from "./tools.ts";
-
-const BRIEF_ID = "11111111-1111-4111-8111-111111111111";
-const BRIEF_SHA = "a".repeat(64);
-const REQUIREMENTS_ID = "22222222-2222-4222-8222-222222222222";
-const REQUIREMENTS_SHA = "b".repeat(64);
-const PACKAGE_SHA = "c".repeat(64);
-const PPTX_BYTES = new TextEncoder().encode("fake-pptx-binary");
-const PDF_BYTES = new TextEncoder().encode("fake-pdf-binary-data");
-const SUMMARY_MARKDOWN = "# Executive Summary\n\nReady for build.";
-const BRIEF_MARKDOWN = "# Problem Brief\n\nPinned scope.";
-const REQUIREMENTS_MARKDOWN = "# Requirements\n\nPinned requirements.";
-
-function validBundle(
-  overrides: Partial<ApprovalPackageBundle> = {},
-): ApprovalPackageBundle {
-  return {
-    manifest: {
-      audience: "Product steering committee",
-      decisionNeeded: "Approve scope and architecture for version 1",
-      tone: "Executive concise",
-      length: "5 slides",
-      sources: [
-        {
-          artifactId: BRIEF_ID,
-          kind: "problem_brief",
-          title: "Problem Brief",
-          version: 2,
-          sha256: BRIEF_SHA,
-        },
-        {
-          artifactId: REQUIREMENTS_ID,
-          kind: "product_requirements",
-          title: "Product Requirements",
-          version: 1,
-          sha256: REQUIREMENTS_SHA,
-        },
-      ],
-    },
-    deck: {
-      theme: {
-        colors: {
-          primary: "#6D28D9",
-          secondary: "#0EA5E9",
-          accent: "#F59E0B",
-          background: "#FFFFFF",
-          text: "#1B1B1F",
-          muted: "#6B7280",
-        },
-        fonts: { heading: "Georgia", body: "Inter" },
-      },
-      slides: [
-        {
-          layout: "title",
-          title: "Weather Forecast Hub",
-          subtitle: "Approval Package",
-          notes: "Walk through key decisions.",
-        },
-      ],
-    },
-    pptxBase64: Buffer.from("fake-pptx-binary").toString("base64"),
-    pdfBase64: Buffer.from("fake-pdf-binary-data").toString("base64"),
-    documents: {
-      "executive-summary.md": "# Executive Summary\n\nReady for build.",
-    },
-    ...overrides,
-  };
-}
+import { mountArtifactRoutes } from "../artifacts/routes.ts";
+import type { createArtifactService } from "../artifacts/service.ts";
+import { createReadArtifactTools } from "../artifacts/tools.ts";
+import {
+  BRIEF_ID,
+  BRIEF_MARKDOWN,
+  BRIEF_SHA,
+  PACKAGE_SHA,
+  PDF_BYTES,
+  PPTX_BYTES,
+  REQUIREMENTS_ID,
+  REQUIREMENTS_MARKDOWN,
+  REQUIREMENTS_SHA,
+  SUMMARY_MARKDOWN,
+  validBundle,
+} from "./test-fixture.ts";
 
 function createFixtureStore() {
   const stored = new Map<string, StoredPackageSource>([

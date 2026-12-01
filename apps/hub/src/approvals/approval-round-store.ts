@@ -10,10 +10,10 @@ import {
 } from "@corbits/artifacts";
 import type { DB } from "@intx/db";
 import { principal, tenant } from "@intx/db/schema";
-import type {
+import {
   ExpiryPreset,
   TriageItem,
-  WorkspaceReviewer,
+  type WorkspaceReviewer,
 } from "@corbits-builder/schemas/approval-round";
 import type { SettingsFields } from "@corbits-builder/schemas/settings";
 import {
@@ -31,13 +31,16 @@ import {
   parseApprovalPackageBundle,
   type PackageDocument,
 } from "./approval-package.ts";
-import type {
-  ApprovalRoundStore,
-  StoredApprovalRound,
+import {
   StoredReviewer,
+  type ApprovalRoundStore,
+  type StoredApprovalRound,
 } from "./approval-rounds.ts";
 
 const WORKSPACE_REVIEWERS_SCOPE_KEY = "workspace:reviewers";
+
+const StoredReviewers = StoredReviewer.array();
+const StoredTriageItems = TriageItem.array();
 
 const StoredWorkspaceReviewers = type({ reviewers: "unknown[]" });
 const StoredWorkspaceReviewer = type({
@@ -69,12 +72,12 @@ function toStoredRound(
     packageVersion: row.packageVersion,
     packageSha256: row.packageSha256,
     startedBy: row.startedBy,
-    expiry: row.expiryPreset as ExpiryPreset,
+    expiry: ExpiryPreset.assert(row.expiryPreset),
     createdAt: row.createdAt,
     expiresAt: row.expiresAt,
     settledAt: row.settledAt,
-    reviewers: row.reviewers as StoredReviewer[],
-    triage: row.triage as TriageItem[],
+    reviewers: StoredReviewers.assert(row.reviewers),
+    triage: StoredTriageItems.assert(row.triage),
   };
 }
 

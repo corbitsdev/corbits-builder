@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { unzip } from "@corbits/zip";
-import { base64Encode } from "@intx/types";
 import type { TenantEnv } from "@intx/hub-api";
 import {
   createApprovalRoundService,
@@ -11,6 +10,7 @@ import {
   type StoredApprovalRound,
   type StoredPackageVersion,
 } from "./approval-rounds.ts";
+import { makePackageFixture, PDF_BYTES, PPTX_BYTES } from "./test-fixture.ts";
 import type { WorkspaceReviewer } from "@corbits-builder/schemas/approval-round";
 import { ProjectError } from "../projects/errors.ts";
 import type { Actor } from "../lib/actor.ts";
@@ -24,70 +24,6 @@ const AGENT_CALLER: Actor = {
   tenantId: "tenant_proj_1",
   principalId: "agt_coordinator",
 };
-
-const PPTX_BYTES = new TextEncoder().encode("PK-pptx-binary-fixture");
-const PDF_BYTES = new TextEncoder().encode("%PDF-1.7-binary-fixture");
-
-function makePackageFixture(
-  overrides: Partial<StoredPackageVersion> = {},
-): StoredPackageVersion {
-  const content = JSON.stringify({
-    manifest: {
-      audience: "Executive committee",
-      decisionNeeded: "Approve Q3 rollout budget",
-      tone: "concise",
-      length: "short",
-      sources: [
-        {
-          artifactId: "art_brief_1",
-          kind: "brief",
-          title: "Product Brief",
-          version: 2,
-          sha256: "a".repeat(64),
-        },
-        {
-          artifactId: "art_req_1",
-          kind: "requirements",
-          title: "Requirements",
-          version: 1,
-          sha256: "b".repeat(64),
-        },
-      ],
-    },
-    deck: {
-      theme: {},
-      slides: [{ layout: "title", title: "Executive Approval Package" }],
-    },
-    pptxBase64: base64Encode(PPTX_BYTES),
-    pdfBase64: `data:application/pdf;base64,${base64Encode(PDF_BYTES)}`,
-  });
-  return {
-    projectTitle: "Acme Portal",
-    artifactId: "art_pkg_1",
-    version: 1,
-    latestVersion: 1,
-    sha256: "c".repeat(64),
-    title: "Executive Approval Package",
-    content,
-    projectDocuments: [
-      {
-        kind: "brief",
-        title: "Product Brief",
-        version: 2,
-        sha256: "a".repeat(64),
-        content: "# Product Brief\n\nApproved brief content.",
-      },
-      {
-        kind: "requirements",
-        title: "Requirements",
-        version: 1,
-        sha256: "b".repeat(64),
-        content: "# Requirements\n\nApproved requirements content.",
-      },
-    ],
-    ...overrides,
-  };
-}
 
 function createFakeStore(options?: {
   initialNow?: Date;
