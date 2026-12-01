@@ -663,17 +663,19 @@ type PlannedStep = {
   approval?: Gate["approval"];
 };
 
-const numberedSteps = <T>(steps: readonly (T | { steps: readonly T[] })[]) =>
-  steps.flatMap((step, at) =>
-    step !== null && typeof step === "object" && "steps" in step
-      ? step.steps.map((child, under) => ({
+type PlannedEntry = PlannedStep | { steps: readonly PlannedStep[] };
+
+const numberPlanSteps = (steps: readonly PlannedEntry[]) =>
+  steps.flatMap((entry, at) =>
+    "steps" in entry
+      ? entry.steps.map((step, under) => ({
           number: `${at + 1}.${under + 1}`,
-          step: child,
+          step,
         }))
-      : [{ number: `${at + 1}`, step }],
+      : [{ number: `${at + 1}`, step: entry }],
   );
 
-const stepRefused = (
+const refusePlanStep = (
   number: string,
   step: Pick<PlannedStep, "title" | "plugin" | "action">,
   reason: string,
@@ -682,74 +684,86 @@ const stepRefused = (
   text: `Step ${number}, "${step.title}" (${step.plugin} ${step.action}), cannot be in the plan, so the plan was not saved.\n\n${reason}`,
 });
 
-// Resolves a maker's templated requirement (such as "filed:{kinds}") against the specific document
-// kind an approval fact asks for (such as "approved:product_requirements" -> "filed:product_requirements").
-const neededForApproval = (fact: Fact, wanted: Fact): Fact => {
-  if (templateField(fact) === undefined) return fact;
-  const target = patternFact(wanted);
-  if (!target) return fact;
-  const [prefix] = fact.split(":");
-  return `${prefix}:${target.kind}`;
+const resolveStepReturns = (catalog: Catalog, step: PlannedStep) => {
+  const action = catalog.actions.find(
+    (each) => each.plugin === step.plugin && each.action === step.action,
+  );
+  return resolveFacts(action?.builder.returns ?? [], step.input);
 };
 
-/**
- * Why a plan step's approval gate can never open: its own action is the only unblocked producer of
- * a fact required by every action that can satisfy the approval, and execute refuses to start the
- * step while its approval waits. Returns undefined when no step self-blocks.
- */
+// Replaces a templated requirement (e.g. "filed:{kinds}") with the concrete kind asked for by wanted.
+const fillApprovalTemplate = (req: Fact, wanted: Fact): Fact => {
+  if (templateField(req) === undefined) return req;
+  const target = patternFact(wanted);
+  if (!target) return req;
+  return `${req.split(":")[0]}:${target.kind}`;
+};
+
+// Returns the first fact required by every maker of wanted that only this step produces, or undefined.
+function findSelfBlockedFact(
+  makers: readonly Action[],
+  wanted: Fact,
+  ownFacts: readonly Fact[],
+  otherFacts: readonly Fact[],
+  projectFacts: ReadonlySet<Fact>,
+): Fact | undefined {
+  if (makers.length === 0) return undefined;
+  const isOwnOnly = (req: Fact) =>
+    !holds(req, projectFacts) &&
+    ownFacts.some((made) => makes(made, req)) &&
+    !otherFacts.some((made) => makes(made, req));
+  let firstBlocked: Fact | undefined;
+  for (const maker of makers) {
+    const alternatives = maker.builder.requires;
+    if (!alternatives || alternatives.length === 0) return undefined;
+    for (const alternative of alternatives) {
+      const blocked = alternative
+        .map((req) => fillApprovalTemplate(req, wanted))
+        .find(isOwnOnly);
+      if (blocked === undefined) return undefined;
+      firstBlocked ??= blocked;
+    }
+  }
+  return firstBlocked;
+}
+
+// Rejects any step whose approval waits on a fact that only the step's own action can unlock.
 export function selfBlockingGate(
   catalog: Catalog,
-  steps: readonly (PlannedStep | { steps: readonly PlannedStep[] })[],
+  steps: readonly PlannedEntry[],
   facts: ReadonlySet<Fact>,
 ) {
-  const numbered = numberedSteps(steps);
-  const madeBy = (step: PlannedStep) =>
-    resolveFacts(
-      catalog.actions.find(
-        (each) => each.plugin === step.plugin && each.action === step.action,
-      )?.builder.returns ?? [],
-      step.input,
-    );
+  const numbered = numberPlanSteps(steps);
   for (const { number, step } of numbered) {
-    const own = madeBy(step).filter(
+    const ownFacts = resolveStepReturns(catalog, step).filter(
       (made) => templateField(made) === undefined,
     );
-    if (own.length === 0) continue;
+    if (ownFacts.length === 0) continue;
     for (const wanted of approvalFacts(step.approval)) {
       if (holds(wanted, facts)) continue;
-      const elsewhere = numbered
+      const otherFacts = numbered
         .filter(
           (other) =>
             other.number !== number &&
             !approvalFacts(other.step.approval).includes(wanted),
         )
-        .flatMap((other) => madeBy(other.step));
-      const ownOnly = (needed: Fact) =>
-        !holds(needed, facts) &&
-        own.some((made) => makes(made, needed)) &&
-        !elsewhere.some((made) => makes(made, needed));
+        .flatMap((other) => resolveStepReturns(catalog, other.step));
       const makers = makersOf(catalog, wanted);
-      const needed = makers.flatMap(
-        (maker) =>
-          maker.builder.requires?.map((alternative) =>
-            alternative
-              .map((req) => neededForApproval(req, wanted))
-              .find(ownOnly),
-          ) ?? [undefined],
+      const blocked = findSelfBlockedFact(
+        makers,
+        wanted,
+        ownFacts,
+        otherFacts,
+        facts,
       );
-      const [first] = needed;
-      if (
-        makers.length > 0 &&
-        first !== undefined &&
-        needed.every((fact) => fact !== undefined)
-      )
-        return stepRefused(
+      if (blocked !== undefined)
+        return refusePlanStep(
           number,
           step,
           gateNeverOpens(
             catalog.factText(wanted),
             makers.map(({ name }) => name),
-            catalog.factText(first),
+            catalog.factText(blocked),
           ),
         );
     }
@@ -761,13 +775,10 @@ export function selfBlockingGate(
  * Why a plan cannot be saved, naming by its number the first step it cannot hold, such as 2.1 for
  * the first step under the second; undefined when it can.
  */
-export function planRefusal(
-  catalog: Catalog,
-  steps: readonly (PlannedStep | { steps: readonly PlannedStep[] })[],
-) {
-  for (const { number, step } of numberedSteps(steps)) {
+export function planRefusal(catalog: Catalog, steps: readonly PlannedEntry[]) {
+  for (const { number, step } of numberPlanSteps(steps)) {
     const refused = planStepRefusal(catalog, step);
-    if (refused !== undefined) return stepRefused(number, step, refused);
+    if (refused !== undefined) return refusePlanStep(number, step, refused);
   }
   return undefined;
 }
