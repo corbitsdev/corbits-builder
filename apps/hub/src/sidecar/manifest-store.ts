@@ -14,21 +14,10 @@ const LocalSidecarManifestSchema = type({
 /** The hub's one local sidecar: the identity it authenticates with and where it keeps its state. */
 export type LocalSidecarManifest = typeof LocalSidecarManifestSchema.infer;
 
-/** An allocation the sidecar hosts, at the generation and under the identity the hub offered for it. */
-const LocalSidecarHold = type({
-  allocationId: "string > 0",
-  generation: "number.integer >= 0",
-  offeredSidecarId: "string > 0",
-});
-export type LocalSidecarHold = typeof LocalSidecarHold.infer;
-const LocalSidecarHolds = LocalSidecarHold.array();
-
 export interface LocalSidecarManifestStore {
   read(): Promise<LocalSidecarManifest | null>;
   write(manifest: LocalSidecarManifest): Promise<void>;
   remove(): Promise<void>;
-  readHolds(): Promise<LocalSidecarHold[]>;
-  writeHolds(holds: readonly LocalSidecarHold[]): Promise<void>;
   /** The pid of the sidecar process last started on this data root, or null when none is recorded. */
   readPid(): Promise<number | null>;
   writePid(pid: number): Promise<void>;
@@ -83,7 +72,6 @@ export function createLocalSidecarManifestStore({
   log,
 }: CreateLocalSidecarManifestStoreOpts): LocalSidecarManifestStore {
   const manifestFile = path.join(dataRoot, "sidecar.json");
-  const holdsFile = path.join(dataRoot, "holds.json");
   const pidFile = path.join(dataRoot, "sidecar.pid");
 
   async function write(manifest: LocalSidecarManifest): Promise<void> {
@@ -126,28 +114,6 @@ export function createLocalSidecarManifestStore({
     await fs.rm(manifestFile, { force: true });
   }
 
-  // An unreadable holds file names nothing restore can bring back; the hub places that work again.
-  async function readHolds(): Promise<LocalSidecarHold[]> {
-    const text = await readOptional(holdsFile);
-    if (text === null) return [];
-    try {
-      return LocalSidecarHolds.assert(JSON.parse(text));
-    } catch (error) {
-      await fs.rm(holdsFile, { force: true });
-      log({
-        level: "warn",
-        msg: "local_sidecar_holds_unreadable_removed",
-        file: holdsFile,
-        error: errorText(error),
-      });
-      return [];
-    }
-  }
-
-  async function writeHolds(holds: readonly LocalSidecarHold[]): Promise<void> {
-    await writeAtomically(holdsFile, JSON.stringify(holds));
-  }
-
   async function writePid(pid: number): Promise<void> {
     await writeAtomically(pidFile, String(pid));
   }
@@ -160,8 +126,6 @@ export function createLocalSidecarManifestStore({
     read,
     write,
     remove,
-    readHolds,
-    writeHolds,
     readPid: () => readLocalSidecarPid(dataRoot),
     writePid,
     removePid,

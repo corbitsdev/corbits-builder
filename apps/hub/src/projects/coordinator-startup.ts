@@ -62,10 +62,7 @@ function errorChain(error: unknown): Error[] {
   return chain;
 }
 
-// A dead hub's coding-host markers are cleared at startup. If that proof is
-// still missing, the create call stays one plain error instead of a generic 500,
-// and a later create or open can finish startup.
-function plainCoordinatorStartupError(
+export function plainCoordinatorStartupError(
   error: unknown,
 ): ProjectError | undefined {
   if (error instanceof ProjectError) return undefined;
@@ -77,12 +74,6 @@ function plainCoordinatorStartupError(
     });
   if (error instanceof WorkflowProvisioningError)
     return new ProjectError(409, error.code, { message: error.message });
-  if (
-    errorChain(error).some(
-      (item) => item.message === "local_host_cleanup_unproven",
-    )
-  )
-    return startFailed();
   if (
     error instanceof Error &&
     error.message.length > 0 &&

@@ -1,8 +1,11 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
-import type { DB } from "@intx/db";
+import { SidecarReuseRejectedError, type DB } from "@intx/db";
 import { workflowRun } from "@intx/db/schema";
 import type { SidecarAllocationStatus } from "@intx/types";
-import { awaitCoordinatorReady } from "./coordinator-startup.ts";
+import {
+  awaitCoordinatorReady,
+  plainCoordinatorStartupError,
+} from "./coordinator-startup.ts";
 
 const run = {
   id: "run",
@@ -50,6 +53,16 @@ test("a start still pending past the limit fails and cancels the run", async () 
     ),
   ).rejects.toMatchObject({ code: "coordinator_start_failed" });
   expect(cancelled).toEqual([["tenant", "run", "coordinator_start_timeout"]]);
+});
+
+test("a placement Interchange refuses because every slot is taken reads as full capacity", () => {
+  const refused = new Error("deploy failed", {
+    cause: new SidecarReuseRejectedError("sidecar", "all slots taken"),
+  });
+  expect(plainCoordinatorStartupError(refused)).toMatchObject({
+    status: 409,
+    code: "coordinator_capacity_full",
+  });
 });
 
 test("a raised limit lets a 90 s start finish", async () => {
