@@ -8,7 +8,7 @@ import {
   isWorkflowAction,
   type Catalog,
 } from "./catalog.ts";
-import { gateOf, makersIn, type Run } from "./coordinator.ts";
+import { gateOf, makersIn, readiness, type Run } from "./coordinator.ts";
 import {
   awaitsGoAhead,
   groupEndState,
@@ -24,7 +24,7 @@ import type {
   StoredPlanChild,
   StoredPlanStep,
 } from "@corbits-builder/schemas/plan";
-import { holds, patternFact, resolveFacts, unmet } from "./facts.ts";
+import { holds, patternFact, resolveFacts } from "./facts.ts";
 import { missingTexts, unfinishedText } from "./text.ts";
 
 // The fact that holds once the project has its app, which the work of the step that makes it returns.
@@ -37,25 +37,21 @@ const APP_FACT = "app_exists";
 export const readyPlanOffers = (catalog: Catalog): ReadyPlanOffer[] =>
   catalog.plugins.filter(isReadyPlan).map(({ builder, description }) => {
     const { takeDown, ends, firstRun } = builder;
-    const removes =
-      takeDown &&
-      catalog.actions
-        .filter(isWorkflowAction)
-        .find(
-          ({ plugin, action }) =>
-            plugin === takeDown.plugin && action === takeDown.action,
-        )?.removes;
-    return {
+    const offer: ReadyPlanOffer = {
       handle: builder.handle,
-      about: description === "" ? builder.when : description,
+      about: description || builder.when,
       groups: builder.groups,
       plugins: [...new Set(builder.steps.map(({ plugin }) => plugin))],
-      ...(ends === undefined ? {} : { ends }),
-      ...(firstRun === undefined ? {} : { firstRun }),
-      ...(takeDown === undefined
-        ? {}
-        : { takeDown: removes ? { ...takeDown, removes } : takeDown }),
     };
+    if (ends !== undefined) offer.ends = ends;
+    if (firstRun !== undefined) offer.firstRun = firstRun;
+    if (takeDown !== undefined) {
+      offer.takeDown = { ...takeDown };
+      const action = catalog.action(takeDown.plugin, takeDown.action);
+      if (action && isWorkflowAction(action) && action.removes)
+        offer.takeDown.removes = action.removes;
+    }
+    return offer;
   });
 
 /** What the host has recorded of a project, which a plan's state is worked out from. */
@@ -116,9 +112,7 @@ export function planState(
   const { facts } = records;
   const makers = makersIn(catalog);
   const stepView = (step: StoredPlanChild): PlanViewChild => {
-    const action = catalog.actions.find(
-      (each) => each.plugin === step.plugin && each.action === step.action,
-    );
+    const action = catalog.action(step.plugin, step.action);
     if (!action)
       throw new Error(
         `The plan names ${step.plugin} ${step.action}, which is not installed`,
@@ -171,13 +165,13 @@ export function planState(
       view.evidence = [...record.evidence];
       view.endedAt = record.createdAt;
     }
-    const own = unmet(
-      (action.builder.requires ?? []).map((alternative) =>
-        resolveFacts(alternative, step.input),
-      ),
-      facts,
+    const { own, steps: gates } = readiness(
+      action,
+      records,
+      [step],
+      step.input,
     );
-    const { goAhead } = gateOf(step, records);
+    const goAhead = gates.flatMap((gate) => gate.goAhead);
     const ready = own.length === 0 && goAhead.length === 0;
     const returns = resolveFacts(action.builder.returns ?? [], step.input);
     const missing = returns.filter((fact) => !holds(fact, facts));

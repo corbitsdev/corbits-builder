@@ -11,6 +11,7 @@
     "./check-detail": "./src/check-detail.ts",
     "./conversation": "./src/conversation.ts",
     "./coordinator": "./src/coordinator.ts",
+    "./described-schema": "./src/described-schema.ts",
     "./package-install": "./src/package-install.ts",
     "./installed-workflows": "./src/installed-workflows.ts",
     "./native-specialist": "./src/native-specialist.ts",

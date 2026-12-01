@@ -1,5 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { type } from "arktype";
 
 /** A plugin's folder as found, before its manifest is checked. */
 export type Found = {
@@ -19,8 +20,7 @@ export type Found = {
 // Installed packages and build output inside a folder a manifest names, which are never its files.
 const BUILT = /(^|\/)(node_modules|dist)\//;
 
-const hasBuilder = (manifest: unknown) =>
-  typeof manifest === "object" && manifest !== null && "builder" in manifest;
+const HasBuilder = type({ builder: "unknown" });
 
 /**
  * Every folder under plugins whose package.json has a builder block, in folder order. A bundle
@@ -64,5 +64,5 @@ export async function readPluginFolder(plugins: string): Promise<Found[]> {
       };
     }),
   );
-  return found.filter(({ manifest }) => hasBuilder(manifest));
+  return found.filter(({ manifest }) => HasBuilder.allows(manifest));
 }

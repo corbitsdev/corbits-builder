@@ -1,5 +1,6 @@
 import { scope, type, type ArkErrors, type Type } from "arktype";
 import { ToolCredentialHandle } from "@intx/types/package-json";
+import type { DescribedField as Field } from "@corbits-builder/schemas/described-schema";
 import {
   WriterDocumentKind,
   type ProjectRun,
@@ -24,7 +25,7 @@ import {
 import { SpecialistInstruction } from "@corbits-builder/schemas/native-specialist";
 
 export { canDrop } from "@corbits-builder/plan";
-export type { ReadyPlanOffer, Removes, ScreenStatus };
+export type { Field, ReadyPlanOffer, Removes, ScreenStatus };
 
 /** The value an arktype type checked, or undefined when the check failed. */
 export const parsed = <T>(checked: T | ArkErrors) =>
@@ -716,12 +717,6 @@ export type WrongField = {
 
 // Every wrong field at once, so an agent fixing one is never refused again for the next.
 export type Refusal = { wrong: readonly WrongField[] };
-
-export type Field = {
-  about: string;
-  choices?: Record<string, string>;
-  otherwise?: string;
-};
 
 // A JSON value, the form a json project value is saved in.
 export type Json =
