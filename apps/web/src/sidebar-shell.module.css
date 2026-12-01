@@ -64,6 +64,15 @@
   flex-direction: column;
   gap: var(--space-2);
   min-height: 0;
+  /* Closing, the cards are cut off at the box's edge rather than painted over the toggle. The
+     margin keeps their shadow. */
+  overflow: clip;
+  overflow-clip-margin: var(--space-2);
+}
+
+/* Lifted over the page, the cards' shadow reaches further down. */
+.sidebar[data-drawer][data-open] .more {
+  overflow-clip-margin: var(--space-8);
 }
 
 .more:empty {
@@ -77,8 +86,7 @@
     translate var(--speed) var(--ease-out);
 }
 
-/* Collapsed, it holds its cards at no height, with the stack's gap above it taken back. Hiding
-   waits for the close to finish, which also takes the cards out of the tab order. */
+/* Hiding waits for the close to finish, and takes the cards out of the tab order. */
 .sidebar:not([data-open]) .more {
   height: 0;
   margin-block-start: calc(-1 * var(--space-2));
@@ -91,16 +99,11 @@
   translate: 0 calc(-1 * var(--space-1));
 }
 
-/* Easing a height to and from auto needs interpolate-size. While it moves, the box clips its
-   cards but leaves room for their shadow. Browsers without it open and close in one frame. */
+/* Easing a height to and from auto needs interpolate-size. Browsers without it open and close in
+   one frame. */
 @supports (interpolate-size: allow-keywords) {
-  .sidebar {
-    interpolate-size: allow-keywords;
-  }
-
   .more {
-    overflow: clip;
-    overflow-clip-margin: var(--space-2);
+    interpolate-size: allow-keywords;
     transition:
       height var(--speed) var(--ease-out),
       margin-block-start var(--speed) var(--ease-out);
