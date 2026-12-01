@@ -100,11 +100,6 @@ import {
   type Readiness,
 } from "./text.ts";
 
-export {
-  describedSchema,
-  type Described,
-} from "@corbits-builder/schemas/described-schema";
-
 /** A run the coordinator started in the project, as the host lists it. */
 export type Run = {
   runId: string;

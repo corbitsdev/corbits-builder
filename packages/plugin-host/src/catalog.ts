@@ -1383,6 +1383,12 @@ function checkCatalog(plugins: readonly Plugin[]) {
   }
 }
 
+function makersOfActions(actions: readonly Action[], fact: Fact): Action[] {
+  return actions.filter((action) =>
+    (action.builder.returns ?? []).some((made) => makes(made, fact)),
+  );
+}
+
 // A ready-made plan's step asks for the person's go-ahead only through its approval, so what it
 // requires names no fact that only a screen's answer makes true. And no step the person may not
 // decline needs a fact that only steps they may decline make true in the same plan, since
@@ -1392,9 +1398,7 @@ function checkReadyPlanSteps(plugins: readonly Plugin[]) {
     .filter(isSpecialist)
     .flatMap(({ actions }) => actions);
   const goAhead = (fact: Fact) => {
-    const makers = actions.filter((action) =>
-      (action.builder.returns ?? []).some((made) => makes(made, fact)),
-    );
+    const makers = makersOfActions(actions, fact);
     return makers.length > 0 && makers.every(isScreenAction);
   };
   for (const { builder } of plugins) {
@@ -1949,10 +1953,7 @@ export async function loadCatalog(
         if (name === undefined) return undefined;
         return actionsByKey.get(`${plugin}\0${name}`);
       },
-      makers: (fact) =>
-        actions.filter((action) =>
-          (action.builder.returns ?? []).some((made) => makes(made, fact)),
-        ),
+      makers: (fact) => makersOfActions(actions, fact),
       installed: (handle) => pluginsByHandle.get(handle),
       factText,
       values,

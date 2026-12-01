@@ -4,6 +4,11 @@ export type DescribedField = {
   otherwise?: string;
 };
 
+/**
+ * A field of a coordinator tool as its published schema describes it and a refusal repeats it, with
+ * the fields of what it holds when it holds objects. Choices known only from the project's catalog
+ * are added to the refusal alone.
+ */
 export type Described = DescribedField & {
   fields?: Readonly<Record<string, Described>>;
 };
@@ -52,6 +57,7 @@ export function describedSchema(
   schema: { toJsonSchema(): object },
   fields: Readonly<Record<string, Described>>,
 ): Record<string, unknown> {
+  // A copy at every depth, since describing sets each property's description in place.
   const json = { ...structuredClone(schema.toJsonSchema()) };
   applyFieldDescriptions(json, fields);
   return json;
