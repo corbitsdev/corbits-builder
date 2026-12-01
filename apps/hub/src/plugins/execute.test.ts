@@ -627,7 +627,7 @@ test("a step held with no input is done once its run files what the run was give
   expect(view?.state).toBe("done");
 });
 
-test("a step waits on the approval of its document only while a step of its plan still waits on it", () => {
+test("a step waits on the approval of its document only while a step of the plan, in any group, still waits on it", () => {
   const requirements = {
     id: "requirements",
     title: "Write the requirements",
@@ -645,26 +645,32 @@ test("a step waits on the approval of its document only while a step of its plan
     askFirst: false,
     approval: { of: ["product_requirements"], when: "optional" as const },
   };
-  const stateOf = (waiting: StoredPlanChild, asksApprovals: boolean) => {
+  const run = (step: string, status: "completed" | "failed") => ({
+    runId: `run-${step}`,
+    plugin: "writer",
+    action: "write-requirements",
+    step,
+    status,
+    startedAt: new Date(0).toISOString(),
+    endedAt: new Date(1).toISOString(),
+  });
+  const stateOf = (
+    waiting: StoredPlanChild,
+    asksApprovals: boolean,
+    ran: PlanRecords["runs"] = [],
+  ) => {
     const [group] = planState(
       CATALOG,
-      [{ id: "group", title: "Build", steps: [requirements, waiting] }],
+      [
+        { id: "write", title: "Write", steps: [requirements] },
+        { id: "design", title: "Design", steps: [waiting] },
+      ],
       {
         facts: new Set(["filed:product_requirements"]),
         personFacts: new Set(),
         asksApprovals,
         checks: [],
-        runs: [
-          {
-            runId: "run-writer",
-            plugin: "writer",
-            action: "write-requirements",
-            step: "requirements",
-            status: "completed",
-            startedAt: new Date(0).toISOString(),
-            endedAt: new Date(1).toISOString(),
-          },
-        ],
+        runs: [run("requirements", "completed"), ...ran],
         questions: [],
         approvals: [
           { step: "requirements", fact: "approved:product_requirements" },
@@ -678,6 +684,9 @@ test("a step waits on the approval of its document only while a step of its plan
   expect(stateOf(mockup, false)).toBe("done");
   const cancelled = { by: "person" as const, at: new Date(2).toISOString() };
   expect(stateOf({ ...mockup, cancelled }, true)).toBe("done");
+  // A waiting step that ran has used the approval; one whose run failed still waits on it.
+  expect(stateOf(mockup, true, [run("mockup", "completed")])).toBe("done");
+  expect(stateOf(mockup, true, [run("mockup", "failed")])).toBe("needs_you");
 });
 
 test("a step says what it makes, as its action's returns name it for its input", () => {

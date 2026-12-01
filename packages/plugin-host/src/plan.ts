@@ -10,6 +10,7 @@ import {
 } from "./catalog.ts";
 import { gateOf, makersIn, type Run } from "./coordinator.ts";
 import {
+  actionSteps,
   awaitsGoAhead,
   groupEndState,
   isDeclined,
@@ -117,23 +118,29 @@ export function planState(
 ): PlanViewStep[] {
   const { facts } = records;
   const makers = makersIn(catalog);
-  // Only a step still to start waits on an approval: one the person took out or one that has run
-  // would leave the step that wrote the work waiting on an approval nothing needs.
-  const awaitedBy = (plan: readonly StoredPlanChild[]) =>
-    new Set(
-      plan
-        .filter(
-          (step) =>
-            !step.cancelled &&
-            !step.declined &&
-            !records.runs.some((run) => run.step === step.id),
-        )
-        .flatMap((step) => gateOf(step, records).goAhead),
+  const runOf = (step: StoredPlanChild) =>
+    records.runs.find(
+      (each) =>
+        each.step === step.id &&
+        (step.goAhead === undefined || each.startedAt >= step.goAhead.at),
     );
-  const stepView = (
-    step: StoredPlanChild,
-    awaited: ReadonlySet<Fact>,
-  ): PlanViewChild => {
+  // Only a step still to start waits on an approval: one the person took out, or one whose run is
+  // under way or finished, would hold the step that wrote the work on an approval nothing needs.
+  const awaited = new Set(
+    actionSteps(steps)
+      .filter((step) => {
+        const status = runOf(step)?.status;
+        return (
+          !step.cancelled &&
+          !step.declined &&
+          status !== "deployed" &&
+          status !== "running" &&
+          status !== "completed"
+        );
+      })
+      .flatMap((step) => gateOf(step, records).goAhead),
+  );
+  const stepView = (step: StoredPlanChild): PlanViewChild => {
     const action = catalog.actions.find(
       (each) => each.plugin === step.plugin && each.action === step.action,
     );
@@ -159,11 +166,7 @@ export function planState(
     if (step.requires) view.requires = step.requires;
     if (step.declined) view.declined = step.declined;
     if (step.answered) view.answered = step.answered;
-    const run = records.runs.find(
-      (each) =>
-        each.step === step.id &&
-        (step.goAhead === undefined || each.startedAt >= step.goAhead.at),
-    );
+    const run = runOf(step);
     if (run) {
       view.runId = run.runId;
       view.startedAt = run.startedAt;
@@ -250,13 +253,9 @@ export function planState(
       ];
     return view;
   };
-  const loose = awaitedBy(
-    steps.flatMap((step) => ("steps" in step ? [] : [step])),
-  );
   return steps.map((step) => {
-    if (!("steps" in step)) return stepView(step, loose);
-    const awaited = awaitedBy(step.steps);
-    const children = step.steps.map((child) => stepView(child, awaited));
+    if (!("steps" in step)) return stepView(step);
+    const children = step.steps.map(stepView);
     const firstLeft = children.find(isLeftToDo);
     const view: PlanViewGroup = {
       id: step.id,
