@@ -1,0 +1,104 @@
+import type {
+  InferenceError,
+  ReactorAction,
+  ReactorDirector,
+  RetryPolicy,
+} from "@intx/types/runtime";
+import { MODEL_FAILURE_REPLIES, type Timeouts } from "../../config/models.ts";
+import { REPETITION_ABORT } from "../../inference/repetition.ts";
+
+// What a run fails with when the provider refuses its sign-in; the hub reads it back from the run.
+export const SIGN_IN_REJECTED = "model_credentials_rejected:";
+
+const TRANSIENT_ERRORS: ReadonlySet<InferenceError["category"]> = new Set([
+  "retryable",
+  "timeout",
+  "quota_exhausted",
+]);
+const RETRY_DELAYS_MS = [2_000, 8_000, 30_000];
+const TIMEOUT_RETRIES = 1;
+// Each timed-out attempt already waited minutes, and every model source the reactor fails over to
+// starts its own retries, so one call stops retrying after this long.
+const RETRY_BUDGET_MS = 5 * 60_000;
+const MAX_RETRY_AFTER_MS = 60_000;
+
+const backoffRetryPolicy: RetryPolicy = ({ error, attempt, elapsedMs }) => {
+  const delayMs = RETRY_DELAYS_MS[attempt - 1];
+  const { retryAfterMs } = error;
+  if (
+    !TRANSIENT_ERRORS.has(error.category) ||
+    delayMs === undefined ||
+    (error.category === "timeout" && attempt > TIMEOUT_RETRIES) ||
+    (error.category !== "timeout" && elapsedMs > RETRY_BUDGET_MS) ||
+    (retryAfterMs !== undefined && retryAfterMs > MAX_RETRY_AFTER_MS)
+  ) {
+    return { kind: "abort" };
+  }
+  if (retryAfterMs === undefined) return { kind: "retry", delayMs };
+  return { kind: "retry", delayMs: Math.max(delayMs, retryAfterMs) };
+};
+
+function attachBackoff(
+  action: ReactorAction,
+  timeouts: Timeouts,
+): ReactorAction {
+  if (action.type !== "infer") return action;
+  return {
+    ...action,
+    options: {
+      ...action.options,
+      retryPolicy: backoffRetryPolicy,
+      ...timeouts,
+    },
+  };
+}
+
+// Wraps a director so every inference retries with backoffRetryPolicy and configured timeouts.
+export function withRetryPolicy(
+  director: ReactorDirector,
+  failRun: boolean,
+  timeouts: Timeouts,
+): ReactorDirector {
+  return {
+    decide: async (event, state, caps) => {
+      // Interchange files a 403 as a credential failure too; only a 401 refuses the sign-in itself.
+      const signInRejected =
+        event.type === "inference.error" &&
+        event.error.category === "credential_failure" &&
+        event.error.statusCode === 401;
+      if (
+        failRun &&
+        event.type === "inference.error" &&
+        (TRANSIENT_ERRORS.has(event.error.category) || signInRejected)
+      ) {
+        if (event.error.category === "timeout") {
+          throw new Error(`model_timed_out: ${event.error.message}`);
+        }
+        if (signInRejected) {
+          throw new Error(`${SIGN_IN_REJECTED} ${event.error.message}`);
+        }
+        throw new Error(
+          `model_unavailable: ${event.error.category}: ${event.error.message}`,
+        );
+      }
+      const actions = await director.decide(event, state, caps);
+      const finish = (action: ReactorAction): ReactorAction => {
+        if (
+          failRun ||
+          event.type !== "inference.error" ||
+          action.type !== "reply"
+        ) {
+          return attachBackoff(action, timeouts);
+        }
+        let failure: keyof typeof MODEL_FAILURE_REPLIES = event.error.category;
+        if (signInRejected) failure = "sign_in_rejected";
+        if (event.error.message.startsWith(REPETITION_ABORT)) {
+          failure = "repeated";
+        }
+        return caps.reply(MODEL_FAILURE_REPLIES[failure]);
+      };
+      if (Array.isArray(actions)) return actions.map(finish);
+      return finish(actions);
+    },
+  };
+}

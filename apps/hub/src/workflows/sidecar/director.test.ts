@@ -14,16 +14,16 @@ import type {
   ToolCall,
 } from "@intx/types/runtime";
 import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
-import { fileDesignOption } from "../artifacts/design-tools.ts";
-import { CATALOG } from "../plugins/catalog.ts";
+import { fileDesignOption } from "../../artifacts/design-tools.ts";
+import { CATALOG } from "../../plugins/catalog.ts";
 import {
   CHECK_DESIGN_TOOL,
   createDesignSubmission,
-} from "../builds/design-submission.ts";
-import { designCheckRunning } from "../config/design.ts";
+} from "../../builds/design-submission.ts";
+import { designCheckRunning } from "../../config/design.ts";
 import { COORDINATOR_NOTE_LEAD } from "@corbits-builder/schemas/native-specialist";
-import { MODEL_FAILURE_REPLIES } from "../config/models.ts";
-import { REPETITION_ABORT } from "../inference/repetition.ts";
+import { MODEL_FAILURE_REPLIES } from "../../config/models.ts";
+import { REPETITION_ABORT } from "../../inference/repetition.ts";
 import { trimHistory } from "./compaction.ts";
 import { END_BLOCKED_RUN, REPORT_BLOCKED } from "./blocked.ts";
 import { compactingDirector, finishCheckFailureStreak } from "./director.ts";

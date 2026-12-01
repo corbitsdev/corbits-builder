@@ -140,6 +140,19 @@ module.exports = {
       to: { path: "^packages/plugin-host/" },
     },
     {
+      name: "sidecar-runtime-no-hub-packaging",
+      comment:
+        "Sidecar agent runtime modules run inside worker processes and must never depend on hub-side packaging, DB, or HTTP routes.",
+      severity: "error",
+      from: {
+        path: "^apps/hub/src/workflows/sidecar/",
+        pathNot: "\\.test\\.tsx?$",
+      },
+      to: {
+        path: "^apps/hub/src/(db/|workflows/(install-for-tenant|agent-package|build-packages|spawn-role)\\.ts$|.*/routes\\.ts$)",
+      },
+    },
+    {
       name: "environment-read-in-environment-ts",
       comment:
         "Each process holds every variable it reads in one environment.ts, so only those files read through the environment package.",

@@ -9,7 +9,7 @@ import { RunBlock } from "@corbits-builder/schemas/activity";
 import { describedSchema } from "@corbits-builder/plugin-host/coordinator";
 import { workflowHttpJson } from "@corbits-builder/plugin/http-json";
 import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
-import { projectScopeFailure } from "./project-scope.ts";
+import { projectScopeFailure } from "../project-scope.ts";
 
 export const REPORT_BLOCKED = "report_blocked";
 export const END_BLOCKED_RUN = "end_blocked_run";

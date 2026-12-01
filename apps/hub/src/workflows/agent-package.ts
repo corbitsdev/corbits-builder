@@ -28,10 +28,10 @@ import {
   FINISH_CHECK,
 } from "../builds/sidecar-tools.ts";
 import { createSkillTools } from "../skills/tools.ts";
-import { createBlockedTools } from "./blocked.ts";
-import { dropDegenerateTurn, trimHistory } from "./compaction.ts";
-import { compactingDirector } from "./director.ts";
-import { createInputFileTools } from "./input-file-tools.ts";
+import { createBlockedTools } from "./sidecar/blocked.ts";
+import { dropDegenerateTurn, trimHistory } from "./sidecar/compaction.ts";
+import { compactingDirector } from "./sidecar/director.ts";
+import { createInputFileTools } from "./sidecar/input-file-tools.ts";
 import { nativePackageName } from "./package-name.ts";
 import { roleInference } from "./role-inference.ts";
 import { savedResultTools } from "./saved-result-tools.ts";

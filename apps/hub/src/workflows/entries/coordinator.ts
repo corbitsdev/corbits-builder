@@ -3,8 +3,8 @@ import { createCoordinatorWorkflow } from "@corbits-builder/coordinator";
 import { createReadArtifactTools } from "../../artifacts/tools.ts";
 import { createExecuteTools } from "../../plugins/tools.ts";
 import { roleInference } from "../role-inference.ts";
-import { compactingDirector } from "../director.ts";
-import { dropDegenerateTurn, trimHistory } from "../compaction.ts";
+import { compactingDirector } from "../sidecar/director.ts";
+import { dropDegenerateTurn, trimHistory } from "../sidecar/compaction.ts";
 import { savedResultTools } from "../saved-result-tools.ts";
 import { nativePackageName } from "../package-name.ts";
 

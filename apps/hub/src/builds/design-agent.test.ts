@@ -27,8 +27,11 @@ import {
 import { designPath, type CodingSidecarEnv } from "./sidecar-tools.ts";
 import { prepareWorkspace, syncDesignScreensOnDisk } from "./starter.ts";
 import { CATALOG } from "../plugins/catalog.ts";
-import { compactingDirector } from "../workflows/director.ts";
-import { dropDegenerateTurn, trimHistory } from "../workflows/compaction.ts";
+import { compactingDirector } from "../workflows/sidecar/director.ts";
+import {
+  dropDegenerateTurn,
+  trimHistory,
+} from "../workflows/sidecar/compaction.ts";
 import { ROLE_TAG } from "@corbits-builder/plugin";
 
 const design = CATALOG.design;

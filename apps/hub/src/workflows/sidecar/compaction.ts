@@ -229,3 +229,14 @@ export const dropDegenerateTurn: Compactor = {
     };
   },
 };
+
+// Returns a compaction reason when last cycle input usage exceeds limit, or undefined.
+export function compactionTriggerReason(
+  lastCycleUsage: { input: number; cacheRead: number } | null | undefined,
+  limit: number,
+): string | undefined {
+  if (!lastCycleUsage) return undefined;
+  const input = lastCycleUsage.input + lastCycleUsage.cacheRead;
+  if (input <= limit) return undefined;
+  return `input ${input} > ${limit}`;
+}
