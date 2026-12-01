@@ -15,7 +15,7 @@ import {
   type ActivityShown,
 } from "../../../config.ts";
 import { WorkingText } from "../../../components.tsx";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import {
   Activity,
@@ -44,6 +44,7 @@ import {
   type ConversationPart,
   type PartText,
   type PartTool,
+  useConversation,
 } from "@corbits/react-ui";
 import { Tooltip } from "@corbits/react-ui/ui/tooltip";
 import { commandLine, readStep, type Step } from "../agent-activity.ts";
@@ -987,7 +988,34 @@ export function RoomThread({
         ) : null}
         {children}
       </ConversationContent>
+      <ScrollEnds />
       <ConversationScrollButton />
     </Conversation>
+  );
+}
+
+/**
+ * The fades over the log's ends where it sits in the chat sheet, each shown while there is more of
+ * the conversation that way. The end is the one the way to the newest line answers to, so the two
+ * come and go together; the top is marked straight on the element from the log's own scroll
+ * reports, with no render per scroll.
+ */
+function ScrollEnds() {
+  const { atBottom, subscribeScroll } = useConversation();
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(
+    () =>
+      subscribeScroll(({ scrollTop }) =>
+        ref.current?.toggleAttribute("data-above", scrollTop > 1),
+      ),
+    [subscribeScroll],
+  );
+  return (
+    <div
+      ref={ref}
+      className={styles.ends}
+      data-below={atBottom ? undefined : ""}
+      aria-hidden="true"
+    />
   );
 }

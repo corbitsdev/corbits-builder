@@ -1,36 +1,25 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ReactNode } from "react";
-import { Message, MessageContent, TypingIndicator } from "@corbits/react-ui";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { PullHandle } from "./chat-sheet.tsx";
 import { composer, working } from "./prompt-box.fixtures.ts";
 import room from "../room/index.module.css";
 import { RoomDockView } from "./prompt-box.view.tsx";
+import { RoomThread } from "../chat/transcript.tsx";
+import thread, { Thinking as thinking } from "../chat/transcript.stories.tsx";
 
-/** The conversation behind the box, drawn with the thread's own message parts. */
-const conversation = (
-  <>
-    <Message from="own">
-      <MessageContent text="Compare a few ways the shop could take orders" />
-    </Message>
-    <Message from="agent">
-      <MessageContent text="Constraints are set: two people, one counter, orders by phone and text. Next, three ways to take orders that fit them." />
-    </Message>
-  </>
-);
+/** The conversation behind the box: the room's own thread, which scrolls itself in the sheet. */
+const conversation = <RoomThread {...thread.args} />;
 
-/** The same conversation while work runs: its newest line is the thread's thinking mark. */
+/** The same conversation while work runs: its newest line is the thread's thinking line. */
 const whileWorking = {
   dock: working,
-  chat: (
-    <>
-      {conversation}
-      <Message from="agent" status="streaming">
-        <TypingIndicator />
-      </Message>
-    </>
-  ),
+  chat: <RoomThread {...thread.args} {...thinking.args} />,
 };
+
+/** The chat's history, shown while the chat is pulled up. */
+const chatHistory = (canvasElement: HTMLElement) =>
+  canvasElement.querySelector('[data-slot="chat-history"]');
 
 /** A document is ready to open, and the conversation behind the box can still be read. */
 const ready = {
@@ -151,17 +140,33 @@ export const ChatOpen: Story = {
 export const EscapeCloses: Story = {
   args: { ...whileWorking, chatStart: { defaultState: "open" } },
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
     // The room's page fades in as it mounts, so the chat is looked for once the fade is done.
-    await waitFor(() => expect(canvas.getByRole("log")).toBeVisible());
+    await waitFor(() => expect(chatHistory(canvasElement)).toBeVisible());
     await userEvent.keyboard("{Escape}");
-    await expect(
-      canvasElement.querySelector('[data-slot="chat-history"]'),
-    ).not.toBeVisible();
+    await expect(chatHistory(canvasElement)).not.toBeVisible();
     // The pill fades back in, so it is looked for once the fade is done.
     await waitFor(() =>
       expect(canvasElement.querySelector('[data-slot="pill"]')).toBeVisible(),
     );
+  },
+};
+
+/** A press in the chat leaves it up; a press on the page beyond puts it back. */
+export const PressAwayCloses: Story = {
+  args: { ...whileWorking, chatStart: { defaultState: "open" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const history = chatHistory(canvasElement);
+    if (history === null) throw new Error("No chat history");
+    // The room's page fades in as it mounts, so the chat is looked for once the fade is done.
+    await waitFor(() => expect(history).toBeVisible());
+    await userEvent.click(history);
+    await expect(history).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("heading", { name: "Problem brief" }),
+    );
+    // The sheet springs back down before the history is hidden.
+    await waitFor(() => expect(history).not.toBeVisible());
   },
 };
 
@@ -176,9 +181,7 @@ export const PressToOpen: Story = {
     if (pill === null) throw new Error("No pill");
     await userEvent.click(pill);
     // Shown once the room's page has faded in and the sheet has begun to open.
-    await waitFor(() =>
-      expect(within(canvasElement).getByRole("log")).toBeVisible(),
-    );
+    await waitFor(() => expect(chatHistory(canvasElement)).toBeVisible());
   },
 };
 
@@ -237,9 +240,7 @@ export const ReadyWithChat: Story = {
     if (handle === null) throw new Error("No handle");
     await userEvent.click(handle);
     // Shown once the room's page has faded in and the sheet has begun to open.
-    await waitFor(() =>
-      expect(within(canvasElement).getByRole("log")).toBeVisible(),
-    );
+    await waitFor(() => expect(chatHistory(canvasElement)).toBeVisible());
   },
 };
 
