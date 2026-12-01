@@ -183,6 +183,9 @@ test("unchanged files are not re-hashed and each edit walks the tree once", asyn
   const blobSpy = spyOn(git, "writeBlob");
   const ignoredSpy = spyOn(git, "isIgnored");
   try {
+    // Wait past the racy-clean metadata window before warming the cache so untouched seed files
+    // are safely cacheable on subsequent snapshots.
+    await Bun.sleep(25);
     // Initial version hashes all 3 files in a single walk (3 isIgnored calls, not 6).
     app.schedule("Start");
     await app.idle();
@@ -233,6 +236,9 @@ test("finish-check staleness detection catches post-check edits without re-hashi
   });
   const blobSpy = spyOn(git, "writeBlob");
   try {
+    // Wait past the racy-clean metadata window before warming the cache so untouched seed files
+    // are safely cacheable on subsequent snapshots.
+    await Bun.sleep(25);
     // Seed initial version and warm the blob cache.
     app.schedule("Start");
     await app.idle();
@@ -255,13 +261,14 @@ test("finish-check staleness detection catches post-check edits without re-hashi
     //    fingerprint), then modify c.txt on disk before the queued check runs.
     holdNextPush = true;
     await writeFile(join(workspace, "b.txt"), "beta-v2");
+    await Bun.sleep(25);
     app.schedule(EDIT);
     await pushStarted.promise;
 
     blobSpy.mockClear();
     const checking = app.versionChecked(live());
     // Wait a tick so versionChecked captures the pre-edit fingerprint, then mutate c.txt on disk.
-    await Bun.sleep(20);
+    await Bun.sleep(25);
     await writeFile(join(workspace, "c.txt"), "gamma-post-check");
     releasePush?.();
     expect(await checking).toBeUndefined();
@@ -278,5 +285,43 @@ test("finish-check staleness detection catches post-check edits without re-hashi
   } finally {
     pushSpy.mockRestore();
     blobSpy.mockRestore();
+  }
+});
+
+test("same-size rewrite within the same timestamp tick never commits a stale cached blob", async () => {
+  const { app, workspace, gitdir } = await attachedRepository({
+    "target.txt": "aaaa",
+    "sibling.txt": "1",
+  });
+  const pushSpy = spyOn(git, "push").mockResolvedValue({
+    ok: true,
+    error: null,
+    refs: {},
+  });
+  try {
+    app.schedule("Start");
+    await app.idle();
+
+    // Immediately overwrite target.txt with the exact same byte length while its metadata sits
+    // inside the racy-clean window, alongside a sibling change.
+    await writeFile(join(workspace, "target.txt"), "bbbb");
+    await writeFile(join(workspace, "sibling.txt"), "2");
+    app.schedule(EDIT);
+    await app.idle();
+
+    const head = await git.resolveRef({
+      fs,
+      gitdir,
+      ref: "refs/heads/main",
+    });
+    const { blob } = await git.readBlob({
+      fs,
+      gitdir,
+      oid: head,
+      filepath: "target.txt",
+    });
+    expect(new TextDecoder().decode(blob)).toBe("bbbb");
+  } finally {
+    pushSpy.mockRestore();
   }
 });

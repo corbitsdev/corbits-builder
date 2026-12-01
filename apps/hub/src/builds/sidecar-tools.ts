@@ -983,7 +983,10 @@ export function createSidecarCodingTools(policy: {
             content: [result.content, ...notes.filter(Boolean)].join("\n\n"),
           };
         } finally {
-          leaveProbe();
+          if (isWrite && !probeLeft) {
+            probeLeft = true;
+            typeProbes.abort();
+          }
         }
       };
       return {
@@ -995,11 +998,20 @@ export function createSidecarCodingTools(policy: {
         ],
         run: async (call, signal) => {
           const result = await runCall(call, signal);
+          const drained =
+            typeof result.content === "string"
+              ? await finishProbeBatch(typeProbes.drain(), call.id, signal)
+              : "";
           const failure = setupFailure;
-          if (failure === undefined || typeof result.content !== "string")
-            return result;
-          setupFailure = undefined;
-          return { ...result, content: `${failure}\n\n${result.content}` };
+          if (failure !== undefined && typeof result.content === "string")
+            setupFailure = undefined;
+          if (typeof result.content !== "string") return result;
+          const parts = [failure, result.content, drained || undefined].filter(
+            (part): part is string => Boolean(part),
+          );
+          return parts.length === 1 && parts[0] === result.content
+            ? result
+            : { ...result, content: parts.join("\n\n") };
         },
         dispose: async () => {
           await opened?.close(AbortSignal.timeout(VERSION_CLOSE_MS));

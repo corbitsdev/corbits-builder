@@ -118,6 +118,45 @@ test("a multi-file batch still probes succeeded writes when the last write in th
   expect(reports).toEqual(["", "tsc -p client: no type errors."]);
 });
 
+test("a thrown last write preserves earlier succeeded paths for the next tool call to drain", async () => {
+  const workspace = await makeWorkspace();
+  const { executor, calls } = fakeExecutor();
+  const batcher = createTypeProbeBatcher();
+  const signal = new AbortController().signal;
+
+  const succeeded = (async () => {
+    batcher.enter();
+    await Bun.sleep(5);
+    return batcher.leave("client/src/ok.tsx");
+  })();
+  const thrown = (async () => {
+    batcher.enter();
+    await Bun.sleep(15);
+    try {
+      throw new Error("install failed");
+    } finally {
+      batcher.abort();
+    }
+  })();
+
+  expect(await succeeded).toBeUndefined();
+  await expect(thrown).rejects.toThrow("install failed");
+
+  // Next tool call drains the preserved batch and runs the deferred typecheck.
+  const drained = batcher.drain();
+  expect(drained).toEqual(["client/src/ok.tsx"]);
+  expect(batcher.drain()).toBeUndefined();
+  const report = await typeProbeBatch(
+    executor,
+    workspace,
+    drained!,
+    "next",
+    signal,
+  );
+  expect(calls).toHaveLength(1);
+  expect(report).toBe("tsc -p client: no type errors.");
+});
+
 test("a batch spanning multiple packages deduplicates per package and ignores non-TS files", async () => {
   const workspace = await makeWorkspace();
   const { executor, calls } = fakeExecutor();

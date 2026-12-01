@@ -138,5 +138,17 @@ export function createTypeProbeBatcher() {
       if (active > 0) return undefined;
       return paths.length > 0 ? paths.splice(0, paths.length) : undefined;
     },
+    /**
+     * Called from finally when a write throws so active decrements without discarding paths that
+     * earlier concurrent writes already queued; the next tool call drains and probes them.
+     */
+    abort() {
+      active = Math.max(0, active - 1);
+    },
+    /** Drains any unprobed paths left behind by a thrown write once no writes are active. */
+    drain(): string[] | undefined {
+      if (active > 0 || paths.length === 0) return undefined;
+      return paths.splice(0, paths.length);
+    },
   };
 }
