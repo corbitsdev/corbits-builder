@@ -62,6 +62,7 @@ import {
   approvalFacts,
   makes,
   negated,
+  parseFact,
   patternFact,
   resolveFacts,
   templateField,
@@ -170,8 +171,13 @@ function agentStarter(agent: string, returns: readonly Fact[]): Starter {
     run: async (_start, input, project, skills) => {
       const checked = AgentInput.assert(input);
       const filing = resolveFacts(returns, checked)
-        .filter((fact) => fact.startsWith("filed:"))
-        .map((fact) => fact.slice("filed:".length));
+        .map(parseFact)
+        .flatMap(({ prefix, value, not }) => {
+          if (not === undefined && prefix === "filed" && value !== undefined) {
+            return [value];
+          }
+          return [];
+        });
       return {
         runs: [
           await project.deploy({
@@ -187,15 +193,14 @@ function agentStarter(agent: string, returns: readonly Fact[]): Starter {
   };
 }
 
+const StarterExport = type({
+  check: "Function",
+  reads: "unknown[]",
+  run: "Function",
+});
+
 const isStarter = (value: unknown): value is Starter =>
-  typeof value === "object" &&
-  value !== null &&
-  "check" in value &&
-  typeof value.check === "function" &&
-  "reads" in value &&
-  Array.isArray(value.reads) &&
-  "run" in value &&
-  typeof value.run === "function";
+  typeof value !== "function" && StarterExport.allows(value);
 
 // The builder block of whichever kind the manifest says it runs.
 const Manifest = type({
@@ -281,6 +286,8 @@ export type Catalog = {
   shown: readonly ShownAction[];
   // Every action of every specialist: started, run or opened with execute.
   actions: readonly Action[];
+  action(plugin: string, name: string | undefined): Action | undefined;
+  makers(fact: Fact): Action[];
   installed(handle: string): Plugin | undefined;
   // A fact in plain words.
   factText(fact: Fact): string;
@@ -607,10 +614,13 @@ function checkProvisions(
 type Manifested = Awaited<ReturnType<typeof manifested>>;
 
 // A template the host fills, or one a check returns, such as "live:{address}".
-const knownTemplate = (fact: Fact, known: ReadonlySet<Fact>) =>
-  fact.startsWith("filed:") ||
-  fact.startsWith("approved:") ||
-  [...known].some((made) => makes(made, fact));
+function knownTemplate(fact: Fact, known: ReadonlySet<Fact>) {
+  const { prefix, value } = parseFact(fact);
+  return (
+    (value !== undefined && (prefix === "filed" || prefix === "approved")) ||
+    [...known].some((made) => makes(made, fact))
+  );
+}
 
 // Refuses a fact that is neither one the host works out or a check makes, or its negation, nor a
 // known template on a field the plugin takes.
@@ -674,21 +684,20 @@ function factWords(
     if (described !== undefined) return described;
     const field = templateField(fact);
     const pattern = patternFact(fact);
-    const maker = [...made].find(
-      ([returned]) => returned === fact || makes(returned, fact),
-    );
-    if (maker !== undefined)
-      return field === undefined
-        ? `the ${maker[1]} check passed`
-        : `the ${maker[1]} check passed for each ${field} given`;
-    if (field !== undefined)
-      return fact.startsWith("filed:")
-        ? `each document named in ${field} is filed`
-        : `the person approved each document named in ${field}`;
+    const maker = [...made].find(([returned]) => makes(returned, fact));
+    if (maker !== undefined) {
+      if (field === undefined) return `the ${maker[1]} check passed`;
+      return `the ${maker[1]} check passed for each ${field} given`;
+    }
+    if (field !== undefined) {
+      if (parseFact(fact).prefix === "filed")
+        return `each document named in ${field} is filed`;
+      return `the person approved each document named in ${field}`;
+    }
     if (pattern === undefined) throw new Error(`No plugin describes ${fact}`);
-    return pattern.state === "filed"
-      ? `the ${pattern.kind} document is filed`
-      : `the person approved a version of the ${pattern.kind} document, or leaves approvals to you`;
+    if (pattern.state === "filed")
+      return `the ${pattern.kind} document is filed`;
+    return `the person approved a version of the ${pattern.kind} document, or leaves approvals to you`;
   };
 }
 
@@ -816,19 +825,50 @@ function declaredValues(manifests: readonly Manifested[]) {
 const sameSends = (
   a: CredentialDeclaration["sends"],
   b: CredentialDeclaration["sends"],
-) =>
-  typeof a === "string" || typeof b === "string"
-    ? a === b
-    : a.header === b.header && a.prefix === b.prefix;
+) => {
+  if (typeof a === "string" || typeof b === "string") return a === b;
+  return a.header === b.header && a.prefix === b.prefix;
+};
 
 // How a credential is obtained besides its form: by signing in, by the hub making it, or neither.
 // Plugins that share a name must agree on it, or one could sign in where another takes a pasted
 // key.
-const obtained = (declaration: CredentialDeclaration) =>
-  JSON.stringify({
-    signIn: "signIn" in declaration ? declaration.signIn : undefined,
+const obtained = (declaration: CredentialDeclaration) => {
+  let signIn: SignIn | undefined;
+  if ("signIn" in declaration) signIn = declaration.signIn;
+  return JSON.stringify({
+    signIn,
     provisioned: isProvisioned(declaration),
   });
+};
+
+function credentialOrigin(
+  credential: CredentialDeclaration | PluginCredential,
+) {
+  if ("origin" in credential) return credential.origin;
+  return undefined;
+}
+
+function pluginCredential(
+  name: string,
+  declaration: CredentialDeclaration,
+  plugin: string,
+): PluginCredential {
+  const common = { name, about: declaration.about, plugins: [plugin] };
+  if ("origin" in declaration) {
+    const credential: PluginCredential = {
+      ...common,
+      origin: declaration.origin,
+      sends: declaration.sends,
+    };
+    if ("signIn" in declaration && declaration.signIn)
+      credential.signIn = declaration.signIn;
+    return credential;
+  }
+  const credential: PluginCredential = { ...common, sends: "ssh" };
+  if (isProvisioned(declaration)) credential.provisioned = true;
+  return credential;
+}
 
 // Each credential name the installed plugins declare, with the labels of the plugins that declare
 // it. Plugins share a name only as one key, sent to one origin in one way and obtained the same
@@ -846,53 +886,33 @@ function declaredCredentials(
       builder.roles.find((role) => role.name === builder.handle)?.label ??
       builder.handle;
     for (const [name, declaration] of Object.entries(builder.credentials)) {
-      const { about: what, sends } = declaration;
       const notNeededWhile = notNeededWhileOf(declaration);
       if (notNeededWhile !== undefined && !values.has(notNeededWhile))
         throw new Error(
           `${about.package}'s credential ${name} is not needed while ${notNeededWhile} is set, but no plugin declares ${notNeededWhile} as a project value`,
         );
-      const origin = "origin" in declaration ? declaration.origin : undefined;
       const earlier = credentials.get(name);
       const first = firsts.get(name);
       if (!earlier) {
-        credentials.set(
-          name,
-          "origin" in declaration
-            ? {
-                name,
-                about: what,
-                origin: declaration.origin,
-                sends: declaration.sends,
-                ...("signIn" in declaration && declaration.signIn
-                  ? { signIn: declaration.signIn }
-                  : {}),
-                plugins: [named],
-              }
-            : {
-                name,
-                about: what,
-                sends: "ssh",
-                ...(isProvisioned(declaration) ? { provisioned: true } : {}),
-                plugins: [named],
-              },
-        );
+        credentials.set(name, pluginCredential(name, declaration, named));
         firsts.set(name, {
           package: about.package,
           obtained: obtained(declaration),
         });
-      } else if (
-        ("origin" in earlier ? earlier.origin : undefined) !== origin ||
-        !sameSends(earlier.sends, sends)
+        continue;
+      }
+      if (
+        credentialOrigin(earlier) !== credentialOrigin(declaration) ||
+        !sameSends(earlier.sends, declaration.sends)
       )
         throw new Error(
           `${about.package} and ${first?.package} both declare the credential ${name}, sent to a different origin or a different way`,
         );
-      else if (first?.obtained !== obtained(declaration))
+      if (first?.obtained !== obtained(declaration))
         throw new Error(
           `${about.package} and ${first?.package} both declare the credential ${name}, had a different way: by signing in, made by the hub, or given on a form`,
         );
-      else earlier.plugins.push(named);
+      earlier.plugins.push(named);
     }
   }
   return [...credentials.values()];
@@ -1381,6 +1401,26 @@ function checkCatalog(plugins: readonly Plugin[]) {
   }
 }
 
+function makersOfActions(actions: readonly Action[], fact: Fact): Action[] {
+  return actions.filter((action) =>
+    (action.builder.returns ?? []).some((made) => makes(made, fact)),
+  );
+}
+
+function actionKey(plugin: string, action: string) {
+  return `${plugin}\0${action}`;
+}
+
+function indexActions(actions: readonly Action[]) {
+  const indexed = new Map<string, Action>();
+  for (const action of actions) {
+    const key = actionKey(action.plugin, action.action);
+    // Validation sees every variant of a handle; the first supplies its plan step's facts.
+    if (!indexed.has(key)) indexed.set(key, action);
+  }
+  return indexed;
+}
+
 // A ready-made plan's step asks for the person's go-ahead only through its approval, so what it
 // requires names no fact that only a screen's answer makes true. And no step the person may not
 // decline needs a fact that only steps they may decline make true in the same plan, since
@@ -1389,10 +1429,9 @@ function checkReadyPlanSteps(plugins: readonly Plugin[]) {
   const actions = plugins
     .filter(isSpecialist)
     .flatMap(({ actions }) => actions);
+  const actionsByKey = indexActions(actions);
   const goAhead = (fact: Fact) => {
-    const makers = actions.filter((action) =>
-      (action.builder.returns ?? []).some((made) => makes(made, fact)),
-    );
+    const makers = makersOfActions(actions, fact);
     return makers.length > 0 && makers.every(isScreenAction);
   };
   for (const { builder } of plugins) {
@@ -1406,14 +1445,9 @@ function checkReadyPlanSteps(plugins: readonly Plugin[]) {
     }
     const making = builder.steps.map((step) => {
       const returns =
-        actions.find(
-          (action) =>
-            action.plugin === step.plugin && action.action === step.action,
-        )?.builder.returns ?? [];
-      return {
-        step,
-        made: step.input ? resolveFacts(returns, step.input) : returns,
-      };
+        actionsByKey.get(actionKey(step.plugin, step.action))?.builder
+          .returns ?? [];
+      return { step, made: resolveFacts(returns, step.input) };
     });
     for (const { step } of making) {
       if (step.optional) continue;
@@ -1586,7 +1620,12 @@ async function agentPackages(
         fileBeforeDone:
           starting.length > 0 &&
           starting.every(({ builder }) =>
-            builder.returns.some((fact) => fact.startsWith("filed:")),
+            builder.returns.some((fact) => {
+              const { prefix, value, not } = parseFact(fact);
+              return (
+                not === undefined && prefix === "filed" && value !== undefined
+              );
+            }),
           ),
         presents: startedPresents(builder.handle, name, starting, actions),
         done: startedDone(builder.handle, name, starting, workspace),
@@ -1929,17 +1968,24 @@ export async function loadCatalog(
           choice.handle !== plugin.builder.handle || choice.using === plugin,
       ),
     );
-    const actions = using
-      .filter(isSpecialist)
-      .flatMap(({ actions }) => actions);
+    const specialists = using.filter(isSpecialist);
+    const actions = specialists.flatMap(({ actions }) => actions);
+    const actionsByKey = indexActions(actions);
+    const pluginsByHandle = new Map(
+      using.map((plugin) => [plugin.builder.handle, plugin]),
+    );
     return {
       plugins: using,
       screens: actions.filter(isScreenAction),
-      tasks: using.filter(isSpecialist).flatMap(({ tasks }) => tasks),
-      shown: using.filter(isSpecialist).flatMap(({ shown }) => shown),
+      tasks: specialists.flatMap(({ tasks }) => tasks),
+      shown: specialists.flatMap(({ shown }) => shown),
       actions,
-      installed: (handle) =>
-        using.find((plugin) => plugin.builder.handle === handle),
+      action: (plugin, name) => {
+        if (name === undefined) return undefined;
+        return actionsByKey.get(actionKey(plugin, name));
+      },
+      makers: (fact) => makersOfActions(actions, fact),
+      installed: (handle) => pluginsByHandle.get(handle),
       factText,
       values,
       credentials,

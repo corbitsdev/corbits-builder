@@ -1,6 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
 import { type } from "arktype";
 import {
+  describedSchema,
+  type Described,
+} from "@corbits-builder/schemas/described-schema";
+import {
   credentialProvider,
   notNeededWhileOf,
   wrongFields,
@@ -32,6 +36,7 @@ import {
   approvalFacts,
   holds,
   makes,
+  parseFact,
   resolveFacts,
   templateField,
   unmet,
@@ -149,55 +154,6 @@ const search: Strategy = fields;
 
 const MAX_FOUND = 5;
 
-/**
- * A field of a coordinator tool as its published schema describes it and a refusal repeats it, with
- * the fields of what it holds when it holds objects. Choices known only from the project's catalog
- * are added to the refusal alone.
- */
-export type Described = Field & {
-  fields?: Readonly<Record<string, Described>>;
-};
-
-const describedText = ({ about, choices = {}, otherwise }: Field) =>
-  [
-    about,
-    ...Object.entries(choices).map(([name, text]) => `${name}: ${text}`),
-    ...(otherwise === undefined ? [] : [otherwise]),
-  ].join(" ");
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
-// Sets each property's description from its field, at every depth the schema nests objects.
-function describe(node: unknown, fields: Readonly<Record<string, Described>>) {
-  if (Array.isArray(node)) {
-    for (const each of node) describe(each, fields);
-    return;
-  }
-  if (!isRecord(node)) return;
-  describe(node["items"], fields);
-  describe(node["anyOf"], fields);
-  const { properties } = node;
-  if (!isRecord(properties)) return;
-  for (const [name, property] of Object.entries(properties)) {
-    const field = fields[name];
-    if (!isRecord(property) || field === undefined) continue;
-    property["description"] = describedText(field);
-    describe(property, field.fields ?? {});
-  }
-}
-
-/** A tool's input schema as the model reads it, each property described by its field. */
-export function describedSchema(
-  schema: { toJsonSchema(): object },
-  fields: Readonly<Record<string, Described>>,
-): Record<string, unknown> {
-  // A copy at every depth, since describing sets each property's description in place.
-  const json = { ...structuredClone(schema.toJsonSchema()) };
-  describe(json, fields);
-  return json;
-}
-
 // One object rather than a union: providers want a tool's input schema to be a plain object.
 export const Discover = type({
   "+": "reject",
@@ -299,16 +255,18 @@ function foundBy(plugins: readonly Plugin[], asked: typeof Discover.infer) {
 // The full guidance discover's plugin, and action when given, name, with status's word on the
 // plugin and now's on the action; why nothing was found when either is not there.
 function guidanceOf(
-  plugins: readonly Plugin[],
+  catalog: Catalog,
   asked: typeof Discover.infer,
   status: (plugin: Plugin) => string[],
   now: (action: Action) => string[],
 ) {
+  const { plugins } = catalog;
   const [plugin] = foundBy(plugins, asked);
   if (!plugin) return noPluginFound(asked, groupsOf(plugins));
   if (asked.action === undefined) return foundPlugins([plugin], status);
-  const actions = isSpecialist(plugin) ? plugin.actions : [];
-  const action = actions.find((each) => each.action === asked.action);
+  let actions: readonly Action[] = [];
+  if (isSpecialist(plugin)) actions = plugin.actions;
+  const action = catalog.action(plugin.builder.handle, asked.action);
   if (!action)
     return noActionFound(
       plugin.builder.handle,
@@ -376,15 +334,9 @@ async function projectState(catalog: Catalog, project: Project) {
 }
 type ProjectState = Awaited<ReturnType<typeof projectState>>;
 
-// The actions whose finished work makes a fact true.
-const makersOf = (catalog: Catalog, fact: Fact) =>
-  catalog.actions.filter((action) =>
-    (action.builder.returns ?? []).some((made) => makes(made, fact)),
-  );
-
 /** The names of the actions whose finished work makes a fact true. */
 export const makersIn = (catalog: Catalog) => (fact: Fact) =>
-  makersOf(catalog, fact).map(({ name }) => name);
+  catalog.makers(fact).map(({ name }) => name);
 
 /** What gates a plan step: the approval it waits for and the facts it suggests having first. */
 type Gate = { requires?: readonly Fact[]; approval?: PlanStepApproval };
@@ -417,15 +369,14 @@ export function gateOf(
 
 // Where an action stands: what it lacks of its own requirements, for the input when there is one,
 // and what the gate of each plan step it would do asks of it.
-function readiness(
-  catalog: Catalog,
+export function readiness(
   action: Action,
   state: Pick<ProjectState, "facts" | "personFacts" | "asksApprovals">,
   steps: readonly ({ title: string } & Gate)[],
   input?: unknown,
 ): Readiness {
   const requires = (action.builder.requires ?? []).map((alternative) =>
-    input === undefined ? alternative : resolveFacts(alternative, input),
+    resolveFacts(alternative, input),
   );
   return {
     own: unmet(requires, state.facts),
@@ -437,19 +388,26 @@ function readiness(
   };
 }
 
+function requirementRefusal(
+  catalog: Catalog,
+  action: Action,
+  ready: Readiness,
+) {
+  if (isReady(ready)) return undefined;
+  let not: "shown" | "started" = "started";
+  if (isScreenAction(action)) not = "shown";
+  return unmetRequirement(
+    action.name,
+    ready,
+    makersIn(catalog),
+    catalog.factText,
+    not,
+  );
+}
+
 // The plan's action steps for this action whose gate still holds: a finished step's gate is spent.
 const gatingSteps = (action: Action, steps: readonly PlanViewStep[]) =>
   stepsForAction(steps, action).filter((step) => !step.finished);
-
-// The installed action that a plugin's handle and an action's name pick out.
-const installedAction = (
-  catalog: Catalog,
-  plugin: string,
-  name: string | undefined,
-) =>
-  catalog.actions.find(
-    (action) => action.plugin === plugin && action.action === name,
-  );
 
 // Each step of a ready-made plan with where it would stand on the project's plan, gated as adding
 // the plan saves it.
@@ -459,17 +417,17 @@ const stepsOf = (
   state: ProjectState,
 ) =>
   readyPlanStep(readyPlan).steps.map((step) => {
-    const action = installedAction(catalog, step.plugin, step.action);
+    const action = catalog.action(step.plugin, step.action);
     if (!action)
       throw new Error(
         `${readyPlan.builder.handle} names ${step.plugin} ${step.action}`,
       );
+    let name = action.name;
+    if (step.optional) name += " (optional, the person may decline it)";
     return {
-      name: step.optional
-        ? `${action.name} (optional, the person may decline it)`
-        : action.name,
+      name,
       readiness: readinessText(
-        readiness(catalog, action, state, [step]),
+        readiness(action, state, [step]),
         catalog.factText,
       ),
     };
@@ -478,12 +436,7 @@ const stepsOf = (
 // Whether an action could start, or a screen open, in the project now; for a check that can run,
 // its latest result.
 function now(catalog: Catalog, action: Action, state: ProjectState) {
-  const ready = readiness(
-    catalog,
-    action,
-    state,
-    gatingSteps(action, state.plan.steps),
-  );
+  const ready = readiness(action, state, gatingSteps(action, state.plan.steps));
   if (isCheckAction(action) && isReady(ready))
     return checkStandingText(
       state.checks.find(
@@ -492,11 +445,9 @@ function now(catalog: Catalog, action: Action, state: ProjectState) {
       ),
       Date.now(),
     );
-  return readinessText(
-    ready,
-    catalog.factText,
-    isScreenAction(action) ? "can open now" : "can start now",
-  );
+  let standing = "can start now";
+  if (isScreenAction(action)) standing = "can open now";
+  return readinessText(ready, catalog.factText, standing);
 }
 
 // What discover adds about each plugin for this project.
@@ -566,7 +517,7 @@ export async function discoverFor(
   if (asked.plugin !== undefined)
     return [
       guidanceOf(
-        catalog.plugins,
+        catalog,
         asked,
         (plugin) => status(catalog, plugin, state),
         (action) => [`Now: ${now(catalog, action, state)}.`],
@@ -575,7 +526,7 @@ export async function discoverFor(
     ].join("\n\n");
   if (found.length === 0)
     return noPluginFound(asked, groupsOf(catalog.plugins));
-  const values = await project.values([...catalog.values.keys()]);
+  const values = await readValues(project, [...catalog.values.keys()]);
   return [
     ...found.map((plugin) => listing(catalog, plugin, state)),
     ...choices,
@@ -586,6 +537,12 @@ export async function discoverFor(
   ].join("\n\n");
 }
 
+// The hub refuses a read of no names.
+async function readValues(project: Project, names: readonly string[]) {
+  if (names.length === 0) return {};
+  return project.values(names);
+}
+
 /** Why a screen cannot be shown for this input in the project as it is, or undefined when it can. */
 export async function screenRefusal(
   catalog: Catalog,
@@ -593,8 +550,7 @@ export async function screenRefusal(
   screen: ScreenAction,
   input: unknown,
 ) {
-  const reads = screen.builder.reads ?? [];
-  const values = reads.length > 0 ? await project.values(reads) : {};
+  const values = await readValues(project, screen.builder.reads ?? []);
   const refused = screen.refusal(
     input,
     Object.fromEntries(
@@ -605,20 +561,36 @@ export async function screenRefusal(
     return refused;
   const { facts, personFacts, asksApprovals } = await project.state();
   const ready = readiness(
-    catalog,
     screen,
     { facts, personFacts, asksApprovals },
     [],
     input,
   );
-  if (isReady(ready)) return undefined;
-  return unmetRequirement(
-    screen.name,
-    ready,
-    makersIn(catalog),
-    catalog.factText,
-    "shown",
-  );
+  return requirementRefusal(catalog, screen, ready);
+}
+
+// Plan steps and execute resolve the same installed action and use the same refusal wording.
+function resolveAction(
+  catalog: Catalog,
+  handle: string,
+  name: string | undefined,
+): { refused: string } | { plugin: SpecialistPlugin; action: Action } {
+  const plugin = catalog.installed(handle);
+  if (!plugin)
+    return {
+      refused: unknownPlugin(
+        handle,
+        catalog.actions.map(({ name }) => name),
+      ),
+    };
+  if (isReadyPlan(plugin))
+    return { refused: readyPlanIsAdded(plugin.builder.handle) };
+  const action = catalog.action(plugin.builder.handle, name);
+  if (!action)
+    return {
+      refused: unknownAction(plugin.builder.handle, name, plugin.actions),
+    };
+  return { plugin, action };
 }
 
 /**
@@ -631,22 +603,16 @@ export function planStepRefusal(
   catalog: Catalog,
   step: { plugin: string; action: string; input: unknown },
 ) {
-  const plugin = catalog.installed(step.plugin);
-  if (!plugin)
-    return unknownPlugin(
-      step.plugin,
-      catalog.actions.map(({ name }) => name),
-    );
-  if (isReadyPlan(plugin)) return readyPlanIsAdded(plugin.builder.handle);
-  const action = installedAction(catalog, plugin.builder.handle, step.action);
-  if (!action)
-    return unknownAction(plugin.builder.handle, step.action, plugin.actions);
+  const resolved = resolveAction(catalog, step.plugin, step.action);
+  if ("refused" in resolved) return resolved.refused;
+  const { action } = resolved;
   if (isScreenAction(action)) return action.refusal(step.input, {});
   // A ready-made plan's step whose input only the work so far can say is held with none, and execute
   // checks the input it starts on.
   if (isWorkflowAction(action) && isEmpty(step.input)) return undefined;
   const checked = action.validate(step.input);
-  return checked.ok ? undefined : checked.text;
+  if (!checked.ok) return checked.text;
+  return undefined;
 }
 
 const isEmpty = (input: unknown) =>
@@ -721,14 +687,8 @@ export function selfBlockingGate(
   steps: readonly PlannedEntry[],
   state: Pick<ProjectState, "facts" | "personFacts" | "asksApprovals">,
 ) {
-  const actionsByKey = new Map(
-    catalog.actions.map((action) => [
-      `${action.plugin}\0${action.action}`,
-      action,
-    ]),
-  );
   const entries = numberPlanSteps(steps).map(({ number, step }) => {
-    const action = actionsByKey.get(`${step.plugin}\0${step.action}`);
+    const action = catalog.action(step.plugin, step.action);
     const produces = new Set<Fact>();
     if (action?.builder.returns) {
       for (const fact of resolveFacts(action.builder.returns, step.input)) {
@@ -755,7 +715,7 @@ export function selfBlockingGate(
         if (other.waitsOn.has(wanted)) continue;
         for (const fact of other.produces) available.add(fact);
       }
-      const makers = makersOf(catalog, wanted);
+      const makers = catalog.makers(wanted);
       const blocked = findBlockingOwnFact(makers, wanted, produces, available);
       if (blocked !== undefined) {
         return formatStepRefusal(
@@ -860,25 +820,9 @@ async function executing(
         executeFields(catalog),
       ),
     };
-  const plugin = catalog.installed(asked.plugin);
-  if (!plugin)
-    return {
-      refused: unknownPlugin(
-        asked.plugin,
-        catalog.actions.map(({ name }) => name),
-      ),
-    };
-  if (isReadyPlan(plugin))
-    return { refused: readyPlanIsAdded(plugin.builder.handle) };
-  const action = installedAction(catalog, plugin.builder.handle, asked.action);
-  if (!action)
-    return {
-      refused: unknownAction(
-        plugin.builder.handle,
-        asked.action,
-        plugin.actions,
-      ),
-    };
+  const resolved = resolveAction(catalog, asked.plugin, asked.action);
+  if ("refused" in resolved) return resolved;
+  const { plugin, action } = resolved;
   if (isScreenAction(action))
     return { screen: action, input: asked.input ?? {} };
   const state = await projectState(catalog, project);
@@ -894,10 +838,9 @@ async function executing(
   // A step id is a hint for tying the run to the plan, never a reason to hold work back: one that
   // names none of the steps this start would do falls back to the one of them still open. Every open
   // step it would do holds it with its gate, so another step for the same work cannot slip past one.
-  const stepId =
-    doing.find(({ id }) => id === asked.step)?.id ??
-    (open.length === 1 ? open[0]?.id : undefined);
-  const ready = readiness(catalog, action, state, open, checked.input);
+  let stepId = doing.find(({ id }) => id === asked.step)?.id;
+  if (stepId === undefined && open.length === 1) stepId = open[0]?.id;
+  const ready = readiness(action, state, open, checked.input);
   return { plugin, action, checked: checked.input, stepId, ready };
 }
 
@@ -908,6 +851,14 @@ export type ExecutePause = {
   input: Record<string, unknown>;
   resume: "result" | "rerun";
 };
+
+function pauseOnScreen(
+  screen: ScreenAction,
+  input: ExecutePause["input"],
+  resume: ExecutePause["resume"],
+): ExecutePause {
+  return { plugin: screen.plugin, action: screen.action, input, resume };
+}
 
 // Whether a ready-made plan names action as its takeDown. A takeDown action provisions its plugin's
 // credential only to start without it, not to make one, so it is not offered as a way to make it.
@@ -931,7 +882,7 @@ function inputForFacts(
       if (field === undefined) return [];
       const named = facts
         .filter((fact) => makes(made, fact))
-        .map((fact) => fact.slice(fact.indexOf(":") + 1));
+        .map((fact) => parseFact(fact).value ?? fact);
       return [[field, named]];
     }),
   );
@@ -956,25 +907,19 @@ export async function executePause(
   if ("screen" in call) {
     const { screen, input } = call;
     return (
-      (await screenRefusal(catalog, project, screen, input)) ?? {
-        plugin: screen.plugin,
-        action: screen.action,
-        input,
-        resume: "result",
-      }
+      (await screenRefusal(catalog, project, screen, input)) ??
+      pauseOnScreen(screen, input, "result")
     );
   }
   const { plugin, action, ready } = call;
   if (!isWorkflowAction(action) || ready.own.length > 0) return undefined;
   // Only the credentials the started run binds hold it back, which for an agent are the ones its
   // tools use. A workflow that is not an agent may bind any of the plugin's credentials.
-  const started = startsAgent(action.builder.start)
-    ? catalog.packages.get(action.workflow)
-    : undefined;
-  const binds =
-    started !== undefined && "agent" in started
-      ? started.agent.credentials
-      : undefined;
+  let binds: readonly string[] | undefined;
+  if (startsAgent(action.builder.start)) {
+    const started = catalog.packages.get(action.workflow);
+    if (started && "agent" in started) binds = started.agent.credentials;
+  }
   const credentials = Object.entries(plugin.builder.credentials).filter(
     ([name]) => binds === undefined || binds.includes(name),
   );
@@ -982,9 +927,10 @@ export async function executePause(
   // that publishes without a key until the person keeps the app.
   const instead = credentials.flatMap(([, declaration]) => {
     const notNeededWhile = notNeededWhileOf(declaration);
-    return notNeededWhile === undefined ? [] : [notNeededWhile];
+    if (notNeededWhile === undefined) return [];
+    return [notNeededWhile];
   });
-  const set = instead.length === 0 ? {} : await project.values(instead);
+  const set = await readValues(project, instead);
   const saved = await Promise.all(
     credentials.map(([name, declaration]) => {
       const notNeededWhile = notNeededWhileOf(declaration);
@@ -1026,12 +972,8 @@ export async function executePause(
         `${action.plugin}'s credential ${name} names no screen ${declaration.screen}`,
       );
     return (
-      (await screenRefusal(catalog, project, form, {})) ?? {
-        plugin: form.plugin,
-        action: form.action,
-        input: {},
-        resume: "rerun",
-      }
+      (await screenRefusal(catalog, project, form, {})) ??
+      pauseOnScreen(form, {}, "rerun")
     );
   }
   const awaited = ready.steps.flatMap(({ goAhead }) => goAhead);
@@ -1046,12 +988,7 @@ export async function executePause(
   const input = inputForFacts(screen, awaited);
   if ((await screenRefusal(catalog, project, screen, input)) !== undefined)
     return undefined;
-  return {
-    plugin: screen.plugin,
-    action: screen.action,
-    input,
-    resume: "rerun",
-  };
+  return pauseOnScreen(screen, input, "rerun");
 }
 
 /**
@@ -1071,33 +1008,21 @@ export async function execute(
       `${call.screen.name} is a screen, which the call pauses on before it runs`,
     );
   const { action, stepId, ready } = call;
-  if (!isReady(ready))
-    return {
-      content: unmetRequirement(
-        action.name,
-        ready,
-        makersIn(catalog),
-        catalog.factText,
-        "started",
-      ),
-      isError: true,
-    };
+  const refused = requirementRefusal(catalog, action, ready);
+  if (refused !== undefined) return { content: refused, isError: true };
   if (isCheckAction(action))
     return {
       content: JSON.stringify(await project.check(action, call.checked)),
     };
-  // The hub refuses a read of no names.
   const { reads = [], writes = [], presents } = action.builder;
-  let values =
-    reads.length === 0
-      ? ""
-      : assignedValuesText(catalog.values, await project.values(reads));
+  let values = "";
+  if (reads.length > 0)
+    values = assignedValuesText(catalog.values, await project.values(reads));
   if (writes.length > 0) {
     const role = catalog.packages.get(action.workflow)?.role;
-    const reported =
-      role !== undefined && offersReportValues(catalog, role)
-        ? modelWrites(catalog.values, writes)
-        : [];
+    let reported: string[] = [];
+    if (role !== undefined && offersReportValues(catalog, role))
+      reported = modelWrites(catalog.values, writes);
     const byTools = writes.filter((name) => !reported.includes(name));
     if (reported.length > 0) values += writesText(catalog.values, reported);
     if (byTools.length > 0) values += savedByToolsText(byTools);

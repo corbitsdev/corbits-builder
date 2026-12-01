@@ -1,19 +1,46 @@
 import type { Fact } from "@corbits-builder/plugin";
+import { type } from "arktype";
+
+const PlainRecord = type("Record<string, unknown>");
 
 // A fact that names one of a plugin's input fields, such as "filed:{kind}", or "live:{address}"
 // that a check makes.
 const TEMPLATE = /^(\w+):\{(\w+)\}$/;
 
-// A fact about one kind of filed document, such as "filed:build_plan".
-const PATTERN = /^(filed|approved):(\w+)$/;
+type ParsedFact = {
+  prefix: string;
+  value?: string;
+  field?: string;
+  not?: Fact;
+};
+
+/** Split only the first colon: a resolved value may itself contain colons, such as a URL. */
+export function parseFact(fact: Fact): ParsedFact {
+  const not = negated(fact);
+  const plain = not ?? fact;
+  const colon = plain.indexOf(":");
+  const parsed: ParsedFact = { prefix: plain };
+  if (colon !== -1) {
+    parsed.prefix = plain.slice(0, colon);
+    parsed.value = plain.slice(colon + 1);
+  }
+  const field = templateField(fact);
+  if (field !== undefined) parsed.field = field;
+  if (not !== undefined) parsed.not = not;
+  return parsed;
+}
 
 /** The input field a templated fact names, or undefined for a plain fact. */
 export const templateField = (fact: Fact) => TEMPLATE.exec(fact)?.[2];
 
 /** The state and document kind of a fact about one kind of document, or undefined for any other fact. */
 export function patternFact(fact: Fact) {
-  const match = PATTERN.exec(fact);
-  return match ? { state: match[1]!, kind: match[2]! } : undefined;
+  const { prefix, value, not } = parseFact(fact);
+  if (not !== undefined) return undefined;
+  if (prefix !== "filed" && prefix !== "approved") return undefined;
+  const kind = value?.match(/^\w+$/)?.[0];
+  if (kind !== undefined) return { state: prefix, kind };
+  return undefined;
 }
 
 /**
@@ -21,28 +48,37 @@ export function patternFact(fact: Fact) {
  * value; a template whose field the input leaves out stays unfilled.
  */
 export function resolveFacts(facts: readonly Fact[], input: unknown): Fact[] {
-  const fields = new Map(
-    typeof input === "object" && input !== null ? Object.entries(input) : [],
-  );
+  const fields = new Map<string, unknown>();
+  if (PlainRecord.allows(input))
+    for (const [name, value] of Object.entries(input)) fields.set(name, value);
   return facts.flatMap((fact) => {
-    const match = TEMPLATE.exec(fact);
-    const value = match ? fields.get(match[2]!) : undefined;
-    if (!match || value === undefined) return [fact];
-    return (Array.isArray(value) ? value : [value]).map(
-      (item) => `${match[1]}:${String(item)}`,
-    );
+    const { prefix, field } = parseFact(fact);
+    if (field === undefined) return [fact];
+    const value = fields.get(field);
+    if (value === undefined) return [fact];
+    let values = [value];
+    if (Array.isArray(value)) values = value;
+    return values.map((item) => `${prefix}:${String(item)}`);
   });
 }
 
 /** The fact a negated one, such as "!app_exists", says must not hold; undefined for any other. */
-export const negated = (fact: Fact) =>
-  fact.startsWith("!") ? fact.slice(1) : undefined;
+export function negated(fact: Fact) {
+  if (fact.startsWith("!")) return fact.slice(1);
+  return undefined;
+}
 
 /** Whether an action's finished work makes a fact true; "filed:{kind}" makes any document filed. */
-export const makes = (made: Fact, fact: Fact) =>
-  made === fact ||
-  (templateField(made) !== undefined &&
-    made.split(":")[0] === fact.split(":")[0]);
+export function makes(made: Fact, fact: Fact) {
+  if (made === fact) return true;
+  const parsed = parseFact(made);
+  const target = parseFact(fact);
+  return (
+    target.not === undefined &&
+    parsed.field !== undefined &&
+    parsed.prefix === target.prefix
+  );
+}
 
 // A template no input has filled holds when any document is in its state, as "filed:{kind}" does
 // once something is filed: what discover can say before the coordinator picks the documents.
@@ -65,12 +101,15 @@ export function unmet(
   const missing = requires.map((alternative) =>
     alternative.filter((fact) => !holds(fact, facts)),
   );
-  return missing.some((lacking) => lacking.length === 0) ? [] : missing;
+  if (missing.some((lacking) => lacking.length === 0)) return [];
+  return missing;
 }
 
 /** The fact that holds once a document is approved, approved:<kind>, or design_chosen for the design. */
-export const approvalFact = (what: string) =>
-  what === "design" ? "design_chosen" : `approved:${what}`;
+export function approvalFact(what: string) {
+  if (what === "design") return "design_chosen";
+  return `approved:${what}`;
+}
 
 /** The facts a ready-made plan step's approval asks for, one for each document it names. */
 export const approvalFacts = (
