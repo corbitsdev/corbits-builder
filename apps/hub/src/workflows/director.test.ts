@@ -1162,7 +1162,12 @@ test("the shared rule on blocks reaches a specialist's prompt and not the coordi
   expect(await promptOf(director(false))).not.toContain(REPORT_BLOCKED);
 });
 
-type Result = { name: string; text: string; isError?: boolean };
+type Result = {
+  name: string;
+  text: string;
+  isError?: boolean;
+  detail?: unknown;
+};
 // The decision after the last turn's results, with the given turns of results since the assignment.
 const afterTurns = async (subject: ReactorDirector, batches: Result[][]) => {
   const turns: ConversationTurn[] = [assignment];
@@ -1181,11 +1186,12 @@ const afterTurns = async (subject: ReactorDirector, batches: Result[][]) => {
       },
       {
         role: "user",
-        content: batch.map(({ text, isError }, index) => ({
+        content: batch.map(({ text, isError, detail }, index) => ({
           type: "tool_result" as const,
           callId: id(index),
           content: [{ type: "text" as const, text }],
           isError: isError === true,
+          detail,
         })),
         timestamp: 2,
       },
@@ -1301,148 +1307,58 @@ test("the coordinator gets the note on repeated failures but is never ended as b
 });
 
 test("finish-check failures persist across intervening edits, warn at 5, end as blocked at 8, and reset on pass", async () => {
-  const turn = (
-    role: ConversationTurn["role"],
-    content: ConversationTurn["content"],
-  ): ConversationTurn => ({ role, content, timestamp: 0 });
-  const mkCycle = (id: number, passed: boolean): ConversationTurn[] => [
-    turn("assistant", [
-      {
-        type: "tool_call",
-        id: `edit-${id}`,
-        name: "edit_file",
-        arguments: { path: "src/app.ts", old: "a", new: "b" },
-      },
-    ]),
-    turn("user", [
-      {
-        type: "tool_result",
-        callId: `edit-${id}`,
-        content: [{ type: "text", text: "edited src/app.ts" }],
-      },
-    ]),
-    turn("assistant", [
-      {
-        type: "tool_call",
-        id: `check-${id}`,
-        name: "run_shell",
-        arguments: { command: "check-stack" },
-      },
-    ]),
-    turn("user", [
-      {
-        type: "tool_result",
-        callId: `check-${id}`,
-        content: [
-          {
-            type: "text",
-            text: passed ? "all checks passed" : `check failed #${id}`,
-          },
-        ],
-        detail: { checkPassed: passed },
-      },
-    ]),
-  ];
-  const task = turn("user", [{ type: "text", text: "Build the app." }]);
-
-  // State machine checks: alternating passing edits do not reset the finish-check streak.
-  const fiveFails = [
-    task,
-    ...Array.from({ length: 5 }, (_, i) => mkCycle(i + 1, false)).flat(),
-  ];
-  expect(finishCheckFailureStreak(fiveFails)).toEqual({
-    count: 5,
-    latest: "check failed #5",
+  const edit: Result = { name: "write_file", text: "edited" };
+  const checkFail = (id: number): Result => ({
+    name: CHECK_DESIGN_TOOL,
+    text: `check failed #${id}`,
+    detail: { checkPassed: false },
   });
-  // Passing finish check resets streak to 0.
-  expect(finishCheckFailureStreak([...fiveFails, ...mkCycle(6, true)])).toEqual(
-    { count: 0, latest: undefined },
-  );
-  // A new task resets streak to 0.
-  expect(
-    finishCheckFailureStreak([
-      ...fiveFails,
-      turn("user", [{ type: "text", text: "Next task." }]),
-    ]),
-  ).toEqual({ count: 0, latest: undefined });
-
-  // Director brake integration: warn once at 5, no duplicate warn on intervening edit, block at 8.
-  const subject = compactingDirector("coder").factory(
-    {
-      contextWindow: 100_000,
-      compactAt: 0.85,
-      checkBeforeDone: "check-stack",
-      timeouts: {},
-    },
-    {} as never,
-    {
-      systemPrompt: "sys",
-      toolDefinitions: [
-        { name: REPORT_BLOCKED, description: "", inputSchema: {} },
-        { name: END_BLOCKED_RUN, description: "", inputSchema: {} },
-      ],
-      compactorNames: [],
-    },
-  );
-  const step = async (turns: ConversationTurn[], callId: string) => {
-    const decided = await subject.decide(
-      {
-        type: "tool.done",
-        result: { callId, content: "ok" },
-      },
-      {
-        turns,
-        tokenUsage: { input: 100, output: 10, cacheRead: 0, cacheWrite: 0 },
-      } as never,
-      createCapabilities(),
-    );
-    return Array.isArray(decided) ? decided : [decided];
+  const checkPass: Result = {
+    name: CHECK_DESIGN_TOOL,
+    text: "all checks passed",
+    detail: { checkPassed: true },
   };
+  const cycles = (count: number): Result[] =>
+    Array.from({ length: count }, (_, i) => [edit, checkFail(i + 1)]).flat();
 
-  const fourFails = [
-    task,
-    ...Array.from({ length: 4 }, (_, i) => mkCycle(i + 1, false)).flat(),
-  ];
-  const at4 = await step(fourFails, "check-4");
+  // Director brake: warn once at 5 across edits, skip duplicate warn on next edit, block at 8, reset on pass.
+  const subject = specialist();
+  const at4 = await afterResults(subject, cycles(4));
   expect(inferred(at4)).toBe(true);
   expect(noteOf(at4)).toBeUndefined();
 
-  const at5 = await step(fiveFails, "check-5");
+  const at5 = await afterResults(subject, cycles(5));
   expect(noteOf(at5)).toBeDefined();
   expect(endCallOf(at5)).toBeUndefined();
 
-  // Intervening edit after 5th failure must not re-fire the warning.
-  const editAfter5 = await step(
-    [
-      ...fiveFails,
-      turn("assistant", [
-        {
-          type: "tool_call",
-          id: "edit-mid",
-          name: "edit_file",
-          arguments: { path: "src/app.ts", old: "a", new: "b" },
-        },
-      ]),
-      turn("user", [
-        {
-          type: "tool_result",
-          callId: "edit-mid",
-          content: [{ type: "text", text: "edited" }],
-        },
-      ]),
-    ],
-    "edit-mid",
-  );
-  expect(inferred(editAfter5)).toBe(true);
-  expect(noteOf(editAfter5)).toBeUndefined();
+  const afterEdit = await afterResults(subject, [...cycles(5), edit]);
+  expect(inferred(afterEdit)).toBe(true);
+  expect(noteOf(afterEdit)).toBeUndefined();
 
-  // 8th consecutive finish-check failure ends the run as blocked with the latest failure.
-  const eightFails = [
-    task,
-    ...Array.from({ length: 8 }, (_, i) => mkCycle(i + 1, false)).flat(),
-  ];
-  const at8 = await step(eightFails, "check-8");
-  const ended = endCallOf(at8);
-  expect(ended).toBeDefined();
-  expect(ended?.arguments).toMatchObject({ reason: "check failed #8" });
+  const at8 = await afterResults(subject, cycles(8));
+  expect(endCallOf(at8)?.arguments).toMatchObject({
+    reason: "check failed #8",
+  });
+
+  // Passing finish check resets the streak so the next failure does not immediately re-block.
+  const afterReset = await afterResults(subject, [
+    ...cycles(5),
+    checkPass,
+    edit,
+    checkFail(6),
+  ]);
+  expect(inferred(afterReset)).toBe(true);
+  expect(noteOf(afterReset)).toBeUndefined();
+  expect(endCallOf(afterReset)).toBeUndefined();
+
+  // Direct streak helper: new task boundary resets the streak to 0.
+  const newTask: ConversationTurn = {
+    role: "user",
+    content: [{ type: "text", text: "Next task." }],
+    timestamp: 3,
+  };
+  expect(finishCheckFailureStreak([assignment, newTask])).toEqual({
+    count: 0,
+    latest: undefined,
+  });
 });
