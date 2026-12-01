@@ -232,17 +232,18 @@ const EXTENSION = /\.[\p{L}\p{N}]{1,12}$/u;
 // download's name is; `taken` holds the folder's names so far, compared as a case-blind system
 // compares them, and a repeat is numbered rather than written over. A file keeps its extension
 // whole when its name is cut, so it still opens with its program.
-function exportedName(
+export function exportedName(
   title: string,
   fallback: string,
   taken: Set<string>,
   kind: "file" | "folder",
 ) {
-  const dot = kind === "file" ? title.search(EXTENSION) : -1;
-  const stem = dot < 0 ? title : title.slice(0, dot);
+  const clean = title.trim();
+  const dot = kind === "file" ? clean.search(EXTENSION) : -1;
+  const stem = dot < 0 ? clean : clean.slice(0, dot);
   const named = (kept: readonly string[]) => {
     const name = downloadName(stem, kept, fallback);
-    return dot < 0 ? name : name + title.slice(dot);
+    return dot < 0 ? name : name + clean.slice(dot);
   };
   let name = named([]);
   for (let copy = 2; taken.has(name.toLowerCase()); copy++)

@@ -140,3 +140,31 @@ test("a project's export with a whole prompt for a title unpacks, and its projec
   if (imported instanceof type.errors) throw new Error(imported.summary);
   expect(imported.file.title).toBe(MULTI_BYTE_TITLE);
 });
+
+test("material titles with trailing whitespace keep their file extension in the exported archive", async () => {
+  const { path, person } = await hub.seedProject("Trailing space export");
+  const seed = (title: string, content: string) =>
+    hub.db.transaction((tx) =>
+      createArtifact(tx, {
+        scope: person,
+        ownerPrincipalId: person.principalId,
+        kind: "material",
+        title,
+        content,
+        source: { origin: "manual" },
+      }),
+    );
+  await seed("Shot.png", "first");
+  await seed("Shot.png ", "second");
+  await seed(`${"a".repeat(70)}.pdf `, "third");
+
+  const response = await hub.call("GET", `${path}/export/archive`);
+  const { entries } = await unpacked(response);
+  const materials = entries.filter(
+    (entry) => entry.startsWith("planning/materials/") && !entry.endsWith("/"),
+  );
+  expect(materials).toHaveLength(3);
+  expect(materials).toContain("planning/materials/Shot.png");
+  expect(materials).toContain("planning/materials/Shot-2.png");
+  expect(materials.some((entry) => entry.endsWith(".pdf"))).toBe(true);
+});
