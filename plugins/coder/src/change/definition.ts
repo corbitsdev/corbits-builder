@@ -6,7 +6,7 @@ export default defineWorkflow({
   describe: {
     says: { doing: "Changing the code", done: "Changed the code" },
     summary:
-      "Has a fresh coder make a change the person asked for to the code the project has, built here or imported, starting from the code as last saved. It starts at once, with no documents to file or approve.",
+      'Has a fresh coder make a change the person asked for to the code the project has, built here or imported, starting from the code as last saved. It starts at once, with no documents to file or approve. After a later coder change that adds or alters user-facing screens or workflows, tell the person their change is ready and refresh the user manual with writer write (`kind: "user_manual"`) in the same turn; skip it for minor cosmetic or internal tweaks.',
     when: "The person asks for a change to the code the project already has, built here or imported: a fix, an addition or a correction.",
     unless:
       "The project has no code yet: use coder build. Or the person is still unsure what they want and would rather compare options first: for how it looks, have designer mockup make options to compare; otherwise ask them with the question tool.",
