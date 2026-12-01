@@ -326,25 +326,22 @@ const ranShell = (call: TaskCall, pattern: RegExp) =>
   typeof call.command === "string" &&
   pattern.test(call.command);
 
-// Docs and scratch files whose edits do not alter the built app or invalidate check-stack.
 const NON_APP_FILES = new Set(["ACCEPTANCE.md", "README.md"]);
 
-const isNonAppWrite = (rawPath: string) => {
+const isNonAppWrite = (rawPath?: string) => {
+  if (!rawPath) return false;
   const parts = posix.normalize(rawPath.replaceAll("\\", "/")).split("/");
-  if (parts[0] === "..") return false;
   return (
-    parts.slice(0, -1).includes(".scratch") ||
-    NON_APP_FILES.has(parts.at(-1) ?? "")
+    parts[0] !== ".." &&
+    (parts.slice(0, -1).includes(".scratch") ||
+      NON_APP_FILES.has(parts.at(-1) ?? ""))
   );
 };
 
-const changesFiles = (call: TaskCall) => {
-  if (WRITE_TOOLS.has(call.name)) {
-    if (call.path !== undefined && isNonAppWrite(call.path)) return false;
-    return true;
-  }
-  return ranShell(call, SHELL_WRITE);
-};
+const changesFiles = (call: TaskCall) =>
+  WRITE_TOOLS.has(call.name)
+    ? !isNonAppWrite(call.path)
+    : ranShell(call, SHELL_WRITE);
 
 // Run 36's coder passed check-app, kept editing, broke the app and would have replied done; a reply
 // counts as done only when no file changed after the last passing check. The coder's tools mark only
