@@ -8,7 +8,7 @@ import {
   isWorkflowAction,
   type Catalog,
 } from "./catalog.ts";
-import { gateOf, makersIn, type Run } from "./coordinator.ts";
+import { gateOf, makersIn, readiness, type Run } from "./coordinator.ts";
 import {
   awaitsGoAhead,
   groupEndState,
@@ -24,7 +24,7 @@ import type {
   StoredPlanChild,
   StoredPlanStep,
 } from "@corbits-builder/schemas/plan";
-import { holds, patternFact, resolveFacts, unmet } from "./facts.ts";
+import { holds, patternFact, resolveFacts } from "./facts.ts";
 import { missingTexts, unfinishedText } from "./text.ts";
 
 // The fact that holds once the project has its app, which the work of the step that makes it returns.
@@ -164,13 +164,13 @@ export function planState(
       view.evidence = [...record.evidence];
       view.endedAt = record.createdAt;
     }
-    const own = unmet(
-      (action.builder.requires ?? []).map((alternative) =>
-        resolveFacts(alternative, step.input),
-      ),
-      facts,
+    const { own, steps: gates } = readiness(
+      action,
+      records,
+      [step],
+      step.input,
     );
-    const { goAhead } = gateOf(step, records);
+    const goAhead = gates.flatMap((gate) => gate.goAhead);
     const ready = own.length === 0 && goAhead.length === 0;
     const returns = resolveFacts(action.builder.returns ?? [], step.input);
     const missing = returns.filter((fact) => !holds(fact, facts));

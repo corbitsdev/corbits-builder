@@ -369,7 +369,7 @@ export function gateOf(
 
 // Where an action stands: what it lacks of its own requirements, for the input when there is one,
 // and what the gate of each plan step it would do asks of it.
-function readiness(
+export function readiness(
   action: Action,
   state: Pick<ProjectState, "facts" | "personFacts" | "asksApprovals">,
   steps: readonly ({ title: string } & Gate)[],
