@@ -1,14 +1,20 @@
 import { describe, expect, test } from "bun:test";
+import { type } from "arktype";
 import { Hono } from "hono";
 import type { TenantEnv } from "@intx/hub-api";
 import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
 import type { ApprovalPackageBundle } from "@corbits-builder/schemas/artifact";
 import { ProjectError } from "../projects/errors.ts";
 import {
+  assembleApprovalPackage,
+  DeckOutputs,
   EXCLUDED_PACKAGE_SOURCE_KINDS,
+  PackageAssemblyInput,
+  PackageContents,
   scanApprovalPackageForSecrets,
   stripApprovalPackageBinaries,
   validateApprovalPackage,
+  type PackageDocument,
   type StoredPackageSource,
 } from "./approval-package.ts";
 import { mountArtifactRoutes } from "./routes.ts";
@@ -19,6 +25,12 @@ const BRIEF_ID = "11111111-1111-4111-8111-111111111111";
 const BRIEF_SHA = "a".repeat(64);
 const REQUIREMENTS_ID = "22222222-2222-4222-8222-222222222222";
 const REQUIREMENTS_SHA = "b".repeat(64);
+const PACKAGE_SHA = "c".repeat(64);
+const PPTX_BYTES = new TextEncoder().encode("fake-pptx-binary");
+const PDF_BYTES = new TextEncoder().encode("fake-pdf-binary-data");
+const SUMMARY_MARKDOWN = "# Executive Summary\n\nReady for build.";
+const BRIEF_MARKDOWN = "# Problem Brief\n\nPinned scope.";
+const REQUIREMENTS_MARKDOWN = "# Requirements\n\nPinned requirements.";
 
 function validBundle(
   overrides: Partial<ApprovalPackageBundle> = {},
@@ -133,6 +145,49 @@ function createRouteHarness() {
     answer: async () => {},
   });
   return { app, filed };
+}
+
+function assemblyInput(
+  bundle: ApprovalPackageBundle,
+  projectDocuments: PackageDocument[],
+): PackageAssemblyInput {
+  return {
+    projectTitle: "Acme Portal",
+    title: "Executive Approval Package",
+    version: 3,
+    sha256: PACKAGE_SHA,
+    content: JSON.stringify(bundle),
+    projectDocuments,
+  };
+}
+
+function pinnedSource(kind: string, sha256: string) {
+  return { artifactId: `art_${kind}`, kind, title: kind, version: 1, sha256 };
+}
+
+function pinnedDocument(
+  kind: string,
+  sha256: string,
+  content: string,
+): PackageDocument {
+  return { kind, title: kind, version: 1, sha256, content };
+}
+
+function bundleWithSources(
+  sources: ApprovalPackageBundle["manifest"]["sources"],
+  documents: Record<string, string>,
+): ApprovalPackageBundle {
+  const bundle = validBundle({ documents });
+  bundle.manifest.sources = sources;
+  return bundle;
+}
+
+function issueCodes(result: unknown): string[] {
+  if (!(result instanceof type.errors))
+    throw new Error("expected ArkType errors");
+  return [...result]
+    .map((issue) => `${issue.path.join(".")}:${issue.code}`)
+    .sort();
 }
 
 describe("approval package validation and secret scanning", () => {
@@ -408,5 +463,242 @@ describe("approval package validation and secret scanning", () => {
     };
     expect(inner.pptxBytes).toBe(12_000);
     expect(inner.pdfBytes).toBe(15_000);
+  });
+});
+
+describe("approval package assembly", () => {
+  test("assembles the readme, manifest, decoded decks and pinned documents in a fixed order", () => {
+    const bundle = validBundle({
+      pdfBase64: `data:application/pdf;base64,${Buffer.from(PDF_BYTES).toString("base64")}`,
+    });
+    const contents = assembleApprovalPackage(
+      assemblyInput(bundle, [
+        {
+          kind: "problem_brief",
+          title: "Problem Brief",
+          version: 3,
+          sha256: "9".repeat(64),
+          content: "# Problem Brief\n\nLater unpinned revision.",
+        },
+        {
+          kind: "problem_brief",
+          title: "Problem Brief",
+          version: 2,
+          sha256: BRIEF_SHA,
+          content: BRIEF_MARKDOWN,
+        },
+        {
+          kind: "product_requirements",
+          title: "Product Requirements",
+          version: 1,
+          sha256: REQUIREMENTS_SHA,
+          content: REQUIREMENTS_MARKDOWN,
+        },
+      ]),
+    );
+
+    expect(contents).toEqual({
+      filename: "Acme-Portal-package-v3.zip",
+      entries: [
+        {
+          path: "README.md",
+          data: expect.any(String),
+        },
+        {
+          path: "manifest.json",
+          data: JSON.stringify(
+            {
+              version: 3,
+              sha256: PACKAGE_SHA,
+              audience: bundle.manifest.audience,
+              decisionNeeded: bundle.manifest.decisionNeeded,
+              tone: bundle.manifest.tone,
+              length: bundle.manifest.length,
+              sources: bundle.manifest.sources,
+            },
+            null,
+            2,
+          ),
+        },
+        { path: "deck.pptx", data: PPTX_BYTES },
+        { path: "deck.pdf", data: PDF_BYTES },
+        { path: "documents/executive-summary.md", data: SUMMARY_MARKDOWN },
+        { path: "documents/problem_brief.md", data: BRIEF_MARKDOWN },
+        {
+          path: "documents/product_requirements.md",
+          data: REQUIREMENTS_MARKDOWN,
+        },
+      ],
+    });
+  });
+
+  test("names the reviewer in the filename, readme and manifest, and keeps the default filename for a blank reviewer name", () => {
+    const bundle = validBundle();
+    const input = assemblyInput(bundle, []);
+    const reviewer = { name: "Dana Chen", persona: "CEO" };
+    const contents = assembleApprovalPackage(input, reviewer);
+
+    expect(contents.filename).toBe(
+      "acme-portal-approval-package-for-dana-chen-ceo.zip",
+    );
+    const readme = contents.entries[0];
+    expect(readme?.path).toBe("README.md");
+    expect(typeof readme?.data).toBe("string");
+    const readmeText = String(readme?.data);
+    expect(readmeText).toContain("Acme Portal");
+    expect(readmeText).toContain("Executive Approval Package");
+    expect(readmeText).toContain(reviewer.name);
+    expect(readmeText).toContain("documents/executive-summary.md");
+    expect(readmeText).toContain(bundle.manifest.decisionNeeded);
+    expect(contents.entries[1]).toEqual({
+      path: "manifest.json",
+      data: JSON.stringify(
+        {
+          version: 3,
+          sha256: PACKAGE_SHA,
+          reviewer,
+          audience: bundle.manifest.audience,
+          decisionNeeded: bundle.manifest.decisionNeeded,
+          tone: bundle.manifest.tone,
+          length: bundle.manifest.length,
+          sources: bundle.manifest.sources,
+        },
+        null,
+        2,
+      ),
+    });
+    expect(
+      assembleApprovalPackage(input, { name: "  ", persona: "CEO" }).filename,
+    ).toBe("Acme-Portal-package-v3.zip");
+  });
+
+  test("carries only DESIGN.md of a design document and leaves other JSON documents whole", () => {
+    const designMarkdown = "# Design Plan\n\nClean grid.";
+    const optionMarkdown = "# Option A\n\nWarm palette.";
+    const guideMarkdown = "# Brand Guide\n\nFiled as a design bundle.";
+    const designDraft = JSON.stringify({
+      files: { "DESIGN.md": designMarkdown },
+    });
+    const optionDraft = JSON.stringify({
+      files: { "DESIGN.md": optionMarkdown },
+    });
+    const guideBundle = JSON.stringify({
+      files: {
+        "DESIGN.md": guideMarkdown,
+        "designs/index.html": "<!doctype html>",
+      },
+    });
+    const briefJson = JSON.stringify({
+      files: { "DESIGN.md": BRIEF_MARKDOWN },
+    });
+    const contents = assembleApprovalPackage(
+      assemblyInput(
+        bundleWithSources(
+          [
+            pinnedSource("design", "1".repeat(64)),
+            pinnedSource("design_option", "2".repeat(64)),
+            pinnedSource("brand_guide", "3".repeat(64)),
+            pinnedSource("problem_brief", "4".repeat(64)),
+          ],
+          {},
+        ),
+        [
+          pinnedDocument("design", "1".repeat(64), designDraft),
+          pinnedDocument("design_option", "2".repeat(64), optionDraft),
+          pinnedDocument("brand_guide", "3".repeat(64), guideBundle),
+          pinnedDocument("problem_brief", "4".repeat(64), briefJson),
+        ],
+      ),
+    );
+
+    expect(contents.entries.slice(4)).toEqual([
+      { path: "documents/brand_guide.md", data: guideMarkdown },
+      { path: "documents/design_option.md", data: optionMarkdown },
+      { path: "documents/design.md", data: designMarkdown },
+      { path: "documents/problem_brief.md", data: briefJson },
+    ]);
+  });
+
+  test("leaves out documents whose path climbs out of the package and every app or approval_package document", () => {
+    const notesMarkdown = "# Notes\n\nKept.";
+    const contents = assembleApprovalPackage(
+      assemblyInput(
+        bundleWithSources(
+          [
+            pinnedSource("problem_brief", "1".repeat(64)),
+            pinnedSource("app", "2".repeat(64)),
+            pinnedSource("approval_package", "3".repeat(64)),
+            pinnedSource("../secrets", "4".repeat(64)),
+          ],
+          {
+            "../escape": SUMMARY_MARKDOWN,
+            "nested/../../escape": SUMMARY_MARKDOWN,
+            "nested\\escape": SUMMARY_MARKDOWN,
+            app: SUMMARY_MARKDOWN,
+            notes: notesMarkdown,
+            "documents/kept.md": SUMMARY_MARKDOWN,
+          },
+        ),
+        [
+          pinnedDocument("problem_brief", "1".repeat(64), BRIEF_MARKDOWN),
+          pinnedDocument("app", "2".repeat(64), SUMMARY_MARKDOWN),
+          pinnedDocument("approval_package", "3".repeat(64), SUMMARY_MARKDOWN),
+          pinnedDocument("../secrets", "4".repeat(64), SUMMARY_MARKDOWN),
+        ],
+      ),
+    );
+
+    expect(contents.entries.slice(4)).toEqual([
+      { path: "documents/kept.md", data: SUMMARY_MARKDOWN },
+      { path: "documents/notes.md", data: notesMarkdown },
+      { path: "documents/problem_brief.md", data: BRIEF_MARKDOWN },
+    ]);
+  });
+
+  test("refuses content that is not an approval package bundle with invalid_approval_package", () => {
+    const input = assemblyInput(validBundle(), []);
+    input.content = JSON.stringify({ manifest: {} });
+
+    expect(() => assembleApprovalPackage(input)).toThrow(
+      expect.objectContaining({
+        status: 400,
+        code: "invalid_approval_package",
+      }),
+    );
+  });
+
+  test("PackageAssemblyInput, DeckOutputs and PackageContents accept the assembled shapes and name the field that breaks them", () => {
+    const input = assemblyInput(validBundle(), []);
+    expect(PackageAssemblyInput(input)).toEqual(input);
+    expect(
+      issueCodes(
+        PackageAssemblyInput({
+          projectTitle: "Acme Portal",
+          title: "Executive Approval Package",
+          version: "3",
+          sha256: PACKAGE_SHA,
+          content: input.content,
+        }),
+      ),
+    ).toEqual(["projectDocuments:required", "version:domain"]);
+
+    const deck = { pptx: PPTX_BYTES, pdf: PDF_BYTES };
+    expect(DeckOutputs(deck)).toEqual(deck);
+    expect(
+      issueCodes(
+        DeckOutputs({ pptx: validBundle().pptxBase64, pdf: PDF_BYTES }),
+      ),
+    ).toEqual(["pptx:proto"]);
+
+    const contents = assembleApprovalPackage(input);
+    expect(PackageContents(contents)).toEqual(contents);
+    expect(
+      issueCodes(
+        PackageContents({
+          filename: contents.filename,
+          entries: [{ path: "deck.pdf", data: 5 }],
+        }),
+      ),
+    ).toEqual(["entries.0.data:predicate"]);
   });
 });

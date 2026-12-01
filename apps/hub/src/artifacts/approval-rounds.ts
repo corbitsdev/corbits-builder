@@ -1,25 +1,9 @@
 import { type } from "arktype";
-import { and, desc, eq } from "drizzle-orm";
-import { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { Hono } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
-import {
-  contentDispositionHeader,
-  getArtifact,
-  getArtifactVersion,
-  listArtifacts,
-  listArtifactVersions,
-  type ArtifactDb,
-} from "@corbits/artifacts";
-import { zip, type ZipEntry } from "@corbits/zip";
-import type { DB } from "@intx/db";
+import { contentDispositionHeader } from "@corbits/artifacts";
+import { zip } from "@corbits/zip";
 import type { TenantEnv } from "@intx/hub-api";
-import { principal, tenant } from "@intx/db/schema";
-import { base64Decode } from "@intx/types";
-import {
-  DesignBundle,
-  type ApprovalPackageBundle,
-} from "@corbits-builder/schemas/artifact";
 import {
   ApprovalRound,
   ApprovalRoundList,
@@ -34,31 +18,18 @@ import {
   type TriageItem,
   type WorkspaceReviewer,
 } from "@corbits-builder/schemas/approval-round";
-import { downloadName } from "@corbits-builder/schemas/download-name";
-import {
-  approvalRound,
-  artifactImportApproval,
-  project,
-  settingsRecord,
-} from "../db/schema.ts";
-import {
-  incorporatedFeedbackMessage,
-  packageReadme,
-  type PackageManifestSource,
-} from "../config/approval-rounds.ts";
-import { activeCoordinator } from "../auth/coordinator-registry.ts";
+import { incorporatedFeedbackMessage } from "../config/approval-rounds.ts";
 import type { Actor } from "../lib/actor.ts";
-import { parseJson } from "../lib/json.ts";
 import { body, security } from "../http/route-parts.ts";
 import { mailRunAsCaller } from "../mail/caller-mail.ts";
-import { actorOf, authorizeProject } from "../projects/authorization.ts";
+import { actorOf } from "../projects/authorization.ts";
 import { ProjectError } from "../projects/errors.ts";
 import {
-  EXCLUDED_PACKAGE_SOURCE_KINDS,
+  assembleApprovalPackage,
   parseApprovalPackageBundle,
+  type PackageAssemblyInput,
+  type PackageReviewer,
 } from "./approval-package.ts";
-
-export const APPROVAL_PACKAGE_KIND = "approval_package";
 
 const EXPIRY_MS: Readonly<Record<ExpiryPreset, number>> = {
   "24h": 24 * 60 * 60 * 1000,
@@ -91,23 +62,9 @@ export type StoredApprovalRound = {
   triage: TriageItem[];
 };
 
-export type StoredPackageDocument = {
-  kind: string;
-  title: string;
-  version: number;
-  sha256: string;
-  content: string;
-};
-
-export type StoredPackageVersion = {
-  projectTitle: string;
+export type StoredPackageVersion = PackageAssemblyInput & {
   artifactId: string;
-  version: number;
   latestVersion: number;
-  sha256: string;
-  title: string;
-  content: string;
-  projectDocuments: StoredPackageDocument[];
 };
 
 export type ApprovalRoundStore = {
@@ -156,144 +113,12 @@ export type ApprovalRoundStore = {
   now?(): Date;
 };
 
-function isSafeRelativePath(path: string): boolean {
-  return (
-    path !== "" &&
-    !path.startsWith("/") &&
-    !path.includes("\\") &&
-    !path.split("/").includes("..")
-  );
-}
-
-function decodeBinaryField(value: string): Uint8Array<ArrayBuffer> {
-  const dataUrlMatch = /^data:[^;,]*;base64,(.*)$/s.exec(value);
-  const encoded = dataUrlMatch === null ? value : (dataUrlMatch[1] as string);
-  const decoded = base64Decode(encoded);
-  const copy = new Uint8Array(new ArrayBuffer(decoded.byteLength));
-  copy.set(decoded);
-  return copy;
-}
-
-function extractDocumentMarkdown(kind: string, content: string): string {
-  const parsed = DesignBundle(parseJson(content));
-  if (!(parsed instanceof type.errors)) {
-    const markdown = parsed.files["DESIGN.md"];
-    if (markdown !== undefined) return markdown;
-  }
-  if (kind === "design" || kind === "design_option") {
-    const raw = parseJson(content);
-    if (
-      typeof raw === "object" &&
-      raw !== null &&
-      "files" in raw &&
-      typeof raw.files === "object" &&
-      raw.files !== null &&
-      "DESIGN.md" in raw.files &&
-      typeof raw.files["DESIGN.md"] === "string"
-    ) {
-      return raw.files["DESIGN.md"];
-    }
-  }
-  return content;
-}
-
-function extractSupportingDocuments(
-  bundle: ApprovalPackageBundle,
-  projectDocuments: readonly StoredPackageDocument[],
-): ZipEntry[] {
-  const docMap = new Map<string, string>();
-  if (bundle.documents !== undefined) {
-    for (const [key, value] of Object.entries(bundle.documents)) {
-      if (key === "app") continue;
-      const normalized = key.endsWith(".md") ? key : `${key}.md`;
-      const path = normalized.startsWith("documents/")
-        ? normalized
-        : `documents/${normalized}`;
-      if (isSafeRelativePath(path)) {
-        docMap.set(path, extractDocumentMarkdown(key, value));
-      }
-    }
-  }
-  for (const source of bundle.manifest.sources) {
-    if (EXCLUDED_PACKAGE_SOURCE_KINDS.has(source.kind)) continue;
-    const path = `documents/${source.kind}.md`;
-    if (docMap.has(path) || !isSafeRelativePath(path)) continue;
-    const matched = projectDocuments.find(
-      (doc) =>
-        doc.kind === source.kind &&
-        doc.version === source.version &&
-        doc.sha256 === source.sha256,
-    );
-    if (matched !== undefined) {
-      docMap.set(path, extractDocumentMarkdown(source.kind, matched.content));
-    }
-  }
-  return [...docMap.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([path, data]) => ({ path, data }));
-}
-
-export type PackageReviewerRecipient = {
-  name: string;
-  persona: string;
+export type PackageZipReviewerFilter = {
+  roundId?: string;
+  reviewerId?: string;
+  reviewerName?: string;
+  persona?: string;
 };
-
-async function buildPackageArchive(
-  pkg: StoredPackageVersion,
-  reviewer?: PackageReviewerRecipient,
-): Promise<{ filename: string; archive: Uint8Array<ArrayBuffer> }> {
-  const bundle = parseApprovalPackageBundle(pkg.content);
-  const pptx = decodeBinaryField(bundle.pptxBase64);
-  const pdf = decodeBinaryField(bundle.pdfBase64);
-  const sources: PackageManifestSource[] = bundle.manifest.sources;
-  const docEntries = extractSupportingDocuments(bundle, pkg.projectDocuments);
-  const readme = packageReadme({
-    projectTitle: pkg.projectTitle,
-    packageTitle: pkg.title,
-    version: pkg.version,
-    ...(reviewer === undefined ? {} : { reviewer }),
-    audience: bundle.manifest.audience,
-    decision: bundle.manifest.decisionNeeded,
-    sources,
-    documents: docEntries.map((entry) => entry.path),
-  });
-  const manifestPayload = {
-    version: pkg.version,
-    sha256: pkg.sha256,
-    ...(reviewer === undefined
-      ? {}
-      : { reviewer: { name: reviewer.name, persona: reviewer.persona } }),
-    ...bundle.manifest,
-  };
-  const entries: ZipEntry[] = [
-    { path: "README.md", data: readme },
-    { path: "manifest.json", data: JSON.stringify(manifestPayload, null, 2) },
-    { path: "deck.pptx", data: pptx },
-    { path: "deck.pdf", data: pdf },
-    ...docEntries,
-  ];
-  const filename = `${
-    reviewer === undefined || reviewer.name.trim() === ""
-      ? downloadName(
-          pkg.projectTitle,
-          ["package", `v${String(pkg.version)}`],
-          "package",
-        )
-      : downloadName(
-          pkg.projectTitle.toLowerCase(),
-          [
-            "approval-package-for",
-            reviewer.name.toLowerCase(),
-            reviewer.persona.toLowerCase(),
-          ],
-          "package",
-        )
-  }.zip`;
-  return {
-    filename,
-    archive: await zip(entries),
-  };
-}
 
 function deriveRoundStatus(
   round: StoredApprovalRound,
@@ -400,399 +225,6 @@ function extractTriageItemsForDecision(
   return items;
 }
 
-const WORKSPACE_REVIEWERS_SCOPE_KEY = "workspace:reviewers";
-
-function parseWorkspaceReviewersField(
-  raw: unknown,
-): WorkspaceReviewer[] | null {
-  if (typeof raw !== "object" || raw === null || !("reviewers" in raw)) {
-    return null;
-  }
-  const list = raw.reviewers;
-  if (!Array.isArray(list)) return null;
-  const parsed: WorkspaceReviewer[] = [];
-  for (const entry of list) {
-    if (
-      typeof entry === "object" &&
-      entry !== null &&
-      "id" in entry &&
-      typeof entry.id === "string" &&
-      "name" in entry &&
-      typeof entry.name === "string" &&
-      "persona" in entry &&
-      typeof entry.persona === "string"
-    ) {
-      const email =
-        "email" in entry &&
-        typeof entry.email === "string" &&
-        entry.email.trim() !== ""
-          ? entry.email.trim()
-          : undefined;
-      const goal =
-        "goal" in entry &&
-        typeof entry.goal === "string" &&
-        entry.goal.trim() !== ""
-          ? entry.goal.trim()
-          : undefined;
-      parsed.push({
-        id: entry.id,
-        name: entry.name,
-        persona: entry.persona,
-        ...(email === undefined ? {} : { email }),
-        ...(goal === undefined ? {} : { goal }),
-      });
-    }
-  }
-  return parsed;
-}
-
-export function createPgApprovalRoundStore(
-  rawDB: DB["db"],
-): ApprovalRoundStore {
-  if (!(rawDB instanceof PostgresJsDatabase)) {
-    throw new Error("Approval rounds require postgres-js");
-  }
-  const db: ArtifactDb = rawDB;
-
-  async function resolveWorkspaceTenantId(tenantId: string): Promise<string> {
-    const [row] = await rawDB
-      .select({ parentId: tenant.parentId })
-      .from(tenant)
-      .where(eq(tenant.id, tenantId));
-    if (row === undefined || row.parentId === null) {
-      return tenantId;
-    }
-    return row.parentId;
-  }
-
-  async function readWorkspaceReviewersForRoot(
-    rootTenantId: string,
-  ): Promise<WorkspaceReviewer[]> {
-    const [row] = await rawDB
-      .select({ fields: settingsRecord.fields })
-      .from(settingsRecord)
-      .where(
-        and(
-          eq(settingsRecord.tenantId, rootTenantId),
-          eq(settingsRecord.scopeKey, WORKSPACE_REVIEWERS_SCOPE_KEY),
-        ),
-      );
-    if (row === undefined) return [];
-    const reviewers = parseWorkspaceReviewersField(row.fields);
-    // Every writer stores the shape read here, so a row that does not parse is a bug to surface, not "no reviewers".
-    if (reviewers === null)
-      throw new Error("Workspace reviewers setting is not readable");
-    return reviewers;
-  }
-
-  return {
-    async authorize(actor, projectId, action, requirePerson = false) {
-      await authorizeProject(rawDB, actor, projectId, action);
-      if (!requirePerson) return;
-      const [caller] = await rawDB
-        .select({ kind: principal.kind })
-        .from(principal)
-        .where(eq(principal.id, actor.principalId));
-      if (caller?.kind !== "user") {
-        throw new ProjectError(403, "approval_round_person_only");
-      }
-    },
-
-    async readPackage(actor, projectId, version) {
-      const [projectRow] = await rawDB
-        .select({ title: project.title })
-        .from(project)
-        .where(eq(project.id, projectId));
-      if (!projectRow) throw new ProjectError(404, "project_not_found");
-      const [pkg] = (
-        await listArtifacts(db, actor.tenantId, {
-          kind: APPROVAL_PACKAGE_KIND,
-          limit: 1,
-        })
-      ).rows;
-      if (!pkg) {
-        throw new ProjectError(404, "package_not_found", { version });
-      }
-      const [newest] = (await listArtifactVersions(db, pkg.id, { limit: 1 }))
-        .versions;
-      const stored = await getArtifactVersion(db, pkg.id, version);
-      if (!stored?.contentSha256 || !newest) {
-        throw new ProjectError(404, "package_not_found", { version });
-      }
-      const bundle = parseApprovalPackageBundle(stored.content);
-      const projectDocuments: StoredPackageDocument[] = [];
-      for (const source of bundle.manifest.sources) {
-        if (EXCLUDED_PACKAGE_SOURCE_KINDS.has(source.kind)) continue;
-        const row = await getArtifact(db, source.artifactId);
-        if (!row || row.tenantId !== actor.tenantId) {
-          continue;
-        }
-        const docVersion = await getArtifactVersion(
-          db,
-          source.artifactId,
-          source.version,
-        );
-        if (docVersion?.contentSha256) {
-          projectDocuments.push({
-            kind: row.kind,
-            title: docVersion.title,
-            version: docVersion.version,
-            sha256: docVersion.contentSha256,
-            content: docVersion.content,
-          });
-        }
-      }
-      return {
-        projectTitle: projectRow.title,
-        artifactId: pkg.id,
-        version: stored.version,
-        latestVersion: newest.version,
-        sha256: stored.contentSha256,
-        title: stored.title,
-        content: stored.content,
-        projectDocuments,
-      };
-    },
-
-    async recordPackageApproval(actor, projectId, ref) {
-      await rawDB
-        .insert(artifactImportApproval)
-        .values({
-          artifactId: ref.artifactId,
-          version: ref.version,
-          sha256: ref.sha256,
-          kind: APPROVAL_PACKAGE_KIND,
-          tenantId: actor.tenantId,
-          projectId,
-          principalId: actor.principalId,
-        })
-        .onConflictDoNothing();
-    },
-
-    async insertRound(round) {
-      await rawDB.insert(approvalRound).values({
-        id: round.roundId,
-        tenantId: round.tenantId,
-        projectId: round.projectId,
-        artifactId: round.artifactId,
-        packageVersion: round.packageVersion,
-        packageSha256: round.packageSha256,
-        startedBy: round.startedBy,
-        expiryPreset: round.expiry,
-        expiresAt: round.expiresAt,
-        settledAt: round.settledAt,
-        reviewers: round.reviewers,
-        triage: round.triage,
-        createdAt: round.createdAt,
-      });
-    },
-
-    async listRounds(tenantId, projectId) {
-      const rows = await rawDB
-        .select()
-        .from(approvalRound)
-        .where(
-          and(
-            eq(approvalRound.tenantId, tenantId),
-            eq(approvalRound.projectId, projectId),
-          ),
-        )
-        .orderBy(desc(approvalRound.createdAt));
-      return rows.map((row) => ({
-        roundId: row.id,
-        tenantId: row.tenantId,
-        projectId: row.projectId,
-        artifactId: row.artifactId,
-        packageVersion: row.packageVersion,
-        packageSha256: row.packageSha256,
-        startedBy: row.startedBy,
-        expiry: row.expiryPreset as ExpiryPreset,
-        createdAt: row.createdAt,
-        expiresAt: row.expiresAt,
-        settledAt: row.settledAt,
-        reviewers: row.reviewers as StoredReviewer[],
-        triage: row.triage as TriageItem[],
-      }));
-    },
-
-    async readRound(tenantId, projectId, roundId) {
-      const [row] = await rawDB
-        .select()
-        .from(approvalRound)
-        .where(
-          and(
-            eq(approvalRound.id, roundId),
-            eq(approvalRound.tenantId, tenantId),
-            eq(approvalRound.projectId, projectId),
-          ),
-        );
-      if (!row) return undefined;
-      return {
-        roundId: row.id,
-        tenantId: row.tenantId,
-        projectId: row.projectId,
-        artifactId: row.artifactId,
-        packageVersion: row.packageVersion,
-        packageSha256: row.packageSha256,
-        startedBy: row.startedBy,
-        expiry: row.expiryPreset as ExpiryPreset,
-        createdAt: row.createdAt,
-        expiresAt: row.expiresAt,
-        settledAt: row.settledAt,
-        reviewers: row.reviewers as StoredReviewer[],
-        triage: row.triage as TriageItem[],
-      };
-    },
-
-    async updateRound(round) {
-      await rawDB
-        .update(approvalRound)
-        .set({
-          settledAt: round.settledAt,
-          reviewers: round.reviewers,
-          triage: round.triage,
-        })
-        .where(
-          and(
-            eq(approvalRound.id, round.roundId),
-            eq(approvalRound.tenantId, round.tenantId),
-            eq(approvalRound.projectId, round.projectId),
-          ),
-        );
-    },
-
-    async transactRound(tenantId, projectId, roundId, fn) {
-      return rawDB.transaction(async (tx) => {
-        const [row] = await tx
-          .select()
-          .from(approvalRound)
-          .where(
-            and(
-              eq(approvalRound.id, roundId),
-              eq(approvalRound.tenantId, tenantId),
-              eq(approvalRound.projectId, projectId),
-            ),
-          )
-          .for("update");
-        const stored: StoredApprovalRound | undefined = row
-          ? {
-              roundId: row.id,
-              tenantId: row.tenantId,
-              projectId: row.projectId,
-              artifactId: row.artifactId,
-              packageVersion: row.packageVersion,
-              packageSha256: row.packageSha256,
-              startedBy: row.startedBy,
-              expiry: row.expiryPreset as ExpiryPreset,
-              createdAt: row.createdAt,
-              expiresAt: row.expiresAt,
-              settledAt: row.settledAt,
-              reviewers: row.reviewers as StoredReviewer[],
-              triage: row.triage as TriageItem[],
-            }
-          : undefined;
-        return fn(stored, async (updated) => {
-          await tx
-            .update(approvalRound)
-            .set({
-              settledAt: updated.settledAt,
-              reviewers: updated.reviewers,
-              triage: updated.triage,
-            })
-            .where(
-              and(
-                eq(approvalRound.id, updated.roundId),
-                eq(approvalRound.tenantId, updated.tenantId),
-                eq(approvalRound.projectId, updated.projectId),
-              ),
-            );
-        });
-      });
-    },
-
-    async activeCoordinatorRunId(projectId) {
-      const row = await activeCoordinator(rawDB, projectId);
-      return row?.runId;
-    },
-
-    async listWorkspaceReviewers(tenantId) {
-      const rootTenantId = await resolveWorkspaceTenantId(tenantId);
-      return readWorkspaceReviewersForRoot(rootTenantId);
-    },
-
-    async saveWorkspaceReviewers(tenantId, additions) {
-      const rootTenantId = await resolveWorkspaceTenantId(tenantId);
-      const current = await readWorkspaceReviewersForRoot(rootTenantId);
-      const next = [...current];
-      for (const item of additions) {
-        const name = item.name.trim();
-        const persona = item.persona.trim();
-        if (name === "" || persona === "") continue;
-        const email =
-          item.email !== undefined && item.email.trim() !== ""
-            ? item.email.trim()
-            : undefined;
-        const goal =
-          item.goal !== undefined && item.goal.trim() !== ""
-            ? item.goal.trim()
-            : undefined;
-        const existingIndex = next.findIndex(
-          (entry) =>
-            entry.name.toLowerCase() === name.toLowerCase() &&
-            entry.persona.toLowerCase() === persona.toLowerCase(),
-        );
-        if (existingIndex === -1) {
-          next.push({
-            id: `ws-rev-${crypto.randomUUID()}`,
-            name,
-            persona,
-            ...(email === undefined ? {} : { email }),
-            ...(goal === undefined ? {} : { goal }),
-          });
-        } else {
-          const existing = next[existingIndex]!;
-          next[existingIndex] = {
-            ...existing,
-            name,
-            persona,
-            ...(email === undefined ? {} : { email }),
-            ...(goal === undefined ? {} : { goal }),
-          };
-        }
-      }
-      const fieldsPayload = {
-        providerNames: { value: null, version: 0 },
-        title: { value: null, version: 0 },
-        reviewers: next,
-      };
-      await rawDB
-        .insert(settingsRecord)
-        .values({
-          tenantId: rootTenantId,
-          scopeKey: WORKSPACE_REVIEWERS_SCOPE_KEY,
-          projectId: null,
-          fields:
-            fieldsPayload as unknown as import("@corbits-builder/schemas/settings").SettingsFields,
-        })
-        .onConflictDoUpdate({
-          target: [settingsRecord.tenantId, settingsRecord.scopeKey],
-          set: {
-            fields:
-              fieldsPayload as unknown as import("@corbits-builder/schemas/settings").SettingsFields,
-          },
-        });
-      return next;
-    },
-  };
-}
-
-export type PackageZipReviewerFilter = {
-  roundId?: string;
-  reviewerId?: string;
-  reviewerName?: string;
-  persona?: string;
-};
-
 export function createApprovalRoundService(store: ApprovalRoundStore) {
   const currentNow = () => (store.now === undefined ? new Date() : store.now());
   const roundLocks = new Map<string, Promise<unknown>>();
@@ -841,7 +273,7 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
     tenantId: string,
     projectId: string,
     filter?: PackageZipReviewerFilter,
-  ): Promise<PackageReviewerRecipient | undefined> {
+  ): Promise<PackageReviewer | undefined> {
     if (filter === undefined) return undefined;
     const roundId = filter.roundId?.trim();
     const reviewerId = filter.reviewerId?.trim();
@@ -890,7 +322,8 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
         projectId,
         filter,
       );
-      return buildPackageArchive(pkg, reviewer);
+      const { filename, entries } = assembleApprovalPackage(pkg, reviewer);
+      return { filename, archive: await zip(entries) };
     },
 
     async list(actor: Actor, projectId: string): Promise<ApprovalRoundList> {
@@ -917,15 +350,6 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
         throw new ProjectError(400, "invalid_approval_round", {
           issues: input.summary,
         });
-      }
-      for (const reviewer of input.reviewers) {
-        if (
-          reviewer.name.trim() === "" ||
-          reviewer.persona.trim() === "" ||
-          (reviewer.email !== undefined && reviewer.email.trim() === "")
-        ) {
-          throw new ProjectError(400, "invalid_approval_round");
-        }
       }
       await store.authorize(actor, projectId, "manage", true);
       const pkg = await store.readPackage(
