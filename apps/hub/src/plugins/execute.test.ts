@@ -1049,6 +1049,7 @@ test("a step with a run held on approval is still at work while another of its r
     status: "running",
     state: "approval",
     startedAt: new Date(1).toISOString(),
+    lastActivity: "Waiting for approval",
   };
   const working: PlanRecords["runs"][number] = {
     runId: "working",
@@ -1057,8 +1058,9 @@ test("a step with a run held on approval is still at work while another of its r
     step: "design",
     status: "running",
     startedAt: new Date(0).toISOString(),
+    lastActivity: "Generating mockup",
   };
-  const stateOf = (runs: PlanRecords["runs"]) =>
+  const viewOf = (runs: PlanRecords["runs"]) =>
     planState(CATALOG, [step], {
       facts: new Set(),
       personFacts: new Set(),
@@ -1066,9 +1068,17 @@ test("a step with a run held on approval is still at work while another of its r
       checks: [],
       runs,
       questions: [],
-    })[0]?.state;
-  expect(stateOf([held, working])).toBe("running");
-  expect(stateOf([held])).toBe("needs_you");
+    })[0];
+  expect(viewOf([held, working])).toMatchObject({
+    state: "running",
+    runId: "working",
+    startedAt: working.startedAt,
+    summary: working.lastActivity,
+  });
+  expect(viewOf([held])).toMatchObject({
+    state: "needs_you",
+    runId: "held",
+  });
 });
 
 test("a step is done once its own run finished and its result exists, never by an older result alone", () => {

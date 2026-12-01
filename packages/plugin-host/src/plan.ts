@@ -151,13 +151,14 @@ export function planState(
         (step.goAhead === undefined || each.startedAt >= step.goAhead.at),
     );
     const live = started.filter((each) => !ended(each));
+    const working = live.find((each) => each.state !== "approval");
     const [newest] = started;
     const completed = started.find(
       (each) =>
         (each === newest && each.status === "completed") ||
         (newest !== undefined && completedAfterStart(each, newest)),
     );
-    const run = live[0] ?? completed ?? newest;
+    const run = working ?? live[0] ?? completed ?? newest;
     if (run) {
       view.runId = run.runId;
       view.startedAt = run.startedAt;
@@ -213,7 +214,7 @@ export function planState(
       if (record?.result === "skipped" && record.current) return "skipped";
       if (record?.result === "fail") return "failed";
       if (record?.result === "pass" && record.current) return "done";
-      if (live.some((each) => each.state !== "approval")) return "running";
+      if (working) return "running";
       if (live.length > 0) return "needs_you";
       // A blocked run did not fail at the work: the step waits for its cause to be dealt with.
       if (run?.blocked && !done) return "waiting";
