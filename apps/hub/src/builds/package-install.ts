@@ -37,6 +37,11 @@ export const packageInstallDefinitions = [
 const FETCHING_COMMAND =
   /(^|[\s;&|(`])((bunx|npx|pnpx)(\s|$)|(npm|pnpm|yarn)\s+(install|i|add|ci|exec|x|dlx|create|update|upgrade|link)(\s|$)|bun\s+(add|a|x|update|upgrade|link|create)(\s|$)|bun\s+(install|i)\s+[^\s;&|-])/;
 const BARE_INSTALL = /(^|[\s;&|(`])bun\s+(install|i)(\s|$)/;
+const NON_ADD_FETCH =
+  /(^|[\s;&|(`])((bunx|npx|pnpx)(\s|$)|bun\s+(x|upgrade|link|create)(\s|$)|(npm|pnpm|yarn)\s+(exec|x|dlx|create|upgrade|link)(\s|$))/;
+const NON_REGISTRY_SPEC =
+  /(^|[\s"'=@])(github:|git\+|https?:\/\/|file:|link:|\.\.?\/)/;
+const SHELL_SUBSTITUTION = /\$\(|`/;
 export const Manifest = type({
   "name?": "string",
   "dependencies?": "Record<string, string>",
@@ -188,23 +193,43 @@ export function createPackageGate(
     ): Promise<ToolResult | undefined> {
       const command = call.arguments["command"];
       if (typeof command !== "string") return undefined;
-      if (FETCHING_COMMAND.test(command))
+      if (NON_ADD_FETCH.test(command)) {
         return refuse(call, {
           code: "package_install_refused",
           summary:
             "Install packages with install_packages, not the shell, then run what they install with bun run, or with app_status when it keeps running.",
         });
-      if (!BARE_INSTALL.test(command)) return undefined;
+      }
+      const fetching = FETCHING_COMMAND.test(command);
+      const bare = !fetching && BARE_INSTALL.test(command);
+      if (!fetching && !bare) return undefined;
+      if (fetching && SHELL_SUBSTITUTION.test(command)) {
+        return refuse(call, {
+          code: "package_install_refused",
+          summary:
+            "Install packages with install_packages, not the shell, then run what they install with bun run, or with app_status when it keeps running.",
+        });
+      }
+      if (fetching && NON_REGISTRY_SPEC.test(command)) {
+        return refuseOutsideRegistry(call, new Set([command]));
+      }
       const { registryPackages, outsideRegistry } =
         await readWorkspaceDependencies();
       if (outsideRegistry.size)
         return refuseOutsideRegistry(call, outsideRegistry);
+      if ((await approved(signal)).installsFreely) return undefined;
+      if (fetching) {
+        return refuse(call, {
+          code: "package_install_refused",
+          summary:
+            "Install packages with install_packages, not the shell, then run what they install with bun run, or with app_status when it keeps running.",
+        });
+      }
       const installed = await installedPackages(workspace);
       const notYetInstalled = [...registryPackages].filter(
         (name) => !installed.has(name),
       );
       if (!notYetInstalled.length) return undefined;
-      if ((await approved(signal)).installsFreely) return undefined;
       return refuse(call, {
         code: "package_install_refused",
         packages: notYetInstalled,
@@ -220,7 +245,8 @@ export function createPackageGate(
         });
       if (call.name === PACKAGE_INSTALL_TOOL)
         return install(call, input, signal);
-      const { documents } = await approved(signal);
+      const { installsFreely, documents } = await approved(signal);
+      if (installsFreely) return install(call, input, signal);
       const { install: covered, asks } = plannedInstall(
         input.packages,
         documents.flatMap((document) => document.packages),

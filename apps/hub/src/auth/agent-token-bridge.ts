@@ -250,7 +250,7 @@ export function createAgentTokenBridge(
     }
     const nativeBearer = bearer.startsWith(NATIVE_RUN_TOKEN_PREFIX);
     const artifactRoute =
-      /^\/api\/tenants\/[^/]+\/projects\/[^/]+\/(?:artifacts(?:\/[^/]+)?|artifact-approvals|design-themes\/run|design-draft\/previous|app-repository(?:\/revoke)?|app\/(?:archive|build-archive)|run-values|run-block(?:\/end)?|run-credentials\/[^/]+\/(?:key|bind|revoke))$/.test(
+      /^\/api\/tenants\/[^/]+\/projects\/[^/]+\/(?:artifacts(?:\/[^/]+)?|artifact-approvals|design-themes\/run|design-draft\/previous|app-repository(?:\/(?:revoke|approved-packages))?|app\/(?:archive|build-archive)|run-values|run-block(?:\/end)?|run-credentials\/[^/]+\/(?:key|bind|revoke))$/.test(
         c.req.path,
       );
     const runtimeScope = c.req.path === "/api/workflow-project-scope";
@@ -388,7 +388,7 @@ export function createAgentTokenBridge(
       !(await registry.boundRun(identity.runId))
     ) {
       const collection =
-        /\/(?:artifacts|artifact-approvals|app-repository(?:\/revoke)?|run-values|run-block(?:\/end)?|run-credentials\/[^/]+\/(?:key|bind|revoke))$/.test(
+        /\/(?:artifacts|artifact-approvals|app-repository(?:\/(?:revoke|approved-packages))?|run-values|run-block(?:\/end)?|run-credentials\/[^/]+\/(?:key|bind|revoke))$/.test(
           c.req.path,
         );
       if (!nativeBearer) return denied();
