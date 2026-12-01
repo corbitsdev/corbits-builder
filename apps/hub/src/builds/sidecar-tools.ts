@@ -72,7 +72,7 @@ import {
 } from "@corbits-builder/schemas/package-install";
 import { installedPackages } from "./package-install.ts";
 import { undeclaredImports } from "./import-scan.ts";
-import { typeProbe } from "./type-probe.ts";
+import { createTypeProbeBatcher, typeProbeBatch } from "./type-probe.ts";
 import { fileDesignOption } from "../artifacts/design-tools.ts";
 import { checkDesignDefinition, DESIGNS } from "../config/design.ts";
 import {
@@ -849,9 +849,28 @@ export function createSidecarCodingTools(policy: {
           : {}),
         app: !design,
       }).factory(env);
+      const typeProbes = createTypeProbeBatcher();
+      const finishProbeBatch = async (
+        batch: string[] | undefined,
+        callId: string,
+        signal: AbortSignal,
+      ) => {
+        if (!batch) return "";
+        const executor = await sandbox;
+        return executor
+          ? typeProbeBatch(
+              executor,
+              await realpath(env.toolCwd),
+              batch,
+              callId,
+              signal,
+            )
+          : "";
+      };
       const runCall = async (
         rawCall: ToolCall,
         signal: AbortSignal,
+        leaveProbe: (written?: string) => string[] | undefined,
       ): Promise<ToolResult> => {
         const rawPath = rawCall.arguments?.["path"];
         const named =
@@ -914,13 +933,16 @@ export function createSidecarCodingTools(policy: {
           result.isError ||
           typeof result.content !== "string" ||
           !REPORTING.has(call.name)
-        )
-          return versioning
+        ) {
+          const probe = await finishProbeBatch(leaveProbe(), call.id, signal);
+          const notes = [probe, versioning].filter(Boolean);
+          return notes.length && typeof result.content === "string"
             ? {
                 ...result,
-                content: `${String(result.content)}\n\n${versioning}`,
+                content: [result.content, ...notes].join("\n\n"),
               }
             : result;
+        }
         const notes = [];
         const path = call.arguments["path"];
         const executor = await sandbox;
@@ -928,11 +950,9 @@ export function createSidecarCodingTools(policy: {
           const workspace = await realpath(env.toolCwd);
           if (policy.packageInstall)
             notes.push(await installImports(call, path, signal));
-          // After the import scan, so a package it installed resolves.
-          if (!design && executor)
-            notes.push(
-              await typeProbe(executor, workspace, path, call.id, signal),
-            );
+          // After every write and import scan in the batch, so cross-file edits and installed
+          // packages resolve in a single typecheck.
+          notes.push(await finishProbeBatch(leaveProbe(path), call.id, signal));
           if (touchesDesigns(workspace, path))
             await syncDesignScreensOnDisk(workspace);
         }
@@ -961,12 +981,37 @@ export function createSidecarCodingTools(policy: {
           ...(policy.browser?.tools ?? []),
         ],
         run: async (call, signal) => {
-          const result = await runCall(call, signal);
+          const isWrite = !design && WRITES.has(call.name);
+          if (isWrite) typeProbes.enter();
+          let probeLeft = false;
+          const leaveProbe = (written?: string) => {
+            if (!isWrite || probeLeft) return undefined;
+            probeLeft = true;
+            return typeProbes.leave(written);
+          };
+          let result: ToolResult;
+          try {
+            result = await runCall(call, signal, leaveProbe);
+          } finally {
+            if (isWrite && !probeLeft) {
+              probeLeft = true;
+              typeProbes.abort();
+            }
+          }
+          const drained =
+            typeof result.content === "string"
+              ? await finishProbeBatch(typeProbes.drain(), call.id, signal)
+              : "";
           const failure = setupFailure;
-          if (failure === undefined || typeof result.content !== "string")
-            return result;
-          setupFailure = undefined;
-          return { ...result, content: `${failure}\n\n${result.content}` };
+          if (failure !== undefined && typeof result.content === "string")
+            setupFailure = undefined;
+          if (typeof result.content !== "string") return result;
+          const parts = [failure, result.content, drained || undefined].filter(
+            (part): part is string => Boolean(part),
+          );
+          return parts.length === 1 && parts[0] === result.content
+            ? result
+            : { ...result, content: parts.join("\n\n") };
         },
         dispose: async () => {
           await opened?.close(AbortSignal.timeout(VERSION_CLOSE_MS));

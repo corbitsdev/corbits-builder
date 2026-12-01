@@ -249,7 +249,41 @@ export async function signWithSidecarKey(payload: string) {
 
 type Blob = { mode: string; oid: string };
 type Tree = Map<string, Blob | Tree>;
-type WorkspaceFile = { bytes: Buffer; executable: boolean };
+type FileMeta = {
+  ino: number;
+  size: number;
+  mode: number;
+  mtimeMs: number;
+  ctimeMs: number;
+};
+type WorkspaceFile = FileMeta & { bytes: Buffer; executable: boolean };
+type CachedBlob = FileMeta & {
+  executable: boolean;
+  oid: string;
+  cachedAtMs: number;
+};
+
+// Re-hash files whose mtime/ctime sit within Git's 1s racy-clean window of when they were
+// cached, so same-tick same-size rewrites (even on coarse-tick FS) never commit stale bytes.
+const RACY_METADATA_WINDOW_MS = 1_000;
+
+const sameStatFields = (cached: CachedBlob, stats: fs.Stats) =>
+  cached.mtimeMs === stats.mtimeMs &&
+  cached.size === stats.size &&
+  cached.ino === stats.ino &&
+  cached.mode === stats.mode &&
+  cached.ctimeMs === stats.ctimeMs;
+
+const sameMetadata = (cached: CachedBlob, stats: fs.Stats) =>
+  sameStatFields(cached, stats) &&
+  Math.max(stats.mtimeMs, stats.ctimeMs) <
+    cached.cachedAtMs - RACY_METADATA_WINDOW_MS;
+
+const fingerprintLine = (filepath: string, meta: FileMeta) =>
+  `${filepath}\0${meta.ino}\0${meta.size}\0${meta.mode}\0${meta.mtimeMs}\0${meta.ctimeMs}\n`;
+
+const contentLine = (filepath: string, entry: CachedBlob) =>
+  `${filepath}\0${entry.executable ? "1" : "0"}\0${entry.oid}\n`;
 
 export type AppRepository = ReturnType<typeof createAppRepository>;
 
@@ -366,7 +400,15 @@ export function createAppRepository(options: {
         throw new Error(
           `app_workspace_changed: ${filepath} moved while it was read`,
         );
-      return { bytes, executable: (stats.mode & 0o111) !== 0 };
+      return {
+        bytes,
+        executable: (stats.mode & 0o111) !== 0,
+        ino: stats.ino,
+        size: stats.size,
+        mode: stats.mode,
+        mtimeMs: stats.mtimeMs,
+        ctimeMs: stats.ctimeMs,
+      };
     } finally {
       await file.close();
     }
@@ -391,6 +433,7 @@ export function createAppRepository(options: {
       if (linkOrGone(error)) return;
       throw error;
     }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const entry of entries) {
       signal.throwIfAborted();
       if (!entry.isDirectory() && !entry.isFile()) continue;
@@ -409,18 +452,18 @@ export function createAppRepository(options: {
     }
   }
 
-  // The workspace's own files by path.
-  async function collect(root: string, signal: AbortSignal) {
-    const files = new Map<string, WorkspaceFile>();
-    await walk(root, workspace, signal, async (path, filepath) => {
-      const file = await readRegular(root, path, filepath);
-      if (file) files.set(filepath, file);
-    });
-    return files;
+  const blobCache = new Map<string, CachedBlob>();
+
+  async function statRegular(path: string): Promise<fs.Stats | undefined> {
+    try {
+      const stats = await lstat(path);
+      return stats.isFile() ? stats : undefined;
+    } catch (error) {
+      if (linkOrGone(error)) return undefined;
+      throw error;
+    }
   }
 
-  // The workspace's file paths with their inode, size, mode, and modification and change times:
-  // unchanged while no file is written, at the cost of a stat per file rather than a read.
   async function fingerprint(signal: AbortSignal) {
     const hash = createHash("sha256");
     await walk(
@@ -428,14 +471,8 @@ export function createAppRepository(options: {
       workspace,
       signal,
       async (path, filepath) => {
-        const stats = await lstat(path).catch((error: unknown) => {
-          if (linkOrGone(error)) return undefined;
-          throw error;
-        });
-        if (stats?.isFile())
-          hash.update(
-            `${filepath}\0${stats.ino}\0${stats.size}\0${stats.mode}\0${stats.mtimeMs}\0${stats.ctimeMs}\n`,
-          );
+        const stats = await statRegular(path);
+        if (stats) hash.update(fingerprintLine(filepath, stats));
       },
     );
     return hash.digest("hex");
@@ -470,14 +507,42 @@ export function createAppRepository(options: {
     return into;
   }
 
-  // The workspace as a tree object, and its files keyed by path with their blob ids.
   async function snapshot(signal: AbortSignal) {
     const root: Tree = new Map();
     const blobs = new Map<string, string>();
-    const files = await collect(await realpath(workspace), signal);
-    for (const [filepath, file] of files) {
-      const oid = await git.writeBlob({ fs, gitdir, blob: file.bytes });
-      blobs.set(filepath, oid);
+    const metaHash = createHash("sha256");
+    const contentHash = createHash("sha256");
+    const seen = new Set<string>();
+    let racyChanged = false;
+    const real = await realpath(workspace);
+    await walk(real, workspace, signal, async (path, filepath) => {
+      const stats = await statRegular(path);
+      if (!stats) return;
+      let entry = blobCache.get(filepath);
+      if (!entry || !sameMetadata(entry, stats)) {
+        const prev = entry;
+        const readAtMs = Date.now();
+        const file = await readRegular(real, path, filepath);
+        if (!file) return;
+        const oid = await git.writeBlob({ fs, gitdir, blob: file.bytes });
+        if (prev && sameStatFields(prev, stats) && prev.oid !== oid)
+          racyChanged = true;
+        entry = {
+          ino: file.ino,
+          size: file.size,
+          mode: file.mode,
+          mtimeMs: file.mtimeMs,
+          ctimeMs: file.ctimeMs,
+          executable: file.executable,
+          oid,
+          cachedAtMs: readAtMs,
+        };
+        blobCache.set(filepath, entry);
+      }
+      seen.add(filepath);
+      metaHash.update(fingerprintLine(filepath, entry));
+      contentHash.update(contentLine(filepath, entry));
+      blobs.set(filepath, entry.oid);
       const segments = filepath.split("/");
       let node = root;
       for (const segment of segments.slice(0, -1)) {
@@ -486,11 +551,19 @@ export function createAppRepository(options: {
         node = child;
       }
       node.set(segments.at(-1)!, {
-        mode: file.executable ? "100755" : "100644",
-        oid,
+        mode: entry.executable ? "100755" : "100644",
+        oid: entry.oid,
       });
-    }
-    return { tree: await writeTree(root), blobs };
+    });
+    for (const cached of blobCache.keys())
+      if (!seen.has(cached)) blobCache.delete(cached);
+    return {
+      files: metaHash.digest("hex"),
+      content: contentHash.digest("hex"),
+      racyChanged,
+      blobs,
+      writeTree: () => writeTree(root),
+    };
   }
 
   function summary(before: Map<string, string>, after: Map<string, string>) {
@@ -540,14 +613,15 @@ export function createAppRepository(options: {
       }
       return;
     }
-    const { tree, blobs } = await snapshot(signal);
+    const snap = await snapshot(signal);
+    const tree = await snap.writeTree();
     if (tree === head.tree || (await exists(unattached))) return;
     if (!starting)
       throw new Error(
         `app_workspace_stale: the hub's main ${head.oid} holds versions this workspace did not start from, so its files are not committed over them`,
       );
     const kept = await flatten(head.tree);
-    for (const path of blobs.keys())
+    for (const path of snap.blobs.keys())
       if (!kept.has(path)) await rm(join(workspace, path), { force: true });
     await git.checkout({
       fs,
@@ -591,6 +665,7 @@ export function createAppRepository(options: {
       if (seeded) await adopt(signal, starting);
       await rm(unattached, { force: true });
     } catch (error) {
+      blobCache.clear();
       await rm(gitdir, { recursive: true, force: true });
       throw error;
     }
@@ -670,22 +745,23 @@ export function createAppRepository(options: {
     signal: AbortSignal,
   ): Promise<{ commit: string | undefined }> =>
     serial(async () => {
-      const files = await fingerprint(signal);
-      if (files === versioned) return { commit: undefined };
-      let created: string | undefined;
       await attach(signal, false);
+      const snap = await snapshot(signal);
+      if (snap.content === versioned) return { commit: undefined };
+      let created: string | undefined;
       const head = await headCommit();
-      const { tree, blobs } = await snapshot(signal);
+      const tree = await snap.writeTree();
       if (tree !== head.tree) {
         let label = EDIT;
         if (checked === undefined) label = reason;
         else if (
-          (await passedFiles(checked)) === files &&
-          (await fingerprint(signal)) === files
+          !snap.racyChanged &&
+          (await passedFiles(checked)) === snap.files &&
+          (await fingerprint(signal)) === snap.files
         )
           label = reason;
         const { author } = await pushAccess(signal);
-        const { title, body } = summary(await flatten(head.tree), blobs);
+        const { title, body } = summary(await flatten(head.tree), snap.blobs);
         const identity = {
           ...author,
           timestamp: Math.floor(Date.now() / 1000),
@@ -706,7 +782,7 @@ export function createAppRepository(options: {
         });
       }
       await push(signal);
-      versioned = files;
+      versioned = snap.content;
       return { commit: created };
     });
 
