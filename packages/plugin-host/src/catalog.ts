@@ -172,8 +172,10 @@ function agentStarter(agent: string, returns: readonly Fact[]): Starter {
       const checked = AgentInput.assert(input);
       const filing = resolveFacts(returns, checked)
         .map(parseFact)
-        .flatMap(({ prefix, value }) => {
-          if (prefix === "filed" && value !== undefined) return [value];
+        .flatMap(({ prefix, value, not }) => {
+          if (not === undefined && prefix === "filed" && value !== undefined) {
+            return [value];
+          }
           return [];
         });
       return {
@@ -1619,8 +1621,10 @@ async function agentPackages(
           starting.length > 0 &&
           starting.every(({ builder }) =>
             builder.returns.some((fact) => {
-              const { prefix, value } = parseFact(fact);
-              return prefix === "filed" && value !== undefined;
+              const { prefix, value, not } = parseFact(fact);
+              return (
+                not === undefined && prefix === "filed" && value !== undefined
+              );
             }),
           ),
         presents: startedPresents(builder.handle, name, starting, actions),
