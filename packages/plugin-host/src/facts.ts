@@ -4,7 +4,7 @@ import type { Fact } from "@corbits-builder/plugin";
 // that a check makes.
 const TEMPLATE = /^(\w+):\{(\w+)\}$/;
 
-export type ParsedFact = {
+type ParsedFact = {
   prefix: string;
   value?: string;
   field?: string;
@@ -32,8 +32,7 @@ export const templateField = (fact: Fact) => parseFact(fact).field;
 export function patternFact(fact: Fact) {
   const { prefix, value } = parseFact(fact);
   if (prefix !== "filed" && prefix !== "approved") return undefined;
-  if (value === undefined) return undefined;
-  const kind = /^(\w+)$/.exec(value)?.[1];
+  const kind = value?.match(/^\w+$/)?.[0];
   if (kind !== undefined) return { state: prefix, kind };
   return undefined;
 }

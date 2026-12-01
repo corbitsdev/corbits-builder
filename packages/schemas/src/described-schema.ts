@@ -1,3 +1,5 @@
+import { type } from "arktype";
+
 export type DescribedField = {
   about: string;
   choices?: Readonly<Record<string, string>>;
@@ -26,9 +28,7 @@ function formatFieldDescription({
   return parts.join(" ");
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
+const PlainRecord = type("Record<string, unknown>");
 
 // Sets each property's description from its field, at every depth the schema nests objects.
 function applyFieldDescriptions(
@@ -39,14 +39,14 @@ function applyFieldDescriptions(
     for (const each of node) applyFieldDescriptions(each, fields);
     return;
   }
-  if (!isPlainRecord(node)) return;
+  if (!PlainRecord.allows(node)) return;
   applyFieldDescriptions(node["items"], fields);
   applyFieldDescriptions(node["anyOf"], fields);
   const { properties } = node;
-  if (!isPlainRecord(properties)) return;
+  if (!PlainRecord.allows(properties)) return;
   for (const [name, property] of Object.entries(properties)) {
     const field = fields[name];
-    if (!isPlainRecord(property) || field === undefined) continue;
+    if (!PlainRecord.allows(property) || field === undefined) continue;
     property["description"] = formatFieldDescription(field);
     if (field.fields) applyFieldDescriptions(property, field.fields);
   }

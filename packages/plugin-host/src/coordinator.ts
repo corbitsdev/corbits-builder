@@ -422,10 +422,10 @@ const stepsOf = (
       throw new Error(
         `${readyPlan.builder.handle} names ${step.plugin} ${step.action}`,
       );
+    let name = action.name;
+    if (step.optional) name += " (optional, the person may decline it)";
     return {
-      name: step.optional
-        ? `${action.name} (optional, the person may decline it)`
-        : action.name,
+      name,
       readiness: readinessText(
         readiness(action, state, [step]),
         catalog.factText,
@@ -445,11 +445,9 @@ function now(catalog: Catalog, action: Action, state: ProjectState) {
       ),
       Date.now(),
     );
-  return readinessText(
-    ready,
-    catalog.factText,
-    isScreenAction(action) ? "can open now" : "can start now",
-  );
+  let standing = "can start now";
+  if (isScreenAction(action)) standing = "can open now";
+  return readinessText(ready, catalog.factText, standing);
 }
 
 // What discover adds about each plugin for this project.
@@ -840,9 +838,8 @@ async function executing(
   // A step id is a hint for tying the run to the plan, never a reason to hold work back: one that
   // names none of the steps this start would do falls back to the one of them still open. Every open
   // step it would do holds it with its gate, so another step for the same work cannot slip past one.
-  const stepId =
-    doing.find(({ id }) => id === asked.step)?.id ??
-    (open.length === 1 ? open[0]?.id : undefined);
+  let stepId = doing.find(({ id }) => id === asked.step)?.id;
+  if (stepId === undefined && open.length === 1) stepId = open[0]?.id;
   const ready = readiness(action, state, open, checked.input);
   return { plugin, action, checked: checked.input, stepId, ready };
 }
@@ -918,13 +915,11 @@ export async function executePause(
   if (!isWorkflowAction(action) || ready.own.length > 0) return undefined;
   // Only the credentials the started run binds hold it back, which for an agent are the ones its
   // tools use. A workflow that is not an agent may bind any of the plugin's credentials.
-  const started = startsAgent(action.builder.start)
-    ? catalog.packages.get(action.workflow)
-    : undefined;
-  const binds =
-    started !== undefined && "agent" in started
-      ? started.agent.credentials
-      : undefined;
+  let binds: readonly string[] | undefined;
+  if (startsAgent(action.builder.start)) {
+    const started = catalog.packages.get(action.workflow);
+    if (started && "agent" in started) binds = started.agent.credentials;
+  }
   const credentials = Object.entries(plugin.builder.credentials).filter(
     ([name]) => binds === undefined || binds.includes(name),
   );
@@ -932,7 +927,8 @@ export async function executePause(
   // that publishes without a key until the person keeps the app.
   const instead = credentials.flatMap(([, declaration]) => {
     const notNeededWhile = notNeededWhileOf(declaration);
-    return notNeededWhile === undefined ? [] : [notNeededWhile];
+    if (notNeededWhile === undefined) return [];
+    return [notNeededWhile];
   });
   const set = await readValues(project, instead);
   const saved = await Promise.all(
@@ -1021,16 +1017,12 @@ export async function execute(
   const { reads = [], writes = [], presents } = action.builder;
   let values = "";
   if (reads.length > 0)
-    values = assignedValuesText(
-      catalog.values,
-      await readValues(project, reads),
-    );
+    values = assignedValuesText(catalog.values, await project.values(reads));
   if (writes.length > 0) {
     const role = catalog.packages.get(action.workflow)?.role;
-    const reported =
-      role !== undefined && offersReportValues(catalog, role)
-        ? modelWrites(catalog.values, writes)
-        : [];
+    let reported: string[] = [];
+    if (role !== undefined && offersReportValues(catalog, role))
+      reported = modelWrites(catalog.values, writes);
     const byTools = writes.filter((name) => !reported.includes(name));
     if (reported.length > 0) values += writesText(catalog.values, reported);
     if (byTools.length > 0) values += savedByToolsText(byTools);

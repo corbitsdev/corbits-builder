@@ -277,10 +277,9 @@ export function validateFields(
   fields: readonly string[],
   raw: unknown,
 ): { ok: true; input: Input } | Refused {
-  const given: Input =
-    typeof raw === "object" && raw !== null
-      ? Object.fromEntries(Object.entries(raw))
-      : {};
+  let given: Input = {};
+  if (typeof raw === "object" && raw !== null)
+    given = Object.fromEntries(Object.entries(raw));
   const wrong: WrongField[] = [
     ...fields
       .filter((field) => !InputText.allows(given[field]))

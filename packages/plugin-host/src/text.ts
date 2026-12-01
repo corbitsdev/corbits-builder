@@ -88,12 +88,6 @@ const missingText = (
   return `${text} (${[...new Set(makers)].join(" or ")} makes this true)`;
 };
 
-const missingLine = (
-  facts: readonly Fact[],
-  makers: readonly string[],
-  factText: FactText,
-) => `  - ${missingText(facts, makers, factText)}`;
-
 /**
  * What an action lacks of its own requirements: each missing fact, or each alternative when it has
  * several, in plain words with what makes it true.
@@ -263,7 +257,9 @@ export function unmetRequirement(
     if (lines.length > 2) lines.push("");
     lines.push(
       `The plan step "${step}" asks for the person's go-ahead first:`,
-      ...goAhead.map((fact) => missingLine([fact], makers(fact), factText)),
+      ...goAhead.map(
+        (fact) => `  - ${missingText([fact], makers(fact), factText)}`,
+      ),
     );
   }
   lines.push(

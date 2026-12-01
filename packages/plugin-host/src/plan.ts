@@ -37,20 +37,21 @@ const APP_FACT = "app_exists";
 export const readyPlanOffers = (catalog: Catalog): ReadyPlanOffer[] =>
   catalog.plugins.filter(isReadyPlan).map(({ builder, description }) => {
     const { takeDown, ends, firstRun } = builder;
-    const action = takeDown && catalog.action(takeDown.plugin, takeDown.action);
-    let removes: { what: string; entered: string } | undefined;
-    if (action && isWorkflowAction(action)) removes = action.removes;
-    return {
+    const offer: ReadyPlanOffer = {
       handle: builder.handle,
-      about: description === "" ? builder.when : description,
+      about: description || builder.when,
       groups: builder.groups,
       plugins: [...new Set(builder.steps.map(({ plugin }) => plugin))],
-      ...(ends === undefined ? {} : { ends }),
-      ...(firstRun === undefined ? {} : { firstRun }),
-      ...(takeDown === undefined
-        ? {}
-        : { takeDown: removes ? { ...takeDown, removes } : takeDown }),
     };
+    if (ends !== undefined) offer.ends = ends;
+    if (firstRun !== undefined) offer.firstRun = firstRun;
+    if (takeDown !== undefined) {
+      offer.takeDown = { ...takeDown };
+      const action = catalog.action(takeDown.plugin, takeDown.action);
+      if (action && isWorkflowAction(action) && action.removes)
+        offer.takeDown.removes = action.removes;
+    }
+    return offer;
   });
 
 /** What the host has recorded of a project, which a plan's state is worked out from. */
