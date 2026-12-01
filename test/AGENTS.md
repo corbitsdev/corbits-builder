@@ -5,6 +5,12 @@ Unit tests sit next to the code they test, plugins included
 cross-package and end-to-end tests. A test earns its place only if it would
 fail when real behaviour breaks.
 
+Assert on the state machine or structured output directly rather than on
+prose rendered downstream from it (for example, test `planState`, `gateOf`,
+facts, and action outcomes instead of formatted coordinator text). Keep
+string assertions for code whose own contract is text, such as prompts,
+filenames, or CLI output.
+
 - `test/integration/`: architecture and boundary checks (package imports,
   the vendored Interchange revision, workspace exports), Builder's contracts
   with vendored Interchange such as the text its mail delivers, and the dev
