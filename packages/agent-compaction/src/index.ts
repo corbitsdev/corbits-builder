@@ -15,50 +15,36 @@ export const TRIM_HISTORY_COMPACTOR = "@corbits-builder/trim-history";
 type ToolCallBlock = Extract<ContentBlock, { type: "tool_call" }>;
 type ToolResultBlock = Extract<ContentBlock, { type: "tool_result" }>;
 
-// Old tool arguments and results longer than this are replaced by a note. Never keep a clipped
-// opening: a coder read its own clipped writes as broken files and spent a whole turn rewriting.
+// Never keep a clipped opening: a coder read clipped writes as broken files and rewrote them.
 const KEEP_CHARS = 600;
 
 const JsonObject = type("Record<string, unknown>");
-
 const FILE_TOOLS = new Set(["read_file", "write_file", "edit_file"]);
 
-// Provider token counts on overflow against prompt characters: 3.9 chars/token for the coder, 4.9
-// for the coordinator. Those counts include system prompt and tools, so 3.5 overestimates history.
+// Overestimates history tokens to leave room for system prompt and tools.
 const CHARS_PER_TOKEN = 3.5;
-// Compacted history fills half of the prompt size that triggers compaction, leaving room to grow
-// before the next one.
 const KEPT_SHARE = 0.5;
-// Keep reasoning only on the newest assistant turns; older reasoning blocks bloat context.
 const REASONING_TURNS = 2;
 
-// run_shell output longer than this is trimmed before it enters history.
 export const SHELL_OUTPUT_CHARS = 2_400;
 const SHELL_TAIL_LINES = 30;
 const SHELL_LINE_CHARS = 240;
-// Room kept for the closing note and the line that marks what was left out.
 const SHELL_NOTE_CHARS = 320;
-// Earlier error lines take at most this share of the kept text, so the tail always has room.
 const SHELL_ERROR_SHARE = 0.5;
 const SHELL_ERROR_LINE =
   /error|fail|✗|exception|panic|fatal|denied|cannot|not found/i;
 
-/** A pluggable compaction policy passed into an agent director. */
 export type CompactionPolicy = {
   compactor: string;
   shouldCompact: (signal: {
-    // The three counts together are the whole prompt of the last inference.
     usage: { input: number; cacheRead: number; cacheWrite: number } | undefined;
-    // The adapter alone does not name the provider: two providers can share one wire protocol.
     provider: string | undefined;
     model: string | undefined;
-    // Counted from the last assistant turn, which is when the provider last saw the prompt.
     idleMs: number;
     limit: number;
   }) => string | undefined;
 };
 
-// "short" is the provider's default prompt cache lifetime and "long" its extended one.
 export const CacheRetention = type.or("'short'", "'long'");
 export type CacheRetention = typeof CacheRetention.infer;
 
@@ -71,13 +57,11 @@ const CachingProvider = type.or(
 );
 
 const MINUTE_MS = 60_000;
-// OpenAI keeps a default cache entry for 5 to 10 minutes. The policy waits the full 10: taking a
-// warm cache for cold rewrites a prefix that was still cached, and the reverse only delays a trim.
+// Wait the full 10m upper bound so we never rewrite a still-warm OpenAI prefix.
 const OPENAI_CACHE = {
   softCap: 220_000,
   ttlMs: { short: 10 * MINUTE_MS, long: 24 * 60 * MINUTE_MS },
 };
-// softCap is in tokens: past it the prompt is compacted even while its cache is warm.
 const PROVIDER_CACHES: Record<
   typeof CachingProvider.infer,
   { softCap: number; ttlMs: Record<CacheRetention, number> }
@@ -98,7 +82,6 @@ const PROVIDER_CACHES: Record<
   },
 };
 
-// A prompt this small costs little to send uncached, so a cold cache alone does not compact it.
 const MIN_COLD_COMPACTION_TOKENS = 15_000;
 
 function shortenObject(record: Readonly<Record<string, unknown>>) {
@@ -187,16 +170,12 @@ function pairCalls(turns: readonly ConversationTurn[]) {
   return pairs;
 }
 
-// A later write_file holds the whole file, so it replaces every earlier read, write and edit of
-// its path. A later read replaces only a read with the same arguments, because a read of another
-// range does not show what the earlier one did.
 function findSuperseded(turns: readonly ConversationTurn[]) {
   const calls = new Set<ContentBlock>();
   const results = new Map<ContentBlock, string>();
   const written = new Set<string>();
   const reread = new Set<string>();
   let passed = false;
-  // A short result is kept as it is, so it gets no note and is not counted as superseded.
   const supersede = (result: ToolResultBlock, note: string) => {
     if (result.content.some(isLong)) results.set(result, note);
   };
@@ -204,7 +183,6 @@ function findSuperseded(turns: readonly ConversationTurn[]) {
     const path = call.arguments["path"];
     if (FILE_TOOLS.has(call.name) && typeof path === "string") {
       const file = posix.normalize(path);
-      // The same read asked with ./ in its path, or its arguments in another order, is one view.
       const view = JSON.stringify([
         file,
         Object.entries(call.arguments)
@@ -241,7 +219,6 @@ function findSuperseded(turns: readonly ConversationTurn[]) {
   return { calls, results };
 }
 
-// The specs the hub lays out for a run; the agent works from them for the whole task.
 function readsInputSpec(call: ToolCallBlock): boolean {
   const path = call.arguments["path"];
   return (
@@ -268,14 +245,6 @@ function withoutReasoning(turn: ConversationTurn): ConversationTurn {
   };
 }
 
-/**
- * Keeps the task and the newest turns that fit in half of inputTokens (context window less
- * completion reserve) or of the soft cap of the provider that served the last inference, whichever
- * is lower, with reasoning only on the last two assistant turns. Older tool arguments
- * and results are replaced with notes pointing at saved blobs. Results a later call made redundant
- * are replaced with a note wherever they are, and reads of the input specs are trimmed last. No
- * tool call or result is removed, so every call keeps its result.
- */
 export function trimHistory(inputTokens: number): Compactor {
   return {
     name: TRIM_HISTORY_COMPACTOR,
@@ -367,8 +336,7 @@ export function trimHistory(inputTokens: number): Compactor {
   };
 }
 
-// The first line is kept because run_shell heads a failed command with its exit code. The whole
-// cleaned output is the blob to save under `key`, which the closing note tells the agent to read.
+// First line holds run_shell's exit code on failure.
 export function trimShellOutput(
   output: string,
   key: string,
@@ -386,8 +354,6 @@ export function trimShellOutput(
   });
   const room = SHELL_OUTPUT_CHARS - SHELL_NOTE_CHARS;
   const leadRoom = room * SHELL_ERROR_SHARE;
-  // The tail is chosen first, so error lines are looked for in everything it leaves out. It stops
-  // where the first line and the error lines above it need their share of the room.
   let above = 0;
   for (const [index, line] of lines.entries()) {
     if (index === 0 || SHELL_ERROR_LINE.test(line)) above += line.length + 1;
@@ -427,8 +393,7 @@ export function trimShellOutput(
   };
 }
 
-// xAI's API-key endpoint is served by the OpenAI Responses adapter, so a Grok model on that
-// adapter takes xAI's cache record, not OpenAI's.
+// xAI's API-key endpoint uses the openai-responses adapter, so grok- models take xAI's cache limits.
 function providerCache(
   provider: string | undefined,
   model: string | undefined,
@@ -440,7 +405,6 @@ function providerCache(
   return PROVIDER_CACHES[provider];
 }
 
-// The provider's soft cap, or all of inputTokens when the window has less input room than that.
 function cappedInput(
   provider: string | undefined,
   model: string | undefined,
@@ -451,9 +415,6 @@ function cappedInput(
   return Math.min(cache.softCap, inputTokens);
 }
 
-// A warm cache under the cap is left alone, because rewriting history makes the provider read the
-// whole prompt again uncached; an expired cache has no cached prompt left to lose. inputTokens is
-// the context window less the completion reserve.
 export function cacheAwareCompaction(
   retention: CacheRetention,
   inputTokens: number,
