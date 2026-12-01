@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
-import { gateOf } from "@corbits-builder/plugin-host/coordinator";
+import {
+  gateOf,
+  selfBlockingGate,
+} from "@corbits-builder/plugin-host/coordinator";
 import { planState, type PlanRecords } from "@corbits-builder/plugin-host/plan";
 import { isFinished } from "@corbits-builder/plan";
 import {
@@ -1007,4 +1010,70 @@ test("a step is done once its own run finished and its result exists, never by a
   expect(stateOf([run("earlier", "first-mockup")])).toBe("not_started");
   // A first-time step whose own run filed the result.
   expect(stateOf([run("own", "revise"), unplanned])).toBe("done");
+});
+
+test("selfBlockingGate rejects steps waiting on approvals only their own action unlocks, and allows valid plans", async () => {
+  const mockupStep = {
+    title: "Design the look",
+    plugin: "designer",
+    action: "mockup",
+    input: designerMockup.input,
+    approval: { of: ["design"], when: "optional" as const },
+  };
+  const requirementsStep = {
+    title: "Write requirements",
+    plugin: "writer",
+    action: "write-requirements",
+    input: { instruction: "Write product requirements for the tracker." },
+    approval: { of: ["product_requirements"], when: "required" as const },
+  };
+  const buildPlanStep = {
+    title: "Write the build plan",
+    plugin: "writer",
+    action: "write-build-plan",
+    input: { instruction: "Write the build plan from the chosen design." },
+    approval: { of: ["design"], when: "optional" as const },
+  };
+
+  const state = (facts: readonly string[] = [], asksApprovals = true) => ({
+    facts: new Set(facts),
+    personFacts: new Set(facts),
+    asksApprovals,
+  });
+
+  // Direct state-machine checks: self-waiting steps are refused when the prerequisite fact is absent.
+  expect(selfBlockingGate(CATALOG, [mockupStep], state())?.step).toBe("1");
+  expect(selfBlockingGate(CATALOG, [requirementsStep], state())?.step).toBe(
+    "1",
+  );
+  // Optional self-approval is allowed when agents decide approvals, while required still refuses.
+  expect(
+    selfBlockingGate(CATALOG, [mockupStep], state([], false)),
+  ).toBeUndefined();
+  expect(
+    selfBlockingGate(CATALOG, [requirementsStep], state([], false))?.step,
+  ).toBe("1");
+  // Allowed once the prerequisite fact already holds.
+  expect(
+    selfBlockingGate(CATALOG, [mockupStep], state(["filed:design_option"])),
+  ).toBeUndefined();
+  // Allowed when a later step waits on an earlier step's output.
+  expect(
+    selfBlockingGate(
+      CATALOG,
+      [{ ...mockupStep, approval: undefined }, buildPlanStep],
+      state(),
+    ),
+  ).toBeUndefined();
+
+  // Plan tool integration: refuses self-blocking plan without saving, accepts once prerequisite holds.
+  const empty = project([]);
+  const refused = await empty.plan({ operation: "set", steps: [mockupStep] });
+  expect(refused.isError).toBe(true);
+  expect(empty.state.plan).toEqual([]);
+
+  const seeded = project([filed("design_option")]);
+  const saved = await seeded.plan({ operation: "set", steps: [mockupStep] });
+  expect(saved.isError).toBeUndefined();
+  expect(seeded.state.plan).toHaveLength(1);
 });

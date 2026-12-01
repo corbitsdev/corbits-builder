@@ -63,6 +63,7 @@ import {
   DISCOVER_ACTION_NEEDS_PLUGIN,
   DISCOVER_MORE,
   DISCOVER_OWN_PLAN,
+  gateNeverOpens,
   DISCOVER_NEEDS_ONE,
   foundPlugins,
   checkStandingText,
@@ -658,31 +659,128 @@ type PlannedStep = {
   plugin: string;
   action: string;
   input: unknown;
+  approval?: Gate["approval"];
 };
+
+type PlannedEntry = PlannedStep | { steps: readonly PlannedStep[] };
+
+function numberPlanSteps(steps: readonly PlannedEntry[]) {
+  const numbered: { number: string; step: PlannedStep }[] = [];
+  for (let at = 0; at < steps.length; at += 1) {
+    const entry = steps[at]!;
+    if ("steps" in entry) {
+      for (let under = 0; under < entry.steps.length; under += 1) {
+        numbered.push({
+          number: `${at + 1}.${under + 1}`,
+          step: entry.steps[under]!,
+        });
+      }
+      continue;
+    }
+    numbered.push({ number: `${at + 1}`, step: entry });
+  }
+  return numbered;
+}
+
+const formatStepRefusal = (
+  number: string,
+  step: Pick<PlannedStep, "title" | "plugin" | "action">,
+  reason: string,
+) => ({
+  step: number,
+  text: `Step ${number}, "${step.title}" (${step.plugin} ${step.action}), cannot be in the plan, so the plan was not saved.\n\n${reason}`,
+});
+
+// Returns the first fact required by every maker of wanted that only own produces.
+function findBlockingOwnFact(
+  makers: readonly Action[],
+  wanted: Fact,
+  own: ReadonlySet<Fact>,
+  available: ReadonlySet<Fact>,
+): Fact | undefined {
+  if (makers.length === 0) return undefined;
+  let firstBlocked: Fact | undefined;
+  for (const maker of makers) {
+    const alternatives = maker.builder.requires;
+    if (!alternatives || alternatives.length === 0) return undefined;
+    const input = inputForFacts(maker, [wanted]);
+    for (const alternative of alternatives) {
+      const blocked = resolveFacts(alternative, input).find(
+        (req) => own.has(req) && !holds(req, available),
+      );
+      if (blocked === undefined) return undefined;
+      if (firstBlocked === undefined) firstBlocked = blocked;
+    }
+  }
+  return firstBlocked;
+}
+
+// Rejects any step whose active approval gate waits on a fact that only the step's own action can unlock.
+export function selfBlockingGate(
+  catalog: Catalog,
+  steps: readonly PlannedEntry[],
+  state: Pick<ProjectState, "facts" | "personFacts" | "asksApprovals">,
+) {
+  const actionsByKey = new Map(
+    catalog.actions.map((action) => [
+      `${action.plugin}\0${action.action}`,
+      action,
+    ]),
+  );
+  const entries = numberPlanSteps(steps).map(({ number, step }) => {
+    const action = actionsByKey.get(`${step.plugin}\0${step.action}`);
+    const produces = new Set<Fact>();
+    if (action?.builder.returns) {
+      for (const fact of resolveFacts(action.builder.returns, step.input)) {
+        if (templateField(fact) === undefined) produces.add(fact);
+      }
+    }
+    let waitsOn = new Set<Fact>();
+    if (step.approval) {
+      waitsOn = new Set(gateOf({ approval: step.approval }, state).goAhead);
+    }
+    return {
+      number,
+      step,
+      produces,
+      waitsOn,
+    };
+  });
+
+  for (const { number, step, produces, waitsOn } of entries) {
+    if (produces.size === 0) continue;
+    for (const wanted of waitsOn) {
+      const available = new Set(state.facts);
+      for (const other of entries) {
+        if (other.waitsOn.has(wanted)) continue;
+        for (const fact of other.produces) available.add(fact);
+      }
+      const makers = makersOf(catalog, wanted);
+      const blocked = findBlockingOwnFact(makers, wanted, produces, available);
+      if (blocked !== undefined) {
+        return formatStepRefusal(
+          number,
+          step,
+          gateNeverOpens(
+            catalog.factText(wanted),
+            makers.map(({ name }) => name),
+            catalog.factText(blocked),
+          ),
+        );
+      }
+    }
+  }
+  return undefined;
+}
 
 /**
  * Why a plan cannot be saved, naming by its number the first step it cannot hold, such as 2.1 for
  * the first step under the second; undefined when it can.
  */
-export function planRefusal(
-  catalog: Catalog,
-  steps: readonly (PlannedStep | { steps: readonly PlannedStep[] })[],
-) {
-  const numbered = steps.flatMap((step, at) =>
-    "steps" in step
-      ? step.steps.map((child, under) => ({
-          number: `${at + 1}.${under + 1}`,
-          step: child,
-        }))
-      : [{ number: `${at + 1}`, step }],
-  );
-  for (const { number, step } of numbered) {
+export function planRefusal(catalog: Catalog, steps: readonly PlannedEntry[]) {
+  for (const { number, step } of numberPlanSteps(steps)) {
     const refused = planStepRefusal(catalog, step);
-    if (refused !== undefined)
-      return {
-        step: number,
-        text: `Step ${number}, "${step.title}" (${step.plugin} ${step.action}), cannot be in the plan, so the plan was not saved.\n\n${refused}`,
-      };
+    if (refused !== undefined) return formatStepRefusal(number, step, refused);
   }
   return undefined;
 }
@@ -821,11 +919,14 @@ const takesDown = (catalog: Catalog, action: Action) =>
         takeDown?.plugin === action.plugin && takeDown.action === action.action,
     );
 
-// The input a screen takes to make these facts true: each templated fact it returns, such as
+// The input an action takes to make these facts true: each templated fact it returns, such as
 // "approved:{kinds}", fills its field with what each fact it makes names, as { kinds: ["build_plan"] }.
-const inputMaking = (screen: ScreenAction, facts: readonly Fact[]) =>
-  Object.fromEntries(
-    (screen.builder.returns ?? []).flatMap((made) => {
+function inputForFacts(
+  action: Pick<Action, "builder">,
+  facts: readonly Fact[],
+) {
+  return Object.fromEntries(
+    (action.builder.returns ?? []).flatMap((made) => {
       const field = templateField(made);
       if (field === undefined) return [];
       const named = facts
@@ -834,6 +935,7 @@ const inputMaking = (screen: ScreenAction, facts: readonly Fact[]) =>
       return [[field, named]];
     }),
   );
+}
 
 /**
  * What the person answers before an execute call goes on, or undefined when it runs as it is. A
@@ -941,7 +1043,7 @@ export async function executePause(
   );
   const [screen] = approving;
   if (approving.length !== 1 || !screen) return undefined;
-  const input = inputMaking(screen, awaited);
+  const input = inputForFacts(screen, awaited);
   if ((await screenRefusal(catalog, project, screen, input)) !== undefined)
     return undefined;
   return {
@@ -1411,7 +1513,9 @@ export async function managePlan(
     if (asked.operation === "add") insertSteps(steps, adding, asked);
     else removeSteps(steps, asked.stepIds ?? []);
   }
-  const refused = planRefusal(catalog, steps);
+  const refused =
+    planRefusal(catalog, steps) ??
+    selfBlockingGate(catalog, steps, await projectState(catalog, project));
   if (refused) return { content: refused.text, isError: true };
   await project.savePlan(steps);
   const saved = await project.plan();

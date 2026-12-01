@@ -111,6 +111,14 @@ export const missingTexts = (
 export const unfinishedText = (missing: readonly Fact[], factText: FactText) =>
   `Its run ended, but ${missing.map(factText).join(" and ")} does not hold.`;
 
+// Explains why a step cannot wait on an approval that only its own action can unlock.
+export const gateNeverOpens = (
+  wanted: string,
+  makers: readonly string[],
+  needed: string,
+) =>
+  `Cannot wait on ${wanted}: only ${makers.join(" or ")} grants it, and that requires ${needed} from this step. Move the approval to a later step or remove it.`;
+
 /** What an action requires, in plain words; each alternative is enough on its own. */
 export const requiresText = (
   requires: readonly (readonly Fact[])[],
