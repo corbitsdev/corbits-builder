@@ -1,4 +1,7 @@
 import type { Fact } from "@corbits-builder/plugin";
+import { type } from "arktype";
+
+const PlainRecord = type("Record<string, unknown>");
 
 // A fact that names one of a plugin's input fields, such as "filed:{kind}", or "live:{address}"
 // that a check makes.
@@ -13,20 +16,22 @@ type ParsedFact = {
 
 /** Split only the first colon: a resolved value may itself contain colons, such as a URL. */
 export function parseFact(fact: Fact): ParsedFact {
-  const colon = fact.indexOf(":");
-  const parsed: ParsedFact = { prefix: fact };
+  const not = negated(fact);
+  const plain = not ?? fact;
+  const colon = plain.indexOf(":");
+  const parsed: ParsedFact = { prefix: plain };
   if (colon !== -1) {
-    parsed.prefix = fact.slice(0, colon);
-    parsed.value = fact.slice(colon + 1);
+    parsed.prefix = plain.slice(0, colon);
+    parsed.value = plain.slice(colon + 1);
   }
-  const field = TEMPLATE.exec(fact)?.[2];
+  const field = templateField(fact);
   if (field !== undefined) parsed.field = field;
-  if (fact.startsWith("!")) parsed.not = fact.slice(1);
+  if (not !== undefined) parsed.not = not;
   return parsed;
 }
 
 /** The input field a templated fact names, or undefined for a plain fact. */
-export const templateField = (fact: Fact) => parseFact(fact).field;
+export const templateField = (fact: Fact) => TEMPLATE.exec(fact)?.[2];
 
 /** The state and document kind of a fact about one kind of document, or undefined for any other fact. */
 export function patternFact(fact: Fact) {
@@ -43,7 +48,7 @@ export function patternFact(fact: Fact) {
  */
 export function resolveFacts(facts: readonly Fact[], input: unknown): Fact[] {
   const fields = new Map<string, unknown>();
-  if (typeof input === "object" && input !== null)
+  if (PlainRecord.allows(input))
     for (const [name, value] of Object.entries(input)) fields.set(name, value);
   return facts.flatMap((fact) => {
     const { prefix, field } = parseFact(fact);
@@ -57,7 +62,10 @@ export function resolveFacts(facts: readonly Fact[], input: unknown): Fact[] {
 }
 
 /** The fact a negated one, such as "!app_exists", says must not hold; undefined for any other. */
-export const negated = (fact: Fact) => parseFact(fact).not;
+export function negated(fact: Fact) {
+  if (fact.startsWith("!")) return fact.slice(1);
+  return undefined;
+}
 
 /** Whether an action's finished work makes a fact true; "filed:{kind}" makes any document filed. */
 export function makes(made: Fact, fact: Fact) {

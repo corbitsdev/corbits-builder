@@ -1405,10 +1405,14 @@ function makersOfActions(actions: readonly Action[], fact: Fact): Action[] {
   );
 }
 
+function actionKey(plugin: string, action: string) {
+  return `${plugin}\0${action}`;
+}
+
 function indexActions(actions: readonly Action[]) {
   const indexed = new Map<string, Action>();
   for (const action of actions) {
-    const key = `${action.plugin}\0${action.action}`;
+    const key = actionKey(action.plugin, action.action);
     // Validation sees every variant of a handle; the first supplies its plan step's facts.
     if (!indexed.has(key)) indexed.set(key, action);
   }
@@ -1439,8 +1443,8 @@ function checkReadyPlanSteps(plugins: readonly Plugin[]) {
     }
     const making = builder.steps.map((step) => {
       const returns =
-        actionsByKey.get(`${step.plugin}\0${step.action}`)?.builder.returns ??
-        [];
+        actionsByKey.get(actionKey(step.plugin, step.action))?.builder
+          .returns ?? [];
       return { step, made: resolveFacts(returns, step.input) };
     });
     for (const { step } of making) {
@@ -1974,7 +1978,7 @@ export async function loadCatalog(
       actions,
       action: (plugin, name) => {
         if (name === undefined) return undefined;
-        return actionsByKey.get(`${plugin}\0${name}`);
+        return actionsByKey.get(actionKey(plugin, name));
       },
       makers: (fact) => makersOfActions(actions, fact),
       installed: (handle) => pluginsByHandle.get(handle),

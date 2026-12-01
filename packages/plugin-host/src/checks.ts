@@ -267,6 +267,7 @@ const sum = (values: readonly number[]) =>
 
 const NOT_RUN = "was not run";
 const InputText = type("string > 0");
+const PlainRecord = type("Record<string, unknown>");
 
 /**
  * A ready-made check's input, every field it names given as text and none other; or the refusal,
@@ -278,8 +279,7 @@ export function validateFields(
   raw: unknown,
 ): { ok: true; input: Input } | Refused {
   let given: Input = {};
-  if (typeof raw === "object" && raw !== null)
-    given = Object.fromEntries(Object.entries(raw));
+  if (PlainRecord.allows(raw)) given = Object.fromEntries(Object.entries(raw));
   const wrong: WrongField[] = [
     ...fields
       .filter((field) => !InputText.allows(given[field]))

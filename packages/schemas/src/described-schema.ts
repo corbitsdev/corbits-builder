@@ -52,7 +52,6 @@ function applyFieldDescriptions(
   }
 }
 
-// Returns a tool's JSON schema with each property described by its matching field entry.
 export function describedSchema(
   schema: { toJsonSchema(): object },
   fields: Readonly<Record<string, Described>>,

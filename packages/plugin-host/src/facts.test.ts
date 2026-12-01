@@ -63,6 +63,15 @@ test("missing inputs leave templates unresolved and only complete word templates
 
 test("negation and unresolved templates retain their truth rules", () => {
   const facts = new Set(["filed:build_plan", "live:https://example.com"]);
+  expect(parseFact("!filed:build_plan")).toEqual({
+    prefix: "filed",
+    value: "build_plan",
+    not: "filed:build_plan",
+  });
+  expect(parseFact("!app_exists")).toEqual({
+    prefix: "app_exists",
+    not: "app_exists",
+  });
   expect(negated("!filed:build_plan")).toBe("filed:build_plan");
   expect(holds("!filed:build_plan", facts)).toBe(false);
   expect(holds("!app_exists", facts)).toBe(true);
