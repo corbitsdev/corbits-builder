@@ -330,6 +330,9 @@ export function RoomView({
         {pluginSpace}
       </InBox>
     );
+  // An entry opens the project view, so it waits until there is one; a view over the conversation
+  // puts its way back in that corner, so the entries give way.
+  const entriesShown = projectReady && !covered && topRight.length > 0;
   return (
     <StageView aria-label={`Conversation for ${title}`}>
       <RoomFrame
@@ -339,15 +342,13 @@ export function RoomView({
             menu={projectMenu}
           />
         }
-        // An entry opens the project view, so it waits until there is one; a view over the
-        // conversation puts its way back in that corner, so the entries give way.
         actions={
-          !projectReady || covered || topRight.length === 0 ? undefined : (
+          entriesShown ? (
             <TabStatusControls
               tabStatus={topRight}
               className={styles.controls}
             />
-          )
+          ) : undefined
         }
       >
         <div ref={mainRef} className={styles.main} data-slot="room-main">
@@ -356,7 +357,10 @@ export function RoomView({
             className={styles.conversationPane}
             aria-label="Project conversation"
           >
-            <div className={styles.conversation}>
+            <div
+              className={styles.conversation}
+              data-entries={entriesShown ? "" : undefined}
+            >
               <RoomThread {...conversation.thread}>
                 <EmptyConversation empty={conversation.empty} />
               </RoomThread>

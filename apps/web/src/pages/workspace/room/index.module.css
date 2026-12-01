@@ -79,6 +79,12 @@
   position: relative;
 }
 
+/* With entries over the room's top right corner, the turns start below them: the frame's edge, the
+   entries' row and a gap. */
+.conversation[data-entries] [data-slot="conversation-content"] {
+  padding-top: calc(var(--frame-edge) + 2.25rem + var(--space-5));
+}
+
 /* A plugin's screen for the page takes the page over the conversation down to the prompt box and
    what stands on it, as an app does over the project view. */
 .page > [data-slot="plugin-space"] {
