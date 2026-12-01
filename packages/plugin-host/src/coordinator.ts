@@ -709,26 +709,47 @@ function fillApprovalTemplate(req: Fact, wanted: Fact): Fact {
 }
 
 // Returns the first fact required by every maker of wanted that only this step produces, or undefined.
-function findSelfBlockedFact(
-  makers: readonly Action[],
-  wanted: Fact,
-  ownFacts: readonly Fact[],
-  otherFacts: readonly Fact[],
-  projectFacts: ReadonlySet<Fact>,
-): Fact | undefined {
+function findSelfBlockedFact(input: {
+  makers: readonly Action[];
+  wanted: Fact;
+  stepNumber: string;
+  ownFacts: ReadonlySet<Fact>;
+  producers: ReadonlyMap<Fact, ReadonlySet<string>>;
+  blockedByWanted: ReadonlySet<string> | undefined;
+  projectFacts: ReadonlySet<Fact>;
+}): Fact | undefined {
+  const {
+    makers,
+    wanted,
+    stepNumber,
+    ownFacts,
+    producers,
+    blockedByWanted,
+    projectFacts,
+  } = input;
   if (makers.length === 0) return undefined;
-  const isOwnOnly = (req: Fact) =>
-    !holds(req, projectFacts) &&
-    ownFacts.some((made) => makes(made, req)) &&
-    !otherFacts.some((made) => makes(made, req));
+  const isOwnOnly = (req: Fact) => {
+    if (holds(req, projectFacts) || !ownFacts.has(req)) return false;
+    const holders = producers.get(req);
+    if (!holders) return false;
+    for (const holder of holders) {
+      if (holder !== stepNumber && !blockedByWanted?.has(holder)) return false;
+    }
+    return true;
+  };
   let firstBlocked: Fact | undefined;
   for (const maker of makers) {
     const alternatives = maker.builder.requires;
     if (!alternatives || alternatives.length === 0) return undefined;
     for (const alternative of alternatives) {
-      const blocked = alternative
-        .map((req) => fillApprovalTemplate(req, wanted))
-        .find(isOwnOnly);
+      let blocked: Fact | undefined;
+      for (const req of alternative) {
+        const concrete = fillApprovalTemplate(req, wanted);
+        if (isOwnOnly(concrete)) {
+          blocked = concrete;
+          break;
+        }
+      }
       if (blocked === undefined) return undefined;
       if (firstBlocked === undefined) firstBlocked = blocked;
     }
@@ -743,27 +764,49 @@ export function selfBlockingGate(
   facts: ReadonlySet<Fact>,
 ) {
   const numbered = numberPlanSteps(steps);
+  const returnsByStep = new Map<string, Set<Fact>>();
+  const producers = new Map<Fact, Set<string>>();
+  const waitersByFact = new Map<Fact, Set<string>>();
+
+  // Single O(N) pass: index what each step produces and which approvals each step waits on.
   for (const { number, step } of numbered) {
-    const ownFacts = resolveStepReturns(catalog, step).filter(
-      (made) => templateField(made) === undefined,
-    );
-    if (ownFacts.length === 0) continue;
+    const own = new Set<Fact>();
+    for (const made of resolveStepReturns(catalog, step)) {
+      if (templateField(made) !== undefined) continue;
+      own.add(made);
+      let set = producers.get(made);
+      if (!set) {
+        set = new Set();
+        producers.set(made, set);
+      }
+      set.add(number);
+    }
+    returnsByStep.set(number, own);
+    for (const wanted of approvalFacts(step.approval)) {
+      let set = waitersByFact.get(wanted);
+      if (!set) {
+        set = new Set();
+        waitersByFact.set(wanted, set);
+      }
+      set.add(number);
+    }
+  }
+
+  for (const { number, step } of numbered) {
+    const ownFacts = returnsByStep.get(number);
+    if (!ownFacts || ownFacts.size === 0) continue;
     for (const wanted of approvalFacts(step.approval)) {
       if (holds(wanted, facts)) continue;
-      const otherFacts: Fact[] = [];
-      for (const other of numbered) {
-        if (other.number === number) continue;
-        if (approvalFacts(other.step.approval).includes(wanted)) continue;
-        otherFacts.push(...resolveStepReturns(catalog, other.step));
-      }
       const makers = makersOf(catalog, wanted);
-      const blocked = findSelfBlockedFact(
+      const blocked = findSelfBlockedFact({
         makers,
         wanted,
+        stepNumber: number,
         ownFacts,
-        otherFacts,
-        facts,
-      );
+        producers,
+        blockedByWanted: waitersByFact.get(wanted),
+        projectFacts: facts,
+      });
       if (blocked !== undefined) {
         return refusePlanStep(
           number,
