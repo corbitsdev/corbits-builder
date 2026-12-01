@@ -111,6 +111,7 @@ const LONG_WAY: readonly Turn[] = [
     user("Animated Weather"),
     execute("c_manual", "writer", "write", {
       kind: "user_manual",
+      title: "Animated Weather App User Manual",
       instruction: "Write a clear user manual for the Animated Weather App.",
     }),
   ),
