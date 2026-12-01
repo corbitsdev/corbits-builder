@@ -32,6 +32,7 @@ import {
   approvalFacts,
   holds,
   makes,
+  patternFact,
   resolveFacts,
   templateField,
   unmet,
@@ -63,6 +64,7 @@ import {
   DISCOVER_ACTION_NEEDS_PLUGIN,
   DISCOVER_MORE,
   DISCOVER_OWN_PLAN,
+  gateNeverOpens,
   DISCOVER_NEEDS_ONE,
   foundPlugins,
   checkStandingText,
@@ -658,7 +660,102 @@ type PlannedStep = {
   plugin: string;
   action: string;
   input: unknown;
+  approval?: Gate["approval"];
 };
+
+const numberedSteps = <T>(steps: readonly (T | { steps: readonly T[] })[]) =>
+  steps.flatMap((step, at) =>
+    step !== null && typeof step === "object" && "steps" in step
+      ? step.steps.map((child, under) => ({
+          number: `${at + 1}.${under + 1}`,
+          step: child,
+        }))
+      : [{ number: `${at + 1}`, step }],
+  );
+
+const stepRefused = (
+  number: string,
+  step: Pick<PlannedStep, "title" | "plugin" | "action">,
+  reason: string,
+) => ({
+  step: number,
+  text: `Step ${number}, "${step.title}" (${step.plugin} ${step.action}), cannot be in the plan, so the plan was not saved.\n\n${reason}`,
+});
+
+// Resolves a maker's templated requirement (such as "filed:{kinds}") against the specific document
+// kind an approval fact asks for (such as "approved:product_requirements" -> "filed:product_requirements").
+const neededForApproval = (fact: Fact, wanted: Fact): Fact => {
+  if (templateField(fact) === undefined) return fact;
+  const target = patternFact(wanted);
+  if (!target) return fact;
+  const [prefix] = fact.split(":");
+  return `${prefix}:${target.kind}`;
+};
+
+/**
+ * Why a plan step's approval gate can never open: its own action is the only unblocked producer of
+ * a fact required by every action that can satisfy the approval, and execute refuses to start the
+ * step while its approval waits. Returns undefined when no step self-blocks.
+ */
+export function selfBlockingGate(
+  catalog: Catalog,
+  steps: readonly (PlannedStep | { steps: readonly PlannedStep[] })[],
+  facts: ReadonlySet<Fact>,
+) {
+  const numbered = numberedSteps(steps);
+  const madeBy = (step: PlannedStep) =>
+    resolveFacts(
+      catalog.actions.find(
+        (each) => each.plugin === step.plugin && each.action === step.action,
+      )?.builder.returns ?? [],
+      step.input,
+    );
+  for (const { number, step } of numbered) {
+    const own = madeBy(step).filter(
+      (made) => templateField(made) === undefined,
+    );
+    if (own.length === 0) continue;
+    for (const wanted of approvalFacts(step.approval)) {
+      if (holds(wanted, facts)) continue;
+      const elsewhere = numbered
+        .filter(
+          (other) =>
+            other.number !== number &&
+            !approvalFacts(other.step.approval).includes(wanted),
+        )
+        .flatMap((other) => madeBy(other.step));
+      const ownOnly = (needed: Fact) =>
+        !holds(needed, facts) &&
+        own.some((made) => makes(made, needed)) &&
+        !elsewhere.some((made) => makes(made, needed));
+      const makers = makersOf(catalog, wanted);
+      const needed = makers.flatMap(
+        (maker) =>
+          maker.builder.requires?.map((alternative) =>
+            alternative
+              .map((req) => neededForApproval(req, wanted))
+              .find(ownOnly),
+          ) ?? [undefined],
+      );
+      const [first] = needed;
+      if (
+        makers.length > 0 &&
+        first !== undefined &&
+        needed.every((fact) => fact !== undefined)
+      )
+        return stepRefused(
+          number,
+          step,
+          gateNeverOpens(
+            catalog.factText(wanted),
+            makers.map(({ name }) => name),
+            catalog.factText(first),
+          ),
+        );
+    }
+  }
+  return undefined;
+}
 
 /**
  * Why a plan cannot be saved, naming by its number the first step it cannot hold, such as 2.1 for
@@ -668,21 +765,9 @@ export function planRefusal(
   catalog: Catalog,
   steps: readonly (PlannedStep | { steps: readonly PlannedStep[] })[],
 ) {
-  const numbered = steps.flatMap((step, at) =>
-    "steps" in step
-      ? step.steps.map((child, under) => ({
-          number: `${at + 1}.${under + 1}`,
-          step: child,
-        }))
-      : [{ number: `${at + 1}`, step }],
-  );
-  for (const { number, step } of numbered) {
+  for (const { number, step } of numberedSteps(steps)) {
     const refused = planStepRefusal(catalog, step);
-    if (refused !== undefined)
-      return {
-        step: number,
-        text: `Step ${number}, "${step.title}" (${step.plugin} ${step.action}), cannot be in the plan, so the plan was not saved.\n\n${refused}`,
-      };
+    if (refused !== undefined) return stepRefused(number, step, refused);
   }
   return undefined;
 }
@@ -1411,7 +1496,13 @@ export async function managePlan(
     if (asked.operation === "add") insertSteps(steps, adding, asked);
     else removeSteps(steps, asked.stepIds ?? []);
   }
-  const refused = planRefusal(catalog, steps);
+  const refused =
+    planRefusal(catalog, steps) ??
+    selfBlockingGate(
+      catalog,
+      steps,
+      (await projectState(catalog, project)).facts,
+    );
   if (refused) return { content: refused.text, isError: true };
   await project.savePlan(steps);
   const saved = await project.plan();
