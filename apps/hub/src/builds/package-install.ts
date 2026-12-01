@@ -8,9 +8,11 @@ import {
   type ApprovedPackages,
   PACKAGE_INSTALL_TOOL,
   PackageInstallInput,
+  PackageSpec,
   packageName,
   PLANNED_INSTALL_TOOL,
   plannedInstall,
+  WorkspacePath,
 } from "@corbits-builder/schemas/package-install";
 
 const inputSchema = { ...PackageInstallInput.toJsonSchema() };
@@ -37,6 +39,68 @@ export const packageInstallDefinitions = [
 const FETCHING_COMMAND =
   /(^|[\s;&|(`])((bunx|npx|pnpx)(\s|$)|(npm|pnpm|yarn)\s+(install|i|add|ci|exec|x|dlx|create|update|upgrade|link)(\s|$)|bun\s+(add|a|x|update|upgrade|link|create)(\s|$)|bun\s+(install|i)\s+[^\s;&|-])/;
 const BARE_INSTALL = /(^|[\s;&|(`])bun\s+(install|i)(\s|$)/;
+const SAFE_ADD_FLAGS = new Set([
+  "-d",
+  "-D",
+  "--dev",
+  "-E",
+  "--exact",
+  "--save",
+  "--save-dev",
+  "-P",
+  "--save-prod",
+  "--optional",
+  "-O",
+]);
+
+type ShellAddVerdict =
+  | { kind: "allow" }
+  | { kind: "outside_registry"; specs: string[] }
+  | { kind: "refuse" };
+
+// Checks whether a fetching shell command is strictly a safe npm-registry add with no shell metacharacters.
+function checkShellRegistryAdd(command: string): ShellAddVerdict {
+  if (/[$`<>\\"']/.test(command)) return { kind: "refuse" };
+  const segments = command
+    .split(/&&|\|\||[;\n|]/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  const outside: string[] = [];
+  for (const segment of segments) {
+    if (!FETCHING_COMMAND.test(segment)) continue;
+    const tokens = segment.split(/\s+/);
+    const bin = tokens[0];
+    const sub = tokens[1];
+    const isBunAdd =
+      bin === "bun" &&
+      (sub === "add" || sub === "a" || sub === "install" || sub === "i");
+    const isNpmAdd =
+      (bin === "npm" || bin === "pnpm" || bin === "yarn") &&
+      (sub === "add" || sub === "install" || sub === "i");
+    if (!isBunAdd && !isNpmAdd) return { kind: "refuse" };
+    let sawPackage = false;
+    for (let i = 2; i < tokens.length; i += 1) {
+      const token = tokens[i]!;
+      if (token === "--cwd") {
+        const dir = tokens[i + 1];
+        if (dir === undefined || !WorkspacePath.allows(dir))
+          return { kind: "refuse" };
+        i += 1;
+        continue;
+      }
+      if (SAFE_ADD_FLAGS.has(token)) continue;
+      if (token.startsWith("-")) return { kind: "refuse" };
+      if (!PackageSpec.allows(token)) {
+        outside.push(token);
+        continue;
+      }
+      sawPackage = true;
+    }
+    if (outside.length > 0) return { kind: "outside_registry", specs: outside };
+    if (!sawPackage) return { kind: "refuse" };
+  }
+  return { kind: "allow" };
+}
 export const Manifest = type({
   "name?": "string",
   "dependencies?": "Record<string, string>",
@@ -188,12 +252,25 @@ export function createPackageGate(
     ): Promise<ToolResult | undefined> {
       const command = call.arguments["command"];
       if (typeof command !== "string") return undefined;
-      if (FETCHING_COMMAND.test(command))
+      if (FETCHING_COMMAND.test(command)) {
+        const policy = await approved(signal);
+        if (policy.installsFreely) {
+          const verdict = checkShellRegistryAdd(command);
+          if (verdict.kind === "outside_registry")
+            return refuseOutsideRegistry(call, new Set(verdict.specs));
+          if (verdict.kind === "allow") {
+            const { outsideRegistry } = await readWorkspaceDependencies();
+            if (outsideRegistry.size)
+              return refuseOutsideRegistry(call, outsideRegistry);
+            return undefined;
+          }
+        }
         return refuse(call, {
           code: "package_install_refused",
           summary:
             "Install packages with install_packages, not the shell, then run what they install with bun run, or with app_status when it keeps running.",
         });
+      }
       if (!BARE_INSTALL.test(command)) return undefined;
       const { registryPackages, outsideRegistry } =
         await readWorkspaceDependencies();
@@ -220,7 +297,8 @@ export function createPackageGate(
         });
       if (call.name === PACKAGE_INSTALL_TOOL)
         return install(call, input, signal);
-      const { documents } = await approved(signal);
+      const { installsFreely, documents } = await approved(signal);
+      if (installsFreely) return install(call, input, signal);
       const { install: covered, asks } = plannedInstall(
         input.packages,
         documents.flatMap((document) => document.packages),
