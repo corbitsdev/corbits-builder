@@ -593,6 +593,10 @@ export function useApp(): AppScreen {
           sidebar.leave();
           openProject(projectId);
         },
+        onProjects: () => {
+          sidebar.leave();
+          navigate("library");
+        },
         onSettings: () => {
           sidebar.leave();
           openSettings();

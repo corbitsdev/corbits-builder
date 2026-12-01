@@ -3,12 +3,12 @@
  * left, and beside it the canvas with its notices and the page on screen. A
  * project's room draws its own sidebar. The new project page, the Projects
  * page and Settings have none: the product's mark and name sit in their top
- * left corner and Settings in the top right, so moving between them keeps one
- * header. The page, which reads the hub, arrives as a slot, so any state of the
- * shell can be drawn without one.
+ * left corner and Projects and Settings in the top right, so moving between
+ * them keeps one header. The page, which reads the hub, arrives as a slot, so
+ * any state of the shell can be drawn without one.
  */
 import { useState, type ReactNode } from "react";
-import { Settings } from "lucide-react";
+import { FolderOpen, Settings } from "lucide-react";
 import { toast } from "sonner";
 import { BootScreen, Button as UiButton } from "@corbits/react-ui";
 import { productName, wording } from "./config.ts";
@@ -32,6 +32,8 @@ export type AppViewProps = {
   roomOpen: boolean;
   /** The sidebar outside a project, all but its marked row, which the shell keeps. */
   sidebar: Omit<WorkspaceSidebarViewProps, "current"> & {
+    /** The Projects link in the corner of the pages without a sidebar. */
+    onProjects: () => void;
     /** The Settings link in the new project page's corner. */
     onSettings: () => void;
   };
@@ -84,6 +86,17 @@ export function AppView({
         ) : null}
         {corner ? (
           <nav className={styles.corner} aria-label={wording.shell.corner}>
+            <UiButton
+              type="button"
+              variant="ghost"
+              size="sm"
+              className={styles.cornerLink}
+              aria-current={current === "library" ? "page" : undefined}
+              onClick={sidebar.onProjects}
+            >
+              <FolderOpen aria-hidden="true" />
+              {wording.shell.projects}
+            </UiButton>
             <UiButton
               type="button"
               variant="ghost"
