@@ -73,6 +73,8 @@ test("negation and unresolved templates retain their truth rules", () => {
     not: "app_exists",
   });
   expect(negated("!filed:build_plan")).toBe("filed:build_plan");
+  expect(patternFact("!filed:build_plan")).toBeUndefined();
+  expect(makes("filed:{kind}", "!filed:build_plan")).toBe(false);
   expect(holds("!filed:build_plan", facts)).toBe(false);
   expect(holds("!app_exists", facts)).toBe(true);
   expect(holds("filed:{kind}", facts)).toBe(true);

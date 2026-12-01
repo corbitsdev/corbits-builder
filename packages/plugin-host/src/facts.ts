@@ -35,7 +35,8 @@ export const templateField = (fact: Fact) => TEMPLATE.exec(fact)?.[2];
 
 /** The state and document kind of a fact about one kind of document, or undefined for any other fact. */
 export function patternFact(fact: Fact) {
-  const { prefix, value } = parseFact(fact);
+  const { prefix, value, not } = parseFact(fact);
+  if (not !== undefined) return undefined;
   if (prefix !== "filed" && prefix !== "approved") return undefined;
   const kind = value?.match(/^\w+$/)?.[0];
   if (kind !== undefined) return { state: prefix, kind };
@@ -71,7 +72,12 @@ export function negated(fact: Fact) {
 export function makes(made: Fact, fact: Fact) {
   if (made === fact) return true;
   const parsed = parseFact(made);
-  return parsed.field !== undefined && parsed.prefix === parseFact(fact).prefix;
+  const target = parseFact(fact);
+  return (
+    target.not === undefined &&
+    parsed.field !== undefined &&
+    parsed.prefix === target.prefix
+  );
 }
 
 // A template no input has filled holds when any document is in its state, as "filed:{kind}" does
