@@ -25,7 +25,7 @@ import { toolFailure } from "./project-scope.ts";
 import {
   BrowserTools,
   createSidecarCodingTools,
-} from "../builds/sidecar-tools.ts";
+} from "../builds/coding-tool-dispatch.ts";
 import {
   trimHistory,
   usageCompactionPolicy,

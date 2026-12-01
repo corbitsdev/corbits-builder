@@ -21,7 +21,10 @@ import { savedResultTools } from "../workflows/saved-result-tools.ts";
 import { EDIT, readApprovedPackages } from "./app-repository.ts";
 import { browserTools } from "./browser.ts";
 import type { BrowserCatalog } from "./browser-catalog.ts";
-import { DONE_CHECKS_TOOL, DoneChecksCall } from "@corbits-builder/schemas/check-detail";
+import {
+  DONE_CHECKS_TOOL,
+  DoneChecksCall,
+} from "@corbits-builder/schemas/check-detail";
 import {
   APP_STATUS_TOOL,
   AppStatusInput,

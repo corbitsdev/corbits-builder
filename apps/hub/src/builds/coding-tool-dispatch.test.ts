@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PACKAGE_INSTALL_TOOL } from "@corbits-builder/schemas/package-install";
 import { SANDBOX_SHELL } from "./posix-sandbox.ts";
-import { createSidecarCodingTools } from "./sidecar-tools.ts";
+import { createSidecarCodingTools } from "./coding-tool-dispatch.ts";
 import {
   appCheckDetail,
   appReadOnly,

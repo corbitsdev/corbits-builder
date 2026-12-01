@@ -1,4 +1,5 @@
 import { realpath } from "node:fs/promises";
+import { type } from "arktype";
 import { getLogger } from "@intx/log";
 import { HUB_CREDENTIAL_HANDLE } from "@intx/types/credential-delivery";
 import type { ToolResult } from "@intx/types/runtime";
@@ -64,21 +65,29 @@ const DONE_CHECK_CALL_MS =
   CHECK_MS + COMMAND_SECONDS * 1000 + COMMAND_GRACE_MS + 15_000;
 const DONE_CHECK_RESPONSE_BYTES = 65_536;
 
-export type AppWorkspaceConfig = {
-  kind: "app";
-  commands: Readonly<Record<string, string>>;
-  commandModules: Readonly<Record<string, string>>;
-  pageWatcher: string;
-  kit: string;
-};
+export const AppWorkspaceConfig = type({
+  "+": "reject",
+  kind: "'app'",
+  commands: { "[string]": "string" },
+  commandModules: { "[string]": "string" },
+  pageWatcher: "string",
+  kit: "string",
+});
+export type AppWorkspaceConfig = typeof AppWorkspaceConfig.infer;
 
-export type DesignWorkspaceConfig = {
-  kind: "design";
-  commands: Readonly<Record<string, string>>;
-  commandModules: Readonly<Record<string, string>>;
-};
+export const DesignWorkspaceConfig = type({
+  "+": "reject",
+  kind: "'design'",
+  commands: { "[string]": "string" },
+  commandModules: { "[string]": "string" },
+});
+export type DesignWorkspaceConfig = typeof DesignWorkspaceConfig.infer;
 
-export type WorkspaceConfig = AppWorkspaceConfig | DesignWorkspaceConfig;
+export const WorkspaceConfig = type.or(
+  AppWorkspaceConfig,
+  DesignWorkspaceConfig,
+);
+export type WorkspaceConfig = typeof WorkspaceConfig.infer;
 
 export type WorkspaceSessionOptions = {
   role: string;
