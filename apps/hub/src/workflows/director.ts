@@ -479,10 +479,7 @@ function failureStreak(turns: readonly ConversationTurn[]) {
 const CHECK_WARN_AFTER = 5;
 const CHECK_END_AFTER = 8;
 
-/**
- * Consecutive failed finish checks in the current task, ignoring intervening edits, reads, or
- * shell calls. Resets to 0 only when a finish check passes or a new task begins.
- */
+// Counts consecutive failed finish checks in the active task, ignoring intervening edits/reads.
 export function finishCheckFailureStreak(turns: readonly ConversationTurn[]) {
   let count = 0;
   let latest = "";
@@ -502,10 +499,8 @@ const checkFailureNote = (
   blocks: boolean,
 ) => {
   const remaining = Math.max(0, CHECK_END_AFTER - count);
-  const summary = latest
-    ? ` Latest failure: ${JSON.stringify(quoted(latest))}.`
-    : "";
-  return `${REPEATED_FAILURE}${checkName} has failed ${count} times in a row in this task.${summary} Stop making small tweaks and diagnose the root cause${blocks ? ` (${remaining} attempts left before Builder ends this run as blocked, or call ${REPORT_BLOCKED} now if you cannot fix it)` : ""}.`;
+  const summary = latest ? ` Latest: ${JSON.stringify(quoted(latest))}.` : "";
+  return `${REPEATED_FAILURE}${checkName} failed ${count} times in a row.${summary} Diagnose the root cause before editing again${blocks ? ` (${remaining} attempts left, or call ${REPORT_BLOCKED})` : ""}.`;
 };
 
 const quoted = (text: string) =>
