@@ -267,14 +267,19 @@ const isTask = (turn: ConversationTurn) =>
 
 // The current task's calls, newest first: everything after the last mail the agent was handed.
 function taskCalls(turns: readonly ConversationTurn[]) {
-  const results = new Map<string, { detail: unknown; isError: boolean }>();
+  const results = new Map<
+    string,
+    { detail: unknown; isError: boolean; content: string }
+  >();
   const calls: {
+    id: string;
     name: string;
     command: unknown;
     path: string | undefined;
     check: CheckDetail | undefined;
     detail: unknown;
     isError: boolean;
+    content: string | undefined;
   }[] = [];
   for (let index = turns.length - 1; index >= 0; index--) {
     const turn = turns[index]!;
@@ -284,17 +289,20 @@ function taskCalls(turns: readonly ConversationTurn[]) {
         results.set(block.callId, {
           detail: block.detail,
           isError: block.isError === true,
+          content: textOf(block.content).trim(),
         });
       if (block.type === "tool_call") {
         const result = results.get(block.id);
         const path = block.arguments["path"];
         calls.push({
+          id: block.id,
           name: block.name,
           command: block.arguments["command"],
           path: typeof path === "string" ? path : undefined,
           check: readCheckDetail(result?.detail),
           detail: result?.detail,
           isError: result?.isError ?? true,
+          content: result?.content,
         });
       }
     }
@@ -470,6 +478,40 @@ function failureStreak(turns: readonly ConversationTurn[]) {
   return streak;
 }
 
+const CHECK_WARN_AFTER = 5;
+const CHECK_END_AFTER = 8;
+
+// Counts consecutive failed finish checks in the active task, ignoring intervening edits/reads.
+export function finishCheckFailureStreak(turns: readonly ConversationTurn[]) {
+  let count = 0;
+  let latest: string | undefined;
+  let firstCallId: string | undefined;
+  for (const call of taskCalls(turns)) {
+    if (!call.check) continue;
+    if (!call.isError && call.check.checkPassed) break;
+    if (count === 0 && call.content) latest = call.content;
+    firstCallId = call.id;
+    count += 1;
+  }
+  return { count, latest, firstCallId };
+}
+
+function checkFailureNote(
+  checkName: string,
+  count: number,
+  latest: string | undefined,
+  blocks: boolean,
+) {
+  const remaining = Math.max(0, CHECK_END_AFTER - count);
+  let note = `${REPEATED_FAILURE}${checkName} failed ${count} times in a row.`;
+  if (latest !== undefined)
+    note += ` Latest: ${JSON.stringify(quoted(latest))}.`;
+  note += " Diagnose the root cause before editing again";
+  if (blocks)
+    note += ` (${remaining} attempts left, or call ${REPORT_BLOCKED})`;
+  return `${note}.`;
+}
+
 const quoted = (text: string) =>
   text.length > FAILURE_QUOTE_CHARS
     ? `${text.slice(0, FAILURE_QUOTE_CHARS)}…`
@@ -492,11 +534,13 @@ type Caps = Parameters<ReactorDirector["decide"]>[2];
 function withBlockedExit(
   director: ReactorDirector,
   blocks: boolean,
+  checkBeforeDone?: string,
 ): ReactorDirector {
   let endCall: string | undefined;
   let endings = 0;
-  // Whether the current streak of identical failures has had its note.
+  // Whether the current streak of identical failures or finish-check failures has had its note.
   let noted = false;
+  let warnedCheckStreak: string | undefined;
   // Records Builder's own block first when given one.
   const endBlocked = (caps: Caps, block: RunBlock | Record<string, never>) => {
     endings += 1;
@@ -511,6 +555,35 @@ function withBlockedExit(
     ];
   };
   const brake = (turns: readonly ConversationTurn[], caps: Caps) => {
+    if (checkBeforeDone) {
+      const checkStreak = finishCheckFailureStreak(turns);
+      if (checkStreak.count < CHECK_WARN_AFTER) {
+        warnedCheckStreak = undefined;
+      } else if (blocks && checkStreak.count >= CHECK_END_AFTER) {
+        let reason = `${checkBeforeDone} failed ${checkStreak.count} times in a row.`;
+        if (checkStreak.latest !== undefined) {
+          reason = quoted(checkStreak.latest);
+        }
+        return endBlocked(caps, {
+          reason,
+          tried: `Ended by Builder after ${checkStreak.count} consecutive ${checkBeforeDone} failures in one task.`,
+        });
+      } else if (warnedCheckStreak !== checkStreak.firstCallId) {
+        warnedCheckStreak = checkStreak.firstCallId;
+        return [
+          caps.checkpoint("repeated-check-failures"),
+          caps.compact(
+            DROP_DEGENERATE,
+            checkFailureNote(
+              checkBeforeDone,
+              checkStreak.count,
+              checkStreak.latest,
+              blocks,
+            ),
+          ),
+        ];
+      }
+    }
     const streak = failureStreak(turns);
     if (streak.count < NOTE_AFTER_FAILURES) {
       noted = false;
@@ -844,7 +917,7 @@ export const compactingDirector = (packageName: string) =>
         },
       };
       return withRetryPolicy(
-        withBlockedExit(director, blocks),
+        withBlockedExit(director, blocks, config.checkBeforeDone ?? undefined),
         !config.replyOnFailure,
         config.timeouts,
       );

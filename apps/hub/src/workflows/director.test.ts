@@ -26,7 +26,7 @@ import { MODEL_FAILURE_REPLIES } from "../config/models.ts";
 import { REPETITION_ABORT } from "../inference/repetition.ts";
 import { trimHistory } from "./compaction.ts";
 import { END_BLOCKED_RUN, REPORT_BLOCKED } from "./blocked.ts";
-import { compactingDirector } from "./director.ts";
+import { compactingDirector, finishCheckFailureStreak } from "./director.ts";
 
 const director = (
   replyOnFailure: boolean,
@@ -1162,7 +1162,12 @@ test("the shared rule on blocks reaches a specialist's prompt and not the coordi
   expect(await promptOf(director(false))).not.toContain(REPORT_BLOCKED);
 });
 
-type Result = { name: string; text: string; isError?: boolean };
+type Result = {
+  name: string;
+  text: string;
+  isError?: boolean;
+  detail?: unknown;
+};
 // The decision after the last turn's results, with the given turns of results since the assignment.
 const afterTurns = async (subject: ReactorDirector, batches: Result[][]) => {
   const turns: ConversationTurn[] = [assignment];
@@ -1181,11 +1186,12 @@ const afterTurns = async (subject: ReactorDirector, batches: Result[][]) => {
       },
       {
         role: "user",
-        content: batch.map(({ text, isError }, index) => ({
+        content: batch.map(({ text, isError, detail }, index) => ({
           type: "tool_result" as const,
           callId: id(index),
           content: [{ type: "text" as const, text }],
           isError: isError === true,
+          detail,
         })),
         timestamp: 2,
       },
@@ -1298,4 +1304,71 @@ test("the coordinator gets the note on repeated failures but is never ended as b
   const sixth = await afterResults(coordinator, failures);
   expect(endCallOf(sixth)).toBeUndefined();
   expect(inferred(sixth)).toBe(true);
+});
+
+test("finish-check failures persist across intervening edits, warn at 5, end as blocked at 8, and reset on pass", async () => {
+  const edit: Result = { name: "write_file", text: "edited" };
+  const checkFail = (id: number): Result => ({
+    name: CHECK_DESIGN_TOOL,
+    text: `check failed #${id}`,
+    detail: { checkPassed: false },
+  });
+  const checkPass: Result = {
+    name: CHECK_DESIGN_TOOL,
+    text: "all checks passed",
+    detail: { checkPassed: true },
+  };
+  const cycles = (count: number): Result[] =>
+    Array.from({ length: count }, (_, i) => [edit, checkFail(i + 1)]).flat();
+
+  // Director brake: warn once at 5 across edits, skip duplicate warn on next edit, block at 8, reset on pass.
+  const subject = specialist();
+  const at4 = await afterResults(subject, cycles(4));
+  expect(inferred(at4)).toBe(true);
+  expect(noteOf(at4)).toBeUndefined();
+
+  const at5 = await afterResults(subject, cycles(5));
+  expect(noteOf(at5)).toBeDefined();
+  expect(endCallOf(at5)).toBeUndefined();
+
+  const afterEdit = await afterResults(subject, [...cycles(5), edit]);
+  expect(inferred(afterEdit)).toBe(true);
+  expect(noteOf(afterEdit)).toBeUndefined();
+
+  // A new streak after a pass warns again even without an intermediate count < 5 observation.
+  const secondStreak = await afterResults(subject, [
+    ...cycles(5),
+    checkPass,
+    ...cycles(5),
+  ]);
+  expect(noteOf(secondStreak)).toBeDefined();
+  expect(endCallOf(secondStreak)).toBeUndefined();
+
+  const at8 = await afterResults(subject, cycles(8));
+  expect(endCallOf(at8)?.arguments).toMatchObject({
+    reason: "check failed #8",
+  });
+
+  // Passing finish check resets the streak so the next failure does not immediately re-block.
+  const afterReset = await afterResults(subject, [
+    ...cycles(5),
+    checkPass,
+    edit,
+    checkFail(6),
+  ]);
+  expect(inferred(afterReset)).toBe(true);
+  expect(noteOf(afterReset)).toBeUndefined();
+  expect(endCallOf(afterReset)).toBeUndefined();
+
+  // Direct streak helper: new task boundary resets the streak to 0.
+  const newTask: ConversationTurn = {
+    role: "user",
+    content: [{ type: "text", text: "Next task." }],
+    timestamp: 3,
+  };
+  expect(finishCheckFailureStreak([assignment, newTask])).toEqual({
+    count: 0,
+    latest: undefined,
+    firstCallId: undefined,
+  });
 });
