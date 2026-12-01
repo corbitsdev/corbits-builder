@@ -115,37 +115,24 @@ export async function typeProbe(
   return typeProbeBatch(executor, workspace, [path], callId, signal);
 }
 
-/**
- * Coordinates concurrent write_file/edit_file calls from one model turn so tsc runs once after
- * every write in the batch finishes, rather than once per file while later writes are still queued.
- */
+// Batches concurrent writes from one turn so tsc runs once after all writes settle.
 export function createTypeProbeBatcher() {
   let active = 0;
   const paths: string[] = [];
   return {
-    /** Called synchronously when a write/edit call starts. */
     enter() {
       active += 1;
     },
-    /**
-     * Called once a write/edit call finishes writing (and any import installs). Returns the
-     * accumulated batch paths only for the last active write to leave; returns undefined while
-     * other writes in the batch are still in flight.
-     */
     leave(path?: string): string[] | undefined {
       if (path !== undefined) paths.push(path);
       active = Math.max(0, active - 1);
       if (active > 0) return undefined;
       return paths.length > 0 ? paths.splice(0, paths.length) : undefined;
     },
-    /**
-     * Called from finally when a write throws so active decrements without discarding paths that
-     * earlier concurrent writes already queued; the next tool call drains and probes them.
-     */
+    // Decrements active without dropping earlier paths so the next tool call can still probe them.
     abort() {
       active = Math.max(0, active - 1);
     },
-    /** Drains any unprobed paths left behind by a thrown write once no writes are active. */
     drain(): string[] | undefined {
       if (active > 0 || paths.length === 0) return undefined;
       return paths.splice(0, paths.length);

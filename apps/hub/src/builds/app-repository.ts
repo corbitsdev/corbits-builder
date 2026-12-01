@@ -449,12 +449,18 @@ export function createAppRepository(options: {
     }
   }
 
-  // Cached blob oids keyed by workspace-relative path. Files whose (mtimeMs, size, ino, mode,
-  // ctimeMs) match their previous scan are neither re-read nor re-hashed via git.writeBlob.
   const blobCache = new Map<string, CachedBlob>();
 
-  // The workspace's file paths with their inode, size, mode, and modification and change times:
-  // unchanged while no file is written, at the cost of a stat per file rather than a read.
+  async function statRegular(path: string): Promise<fs.Stats | undefined> {
+    try {
+      const stats = await lstat(path);
+      return stats.isFile() ? stats : undefined;
+    } catch (error) {
+      if (linkOrGone(error)) return undefined;
+      throw error;
+    }
+  }
+
   async function fingerprint(signal: AbortSignal) {
     const hash = createHash("sha256");
     await walk(
@@ -462,11 +468,8 @@ export function createAppRepository(options: {
       workspace,
       signal,
       async (path, filepath) => {
-        const stats = await lstat(path).catch((error: unknown) => {
-          if (linkOrGone(error)) return undefined;
-          throw error;
-        });
-        if (stats?.isFile()) hash.update(fingerprintLine(filepath, stats));
+        const stats = await statRegular(path);
+        if (stats) hash.update(fingerprintLine(filepath, stats));
       },
     );
     return hash.digest("hex");
@@ -501,8 +504,6 @@ export function createAppRepository(options: {
     return into;
   }
 
-  // Single full-tree walk that computes the workspace's metadata fingerprint and collects its
-  // blob ids, reusing cached oids for files whose metadata is unchanged.
   async function snapshot(signal: AbortSignal) {
     const root: Tree = new Map();
     const blobs = new Map<string, string>();
@@ -511,11 +512,8 @@ export function createAppRepository(options: {
     const seen = new Set<string>();
     const real = await realpath(workspace);
     await walk(real, workspace, signal, async (path, filepath) => {
-      const stats = await lstat(path).catch((error: unknown) => {
-        if (linkOrGone(error)) return undefined;
-        throw error;
-      });
-      if (!stats?.isFile()) return;
+      const stats = await statRegular(path);
+      if (!stats) return;
       let entry = blobCache.get(filepath);
       if (!entry || !sameMetadata(entry, stats)) {
         const readAtMs = Date.now();
