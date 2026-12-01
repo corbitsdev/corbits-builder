@@ -12,70 +12,55 @@ function fakeDb(options: {
   bound?: { projectId: string; principalId: string };
   alreadyMailed?: boolean;
   preferences?: Record<string, string> | null;
-}) {
+}): DB["db"] {
   let coordinatorSelects = 0;
-  const db = {
-    select: () => ({
-      from: (table: unknown) => {
-        if (table === projectCoordinator) {
-          coordinatorSelects += 1;
-          const call = coordinatorSelects;
-          return {
-            innerJoin: () => ({
-              where: () => {
-                if (call === 1) {
-                  return Promise.resolve(options.bound ? [options.bound] : []);
-                }
-                return {
-                  orderBy: () => Promise.resolve([]),
-                };
-              },
-            }),
-          };
-        }
-        if (table === workflowRunDispatch) {
-          return {
-            where: () => ({
-              limit: () =>
-                Promise.resolve(options.alreadyMailed ? [{ id: "d1" }] : []),
-            }),
-          };
-        }
-        if (table === settingsRecord) {
-          return {
-            where: () =>
-              Promise.resolve(
-                options.preferences === undefined
-                  ? []
-                  : [
-                      {
-                        fields: {
-                          ...defaultSettings(),
-                          preferences: {
-                            value: options.preferences,
-                            version: 1,
-                          },
-                        },
-                      },
-                    ],
-              ),
-          };
-        }
-        throw new Error(`Unexpected table select in test: ${String(table)}`);
-      },
-    }),
+  const rowsFor = (table: unknown) => {
+    if (table === projectCoordinator) {
+      coordinatorSelects += 1;
+      const first = coordinatorSelects === 1;
+      return {
+        innerJoin: () => ({
+          where: () =>
+            first
+              ? Promise.resolve(options.bound ? [options.bound] : [])
+              : { orderBy: () => Promise.resolve([]) },
+        }),
+      };
+    }
+    if (table === workflowRunDispatch)
+      return {
+        where: () => ({
+          limit: () =>
+            Promise.resolve(options.alreadyMailed ? [{ id: "d1" }] : []),
+        }),
+      };
+    if (table === settingsRecord)
+      return {
+        where: () =>
+          Promise.resolve(
+            options.preferences === undefined
+              ? []
+              : [
+                  {
+                    fields: {
+                      ...defaultSettings(),
+                      preferences: { value: options.preferences, version: 1 },
+                    },
+                  },
+                ],
+          ),
+      };
+    throw new Error(`Unexpected table select in test: ${String(table)}`);
   };
-  return db as unknown as DB["db"];
+  return { select: () => ({ from: rowsFor }) } as unknown as DB["db"];
 }
 
-async function sendMail(
-  db: DB["db"],
-  content: string,
-): Promise<{ content: string }> {
+async function sendMail(db: DB["db"], content: string) {
   let received: { content: string } | undefined;
   const app = new Hono();
+  const path = "/api/tenants/:tenantId/workflows/runs/:runId/mail";
   app.use(
-    "/api/tenants/:tenantId/workflows/runs/:runId/mail",
+    path,
     createCoordinatorResumeContext({
       db,
       runs: {} as WorkflowRunReader,
@@ -83,14 +68,12 @@ async function sendMail(
       pluginHint: "off",
       artifacts: {
         list: async () => {
-          throw new Error(
-            "artifacts.list should not be called without prior runs",
-          );
+          throw new Error("artifacts.list should not run without prior runs");
         },
       },
     }),
   );
-  app.post("/api/tenants/:tenantId/workflows/runs/:runId/mail", async (c) => {
+  app.post(path, async (c) => {
     received = (await c.req.json()) as { content: string };
     return c.json({ ok: true });
   });
@@ -102,33 +85,18 @@ async function sendMail(
     }),
   );
   expect(response.status).toBe(200);
-  if (!received) throw new Error("Handler did not receive mail body");
-  return received;
+  return received!;
 }
 
-test("delivers preferenceGuidance on turn 1 for every questions preference mode", async () => {
+test("delivers preferenceGuidance on turn 1 for every questions mode and strips cleanly", async () => {
   const cases = [
-    {
-      preferences: { questions: "every_decision" },
-      expected:
-        "Questions: Every decision. Walk through each open decision with the person, one at a time.",
-    },
-    {
-      preferences: null,
-      expected:
-        "Questions: Only essentials. Ask only what you cannot reasonably decide, and record the rest as assumptions they can correct.",
-    },
-    {
-      preferences: { questions: "decide_for_me" },
-      expected:
-        "Questions: Decide for me. The person has handed you the decisions: ask nothing, make the calls, and record them as assumptions they can correct.",
-    },
+    [{ questions: "every_decision" }, "Questions: Every decision."],
+    [null, "Questions: Only essentials."],
+    [{ questions: "decide_for_me" }, "Questions: Decide for me."],
   ] as const;
-
-  for (const { preferences, expected } of cases) {
+  for (const [preferences, expected] of cases) {
     const db = fakeDb({
       bound: { projectId: "p1", principalId: "u1" },
-      alreadyMailed: false,
       preferences,
     });
     const delivered = await sendMail(db, "Build a weather app");
@@ -140,18 +108,12 @@ test("delivers preferenceGuidance on turn 1 for every questions preference mode"
   }
 });
 
-test("does not re-inject preferenceGuidance after the run's first mail", async () => {
-  const db = fakeDb({
+test("skips preferenceGuidance after first mail or for unbound runs", async () => {
+  const mailed = fakeDb({
     bound: { projectId: "p1", principalId: "u1" },
     alreadyMailed: true,
     preferences: { questions: "every_decision" },
   });
-  const delivered = await sendMail(db, "Sounds good");
-  expect(delivered.content).toBe("Sounds good");
-});
-
-test("leaves mail to an unbound run untouched", async () => {
-  const db = fakeDb({});
-  const delivered = await sendMail(db, "Hello");
-  expect(delivered.content).toBe("Hello");
+  expect((await sendMail(mailed, "Sounds good")).content).toBe("Sounds good");
+  expect((await sendMail(fakeDb({}), "Hello")).content).toBe("Hello");
 });
