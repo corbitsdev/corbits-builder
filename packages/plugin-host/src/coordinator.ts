@@ -665,15 +665,23 @@ type PlannedStep = {
 
 type PlannedEntry = PlannedStep | { steps: readonly PlannedStep[] };
 
-const numberPlanSteps = (steps: readonly PlannedEntry[]) =>
-  steps.flatMap((entry, at) =>
-    "steps" in entry
-      ? entry.steps.map((step, under) => ({
+function numberPlanSteps(steps: readonly PlannedEntry[]) {
+  const numbered: { number: string; step: PlannedStep }[] = [];
+  for (let at = 0; at < steps.length; at += 1) {
+    const entry = steps[at]!;
+    if ("steps" in entry) {
+      for (let under = 0; under < entry.steps.length; under += 1) {
+        numbered.push({
           number: `${at + 1}.${under + 1}`,
-          step,
-        }))
-      : [{ number: `${at + 1}`, step: entry }],
-  );
+          step: entry.steps[under]!,
+        });
+      }
+      continue;
+    }
+    numbered.push({ number: `${at + 1}`, step: entry });
+  }
+  return numbered;
+}
 
 const refusePlanStep = (
   number: string,
@@ -684,20 +692,21 @@ const refusePlanStep = (
   text: `Step ${number}, "${step.title}" (${step.plugin} ${step.action}), cannot be in the plan, so the plan was not saved.\n\n${reason}`,
 });
 
-const resolveStepReturns = (catalog: Catalog, step: PlannedStep) => {
+function resolveStepReturns(catalog: Catalog, step: PlannedStep): Fact[] {
   const action = catalog.actions.find(
     (each) => each.plugin === step.plugin && each.action === step.action,
   );
-  return resolveFacts(action?.builder.returns ?? [], step.input);
-};
+  if (!action?.builder.returns) return [];
+  return resolveFacts(action.builder.returns, step.input);
+}
 
 // Replaces a templated requirement (e.g. "filed:{kinds}") with the concrete kind asked for by wanted.
-const fillApprovalTemplate = (req: Fact, wanted: Fact): Fact => {
+function fillApprovalTemplate(req: Fact, wanted: Fact): Fact {
   if (templateField(req) === undefined) return req;
   const target = patternFact(wanted);
   if (!target) return req;
   return `${req.split(":")[0]}:${target.kind}`;
-};
+}
 
 // Returns the first fact required by every maker of wanted that only this step produces, or undefined.
 function findSelfBlockedFact(
@@ -721,7 +730,7 @@ function findSelfBlockedFact(
         .map((req) => fillApprovalTemplate(req, wanted))
         .find(isOwnOnly);
       if (blocked === undefined) return undefined;
-      firstBlocked ??= blocked;
+      if (firstBlocked === undefined) firstBlocked = blocked;
     }
   }
   return firstBlocked;
@@ -741,13 +750,12 @@ export function selfBlockingGate(
     if (ownFacts.length === 0) continue;
     for (const wanted of approvalFacts(step.approval)) {
       if (holds(wanted, facts)) continue;
-      const otherFacts = numbered
-        .filter(
-          (other) =>
-            other.number !== number &&
-            !approvalFacts(other.step.approval).includes(wanted),
-        )
-        .flatMap((other) => resolveStepReturns(catalog, other.step));
+      const otherFacts: Fact[] = [];
+      for (const other of numbered) {
+        if (other.number === number) continue;
+        if (approvalFacts(other.step.approval).includes(wanted)) continue;
+        otherFacts.push(...resolveStepReturns(catalog, other.step));
+      }
       const makers = makersOf(catalog, wanted);
       const blocked = findSelfBlockedFact(
         makers,
@@ -756,7 +764,7 @@ export function selfBlockingGate(
         otherFacts,
         facts,
       );
-      if (blocked !== undefined)
+      if (blocked !== undefined) {
         return refusePlanStep(
           number,
           step,
@@ -766,6 +774,7 @@ export function selfBlockingGate(
             catalog.factText(blocked),
           ),
         );
+      }
     }
   }
   return undefined;
