@@ -24,7 +24,8 @@ import {
   createDesignSubmission,
   touchesDesigns,
 } from "./design-submission.ts";
-import { designPath, type CodingSidecarEnv } from "./sidecar-tools.ts";
+import type { CodingSidecarEnv } from "./sidecar-tools.ts";
+import { designPath } from "./workspace-paths.ts";
 import { prepareWorkspace, syncDesignScreensOnDisk } from "./starter.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import {

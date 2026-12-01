@@ -35,19 +35,16 @@ import type { DevApp, Running } from "./posix-sandbox.ts";
 import { syncDesignScreensOnDisk, withoutSplicedScreens } from "./starter.ts";
 import { createTypeProbeBatcher, typeProbeBatch } from "./type-probe.ts";
 import {
-  ApprovalMode,
   createWorkspaceSession,
   type BuildExecutor,
   type WorkspaceConfig,
 } from "./workspace-lifecycle.ts";
 import {
   appCheckDetail,
-  appReadOnly,
   CHECKS_FILE,
   CHECKS_FIXED,
   designPath,
   fileCheckedApp,
-  FINISH_CHECK,
   loadedByApp,
   meant,
   outsideWorkspace,
@@ -55,17 +52,7 @@ import {
   workspacePath,
 } from "./workspace-paths.ts";
 
-export {
-  appCheckDetail,
-  appReadOnly,
-  designPath,
-  fileCheckedApp,
-  FINISH_CHECK,
-  loadedByApp,
-  meant,
-  outsideWorkspace,
-  workspacePath,
-};
+const ApprovalMode = type.or("'ask'", "'allow'");
 
 export interface CodingSidecarEnv extends BaseEnv {
   toolCwd: string;
@@ -657,20 +644,21 @@ export function createSidecarCodingTools(policy: {
             signal,
           );
           const failure = session.consumeSetupFailure();
+          if (failure === undefined && !drained) return result;
           const parts: string[] = [];
           if (failure !== undefined) parts.push(failure);
-          parts.push(result.content);
+          if (result.content) parts.push(result.content);
           if (drained) parts.push(drained);
-          if (parts.length === 1 && parts[0] === result.content) return result;
           return { ...result, content: parts.join("\n\n") };
         },
         dispose: async () => {
-          await session.dispose();
+          await session.closeResources();
           await native.dispose?.();
           await browser?.tools.then(
             (tools) => tools.dispose?.(),
             () => undefined,
           );
+          await session.disposeSandbox();
         },
       };
     },

@@ -1,5 +1,4 @@
 import { realpath } from "node:fs/promises";
-import { type } from "arktype";
 import { getLogger } from "@intx/log";
 import { HUB_CREDENTIAL_HANDLE } from "@intx/types/credential-delivery";
 import type { ToolResult } from "@intx/types/runtime";
@@ -52,7 +51,7 @@ import {
   toolSucceeded,
 } from "./workspace-paths.ts";
 
-const log = getLogger(["corbits-builder", "hub", "workspace-lifecycle"]);
+const log = getLogger(["corbits-builder", "hub", "sidecar-coding-tools"]);
 
 const CODER_EXECUTION = {
   commandTimeoutMs: 120_000,
@@ -64,8 +63,6 @@ const SETUP_PROGRESS = "installing the app's packages";
 const DONE_CHECK_CALL_MS =
   CHECK_MS + COMMAND_SECONDS * 1000 + COMMAND_GRACE_MS + 15_000;
 const DONE_CHECK_RESPONSE_BYTES = 65_536;
-
-export const ApprovalMode = type.or("'ask'", "'allow'");
 
 export type AppWorkspaceConfig = {
   kind: "app";
@@ -109,7 +106,8 @@ export type WorkspaceSession = {
     input: typeof DoneChecksCall.infer,
     signal: AbortSignal,
   ) => Promise<DoneChecks>;
-  dispose: () => Promise<void>;
+  closeResources: () => Promise<void>;
+  disposeSandbox: () => Promise<void>;
 };
 
 // Owns lazy workspace preparation, sandbox lifecycle, app repository versioning, and teardown.
@@ -124,7 +122,8 @@ export function createWorkspaceSession(
     hasBrowser,
   } = options;
   const design = config.kind === "design";
-  const appWorkspace = config.kind === "app" ? config : undefined;
+  let appWorkspace: AppWorkspaceConfig | undefined;
+  if (config.kind === "app") appWorkspace = config;
 
   let sandbox: Promise<BuildExecutor> | undefined;
   let designSubmission: DesignSubmission | undefined;
@@ -156,8 +155,10 @@ export function createWorkspaceSession(
         if (!opened) {
           opened = createAppRepository({
             workspace,
-            access: (s) => requestAppPushAccess(capabilities, scope, s),
-            revoke: (s) => revokeAppPushAccess(capabilities, scope, s),
+            access: (abortSignal) =>
+              requestAppPushAccess(capabilities, scope, abortSignal),
+            revoke: (abortSignal) =>
+              revokeAppPushAccess(capabilities, scope, abortSignal),
             sign: signWithSidecarKey,
           });
         }
@@ -261,9 +262,10 @@ export function createWorkspaceSession(
       if (design) {
         designSubmission = createDesignSubmission(
           workspace,
-          (s) => executor.command("check-app", [DESIGNS], s),
-          (submission, s) =>
-            fileDesignOption(capabilities, role, submission, s),
+          (abortSignal) =>
+            executor.command("check-app", [DESIGNS], abortSignal),
+          (submission, abortSignal) =>
+            fileDesignOption(capabilities, role, submission, abortSignal),
         );
       }
       return executor;
@@ -358,9 +360,11 @@ export function createWorkspaceSession(
         return { unrun: filingFailure(error) };
       }
     },
-    dispose: async () => {
+    closeResources: async () => {
       await opened?.close(AbortSignal.timeout(VERSION_CLOSE_MS));
       designSubmission?.dispose();
+    },
+    disposeSandbox: async () => {
       await sandbox?.then(
         (executor) => executor.dispose(),
         () => undefined,

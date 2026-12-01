@@ -3,13 +3,12 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { getLogger } from "@intx/log";
 import type { ToolCall, ToolResult } from "@intx/types/runtime";
 import { WorkflowHttpError } from "@corbits-builder/plugin/http-json";
-import { isNonAppPath } from "@corbits-builder/schemas/app-files";
 import { INPUTS_DIRECTORY } from "../config/inputs.ts";
 import { requestErrorMetadata } from "../request-error.ts";
 import type { AppRepository } from "./app-repository.ts";
 import type { CheckDetail } from "@corbits-builder/schemas/check-detail";
 
-const log = getLogger(["corbits-builder", "hub", "workspace-paths"]);
+const log = getLogger(["corbits-builder", "hub", "sidecar-coding-tools"]);
 
 const WORKSPACE_ROOT = "/workspace";
 const OUTSIDE_APP = /(^|\/)\.scratch\/|\.(test|spec)\.[cm]?[jt]sx?$/;
@@ -136,5 +135,3 @@ export async function appReadOnly(
   }
   return paths;
 }
-
-export { isNonAppPath };
