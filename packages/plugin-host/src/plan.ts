@@ -8,7 +8,7 @@ import {
   isWorkflowAction,
   type Catalog,
 } from "./catalog.ts";
-import { gateOf, makersIn, readiness, type Run } from "./coordinator.ts";
+import { ended, gateOf, makersIn, readiness, type Run } from "./coordinator.ts";
 import {
   awaitsGoAhead,
   groupEndState,
@@ -75,7 +75,7 @@ export type PlanRecords = {
     createdAt: string;
   }[];
   // The runs the coordinator started, newest first, each with the plan step it was started for
-  // when the host could tell.
+  // when the host could tell: a step's newest, its live ones and those completed after that began.
   runs: readonly {
     runId: string;
     plugin: string;
@@ -97,12 +97,22 @@ export type PlanRecords = {
 
 const DECLINED_SUMMARY = "declined by the person";
 
+// Runs of one start overlap, so a run that ended by the time the newest began is an earlier try.
+export const completedAfterStart = (
+  run: { status: string; endedAt?: string | undefined },
+  newest: { startedAt: string },
+) =>
+  run.status === "completed" &&
+  run.endedAt !== undefined &&
+  run.endedAt > newest.startedAt;
+
 /**
  * Where each step of a plan stands, worked out from the project's records each time, so the plan
  * never says a step is done when the records say otherwise. A step's run is the one started for it
  * since the person's latest go-ahead to it; a step is done once that run finished with what the step
  * returns true, so a step added, or given the go-ahead again, while an older result exists waits for
- * its own run.
+ * its own run. One start may give a step several runs side by side: while any of them is at work so
+ * is the step, and once none is, one that completed stands for the step, however the others ended.
  */
 export function planState(
   catalog: Catalog,
@@ -135,11 +145,19 @@ export function planState(
     if (step.requires) view.requires = step.requires;
     if (step.declined) view.declined = step.declined;
     if (step.answered) view.answered = step.answered;
-    const run = records.runs.find(
+    const started = records.runs.filter(
       (each) =>
         each.step === step.id &&
         (step.goAhead === undefined || each.startedAt >= step.goAhead.at),
     );
+    const live = started.filter((each) => !ended(each));
+    const [newest] = started;
+    const completed = started.find(
+      (each) =>
+        (each === newest && each.status === "completed") ||
+        (newest !== undefined && completedAfterStart(each, newest)),
+    );
+    const run = live[0] ?? completed ?? newest;
     if (run) {
       view.runId = run.runId;
       view.startedAt = run.startedAt;
@@ -195,8 +213,8 @@ export function planState(
       if (record?.result === "skipped" && record.current) return "skipped";
       if (record?.result === "fail") return "failed";
       if (record?.result === "pass" && record.current) return "done";
-      if (run?.status === "deployed" || run?.status === "running")
-        return run.state === "approval" ? "needs_you" : "running";
+      if (live.some((each) => each.state !== "approval")) return "running";
+      if (live.length > 0) return "needs_you";
       // A blocked run did not fail at the work: the step waits for its cause to be dealt with.
       if (run?.blocked && !done) return "waiting";
       if (run && !done) return "failed";

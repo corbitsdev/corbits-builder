@@ -77,6 +77,11 @@
   font-weight: 500;
 }
 
+/* Stopped is where the plan stands, not an error: it reads as clearly as a step done, no louder. */
+.step[data-state="failed"] {
+  color: var(--wb-foreground);
+}
+
 /* Over the line, on the row's own ground, so the line runs between circles, not through them. */
 .circle {
   position: relative;

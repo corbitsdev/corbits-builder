@@ -46,6 +46,7 @@ import {
   workflowRun,
   workflowRunLaunchSpec,
 } from "@intx/db/schema";
+import { completedAfterStart } from "@corbits-builder/plugin-host/plan";
 import {
   ArtifactApprovalRecord,
   AppBundle,
@@ -1587,8 +1588,7 @@ export function createArtifactService(
       return listed;
     },
 
-    // The newest run of each of these plan steps, however long ago it ended: the plan reads where
-    // a step stands from it.
+    // One start may give a step several runs, so the plan reads more than each step's newest.
     async stepRuns(
       actor: Actor,
       projectId: string,
@@ -1603,8 +1603,16 @@ export function createArtifactService(
       const held = await runsHeldOnApproval(actor.tenantId);
       const listed: ProjectRun[] = [];
       for (const row of rows) {
-        if (listed.some((run) => run.step === row.step)) continue;
-        listed.push(await listedRun(row, held));
+        const newest = listed.find((run) => run.step === row.step);
+        if (
+          newest === undefined ||
+          isLiveWorkflowRunStatus(row.status) ||
+          completedAfterStart(
+            { status: row.status, endedAt: row.endedAt?.toISOString() },
+            newest,
+          )
+        )
+          listed.push(await listedRun(row, held));
       }
       return listed;
     },
