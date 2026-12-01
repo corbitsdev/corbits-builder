@@ -271,7 +271,7 @@ function taskCalls(turns: readonly ConversationTurn[]) {
   const calls: {
     name: string;
     command: unknown;
-    path: unknown;
+    path: string | undefined;
     check: CheckDetail | undefined;
     detail: unknown;
     isError: boolean;
@@ -287,11 +287,11 @@ function taskCalls(turns: readonly ConversationTurn[]) {
         });
       if (block.type === "tool_call") {
         const result = results.get(block.id);
-        const args = block.arguments as Record<string, unknown>;
+        const path = block.arguments["path"];
         calls.push({
           name: block.name,
-          command: args["command"],
-          path: args["path"],
+          command: block.arguments["command"],
+          path: typeof path === "string" ? path : undefined,
           check: readCheckDetail(result?.detail),
           detail: result?.detail,
           isError: result?.isError ?? true,
@@ -327,17 +327,20 @@ const ranShell = (call: TaskCall, pattern: RegExp) =>
   pattern.test(call.command);
 
 // Docs and scratch files whose edits do not alter the built app or invalidate check-stack.
-const NON_APP_WRITE = /(^|\/)(ACCEPTANCE\.md|README\.md)$|(^|\/)\.scratch\//;
+const NON_APP_FILES = new Set(["ACCEPTANCE.md", "README.md"]);
 
 const isNonAppWrite = (rawPath: string) => {
-  const normalized = posix.normalize(rawPath.replaceAll("\\", "/"));
-  if (normalized === ".." || normalized.startsWith("../")) return false;
-  return NON_APP_WRITE.test(normalized);
+  const parts = posix.normalize(rawPath.replaceAll("\\", "/")).split("/");
+  if (parts[0] === "..") return false;
+  return (
+    parts.slice(0, -1).includes(".scratch") ||
+    NON_APP_FILES.has(parts.at(-1) ?? "")
+  );
 };
 
 const changesFiles = (call: TaskCall) => {
   if (WRITE_TOOLS.has(call.name)) {
-    if (typeof call.path === "string" && isNonAppWrite(call.path)) return false;
+    if (call.path !== undefined && isNonAppWrite(call.path)) return false;
     return true;
   }
   return ranShell(call, SHELL_WRITE);
