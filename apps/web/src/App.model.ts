@@ -489,6 +489,8 @@ export function useApp(): AppScreen {
             providersRead.data !== undefined && needsModelSetup(providers),
           projects,
           onOpenLibrary: () => navigate("library"),
+          onError: reportProjectError,
+          onNotice: notify,
         },
       };
     if (view === "library")

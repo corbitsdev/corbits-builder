@@ -2,7 +2,7 @@
  * The New project page as it looks: one prompt to start something, the two
  * ways to import a project, and the notices an import waits on.
  */
-import { useRef } from "react";
+import { useRef, type ReactElement, type ReactNode } from "react";
 import {
   Checkbox,
   PromptInput,
@@ -74,6 +74,8 @@ export type ProjectsViewProps = {
   /** Opens the Projects page; absent when the recent cards already show every project. */
   onOpenLibrary: (() => void) | undefined;
   onOpenProject: (projectId: string) => void;
+  /** A recent card's options menu, opened by the trigger given. */
+  menu: (projectId: string, trigger: ReactElement) => ReactNode;
   onConnectProvider: () => void;
   onImportFile: (file: File) => void;
   /** Opens the browser's own folder picker; null where it has none, and the page lists a folder's files instead. */
@@ -111,6 +113,7 @@ export function ProjectsView({
   onCoverNear,
   onOpenLibrary,
   onOpenProject,
+  menu,
   onConnectProvider,
   onImportFile,
   onPickFolder,
@@ -289,6 +292,7 @@ export function ProjectsView({
               stages={false}
               onOpen={onOpenProject}
               onCoverNear={onCoverNear}
+              menu={menu}
             />
           </section>
         )}

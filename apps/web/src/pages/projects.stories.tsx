@@ -3,6 +3,7 @@ import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { wording } from "../config.ts";
 import { ProjectsView, type ProjectsViewProps } from "./projects.view.tsx";
+import library from "./project-library.stories.tsx";
 
 // Holds what the page asks its host to keep: the idea being typed, what is typed while it starts
 // and the profile picked.
@@ -89,6 +90,7 @@ const meta = {
     onCoverNear: fn(),
     onOpenLibrary: fn(),
     onOpenProject: fn(),
+    menu: library.args.menu,
     onConnectProvider: fn(),
     onImportFile: fn(),
     onPickFolder: fn(),
@@ -112,10 +114,26 @@ export const OpensRecentProject: Story = {
   play: async ({ args, canvasElement }) => {
     await userEvent.click(
       within(canvasElement).getByRole("button", {
-        name: /Create a calorie tracking app/,
+        name: /^Create a calorie tracking app/,
       }),
     );
     await expect(args.onOpenProject).toHaveBeenCalledWith("calories");
+  },
+};
+
+/** Each recent card offers the project's options menu, as on the Projects page. */
+export const RecentCardMenu: Story = {
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: wording.shell.projectOptions("Create a calorie tracking app"),
+      }),
+    );
+    await expect(
+      within(document.body).getByRole("menuitem", {
+        name: "Rename",
+      }),
+    ).toBeVisible();
   },
 };
 

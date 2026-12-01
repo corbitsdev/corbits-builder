@@ -36,6 +36,8 @@ import type { AddProviderDialogProps } from "./settings/add-provider-dialog.mode
 import type { FolderReading, ProjectsViewProps } from "./projects.view.tsx";
 import { useCoverPages } from "./project-cover.model.ts";
 import { libraryProject } from "./project-library.model.ts";
+import type { ProjectMenuHost } from "./project-menu.model.ts";
+import type { NoticeAction } from "../notice.ts";
 
 export type ProjectsProps = {
   onOpen: (projectId: string, openingMessage?: string) => void;
@@ -47,6 +49,13 @@ export type ProjectsProps = {
   projects: readonly ProjectSummary[];
   /** Opens the Projects page, where every project is. */
   onOpenLibrary: () => void;
+  /** A recent card's menu failed to change its project. */
+  onError: (cause: unknown) => void;
+  onNotice: (
+    message: string,
+    complete?: boolean,
+    action?: NoticeAction,
+  ) => void;
 };
 
 /** How many of the projects last worked on show as cards under the prompt. */
@@ -114,8 +123,12 @@ export function useProjects({
   needsProvider,
   projects,
   onOpenLibrary,
+  onError,
+  onNotice,
 }: ProjectsProps): {
-  view: ProjectsViewProps;
+  view: Omit<ProjectsViewProps, "menu">;
+  /** What the options menu of a recent card needs. */
+  menuOf: (projectId: string) => ProjectMenuHost;
   /** The dialog the page's offer to connect a provider opens. */
   providerDialog: AddProviderDialogProps;
 } {
@@ -365,6 +378,12 @@ export function useProjects({
               onCancel: () => setPendingRepository(null),
             },
     },
+    menuOf: (projectId) => ({
+      project: recent.find((project) => project.id === projectId)!,
+      onChanged,
+      onError,
+      onNotice,
+    }),
     providerDialog: {
       open: connecting,
       onOpenChange: setConnecting,
