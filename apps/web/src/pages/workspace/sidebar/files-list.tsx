@@ -16,6 +16,7 @@ import {
 } from "react";
 import { ChevronRight, File, Folder } from "lucide-react";
 import { wording } from "../../../config.ts";
+import { SidebarScroll } from "../../../sidebar-shell.tsx";
 import { SidebarHeading } from "./sidebar-heading.tsx";
 import rowStyles from "./sidebar-row.module.css";
 import styles from "./files-list.module.css";
@@ -178,27 +179,29 @@ export function FilesList({
   return (
     <section className={styles.files}>
       <SidebarHeading>{words.files}</SidebarHeading>
-      <ul
-        role="tree"
-        aria-label={words.files}
-        className={styles.tree}
-        onKeyDown={onKeyDown}
-      >
-        {files.map((file) => (
-          <FileItem
-            key={file.id}
-            file={file}
-            level={1}
-            chevrons={chevrons}
-            folded={folded}
-            shown={shown}
-            icons={icons}
-            activate={activate}
-            onFold={fold}
-            itemProps={itemProps}
-          />
-        ))}
-      </ul>
+      <SidebarScroll>
+        <ul
+          role="tree"
+          aria-label={words.files}
+          className={styles.tree}
+          onKeyDown={onKeyDown}
+        >
+          {files.map((file) => (
+            <FileItem
+              key={file.id}
+              file={file}
+              level={1}
+              chevrons={chevrons}
+              folded={folded}
+              shown={shown}
+              icons={icons}
+              activate={activate}
+              onFold={fold}
+              itemProps={itemProps}
+            />
+          ))}
+        </ul>
+      </SidebarScroll>
     </section>
   );
 }

@@ -1,6 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
-import { SidebarShell, SidebarSurface } from "./sidebar-shell.tsx";
+import {
+  SidebarScroll,
+  SidebarShell,
+  SidebarSurface,
+} from "./sidebar-shell.tsx";
 
 /** A stand-in for what a slot holds: the given number of rows, named for the slot. */
 function Rows({ name, count }: { name: string; count: number }) {
@@ -26,8 +30,14 @@ function Rows({ name, count }: { name: string; count: number }) {
 
 /** Rows in a card of their own, as a page passes them. */
 const card = (name: string, count: number, scrolls = true) => (
-  <SidebarSurface scrolls={scrolls}>
-    <Rows name={name} count={count} />
+  <SidebarSurface>
+    {scrolls ? (
+      <SidebarScroll>
+        <Rows name={name} count={count} />
+      </SidebarScroll>
+    ) : (
+      <Rows name={name} count={count} />
+    )}
   </SidebarSurface>
 );
 

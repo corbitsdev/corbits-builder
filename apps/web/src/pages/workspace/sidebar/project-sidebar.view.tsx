@@ -60,7 +60,7 @@ export function ProjectSidebarView({
       }
       surfaces={
         plan.plan.length === 0 ? null : (
-          <SidebarSurface scrolls>
+          <SidebarSurface>
             <PlanTimeline {...plan} />
           </SidebarSurface>
         )
@@ -68,7 +68,7 @@ export function ProjectSidebarView({
       more={
         <>
           {files === undefined || files.files.length === 0 ? null : (
-            <SidebarSurface scrolls>
+            <SidebarSurface>
               <FilesList {...files} />
             </SidebarSurface>
           )}

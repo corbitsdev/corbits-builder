@@ -27,22 +27,21 @@ const shortcut = mac
   : { key: "Control+Backslash", words: words.shortcut.other };
 
 /**
- * One card of the sidebar's stack, sized to what it holds. One that scrolls gives way when the
- * stack is taller than the window and scrolls inside itself; the rest keep their size.
+ * One card of the sidebar's stack, sized to what it holds. One that holds a `SidebarScroll` gives
+ * way when the stack is taller than the window, and that list scrolls; the rest keep their size.
  */
-export function SidebarSurface({
-  scrolls = false,
-  children,
-}: {
-  scrolls?: boolean;
-  children: ReactNode;
-}) {
+export function SidebarSurface({ children }: { children: ReactNode }) {
   return (
-    <div
-      className={styles.surface}
-      data-slot="sidebar-surface"
-      data-scrolls={scrolls ? "" : undefined}
-    >
+    <div className={styles.surface} data-slot="sidebar-surface">
+      {children}
+    </div>
+  );
+}
+
+/** What scrolls in a card that gives way; anything above it in the card stays put. */
+export function SidebarScroll({ children }: { children: ReactNode }) {
+  return (
+    <div className={styles.scroll} data-slot="sidebar-scroll">
       {children}
     </div>
   );

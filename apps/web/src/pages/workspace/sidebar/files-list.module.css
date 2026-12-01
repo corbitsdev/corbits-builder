@@ -8,16 +8,6 @@
   min-height: 0;
 }
 
-.files > .tree {
-  min-height: 0;
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-
-.files > .tree::-webkit-scrollbar {
-  display: none;
-}
-
 .tree {
   margin: 0;
   padding: 0;
