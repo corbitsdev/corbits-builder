@@ -78,6 +78,28 @@ test("a document revised after the person approved it is shown at its newest ver
   expect(revised.unread).toBe(true);
 });
 
+test("a document revised by a plan step after approval shows as drafted until that version is approved", () => {
+  const base = {
+    artifactId: "44444444-4444-4444-8444-444444444444",
+    kind: "product_requirements",
+    title: "Product requirements",
+    version: 2,
+    sha256: "0".repeat(64),
+    filedAt: new Date(20).toISOString(),
+    writtenFor: {
+      step: "requirements",
+      version: 2,
+      at: new Date(20).toISOString(),
+    },
+  };
+  expect(paneDocument({ ...base, approvedVersion: 1 }, {}).status).toBe(
+    wording.documentStatus.drafted(2),
+  );
+  expect(paneDocument({ ...base, approvedVersion: 2 }, {}).status).toBe(
+    wording.documentStatus.approved(2),
+  );
+});
+
 describe("a document as an approval lists it", () => {
   const brief = filed("problem_brief");
   const loaded = (mediaType: string, content: string) =>

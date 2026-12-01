@@ -1,5 +1,5 @@
 import type { ProjectArtifact } from "@corbits-builder/client";
-import { isDocumentKind } from "@corbits-builder/schemas/artifact";
+import { isApproved, isDocumentKind } from "@corbits-builder/schemas/artifact";
 import { inShort } from "@corbits-builder/schemas/in-short";
 import { wording } from "../../../config.ts";
 import type { DeliverableState } from "./deliverable-block.tsx";
@@ -90,10 +90,9 @@ export function paneDocument(
   return {
     id: item.kind,
     title: item.title,
-    status:
-      item.approvedVersion === undefined
-        ? wording.documentStatus.drafted(item.version)
-        : wording.documentStatus.approved(item.version),
+    status: isApproved(item)
+      ? wording.documentStatus.approved(item.version)
+      : wording.documentStatus.drafted(item.version),
     unread: seen[item.artifactId] !== item.version,
     ...(isDocumentKind(item.kind)
       ? {

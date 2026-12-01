@@ -83,6 +83,20 @@ test("an option a plan step's run wrote after the design was chosen puts the cho
   expect(stepApprovals([option("first", "2026-01-01T00:00:00Z")])).toEqual([
     { step: "first", fact: "design_chosen" },
   ]);
+  // An outside-plan design tweak (v2 while v1 was approved) keeps earlier options settled, while an
+  // option written after that approval still waits on the person.
+  const tweaked = {
+    ...filed("design", 2, 1),
+    filedAt: "2026-01-03T10:00:00.000Z",
+    approvedAt: "2026-01-02T10:00:00.000Z",
+  };
+  expect(
+    stepApprovals([
+      tweaked,
+      option("earlier", "2026-01-01T00:00:00Z"),
+      option("after-approval", "2026-01-02T12:00:00Z"),
+    ]),
+  ).toEqual([{ step: "after-approval", fact: "design_chosen" }]);
 });
 
 test("a design is chosen only at its current version, so a newer design is not chosen by the person", () => {

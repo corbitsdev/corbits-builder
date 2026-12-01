@@ -32,13 +32,18 @@ export const FACTS: ReadonlySet<Fact> = new Set([
 
 type Filed = Pick<
   ArtifactListItem,
-  "kind" | "version" | "filedAt" | "approvedVersion" | "writtenFor"
+  | "kind"
+  | "version"
+  | "filedAt"
+  | "approvedVersion"
+  | "approvedAt"
+  | "writtenFor"
 >;
 
-const chosenDesign = (artifacts: readonly Filed[]) =>
+const approvedDesign = (artifacts: readonly Filed[]) =>
   artifacts.find(
-    ({ kind, version, approvedVersion }) =>
-      kind === "design" && approvedVersion === version,
+    ({ kind, approvedVersion }) =>
+      kind === "design" && approvedVersion !== undefined,
   );
 
 const optionAfterDesign = (
@@ -46,14 +51,15 @@ const optionAfterDesign = (
   design: Filed | undefined,
 ) =>
   design === undefined ||
-  Date.parse(writtenFor.at) > Date.parse(design.filedAt);
+  Date.parse(writtenFor.at) > Date.parse(design.approvedAt ?? design.filedAt);
 
 // The person approves a design by choosing among the options, so an option a plan step's run wrote
 // after the choice puts the choice to them again, as a later version of a document does.
 const designChosen = (artifacts: readonly Filed[]) => {
-  const design = chosenDesign(artifacts);
+  const design = approvedDesign(artifacts);
   return (
     design !== undefined &&
+    design.approvedVersion === design.version &&
     !artifacts.some(
       ({ kind, writtenFor }) =>
         kind === "design_option" &&
@@ -65,7 +71,7 @@ const designChosen = (artifacts: readonly Filed[]) => {
 
 /** The approval each unapproved document or design option waits on, with the plan step whose run last wrote it. */
 export const stepApprovals = (artifacts: readonly Filed[]) => {
-  const design = chosenDesign(artifacts);
+  const design = approvedDesign(artifacts);
   return artifacts.flatMap((filed) => {
     const { kind, writtenFor } = filed;
     if (writtenFor === undefined) return [];

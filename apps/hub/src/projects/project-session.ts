@@ -51,6 +51,7 @@ const ArtifactList = type({
     sha256: /^[a-f0-9]{64}$/,
     filedAt: "string > 0",
     "approvedVersion?": "number.integer > 0",
+    "approvedAt?": "string > 0",
     "writtenFor?": {
       step: "string > 0",
       version: "number.integer > 0",
