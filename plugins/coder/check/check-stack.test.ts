@@ -34,11 +34,16 @@ test("check-stack passes only when every command in CHECKS.txt and BUILDER-CHECK
       code: 1,
       content: expect.stringContaining("check failed:"),
     });
-    // When CHECKS.txt already runs a build command, BUILDER-CHECKS.txt receives CHECK_APP_SKIP_BUILD=1
-    // so check-app does not rebuild a second time; CHECKS.txt itself never gets it.
+    // When CHECKS.txt actually runs a build command (directly or in an && chain), BUILDER-CHECKS.txt
+    // receives CHECK_APP_SKIP_BUILD=1; CHECKS.txt itself never gets it, and lines that merely echo
+    // a build or mask exit status (||, ;, |) must not set it.
+    await writeFile(
+      join(workspace, "package.json"),
+      JSON.stringify({ name: "fixture", scripts: { build: "true" } }),
+    );
     expect(
       await run(
-        'test -z "$CHECK_APP_SKIP_BUILD"\necho bun run build\n',
+        'test -z "$CHECK_APP_SKIP_BUILD"\nbun run build\n',
         'test "$CHECK_APP_SKIP_BUILD" = "1"\n',
       ),
     ).toEqual({
@@ -46,11 +51,27 @@ test("check-stack passes only when every command in CHECKS.txt and BUILDER-CHECK
       content: expect.stringContaining("check passed:"),
     });
     expect(
-      await run("echo test\n", 'test -z "$CHECK_APP_SKIP_BUILD"\n'),
+      await run(
+        "echo ok && bun run build\n",
+        'test "$CHECK_APP_SKIP_BUILD" = "1"\n',
+      ),
     ).toEqual({
       code: 0,
       content: expect.stringContaining("check passed:"),
     });
+    for (const nonBuild of [
+      "echo test\n",
+      "echo bun run build\n",
+      "bun run build || true\n",
+      "bun run build; true\n",
+      "bun run build | cat\n",
+      "# bun run build\necho ok\n",
+    ]) {
+      expect(await run(nonBuild, 'test -z "$CHECK_APP_SKIP_BUILD"\n')).toEqual({
+        code: 0,
+        content: expect.stringContaining("check passed:"),
+      });
+    }
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }

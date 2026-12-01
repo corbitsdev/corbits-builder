@@ -1,4 +1,5 @@
 import { FINISH_CHECK_HOLDS } from "../config/checks.ts";
+import { posix } from "node:path";
 import { deflateSync } from "node:zlib";
 import { type } from "arktype";
 import { defaultDirectorFactory, defineDirector } from "@intx/agent/authoring";
@@ -328,10 +329,15 @@ const ranShell = (call: TaskCall, pattern: RegExp) =>
 // Docs and scratch files whose edits do not alter the built app or invalidate check-stack.
 const NON_APP_WRITE = /(^|\/)(ACCEPTANCE\.md|README\.md)$|(^|\/)\.scratch\//;
 
+const isNonAppWrite = (rawPath: string) => {
+  const normalized = posix.normalize(rawPath.replaceAll("\\", "/"));
+  if (normalized === ".." || normalized.startsWith("../")) return false;
+  return NON_APP_WRITE.test(normalized);
+};
+
 const changesFiles = (call: TaskCall) => {
   if (WRITE_TOOLS.has(call.name)) {
-    if (typeof call.path === "string" && NON_APP_WRITE.test(call.path))
-      return false;
+    if (typeof call.path === "string" && isNonAppWrite(call.path)) return false;
     return true;
   }
   return ranShell(call, SHELL_WRITE);

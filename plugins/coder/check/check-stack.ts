@@ -37,12 +37,16 @@ if (own.length === 0) {
 }
 const commands = [...own, ...(await lines(BUILDER_FILE))];
 
+// Match only lines where a build command runs directly (or in an && chain) so shell fallbacks
+// (||, ;, |) or echoed text cannot skip check-app's build when no real build succeeded.
+const BUILD_COMMAND =
+  /^(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*(?:bun|npm|pnpm|yarn)\s+(?:run\s+)?build(?:\s|$)/;
+const MASKED_EXIT = /\|\||[;|]|(?<!&)&(?!&)/;
 const ranBuild = own.some(
   (line) =>
     !line.startsWith("#") &&
-    /(?:^|\s|&&|\|\||;)(?:bun|npm|pnpm|yarn)\s+(?:run\s+)?build(?:\s|$|&&|\|\||;)/.test(
-      line,
-    ),
+    !MASKED_EXIT.test(line) &&
+    line.split("&&").some((segment) => BUILD_COMMAND.test(segment.trim())),
 );
 for (const [step, command] of commands.entries()) {
   const failed = await failedCommand(["/bin/sh", "-c", command], {

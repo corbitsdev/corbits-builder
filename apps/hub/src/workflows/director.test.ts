@@ -854,6 +854,22 @@ test("a coder's held reply says whether its finish check never ran, failed, or p
       ]),
     ).toBeUndefined();
   }
+
+  // Traversal paths that resolve outside .scratch or docs still invalidate the finish check.
+  for (const path of [
+    ".scratch/../src/app.ts",
+    "sub/.scratch/../../src/app.ts",
+    ".scratch\\..\\src\\app.ts",
+    "../README.md",
+  ]) {
+    expect(
+      await heldFor([
+        ...check(true),
+        call("escape", "write_file", { path, content: "" }),
+        result("escape"),
+      ]),
+    ).toContain("Files changed after check-stack last passed");
+  }
 });
 
 test("check_design validates DESIGN.md and .dark in styles.css and auto-files the design option on pass", async () => {
