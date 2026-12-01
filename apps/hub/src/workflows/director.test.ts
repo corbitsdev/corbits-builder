@@ -855,12 +855,14 @@ test("a coder's held reply says whether its finish check never ran, failed, or p
     ).toBeUndefined();
   }
 
-  // Traversal paths that resolve outside .scratch or docs still invalidate the finish check.
+  // Traversal paths, designer files under .builder/, and dist/ edits still invalidate the check.
   for (const path of [
     ".scratch/../src/app.ts",
     "sub/.scratch/../../src/app.ts",
     ".scratch\\..\\src\\app.ts",
     "../README.md",
+    ".builder/designs/index.html",
+    "dist/index.html",
   ]) {
     expect(
       await heldFor([

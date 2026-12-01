@@ -65,6 +65,7 @@ test("check-stack passes only when every command in CHECKS.txt and BUILDER-CHECK
       "bun run build || true\n",
       "bun run build; true\n",
       "bun run build | cat\n",
+      "cd . && bun run build\n",
       "# bun run build\necho ok\n",
     ]) {
       expect(await run(nonBuild, 'test -z "$CHECK_APP_SKIP_BUILD"\n')).toEqual({

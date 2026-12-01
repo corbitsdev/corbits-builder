@@ -51,6 +51,7 @@ const isBuildCommand = (segment: string) => {
     (first === "build" || (first === "run" && second === "build"))
   );
 };
+const DIR_CHANGE = new Set(["cd", "pushd"]);
 const runsBuild = (line: string) => {
   if (
     line.startsWith("#") ||
@@ -61,8 +62,10 @@ const runsBuild = (line: string) => {
     return false;
   const segments = line.split("&&");
   return (
-    segments.every((segment) => !segment.includes("&")) &&
-    segments.some(isBuildCommand)
+    segments.every((segment) => {
+      const first = segment.trim().split(/\s+/)[0] ?? "";
+      return !segment.includes("&") && !DIR_CHANGE.has(first);
+    }) && segments.some(isBuildCommand)
   );
 };
 const ranBuild = own.some(runsBuild);
