@@ -7,6 +7,7 @@
 import { type } from "arktype";
 import {
   isScreen,
+  screenPlacement,
   isWorkflow,
   SpecialistBuilder,
   WorkflowActionBuilder,
@@ -115,7 +116,8 @@ export function installRoles({
       Object.keys(builder.actions).flatMap((action) => {
         const screen = definitionOf.get(`${folder} ${action}`);
         if (!isScreen(screen) || screen.describe.says === undefined) return [];
-        const { label, chose, reply } = screen.describe.says;
+        const { label, chose } = screen.describe.says;
+        const box = screenPlacement(screen).promptBox;
         const words: ScreenWords = {
           label: (raw) => {
             const input = screen.input(raw);
@@ -127,8 +129,8 @@ export function installRoles({
               ? undefined
               : chose(output);
           },
-          reply,
-          decides: screen.decision !== undefined,
+          reply: box?.reply,
+          decides: box?.decision !== undefined,
           shows: screen.shows,
         };
         return [[`${builder.handle} ${action}`, words] as const];

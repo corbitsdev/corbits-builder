@@ -61,7 +61,6 @@ import type { ProjectMenuHost } from "../../project-menu.model.ts";
 import type { RoomSession } from "../room-session.ts";
 import { useLiveTurn } from "../chat/live-turn.model.ts";
 import { screenWords } from "../roles.ts";
-import { inTab } from "../screens/screens.ts";
 
 /** The room with its first read in hand: everything here works on a loaded snapshot. */
 export function useRoom({
@@ -341,8 +340,10 @@ export function useRoom({
         : { held: typedYes.held, onUndo: typedYes.undo },
     onRequestChanges: requestChanges,
     plan: snapshot.plan.steps,
-    // A screen with a tab of its own waits there, not in the space.
-    screens: snapshot.plan.screens.filter((screen) => !inTab(screen)),
+    // Only a screen with a place in the prompt box waits there.
+    screens: snapshot.plan.screens.filter((screen) =>
+      Boolean(screenOf(screen)?.placement.promptBox),
+    ),
     screenOf,
     supplies,
     projectValues,
@@ -496,10 +497,14 @@ export function useRoom({
             }),
         plugins: pluginScreens.tabs,
       },
-      tabStatus: pluginScreens.tabs.flatMap(({ value, label, status }) =>
-        status === undefined
-          ? []
-          : [{ ...status, tab: label, onOpen: () => openProject(value) }],
+      topRight: pluginScreens.tabs.flatMap(({ value, label, entries }) =>
+        entries
+          .filter(({ place }) => place === "top-right")
+          .map(({ status }) => ({
+            ...status,
+            tab: label,
+            onOpen: () => openProject(value),
+          })),
       ),
       paneRef: documentPaneRef,
     },

@@ -34,6 +34,7 @@ import {
 } from "../pane/artifact-pane.tsx";
 import { InBox, useBoxPorts } from "../prompt/box-ports.tsx";
 import { PluginSpace } from "../screens/plugin-space.tsx";
+import { ActionOnly } from "../screens/screen-question.tsx";
 import {
   choiceOnGone,
   choiceOnTab,
@@ -115,8 +116,8 @@ export type RoomContent = {
     shows: string | null;
   } | null;
   documentPane: ArtifactPaneContent;
-  /** Where each plugin tab that says so stands, beside the plan, each opening its tab. */
-  tabStatus: readonly TabStatus[];
+  /** Where each plugin tab that says so stands, at the top right of the room, each opening its tab. */
+  topRight: readonly TabStatus[];
   /** The project view's pane, which takes focus as it opens. */
   paneRef: RefObject<HTMLElement | null>;
 };
@@ -134,7 +135,7 @@ export function RoomView({
   waiting,
   space,
   documentPane,
-  tabStatus,
+  topRight,
   paneRef,
   paneParts,
   pluginSpace,
@@ -298,19 +299,23 @@ export function RoomView({
   const sheetShown = cover.kind === "space";
   // A screen in the plugin space reaches the box: its forward action, placeholder and Send.
   const ports = useBoxPorts();
-  const card = waitingCard(
-    waiting,
-    sheetShown ? undefined : openSpace,
-    space?.place === "box" ? pluginSpace : null,
-  );
   // Over the document it asks the person to accept, the card folds to its title above the typing
   // row and action, since the rest would repeat the page. Over a mockup or another document the
-  // person would see Approve without knowing what it approves, so the card shows. A screen open over
-  // the page already shows the question, so the card folds to the typing row alone then.
+  // person would see Approve without knowing what it approves, so the card shows.
   const askOverPage =
     projectShown && waitedOnShown && decides(waiting) ? waiting.title : null;
-  const decidesPage =
-    askOverPage !== null || (sheetShown && waiting?.kind === "screen");
+  const actionOnly = askOverPage !== null;
+  // A screen open in the main pane is itself what waits, so the box holds no card for it.
+  const card =
+    sheetShown && waiting?.kind === "screen"
+      ? undefined
+      : waitingCard(
+          waiting,
+          openSpace,
+          space?.place === "box" ? (
+            <ActionOnly value={actionOnly}>{pluginSpace}</ActionOnly>
+          ) : null,
+        );
   // Covered, the conversation is out of sight, so the box has the chat to pull up and its pill says
   // what is running. Full screen is the room's own conversation: what the chat was pulled up over
   // is put away.
@@ -325,6 +330,9 @@ export function RoomView({
         {pluginSpace}
       </InBox>
     );
+  // An entry opens the project view, so it waits until there is one; a view over the conversation
+  // puts its way back in that corner, so the entries give way.
+  const entriesShown = projectReady && !covered && topRight.length > 0;
   return (
     <StageView aria-label={`Conversation for ${title}`}>
       <RoomFrame
@@ -334,6 +342,14 @@ export function RoomView({
             menu={projectMenu}
           />
         }
+        actions={
+          entriesShown ? (
+            <TabStatusControls
+              tabStatus={topRight}
+              className={styles.controls}
+            />
+          ) : undefined
+        }
       >
         <div ref={mainRef} className={styles.main} data-slot="room-main">
           <section
@@ -341,15 +357,10 @@ export function RoomView({
             className={styles.conversationPane}
             aria-label="Project conversation"
           >
-            <div className={styles.conversation}>
-              <div className={styles.top}>
-                {projectReady && !projectOpen ? (
-                  <TabStatusControls
-                    tabStatus={tabStatus}
-                    className={styles.controls}
-                  />
-                ) : null}
-              </div>
+            <div
+              className={styles.conversation}
+              data-entries={entriesShown ? "" : undefined}
+            >
               <RoomThread {...conversation.thread}>
                 <EmptyConversation empty={conversation.empty} />
               </RoomThread>
@@ -367,7 +378,7 @@ export function RoomView({
               {/* Open, the view covers the chat's corner, so the tabs' status moves next to its close button. */}
               {projectOpen ? (
                 <TabStatusControls
-                  tabStatus={tabStatus}
+                  tabStatus={topRight}
                   className={styles.pageControls}
                 />
               ) : null}
@@ -400,7 +411,7 @@ export function RoomView({
               dock={projectShown && sketches > 0 ? sketchingDock(dock) : dock}
               ports={ports}
               waiting={card}
-              cardHidden={decidesPage}
+              actionOnly={actionOnly}
               cardAsk={askOverPage}
               chat={covered ? chat : undefined}
               chatStart={

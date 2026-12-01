@@ -5,7 +5,7 @@ import { wording } from "../../../config.ts";
 import type { DeliverableState } from "./deliverable-block.tsx";
 import { DESIGN_OPTION } from "../design/design-concept.ts";
 import type { DesignPart } from "../design/design-preview.view.tsx";
-import type { ShownDocument } from "../screens/screen-question.tsx";
+import type { ShownDocument } from "@corbits-builder/plugin-ui/screen";
 import type { SeenVersions } from "./seen-versions.ts";
 import { MOCKUP_TAB } from "../tab-follow.ts";
 

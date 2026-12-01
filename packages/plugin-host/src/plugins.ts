@@ -2,7 +2,7 @@
  * A plugin and its actions as the catalog holds them once read and checked: what the coordinator's
  * discover lists, what execute starts, opens or runs, and what the host's wording and checks take.
  */
-import type { ScreenRender } from "@corbits-builder/schemas/project";
+import type { EntryPlace } from "@corbits-builder/schemas/project";
 import type {
   CheckActionBuilder,
   CheckOutcome,
@@ -72,10 +72,13 @@ export type KeptCheck =
 export type ScreenAction = ActionBase & {
   kind: "screen";
   builder: ScreenActionBuilder;
-  render: ScreenRender;
   state?: (project: ProjectRead) => unknown;
   changesAt?: (project: ProjectRead) => number | undefined;
-  status?: (state: unknown) => ScreenStatus | undefined;
+  // Where it stands at each place that shows it as an entry, from its state.
+  entries: readonly {
+    place: EntryPlace;
+    status: (state: unknown) => ScreenStatus | undefined;
+  }[];
   // What the view of a question with this input draws, prepared in the hub.
   fromProject?: (input: unknown, project: ProjectRead) => unknown;
   // Why this input cannot be shown, or undefined when it can.

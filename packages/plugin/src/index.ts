@@ -12,9 +12,9 @@ import { Tier } from "@corbits-builder/schemas/models";
 import type {
   ReadyPlanOffer,
   Removes,
-  ScreenRender,
   ScreenStatus,
 } from "@corbits-builder/schemas/project";
+import type { ScreenPlaces } from "./places.ts";
 import {
   PlanStepApproval,
   type PlanStepStateName,
@@ -754,8 +754,6 @@ export type Says = { doing: string; done: string; removes?: Removes };
 export type ScreenSays<In, Out> = {
   label: (input: In) => string;
   chose?: (output: Out) => string | undefined;
-  // What the prompt box asks while the screen waits, where what the person types answers it in words.
-  reply?: string;
 };
 
 /** A phrase with the thing named, or without one, where it names none. */
@@ -767,34 +765,7 @@ export function saidOf(phrase: string, thing: string | undefined) {
 // A filed artifact at the version the person was shown, such as a document they approved.
 export type Shown = { artifactId: string; version: number };
 
-// The names of Out's fields that hold a Value, so a decision naming any other fails the type check.
-type FieldOf<Out, Value> = {
-  [Name in keyof Out]-?: NonNullable<Out[Name]> extends Value ? Name : never;
-}[keyof Out] &
-  string;
-
-// A screen whose answer accepts what it shows or sends it back with the person's feedback. The host
-// draws every control that answers it: accept while nothing is pending and nothing is typed, else the
-// prompt box's own Send, with accepting kept behind a confirmation. accept is what accepting is
-// called. sendBack, where feedback goes back as the screen's output, names the output's field the
-// typed note goes in, the field holding the pending items, and what one and several of them are
-// called; without it, what the person types answers in their own words.
-export type Decision<Out> = {
-  accept: string;
-  sendBack?: {
-    note: FieldOf<Out, string>;
-    items: FieldOf<Out, readonly unknown[]>;
-    one: string;
-    many: string;
-  };
-};
-
-// What a screen with a decision offers now: the answer accepting gives, or why it cannot be accepted
-// yet; and, where its decision sends back as output, that output with the pending items and no note.
-export type Offer<Output> = {
-  accept: { output: Output } | { unavailable: string };
-  sendBack?: Output;
-};
+export type { Decision, Offer, ScreenEntry, ScreenPlaces } from "./places.ts";
 
 // A plan step as a screen reads it: where it stands, without its input or the person's marks.
 export type PlanStepRead = Pick<
@@ -861,8 +832,13 @@ export type Task<In> = {
 
 export const defineTask = <In>(task: Task<In>) => task;
 
-export type Screen<In, Out, Data, Prepared> = {
-  render?: ScreenRender;
+export type Screen<In, Out, Data, Prepared, Resources = unknown> = {
+  places?: ScreenPlaces<
+    Type<In>["infer"],
+    Type<Out>["infer"],
+    Prepared,
+    Resources
+  >;
   // The kind of filed artifact the screen shows more of, such as the design a review opens. While
   // the screen waits, the room opens it in place of that artifact's own page.
   shows?: string;
@@ -871,9 +847,6 @@ export type Screen<In, Out, Data, Prepared> = {
   // When, in the hub's milliseconds since the epoch, the clock alone next changes what state
   // returns, such as a countdown's next minute; undefined while nothing it shows waits on the clock.
   changesAt?: (project: ProjectRead) => number | undefined;
-  // Where a screen rendered as a plugin-bar tab stands, from its state, worked out in the hub;
-  // undefined to show none.
-  status?: (state: Prepared) => ScreenStatus | undefined;
   // Run in the hub for each question that opens this screen, each time a person reads the plan:
   // what the view draws, from the question's input and the project as a shown screen's state reads
   // it. A screen that has it is prepared nowhere else.
@@ -911,12 +884,20 @@ export type Screen<In, Out, Data, Prepared> = {
   // The ids of the plan steps the answer cancels, each read from ProjectRead's plan; a step that is
   // done stays as it is.
   cancels?: (output: Type<Out>["infer"]) => readonly string[];
-  decision?: Decision<Type<Out>["infer"]>;
 };
 
-export const defineScreen = <In, Out, Data, Prepared>(
-  screen: Screen<In, Out, Data, Prepared>,
+export const defineScreen = <In, Out, Data, Prepared, Resources = unknown>(
+  screen: Screen<In, Out, Data, Prepared, Resources>,
 ) => screen;
+
+export {
+  placeScreen,
+  placesOf,
+  screenPlacement,
+  type PlacedEntry,
+  type PromptBoxPlacement,
+  type ScreenPlacement,
+} from "./places.ts";
 
 // A workflow action's input and how the coordinator fills it, and the record its start may keep
 // for each run, which the host stores against the run when this schema takes it.
@@ -1231,30 +1212,6 @@ export const isCheck = (value: unknown): value is Check<unknown> =>
 // coordinator in a doom loop; a length floor the schema states gives it a refusal to act on instead.
 export const Instruction = SpecialistInstruction.and("string >= 40");
 
-// What a screen placed on the page shares with the prompt box the person still types in.
-export type PageControls = {
-  // Back to the conversation without answering; the screen keeps its draft until reopened.
-  close(): void;
-};
-
-// What the interface hands a screen's view. Plain props, so this package needs no React. host
-// holds what the manifest names under host, and page is there for a screen placed on the page.
-export type ScreenViewProps<Input, Output, Prepared, Host = unknown> = {
-  input: Input;
-  project: ProjectValues;
-  prepared: Prepared;
-  facts: readonly Fact[];
-  draft: Partial<Output>;
-  setDraft(change: Partial<Output>): void;
-  submit(output: Output): Promise<void>;
-  submitting: boolean;
-  answer: Output | undefined;
-  host?: Host;
-  page?: PageControls | undefined;
-  // How a screen with a decision tells the host what it offers, each time that changes.
-  offer?: (offer: Offer<Output>) => void;
-};
-
 export type Refused = { ok: false; refusal: Refusal; text: string };
 
 // What did not happen, as the refusal's first words: "was not shown" for a screen.
@@ -1342,9 +1299,9 @@ function fineFields(raw: unknown, errors: ArkErrors) {
   );
 }
 
-export function validateInput<In, Out, Data, Prepared>(
+export function validateInput<In, Out, Data, Prepared, Resources>(
   handle: string,
-  screen: Screen<In, Out, Data, Prepared>,
+  screen: Screen<In, Out, Data, Prepared, Resources>,
   rawInput: unknown,
   data: Type<Data>["infer"],
   project: ProjectValues,
@@ -1364,9 +1321,9 @@ export function validateInput<In, Out, Data, Prepared>(
   return { ok: true, input, prepared: screen.prepare?.(input, data, project) };
 }
 
-export function validateOutput<In, Out, Data, Prepared>(
+export function validateOutput<In, Out, Data, Prepared, Resources>(
   handle: string,
-  screen: Screen<In, Out, Data, Prepared>,
+  screen: Screen<In, Out, Data, Prepared, Resources>,
   rawOutput: unknown,
 ): { ok: true; output: Type<Out>["infer"] } | Refused {
   const output = screen.output(rawOutput);
@@ -1403,9 +1360,9 @@ function columns(rows: Record<string, string>, indent: string) {
   );
 }
 
-export function guidanceText<In, Out, Data, Prepared>(
+export function guidanceText<In, Out, Data, Prepared, Resources>(
   handle: string,
-  screen: Screen<In, Out, Data, Prepared>,
+  screen: Screen<In, Out, Data, Prepared, Resources>,
   reads: readonly string[],
 ) {
   const { summary, when, unless, fields } = screen.describe;

@@ -1,11 +1,9 @@
 /**
- * Where a plugin's screens show. A screen meant for a tab of its own stays a tab in the project
- * view, saying where its work stands; every other screen, the coordinator's question asked with a
- * plugin's screen or one a plugin shows of its own accord for the chat or the main page, opens in
- * the plugin space.
+ * A plugin's screens shown of their own accord in the main pane, each a tab of the project view
+ * opened from its entries, and the plugin space a question's screen opens in.
  */
 import { Component, type ComponentType, type ReactNode } from "react";
-import type { ScreenStatus } from "@corbits-builder/plugin";
+import type { ShownScreen } from "@corbits-builder/schemas/project";
 import {
   ScreenQuestion,
   type ListedHostProps,
@@ -16,7 +14,7 @@ export type PluginTab = {
   value: string;
   label: string;
   pane: Extract<SpaceScreenProps, { kind: "plugin" }>;
-  status: ScreenStatus | undefined;
+  entries: ShownScreen["entries"];
 };
 
 /** One plugin's screen that fails to draw shows nothing, and the room around it carries on. */

@@ -251,7 +251,7 @@ const meta = {
     },
     dock: composer,
     ...paneOf(),
-    tabStatus: [],
+    topRight: [],
     sidebar: sidebarOf({}, []),
     paneRef: createRef(),
     waiting: null,
@@ -652,18 +652,18 @@ const published = [
 ];
 
 /**
- * A plugin's tab says where its work stands in the room's top bar, and opens from there: the
+ * A plugin's tab says where its work stands at the room's top right, and opens from there: the
  * plugin's icon, its word and its dot. Published, the app is up to date.
  */
 export const TabStatus: Story = {
-  args: { ...withDocuments, tabStatus: published },
+  args: { ...withDocuments, topRight: published },
 };
 
 /** Not published yet: the corner offers to put the app up. */
 export const TabStatusUnpublished: Story = {
   args: {
     ...withDocuments,
-    tabStatus: [
+    topRight: [
       {
         tab: "Publish",
         label: "Publish",
@@ -679,7 +679,7 @@ export const TabStatusUnpublished: Story = {
 export const TabStatusChanges: Story = {
   args: {
     ...withDocuments,
-    tabStatus: [
+    topRight: [
       {
         tab: "Publish",
         label: "Publish changes",
@@ -692,7 +692,7 @@ export const TabStatusChanges: Story = {
 };
 
 export const TabStatusDark: Story = {
-  args: { ...withDocuments, tabStatus: published },
+  args: { ...withDocuments, topRight: published },
   globals: { mode: "dark" },
 };
 
@@ -718,7 +718,7 @@ export const TabStatusNeedsYou: Story = {
       ...conversation,
       thread: { ...conversation.thread, turns: longThread },
     },
-    tabStatus: [
+    topRight: [
       {
         tab: "Publish",
         label: "Publishing needs you",
@@ -761,7 +761,7 @@ export const TabStatusOverDocument: Story = {
         name: wording.conversation.tabStatus("Publish", "Published"),
       }),
     );
-    await expect(args.tabStatus[0]?.onOpen).toHaveBeenCalled();
+    await expect(args.topRight[0]?.onOpen).toHaveBeenCalled();
   },
 };
 
@@ -769,7 +769,7 @@ export const TabStatusOverDocument: Story = {
 export const TabStatusOverPreview: Story = {
   args: {
     ...AppBuilt.args,
-    tabStatus: published,
+    topRight: published,
   },
   play: async ({ args, canvasElement }) => {
     await userEvent.click(
@@ -777,7 +777,7 @@ export const TabStatusOverPreview: Story = {
         name: wording.conversation.tabStatus("Publish", "Published"),
       }),
     );
-    await expect(args.tabStatus[0]?.onOpen).toHaveBeenCalled();
+    await expect(args.topRight[0]?.onOpen).toHaveBeenCalled();
   },
 };
 

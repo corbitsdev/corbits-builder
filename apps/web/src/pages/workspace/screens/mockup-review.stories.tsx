@@ -2,9 +2,9 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect } from "storybook/test";
 import designer from "@plugins/designer/package.json";
 import definition from "@plugins/designer/src/review/definition.ts";
-import View from "@plugins/designer/src/review/view.tsx";
+import View, { text } from "@plugins/designer/src/review/view.tsx";
 import { wording } from "../../../config.ts";
-import { ScreenStory, storyScreen } from "./screen-story.tsx";
+import { ScreenStory, storyScreen, storySupplies } from "./screen-story.tsx";
 
 const comment = {
   text: "Make the order list easier to scan.",
@@ -61,6 +61,14 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Open: Story = {};
+/** Before there is a design the screen says so, and there is nothing to approve. */
+export const NoDesign: Story = {
+  args: { supplies: { ...storySupplies, design: null } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText(text.noDesign)).toBeVisible();
+    await expect(canvas.queryByRole("button")).toBeNull();
+  },
+};
 export const Chosen: Story = { args: { state: "chosen" } };
 /** While the answer is on its way the whole screen is inert. */
 export const Sending: Story = { args: { state: "sending" } };
