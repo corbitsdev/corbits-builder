@@ -1,6 +1,6 @@
 import type { RunBlock } from "@corbits-builder/schemas/activity";
 import { HUB_NOTE_LEAD } from "@corbits-builder/schemas/conversation";
-import { SIGN_IN_REJECTED } from "../workflows/director.ts";
+import { SIGN_IN_REJECTED } from "@corbits-builder/agent-director";
 
 // The hub's note to a coordinator whose specialist stopped before it delivered its result: the plain
 // line the person sees, then for the coordinator alone the run and the recorded reason as

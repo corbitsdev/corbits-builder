@@ -27,8 +27,14 @@ import {
 import { designPath, type CodingSidecarEnv } from "./sidecar-tools.ts";
 import { prepareWorkspace, syncDesignScreensOnDisk } from "./starter.ts";
 import { CATALOG } from "../plugins/catalog.ts";
-import { compactingDirector } from "../workflows/director.ts";
-import { dropDegenerateTurn, trimHistory } from "../workflows/compaction.ts";
+import {
+  trimHistory,
+  usageCompactionPolicy,
+} from "@corbits-builder/agent-compaction";
+import {
+  createDirector,
+  dropDegenerateTurn,
+} from "@corbits-builder/agent-director";
 import { ROLE_TAG } from "@corbits-builder/plugin";
 
 const design = CATALOG.design;
@@ -188,7 +194,9 @@ test("designer agent writes per-screen files, is held by checkBeforeDone until c
     }),
   } as unknown as RuntimeCapabilities;
 
-  const compacting = compactingDirector("@corbits-builder/designer-test");
+  const compacting = createDirector("@corbits-builder/designer-test", {
+    compaction: usageCompactionPolicy,
+  });
   const historyCompactor = trimHistory(160_000);
   const definition = defineAgent({
     id: "designer",

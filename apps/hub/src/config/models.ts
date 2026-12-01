@@ -7,6 +7,7 @@ import type {
   RoleBinding,
   Tier,
   Tiers,
+  Timeouts,
 } from "@corbits-builder/schemas/models";
 import type { InferenceError } from "@intx/types/runtime";
 import {
@@ -15,10 +16,7 @@ import {
   type ModelLimits,
 } from "../inference/model-limits.ts";
 
-export type Timeouts = {
-  totalTimeoutMs?: number;
-  inactivityTimeoutMs?: number;
-};
+export type { Timeouts };
 
 type CommonEntry = {
   // What a role binding names. Kept apart from the plugin so two entries can share a wire protocol.

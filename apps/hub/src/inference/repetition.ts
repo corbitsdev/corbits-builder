@@ -11,8 +11,7 @@ const RECENT = 16000;
 const CHECK_EVERY = 32;
 const PROBE = 16;
 
-/** Prefix of the protocol_mismatch message the OpenAI-compatible adapter raises when it cuts a runaway stream. */
-export const REPETITION_ABORT = "repetition_abort";
+export { REPETITION_ABORT } from "@corbits-builder/schemas/models";
 
 // The length of the run at the end of `text` that repeats with period `period`.
 function periodicSpan(text: string, period: number): number {

@@ -1,0 +1,14 @@
+{
+  "name": "@corbits-builder/agent-compaction",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pluggable history compaction strategies and trigger policies for Builder agents.",
+  "license": "SEE LICENSE IN ../../LICENSE.md",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@intx/types": "workspace:*"
+  }
+}

@@ -248,3 +248,12 @@ export const ModelCatalog = type({
   }).array(),
 });
 export type ModelCatalog = typeof ModelCatalog.infer;
+
+/** Per-call inference timeout overrides for providers that need longer reasoning steps. */
+export type Timeouts = {
+  totalTimeoutMs?: number;
+  inactivityTimeoutMs?: number;
+};
+
+/** Prefix of the protocol_mismatch message raised when a runaway repetition stream is cut. */
+export const REPETITION_ABORT = "repetition_abort";

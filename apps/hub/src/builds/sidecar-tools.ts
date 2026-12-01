@@ -37,7 +37,7 @@ import {
   DONE_CHECKS_TOOL,
   DoneChecksCall,
   type CheckDetail,
-} from "./check-detail.ts";
+} from "@corbits-builder/schemas/check-detail";
 import type { DoneChecks } from "@corbits-builder/schemas/activity";
 import type { BrowserCatalog } from "./browser-catalog.ts";
 import {

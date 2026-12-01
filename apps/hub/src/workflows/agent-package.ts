@@ -27,10 +27,18 @@ import {
   createSidecarCodingTools,
   FINISH_CHECK,
 } from "../builds/sidecar-tools.ts";
+import {
+  trimHistory,
+  usageCompactionPolicy,
+} from "@corbits-builder/agent-compaction";
+import {
+  createDirector,
+  dropDegenerateTurn,
+} from "@corbits-builder/agent-director";
+import { FINISH_CHECK_HOLDS } from "../config/checks.ts";
+import { MODEL_FAILURE_REPLIES } from "../config/models.ts";
 import { createSkillTools } from "../skills/tools.ts";
 import { createBlockedTools } from "./blocked.ts";
-import { dropDegenerateTurn, trimHistory } from "./compaction.ts";
-import { compactingDirector } from "./director.ts";
 import { createInputFileTools } from "./input-file-tools.ts";
 import { nativePackageName } from "./package-name.ts";
 import { roleInference } from "./role-inference.ts";
@@ -89,7 +97,11 @@ const {
   optional,
 } = AgentPackage.assert(JSON.parse(inlined));
 const { tools } = role;
-const compacting = compactingDirector(nativePackageName(name));
+const compacting = createDirector(nativePackageName(name), {
+  compaction: usageCompactionPolicy,
+  finishCheckHolds: FINISH_CHECK_HOLDS,
+  failureReplies: MODEL_FAILURE_REPLIES,
+});
 const { source, contextWindow, timeouts, parameters } = roleInference(
   role.name,
 );

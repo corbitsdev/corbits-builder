@@ -6,7 +6,7 @@ import {
 import type { PreparedDesignSubmission } from "../artifacts/design-tools.ts";
 import { relative, resolve, sep } from "node:path";
 import type { ToolCall, ToolResult } from "@intx/types/runtime";
-import type { CheckDetail } from "./check-detail.ts";
+import type { CheckDetail } from "@corbits-builder/schemas/check-detail";
 import {
   checkDesignDefinition,
   DESIGN_DOC,

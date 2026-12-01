@@ -140,6 +140,22 @@ module.exports = {
       to: { path: "^packages/plugin-host/" },
     },
     {
+      name: "agent-director-no-compaction",
+      comment:
+        "The agent director accepts compaction as a pluggable policy and must not import agent-compaction directly.",
+      severity: "error",
+      from: { path: "^packages/agent-director/", pathNot: "\\.test\\.tsx?$" },
+      to: { path: "^packages/agent-compaction/" },
+    },
+    {
+      name: "agent-compaction-no-director",
+      comment:
+        "Agent compaction strategies are standalone and must not depend on the agent director.",
+      severity: "error",
+      from: { path: "^packages/agent-compaction/" },
+      to: { path: "^packages/agent-director/" },
+    },
+    {
       name: "environment-read-in-environment-ts",
       comment:
         "Each process holds every variable it reads in one environment.ts, so only those files read through the environment package.",
