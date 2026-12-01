@@ -362,8 +362,77 @@ test("an ensure stopped while it mints a replacement keeps the runs' data", asyn
   expect(await workspaceKept(dataRoot)).toBe(true);
 });
 
-test("boot removes an idle sidecar only after Interchange retires it", async () => {
+test("an aborted mint keeps the in-memory identity if cleanup fails, so the next ensure cleans up before minting", async () => {
+  const dataRoot = await createDataRoot();
+  const stop = new AbortController();
+  const baseManifests = createManifests(dataRoot);
+  let failRemove = false;
+  const manifests = {
+    ...baseManifests,
+    async remove() {
+      if (failRemove) throw new Error("remove_failed");
+      await baseManifests.remove();
+    },
+  };
+  const events: unknown[] = [];
+  let nextPid = FIRST_PID;
+  const local = createLocalProcessSidecarProvisioner({
+    dataRoot,
+    spawnSidecar({ manifest }) {
+      const exit = Promise.withResolvers<LocalSidecarExit>();
+      events.push(["spawn", manifest.sidecarId]);
+      if (manifest.sidecarId === "first") stop.abort();
+      const pid = nextPid;
+      nextPid += 1;
+      return {
+        pid,
+        exited: exit.promise,
+        kill(signal) {
+          events.push(["kill", manifest.sidecarId]);
+          exit.resolve({ code: null, signal });
+        },
+      };
+    },
+    stopStaleSidecar: async () => false,
+    manifests,
+    capacity: { freeBytes: async () => undefined },
+    adapterManifest: [],
+    log: () => undefined,
+  });
+  const firstListed = await listed("first", []);
+  local.provisioner.attach?.({
+    listSidecars: async () => [{ ...firstListed, retired: true }],
+    retireIfIdle: async () => ({ kind: "in_use" }),
+    async sidecarStopped(sidecarId, options) {
+      events.push(["sidecarStopped", sidecarId, options]);
+      return { kind: "retired" };
+    },
+  });
+  await local.restore();
+  failRemove = true;
+
+  await expect(
+    local.provisioner.ensure(placement("first", stop.signal)),
+  ).rejects.toThrow("remove_failed");
+
+  failRemove = false;
+  expect(await local.provisioner.ensure(placement("second"))).toEqual({
+    kind: "accepted",
+    externalRef: String(FIRST_PID + 1),
+  });
+  expect(events).toEqual([
+    ["spawn", "first"],
+    ["kill", "first"],
+    ["sidecarStopped", "first", { endReconnectWindow: true }],
+    ["spawn", "second"],
+  ]);
+});
+
+test("boot retires an idle sidecar, clears its deployment records, and keeps sibling workspace data", async () => {
   const dataRoot = await createDataRootWithSidecar("old");
+  const runs = path.join(localSidecarDataDir(dataRoot), "workflow-runs");
+  await fs.mkdir(path.join(runs, "run"), { recursive: true });
+  await fs.writeFile(path.join(runs, "run", "deployment.json"), "{}");
   const interchange = interchangeListing([await listed("old", [])]);
   interchange.retirement = { kind: "retired" };
   const { local, manifests, events } = startHub(dataRoot, interchange);
@@ -372,7 +441,8 @@ test("boot removes an idle sidecar only after Interchange retires it", async () 
 
   expect(events).toEqual([["retireIfIdle", "old"]]);
   expect(await manifests.read()).toBeNull();
-  expect(await workspaceKept(dataRoot)).toBe(false);
+  expect(await fs.exists(runs)).toBe(false);
+  expect(await workspaceKept(dataRoot)).toBe(true);
 });
 
 test("boot respawns a sidecar that looks idle when Interchange still has work on it", async () => {

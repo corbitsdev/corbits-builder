@@ -321,8 +321,8 @@ export function createLocalProcessSidecarProvisioner({
     if (!sidecar.minted) return;
     await stopProcess(sidecar.process);
     running = undefined;
-    manifest = undefined;
     await forgetIdentity();
+    manifest = undefined;
   }
 
   // The sidecar outlives its deployments, so a copy on it is removed by the hub over its connection, and confirming
@@ -382,7 +382,6 @@ export function createLocalProcessSidecarProvisioner({
       const retirement = await host.retireIfIdle(stored.sidecarId);
       if (retirement.kind === "retired") {
         await forgetIdentity();
-        await fs.rm(dataDir, { recursive: true, force: true });
         log({
           level: "info",
           msg: "local_sidecar_removed",
