@@ -1,17 +1,15 @@
-// One sidecar process on the hub's machine hosts every allocation placed here. The first ensure starts it under the
-// identity the hub offered; every later ensure answers with that sidecar, which stock Interchange then deploys into
-// over the same connection, up to the active deployments the sidecar advertises in its hello.
 import fs from "node:fs/promises";
 import path from "node:path";
-import type {
-  DestroySidecarRequest,
-  DestroySidecarResult,
-  EnsureSidecarRequest,
-  EnsureSidecarResult,
-  SidecarProvisioner,
-  SidecarProvisionerHost,
+import {
+  adapterManifestDigest,
+  type DestroySidecarRequest,
+  type DestroySidecarResult,
+  type EnsureSidecarRequest,
+  type EnsureSidecarResult,
+  type SidecarProvisioner,
+  type SidecarProvisionerHost,
 } from "@intx/hub-sessions";
-import type { AdapterManifest } from "@intx/types";
+import type { AdapterManifest, SidecarView } from "@intx/types";
 import { createSerialQueue, settle } from "../lib/serial-queue.ts";
 import { errorText } from "./error-text.ts";
 import {
@@ -20,7 +18,6 @@ import {
   type HostCapacity,
 } from "./host-capacity.ts";
 import type {
-  LocalSidecarHold,
   LocalSidecarManifest,
   LocalSidecarManifestStore,
 } from "./manifest-store.ts";
@@ -65,20 +62,10 @@ type CreateLocalProcessSidecarProvisionerOpts = {
   readonly log: (entry: Record<string, unknown>) => void;
 };
 
-type LocalSidecarRecords = {
-  /** Whether the hub still holds this allocation, at this generation, on the local sidecar. */
-  isLive(
-    hold: LocalSidecarHold & { readonly sidecarId: string },
-  ): Promise<boolean>;
-  /** Whether the hub still has work on the sidecar, including copies it waits for the sidecar to remove. */
-  hasWork(sidecarId: string): Promise<boolean>;
-  /** Whether the sidecar was minted with the hub's current adapter manifest and may take work again. */
-  reusable(sidecarId: string): Promise<boolean>;
-};
-
 export interface LocalProcessSidecarProvisioner {
   readonly provisioner: SidecarProvisioner;
-  restore(records: LocalSidecarRecords): Promise<void>;
+  /** Brings the sidecar of the last hub run back, or drops its identity; call once, after the hub attached. */
+  restore(): Promise<void>;
   shutdown(): Promise<void>;
 }
 
@@ -108,6 +95,32 @@ async function exitedWithin(
   }
 }
 
+async function findSidecar(
+  host: SidecarProvisionerHost,
+  sidecarId: string,
+): Promise<SidecarView | undefined> {
+  const sidecars = await host.listSidecars();
+  return sidecars.find((sidecar) => sidecar.sidecarId === sidecarId);
+}
+
+/** Whether Interchange still places work on the sidecar: listed, not retired, minted with `currentDigest`. */
+function acceptsWork(
+  view: SidecarView | undefined,
+  currentDigest: string,
+): view is SidecarView {
+  return (
+    view !== undefined &&
+    !view.retired &&
+    view.adapterManifestDigest === currentDigest
+  );
+}
+
+/**
+ * One sidecar process on the hub's machine hosts every allocation placed here. The first ensure starts it under the
+ * identity the hub offered; every later ensure answers with that sidecar, which stock Interchange then deploys into
+ * over the same connection, up to the active deployments the sidecar advertises in its hello. What is on the sidecar
+ * is read from Interchange, which is the only record of it.
+ */
 export function createLocalProcessSidecarProvisioner({
   dataRoot,
   spawnSidecar,
@@ -123,30 +136,25 @@ export function createLocalProcessSidecarProvisioner({
   }
 
   const dataDir = localSidecarDataDir(dataRoot);
-  const holds = new Map<string, LocalSidecarHold>();
-  let manifest: LocalSidecarManifest | null = null;
-  let running: ManagedProcess | null = null;
+  let manifest: LocalSidecarManifest | undefined;
+  let running: ManagedProcess | undefined;
   const queue = createSerialQueue();
-  let shutdownPromise: Promise<void> | null = null;
+  let shutdownPromise: Promise<void> | undefined;
   let host: SidecarProvisionerHost | undefined;
-  // Ensure and destroy answer from the sidecar and holds restore brings back, so they wait for it; a failed restore
-  // fails them rather than letting an ensure start a second sidecar.
+  // The oldest generation an ensure may still place, per allocation. Kept in memory only: after a hub restart stock
+  // cleans up before it provisions again, and every ensure it sends carries a newer generation.
+  const fences = new Map<string, number>();
+  // Ensure and destroy answer from the sidecar restore brings back, so they wait for it; a failed restore fails them
+  // rather than letting an ensure start a second sidecar.
   const restored = Promise.withResolvers<void>();
   void settle(restored.promise);
 
-  // Every operation runs alone: the sidecar starts once, and the holds file is written whole.
-  async function serialize<R, T>(
-    request: R,
-    run: (request: R) => Promise<T>,
-  ): Promise<T> {
-    if (shutdownPromise !== null) {
+  // Every operation runs alone, so the sidecar starts once and is never replaced under a placement.
+  async function serialize<T>(run: () => Promise<T>): Promise<T> {
+    if (shutdownPromise !== undefined) {
       throw new Error("Local sidecar provisioner is shutting down");
     }
-    return queue.enqueue(() => run(request));
-  }
-
-  async function persistHolds(): Promise<void> {
-    await manifests.writeHolds([...holds.values()]);
+    return queue.enqueue(run);
   }
 
   // One exit takes down every deployment the sidecar hosts, so each is logged.
@@ -156,8 +164,10 @@ export function createLocalProcessSidecarProvisioner({
   ): Promise<void> {
     try {
       const { code, signal } = await managed.handle.exited;
+      let level = "error";
+      if (shutdownPromise !== undefined) level = "info";
       log({
-        level: shutdownPromise === null ? "error" : "info",
+        level,
         msg: "local_sidecar_exited",
         sidecarId,
         pid: managed.handle.pid,
@@ -184,7 +194,27 @@ export function createLocalProcessSidecarProvisioner({
     return managed;
   }
 
-  /** The running sidecar, started under `request`'s identity when none was minted yet. */
+  // Interchange refuses work on a sidecar it retired, no longer lists, or minted with an older adapter manifest, so
+  // answering with one fails every placement. Reporting a sidecar it still lists as stopped, a retired one with work
+  // left included, ends the reconnect window, and Interchange replaces that work now. The identity is forgotten only
+  // once the report lands, so a failed report is retried. The next sidecar mints into the same data dir, so the runs'
+  // workspaces and conversation state carry over.
+  async function replaceIdentity(
+    attached: SidecarProvisionerHost,
+    sidecarId: string,
+    view: SidecarView | undefined,
+  ): Promise<void> {
+    if (running !== undefined) await stopProcess(running);
+    running = undefined;
+    const reported = view !== undefined;
+    if (reported)
+      await attached.sidecarStopped(sidecarId, { endReconnectWindow: true });
+    await forgetIdentity();
+    manifest = undefined;
+    log({ level: "info", msg: "local_sidecar_replaced", sidecarId, reported });
+  }
+
+  /** The running sidecar, started under `request`'s identity when none Interchange still accepts was minted. */
   async function sidecarFor(request: EnsureSidecarRequest): Promise<
     | {
         readonly kind: "running";
@@ -194,7 +224,12 @@ export function createLocalProcessSidecarProvisioner({
       }
     | Extract<EnsureSidecarResult, { kind: "rejected" }>
   > {
-    if (manifest !== null && running !== null && !running.exited) {
+    if (manifest !== undefined && host !== undefined) {
+      const view = await findSidecar(host, manifest.sidecarId);
+      if (!acceptsWork(view, await adapterManifestDigest(adapterManifest)))
+        await replaceIdentity(host, manifest.sidecarId, view);
+    }
+    if (manifest !== undefined && running !== undefined && !running.exited) {
       return { kind: "running", manifest, process: running, minted: false };
     }
     const full = shortfall(await capacity.freeBytes());
@@ -207,7 +242,7 @@ export function createLocalProcessSidecarProvisioner({
       };
     }
     request.signal?.throwIfAborted();
-    const minted = manifest === null;
+    const minted = manifest === undefined;
     const current = manifest ?? {
       sidecarId: request.sidecarId,
       token: request.token,
@@ -215,15 +250,17 @@ export function createLocalProcessSidecarProvisioner({
       dataDir,
     };
     try {
+      let msg = "local_sidecar_respawned";
       if (minted) {
         await fs.mkdir(dataDir, { recursive: true });
         await manifests.write(current);
         manifest = current;
+        msg = "local_sidecar_started";
       }
       const child = await start(current);
       log({
         level: "info",
-        msg: minted ? "local_sidecar_started" : "local_sidecar_respawned",
+        msg,
         sidecarId: current.sidecarId,
         pid: child.handle.pid,
       });
@@ -231,7 +268,7 @@ export function createLocalProcessSidecarProvisioner({
     } catch (error) {
       // A rejected ensure retires the identity it was offered, so a sidecar minted from it must not outlive it.
       if (minted) {
-        manifest = null;
+        manifest = undefined;
         await manifests.remove();
       }
       return {
@@ -246,40 +283,23 @@ export function createLocalProcessSidecarProvisioner({
   async function ensureAllocation(
     request: EnsureSidecarRequest,
   ): Promise<EnsureSidecarResult> {
-    request.signal?.throwIfAborted();
-    const live = holds.get(request.allocationId);
-    if (live !== undefined && live.generation > request.generation) {
+    const fence = fences.get(request.allocationId);
+    if (fence !== undefined && request.generation < fence) {
       return {
         kind: "rejected",
         code: "stale_generation",
-        message: `Generation ${String(request.generation)} is older than ${String(live.generation)}`,
+        message: `Generation ${String(request.generation)} is older than ${String(fence)}`,
         retryable: false,
       };
     }
-    if (
-      live !== undefined &&
-      live.generation === request.generation &&
-      live.offeredSidecarId !== request.sidecarId
-    ) {
-      return {
-        kind: "rejected",
-        code: "sidecar_identity_conflict",
-        message: `Generation ${String(request.generation)} already belongs to another sidecar identity`,
-        retryable: false,
-      };
-    }
+    fences.set(request.allocationId, request.generation);
+    request.signal?.throwIfAborted();
     const sidecar = await sidecarFor(request);
     if (sidecar.kind === "rejected") return sidecar;
     try {
-      holds.set(request.allocationId, {
-        allocationId: request.allocationId,
-        generation: request.generation,
-        offeredSidecarId: request.sidecarId,
-      });
-      await persistHolds();
       request.signal?.throwIfAborted();
     } catch (error) {
-      await abandonEnsure(request.allocationId, live, sidecar);
+      await abandonEnsure(sidecar);
       throw error;
     }
     return {
@@ -291,71 +311,47 @@ export function createLocalProcessSidecarProvisioner({
     };
   }
 
-  // Stock retires the identity of an ensure that failed or that it stopped awaiting, so the hold goes back to what it
-  // was and a sidecar minted under that identity is stopped and forgotten; the next ensure mints another.
-  async function abandonEnsure(
-    allocationId: string,
-    before: LocalSidecarHold | undefined,
-    sidecar: { readonly process: ManagedProcess; readonly minted: boolean },
-  ): Promise<void> {
-    if (before === undefined) holds.delete(allocationId);
-    else holds.set(allocationId, before);
-    if (sidecar.minted) {
-      await stopProcess(sidecar.process);
-      running = null;
-      manifest = null;
-      await forget();
-    }
-    try {
-      await persistHolds();
-    } catch (error) {
-      log({
-        level: "error",
-        msg: "local_sidecar_rollback_unpersisted",
-        allocationId,
-        error: errorText(error),
-      });
-    }
+  // Stock retires the identity of an ensure it stopped awaiting, so a sidecar minted under that identity is stopped
+  // and forgotten; the next ensure mints another. The data dir stays: a sidecar minted after a replacement shares it
+  // with the runs of the one it replaced. Stock sent the stopped sidecar no deployment, so it leaves no record behind.
+  async function abandonEnsure(sidecar: {
+    readonly process: ManagedProcess;
+    readonly minted: boolean;
+  }): Promise<void> {
+    if (!sidecar.minted) return;
+    await stopProcess(sidecar.process);
+    running = undefined;
+    manifest = undefined;
+    await forgetIdentity();
   }
 
-  // The sidecar outlives every hold, so a copy it hosts is removed by the hub over its connection, which confirms the
-  // cleanup. Whether it hosts one follows from the hold, whatever identity the destroy names; an identity offered for
-  // an allocation that never joined had nothing deployed under it. A destroy naming the sidecar's own id is always
-  // `required`: stock retires an identity whose cleanup a destroy confirms, which would stop every placement on it.
+  // The sidecar outlives its deployments, so a copy on it is removed by the hub over its connection, and confirming
+  // here would retire the identity under every other placement. Any other identity was only offered to an ensure
+  // answered with the running sidecar, and stock sent that placement no deployment, or it belonged to a sidecar whose
+  // deployment records went with it. Stock advances the generation before each ensure, so none it still waits for is
+  // at or below a destroyed one.
   async function destroyAllocation(
     request: DestroySidecarRequest,
   ): Promise<DestroySidecarResult> {
-    const live = holds.get(request.allocationId);
-    // A destroy older than the allocation's hold is for a copy a newer generation already replaced.
-    const released =
-      live !== undefined && live.generation <= request.generation;
-    if (released) {
-      holds.delete(request.allocationId);
-      await persistHolds();
-    }
-    const hosted = manifest !== null && released;
-    return {
-      kind: "destroyed",
-      cleanup:
-        hosted || request.sidecarId === manifest?.sidecarId
-          ? "required"
-          : "confirmed",
-    };
+    const fence = fences.get(request.allocationId);
+    if (fence === undefined || fence <= request.generation)
+      fences.set(request.allocationId, request.generation + 1);
+    if (request.sidecarId === manifest?.sidecarId)
+      return { kind: "destroyed", cleanup: "required" };
+    return { kind: "destroyed", cleanup: "confirmed" };
   }
 
+  // The records go first: a sidecar minted next scans them and would restart the workers of the forgotten one, and a
+  // failure here leaves the manifest for the retry.
   async function forgetIdentity(): Promise<void> {
+    await fs.rm(path.join(dataDir, "workflow-runs"), {
+      recursive: true,
+      force: true,
+    });
     await manifests.remove();
     await manifests.removePid();
-    await manifests.writeHolds([]);
   }
 
-  async function forget(): Promise<void> {
-    await forgetIdentity();
-    await fs.rm(dataDir, { recursive: true, force: true });
-  }
-
-  // A copy whose hold a destroy released is removed only once the sidecar reconnects and the hub undeploys it, so the
-  // sidecar comes back for that cleanup too; forgetting it would leave the copy holding a slot for good.
   async function stopStale(): Promise<void> {
     const pid = await manifests.readPid();
     if (pid === null) return;
@@ -364,67 +360,58 @@ export function createLocalProcessSidecarProvisioner({
     await manifests.removePid();
   }
 
-  async function restoreSidecar(records: LocalSidecarRecords): Promise<void> {
-    const { isLive, hasWork, reusable } = records;
+  async function restoreSidecar(): Promise<void> {
     await stopStale();
     const stored = await manifests.read();
-    const recorded = await manifests.readHolds();
+    // A manifest that is missing or was unreadable names no sidecar, but its deployment records may still be there, and
+    // the sidecar minted next would restart their workers.
     if (stored === null) {
-      if (recorded.length > 0) await forget();
-      return;
-    }
-    const live: LocalSidecarHold[] = [];
-    for (const hold of recorded) {
-      if (await isLive({ ...hold, sidecarId: stored.sidecarId }))
-        live.push(hold);
-    }
-    const dropped = recorded.length - live.length;
-    // Interchange refuses a sidecar from an older adapter manifest, so its work would sit out the whole
-    // disconnect window. Reporting it stopped ends that window and Interchange replaces the work now. The
-    // identity is forgotten only once the report lands, so a failed report is retried on the next boot. The
-    // replacement mints into the same data dir, so the runs' workspaces and conversation state carry over.
-    if (!(await reusable(stored.sidecarId))) {
-      if (host === undefined)
-        throw new Error("Local sidecar provisioner has not been attached");
-      const report = await host.sidecarStopped(stored.sidecarId, {
-        endReconnectWindow: true,
-      });
       await forgetIdentity();
-      log({
-        level: "info",
-        msg: "local_sidecar_replaced",
-        sidecarId: stored.sidecarId,
-        dropped,
-        report: report.kind,
-      });
       return;
     }
-    if (live.length === 0 && !(await hasWork(stored.sidecarId))) {
-      await forget();
-      log({
-        level: "info",
-        msg: "local_sidecar_removed",
-        sidecarId: stored.sidecarId,
-        dropped,
-      });
+    if (host === undefined)
+      throw new Error("Local sidecar provisioner has not been attached");
+    const view = await findSidecar(host, stored.sidecarId);
+    if (!acceptsWork(view, await adapterManifestDigest(adapterManifest))) {
+      await replaceIdentity(host, stored.sidecarId, view);
       return;
+    }
+    // The listing is a hint: work may have landed after the read, and cleanup the sidecar still owes counts too. Only
+    // Interchange retiring the sidecar proves nothing is left for it to come back for.
+    if (view.deployments.length === 0 && view.probes.length === 0) {
+      const retirement = await host.retireIfIdle(stored.sidecarId);
+      if (retirement.kind === "retired") {
+        await forgetIdentity();
+        await fs.rm(dataDir, { recursive: true, force: true });
+        log({
+          level: "info",
+          msg: "local_sidecar_removed",
+          sidecarId: stored.sidecarId,
+        });
+        return;
+      }
     }
     // The data dir follows the hub's data root, not the manifest: a manifest written when the root was relative
     // points the sidecar, which runs from vendor/interchange, at a directory under it.
-    const restored =
-      stored.dataDir === dataDir ? stored : { ...stored, dataDir };
-    if (restored !== stored) await manifests.write(restored);
-    manifest = restored;
-    for (const hold of live) holds.set(hold.allocationId, hold);
-    await manifests.writeHolds(live);
-    const child = await start(restored);
+    let current = stored;
+    if (stored.dataDir !== dataDir) {
+      current = {
+        sidecarId: stored.sidecarId,
+        token: stored.token,
+        hubWebSocketUrl: stored.hubWebSocketUrl,
+        dataDir,
+      };
+      await manifests.write(current);
+    }
+    manifest = current;
+    const child = await start(current);
     log({
       level: "info",
       msg: "local_sidecar_respawned",
       sidecarId: stored.sidecarId,
       pid: child.handle.pid,
-      holds: live.length,
-      dropped,
+      deployments: view.deployments.length,
+      probes: view.probes.length,
     });
   }
 
@@ -444,11 +431,11 @@ export function createLocalProcessSidecarProvisioner({
     }
   }
 
-  // The manifest, holds and data dir survive shutdown so the next hub boot can respawn the sidecar.
+  // The manifest and data dir survive shutdown so the next hub boot can respawn the sidecar.
   async function stopAll(): Promise<void> {
     await queue.idle();
-    if (running !== null) await stopProcess(running);
-    running = null;
+    if (running !== undefined) await stopProcess(running);
+    running = undefined;
     await manifests.removePid();
   }
 
@@ -462,17 +449,17 @@ export function createLocalProcessSidecarProvisioner({
     },
     async ensure(request) {
       await restored.promise;
-      return serialize(request, ensureAllocation);
+      return serialize(() => ensureAllocation(request));
     },
     async destroy(request) {
       await restored.promise;
-      return serialize(request, destroyAllocation);
+      return serialize(() => destroyAllocation(request));
     },
   };
 
-  async function restoreOnce(records: LocalSidecarRecords): Promise<void> {
+  async function restoreOnce(): Promise<void> {
     try {
-      await serialize(records, restoreSidecar);
+      await serialize(restoreSidecar);
       restored.resolve();
     } catch (error) {
       restored.reject(error);
