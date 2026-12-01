@@ -16,6 +16,7 @@ import {
 import { WorkingText } from "../../../components.tsx";
 import { wording } from "../../../config.ts";
 import { useElapsedMs } from "../elapsed.ts";
+import { SidebarScroll } from "../../../sidebar-shell.tsx";
 import { SidebarHeading } from "./sidebar-heading.tsx";
 import rowStyles from "./sidebar-row.module.css";
 import styles from "./plan-timeline.module.css";
@@ -181,23 +182,25 @@ export function PlanTimeline({
   return (
     <section className={styles.plan}>
       <SidebarHeading id={headingId}>{words.plan}</SidebarHeading>
-      <ul
-        role="tree"
-        aria-labelledby={headingId}
-        className={styles.tree}
-        onKeyDown={onKeyDown}
-      >
-        {plan.map((row) => (
-          <PlanRow
-            key={row.id}
-            row={row}
-            current={row.id === selected}
-            waits={waitsOnYou(row)}
-            onOpen={opener(row)}
-            {...itemProps(row.id)}
-          />
-        ))}
-      </ul>
+      <SidebarScroll>
+        <ul
+          role="tree"
+          aria-labelledby={headingId}
+          className={styles.tree}
+          onKeyDown={onKeyDown}
+        >
+          {plan.map((row) => (
+            <PlanRow
+              key={row.id}
+              row={row}
+              current={row.id === selected}
+              waits={waitsOnYou(row)}
+              onOpen={opener(row)}
+              {...itemProps(row.id)}
+            />
+          ))}
+        </ul>
+      </SidebarScroll>
     </section>
   );
 }

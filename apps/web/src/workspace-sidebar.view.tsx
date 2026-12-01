@@ -10,7 +10,11 @@ import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { wording } from "./config.ts";
 import { SidebarHeader } from "./sidebar-header.tsx";
-import { SidebarShell, SidebarSurface } from "./sidebar-shell.tsx";
+import {
+  SidebarScroll,
+  SidebarShell,
+  SidebarSurface,
+} from "./sidebar-shell.tsx";
 import styles from "./workspace-sidebar.module.css";
 
 export type WorkspaceSidebarViewProps = {
@@ -61,15 +65,17 @@ export function WorkspaceSidebarView({
         />
       }
       more={
-        <SidebarSurface scrolls>
-          <WorkspaceRows
-            current={current}
-            needsProvider={needsProvider}
-            recent={recent}
-            onNewProject={onNewProject}
-            onConnectModel={onConnectModel}
-            onOpenProject={onOpenProject}
-          />
+        <SidebarSurface>
+          <SidebarScroll>
+            <WorkspaceRows
+              current={current}
+              needsProvider={needsProvider}
+              recent={recent}
+              onNewProject={onNewProject}
+              onConnectModel={onConnectModel}
+              onOpenProject={onOpenProject}
+            />
+          </SidebarScroll>
         </SidebarSurface>
       }
     />

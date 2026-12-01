@@ -83,30 +83,87 @@
   transition: box-shadow var(--speed) var(--ease-out);
 }
 
-/* When the stack is more than the window, a card that scrolls gives way to the rest and scrolls
-   inside itself, without a bar that would narrow its rows. */
-.surface[data-scrolls] {
+/* When the stack is more than the window, a card with a list that scrolls gives way to the rest. */
+.surface:has(.scroll) {
   flex: 0 1 auto;
+  min-height: 0;
+}
+
+/* What scrolls in a card, without a bar that would narrow its rows. */
+.scroll {
+  --edge: 1.5rem;
+
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: none;
 }
 
-.surface[data-scrolls]::-webkit-scrollbar {
+.scroll::-webkit-scrollbar {
   display: none;
+}
+
+/* Without a bar, a row cut off at the edge looks like the last one. So rows past an edge fade into
+   the ground. Each fade follows the scroll: it shows only while there are rows past its edge, and a
+   list that fits has none. */
+.scroll::before,
+.scroll::after {
+  content: "";
+  position: sticky;
+  z-index: 1;
+  display: block;
+  height: var(--edge);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.scroll::before {
+  inset-block-start: 0;
+  margin-block-end: calc(-1 * var(--edge));
+  background: linear-gradient(to bottom, var(--ground), transparent);
+}
+
+.scroll::after {
+  inset-block-end: 0;
+  margin-block-start: calc(-1 * var(--edge));
+  background: linear-gradient(to top, var(--ground), transparent);
+}
+
+/* Whatever a row raises over its own line still stays under the fades. */
+.scroll > * {
+  isolation: isolate;
+}
+
+@supports (animation-timeline: scroll()) {
+  .scroll::before {
+    animation: edge-in linear both;
+    animation-timeline: scroll();
+    animation-range: 0 var(--edge);
+  }
+
+  .scroll::after {
+    animation: edge-in linear both reverse;
+    animation-timeline: scroll();
+    animation-range: calc(100% - var(--edge)) 100%;
+  }
+}
+
+@keyframes edge-in {
+  to {
+    opacity: 1;
+  }
 }
 
 /* Expanded, the cards that always show give way first, but never below their share, nor below what
    they hold; the cards that come in on expanding take the rest. */
 @supports (min-height: calc-size(max-content, size)) {
-  .sidebar[data-open] .kept > .surface[data-scrolls] {
+  .sidebar[data-open] .kept > .surface:has(.scroll) {
     flex-shrink: 1000;
     min-height: calc-size(max-content, min(size, var(--kept-share)));
   }
 }
 
 /* Collapsed, a card that scrolls is at most a screenful. */
-.sidebar:not([data-open]) .surface[data-scrolls] {
+.sidebar:not([data-open]) .surface:has(.scroll) {
   max-height: min(24rem, 100dvh - 6rem);
 }
 
