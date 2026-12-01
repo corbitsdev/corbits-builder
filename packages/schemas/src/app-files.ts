@@ -60,6 +60,34 @@ export const EXCLUDED_DIRECTORIES: ReadonlySet<string> = new Set([
   INPUTS_DIRECTORY,
 ]);
 
+const NON_APP_DOCS: ReadonlySet<string> = new Set([
+  "ACCEPTANCE.md",
+  "README.md",
+]);
+
+/**
+ * Whether a workspace path points to a non-app doc or excluded directory (such as .scratch/),
+ * resolving "." and ".." without node:path so browser and hub share one check.
+ */
+export function isNonAppPath(rawPath?: string): boolean {
+  if (!rawPath) return false;
+  const resolved: string[] = [];
+  for (const part of rawPath.replaceAll("\\", "/").split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (resolved.length === 0) return false;
+      resolved.pop();
+    } else {
+      resolved.push(part);
+    }
+  }
+  if (resolved.length === 0) return false;
+  return (
+    resolved.slice(0, -1).some((part) => EXCLUDED_DIRECTORIES.has(part)) ||
+    NON_APP_DOCS.has(resolved.at(-1) ?? "")
+  );
+}
+
 // Secrets (environment files, keys, registry credentials) and local databases never leave the
 // workspace; an example environment file holds no secret and documents the app's settings.
 const EXCLUDED_FILE =

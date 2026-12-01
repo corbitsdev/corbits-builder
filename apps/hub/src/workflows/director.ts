@@ -1,5 +1,5 @@
 import { FINISH_CHECK_HOLDS } from "../config/checks.ts";
-import { posix } from "node:path";
+import { isNonAppPath } from "@corbits-builder/schemas/app-files";
 import { deflateSync } from "node:zlib";
 import { type } from "arktype";
 import { defaultDirectorFactory, defineDirector } from "@intx/agent/authoring";
@@ -326,21 +326,9 @@ const ranShell = (call: TaskCall, pattern: RegExp) =>
   typeof call.command === "string" &&
   pattern.test(call.command);
 
-const NON_APP_FILES = new Set(["ACCEPTANCE.md", "README.md"]);
-
-const isNonAppWrite = (rawPath?: string) => {
-  if (!rawPath) return false;
-  const parts = posix.normalize(rawPath.replaceAll("\\", "/")).split("/");
-  return (
-    parts[0] !== ".." &&
-    (parts.slice(0, -1).includes(".scratch") ||
-      NON_APP_FILES.has(parts.at(-1) ?? ""))
-  );
-};
-
 const changesFiles = (call: TaskCall) =>
   WRITE_TOOLS.has(call.name)
-    ? !isNonAppWrite(call.path)
+    ? !isNonAppPath(call.path)
     : ranShell(call, SHELL_WRITE);
 
 // Run 36's coder passed check-app, kept editing, broke the app and would have replied done; a reply
