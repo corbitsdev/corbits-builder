@@ -6,7 +6,7 @@ import {
   workflowRunRepoIdForAddress,
   type WorkflowRunReader,
 } from "@intx/hub-sessions";
-import type { AuditQuery } from "@corbits-builder/schemas/audit";
+import { AuditQuery } from "@corbits-builder/schemas/audit";
 import type { DiagnosticsAudit } from "@corbits-builder/schemas/diagnostics";
 import { createProjectAuditService } from "../audit/service.ts";
 import { project } from "../db/schema.ts";
@@ -120,7 +120,7 @@ export function createPgDiagnosticsStore(
     },
     async audit(actor, projectId) {
       const events: DiagnosticsAudit = [];
-      const query: AuditQuery = { limit: AUDIT_PAGE };
+      const query: AuditQuery = AuditQuery.assert({ limit: AUDIT_PAGE });
       for (let page = 0; page < MAX_AUDIT_PAGES; page += 1) {
         const read = await audit.read(actor, projectId, query);
         events.push(...read.events);

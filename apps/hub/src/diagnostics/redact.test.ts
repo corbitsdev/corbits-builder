@@ -188,6 +188,22 @@ test("JSON delimiters inside an unquoted credential do not expose its suffix", (
   expect(redact("token=prefix]secret-suffix")).toBe(`token=${REDACTED}`);
 });
 
+test.each([",", ";", "&", '"', "'", "}", "]", "=", "/", "\\"])(
+  "an unquoted credential containing %s is removed through its entire tail",
+  (delimiter) => {
+    const credential = `prefix${delimiter}secret-tail${delimiter}last-part`;
+    expect(redact(`password=${credential} status=ok`)).toBe(
+      `password=${REDACTED} status=ok`,
+    );
+    expect(redact(`input_tokens=${credential}`)).toBe(
+      `input_tokens=${REDACTED}`,
+    );
+    expect(
+      redact(`input_tokens=4096, output_tokens=80; tokenCount=4176}`),
+    ).toBe("input_tokens=4096, output_tokens=80; tokenCount=4176}");
+  },
+);
+
 test("JSON beyond the decoding limit is withheld", () => {
   let input = JSON.stringify({ password: OPAQUE });
   let expected = REDACTED;

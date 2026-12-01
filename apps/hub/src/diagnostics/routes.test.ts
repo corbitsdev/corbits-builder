@@ -1,7 +1,9 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { Hono } from "hono";
 import { unzip } from "@corbits/zip";
 import type { TenantEnv } from "@intx/hub-api";
+import { getLogger } from "@intx/log";
+import { diagnosticsWording } from "../config/diagnostics.ts";
 import {
   DiagnosticsManifest,
   DiagnosticsProject,
@@ -221,6 +223,96 @@ test("a workspace's diagnostics hold every project the person reads", async () =
     expect(text).not.toContain(PRIVATE);
   }
 });
+
+test("a workspace records a failed project and keeps another project's 150 audit events", async () => {
+  const store = fakeStore();
+  const events = Array.from({ length: 150 }, (_, index) => ({
+    id: `evt_${index}`,
+    eventType: "project.updated" as const,
+    occurredAt: "2026-04-01T09:00:00.000000Z",
+  }));
+  store.audit = async (actor) => {
+    if (actor.tenantId === projectActor(PROJECT_A).actor.tenantId)
+      throw new Error(`unreadable ${TOKEN} ${PRIVATE}`);
+    return events;
+  };
+  const log = spyOn(
+    getLogger(["corbits-builder", "hub", "diagnostics"]),
+    "error",
+  ).mockImplementation(async () => {});
+  try {
+    const response = await testApp(store).request("/diagnostics/archive");
+    expect(response.status).toBe(200);
+    const archive = await files(response);
+    const manifest = DiagnosticsManifest.assert(
+      JSON.parse(archive.get("manifest.json")!),
+    );
+    expect(manifest.projects.map(({ projectId }) => projectId)).toEqual([
+      PROJECT_A,
+      PROJECT_B,
+    ]);
+    expect(
+      JSON.parse(archive.get(`projects/${PROJECT_A}/error.json`)!),
+    ).toEqual({
+      error: diagnosticsWording.projectUnavailable,
+    });
+    expect(archive.has(`projects/${PROJECT_A}/project.json`)).toBe(false);
+    expect(
+      JSON.parse(archive.get(`projects/${PROJECT_B}/audit.json`)!),
+    ).toEqual(events);
+    expect(
+      JSON.parse(archive.get(`projects/${PROJECT_B}/project.json`)!),
+    ).toMatchObject({
+      auditEvents: 150,
+    });
+    expect(log).toHaveBeenCalledWith(
+      "Project unreadable for a diagnostics export",
+      {
+        projectId: PROJECT_A,
+        errorType: "Error",
+        errorLocations: [],
+      },
+    );
+    for (const text of [...archive.values(), JSON.stringify(log.mock.calls)]) {
+      expect(text).not.toContain(TOKEN);
+      expect(text).not.toContain(PRIVATE);
+    }
+  } finally {
+    log.mockRestore();
+  }
+});
+
+test.each([
+  TOKEN,
+  PRIVATE,
+  `Orders ${TOKEN}`,
+  `Orders ${PRIVATE}`,
+  "password=prefix,secret-tail",
+  "",
+  "   ",
+])(
+  "a sensitive or empty project title uses a safe trace filename: %s",
+  async (title) => {
+    const store = fakeStore();
+    store.project = async () => ({
+      title,
+      privateValues: { "launch.codename": PRIVATE },
+    });
+    const response = await testApp(store, projectActor(PROJECT_A)).request(
+      `/projects/${PROJECT_A}/trace/archive`,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-disposition")).toContain(
+      "project-trace.zip",
+    );
+    const archive = await files(response);
+    for (const text of archive.values()) {
+      expect(text).not.toContain(TOKEN);
+      expect(text).not.toContain(PRIVATE);
+      expect(text).not.toContain("secret-tail");
+    }
+  },
+);
 
 test("a person who does not manage the workspace is refused its diagnostics", async () => {
   const response = await testApp(fakeStore({ manages: false })).request(

@@ -12,7 +12,7 @@ const MAX_JSON_DEPTH = 3;
 // Start at the secret word so long names without one are scanned only once. Escaped quotes
 // belong to the credential, so only an unescaped quote can end a quoted value.
 const SECRET_ASSIGNMENT =
-  /((?:password|passwd|passphrase|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|signing[_-]?key|credential)[A-Za-z0-9_.-]*)(["']?\s*[:=]\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s&,;"']+)/gi;
+  /((?:password|passwd|passphrase|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|signing[_-]?key|credential)[A-Za-z0-9_.-]*)(["']?\s*[:=]\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s]+)/gi;
 
 const TEXT_SECRETS: readonly (readonly [RegExp, string])[] = [
   [
@@ -113,8 +113,8 @@ export function createRedactor(
     return clean.replace(
       SECRET_ASSIGNMENT,
       (match, name: string, separator: string, held: string) => {
-        // Text logs can leave closing JSON delimiters attached to an unquoted number.
-        if (!namesSecret(name, parseJson(held.replace(/[\]}]+$/, ""))))
+        // Text logs can leave punctuation and closing JSON delimiters on a numeric count.
+        if (!namesSecret(name, parseJson(held.replace(/[,;\]}]+$/, ""))))
           return match;
         return `${name}${separator}${REDACTED}`;
       },

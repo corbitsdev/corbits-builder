@@ -11,11 +11,12 @@ import {
 } from "@corbits-builder/schemas/diagnostics";
 import { downloadName } from "@corbits-builder/schemas/download-name";
 import { ProjectId } from "@corbits-builder/schemas/project";
+import { diagnosticsWording } from "../config/diagnostics.ts";
 import type { Actor } from "../lib/actor.ts";
 import { ProjectError } from "../projects/errors.ts";
 import { requestErrorMetadata } from "../request-error.ts";
 import type { FinishedSpan } from "../telemetry/run-spans.ts";
-import { createRedactor } from "./redact.ts";
+import { createRedactor, REDACTED } from "./redact.ts";
 
 const log = getLogger(["corbits-builder", "hub", "diagnostics"]);
 
@@ -126,7 +127,11 @@ export function createDiagnosticsService(store: DiagnosticsStore) {
         auditEvents: audit.length,
       }),
     ]);
-    return { projectId, title, entries };
+    let downloadTitle = "";
+    const redactedTitle = redact(title);
+    if (typeof redactedTitle === "string" && !redactedTitle.includes(REDACTED))
+      downloadTitle = redactedTitle;
+    return { projectId, title: downloadTitle, entries };
   }
 
   async function pack(
@@ -162,8 +167,29 @@ export function createDiagnosticsService(store: DiagnosticsStore) {
     /** The same for every project of the workspace the person reads, in one zip. */
     async workspace(actor: Actor, userId: string) {
       const projects = [];
-      for (const member of await store.workspaceProjects(actor, userId))
-        projects.push(await projectFiles(member.actor, member.projectId));
+      for (const member of await store.workspaceProjects(actor, userId)) {
+        try {
+          projects.push(await projectFiles(member.actor, member.projectId));
+        } catch (error) {
+          const { errorType, errorLocations } = requestErrorMetadata(error);
+          log.error("Project unreadable for a diagnostics export", {
+            projectId: member.projectId,
+            errorType,
+            errorLocations,
+          });
+          projects.push({
+            projectId: member.projectId,
+            entries: [
+              {
+                path: `${directoryOf(member.projectId)}/error.json`,
+                data: JSON.stringify({
+                  error: diagnosticsWording.projectUnavailable,
+                }),
+              },
+            ],
+          });
+        }
+      }
       const day = store.now().toISOString().slice(0, 10);
       return {
         filename: `${downloadName("diagnostics", [day])}.zip`,

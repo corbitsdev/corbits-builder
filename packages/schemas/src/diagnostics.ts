@@ -33,7 +33,11 @@ export const DiagnosticsRun = type({
 });
 export type DiagnosticsRun = typeof DiagnosticsRun.infer;
 
-export const DiagnosticsAudit = ProjectAuditPage.get("events");
+// An archive combines multiple audit pages without inheriting a single page's size limit.
+export const DiagnosticsAudit = ProjectAuditPage.get("events")
+  .get(0)
+  .exclude("undefined")
+  .array();
 export type DiagnosticsAudit = typeof DiagnosticsAudit.infer;
 
 /** A project's project.json: what its directory of the archive holds. */
