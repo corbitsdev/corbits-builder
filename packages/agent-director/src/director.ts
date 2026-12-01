@@ -3,18 +3,23 @@ import { type } from "arktype";
 import { defaultDirectorFactory, defineDirector } from "@intx/agent/authoring";
 import type {
   ConversationTurn,
+  ReactorAction,
   ReactorDirector,
   ReactorInboundEvent,
   ToolCall,
 } from "@intx/types/runtime";
 import type { DoneChecks } from "@corbits-builder/schemas/activity";
 import { isNonAppPath } from "@corbits-builder/schemas/app-files";
+import {
+  DONE_CHECKS_TOOL,
+  readDoneChecks,
+} from "@corbits-builder/schemas/check-detail";
+import {
+  REPETITION_ABORT,
+  type Timeouts,
+} from "@corbits-builder/schemas/models";
 import { COORDINATOR_NOTE_LEAD } from "@corbits-builder/schemas/native-specialist";
 import { accessRefused } from "@corbits-builder/plugin/http-json";
-import { FINISH_CHECK_HOLDS } from "../../config/checks.ts";
-import type { Timeouts } from "../../config/models.ts";
-import { REPETITION_ABORT } from "../../inference/repetition.ts";
-import { DONE_CHECKS_TOOL, readDoneChecks } from "../../builds/check-detail.ts";
 import { BLOCKED_RULE, END_BLOCKED_RUN, REPORT_BLOCKED } from "./blocked.ts";
 import {
   finishCheckFailureStreak,
@@ -23,15 +28,43 @@ import {
   type TaskCall,
 } from "./brakes.ts";
 import {
-  COMPACTOR,
-  compactionTriggerReason,
-  DROP_DEGENERATE,
-  HELD_REPLY,
-  textOf,
-} from "./compaction.ts";
-import { SIGN_IN_REJECTED, withRetryPolicy } from "./retry.ts";
+  DEFAULT_FAILURE_REPLIES,
+  SIGN_IN_REJECTED,
+  withRetryPolicy,
+  type FailureReplies,
+} from "./retry.ts";
+import { DROP_DEGENERATE, HELD_REPLY, textOf } from "./turn-compactor.ts";
 
 export { finishCheckFailureStreak, SIGN_IN_REJECTED };
+
+export type CompactionPolicy = {
+  compactor: string;
+  shouldCompact: (
+    lastCycleUsage: { input: number; cacheRead: number } | null | undefined,
+    limit: number,
+  ) => string | undefined;
+};
+
+export type FinishCheckHolds = {
+  unrun: (check: string) => string;
+  failed: (check: string) => string;
+  changed: (check: string) => string;
+};
+
+export type DirectorOptions = {
+  compaction?: CompactionPolicy;
+  finishCheckHolds?: FinishCheckHolds;
+  failureReplies?: FailureReplies;
+};
+
+const DEFAULT_FINISH_CHECK_HOLDS: FinishCheckHolds = {
+  unrun: (check: string) =>
+    `${check} has not run in this task, so the work is not done yet. Run ${check} after your last change.`,
+  failed: (check: string) =>
+    `The last ${check} run failed, so the work is not done yet. Fix what it reported and run ${check} again after your last change.`,
+  changed: (check: string) =>
+    `Files changed after ${check} last passed, so the work is not done yet. Make ${check} your last call; any change after it counts, even one to a build folder.`,
+};
 
 const MAX_DEGENERATE_TURNS = 2;
 // Resampling after a cut stream uses a fresh seed and presence penalty on already-emitted tokens.
@@ -58,6 +91,13 @@ const DoneConfig = type({
   checks: type("string > 0").array().atLeastLength(1),
 });
 type Done = typeof DoneConfig.infer;
+
+function toActionList(
+  decided: ReactorAction | ReactorAction[],
+): ReactorAction[] {
+  if (Array.isArray(decided)) return decided;
+  return [decided];
+}
 
 function compressesBelow(text: string, ratio: number): boolean {
   return (
@@ -220,12 +260,13 @@ function findReplyHoldReason(
     fileBeforeDone?: boolean;
   },
   turns: readonly ConversationTurn[],
+  holds: FinishCheckHolds,
 ): string | undefined {
   if (refusedBeforeReply(turns)) return undefined;
   if (config.checkBeforeDone) {
     const state = finishCheckState(turns);
     if (state !== "done") {
-      return FINISH_CHECK_HOLDS[state](config.checkBeforeDone);
+      return holds[state](config.checkBeforeDone);
     }
   }
   if (config.fileBeforeDone && findLastFiling(turns) === undefined) {
@@ -253,8 +294,17 @@ const DirectorConfigSchema = type({
   },
 });
 
-export const compactingDirector = (packageName: string) =>
-  defineDirector<{
+/** Creates a Builder agent director with optional pluggable compaction, brakes, and retry policy. */
+export function createDirector(
+  packageName: string,
+  options: DirectorOptions = {},
+) {
+  const {
+    compaction,
+    finishCheckHolds = DEFAULT_FINISH_CHECK_HOLDS,
+    failureReplies = DEFAULT_FAILURE_REPLIES,
+  } = options;
+  return defineDirector<{
     contextWindow: number;
     compactAt: number;
     checkBeforeDone?: string | null;
@@ -413,7 +463,13 @@ export const compactingDirector = (packageName: string) =>
               (block) => block.type === "tool_call",
             );
             let notDone: string | undefined;
-            if (replying) notDone = findReplyHoldReason(config, state.turns);
+            if (replying) {
+              notDone = findReplyHoldReason(
+                config,
+                state.turns,
+                finishCheckHolds,
+              );
+            }
             if (notDone) return hold(caps, notDone, textOf(event.turn.content));
             if (
               replying &&
@@ -442,6 +498,7 @@ export const compactingDirector = (packageName: string) =>
           }
 
           if (
+            compaction !== undefined &&
             event.type === "inference.error" &&
             event.error.category === "context_overflow" &&
             !compactedSinceInference
@@ -449,7 +506,7 @@ export const compactingDirector = (packageName: string) =>
             compactedSinceInference = true;
             return [
               caps.checkpoint("context-overflow"),
-              caps.compact(COMPACTOR, "context_overflow"),
+              caps.compact(compaction.compactor, "context_overflow"),
             ];
           }
 
@@ -462,7 +519,7 @@ export const compactingDirector = (packageName: string) =>
           }
 
           const decided = await inner.decide(event, state, caps);
-          const list = Array.isArray(decided) ? decided : [decided];
+          const list = toActionList(decided);
           let ending: string | undefined;
           if (config.presents) {
             ending = resolveFiledEnding(state.turns, config.presents);
@@ -477,20 +534,22 @@ export const compactingDirector = (packageName: string) =>
             });
           }
 
-          const compactReason = compactionTriggerReason(
-            state.lastCycleUsage,
-            limit,
-          );
           if (
+            compaction !== undefined &&
             !compactedSinceInference &&
-            compactReason !== undefined &&
             list.some((action) => action.type === "infer")
           ) {
-            compactedSinceInference = true;
-            return [
-              caps.checkpoint("compact"),
-              caps.compact(COMPACTOR, compactReason),
-            ];
+            const compactReason = compaction.shouldCompact(
+              state.lastCycleUsage,
+              limit,
+            );
+            if (compactReason !== undefined) {
+              compactedSinceInference = true;
+              return [
+                caps.checkpoint("compact"),
+                caps.compact(compaction.compactor, compactReason),
+              ];
+            }
           }
           return actions;
         },
@@ -500,6 +559,8 @@ export const compactingDirector = (packageName: string) =>
         withBlockedExit(director, blocks, config.checkBeforeDone ?? undefined),
         !config.replyOnFailure,
         config.timeouts,
+        failureReplies,
       );
     },
   });
+}

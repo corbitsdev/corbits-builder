@@ -4,11 +4,42 @@ import type {
   ReactorDirector,
   RetryPolicy,
 } from "@intx/types/runtime";
-import { MODEL_FAILURE_REPLIES, type Timeouts } from "../../config/models.ts";
-import { REPETITION_ABORT } from "../../inference/repetition.ts";
+import {
+  REPETITION_ABORT,
+  type Timeouts,
+} from "@corbits-builder/schemas/models";
 
 // What a run fails with when the provider refuses its sign-in; the hub reads it back from the run.
 export const SIGN_IN_REJECTED = "model_credentials_rejected:";
+
+export type FailureReplyKey =
+  | InferenceError["category"]
+  | "sign_in_rejected"
+  | "repeated";
+
+export type FailureReplies = Readonly<Record<FailureReplyKey, string>>;
+
+const DEFAULT_MODEL_CALL_FAILED =
+  "The model call failed, so I could not answer. Send your message again.";
+
+export const DEFAULT_FAILURE_REPLIES: FailureReplies = {
+  repeated:
+    "The model kept repeating itself, so I stopped it. Send your message again.",
+  sign_in_rejected:
+    "Your model provider rejected its sign-in, so I could not answer. Reconnect the provider in Settings, Providers, then send your message again.",
+  credential_failure:
+    "Your model provider refused access to this model. Choose a model your account can use in Settings, then send your message again.",
+  quota_exhausted:
+    "Your model provider says a usage or rate limit is reached, so I could not answer. Wait a moment and send your message again, or check your plan with the provider.",
+  retryable:
+    "The model provider could not be reached or had a problem, so I could not answer. Send your message again; if it keeps failing, check the provider in Settings, Providers.",
+  context_overflow:
+    "This conversation has grown past what the model can read at once, so I could not answer. Start a new project or ask for a shorter task.",
+  fatal: DEFAULT_MODEL_CALL_FAILED,
+  aborted: DEFAULT_MODEL_CALL_FAILED,
+  timeout: DEFAULT_MODEL_CALL_FAILED,
+  protocol_mismatch: DEFAULT_MODEL_CALL_FAILED,
+};
 
 const TRANSIENT_ERRORS: ReadonlySet<InferenceError["category"]> = new Set([
   "retryable",
@@ -58,6 +89,7 @@ export function withRetryPolicy(
   director: ReactorDirector,
   failRun: boolean,
   timeouts: Timeouts,
+  failureReplies: FailureReplies = DEFAULT_FAILURE_REPLIES,
 ): ReactorDirector {
   return {
     decide: async (event, state, caps) => {
@@ -90,12 +122,12 @@ export function withRetryPolicy(
         ) {
           return attachBackoff(action, timeouts);
         }
-        let failure: keyof typeof MODEL_FAILURE_REPLIES = event.error.category;
+        let failure: FailureReplyKey = event.error.category;
         if (signInRejected) failure = "sign_in_rejected";
         if (event.error.message.startsWith(REPETITION_ABORT)) {
           failure = "repeated";
         }
-        return caps.reply(MODEL_FAILURE_REPLIES[failure]);
+        return caps.reply(failureReplies[failure]);
       };
       if (Array.isArray(actions)) return actions.map(finish);
       return finish(actions);

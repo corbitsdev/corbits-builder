@@ -1,7 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { trimHistory } from "@corbits-builder/agent-compaction";
 import { createCapabilities } from "@intx/inference";
 import type {
   ConversationTurn,
@@ -13,20 +11,28 @@ import type {
   RetryPolicy,
   ToolCall,
 } from "@intx/types/runtime";
-import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
-import { fileDesignOption } from "../../artifacts/design-tools.ts";
-import { CATALOG } from "../../plugins/catalog.ts";
-import {
-  CHECK_DESIGN_TOOL,
-  createDesignSubmission,
-} from "../../builds/design-submission.ts";
-import { designCheckRunning } from "../../config/design.ts";
+import { REPETITION_ABORT } from "@corbits-builder/schemas/models";
 import { COORDINATOR_NOTE_LEAD } from "@corbits-builder/schemas/native-specialist";
-import { MODEL_FAILURE_REPLIES } from "../../config/models.ts";
-import { REPETITION_ABORT } from "../../inference/repetition.ts";
-import { trimHistory } from "./compaction.ts";
 import { END_BLOCKED_RUN, REPORT_BLOCKED } from "./blocked.ts";
-import { compactingDirector, finishCheckFailureStreak } from "./director.ts";
+import {
+  createDirector,
+  finishCheckFailureStreak,
+  type CompactionPolicy,
+} from "./director.ts";
+import { DEFAULT_FAILURE_REPLIES as MODEL_FAILURE_REPLIES } from "./retry.ts";
+
+const CHECK_DESIGN_TOOL = "check_design";
+const testCompaction: CompactionPolicy = {
+  compactor: "@corbits-builder/trim-history",
+  shouldCompact: (usage, limit) => {
+    if (!usage) return undefined;
+    const input = usage.input + usage.cacheRead;
+    if (input <= limit) return undefined;
+    return `input ${input} > ${limit}`;
+  },
+};
+const compactingDirector = (packageName: string) =>
+  createDirector(packageName, { compaction: testCompaction });
 
 const director = (
   replyOnFailure: boolean,
@@ -500,7 +506,12 @@ test("designer director holds replies until the latest edits pass check_design a
         {
           type: "tool_result",
           callId: "call-check-2",
-          content: [{ type: "text", text: designCheckRunning }],
+          content: [
+            {
+              type: "text",
+              text: "Not started: a design check is already running.",
+            },
+          ],
         },
       ],
       timestamp: 4,
@@ -871,148 +882,6 @@ test("a coder's held reply says whether its finish check never ran, failed, or p
         result("escape"),
       ]),
     ).toContain("Files changed after check-stack last passed");
-  }
-});
-
-test("check_design validates DESIGN.md and .dark in styles.css and auto-files the design option on pass", async () => {
-  const starter = CATALOG.design!.starter;
-  const modernSleek = CATALOG.design!.themes.get("modern-sleek")!;
-  const workspace = await realpath(
-    await mkdtemp(join(tmpdir(), "sb-design-autocheck-")),
-  );
-  try {
-    for (const [path, text] of Object.entries(starter)) {
-      const target = join(workspace, path);
-      await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, text);
-    }
-    const deployment = {
-      source: {
-        kind: "asset" as const,
-        assetId: "asset",
-        package: { format: "tarball" as const },
-      },
-      entry: "entry",
-      pin: "@corbits-builder/designer@1.0.0",
-      sourceOfferingIds: ["offering"],
-      defaultSourceOfferingId: "offering",
-    };
-    let postCount = 0;
-    const fetch = async (path: string, init: RequestInit) => {
-      if (path === "/api/workflow-project-scope")
-        return Response.json({
-          tenantId: "tenant",
-          projectId: "project",
-          domain: "example.invalid",
-          role: "designer",
-          workflows: {
-            "writer-product-requirements": deployment,
-            "writer-build-plan": deployment,
-            "writer-document": deployment,
-            reviewer: deployment,
-            coder: deployment,
-            designer: deployment,
-          },
-          openNetwork: false,
-          firstBuild: false,
-          toolchains: { paths: [], dataDir: "/unused" },
-          build: {
-            assetDirectory: "/assets",
-            browserCli: "/browser",
-            childPath: "/child",
-            dependencyRoots: ["/deps"],
-            ripgrepPath: "/rg",
-            runtimeVersion: "1.0.0",
-          },
-        });
-      if (path === "/api/tenants/tenant/projects/project/artifacts") {
-        postCount += 1;
-        const body = JSON.parse(String(init.body)) as { title: string };
-        return Response.json({
-          artifact: {
-            artifactId: "design-1",
-            kind: "design_option",
-            title: body.title,
-            version: postCount,
-            sha256: "a".repeat(64),
-          },
-        });
-      }
-      return Response.json({ code: "unexpected_route" }, { status: 404 });
-    };
-    const capabilities = {
-      resolve: () => ({ resolve: async () => ({ kind: "http", fetch }) }),
-    } as unknown as RuntimeCapabilities;
-    const tools = createDesignSubmission(
-      workspace,
-      async () => ({ exitCode: 0, output: "check passed: opened all screens" }),
-      (submission, signal) =>
-        fileDesignOption(capabilities, "designer", submission, signal),
-    );
-    const signal = new AbortController().signal;
-
-    // 1. Starter DESIGN.md with template placeholders fails check_design even when check-app exits 0.
-    const placeholderCheck = await tools.run(
-      { id: "check", name: CHECK_DESIGN_TOOL, arguments: {} },
-      signal,
-    );
-    expect(placeholderCheck.detail).toMatchObject({ checkPassed: false });
-    expect(placeholderCheck.content).toContain(
-      "check failed: invalid_design: DESIGN.md still has",
-    );
-    expect(postCount).toBe(0);
-
-    // 2. Valid DESIGN.md but styles.css missing .dark fails check_design with the exact token error.
-    await writeFile(
-      join(workspace, ".builder", "DESIGN.md"),
-      modernSleek["DESIGN.md"]!,
-    );
-    const stylesWithoutDark = modernSleek["designs/styles.css"]!.replace(
-      /\.dark\s*\{[^}]*\}/,
-      "",
-    );
-    await writeFile(
-      join(workspace, ".builder", "designs", "styles.css"),
-      stylesWithoutDark,
-    );
-    const missingDarkCheck = await tools.run(
-      { id: "check", name: CHECK_DESIGN_TOOL, arguments: {} },
-      signal,
-    );
-    expect(missingDarkCheck.detail).toMatchObject({ checkPassed: false });
-    expect(missingDarkCheck.content).toContain(
-      "check failed: invalid_design: styles.css has no .dark rule",
-    );
-    expect(postCount).toBe(0);
-
-    // 3. Restoring valid styles.css makes check_design pass AND auto-file the design option.
-    await writeFile(
-      join(workspace, ".builder", "designs", "styles.css"),
-      modernSleek["designs/styles.css"]!,
-    );
-    const passedCheck = await tools.run(
-      { id: "check", name: CHECK_DESIGN_TOOL, arguments: {} },
-      signal,
-    );
-    expect(passedCheck.detail).toMatchObject({ checkPassed: true });
-    expect(passedCheck.content).toContain("check passed:");
-    expect(passedCheck.content).toContain("Filed design_option:");
-    expect(postCount).toBe(1);
-
-    // 4. Calling check_design on the same unchanged files reuses the filed receipt without a second POST.
-    const filedResult = await tools.run(
-      { id: "call-file", name: "check_design", arguments: {} },
-      signal,
-    );
-    expect(filedResult.isError).toBeUndefined();
-    expect(postCount).toBe(1);
-    expect(filedResult).toEqual({
-      callId: "call-file",
-      content: passedCheck.content,
-      detail: passedCheck.detail,
-    });
-  } finally {
-    await rm(workspace, { recursive: true, force: true });
   }
 });
 

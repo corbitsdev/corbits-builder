@@ -4,14 +4,14 @@ import type { RunBlock } from "@corbits-builder/schemas/activity";
 import {
   readCheckDetail,
   type CheckDetail,
-} from "../../builds/check-detail.ts";
+} from "@corbits-builder/schemas/check-detail";
 import { END_BLOCKED_RUN, REPORT_BLOCKED } from "./blocked.ts";
 import {
   DROP_DEGENERATE,
   isDirectorNote,
   REPEATED_FAILURE,
   textOf,
-} from "./compaction.ts";
+} from "./turn-compactor.ts";
 
 // A user turn that hands the agent a new task: mail, rather than a tool result or a director's note.
 export function isTaskTurn(turn: ConversationTurn): boolean {
@@ -259,8 +259,9 @@ export function withBlockedExit(
         endCall = undefined;
         const { content, isError } = event.result;
         if (isError) {
-          const text =
-            typeof content === "string" ? content : JSON.stringify(content);
+          let text: string;
+          if (typeof content === "string") text = content;
+          else text = JSON.stringify(content);
           throw new Error(`blocked_run_not_ended: ${text}`);
         }
         return [caps.checkpoint("blocked-run-ending"), caps.wait()];
@@ -274,7 +275,8 @@ export function withBlockedExit(
         return endBlocked(caps, {});
       }
       const decided = await director.decide(event, state, caps);
-      const actions = Array.isArray(decided) ? decided : [decided];
+      let actions = [decided].flat();
+      if (Array.isArray(decided)) actions = decided;
       const infers = actions.some((action) => action.type === "infer");
       if (
         infers &&

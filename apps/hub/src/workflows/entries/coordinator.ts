@@ -1,14 +1,26 @@
+import {
+  trimHistory,
+  usageCompactionPolicy,
+} from "@corbits-builder/agent-compaction";
+import {
+  createDirector,
+  dropDegenerateTurn,
+} from "@corbits-builder/agent-director";
 import { createCoordinatorAgent } from "@corbits-builder/coordinator/agent";
 import { createCoordinatorWorkflow } from "@corbits-builder/coordinator";
 import { createReadArtifactTools } from "../../artifacts/tools.ts";
+import { FINISH_CHECK_HOLDS } from "../../config/checks.ts";
+import { MODEL_FAILURE_REPLIES } from "../../config/models.ts";
 import { createExecuteTools } from "../../plugins/tools.ts";
 import { roleInference } from "../role-inference.ts";
-import { compactingDirector } from "../sidecar/director.ts";
-import { dropDegenerateTurn, trimHistory } from "../sidecar/compaction.ts";
 import { savedResultTools } from "../saved-result-tools.ts";
 import { nativePackageName } from "../package-name.ts";
 
-const compacting = compactingDirector(nativePackageName("coordinator"));
+const compacting = createDirector(nativePackageName("coordinator"), {
+  compaction: usageCompactionPolicy,
+  finishCheckHolds: FINISH_CHECK_HOLDS,
+  failureReplies: MODEL_FAILURE_REPLIES,
+});
 
 const { source, contextWindow, timeouts, parameters } =
   roleInference("coordinator");

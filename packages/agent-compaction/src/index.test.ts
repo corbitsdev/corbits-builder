@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createBlobReader } from "@intx/types/runtime";
 import type { ConversationTurn, ReactorState } from "@intx/types/runtime";
-import { trimHistory } from "./compaction.ts";
+import { compactionTriggerReason, trimHistory } from "./index.ts";
 
 const state: ReactorState = {
   turns: [],
@@ -47,11 +47,12 @@ const ran = (
 const notes = (turns: ConversationTurn[]) =>
   turns
     .flatMap((turn) => turn.content)
-    .flatMap((block) =>
-      block.type === "tool_result" && block.content[0]?.type === "text"
-        ? [block.content[0].text]
-        : [],
-    );
+    .flatMap((block) => {
+      if (block.type === "tool_result" && block.content[0]?.type === "text") {
+        return [block.content[0].text];
+      }
+      return [];
+    });
 
 test("a trimmed tool result's note points at its whole output, saved where read_file finds it", async () => {
   // Gemini numbers calls from 0 in every response, so two results share the call id "0".
@@ -93,4 +94,14 @@ test("a trimmed tool result's note points at its whole output, saved where read_
   // The size cap keyed its spill by the bare id "0", which a later spill overwrites.
   expect(await readBack(spilledNote)).toBe(spilled);
   expect(blobs).toHaveLength(3);
+});
+
+test("compactionTriggerReason triggers only when input plus cacheRead exceeds limit", () => {
+  expect(compactionTriggerReason(null, 1000)).toBeUndefined();
+  expect(
+    compactionTriggerReason({ input: 400, cacheRead: 600 }, 1000),
+  ).toBeUndefined();
+  expect(compactionTriggerReason({ input: 401, cacheRead: 600 }, 1000)).toBe(
+    "input 1001 > 1000",
+  );
 });

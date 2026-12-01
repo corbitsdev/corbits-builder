@@ -15,7 +15,6 @@
     "./plugins/catalog": "./src/plugins/catalog.ts",
     "./projects/app-repository": "./src/projects/app-repository.ts",
     "./signing-key": "./src/signing-key.ts",
-    "./workflows/compaction": "./src/workflows/sidecar/compaction.ts",
     "./workflows/install-for-tenant": "./src/workflows/install-for-tenant.ts",
     "./config/design": "./src/config/design.ts",
     "./config/models": "./src/config/models.ts",
@@ -23,6 +22,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sandbox-runtime": "0.0.81",
+    "@corbits-builder/agent-compaction": "workspace:*",
+    "@corbits-builder/agent-director": "workspace:*",
     "@corbits-builder/coordinator": "workspace:*",
     "@corbits-builder/environment": "workspace:*",
     "@corbits-builder/plan": "workspace:*",

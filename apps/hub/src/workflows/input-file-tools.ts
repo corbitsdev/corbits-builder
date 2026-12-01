@@ -7,12 +7,12 @@ import { createBlobReader } from "@intx/types/runtime";
 import { HUB_CREDENTIAL_HANDLE } from "@intx/types/credential-delivery";
 import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
 import { INPUTS_DIRECTORY } from "@corbits-builder/schemas/app-files";
-import { HubArtifactList } from "../../artifacts/tools.ts";
-import { sourceDocument } from "../source-document.ts";
+import { HubArtifactList } from "../artifacts/tools.ts";
+import { sourceDocument } from "./source-document.ts";
 import { workflowHttpJson } from "@corbits-builder/plugin/http-json";
 import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
-import { projectScopeFailure } from "../project-scope.ts";
-import { savedResultPath } from "../saved-result-tools.ts";
+import { projectScopeFailure } from "./project-scope.ts";
+import { savedResultPath } from "./saved-result-tools.ts";
 import {
   ArtifactContent,
   MATERIAL_KIND,

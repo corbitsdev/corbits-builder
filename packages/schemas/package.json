@@ -8,6 +8,7 @@
     ".": "./src/source-ref.ts",
     "./activity": "./src/activity.ts",
     "./artifact": "./src/artifact.ts",
+    "./check-detail": "./src/check-detail.ts",
     "./conversation": "./src/conversation.ts",
     "./coordinator": "./src/coordinator.ts",
     "./package-install": "./src/package-install.ts",

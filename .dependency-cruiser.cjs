@@ -140,17 +140,20 @@ module.exports = {
       to: { path: "^packages/plugin-host/" },
     },
     {
-      name: "sidecar-runtime-no-hub-packaging",
+      name: "agent-director-no-compaction",
       comment:
-        "Sidecar agent runtime modules run inside worker processes and must never depend on hub-side packaging, DB, or HTTP routes.",
+        "The agent director accepts compaction as a pluggable policy and must not import agent-compaction directly.",
       severity: "error",
-      from: {
-        path: "^apps/hub/src/workflows/sidecar/",
-        pathNot: "\\.test\\.tsx?$",
-      },
-      to: {
-        path: "^apps/hub/src/(db/|workflows/(install-for-tenant|agent-package|build-packages|spawn-role)\\.ts$|.*/routes\\.ts$)",
-      },
+      from: { path: "^packages/agent-director/", pathNot: "\\.test\\.tsx?$" },
+      to: { path: "^packages/agent-compaction/" },
+    },
+    {
+      name: "agent-compaction-no-director",
+      comment:
+        "Agent compaction strategies are standalone and must not depend on the agent director.",
+      severity: "error",
+      from: { path: "^packages/agent-compaction/" },
+      to: { path: "^packages/agent-director/" },
     },
     {
       name: "environment-read-in-environment-ts",

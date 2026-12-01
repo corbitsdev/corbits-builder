@@ -46,7 +46,7 @@ import {
   type ProjectSession,
 } from "../projects/project-session.ts";
 import { projectScopeFailure } from "../workflows/project-scope.ts";
-import { inputFileName } from "../workflows/sidecar/input-file-tools.ts";
+import { inputFileName } from "../workflows/input-file-tools.ts";
 import { agentDecidesApprovals } from "../config/preferences.ts";
 import {
   INPUTS_DIRECTORY,

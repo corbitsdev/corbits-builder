@@ -5,17 +5,15 @@ import { type } from "arktype";
 import { defineTool, type BaseEnv } from "@intx/agent/authoring";
 import { HUB_CREDENTIAL_HANDLE } from "@intx/types/credential-delivery";
 import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
+import {
+  END_BLOCKED_RUN,
+  REPORT_BLOCKED,
+} from "@corbits-builder/agent-director";
 import { RunBlock } from "@corbits-builder/schemas/activity";
 import { describedSchema } from "@corbits-builder/plugin-host/coordinator";
 import { workflowHttpJson } from "@corbits-builder/plugin/http-json";
 import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
-import { projectScopeFailure } from "../project-scope.ts";
-
-export const REPORT_BLOCKED = "report_blocked";
-export const END_BLOCKED_RUN = "end_blocked_run";
-
-/** The rule every specialist's system prompt carries, beside the tool that follows it. */
-export const BLOCKED_RULE = `If the same thing fails twice for a reason you cannot change, stop and report it with ${REPORT_BLOCKED} instead of trying again. A refusal that says trying again will not help is such a reason.`;
+import { projectScopeFailure } from "./project-scope.ts";
 
 const reportDefinition = {
   name: REPORT_BLOCKED,
