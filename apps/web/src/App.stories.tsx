@@ -35,6 +35,7 @@ const meta = {
       onNewProject: fn(),
       onConnectModel: fn(),
       onOpenProject: fn(),
+      onProjects: fn(),
       onSettings: fn(),
       onPreferences: fn(),
     },
@@ -65,6 +66,8 @@ export const Home: Story = {
     await expect(
       canvas.queryByRole("complementary", { name: "Workspace" }),
     ).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Projects" }));
+    await expect(args.sidebar.onProjects).toHaveBeenCalled();
     await userEvent.click(canvas.getByRole("button", { name: "Settings" }));
     await expect(args.sidebar.onSettings).toHaveBeenCalled();
   },
