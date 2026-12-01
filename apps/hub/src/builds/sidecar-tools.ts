@@ -24,6 +24,7 @@ import {
   createCodingTools,
   startedRun,
 } from "./coding-tools.ts";
+import { CODER_REGISTRY_HOSTS } from "../config/packages.ts";
 import {
   clearCommandProgress,
   createPosixBuildExecutor,
@@ -517,12 +518,15 @@ export function createSidecarCodingTools(policy: {
           readOnly = design
             ? [INPUTS_DIRECTORY]
             : await appReadOnly(workspace, scope.firstBuild);
+          let allowedDomains: readonly string[] = [];
+          if (!design) allowedDomains = CODER_REGISTRY_HOSTS;
           const executor = await createPosixBuildExecutor(
             workspace,
             CODER_EXECUTION,
             scope.build,
             {
               openNetwork: scope.openNetwork,
+              allowedDomains,
               toolchains: scope.toolchains,
               commands: policy.workspace.commands,
               commandModules: policy.workspace.commandModules,

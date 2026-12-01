@@ -21,7 +21,6 @@ import type { ToolCall, ToolResult } from "@intx/types/runtime";
 import { errorCode, requestErrorMetadata } from "../request-error.ts";
 import type { buildPackageLayout } from "./package-layout.ts";
 import { BROWSER_ARGS } from "./browser.ts";
-import { CODER_REGISTRY_HOSTS } from "../config/packages.ts";
 import { COMMAND_PROGRESS_FILE } from "@corbits-builder/schemas/activity";
 import type {
   AppRun,
@@ -456,12 +455,27 @@ export async function createPosixBuildExecutor(
   return createSandboxExecutor(...args);
 }
 
+// Non-public IP ranges blocked for DNS-resolved hosts (LAN, CGNAT/Tailscale, cloud metadata, loopback, link-local).
+export const DENIED_RESOLVED_ADDRESSES: readonly string[] = [
+  "10.0.0.0/8",
+  "172.16.0.0/12",
+  "192.168.0.0/16",
+  "100.64.0.0/10",
+  "169.254.0.0/16",
+  "127.0.0.0/8",
+  "fc00::/7",
+  "fe80::/10",
+  "::1/128",
+];
+
 async function createSandboxExecutor(
   workspace: string,
   limits: BuildExecutionPolicy,
   layout: BuildPackageLayout,
   options: {
     openNetwork?: boolean;
+    // Public domains allowed when openNetwork is false (for example, the runtime's package registry).
+    allowedDomains?: readonly string[];
     // Extra commands on PATH, each a Bun script kept beside the shims where the sandbox cannot write.
     commands?: Readonly<Record<string, string>>;
     // Modules the commands import, by their path from the root, such as "/steps.ts".
@@ -603,6 +617,10 @@ async function createSandboxExecutor(
     const toolchains = options.toolchains
       ? await toolchainReadPaths(options.toolchains, writable)
       : [];
+    let allowedDomains: string[] = [];
+    if (!options.openNetwork && options.allowedDomains) {
+      allowedDomains = [...options.allowedDomains];
+    }
     stage = "policy";
     const policy = SandboxRuntimeConfigSchema.parse({
       filesystem: {
@@ -635,18 +653,11 @@ async function createSandboxExecutor(
         ],
       },
       network: {
-        allowedDomains: options.openNetwork ? [] : [...CODER_REGISTRY_HOSTS],
+        allowedDomains,
         deniedDomains: [],
         allowUnixSockets: sockets ? [sockets] : [],
         allowLocalBinding: true,
-        // Resolved names in private and carrier-grade NAT space (a LAN, a tailnet) are refused too.
-        deniedResolvedAddresses: [
-          "10.0.0.0/8",
-          "172.16.0.0/12",
-          "192.168.0.0/16",
-          "100.64.0.0/10",
-          "fc00::/7",
-        ],
+        deniedResolvedAddresses: [...DENIED_RESOLVED_ADDRESSES],
       },
       mandatoryDenySearchDepth: 5,
       ripgrep: { command: rg },

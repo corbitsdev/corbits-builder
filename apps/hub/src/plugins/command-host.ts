@@ -16,6 +16,7 @@ import { AppBundle } from "@corbits-builder/schemas/artifact";
 import { writeBundle } from "../artifacts/design-tools.ts";
 import { bundleFiles } from "../builds/app-snapshot.ts";
 import { buildPackageLayout } from "../builds/package-layout.ts";
+import { CODER_REGISTRY_HOSTS } from "../config/packages.ts";
 import { createPosixBuildExecutor, quote } from "../builds/posix-sandbox.ts";
 import {
   runInSandbox,
@@ -178,7 +179,11 @@ async function runCommand(
       maxToolResultBytes: OUTPUT_LIMIT_BYTES,
     },
     await buildPackageLayout(),
-    { openNetwork: ask.openNetwork, toolchains: ask.toolchains },
+    {
+      openNetwork: ask.openNetwork,
+      allowedDomains: CODER_REGISTRY_HOSTS,
+      toolchains: ask.toolchains,
+    },
   );
   const shown = (step: number, ran: SandboxCommand) => ({
     step,

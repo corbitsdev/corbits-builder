@@ -19,6 +19,7 @@ import { startedRun } from "./coding-tools.ts";
 import { buildPackageLayout } from "./package-layout.ts";
 import {
   createPosixBuildExecutor,
+  DENIED_RESOLVED_ADDRESSES,
   publicHostName,
   toolchainReadPaths,
 } from "./posix-sandbox.ts";
@@ -538,3 +539,19 @@ sandboxTest(
   },
   60_000,
 );
+
+test("DENIED_RESOLVED_ADDRESSES blocks LAN, CGNAT, cloud metadata, loopback, and link-local CIDRs", () => {
+  for (const cidr of [
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "100.64.0.0/10",
+    "169.254.0.0/16",
+    "127.0.0.0/8",
+    "fc00::/7",
+    "fe80::/10",
+    "::1/128",
+  ]) {
+    expect(DENIED_RESOLVED_ADDRESSES).toContain(cidr);
+  }
+});
