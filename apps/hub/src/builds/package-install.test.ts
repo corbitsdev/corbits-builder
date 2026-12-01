@@ -189,15 +189,26 @@ test("every install refuses non-registry sources, remote runners, and shell bypa
   const { commands, shellRefusal } = gate("allow");
   for (const unsafeSource of [
     "bun add github:someone/thing",
+    "bun add left-pad@github:someone/thing",
     "bun add https://example.com/thing.tgz",
+    "bun add left-pad@https://example.com/thing.tgz",
     "bun add file:../thing",
+    "bun add left-pad@file:../thing",
     "bun add ../thing",
     "bun add zod && bun add github:a/b",
     "bun add zod || bun add file:../x",
   ]) {
     expect(await shellRefusal(unsafeSource)).toBe("package_source_refused");
   }
-  for (const refusedCommand of ["npx some-tool", "bunx some-tool"]) {
+  for (const refusedCommand of [
+    "npx some-tool",
+    "bunx some-tool",
+    "bun create next-app",
+    "bun upgrade",
+    "bun add zod && bun create foo",
+    "bun add $(echo github:a/b)",
+    "bun add `echo github:a/b`",
+  ]) {
     expect(await shellRefusal(refusedCommand)).toBe("package_install_refused");
   }
   expect(commands).toEqual([]);
