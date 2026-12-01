@@ -1035,21 +1035,34 @@ test("selfBlockingGate rejects steps waiting on approvals only their own action 
     approval: { of: ["design"], when: "optional" as const },
   };
 
+  const state = (facts: readonly string[] = [], asksApprovals = true) => ({
+    facts: new Set(facts),
+    personFacts: new Set(facts),
+    asksApprovals,
+  });
+
   // Direct state-machine checks: self-waiting steps are refused when the prerequisite fact is absent.
-  expect(selfBlockingGate(CATALOG, [mockupStep], new Set())?.step).toBe("1");
-  expect(selfBlockingGate(CATALOG, [requirementsStep], new Set())?.step).toBe(
+  expect(selfBlockingGate(CATALOG, [mockupStep], state())?.step).toBe("1");
+  expect(selfBlockingGate(CATALOG, [requirementsStep], state())?.step).toBe(
     "1",
   );
+  // Optional self-approval is allowed when agents decide approvals, while required still refuses.
+  expect(
+    selfBlockingGate(CATALOG, [mockupStep], state([], false)),
+  ).toBeUndefined();
+  expect(
+    selfBlockingGate(CATALOG, [requirementsStep], state([], false))?.step,
+  ).toBe("1");
   // Allowed once the prerequisite fact already holds.
   expect(
-    selfBlockingGate(CATALOG, [mockupStep], new Set(["filed:design_option"])),
+    selfBlockingGate(CATALOG, [mockupStep], state(["filed:design_option"])),
   ).toBeUndefined();
   // Allowed when a later step waits on an earlier step's output.
   expect(
     selfBlockingGate(
       CATALOG,
       [{ ...mockupStep, approval: undefined }, buildPlanStep],
-      new Set(),
+      state(),
     ),
   ).toBeUndefined();
 

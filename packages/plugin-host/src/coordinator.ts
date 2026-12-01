@@ -715,11 +715,11 @@ function findBlockingOwnFact(
   return firstBlocked;
 }
 
-// Rejects any step whose approval waits on a fact that only the step's own action can unlock.
+// Rejects any step whose active approval gate waits on a fact that only the step's own action can unlock.
 export function selfBlockingGate(
   catalog: Catalog,
   steps: readonly PlannedEntry[],
-  facts: ReadonlySet<Fact>,
+  state: Pick<ProjectState, "facts" | "personFacts" | "asksApprovals">,
 ) {
   const actionsByKey = new Map(
     catalog.actions.map((action) => [
@@ -735,19 +735,22 @@ export function selfBlockingGate(
         if (templateField(fact) === undefined) produces.add(fact);
       }
     }
+    let waitsOn = new Set<Fact>();
+    if (step.approval) {
+      waitsOn = new Set(gateOf({ approval: step.approval }, state).goAhead);
+    }
     return {
       number,
       step,
       produces,
-      waitsOn: new Set(approvalFacts(step.approval)),
+      waitsOn,
     };
   });
 
   for (const { number, step, produces, waitsOn } of entries) {
     if (produces.size === 0) continue;
     for (const wanted of waitsOn) {
-      if (holds(wanted, facts)) continue;
-      const available = new Set(facts);
+      const available = new Set(state.facts);
       for (const other of entries) {
         if (other.waitsOn.has(wanted)) continue;
         for (const fact of other.produces) available.add(fact);
@@ -1512,11 +1515,7 @@ export async function managePlan(
   }
   const refused =
     planRefusal(catalog, steps) ??
-    selfBlockingGate(
-      catalog,
-      steps,
-      (await projectState(catalog, project)).facts,
-    );
+    selfBlockingGate(catalog, steps, await projectState(catalog, project));
   if (refused) return { content: refused.text, isError: true };
   await project.savePlan(steps);
   const saved = await project.plan();
