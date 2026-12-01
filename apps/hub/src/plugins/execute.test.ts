@@ -627,36 +627,31 @@ test("a step held with no input is done once its run files what the run was give
   expect(view?.state).toBe("done");
 });
 
-test("a step whose document its plan waits on the person to approve needs them until they approve it", () => {
-  const steps = [
-    {
-      id: "requirements",
-      title: "Write the requirements",
-      plugin: "writer",
-      action: "write-requirements",
-      input: {},
-      askFirst: false,
-    },
-    {
-      id: "mockup",
-      title: "Design the look",
-      plugin: "designer",
-      action: "mockup",
-      input: {},
-      askFirst: false,
-      approval: { of: ["product_requirements"], when: "optional" as const },
-    },
-  ];
-  const stateOf = (approved: boolean, asksApprovals: boolean) => {
-    const personFacts = new Set(
-      approved ? ["approved:product_requirements"] : [],
-    );
+test("a step waits on the approval of its document only while a step of its plan still waits on it", () => {
+  const requirements = {
+    id: "requirements",
+    title: "Write the requirements",
+    plugin: "writer",
+    action: "write-requirements",
+    input: {},
+    askFirst: false,
+  };
+  const mockup = {
+    id: "mockup",
+    title: "Design the look",
+    plugin: "designer",
+    action: "mockup",
+    input: {},
+    askFirst: false,
+    approval: { of: ["product_requirements"], when: "optional" as const },
+  };
+  const stateOf = (waiting: StoredPlanChild, asksApprovals: boolean) => {
     const [group] = planState(
       CATALOG,
-      [{ id: "group", title: "Build", steps }],
+      [{ id: "group", title: "Build", steps: [requirements, waiting] }],
       {
-        facts: new Set(["filed:product_requirements", ...personFacts]),
-        personFacts,
+        facts: new Set(["filed:product_requirements"]),
+        personFacts: new Set(),
         asksApprovals,
         checks: [],
         runs: [
@@ -678,10 +673,11 @@ test("a step whose document its plan waits on the person to approve needs them u
     );
     return group && "steps" in group ? group.steps[0]?.state : undefined;
   };
-  expect(stateOf(false, true)).toBe("needs_you");
-  expect(stateOf(true, true)).toBe("done");
+  expect(stateOf(mockup, true)).toBe("needs_you");
   // Builder decides the approvals, so no step of the plan waits on the person.
-  expect(stateOf(false, false)).toBe("done");
+  expect(stateOf(mockup, false)).toBe("done");
+  const cancelled = { by: "person" as const, at: new Date(2).toISOString() };
+  expect(stateOf({ ...mockup, cancelled }, true)).toBe("done");
 });
 
 test("a step says what it makes, as its action's returns name it for its input", () => {

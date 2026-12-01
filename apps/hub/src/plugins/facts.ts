@@ -1,6 +1,7 @@
 import type { Fact } from "@corbits-builder/plugin";
 import { approvalFact } from "@corbits-builder/plugin-host/facts";
 import {
+  isApproved,
   isDocumentKind,
   type ArtifactListItem,
 } from "@corbits-builder/schemas/artifact";
@@ -34,14 +35,8 @@ type Filed = Pick<
   "kind" | "version" | "filedAt" | "approvedVersion" | "writtenFor"
 >;
 
-// An approval covers what stood when the person gave it: a version a plan step's run wrote after
-// it is theirs to approve again, and a version written outside a plan is not.
-const approved = ({ approvedVersion, writtenFor }: Filed) =>
-  approvedVersion !== undefined &&
-  approvedVersion >= (writtenFor?.version ?? 0);
-
 // The person approves a design by choosing among the options, so an option a plan step's run wrote
-// after the choice puts the choice to them again.
+// after the choice puts the choice to them again, as a later version of a document does.
 const designChosen = (artifacts: readonly Filed[]) => {
   const design = artifacts.find(
     ({ kind, version, approvedVersion }) =>
@@ -99,7 +94,7 @@ export function projectFacts(project: {
       facts.add(`filed:${kind}`);
     if (!isDocumentKind(kind)) continue;
     facts.add(`filed:${kind}`);
-    if (approved(filed) || agentDecides) facts.add(`approved:${kind}`);
+    if (isApproved(filed) || agentDecides) facts.add(`approved:${kind}`);
   }
   for (const { result, current, returns } of project.checks)
     if (current && result !== "fail")
@@ -117,7 +112,7 @@ export function personFacts(artifacts: readonly Filed[]): ReadonlySet<Fact> {
   const facts = new Set<Fact>();
   if (designChosen(artifacts)) facts.add("design_chosen");
   for (const filed of artifacts)
-    if (isDocumentKind(filed.kind) && approved(filed))
+    if (isDocumentKind(filed.kind) && isApproved(filed))
       facts.add(`approved:${filed.kind}`);
   return facts;
 }

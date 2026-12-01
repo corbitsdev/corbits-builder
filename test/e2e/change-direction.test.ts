@@ -170,7 +170,8 @@ test("on a plan under way, a change of direction the person turns down leaves th
     await project.say("Write the requirements.");
     await project.heard("The requirements are written.");
     const before = await steps(project);
-    expect(before).toContainEqual({ id: "requirements", state: "done" });
+    // The requirements are filed and not approved, and "Design the look" waits on that approval.
+    expect(before).toContainEqual({ id: "requirements", state: "needs_you" });
     expect(before).toContainEqual({ id: "report", state: "not_started" });
     await project.say(CHANGE);
 

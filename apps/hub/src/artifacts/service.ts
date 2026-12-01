@@ -1229,6 +1229,12 @@ export function createArtifactService(
         const { versions } = await listArtifactVersions(db, row.id, {
           limit: MAX_LIST_LIMIT,
         });
+        const [newest] = versions;
+        if (newest?.version !== row.version)
+          throw new ProjectError(404, "artifact_not_found", {
+            artifactId: row.id,
+            version: row.version,
+          });
         const [writtenFor] = versions.flatMap((version) => {
           const step = stepOf.get(version.authorId);
           return step
@@ -1255,7 +1261,7 @@ export function createArtifactService(
           title: row.title,
           version: row.version,
           sha256: row.contentSha256,
-          filedAt: await filedAt(row.id, row.version),
+          filedAt: newest.createdAt,
           ...(approved === undefined ? {} : { approvedVersion: approved }),
           ...(record === undefined
             ? {}

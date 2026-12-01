@@ -1,4 +1,8 @@
-import { isDocumentKind } from "@corbits-builder/schemas/artifact";
+import {
+  isApproved,
+  isDocumentKind,
+  type ArtifactListItem,
+} from "@corbits-builder/schemas/artifact";
 import type {
   PreferenceGroup,
   PreferenceRegistry,
@@ -400,14 +404,12 @@ export function agentDecidesApprovals(choices: Preferences | null): boolean {
   return resolvePreferences(choices)["agent_decides_approvals"] === "yes";
 }
 
-/** The filed documents waiting on the person's approval: those they have approved no version of. */
+/** The filed documents waiting on the person's approval. */
 export function awaitingApproval<
-  T extends { kind: string; version: number; approvedVersion?: number },
+  T extends Pick<ArtifactListItem, "kind" | "approvedVersion" | "writtenFor">,
 >(filed: readonly T[], preferences: Preferences): T[] {
   if (agentDecidesApprovals(preferences)) return [];
-  return filed.filter(
-    (item) => isDocumentKind(item.kind) && item.approvedVersion === undefined,
-  );
+  return filed.filter((item) => isDocumentKind(item.kind) && !isApproved(item));
 }
 
 /** Whether stakeholder approval rounds are enabled for the project. */

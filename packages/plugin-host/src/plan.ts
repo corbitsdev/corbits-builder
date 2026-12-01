@@ -117,9 +117,19 @@ export function planState(
 ): PlanViewStep[] {
   const { facts } = records;
   const makers = makersIn(catalog);
-  // The approvals the steps of one plan wait on before they start.
+  // Only a step still to start waits on an approval: one the person took out or one that has run
+  // would leave the step that wrote the work waiting on an approval nothing needs.
   const awaitedBy = (plan: readonly StoredPlanChild[]) =>
-    new Set(plan.flatMap((step) => gateOf(step, records).goAhead));
+    new Set(
+      plan
+        .filter(
+          (step) =>
+            !step.cancelled &&
+            !step.declined &&
+            !records.runs.some((run) => run.step === step.id),
+        )
+        .flatMap((step) => gateOf(step, records).goAhead),
+    );
   const stepView = (
     step: StoredPlanChild,
     awaited: ReadonlySet<Fact>,

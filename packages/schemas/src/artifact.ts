@@ -417,6 +417,18 @@ export const ArtifactListItem = type({
   "openQuestionCount?": "number.integer > 0",
 });
 export type ArtifactListItem = typeof ArtifactListItem.infer;
+
+/**
+ * Whether the person's approval covers a listed document. An approval covers what stood when they
+ * gave it: a version a plan step's run wrote after it is theirs to approve again, and a version
+ * written outside a plan is not.
+ */
+export const isApproved = ({
+  approvedVersion,
+  writtenFor,
+}: Pick<ArtifactListItem, "approvedVersion" | "writtenFor">) =>
+  approvedVersion !== undefined &&
+  approvedVersion >= (writtenFor?.version ?? 0);
 // What a run's own native tool events showed the hub since it started: its turns, its latest calls
 // as "tool subject", and the files its successful write_file and edit_file calls wrote.
 export const RunProgress = type({
