@@ -32,7 +32,6 @@ import {
   approvalFacts,
   holds,
   makes,
-  patternFact,
   resolveFacts,
   templateField,
   unmet,
@@ -683,7 +682,7 @@ function numberPlanSteps(steps: readonly PlannedEntry[]) {
   return numbered;
 }
 
-const refusePlanStep = (
+const formatStepRefusal = (
   number: string,
   step: Pick<PlannedStep, "title" | "plugin" | "action">,
   reason: string,
@@ -692,64 +691,23 @@ const refusePlanStep = (
   text: `Step ${number}, "${step.title}" (${step.plugin} ${step.action}), cannot be in the plan, so the plan was not saved.\n\n${reason}`,
 });
 
-function resolveStepReturns(catalog: Catalog, step: PlannedStep): Fact[] {
-  const action = catalog.actions.find(
-    (each) => each.plugin === step.plugin && each.action === step.action,
-  );
-  if (!action?.builder.returns) return [];
-  return resolveFacts(action.builder.returns, step.input);
-}
-
-// Replaces a templated requirement (e.g. "filed:{kinds}") with the concrete kind asked for by wanted.
-function fillApprovalTemplate(req: Fact, wanted: Fact): Fact {
-  if (templateField(req) === undefined) return req;
-  const target = patternFact(wanted);
-  if (!target) return req;
-  return `${req.split(":")[0]}:${target.kind}`;
-}
-
-// Returns the first fact required by every maker of wanted that only this step produces, or undefined.
-function findSelfBlockedFact(input: {
-  makers: readonly Action[];
-  wanted: Fact;
-  stepNumber: string;
-  ownFacts: ReadonlySet<Fact>;
-  producers: ReadonlyMap<Fact, ReadonlySet<string>>;
-  blockedByWanted: ReadonlySet<string> | undefined;
-  projectFacts: ReadonlySet<Fact>;
-}): Fact | undefined {
-  const {
-    makers,
-    wanted,
-    stepNumber,
-    ownFacts,
-    producers,
-    blockedByWanted,
-    projectFacts,
-  } = input;
+// Returns the first fact required by every maker of wanted that only own produces.
+function findBlockingOwnFact(
+  makers: readonly Action[],
+  wanted: Fact,
+  own: ReadonlySet<Fact>,
+  available: ReadonlySet<Fact>,
+): Fact | undefined {
   if (makers.length === 0) return undefined;
-  const isOwnOnly = (req: Fact) => {
-    if (holds(req, projectFacts) || !ownFacts.has(req)) return false;
-    const holders = producers.get(req);
-    if (!holders) return false;
-    for (const holder of holders) {
-      if (holder !== stepNumber && !blockedByWanted?.has(holder)) return false;
-    }
-    return true;
-  };
   let firstBlocked: Fact | undefined;
   for (const maker of makers) {
     const alternatives = maker.builder.requires;
     if (!alternatives || alternatives.length === 0) return undefined;
+    const input = inputForFacts(maker, [wanted]);
     for (const alternative of alternatives) {
-      let blocked: Fact | undefined;
-      for (const req of alternative) {
-        const concrete = fillApprovalTemplate(req, wanted);
-        if (isOwnOnly(concrete)) {
-          blocked = concrete;
-          break;
-        }
-      }
+      const blocked = resolveFacts(alternative, input).find(
+        (req) => own.has(req) && !holds(req, available),
+      );
       if (blocked === undefined) return undefined;
       if (firstBlocked === undefined) firstBlocked = blocked;
     }
@@ -763,52 +721,41 @@ export function selfBlockingGate(
   steps: readonly PlannedEntry[],
   facts: ReadonlySet<Fact>,
 ) {
-  const numbered = numberPlanSteps(steps);
-  const returnsByStep = new Map<string, Set<Fact>>();
-  const producers = new Map<Fact, Set<string>>();
-  const waitersByFact = new Map<Fact, Set<string>>();
-
-  // Single O(N) pass: index what each step produces and which approvals each step waits on.
-  for (const { number, step } of numbered) {
-    const own = new Set<Fact>();
-    for (const made of resolveStepReturns(catalog, step)) {
-      if (templateField(made) !== undefined) continue;
-      own.add(made);
-      let set = producers.get(made);
-      if (!set) {
-        set = new Set();
-        producers.set(made, set);
+  const actionsByKey = new Map(
+    catalog.actions.map((action) => [
+      `${action.plugin}\0${action.action}`,
+      action,
+    ]),
+  );
+  const entries = numberPlanSteps(steps).map(({ number, step }) => {
+    const action = actionsByKey.get(`${step.plugin}\0${step.action}`);
+    const produces = new Set<Fact>();
+    if (action?.builder.returns) {
+      for (const fact of resolveFacts(action.builder.returns, step.input)) {
+        if (templateField(fact) === undefined) produces.add(fact);
       }
-      set.add(number);
     }
-    returnsByStep.set(number, own);
-    for (const wanted of approvalFacts(step.approval)) {
-      let set = waitersByFact.get(wanted);
-      if (!set) {
-        set = new Set();
-        waitersByFact.set(wanted, set);
-      }
-      set.add(number);
-    }
-  }
+    return {
+      number,
+      step,
+      produces,
+      waitsOn: new Set(approvalFacts(step.approval)),
+    };
+  });
 
-  for (const { number, step } of numbered) {
-    const ownFacts = returnsByStep.get(number);
-    if (!ownFacts || ownFacts.size === 0) continue;
-    for (const wanted of approvalFacts(step.approval)) {
+  for (const { number, step, produces, waitsOn } of entries) {
+    if (produces.size === 0) continue;
+    for (const wanted of waitsOn) {
       if (holds(wanted, facts)) continue;
+      const available = new Set(facts);
+      for (const other of entries) {
+        if (other.waitsOn.has(wanted)) continue;
+        for (const fact of other.produces) available.add(fact);
+      }
       const makers = makersOf(catalog, wanted);
-      const blocked = findSelfBlockedFact({
-        makers,
-        wanted,
-        stepNumber: number,
-        ownFacts,
-        producers,
-        blockedByWanted: waitersByFact.get(wanted),
-        projectFacts: facts,
-      });
+      const blocked = findBlockingOwnFact(makers, wanted, produces, available);
       if (blocked !== undefined) {
-        return refusePlanStep(
+        return formatStepRefusal(
           number,
           step,
           gateNeverOpens(
@@ -830,7 +777,7 @@ export function selfBlockingGate(
 export function planRefusal(catalog: Catalog, steps: readonly PlannedEntry[]) {
   for (const { number, step } of numberPlanSteps(steps)) {
     const refused = planStepRefusal(catalog, step);
-    if (refused !== undefined) return refusePlanStep(number, step, refused);
+    if (refused !== undefined) return formatStepRefusal(number, step, refused);
   }
   return undefined;
 }
@@ -969,11 +916,14 @@ const takesDown = (catalog: Catalog, action: Action) =>
         takeDown?.plugin === action.plugin && takeDown.action === action.action,
     );
 
-// The input a screen takes to make these facts true: each templated fact it returns, such as
+// The input an action takes to make these facts true: each templated fact it returns, such as
 // "approved:{kinds}", fills its field with what each fact it makes names, as { kinds: ["build_plan"] }.
-const inputMaking = (screen: ScreenAction, facts: readonly Fact[]) =>
-  Object.fromEntries(
-    (screen.builder.returns ?? []).flatMap((made) => {
+function inputForFacts(
+  action: Pick<Action, "builder">,
+  facts: readonly Fact[],
+) {
+  return Object.fromEntries(
+    (action.builder.returns ?? []).flatMap((made) => {
       const field = templateField(made);
       if (field === undefined) return [];
       const named = facts
@@ -982,6 +932,7 @@ const inputMaking = (screen: ScreenAction, facts: readonly Fact[]) =>
       return [[field, named]];
     }),
   );
+}
 
 /**
  * What the person answers before an execute call goes on, or undefined when it runs as it is. A
@@ -1089,7 +1040,7 @@ export async function executePause(
   );
   const [screen] = approving;
   if (approving.length !== 1 || !screen) return undefined;
-  const input = inputMaking(screen, awaited);
+  const input = inputForFacts(screen, awaited);
   if ((await screenRefusal(catalog, project, screen, input)) !== undefined)
     return undefined;
   return {
