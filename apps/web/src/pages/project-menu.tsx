@@ -1,8 +1,8 @@
 /**
  * A project's options menu, the same wherever a project is named: the
  * rail row and the title in the top bar. Rename,
- * export, the shipped mark, a two-step archive and a two-step delete,
- * matching the project operations the hub offers. The dialogs it opens live
+ * export, the shipped mark and a two-step archive, matching the project
+ * operations the hub offers. The dialogs it opens live
  * here too, so the menu is complete on its own.
  */
 import type { ReactElement } from "react";

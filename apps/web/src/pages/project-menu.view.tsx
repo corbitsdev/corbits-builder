@@ -20,13 +20,7 @@ import {
   MenuTrigger,
 } from "@corbits/react-ui/ui/menu";
 import { useId, useState, type ReactElement, type ReactNode } from "react";
-import {
-  Button,
-  DangerMenuItem,
-  Fault,
-  Field,
-  MenuPanel,
-} from "../components.jsx";
+import { Button, Fault, Field, MenuPanel } from "../components.jsx";
 
 export type ProjectMenuViewProps = {
   /** The element that opens the menu: the rail row's ellipsis, the top bar's title. */
@@ -42,7 +36,6 @@ export type ProjectMenuViewProps = {
   onExport: () => void;
   onToggleShipped: () => void;
   onToggleArchived: () => void;
-  onDelete: () => void;
   /** The rename dialog while it is open, else null. */
   renameDialog: ReactNode;
   /** The export dialog while it is open, else null. */
@@ -60,21 +53,18 @@ export function ProjectMenuView({
   onExport,
   onToggleShipped,
   onToggleArchived,
-  onDelete,
   renameDialog,
   exportDialog,
 }: ProjectMenuViewProps) {
-  // Archiving and deleting take two clicks, both in the menu: the second item
-  // only exists after the first, so a slip cannot remove or hide a project.
-  const [confirming, setConfirming] = useState<"archive" | "delete" | null>(
-    null,
-  );
+  // Archiving takes two clicks, both in the menu: the second item only exists
+  // after the first, so a slip cannot hide a project.
+  const [confirming, setConfirming] = useState(false);
 
   return (
     <>
       <Menu
         onOpenChange={(open) => {
-          if (!open) setConfirming(null);
+          if (!open) setConfirming(false);
         }}
       >
         <MenuTrigger asChild>{trigger}</MenuTrigger>
@@ -93,31 +83,20 @@ export function ProjectMenuView({
               {wording.action.unarchive}
             </MenuItem>
           ) : null}
-          {archived || confirming === "archive" ? null : (
+          {archived || confirming ? null : (
             <MenuItem
               onSelect={(event) => {
                 event.preventDefault();
-                setConfirming("archive");
+                setConfirming(true);
               }}
             >
               {wording.action.archive}…
             </MenuItem>
           )}
-          {archived || confirming !== "archive" ? null : (
-            <MenuItem onSelect={onToggleArchived}>Yes, archive it</MenuItem>
-          )}
-          <MenuSeparator />
-          {confirming === "delete" ? (
-            <DangerMenuItem onSelect={onDelete}>Yes, delete it</DangerMenuItem>
-          ) : (
-            <DangerMenuItem
-              onSelect={(event) => {
-                event.preventDefault();
-                setConfirming("delete");
-              }}
-            >
-              Delete…
-            </DangerMenuItem>
+          {archived || !confirming ? null : (
+            <MenuItem onSelect={onToggleArchived}>
+              {wording.action.confirmArchive}
+            </MenuItem>
           )}
         </MenuPanel>
       </Menu>

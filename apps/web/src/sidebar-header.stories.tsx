@@ -50,7 +50,6 @@ export const NameMenu: Story = {
         onExport={fn()}
         onToggleShipped={fn()}
         onToggleArchived={fn()}
-        onDelete={fn()}
         renameDialog={null}
         exportDialog={null}
       />
