@@ -14,10 +14,31 @@ export type Node = {
   discriminant?: Operand;
   cases?: { test: Operand | null }[];
   elements?: (Operand | null)[];
+  source?: Operand | null;
 };
 export type Context = {
+  filename?: string;
+  cwd?: string;
   report: (report: { node: Node; message: string }) => void;
 };
 export type Rule = {
   create: (context: Context) => Record<string, (node: Node) => void>;
+};
+
+export const onImportSpecifier = (
+  visit: (node: Node, specifier: string) => void,
+): Record<string, (node: Node) => void> => {
+  const check = (node: Node) => {
+    if (
+      node.source?.type === "Literal" &&
+      typeof node.source.value === "string"
+    )
+      visit(node, node.source.value);
+  };
+  return {
+    ImportDeclaration: check,
+    ExportNamedDeclaration: check,
+    ExportAllDeclaration: check,
+    ImportExpression: check,
+  };
 };

@@ -9,6 +9,7 @@
   "rules": {
     "corbits-builder/no-tool-replay": "error",
     "corbits-builder/no-plan-state-check": "error",
+    "corbits-builder/no-vendor-interchange-path": "error",
     "eslint/eqeqeq": "error",
     "eslint/no-empty": "error",
     "eslint/prefer-const": "error",
@@ -63,10 +64,6 @@
               "@corbits-builder/plugin-host/**"
             ],
             "message": "Only the hub imports the plugin host; a plugin author's types live in @corbits-builder/plugin."
-          },
-          {
-            "regex": "vendor/interchange/(packages|apps)/",
-            "message": "Import vendored Interchange through @intx/* packages, never by path."
           }
         ]
       }
@@ -138,17 +135,7 @@
     {
       "files": ["apps/hub/**"],
       "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "regex": "vendor/interchange/(packages|apps)/",
-                "message": "Import vendored Interchange through @intx/* packages, never by path."
-              }
-            ]
-          }
-        ]
+        "eslint/no-restricted-imports": "off"
       }
     },
     {
@@ -180,258 +167,8 @@
     {
       "files": ["plugins/**"],
       "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "regex": "^@corbits-builder/(hub|plugin-host)(/|$)",
-                "message": "A plugin reaches the host only through @corbits-builder/plugin, never the hub's or the plugin host's own modules."
-              },
-              {
-                "group": [
-                  "@corbits-builder/*",
-                  "@corbits-builder/*/**",
-                  "!@corbits-builder/plugin",
-                  "!@corbits-builder/plugin/**",
-                  "!@corbits-builder/plugin-ui",
-                  "!@corbits-builder/plugin-ui/**",
-                  "!@corbits-builder/schemas",
-                  "!@corbits-builder/schemas/**",
-                  "!@corbits-builder/app-checks",
-                  "!@corbits-builder/app-checks/**",
-                  "!@corbits-builder/publish-contract",
-                  "!@corbits-builder/publish-contract/**",
-                  "!@corbits-builder/ssh-publish",
-                  "!@corbits-builder/ssh-publish/**",
-                  "!@corbits-builder/hub",
-                  "!@corbits-builder/hub/**",
-                  "!@corbits-builder/plugin-host",
-                  "!@corbits-builder/plugin-host/**"
-                ],
-                "message": "A plugin never imports another plugin; what plugins share belongs in @corbits-builder/plugin, @corbits-builder/plugin-ui, @corbits-builder/schemas, @corbits-builder/app-checks, @corbits-builder/publish-contract or @corbits-builder/ssh-publish."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    // An override replaces the rule for its files, so each depth of a plugin's files restates the
-    // package rules and adds how many folders up a relative import may climb before it leaves.
-    // The host is matched by a regex because a glob group's negations would also clear it.
-    {
-      "files": ["plugins/*/*.ts", "plugins/*/*.tsx"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "regex": "^@corbits-builder/(hub|plugin-host)(/|$)",
-                "message": "A plugin reaches the host only through @corbits-builder/plugin, never the hub's or the plugin host's own modules."
-              },
-              {
-                "group": [
-                  "@corbits-builder/*",
-                  "@corbits-builder/*/**",
-                  "!@corbits-builder/plugin",
-                  "!@corbits-builder/plugin/**",
-                  "!@corbits-builder/plugin-ui",
-                  "!@corbits-builder/plugin-ui/**",
-                  "!@corbits-builder/schemas",
-                  "!@corbits-builder/schemas/**",
-                  "!@corbits-builder/app-checks",
-                  "!@corbits-builder/app-checks/**",
-                  "!@corbits-builder/publish-contract",
-                  "!@corbits-builder/publish-contract/**",
-                  "!@corbits-builder/ssh-publish",
-                  "!@corbits-builder/ssh-publish/**",
-                  "!@corbits-builder/hub",
-                  "!@corbits-builder/hub/**",
-                  "!@corbits-builder/plugin-host",
-                  "!@corbits-builder/plugin-host/**"
-                ],
-                "message": "A plugin never imports another plugin; what plugins share belongs in @corbits-builder/plugin, @corbits-builder/plugin-ui, @corbits-builder/schemas, @corbits-builder/app-checks, @corbits-builder/publish-contract or @corbits-builder/ssh-publish."
-              },
-              {
-                "regex": "^(\\.\\./){1}",
-                "message": "A plugin imports only its own files; a relative path never leaves its folder."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["plugins/*/*/*.ts", "plugins/*/*/*.tsx"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "regex": "^@corbits-builder/(hub|plugin-host)(/|$)",
-                "message": "A plugin reaches the host only through @corbits-builder/plugin, never the hub's or the plugin host's own modules."
-              },
-              {
-                "group": [
-                  "@corbits-builder/*",
-                  "@corbits-builder/*/**",
-                  "!@corbits-builder/plugin",
-                  "!@corbits-builder/plugin/**",
-                  "!@corbits-builder/plugin-ui",
-                  "!@corbits-builder/plugin-ui/**",
-                  "!@corbits-builder/schemas",
-                  "!@corbits-builder/schemas/**",
-                  "!@corbits-builder/app-checks",
-                  "!@corbits-builder/app-checks/**",
-                  "!@corbits-builder/publish-contract",
-                  "!@corbits-builder/publish-contract/**",
-                  "!@corbits-builder/ssh-publish",
-                  "!@corbits-builder/ssh-publish/**",
-                  "!@corbits-builder/hub",
-                  "!@corbits-builder/hub/**",
-                  "!@corbits-builder/plugin-host",
-                  "!@corbits-builder/plugin-host/**"
-                ],
-                "message": "A plugin never imports another plugin; what plugins share belongs in @corbits-builder/plugin, @corbits-builder/plugin-ui, @corbits-builder/schemas, @corbits-builder/app-checks, @corbits-builder/publish-contract or @corbits-builder/ssh-publish."
-              },
-              {
-                "regex": "^(\\.\\./){2}",
-                "message": "A plugin imports only its own files; a relative path never leaves its folder."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["plugins/*/*/*/*.ts", "plugins/*/*/*/*.tsx"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "regex": "^@corbits-builder/(hub|plugin-host)(/|$)",
-                "message": "A plugin reaches the host only through @corbits-builder/plugin, never the hub's or the plugin host's own modules."
-              },
-              {
-                "group": [
-                  "@corbits-builder/*",
-                  "@corbits-builder/*/**",
-                  "!@corbits-builder/plugin",
-                  "!@corbits-builder/plugin/**",
-                  "!@corbits-builder/plugin-ui",
-                  "!@corbits-builder/plugin-ui/**",
-                  "!@corbits-builder/schemas",
-                  "!@corbits-builder/schemas/**",
-                  "!@corbits-builder/app-checks",
-                  "!@corbits-builder/app-checks/**",
-                  "!@corbits-builder/publish-contract",
-                  "!@corbits-builder/publish-contract/**",
-                  "!@corbits-builder/ssh-publish",
-                  "!@corbits-builder/ssh-publish/**",
-                  "!@corbits-builder/hub",
-                  "!@corbits-builder/hub/**",
-                  "!@corbits-builder/plugin-host",
-                  "!@corbits-builder/plugin-host/**"
-                ],
-                "message": "A plugin never imports another plugin; what plugins share belongs in @corbits-builder/plugin, @corbits-builder/plugin-ui, @corbits-builder/schemas, @corbits-builder/app-checks, @corbits-builder/publish-contract or @corbits-builder/ssh-publish."
-              },
-              {
-                "regex": "^(\\.\\./){3}",
-                "message": "A plugin imports only its own files; a relative path never leaves its folder."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["plugins/*/*/*/*/*.ts", "plugins/*/*/*/*/*.tsx"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "regex": "^@corbits-builder/(hub|plugin-host)(/|$)",
-                "message": "A plugin reaches the host only through @corbits-builder/plugin, never the hub's or the plugin host's own modules."
-              },
-              {
-                "group": [
-                  "@corbits-builder/*",
-                  "@corbits-builder/*/**",
-                  "!@corbits-builder/plugin",
-                  "!@corbits-builder/plugin/**",
-                  "!@corbits-builder/plugin-ui",
-                  "!@corbits-builder/plugin-ui/**",
-                  "!@corbits-builder/schemas",
-                  "!@corbits-builder/schemas/**",
-                  "!@corbits-builder/app-checks",
-                  "!@corbits-builder/app-checks/**",
-                  "!@corbits-builder/publish-contract",
-                  "!@corbits-builder/publish-contract/**",
-                  "!@corbits-builder/ssh-publish",
-                  "!@corbits-builder/ssh-publish/**",
-                  "!@corbits-builder/hub",
-                  "!@corbits-builder/hub/**",
-                  "!@corbits-builder/plugin-host",
-                  "!@corbits-builder/plugin-host/**"
-                ],
-                "message": "A plugin never imports another plugin; what plugins share belongs in @corbits-builder/plugin, @corbits-builder/plugin-ui, @corbits-builder/schemas, @corbits-builder/app-checks, @corbits-builder/publish-contract or @corbits-builder/ssh-publish."
-              },
-              {
-                "regex": "^(\\.\\./){4}",
-                "message": "A plugin imports only its own files; a relative path never leaves its folder."
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": ["plugins/*/*/*/*/*/*.ts", "plugins/*/*/*/*/*/*.tsx"],
-      "rules": {
-        "eslint/no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "regex": "^@corbits-builder/(hub|plugin-host)(/|$)",
-                "message": "A plugin reaches the host only through @corbits-builder/plugin, never the hub's or the plugin host's own modules."
-              },
-              {
-                "group": [
-                  "@corbits-builder/*",
-                  "@corbits-builder/*/**",
-                  "!@corbits-builder/plugin",
-                  "!@corbits-builder/plugin/**",
-                  "!@corbits-builder/plugin-ui",
-                  "!@corbits-builder/plugin-ui/**",
-                  "!@corbits-builder/schemas",
-                  "!@corbits-builder/schemas/**",
-                  "!@corbits-builder/app-checks",
-                  "!@corbits-builder/app-checks/**",
-                  "!@corbits-builder/publish-contract",
-                  "!@corbits-builder/publish-contract/**",
-                  "!@corbits-builder/ssh-publish",
-                  "!@corbits-builder/ssh-publish/**",
-                  "!@corbits-builder/hub",
-                  "!@corbits-builder/hub/**",
-                  "!@corbits-builder/plugin-host",
-                  "!@corbits-builder/plugin-host/**"
-                ],
-                "message": "A plugin never imports another plugin; what plugins share belongs in @corbits-builder/plugin, @corbits-builder/plugin-ui, @corbits-builder/schemas, @corbits-builder/app-checks, @corbits-builder/publish-contract or @corbits-builder/ssh-publish."
-              },
-              {
-                "regex": "^(\\.\\./){5}",
-                "message": "A plugin imports only its own files; a relative path never leaves its folder."
-              }
-            ]
-          }
-        ]
+        "corbits-builder/no-plugin-boundary-escape": "error",
+        "eslint/no-restricted-imports": "off"
       }
     },
     {
