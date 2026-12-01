@@ -278,7 +278,7 @@ function taskCalls(turns: readonly ConversationTurn[]) {
     check: CheckDetail | undefined;
     detail: unknown;
     isError: boolean;
-    content: string;
+    content: string | undefined;
   }[] = [];
   for (let index = turns.length - 1; index >= 0; index--) {
     const turn = turns[index]!;
@@ -300,7 +300,7 @@ function taskCalls(turns: readonly ConversationTurn[]) {
           check: readCheckDetail(result?.detail),
           detail: result?.detail,
           isError: result?.isError ?? true,
-          content: result?.content ?? "",
+          content: result?.content,
         });
       }
     }
@@ -486,7 +486,7 @@ export function finishCheckFailureStreak(turns: readonly ConversationTurn[]) {
   for (const call of taskCalls(turns)) {
     if (!call.check) continue;
     if (!call.isError && call.check.checkPassed) break;
-    if (count === 0 && call.content.length > 0) latest = call.content;
+    if (count === 0 && call.content) latest = call.content;
     count += 1;
   }
   return { count, latest };
@@ -530,7 +530,7 @@ type Caps = Parameters<ReactorDirector["decide"]>[2];
 function withBlockedExit(
   director: ReactorDirector,
   blocks: boolean,
-  checkBeforeDone?: string | null,
+  checkBeforeDone?: string,
 ): ReactorDirector {
   let endCall: string | undefined;
   let endings = 0;
@@ -913,7 +913,7 @@ export const compactingDirector = (packageName: string) =>
         },
       };
       return withRetryPolicy(
-        withBlockedExit(director, blocks, config.checkBeforeDone),
+        withBlockedExit(director, blocks, config.checkBeforeDone ?? undefined),
         !config.replyOnFailure,
         config.timeouts,
       );
