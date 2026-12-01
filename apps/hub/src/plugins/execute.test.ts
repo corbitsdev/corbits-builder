@@ -473,7 +473,7 @@ test("execute on build-web-app is turned to plan add, which puts the plan's step
       "  designer mockup: can start now",
       '  writer write-build-plan: needs the person\'s go-ahead, which the step "Write the build plan" asks for: the person chose a design from the design options; the step "Write the build plan" suggests first: a design option is filed',
       '  coder build: needs the person\'s go-ahead, which the step "Build the app" asks for: the person approved a version of the build plan, or leaves approvals to you and the person chose a design from the design options',
-      '  writer write (optional, the person may decline it): can start now; the step "Write the user manual" suggests first: the project has code, built or imported',
+      '  writer write: can start now; the step "Write the user manual" suggests first: the project has code, built or imported',
     ].join("\n"),
   );
   const again = await idea.plan({ operation: "add", plan: "build-web-app" });
@@ -567,6 +567,38 @@ test("on build-web-app, write-build-plan waits for design approval while the per
   expect(await reviewing.pause(coderBuild)).toBeUndefined();
   expect((await reviewing.execute(coderBuild)).isError).toBeUndefined();
   expect(reviewing.deployed).toHaveLength(2);
+});
+
+test("on build-web-app, Write the user manual is required after app_exists and ends the plan once filed", async () => {
+  // With an app built but no user manual yet, build-web-app can still be followed and stays open.
+  const built = project([
+    filed("product_requirements", true),
+    filed("design", true),
+    filed("build_plan", true),
+    filed("app"),
+  ]);
+  const added = await built.plan({
+    operation: "add",
+    plan: "build-web-app",
+  });
+  expect(added.content).toContain(
+    "The project is now following the build-web-app plan.",
+  );
+  expect(added.content).toContain("  writer write: can start now");
+
+  // Once the user manual is filed, build-web-app ends and cannot be added again.
+  const documented = project([
+    filed("product_requirements", true),
+    filed("design", true),
+    filed("build_plan", true),
+    filed("app"),
+    filed("user_manual"),
+  ]);
+  const finished = await documented.plan({
+    operation: "add",
+    plan: "build-web-app",
+  });
+  expect(finished.content).toContain("the user manual is filed");
 });
 
 test("build-web-app asks how many looks before the mockup step; the answer sets the preference and does the step, and handing approvals over skips it", async () => {

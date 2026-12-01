@@ -212,6 +212,7 @@
       "filed:approaches": "the approaches are filed",
       "filed:product_requirements": "the product requirements are filed",
       "filed:build_plan": "the build plan is filed",
+      "filed:user_manual": "the user manual is filed",
       "approved:problem_brief": "the person approved a version of the problem brief, or leaves approvals to you",
       "approved:constraints": "the person approved a version of the constraints, or leaves approvals to you",
       "approved:approaches": "the person approved a version of the approaches, or leaves approvals to you",

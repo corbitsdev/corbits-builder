@@ -76,7 +76,6 @@
         "plugin": "writer",
         "action": "write",
         "title": "Write the user manual",
-        "optional": true,
         "requires": [
           "app_exists"
         ],
@@ -87,7 +86,7 @@
         }
       }
     ],
-    "ends": "app_exists",
+    "ends": "filed:user_manual",
     "examples": [
       "I want to build a weather app",
       "help me make an app for booking dog walks",
