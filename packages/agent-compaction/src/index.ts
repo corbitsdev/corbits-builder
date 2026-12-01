@@ -19,30 +19,28 @@ type ToolResultBlock = Extract<ContentBlock, { type: "tool_result" }>;
 // opening: a coder read its own clipped writes as broken files and spent a whole turn rewriting.
 const KEEP_CHARS = 600;
 
-function elideValue(value: unknown): unknown {
+const JsonObject = type("Record<string, unknown>");
+
+function shortenObject(record: Readonly<Record<string, unknown>>) {
+  const result: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(record)) {
+    result[key] = shortenValue(item);
+  }
+  return result;
+}
+
+function shortenValue(value: unknown): unknown {
   if (typeof value === "string") {
     if (value.length <= KEEP_CHARS) return value;
     return `[${value.length} characters written; the file holds them, not kept after compaction]`;
   }
-  if (Array.isArray(value)) return value.map(elideValue);
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, elideValue(item)]),
-    );
-  }
+  if (Array.isArray(value)) return value.map(shortenValue);
+  if (JsonObject.allows(value)) return shortenObject(value);
   return value;
 }
 
-function elideCall(block: ToolCallBlock): ToolCallBlock {
-  return {
-    ...block,
-    arguments: Object.fromEntries(
-      Object.entries(block.arguments).map(([key, item]) => [
-        key,
-        elideValue(item),
-      ]),
-    ),
-  };
+function shortenCall(block: ToolCallBlock): ToolCallBlock {
+  return { ...block, arguments: shortenObject(block.arguments) };
 }
 
 function textOf(blocks: readonly ContentBlock[]): string {
@@ -76,7 +74,7 @@ function trimBlock(
   if (block.type === "thinking" || block.type === "redacted_thinking") {
     return [];
   }
-  if (block.type === "tool_call") return [elideCall(block)];
+  if (block.type === "tool_call") return [shortenCall(block)];
   if (block.type === "tool_result") {
     if (!block.content.some(isLong)) return [block];
     const text = textOf(block.content);
@@ -230,7 +228,7 @@ export function trimHistory(inputTokens: number): Compactor {
             return withNote(block, note);
           }
           if (block.type === "tool_call" && superseded.calls.has(block)) {
-            return elideCall(block);
+            return shortenCall(block);
           }
           return block;
         }),
