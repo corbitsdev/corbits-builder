@@ -214,3 +214,18 @@ test("a long shell result names a saved copy of its whole output, and the same o
   expect(await trimShellResult(storage, short)).toEqual(short);
   expect(saved.size).toBe(1);
 });
+
+test("a long shell result is returned whole when its saved copy cannot be written", async () => {
+  const storage = {
+    writeBlob: async () => {
+      throw new Error("blob_store_down");
+    },
+  };
+  const failed = {
+    callId: "0",
+    content: `exit code 1${"\nerror: the build failed".repeat(500)}`,
+    isError: true,
+  };
+
+  expect(await trimShellResult(storage, failed)).toEqual(failed);
+});

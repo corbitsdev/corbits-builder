@@ -87,7 +87,14 @@ export async function trimShellResult(
     result.content,
     `shell-${Bun.hash(result.content).toString(36)}`,
   );
-  if (blob) await storage.writeBlob(blob.key, blob.bytes, blob.contentType);
+  if (!blob) return { ...result, content };
+  try {
+    await storage.writeBlob(blob.key, blob.bytes, blob.contentType);
+  } catch (error) {
+    // The command already ran, and a throw here fails every call of its parallel batch.
+    log.warn("Saving a long shell output failed", requestErrorMetadata(error));
+    return result;
+  }
   return { ...result, content };
 }
 

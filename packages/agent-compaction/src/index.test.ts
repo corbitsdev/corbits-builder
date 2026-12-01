@@ -316,6 +316,40 @@ test("an input spec outlives the turns around it, and is trimmed to a saved resu
   ).toContain(spec);
 });
 
+test("an older input spec that fits stays whole when a newer one does not fit", async () => {
+  const small = `# Requirements${"\n- the app lists invoices".repeat(80)}`;
+  const large = `# Design${"\n- a table of invoices".repeat(1_000)}`;
+  const turns = [
+    task,
+    ...used("a", "read_file", { path: ".inputs/requirements.md" }, small, 10),
+    ...used("b", "read_file", { path: ".inputs/design.md" }, large, 20),
+  ];
+
+  const { output, decisions, blobs } = await compact(4_000, turns);
+
+  expect(resultOf(output, 2).text).toBe(small);
+  expect(decisions["pinnedSpecs"]).toBe(1);
+  expect(blobs?.map((blob) => new TextDecoder().decode(blob.bytes))).toContain(
+    large,
+  );
+});
+
+test("an input spec that was read and then rewritten is still kept or saved", async () => {
+  const spec = `# Requirements${"\n- the app lists invoices".repeat(80)}`;
+  const rewritten = `# Requirements${"\n- the app lists receipts".repeat(80)}`;
+  const path = ".inputs/requirements.md";
+  const turns = [
+    task,
+    ...used("a", "read_file", { path }, spec, 10),
+    ...used("b", "write_file", { path, content: rewritten }, "ok", 20),
+  ];
+
+  const { output, blobs } = await compact(2_000, turns);
+
+  const saved = blobs?.map((blob) => new TextDecoder().decode(blob.bytes));
+  expect([resultOf(output, 2).text, saved].flat()).toContain(spec);
+});
+
 test("a long shell output keeps its first line, its error lines and its tail under the cap, and saves the whole", () => {
   const noise = Array.from(
     { length: 400 },
@@ -361,11 +395,13 @@ test("a shell output is never returned over the cap, and a short one is returned
   });
 });
 
-const usage = (prompt: number) => ({
-  input: 1_000,
-  cacheRead: prompt - 3_000,
-  cacheWrite: 2_000,
-});
+const usage = (prompt: number, provider?: string) => {
+  // google-genai counts the cached part inside input; the other adapters count it apart.
+  if (provider === "google-genai") {
+    return { input: prompt, cacheRead: prompt - 3_000, cacheWrite: 0 };
+  }
+  return { input: 1_000, cacheRead: prompt - 3_000, cacheWrite: 2_000 };
+};
 const MINUTE_MS = 60_000;
 const LIMIT = 600_000;
 
@@ -381,10 +417,29 @@ test("a warm cache is left alone until the prompt passes its provider's soft cap
     const warm = { provider, model: "model", idleMs: MINUTE_MS, limit: LIMIT };
     expect([
       provider,
-      shouldCompact({ ...warm, usage: usage(softCap) }),
+      shouldCompact({ ...warm, usage: usage(softCap, provider) }),
     ]).toEqual([provider, undefined]);
-    expect(shouldCompact({ ...warm, usage: usage(softCap + 1) })).toBeDefined();
+    expect(
+      shouldCompact({ ...warm, usage: usage(softCap + 1, provider) }),
+    ).toBeDefined();
   }
+});
+
+test("a google-genai prompt counts its cached tokens once", () => {
+  const { shouldCompact } = cacheAwareCompaction("short", LIMIT);
+  const warm = {
+    provider: "google-genai",
+    model: "model",
+    idleMs: MINUTE_MS,
+    limit: LIMIT,
+  };
+  const cached = { cacheRead: 40_000, cacheWrite: 0 };
+  expect(
+    shouldCompact({ ...warm, usage: { input: 150_000, ...cached } }),
+  ).toBeUndefined();
+  expect(
+    shouldCompact({ ...warm, usage: { input: 180_001, ...cached } }),
+  ).toBeDefined();
 });
 
 test("a cold cache compacts a prompt of 15,000 tokens or more, by each provider's cache lifetime", () => {
@@ -399,7 +454,7 @@ test("a cold cache compacts a prompt of 15,000 tokens or more, by each provider'
       model: "model",
       idleMs: minutes * MINUTE_MS,
       limit: LIMIT,
-      usage: usage(prompt),
+      usage: usage(prompt, provider),
     }) !== undefined;
 
   for (const [retention, provider, minutes] of [
@@ -551,4 +606,29 @@ test("the only error line of a shell output is kept when long lines after it pus
   expect(lines[0]).toBe("exit code 2");
   expect(lines).toContain(failure);
   expect(lines.at(-2)).toBe(`${"28 ".padEnd(240, "x")}…`);
+});
+
+test("the error line nearest the tail of a shell output is kept when earlier error lines fill the room", () => {
+  const earlier = Array.from({ length: 8 }, (_, index) =>
+    `cannot resolve module ${index} `.padEnd(200, "x"),
+  );
+  const nearest = "src/app.ts(4,2): error TS2304: Cannot find name 'x'.";
+  const tail = Array.from({ length: 30 }, (_, index) => `summary ${index}`);
+  const output = [
+    "exit code 2",
+    ...Array.from({ length: 50 }, (_, index) => `compiled module ${index}`),
+    ...earlier,
+    nearest,
+    ...tail,
+  ].join("\n");
+
+  const { content } = trimShellOutput(output, "shell-key");
+
+  const lines = content.split("\n");
+  expect(content.length).toBeLessThanOrEqual(SHELL_OUTPUT_CHARS);
+  expect(lines[0]).toBe("exit code 2");
+  expect(lines.slice(-31, -1)).toEqual(tail);
+  const kept = lines.indexOf(nearest);
+  expect(kept).toBeGreaterThan(0);
+  expect(lines[kept - 1]).toBe(earlier[7]);
 });

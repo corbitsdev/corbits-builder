@@ -191,7 +191,8 @@ function findSuperseded(turns: readonly ConversationTurn[]) {
       ]);
       let by: string | undefined;
       if (call.name === "read_file" && reread.has(view)) by = "read_file";
-      if (written.has(file)) by = "write_file";
+      // A later write does not replace the read of an input spec: no saved result would hold it.
+      if (written.has(file) && !readsInputSpec(call)) by = "write_file";
       if (by !== undefined) {
         calls.add(call);
         supersede(
@@ -276,7 +277,7 @@ export function trimHistory(inputTokens: number): Compactor {
       for (const { call, result } of pairCalls(current.slice(1)).reverse()) {
         if (!readsInputSpec(call)) continue;
         const cost = estimateTokens([result]);
-        if (used + cost > budget) break;
+        if (used + cost > budget) continue;
         used += cost;
         pinned.add(result);
       }
@@ -367,17 +368,19 @@ export function trimShellOutput(
     used += line.length + 1;
     tail.unshift(line);
   }
-  let leadUsed = 0;
-  const lead: string[] = [];
+  const head = lines.slice(0, 1);
+  let leadUsed = head.join("").length + 1;
+  const errors: string[] = [];
   const omittedEnd = lines.length - tail.length;
-  for (const [index, line] of lines.slice(0, omittedEnd).entries()) {
-    if (index !== 0 && !SHELL_ERROR_LINE.test(line)) continue;
+  // Nearest the tail first, so earlier error lines do not crowd out the failure that ended the run.
+  for (const line of lines.slice(1, omittedEnd).reverse()) {
+    if (!SHELL_ERROR_LINE.test(line)) continue;
     if (leadUsed + line.length + 1 > leadRoom) continue;
     leadUsed += line.length + 1;
-    lead.push(line);
+    errors.unshift(line);
   }
-  const kept = [...lead];
-  const omitted = lines.length - lead.length - tail.length;
+  const kept = [...head, ...errors];
+  const omitted = lines.length - kept.length - tail.length;
   if (omitted > 0) kept.push(`[${omitted} lines left out]`);
   kept.push(
     ...tail,
@@ -423,7 +426,9 @@ export function cacheAwareCompaction(
     compactor: TRIM_HISTORY_COMPACTOR,
     shouldCompact: ({ usage, provider, model, idleMs, limit }) => {
       if (!usage) return undefined;
-      const prompt = usage.input + usage.cacheRead + usage.cacheWrite;
+      let prompt = usage.input + usage.cacheRead + usage.cacheWrite;
+      // The google-genai adapter reports the whole prompt as input, with its cached part again as cacheRead.
+      if (provider === "google-genai") prompt = usage.input;
       let cap = limit;
       let ttlMs = Infinity;
       const cache = providerCache(provider, model);
