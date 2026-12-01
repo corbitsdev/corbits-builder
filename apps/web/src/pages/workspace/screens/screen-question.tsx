@@ -483,6 +483,7 @@ export function screenHost<In, Out, Data, Prepared>(
               <div className={styles.screen} inert={busy}>
                 {actionOnly ? null : view}
                 {decision !== undefined &&
+                offer !== undefined &&
                 (actionOnly || promptBox?.size === "sm") ? (
                   <ScreenActions />
                 ) : null}
