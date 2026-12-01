@@ -19,11 +19,11 @@ function Section(args: WorkingPreferencesViewProps) {
       onChoose={(id, choice) => {
         if (preferences === null) return;
         setPreferences(
-          preferences.map((preference) =>
-            preference.id === id
-              ? { ...preference, choice, save: "saved" }
-              : preference,
-          ),
+          preferences.map((preference) => {
+            if (preference.id === id)
+              return { ...preference, choice, save: "saved" };
+            return preference;
+          }),
         );
       }}
     />
@@ -62,6 +62,19 @@ const replies: PreferenceRow = {
     { id: "detailed", label: "Detailed" },
   ],
   choice: "concise",
+};
+
+const exportTrace: PreferenceRow = {
+  ...row,
+  id: "export_trace",
+  label: "Export trace",
+  group: "conversation",
+  hint: "A project menu option that saves what its agents did, with secrets removed.",
+  options: [
+    { id: "no", label: "Hidden" },
+    { id: "yes", label: "Shown" },
+  ],
+  choice: "no",
 };
 
 const documents: PreferenceRow = {
@@ -124,6 +137,7 @@ const meta = {
     preferences: [
       questions,
       replies,
+      exportTrace,
       documents,
       designConcepts,
       internet,

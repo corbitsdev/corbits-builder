@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { wording } from "../config.ts";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import { Button } from "../components.jsx";
 import {
   ExportDialogView,
@@ -66,7 +66,19 @@ type Story = StoryObj<typeof meta>;
 export const Active: Story = {};
 
 /** The person turned the trace export on in Settings, so the menu offers it under Export. */
-export const WithTraceExport: Story = { args: { onExportTrace: fn() } };
+export const WithTraceExport: Story = {
+  args: { onExportTrace: fn() },
+  play: async ({ args, canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button"));
+    await userEvent.click(
+      within(canvasElement.ownerDocument.body).getByRole("menuitem", {
+        name: wording.exportTrace.action,
+      }),
+    );
+    await expect(args.onExportTrace).toHaveBeenCalledTimes(1);
+    await expect(args.onExport).not.toHaveBeenCalled();
+  },
+};
 
 export const Shipped: Story = { args: { shipped: true } };
 

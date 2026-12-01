@@ -5,18 +5,18 @@ import { ProjectId } from "./project.ts";
 /** A diagnostics route takes no query: a parameter it does not know is refused, never ignored. */
 export const DiagnosticsQuery = type({ "+": "reject" });
 
-/** One finished agent span as the archive's spans.json keeps it. */
+/** A finished agent span before conversion to OTLP JSON. */
 export const DiagnosticsSpan = type({
   "+": "reject",
   traceKey: "string",
   key: "string",
-  parentKey: "string | null",
+  "parentKey?": "string",
   name: "string",
   kind: type.or("'turn'", "'model'", "'tool'"),
   startTime: "number",
   endTime: "number",
   attributes: { "[string]": type.or("string", "number", "boolean") },
-  error: "string | null",
+  "error?": "string",
 });
 export type DiagnosticsSpan = typeof DiagnosticsSpan.infer;
 

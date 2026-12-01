@@ -16,6 +16,7 @@ import type { Actor } from "../lib/actor.ts";
 import { ProjectError } from "../projects/errors.ts";
 import { requestErrorMetadata } from "../request-error.ts";
 import type { FinishedSpan } from "../telemetry/run-spans.ts";
+import { toOtlpTracesJson } from "../telemetry/run-export.ts";
 import { createRedactor, REDACTED } from "./redact.ts";
 
 const log = getLogger(["corbits-builder", "hub", "diagnostics"]);
@@ -104,18 +105,12 @@ export function createDiagnosticsService(store: DiagnosticsStore) {
     }
     const spans = DiagnosticsSpan.array().assert(
       store.spans(projectId).map((span) => ({
-        traceKey: span.traceKey,
-        key: span.key,
-        parentKey: span.parentKey ?? null,
-        name: span.name,
-        kind: span.kind,
-        startTime: span.startTime,
-        endTime: span.endTime,
-        attributes: span.attributes,
-        error: span.error ?? null,
+        ...span,
+        // Redact by attribute name before OTLP turns the names into key/value entries.
+        attributes: redact(span.attributes),
       })),
     );
-    write("spans.json", [spans]);
+    write("spans.json", [toOtlpTracesJson(spans)]);
     const audit = DiagnosticsAudit.assert(await store.audit(actor, projectId));
     write("audit.json", [audit]);
     write("project.json", [

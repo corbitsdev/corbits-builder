@@ -10,6 +10,7 @@ import {
 } from "@corbits-builder/schemas/diagnostics";
 import type { Actor } from "../lib/actor.ts";
 import { ProjectError } from "../projects/errors.ts";
+import { REDACTED } from "./redact.ts";
 import { mountDiagnosticsRoutes } from "./routes.ts";
 import {
   createDiagnosticsService,
@@ -112,6 +113,9 @@ function fakeStore(options: { manages?: boolean } = {}): DiagnosticsStore {
         endTime: 180,
         attributes: {
           "gen_ai.tool.name": "bash",
+          apiKey: "opaque-credential",
+          "launch.codename": "private-by-name",
+          "gen_ai.usage.input_tokens": 123,
           "gen_ai.tool.call.arguments": JSON.stringify({
             command: `GITHUB_TOKEN=${TOKEN} git push`,
             note: PRIVATE,
@@ -196,9 +200,28 @@ test("a project's trace is a zip of its run logs, spans and audit events with ev
     failureCode: "tool_failed",
   });
   expect(summary).toMatchObject({ spans: 1, auditEvents: 1 });
-  expect(
-    JSON.parse(archive.get(`projects/${PROJECT_A}/spans.json`)!)[0],
-  ).toMatchObject({ name: "execute_tool bash", error: null });
+  const traces = JSON.parse(archive.get(`projects/${PROJECT_A}/spans.json`)!);
+  expect(traces.resourceSpans).toHaveLength(1);
+  expect(traces.resourceSpans[0].scopeSpans).toHaveLength(1);
+  const spans = traces.resourceSpans[0].scopeSpans[0].spans;
+  expect(spans).toHaveLength(summary.spans);
+  expect(spans[0]).toMatchObject({
+    traceId: expect.stringMatching(/^[0-9a-f]{32}$/),
+    spanId: expect.stringMatching(/^[0-9a-f]{16}$/),
+    parentSpanId: expect.stringMatching(/^[0-9a-f]{16}$/),
+    startTimeUnixNano: "100000000",
+    endTimeUnixNano: "180000000",
+    status: { code: 0 },
+  });
+  expect(spans[0].attributes).toEqual(
+    expect.arrayContaining([
+      { key: "apiKey", value: { stringValue: REDACTED } },
+      { key: "launch.codename", value: { stringValue: REDACTED } },
+      { key: "gen_ai.usage.input_tokens", value: { intValue: "123" } },
+    ]),
+  );
+  expect(JSON.stringify(traces)).not.toContain("opaque-credential");
+  expect(JSON.stringify(traces)).not.toContain("private-by-name");
 });
 
 test("a workspace's diagnostics hold every project the person reads", async () => {

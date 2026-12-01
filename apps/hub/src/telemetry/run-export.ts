@@ -34,6 +34,66 @@ const hexId = (length: 16 | 32, ...parts: string[]) =>
     .digest("hex")
     .slice(0, length);
 
+const unixNano = (milliseconds: number) =>
+  (
+    BigInt(Math.trunc(milliseconds)) * 1_000_000n +
+    BigInt(Math.round((milliseconds % 1) * 1_000_000))
+  ).toString();
+
+export function toOtlpTracesJson(
+  spans: FinishedSpan[],
+  serviceName = createProductConfig({}).naming.productName,
+) {
+  return {
+    resourceSpans: [
+      {
+        resource: {
+          attributes: [
+            { key: ATTR_SERVICE_NAME, value: { stringValue: serviceName } },
+            { key: ATTR_SERVICE_VERSION, value: { stringValue: version } },
+          ],
+        },
+        scopeSpans: [
+          {
+            scope: { name: "corbits-builder" },
+            spans: spans.map((span) => {
+              let parentSpanId: string | undefined;
+              if (span.parentKey !== undefined)
+                parentSpanId = hexId(16, span.traceKey, span.parentKey);
+              let status: { code: SpanStatusCode; message?: string } = {
+                code: SpanStatusCode.UNSET,
+              };
+              if (span.error !== undefined)
+                status = { code: SpanStatusCode.ERROR, message: span.error };
+              return {
+                traceId: hexId(32, span.traceKey),
+                spanId: hexId(16, span.traceKey, span.key),
+                parentSpanId,
+                name: span.name,
+                startTimeUnixNano: unixNano(span.startTime),
+                endTimeUnixNano: unixNano(span.endTime),
+                attributes: Object.entries(span.attributes).map(
+                  ([key, value]) => {
+                    if (typeof value === "boolean")
+                      return { key, value: { boolValue: value } };
+                    if (typeof value === "number") {
+                      if (Number.isInteger(value))
+                        return { key, value: { intValue: String(value) } };
+                      return { key, value: { doubleValue: value } };
+                    }
+                    return { key, value: { stringValue: value } };
+                  },
+                ),
+                status,
+              };
+            }),
+          },
+        ],
+      },
+    ],
+  };
+}
+
 export function createRunExport(
   environment: Partial<
     Pick<
@@ -82,14 +142,13 @@ export function createRunExport(
     send(spans: FinishedSpan[]): void {
       for (const record of spans) {
         try {
-          const parent =
-            record.parentKey === undefined
-              ? ROOT_CONTEXT
-              : trace.setSpanContext(ROOT_CONTEXT, {
-                  traceId: hexId(32, record.traceKey),
-                  spanId: hexId(16, record.traceKey, record.parentKey),
-                  traceFlags: 1,
-                });
+          let parent = ROOT_CONTEXT;
+          if (record.parentKey !== undefined)
+            parent = trace.setSpanContext(ROOT_CONTEXT, {
+              traceId: hexId(32, record.traceKey),
+              spanId: hexId(16, record.traceKey, record.parentKey),
+              traceFlags: 1,
+            });
           current = record;
           const span = tracer.startSpan(
             record.name,
@@ -106,8 +165,10 @@ export function createRunExport(
             });
           span.end(record.endTime);
         } catch (error) {
+          let errorType: string = typeof error;
+          if (error instanceof Error) errorType = error.name;
           log.error("Agent trace export failed", {
-            errorType: error instanceof Error ? error.name : typeof error,
+            errorType,
           });
         } finally {
           current = undefined;

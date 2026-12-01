@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { wording } from "../../config.ts";
 import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { CollaboratorsView } from "./collaborators.view.tsx";
@@ -81,7 +82,26 @@ export const Back: Story = {
 
 export const Profiles: Story = { args: { tab: "profiles" } };
 
-export const Preferences: Story = { args: { tab: "preferences" } };
+export const Preferences: Story = {
+  args: { tab: "preferences" },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const preference = canvasElement.querySelector(
+      "#preference-row-export_trace",
+    );
+    await expect(preference).not.toBeNull();
+    if (!preference) throw new Error("Missing trace preference");
+    await expect(
+      within(preference as HTMLElement).getAllByRole("radio"),
+    ).toHaveLength(2);
+    await userEvent.click(
+      canvas.getByRole("button", {
+        name: wording.settings.diagnostics.exportData,
+      }),
+    );
+    await expect(args.diagnostics.onExport).toHaveBeenCalledTimes(1);
+  },
+};
 
 /** The person's own sign-out is on its way to the hub. */
 export const SigningOut: Story = {
