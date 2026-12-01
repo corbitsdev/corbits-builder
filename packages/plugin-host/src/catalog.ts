@@ -62,6 +62,7 @@ import {
   approvalFacts,
   makes,
   negated,
+  parseFact,
   patternFact,
   resolveFacts,
   templateField,
@@ -170,8 +171,11 @@ function agentStarter(agent: string, returns: readonly Fact[]): Starter {
     run: async (_start, input, project, skills) => {
       const checked = AgentInput.assert(input);
       const filing = resolveFacts(returns, checked)
-        .filter((fact) => fact.startsWith("filed:"))
-        .map((fact) => fact.slice("filed:".length));
+        .map(parseFact)
+        .flatMap(({ prefix, value }) => {
+          if (prefix === "filed" && value !== undefined) return [value];
+          return [];
+        });
       return {
         runs: [
           await project.deploy({
@@ -187,15 +191,14 @@ function agentStarter(agent: string, returns: readonly Fact[]): Starter {
   };
 }
 
+const StarterExport = type({
+  check: "Function",
+  reads: "unknown[]",
+  run: "Function",
+});
+
 const isStarter = (value: unknown): value is Starter =>
-  typeof value === "object" &&
-  value !== null &&
-  "check" in value &&
-  typeof value.check === "function" &&
-  "reads" in value &&
-  Array.isArray(value.reads) &&
-  "run" in value &&
-  typeof value.run === "function";
+  typeof value !== "function" && StarterExport.allows(value);
 
 // The builder block of whichever kind the manifest says it runs.
 const Manifest = type({
@@ -608,11 +611,31 @@ function checkProvisions(
 }
 type Manifested = Awaited<ReturnType<typeof manifested>>;
 
+function* specialistManifests(manifests: readonly Manifested[]) {
+  for (const manifest of manifests) {
+    const { builder } = manifest;
+    if (builder.runs === "specialist") yield { ...manifest, builder };
+  }
+}
+
+// Keep manifest and declaration order so registration reports the same first conflict.
+function* specialistDeclarations<T>(
+  manifests: readonly Manifested[],
+  entries: (builder: SpecialistBuilder) => Iterable<readonly [string, T]>,
+) {
+  for (const manifest of specialistManifests(manifests))
+    for (const [name, declaration] of entries(manifest.builder))
+      yield { ...manifest, name, declaration };
+}
+
 // A template the host fills, or one a check returns, such as "live:{address}".
-const knownTemplate = (fact: Fact, known: ReadonlySet<Fact>) =>
-  fact.startsWith("filed:") ||
-  fact.startsWith("approved:") ||
-  [...known].some((made) => makes(made, fact));
+function knownTemplate(fact: Fact, known: ReadonlySet<Fact>) {
+  const { prefix, value } = parseFact(fact);
+  return (
+    (value !== undefined && (prefix === "filed" || prefix === "approved")) ||
+    [...known].some((made) => makes(made, fact))
+  );
+}
 
 // Refuses a fact that is neither one the host works out or a check makes, or its negation, nor a
 // known template on a field the plugin takes.
@@ -679,18 +702,19 @@ function factWords(
     const maker = [...made].find(
       ([returned]) => returned === fact || makes(returned, fact),
     );
-    if (maker !== undefined)
-      return field === undefined
-        ? `the ${maker[1]} check passed`
-        : `the ${maker[1]} check passed for each ${field} given`;
-    if (field !== undefined)
-      return fact.startsWith("filed:")
-        ? `each document named in ${field} is filed`
-        : `the person approved each document named in ${field}`;
+    if (maker !== undefined) {
+      if (field === undefined) return `the ${maker[1]} check passed`;
+      return `the ${maker[1]} check passed for each ${field} given`;
+    }
+    if (field !== undefined) {
+      if (parseFact(fact).prefix === "filed")
+        return `each document named in ${field} is filed`;
+      return `the person approved each document named in ${field}`;
+    }
     if (pattern === undefined) throw new Error(`No plugin describes ${fact}`);
-    return pattern.state === "filed"
-      ? `the ${pattern.kind} document is filed`
-      : `the person approved a version of the ${pattern.kind} document, or leaves approvals to you`;
+    if (pattern.state === "filed")
+      return `the ${pattern.kind} document is filed`;
+    return `the person approved a version of the ${pattern.kind} document, or leaves approvals to you`;
   };
 }
 
@@ -1516,20 +1540,24 @@ async function loadPacks(
 // Each workflow a plugin starts itself, by the name its actions' start blocks give it.
 async function pluginStarters(manifests: readonly Manifested[]) {
   const starters = new Map<string, Starter>();
-  for (const { found, builder } of manifests) {
-    if (builder.runs !== "specialist") continue;
-    for (const [workflow, path] of Object.entries(builder.starters ?? {})) {
-      if (starters.has(workflow))
-        throw new Error(
-          `${builder.handle} starts ${workflow}, which another starter starts too`,
-        );
-      const starter = await found.module(path);
-      if (!isStarter(starter))
-        throw new Error(
-          `${builder.handle}'s starter ${path} has no starter as its default export`,
-        );
-      starters.set(workflow, starter);
-    }
+  for (const {
+    found,
+    builder,
+    name: workflow,
+    declaration: path,
+  } of specialistDeclarations(manifests, (builder) =>
+    Object.entries(builder.starters ?? {}),
+  )) {
+    if (starters.has(workflow))
+      throw new Error(
+        `${builder.handle} starts ${workflow}, which another starter starts too`,
+      );
+    const starter = await found.module(path);
+    if (!isStarter(starter))
+      throw new Error(
+        `${builder.handle}'s starter ${path} has no starter as its default export`,
+      );
+    starters.set(workflow, starter);
   }
   return starters;
 }
@@ -1592,7 +1620,10 @@ async function agentPackages(
         fileBeforeDone:
           starting.length > 0 &&
           starting.every(({ builder }) =>
-            builder.returns.some((fact) => fact.startsWith("filed:")),
+            builder.returns.some((fact) => {
+              const { prefix, value } = parseFact(fact);
+              return prefix === "filed" && value !== undefined;
+            }),
           ),
         presents: startedPresents(builder.handle, name, starting, actions),
         done: startedDone(builder.handle, name, starting, workspace),
@@ -1706,8 +1737,7 @@ function declaredModels(manifests: readonly Manifested[], host: Host) {
       into.set(name, declaration);
     }
   };
-  for (const { builder, about } of manifests) {
-    if (builder.runs !== "specialist") continue;
+  for (const { builder, about } of specialistManifests(manifests)) {
     declare(settings, "model setting", about.package, builder.settings);
     declare(budgets, "output budget", about.package, builder.budgets);
   }
@@ -1731,23 +1761,24 @@ function declaredRoles(
   models: ReturnType<typeof declaredModels>,
 ) {
   const roles = new Map<string, Role>();
-  for (const { builder, about } of manifests) {
-    if (builder.runs !== "specialist") continue;
-    for (const role of builder.roles ?? []) {
-      const where = `${about.package}'s role ${role.name}`;
-      if (roles.has(role.name))
-        throw new Error(`${where} is declared by another plugin too`);
-      if (!models.settings.has(role.model))
-        throw new Error(`${where} runs on ${role.model}, no model setting`);
-      if (!models.budgets.has(role.limits))
-        throw new Error(`${where} has limits ${role.limits}, no output budget`);
-      const unknown = (role.preferences ?? []).find(
-        (id) => !host.preferences.has(id),
-      );
-      if (unknown !== undefined)
-        throw new Error(`${where} reads ${unknown}, no preference`);
-      roles.set(role.name, role);
-    }
+  for (const { about, declaration: role } of specialistDeclarations(
+    manifests,
+    (builder) =>
+      (builder.roles ?? []).map((role) => [role.name, role] as const),
+  )) {
+    const where = `${about.package}'s role ${role.name}`;
+    if (roles.has(role.name))
+      throw new Error(`${where} is declared by another plugin too`);
+    if (!models.settings.has(role.model))
+      throw new Error(`${where} runs on ${role.model}, no model setting`);
+    if (!models.budgets.has(role.limits))
+      throw new Error(`${where} has limits ${role.limits}, no output budget`);
+    const unknown = (role.preferences ?? []).find(
+      (id) => !host.preferences.has(id),
+    );
+    if (unknown !== undefined)
+      throw new Error(`${where} reads ${unknown}, no preference`);
+    roles.set(role.name, role);
   }
   return roles;
 }
@@ -1758,8 +1789,9 @@ async function pluginPackages(manifests: readonly Manifested[]) {
   const packages = new Map<string, PluginPackage>();
   // Two plugins with one handle may well bring a package of the same name, which only one can be.
   const owners = new Map<string, string>();
-  for (const { found, builder, about, actions } of manifests) {
-    if (builder.runs !== "specialist") continue;
+  for (const { found, builder, about, actions } of specialistManifests(
+    manifests,
+  )) {
     for (const [name, { entry }] of Object.entries(builder.packages))
       if (!(await found.has(entry)))
         throw new Error(
@@ -1794,18 +1826,22 @@ async function pluginPackages(manifests: readonly Manifested[]) {
 // one name, and at most one starter is the legacy default.
 async function appStarters(manifests: readonly Manifested[]) {
   const starters = new Map<string, StarterFiles>();
-  for (const { found, builder, about } of manifests) {
-    if (builder.runs !== "specialist") continue;
-    for (const [name, starter] of Object.entries(builder.appStarters ?? {})) {
-      if (starters.has(name))
-        throw new Error(
-          `${about.package}'s starter ${name} is declared by another plugin too`,
-        );
-      starters.set(name, {
-        ...starter,
-        files: await found.files(starter.folder),
-      });
-    }
+  for (const {
+    found,
+    about,
+    name,
+    declaration: starter,
+  } of specialistDeclarations(manifests, (builder) =>
+    Object.entries(builder.appStarters ?? {}),
+  )) {
+    if (starters.has(name))
+      throw new Error(
+        `${about.package}'s starter ${name} is declared by another plugin too`,
+      );
+    starters.set(name, {
+      ...starter,
+      files: await found.files(starter.folder),
+    });
   }
   const legacy = [...starters].filter(([, { legacyDefault }]) => legacyDefault);
   if (legacy.length > 1)

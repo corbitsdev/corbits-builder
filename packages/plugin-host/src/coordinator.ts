@@ -36,6 +36,7 @@ import {
   approvalFacts,
   holds,
   makes,
+  parseFact,
   resolveFacts,
   templateField,
   unmet,
@@ -367,14 +368,13 @@ export function gateOf(
 // Where an action stands: what it lacks of its own requirements, for the input when there is one,
 // and what the gate of each plan step it would do asks of it.
 function readiness(
-  catalog: Catalog,
   action: Action,
   state: Pick<ProjectState, "facts" | "personFacts" | "asksApprovals">,
   steps: readonly ({ title: string } & Gate)[],
   input?: unknown,
 ): Readiness {
   const requires = (action.builder.requires ?? []).map((alternative) =>
-    input === undefined ? alternative : resolveFacts(alternative, input),
+    resolveFacts(alternative, input),
   );
   return {
     own: unmet(requires, state.facts),
@@ -384,6 +384,23 @@ function readiness(
       return [{ step: step.title, goAhead, advice }];
     }),
   };
+}
+
+function requirementRefusal(
+  catalog: Catalog,
+  action: Action,
+  ready: Readiness,
+) {
+  if (isReady(ready)) return undefined;
+  let not: "shown" | "started" = "started";
+  if (isScreenAction(action)) not = "shown";
+  return unmetRequirement(
+    action.name,
+    ready,
+    makersIn(catalog),
+    catalog.factText,
+    not,
+  );
 }
 
 // The plan's action steps for this action whose gate still holds: a finished step's gate is spent.
@@ -408,7 +425,7 @@ const stepsOf = (
         ? `${action.name} (optional, the person may decline it)`
         : action.name,
       readiness: readinessText(
-        readiness(catalog, action, state, [step]),
+        readiness(action, state, [step]),
         catalog.factText,
       ),
     };
@@ -417,12 +434,7 @@ const stepsOf = (
 // Whether an action could start, or a screen open, in the project now; for a check that can run,
 // its latest result.
 function now(catalog: Catalog, action: Action, state: ProjectState) {
-  const ready = readiness(
-    catalog,
-    action,
-    state,
-    gatingSteps(action, state.plan.steps),
-  );
+  const ready = readiness(action, state, gatingSteps(action, state.plan.steps));
   if (isCheckAction(action) && isReady(ready))
     return checkStandingText(
       state.checks.find(
@@ -544,20 +556,36 @@ export async function screenRefusal(
     return refused;
   const { facts, personFacts, asksApprovals } = await project.state();
   const ready = readiness(
-    catalog,
     screen,
     { facts, personFacts, asksApprovals },
     [],
     input,
   );
-  if (isReady(ready)) return undefined;
-  return unmetRequirement(
-    screen.name,
-    ready,
-    makersIn(catalog),
-    catalog.factText,
-    "shown",
-  );
+  return requirementRefusal(catalog, screen, ready);
+}
+
+// Plan steps and execute resolve the same installed action and use the same refusal wording.
+function resolveAction(
+  catalog: Catalog,
+  handle: string,
+  name: string | undefined,
+): { refused: string } | { plugin: SpecialistPlugin; action: Action } {
+  const plugin = catalog.installed(handle);
+  if (!plugin)
+    return {
+      refused: unknownPlugin(
+        handle,
+        catalog.actions.map(({ name }) => name),
+      ),
+    };
+  if (isReadyPlan(plugin))
+    return { refused: readyPlanIsAdded(plugin.builder.handle) };
+  const action = catalog.action(plugin.builder.handle, name);
+  if (!action)
+    return {
+      refused: unknownAction(plugin.builder.handle, name, plugin.actions),
+    };
+  return { plugin, action };
 }
 
 /**
@@ -570,22 +598,16 @@ export function planStepRefusal(
   catalog: Catalog,
   step: { plugin: string; action: string; input: unknown },
 ) {
-  const plugin = catalog.installed(step.plugin);
-  if (!plugin)
-    return unknownPlugin(
-      step.plugin,
-      catalog.actions.map(({ name }) => name),
-    );
-  if (isReadyPlan(plugin)) return readyPlanIsAdded(plugin.builder.handle);
-  const action = catalog.action(plugin.builder.handle, step.action);
-  if (!action)
-    return unknownAction(plugin.builder.handle, step.action, plugin.actions);
+  const resolved = resolveAction(catalog, step.plugin, step.action);
+  if ("refused" in resolved) return resolved.refused;
+  const { action } = resolved;
   if (isScreenAction(action)) return action.refusal(step.input, {});
   // A ready-made plan's step whose input only the work so far can say is held with none, and execute
   // checks the input it starts on.
   if (isWorkflowAction(action) && isEmpty(step.input)) return undefined;
   const checked = action.validate(step.input);
-  return checked.ok ? undefined : checked.text;
+  if (!checked.ok) return checked.text;
+  return undefined;
 }
 
 const isEmpty = (input: unknown) =>
@@ -793,25 +815,9 @@ async function executing(
         executeFields(catalog),
       ),
     };
-  const plugin = catalog.installed(asked.plugin);
-  if (!plugin)
-    return {
-      refused: unknownPlugin(
-        asked.plugin,
-        catalog.actions.map(({ name }) => name),
-      ),
-    };
-  if (isReadyPlan(plugin))
-    return { refused: readyPlanIsAdded(plugin.builder.handle) };
-  const action = catalog.action(plugin.builder.handle, asked.action);
-  if (!action)
-    return {
-      refused: unknownAction(
-        plugin.builder.handle,
-        asked.action,
-        plugin.actions,
-      ),
-    };
+  const resolved = resolveAction(catalog, asked.plugin, asked.action);
+  if ("refused" in resolved) return resolved;
+  const { plugin, action } = resolved;
   if (isScreenAction(action))
     return { screen: action, input: asked.input ?? {} };
   const state = await projectState(catalog, project);
@@ -830,7 +836,7 @@ async function executing(
   const stepId =
     doing.find(({ id }) => id === asked.step)?.id ??
     (open.length === 1 ? open[0]?.id : undefined);
-  const ready = readiness(catalog, action, state, open, checked.input);
+  const ready = readiness(action, state, open, checked.input);
   return { plugin, action, checked: checked.input, stepId, ready };
 }
 
@@ -864,7 +870,7 @@ function inputForFacts(
       if (field === undefined) return [];
       const named = facts
         .filter((fact) => makes(made, fact))
-        .map((fact) => fact.slice(fact.indexOf(":") + 1));
+        .map((fact) => parseFact(fact).value ?? fact);
       return [[field, named]];
     }),
   );
@@ -1004,17 +1010,8 @@ export async function execute(
       `${call.screen.name} is a screen, which the call pauses on before it runs`,
     );
   const { action, stepId, ready } = call;
-  if (!isReady(ready))
-    return {
-      content: unmetRequirement(
-        action.name,
-        ready,
-        makersIn(catalog),
-        catalog.factText,
-        "started",
-      ),
-      isError: true,
-    };
+  const refused = requirementRefusal(catalog, action, ready);
+  if (refused !== undefined) return { content: refused, isError: true };
   if (isCheckAction(action))
     return {
       content: JSON.stringify(await project.check(action, call.checked)),

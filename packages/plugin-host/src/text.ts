@@ -82,11 +82,11 @@ const missingText = (
   facts: readonly Fact[],
   makers: readonly string[],
   factText: FactText,
-) =>
-  facts.map(factText).join(" and ") +
-  (makers.length > 0
-    ? ` (${[...new Set(makers)].join(" or ")} makes this true)`
-    : "");
+) => {
+  const text = facts.map(factText).join(" and ");
+  if (makers.length === 0) return text;
+  return `${text} (${[...new Set(makers)].join(" or ")} makes this true)`;
+};
 
 const missingLine = (
   facts: readonly Fact[],
@@ -149,7 +149,7 @@ export const assignedValuesText = (
     "\n\nProject values, as the project has them; follow each that is set:",
     ...Object.entries(read).map(
       ([name, value]) =>
-        `- ${name}: ${values.get(name)?.about} ${assignedValue(value, values.get(name))}`,
+        `- ${name}: ${values.get(name)?.about} ${valueText(value, values.get(name), "assigned")}`,
     ),
   ].join("\n");
 
@@ -157,29 +157,37 @@ export const assignedValuesText = (
 export const PRIVATE_VALUE =
   "Set. Builder keeps what it holds from you; tools that need it read it themselves.";
 
-// A value as a run reads it: a link as its address, a file as its name and where to read it.
-function assignedValue(value: unknown, declared: ValueDeclaration | undefined) {
-  if (value === null) return "Not set.";
-  if (declared?.private) return PRIVATE_VALUE;
-  if (LinkValue.allows(value))
-    return `Value: ${value.link}\n  This is a link the person gave; what it points to is the value.`;
-  if (FileValue.allows(value))
-    return `Value: ${value.name ?? value.file}, a file the person attached.\n  Read it with read_artifact({ artifactId: "${value.file}" }).`;
-  return `Value: ${JSON.stringify(value)}`;
-}
-
 // How much of a value discover shows; the actions that read it get all of it.
 const SHOWN_VALUE = 200;
 
-const shownValue = (value: unknown, declared: ValueDeclaration) => {
+// Assignments add reading instructions; discover shows the same value in a bounded preview.
+function valueText(
+  value: unknown,
+  declared: ValueDeclaration | undefined,
+  mode: "assigned" | "shown",
+) {
   if (value === null) return "Not set.";
-  if (declared.private) return `Now: ${PRIVATE_VALUE}`;
-  if (LinkValue.allows(value)) return `Now: ${value.link}`;
-  if (FileValue.allows(value)) return `Now: ${value.name ?? value.file}`;
-  const json = JSON.stringify(value);
-  if (json.length <= SHOWN_VALUE) return `Now: ${json}`;
-  return `Now: ${json.slice(0, SHOWN_VALUE)}… (shortened from ${json.length} characters; the actions that read it get all of it)`;
-};
+  if (declared?.private) {
+    if (mode === "assigned") return PRIVATE_VALUE;
+    return `Now: ${PRIVATE_VALUE}`;
+  }
+  let text: string;
+  let instruction = "";
+  if (LinkValue.allows(value)) {
+    text = value.link;
+    instruction =
+      "\n  This is a link the person gave; what it points to is the value.";
+  } else if (FileValue.allows(value)) {
+    text = value.name ?? value.file;
+    instruction = `, a file the person attached.\n  Read it with read_artifact({ artifactId: "${value.file}" }).`;
+  } else {
+    text = JSON.stringify(value);
+    if (mode === "shown" && text.length > SHOWN_VALUE)
+      text = `${text.slice(0, SHOWN_VALUE)}… (shortened from ${text.length} characters; the actions that read it get all of it)`;
+  }
+  if (mode === "assigned") return `Value: ${text}${instruction}`;
+  return `Now: ${text}`;
+}
 
 /** The project's values as discover lists them, each with what it holds now. */
 export const projectValuesText = (
@@ -190,7 +198,7 @@ export const projectValuesText = (
     "Project values (Builder hands each to the actions and screens that read it; the person sets them on screens, and an action that writes one saves it as its run learns it):",
     ...[...values].map(
       ([name, declared]) =>
-        `  ${name}: ${declared.about} ${shownValue(read[name], declared)}`,
+        `  ${name}: ${declared.about} ${valueText(read[name], declared, "shown")}`,
     ),
   ].join("\n");
 
@@ -276,12 +284,7 @@ export const stepAdvice = (
     .map(
       ({ step, advice }) =>
         `The plan step "${step}" suggests doing this first: ${advice
-          .map((fact) => {
-            const making = [...new Set(makers(fact))];
-            return making.length > 0
-              ? `${factText(fact)} (${making.join(" or ")} makes this true)`
-              : factText(fact);
-          })
+          .map((fact) => missingText([fact], makers(fact), factText))
           .join(
             "; ",
           )}. The plan orders the work so each step builds on what the one before made; this started without it.`,
