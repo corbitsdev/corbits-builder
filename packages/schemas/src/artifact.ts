@@ -407,6 +407,12 @@ export const ArtifactListItem = type({
   "approvedVersion?": "number.integer > 0",
   // When the person recorded that approval, where the record says.
   "approvedAt?": "string > 0",
+  // The newest version a run started for a plan step wrote, with that step and when it wrote it.
+  "writtenFor?": {
+    step: "string > 0",
+    version: "number.integer > 0",
+    at: "string > 0",
+  },
   // How many open questions the current version leaves for the person; none when absent.
   "openQuestionCount?": "number.integer > 0",
 });

@@ -97,6 +97,8 @@ export type PlanRecords = {
   }[];
   // The screens open in front of the person that they have not answered yet.
   questions: readonly { plugin: string; action?: string }[];
+  // The approval each filed document waits on from the person, with the step whose run last wrote it.
+  approvals: readonly { step: string; fact: Fact }[];
 };
 
 const DECLINED_SUMMARY = "declined by the person";
@@ -115,7 +117,13 @@ export function planState(
 ): PlanViewStep[] {
   const { facts } = records;
   const makers = makersIn(catalog);
-  const stepView = (step: StoredPlanChild): PlanViewChild => {
+  // The approvals the steps of one plan wait on before they start.
+  const awaitedBy = (plan: readonly StoredPlanChild[]) =>
+    new Set(plan.flatMap((step) => gateOf(step, records).goAhead));
+  const stepView = (
+    step: StoredPlanChild,
+    awaited: ReadonlySet<Fact>,
+  ): PlanViewChild => {
     const action = catalog.actions.find(
       (each) => each.plugin === step.plugin && each.action === step.action,
     );
@@ -207,6 +215,14 @@ export function planState(
       if (run?.blocked && !done) return "waiting";
       if (run && !done) return "failed";
       if (ready && isScreenAction(action) && asked) return "needs_you";
+      // The approval of its work is part of the step, so it is not done while its plan waits on it.
+      if (
+        done &&
+        records.approvals.some(
+          (approval) => approval.step === step.id && awaited.has(approval.fact),
+        )
+      )
+        return "needs_you";
       if (done) return "done";
       if (ready && awaitsGoAhead(step)) return "needs_you";
       if (!ready) return "waiting";
@@ -224,9 +240,13 @@ export function planState(
       ];
     return view;
   };
+  const loose = awaitedBy(
+    steps.flatMap((step) => ("steps" in step ? [] : [step])),
+  );
   return steps.map((step) => {
-    if (!("steps" in step)) return stepView(step);
-    const children = step.steps.map(stepView);
+    if (!("steps" in step)) return stepView(step, loose);
+    const awaited = awaitedBy(step.steps);
+    const children = step.steps.map((child) => stepView(child, awaited));
     const firstLeft = children.find(isLeftToDo);
     const view: PlanViewGroup = {
       id: step.id,

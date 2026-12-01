@@ -1,5 +1,9 @@
 import type { Fact } from "@corbits-builder/plugin";
-import { isDocumentKind } from "@corbits-builder/schemas/artifact";
+import { approvalFact } from "@corbits-builder/plugin-host/facts";
+import {
+  isDocumentKind,
+  type ArtifactListItem,
+} from "@corbits-builder/schemas/artifact";
 import type { Preferences } from "@corbits-builder/schemas/preferences";
 import { agentDecidesApprovals } from "../config/preferences.ts";
 
@@ -25,7 +29,47 @@ export const FACTS: ReadonlySet<Fact> = new Set([
   "app_exists",
 ]);
 
-type Filed = { kind: string; version: number; approvedVersion?: number };
+type Filed = Pick<
+  ArtifactListItem,
+  "kind" | "version" | "filedAt" | "approvedVersion" | "writtenFor"
+>;
+
+// An approval covers what stood when the person gave it: a version a plan step's run wrote after
+// it is theirs to approve again, and a version written outside a plan is not.
+const approved = ({ approvedVersion, writtenFor }: Filed) =>
+  approvedVersion !== undefined &&
+  approvedVersion >= (writtenFor?.version ?? 0);
+
+// The person approves a design by choosing among the options, so an option a plan step's run wrote
+// after the choice puts the choice to them again.
+const designChosen = (artifacts: readonly Filed[]) => {
+  const design = artifacts.find(
+    ({ kind, version, approvedVersion }) =>
+      kind === "design" && approvedVersion === version,
+  );
+  return (
+    design !== undefined &&
+    !artifacts.some(
+      ({ kind, writtenFor }) =>
+        kind === "design_option" &&
+        writtenFor !== undefined &&
+        writtenFor.at > design.filedAt,
+    )
+  );
+};
+
+/** The approval of each document, with the plan step whose run last wrote it: it is part of that step. */
+export const stepApprovals = (artifacts: readonly Filed[]) =>
+  artifacts.flatMap(({ kind, writtenFor }) =>
+    writtenFor === undefined
+      ? []
+      : [
+          {
+            step: writtenFor.step,
+            fact: approvalFact(kind === "design_option" ? "design" : kind),
+          },
+        ],
+  );
 
 // The latest record of a check, with the facts it returns for its input.
 type Checked = {
@@ -36,10 +80,9 @@ type Checked = {
 
 /**
  * What is true of a project, from its filed artifacts, how the person chose to work and its checks.
- * A document stays approved once the person approved any version of it: whether a later version is
- * put to them again is the coordinator's call. A design is chosen only at its current version. A
- * fact a check returns holds while that check's latest record is a pass or the person's skip and
- * everything it read is still what the project has saved.
+ * A document stays approved until a plan step's run writes a later version of it. A design is
+ * chosen only at its current version. A fact a check returns holds while that check's latest record
+ * is a pass or the person's skip and everything it read is still what the project has saved.
  */
 export function projectFacts(project: {
   artifacts: readonly Filed[];
@@ -48,16 +91,15 @@ export function projectFacts(project: {
 }): ReadonlySet<Fact> {
   const facts = new Set<Fact>();
   const agentDecides = agentDecidesApprovals(project.preferences);
-  for (const { kind, version, approvedVersion } of project.artifacts) {
+  if (designChosen(project.artifacts)) facts.add("design_chosen");
+  for (const filed of project.artifacts) {
+    const { kind } = filed;
     if (kind === "app") facts.add("app_exists");
-    if (kind === "design" && approvedVersion === version)
-      facts.add("design_chosen");
     if (FILED_BUNDLES.some((bundle) => bundle === kind))
       facts.add(`filed:${kind}`);
     if (!isDocumentKind(kind)) continue;
     facts.add(`filed:${kind}`);
-    if (approvedVersion !== undefined || agentDecides)
-      facts.add(`approved:${kind}`);
+    if (approved(filed) || agentDecides) facts.add(`approved:${kind}`);
   }
   for (const { result, current, returns } of project.checks)
     if (current && result !== "fail")
@@ -73,11 +115,9 @@ export function projectFacts(project: {
  */
 export function personFacts(artifacts: readonly Filed[]): ReadonlySet<Fact> {
   const facts = new Set<Fact>();
-  for (const { kind, version, approvedVersion } of artifacts) {
-    if (kind === "design" && approvedVersion === version)
-      facts.add("design_chosen");
-    if (isDocumentKind(kind) && approvedVersion !== undefined)
-      facts.add(`approved:${kind}`);
-  }
+  if (designChosen(artifacts)) facts.add("design_chosen");
+  for (const filed of artifacts)
+    if (isDocumentKind(filed.kind) && approved(filed))
+      facts.add(`approved:${filed.kind}`);
   return facts;
 }

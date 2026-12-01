@@ -49,7 +49,13 @@ const ArtifactList = type({
     title: "string > 0",
     version: "number.integer > 0",
     sha256: /^[a-f0-9]{64}$/,
+    filedAt: "string > 0",
     "approvedVersion?": "number.integer > 0",
+    "writtenFor?": {
+      step: "string > 0",
+      version: "number.integer > 0",
+      at: "string > 0",
+    },
   }).array(),
   inFlight: type({
     "+": "ignore",

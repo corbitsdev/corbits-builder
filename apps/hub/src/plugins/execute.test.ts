@@ -69,6 +69,7 @@ function project(
             version,
             approvedVersion,
             sha256: "a".repeat(64),
+            filedAt: new Date(0).toISOString(),
           }),
         ),
         inFlight: [],
@@ -570,6 +571,7 @@ test("build-web-app asks how many looks before the mockup step; the answer sets 
       checks: [],
       runs: [],
       questions: [],
+      approvals: [],
     })[0]?.state;
   expect(stateOf(step, true)).toBe("not_started");
   expect(stateOf(answeredStep, true)).toBe("done");
@@ -620,8 +622,66 @@ test("a step held with no input is done once its run files what the run was give
       },
     ],
     questions: [],
+    approvals: [],
   })[0];
   expect(view?.state).toBe("done");
+});
+
+test("a step whose document its plan waits on the person to approve needs them until they approve it", () => {
+  const steps = [
+    {
+      id: "requirements",
+      title: "Write the requirements",
+      plugin: "writer",
+      action: "write-requirements",
+      input: {},
+      askFirst: false,
+    },
+    {
+      id: "mockup",
+      title: "Design the look",
+      plugin: "designer",
+      action: "mockup",
+      input: {},
+      askFirst: false,
+      approval: { of: ["product_requirements"], when: "optional" as const },
+    },
+  ];
+  const stateOf = (approved: boolean, asksApprovals: boolean) => {
+    const personFacts = new Set(
+      approved ? ["approved:product_requirements"] : [],
+    );
+    const [group] = planState(
+      CATALOG,
+      [{ id: "group", title: "Build", steps }],
+      {
+        facts: new Set(["filed:product_requirements", ...personFacts]),
+        personFacts,
+        asksApprovals,
+        checks: [],
+        runs: [
+          {
+            runId: "run-writer",
+            plugin: "writer",
+            action: "write-requirements",
+            step: "requirements",
+            status: "completed",
+            startedAt: new Date(0).toISOString(),
+            endedAt: new Date(1).toISOString(),
+          },
+        ],
+        questions: [],
+        approvals: [
+          { step: "requirements", fact: "approved:product_requirements" },
+        ],
+      },
+    );
+    return group && "steps" in group ? group.steps[0]?.state : undefined;
+  };
+  expect(stateOf(false, true)).toBe("needs_you");
+  expect(stateOf(true, true)).toBe("done");
+  // Builder decides the approvals, so no step of the plan waits on the person.
+  expect(stateOf(false, false)).toBe("done");
 });
 
 test("a step says what it makes, as its action's returns name it for its input", () => {
@@ -632,6 +692,7 @@ test("a step says what it makes, as its action's returns name it for its input",
     checks: [],
     runs: [],
     questions: [],
+    approvals: [],
   };
   const step = (id: string, action: string, input: Record<string, unknown>) =>
     planState(
@@ -705,6 +766,7 @@ test("a step whose run ended blocked waits again rather than failing", () => {
       checks: [],
       runs: [run],
       questions: [],
+      approvals: [],
     })[0];
   expect(viewOf(ended)?.state).toBe("failed");
   const blocked = viewOf({
@@ -750,6 +812,7 @@ test("a group is finished once nothing in it is left to do, so an optional step 
       checks: [],
       runs,
       questions: [],
+      approvals: [],
     })[0];
   expect(
     groupOf([cancelled("first"), cancelled("second"), optional]),
@@ -846,6 +909,7 @@ test("a step whose run is held on the person's approval needs them, and its grou
         },
       ],
       questions: [],
+      approvals: [],
     })[0];
   expect(stateOf("working")).toMatchObject({
     state: "running",
@@ -891,6 +955,7 @@ test("a step is done once its own run finished and its result exists, never by a
       checks: [],
       runs,
       questions: [],
+      approvals: [],
     })[0]?.state;
   // Added while an older design exists, from a run of no step or of another plan's step.
   expect(stateOf([])).toBe("not_started");

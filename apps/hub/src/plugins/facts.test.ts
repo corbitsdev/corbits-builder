@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
-import { personFacts, projectFacts } from "./facts.ts";
+import { personFacts, projectFacts, stepApprovals } from "./facts.ts";
 
 const filed = (kind: string, version: number, approvedVersion?: number) =>
   approvedVersion === undefined
-    ? { kind, version }
-    : { kind, version, approvedVersion };
+    ? { kind, version, filedAt: "2026-01-02" }
+    : { kind, version, filedAt: "2026-01-02", approvedVersion };
 
 const facts = (
-  artifacts: ReturnType<typeof filed>[],
+  artifacts: Parameters<typeof personFacts>[0],
   preferences: Record<string, string> = {},
 ) => [...projectFacts({ artifacts, preferences, checks: [] })].sort();
 
@@ -24,6 +24,35 @@ test("requirements stay approved once the person approved a version: a later ver
     "approved:product_requirements",
   ]);
   expect([...personFacts([filed("product_requirements", 2)])]).toEqual([]);
+});
+
+test("a version a plan step's run wrote after the approval puts the document to the person again", () => {
+  const written = (approvedVersion: number) => ({
+    ...filed("product_requirements", 2, approvedVersion),
+    writtenFor: { step: "requirements", version: 2, at: "2026-01-02" },
+  });
+  expect([...personFacts([written(1)])]).toEqual([]);
+  expect([...personFacts([written(2)])]).toEqual([
+    "approved:product_requirements",
+  ]);
+  expect(stepApprovals([written(1)])).toEqual([
+    { step: "requirements", fact: "approved:product_requirements" },
+  ]);
+});
+
+test("an option a plan step's run wrote after the design was chosen puts the choice to the person again", () => {
+  const design = filed("design", 1, 1);
+  const option = (at: string) => ({
+    ...filed("design_option", 1),
+    writtenFor: { step: "mockup", version: 1, at },
+  });
+  expect([...personFacts([design, option("2026-01-01")])]).toEqual([
+    "design_chosen",
+  ]);
+  expect([...personFacts([design, option("2026-01-03")])]).toEqual([]);
+  expect(stepApprovals([option("2026-01-03")])).toEqual([
+    { step: "mockup", fact: "design_chosen" },
+  ]);
 });
 
 test("a design is chosen only at its current version, so a newer design is not chosen by the person", () => {

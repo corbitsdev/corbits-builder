@@ -6,6 +6,7 @@ import {
   desc,
   eq,
   inArray,
+  isNotNull,
   ne,
   notInArray,
   sql,
@@ -1206,10 +1207,34 @@ export function createArtifactService(
       const { rows } = await listArtifacts(db, actor.tenantId, {
         limit: MAX_LIST_LIMIT,
       });
+      // A workflow principal's ref is its run, so a version's author says which plan step wrote it.
+      const stepRuns = await rawDB
+        .select({ author: principal.id, step: runAction.planStep })
+        .from(runAction)
+        .innerJoin(principal, eq(principal.refId, runAction.runId))
+        .where(
+          and(
+            eq(runAction.tenantId, actor.tenantId),
+            eq(runAction.projectId, projectId),
+            isNotNull(runAction.planStep),
+          ),
+        );
+      const stepOf = new Map(
+        stepRuns.map(({ author, step }) => [author, step]),
+      );
       const artifacts: ArtifactListItem[] = [];
       for (const row of rows) {
         if (!row.contentSha256) continue;
         const approved = await approvedVersion(db, actor.tenantId, row.id);
+        const { versions } = await listArtifactVersions(db, row.id, {
+          limit: MAX_LIST_LIMIT,
+        });
+        const [writtenFor] = versions.flatMap((version) => {
+          const step = stepOf.get(version.authorId);
+          return step
+            ? [{ step, version: version.version, at: version.createdAt }]
+            : [];
+        });
         // When the person recorded it; an approval given through a deploy's ask has no such record.
         const [record] =
           approved === undefined
@@ -1235,6 +1260,7 @@ export function createArtifactService(
           ...(record === undefined
             ? {}
             : { approvedAt: record.at.toISOString() }),
+          ...(writtenFor ? { writtenFor } : {}),
           ...(openQuestionCount ? { openQuestionCount } : {}),
         });
       }

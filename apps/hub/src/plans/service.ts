@@ -30,7 +30,7 @@ import {
 } from "@corbits-builder/plugin-host/plan";
 import type { createArtifactService } from "../artifacts/service.ts";
 import type { Checks } from "../plugins/checks.ts";
-import { personFacts, projectFacts } from "../plugins/facts.ts";
+import { personFacts, projectFacts, stepApprovals } from "../plugins/facts.ts";
 import { agentDecidesApprovals } from "../config/preferences.ts";
 import { project } from "../db/schema.ts";
 import { activeCoordinator } from "../auth/coordinator-registry.ts";
@@ -116,6 +116,7 @@ export function createPlanService(
           actionSteps(plan.steps).map(({ id }) => id),
         ),
         questions: asking,
+        approvals: stepApprovals(listed.artifacts),
       };
       const steps = planState(catalog, plan.steps, recorded);
       return { plan, recorded, read: { facts, steps, appVersion, asking } };
