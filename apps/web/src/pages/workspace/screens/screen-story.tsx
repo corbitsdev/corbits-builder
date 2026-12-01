@@ -143,6 +143,7 @@ export function ScreenStory({
   plans = () => [],
   inSpace = false,
   loading = false,
+  supplies = storySupplies,
 }: {
   screen: ReturnType<typeof storyScreen>;
   state: ScreenState;
@@ -160,6 +161,8 @@ export function ScreenStory({
   inSpace?: boolean;
   /** The project read never resolves, to show the screen's loading state. */
   loading?: boolean;
+  /** What the host supplies the screen, where a story shows it without one of them. */
+  supplies?: HostSupplies;
 }) {
   const signalName = `story-${state}`;
   const [ready, setReady] = useState(false);
@@ -215,7 +218,7 @@ export function ScreenStory({
         return Promise.resolve(true);
       }}
       supplies={{
-        ...storySupplies,
+        ...supplies,
         asked: () =>
           loading
             ? undefined
