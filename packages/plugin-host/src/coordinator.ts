@@ -255,16 +255,18 @@ function foundBy(plugins: readonly Plugin[], asked: typeof Discover.infer) {
 // The full guidance discover's plugin, and action when given, name, with status's word on the
 // plugin and now's on the action; why nothing was found when either is not there.
 function guidanceOf(
-  plugins: readonly Plugin[],
+  catalog: Catalog,
   asked: typeof Discover.infer,
   status: (plugin: Plugin) => string[],
   now: (action: Action) => string[],
 ) {
+  const { plugins } = catalog;
   const [plugin] = foundBy(plugins, asked);
   if (!plugin) return noPluginFound(asked, groupsOf(plugins));
   if (asked.action === undefined) return foundPlugins([plugin], status);
-  const actions = isSpecialist(plugin) ? plugin.actions : [];
-  const action = actions.find((each) => each.action === asked.action);
+  let actions: readonly Action[] = [];
+  if (isSpecialist(plugin)) actions = plugin.actions;
+  const action = catalog.action(plugin.builder.handle, asked.action);
   if (!action)
     return noActionFound(
       plugin.builder.handle,
@@ -517,7 +519,7 @@ export async function discoverFor(
   if (asked.plugin !== undefined)
     return [
       guidanceOf(
-        catalog.plugins,
+        catalog,
         asked,
         (plugin) => status(catalog, plugin, state),
         (action) => [`Now: ${now(catalog, action, state)}.`],
@@ -526,7 +528,7 @@ export async function discoverFor(
     ].join("\n\n");
   if (found.length === 0)
     return noPluginFound(asked, groupsOf(catalog.plugins));
-  const values = await project.values([...catalog.values.keys()]);
+  const values = await readValues(project, [...catalog.values.keys()]);
   return [
     ...found.map((plugin) => listing(catalog, plugin, state)),
     ...choices,
@@ -537,6 +539,12 @@ export async function discoverFor(
   ].join("\n\n");
 }
 
+// The hub refuses a read of no names.
+async function readValues(project: Project, names: readonly string[]) {
+  if (names.length === 0) return {};
+  return project.values(names);
+}
+
 /** Why a screen cannot be shown for this input in the project as it is, or undefined when it can. */
 export async function screenRefusal(
   catalog: Catalog,
@@ -544,8 +552,7 @@ export async function screenRefusal(
   screen: ScreenAction,
   input: unknown,
 ) {
-  const reads = screen.builder.reads ?? [];
-  const values = reads.length > 0 ? await project.values(reads) : {};
+  const values = await readValues(project, screen.builder.reads ?? []);
   const refused = screen.refusal(
     input,
     Object.fromEntries(
@@ -848,6 +855,14 @@ export type ExecutePause = {
   resume: "result" | "rerun";
 };
 
+function pauseOnScreen(
+  screen: ScreenAction,
+  input: ExecutePause["input"],
+  resume: ExecutePause["resume"],
+): ExecutePause {
+  return { plugin: screen.plugin, action: screen.action, input, resume };
+}
+
 // Whether a ready-made plan names action as its takeDown. A takeDown action provisions its plugin's
 // credential only to start without it, not to make one, so it is not offered as a way to make it.
 const takesDown = (catalog: Catalog, action: Action) =>
@@ -895,12 +910,8 @@ export async function executePause(
   if ("screen" in call) {
     const { screen, input } = call;
     return (
-      (await screenRefusal(catalog, project, screen, input)) ?? {
-        plugin: screen.plugin,
-        action: screen.action,
-        input,
-        resume: "result",
-      }
+      (await screenRefusal(catalog, project, screen, input)) ??
+      pauseOnScreen(screen, input, "result")
     );
   }
   const { plugin, action, ready } = call;
@@ -923,7 +934,7 @@ export async function executePause(
     const notNeededWhile = notNeededWhileOf(declaration);
     return notNeededWhile === undefined ? [] : [notNeededWhile];
   });
-  const set = instead.length === 0 ? {} : await project.values(instead);
+  const set = await readValues(project, instead);
   const saved = await Promise.all(
     credentials.map(([name, declaration]) => {
       const notNeededWhile = notNeededWhileOf(declaration);
@@ -965,12 +976,8 @@ export async function executePause(
         `${action.plugin}'s credential ${name} names no screen ${declaration.screen}`,
       );
     return (
-      (await screenRefusal(catalog, project, form, {})) ?? {
-        plugin: form.plugin,
-        action: form.action,
-        input: {},
-        resume: "rerun",
-      }
+      (await screenRefusal(catalog, project, form, {})) ??
+      pauseOnScreen(form, {}, "rerun")
     );
   }
   const awaited = ready.steps.flatMap(({ goAhead }) => goAhead);
@@ -985,12 +992,7 @@ export async function executePause(
   const input = inputForFacts(screen, awaited);
   if ((await screenRefusal(catalog, project, screen, input)) !== undefined)
     return undefined;
-  return {
-    plugin: screen.plugin,
-    action: screen.action,
-    input,
-    resume: "rerun",
-  };
+  return pauseOnScreen(screen, input, "rerun");
 }
 
 /**
@@ -1016,12 +1018,13 @@ export async function execute(
     return {
       content: JSON.stringify(await project.check(action, call.checked)),
     };
-  // The hub refuses a read of no names.
   const { reads = [], writes = [], presents } = action.builder;
-  let values =
-    reads.length === 0
-      ? ""
-      : assignedValuesText(catalog.values, await project.values(reads));
+  let values = "";
+  if (reads.length > 0)
+    values = assignedValuesText(
+      catalog.values,
+      await readValues(project, reads),
+    );
   if (writes.length > 0) {
     const role = catalog.packages.get(action.workflow)?.role;
     const reported =

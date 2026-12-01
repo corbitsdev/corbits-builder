@@ -842,19 +842,50 @@ function declaredValues(manifests: readonly Manifested[]) {
 const sameSends = (
   a: CredentialDeclaration["sends"],
   b: CredentialDeclaration["sends"],
-) =>
-  typeof a === "string" || typeof b === "string"
-    ? a === b
-    : a.header === b.header && a.prefix === b.prefix;
+) => {
+  if (typeof a === "string" || typeof b === "string") return a === b;
+  return a.header === b.header && a.prefix === b.prefix;
+};
 
 // How a credential is obtained besides its form: by signing in, by the hub making it, or neither.
 // Plugins that share a name must agree on it, or one could sign in where another takes a pasted
 // key.
-const obtained = (declaration: CredentialDeclaration) =>
-  JSON.stringify({
-    signIn: "signIn" in declaration ? declaration.signIn : undefined,
+const obtained = (declaration: CredentialDeclaration) => {
+  let signIn: SignIn | undefined;
+  if ("signIn" in declaration) signIn = declaration.signIn;
+  return JSON.stringify({
+    signIn,
     provisioned: isProvisioned(declaration),
   });
+};
+
+function credentialOrigin(
+  credential: CredentialDeclaration | PluginCredential,
+) {
+  if ("origin" in credential) return credential.origin;
+  return undefined;
+}
+
+function pluginCredential(
+  name: string,
+  declaration: CredentialDeclaration,
+  plugin: string,
+): PluginCredential {
+  const common = { name, about: declaration.about, plugins: [plugin] };
+  if ("origin" in declaration) {
+    const credential: PluginCredential = {
+      ...common,
+      origin: declaration.origin,
+      sends: declaration.sends,
+    };
+    if ("signIn" in declaration && declaration.signIn)
+      credential.signIn = declaration.signIn;
+    return credential;
+  }
+  const credential: PluginCredential = { ...common, sends: "ssh" };
+  if (isProvisioned(declaration)) credential.provisioned = true;
+  return credential;
+}
 
 // Each credential name the installed plugins declare, with the labels of the plugins that declare
 // it. Plugins share a name only as one key, sent to one origin in one way and obtained the same
@@ -872,53 +903,33 @@ function declaredCredentials(
       builder.roles.find((role) => role.name === builder.handle)?.label ??
       builder.handle;
     for (const [name, declaration] of Object.entries(builder.credentials)) {
-      const { about: what, sends } = declaration;
       const notNeededWhile = notNeededWhileOf(declaration);
       if (notNeededWhile !== undefined && !values.has(notNeededWhile))
         throw new Error(
           `${about.package}'s credential ${name} is not needed while ${notNeededWhile} is set, but no plugin declares ${notNeededWhile} as a project value`,
         );
-      const origin = "origin" in declaration ? declaration.origin : undefined;
       const earlier = credentials.get(name);
       const first = firsts.get(name);
       if (!earlier) {
-        credentials.set(
-          name,
-          "origin" in declaration
-            ? {
-                name,
-                about: what,
-                origin: declaration.origin,
-                sends: declaration.sends,
-                ...("signIn" in declaration && declaration.signIn
-                  ? { signIn: declaration.signIn }
-                  : {}),
-                plugins: [named],
-              }
-            : {
-                name,
-                about: what,
-                sends: "ssh",
-                ...(isProvisioned(declaration) ? { provisioned: true } : {}),
-                plugins: [named],
-              },
-        );
+        credentials.set(name, pluginCredential(name, declaration, named));
         firsts.set(name, {
           package: about.package,
           obtained: obtained(declaration),
         });
-      } else if (
-        ("origin" in earlier ? earlier.origin : undefined) !== origin ||
-        !sameSends(earlier.sends, sends)
+        continue;
+      }
+      if (
+        credentialOrigin(earlier) !== credentialOrigin(declaration) ||
+        !sameSends(earlier.sends, declaration.sends)
       )
         throw new Error(
           `${about.package} and ${first?.package} both declare the credential ${name}, sent to a different origin or a different way`,
         );
-      else if (first?.obtained !== obtained(declaration))
+      if (first?.obtained !== obtained(declaration))
         throw new Error(
           `${about.package} and ${first?.package} both declare the credential ${name}, had a different way: by signing in, made by the hub, or given on a form`,
         );
-      else earlier.plugins.push(named);
+      earlier.plugins.push(named);
     }
   }
   return [...credentials.values()];
@@ -1413,6 +1424,16 @@ function makersOfActions(actions: readonly Action[], fact: Fact): Action[] {
   );
 }
 
+function indexActions(actions: readonly Action[]) {
+  const indexed = new Map<string, Action>();
+  for (const action of actions) {
+    const key = `${action.plugin}\0${action.action}`;
+    // Validation sees every variant of a handle; the first supplies its plan step's facts.
+    if (!indexed.has(key)) indexed.set(key, action);
+  }
+  return indexed;
+}
+
 // A ready-made plan's step asks for the person's go-ahead only through its approval, so what it
 // requires names no fact that only a screen's answer makes true. And no step the person may not
 // decline needs a fact that only steps they may decline make true in the same plan, since
@@ -1421,6 +1442,7 @@ function checkReadyPlanSteps(plugins: readonly Plugin[]) {
   const actions = plugins
     .filter(isSpecialist)
     .flatMap(({ actions }) => actions);
+  const actionsByKey = indexActions(actions);
   const goAhead = (fact: Fact) => {
     const makers = makersOfActions(actions, fact);
     return makers.length > 0 && makers.every(isScreenAction);
@@ -1436,14 +1458,11 @@ function checkReadyPlanSteps(plugins: readonly Plugin[]) {
     }
     const making = builder.steps.map((step) => {
       const returns =
-        actions.find(
-          (action) =>
-            action.plugin === step.plugin && action.action === step.action,
-        )?.builder.returns ?? [];
-      return {
-        step,
-        made: step.input ? resolveFacts(returns, step.input) : returns,
-      };
+        actionsByKey.get(`${step.plugin}\0${step.action}`)?.builder.returns ??
+        [];
+      let made = returns;
+      if (step.input) made = resolveFacts(returns, step.input);
+      return { step, made };
     });
     for (const { step } of making) {
       if (step.optional) continue;
@@ -1973,9 +1992,7 @@ export async function loadCatalog(
     );
     const specialists = using.filter(isSpecialist);
     const actions = specialists.flatMap(({ actions }) => actions);
-    const actionsByKey = new Map(
-      actions.map((action) => [`${action.plugin}\0${action.action}`, action]),
-    );
+    const actionsByKey = indexActions(actions);
     const pluginsByHandle = new Map(
       using.map((plugin) => [plugin.builder.handle, plugin]),
     );
