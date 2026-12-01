@@ -183,9 +183,9 @@ test("unchanged files are not re-hashed and each edit walks the tree once", asyn
   const blobSpy = spyOn(git, "writeBlob");
   const ignoredSpy = spyOn(git, "isIgnored");
   try {
-    // Wait past the racy-clean metadata window before warming the cache so untouched seed files
+    // Wait past the 1s racy-clean metadata window before warming the cache so untouched seed files
     // are safely cacheable on subsequent snapshots.
-    await Bun.sleep(25);
+    await Bun.sleep(1_050);
     // Initial version hashes all 3 files in a single walk (3 isIgnored calls, not 6).
     app.schedule("Start");
     await app.idle();
@@ -236,9 +236,9 @@ test("finish-check staleness detection catches post-check edits without re-hashi
   });
   const blobSpy = spyOn(git, "writeBlob");
   try {
-    // Wait past the racy-clean metadata window before warming the cache so untouched seed files
+    // Wait past the 1s racy-clean metadata window before warming the cache so untouched seed files
     // are safely cacheable on subsequent snapshots.
-    await Bun.sleep(25);
+    await Bun.sleep(1_050);
     // Seed initial version and warm the blob cache.
     app.schedule("Start");
     await app.idle();
@@ -261,7 +261,7 @@ test("finish-check staleness detection catches post-check edits without re-hashi
     //    fingerprint), then modify c.txt on disk before the queued check runs.
     holdNextPush = true;
     await writeFile(join(workspace, "b.txt"), "beta-v2");
-    await Bun.sleep(25);
+    await Bun.sleep(1_050);
     app.schedule(EDIT);
     await pushStarted.promise;
 

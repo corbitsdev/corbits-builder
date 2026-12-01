@@ -182,3 +182,28 @@ test("a batch spanning multiple packages deduplicates per package and ignores no
     "tsc -p client: no type errors.\ntsc -p server: no type errors.",
   );
 });
+
+test("a throwing second package probe preserves type errors from the first package", async () => {
+  const workspace = await makeWorkspace();
+  const executor: ToolRunner = {
+    run: async (call) => {
+      const command = String(call.arguments["command"] ?? "");
+      if (command.includes("'client'")) {
+        return {
+          callId: call.id,
+          content: "src/App.tsx(1,1): error TS2322: bad prop",
+        };
+      }
+      throw new Error("tool_deadline_exceeded");
+    },
+  };
+  const report = await typeProbeBatch(
+    executor,
+    workspace,
+    ["client/src/a.tsx", "server/src/index.ts"],
+    "b2",
+    new AbortController().signal,
+  );
+  expect(report).toContain("tsc -p client: 1 type error");
+  expect(report).toContain("TS2322");
+});

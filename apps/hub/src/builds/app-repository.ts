@@ -263,16 +263,19 @@ type CachedBlob = FileMeta & {
   cachedAtMs: number;
 };
 
-// Re-hash files whose mtime/ctime sit within the kernel coarse-clock tick of when they were
-// cached (Git's racy-clean rule), so same-size rewrites in the same tick never commit stale bytes.
-const RACY_METADATA_WINDOW_MS = 20;
+// Re-hash files whose mtime/ctime sit within Git's 1s racy-clean window of when they were
+// cached, so same-tick same-size rewrites (even on coarse-tick FS) never commit stale bytes.
+const RACY_METADATA_WINDOW_MS = 1_000;
 
-const sameMetadata = (cached: CachedBlob, stats: fs.Stats) =>
+const sameStatFields = (cached: CachedBlob, stats: fs.Stats) =>
   cached.mtimeMs === stats.mtimeMs &&
   cached.size === stats.size &&
   cached.ino === stats.ino &&
   cached.mode === stats.mode &&
-  cached.ctimeMs === stats.ctimeMs &&
+  cached.ctimeMs === stats.ctimeMs;
+
+const sameMetadata = (cached: CachedBlob, stats: fs.Stats) =>
+  sameStatFields(cached, stats) &&
   Math.max(stats.mtimeMs, stats.ctimeMs) <
     cached.cachedAtMs - RACY_METADATA_WINDOW_MS;
 
@@ -510,16 +513,20 @@ export function createAppRepository(options: {
     const metaHash = createHash("sha256");
     const contentHash = createHash("sha256");
     const seen = new Set<string>();
+    let racyChanged = false;
     const real = await realpath(workspace);
     await walk(real, workspace, signal, async (path, filepath) => {
       const stats = await statRegular(path);
       if (!stats) return;
       let entry = blobCache.get(filepath);
       if (!entry || !sameMetadata(entry, stats)) {
+        const prev = entry;
         const readAtMs = Date.now();
         const file = await readRegular(real, path, filepath);
         if (!file) return;
         const oid = await git.writeBlob({ fs, gitdir, blob: file.bytes });
+        if (prev && sameStatFields(prev, stats) && prev.oid !== oid)
+          racyChanged = true;
         entry = {
           ino: file.ino,
           size: file.size,
@@ -553,6 +560,7 @@ export function createAppRepository(options: {
     return {
       files: metaHash.digest("hex"),
       content: contentHash.digest("hex"),
+      racyChanged,
       blobs,
       writeTree: () => writeTree(root),
     };
@@ -747,6 +755,7 @@ export function createAppRepository(options: {
         let label = EDIT;
         if (checked === undefined) label = reason;
         else if (
+          !snap.racyChanged &&
           (await passedFiles(checked)) === snap.files &&
           (await fingerprint(signal)) === snap.files
         )

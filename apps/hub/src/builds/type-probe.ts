@@ -43,17 +43,23 @@ async function probeProject(
   callId: string,
   signal: AbortSignal,
 ): Promise<string> {
-  const result = await executor.run(
-    {
-      id: `${callId}-types`,
-      name: "run_shell",
-      arguments: {
-        command: `bun run tsc -p ${quote(project)} --noEmit --pretty false --incremental --tsBuildInfoFile "$HOME"/${quote(`.type-probe/${project.replaceAll("/", "-")}.tsbuildinfo`)}`,
-        timeout: PROBE_TIMEOUT_MS,
+  let result;
+  try {
+    result = await executor.run(
+      {
+        id: `${callId}-types`,
+        name: "run_shell",
+        arguments: {
+          command: `bun run tsc -p ${quote(project)} --noEmit --pretty false --incremental --tsBuildInfoFile "$HOME"/${quote(`.type-probe/${project.replaceAll("/", "-")}.tsbuildinfo`)}`,
+          timeout: PROBE_TIMEOUT_MS,
+        },
       },
-    },
-    signal,
-  );
+      signal,
+    );
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return "";
+  }
   if (result.isError || typeof result.content !== "string") return "";
   const errors = result.content
     .split("\n")
