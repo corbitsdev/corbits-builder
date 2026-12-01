@@ -26,7 +26,7 @@ import { MODEL_FAILURE_REPLIES } from "../config/models.ts";
 import { REPETITION_ABORT } from "../inference/repetition.ts";
 import { trimHistory } from "./compaction.ts";
 import { END_BLOCKED_RUN, REPORT_BLOCKED } from "./blocked.ts";
-import { compactingDirector } from "./director.ts";
+import { compactingDirector, finishCheckFailureStreak } from "./director.ts";
 
 const director = (
   replyOnFailure: boolean,
@@ -1298,4 +1298,151 @@ test("the coordinator gets the note on repeated failures but is never ended as b
   const sixth = await afterResults(coordinator, failures);
   expect(endCallOf(sixth)).toBeUndefined();
   expect(inferred(sixth)).toBe(true);
+});
+
+test("finish-check failures persist across intervening edits, warn at 5, end as blocked at 8, and reset on pass", async () => {
+  const turn = (
+    role: ConversationTurn["role"],
+    content: ConversationTurn["content"],
+  ): ConversationTurn => ({ role, content, timestamp: 0 });
+  const mkCycle = (id: number, passed: boolean): ConversationTurn[] => [
+    turn("assistant", [
+      {
+        type: "tool_call",
+        id: `edit-${id}`,
+        name: "edit_file",
+        arguments: { path: "src/app.ts", old: "a", new: "b" },
+      },
+    ]),
+    turn("user", [
+      {
+        type: "tool_result",
+        callId: `edit-${id}`,
+        content: [{ type: "text", text: "edited src/app.ts" }],
+      },
+    ]),
+    turn("assistant", [
+      {
+        type: "tool_call",
+        id: `check-${id}`,
+        name: "run_shell",
+        arguments: { command: "check-stack" },
+      },
+    ]),
+    turn("user", [
+      {
+        type: "tool_result",
+        callId: `check-${id}`,
+        content: [
+          {
+            type: "text",
+            text: passed ? "all checks passed" : `check failed #${id}`,
+          },
+        ],
+        detail: { checkPassed: passed },
+      },
+    ]),
+  ];
+  const task = turn("user", [{ type: "text", text: "Build the app." }]);
+
+  // State machine checks: alternating passing edits do not reset the finish-check streak.
+  const fiveFails = [
+    task,
+    ...Array.from({ length: 5 }, (_, i) => mkCycle(i + 1, false)).flat(),
+  ];
+  expect(finishCheckFailureStreak(fiveFails)).toEqual({
+    count: 5,
+    latest: "check failed #5",
+  });
+  // Passing finish check resets streak to 0.
+  expect(finishCheckFailureStreak([...fiveFails, ...mkCycle(6, true)])).toEqual(
+    { count: 0, latest: "" },
+  );
+  // A new task resets streak to 0.
+  expect(
+    finishCheckFailureStreak([
+      ...fiveFails,
+      turn("user", [{ type: "text", text: "Next task." }]),
+    ]),
+  ).toEqual({ count: 0, latest: "" });
+
+  // Director brake integration: warn once at 5, no duplicate warn on intervening edit, block at 8.
+  const subject = compactingDirector("coder").factory(
+    {
+      contextWindow: 100_000,
+      compactAt: 0.85,
+      checkBeforeDone: "check-stack",
+      timeouts: {},
+    },
+    {} as never,
+    {
+      systemPrompt: "sys",
+      toolDefinitions: [
+        { name: REPORT_BLOCKED, description: "", inputSchema: {} },
+        { name: END_BLOCKED_RUN, description: "", inputSchema: {} },
+      ],
+      compactorNames: [],
+    },
+  );
+  const step = async (turns: ConversationTurn[], callId: string) => {
+    const decided = await subject.decide(
+      {
+        type: "tool.done",
+        result: { callId, content: "ok" },
+      },
+      {
+        turns,
+        tokenUsage: { input: 100, output: 10, cacheRead: 0, cacheWrite: 0 },
+      } as never,
+      createCapabilities(),
+    );
+    return Array.isArray(decided) ? decided : [decided];
+  };
+
+  const fourFails = [
+    task,
+    ...Array.from({ length: 4 }, (_, i) => mkCycle(i + 1, false)).flat(),
+  ];
+  const at4 = await step(fourFails, "check-4");
+  expect(inferred(at4)).toBe(true);
+  expect(noteOf(at4)).toBeUndefined();
+
+  const at5 = await step(fiveFails, "check-5");
+  expect(noteOf(at5)).toBeDefined();
+  expect(endCallOf(at5)).toBeUndefined();
+
+  // Intervening edit after 5th failure must not re-fire the warning.
+  const editAfter5 = await step(
+    [
+      ...fiveFails,
+      turn("assistant", [
+        {
+          type: "tool_call",
+          id: "edit-mid",
+          name: "edit_file",
+          arguments: { path: "src/app.ts", old: "a", new: "b" },
+        },
+      ]),
+      turn("user", [
+        {
+          type: "tool_result",
+          callId: "edit-mid",
+          content: [{ type: "text", text: "edited" }],
+        },
+      ]),
+    ],
+    "edit-mid",
+  );
+  expect(inferred(editAfter5)).toBe(true);
+  expect(noteOf(editAfter5)).toBeUndefined();
+
+  // 8th consecutive finish-check failure ends the run as blocked with the latest failure.
+  const eightFails = [
+    task,
+    ...Array.from({ length: 8 }, (_, i) => mkCycle(i + 1, false)).flat(),
+  ];
+  const at8 = await step(eightFails, "check-8");
+  const ended = endCallOf(at8);
+  expect(ended).toBeDefined();
+  expect(ended?.arguments).toMatchObject({ reason: "check failed #8" });
 });
