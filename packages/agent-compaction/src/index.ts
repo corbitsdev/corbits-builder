@@ -21,6 +21,86 @@ const KEEP_CHARS = 600;
 
 const JsonObject = type("Record<string, unknown>");
 
+const FILE_TOOLS = new Set(["read_file", "write_file", "edit_file"]);
+
+// Provider token counts on overflow against prompt characters: 3.9 chars/token for the coder, 4.9
+// for the coordinator. Those counts include system prompt and tools, so 3.5 overestimates history.
+const CHARS_PER_TOKEN = 3.5;
+// Compacted history fills half of the prompt size that triggers compaction, leaving room to grow
+// before the next one.
+const KEPT_SHARE = 0.5;
+// Keep reasoning only on the newest assistant turns; older reasoning blocks bloat context.
+const REASONING_TURNS = 2;
+
+// run_shell output longer than this is trimmed before it enters history.
+export const SHELL_OUTPUT_CHARS = 2_400;
+const SHELL_TAIL_LINES = 30;
+const SHELL_LINE_CHARS = 240;
+// Room kept for the closing note and the line that marks what was left out.
+const SHELL_NOTE_CHARS = 320;
+// Earlier error lines take at most this share of the kept text, so the tail always has room.
+const SHELL_ERROR_SHARE = 0.5;
+const SHELL_ERROR_LINE =
+  /error|fail|✗|exception|panic|fatal|denied|cannot|not found/i;
+
+/** A pluggable compaction policy passed into an agent director. */
+export type CompactionPolicy = {
+  compactor: string;
+  shouldCompact: (signal: {
+    // The three counts together are the whole prompt of the last inference.
+    usage: { input: number; cacheRead: number; cacheWrite: number } | undefined;
+    // The adapter alone does not name the provider: two providers can share one wire protocol.
+    provider: string | undefined;
+    model: string | undefined;
+    // Counted from the last assistant turn, which is when the provider last saw the prompt.
+    idleMs: number;
+    limit: number;
+  }) => string | undefined;
+};
+
+// "short" is the provider's default prompt cache lifetime and "long" its extended one.
+export const CacheRetention = type.or("'short'", "'long'");
+export type CacheRetention = typeof CacheRetention.infer;
+
+const CachingProvider = type.or(
+  "'anthropic'",
+  "'openai-responses'",
+  "'codex'",
+  "'xai'",
+  "'google-genai'",
+);
+
+const MINUTE_MS = 60_000;
+// OpenAI keeps a default cache entry for 5 to 10 minutes. The policy waits the full 10: taking a
+// warm cache for cold rewrites a prefix that was still cached, and the reverse only delays a trim.
+const OPENAI_CACHE = {
+  softCap: 220_000,
+  ttlMs: { short: 10 * MINUTE_MS, long: 24 * 60 * MINUTE_MS },
+};
+// softCap is in tokens: past it the prompt is compacted even while its cache is warm.
+const PROVIDER_CACHES: Record<
+  typeof CachingProvider.infer,
+  { softCap: number; ttlMs: Record<CacheRetention, number> }
+> = {
+  anthropic: {
+    softCap: 170_000,
+    ttlMs: { short: 5 * MINUTE_MS, long: 60 * MINUTE_MS },
+  },
+  "openai-responses": OPENAI_CACHE,
+  codex: OPENAI_CACHE,
+  xai: {
+    softCap: 180_000,
+    ttlMs: { short: 5 * MINUTE_MS, long: 5 * MINUTE_MS },
+  },
+  "google-genai": {
+    softCap: 180_000,
+    ttlMs: { short: 5 * MINUTE_MS, long: 5 * MINUTE_MS },
+  },
+};
+
+// A prompt this small costs little to send uncached, so a cold cache alone does not compact it.
+const MIN_COLD_COMPACTION_TOKENS = 15_000;
+
 function shortenObject(record: Readonly<Record<string, unknown>>) {
   const result: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(record)) {
@@ -107,8 +187,6 @@ function pairCalls(turns: readonly ConversationTurn[]) {
   return pairs;
 }
 
-const FILE_TOOLS = new Set(["read_file", "write_file", "edit_file"]);
-
 // A later write_file holds the whole file, so it replaces every earlier read, write and edit of
 // its path. A later read replaces only a read with the same arguments, because a read of another
 // range does not show what the earlier one did.
@@ -172,15 +250,6 @@ function readsInputSpec(call: ToolCallBlock): boolean {
     posix.normalize(path).split("/").includes(INPUTS_DIRECTORY)
   );
 }
-
-// Provider token counts on overflow against prompt characters: 3.9 chars/token for the coder, 4.9
-// for the coordinator. Those counts include system prompt and tools, so 3.5 overestimates history.
-const CHARS_PER_TOKEN = 3.5;
-// Compacted history fills half of the prompt size that triggers compaction, leaving room to grow
-// before the next one.
-const KEPT_SHARE = 0.5;
-// Keep reasoning only on the newest assistant turns; older reasoning blocks bloat context.
-const REASONING_TURNS = 2;
 
 function estimateTokens(values: readonly object[]): number {
   return Math.ceil(
@@ -298,17 +367,6 @@ export function trimHistory(inputTokens: number): Compactor {
   };
 }
 
-// run_shell output longer than this is trimmed before it enters history.
-export const SHELL_OUTPUT_CHARS = 2_400;
-const SHELL_TAIL_LINES = 30;
-const SHELL_LINE_CHARS = 240;
-// Room kept for the closing note and the line that marks what was left out.
-const SHELL_NOTE_CHARS = 320;
-// Earlier error lines take at most this share of the kept text, so the tail always has room.
-const SHELL_ERROR_SHARE = 0.5;
-const SHELL_ERROR_LINE =
-  /error|fail|✗|exception|panic|fatal|denied|cannot|not found/i;
-
 // The first line is kept because run_shell heads a failed command with its exit code. The whole
 // cleaned output is the blob to save under `key`, which the closing note tells the agent to read.
 export function trimShellOutput(
@@ -368,64 +426,6 @@ export function trimShellOutput(
     },
   };
 }
-
-/** A pluggable compaction policy passed into an agent director. */
-export type CompactionPolicy = {
-  compactor: string;
-  shouldCompact: (signal: {
-    // The three counts together are the whole prompt of the last inference.
-    usage: { input: number; cacheRead: number; cacheWrite: number } | undefined;
-    // The adapter alone does not name the provider: two providers can share one wire protocol.
-    provider: string | undefined;
-    model: string | undefined;
-    // Counted from the last assistant turn, which is when the provider last saw the prompt.
-    idleMs: number;
-    limit: number;
-  }) => string | undefined;
-};
-
-// "short" is the provider's default prompt cache lifetime and "long" its extended one.
-export const CacheRetention = type.or("'short'", "'long'");
-export type CacheRetention = typeof CacheRetention.infer;
-
-const CachingProvider = type.or(
-  "'anthropic'",
-  "'openai-responses'",
-  "'codex'",
-  "'xai'",
-  "'google-genai'",
-);
-
-const MINUTE_MS = 60_000;
-// OpenAI keeps a default cache entry for 5 to 10 minutes. The policy waits the full 10: taking a
-// warm cache for cold rewrites a prefix that was still cached, and the reverse only delays a trim.
-const OPENAI_CACHE = {
-  softCap: 220_000,
-  ttlMs: { short: 10 * MINUTE_MS, long: 24 * 60 * MINUTE_MS },
-};
-// softCap is in tokens: past it the prompt is compacted even while its cache is warm.
-const PROVIDER_CACHES: Record<
-  typeof CachingProvider.infer,
-  { softCap: number; ttlMs: Record<CacheRetention, number> }
-> = {
-  anthropic: {
-    softCap: 170_000,
-    ttlMs: { short: 5 * MINUTE_MS, long: 60 * MINUTE_MS },
-  },
-  "openai-responses": OPENAI_CACHE,
-  codex: OPENAI_CACHE,
-  xai: {
-    softCap: 180_000,
-    ttlMs: { short: 5 * MINUTE_MS, long: 5 * MINUTE_MS },
-  },
-  "google-genai": {
-    softCap: 180_000,
-    ttlMs: { short: 5 * MINUTE_MS, long: 5 * MINUTE_MS },
-  },
-};
-
-// A prompt this small costs little to send uncached, so a cold cache alone does not compact it.
-const MIN_COLD_COMPACTION_TOKENS = 15_000;
 
 // xAI's API-key endpoint is served by the OpenAI Responses adapter, so a Grok model on that
 // adapter takes xAI's cache record, not OpenAI's.
