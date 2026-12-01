@@ -870,124 +870,108 @@ export function createSidecarCodingTools(policy: {
       const runCall = async (
         rawCall: ToolCall,
         signal: AbortSignal,
+        leaveProbe: (written?: string) => string[] | undefined,
       ): Promise<ToolResult> => {
-        const isWrite = !design && WRITES.has(rawCall.name);
-        if (isWrite) typeProbes.enter();
-        let probeLeft = false;
-        const leaveProbe = (written?: string) => {
-          if (!isWrite || probeLeft) return undefined;
-          probeLeft = true;
-          return typeProbes.leave(written);
-        };
-        try {
-          const rawPath = rawCall.arguments?.["path"];
-          const named =
-            typeof rawPath === "string"
-              ? workspacePath(await realpath(env.toolCwd), rawPath)
-              : undefined;
-          const call =
-            named === undefined
-              ? rawCall
-              : {
-                  ...rawCall,
-                  arguments: {
-                    ...rawCall.arguments,
-                    path: design ? designPath(named) : named,
-                  },
-                };
-          if (browserNames.has(call.name)) return runBrowser(call, signal);
-          if (!design && call.name === DONE_CHECKS_TOOL) {
-            const detail = await runDoneChecks(
-              DoneChecksCall.assert(call.arguments),
-              signal,
-            );
-            return {
-              callId: call.id,
-              content: JSON.stringify(detail),
-              detail,
-            };
-          }
-          if (design && call.name === CHECK_DESIGN_TOOL) {
-            await open(signal);
-            if (!designSubmission) throw new Error("design_submission_missing");
-            await syncDesignScreensOnDisk(await realpath(env.toolCwd));
-            return designSubmission.run(call, signal);
-          }
-          if (!offered(call.name))
-            return {
-              callId: call.id,
-              content: `unknown_tool: ${call.name}`,
-              isError: true,
-            };
-          const output = await native.run(call, signal);
-          const ran =
-            call.name === "read_file" && typeof output.content === "string"
-              ? { ...output, content: withoutSplicedScreens(output.content) }
-              : output;
-          const detail = appCheckDetail(call, ran);
-          const result = detail ? { ...ran, detail } : ran;
-          // A passing check was versioned before it was filed.
-          if (
-            repository &&
-            VERSIONED.has(call.name) &&
-            !passedCheck(call, result)
-          )
-            repository.schedule(EDIT);
-          const versioning =
-            typeof result.content === "string"
-              ? repository?.unheard()
-              : undefined;
-          if (
-            result.isError ||
-            typeof result.content !== "string" ||
-            !REPORTING.has(call.name)
-          ) {
-            const probe = await finishProbeBatch(leaveProbe(), call.id, signal);
-            const notes = [probe, versioning].filter(Boolean);
-            return notes.length && typeof result.content === "string"
-              ? {
-                  ...result,
-                  content: [result.content, ...notes].join("\n\n"),
-                }
-              : result;
-          }
-          const notes = [];
-          const path = call.arguments["path"];
-          const executor = await sandbox;
-          if (WRITES.has(call.name) && typeof path === "string") {
-            const workspace = await realpath(env.toolCwd);
-            if (policy.packageInstall)
-              notes.push(await installImports(call, path, signal));
-            // After every write and import scan in the batch, so cross-file edits and installed
-            // packages resolve in a single typecheck.
-            notes.push(
-              await finishProbeBatch(leaveProbe(path), call.id, signal),
-            );
-            if (touchesDesigns(workspace, path))
-              await syncDesignScreensOnDisk(workspace);
-          }
-          if (INSTALLS.has(call.name) && succeeded(result)) {
-            // The install rewrote the lockfile to match every package.json, so setup is done.
-            await markReady?.();
-            markReady = undefined;
-            notes.push(await restartForPackages());
-          }
-          if (versioning) notes.push(versioning);
-          const reports = executor?.reports();
-          if (reports?.length)
-            notes.push(
-              `The running app reports:\n${reports.map((report) => `- ${report}`).join("\n")}`,
-            );
+        const rawPath = rawCall.arguments?.["path"];
+        const named =
+          typeof rawPath === "string"
+            ? workspacePath(await realpath(env.toolCwd), rawPath)
+            : undefined;
+        const call =
+          named === undefined
+            ? rawCall
+            : {
+                ...rawCall,
+                arguments: {
+                  ...rawCall.arguments,
+                  path: design ? designPath(named) : named,
+                },
+              };
+        if (browserNames.has(call.name)) return runBrowser(call, signal);
+        if (!design && call.name === DONE_CHECKS_TOOL) {
+          const detail = await runDoneChecks(
+            DoneChecksCall.assert(call.arguments),
+            signal,
+          );
           return {
-            ...result,
-            content: [result.content, ...notes.filter(Boolean)].join("\n\n"),
+            callId: call.id,
+            content: JSON.stringify(detail),
+            detail,
           };
-        } finally {
-          if (isWrite && !probeLeft) {
-            probeLeft = true;
-            typeProbes.abort();
-          }
         }
+        if (design && call.name === CHECK_DESIGN_TOOL) {
+          await open(signal);
+          if (!designSubmission) throw new Error("design_submission_missing");
+          await syncDesignScreensOnDisk(await realpath(env.toolCwd));
+          return designSubmission.run(call, signal);
+        }
+        if (!offered(call.name))
+          return {
+            callId: call.id,
+            content: `unknown_tool: ${call.name}`,
+            isError: true,
+          };
+        const output = await native.run(call, signal);
+        const ran =
+          call.name === "read_file" && typeof output.content === "string"
+            ? { ...output, content: withoutSplicedScreens(output.content) }
+            : output;
+        const detail = appCheckDetail(call, ran);
+        const result = detail ? { ...ran, detail } : ran;
+        // A passing check was versioned before it was filed.
+        if (
+          repository &&
+          VERSIONED.has(call.name) &&
+          !passedCheck(call, result)
+        )
+          repository.schedule(EDIT);
+        const versioning =
+          typeof result.content === "string"
+            ? repository?.unheard()
+            : undefined;
+        if (
+          result.isError ||
+          typeof result.content !== "string" ||
+          !REPORTING.has(call.name)
+        ) {
+          const probe = await finishProbeBatch(leaveProbe(), call.id, signal);
+          const notes = [probe, versioning].filter(Boolean);
+          return notes.length && typeof result.content === "string"
+            ? {
+                ...result,
+                content: [result.content, ...notes].join("\n\n"),
+              }
+            : result;
+        }
+        const notes = [];
+        const path = call.arguments["path"];
+        const executor = await sandbox;
+        if (WRITES.has(call.name) && typeof path === "string") {
+          const workspace = await realpath(env.toolCwd);
+          if (policy.packageInstall)
+            notes.push(await installImports(call, path, signal));
+          // After every write and import scan in the batch, so cross-file edits and installed
+          // packages resolve in a single typecheck.
+          notes.push(await finishProbeBatch(leaveProbe(path), call.id, signal));
+          if (touchesDesigns(workspace, path))
+            await syncDesignScreensOnDisk(workspace);
+        }
+        if (INSTALLS.has(call.name) && succeeded(result)) {
+          // The install rewrote the lockfile to match every package.json, so setup is done.
+          await markReady?.();
+          markReady = undefined;
+          notes.push(await restartForPackages());
+        }
+        if (versioning) notes.push(versioning);
+        const reports = executor?.reports();
+        if (reports?.length)
+          notes.push(
+            `The running app reports:\n${reports.map((report) => `- ${report}`).join("\n")}`,
+          );
+        return {
+          ...result,
+          content: [result.content, ...notes.filter(Boolean)].join("\n\n"),
+        };
       };
       return {
         ...native,
@@ -997,7 +981,23 @@ export function createSidecarCodingTools(policy: {
           ...(policy.browser?.tools ?? []),
         ],
         run: async (call, signal) => {
-          const result = await runCall(call, signal);
+          const isWrite = !design && WRITES.has(call.name);
+          if (isWrite) typeProbes.enter();
+          let probeLeft = false;
+          const leaveProbe = (written?: string) => {
+            if (!isWrite || probeLeft) return undefined;
+            probeLeft = true;
+            return typeProbes.leave(written);
+          };
+          let result: ToolResult;
+          try {
+            result = await runCall(call, signal, leaveProbe);
+          } finally {
+            if (isWrite && !probeLeft) {
+              probeLeft = true;
+              typeProbes.abort();
+            }
+          }
           const drained =
             typeof result.content === "string"
               ? await finishProbeBatch(typeProbes.drain(), call.id, signal)
