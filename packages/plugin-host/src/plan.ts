@@ -37,14 +37,9 @@ const APP_FACT = "app_exists";
 export const readyPlanOffers = (catalog: Catalog): ReadyPlanOffer[] =>
   catalog.plugins.filter(isReadyPlan).map(({ builder, description }) => {
     const { takeDown, ends, firstRun } = builder;
-    const removes =
-      takeDown &&
-      catalog.actions
-        .filter(isWorkflowAction)
-        .find(
-          ({ plugin, action }) =>
-            plugin === takeDown.plugin && action === takeDown.action,
-        )?.removes;
+    const action = takeDown && catalog.action(takeDown.plugin, takeDown.action);
+    let removes: { what: string; entered: string } | undefined;
+    if (action && isWorkflowAction(action)) removes = action.removes;
     return {
       handle: builder.handle,
       about: description === "" ? builder.when : description,
@@ -116,9 +111,7 @@ export function planState(
   const { facts } = records;
   const makers = makersIn(catalog);
   const stepView = (step: StoredPlanChild): PlanViewChild => {
-    const action = catalog.actions.find(
-      (each) => each.plugin === step.plugin && each.action === step.action,
-    );
+    const action = catalog.action(step.plugin, step.action);
     if (!action)
       throw new Error(
         `The plan names ${step.plugin} ${step.action}, which is not installed`,

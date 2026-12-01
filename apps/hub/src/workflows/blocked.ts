@@ -10,7 +10,7 @@ import {
   REPORT_BLOCKED,
 } from "@corbits-builder/agent-director";
 import { RunBlock } from "@corbits-builder/schemas/activity";
-import { describedSchema } from "@corbits-builder/plugin-host/coordinator";
+import { describedSchema } from "@corbits-builder/schemas/described-schema";
 import { workflowHttpJson } from "@corbits-builder/plugin/http-json";
 import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
 import { projectScopeFailure } from "./project-scope.ts";

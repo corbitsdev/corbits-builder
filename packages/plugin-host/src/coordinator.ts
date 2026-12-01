@@ -1,6 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
 import { type } from "arktype";
 import {
+  describedSchema,
+  type Described,
+} from "@corbits-builder/schemas/described-schema";
+import {
   credentialProvider,
   notNeededWhileOf,
   wrongFields,
@@ -96,6 +100,11 @@ import {
   type Readiness,
 } from "./text.ts";
 
+export {
+  describedSchema,
+  type Described,
+} from "@corbits-builder/schemas/described-schema";
+
 /** A run the coordinator started in the project, as the host lists it. */
 export type Run = {
   runId: string;
@@ -148,55 +157,6 @@ export type Project = StarterProject & {
 const search: Strategy = fields;
 
 const MAX_FOUND = 5;
-
-/**
- * A field of a coordinator tool as its published schema describes it and a refusal repeats it, with
- * the fields of what it holds when it holds objects. Choices known only from the project's catalog
- * are added to the refusal alone.
- */
-export type Described = Field & {
-  fields?: Readonly<Record<string, Described>>;
-};
-
-const describedText = ({ about, choices = {}, otherwise }: Field) =>
-  [
-    about,
-    ...Object.entries(choices).map(([name, text]) => `${name}: ${text}`),
-    ...(otherwise === undefined ? [] : [otherwise]),
-  ].join(" ");
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
-// Sets each property's description from its field, at every depth the schema nests objects.
-function describe(node: unknown, fields: Readonly<Record<string, Described>>) {
-  if (Array.isArray(node)) {
-    for (const each of node) describe(each, fields);
-    return;
-  }
-  if (!isRecord(node)) return;
-  describe(node["items"], fields);
-  describe(node["anyOf"], fields);
-  const { properties } = node;
-  if (!isRecord(properties)) return;
-  for (const [name, property] of Object.entries(properties)) {
-    const field = fields[name];
-    if (!isRecord(property) || field === undefined) continue;
-    property["description"] = describedText(field);
-    describe(property, field.fields ?? {});
-  }
-}
-
-/** A tool's input schema as the model reads it, each property described by its field. */
-export function describedSchema(
-  schema: { toJsonSchema(): object },
-  fields: Readonly<Record<string, Described>>,
-): Record<string, unknown> {
-  // A copy at every depth, since describing sets each property's description in place.
-  const json = { ...structuredClone(schema.toJsonSchema()) };
-  describe(json, fields);
-  return json;
-}
 
 // One object rather than a union: providers want a tool's input schema to be a plain object.
 export const Discover = type({
@@ -376,15 +336,9 @@ async function projectState(catalog: Catalog, project: Project) {
 }
 type ProjectState = Awaited<ReturnType<typeof projectState>>;
 
-// The actions whose finished work makes a fact true.
-const makersOf = (catalog: Catalog, fact: Fact) =>
-  catalog.actions.filter((action) =>
-    (action.builder.returns ?? []).some((made) => makes(made, fact)),
-  );
-
 /** The names of the actions whose finished work makes a fact true. */
 export const makersIn = (catalog: Catalog) => (fact: Fact) =>
-  makersOf(catalog, fact).map(({ name }) => name);
+  catalog.makers(fact).map(({ name }) => name);
 
 /** What gates a plan step: the approval it waits for and the facts it suggests having first. */
 type Gate = { requires?: readonly Fact[]; approval?: PlanStepApproval };
@@ -441,16 +395,6 @@ function readiness(
 const gatingSteps = (action: Action, steps: readonly PlanViewStep[]) =>
   stepsForAction(steps, action).filter((step) => !step.finished);
 
-// The installed action that a plugin's handle and an action's name pick out.
-const installedAction = (
-  catalog: Catalog,
-  plugin: string,
-  name: string | undefined,
-) =>
-  catalog.actions.find(
-    (action) => action.plugin === plugin && action.action === name,
-  );
-
 // Each step of a ready-made plan with where it would stand on the project's plan, gated as adding
 // the plan saves it.
 const stepsOf = (
@@ -459,7 +403,7 @@ const stepsOf = (
   state: ProjectState,
 ) =>
   readyPlanStep(readyPlan).steps.map((step) => {
-    const action = installedAction(catalog, step.plugin, step.action);
+    const action = catalog.action(step.plugin, step.action);
     if (!action)
       throw new Error(
         `${readyPlan.builder.handle} names ${step.plugin} ${step.action}`,
@@ -638,7 +582,7 @@ export function planStepRefusal(
       catalog.actions.map(({ name }) => name),
     );
   if (isReadyPlan(plugin)) return readyPlanIsAdded(plugin.builder.handle);
-  const action = installedAction(catalog, plugin.builder.handle, step.action);
+  const action = catalog.action(plugin.builder.handle, step.action);
   if (!action)
     return unknownAction(plugin.builder.handle, step.action, plugin.actions);
   if (isScreenAction(action)) return action.refusal(step.input, {});
@@ -721,14 +665,8 @@ export function selfBlockingGate(
   steps: readonly PlannedEntry[],
   state: Pick<ProjectState, "facts" | "personFacts" | "asksApprovals">,
 ) {
-  const actionsByKey = new Map(
-    catalog.actions.map((action) => [
-      `${action.plugin}\0${action.action}`,
-      action,
-    ]),
-  );
   const entries = numberPlanSteps(steps).map(({ number, step }) => {
-    const action = actionsByKey.get(`${step.plugin}\0${step.action}`);
+    const action = catalog.action(step.plugin, step.action);
     const produces = new Set<Fact>();
     if (action?.builder.returns) {
       for (const fact of resolveFacts(action.builder.returns, step.input)) {
@@ -755,7 +693,7 @@ export function selfBlockingGate(
         if (other.waitsOn.has(wanted)) continue;
         for (const fact of other.produces) available.add(fact);
       }
-      const makers = makersOf(catalog, wanted);
+      const makers = catalog.makers(wanted);
       const blocked = findBlockingOwnFact(makers, wanted, produces, available);
       if (blocked !== undefined) {
         return formatStepRefusal(
@@ -870,7 +808,7 @@ async function executing(
     };
   if (isReadyPlan(plugin))
     return { refused: readyPlanIsAdded(plugin.builder.handle) };
-  const action = installedAction(catalog, plugin.builder.handle, asked.action);
+  const action = catalog.action(plugin.builder.handle, asked.action);
   if (!action)
     return {
       refused: unknownAction(

@@ -281,6 +281,8 @@ export type Catalog = {
   shown: readonly ShownAction[];
   // Every action of every specialist: started, run or opened with execute.
   actions: readonly Action[];
+  action(plugin: string, name: string | undefined): Action | undefined;
+  makers(fact: Fact): Action[];
   installed(handle: string): Plugin | undefined;
   // A fact in plain words.
   factText(fact: Fact): string;
@@ -1929,17 +1931,29 @@ export async function loadCatalog(
           choice.handle !== plugin.builder.handle || choice.using === plugin,
       ),
     );
-    const actions = using
-      .filter(isSpecialist)
-      .flatMap(({ actions }) => actions);
+    const specialists = using.filter(isSpecialist);
+    const actions = specialists.flatMap(({ actions }) => actions);
+    const actionsByKey = new Map(
+      actions.map((action) => [`${action.plugin}\0${action.action}`, action]),
+    );
+    const pluginsByHandle = new Map(
+      using.map((plugin) => [plugin.builder.handle, plugin]),
+    );
     return {
       plugins: using,
       screens: actions.filter(isScreenAction),
-      tasks: using.filter(isSpecialist).flatMap(({ tasks }) => tasks),
-      shown: using.filter(isSpecialist).flatMap(({ shown }) => shown),
+      tasks: specialists.flatMap(({ tasks }) => tasks),
+      shown: specialists.flatMap(({ shown }) => shown),
       actions,
-      installed: (handle) =>
-        using.find((plugin) => plugin.builder.handle === handle),
+      action: (plugin, name) => {
+        if (name === undefined) return undefined;
+        return actionsByKey.get(`${plugin}\0${name}`);
+      },
+      makers: (fact) =>
+        actions.filter((action) =>
+          (action.builder.returns ?? []).some((made) => makes(made, fact)),
+        ),
+      installed: (handle) => pluginsByHandle.get(handle),
       factText,
       values,
       credentials,

@@ -23,7 +23,7 @@ import {
   type WriterDocumentKind,
 } from "@corbits-builder/schemas/artifact";
 import { inShort } from "@corbits-builder/schemas/in-short";
-import { describedSchema } from "@corbits-builder/plugin-host/coordinator";
+import { describedSchema } from "@corbits-builder/schemas/described-schema";
 import type { Role } from "@corbits-builder/plugin";
 import { COORDINATOR } from "../workflows/coordinator-role.ts";
 import { offersReportValues } from "@corbits-builder/plugin-host/catalog";
