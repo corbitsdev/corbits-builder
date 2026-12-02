@@ -104,9 +104,12 @@ test("toolchain links cannot expose hub data or overlap writable folders", async
 });
 
 // Exercise real isolation where the host has the required OS sandbox tools.
-const sandboxTest = test.skipIf(
+const sandboxUnavailable =
   !SandboxManager.isSupportedPlatform() ||
-    SandboxManager.checkDependencies({ command: rgPath }).errors.length > 0,
+  SandboxManager.checkDependencies({ command: rgPath }).errors.length > 0;
+const sandboxTest = test.skipIf(sandboxUnavailable);
+const nonLinuxSandboxTest = test.skipIf(
+  sandboxUnavailable || process.platform === "linux",
 );
 
 sandboxTest(
@@ -310,7 +313,7 @@ sandboxTest(
 );
 
 // Only off Linux does each child lead a process group of its own.
-sandboxTest.skipIf(process.platform === "linux")(
+nonLinuxSandboxTest(
   "each process group the sandbox starts is on record while it runs and off it once it ended",
   () =>
     withSandbox(
@@ -340,7 +343,7 @@ sandboxTest.skipIf(process.platform === "linux")(
   60_000,
 );
 
-sandboxTest.skipIf(process.platform === "linux")(
+nonLinuxSandboxTest(
   "a process the app left running is stopped once the app ended by itself, before its group goes off record",
   () =>
     withSandbox(
