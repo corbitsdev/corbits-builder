@@ -26,7 +26,8 @@ const CHARS_PER_TOKEN = 3.5;
 const KEPT_SHARE = 0.5;
 const REASONING_TURNS = 2;
 
-export const SHELL_OUTPUT_CHARS = 10_240;
+// Under Interchange's 10,000-character tool result cap, which would cut a longer result again.
+export const SHELL_OUTPUT_CHARS = 9_800;
 const SHELL_TAIL_LINES = 120;
 const SHELL_LINE_CHARS = 240;
 const SHELL_NOTE_CHARS = 320;
