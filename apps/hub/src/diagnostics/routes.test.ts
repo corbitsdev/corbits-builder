@@ -193,6 +193,23 @@ test("the export is a redacted zip of every project's run logs, spans and audit 
       },
     ],
   });
+  expect(JSON.parse(archive.get(`${FOLDER_A}/runs/wfr_failed.jsonl`)!)).toEqual(
+    {
+      seq: 1,
+      type: "StepFailed",
+      body: {
+        headers: { Authorization: REDACTED },
+        error: `git push https://${REDACTED}@github.com/acme/app failed for ${REDACTED}`,
+      },
+    },
+  );
+  expect(JSON.parse(archive.get(`${FOLDER_A}/audit.json`)!)).toEqual([
+    {
+      id: "evt_1",
+      eventType: "project.created",
+      occurredAt: "2026-04-01T09:00:00.000000Z",
+    },
+  ]);
   const traces = JSON.parse(archive.get(`${FOLDER_A}/spans.json`)!);
   const [span] = traces.resourceSpans[0].scopeSpans[0].spans;
   expect(span).toMatchObject({
