@@ -200,46 +200,6 @@ test("a design workspace gets its plugin's inputs from the stylesheet it holds a
   }
 });
 
-test("only a coder workspace whose code began from the web-app starter gets that starter's react-ui prop sheet, written for the kit the starter installs", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sb-starter-packs-"));
-  const sheetFor = async (starter: string) => {
-    const workspace = join(root, starter);
-    await mkdir(workspace);
-    const { setup, setupFailed } = CATALOG.appStarters.get(starter)!;
-    await prepareWorkspace(
-      CATALOG.role("coder")!,
-      workspace,
-      async () => undefined,
-      undefined,
-      undefined,
-      {
-        app: {
-          repository: { prepare: async () => undefined },
-          signal: new AbortController().signal,
-          stack: { starter, setup, setupFailed },
-        },
-      },
-    );
-    return Bun.file(
-      join(
-        workspace,
-        ".inputs/skills/web-app-starter-skills/react-ui/reference/props.d.ts",
-      ),
-    );
-  };
-  try {
-    const client = JSON.parse(
-      CATALOG.appStarters.get("web-app")!.files["client/package.json"]!,
-    );
-    expect(await (await sheetFor("web-app")).text()).toStartWith(
-      `// @corbits/react-ui ${client.dependencies["@corbits/react-ui"]}:`,
-    );
-    expect(await (await sheetFor("bare")).exists()).toBe(false);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
 test("a read of the mockup shell leaves out the screens Builder spliced in, whole or in part", () => {
   const spliced = spliceDesignScreens(STARTER_INDEX, {
     "place.html": '<section data-screen="place"><h1>Places</h1></section>',

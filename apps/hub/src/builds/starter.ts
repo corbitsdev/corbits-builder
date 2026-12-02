@@ -258,22 +258,23 @@ export function sharedBrowser() {
 type ReadFiled = (kind: string) => Promise<ArtifactContent | undefined>;
 type ReadBundle = () => Promise<Readonly<Record<string, string>> | undefined>;
 
-// The files of every skill pack of an action that starts a workflow of the role, each in its pack's
-// folder, for code that began from the named starter or from none.
-const packFiles = (role: string, starter: string | undefined) =>
-  Object.fromEntries(
-    CATALOG.actions
-      .filter(isWorkflowAction)
-      .filter((action) => CATALOG.packages.get(action.workflow)?.role === role)
-      .flatMap((action) => action.packs)
-      .filter((pack) => pack.starter === undefined || pack.starter === starter)
-      .flatMap(({ path, files }) =>
-        Object.entries(files).map(([file, text]) => [
-          `${SKILLS_DIRECTORY}/${path}/${file}`,
-          text,
-        ]),
-      ),
-  );
+function packFiles(
+  role: string,
+  starter: string | undefined,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const action of CATALOG.actions) {
+    if (!isWorkflowAction(action)) continue;
+    if (CATALOG.packages.get(action.workflow)?.role !== role) continue;
+    for (const pack of action.packs) {
+      if (pack.starter !== undefined && pack.starter !== starter) continue;
+      for (const [file, text] of Object.entries(pack.files)) {
+        out[`${SKILLS_DIRECTORY}/${pack.path}/${file}`] = text;
+      }
+    }
+  }
+  return out;
+}
 
 // Every warm writes the current filed inputs afresh: the documents the role builds from and, under
 // INPUTS_DIRECTORY, its skill packs for the starter the code began from, and for code the chosen
