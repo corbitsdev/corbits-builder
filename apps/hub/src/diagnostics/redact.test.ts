@@ -188,6 +188,17 @@ test.each([
       ];
     },
   ),
+  [
+    `clone https://${OPAQUE}@example.com/repo cache redis://:${PASSWORD}@cache.internal/0`,
+    `clone https://${REDACTED}@example.com/repo cache redis://${REDACTED}@cache.internal/0`,
+  ],
+  ...["Cookie", "Authorization", "Set-Cookie", "X-Api-Key"].map(
+    (name): [string, string] => [
+      JSON.stringify({ name, value: OPAQUE }),
+      JSON.stringify({ name, value: REDACTED }),
+    ],
+  ),
+  [`password="prefix secret-tail`, `password=${REDACTED}`],
   // A private value that is itself JSON goes before any string around it is decoded.
   [PRIVATE_JSON, REDACTED],
   [JSON.stringify({ note: PRIVATE_JSON }), JSON.stringify({ note: REDACTED })],

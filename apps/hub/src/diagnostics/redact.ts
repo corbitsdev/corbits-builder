@@ -10,9 +10,10 @@ const SECRET_NAME =
 const MAX_JSON_DEPTH = 3;
 
 // Start at the secret word so long names without one are scanned only once. Escaped quotes
-// belong to the credential, so only an unescaped quote can end a quoted value.
+// belong to the credential, so only an unescaped quote can end a quoted value. A quote that is
+// never closed was cut off, so the value runs to the end of the text.
 const SECRET_ASSIGNMENT =
-  /((?:password|passwd|passphrase|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|signing[_-]?key|credential)[A-Za-z0-9_.-]*)(["']?\s*[:=]\s*)((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')[^\s,{}[\];]*|[^\s]+)/gi;
+  /((?:password|passwd|passphrase|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|signing[_-]?key|credential)[A-Za-z0-9_.-]*)(["']?\s*[:=]\s*)((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')[^\s,{}[\];]*|"(?:\\.|[^"\\])*\\?$|'(?:\\.|[^'\\])*\\?$|[^\s]+)/gi;
 
 const TEXT_SECRETS: readonly (readonly [RegExp, string])[] = [
   [
@@ -25,7 +26,8 @@ const TEXT_SECRETS: readonly (readonly [RegExp, string])[] = [
     `$1$2${REDACTED}`,
   ],
   [/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${REDACTED}`],
-  [/\b([a-z][a-z0-9+.-]{0,30}:\/\/)[^\s/:@]+:[^\s/@]+@/gi, `$1${REDACTED}@`],
+  // Whatever a URL holds before its host: a user and password, a token alone or a password alone.
+  [/\b([a-z][a-z0-9+.-]{0,30}:\/\/)[^\s/?#@]+@/gi, `$1${REDACTED}@`],
   // The shapes providers give their keys, and a signed web token.
   [
     /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}|\bglpat-[A-Za-z0-9_-]{16,}|\bnpm_[A-Za-z0-9]{20,}|\bxox[abeprs]-[A-Za-z0-9-]{10,}|\bAKIA[0-9A-Z]{16}\b|\bAIza[0-9A-Za-z_-]{30,}|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}/g,
@@ -137,9 +139,18 @@ export function createRedactor(
       return value.map((held) => redact(held, jsonDepth));
     }
     if (!isRecord(value)) return value;
+    // A header as an object, the shape HAR gives it: its name is in one property and what it
+    // holds in another.
+    const namedSecret =
+      typeof value.name === "string" &&
+      (privateNames.has(value.name) || namesSecret(value.name, value.value));
     return Object.fromEntries(
       Object.entries(value).map(([name, held]) => {
-        if (privateNames.has(name) || namesSecret(name, held))
+        if (
+          (namedSecret && name === "value") ||
+          privateNames.has(name) ||
+          namesSecret(name, held)
+        )
           return [redactText(name, jsonDepth), REDACTED];
         return [redactText(name, jsonDepth), redact(held, jsonDepth)];
       }),
