@@ -17,33 +17,12 @@ export const MAX_FILE_BYTES = 256 * 1024;
 const MAX_DIRS = 500;
 const MAX_FILES = 200;
 const MAX_ENTRIES = 2000;
+const MAX_PACKAGES = 8;
+const MAX_CSS_FILES = 6;
 const MAP = "workspace-map.md";
+const DESIGN_STYLES = ".builder/designs/styles.css";
 const SCHEMES = [":root", ".dark"];
-const PACKAGE_PATHS = [
-  "package.json",
-  "client/package.json",
-  "server/package.json",
-];
-const TOKEN_CSS_PATHS = [
-  ".builder/designs/styles.css",
-  "client/src/theme.css",
-  "client/src/index.css",
-  "client/src/styles.css",
-  "src/theme.css",
-  "src/index.css",
-];
-const SKIP_CODES = new Set([
-  "ENOENT",
-  "ELOOP",
-  "ENOTDIR",
-  "ENAMETOOLONG",
-  "EACCES",
-  "EPERM",
-  "EISDIR",
-  "ENXIO",
-]);
 
-const FsError = type({ code: "string" });
 const StringRecord = type({ "[string]": "string" });
 const PackageManifest = type({
   "scripts?": StringRecord,
@@ -63,11 +42,6 @@ type TokenSource = {
   path: string;
   schemes: ReadonlyMap<string, ReadonlyMap<string, string>>;
 };
-
-function isSkippableFsError(error: unknown): boolean {
-  const parsed = FsError(error);
-  return !(parsed instanceof type.errors) && SKIP_CODES.has(parsed.code);
-}
 
 // Keeps untrusted names and commands on one line without altering single-line whitespace.
 function singleLine(text: string): string {
@@ -139,9 +113,8 @@ async function readInside(
       if (total > MAX_FILE_BYTES) return undefined;
     }
     return buf.subarray(0, total).toString("utf8");
-  } catch (error) {
-    if (isSkippableFsError(error)) return undefined;
-    throw error;
+  } catch {
+    return undefined;
   } finally {
     await file?.close();
   }
@@ -188,16 +161,15 @@ async function listWorkspaceFiles(workspaceReal: string): Promise<FileList> {
         else if (entry.isFile() && !excludedFile(entry.name))
           found.push(relPath);
       }
-    } catch (error) {
-      if (isSkippableFsError(error)) continue;
-      throw error;
+    } catch {
+      continue;
     }
     for (const relPath of found.sort()) {
       if (files.length >= MAX_FILES) {
         truncated = true;
         break;
       }
-      files.push(singleLine(relPath));
+      files.push(relPath);
     }
     queue.push(...dirs.sort());
   }
@@ -215,13 +187,13 @@ function formatWorkspaceMap(
     "Paths are relative to the workspace root.",
   ];
   if (list.files.length > 0 || list.truncated) {
-    lines.push("", "## Files", ...list.files);
+    lines.push("", "## Files", ...list.files.map(singleLine));
     if (list.truncated) lines.push("... (truncated)");
   }
   if (packages.length > 0) {
     lines.push("", "## Packages");
     for (const pkg of packages) {
-      lines.push("", `### ${pkg.path}`);
+      lines.push("", `### ${singleLine(pkg.path)}`);
       if (pkg.scripts.length > 0)
         lines.push("Scripts:", ...pkg.scripts.map(([k, v]) => `- ${k}: ${v}`));
       if (pkg.dependencies.length > 0)
@@ -234,7 +206,7 @@ function formatWorkspaceMap(
     for (const [scheme, props] of schemes) {
       lines.push(
         "",
-        `## Tokens in ${scheme} (${path})`,
+        `## Tokens in ${scheme} (${singleLine(path)})`,
         "```css",
         ...[...props].map(([name, val]) => `--${name}: ${onOneLine(val)};`),
         "```",
@@ -245,25 +217,41 @@ function formatWorkspaceMap(
   return lines.join("\n");
 }
 
+function shallowFirst(a: string, b: string): number {
+  const depthDiff = a.split("/").length - b.split("/").length;
+  if (depthDiff !== 0) return depthDiff;
+  return a.localeCompare(b);
+}
+
 export default defineWorkspaceInputs(async (workspace) => {
   let workspaceReal: string;
   try {
     workspaceReal = await realpath(workspace);
-  } catch (error) {
-    if (isSkippableFsError(error)) return {};
-    throw error;
+  } catch {
+    return {};
   }
-  const [list, rawPackages, rawTokenSources] = await Promise.all([
-    listWorkspaceFiles(workspaceReal),
+  const list = await listWorkspaceFiles(workspaceReal);
+  const packagePaths = list.files
+    .filter((path) => path === "package.json" || path.endsWith("/package.json"))
+    .sort(shallowFirst)
+    .slice(0, MAX_PACKAGES);
+  const cssPaths = [
+    DESIGN_STYLES,
+    ...list.files
+      .filter((path) => path.endsWith(".css"))
+      .sort(shallowFirst)
+      .slice(0, MAX_CSS_FILES),
+  ];
+  const [rawPackages, rawTokenSources] = await Promise.all([
     Promise.all(
-      PACKAGE_PATHS.map(async (path) => {
+      packagePaths.map(async (path) => {
         const text = await readInside(workspace, workspaceReal, path);
         if (text === undefined) return undefined;
         return parsePackageInfo(path, text);
       }),
     ),
     Promise.all(
-      TOKEN_CSS_PATHS.map(async (path) => {
+      cssPaths.map(async (path) => {
         const css = await readInside(workspace, workspaceReal, path);
         if (css === undefined) return undefined;
         const schemes = designTokens(css);
