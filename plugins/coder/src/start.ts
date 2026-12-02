@@ -5,6 +5,7 @@ import {
   StartRefusal,
   defineStarter,
   taskMessage,
+  type Kept,
   type StarterProject,
   type Working,
 } from "@corbits-builder/plugin";
@@ -22,14 +23,17 @@ import {
 // would start from the code without the first one's work and overwrite it when it saves. Without
 // live, the other coder is still starting, from another execute in the same turn.
 function coderBusy(project: StarterProject, live?: Working) {
-  const other =
-    live === undefined
-      ? "Another coder is starting on the project's code from an execute call in this same turn"
-      : `The coder in run ${live.runId} is ${live.state === "waiting" ? "between turns, just started or saving its last files after its report" : "still at work on the code"}`;
-  const next =
-    live === undefined
-      ? `That call returns its run id. ${project.heldBack("its run id")}`
-      : project.heldBack(JSON.stringify(live.runId));
+  let other =
+    "Another coder is starting on the project's code from an execute call in this same turn";
+  let next = `That call returns its run id. ${project.heldBack("its run id")}`;
+  if (live !== undefined) {
+    let doing = "still at work on the code";
+    if (live.state === "waiting")
+      doing =
+        "between turns, just started or saving its last files after its report";
+    other = `The coder in run ${live.runId} is ${doing}`;
+    next = project.heldBack(JSON.stringify(live.runId));
+  }
   return new StartRefusal(
     `The coder was not started. ${other}, and one coder works on the code at a time because the project has one repository for it: a second coder would start without that run's work and overwrite it. ${next} Giving each coder its own branch, merged when it finishes, would lift this.`,
   );
@@ -68,6 +72,10 @@ export default defineStarter(
   // The build action may also name a starter, which a change does not.
   type({ instruction: "string", "[string]": "unknown" }),
   async ({ correlation, app }, input, project, skills) => {
+    let changeNote = "";
+    let keep: (() => Kept) | undefined;
+    if (app === "existing") changeNote = APP_CHANGE_NOTE;
+    if (app === "new") keep = () => ({ values: startedFrom(input["starter"]) });
     const { runId } = await project.startAlone({
       workflow: "coder",
       correlation,
@@ -76,13 +84,10 @@ export default defineStarter(
       assignment: (filed) =>
         withWorkspaceMap(filed.startHere(CODER_INPUTS, true)) +
         skills +
-        (app === "existing" ? APP_CHANGE_NOTE : "") +
+        changeNote +
         taskMessage(input.instruction),
       busy: (other) => coderBusy(project, other),
-      keep:
-        app === "new"
-          ? () => ({ values: startedFrom(input["starter"]) })
-          : undefined,
+      keep,
     });
     return { runs: [{ runId }], notStarted: [] };
   },

@@ -92,9 +92,8 @@ export async function startOnce<T>(
 export const refusalText = (error: unknown) => {
   if (error instanceof StartRefusal || error instanceof WorkflowHttpError)
     return error.message;
-  return error instanceof Error
-    ? error.name + ": " + error.message
-    : String(error);
+  if (error instanceof Error) return error.name + ": " + error.message;
+  return String(error);
 };
 
 /** The project the coordinator's run belongs to, with the specialists it may start. */
@@ -155,17 +154,19 @@ export function projectSession(
     body?: unknown,
     timeoutMs?: number,
     method?: "PUT",
-  ) =>
-    workflowHttpJson({
+  ) => {
+    const request: Parameters<typeof workflowHttpJson>[0] = {
       capabilities: env.capabilities,
       handle: HUB_CREDENTIAL_HANDLE,
       path,
-      ...(body === undefined ? {} : { body }),
-      ...(method === undefined ? {} : { method }),
       maxResponseBytes: options.maxResultBytes,
       signal,
-      ...(timeoutMs === undefined ? {} : { timeoutMs }),
-    });
+    };
+    if (body !== undefined) request.body = body;
+    if (method !== undefined) request.method = method;
+    if (timeoutMs !== undefined) request.timeoutMs = timeoutMs;
+    return workflowHttpJson(request);
+  };
   const listed = async () => {
     const list = ArtifactList.assert(await hub(projectPath + "/artifacts"));
     const byKind = new Map<string, Ref>();
@@ -198,10 +199,15 @@ export function projectSession(
       }),
     );
     const { files } = DesignBundle.assert(JSON.parse(content));
+    const tokens = files["DESIGN.md"];
+    if (tokens === undefined) throw new Error(`${title} has no DESIGN.md`);
+    const design: { title: string; tokens: string; styles?: string } = {
+      title,
+      tokens,
+    };
     const styles = files[DESIGN_STYLES];
-    return styles === undefined
-      ? { title, tokens: files["DESIGN.md"]! }
-      : { title, tokens: files["DESIGN.md"]!, styles };
+    if (styles !== undefined) design.styles = styles;
+    return design;
   };
   // A fresh deployment warms its workspace with the current versions, the ones named here.
   const inputs = (kinds: readonly InputKind[], byKind: Map<string, Ref>) =>
