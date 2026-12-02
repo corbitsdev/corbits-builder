@@ -12,9 +12,9 @@ import {
 } from "@corbits-builder/schemas/stylesheet";
 import { type } from "arktype";
 
-export const MAX_DIRS = 500;
 export const MAX_FILE_BYTES = 256 * 1024;
 
+const MAX_DIRS = 500;
 const MAX_FILES = 200;
 const MAX_ENTRIES = 2000;
 const MAP = "workspace-map.md";
@@ -43,12 +43,14 @@ const SKIP_CODES = new Set([
   "ENXIO",
 ]);
 
+const FsError = type({ code: "string" });
 const StringRecord = type({ "[string]": "string" });
 const PackageManifest = type({
   "scripts?": StringRecord,
   "dependencies?": StringRecord,
   "devDependencies?": StringRecord,
 });
+const PackageManifestJson = type("string.json.parse").to(PackageManifest);
 
 type FileList = { files: string[]; truncated: boolean };
 type PackageInfo = {
@@ -63,12 +65,8 @@ type TokenSource = {
 };
 
 function isSkippableFsError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    "code" in error &&
-    typeof error.code === "string" &&
-    SKIP_CODES.has(error.code)
-  );
+  const parsed = FsError(error);
+  return !(parsed instanceof type.errors) && SKIP_CODES.has(parsed.code);
 }
 
 // Keeps untrusted names and commands on one line without altering single-line whitespace.
@@ -93,13 +91,7 @@ function sortedKeys(record: Record<string, string> | undefined): string[] {
 }
 
 function parsePackageInfo(path: string, raw: string): PackageInfo | undefined {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return undefined;
-  }
-  const manifest = PackageManifest(parsed);
+  const manifest = PackageManifestJson(raw);
   if (manifest instanceof type.errors) return undefined;
   const scripts: [string, string][] = [];
   if (manifest.scripts !== undefined) {

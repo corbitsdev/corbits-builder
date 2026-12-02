@@ -38,7 +38,6 @@ const VALUE_PART = new RegExp(
   "g",
 );
 
-/** Keeps a CSS value on one line for map output without altering escapes or quoted strings. */
 export function onOneLine(value: string) {
   return value.replace(VALUE_PART, (part, space?: string) => {
     if (space === undefined) return part;
