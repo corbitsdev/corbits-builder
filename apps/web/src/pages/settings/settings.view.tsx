@@ -73,6 +73,8 @@ type AccountProps = {
   signingOut: boolean;
   /** Null where there is no way to sign out, and the button is left out. */
   onSignOut: (() => void) | null;
+  downloadingDiagnostics: boolean;
+  onDownloadDiagnostics: () => void;
 };
 
 export type SettingsViewProps = SettingsSlots & {
@@ -242,17 +244,34 @@ function Appearance({ theme, onThemeChange }: AppearanceProps) {
   );
 }
 
-/** Who is signed in, and a way out. The hub has no rename or
- * password-change endpoints, so there are no controls for them. */
-function Account({ name, email, signingOut, onSignOut }: AccountProps) {
+/** Who is signed in, a way out, and the diagnostics to attach to a problem report. The hub has no
+ * rename or password-change endpoints, so there are no controls for them. */
+function Account({
+  name,
+  email,
+  signingOut,
+  onSignOut,
+  downloadingDiagnostics,
+  onDownloadDiagnostics,
+}: AccountProps) {
+  const copy = wording.settings.account;
   return (
-    <SettingsGroup title={wording.settings.account.section}>
+    <SettingsGroup title={copy.section}>
       <SettingsRow label={name} hint={email}>
         {onSignOut ? (
           <Button variant="outline" loading={signingOut} onClick={onSignOut}>
             {wording.action.signOut}
           </Button>
         ) : null}
+      </SettingsRow>
+      <SettingsRow label={copy.diagnostics} hint={copy.diagnosticsHint}>
+        <Button
+          variant="outline"
+          loading={downloadingDiagnostics}
+          onClick={onDownloadDiagnostics}
+        >
+          {copy.downloadDiagnostics}
+        </Button>
       </SettingsRow>
     </SettingsGroup>
   );

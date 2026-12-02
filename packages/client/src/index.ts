@@ -98,13 +98,14 @@ export function createProductApiClient(
     fallback: string,
     signal?: AbortSignal,
   ) {
+    const init: RequestInit = {
+      headers,
+      cache: "no-store",
+      credentials: options.credentials ?? "same-origin",
+    };
+    if (signal) init.signal = signal;
     const response = await fetchRequest(
-      new Request(new URL(path, baseUrl).href, {
-        headers,
-        cache: "no-store",
-        credentials: options.credentials ?? "same-origin",
-        ...(signal ? { signal } : {}),
-      }),
+      new Request(new URL(path, baseUrl).href, init),
     );
     if (!response.ok) throw new ProductApiError(response);
     const disposition = response.headers.get("content-disposition") ?? "";

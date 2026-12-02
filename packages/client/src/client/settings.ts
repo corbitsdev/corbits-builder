@@ -27,8 +27,9 @@ export function buildSettingsMethods(
   | "removeCustomProvider"
   | "personalSettings"
   | "savePersonalSettings"
+  | "downloadDiagnostics"
 > {
-  const { request } = deps;
+  const { request, download } = deps;
   return {
     settings(tenantId, projectId, signal) {
       return request(settingsPath(tenantId, projectId), signal);
@@ -78,6 +79,13 @@ export function buildSettingsMethods(
     },
     savePersonalSettings(tenantId, input, signal) {
       return request(`${personalSettingsPath(tenantId)}/save`, signal, input);
+    },
+    downloadDiagnostics(tenantId, signal) {
+      return download(
+        `${tenantPath(tenantId)}/settings/diagnostics`,
+        "diagnostics.zip",
+        signal,
+      );
     },
   };
 }

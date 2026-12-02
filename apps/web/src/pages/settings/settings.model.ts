@@ -1,13 +1,18 @@
 /**
  * What Settings does: keeps the open tab in `?tab=` beside `?view=settings`, so each one can be
- * linked, reads and writes the look this browser keeps, and signs the person out.
+ * linked, reads and writes the look this browser keeps, downloads the workspace's diagnostics, and
+ * signs the person out.
  */
 import { wording, type SettingsTab } from "../../config.ts";
 import { useTheme } from "@corbits/react-ui";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { preferencesQuery } from "../../queries/preferences.ts";
-import type { HubUser } from "../../api/auth.ts";
+import { workspaceTenantId, type HubUser } from "../../api/auth.ts";
+import { productClient } from "../../api/transport.ts";
+import { ProductApiError } from "@corbits-builder/client";
+import { saveFile } from "../save-file.ts";
 import type { SettingsSlots, SettingsViewProps } from "./settings.view.tsx";
 
 export type SettingsProps = {
@@ -142,6 +147,24 @@ export function useSettings({
       setSigningOut(false);
     }
   };
+  const [downloadingDiagnostics, setDownloadingDiagnostics] = useState(false);
+  const downloadDiagnostics = async () => {
+    setDownloadingDiagnostics(true);
+    try {
+      const { filename, archive } = await productClient().downloadDiagnostics(
+        await workspaceTenantId(),
+      );
+      saveFile(archive, filename);
+    } catch (cause) {
+      // The shared fault sentences read a refusal as a lost sign-in; here it means another role.
+      let fault: string = wording.settings.account.diagnosticsFailed;
+      if (cause instanceof ProductApiError && cause.response.status === 403)
+        fault = wording.settings.account.diagnosticsRefused;
+      toast.error(fault);
+    } finally {
+      setDownloadingDiagnostics(false);
+    }
+  };
   return {
     view: {
       tab: activeTab,
@@ -157,6 +180,8 @@ export function useSettings({
         email: user.email,
         signingOut,
         onSignOut: onSignOut ? () => void signOut(onSignOut) : null,
+        downloadingDiagnostics,
+        onDownloadDiagnostics: () => void downloadDiagnostics(),
       },
     },
     workingPreferences: {

@@ -1,6 +1,7 @@
 import { settingsWording } from "../config/settings.ts";
 import { installRoot } from "../config/install-root.ts";
 import { Hono, type Context } from "hono";
+import { contentDispositionHeader } from "@corbits/artifacts";
 import { bodyLimit } from "hono/body-limit";
 import { describeRoute, resolver } from "hono-openapi";
 import {
@@ -62,6 +63,7 @@ import {
 } from "../availability.ts";
 import { reportAuthorization } from "../projects/authorization.ts";
 import { createSettingsService } from "./service.ts";
+import type { Diagnostics } from "./diagnostics.ts";
 import { ProjectError } from "../projects/errors.ts";
 
 const isJsonRequest = (c: Context<TenantEnv>) =>
@@ -104,6 +106,7 @@ export function createSettingsRoutes(
   config: ProductConfig,
   installRootId: string,
   nativeFetch: (request: Request) => Promise<Response>,
+  diagnostics: Diagnostics,
 ) {
   const app = new Hono<TenantEnv>();
   const service = createSettingsService(db);
@@ -525,6 +528,42 @@ export function createSettingsRoutes(
         id,
       );
       return c.json({ id });
+    },
+  );
+  app.get(
+    "/diagnostics",
+    describeRoute({
+      tags: ["Settings"],
+      operationId: "downloadDiagnostics",
+      description:
+        "A zip of one JSON file for each project of the workspace the person reads: its latest runs with their logs, saved agent turns and inference turns, and its latest audit events without their payloads. Every file is redacted first: fields named for a secret, the project's private values, and keys and tokens found in text are removed.",
+      responses: {
+        200: {
+          description: "The workspace's redacted diagnostics",
+          content: {
+            "application/zip": { schema: { type: "string", format: "binary" } },
+          },
+        },
+        403: {
+          description:
+            "Only a signed-in person who manages the workspace's settings may download it",
+        },
+      },
+    }),
+    async (c) => {
+      await requireManage(c);
+      const user = c.get("user");
+      // Diagnostics are a person's own download; an agent's token never reads them.
+      if (user === null || c.get("principal").kind !== "user")
+        throw new ProjectError(403, "forbidden");
+      const { filename, archive } = await diagnostics.archive(
+        actor(c),
+        user.id,
+      );
+      return c.body(archive, 200, {
+        "content-type": "application/zip",
+        "content-disposition": contentDispositionHeader("attachment", filename),
+      });
     },
   );
   app.get(

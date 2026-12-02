@@ -294,6 +294,11 @@ export type ProductApiClient = Readonly<{
     input: SettingsSave,
     signal?: AbortSignal,
   ): Promise<SettingsReceipt>;
+  /** The workspace's redacted runs, turns and audit events, one JSON file per project, as a zip. */
+  downloadDiagnostics(
+    tenantId: string,
+    signal?: AbortSignal,
+  ): Promise<{ filename: string; archive: Blob }>;
 
   tenantRoles(tenantId: string, signal?: AbortSignal): Promise<TenantRolePage>;
 

@@ -1509,6 +1509,13 @@ export const wording = {
     account: {
       section: "Account",
       email: "Email",
+      diagnostics: "Diagnostics",
+      diagnosticsHint:
+        "A file of your projects' recent work, with keys and private values removed, to attach to a problem report.",
+      downloadDiagnostics: "Download",
+      diagnosticsFailed: "Could not download diagnostics. Try again.",
+      diagnosticsRefused:
+        "Only someone who manages this workspace's settings can download diagnostics.",
     },
     collaborators: {
       refused: {

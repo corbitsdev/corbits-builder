@@ -1,5 +1,6 @@
 import { settingsWording } from "./config/settings.ts";
 import { createSettingsRoutes } from "./settings/routes.ts";
+import { createDiagnostics } from "./settings/diagnostics.ts";
 import { Hono } from "hono";
 import { sql } from "drizzle-orm";
 import {
@@ -676,6 +677,11 @@ export async function createHubRuntime(
           config,
           installRootId,
           async (request) => app.fetch(request),
+          createDiagnostics({
+            db: handle.db,
+            runs: createWorkflowRunReader(agentRepoStore.repoStore),
+            repoStore: agentRepoStore.repoStore,
+          }),
         ),
       );
     const modelProviders = oauthModelProviders();

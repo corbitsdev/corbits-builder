@@ -35,6 +35,8 @@ const account = {
   email: "ada@example.com",
   signingOut: false,
   onSignOut: fn(),
+  downloadingDiagnostics: false,
+  onDownloadDiagnostics: fn(),
 };
 
 const meta = {
@@ -85,6 +87,14 @@ export const Preferences: Story = { args: { tab: "preferences" } };
 /** The person's own sign-out is on its way to the hub. */
 export const SigningOut: Story = {
   args: { tab: "preferences", account: { ...account, signingOut: true } },
+};
+
+/** The workspace's redacted diagnostics are on their way from the hub. */
+export const DownloadingDiagnostics: Story = {
+  args: {
+    tab: "preferences",
+    account: { ...account, downloadingDiagnostics: true },
+  },
 };
 
 /** Nobody is signed in, so the Preferences tab ends at Appearance. */

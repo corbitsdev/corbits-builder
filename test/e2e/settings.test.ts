@@ -147,6 +147,29 @@ async function choose(page: Page, id: string, choice: string) {
     .toBe(choice);
 }
 
+test("the Account group downloads the workspace's diagnostics", async () => {
+  const page = await browser.newPage();
+  try {
+    await openSettings(page);
+    const downloading = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download", exact: true }).click();
+    expect((await downloading).suggestedFilename()).toMatch(
+      /^diagnostics-\d{4}-\d{2}-\d{2}\.zip$/,
+    );
+    await page.route("**/settings/diagnostics", (route) =>
+      route.fulfill({ status: 403, json: { code: "forbidden" } }),
+    );
+    await page.getByRole("button", { name: "Download", exact: true }).click();
+    await browserExpect(
+      page.getByText(
+        "Only someone who manages this workspace's settings can download diagnostics.",
+      ),
+    ).toBeVisible();
+  } finally {
+    await page.close();
+  }
+});
+
 test("selected settings choices keep their option names for assistive technology", async () => {
   const page = await browser.newPage();
   try {
