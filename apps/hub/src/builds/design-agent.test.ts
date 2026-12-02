@@ -29,8 +29,8 @@ import { designPath } from "./workspace-paths.ts";
 import { prepareWorkspace, syncDesignScreensOnDisk } from "./starter.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import {
+  cacheAwareCompaction,
   trimHistory,
-  usageCompactionPolicy,
 } from "@corbits-builder/agent-compaction";
 import {
   createDirector,
@@ -196,7 +196,7 @@ test("designer agent writes per-screen files, is held by checkBeforeDone until c
   } as unknown as RuntimeCapabilities;
 
   const compacting = createDirector("@corbits-builder/designer-test", {
-    compaction: usageCompactionPolicy,
+    compaction: cacheAwareCompaction("short", 160_000),
   });
   const historyCompactor = trimHistory(160_000);
   const definition = defineAgent({

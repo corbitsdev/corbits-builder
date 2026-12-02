@@ -488,6 +488,7 @@ export const wording = {
     stepNow: {
       working: "Working",
       needsYou: "Waiting on you",
+      stopped: "Stopped",
       skipped: "Skipped",
     },
     /** Read after a step's name, and shown on its pause mark. */

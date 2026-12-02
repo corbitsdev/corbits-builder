@@ -8,7 +8,7 @@ import {
   isWorkflowAction,
   type Catalog,
 } from "./catalog.ts";
-import { gateOf, makersIn, type Run } from "./coordinator.ts";
+import { ended, gateOf, makersIn, readiness, type Run } from "./coordinator.ts";
 import {
   awaitsGoAhead,
   groupEndState,
@@ -24,39 +24,12 @@ import type {
   StoredPlanChild,
   StoredPlanStep,
 } from "@corbits-builder/schemas/plan";
-import { holds, patternFact, resolveFacts, unmet } from "./facts.ts";
+import { holds, patternFact, resolveFacts } from "./facts.ts";
 import { missingTexts, unfinishedText } from "./text.ts";
 
 // The fact that holds once the project has its app, which the work of the step that makes it returns.
 const APP_FACT = "app_exists";
-
-/**
- * The ready-made plans a project's catalog installs, in their manifests' words, each take-down with
- * what its action tells the person it removes.
- */
-export const readyPlanOffers = (catalog: Catalog): ReadyPlanOffer[] =>
-  catalog.plugins.filter(isReadyPlan).map(({ builder, description }) => {
-    const { takeDown, ends, firstRun } = builder;
-    const removes =
-      takeDown &&
-      catalog.actions
-        .filter(isWorkflowAction)
-        .find(
-          ({ plugin, action }) =>
-            plugin === takeDown.plugin && action === takeDown.action,
-        )?.removes;
-    return {
-      handle: builder.handle,
-      about: description === "" ? builder.when : description,
-      groups: builder.groups,
-      plugins: [...new Set(builder.steps.map(({ plugin }) => plugin))],
-      ...(ends === undefined ? {} : { ends }),
-      ...(firstRun === undefined ? {} : { firstRun }),
-      ...(takeDown === undefined
-        ? {}
-        : { takeDown: removes ? { ...takeDown, removes } : takeDown }),
-    };
-  });
+const DECLINED_SUMMARY = "declined by the person";
 
 /** What the host has recorded of a project, which a plan's state is worked out from. */
 export type PlanRecords = {
@@ -79,7 +52,7 @@ export type PlanRecords = {
     createdAt: string;
   }[];
   // The runs the coordinator started, newest first, each with the plan step it was started for
-  // when the host could tell.
+  // when the host could tell: a step's newest, its live ones and those completed after that began.
   runs: readonly {
     runId: string;
     plugin: string;
@@ -99,14 +72,85 @@ export type PlanRecords = {
   questions: readonly { plugin: string; action?: string }[];
 };
 
-const DECLINED_SUMMARY = "declined by the person";
+/** A step only the person may take out of the plan, with why. */
+export type ProtectedStep = {
+  step: PlanViewChild;
+  reason: "approval" | "done" | "started" | "underway";
+};
+
+type PlanRun = PlanRecords["runs"][number];
+
+type StepRunOutcome =
+  | { kind: "running"; run: PlanRun }
+  | { kind: "approval"; run: PlanRun }
+  | { kind: "done"; run: PlanRun }
+  | { kind: "blocked"; run: PlanRun }
+  | { kind: "failed"; run: PlanRun }
+  | { kind: "none" };
+
+/**
+ * The ready-made plans a project's catalog installs, in their manifests' words, each take-down with
+ * what its action tells the person it removes.
+ */
+export const readyPlanOffers = (catalog: Catalog): ReadyPlanOffer[] =>
+  catalog.plugins.filter(isReadyPlan).map(({ builder, description }) => {
+    const { takeDown, ends, firstRun } = builder;
+    const offer: ReadyPlanOffer = {
+      handle: builder.handle,
+      about: description || builder.when,
+      groups: builder.groups,
+      plugins: [...new Set(builder.steps.map(({ plugin }) => plugin))],
+    };
+    if (ends !== undefined) offer.ends = ends;
+    if (firstRun !== undefined) offer.firstRun = firstRun;
+    if (takeDown !== undefined) {
+      offer.takeDown = { ...takeDown };
+      const action = catalog.action(takeDown.plugin, takeDown.action);
+      if (action && isWorkflowAction(action) && action.removes)
+        offer.takeDown.removes = action.removes;
+    }
+    return offer;
+  });
+
+// Runs of one start overlap, so a run that ended by the time the newest began is an earlier try.
+export const completedAfterStart = (
+  run: { status: string; endedAt?: string | undefined },
+  newest: { startedAt: string },
+) =>
+  run.status === "completed" &&
+  run.endedAt !== undefined &&
+  run.endedAt > newest.startedAt;
+
+function classifyStepRun(
+  started: readonly PlanRun[],
+  missingCount: number,
+): StepRunOutcome {
+  const live = started.filter((each) => !ended(each));
+  const working = live.find((each) => each.state !== "approval");
+  if (working !== undefined) return { kind: "running", run: working };
+  const approval = live[0];
+  if (approval !== undefined) return { kind: "approval", run: approval };
+  const [newest] = started;
+  const completed = started.find(
+    (each) =>
+      (each === newest && each.status === "completed") ||
+      (newest !== undefined && completedAfterStart(each, newest)),
+  );
+  const run = completed ?? newest;
+  if (run === undefined) return { kind: "none" };
+  if (run.status === "completed" && missingCount === 0)
+    return { kind: "done", run };
+  if (run.blocked !== undefined) return { kind: "blocked", run };
+  return { kind: "failed", run };
+}
 
 /**
  * Where each step of a plan stands, worked out from the project's records each time, so the plan
  * never says a step is done when the records say otherwise. A step's run is the one started for it
  * since the person's latest go-ahead to it; a step is done once that run finished with what the step
  * returns true, so a step added, or given the go-ahead again, while an older result exists waits for
- * its own run.
+ * its own run. One start may give a step several runs side by side: while any of them is at work so
+ * is the step, and once none is, one that completed stands for the step, however the others ended.
  */
 export function planState(
   catalog: Catalog,
@@ -116,9 +160,7 @@ export function planState(
   const { facts } = records;
   const makers = makersIn(catalog);
   const stepView = (step: StoredPlanChild): PlanViewChild => {
-    const action = catalog.actions.find(
-      (each) => each.plugin === step.plugin && each.action === step.action,
-    );
+    const action = catalog.action(step.plugin, step.action);
     if (!action)
       throw new Error(
         `The plan names ${step.plugin} ${step.action}, which is not installed`,
@@ -141,12 +183,23 @@ export function planState(
     if (step.requires) view.requires = step.requires;
     if (step.declined) view.declined = step.declined;
     if (step.answered) view.answered = step.answered;
-    const run = records.runs.find(
+    const returns = resolveFacts(action.builder.returns ?? [], step.input);
+    const missing = returns.filter((fact) => !holds(fact, facts));
+    const makes = returns.flatMap((fact) => {
+      if (fact === APP_FACT) return ["app"];
+      const filed = patternFact(fact);
+      if (filed?.state === "filed") return [filed.kind];
+      return [];
+    });
+    if (makes.length > 0) view.makes = makes;
+    const started = records.runs.filter(
       (each) =>
         each.step === step.id &&
         (step.goAhead === undefined || each.startedAt >= step.goAhead.at),
     );
-    if (run) {
+    const outcome = classifyStepRun(started, missing.length);
+    if (outcome.kind !== "none") {
+      const { run } = outcome;
       view.runId = run.runId;
       view.startedAt = run.startedAt;
       if (run.endedAt) view.endedAt = run.endedAt;
@@ -155,10 +208,11 @@ export function planState(
       if (run.blocked) view.summary = run.blocked.reason;
     }
     // A check is recorded on its checked input, so the step's is checked the same way to match.
-    const checked = isCheckAction(action)
-      ? action.validate(step.input)
-      : undefined;
-    const input = checked?.ok ? checked.input : step.input;
+    let input: unknown = step.input;
+    if (isCheckAction(action)) {
+      const checked = action.validate(step.input);
+      if (checked.ok) input = checked.input;
+    }
     const record = records.checks.find(
       (each) =>
         each.plugin === step.plugin &&
@@ -171,23 +225,14 @@ export function planState(
       view.evidence = [...record.evidence];
       view.endedAt = record.createdAt;
     }
-    const own = unmet(
-      (action.builder.requires ?? []).map((alternative) =>
-        resolveFacts(alternative, step.input),
-      ),
-      facts,
+    const { own, steps: gates } = readiness(
+      action,
+      records,
+      [step],
+      step.input,
     );
-    const { goAhead } = gateOf(step, records);
+    const goAhead = gates.flatMap((gate) => gate.goAhead);
     const ready = own.length === 0 && goAhead.length === 0;
-    const returns = resolveFacts(action.builder.returns ?? [], step.input);
-    const missing = returns.filter((fact) => !holds(fact, facts));
-    const makes = returns.flatMap((fact) => {
-      if (fact === APP_FACT) return ["app"];
-      const filed = patternFact(fact);
-      return filed?.state === "filed" ? [filed.kind] : [];
-    });
-    if (makes.length > 0) view.makes = makes;
-    const done = run?.status === "completed" && missing.length === 0;
     const asked = records.questions.some(
       (each) => each.plugin === step.plugin && each.action === step.action,
     );
@@ -201,13 +246,13 @@ export function planState(
       if (record?.result === "skipped" && record.current) return "skipped";
       if (record?.result === "fail") return "failed";
       if (record?.result === "pass" && record.current) return "done";
-      if (run?.status === "deployed" || run?.status === "running")
-        return run.state === "approval" ? "needs_you" : "running";
+      if (outcome.kind === "running") return "running";
+      if (outcome.kind === "approval") return "needs_you";
       // A blocked run did not fail at the work: the step waits for its cause to be dealt with.
-      if (run?.blocked && !done) return "waiting";
-      if (run && !done) return "failed";
+      if (outcome.kind === "blocked") return "waiting";
+      if (outcome.kind === "failed") return "failed";
       if (ready && isScreenAction(action) && asked) return "needs_you";
-      if (done) return "done";
+      if (outcome.kind === "done") return "done";
       if (ready && awaitsGoAhead(step)) return "needs_you";
       if (!ready) return "waiting";
       return "not_started";
@@ -215,7 +260,11 @@ export function planState(
     view.state = state();
     view.finished = isFinished(view.state);
     if (isDeclined(step)) view.summary = DECLINED_SUMMARY;
-    if (view.state === "failed" && run?.status === "completed")
+    if (
+      view.state === "failed" &&
+      outcome.kind === "failed" &&
+      outcome.run.status === "completed"
+    )
       view.summary = unfinishedText(missing, catalog.factText);
     if (view.state === "waiting")
       view.needs = [
@@ -249,12 +298,6 @@ export function planState(
     return view;
   });
 }
-
-/** A step only the person may take out of the plan, with why. */
-export type ProtectedStep = {
-  step: PlanViewChild;
-  reason: "approval" | "done" | "started" | "underway";
-};
 
 /**
  * The steps of a plan, as planState worked them out, that only the person may take out of it: one

@@ -121,6 +121,18 @@ const coordinatorPlan = [
   }),
 ];
 
+/** A plan whose design step stopped after it made a document to open. */
+export const stopped = [
+  row("brief", "Write the brief", "done"),
+  row(
+    "design",
+    "Design the screens",
+    "failed",
+    {},
+    { opens: "design", summary: "No colours were chosen" },
+  ),
+];
+
 // Holds what the page would: the step opened from the plan, so a story can be clicked through.
 function Clickable(args: PlanTimelineProps) {
   const [selected, setSelected] = useState(args.selected);
@@ -236,24 +248,37 @@ export const PublishingDark: Story = {
 };
 
 /**
- * A step whose work stopped is not drawn as an error: it waits on the person, half filled in the
- * text's colour with one "Waiting on you" line, also where what it made waits in the prompt box.
- * Only its name for a screen reader says it stopped.
+ * A step whose work stopped says so under its name and is not drawn as an error. Nothing of it
+ * waits in the prompt box, so it does not say it waits on the person, and pressing it opens nothing.
  */
 export const StoppedStep: Story = {
-  args: {
-    plan: [
-      row("brief", "Write the brief", "done"),
-      row(
-        "design",
-        "Design the screens",
-        "failed",
-        {},
-        { opens: "design", summary: "No colours were chosen" },
-      ),
-    ],
-    waitsOn: "design",
+  args: { plan: stopped },
+  play: async ({ args, canvasElement }) => {
+    const step = within(canvasElement).getByRole("treeitem", {
+      name: `Design the screens, ${words.stepState.failed}`,
+    });
+    await expect(step).toHaveAttribute("data-state", "failed");
+    await expect(within(step).getAllByText(words.stepNow.stopped)).toHaveLength(
+      1,
+    );
+    await expect(within(step).queryByText(words.stepNow.needsYou)).toBeNull();
+    await userEvent.click(step);
+    await expect(args.onOpenStep).not.toHaveBeenCalled();
   },
+};
+
+export const StoppedStepDark: Story = {
+  ...StoppedStep,
+  globals: { mode: "dark" },
+};
+
+/**
+ * Where what a stopped step made waits in the prompt box, the step waits on the person: half filled
+ * in the text's colour with one "Waiting on you" line, and its name for a screen reader says it
+ * stopped as well.
+ */
+export const StoppedStepWaitsOnYou: Story = {
+  args: { plan: stopped, waitsOn: "design" },
   play: async ({ canvasElement }) => {
     const step = within(canvasElement).getByRole("treeitem", {
       name: `Design the screens, ${words.stepState.failed}, ${words.stepState.needs_you}`,

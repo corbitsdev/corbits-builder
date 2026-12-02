@@ -1,19 +1,32 @@
-// check-app: builds the app, starts it, and opens every page it links to in a headless browser at a
-// desktop and a phone width. Exits non-zero when anything a person would hit is broken. The
-// project's CHECKS.txt proves its lockfile and types, so this proves only what needs a browser.
-// check-app <folder>: serves that folder of static files (a design mockup) instead, and also fails
-// on any request that leaves it, since a mockup must render offline, and checks the DESIGN.md beside
-// the folder and the mockup's look against the kit's starting point.
-// Every run ends with the checklist of RULES, each passed or failed with what failed it.
 import { stat } from "node:fs/promises";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import {
+  DEAD_CONTROLS_SCRIPT,
   failedScript,
+  MAX_MOCKUP_SCRIPT_CHARS,
   PAGE_FACTS_SCRIPT,
   uncoveredRequirements,
 } from "./steps.ts";
+
+const STATIC_QUIET_MS = 50;
+const LIVE_QUIET_MS = 1_500;
+
+// The kit's values as the designer's starter ships them (plugins/designer/starter).
+const KIT_PRIMARY = "#e98428";
+const KIT_FONT = '"Red Hat Display", "Open Sans", Roboto, Arial, sans-serif';
+const GRADIENT = /(?:repeating-)?(?:linear|radial|conic)-gradient\(/g;
+const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}️/gu;
+// Prose in angle brackets, like <App name>; HTML tags carry attributes and code is stripped first.
+const PLACEHOLDER = /<[A-Za-z][^<>=`"]*\s[^<>=`"]*>/g;
+const STARTER_HOME_SCREEN = [
+  '<section data-screen="home" data-testid="screen-home">',
+  '  <div data-state="populated" data-testid="home-populated">',
+  '    <h1 data-testid="home-title">Hello, world</h1>',
+  "  </div>",
+  "</section>",
+].join("\n");
 
 if (process.argv[2] === "--help" || process.argv[2] === "-h") {
   console.log(
@@ -79,6 +92,11 @@ const RULES = [
   { kind: "scroll", rule: "no page scrolls sideways" },
   { kind: "off screen", rule: "text stays inside the screen" },
   { kind: "spills out", rule: "controls stay inside their boxes" },
+  { kind: "svg overflow", rule: "SVGs stay inside their containers" },
+  {
+    kind: "clipped mobile",
+    rule: "controls and headings fit inside the 390px phone screen",
+  },
   {
     kind: "navigation",
     rule: "navigation sits above the page heading on desktop and shows its links",
@@ -86,6 +104,11 @@ const RULES = [
   {
     kind: "dead controls",
     rule: "every link reaches a screen and state that exist, and every button opens, closes, toasts, toggles or links",
+    app: false,
+  },
+  {
+    kind: "script size",
+    rule: "mockups stay static HTML and CSS without bloated inline scripts",
     app: false,
   },
 ].filter((rule) => rule.app === undefined || rule.app === !staticRoot);
@@ -235,6 +258,8 @@ const problems: Problem[] = [];
 const notes: Problem[] = [];
 const visited: string[] = [];
 const queue = ["/"];
+// By request id: a redirect announces the same id again but finishes once.
+const inFlight = new Set<string>();
 
 const where = (p: Problem) =>
   p.page === undefined ? "" : `${p.page} at ${p.width}px: `;
@@ -300,22 +325,6 @@ const freePort = () =>
       );
     });
   });
-
-// The kit's values as the designer's starter ships them (plugins/designer/starter).
-const KIT_PRIMARY = "#e98428";
-const KIT_FONT = '"Red Hat Display", "Open Sans", Roboto, Arial, sans-serif';
-const GRADIENT = /(?:repeating-)?(?:linear|radial|conic)-gradient\(/g;
-const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}️/gu;
-// Prose in angle brackets, like <App name>; HTML tags carry attributes and code is stripped first.
-const PLACEHOLDER = /<[A-Za-z][^<>=`"]*\s[^<>=`"]*>/g;
-
-const STARTER_HOME_SCREEN = [
-  '<section data-screen="home" data-testid="screen-home">',
-  '  <div data-state="populated" data-testid="home-populated">',
-  '    <h1 data-testid="home-title">Hello, world</h1>',
-  "  </div>",
-  "</section>",
-].join("\n");
 
 function screenNameOf(path: string, html: string): string {
   const match = html.match(/data-screen=["']([^"']+)["']/);
@@ -445,10 +454,13 @@ async function checkDesign(root: string, mockup: string | undefined) {
     await checkCoverage(root, design, mockup);
   }
   const files = await Array.fromAsync(
-    new Bun.Glob("**/*.{html,css,js}").scan({ cwd: root }),
+    new Bun.Glob("**/*.{html,css,js,mjs}").scan({ cwd: root }),
   );
+  let externalScriptChars = 0;
   for (const path of files.sort()) {
     const text = await Bun.file(join(root, path)).text();
+    if (path.endsWith(".js") || path.endsWith(".mjs"))
+      externalScriptChars += text.length;
     const light = text.match(/:root\s*\{[^}]*\}/)?.[0] ?? "";
     if (
       light
@@ -478,14 +490,21 @@ async function checkDesign(root: string, mockup: string | undefined) {
         detail: `${path}: ${emoji.length} emoji (${[...new Set(emoji)].slice(0, 5).join(" ")}); use lucide icons or words, or record the person's request for emoji on DESIGN.md's Icons line`,
       });
   }
+  if (externalScriptChars > MAX_MOCKUP_SCRIPT_CHARS)
+    problems.push({
+      kind: "script size",
+      detail: `mockup script files total ${externalScriptChars} characters (limit ${MAX_MOCKUP_SCRIPT_CHARS}); keep mockups static HTML and CSS and rely on the starter script`,
+    });
+  return externalScriptChars;
 }
 
 let origin: string;
 let stop: () => void;
+let mockupExternalScriptChars = 0;
 if (staticRoot) {
   const root = resolve(staticRoot);
   const indexHtml = await readMockupIndex(root);
-  await checkDesign(root, indexHtml);
+  mockupExternalScriptChars = await checkDesign(root, indexHtml);
   const files = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -560,35 +579,6 @@ if (!chrome) {
   fail("browser", "nothing under $HOME/browsers");
 }
 
-// The mockup's script routes #/screen/state and wires these hooks; anything else does nothing.
-const DEAD_CONTROLS_SCRIPT = `(() => {
-  const name = (el) => el.dataset.testid || el.textContent.trim().replace(/\\s+/g, " ").slice(0, 40);
-  const dead = [];
-  const linked = new Set();
-  for (const a of document.querySelectorAll('a[href^="#/"]')) {
-    const [screen, state] = a.getAttribute("href").slice(2).split("/");
-    linked.add(screen);
-    const target = [...document.querySelectorAll("[data-screen]")].find((s) => s.dataset.screen === screen);
-    if (!target) dead.push(name(a) + " links to #/" + screen + ", which has no data-screen");
-    else if (state && !target.querySelector(":scope > [data-state='" + state + "']"))
-      dead.push(name(a) + " links to state " + state + " of " + screen + ", which has no such data-state");
-  }
-  for (const s of document.querySelectorAll("[data-screen]"))
-    if (s.dataset.screen && !linked.has(s.dataset.screen))
-      dead.push("screen " + s.dataset.screen + " has no #/" + s.dataset.screen + " link to reach it");
-  for (const el of document.querySelectorAll("[data-open]:not([data-open=true]):not([data-open=false])"))
-    if (document.getElementById(el.dataset.open)?.tagName !== "DIALOG")
-      dead.push(name(el) + " opens #" + el.dataset.open + ", which is not a dialog");
-  for (const el of document.querySelectorAll("[data-toast]"))
-    if (!document.getElementById(el.dataset.toast))
-      dead.push(name(el) + " shows toast #" + el.dataset.toast + ", which is missing");
-  const hooks = "[data-open],[data-close],[data-toast],[data-theme-toggle],[data-menu-toggle],[aria-pressed],[role=tab]";
-  for (const button of document.querySelectorAll("button:not([disabled])"))
-    if (!button.matches(hooks) && !button.closest("a[href]") && !(button.type === "submit" && button.closest("form[method=dialog]")))
-      dead.push(name(button) + " does nothing: give it data-open, data-close, data-toast, aria-pressed or role=tab, or make it a link");
-  return [...new Set(dead)];
-})()`;
-
 let page = "/";
 let width: number = WIDTHS[0][0];
 const report = (kind: string, detail: unknown) =>
@@ -600,135 +590,178 @@ const describe = (value: unknown) => {
   return JSON.stringify(value);
 };
 
-const view = new Bun.WebView({
-  backend: {
-    type: "chrome",
-    path: chrome,
-    argv: ["--single-process", "--no-zygote", "--no-sandbox"],
-  },
-  width,
-  height: WIDTHS[0][1],
-  console: (type, ...args) => {
-    if (type === "error")
-      report("errors", `console error: ${args.map(describe).join(" ")}`);
-  },
-});
-await view.navigate(origin);
-await view.cdp("Network.enable");
-await view.cdp("Log.enable");
+async function checkPages(chromePath: string): Promise<void> {
+  const view = new Bun.WebView({
+    backend: {
+      type: "chrome",
+      path: chromePath,
+      argv: ["--single-process", "--no-zygote", "--no-sandbox"],
+    },
+    width,
+    height: WIDTHS[0][1],
+    console: (type, ...args) => {
+      if (type === "error")
+        report("errors", `console error: ${args.map(describe).join(" ")}`);
+    },
+  });
+  await view.navigate(origin);
+  await view.cdp("Network.enable");
+  await view.cdp("Log.enable");
 
-// By request id: a redirect announces the same id again but finishes once.
-const inFlight = new Set<string>();
-let lastActivity = Date.now();
-const started = (id: string) => {
-  inFlight.add(id);
-  lastActivity = Date.now();
-};
-const finished = (id: string) => {
-  inFlight.delete(id);
-  lastActivity = Date.now();
-};
-view.addEventListener(
-  "Runtime.exceptionThrown",
-  (
-    event: Cdp<{
-      exceptionDetails: { text: string; exception?: { description?: string } };
-    }>,
-  ) =>
-    report(
-      "errors",
-      `uncaught error: ${event.data.exceptionDetails.exception?.description ?? event.data.exceptionDetails.text}`,
-    ),
-);
-view.addEventListener(
-  "Log.entryAdded",
-  (event: Cdp<{ entry: { level: string; source: string; text: string } }>) => {
-    if (
-      event.data.entry.level === "error" &&
-      event.data.entry.source !== "network"
-    )
-      report("errors", `browser error: ${event.data.entry.text}`);
-  },
-);
-view.addEventListener(
-  "Network.requestWillBeSent",
-  (event: Cdp<{ requestId: string; request: { url: string } }>) => {
-    started(event.data.requestId);
-    const url = new URL(event.data.request.url);
-    if (staticRoot && url.origin !== origin && url.protocol.startsWith("http"))
-      report("offline", url.href);
-  },
-);
-view.addEventListener(
-  "Network.loadingFinished",
-  (event: Cdp<{ requestId: string }>) => finished(event.data.requestId),
-);
-view.addEventListener(
-  "Network.loadingFailed",
-  (
-    event: Cdp<{ requestId: string; canceled?: boolean; errorText: string }>,
-  ) => {
-    finished(event.data.requestId);
-    if (!event.data.canceled)
-      report("requests", `failed: ${event.data.errorText}`);
-  },
-);
-view.addEventListener(
-  "Network.responseReceived",
-  (event: Cdp<{ response: { status: number; url: string } }>) => {
-    if (event.data.response.status >= 400)
+  let lastActivity = Date.now();
+  const started = (id: string) => {
+    inFlight.add(id);
+    lastActivity = Date.now();
+  };
+  const finished = (id: string) => {
+    inFlight.delete(id);
+    lastActivity = Date.now();
+  };
+  view.addEventListener(
+    "Runtime.exceptionThrown",
+    (
+      event: Cdp<{
+        exceptionDetails: {
+          text: string;
+          exception?: { description?: string };
+        };
+      }>,
+    ) =>
       report(
-        "requests",
-        `HTTP ${event.data.response.status} ${event.data.response.url}`,
-      );
-  },
-);
-
-// Quiet for 1.5 s: long enough for a data library's first retry (TanStack Query waits 1 s) to fail.
-// A stream or long poll never finishes, so a page settles after 5 s at most.
-const settle = async () => {
-  const deadline = Math.min(Date.now() + 5_000, DEADLINE);
-  while (
-    Date.now() < deadline &&
-    (inFlight.size > 0 || Date.now() - lastActivity < 1_500)
-  )
-    await Bun.sleep(100);
-  inFlight.clear();
-};
-
-while (queue.length && visited.length < MAX_PAGES && Date.now() < DEADLINE) {
-  const path = queue.shift()!;
-  if (visited.includes(path)) continue;
-  visited.push(path);
-  const ahead = new Set(queue.filter((link) => !visited.includes(link))).size;
-  progress(
-    `${staticRoot ? "checking the mockup" : "checking the app"}: page ${String(visited.length)}, ${String(ahead)} more to open`,
+        "errors",
+        `uncaught error: ${event.data.exceptionDetails.exception?.description ?? event.data.exceptionDetails.text}`,
+      ),
   );
-  page = path;
-  for (const [w, h] of WIDTHS) {
-    width = w;
-    await view.resize(w, h);
-    // A hash-only change never finishes a navigation, so every visit starts from a blank page.
-    await view.navigate("about:blank");
-    await view.navigate(origin + path);
-    await settle();
-    const facts = await view.evaluate<{
-      text: number;
-      overflow: boolean;
-      links: string[];
-    }>(PAGE_FACTS_SCRIPT);
-    if (facts.text === 0) report("blank", "the page shows no text");
-    if (facts.overflow) report("scroll", "content is wider than the screen");
-    for (const found of await view.evaluate<LayoutProblem[]>(LAYOUT_SCRIPT))
-      if (found.kind === "overlap") notes.push({ page, width, ...found });
-      else report(found.kind, found.detail);
-    queue.push(...facts.links.filter((link) => !visited.includes(link)));
-    if (staticRoot && visited.length === 1 && w === WIDTHS[0][0])
-      for (const detail of await view.evaluate<string[]>(DEAD_CONTROLS_SCRIPT))
-        report("dead controls", detail);
+  view.addEventListener(
+    "Log.entryAdded",
+    (
+      event: Cdp<{ entry: { level: string; source: string; text: string } }>,
+    ) => {
+      if (
+        event.data.entry.level === "error" &&
+        event.data.entry.source !== "network"
+      )
+        report("errors", `browser error: ${event.data.entry.text}`);
+    },
+  );
+  view.addEventListener(
+    "Network.requestWillBeSent",
+    (event: Cdp<{ requestId: string; request: { url: string } }>) => {
+      started(event.data.requestId);
+      const url = new URL(event.data.request.url);
+      if (
+        staticRoot &&
+        url.origin !== origin &&
+        url.protocol.startsWith("http")
+      )
+        report("offline", url.href);
+    },
+  );
+  view.addEventListener(
+    "Network.loadingFinished",
+    (event: Cdp<{ requestId: string }>) => finished(event.data.requestId),
+  );
+  view.addEventListener(
+    "Network.loadingFailed",
+    (
+      event: Cdp<{ requestId: string; canceled?: boolean; errorText: string }>,
+    ) => {
+      finished(event.data.requestId);
+      if (!event.data.canceled)
+        report("requests", `failed: ${event.data.errorText}`);
+    },
+  );
+  view.addEventListener(
+    "Network.responseReceived",
+    (event: Cdp<{ response: { status: number; url: string } }>) => {
+      if (event.data.response.status >= 400)
+        report(
+          "requests",
+          `HTTP ${event.data.response.status} ${event.data.response.url}`,
+        );
+    },
+  );
+
+  // A live app stays quiet long enough for a data library's first retry (TanStack Query waits
+  // 1 s) to fail; a static mockup has no backend to retry.
+  // A stream or long poll never finishes, so a page settles after 5 s at most.
+  let quietMs = LIVE_QUIET_MS;
+  if (staticRoot) quietMs = STATIC_QUIET_MS;
+  const pollMs = Math.min(quietMs, 100);
+  const settle = async () => {
+    const deadline = Math.min(Date.now() + 5_000, DEADLINE);
+    while (
+      Date.now() < deadline &&
+      (inFlight.size > 0 || Date.now() - lastActivity < quietMs)
+    )
+      await Bun.sleep(pollMs);
+    inFlight.clear();
+  };
+
+  const checkedScriptDocs = new Set<string>();
+  while (queue.length && visited.length < MAX_PAGES && Date.now() < DEADLINE) {
+    const path = queue.shift()!;
+    if (visited.includes(path)) continue;
+    visited.push(path);
+    const ahead = new Set(queue.filter((link) => !visited.includes(link))).size;
+    progress(
+      `${staticRoot ? "checking the mockup" : "checking the app"}: page ${String(visited.length)}, ${String(ahead)} more to open`,
+    );
+    page = path;
+    for (const [w, h] of WIDTHS) {
+      width = w;
+      await view.resize(w, h);
+      // A hash-only change never finishes a navigation, so every visit starts from a blank page.
+      await view.navigate("about:blank");
+      await view.navigate(origin + path);
+      await settle();
+      const facts = await view.evaluate<{
+        text: number;
+        overflow: boolean;
+        links: string[];
+        svgOverflow: boolean;
+        clippedMobile: boolean;
+        scriptChars: number;
+      }>(PAGE_FACTS_SCRIPT);
+      if (facts.text === 0) report("blank", "the page shows no text");
+      if (facts.overflow) report("scroll", "content is wider than the screen");
+      if (facts.svgOverflow)
+        report("svg overflow", "an SVG extends past its container bounds");
+      if (facts.clippedMobile)
+        report(
+          "clipped mobile",
+          "a visible control or heading extends past the phone viewport",
+        );
+      const docPath = new URL(origin + path).pathname;
+      if (
+        staticRoot &&
+        w === WIDTHS[0][0] &&
+        mockupExternalScriptChars <= MAX_MOCKUP_SCRIPT_CHARS &&
+        !checkedScriptDocs.has(docPath)
+      ) {
+        checkedScriptDocs.add(docPath);
+        const totalScriptChars = facts.scriptChars + mockupExternalScriptChars;
+        if (totalScriptChars > MAX_MOCKUP_SCRIPT_CHARS)
+          report(
+            "script size",
+            `mockup script content is ${totalScriptChars} characters (limit ${MAX_MOCKUP_SCRIPT_CHARS}); keep mockups static HTML and CSS and rely on the starter script`,
+          );
+      }
+      for (const found of await view.evaluate<LayoutProblem[]>(LAYOUT_SCRIPT))
+        if (found.kind === "overlap") notes.push({ page, width, ...found });
+        else report(found.kind, found.detail);
+      queue.push(...facts.links.filter((link) => !visited.includes(link)));
+      if (staticRoot && visited.length === 1 && w === WIDTHS[0][0])
+        for (const detail of await view.evaluate<string[]>(
+          DEAD_CONTROLS_SCRIPT,
+        ))
+          report("dead controls", detail);
+    }
   }
+  view.close();
 }
-view.close();
+
+await checkPages(chrome);
 stop();
 if (!visited.length)
   fail(

@@ -1,5 +1,6 @@
 import { scope, type, type ArkErrors, type Type } from "arktype";
 import { ToolCredentialHandle } from "@intx/types/package-json";
+import type { DescribedField as Field } from "@corbits-builder/schemas/described-schema";
 import {
   WriterDocumentKind,
   type ProjectRun,
@@ -24,7 +25,7 @@ import {
 import { SpecialistInstruction } from "@corbits-builder/schemas/native-specialist";
 
 export { canDrop } from "@corbits-builder/plan";
-export type { ReadyPlanOffer, Removes, ScreenStatus };
+export type { Field, ReadyPlanOffer, Removes, ScreenStatus };
 
 /** The value an arktype type checked, or undefined when the check failed. */
 export const parsed = <T>(checked: T | ArkErrors) =>
@@ -138,6 +139,13 @@ export const STACK_VALUES = [
   "stack.run",
   "stack.production",
 ];
+
+// The files a plugin makes from its agent's workspace each time the workspace opens, by path inside
+// the workspace's inputs folder, which the agent reads and cannot change.
+export const WorkspaceInputFiles = type({ "[string]": "string" });
+export type WorkspaceInputs = (
+  workspace: string,
+) => Promise<typeof WorkspaceInputFiles.infer>;
 
 /** The project values a project's code records for the starter it began from, or for none. */
 export function starterValues(
@@ -468,14 +476,17 @@ export type Workspace = typeof Workspace.infer;
 
 export const defineWorkspace = (workspace: Workspace) => workspace;
 
+export const defineWorkspaceInputs = (inputs: WorkspaceInputs) => inputs;
+
 // An agent the host builds from its declaration alone: prompt is a markdown file in the plugin, or a
 // module whose default export is the prompt's text; role the one of the plugin's roles it plays, its
 // handle's unless stated, whose tools and model it runs with; skills a folder of the plugin whose
 // skills it reads with read_skill, one folder each; files the one document kind its write_artifact
 // files, with that kind's own fields, when it files no other; workspace a module whose default
-// export is the workspace it works in, as defineWorkspace makes one; tools a module whose default
-// export is the tools it brings, as defineTools makes them. Its reply waits until it has filed its
-// document when every action that starts it returns a filed fact.
+// export is the workspace it works in, as defineWorkspace makes one; inputs a module whose default
+// export makes files for that workspace's inputs folder, as defineWorkspaceInputs makes one; tools a
+// module whose default export is the tools it brings, as defineTools makes them. Its reply waits
+// until it has filed its document when every action that starts it returns a filed fact.
 export const AgentBuilder = type({
   "+": "reject",
   prompt: "string > 0",
@@ -483,6 +494,7 @@ export const AgentBuilder = type({
   "skills?": "string > 0",
   "files?": WriterDocumentKind,
   "workspace?": "string > 0",
+  "inputs?": "string > 0",
   "tools?": "string > 0",
 });
 export type AgentBuilder = typeof AgentBuilder.infer;
@@ -716,12 +728,6 @@ export type WrongField = {
 
 // Every wrong field at once, so an agent fixing one is never refused again for the next.
 export type Refusal = { wrong: readonly WrongField[] };
-
-export type Field = {
-  about: string;
-  choices?: Record<string, string>;
-  otherwise?: string;
-};
 
 // A JSON value, the form a json project value is saved in.
 export type Json =

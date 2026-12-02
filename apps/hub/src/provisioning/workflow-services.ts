@@ -42,7 +42,6 @@ import {
 } from "../sidecar/local-provisioner.ts";
 import { createLocalSidecarManifestStore } from "../sidecar/manifest-store.ts";
 import { createPlacementChooser } from "../sidecar/placement.ts";
-import { restoreLocalSidecars } from "../sidecar/restore.ts";
 import {
   childProcessEnv,
   createSpawnLocalSidecar,
@@ -286,7 +285,7 @@ export async function createWorkflowServices(options: {
     listProvisionerSidecars: allocationStore.listProvisionerSidecars,
     isConnected: router.holdsAllocatedBinding,
   });
-  await restoreLocalSidecars(db, local, adapterManifest);
+  await local.restore();
   const pending = new Set<Promise<unknown>>();
   const track = <T>(run: () => Promise<T>): Promise<T> => {
     // oxlint-disable-next-line promise/prefer-await-to-then

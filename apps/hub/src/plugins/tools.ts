@@ -11,9 +11,9 @@ import {
 } from "@corbits-builder/schemas/artifact";
 import type { Filed } from "@corbits-builder/plugin";
 import { WorkflowHttpError } from "@corbits-builder/plugin/http-json";
+import { describedSchema } from "@corbits-builder/schemas/described-schema";
 import {
   checkedDiscover,
-  describedSchema,
   discoverFor,
   execute,
   executePause,

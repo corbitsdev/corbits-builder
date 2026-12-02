@@ -42,3 +42,36 @@ kit's documentation, props included.
   `text-muted-foreground`, `border-border`, `bg-card`, `bg-primary`.
 - Links go through the router: components with `asChild` (`Button`,
   `SidebarItem`) take a React Router `Link` as the child.
+
+## Layout defaults and gotchas
+
+Do not open `node_modules/@corbits/react-ui` to inspect implementation details;
+use these defaults and the `reference/api-*.md` files:
+
+- **Layout defaults**: `PageShell` (`width="wide"` default) renders an outer
+  scroll wrapper (`flex h-full flex-col overflow-y-auto`) around an inner
+  centered container (`max-w-5xl` for `"wide"`, `max-w-3xl` for `"prose"`,
+  `w-full` for `"full"`, `px-4 py-6 gap-6`). `TopBar` is a `<header>` with
+  `min-h-14 border-b border-border px-4 py-2 gap-3`. `Card` is a bordered
+  `bg-card` surface.
+- **`Card` has no `CardContent`**: exports are `Card`, `CardHeader`,
+  `CardTitle`, `CardDescription`, and `CardFooter`. Render body elements
+  directly inside `<Card>`.
+- **`TopBarTitle` renders `<h1>`**: when `TopBarTitle` is mounted, use
+  `Section as="h2"` (or `<h2>`) inside the page so headings do not duplicate
+  `<h1>`.
+- **`PageShell` `className` hits the outer scroll wrapper**: it styles the
+  outer scroll `<div>`, not the inner centered measure `<div>`. Put inner
+  padding or layout classes on a child inside `PageShell`.
+- **`Tabs` is controlled-only**: pass `tabs`, `active`, `onChange`, `label`,
+  and a render-prop child `(active) => ReactNode`. There is no `defaultValue`
+  and no `TabsList`/`TabsTrigger`/`TabsContent` subcomponents.
+- **`theme.css` dark-OS specificity**: `theme.css` sets dark tokens under
+  `@media (prefers-color-scheme: dark) { :root:not(.dark):not(.light) { ... } }`,
+  which has higher specificity than `:root`. Override light tokens on
+  `:root, .light`, and override dark tokens on both `.dark` and
+  `@media (prefers-color-scheme: dark) { :root:not(.dark):not(.light) { ... } }`.
+- **Fonts in `@theme inline`**: `theme.css` sets `--font-sans` and `--font-mono`
+  as literal stacks inside `@theme inline`. Override them inside an
+  `@theme inline` block in `client/src/styles.css` after importing `theme.css`
+  (setting them only on `:root` will not update `font-sans`/`font-mono`).

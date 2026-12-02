@@ -12,6 +12,7 @@ import {
   WorkflowHttpError,
   workflowHttpJson,
 } from "@corbits-builder/plugin/http-json";
+import type { WorkspaceInputs } from "@corbits-builder/plugin";
 import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
 import type { DoneChecks } from "@corbits-builder/schemas/activity";
 import { CHECK_MS, CheckRan } from "@corbits-builder/schemas/artifact";
@@ -95,6 +96,7 @@ export type WorkspaceSessionOptions = {
   capabilities: RuntimeCapabilities;
   workspace: WorkspaceConfig;
   hasBrowser: boolean;
+  inputs: WorkspaceInputs | undefined;
 };
 
 export type BuildExecutor = Awaited<
@@ -129,6 +131,7 @@ export function createWorkspaceSession(
     capabilities,
     workspace: config,
     hasBrowser,
+    inputs,
   } = options;
   const design = config.kind === "design";
   let appWorkspace: AppWorkspaceConfig | undefined;
@@ -199,7 +202,7 @@ export function createWorkspaceSession(
         (kind) => readFiledDocument(capabilities, scope, kind, signal),
         () => readRunDesignTheme(capabilities, scope, signal),
         () => readPreviousDesignDraft(capabilities, scope, signal),
-        appPrep,
+        { app: appPrep, inputs },
       );
 
       repository = app;
