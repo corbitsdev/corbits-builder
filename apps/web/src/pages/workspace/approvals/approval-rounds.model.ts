@@ -41,25 +41,11 @@ import type {
   Round,
 } from "./approval-rounds.view.tsx";
 import { humanFault, responseCode } from "../../../human-fault.ts";
+import { saveFile } from "../../save-file.ts";
 import type { PassageQuote } from "../documents/passage-quote.ts";
 import type { SharePackageProps } from "./share-package.model.ts";
 
 const roundText = wording.approvalRound;
-
-function triggerBrowserDownload(file: File) {
-  if (
-    typeof document === "undefined" ||
-    typeof URL.createObjectURL !== "function"
-  ) {
-    return;
-  }
-  const href = URL.createObjectURL(file);
-  const link = document.createElement("a");
-  link.href = href;
-  link.download = file.name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(href));
-}
 
 async function filterZipArchiveEntries(
   file: File,
@@ -428,7 +414,7 @@ function reviewerRow(
         },
       );
       const file = await filterZipArchiveEntries(rawFile, state.excludedPaths);
-      triggerBrowserDownload(file);
+      saveFile(file, file.name);
       toast.success(
         roundText.downloadedZip(fields.name.trim() || reviewer.name),
       );

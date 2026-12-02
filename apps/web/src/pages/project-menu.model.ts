@@ -18,6 +18,7 @@ import {
   shipProject,
 } from "../api/projects.ts";
 import type { NoticeAction } from "../notice.ts";
+import { saveFile } from "./save-file.ts";
 import type {
   ExportDialogViewProps,
   RenameDialogViewProps,
@@ -72,12 +73,7 @@ async function exportProject(
     project.id,
     sections,
   );
-  const href = URL.createObjectURL(archive);
-  const link = document.createElement("a");
-  link.href = href;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(href);
+  saveFile(archive, filename);
   return note;
 }
 

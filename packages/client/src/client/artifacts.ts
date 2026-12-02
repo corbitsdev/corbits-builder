@@ -46,28 +46,7 @@ export function buildArtifactsMethods(
   | "settleApprovalRound"
   | "triageReviewerFeedback"
 > {
-  const { request, baseUrl, headers, fetchRequest, options } = deps;
-  async function download(
-    path: string,
-    fallback: string,
-    signal?: AbortSignal,
-  ) {
-    const response = await fetchRequest(
-      new Request(new URL(path, baseUrl).href, {
-        headers,
-        cache: "no-store",
-        credentials: options.credentials ?? "same-origin",
-        ...(signal ? { signal } : {}),
-      }),
-    );
-    if (!response.ok) throw new ProductApiError(response);
-    const disposition = response.headers.get("content-disposition") ?? "";
-    const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
-    const plain = /filename="([^"]*)"/i.exec(disposition)?.[1];
-    const filename =
-      encoded === undefined ? (plain ?? fallback) : decodeURIComponent(encoded);
-    return { filename, archive: await response.blob() };
-  }
+  const { request, download, baseUrl, headers, fetchRequest, options } = deps;
   return {
     artifact(tenantId, projectId, artifactId, version, signal) {
       const query =

@@ -663,6 +663,12 @@ export type ClientDeps = {
     mutation?: unknown,
     method?: "POST" | "PATCH" | "DELETE",
   ) => Promise<T>;
+  /** A file the hub sends as an attachment, named by its Content-Disposition, else by `fallback`. */
+  download: (
+    path: string,
+    fallback: string,
+    signal?: AbortSignal,
+  ) => Promise<{ filename: string; archive: Blob }>;
   baseUrl: URL;
   headers: Headers;
   fetchRequest: (request: Request) => Promise<Response>;
