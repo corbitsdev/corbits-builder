@@ -77,6 +77,8 @@ const HINT_SEARCHES = {
 const MAX_HINTED = 3;
 // Five slices batched into one response share five times the single-endpoint byte cap.
 const DISCOVER_BATCH_SLICES = 5;
+// A check runs within its action's ms on the hub; the call waits a little longer for its answer.
+const CHECK_CALL_GRACE_MS = 15_000;
 
 // The person's message with a note naming the screens its words suggest, or unchanged when none
 // does: of each plugin its words find, the screens whose when shares one of them.
@@ -180,9 +182,6 @@ function filed(
     },
   };
 }
-
-// A check runs within its action's ms on the hub; the call waits a little longer for its answer.
-const CHECK_CALL_GRACE_MS = 15_000;
 
 function buildProjectState(
   artifacts: Parameters<typeof personFacts>[0],

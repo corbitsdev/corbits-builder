@@ -335,20 +335,32 @@ const followedReadyPlans = (catalog: Catalog, handles: readonly string[]) =>
     .filter(isReadyPlan)
     .filter(({ builder }) => handles.includes(builder.handle));
 
-// What is true of the project, its plan, and the ready-made plans it is following.
-async function projectState(catalog: Catalog, project: Project) {
-  const [{ facts, personFacts, asksApprovals, checks }, handles, plan] =
-    await Promise.all([project.state(), project.following(), project.plan()]);
+function toProjectState(
+  catalog: Catalog,
+  state: DiscoverSnapshot["state"],
+  handles: readonly string[],
+  plan: DiscoverSnapshot["plan"],
+) {
   return {
-    facts,
-    personFacts,
-    asksApprovals,
-    checks,
+    facts: state.facts,
+    personFacts: state.personFacts,
+    asksApprovals: state.asksApprovals,
+    checks: state.checks,
     following: followedReadyPlans(catalog, handles),
     plan,
   };
 }
-type ProjectState = Awaited<ReturnType<typeof projectState>>;
+
+// What is true of the project, its plan, and the ready-made plans it is following.
+async function projectState(catalog: Catalog, project: Project) {
+  const [state, handles, plan] = await Promise.all([
+    project.state(),
+    project.following(),
+    project.plan(),
+  ]);
+  return toProjectState(catalog, state, handles, plan);
+}
+type ProjectState = ReturnType<typeof toProjectState>;
 
 /** The names of the actions whose finished work makes a fact true. */
 export const makersIn = (catalog: Catalog) => (fact: Fact) =>
@@ -528,14 +540,12 @@ async function readDiscoverContext(
 }> {
   if (snapshot) {
     return {
-      state: {
-        facts: snapshot.state.facts,
-        personFacts: snapshot.state.personFacts,
-        asksApprovals: snapshot.state.asksApprovals,
-        checks: snapshot.state.checks,
-        following: followedReadyPlans(catalog, snapshot.following),
-        plan: snapshot.plan,
-      },
+      state: toProjectState(
+        catalog,
+        snapshot.state,
+        snapshot.following,
+        snapshot.plan,
+      ),
       values: snapshot.values,
     };
   }

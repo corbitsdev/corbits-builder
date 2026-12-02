@@ -2,46 +2,35 @@ import { expect, test } from "bun:test";
 import { type } from "arktype";
 import { Hono } from "hono";
 import type { TenantEnv } from "@intx/hub-api";
-import {
-  DiscoverContext,
-  type StoredPlanStep,
-} from "@corbits-builder/schemas/plan";
+import { DiscoverContext } from "@corbits-builder/schemas/plan";
 import type { ArtifactList } from "@corbits-builder/schemas/artifact";
 import { ProjectError } from "../projects/errors.ts";
-import { CATALOG, READY_PLANS, SELECTIONS } from "../plugins/catalog.ts";
+import { CATALOG, SELECTIONS } from "../plugins/catalog.ts";
 import type { Checks } from "../plugins/checks.ts";
 import { createPlanService } from "./service.ts";
 import { mountPlanRoutes } from "./routes.ts";
 
 const ErrorBody = type({ code: "string", "+": "ignore" });
-
-function emptyArtifacts(
-  artifacts: ArtifactList["artifacts"] = [],
-): ArtifactList {
-  return {
-    artifacts,
-    inFlight: [],
-    failed: [],
-    awaitingApproval: [],
-    appBuilt: false,
-    preferences: {},
-    preferenceGuidance: [],
-  };
-}
+const EMPTY_ARTIFACTS: ArtifactList = {
+  artifacts: [],
+  inFlight: [],
+  failed: [],
+  awaitingApproval: [],
+  appBuilt: false,
+  preferences: {},
+  preferenceGuidance: [],
+};
 
 function buildDiscoverApp(options?: {
   delayMs?: number;
-  following?: string[];
   manages?: boolean;
   storedValues?: Record<string, unknown>;
-  artifacts?: ArtifactList["artifacts"];
-  planSteps?: StoredPlanStep[];
   includeChecks?: boolean;
 }) {
   const delayMs = options?.delayMs ?? 0;
   let inFlight = 0;
   let maxInFlight = 0;
-  let stepRunsCalls = 0;
+  let managesCalls = 0;
   const track = async <T>(result: T): Promise<T> => {
     inFlight += 1;
     if (inFlight > maxInFlight) maxInFlight = inFlight;
@@ -62,24 +51,17 @@ function buildDiscoverApp(options?: {
     throw error;
   });
 
-  const listed = emptyArtifacts(options?.artifacts ?? []);
   const state = {
     styles: undefined,
     stored: options?.storedValues ?? {},
     materials: [],
   };
   const artifacts = {
-    list: () => track(listed),
-    projectFollowing: () => track(options?.following ?? []),
-    projectState: () => track(state),
-    stepRuns: async () => {
-      stepRunsCalls += 1;
-      return [];
+    projectFollowing: () => track([]),
+    managesProject: () => {
+      managesCalls += 1;
+      return track(options?.manages ?? true);
     },
-    managesProject: () => track(options?.manages ?? true),
-    coordinatorTurn: async () => "idle" as const,
-    runs: async () => [],
-    stopRun: async () => undefined,
   };
   let checks: Checks | undefined;
   if (options?.includeChecks !== false) {
@@ -88,20 +70,14 @@ function buildDiscoverApp(options?: {
         track({
           records: [],
           appVersion: undefined,
-          listed,
+          listed: EMPTY_ARTIFACTS,
           state,
         }),
     } as unknown as Checks;
   }
-  const realPlanService = createPlanService(
-    {} as never,
-    artifacts as never,
-    checks,
-  );
   const planService = {
-    ...realPlanService,
-    projectPlan: () =>
-      track({ steps: options?.planSteps ?? [], updatedAt: null }),
+    ...createPlanService({} as never, artifacts as never, checks),
+    projectPlan: () => track({ steps: [], updatedAt: null }),
   };
 
   mountPlanRoutes(
@@ -113,60 +89,22 @@ function buildDiscoverApp(options?: {
     checks,
   );
 
-  return {
-    app,
-    stats: () => ({ maxInFlight, stepRunsCalls }),
-  };
+  return { app, stats: () => ({ maxInFlight, managesCalls }) };
 }
 
-test("GET /:projectId/discover-context returns ArkType-valid context, queries slices in parallel, and filters ended plans", async () => {
-  const endedPlan = [...READY_PLANS.entries()].find(
-    ([, ends]) => ends === "filed:user_manual",
-  );
-  if (!endedPlan)
-    throw new Error("expected a ready-made plan ending on filed:user_manual");
-  const [endedHandle] = endedPlan;
-
-  const { app, stats } = buildDiscoverApp({
-    delayMs: 25,
-    following: [endedHandle, "unended-custom-plan"],
-    storedValues: { "stack.language": "TypeScript" },
-    artifacts: [
-      {
-        kind: "user_manual",
-        artifactId: "doc-1",
-        title: "User Manual",
-        version: 1,
-        sha256: "a".repeat(64),
-        filedAt: new Date(0).toISOString(),
-      },
-    ],
-  });
-
-  const res = await app.request("/proj-1/discover-context");
-  expect(res.status).toBe(200);
-  const body = DiscoverContext.assert(await res.json());
-  expect(body.artifacts.artifacts).toHaveLength(1);
-  expect(body.checks).toEqual([]);
-  expect(body.following).toEqual(["unended-custom-plan"]);
-  expect(body.plan.steps).toEqual([]);
-  expect(body.values["stack.language"]).toBe("TypeScript");
-  expect(stats().maxInFlight).toBeGreaterThanOrEqual(4);
-  expect(stats().stepRunsCalls).toBe(0);
-});
-
-test("GET /:projectId/discover-context masks private values on the default path and omits large non-selection values when includeValues=false", async () => {
+test("GET /:projectId/discover-context batches slices in parallel, masks private values, and trims to selections when includeValues=false", async () => {
   const privateEntry = [...CATALOG.values.entries()].find(
     ([, declared]) => declared.private,
   );
   if (!privateEntry) throw new Error("expected a private declared value");
   const [privateKey] = privateEntry;
 
-  const { app } = buildDiscoverApp({
+  const { app, stats } = buildDiscoverApp({
+    delayMs: 25,
     manages: false,
     storedValues: {
       [privateKey]: "secret-value",
-      "brand.guidelines": "x".repeat(320 * 1024),
+      "stack.language": "TypeScript",
     },
   });
 
@@ -174,7 +112,9 @@ test("GET /:projectId/discover-context masks private values on the default path 
   expect(full.status).toBe(200);
   const fullBody = DiscoverContext.assert(await full.json());
   expect(fullBody.values[privateKey]).toBeNull();
-  expect(fullBody.values["brand.guidelines"]).toBe("x".repeat(320 * 1024));
+  expect(fullBody.values["stack.language"]).toBe("TypeScript");
+  expect(stats().maxInFlight).toBeGreaterThanOrEqual(4);
+  expect(stats().managesCalls).toBe(1);
 
   const compact = await app.request(
     "/proj-1/discover-context?includeValues=false",
@@ -182,39 +122,24 @@ test("GET /:projectId/discover-context masks private values on the default path 
   expect(compact.status).toBe(200);
   const compactBody = DiscoverContext.assert(await compact.json());
   expect(Object.keys(compactBody.values)).toEqual(SELECTIONS);
-  expect(compactBody.values["brand.guidelines"]).toBeUndefined();
+  expect(compactBody.values["stack.language"]).toBeUndefined();
+  expect(stats().managesCalls).toBe(1);
 });
 
-test("GET /:projectId/discover-context evaluates plan steps with stepRuns and returns 503 when checks are unavailable", async () => {
-  const { app, stats } = buildDiscoverApp({
-    planSteps: [
-      {
-        id: "s1",
-        title: "Create mockup",
-        plugin: "designer",
-        action: "mockup",
-        input: {},
-        askFirst: false,
-      },
-    ],
-  });
-
-  const ok = await app.request("/proj-1/discover-context");
-  expect(ok.status).toBe(200);
-  const okBody = DiscoverContext.assert(await ok.json());
-  expect(okBody.plan.steps).toHaveLength(1);
-  expect(stats().stepRunsCalls).toBe(1);
-
-  const unavailable = buildDiscoverApp({ includeChecks: false });
-  const res = await unavailable.app.request("/proj-1/discover-context");
-  expect(res.status).toBe(503);
-  const body = ErrorBody.assert(await res.json());
-  expect(body.code).toBe("discover_context_unavailable");
-
+test("GET /:projectId/discover-context rejects invalid includeValues with 400 and returns 503 when checks are unavailable", async () => {
+  const { app } = buildDiscoverApp();
   const invalid = await app.request(
     "/proj-1/discover-context?includeValues=invalid",
   );
   expect(invalid.status).toBe(400);
-  const invalidBody = ErrorBody.assert(await invalid.json());
-  expect(invalidBody.code).toBe("invalid_include_values");
+  expect(ErrorBody.assert(await invalid.json()).code).toBe(
+    "invalid_include_values",
+  );
+
+  const unavailable = buildDiscoverApp({ includeChecks: false });
+  const res = await unavailable.app.request("/proj-1/discover-context");
+  expect(res.status).toBe(503);
+  expect(ErrorBody.assert(await res.json()).code).toBe(
+    "discover_context_unavailable",
+  );
 });

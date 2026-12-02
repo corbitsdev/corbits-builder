@@ -52,6 +52,9 @@ const AskFirst = type({ "+": "reject", askFirst: "boolean" });
 const ActionRun = type({ "+": "reject", "input?": "Record<string, unknown>" });
 
 const IncludeValuesQuery = type("'true' | 'false' | undefined");
+const HAS_PRIVATE_VALUES = [...CATALOG.values.values()].some(
+  (value) => value.private,
+);
 
 export function mountPlanRoutes(
   app: Hono<TenantEnv>,
@@ -159,7 +162,7 @@ export function mountPlanRoutes(
       operationId: "readProjectDiscoverContext",
       description:
         "All project state needed for coordinator action discovery in one request: artifacts, latest checks, active ready-made plans, evaluated plan steps, and project values.",
-      security: [...security, { coordinatorBearer: [] }],
+      security,
       parameters: [
         {
           name: "includeValues",
@@ -190,11 +193,8 @@ export function mountPlanRoutes(
       const includeValues = rawIncludeValues !== "false";
       const current = actorOf(c);
       const projectId = c.req.param("projectId");
-      const needsManageCheck =
-        includeValues &&
-        [...CATALOG.values.values()].some((value) => value.private);
-      let managesPromise: Promise<boolean> = Promise.resolve(true);
-      if (needsManageCheck) {
+      let managesPromise = Promise.resolve(true);
+      if (includeValues && HAS_PRIVATE_VALUES) {
         managesPromise = artifacts.managesProject(current, projectId);
       }
       const [latestChecks, rawFollowing, plan, manages] = await Promise.all([

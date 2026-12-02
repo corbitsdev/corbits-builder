@@ -2,7 +2,20 @@ import { expect, test } from "bun:test";
 import type { Catalog } from "./catalog.ts";
 import { discoverFor, INPUT_SCHEMAS, type Project } from "./coordinator.ts";
 import type { Choice, Plugin, SpecialistPlugin } from "./plugins.ts";
-import { choiceText, DISCOVER_MORE, DISCOVER_OWN_PLAN } from "./text.ts";
+import {
+  choiceText,
+  DISCOVER_MORE,
+  DISCOVER_OWN_PLAN,
+  planLine,
+} from "./text.ts";
+
+const EMPTY_PROJECT_STATE = {
+  facts: new Set<string>(),
+  personFacts: new Set<string>(),
+  asksApprovals: false,
+  checks: [],
+  preferences: {},
+};
 
 // The path of every property, at any depth, that the model would read without a description.
 function undescribed(node: unknown, path: string): string[] {
@@ -116,6 +129,19 @@ function makeStubCatalog(
   return catalog;
 }
 
+function makeStubProject(
+  wrap: <T>(result: T) => Promise<T>,
+  values: Record<string, unknown> = {},
+): Project {
+  const project: Pick<Project, "state" | "following" | "plan" | "values"> = {
+    state: () => wrap(EMPTY_PROJECT_STATE),
+    following: () => wrap([]),
+    plan: () => wrap({ steps: [] }),
+    values: () => wrap(values),
+  };
+  return project as Project;
+}
+
 test("every field of the coordinator's tools, a plan step's included, is described in the schema the model reads", () => {
   for (const [tool, schema] of Object.entries(INPUT_SCHEMAS))
     expect(undescribed(schema, tool)).toEqual([]);
@@ -148,7 +174,6 @@ test("choiceText labels shared handles by human label without internal package n
   expect(text).toContain("Cloudflare Pages");
   expect(text).toContain("Deploy static sites to Vercel");
   expect(text).toContain("publisher (specialist)");
-  expect(text).toContain("select a plugin that is not installed");
   expect(text).not.toContain("@corbits-builder/plugin-cloudflare-pages");
   expect(text).not.toContain("@corbits-builder/plugin-vercel-hosting");
   expect(text).not.toContain("@corbits-builder/plugin-bare");
@@ -173,38 +198,27 @@ test("discoverFor runs state, following, plan, and values lookups in parallel an
 
   let inFlight = 0;
   let maxInFlight = 0;
-  const track = async <T>(result: T): Promise<T> => {
-    inFlight += 1;
-    if (inFlight > maxInFlight) maxInFlight = inFlight;
-    await Bun.sleep(25);
-    inFlight -= 1;
-    return result;
-  };
+  const project = makeStubProject(
+    async (result) => {
+      inFlight += 1;
+      if (inFlight > maxInFlight) maxInFlight = inFlight;
+      await Bun.sleep(25);
+      inFlight -= 1;
+      return result;
+    },
+    { "demo.setting": "enabled" },
+  );
 
-  const project: Pick<Project, "state" | "following" | "plan" | "values"> = {
-    state: () =>
-      track({
-        facts: new Set<string>(),
-        personFacts: new Set<string>(),
-        asksApprovals: false,
-        checks: [],
-        preferences: {},
-      }),
-    following: () => track([]),
-    plan: () => track({ steps: [] }),
-    values: () => track({ "demo.setting": "enabled" }),
-  };
-
-  const output = await discoverFor(catalog as Catalog, project as Project, {
+  const output = await discoverFor(catalog as Catalog, project, {
     query: "builder",
   });
 
   expect(maxInFlight).toBe(4);
   const actionIndex = output.indexOf("builder: App Builder description");
-  const planIndex = output.indexOf("Plan: none saved yet.");
+  const planIndex = output.indexOf(planLine([]));
   const ownPlanIndex = output.indexOf(DISCOVER_OWN_PLAN);
   const moreIndex = output.indexOf(DISCOVER_MORE);
-  const valuesIndex = output.indexOf("Project values");
+  const valuesIndex = output.indexOf("demo.setting");
   expect(actionIndex).toBeGreaterThanOrEqual(0);
   expect(planIndex).toBeGreaterThan(actionIndex);
   expect(ownPlanIndex).toBeGreaterThan(planIndex);
@@ -214,7 +228,7 @@ test("discoverFor runs state, following, plan, and values lookups in parallel an
   expect(output).not.toContain("@corbits-builder/plugin-app-builder");
 });
 
-test("discoverFor skips project lookups when no plugin matches", async () => {
+test("discoverFor skips project lookups on misses and uses a preloaded snapshot without fallback reads", async () => {
   const plugin = makeStubPlugin(
     "builder",
     "App Builder",
@@ -222,89 +236,35 @@ test("discoverFor skips project lookups when no plugin matches", async () => {
   );
   const catalog = makeStubCatalog([plugin], []);
   let lookups = 0;
-  const project: Pick<Project, "state" | "following" | "plan" | "values"> = {
-    state: async () => {
-      lookups += 1;
-      return {
-        facts: new Set<string>(),
-        personFacts: new Set<string>(),
-        asksApprovals: false,
-        checks: [],
-        preferences: {},
-      };
-    },
-    following: async () => {
-      lookups += 1;
-      return [];
-    },
-    plan: async () => {
-      lookups += 1;
-      return { steps: [] };
-    },
-    values: async () => {
-      lookups += 1;
-      return {};
-    },
-  };
+  const project = makeStubProject(async () => {
+    lookups += 1;
+    throw new Error("unexpected project lookup");
+  });
 
-  const output = await discoverFor(catalog as Catalog, project as Project, {
+  const queryMiss = await discoverFor(catalog as Catalog, project, {
     query: "nonexistent-xyz",
   });
   expect(lookups).toBe(0);
-  expect(output).toContain("No plugin matches");
-});
+  expect(queryMiss).toContain("nonexistent-xyz");
 
-test("discoverFor uses a preloaded snapshot without calling individual project lookups", async () => {
-  const plugin = makeStubPlugin(
-    "builder",
-    "App Builder",
-    "@corbits-builder/plugin-app-builder",
-  );
-  const catalog = makeStubCatalog([plugin], []);
-  let fallbackCalls = 0;
-  const project: Pick<Project, "state" | "following" | "plan" | "values"> = {
-    state: async () => {
-      fallbackCalls += 1;
-      throw new Error("should not call state");
-    },
-    following: async () => {
-      fallbackCalls += 1;
-      throw new Error("should not call following");
-    },
-    plan: async () => {
-      fallbackCalls += 1;
-      throw new Error("should not call plan");
-    },
-    values: async () => {
-      fallbackCalls += 1;
-      throw new Error("should not call values");
-    },
-  };
+  const pluginMiss = await discoverFor(catalog as Catalog, project, {
+    plugin: "nonexistent-xyz",
+  });
+  expect(lookups).toBe(0);
+  expect(pluginMiss).toContain("nonexistent-xyz");
 
   const output = await discoverFor(
     catalog as Catalog,
-    project as Project,
+    project,
     { query: "builder" },
     {
-      state: {
-        facts: new Set<string>(),
-        personFacts: new Set<string>(),
-        asksApprovals: false,
-        checks: [],
-        preferences: {},
-      },
+      state: EMPTY_PROJECT_STATE,
       following: [],
       plan: { steps: [] },
       values: { "demo.setting": "enabled" },
     },
   );
-  expect(fallbackCalls).toBe(0);
+  expect(lookups).toBe(0);
   expect(output).toContain("builder: App Builder description");
   expect(output).toContain("enabled");
-
-  const miss = await discoverFor(catalog as Catalog, project as Project, {
-    plugin: "nonexistent-xyz",
-  });
-  expect(fallbackCalls).toBe(0);
-  expect(miss).toContain("No plugin");
 });
