@@ -6,6 +6,7 @@ import {
   afterQuoted,
   customProperties,
   ESCAPE,
+  onOneLine,
   rules,
 } from "@corbits-builder/schemas/stylesheet";
 
@@ -17,12 +18,6 @@ const SCHEMES = [":root", ".dark"];
 const CLASS = new RegExp(
   String.raw`\.((?:--|-?(?:[_a-zA-Z\u0080-\u{10FFFF}]|${ESCAPE}))(?:[\w\u0080-\u{10FFFF}-]|${ESCAPE})*)`,
   "uy",
-);
-// An escape or a quoted string, which keep their whitespace, or a run of whitespace. The one
-// whitespace that ends a hex escape is part of the escape: without it the next character joins it.
-const VALUE_PART = new RegExp(
-  String.raw`${ESCAPE}|\\[\s\S]|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|(\s+)`,
-  "g",
 );
 const ANCHOR_LINES = 6;
 
@@ -96,14 +91,6 @@ export function stylesOutline(css: string) {
     classes: classLines(css),
     anchor: lines.slice(-ANCHOR_LINES).join("\n"),
   };
-}
-
-// A token's value on one line, with the whitespace inside its escapes and quoted strings kept.
-function onOneLine(value: string) {
-  return value.replace(VALUE_PART, (part, space?: string) => {
-    if (space === undefined) return part;
-    return " ";
-  });
 }
 
 export function stylesMap(css: string) {
