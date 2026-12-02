@@ -391,16 +391,16 @@ test("an input spec that was read and then rewritten is still kept or saved", as
 
 test("a long shell output keeps its first line, its error lines and its tail under the cap, and saves the whole", () => {
   const noise = Array.from(
-    { length: 400 },
+    { length: 800 },
     (_, index) => `\u001b[32mcompiled\u001b[0m module ${index}`,
   );
-  const tail = Array.from({ length: 30 }, (_, index) => `summary ${index}`);
+  const tail = Array.from({ length: 120 }, (_, index) => `summary ${index}`);
   const failure = "src/app.ts(4,2): error TS2304: Cannot find name 'x'.";
   const output = [
     "exit code 2",
-    ...noise.slice(0, 200),
+    ...noise.slice(0, 400),
     `\u001b[31m${failure}\u001b[0m`,
-    ...noise.slice(200),
+    ...noise.slice(400),
     ...tail,
   ].join("\n");
 
@@ -410,7 +410,7 @@ test("a long shell output keeps its first line, its error lines and its tail und
   expect(content.length).toBeLessThanOrEqual(SHELL_OUTPUT_CHARS);
   expect(lines[0]).toBe("exit code 2");
   expect(lines).toContain(failure);
-  expect(lines.slice(-31, -1)).toEqual(tail);
+  expect(lines.slice(-121, -1)).toEqual(tail);
   expect(lines.at(-1)).toContain("tool-output:///shell-key");
   expect(blob?.key).toBe("shell-key");
   expect(new TextDecoder().decode(blob?.bytes)).toBe(
@@ -427,7 +427,7 @@ test("a shell output is never returned over the cap, and a short one is returned
     expect(new TextDecoder().decode(blob?.bytes)).toBe(output);
   }
 
-  const short = `\u001b[31mfailed\u001b[0m${"\nline".repeat(100)}`;
+  const short = `\u001b[31mfailed\u001b[0m${"\nline".repeat(1_500)}`;
   expect(trimShellOutput(short, "shell-key")).toEqual({
     content: short,
     blob: undefined,
@@ -635,7 +635,7 @@ test("the only error line of a shell output is kept when long lines after it pus
     "exit code 2",
     ...Array.from({ length: 100 }, (_, index) => `compiled module ${index}`),
     failure,
-    ...Array.from({ length: 29 }, (_, index) => `${index} `.padEnd(300, "x")),
+    ...Array.from({ length: 50 }, (_, index) => `${index} `.padEnd(300, "x")),
   ].join("\n");
 
   const { content } = trimShellOutput(output, "shell-key");
@@ -644,18 +644,18 @@ test("the only error line of a shell output is kept when long lines after it pus
   expect(content.length).toBeLessThanOrEqual(SHELL_OUTPUT_CHARS);
   expect(lines[0]).toBe("exit code 2");
   expect(lines).toContain(failure);
-  expect(lines.at(-2)).toBe(`${"28 ".padEnd(240, "x")}…`);
+  expect(lines.at(-2)).toBe(`${"49 ".padEnd(240, "x")}…`);
 });
 
 test("the error line nearest the tail of a shell output is kept when earlier error lines fill the room", () => {
-  const earlier = Array.from({ length: 8 }, (_, index) =>
+  const earlier = Array.from({ length: 30 }, (_, index) =>
     `cannot resolve module ${index} `.padEnd(200, "x"),
   );
   const nearest = "src/app.ts(4,2): error TS2304: Cannot find name 'x'.";
-  const tail = Array.from({ length: 30 }, (_, index) => `summary ${index}`);
+  const tail = Array.from({ length: 120 }, (_, index) => `summary ${index}`);
   const output = [
     "exit code 2",
-    ...Array.from({ length: 50 }, (_, index) => `compiled module ${index}`),
+    ...Array.from({ length: 200 }, (_, index) => `compiled module ${index}`),
     ...earlier,
     nearest,
     ...tail,
@@ -666,8 +666,9 @@ test("the error line nearest the tail of a shell output is kept when earlier err
   const lines = content.split("\n");
   expect(content.length).toBeLessThanOrEqual(SHELL_OUTPUT_CHARS);
   expect(lines[0]).toBe("exit code 2");
-  expect(lines.slice(-31, -1)).toEqual(tail);
+  expect(lines.slice(-121, -1)).toEqual(tail);
+  expect(lines).not.toContain(earlier[0]);
   const kept = lines.indexOf(nearest);
   expect(kept).toBeGreaterThan(0);
-  expect(lines[kept - 1]).toBe(earlier[7]);
+  expect(lines[kept - 1]).toBe(earlier[29]);
 });
