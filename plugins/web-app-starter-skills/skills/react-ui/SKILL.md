@@ -8,8 +8,8 @@ props, defaults and import path of each component a web app is built from.
 Read it before you write JSX. The kit exports more than the sheet lists, such
 as charts, menus, tooltips and chat parts. When the app needs one of those,
 read only that component's type file,
-`node_modules/@corbits/react-ui/dist/ui/<name>.d.ts`, and nothing else in
-`node_modules/@corbits/react-ui`.
+`client/node_modules/@corbits/react-ui/dist/ui/<name>.d.ts`, and nothing else
+in `client/node_modules/@corbits/react-ui`.
 
 ## Rules
 

@@ -1523,6 +1523,13 @@ async function loadPacks(
         throw new Error(
           `${builder.handle} is for the starter ${starter}, which is not a starter of ${specialist.handle}`,
         );
+      const other = chain.find(
+        (pack) => pack.starter !== undefined && pack.starter !== starter,
+      );
+      if (other !== undefined)
+        throw new Error(
+          `${builder.handle} is for the starter ${starter}, but ${other.handle}, which it narrows, is for ${other.starter}`,
+        );
       const files = await found.files(builder.skills);
       if (Object.keys(files).length === 0)
         throw new Error(
