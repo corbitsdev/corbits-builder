@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
+import { emptyTokenUsage } from "@intx/types/runtime-core";
 import {
   gateOf,
   selfBlockingGate,
@@ -302,20 +303,8 @@ test("coder change deploys the coder with the conversation the hub saved for it,
           content: [{ type: "text", text: "Build the app." }],
           timestamp: 1,
         },
-        {
-          role: "assistant",
-          model: "model",
-          content: [{ type: "text", text: "Built." }],
-          timestamp: 2,
-        },
       ],
-      tokenUsage: {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        thinking: 0,
-      },
+      tokenUsage: emptyTokenUsage(),
       connectorState: null,
     },
   };

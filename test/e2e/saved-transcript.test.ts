@@ -14,6 +14,7 @@ import {
   workflowRunRepoIdForAddress,
   workflowRunStepSeedPath,
 } from "@intx/hub-sessions";
+import { emptyTokenUsage } from "@intx/types/runtime-core";
 import type { StepStateSnapshot } from "@intx/types/step-state-snapshot";
 import { loadHubSigningKey } from "@corbits-builder/hub/signing-key";
 import { INSTALLED_WORKFLOWS_KEY } from "@corbits-builder/schemas/installed-workflows";
@@ -73,14 +74,15 @@ const CHANGE: StepStateSnapshot = {
       timestamp: 4,
     },
   ],
-  tokenUsage: {
-    input: 9_000,
-    output: 700,
-    cacheRead: 0,
-    cacheWrite: 0,
-    thinking: 0,
-  },
+  tokenUsage: { ...emptyTokenUsage(), input: 9_000, output: 700 },
   connectorState: null,
+};
+// CHANGE up to its report, and the report with no model on it.
+const WORK = CHANGE.turns.slice(0, 3);
+const REPORT: StepStateSnapshot["turns"][number] = {
+  role: "assistant",
+  content: [{ type: "text", text: "The font is changed." }],
+  timestamp: 4,
 };
 
 let hub: Awaited<ReturnType<typeof startInProcessHub>>;
@@ -244,50 +246,34 @@ test("the coordinator gets the last completed coder's conversation, shortened, t
   expect(state.turns.at(-1)?.content).toEqual([
     { type: "text", text: "The font is changed." },
   ]);
-  expect(state.tokenUsage).toEqual({
-    input: 0,
-    output: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-    thinking: 0,
-  });
+  expect(state.tokenUsage).toEqual(emptyTokenUsage());
   expect(state.connectorState).toBeNull();
 });
 
-test("a coder on another package version starts fresh", async () => {
-  const { person, path } = await hub.seedProject("Package changed");
-  await completed(person, CHANGE);
-  await install(person, [CODER], "2.0.0");
+test.each<{
+  name: string;
+  version?: string;
+  window?: typeof ROOMY;
+  turns?: StepStateSnapshot["turns"];
+}>([
+  { name: "the coder is on another package version", version: "2.0.0" },
+  { name: "the conversation does not fit a small window", window: SMALL },
+  {
+    name: "an assistant turn names another model",
+    turns: [...WORK, { ...REPORT, model: "another-model" }],
+  },
+  { name: "an assistant turn names no model", turns: [...WORK, REPORT] },
+  { name: "a result has no call", turns: CHANGE.turns.slice(2) },
+])(
+  "a coder starts fresh when $name",
+  async ({ name, version = VERSION, window = ROOMY, turns = CHANGE.turns }) => {
+    const { person, path } = await hub.seedProject(name);
+    await install(person, [CODER], version, window);
+    await completed(person, { ...CHANGE, turns });
 
-  expect(await saved(path)).toEqual({});
-});
-
-test("a coder starts fresh when the saved conversation names another model, or none, on an assistant turn", async () => {
-  const { person, path } = await hub.seedProject("Model changed");
-  await install(person, [CODER]);
-  const work = CHANGE.turns.slice(0, 3);
-  const report: StepStateSnapshot["turns"][number] = {
-    role: "assistant",
-    content: [{ type: "text", text: "The font is changed." }],
-    timestamp: 4,
-  };
-
-  await completed(person, {
-    ...CHANGE,
-    turns: [...work, { ...report, model: "another-model" }],
-  });
-  expect(await saved(path)).toEqual({});
-  await completed(person, { ...CHANGE, turns: [...work, report] });
-  expect(await saved(path)).toEqual({});
-});
-
-test("a coder on a model with a small window starts fresh when the saved conversation does not fit it", async () => {
-  const { person, path } = await hub.seedProject("Small window");
-  await install(person, [CODER], VERSION, SMALL);
-  await completed(person, CHANGE);
-
-  expect(await saved(path)).toEqual({});
-});
+    expect(await saved(path)).toEqual({});
+  },
+);
 
 test("a workflow carries on only its own runs, not those of another workflow that plays the same role", async () => {
   const { person, path } = await hub.seedProject("Shared role");
@@ -303,14 +289,6 @@ test("a coder starts fresh after one that did not complete", async () => {
   await install(person, [CODER]);
   await completed(person, CHANGE);
   await stopped(person, CODER);
-
-  expect(await saved(path)).toEqual({});
-});
-
-test("a coder starts fresh when the saved conversation has a result without its call", async () => {
-  const { person, path } = await hub.seedProject("Corrupt");
-  await install(person, [CODER]);
-  await completed(person, { ...CHANGE, turns: CHANGE.turns.slice(2) });
 
   expect(await saved(path)).toEqual({});
 });
