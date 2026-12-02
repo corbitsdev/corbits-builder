@@ -15,8 +15,13 @@ import { type } from "arktype";
 import git, { Errors } from "isomorphic-git";
 import { hasCode } from "@intx/types/has-code";
 import { readWorkflowChildEnvironment } from "../workflows/environment.ts";
-import { createAppRepository } from "./app-repository.ts";
-import { isGroupGone } from "./posix-sandbox.ts";
+import { createAppRepository, unrestoredMark } from "./app-repository.ts";
+import {
+  GroupRecord,
+  hostBoot,
+  isGroupGone,
+  processStart,
+} from "./posix-sandbox.ts";
 import { pathExists } from "./app-workspace.ts";
 
 const WRITER_POLL_MS = 250;
@@ -32,10 +37,6 @@ const WorkspaceRun = type({
   runId: "string > 0",
   updatedAt: "string.date.iso",
 });
-
-// A record of a process group is a file named by the group's id. Ids 0 and 1 name this process's
-// own group and every process, so neither is ever signalled.
-const ProcessGroup = type("string.integer.parse").to("number > 1");
 
 export type WorkspaceLease =
   | {
@@ -249,13 +250,27 @@ async function stopStrayGroups(root: string) {
     if (hasCode(error) && error.code === "ENOENT") return;
     throw error;
   }
+  const boot = await hostBoot();
   for (const name of names) {
-    try {
-      process.kill(-ProcessGroup.assert(name), "SIGKILL");
-    } catch (error) {
-      if (!isGroupGone(error)) throw error;
+    // A file of another name, such as one a file browser leaves, is no record.
+    if (!/^\d+$/.test(name)) continue;
+    const file = join(folder, name);
+    const record = GroupRecord(await readFile(file, "utf8"));
+    // The id of a group that is gone may since name a process that is not the writer's, so only
+    // the group on record is stopped: the one under this boot whose leader started when it did.
+    if (
+      !(record instanceof type.errors) &&
+      String(record.pgid) === name &&
+      record.boot === boot &&
+      record.started === processStart(record.pgid)
+    ) {
+      try {
+        process.kill(-record.pgid, "SIGKILL");
+      } catch (error) {
+        if (!isGroupGone(error)) throw error;
+      }
     }
-    await rm(join(folder, name), { force: true });
+    await rm(file, { force: true });
   }
 }
 
@@ -384,14 +399,13 @@ export async function releaseProjectWorkspace(
 ) {
   const attempt = leases.get(run);
   leases.delete(run);
-  let held: HeldWriter | HeldCopy | undefined;
-  if (attempt) held = await attempt;
-  // Read after the attempt settled, which is when a run's copy is put on record.
-  const copy = copies.get(run);
   try {
+    // An attempt that was refused holds nothing, but the run may still read a copy from before it.
+    const held = await attempt;
     if (held?.mode === "writable") await held.release(interrupted);
   } finally {
-    await copy?.release();
+    // Read after the attempt settled, which is when a run's copy is put on record.
+    await copies.get(run)?.release();
   }
 }
 
@@ -399,8 +413,9 @@ export async function releaseProjectWorkspace(
  * Reads the project's app from the hub, in the folder read is given. No archive can remove that
  * folder and no run can change it: the hub shares the readers' lock, which an archive needs alone,
  * and holds the writer lock for as long as read runs. While a run writes the workspace, or one that
- * was stopped mid-work left it half-written, read is given a copy of the last saved version
- * instead, so what it collects is never part one run's files and part another's.
+ * was stopped mid-work left it half-written or still to be returned to main, read is given a copy
+ * of the last saved version instead, so what it collects is never part one run's files and part
+ * another's.
  */
 export async function readingProjectWorkspace<T>(
   root: string,
@@ -411,8 +426,13 @@ export async function readingProjectWorkspace<T>(
   try {
     const idle = lockExclusive(writerLock(root));
     try {
-      if (idle && !(await pathExists(unreleased(root))))
-        return await read(join(root, "workspace"));
+      const workspace = join(root, "workspace");
+      if (
+        idle &&
+        !(await pathExists(unreleased(root))) &&
+        !(await pathExists(unrestoredMark(workspace)))
+      )
+        return await read(workspace);
     } finally {
       idle?.close();
     }

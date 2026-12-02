@@ -92,6 +92,7 @@ test("a run that reads a copy keeps its sandbox while another run writes or a ca
         if (held?.mode === "read-only") return () => lease("second");
         return undefined;
       },
+      interrupted: () => false,
       dispose: async (sandbox) => {
         closed.push(sandbox);
       },
@@ -131,6 +132,55 @@ test("a run that reads a copy keeps its sandbox while another run writes or a ca
       reopened: ["writable", projectWorkspace(dataDir, "project")],
       together: true,
       closed: [true],
+    });
+  } finally {
+    await releaseProjectWorkspace("first", false);
+    await releaseProjectWorkspace("second", false);
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("a call stopped in a sandbox on a copy does not mark the workspace the run writes later, and one stopped in the sandbox on the workspace does", async () => {
+  const dataDir = await realpath(
+    await mkdtemp(join(tmpdir(), "builder-sandbox-stopped-")),
+  );
+  try {
+    const root = projectWorkspaceRoot(dataDir, "project");
+    const signal = new AbortController().signal;
+    const lease = (run: string) =>
+      leaseProjectWorkspace({ root, run, writerWaitMs: 0, signal });
+    await lease("first");
+    let held: WorkspaceLease | undefined;
+    const sandboxes = createSandboxOpener({
+      start: async () => {
+        held = await lease("second");
+        return held;
+      },
+      lookAgain: () => {
+        if (held?.mode === "read-only") return () => lease("second");
+        return undefined;
+      },
+      // Every sandbox had a call stopped mid-work.
+      interrupted: () => true,
+      dispose: async () => undefined,
+    });
+    const call = () =>
+      sandboxes.duringCall(signal, () => sandboxes.open(signal));
+
+    const copy = await call();
+    await releaseProjectWorkspace("first", false);
+    const onWorkspace = await call();
+    const afterCopyClosed = sandboxes.stoppedMidWork();
+    await sandboxes.close(onWorkspace);
+
+    expect({
+      modes: [copy.mode, onWorkspace.mode],
+      afterCopyClosed,
+      afterWorkspaceClosed: sandboxes.stoppedMidWork(),
+    }).toEqual({
+      modes: ["read-only", "writable"],
+      afterCopyClosed: false,
+      afterWorkspaceClosed: true,
     });
   } finally {
     await releaseProjectWorkspace("first", false);

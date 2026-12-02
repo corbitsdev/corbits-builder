@@ -765,14 +765,18 @@ export function createSidecarCodingTools(policy: {
           return { ...result, content: parts.join("\n\n") };
         },
         dispose: async () => {
-          await session.closeResources();
-          await native.dispose?.();
-          await browser?.tools.then(
-            (tools) => tools.dispose?.(),
-            () => undefined,
-          );
-          await session.disposeSandbox();
-          await session.releaseWorkspace();
+          try {
+            await session.closeResources();
+            await native.dispose?.();
+            await browser?.tools.then(
+              (tools) => tools.dispose?.(),
+              () => undefined,
+            );
+            await session.disposeSandbox();
+          } finally {
+            // A step that failed above must not keep the writer lock from the project's next run.
+            await session.releaseWorkspace();
+          }
         },
       };
     },

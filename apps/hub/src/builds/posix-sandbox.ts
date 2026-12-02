@@ -3,6 +3,7 @@ import {
   chmod,
   mkdir,
   mkdtemp,
+  readFile,
   realpath,
   rm,
   symlink,
@@ -360,6 +361,36 @@ async function forgetGroup(
   }
 }
 
+// A record of a process group, in a file named by the group's id. The host reuses an id once its
+// group is gone, so the record also holds which boot the group ran under and when its leader
+// started: only a group that matches both is the one that was put on record.
+export const GroupRecord = type("string.json.parse").to({
+  "+": "reject",
+  pgid: "number.integer > 1",
+  boot: "string > 0",
+  started: "string > 0",
+});
+
+/** Names the host's current boot. */
+export async function hostBoot() {
+  if (process.platform === "linux")
+    return (await readFile("/proc/sys/kernel/random/boot_id", "utf8")).trim();
+  const boot = Bun.spawnSync(["/usr/sbin/sysctl", "-n", "kern.boottime"]);
+  if (!boot.success)
+    throw new Error(`host_boot_unread: ${boot.stderr.toString().trim()}`);
+  return boot.stdout.toString().trim();
+}
+
+/** When the process started, as ps prints it, or the empty string once the process is gone. */
+export function processStart(pid: number) {
+  // ps prints the time in the locale's words, so one locale is asked for by every reader.
+  return Bun.spawnSync(["/bin/ps", "-o", "lstart=", "-p", String(pid)], {
+    env: { LC_ALL: "C" },
+  })
+    .stdout.toString()
+    .trim();
+}
+
 // Off Linux each child leads a process group of its own, which outlives this process when it is
 // killed. Each group is put on record in the folder from its start to its leader's exit, so the
 // next run to take the workspace stops any that was left running. A child that cannot be put on
@@ -370,10 +401,18 @@ async function groupRecorder(
 ) {
   if (!folder || process.platform === "linux") return () => undefined;
   await mkdir(folder, { recursive: true });
+  const boot = await hostBoot();
   return (child: Bun.Subprocess) => {
     const record = join(folder, String(child.pid));
     try {
-      writeFileSync(record, "");
+      const started = processStart(child.pid);
+      // A leader that already ended has no start to tell its group by, and what is left of the
+      // group is stopped below.
+      if (started)
+        writeFileSync(
+          record,
+          JSON.stringify({ pgid: child.pid, boot, started }),
+        );
     } catch (error) {
       kill(child);
       throw error;

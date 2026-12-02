@@ -154,11 +154,23 @@ export function createSandboxOpener<T>(options: {
   lookAgain: () =>
     | ((signal: AbortSignal) => Promise<WorkspaceLease>)
     | undefined;
+  /** Whether a call that changes files was stopped mid-work in the sandbox. */
+  interrupted: (sandbox: T) => boolean;
   dispose: (sandbox: T) => Promise<void>;
 }) {
-  const { start, lookAgain, dispose } = options;
+  const { start, lookAgain, interrupted, dispose } = options;
   let sandbox: Promise<T> | undefined;
   let calls = 0;
+  // Kept for good: a later call that finishes does not make half-written files whole. A session
+  // opens another sandbox after a setup that failed, so each one's answer is taken as it closes.
+  let stoppedMidWork = false;
+
+  // A call stopped in a sandbox on a copy left nothing half-written in the workspace, which the
+  // run may write later, so only a sandbox on the workspace itself is asked.
+  async function close(closing: T) {
+    if (!lookAgain()) stoppedMidWork = stoppedMidWork || interrupted(closing);
+    await dispose(closing);
+  }
 
   async function started(signal: AbortSignal) {
     try {
@@ -177,7 +189,7 @@ export function createSandboxOpener<T>(options: {
     let lease: WorkspaceLease;
     try {
       lease = await look(signal);
-      if (lease.mode === "writable") await dispose(copy);
+      if (lease.mode === "writable") await close(copy);
     } catch (error) {
       // The sandbox on the copy still serves the next call, which looks again.
       sandbox = reading;
@@ -193,6 +205,12 @@ export function createSandboxOpener<T>(options: {
       return sandbox;
     },
     current: () => sandbox,
+    close,
+    stoppedMidWork: () => stoppedMidWork,
+    /** Told of a call that changes files and was stopped outside the sandbox. */
+    markStopped: () => {
+      stoppedMidWork = true;
+    },
     duringCall: async <R>(signal: AbortSignal, call: () => Promise<R>) => {
       if (calls === 0 && sandbox && lookAgain())
         sandbox = onWorkspace(sandbox, signal);
@@ -262,13 +280,6 @@ export function createWorkspaceSession(
   let installs: Awaited<ReturnType<typeof prepareWorkspace>>["installs"];
   let declared: Running | undefined;
   let readOnly: readonly string[] = [];
-  // Kept for good: a later call that finishes does not make half-written files whole. A session
-  // opens another sandbox after a setup that failed, so each one's answer is taken as it closes.
-  let stoppedMidWork = false;
-  const disposeExecutor = async (executor: BuildExecutor) => {
-    stoppedMidWork = stoppedMidWork || executor.interrupted();
-    await executor.dispose();
-  };
 
   async function startSandbox(signal: AbortSignal): Promise<BuildExecutor> {
     try {
@@ -419,7 +430,7 @@ export function createWorkspaceSession(
           }
         }
       } catch (error) {
-        await disposeExecutor(executor);
+        await sandboxes.close(executor);
         throw error;
       }
 
@@ -447,7 +458,8 @@ export function createWorkspaceSession(
   const sandboxes = createSandboxOpener({
     start: startSandbox,
     lookAgain: () => lookAgain,
-    dispose: disposeExecutor,
+    interrupted: (executor) => executor.interrupted(),
+    dispose: (executor) => executor.dispose(),
   });
   const { open } = sandboxes;
 
@@ -471,10 +483,9 @@ export function createWorkspaceSession(
       setupFailure = undefined;
       return current;
     },
-    interrupted: () => stoppedMidWork || live?.interrupted() === true,
-    markInterrupted: () => {
-      stoppedMidWork = true;
-    },
+    interrupted: () =>
+      sandboxes.stoppedMidWork() || live?.interrupted() === true,
+    markInterrupted: sandboxes.markStopped,
     install: createInstallQueue(() => installs),
     fileWorkspace: async (workspace, signal) => {
       if (lease?.mode === "read-only") throw new Error(READ_ONLY);
@@ -541,8 +552,9 @@ export function createWorkspaceSession(
       designSubmission?.dispose();
     },
     disposeSandbox: async () => {
-      await sandboxes.current()?.then(disposeExecutor, () => undefined);
+      await sandboxes.current()?.then(sandboxes.close, () => undefined);
     },
-    releaseWorkspace: () => releaseProjectWorkspace(toolCwd, stoppedMidWork),
+    releaseWorkspace: () =>
+      releaseProjectWorkspace(toolCwd, sandboxes.stoppedMidWork()),
   };
 }

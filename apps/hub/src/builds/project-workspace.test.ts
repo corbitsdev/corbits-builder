@@ -12,6 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import git from "isomorphic-git";
+import { unrestoredMark } from "./app-repository.ts";
+import { hostBoot, processStart } from "./posix-sandbox.ts";
 import {
   leaseProjectWorkspace,
   projectWorkspace,
@@ -167,12 +169,27 @@ test("every run after one that was interrupted is told so until one of them retu
   ]).toEqual([false, true, true, false]);
 });
 
+// Puts a process group on record as the writer's sandbox does, with what tells it from another.
+async function recordGroup(
+  workspace: string,
+  pgid: number,
+  told: { boot: string; started: string },
+) {
+  await mkdir(writerGroups(workspace), { recursive: true });
+  await writeFile(
+    join(writerGroups(workspace), String(pgid)),
+    JSON.stringify({ pgid, boot: told.boot, started: told.started }),
+  );
+}
+
 test("a process group the writer before left running is stopped before the next run takes the workspace", async () => {
   const { workspace, lease } = await project();
   await writing(lease);
   const stray = Bun.spawn(["sleep", "60"], { detached: true });
-  await mkdir(writerGroups(workspace), { recursive: true });
-  await writeFile(join(writerGroups(workspace), String(stray.pid)), "");
+  await recordGroup(workspace, stray.pid, {
+    boot: await hostBoot(),
+    started: processStart(stray.pid),
+  });
   // The writer was killed: it never released the workspace, and the kernel freed its lock.
   await releaseProjectWorkspace("run", true);
 
@@ -184,6 +201,45 @@ test("a process group the writer before left running is stopped before the next 
     records: await readdir(writerGroups(workspace)),
   }).toEqual({ signal: "SIGKILL", records: [] });
   await releaseProjectWorkspace("run", false);
+});
+
+test("a record whose boot or start is not the running group's stops no process, and a file that is no record stays", async () => {
+  const { workspace, lease } = await project();
+  await writing(lease);
+  const otherBoot = Bun.spawn(["sleep", "60"], { detached: true });
+  const otherStart = Bun.spawn(["sleep", "60"], { detached: true });
+  const unreadable = Bun.spawn(["sleep", "60"], { detached: true });
+  const bystanders = [otherBoot, otherStart, unreadable];
+  try {
+    await recordGroup(workspace, otherBoot.pid, {
+      boot: "another boot",
+      started: processStart(otherBoot.pid),
+    });
+    await recordGroup(workspace, otherStart.pid, {
+      boot: await hostBoot(),
+      started: "Thu Jan  1 00:00:00 1970",
+    });
+    // A record as the sandbox wrote it before it held what tells a group from another.
+    await writeFile(join(writerGroups(workspace), String(unreadable.pid)), "");
+    await writeFile(join(writerGroups(workspace), ".DS_Store"), "");
+    await releaseProjectWorkspace("run", true);
+
+    const next = await writing(lease);
+    await Bun.sleep(100);
+
+    expect({
+      interrupted: next.interrupted,
+      stopped: bystanders.map((process) => process.killed),
+      records: await readdir(writerGroups(workspace)),
+    }).toEqual({
+      interrupted: true,
+      stopped: [false, false, false],
+      records: [".DS_Store"],
+    });
+  } finally {
+    for (const process of bystanders) process.kill("SIGKILL");
+    await releaseProjectWorkspace("run", false);
+  }
 });
 
 test("project ids that differ only in letter case get their own lowercase folders and locks", () => {
@@ -247,6 +303,37 @@ test("the hub reads a copy of the last saved version while a run writes the work
     afterStopped: { live: false, read: "saved" },
   });
   expect(await readdir(join(root, "readers"))).toEqual([]);
+});
+
+test("the hub reads a copy of the last saved version while the workspace is still to be returned to main", async () => {
+  const { root, workspace } = await project();
+  await writeFile(join(workspace, "app.ts"), "left by a run");
+  await writeFile(unrestoredMark(workspace), "");
+
+  const read = await readingProjectWorkspace(root, async (dir) => ({
+    live: dir === workspace,
+    read: await readFile(join(dir, "app.ts"), "utf8"),
+  }));
+
+  expect(read).toEqual({ live: false, read: "saved" });
+});
+
+test("an archived project's workspace stays while it holds a file no version keeps, though the hub's repository holds every version", async () => {
+  const { root, workspace, reclaim } = await project();
+  await mkdir(join(workspace, "data"));
+  await writeFile(join(workspace, "data", "app.db"), "rows");
+  // Installed packages are rebuilt, whatever they hold.
+  await mkdir(join(workspace, "node_modules", "pkg"), { recursive: true });
+  await writeFile(join(workspace, "node_modules", "pkg", "cache.db"), "");
+
+  await expect(reclaim(0)).rejects.toThrow(/^project_workspace_unsaved:/);
+  expect(await readFile(join(workspace, "data", "app.db"), "utf8")).toBe(
+    "rows",
+  );
+
+  await rm(join(workspace, "data"), { recursive: true });
+  await reclaim(0);
+  expect(fs.existsSync(root)).toBe(false);
 });
 
 test("an archived project's workspace stays while a run writes it, while a run reads its copy of it and while it holds work the hub's repository lacks, and is removed once none does", async () => {

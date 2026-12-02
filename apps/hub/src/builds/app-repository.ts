@@ -87,6 +87,30 @@ const excludedFile = (name: string) =>
 const protectedEntry = (name: string) =>
   excludedFile(name) || name.toLowerCase() === "node_modules";
 
+/**
+ * Marks a workspace being returned to main until its files are main's, so a run after one that
+ * could not return it tries again before anything is committed.
+ */
+export const unrestoredMark = (workspace: string) =>
+  join(dirname(workspace), "app.unrestored");
+
+// Whether a folder holds a file no version keeps, such as an environment file or a database. What
+// setup and the checks rebuild, and what filed documents hold, is not looked in.
+async function holdsUnversioned(directory: string): Promise<boolean> {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    if (!entry.isDirectory()) {
+      if (excludedFile(entry.name)) return true;
+      continue;
+    }
+    if (
+      !excludedDirectory(entry.name) &&
+      (await holdsUnversioned(join(directory, entry.name)))
+    )
+      return true;
+  }
+  return false;
+}
+
 // isomorphic-git's push always reads its result through GitSideBand.demux (index.js, _push), but
 // Interchange's receive-pack answers raw report-status pkt-lines and advertises no side-band-64k
 // (hub-api git-http/advertise-refs.ts:99), so the result is carried on band 1.
@@ -309,9 +333,7 @@ export function createAppRepository(options: {
   // Marks a workspace setup seeded while the hub's main could not be cloned, so its files did not
   // come from main and are committed on top of it once the clone succeeds.
   const unattached = join(dirname(workspace), "app.unattached");
-  // Marks a workspace being returned to main until its files are main's, so a run after one that
-  // could not return it tries again before anything is committed.
-  const unrestored = join(dirname(workspace), "app.unrestored");
+  const unrestored = unrestoredMark(workspace);
   let current: AppPushAccess | undefined;
   // The latest mint, which close waits out before it revokes.
   let minting: Promise<AppPushAccess> | undefined;
@@ -840,7 +862,9 @@ export function createAppRepository(options: {
     // No record of a push is no version the hub is known to hold.
     if (head.oid !== (await refOid(PUSHED))) return true;
     const snap = await snapshot(signal);
-    return (await snap.writeTree()) !== head.tree;
+    if ((await snap.writeTree()) !== head.tree) return true;
+    // A file no version keeps has no copy on the hub either.
+    return holdsUnversioned(workspace);
   }
 
   // The mark goes only once the files a version would hold are main's: a checkout that left a
@@ -1216,7 +1240,8 @@ export function createAppRepository(options: {
 
     /**
      * Whether the workspace holds files, or main holds versions, that the hub's repository lacks:
-     * removing the workspace would then destroy the only copy of them.
+     * removing the workspace would then destroy the only copy of them. A file no version keeps,
+     * such as a database, counts; installed packages and builds do not.
      */
     unsaved: () => serial(() => unsaved(versionSignal())),
 
