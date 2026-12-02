@@ -11,7 +11,6 @@ import { toast } from "sonner";
 import { preferencesQuery } from "../../queries/preferences.ts";
 import { workspaceTenantId, type HubUser } from "../../api/auth.ts";
 import { productClient } from "../../api/transport.ts";
-import { ProductApiError } from "@corbits-builder/client";
 import { saveFile } from "../save-file.ts";
 import type { SettingsSlots, SettingsViewProps } from "./settings.view.tsx";
 
@@ -155,12 +154,8 @@ export function useSettings({
         await workspaceTenantId(),
       );
       saveFile(archive, filename);
-    } catch (cause) {
-      // The shared fault sentences read a refusal as a lost sign-in; here it means another role.
-      let fault: string = wording.settings.account.diagnosticsFailed;
-      if (cause instanceof ProductApiError && cause.response.status === 403)
-        fault = wording.settings.account.diagnosticsRefused;
-      toast.error(fault);
+    } catch {
+      toast.error(wording.settings.account.diagnosticsFailed);
     } finally {
       setDownloadingDiagnostics(false);
     }

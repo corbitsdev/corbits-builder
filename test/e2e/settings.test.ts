@@ -157,13 +157,11 @@ test("the Account group downloads the workspace's diagnostics", async () => {
       /^diagnostics-\d{4}-\d{2}-\d{2}\.zip$/,
     );
     await page.route("**/settings/diagnostics", (route) =>
-      route.fulfill({ status: 403, json: { code: "forbidden" } }),
+      route.fulfill({ status: 500, json: { code: "internal" } }),
     );
     await page.getByRole("button", { name: "Download", exact: true }).click();
     await browserExpect(
-      page.getByText(
-        "Only someone who manages this workspace's settings can download diagnostics.",
-      ),
+      page.getByText("Could not download diagnostics. Try again."),
     ).toBeVisible();
   } finally {
     await page.close();

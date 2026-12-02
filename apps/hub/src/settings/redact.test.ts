@@ -42,6 +42,36 @@ test.each([
     `OPENAI_API_KEY=${REDACTED} run`,
   ],
   [
+    "an environment secret named in parts",
+    "AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG 'AWS_SESSION_TOKEN=abc'",
+    `AWS_SECRET_ACCESS_KEY=${REDACTED} 'AWS_SESSION_TOKEN=${REDACTED}'`,
+  ],
+  [
+    "plural secret fields",
+    {
+      apiKeys: ["k1"],
+      tokens: { github: "t" },
+      secrets: "s",
+      passwords: ["p"],
+      credentials: { key: "c" },
+      authHeaders: { Authorization: "Basic x" },
+    },
+    {
+      apiKeys: REDACTED,
+      tokens: REDACTED,
+      secrets: REDACTED,
+      passwords: REDACTED,
+      credentials: REDACTED,
+      authHeaders: REDACTED,
+    },
+  ],
+  ["an xAI key", "key xai-abcdefghijklmnopqrstuvwx", `key ${REDACTED}`],
+  [
+    "a Google API key",
+    "key AIzaSyA1234567890abcdefghijklmnopqrstuv",
+    `key ${REDACTED}`,
+  ],
+  [
     "JSON in a text",
     '{"password":"p","n":1}',
     `{"password":"${REDACTED}","n":1}`,
@@ -63,8 +93,15 @@ test.each([
 test.each([
   [
     "token counts and ids",
-    { inputTokens: 12, credentialId: "cred_1", traceKey: "k" },
+    {
+      inputTokens: 12,
+      outputTokens: 3,
+      totalTokens: 15,
+      credentialId: "cred_1",
+      traceKey: "k",
+    },
   ],
+  ["settings that name tokens", "MAX_TOKENS=4096"],
   ["ordinary text and short private texts", "The Host replied in 4 seconds"],
   ["numbers, booleans and null", [1, true, null]],
 ])("keeps %s", (_, input) => {

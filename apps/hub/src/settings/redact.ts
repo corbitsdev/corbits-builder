@@ -2,35 +2,41 @@ import { isRecord, parseJson } from "../lib/json.ts";
 
 export const REDACTED = "[redacted]";
 
-// A field whose name ends in one of these holds a secret whatever its value looks like. Matching
-// the end keeps counts such as `inputTokens` and ids such as `credentialId`.
+// A field whose name, singular, ends in one of these holds a secret whatever its value looks like.
+// Matching the end keeps ids such as `credentialId`.
 const SECRET_NAME_ENDINGS = [
   "authorization",
+  "authheader",
   "cookie",
   "password",
   "passphrase",
   "secret",
   "token",
   "credential",
-  "credentials",
   "apikey",
   "accesskey",
   "privatekey",
   "secretkey",
 ];
 
-// Secrets that turn up inside free text such as tool output, whatever field holds it.
+// Secrets that turn up inside free text such as tool output, whatever field holds it. The key
+// shapes match those an approval package refuses (approvals/approval-package.ts).
 const SECRET_TEXT = [
   /\bbearer\s+[\w.~+/-]+=*/gi,
   /\bsk-[\w-]{16,}/g,
   /\bgh[pousr]_\w{20,}/g,
+  /\bgithub_pat_\w{30,}/g,
+  /\bxai-[\w-]{20,}/g,
+  /\bAIza[\w-]{35}/g,
   /\bxox[abprs]-[\w-]{10,}/g,
   /\bAKIA[0-9A-Z]{16}\b/g,
   /\beyJ[\w-]+\.[\w-]+\.[\w-]+/g,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
   /(?<=[?&](?:token|key|secret|password|signature|sig|code)=)[^&#\s"']+/gi,
   /(?<=\/\/)[^/\s:@]+:[^/\s@]+(?=@)/g,
-  /(?<=\b\w*(?:TOKEN|SECRET|PASSWORD|API_KEY)=)\S+/g,
+  // An UPPER_SNAKE_CASE environment name with a secret word as one of its parts, such as
+  // `AWS_SECRET_ACCESS_KEY`; whole parts keep settings such as `MAX_TOKENS`.
+  /(?<=\b(?:[A-Z0-9]+_)*(?:TOKEN|SECRET|PASSWORD|PASSPHRASE|CREDENTIALS?|(?:API|ACCESS|PRIVATE)_KEY)(?:_[A-Z0-9]+)*=)[^\s"'&]+/g,
 ];
 
 // A private text shorter than this is an ordinary word; blanking it everywhere would hide the
@@ -38,8 +44,11 @@ const SECRET_TEXT = [
 const SHORTEST_PRIVATE_TEXT = 6;
 
 function isSecretName(name: string): boolean {
-  const plain = name.toLowerCase().replace(/[^a-z]/g, "");
-  return SECRET_NAME_ENDINGS.some((ending) => plain.endsWith(ending));
+  const singular = name
+    .toLowerCase()
+    .replace(/[^a-z]/g, "")
+    .replace(/s$/, "");
+  return SECRET_NAME_ENDINGS.some((ending) => singular.endsWith(ending));
 }
 
 function textsOf(value: unknown): string[] {
@@ -79,7 +88,8 @@ export function createRedactor(privateValues: readonly unknown[]) {
     if (!isRecord(value)) return value;
     const copy: Record<string, unknown> = {};
     for (const [name, field] of Object.entries(value)) {
-      if (isSecretName(name)) {
+      // A number under a secret name is a count, such as `inputTokens`; a key or token is text.
+      if (isSecretName(name) && typeof field !== "number") {
         copy[name] = REDACTED;
         continue;
       }

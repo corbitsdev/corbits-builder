@@ -545,13 +545,11 @@ export function createSettingsRoutes(
           },
         },
         403: {
-          description:
-            "Only a signed-in person who manages the workspace's settings may download it",
+          description: "Only a signed-in person may download it",
         },
       },
     }),
     async (c) => {
-      await requireManage(c);
       const user = c.get("user");
       // Diagnostics are a person's own download; an agent's token never reads them.
       if (user === null || c.get("principal").kind !== "user")

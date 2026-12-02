@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type } from "arktype";
 import { randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import JSZip from "jszip";
 import {
   agentSession,
   inferenceTurn,
+  principal,
   turnPart,
   workflowRun,
 } from "@intx/db/schema";
@@ -130,4 +131,61 @@ test("a person downloads their workspace's runs with secrets and private values 
     audit: [{ eventType: "project.shipped" }],
   });
   expect(text).not.toContain("e2e-only");
+});
+
+test("each project's file holds only its own runs, and a reader who does not manage the workspace gets the projects they read", async () => {
+  const workspace = type({ id: "string > 0" }).assert(
+    await hub.json(hub.call("POST", "/api/workspaces", { name: "Two shops" })),
+  );
+  const bakery = await hub.seedProject("Bakery", workspace.id);
+  const florist = await hub.seedProject("Florist", workspace.id);
+  const bakeryRun = await hub.seedRun(bakery.person, "coordinator");
+  const floristRun = await hub.seedRun(florist.person, "coordinator");
+  const reader = await hub.seedMember(bakery.person, bakery.projectId, [
+    "read",
+  ]);
+  // The reader belongs to the workspace with no grant of their own there.
+  const [readerPrincipal] = await hub.db
+    .select({ userId: principal.refId })
+    .from(principal)
+    .where(
+      and(
+        eq(principal.tenantId, bakery.person.tenantId),
+        eq(principal.kind, "user"),
+        ne(principal.id, bakery.person.principalId),
+      ),
+    );
+  if (readerPrincipal === undefined) throw new Error("The reader is missing");
+  await hub.db.insert(principal).values({
+    id: randomUUID(),
+    tenantId: workspace.id,
+    kind: "user",
+    refId: readerPrincipal.userId,
+    status: "active",
+  });
+  const runsIn = async (credentials?: Record<string, string>) => {
+    const response = await hub.call(
+      "GET",
+      `/api/tenants/${workspace.id}/settings/diagnostics`,
+      undefined,
+      credentials,
+    );
+    const zip = await JSZip.loadAsync(await response.arrayBuffer());
+    const runs: Record<string, string[]> = {};
+    for (const [path, file] of Object.entries(zip.files)) {
+      const { runs: listed } = type({
+        runs: type({ runId: "string" }).array(),
+      }).assert(JSON.parse(await file.async("text")));
+      runs[path] = listed.map(({ runId }) => runId);
+    }
+    return runs;
+  };
+
+  expect(await runsIn()).toEqual({
+    [`projects/${bakery.projectId}.json`]: [bakeryRun.id],
+    [`projects/${florist.projectId}.json`]: [floristRun.id],
+  });
+  expect(await runsIn(reader)).toEqual({
+    [`projects/${bakery.projectId}.json`]: [bakeryRun.id],
+  });
 });
