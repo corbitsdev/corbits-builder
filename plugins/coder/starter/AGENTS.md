@@ -33,7 +33,11 @@ await seedDemoAccount({ has: (email) => /* the store has this email */, create: 
 
 `seedDemoAccount` (`server/src/demo-account.ts`) creates the account on first run and leaves it as it is after, outside production only: its password is in the repository, so under `bun run start`, which sets `NODE_ENV=production`, it creates nothing. Call it unconditionally and leave that check to it. A published app therefore starts with no account, so it needs a way for its first person to get one, such as signing up. Name the demo account in `README.md` as one for development, and say there how the first account is made in production. An app without sign-in deletes `server/src/demo-account.ts` and `server/src/data/demo-account.json`.
 
-Use components from `@corbits/react-ui` before writing your own; its theme tokens (`bg-background`, `text-foreground`, `text-muted-foreground`, `border-border`, `bg-primary`) style everything else.
+Use components from `@corbits/react-ui` before writing your own; `client/react-ui.d.ts` gives their exact props, defaults, and import paths. Read `client/react-ui.d.ts` before writing JSX. For kit components outside the sheet (such as charts, menus, or tooltips), read only `client/node_modules/@corbits/react-ui/dist/ui/<name>.d.ts`.
+
+- Import root components from `@corbits/react-ui`. Subpath modules (`ui/toast`, `ui/dialog`, `ui/menu`, `ui/tooltip`, `ui/command-palette`, `ui/sidebar-search`) import from `@corbits/react-ui/ui/<name>` (`ui/toast` uses `sonner`, already installed; Radix subpaths need their `@radix-ui/react-*` package installed first).
+- Style with theme token utilities (`bg-background`, `text-foreground`, `text-muted-foreground`, `border-border`, `bg-card`, `bg-primary`). Use `<Button asChild>` with React Router `Link` for links.
+- Theme overrides in `client/src/styles.css`: put light token overrides on `:root, .light` and dark overrides on both `.dark` and `@media (prefers-color-scheme: dark) { :root:not(.dark):not(.light) }`. Override `--font-sans` and `--font-mono` inside an `@theme inline` block after the `theme.css` import.
 
 Commands, run from the root:
 

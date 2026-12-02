@@ -4,7 +4,6 @@ import {
   checkScript,
 } from "@corbits-builder/app-checks" with { type: "macro" };
 import { coderScript } from "./check.ts" with { type: "macro" };
-import { kitDigest } from "./kit.ts" with { type: "macro" };
 
 // Macros, so the files are read once where this module is transpiled: the hub's built packages
 // load the catalog, and with it this module, far from the files.
@@ -22,7 +21,6 @@ export default defineWorkspace({
   },
   commandModules: checkModules(),
   pageWatcher: coderScript("watch-page"),
-  kit: kitDigest(),
   browser: true,
   packageInstall: "ask",
 });

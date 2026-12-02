@@ -88,7 +88,6 @@ test("only install_packages waits for the person; the approved plan's install do
       commands: {},
       commandModules: {},
       pageWatcher: "",
-      kit: "",
     },
     packageInstall: "ask",
   }).definitions;

@@ -134,7 +134,6 @@ test("the coder's shell names the commands Builder puts on its PATH and what the
       commands: { "check-stack": "", "check-app": "" },
       commandModules: {},
       pageWatcher: "",
-      kit: "",
     },
     packageInstall: "ask",
   })({

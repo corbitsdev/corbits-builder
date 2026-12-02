@@ -9,7 +9,6 @@
     "@corbits-builder/app-checks": "workspace:*",
     "@corbits-builder/plugin": "workspace:*",
     "@corbits-builder/schemas": "workspace:*",
-    "@corbits/react-ui": "0.5.1",
     "arktype": "catalog:"
   },
   "builder": {
