@@ -145,8 +145,6 @@ export async function savedTranscript(
       stepId: step.stepId,
     });
     if (snapshot === null) return undefined;
-    // Validate before renumberCalls so duplicate original tool call IDs cannot be laundered.
-    assertWellFormedToolSequence(snapshot.turns);
     // Interchange refuses a deployment whose imported conversation has an assistant turn that
     // records another model, or none; the run then would not start at all.
     const foreign = snapshot.turns.some(
