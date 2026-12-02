@@ -174,6 +174,67 @@ test("an install whose flags come before its subcommand is told from a command t
     expect([command, installsPackages(command)]).toEqual([command, false]);
 });
 
+test("an install another shell is given, one run by its path, and the project's install script are each told as an install", () => {
+  for (const command of [
+    'sh -c "bun install"',
+    "sh -c 'bun add left-pad'",
+    'bash -c "cd client && npm install"',
+    "/usr/local/bin/bun add left-pad",
+    "./node_modules/.bin/npm install",
+    "bun run install",
+    "(bun install)",
+    "bun install; ls",
+  ])
+    expect([command, installsPackages(command)]).toEqual([command, true]);
+  for (const command of ["bun run build", "ls /usr/local/bin/bun"])
+    expect([command, installsPackages(command)]).toEqual([command, false]);
+});
+
+test("the shell refuses an install with flags first, in another shell or by its path as it refuses a plain one", async () => {
+  const { shellRefusal } = gate("ask");
+  for (const command of [
+    "bun --cwd client add left-pad",
+    "bun --filter app install",
+    "npm --prefix client install left-pad",
+    "cd client && bun --cwd . add left-pad",
+    'sh -c "bun add left-pad"',
+    'sh -c "npm install"',
+    "/usr/local/bin/bun add left-pad",
+  ])
+    expect([command, await shellRefusal(command)]).toEqual([
+      command,
+      "package_install_refused",
+    ]);
+
+  // A wrapped bare install is checked against package.json like a plain one.
+  const handAdded = { dependencies: { "date-fns": "4.1.0" } };
+  for (const command of ['sh -c "bun install"', "bun run install"]) {
+    expect([command, await shellRefusal(command)]).toEqual([
+      command,
+      undefined,
+    ]);
+    expect([
+      command,
+      await gate("ask", handAdded).shellRefusal(command),
+    ]).toEqual([command, "package_install_refused"]);
+  }
+
+  // Flags first do not make a remote runner an install that a free run may do.
+  const free = gate("allow");
+  expect(await free.shellRefusal("bun --cwd client add left-pad")).toBe(
+    undefined,
+  );
+  for (const command of [
+    "bun --cwd client x cowsay",
+    "npm --prefix client exec cowsay",
+    "bun --cwd client add github:someone/thing",
+  ])
+    expect([command, await free.shellRefusal(command)]).not.toEqual([
+      command,
+      undefined,
+    ]);
+});
+
 test("installsFreely allows unplanned packages via install_planned_packages and safe shell registry adds", async () => {
   const free = gate("allow");
   const planned = await free.install(["left-pad", "xlsx@0.17.0"]);

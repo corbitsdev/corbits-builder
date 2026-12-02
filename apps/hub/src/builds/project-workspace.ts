@@ -9,7 +9,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type } from "arktype";
 import git, { Errors } from "isomorphic-git";
@@ -465,6 +465,27 @@ export async function readingProjectWorkspace<T>(
   }
 }
 
+const reclaimedPrefix = (root: string) => `${basename(root)}.reclaiming-`;
+
+// An archive that was stopped after it moved the folder aside never comes back for it, and the
+// folder is no workspace any more, so the next archive of the project removes it.
+async function removeReclaimed(root: string) {
+  let names: string[];
+  try {
+    names = await readdir(dirname(root));
+  } catch (error) {
+    if (hasCode(error) && error.code === "ENOENT") return;
+    throw error;
+  }
+  await Promise.all(
+    names
+      .filter((name) => name.startsWith(reclaimedPrefix(root)))
+      .map((name) =>
+        rm(join(dirname(root), name), { recursive: true, force: true }),
+      ),
+  );
+}
+
 /**
  * Refuses while a run still writes the workspace or reads a copy of it, so no run loses the folder
  * it works in, and while the workspace holds work the hub's repository lacks, so an archive never
@@ -475,12 +496,16 @@ export async function reclaimProjectWorkspace(
   options: ReclaimOptions,
 ) {
   const { signal } = options;
+  await removeReclaimed(root);
   if (!(await pathExists(root))) return;
   const deadline = Date.now() + options.waitMs;
   const writing = await awaitLock(writerLock(root), deadline, signal);
   if (!writing)
     throw new Error(`project_workspace_busy: a run still writes ${root}`);
-  const reclaiming = `${root}.reclaiming-${crypto.randomUUID()}`;
+  const reclaiming = join(
+    dirname(root),
+    `${reclaimedPrefix(root)}${crypto.randomUUID()}`,
+  );
   try {
     const reading = await awaitLock(readerLock(root), deadline, signal);
     if (!reading)
@@ -500,6 +525,9 @@ export async function reclaimProjectWorkspace(
       signal.throwIfAborted();
       // A group a killed writer left running would go on writing a folder no run holds.
       await stopStrayGroups(root);
+      // Stopping them takes time, and a restore during it must still find its folder.
+      if (!(await options.stillArchived())) return;
+      signal.throwIfAborted();
       // The folder leaves its place in one step, under both locks, so a removal that is cut short
       // never leaves half a workspace where the next run looks for one.
       await rename(root, reclaiming);

@@ -6,6 +6,7 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -459,6 +460,44 @@ test("a project restored while its archive waits for a run keeps its workspace, 
   });
 
   expect(await readFile(join(workspace, "app.ts"), "utf8")).toBe("saved");
+});
+
+test("a project restored while its archive stops what the writer left keeps its workspace", async () => {
+  const { root, workspace, lease } = await project();
+  await writing(lease);
+  const stray = Bun.spawn(["sleep", "60"], { detached: true });
+  try {
+    await recordGroup(workspace, stray.pid, {
+      boot: await hostBoot(),
+      started: processStart(stray.pid),
+    });
+    await releaseProjectWorkspace("run", true);
+
+    await reclaimProjectWorkspace(root, {
+      waitMs: 0,
+      signal: new AbortController().signal,
+      // The stop removes the group's record, and the project is restored by then.
+      stillArchived: async () =>
+        fs.existsSync(join(writerGroups(workspace), String(stray.pid))),
+    });
+
+    expect(await readFile(join(workspace, "app.ts"), "utf8")).toBe("saved");
+  } finally {
+    stopGroup(stray.pid);
+  }
+});
+
+test("an archive removes the folder that one before it moved aside and was stopped before it removed", async () => {
+  const { dataDir, root, reclaim } = await project();
+  await rename(root, `${root}.reclaiming-${crypto.randomUUID()}`);
+
+  await reclaim(0);
+
+  expect(
+    (await readdir(join(dataDir, "project-workspaces"))).filter(
+      (name) => !name.endsWith(".lock"),
+    ),
+  ).toEqual([]);
 });
 
 test("an archive and a run that starts contend for one lock, which the archive leaves in place", async () => {

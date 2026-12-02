@@ -440,7 +440,7 @@ async function readRegularFile(path: string) {
 }
 
 // What an install reads: the lockfile and every package.json, since one edited without the
-// lockfile names packages node_modules does not hold.
+// lockfile names packages node_modules does not hold. And which packages it left a node_modules in.
 async function installDigest(workspace: string, command: string) {
   const lockfile = await readRegularFile(join(workspace, "bun.lock"));
   if (lockfile === undefined) return undefined;
@@ -452,6 +452,10 @@ async function installDigest(workspace: string, command: string) {
     const manifest = await readRegularFile(join(workspace, path));
     if (manifest === undefined) continue;
     hash.update("\0").update(path).update("\0").update(manifest);
+    // Which packages hold a node_modules of their own depends on how Bun links them, so the
+    // install's own outcome is recorded: one that is gone since has setup run again.
+    if (await directoryExists(join(workspace, dirname(path), "node_modules")))
+      hash.update("\0node_modules");
   }
   return hash.digest("hex");
 }

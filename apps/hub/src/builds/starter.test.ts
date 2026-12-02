@@ -230,6 +230,15 @@ test("setup runs again only when the lockfile, a package.json, or node_modules c
     await first.installs?.done();
     expect(await setupCommand()).toBeUndefined();
 
+    // A package's own node_modules, which the install left and something removed since.
+    await mkdir(join(workspace, "client", "node_modules"));
+    await first.installs?.done();
+    expect(await setupCommand()).toBeUndefined();
+    await rm(join(workspace, "client", "node_modules"), { recursive: true });
+    expect(await setupCommand()).toBe(SETUP);
+    await first.installs?.done();
+    expect(await setupCommand()).toBeUndefined();
+
     await rm(join(workspace, "node_modules"), { recursive: true });
     expect(await setupCommand()).toBe(SETUP);
 

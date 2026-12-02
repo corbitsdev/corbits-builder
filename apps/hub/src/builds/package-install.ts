@@ -32,17 +32,28 @@ export const packageInstallDefinitions = [
   },
 ];
 
+// Where a program's name starts and its subcommand ends. A quote counts, so the command line
+// another shell is given is read too, as in `sh -c "bun install"`, and so does the end of a path,
+// as in `/usr/local/bin/bun add`.
+const START = /(^|[\s;&|(`"'/])/.source;
+const END = /([\s;&|)`"']|$)/.source;
+// A flag before the subcommand, with or without a value, as in `bun --cwd client install`.
+const FLAG = /(\s+-[^\s;&|]+(\s+[^\s;&|-][^\s;&|]*)?)/.source;
 // Matches the shell forms that fetch packages outside the gate. Bare
 // `bun install` stays available and is checked against package.json instead.
-const FETCHING_COMMAND =
-  /(^|[\s;&|(`])((bunx|npx|pnpx)(\s|$)|(npm|pnpm|yarn)\s+(install|i|add|ci|exec|x|dlx|create|update|upgrade|link)(\s|$)|bun\s+(add|a|x|update|upgrade|link|create)(\s|$)|bun\s+(install|i)\s+[^\s;&|-])/;
-const BARE_INSTALL = /(^|[\s;&|(`])bun\s+(install|i)(\s|$)/;
-// An install whose flags, each with or without a value, come before its subcommand, as in
-// `bun --cwd client install`.
-const FLAGGED_INSTALL =
-  /(^|[\s;&|(`])(bun|npm|pnpm|yarn)(\s+-[^\s;&|]+(\s+[^\s;&|-][^\s;&|]*)?)+\s+(install|i|add|a|ci|update|upgrade|link)(\s|$)/;
-const NON_ADD_FETCH =
-  /(^|[\s;&|(`])((bunx|npx|pnpx)(\s|$)|bun\s+(x|upgrade|link|create)(\s|$)|(npm|pnpm|yarn)\s+(exec|x|dlx|create|upgrade|link)(\s|$))/;
+const FETCHING_COMMAND = new RegExp(
+  String.raw`${START}((bunx|npx|pnpx)${END}|(npm|pnpm|yarn)\s+(install|i|add|ci|exec|x|dlx|create|update|upgrade|link)${END}|bun\s+(add|a|x|update|upgrade|link|create)${END}|bun\s+(install|i)\s+[^\s;&|-])`,
+);
+// `bun run install` runs the project's own install script, which is checked the same way.
+const BARE_INSTALL = new RegExp(
+  String.raw`${START}bun\s+(install|i|run\s+install)${END}`,
+);
+const FLAGGED_INSTALL = new RegExp(
+  String.raw`${START}(bun|npm|pnpm|yarn)${FLAG}+\s+(install|i|add|a|ci|update|upgrade|link)${END}`,
+);
+const NON_ADD_FETCH = new RegExp(
+  String.raw`${START}((bunx|npx|pnpx)${END}|bun${FLAG}*\s+(x|upgrade|link|create)${END}|(npm|pnpm|yarn)${FLAG}*\s+(exec|x|dlx|create|upgrade|link)${END})`,
+);
 const NON_REGISTRY_SPEC =
   /(^|[\s"'=@])(github:|git\+|https?:\/\/|file:|link:|\.\.?\/)/;
 const SHELL_SUBSTITUTION = /\$\(|`/;
@@ -220,7 +231,8 @@ export function createPackageGate(
             "Install packages with install_packages, not the shell, then run what they install with bun run, or with app_status when it keeps running.",
         });
       }
-      const fetching = FETCHING_COMMAND.test(command);
+      const fetching =
+        FETCHING_COMMAND.test(command) || FLAGGED_INSTALL.test(command);
       const bare = !fetching && BARE_INSTALL.test(command);
       if (!fetching && !bare) return undefined;
       if (fetching && SHELL_SUBSTITUTION.test(command)) {
