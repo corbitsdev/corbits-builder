@@ -285,6 +285,7 @@ async function writeInputs(
   read: ReadFiled,
   serves: boolean,
   kit: string | undefined,
+  inputs: WorkspaceInputs | undefined,
 ) {
   await rm(join(workspace, INPUTS_DIRECTORY), { recursive: true, force: true });
   for (const input of role.buildsFrom.filter(isInputKind)) {
@@ -298,23 +299,18 @@ async function writeInputs(
       });
   }
   await writeBundle(workspace, packFiles(role.name));
-  if (role.designs) return;
-  const design = await read("design");
-  if (kit !== undefined && (design || serves))
-    await writeBundle(workspace, { [KIT_DIGEST]: kit });
-  if (design) await unpackDesign(design.content, workspace);
-}
-
-// The plugin makes its files from the workspace as it stands, so they are written last.
-async function writePluginInputs(
-  workspace: string,
-  inputs: WorkspaceInputs | undefined,
-) {
-  if (inputs === undefined) return;
-  await writeBundle(
-    join(workspace, INPUTS_DIRECTORY),
-    WorkspaceInputFiles.assert(await inputs(workspace)),
-  );
+  if (!role.designs) {
+    const design = await read("design");
+    if (kit !== undefined && (design || serves))
+      await writeBundle(workspace, { [KIT_DIGEST]: kit });
+    if (design) await unpackDesign(design.content, workspace);
+  }
+  // The plugin makes its files from the workspace as it stands, so they are written last.
+  if (inputs !== undefined)
+    await writeBundle(
+      join(workspace, INPUTS_DIRECTORY),
+      WorkspaceInputFiles.assert(await inputs(workspace)),
+    );
 }
 
 const THEME_STYLES = join("designs", "styles.css");
@@ -379,8 +375,7 @@ export async function prepareWorkspace(
   if (role.designs) {
     if (!(await exists(join(workspace, ".builder", "DESIGN.md"))))
       await writeBundle(workspace, await designSeed(readTheme, readPrevious));
-    await writeInputs(role, workspace, read, false, undefined);
-    await writePluginInputs(workspace, inputs);
+    await writeInputs(role, workspace, read, false, undefined, inputs);
     return { setup: undefined };
   }
   if (!app) throw new Error("app_workspace_needs_its_repository");
@@ -393,8 +388,7 @@ export async function prepareWorkspace(
         bundleFiles(AppBundle.assert(JSON.parse(filedApp.content))),
       );
   }
-  await writeInputs(role, workspace, read, app.serves, app.kit);
-  await writePluginInputs(workspace, inputs);
+  await writeInputs(role, workspace, read, app.serves, app.kit, inputs);
   const marker = join(dirname(workspace), ".workspace-ready");
   const setup =
     !app.stack || (await exists(marker))
