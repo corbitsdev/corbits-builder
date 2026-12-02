@@ -52,9 +52,6 @@ const AskFirst = type({ "+": "reject", askFirst: "boolean" });
 const ActionRun = type({ "+": "reject", "input?": "Record<string, unknown>" });
 
 const IncludeValuesQuery = type("'true' | 'false' | undefined");
-const HAS_PRIVATE_VALUES = [...CATALOG.values.values()].some(
-  (value) => value.private,
-);
 
 export function mountPlanRoutes(
   app: Hono<TenantEnv>,
@@ -186,24 +183,18 @@ export function mountPlanRoutes(
     }),
     async (c) => {
       if (!checks) throw new ProjectError(503, "discover_context_unavailable");
-      const rawIncludeValues = IncludeValuesQuery(c.req.query("includeValues"));
-      if (rawIncludeValues instanceof type.errors) {
+      const includeValues = IncludeValuesQuery(c.req.query("includeValues"));
+      if (includeValues instanceof type.errors)
         throw new ProjectError(400, "invalid_include_values");
-      }
-      const includeValues = rawIncludeValues !== "false";
       const current = actorOf(c);
       const projectId = c.req.param("projectId");
-      let managesPromise = Promise.resolve(true);
-      if (includeValues && HAS_PRIVATE_VALUES) {
-        managesPromise = artifacts.managesProject(current, projectId);
-      }
-      const [latestChecks, rawFollowing, plan, manages] = await Promise.all([
+      const [latest, handles, plan, manages] = await Promise.all([
         checks.latest(current, projectId),
         artifacts.projectFollowing(current, projectId),
         service.projectPlan(current, projectId),
-        managesPromise,
+        artifacts.managesProject(current, projectId),
       ]);
-      const { records, appVersion, listed, state } = latestChecks;
+      const { records, appVersion, listed, state } = latest;
       const catalog = await projectCatalog(async (names) =>
         readProjectValues(names, state, CATALOG.values),
       );
@@ -215,12 +206,12 @@ export function mountPlanRoutes(
         { listed, records, appVersion },
         [],
       );
-      let valueNames = SELECTIONS;
-      if (includeValues) valueNames = [...catalog.values.keys()];
+      let valueNames = [...catalog.values.keys()];
+      if (includeValues === "false") valueNames = SELECTIONS;
       return c.json({
         artifacts: listed,
         checks: records,
-        following: activeFollowing(rawFollowing, read.facts),
+        following: activeFollowing(handles, read.facts),
         plan: {
           steps: read.steps,
           updatedAt: plan.updatedAt,
