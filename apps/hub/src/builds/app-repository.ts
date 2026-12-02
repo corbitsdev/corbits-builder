@@ -43,6 +43,44 @@ const AppPushAccess = type({
 });
 export type AppPushAccess = typeof AppPushAccess.infer & { url: string };
 
+type Blob = { mode: string; oid: string };
+type Tree = Map<string, Blob | Tree>;
+type FileMeta = {
+  ino: number;
+  size: number;
+  mode: number;
+  mtimeMs: number;
+  ctimeMs: number;
+};
+type WorkspaceFile = FileMeta & { bytes: Buffer; executable: boolean };
+type CachedBlob = FileMeta & {
+  executable: boolean;
+  oid: string;
+  cachedAtMs: number;
+};
+
+// Re-hash files whose mtime/ctime sit within Git's 1s racy-clean window of when they were
+// cached, so same-tick same-size rewrites (even on coarse-tick FS) never commit stale bytes.
+const RACY_METADATA_WINDOW_MS = 1_000;
+
+const sameStatFields = (cached: CachedBlob, stats: fs.Stats) =>
+  cached.mtimeMs === stats.mtimeMs &&
+  cached.size === stats.size &&
+  cached.ino === stats.ino &&
+  cached.mode === stats.mode &&
+  cached.ctimeMs === stats.ctimeMs;
+
+const sameMetadata = (cached: CachedBlob, stats: fs.Stats) =>
+  sameStatFields(cached, stats) &&
+  Math.max(stats.mtimeMs, stats.ctimeMs) <
+    cached.cachedAtMs - RACY_METADATA_WINDOW_MS;
+
+const fingerprintLine = (filepath: string, meta: FileMeta) =>
+  `${filepath}\0${meta.ino}\0${meta.size}\0${meta.mode}\0${meta.mtimeMs}\0${meta.ctimeMs}\n`;
+
+const contentLine = (filepath: string, entry: CachedBlob) =>
+  `${filepath}\0${entry.executable ? "1" : "0"}\0${entry.oid}\n`;
+
 const MAIN = "refs/heads/main";
 // The hub's main as of the last push from this git directory.
 const PUSHED = "refs/remotes/origin/main";
@@ -264,44 +302,6 @@ export async function signWithSidecarKey(payload: string) {
     hexDecode(publicKey),
   );
 }
-
-type Blob = { mode: string; oid: string };
-type Tree = Map<string, Blob | Tree>;
-type FileMeta = {
-  ino: number;
-  size: number;
-  mode: number;
-  mtimeMs: number;
-  ctimeMs: number;
-};
-type WorkspaceFile = FileMeta & { bytes: Buffer; executable: boolean };
-type CachedBlob = FileMeta & {
-  executable: boolean;
-  oid: string;
-  cachedAtMs: number;
-};
-
-// Re-hash files whose mtime/ctime sit within Git's 1s racy-clean window of when they were
-// cached, so same-tick same-size rewrites (even on coarse-tick FS) never commit stale bytes.
-const RACY_METADATA_WINDOW_MS = 1_000;
-
-const sameStatFields = (cached: CachedBlob, stats: fs.Stats) =>
-  cached.mtimeMs === stats.mtimeMs &&
-  cached.size === stats.size &&
-  cached.ino === stats.ino &&
-  cached.mode === stats.mode &&
-  cached.ctimeMs === stats.ctimeMs;
-
-const sameMetadata = (cached: CachedBlob, stats: fs.Stats) =>
-  sameStatFields(cached, stats) &&
-  Math.max(stats.mtimeMs, stats.ctimeMs) <
-    cached.cachedAtMs - RACY_METADATA_WINDOW_MS;
-
-const fingerprintLine = (filepath: string, meta: FileMeta) =>
-  `${filepath}\0${meta.ino}\0${meta.size}\0${meta.mode}\0${meta.mtimeMs}\0${meta.ctimeMs}\n`;
-
-const contentLine = (filepath: string, entry: CachedBlob) =>
-  `${filepath}\0${entry.executable ? "1" : "0"}\0${entry.oid}\n`;
 
 export type AppRepository = ReturnType<typeof createAppRepository>;
 
@@ -706,17 +706,25 @@ export function createAppRepository(options: {
     await checkOutMain(head.tree);
   }
 
-  // Whether a folder holds installed packages or a file no version keeps, by the rule that tells
-  // whether a workspace has unsaved work.
-  async function holdsProtected(directory: string): Promise<boolean> {
+  // Whether a folder holds files no version keeps: excluded files (such as environment files or
+  // databases), files .gitignore leaves out, and optionally installed packages when replacing a
+  // folder during checkout. Rebuilt tool folders are skipped.
+  async function holdsKeptFiles(
+    directory: string,
+    keepPackages: boolean,
+  ): Promise<boolean> {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
-      if (protectedEntry(entry.name)) return true;
+      if (keepPackages && protectedEntry(entry.name)) return true;
       const path = join(directory, entry.name);
       if (entry.isDirectory()) {
-        if (!rebuiltDirectory(entry.name) && (await holdsProtected(path)))
+        if (
+          !rebuiltDirectory(entry.name) &&
+          (await holdsKeptFiles(path, keepPackages))
+        )
           return true;
         continue;
       }
+      if (excludedFile(entry.name)) return true;
       const filepath = relative(workspace, path);
       if (await git.isIgnored({ fs, dir: workspace, gitdir, filepath }))
         return true;
@@ -728,7 +736,7 @@ export function createAppRepository(options: {
   // folder that holds files a version leaves out or installed packages stays, and the return to main
   // fails: they are in no version, so removing them could not be undone.
   async function removeFolder(path: string, filepath: string) {
-    if (await holdsProtected(path))
+    if (await holdsKeptFiles(path, true))
       throw new Error(
         `app_workspace_protected: ${filepath} is a folder that holds files no version keeps or installed packages where main has a file, so it is not removed`,
       );
@@ -850,25 +858,6 @@ export function createAppRepository(options: {
     return true;
   }
 
-  // Whether a folder holds a file no version keeps: one every version leaves out, such as an
-  // environment file or a database, or one .gitignore leaves out, such as the app's own data. What
-  // setup and the checks rebuild, and what filed documents hold, is not looked in.
-  async function holdsUnversioned(directory: string): Promise<boolean> {
-    for (const entry of await readdir(directory, { withFileTypes: true })) {
-      const path = join(directory, entry.name);
-      if (entry.isDirectory()) {
-        if (!rebuiltDirectory(entry.name) && (await holdsUnversioned(path)))
-          return true;
-        continue;
-      }
-      if (excludedFile(entry.name)) return true;
-      const filepath = relative(workspace, path);
-      if (await git.isIgnored({ fs, dir: workspace, gitdir, filepath }))
-        return true;
-    }
-    return false;
-  }
-
   async function unsaved(signal: AbortSignal) {
     if (!(await pathExists(gitdir))) return workspaceHoldsApp(workspace);
     const head = await headCommit();
@@ -877,7 +866,7 @@ export function createAppRepository(options: {
     const snap = await snapshot(signal);
     if ((await snap.writeTree()) !== head.tree) return true;
     // A file no version keeps has no copy on the hub either.
-    return holdsUnversioned(workspace);
+    return holdsKeptFiles(workspace, false);
   }
 
   // The mark goes only once the files a version would hold are main's: a checkout that left a
@@ -1280,6 +1269,8 @@ export function createAppRepository(options: {
         // What was stopped still writes the git directory until it settles, and the workspace is
         // released to the next run as soon as this returns.
         await settled();
+      } finally {
+        signal.removeEventListener("abort", stop);
       }
       closed = true;
       if (!minting) return;
