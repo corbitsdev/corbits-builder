@@ -1,0 +1,291 @@
+import { constants } from "node:fs";
+import { lstat, open, opendir, realpath } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { defineWorkspaceInputs } from "@corbits-builder/plugin";
+import {
+  EXCLUDED_DIRECTORIES,
+  excludedFile,
+} from "@corbits-builder/schemas/app-files";
+import {
+  customProperties,
+  onOneLine,
+} from "@corbits-builder/schemas/stylesheet";
+import { type } from "arktype";
+
+export const MAX_DIRS = 500;
+export const MAX_FILE_BYTES = 256 * 1024;
+
+const MAX_FILES = 200;
+const MAX_ENTRIES = 2000;
+const MAP = "workspace-map.md";
+const SCHEMES = [":root", ".dark"];
+const PACKAGE_PATHS = [
+  "package.json",
+  "client/package.json",
+  "server/package.json",
+];
+const TOKEN_CSS_PATHS = [
+  ".builder/designs/styles.css",
+  "client/src/theme.css",
+  "client/src/index.css",
+  "client/src/styles.css",
+  "src/theme.css",
+  "src/index.css",
+];
+const SKIP_CODES = new Set([
+  "ENOENT",
+  "ELOOP",
+  "ENOTDIR",
+  "ENAMETOOLONG",
+  "EACCES",
+  "EPERM",
+  "EISDIR",
+  "ENXIO",
+]);
+
+const StringRecord = type({ "[string]": "string" });
+const PackageManifest = type({
+  "scripts?": StringRecord,
+  "dependencies?": StringRecord,
+  "devDependencies?": StringRecord,
+});
+
+type FileList = { files: string[]; truncated: boolean };
+type PackageInfo = {
+  path: string;
+  scripts: [string, string][];
+  dependencies: string[];
+  devDependencies: string[];
+};
+type TokenSource = {
+  path: string;
+  schemes: ReadonlyMap<string, ReadonlyMap<string, string>>;
+};
+
+function isSkippableFsError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    "code" in error &&
+    typeof error.code === "string" &&
+    SKIP_CODES.has(error.code)
+  );
+}
+
+// Keeps untrusted names and commands on one line without altering single-line whitespace.
+function singleLine(text: string): string {
+  if (/[\r\n]/.test(text)) return JSON.stringify(text);
+  return text;
+}
+
+function designTokens(css: string) {
+  const tokens = new Map<string, ReadonlyMap<string, string>>();
+  for (const scheme of SCHEMES) {
+    const properties = customProperties(css, scheme);
+    if (properties !== undefined && properties.size > 0)
+      tokens.set(scheme, properties);
+  }
+  return tokens;
+}
+
+function parsePackageInfo(path: string, raw: string): PackageInfo | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  const manifest = PackageManifest(parsed);
+  if (manifest instanceof type.errors) return undefined;
+  const scripts: [string, string][] = Object.entries(
+    manifest.scripts ?? {},
+  ).map(([name, cmd]) => [singleLine(name), singleLine(cmd)]);
+  const dependencies = Object.keys(manifest.dependencies ?? {})
+    .sort()
+    .map(singleLine);
+  const devDependencies = Object.keys(manifest.devDependencies ?? {})
+    .sort()
+    .map(singleLine);
+  if (scripts.length + dependencies.length + devDependencies.length === 0)
+    return undefined;
+  return { path, scripts, dependencies, devDependencies };
+}
+
+// Opens a regular file inside the workspace without following symlinks or blocking on pipes,
+// while enforcing a byte cap on the open descriptor.
+async function readInside(
+  workspace: string,
+  workspaceReal: string,
+  relPath: string,
+): Promise<string | undefined> {
+  const target = join(workspace, relPath);
+  const expectedDir = dirname(join(workspaceReal, relPath));
+  let file;
+  try {
+    file = await open(
+      target,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    const opened = await file.stat();
+    if (!opened.isFile() || opened.size > MAX_FILE_BYTES) return undefined;
+    if ((await realpath(dirname(target))) !== expectedDir) return undefined;
+    const named = await lstat(target);
+    if (named.dev !== opened.dev || named.ino !== opened.ino) return undefined;
+    const buf = Buffer.alloc(MAX_FILE_BYTES + 1);
+    let total = 0;
+    for (;;) {
+      const { bytesRead } = await file.read(
+        buf,
+        total,
+        buf.length - total,
+        total,
+      );
+      if (bytesRead === 0) break;
+      total += bytesRead;
+      if (total > MAX_FILE_BYTES) return undefined;
+    }
+    return buf.subarray(0, total).toString("utf8");
+  } catch (error) {
+    if (isSkippableFsError(error)) return undefined;
+    throw error;
+  } finally {
+    await file?.close();
+  }
+}
+
+// Breadth-first bounded walk so sibling top-level folders stay visible when truncated.
+async function listWorkspaceFiles(workspaceReal: string): Promise<FileList> {
+  const files: string[] = [];
+  let truncated = false;
+  let visitedDirs = 0;
+  let visitedEntries = 0;
+  const queue = [""];
+  let head = 0;
+  while (head < queue.length && !truncated) {
+    if (visitedDirs >= MAX_DIRS) {
+      truncated = true;
+      break;
+    }
+    const relDir = queue[head];
+    head += 1;
+    if (relDir === undefined) continue;
+    visitedDirs += 1;
+    let dir = workspaceReal;
+    if (relDir !== "") dir = join(workspaceReal, relDir);
+    const dirs: string[] = [];
+    const found: string[] = [];
+    try {
+      if (relDir !== "") {
+        const info = await lstat(dir);
+        if (info.isSymbolicLink() || !info.isDirectory()) continue;
+        if ((await realpath(dir)) !== dir) continue;
+      }
+      const handle = await opendir(dir);
+      for await (const entry of handle) {
+        visitedEntries += 1;
+        if (visitedEntries > MAX_ENTRIES) {
+          truncated = true;
+          break;
+        }
+        if (entry.isSymbolicLink()) continue;
+        let relPath = entry.name;
+        if (relDir !== "") relPath = `${relDir}/${entry.name}`;
+        if (entry.isDirectory() && !EXCLUDED_DIRECTORIES.has(entry.name))
+          dirs.push(relPath);
+        else if (entry.isFile() && !excludedFile(entry.name))
+          found.push(relPath);
+      }
+    } catch (error) {
+      if (isSkippableFsError(error)) continue;
+      throw error;
+    }
+    for (const relPath of found.sort()) {
+      if (files.length >= MAX_FILES) {
+        truncated = true;
+        break;
+      }
+      files.push(singleLine(relPath));
+    }
+    queue.push(...dirs.sort());
+  }
+  return { files: files.sort(), truncated };
+}
+
+function formatWorkspaceMap(
+  list: FileList,
+  packages: readonly PackageInfo[],
+  tokenSources: readonly TokenSource[],
+): string {
+  const lines = [
+    "# Workspace map when this task opened",
+    "",
+    "Paths are relative to the workspace root.",
+  ];
+  if (list.files.length > 0 || list.truncated) {
+    lines.push("", "## Files", ...list.files);
+    if (list.truncated) lines.push("... (truncated)");
+  }
+  if (packages.length > 0) {
+    lines.push("", "## Packages");
+    for (const pkg of packages) {
+      lines.push("", `### ${pkg.path}`);
+      if (pkg.scripts.length > 0)
+        lines.push("Scripts:", ...pkg.scripts.map(([k, v]) => `- ${k}: ${v}`));
+      if (pkg.dependencies.length > 0)
+        lines.push(`Dependencies: ${pkg.dependencies.join(", ")}`);
+      if (pkg.devDependencies.length > 0)
+        lines.push(`Dev dependencies: ${pkg.devDependencies.join(", ")}`);
+    }
+  }
+  for (const { path, schemes } of tokenSources) {
+    for (const [scheme, props] of schemes) {
+      lines.push(
+        "",
+        `## Tokens in ${scheme} (${path})`,
+        "```css",
+        ...[...props].map(([name, val]) => `--${name}: ${onOneLine(val)};`),
+        "```",
+      );
+    }
+  }
+  lines.push("");
+  return lines.join("\n");
+}
+
+export default defineWorkspaceInputs(async (workspace) => {
+  let workspaceReal: string;
+  try {
+    workspaceReal = await realpath(workspace);
+  } catch (error) {
+    if (isSkippableFsError(error)) return {};
+    throw error;
+  }
+  const [list, pkgTexts, cssTexts] = await Promise.all([
+    listWorkspaceFiles(workspaceReal),
+    Promise.all(
+      PACKAGE_PATHS.map((path) => readInside(workspace, workspaceReal, path)),
+    ),
+    Promise.all(
+      TOKEN_CSS_PATHS.map((path) => readInside(workspace, workspaceReal, path)),
+    ),
+  ]);
+  const packages: PackageInfo[] = [];
+  for (const [index, text] of pkgTexts.entries()) {
+    const path = PACKAGE_PATHS[index];
+    if (path === undefined || text === undefined) continue;
+    const info = parsePackageInfo(path, text);
+    if (info !== undefined) packages.push(info);
+  }
+  const tokenSources: TokenSource[] = [];
+  for (const [index, css] of cssTexts.entries()) {
+    const path = TOKEN_CSS_PATHS[index];
+    if (path === undefined || css === undefined) continue;
+    const schemes = designTokens(css);
+    if (schemes.size > 0) tokenSources.push({ path, schemes });
+  }
+  if (
+    !list.truncated &&
+    list.files.length + packages.length + tokenSources.length === 0
+  )
+    return {};
+  return { [MAP]: formatWorkspaceMap(list, packages, tokenSources) };
+});
