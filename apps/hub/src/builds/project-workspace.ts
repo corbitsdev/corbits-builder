@@ -517,14 +517,13 @@ export async function reclaimProjectWorkspace(
         revoke: neverPushes,
         sign: neverPushes,
       });
+      // A group a killed writer left running would go on writing a folder no run holds. It is
+      // stopped before the look for unsaved work, so nothing writes after that look.
+      await stopStrayGroups(root);
       if (await repository.unsaved())
         throw new Error(
           `project_workspace_unsaved: ${root} holds work the hub's repository lacks`,
         );
-      if (!(await options.stillArchived())) return;
-      signal.throwIfAborted();
-      // A group a killed writer left running would go on writing a folder no run holds.
-      await stopStrayGroups(root);
       // Stopping them takes time, and a restore during it must still find its folder.
       if (!(await options.stillArchived())) return;
       signal.throwIfAborted();

@@ -407,7 +407,7 @@ export function createSidecarCodingTools(policy: {
 
           const ran = await (await ready).run(call, signal);
           let result = ran;
-          if (!design && passedCheck(call, ran)) {
+          if (!design && !session.interrupted() && passedCheck(call, ran)) {
             const filed = await fileCheckedApp(
               session.repository(),
               () => session.fileWorkspace(workspace, signal),
