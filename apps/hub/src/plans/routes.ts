@@ -71,12 +71,12 @@ export function mountPlanRoutes(
         ? [question.asked]
         : [],
     );
-    const { plan, read } = await service.readPlan(
-      actorOf(c),
+    const { plan, read } = await service.readPlan({
+      actor: actorOf(c),
       projectId,
       catalog,
       asking,
-    );
+    });
     return { plan, asked, read };
   };
   // What a screen's state or a task reads of the project, as of now.
