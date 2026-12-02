@@ -1,20 +1,28 @@
 /**
  * What Settings does: keeps the open tab in `?tab=` beside `?view=settings`, so each one can be
- * linked, reads and writes the look this browser keeps, and signs the person out.
+ * linked, reads and writes the look this browser keeps, opens the dialog that exports the data of
+ * the projects the person chooses, and signs the person out.
  */
 import { wording, type SettingsTab } from "../../config.ts";
 import { useTheme } from "@corbits/react-ui";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { toast } from "sonner";
 import { exportDiagnostics } from "../../api/projects.ts";
 import { preferencesQuery } from "../../queries/preferences.ts";
 import { saveFile } from "../../save-file.ts";
 import type { HubUser } from "../../api/auth.ts";
-import type { SettingsSlots, SettingsViewProps } from "./settings.view.tsx";
+import type { ProjectSummary } from "../../api/types.ts";
+import type {
+  ExportDataDialogViewProps,
+  ExportDataState,
+  SettingsSlots,
+  SettingsViewProps,
+} from "./settings.view.tsx";
 
 export type SettingsProps = {
   onChanged: () => void;
+  /** The workspace's projects, for choosing which an export holds. */
+  projects: readonly ProjectSummary[];
   /** Who is signed in; the Account section names them. */
   user?: HubUser | null;
   onUserChanged?: (user: HubUser) => void;
@@ -24,6 +32,11 @@ export type SettingsProps = {
   focusSeq?: number;
   /** Where Settings was opened, to return to. */
   back?: { to: string; onBack: () => void };
+};
+
+export type ExportDataDialogProps = {
+  projects: readonly ProjectSummary[];
+  onClose: () => void;
 };
 
 function isSettingsTab(value: string | null): value is SettingsTab {
@@ -40,6 +53,12 @@ function focusInUrl(): string | undefined {
   if (typeof window === "undefined") return undefined;
   const requested = new URLSearchParams(window.location.search).get("focus");
   return requested !== null && requested.length > 0 ? requested : undefined;
+}
+
+/** The tab a preference sits on: the trace export is on Account, beside the data export. */
+function focusTab(focusPreference: string): SettingsTab {
+  if (focusPreference === "export_trace") return "account";
+  return "preferences";
 }
 
 /** Replaces rather than pushes, so switching tabs never adds a Back step. */
@@ -59,17 +78,17 @@ function useTabInUrl(
 ): [SettingsTab, (tab: SettingsTab) => void] {
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
     if (requestedTab !== undefined) return requestedTab;
-    if (focusPreference !== undefined || focusInUrl() !== undefined) {
-      return "preferences";
-    }
+    const focus = focusPreference ?? focusInUrl();
+    if (focus !== undefined) return focusTab(focus);
     return tabInUrl();
   });
   useEffect(() => {
     if (requestedTab !== undefined) {
       setActiveTab(requestedTab);
-    } else if (focusPreference !== undefined || focusInUrl() !== undefined) {
-      setActiveTab("preferences");
+      return;
     }
+    const focus = focusPreference ?? focusInUrl();
+    if (focus !== undefined) setActiveTab(focusTab(focus));
   }, [requestedTab, focusPreference, focusSeq]);
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
@@ -93,7 +112,10 @@ function useTabInUrl(
     writeSearch((search) => {
       search.set("view", "settings");
       search.set("tab", activeTab);
-      if (activeTab === "preferences" && focusPreference !== undefined) {
+      if (
+        focusPreference !== undefined &&
+        activeTab === focusTab(focusPreference)
+      ) {
         search.set("focus", focusPreference);
       }
     });
@@ -102,6 +124,7 @@ function useTabInUrl(
 }
 
 export function useSettings({
+  projects,
   user = null,
   onSignOut,
   requestedTab,
@@ -112,6 +135,8 @@ export function useSettings({
   view: Omit<SettingsViewProps, keyof SettingsSlots>;
   /** The preference the person was sent to, for the working preferences section to jump to. */
   workingPreferences: { focusPreference?: string; focusSeq: number };
+  /** What the data export's dialog needs while it is open. */
+  exportDialog: ExportDataDialogProps | null;
 } {
   const effectiveFocus = focusPreference ?? focusInUrl();
   const [activeTab, setActiveTab] = useTabInUrl(
@@ -145,20 +170,10 @@ export function useSettings({
       setSigningOut(false);
     }
   };
-  const [exporting, setExporting] = useState(false);
-  const exportData = async () => {
-    setExporting(true);
-    try {
-      const { filename, archive } = await exportDiagnostics();
-      saveFile(filename, archive);
-    } catch (cause) {
-      let reason = String(cause);
-      if (cause instanceof Error) reason = cause.message;
-      toast.error(reason);
-    } finally {
-      setExporting(false);
-    }
-  };
+  const [choosingExport, setChoosingExport] = useState(false);
+  let exportDialog: ExportDataDialogProps | null = null;
+  if (choosingExport)
+    exportDialog = { projects, onClose: () => setChoosingExport(false) };
   return {
     view: {
       tab: activeTab,
@@ -168,7 +183,7 @@ export function useSettings({
         theme: mode,
         onThemeChange: setMode,
       },
-      diagnostics: { exporting, onExport: () => void exportData() },
+      diagnostics: { onExport: () => setChoosingExport(true) },
       ...(back !== undefined ? { back } : {}),
       account: user && {
         name: user.name,
@@ -182,6 +197,85 @@ export function useSettings({
         ? { focusPreference: effectiveFocus }
         : {}),
       focusSeq,
+    },
+    exportDialog,
+  };
+}
+
+/**
+ * Chooses the projects of one export and saves it. Every project is chosen each time the dialog
+ * opens; a failed export keeps the dialog and its choices, so the person can try again.
+ */
+export function useExportDataDialog({
+  projects,
+  onClose,
+}: ExportDataDialogProps): ExportDataDialogViewProps {
+  const [exportState, setExportState] = useState<ExportDataState>({
+    state: "idle",
+  });
+  const activeExport = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      activeExport.current?.abort();
+      activeExport.current = null;
+    },
+    [],
+  );
+  // What the person left out is kept, so a project is chosen until they say otherwise.
+  const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set());
+  const chosenIds = projects
+    .filter((project) => !leftOut.has(project.id))
+    .map((project) => project.id);
+  const choose = (projectId: string, chosen: boolean) => {
+    const next = new Set(leftOut);
+    if (chosen) next.delete(projectId);
+    else next.add(projectId);
+    setLeftOut(next);
+  };
+  const chooseAll = (chosen: boolean) => {
+    const next = new Set<string>();
+    if (!chosen) for (const project of projects) next.add(project.id);
+    setLeftOut(next);
+  };
+  const exportData = async () => {
+    if (activeExport.current !== null) return;
+    const controller = new AbortController();
+    activeExport.current = controller;
+    setExportState({ state: "exporting" });
+    try {
+      // With every project chosen the hub is asked for all of them, which keeps the address short.
+      let projectIds: string[] | undefined;
+      if (chosenIds.length < projects.length) projectIds = chosenIds;
+      const { filename, archive } = await exportDiagnostics(
+        projectIds,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      saveFile(filename, archive);
+      setExportState({ state: "idle" });
+      onClose();
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      let message = String(cause);
+      if (cause instanceof Error) message = cause.message;
+      setExportState({ state: "failed", message });
+    } finally {
+      if (activeExport.current === controller) activeExport.current = null;
+    }
+  };
+  return {
+    projects: projects.map((project) => ({
+      id: project.id,
+      title: project.title,
+      chosen: !leftOut.has(project.id),
+    })),
+    onChoose: choose,
+    onChooseAll: chooseAll,
+    exportState,
+    onExport: () => void exportData(),
+    onClose: () => {
+      if (activeExport.current === null && exportState.state !== "exporting")
+        onClose();
     },
   };
 }

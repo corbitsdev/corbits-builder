@@ -512,6 +512,7 @@ export function useApp(): AppScreen {
         name: "settings",
         props: {
           onChanged: refresh,
+          projects,
           user,
           onUserChanged: setUser,
           onSignOut: signOut,

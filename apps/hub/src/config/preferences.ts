@@ -137,7 +137,7 @@ export const PREFERENCES: readonly PreferenceEntry[] = [
     id: "export_trace",
     label: "Export trace",
     hint: "A project menu option that saves what its agents did, with secrets removed.",
-    group: "conversation",
+    group: "diagnostics",
     topic: "Export trace",
     options: [
       { id: "no", label: "Hidden", guidance: "" },

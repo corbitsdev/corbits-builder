@@ -19,6 +19,7 @@ import { startInProcessHub } from "./support/in-process-hub.ts";
 let hub: Awaited<ReturnType<typeof startInProcessHub>>;
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
+let workspaceId: string;
 let path: string;
 let registry: PreferenceRegistry;
 let dist: string;
@@ -46,7 +47,8 @@ beforeAll(async () => {
       await hub.call("POST", "/api/workspaces", { name: "Settings test" })
     ).json(),
   );
-  path = `/api/tenants/${workspace.id}/settings`;
+  workspaceId = workspace.id;
+  path = `/api/tenants/${workspaceId}/settings`;
   registry = PreferenceRegistry.assert(
     await (await hub.call("GET", `${path}/preferences`)).json(),
   );
@@ -122,8 +124,17 @@ async function readPreferences() {
   ).fields.preferences!;
 }
 
+// The diagnostics group is on the Account tab; every other group is on Preferences.
+async function openTabOf(page: Page, id: string) {
+  const preference = registry.preferences.find((entry) => entry.id === id)!;
+  let name = "Preferences";
+  if (preference.group === "diagnostics") name = "Account";
+  await page.getByRole("tab", { name, exact: true }).click();
+}
+
 async function choose(page: Page, id: string, choice: string) {
   const preference = registry.preferences.find((entry) => entry.id === id)!;
+  await openTabOf(page, id);
   const row = page.locator(`#preference-row-${id}`);
   if (preference.ends) {
     const index = preference.options.findIndex(
@@ -353,6 +364,7 @@ test("a failed save restores each preference and a later retry can save", async 
   try {
     await openSettings(page);
     for (const preference of registry.preferences) {
+      await openTabOf(page, preference.id);
       const before = await readPreferences();
       const oldChoice = before.value?.[preference.id] ?? preference.default;
       const option = preference.options.find(
@@ -548,9 +560,6 @@ test.each(["preferences", "me"])(
         page.getByRole("radiogroup", { name: "Theme", exact: true }),
       ).toHaveCount(0);
       await browserExpect(
-        page.getByRole("button", { name: "Sign out", exact: true }),
-      ).toHaveCount(0);
-      await browserExpect(
         page.locator("#preference-row-experimental_approvals"),
       ).toHaveCount(0);
       release.resolve();
@@ -624,6 +633,80 @@ test("keyboard choices keep focus and save the selected option", async () => {
   }
 }, 30_000);
 
+test("Export data asks which projects in a dialog, then saves a zip of the ones chosen", async () => {
+  const bakery = await hub.seedProject("Bakery orders", workspaceId);
+  await hub.seedProject("Florist site", workspaceId);
+  const page = await browser.newPage();
+  const archiveRequest = () =>
+    page.waitForRequest((request) =>
+      new URL(request.url()).pathname.endsWith("/diagnostics/archive"),
+    );
+  try {
+    await openSettings(page);
+    await page.getByRole("tab", { name: "Account", exact: true }).click();
+    const open = page.getByRole("button", { name: "Export data", exact: true });
+    await browserExpect(open).toBeVisible();
+    await browserExpect(page.getByRole("checkbox")).toHaveCount(0);
+
+    await open.click();
+    const dialog = page.getByRole("dialog");
+    const save = dialog.getByRole("button", { name: "Export", exact: true });
+    await browserExpect(
+      dialog.getByRole("checkbox", { checked: true }),
+    ).toHaveCount(2);
+
+    await page.route("**/diagnostics/archive*", (route) =>
+      route.fulfill({ status: 503, json: { message: "Try again" } }),
+    );
+    await save.click();
+    await browserExpect(
+      dialog.locator('[data-slot="banner"][data-tone="error"]'),
+    ).toBeVisible();
+    await page.unroute("**/diagnostics/archive*");
+
+    const [everyProject, everyDownload] = await Promise.all([
+      archiveRequest(),
+      page.waitForEvent("download"),
+      save.click(),
+    ]);
+    expect(new URL(everyProject.url()).searchParams.has("projectId")).toBe(
+      false,
+    );
+    expect(everyDownload.suggestedFilename()).toMatch(/\.zip$/);
+    await browserExpect(dialog).toHaveCount(0);
+    await browserExpect(open).toBeFocused();
+
+    await open.focus();
+    await page.keyboard.press("Enter");
+    await browserExpect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await browserExpect(dialog).toHaveCount(0);
+    await browserExpect(open).toBeFocused();
+
+    await open.click();
+    await browserExpect(
+      dialog.getByRole("checkbox", { checked: true }),
+    ).toHaveCount(2);
+    await dialog.getByRole("button", { name: "Clear", exact: true }).click();
+    await browserExpect(save).toBeDisabled();
+    await dialog
+      .getByRole("checkbox", { name: "Bakery orders", exact: true })
+      .click();
+    const [oneProject] = await Promise.all([
+      archiveRequest(),
+      page.waitForEvent("download"),
+      save.click(),
+    ]);
+    expect(new URL(oneProject.url()).searchParams.getAll("projectId")).toEqual([
+      bakery.projectId,
+    ]);
+    await browserExpect(dialog).toHaveCount(0);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+// Last: it ends the session every other test here calls the hub with.
 test("settings tabs open, and sign-out returns to the sign-in screen even when the hub fails", async () => {
   const page = await browser.newPage();
   try {
@@ -634,6 +717,7 @@ test("settings tabs open, and sign-out returns to the sign-in screen even when t
       "Collaborators",
       "About",
       "Preferences",
+      "Account",
     ]) {
       await page.getByRole("tab", { name, exact: true }).click();
       await browserExpect(
@@ -649,6 +733,7 @@ test("settings tabs open, and sign-out returns to the sign-in screen even when t
     ).toBeVisible();
     await page.unroute("**/api/auth/sign-out");
     await openSettings(page);
+    await page.getByRole("tab", { name: "Account", exact: true }).click();
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await browserExpect(
       page.getByRole("heading", { name: "Welcome back", exact: true }),

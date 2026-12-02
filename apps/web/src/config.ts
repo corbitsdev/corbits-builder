@@ -1443,6 +1443,7 @@ export const wording = {
       preferences: "Preferences",
       collaborators: "Collaborators",
       secrets: "Secrets",
+      account: "Account",
       about: "About",
     },
     about: {
@@ -1482,6 +1483,10 @@ export const wording = {
           tag: "Experimental",
           lead: "Share approval packages with reviewers",
         },
+        diagnostics: {
+          title: "Project traces",
+          lead: "In each project's menu",
+        },
       } satisfies Record<
         PreferenceGroup,
         { title: string; lead: string; tag?: string }
@@ -1513,8 +1518,15 @@ export const wording = {
       lead: "For troubleshooting",
       exportLabel: "Logs and traces",
       exportHint:
-        "A zip of run logs, agent traces and audit events for every project you can open in this workspace, with secrets removed.",
+        "A zip of run logs, agent traces and audit events for the projects you choose, with secrets removed.",
       exportData: "Export data",
+      export: "Export",
+      projects: "Projects",
+      selected: (chosen: number, total: number) =>
+        `${chosen} of ${total} selected`,
+      chooseProject: "Select at least one project to export.",
+      selectAll: "Select all",
+      clear: "Clear",
     },
     account: {
       section: "Account",

@@ -68,7 +68,7 @@ const exportTrace: PreferenceRow = {
   ...row,
   id: "export_trace",
   label: "Export trace",
-  group: "conversation",
+  group: "diagnostics",
   hint: "A project menu option that saves what its agents did, with secrets removed.",
   options: [
     { id: "no", label: "Hidden" },
@@ -137,7 +137,6 @@ const meta = {
     preferences: [
       questions,
       replies,
-      exportTrace,
       documents,
       designConcepts,
       internet,
@@ -156,6 +155,9 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Loaded: Story = {};
+
+/** The one group the Account tab shows, under its data export. */
+export const Account: Story = { args: { preferences: [exportTrace] } };
 
 export const Unreadable: Story = {
   args: {

@@ -103,8 +103,15 @@ used or Share with reviewers.
 A project keeps the preferences its creator had when it started; a later
 change applies to new projects.
 
-The same tab also has **Appearance** (a Light, System or Dark theme) and your
-**Account**, with **Sign out**.
+The same tab also has **Appearance** (a Light, System or Dark theme).
+
+**Settings → Account** has your account, with **Sign out**. Under
+**Diagnostics**, **Export data** opens a dialog that lists your projects. Every
+project is selected to start; clear the ones you do not want, or use
+**Select all** and **Clear**. **Export** then saves a zip of run logs, agent
+traces and audit events with secrets removed. Under **Project traces**,
+**Export trace** set to Shown adds an **Export trace** option to each project's
+menu.
 
 ## 2. Start a project
 

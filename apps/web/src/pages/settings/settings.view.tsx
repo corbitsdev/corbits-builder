@@ -1,24 +1,34 @@
 /**
  * Settings as it looks: Providers (model connections), Profiles (which model and effort
- * each role runs on), Preferences (how Builder works with the person, the
- * look, and their account at the bottom),
+ * each role runs on), Preferences (how Builder works with the person, and the look),
  * Collaborators (roles and invitations), Secrets (the keys plugins saved),
+ * Account (who is signed in, and the export of their data, whose projects a dialog asks for),
  * and About (with its open source notices). Only what has a real backing shows.
  *
- * They are grouped into tabs. Preferences and Secrets are a `SettingsGroup` per heading, the
+ * They are grouped into tabs. Preferences, Secrets and Account are a `SettingsGroup` per heading, the
  * other tabs' sections are the library's `Section`; their rows are
  * `SettingsRow`s. The sections that read the hub arrive as slots.
  */
 import { wording, type SettingsTab } from "../../config.ts";
 import {
   Button as UiButton,
+  Checkbox,
   Section,
   Tabs,
   type ThemeMode,
 } from "@corbits/react-ui";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@corbits/react-ui/ui/dialog";
 import { Tooltip } from "@corbits/react-ui/ui/tooltip";
 import { ArrowLeft } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { SettingsRow, SettingsRowValue } from "./settings-row.tsx";
 import {
   SettingsGroup,
@@ -43,6 +53,7 @@ const SETTINGS_TABS: readonly { id: SettingsTab; label: string }[] = [
   { id: "preferences", label: wording.settings.tab.preferences },
   { id: "collaborators", label: wording.settings.tab.collaborators },
   { id: "secrets", label: wording.settings.tab.secrets },
+  { id: "account", label: wording.settings.tab.account },
   { id: "about", label: wording.settings.tab.about },
 ];
 
@@ -58,8 +69,12 @@ export type SettingsSlots = {
   profiles: ReactNode;
   collaborators: ReactNode;
   secrets: ReactNode;
-  /** The Preferences tab's groups above Appearance and Account. */
+  /** The Preferences tab's groups above Appearance. */
   workingPreferences: ReactNode;
+  /** The Account tab's preferences, under the data export. */
+  accountPreferences: ReactNode;
+  /** The data export's dialog while it is open, else null. */
+  exportDialog: ReactNode;
 };
 
 type AppearanceProps = {
@@ -68,9 +83,25 @@ type AppearanceProps = {
 };
 
 type DiagnosticsProps = {
-  /** The export is on its way from the hub. */
-  exporting: boolean;
+  /** Opens the dialog that asks which projects the export holds. */
   onExport: () => void;
+};
+
+export type ExportDataState =
+  | { state: "idle" }
+  | { state: "exporting" }
+  | { state: "failed"; message: string };
+
+export type ExportDataDialogViewProps = {
+  /** The workspace's projects, each with whether the export holds it. */
+  projects: readonly { id: string; title: string; chosen: boolean }[];
+  onChoose: (projectId: string, chosen: boolean) => void;
+  /** Chooses every project, or none. */
+  onChooseAll: (chosen: boolean) => void;
+  /** Where the export stands: idle, on its way from the hub, or failed with why. */
+  exportState: ExportDataState;
+  onExport: () => void;
+  onClose: () => void;
 };
 
 type AccountProps = {
@@ -108,6 +139,8 @@ export function SettingsView({
   collaborators,
   secrets,
   workingPreferences,
+  accountPreferences,
+  exportDialog,
   preferencesLoad,
   appearance,
   diagnostics,
@@ -127,6 +160,17 @@ export function SettingsView({
     }
     if (active === "secrets") {
       return secrets;
+    }
+    if (active === "account") {
+      let signedIn: ReactNode = null;
+      if (account) signedIn = <Account {...account} />;
+      return (
+        <>
+          {signedIn}
+          <Diagnostics {...diagnostics} />
+          {accountPreferences}
+        </>
+      );
     }
     if (active === "about") {
       return <About />;
@@ -154,8 +198,6 @@ export function SettingsView({
               workingPreferences
             )}
             <Appearance {...appearance} />
-            <Diagnostics {...diagnostics} />
-            {account ? <Account {...account} /> : null}
           </>
         )}
       </>
@@ -197,6 +239,7 @@ export function SettingsView({
       >
         {renderTabContent}
       </Tabs>
+      {exportDialog}
     </div>
   );
 }
@@ -252,16 +295,150 @@ function Appearance({ theme, onThemeChange }: AppearanceProps) {
   );
 }
 
-function Diagnostics({ exporting, onExport }: DiagnosticsProps) {
+function Diagnostics({ onExport }: DiagnosticsProps) {
   const copy = wording.settings.diagnostics;
   return (
     <SettingsGroup title={copy.section} lead={copy.lead}>
       <SettingsRow label={copy.exportLabel} hint={copy.exportHint}>
-        <Button variant="outline" loading={exporting} onClick={onExport}>
+        <Button variant="outline" onClick={onExport}>
           {copy.exportData}
         </Button>
       </SettingsRow>
     </SettingsGroup>
+  );
+}
+
+/** Asks which projects the export holds, then saves it; a failed export says why and stays open. */
+export function ExportDataDialogView({
+  projects,
+  onChoose,
+  onChooseAll,
+  exportState,
+  onExport,
+  onClose,
+}: ExportDataDialogViewProps) {
+  const copy = wording.settings.diagnostics;
+  // What had focus when the dialog opened: the Export data button.
+  const opener = useRef<HTMLElement | null>(null);
+  const chosen = projects.filter((project) => project.chosen).length;
+  // An unread project list offers nothing to choose, and the export then holds every project.
+  const nothingChosen = projects.length > 0 && chosen === 0;
+  const exporting = exportState.state === "exporting";
+  let failure: ReactNode = null;
+  if (exportState.state === "failed")
+    failure = <Banner tone="error" role="alert" title={exportState.message} />;
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent
+        // Focus starts on the dialog, not on its first control: a stray Enter there would clear
+        // every project.
+        onOpenAutoFocus={(event) => {
+          if (document.activeElement instanceof HTMLElement)
+            opener.current = document.activeElement;
+          event.preventDefault();
+          if (event.currentTarget instanceof HTMLElement)
+            event.currentTarget.focus();
+        }}
+        // The dialog has no trigger of its own, so closing it would leave focus on the page's body.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          opener.current?.focus();
+        }}
+      >
+        <DialogHeader>
+          <DialogTitle>{copy.exportData}</DialogTitle>
+          <DialogDescription>{copy.exportHint}</DialogDescription>
+        </DialogHeader>
+        <DialogBody>
+          {failure}
+          <ExportProjects
+            projects={projects}
+            chosen={chosen}
+            disabled={exporting}
+            onChoose={onChoose}
+            onChooseAll={onChooseAll}
+          />
+        </DialogBody>
+        <DialogFooter>
+          <Button disabled={exporting} onClick={onClose}>
+            {wording.action.cancel}
+          </Button>
+          <Button
+            variant="primary"
+            loading={exporting}
+            disabled={nothingChosen}
+            onClick={onExport}
+          >
+            {copy.export}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** The projects an export can hold, all chosen until the person leaves one out. */
+function ExportProjects({
+  projects,
+  chosen,
+  disabled,
+  onChoose,
+  onChooseAll,
+}: Pick<ExportDataDialogViewProps, "projects" | "onChoose" | "onChooseAll"> & {
+  chosen: number;
+  disabled: boolean;
+}) {
+  const copy = wording.settings.diagnostics;
+  if (projects.length === 0) return null;
+  const all = chosen === projects.length;
+  let toggle: string = copy.selectAll;
+  if (all) toggle = copy.clear;
+  let reason: string | undefined;
+  if (chosen === 0) reason = copy.chooseProject;
+  return (
+    <>
+      <SettingsRow
+        label={copy.projects}
+        hint={[
+          <span aria-live="polite">
+            {copy.selected(chosen, projects.length)}
+          </span>,
+          reason,
+        ]}
+      >
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={disabled}
+          onClick={() => onChooseAll(!all)}
+        >
+          {toggle}
+        </Button>
+      </SettingsRow>
+      <div
+        className={styles.exportProjects}
+        data-slot="export-projects"
+        role="group"
+        aria-label={copy.projects}
+      >
+        {projects.map((project) => (
+          <Checkbox
+            key={project.id}
+            label={project.title}
+            checked={project.chosen}
+            disabled={disabled}
+            onCheckedChange={(checked) =>
+              onChoose(project.id, checked === true)
+            }
+          />
+        ))}
+      </div>
+    </>
   );
 }
 

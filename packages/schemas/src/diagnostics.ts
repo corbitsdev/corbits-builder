@@ -5,6 +5,15 @@ import { ProjectId } from "./project.ts";
 /** A diagnostics route takes no query: a parameter it does not know is refused, never ignored. */
 export const DiagnosticsQuery = type({ "+": "reject" });
 
+/**
+ * The workspace export's query: a `projectId` for each project to export, repeated. With none,
+ * every project is exported.
+ */
+export const DiagnosticsExportQuery = type({
+  "+": "reject",
+  "projectId?": ProjectId.array(),
+});
+
 /** A finished agent span before conversion to OTLP JSON. */
 export const DiagnosticsSpan = type({
   "+": "reject",

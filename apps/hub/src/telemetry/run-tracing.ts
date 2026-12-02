@@ -5,13 +5,12 @@ import type { createRunExport } from "./run-export.ts";
 import type { createRunSpans, RunContext } from "./run-spans.ts";
 
 const log = getLogger(["corbits-builder", "telemetry"]);
+const MAX_KNOWN_RUNS = 1000;
 
 function runIdFromLocalPart(local: string): string {
   const separator = local.indexOf("-");
   return separator === -1 ? local : local.slice(0, separator);
 }
-
-const MAX_KNOWN_RUNS = 1000;
 
 export function createRunTracing(options: {
   events: {

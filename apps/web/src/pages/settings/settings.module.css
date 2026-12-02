@@ -59,6 +59,15 @@
   outline: none;
 }
 
+/* The projects an export can hold; a long list scrolls in place, so the rest of the tab stays in
+   reach. The height cuts a row in half, so a list that goes on shows that it does. */
+.exportProjects {
+  display: grid;
+  gap: var(--space-1);
+  max-height: 252px;
+  overflow-y: auto;
+}
+
 /* At phone width the canvas's own padding is the gutter. */
 @media (max-width: 560px) {
   .page {

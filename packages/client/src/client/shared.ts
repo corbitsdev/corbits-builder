@@ -510,11 +510,13 @@ export type ProductApiClient = Readonly<{
     signal?: AbortSignal,
   ): Promise<{ filename: string; archive: Blob }>;
   /**
-   * The same for every project of the workspace the person reads, in one zip; only for a person
-   * who may manage the workspace's settings.
+   * The same for the projects of the workspace the person reads, in one zip: all of them, or only
+   * those in `projectIds`, which must name at least one. Only for a person who may manage the
+   * workspace's settings.
    */
   exportDiagnostics(
     tenantId: string,
+    projectIds?: readonly string[],
     signal?: AbortSignal,
   ): Promise<{ filename: string; archive: Blob }>;
   /** Sets look tokens in the design's styles.css; never an approval. */

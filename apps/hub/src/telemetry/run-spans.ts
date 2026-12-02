@@ -16,6 +16,9 @@ import {
   ATTR_GEN_AI_TOOL_CALL_ARGUMENTS,
   ATTR_GEN_AI_TOOL_CALL_RESULT,
 } from "@opentelemetry/semantic-conventions/incubating";
+import type { DiagnosticsSpan } from "@corbits-builder/schemas/diagnostics";
+
+export type FinishedSpan = DiagnosticsSpan;
 
 export type RunContext = {
   tenantId?: string | undefined;
@@ -25,6 +28,9 @@ export type RunContext = {
   profile?: string | undefined;
   packageVersion?: string | undefined;
 };
+
+const MAX_SPANS = 1000;
+const MAX_RECENT_SPANS = 5000;
 
 function agentAttributes(
   address: string,
@@ -51,21 +57,6 @@ function agentAttributes(
     attributes["corbits.agent.package.version"] = context.packageVersion;
   return attributes;
 }
-
-export type FinishedSpan = {
-  traceKey: string;
-  name: string;
-  kind: "turn" | "model" | "tool";
-  parentKey?: string;
-  key: string;
-  startTime: number;
-  endTime: number;
-  attributes: Record<string, string | number | boolean>;
-  error?: string;
-};
-
-const MAX_SPANS = 1000;
-const MAX_RECENT_SPANS = 5000;
 
 /** The finished spans the hub has seen since it started, the newest kept, for a diagnostics export. */
 export function createRecentSpans() {

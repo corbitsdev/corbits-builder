@@ -8,7 +8,7 @@ const registry = [
   {
     id: "export_trace",
     label: "Export trace",
-    group: "conversation" as const,
+    group: "diagnostics" as const,
     options: [
       { id: "no", label: "Hidden" },
       { id: "yes", label: "Shown" },

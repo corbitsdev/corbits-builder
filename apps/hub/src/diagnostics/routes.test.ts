@@ -21,6 +21,8 @@ import {
 const WORKSPACE: Actor = { tenantId: "tnt_workspace", principalId: "prn_ada" };
 const PROJECT_A = "prj_bakery";
 const PROJECT_B = "prj_florist";
+const FOLDER_A = `projects/bakery-orders-${PROJECT_A}`;
+const FOLDER_B = `projects/florist-site-${PROJECT_B}`;
 const TOKEN = "ghp_0123456789abcdefghijABCDEFGHIJ012345";
 const PRIVATE = "bluebird-launch-codename";
 
@@ -161,16 +163,16 @@ test("a project's trace is a zip of its run logs, spans and audit events with ev
   expect(response.status).toBe(200);
   expect(response.headers.get("content-type")).toBe("application/zip");
   expect(response.headers.get("content-disposition")).toContain(
-    "Bakery-orders-trace.zip",
+    `"bakery-orders-${PROJECT_A}-trace.zip"`,
   );
   expect(response.headers.get("cache-control")).toBe("no-store");
   const archive = await files(response);
   expect([...archive.keys()].sort()).toEqual([
     "manifest.json",
-    `projects/${PROJECT_A}/audit.json`,
-    `projects/${PROJECT_A}/project.json`,
-    `projects/${PROJECT_A}/runs/wfr_failed.jsonl`,
-    `projects/${PROJECT_A}/spans.json`,
+    `${FOLDER_A}/audit.json`,
+    `${FOLDER_A}/project.json`,
+    `${FOLDER_A}/runs/wfr_failed.jsonl`,
+    `${FOLDER_A}/spans.json`,
   ]);
   for (const [path, text] of archive) {
     expect(`${path}: ${text}`).not.toContain(TOKEN);
@@ -184,11 +186,11 @@ test("a project's trace is a zip of its run logs, spans and audit events with ev
     scope: "project",
     exportedAt: "2026-04-02T08:00:00.000Z",
     redaction: "credentials_and_private_values_removed",
-    projects: [{ projectId: PROJECT_A, directory: `projects/${PROJECT_A}` }],
+    projects: [{ projectId: PROJECT_A, directory: FOLDER_A }],
   });
   // A run whose log cannot be read is still listed, without a file, and does not stop the export.
   const summary = DiagnosticsProject.assert(
-    JSON.parse(archive.get(`projects/${PROJECT_A}/project.json`)!),
+    JSON.parse(archive.get(`${FOLDER_A}/project.json`)!),
   );
   expect(summary.runs.map(({ runId, events }) => [runId, events])).toEqual([
     ["wfr_broken", null],
@@ -200,7 +202,7 @@ test("a project's trace is a zip of its run logs, spans and audit events with ev
     failureCode: "tool_failed",
   });
   expect(summary).toMatchObject({ spans: 1, auditEvents: 1 });
-  const traces = JSON.parse(archive.get(`projects/${PROJECT_A}/spans.json`)!);
+  const traces = JSON.parse(archive.get(`${FOLDER_A}/spans.json`)!);
   expect(traces.resourceSpans).toHaveLength(1);
   expect(traces.resourceSpans[0].scopeSpans).toHaveLength(1);
   const spans = traces.resourceSpans[0].scopeSpans[0].spans;
@@ -236,15 +238,55 @@ test("a workspace's diagnostics hold every project the person reads", async () =
     JSON.parse(archive.get("manifest.json")!),
   );
   expect(manifest.scope).toBe("workspace");
-  expect(manifest.projects.map(({ projectId }) => projectId)).toEqual([
-    PROJECT_A,
-    PROJECT_B,
+  expect(manifest.projects).toEqual([
+    { projectId: PROJECT_A, directory: FOLDER_A },
+    { projectId: PROJECT_B, directory: FOLDER_B },
   ]);
-  expect(archive.has(`projects/${PROJECT_B}/project.json`)).toBe(true);
+  expect(archive.has(`${FOLDER_B}/project.json`)).toBe(true);
   for (const text of archive.values()) {
     expect(text).not.toContain(TOKEN);
     expect(text).not.toContain(PRIVATE);
   }
+});
+
+test("a workspace's diagnostics hold only the projects asked for, without an id the person does not read", async () => {
+  const response = await testApp(fakeStore()).request(
+    `/diagnostics/archive?projectId=${PROJECT_B}&projectId=prj_unknown`,
+  );
+
+  expect(response.status).toBe(200);
+  const archive = await files(response);
+  expect(
+    DiagnosticsManifest.assert(JSON.parse(archive.get("manifest.json")!))
+      .projects,
+  ).toEqual([{ projectId: PROJECT_B, directory: FOLDER_B }]);
+  expect([...archive.keys()].sort()).toEqual([
+    "manifest.json",
+    `${FOLDER_B}/audit.json`,
+    `${FOLDER_B}/project.json`,
+    `${FOLDER_B}/spans.json`,
+  ]);
+});
+
+test.each([
+  ["Crème brûlée & Co.", `creme-brulee-co-${PROJECT_A}`],
+  [
+    "A very long project title that runs well past the forty characters kept",
+    `a-very-long-project-title-that-runs-well-${PROJECT_A}`,
+  ],
+  ["日本語", PROJECT_A],
+])("a project titled %s is exported as %s", async (title, slug) => {
+  const store = fakeStore();
+  store.project = async () => ({ title, privateValues: {} });
+  const response = await testApp(store, projectActor(PROJECT_A)).request(
+    `/projects/${PROJECT_A}/trace/archive`,
+  );
+
+  expect(response.headers.get("content-disposition")).toContain(
+    `"${slug}-trace.zip"`,
+  );
+  const archive = await files(response);
+  expect(archive.has(`projects/${slug}/project.json`)).toBe(true);
 });
 
 test("a workspace records a failed project and keeps another project's 150 audit events", async () => {
@@ -280,12 +322,8 @@ test("a workspace records a failed project and keeps another project's 150 audit
       error: diagnosticsWording.projectUnavailable,
     });
     expect(archive.has(`projects/${PROJECT_A}/project.json`)).toBe(false);
-    expect(
-      JSON.parse(archive.get(`projects/${PROJECT_B}/audit.json`)!),
-    ).toEqual(events);
-    expect(
-      JSON.parse(archive.get(`projects/${PROJECT_B}/project.json`)!),
-    ).toMatchObject({
+    expect(JSON.parse(archive.get(`${FOLDER_B}/audit.json`)!)).toEqual(events);
+    expect(JSON.parse(archive.get(`${FOLDER_B}/project.json`)!)).toMatchObject({
       auditEvents: 150,
     });
     expect(log).toHaveBeenCalledWith(
@@ -314,25 +352,43 @@ test.each([
   "",
   "   ",
 ])(
-  "a sensitive or empty project title uses a safe trace filename: %s",
+  "a sensitive or empty project title names the trace file and the folders by the project id alone: %s",
   async (title) => {
     const store = fakeStore();
     store.project = async () => ({
       title,
       privateValues: { "launch.codename": PRIVATE },
     });
-    const response = await testApp(store, projectActor(PROJECT_A)).request(
+    const trace = await testApp(store, projectActor(PROJECT_A)).request(
       `/projects/${PROJECT_A}/trace/archive`,
     );
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-disposition")).toContain(
-      "project-trace.zip",
+    expect(trace.status).toBe(200);
+    expect(trace.headers.get("content-disposition")).toContain(
+      `"${PROJECT_A}-trace.zip"`,
     );
-    const archive = await files(response);
-    for (const text of archive.values()) {
-      expect(text).not.toContain(TOKEN);
-      expect(text).not.toContain(PRIVATE);
-      expect(text).not.toContain("secret-tail");
+    const workspace = await testApp(store).request("/diagnostics/archive");
+    expect(workspace.status).toBe(200);
+    const traceFiles = await files(trace);
+    const workspaceFiles = await files(workspace);
+    expect(
+      DiagnosticsManifest.assert(JSON.parse(traceFiles.get("manifest.json")!))
+        .projects,
+    ).toEqual([{ projectId: PROJECT_A, directory: `projects/${PROJECT_A}` }]);
+    expect(
+      DiagnosticsManifest.assert(
+        JSON.parse(workspaceFiles.get("manifest.json")!),
+      ).projects,
+    ).toEqual([
+      { projectId: PROJECT_A, directory: `projects/${PROJECT_A}` },
+      { projectId: PROJECT_B, directory: `projects/${PROJECT_B}` },
+    ]);
+    for (const [path, text] of [...traceFiles, ...workspaceFiles]) {
+      expect(`${path}: ${text}`).not.toContain(TOKEN);
+      expect(`${path}: ${text}`).not.toContain(PRIVATE);
+      expect(`${path}: ${text}`).not.toContain("secret-tail");
+      expect(path).toMatch(
+        new RegExp(`^(manifest\\.json|projects/(${PROJECT_A}|${PROJECT_B})/)`),
+      );
     }
   },
 );
@@ -383,6 +439,18 @@ test("a query parameter and a malformed project id are refused", async () => {
   );
   expect(query.status).toBe(400);
   expect(await query.json()).toEqual({ code: "invalid_diagnostics_query" });
+
+  for (const search of [
+    "redact=false",
+    "projectId=not%20an%20id",
+    "projectId=",
+  ]) {
+    const workspace = await app.request(`/diagnostics/archive?${search}`);
+    expect(workspace.status).toBe(400);
+    expect(await workspace.json()).toEqual({
+      code: "invalid_diagnostics_query",
+    });
+  }
 
   const id = await app.request("/projects/not%20an%20id/trace/archive");
   expect(id.status).toBe(400);

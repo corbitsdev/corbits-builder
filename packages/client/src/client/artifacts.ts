@@ -170,12 +170,18 @@ export function buildArtifactsMethods(
         signal,
       );
     },
-    exportDiagnostics(tenantId, signal) {
-      return download(
-        `${tenantPath(tenantId)}/diagnostics/archive`,
-        "diagnostics.zip",
-        signal,
-      );
+    async exportDiagnostics(tenantId, projectIds, signal) {
+      let path = `${tenantPath(tenantId)}/diagnostics/archive`;
+      if (projectIds !== undefined) {
+        // The hub reads a request that names no project as one for every project.
+        if (projectIds.length === 0)
+          throw new Error("diagnostics_export_names_no_project");
+        const search = new URLSearchParams();
+        for (const projectId of projectIds)
+          search.append("projectId", projectId);
+        path = `${path}?${search}`;
+      }
+      return download(path, "diagnostics.zip", signal);
     },
     saveDesignTweaks(tenantId, projectId, input, signal) {
       return request(

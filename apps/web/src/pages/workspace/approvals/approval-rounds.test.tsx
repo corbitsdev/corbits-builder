@@ -1148,6 +1148,7 @@ describe("approval rounds panel", () => {
         <QueryClientProvider client={queryClient}>
           <Settings
             onChanged={() => {}}
+            projects={[]}
             requestedTab="preferences"
             focusPreference="experimental_approvals"
           />

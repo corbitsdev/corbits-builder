@@ -8,10 +8,16 @@ import {
   requireAuth,
   type TenantEnv,
 } from "@intx/hub-api";
-import { DiagnosticsQuery } from "@corbits-builder/schemas/diagnostics";
+import {
+  DiagnosticsExportQuery,
+  DiagnosticsQuery,
+} from "@corbits-builder/schemas/diagnostics";
 import { actorOf, resolveProjectTenant } from "../projects/authorization.ts";
 import { ProjectError } from "../projects/errors.ts";
 import type { DiagnosticsService } from "./service.ts";
+
+const WORKSPACE_ARCHIVE = "/diagnostics/archive";
+const PROJECT_ARCHIVE = "/projects/:projectId/trace/archive";
 
 const security = [{ sessionCookie: [] }, { deviceBearer: [] }];
 
@@ -20,20 +26,25 @@ const zipContent = {
 };
 
 // An export is a person's own download: an agent's token never reads one.
-async function download(
+async function download<Query>(
   c: Context<TenantEnv>,
-  build: (userId: string) => Promise<{
+  readQuery: (queries: Record<string, string[]>) => Query | type.errors,
+  build: (
+    userId: string,
+    query: Query,
+  ) => Promise<{
     filename: string;
     archive: Uint8Array<ArrayBuffer>;
   }>,
 ) {
   try {
-    if (DiagnosticsQuery(c.req.query()) instanceof type.errors)
+    const query = readQuery(c.req.queries());
+    if (query instanceof type.errors)
       throw new ProjectError(400, "invalid_diagnostics_query");
     const user = c.get("user");
     if (!user || c.get("principal").kind !== "user")
       throw new ProjectError(403, "diagnostics_requires_user");
-    const built = await build(user.id);
+    const built = await build(user.id, query);
     return new Response(built.archive, {
       headers: {
         "content-type": "application/zip",
@@ -50,9 +61,6 @@ async function download(
     throw error;
   }
 }
-
-const WORKSPACE_ARCHIVE = "/diagnostics/archive";
-const PROJECT_ARCHIVE = "/projects/:projectId/trace/archive";
 
 export function createDiagnosticsRoutes(
   db: DB["db"],
@@ -81,19 +89,25 @@ export function mountDiagnosticsRoutes(
       tags: ["Diagnostics"],
       operationId: "exportDiagnostics",
       description:
-        "Downloads a zip of diagnostics for every project of the workspace the person reads: each project's latest run logs, the agent spans the hub has seen since it started, and its audit events, listed in manifest.json. Every file is redacted first: credentials, Authorization and Cookie headers, keys and tokens, and each project's private values are removed. Only a person who may manage the workspace's settings can download it.",
+        "Downloads a zip of diagnostics for the projects of the workspace the person reads, or only those named by a repeated projectId query parameter; an id that is not one of them is left out. The zip holds each project's latest run logs, the agent spans the hub has seen since it started, and its audit events, listed in manifest.json. Every file is redacted first: credentials, Authorization and Cookie headers, keys and tokens, and each project's private values are removed. Only a person who may manage the workspace's settings can download it.",
       security,
       responses: {
         200: {
           description: "The workspace's diagnostics zip",
           content: zipContent,
         },
-        400: { description: "A query parameter was sent" },
+        400: {
+          description:
+            "A query parameter other than projectId was sent, or a projectId is invalid",
+        },
         401: { description: "Authentication required" },
         403: { description: "Workspace settings management required" },
       },
     }),
-    (c) => download(c, (userId) => service.workspace(actorOf(c), userId)),
+    (c) =>
+      download(c, DiagnosticsExportQuery, (userId, query) =>
+        service.workspace(actorOf(c), userId, query.projectId),
+      ),
   );
   app.get(
     PROJECT_ARCHIVE,
@@ -114,7 +128,7 @@ export function mountDiagnosticsRoutes(
       },
     }),
     (c) =>
-      download(c, () =>
+      download(c, DiagnosticsQuery, () =>
         service.projectTrace(actorOf(c), c.req.param("projectId")),
       ),
   );

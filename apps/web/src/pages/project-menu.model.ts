@@ -8,7 +8,7 @@ import {
   EXPORT_SECTIONS,
   type ExportSection,
 } from "@corbits-builder/schemas/project";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   archiveProject,
   exportProject as exportProjectArchive,
@@ -100,9 +100,9 @@ export function useProjectMenu({
   /** What the export dialog needs while it is open. */
   exportDialog: ExportDialogProps | null;
 } {
-  const [renaming, setRenaming] = useState(false);
-  // Export asks which parts to put in the zip.
-  const [exporting, setExporting] = useState(false);
+  // Only one menu dialog can be open at a time.
+  const [dialog, setDialog] = useState<"rename" | "export" | null>(null);
+  const exportingTrace = useRef(false);
 
   const act = async (work: () => Promise<unknown>) => {
     try {
@@ -120,18 +120,25 @@ export function useProjectMenu({
         if (note !== undefined) onNotice?.(note, true);
       });
     } finally {
-      setExporting(false);
+      setDialog((current) => {
+        if (current === "export") return null;
+        return current;
+      });
     }
   };
 
   // Nothing in the project changes, so the host is told it was saved, not asked to read again.
   const exportTrace = async () => {
+    if (exportingTrace.current) return;
+    exportingTrace.current = true;
     try {
       const { filename, archive } = await exportProjectTrace(project.id);
       saveFile(filename, archive);
       onNotice?.(wording.exportTrace.saved, true);
     } catch (cause) {
       onError(cause);
+    } finally {
+      exportingTrace.current = false;
     }
   };
   // The trace export is offered only to a person who turned it on in Settings.
@@ -139,12 +146,30 @@ export function useProjectMenu({
   if (usePreference("export_trace") === "yes")
     onExportTrace = () => void exportTrace();
 
+  let renameDialog: RenameDialogProps | null = null;
+  if (dialog === "rename") {
+    renameDialog = {
+      project,
+      onClose: () => setDialog(null),
+      onChanged,
+      onError,
+    };
+  }
+  let exportDialog: ExportDialogProps | null = null;
+  if (dialog === "export") {
+    exportDialog = {
+      projectId: project.id,
+      onClose: () => setDialog(null),
+      onExport: (sections) => void runExport(sections),
+    };
+  }
+
   return {
     view: {
       archived: Boolean(project.archivedAt),
       shipped: Boolean(project.shippedAt),
-      onRename: () => setRenaming(true),
-      onExport: () => setExporting(true),
+      onRename: () => setDialog("rename"),
+      onExport: () => setDialog("export"),
       onExportTrace,
       onToggleShipped: () =>
         void act(() => shipProject(project.id, !project.shippedAt)),
@@ -155,21 +180,8 @@ export function useProjectMenu({
           onGone?.();
         }),
     },
-    renameDialog: renaming
-      ? {
-          project,
-          onClose: () => setRenaming(false),
-          onChanged,
-          onError,
-        }
-      : null,
-    exportDialog: exporting
-      ? {
-          projectId: project.id,
-          onClose: () => setExporting(false),
-          onExport: (sections) => void runExport(sections),
-        }
-      : null,
+    renameDialog,
+    exportDialog,
   };
 }
 

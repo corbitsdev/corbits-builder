@@ -57,19 +57,53 @@ export type DiagnosticsStore = {
   spans(projectId: string): FinishedSpan[];
 };
 
-const directoryOf = (projectId: string) => `projects/${projectId}`;
+type ProjectFiles = {
+  projectId: string;
+  /** Where the project's files sit in the archive. */
+  directory: string;
+  entries: ZipEntry[];
+};
+
+export type DiagnosticsService = ReturnType<typeof createDiagnosticsService>;
+
+const SLUG_LENGTH = 40;
+
+/**
+ * The name a project's folder and trace download carry: its title in lowercase letters, digits and
+ * hyphens, then its id. The title is redacted first and left out when anything was removed from
+ * it, since what stays beside a removed secret can still give it away.
+ */
+function buildProjectExportSlug(
+  redact: (value: unknown) => unknown,
+  title: string,
+  projectId: string,
+): string {
+  const redacted = redact(title);
+  if (typeof redacted !== "string" || redacted.includes(REDACTED))
+    return projectId;
+  const slug = redacted
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, SLUG_LENGTH)
+    .replace(/^-+|-+$/g, "");
+  if (slug === "") return projectId;
+  return `${slug}-${projectId}`;
+}
 
 export function createDiagnosticsService(store: DiagnosticsStore) {
   async function projectFiles(
     actor: Actor,
     rawProjectId: string,
-  ): Promise<{ projectId: string; title: string; entries: ZipEntry[] }> {
+  ): Promise<ProjectFiles & { slug: string }> {
     const projectId = ProjectId(rawProjectId);
     if (projectId instanceof type.errors)
       throw new ProjectError(400, "invalid_project_id");
     const { title, privateValues } = await store.project(actor, projectId);
     const redact = createRedactor(privateValues);
-    const directory = directoryOf(projectId);
+    const slug = buildProjectExportSlug(redact, title, projectId);
+    const directory = `projects/${slug}`;
     const entries: ZipEntry[] = [];
     // The one way a project's file enters the archive, so none is written unredacted.
     const write = (name: string, lines: readonly unknown[]) =>
@@ -122,16 +156,12 @@ export function createDiagnosticsService(store: DiagnosticsStore) {
         auditEvents: audit.length,
       }),
     ]);
-    let downloadTitle = "";
-    const redactedTitle = redact(title);
-    if (typeof redactedTitle === "string" && !redactedTitle.includes(REDACTED))
-      downloadTitle = redactedTitle;
-    return { projectId, title: downloadTitle, entries };
+    return { projectId, slug, directory, entries };
   }
 
   async function pack(
     scope: DiagnosticsManifest["scope"],
-    projects: readonly { projectId: string; entries: ZipEntry[] }[],
+    projects: readonly ProjectFiles[],
   ) {
     const manifest = DiagnosticsManifest.assert({
       format: "corbits-builder.diagnostics",
@@ -139,9 +169,9 @@ export function createDiagnosticsService(store: DiagnosticsStore) {
       scope,
       exportedAt: store.now().toISOString(),
       redaction: "credentials_and_private_values_removed",
-      projects: projects.map(({ projectId }) => ({
+      projects: projects.map(({ projectId, directory }) => ({
         projectId,
-        directory: directoryOf(projectId),
+        directory,
       })),
     });
     return zip([
@@ -155,14 +185,26 @@ export function createDiagnosticsService(store: DiagnosticsStore) {
     async projectTrace(actor: Actor, projectId: string) {
       const files = await projectFiles(actor, projectId);
       return {
-        filename: `${downloadName(files.title, ["trace"], "project")}.zip`,
+        filename: `${files.slug}-trace.zip`,
         archive: await pack("project", [files]),
       };
     },
-    /** The same for every project of the workspace the person reads, in one zip. */
-    async workspace(actor: Actor, userId: string) {
-      const projects = [];
-      for (const member of await store.workspaceProjects(actor, userId)) {
+    /**
+     * The same for the projects of the workspace the person reads, in one zip: all of them, or
+     * only those in `projectIds`. An id that is not one of them is left out.
+     */
+    async workspace(
+      actor: Actor,
+      userId: string,
+      projectIds?: readonly string[],
+    ) {
+      let members = await store.workspaceProjects(actor, userId);
+      if (projectIds !== undefined) {
+        const named = new Set(projectIds);
+        members = members.filter((member) => named.has(member.projectId));
+      }
+      const projects: ProjectFiles[] = [];
+      for (const member of members) {
         try {
           projects.push(await projectFiles(member.actor, member.projectId));
         } catch (error) {
@@ -172,11 +214,14 @@ export function createDiagnosticsService(store: DiagnosticsStore) {
             errorType,
             errorLocations,
           });
+          // Its title was not read, so its folder carries the id alone.
+          const directory = `projects/${member.projectId}`;
           projects.push({
             projectId: member.projectId,
+            directory,
             entries: [
               {
-                path: `${directoryOf(member.projectId)}/error.json`,
+                path: `${directory}/error.json`,
                 data: JSON.stringify({
                   error: diagnosticsWording.projectUnavailable,
                 }),
@@ -193,5 +238,3 @@ export function createDiagnosticsService(store: DiagnosticsStore) {
     },
   };
 }
-
-export type DiagnosticsService = ReturnType<typeof createDiagnosticsService>;

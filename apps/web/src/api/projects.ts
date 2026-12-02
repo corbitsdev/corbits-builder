@@ -238,10 +238,20 @@ export async function exportProjectTrace(projectId: string) {
   }
 }
 
-/** The same for every project of the workspace the person reads, in one zip. */
-export async function exportDiagnostics() {
+/**
+ * The same for the projects of the workspace the person reads, in one zip: all of them, or only
+ * those in `projectIds`.
+ */
+export async function exportDiagnostics(
+  projectIds?: readonly string[],
+  signal?: AbortSignal,
+) {
   try {
-    return await productClient().exportDiagnostics(await workspaceTenantId());
+    return await productClient().exportDiagnostics(
+      await workspaceTenantId(),
+      projectIds,
+      signal,
+    );
   } catch (cause) {
     throw await readableFailure(cause);
   }

@@ -103,12 +103,14 @@ export async function startInProcessHub(
     json: async <T>(response: Promise<Response>) =>
       (await (await response).json()) as T,
 
-    // A project in a tenant of its own, which the person created and so manages.
-    async seedProject(title: string) {
+    // A project in a tenant of its own, which the person created and so manages. Under
+    // `workspaceId` it is one of that workspace's projects, as the hub files a created one.
+    async seedProject(title: string, workspaceId?: string) {
       const projectId = `p-${randomUUID().replaceAll("-", "")}`;
       const created = await call("POST", "/api/tenants", {
         name: projectId,
         slug: projectId,
+        parentId: workspaceId,
       });
       const { id: tenantId } = (await created.json()) as { id: string };
       await handle.db.execute(
