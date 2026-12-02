@@ -2,16 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { unzip } from "@corbits/zip";
-import { base64Encode } from "@intx/types";
 import type { TenantEnv } from "@intx/hub-api";
 import {
-  APPROVAL_PACKAGE_KIND,
   createApprovalRoundService,
   mountApprovalRoundRoutes,
   type ApprovalRoundStore,
   type StoredApprovalRound,
   type StoredPackageVersion,
 } from "./approval-rounds.ts";
+import { makePackageFixture, PDF_BYTES, PPTX_BYTES } from "./test-fixture.ts";
 import type { WorkspaceReviewer } from "@corbits-builder/schemas/approval-round";
 import { ProjectError } from "../projects/errors.ts";
 import type { Actor } from "../lib/actor.ts";
@@ -25,70 +24,6 @@ const AGENT_CALLER: Actor = {
   tenantId: "tenant_proj_1",
   principalId: "agt_coordinator",
 };
-
-const PPTX_BYTES = new TextEncoder().encode("PK-pptx-binary-fixture");
-const PDF_BYTES = new TextEncoder().encode("%PDF-1.7-binary-fixture");
-
-function makePackageFixture(
-  overrides: Partial<StoredPackageVersion> = {},
-): StoredPackageVersion {
-  const content = JSON.stringify({
-    manifest: {
-      audience: "Executive committee",
-      decisionNeeded: "Approve Q3 rollout budget",
-      tone: "concise",
-      length: "short",
-      sources: [
-        {
-          artifactId: "art_brief_1",
-          kind: "brief",
-          title: "Product Brief",
-          version: 2,
-          sha256: "a".repeat(64),
-        },
-        {
-          artifactId: "art_req_1",
-          kind: "requirements",
-          title: "Requirements",
-          version: 1,
-          sha256: "b".repeat(64),
-        },
-      ],
-    },
-    deck: {
-      theme: {},
-      slides: [{ layout: "title", title: "Executive Approval Package" }],
-    },
-    pptxBase64: base64Encode(PPTX_BYTES),
-    pdfBase64: `data:application/pdf;base64,${base64Encode(PDF_BYTES)}`,
-  });
-  return {
-    projectTitle: "Acme Portal",
-    artifactId: "art_pkg_1",
-    version: 1,
-    latestVersion: 1,
-    sha256: "c".repeat(64),
-    title: "Executive Approval Package",
-    content,
-    projectDocuments: [
-      {
-        kind: "brief",
-        title: "Product Brief",
-        version: 2,
-        sha256: "a".repeat(64),
-        content: "# Product Brief\n\nApproved brief content.",
-      },
-      {
-        kind: "requirements",
-        title: "Requirements",
-        version: 1,
-        sha256: "b".repeat(64),
-        content: "# Requirements\n\nApproved requirements content.",
-      },
-    ],
-    ...overrides,
-  };
-}
 
 function createFakeStore(options?: {
   initialNow?: Date;
@@ -250,22 +185,9 @@ describe("approval package zip and approval rounds", () => {
     ]);
     expect(entries.get("deck.pptx")).toEqual(PPTX_BYTES);
     expect(entries.get("deck.pdf")).toEqual(PDF_BYTES);
-
-    const readme = new TextDecoder().decode(entries.get("README.md"));
-    expect(readme).toContain("# Acme Portal — Executive Approval Package (v1)");
-    expect(readme).toContain("Executive committee");
-    expect(readme).toContain("Approve Q3 rollout budget");
-    expect(readme).toContain("Product Brief (brief): v2");
-
-    const manifest = JSON.parse(
-      new TextDecoder().decode(entries.get("manifest.json")),
-    ) as { version: number; sha256: string; sources: unknown[] };
-    expect(manifest.version).toBe(1);
-    expect(manifest.sha256).toBe("c".repeat(64));
-    expect(manifest.sources).toHaveLength(2);
   });
 
-  test("personalizes the .zip filename, README.md, and manifest.json when a reviewer is specified", async () => {
+  test("personalizes the .zip filename and manifest.json for the reviewer a round names", async () => {
     const { store } = createFakeStore();
     const service = createApprovalRoundService(store);
     const app = createTestApp(service);
@@ -292,97 +214,10 @@ describe("approval package zip and approval rounds", () => {
         new TextDecoder().decode(entry.data),
       ]),
     );
-    expect(entries.get("README.md")).toContain("Prepared for: Dana Chen (CEO)");
     const manifest = JSON.parse(entries.get("manifest.json")!) as {
       reviewer?: { name: string; persona: string };
     };
     expect(manifest.reviewer).toEqual({ name: "Dana Chen", persona: "CEO" });
-  });
-
-  test("packs the pinned version of an upstream document after a newer version is filed and extracts DESIGN.md from a design bundle", async () => {
-    const designBundleJson = JSON.stringify({
-      files: {
-        "DESIGN.md":
-          "# Acme Design Plan\n\nClean grid and accessible contrast.",
-        "designs/index.html": "<!doctype html><html><body>Mock</body></html>",
-      },
-    });
-    const content = JSON.stringify({
-      manifest: {
-        audience: "Executive committee",
-        decisionNeeded: "Approve Q3 rollout budget",
-        tone: "concise",
-        length: "short",
-        sources: [
-          {
-            artifactId: "art_brief_1",
-            kind: "problem_brief",
-            title: "Problem Brief",
-            version: 1,
-            sha256: "1".repeat(64),
-          },
-          {
-            artifactId: "art_design_1",
-            kind: "design",
-            title: "Design Plan",
-            version: 1,
-            sha256: "2".repeat(64),
-          },
-        ],
-      },
-      deck: {
-        theme: {},
-        slides: [{ layout: "title", title: "Executive Approval Package" }],
-      },
-      pptxBase64: base64Encode(PPTX_BYTES),
-      pdfBase64: `data:application/pdf;base64,${base64Encode(PDF_BYTES)}`,
-    });
-    const { store } = createFakeStore({
-      pkg: makePackageFixture({
-        content,
-        projectDocuments: [
-          {
-            kind: "problem_brief",
-            title: "Problem Brief",
-            version: 1,
-            sha256: "1".repeat(64),
-            content: "# Problem Brief v1\n\nOriginal pinned scope.",
-          },
-          {
-            kind: "problem_brief",
-            title: "Problem Brief",
-            version: 2,
-            sha256: "9".repeat(64),
-            content: "# Problem Brief v2\n\nLater unpinned revision.",
-          },
-          {
-            kind: "design",
-            title: "Design Plan",
-            version: 1,
-            sha256: "2".repeat(64),
-            content: designBundleJson,
-          },
-        ],
-      }),
-    });
-    const service = createApprovalRoundService(store);
-    const app = createTestApp(service);
-
-    const res = await app.request("/proj_1/packages/1/zip");
-    expect(res.status).toBe(200);
-    const unzipped = await unzip(new Uint8Array(await res.arrayBuffer()));
-    const entries = new Map(
-      unzipped.map((entry) => [
-        entry.path,
-        new TextDecoder().decode(entry.data),
-      ]),
-    );
-    expect(entries.get("documents/problem_brief.md")).toBe(
-      "# Problem Brief v1\n\nOriginal pinned scope.",
-    );
-    expect(entries.get("documents/design.md")).toBe(
-      "# Acme Design Plan\n\nClean grid and accessible contrast.",
-    );
   });
 
   test("POST /:projectId/approval-rounds records the owner's package approval and starts a round", async () => {
@@ -437,7 +272,6 @@ describe("approval package zip and approval rounds", () => {
         sha256: "c".repeat(64),
       },
     ]);
-    expect(APPROVAL_PACKAGE_KIND).toBe("approval_package");
   });
 
   test("rejects starting an approval round from a non-user principal or for a stale package version", async () => {

@@ -179,17 +179,39 @@ import {
 } from "./materials.ts";
 import {
   parseApprovalPackageBundle,
-  readProjectPackageSource,
   sealedAssignment,
   validateApprovalPackage,
-} from "./approval-package.ts";
-import {
-  createApprovalRoundService,
-  createPgApprovalRoundStore,
-} from "./approval-rounds.ts";
+  type StoredSourceReader,
+} from "../approvals/approval-package.ts";
+import { createPgApprovalRoundStore } from "../approvals/approval-round-store.ts";
+import { createApprovalRoundService } from "../approvals/approval-rounds.ts";
 import { requestErrorMetadata } from "../request-error.ts";
 
 const log = getLogger(["corbits-builder", "hub", "artifacts"]);
+
+function readProjectPackageSource(
+  db: ArtifactDb,
+  tenantId: string,
+  isApproved: (
+    artifactId: string,
+    kind: string,
+    version: number,
+  ) => Promise<boolean>,
+): StoredSourceReader {
+  return async (artifactId, version) => {
+    if (!isUuid(artifactId)) return undefined;
+    const row = await getArtifact(db, artifactId);
+    if (!row || row.tenantId !== tenantId) return undefined;
+    const stored = await getArtifactVersion(db, artifactId, version);
+    if (!stored?.contentSha256) return undefined;
+    return {
+      kind: row.kind,
+      version: stored.version,
+      sha256: stored.contentSha256,
+      approved: await isApproved(artifactId, row.kind, stored.version),
+    };
+  };
+}
 
 // The native asks are the human approvals. A request_approval approval covers the documents of
 // the kinds it asked about and an instruct_coder approval every filed document. The person approves
