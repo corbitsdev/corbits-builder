@@ -36,7 +36,7 @@ const SECRET_TEXT = [
   /(?<=\/\/)[^/\s:@]+:[^/\s@]+(?=@)/g,
   // An UPPER_SNAKE_CASE environment name with a secret word as one of its parts, such as
   // `AWS_SECRET_ACCESS_KEY`; whole parts keep settings such as `MAX_TOKENS`.
-  /(?<=\b(?:[A-Z0-9]+_)*(?:TOKEN|SECRET|PASSWORD|PASSPHRASE|CREDENTIALS?|(?:API|ACCESS|PRIVATE)_KEY)(?:_[A-Z0-9]+)*=)[^\s"'&]+/g,
+  /(?<=\b(?:[A-Z0-9]+_)*(?:TOKEN|SECRET|PASSWORD|PASSPHRASE|CREDENTIALS?|(?:API|ACCESS|PRIVATE)_KEY)(?:_[A-Z0-9]+)*=)(?:"[^"\n]*"|'[^'\n]*'|[^\s"'&]+)/g,
 ];
 
 // A private text shorter than this is an ordinary word; blanking it everywhere would hide the

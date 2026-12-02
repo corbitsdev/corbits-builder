@@ -67,6 +67,11 @@ test.each([
   ],
   ["an xAI key", "key xai-abcdefghijklmnopqrstuvwx", `key ${REDACTED}`],
   [
+    "quoted env secret assignments",
+    "AWS_SECRET_ACCESS_KEY=\"wJalrXUtnFEMI\" MY_PASSWORD='hunter2'",
+    `AWS_SECRET_ACCESS_KEY=${REDACTED} MY_PASSWORD=${REDACTED}`,
+  ],
+  [
     "a Google API key",
     "key AIzaSyA1234567890abcdefghijklmnopqrstuv",
     `key ${REDACTED}`,
