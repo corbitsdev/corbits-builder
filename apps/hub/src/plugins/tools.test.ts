@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { withoutResumeContext } from "../config/resume.ts";
 import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
+import { CATALOG } from "./catalog.ts";
 import { createExecuteTools, withPluginHint } from "./tools.ts";
 
 test("a field-matched hint names the font picker alone after the person's words and strips back to them", () => {
@@ -83,52 +84,45 @@ test("an execute call of designer pick-fonts does not pause when the project's f
   );
 });
 
-test("discover reads project state, checks, following, plan, and values concurrently", async () => {
-  let inFlight = 0;
-  let maxInFlight = 0;
+test("discover fetches all project context in 1 batched HTTP call", async () => {
+  const requests: string[] = [];
   const fetch = async (input: Request | URL | string) => {
     let raw = String(input);
     if (input instanceof Request) raw = input.url;
     const parsed = new URL(raw, "http://hub.local");
-    const { pathname: path } = parsed;
-    if (
-      path.endsWith("/artifacts") ||
-      path.endsWith("/checks") ||
-      path.endsWith("/following") ||
-      path.endsWith("/plan")
-    ) {
-      inFlight += 1;
-      if (inFlight > maxInFlight) maxInFlight = inFlight;
-      await Bun.sleep(25);
-      inFlight -= 1;
-    }
-    if (path.endsWith("/artifacts"))
+    const { pathname: path, search } = parsed;
+    requests.push(path + search);
+    if (path.endsWith("/discover-context")) {
+      const includeValues =
+        parsed.searchParams.get("includeValues") !== "false";
+      let values: Record<string, null> = { "plugins.build-web-app": null };
+      if (includeValues) {
+        values = Object.fromEntries(
+          [...CATALOG.values.keys()].map((key) => [key, null]),
+        );
+      }
       return Response.json({
-        artifacts: [],
-        inFlight: [],
-        failed: [],
-        awaitingApproval: [],
-        appBuilt: false,
-        preferences: {},
-        preferenceGuidance: [],
-      });
-    if (path.endsWith("/checks")) return Response.json({ checks: [] });
-    if (path.endsWith("/following")) return Response.json({ following: [] });
-    if (path.endsWith("/plan"))
-      return Response.json({
-        steps: [],
-        updatedAt: null,
-        screens: [],
-        asked: [],
-      });
-    if (path.endsWith("/values")) {
-      const keysParam = parsed.searchParams.get("keys");
-      const keys = keysParam ? keysParam.split(",") : [];
-      return Response.json({
-        values: Object.fromEntries(keys.map((key) => [key, null])),
+        artifacts: {
+          artifacts: [],
+          inFlight: [],
+          failed: [],
+          awaitingApproval: [],
+          appBuilt: false,
+          preferences: {},
+          preferenceGuidance: [],
+        },
+        checks: [],
+        following: [],
+        plan: {
+          steps: [],
+          updatedAt: null,
+          screens: [],
+          asked: [],
+        },
+        values,
       });
     }
-    return Response.json({ code: "not_found" }, { status: 404 });
+    return Response.json({ code: "unexpected_route", path }, { status: 404 });
   };
   const capabilities = {
     resolve: () => ({ resolve: async () => ({ kind: "http", fetch }) }),
@@ -149,7 +143,72 @@ test("discover reads project state, checks, following, plan, and values concurre
     new AbortController().signal,
   );
   expect(result.isError).toBeUndefined();
-  expect(maxInFlight).toBeGreaterThanOrEqual(4);
+  expect(requests).toEqual([
+    "/api/tenants/tenant/projects/project/discover-context",
+  ]);
+
+  const byPlugin = await run(
+    {
+      id: "call-2",
+      name: "discover",
+      arguments: { plugin: "designer" },
+    },
+    new AbortController().signal,
+  );
+  expect(byPlugin.isError).toBeUndefined();
+  expect(requests).toEqual([
+    "/api/tenants/tenant/projects/project/discover-context",
+    "/api/tenants/tenant/projects/project/discover-context?includeValues=false",
+  ]);
+});
+
+test("discover accepts a batched payload larger than a single-slice maxResultBytes cap", async () => {
+  const largeValue = "x".repeat(2048);
+  const fetch = async () =>
+    Response.json({
+      artifacts: {
+        artifacts: [],
+        inFlight: [],
+        failed: [],
+        awaitingApproval: [],
+        appBuilt: false,
+        preferences: {},
+        preferenceGuidance: [],
+      },
+      checks: [],
+      following: [],
+      plan: {
+        steps: [],
+        updatedAt: null,
+        screens: [],
+        asked: [],
+      },
+      values: {
+        ...Object.fromEntries(
+          [...CATALOG.values.keys()].map((key) => [key, null]),
+        ),
+        "brand.guidelines": largeValue,
+      },
+    });
+  const capabilities = {
+    resolve: () => ({ resolve: async () => ({ kind: "http", fetch }) }),
+  } as unknown as RuntimeCapabilities;
+  const { run } = createExecuteTools({
+    tenantId: "tenant",
+    projectId: "project",
+    domain: "example.invalid",
+    workflows,
+    maxResultBytes: 1024,
+  })({ capabilities } as never);
+  const result = await run(
+    {
+      id: "call-large",
+      name: "discover",
+      arguments: { query: "build a web app" },
+    },
+    new AbortController().signal,
+  );
+  expect(result.isError).toBeUndefined();
 });
 
 test("the question tool the coordinator is offered describes each of its fields in Builder's words", () => {

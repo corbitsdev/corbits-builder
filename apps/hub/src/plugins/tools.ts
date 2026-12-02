@@ -8,6 +8,7 @@ import {
   CheckRan,
   ProjectRuns,
   ProjectValues,
+  type CheckRecord,
 } from "@corbits-builder/schemas/artifact";
 import type { Filed } from "@corbits-builder/plugin";
 import { WorkflowHttpError } from "@corbits-builder/plugin/http-json";
@@ -20,6 +21,7 @@ import {
   INPUT_SCHEMAS,
   managePlan,
   manageRuns,
+  type DiscoverSnapshot,
   type Project,
 } from "@corbits-builder/plugin-host/coordinator";
 import { fields } from "@corbits-builder/plugin-host/search/fields";
@@ -33,7 +35,7 @@ import {
   RUNS_DESCRIPTION,
   startAfter,
 } from "@corbits-builder/plugin-host/text";
-import { PlanView } from "@corbits-builder/schemas/plan";
+import { DiscoverContext, PlanView } from "@corbits-builder/schemas/plan";
 import type { PluginHint } from "../environment.ts";
 import {
   checkDeployments,
@@ -73,6 +75,8 @@ const HINT_SEARCHES = {
   fields: { search: fields, least: FIELDS_HINT_LEAST },
 };
 const MAX_HINTED = 3;
+// Five slices batched into one response share five times the single-endpoint byte cap.
+const DISCOVER_BATCH_SLICES = 5;
 
 // The person's message with a note naming the screens its words suggest, or unchanged when none
 // does: of each plugin its words find, the screens whose when shares one of them.
@@ -180,10 +184,55 @@ function filed(
 // A check runs within its action's ms on the hub; the call waits a little longer for its answer.
 const CHECK_CALL_GRACE_MS = 15_000;
 
-// The project as the coordinator's tools act on it, through the hub.
-function project(session: ProjectSession): Project {
-  const path = session.projectPath + "/following";
+function buildProjectState(
+  artifacts: Parameters<typeof personFacts>[0],
+  preferences: Record<string, string>,
+  checks: readonly CheckRecord[],
+): DiscoverSnapshot["state"] {
   return {
+    facts: projectFacts({ artifacts, preferences, checks }),
+    personFacts: personFacts(artifacts),
+    asksApprovals: !agentDecidesApprovals(preferences),
+    checks,
+    preferences,
+  };
+}
+
+// Fetches discover's project slices in one hub round-trip and builds the project snapshot.
+async function loadDiscoverContext(
+  session: ProjectSession,
+  includeValues: boolean,
+): Promise<DiscoverSnapshot> {
+  let path = session.projectPath + "/discover-context";
+  if (!includeValues) path += "?includeValues=false";
+  const raw = DiscoverContext.assert(
+    await session.hub(
+      path,
+      undefined,
+      undefined,
+      undefined,
+      session.options.maxResultBytes * DISCOVER_BATCH_SLICES,
+    ),
+  );
+  return {
+    state: buildProjectState(
+      raw.artifacts.artifacts,
+      raw.artifacts.preferences,
+      raw.checks,
+    ),
+    following: raw.following,
+    plan: raw.plan,
+    values: raw.values,
+  };
+}
+
+// The project as the coordinator's tools act on it, through the hub.
+function project(
+  session: ProjectSession,
+  cachedDiscover?: DiscoverSnapshot,
+): Project {
+  const path = session.projectPath + "/following";
+  const result: Project = {
     appStarters: CATALOG.appStarters,
     heldBack: startAfter,
     state: async () => {
@@ -192,17 +241,7 @@ function project(session: ProjectSession): Project {
         session.hub(session.projectPath + "/checks"),
       ]);
       const { checks } = CheckList.assert(checksResponse);
-      return {
-        facts: projectFacts({
-          artifacts: listed.artifacts,
-          preferences: listed.preferences,
-          checks,
-        }),
-        personFacts: personFacts(listed.artifacts),
-        asksApprovals: !agentDecidesApprovals(listed.preferences),
-        checks,
-        preferences: listed.preferences,
-      };
+      return buildProjectState(listed.artifacts, listed.preferences, checks);
     },
     check: async (action, input) =>
       CheckRan.assert(
@@ -295,6 +334,10 @@ function project(session: ProjectSession): Project {
         busy,
       ),
   };
+  if (cachedDiscover) {
+    result.discoverContext = async () => cachedDiscover;
+  }
+  return result;
 }
 
 // What the person answers before an execute call goes on, checked against the project as it is
@@ -379,20 +422,29 @@ export function createExecuteTools(
         const session = projectSession(env, options, signal);
         try {
           signal.throwIfAborted();
-          // Every tool sees one plugin per handle: the one the person selected for the project.
-          const catalog = await projectCatalog(project(session).values);
           if (call.name === "discover") {
             const { input, error } = checkedDiscover(
-              catalog.plugins,
+              CATALOG.plugins,
               call.arguments,
             );
             if (!input)
               return { callId: call.id, content: error, isError: true };
+            const snapshot = await loadDiscoverContext(
+              session,
+              input.plugin === undefined,
+            );
+            const catalog = CATALOG.select(snapshot.values);
             return {
               callId: call.id,
-              content: await discoverFor(catalog, project(session), input),
+              content: await discoverFor(
+                catalog,
+                project(session, snapshot),
+                input,
+              ),
             };
           }
+          // Every tool sees one plugin per handle: the one the person selected for the project.
+          const catalog = await projectCatalog(project(session).values);
           if (call.name === "execute")
             return {
               callId: call.id,

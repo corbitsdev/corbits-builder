@@ -5,7 +5,12 @@ import { describeRoute, resolver } from "hono-openapi";
 import type { TenantEnv } from "@intx/hub-api";
 import { showsScreen } from "@corbits-builder/schemas/conversation";
 import { stepsForAction } from "@corbits-builder/plan";
-import { PlanView, PlanWrite, StoredPlan } from "@corbits-builder/schemas/plan";
+import {
+  DiscoverContext,
+  PlanView,
+  PlanWrite,
+  StoredPlan,
+} from "@corbits-builder/schemas/plan";
 import type { Catalog } from "@corbits-builder/plugin-host/catalog";
 import { planRefusal } from "@corbits-builder/plugin-host/coordinator";
 import { resolveFacts, unmet } from "@corbits-builder/plugin-host/facts";
@@ -22,7 +27,13 @@ import {
 } from "../config/answers.ts";
 import type { createArtifactService } from "../artifacts/service.ts";
 import { body, security } from "../http/route-parts.ts";
-import { CATALOG, catalogOf, projectCatalog } from "../plugins/catalog.ts";
+import {
+  activeFollowing,
+  CATALOG,
+  catalogOf,
+  projectCatalog,
+  SELECTIONS,
+} from "../plugins/catalog.ts";
 import type { Actor } from "../lib/actor.ts";
 import {
   readProjectValues,
@@ -136,6 +147,90 @@ export function mountPlanRoutes(
         screens: project === undefined ? [] : shownScreens(catalog, project),
         asked:
           project === undefined ? [] : askedScreens(catalog, project, asked),
+      });
+    },
+  );
+  app.get(
+    "/:projectId/discover-context",
+    describeRoute({
+      tags: ["Artifacts"],
+      operationId: "readProjectDiscoverContext",
+      description:
+        "All project state needed for coordinator action discovery in one request: artifacts, latest checks, active ready-made plans, evaluated plan steps, and project values.",
+      security: [...security, { coordinatorBearer: [] }],
+      parameters: [
+        {
+          name: "includeValues",
+          in: "query",
+          required: false,
+          description:
+            "Set to false to return only plugin selection values instead of all declared project values.",
+          schema: { type: "boolean" },
+        },
+      ],
+      responses: {
+        200: {
+          description: "Batched project context for action discovery",
+          content: {
+            "application/json": { schema: resolver(DiscoverContext) },
+          },
+        },
+        503: { description: "The hub cannot read the project's records" },
+      },
+    }),
+    async (c) => {
+      if (!checks) throw new ProjectError(503, "discover_context_unavailable");
+      const includeValues = c.req.query("includeValues") !== "false";
+      const current = actorOf(c);
+      const projectId = c.req.param("projectId");
+      let needsManageCheck = false;
+      if (includeValues) {
+        for (const value of CATALOG.values.values()) {
+          if (value.private) {
+            needsManageCheck = true;
+            break;
+          }
+        }
+      } else {
+        needsManageCheck = SELECTIONS.some(
+          (name) => CATALOG.values.get(name)?.private,
+        );
+      }
+      let managesPromise: Promise<boolean> = Promise.resolve(true);
+      if (needsManageCheck) {
+        managesPromise = artifacts.managesProject(current, projectId);
+      }
+      const [latestChecks, rawFollowing, plan, manages] = await Promise.all([
+        checks.latest(current, projectId),
+        artifacts.projectFollowing(current, projectId),
+        service.projectPlan(current, projectId),
+        managesPromise,
+      ]);
+      const { records, appVersion, listed, state } = latestChecks;
+      const catalog = await projectCatalog(async (names) =>
+        readProjectValues(names, state, CATALOG.values),
+      );
+      const { read } = await service.evaluatePlan(
+        current,
+        projectId,
+        catalog,
+        plan,
+        { listed, records, appVersion },
+        [],
+      );
+      let valueNames = SELECTIONS;
+      if (includeValues) valueNames = [...catalog.values.keys()];
+      return c.json({
+        artifacts: listed,
+        checks: records,
+        following: activeFollowing(rawFollowing, read.facts),
+        plan: {
+          steps: read.steps,
+          updatedAt: plan.updatedAt,
+          screens: [],
+          asked: [],
+        },
+        values: readProjectValues(valueNames, state, CATALOG.values, manages),
       });
     },
   );

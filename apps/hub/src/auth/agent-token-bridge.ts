@@ -443,7 +443,7 @@ export function createAgentTokenBridge(
     const projectRoute =
       suffix !== null &&
       ((c.req.method === "GET" &&
-        /^(|\/audit|\/artifacts(?:\/[^/]+)?|\/values|\/following|\/plan|\/runs|\/checks)$/.test(
+        /^(|\/audit|\/artifacts(?:\/[^/]+)?|\/values|\/following|\/plan|\/runs|\/checks|\/discover-context)$/.test(
           suffix,
         )) ||
         (c.req.method === "POST" &&

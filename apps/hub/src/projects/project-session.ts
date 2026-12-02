@@ -155,6 +155,7 @@ export function projectSession(
     body?: unknown,
     timeoutMs?: number,
     method?: "PUT",
+    maxResponseBytes?: number,
   ) =>
     workflowHttpJson({
       capabilities: env.capabilities,
@@ -162,7 +163,7 @@ export function projectSession(
       path,
       ...(body === undefined ? {} : { body }),
       ...(method === undefined ? {} : { method }),
-      maxResponseBytes: options.maxResultBytes,
+      maxResponseBytes: maxResponseBytes ?? options.maxResultBytes,
       signal,
       ...(timeoutMs === undefined ? {} : { timeoutMs }),
     });

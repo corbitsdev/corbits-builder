@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import { ArtifactList, CheckRecord } from "./artifact.ts";
 import { AskedScreen, ShownScreen, text } from "./project.ts";
 
 /*
@@ -146,3 +147,14 @@ export const PlanView = type({
 });
 export type PlanView = typeof PlanView.infer;
 export type PlanViewStep = PlanView["steps"][number];
+
+// All five project slices the coordinator's discover tool reads, served in one round-trip.
+export const DiscoverContext = type({
+  "+": "reject",
+  artifacts: ArtifactList,
+  checks: CheckRecord.array(),
+  following: type("string > 0").array(),
+  plan: PlanView,
+  values: { "[string]": "unknown" },
+});
+export type DiscoverContext = typeof DiscoverContext.infer;

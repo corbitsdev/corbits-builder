@@ -398,24 +398,35 @@ export function createChecks(deps: {
   };
 
   // The project as saved now, with the latest record of each of its checks.
-  const standing = async (actor: Actor, projectId: string) =>
-    savedProject({
-      listed: await artifacts.list(actor, projectId),
-      app: await artifacts.savedApp(actor, projectId),
-      state: await artifacts.projectState(actor, projectId),
-      rows: await latestRows(projectId),
-      readDocument: async ({ artifactId, version }) =>
-        (await artifacts.read(actor, projectId, { artifactId, version }))
-          .content,
-      runCommand: (bundle, command, timeoutSeconds, openNetwork) =>
-        commands.run(projectId, {
-          bundle,
-          command,
-          timeoutMs: timeoutSeconds * 1000,
-          openNetwork,
-          toolchains: deps.toolchains,
-        }),
-    });
+  const standing = async (actor: Actor, projectId: string) => {
+    const [listed, app, state, rows] = await Promise.all([
+      artifacts.list(actor, projectId),
+      artifacts.savedApp(actor, projectId),
+      artifacts.projectState(actor, projectId),
+      latestRows(projectId),
+    ]);
+    return {
+      listed,
+      state,
+      ...savedProject({
+        listed,
+        app,
+        state,
+        rows,
+        readDocument: async ({ artifactId, version }) =>
+          (await artifacts.read(actor, projectId, { artifactId, version }))
+            .content,
+        runCommand: (bundle, command, timeoutSeconds, openNetwork) =>
+          commands.run(projectId, {
+            bundle,
+            command,
+            timeoutMs: timeoutSeconds * 1000,
+            openNetwork,
+            toolchains: deps.toolchains,
+          }),
+      }),
+    };
+  };
 
   const once = async (
     action: CheckAction,
@@ -650,8 +661,11 @@ export function createChecks(deps: {
     // The latest record of each check of the project, with whether it is still current, and the
     // saved app's version they were read against.
     async latest(actor: Actor, projectId: string) {
-      const { records, appVersion } = await standing(actor, projectId);
-      return { records, appVersion };
+      const { records, appVersion, listed, state } = await standing(
+        actor,
+        projectId,
+      );
+      return { records, appVersion, listed, state };
     },
 
     /**

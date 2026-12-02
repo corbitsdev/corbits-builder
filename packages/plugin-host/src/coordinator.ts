@@ -122,6 +122,14 @@ export type CheckRan =
     }
   | { started: true; plugin: string; action: string; checkId: string };
 
+/** Batched project snapshot used by discover to load all slices in one host round-trip. */
+export type DiscoverSnapshot = {
+  state: Awaited<ReturnType<StarterProject["state"]>>;
+  following: readonly string[];
+  plan: { steps: readonly PlanViewStep[] };
+  values: Readonly<Record<string, unknown>>;
+};
+
 /** What the coordinator's tools need from the project they act on, which only the host can do. */
 export type Project = StarterProject & {
   // Runs a check on its checked input against the project as saved.
@@ -147,6 +155,8 @@ export type Project = StarterProject & {
   savePlan(steps: readonly PlanStepWrite[]): Promise<unknown>;
   // Whether a credential of this name that deploy can use reaches the project, saved in its tenant or one above it.
   hasCredential(name: string): Promise<boolean>;
+  // Optional batched read of state, following, plan and values in one host round-trip for discover.
+  discoverContext?(): Promise<DiscoverSnapshot>;
 };
 
 // The one place the search is chosen.
@@ -322,14 +332,23 @@ export function checkedDiscover(plugins: readonly Plugin[], raw: unknown) {
   return { input };
 }
 
+const followedReadyPlans = (catalog: Catalog, handles: readonly string[]) =>
+  catalog.plugins
+    .filter(isReadyPlan)
+    .filter(({ builder }) => handles.includes(builder.handle));
+
 // What is true of the project, its plan, and the ready-made plans it is following.
 async function projectState(catalog: Catalog, project: Project) {
   const [{ facts, personFacts, asksApprovals, checks }, handles, plan] =
     await Promise.all([project.state(), project.following(), project.plan()]);
-  const following = catalog.plugins
-    .filter(isReadyPlan)
-    .filter(({ builder }) => handles.includes(builder.handle));
-  return { facts, personFacts, asksApprovals, checks, following, plan };
+  return {
+    facts,
+    personFacts,
+    asksApprovals,
+    checks,
+    following: followedReadyPlans(catalog, handles),
+    plan,
+  };
 }
 type ProjectState = Awaited<ReturnType<typeof projectState>>;
 
@@ -498,6 +517,41 @@ function listing(catalog: Catalog, plugin: Plugin, state: ProjectState) {
   );
 }
 
+// Loads discover's project state and optional values in one batched round-trip when supported,
+// falling back to parallel individual reads for hosts or tests that do not expose discoverContext.
+async function readDiscoverContext(
+  catalog: Catalog,
+  project: Project,
+  includeValues: boolean,
+): Promise<{
+  state: ProjectState;
+  values: Readonly<Record<string, unknown>>;
+}> {
+  if (project.discoverContext) {
+    const snapshot = await project.discoverContext();
+    return {
+      state: {
+        facts: snapshot.state.facts,
+        personFacts: snapshot.state.personFacts,
+        asksApprovals: snapshot.state.asksApprovals,
+        checks: snapshot.state.checks,
+        following: followedReadyPlans(catalog, snapshot.following),
+        plan: snapshot.plan,
+      },
+      values: snapshot.values,
+    };
+  }
+  if (!includeValues) {
+    const state = await projectState(catalog, project);
+    return { state, values: {} };
+  }
+  const [state, values] = await Promise.all([
+    projectState(catalog, project),
+    readValues(project, [...catalog.values.keys()]),
+  ]);
+  return { state, values };
+}
+
 /**
  * discover for a project. A query or a group lists each plugin found in a line or two, with where
  * each action stands, and the project's values; a plugin, or one of its actions, comes in full.
@@ -508,12 +562,14 @@ export async function discoverFor(
   asked: typeof Discover.infer,
 ) {
   const found = foundBy(catalog.plugins, asked);
+  if (found.length === 0)
+    return noPluginFound(asked, groupsOf(catalog.plugins));
   // A line on each handle found that several installed plugins share.
   const choices = catalog.choices
     .filter(({ using }) => found.includes(using))
     .map(choiceText);
   if (asked.plugin !== undefined) {
-    const state = await projectState(catalog, project);
+    const { state } = await readDiscoverContext(catalog, project, false);
     return [
       guidanceOf(
         catalog,
@@ -524,12 +580,7 @@ export async function discoverFor(
       ...choices,
     ].join("\n\n");
   }
-  if (found.length === 0)
-    return noPluginFound(asked, groupsOf(catalog.plugins));
-  const [state, values] = await Promise.all([
-    projectState(catalog, project),
-    readValues(project, [...catalog.values.keys()]),
-  ]);
+  const { state, values } = await readDiscoverContext(catalog, project, true);
   // Project values are longest, so available actions and plan guidance come first.
   return [
     ...found.map((plugin) => listing(catalog, plugin, state)),

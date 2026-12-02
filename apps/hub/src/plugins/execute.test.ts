@@ -104,6 +104,40 @@ function project(
         asked: [],
       });
     }
+    if (path.includes("/discover-context")) {
+      return Response.json({
+        artifacts: {
+          artifacts: state.artifacts.map(
+            ({ kind, version, approvedVersion }) => ({
+              kind,
+              artifactId: kind,
+              title: kind,
+              version,
+              approvedVersion,
+              sha256: "a".repeat(64),
+              filedAt: new Date(0).toISOString(),
+            }),
+          ),
+          inFlight: [],
+          failed: [],
+          awaitingApproval: [],
+          appBuilt: false,
+          preferences,
+          preferenceGuidance: [],
+        },
+        checks: [],
+        following: state.following,
+        plan: {
+          steps: state.plan,
+          updatedAt: null,
+          screens: [],
+          asked: [],
+        },
+        values: Object.fromEntries(
+          [...CATALOG.values.keys()].map((key) => [key, null]),
+        ),
+      });
+    }
     if (path.endsWith("/run-concepts")) {
       recorded.push(body);
       return Response.json(body);

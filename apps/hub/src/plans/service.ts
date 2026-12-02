@@ -74,6 +74,42 @@ export function createPlanService(
   >,
   checks?: Checks,
 ) {
+  // Evaluates a stored plan against already-loaded artifacts and check records.
+  const evaluatePlan = async (
+    actor: Actor,
+    projectId: string,
+    catalog: Catalog,
+    plan: { steps: StoredPlanStep[]; updatedAt: string | null },
+    loaded: {
+      listed: Awaited<ReturnType<typeof artifacts.list>>;
+      records: Awaited<ReturnType<Checks["latest"]>>["records"];
+      appVersion: Awaited<ReturnType<Checks["latest"]>>["appVersion"];
+    },
+    asking: ScreenQuestion["asked"][],
+  ) => {
+    const { listed, records, appVersion } = loaded;
+    const facts = projectFacts({
+      artifacts: listed.artifacts,
+      preferences: listed.preferences,
+      checks: records,
+    });
+    const ids = actionSteps(plan.steps).map(({ id }) => id);
+    let runs: Awaited<ReturnType<typeof artifacts.stepRuns>> = [];
+    if (ids.length > 0) {
+      runs = await artifacts.stepRuns(actor, projectId, ids);
+    }
+    const recorded: PlanRecords = {
+      facts,
+      personFacts: personFacts(listed.artifacts),
+      asksApprovals: !agentDecidesApprovals(listed.preferences),
+      checks: records,
+      runs,
+      questions: asking,
+    };
+    const steps = planState(catalog, plan.steps, recorded);
+    return { plan, recorded, read: { facts, steps, appVersion, asking } };
+  };
+
   return {
     // The plan's steps as stored; where each stands is worked out when it is read.
     async projectPlan(
@@ -88,6 +124,8 @@ export function createPlanService(
       return row?.plan ?? { steps: [], updatedAt: null };
     },
 
+    evaluatePlan,
+
     // Where each step of the project's plan stands, worked out from what the hub has recorded and
     // the screens open in front of the person, with the records it was worked out from.
     async readPlan(
@@ -96,29 +134,19 @@ export function createPlanService(
       catalog: Catalog,
       asking: ScreenQuestion["asked"][],
     ) {
-      const plan = await this.projectPlan(actor, projectId);
       if (!checks) throw new ProjectError(503, "plan_state_unavailable");
-      const { records, appVersion } = await checks.latest(actor, projectId);
-      const listed = await artifacts.list(actor, projectId);
-      const facts = projectFacts({
-        artifacts: listed.artifacts,
-        preferences: listed.preferences,
-        checks: records,
-      });
-      const recorded: PlanRecords = {
-        facts,
-        personFacts: personFacts(listed.artifacts),
-        asksApprovals: !agentDecidesApprovals(listed.preferences),
-        checks: records,
-        runs: await artifacts.stepRuns(
-          actor,
-          projectId,
-          actionSteps(plan.steps).map(({ id }) => id),
-        ),
-        questions: asking,
-      };
-      const steps = planState(catalog, plan.steps, recorded);
-      return { plan, recorded, read: { facts, steps, appVersion, asking } };
+      const [plan, { listed, records, appVersion }] = await Promise.all([
+        this.projectPlan(actor, projectId),
+        checks.latest(actor, projectId),
+      ]);
+      return evaluatePlan(
+        actor,
+        projectId,
+        catalog,
+        plan,
+        { listed, records, appVersion },
+        asking,
+      );
     },
 
     // Replaces the plan with steps already checked against the catalog. Only a person gives a step

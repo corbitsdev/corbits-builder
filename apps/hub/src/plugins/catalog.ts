@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { type } from "arktype";
 import {
+  isReadyPlan,
   isSpecialist,
   isWorkflowAction,
   loadCatalog,
@@ -46,8 +47,29 @@ export const CATALOG = await loadCatalog(
 );
 export const PLUGINS = CATALOG.plugins;
 
+// Each installed ready-made plan, by its handle, with the fact that ends it.
+export const READY_PLANS = new Map(
+  PLUGINS.filter(isReadyPlan).map(({ builder }) => [
+    builder.handle,
+    builder.ends,
+  ]),
+);
+
+/** The ready-made plan handles still active: excludes any plan whose ending fact holds. */
+export function activeFollowing(
+  handles: readonly string[],
+  facts: ReadonlySet<string>,
+) {
+  return handles.filter((handle) => {
+    const ends = READY_PLANS.get(handle);
+    return ends === undefined || !facts.has(ends);
+  });
+}
+
 // The project values that select, of each handle several plugins share, the one a project uses.
-const SELECTIONS = CATALOG.choices.map(({ handle }) => selectionName(handle));
+export const SELECTIONS = CATALOG.choices.map(({ handle }) =>
+  selectionName(handle),
+);
 
 /**
  * The catalog as one project sees it, from its values read by name: of each handle several plugins

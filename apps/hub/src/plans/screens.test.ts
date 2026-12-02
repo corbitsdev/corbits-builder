@@ -101,7 +101,12 @@ function hub(project: {
     managesProject: async () => true,
   } as unknown as ReturnType<typeof createArtifactService>;
   const checks = {
-    latest: async () => ({ records: [], appVersion: "v3" }),
+    latest: async () => ({
+      records: [],
+      appVersion: "v3",
+      listed: { artifacts: project.artifacts, preferences: {} },
+      state: empty,
+    }),
   } as unknown as Checks;
   const plans = {
     authorizeAction: async () => {},
