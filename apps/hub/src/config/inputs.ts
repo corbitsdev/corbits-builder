@@ -37,11 +37,14 @@ export const inputPath = (kind: InputKind) =>
 export const KIT_DIGEST = `${INPUTS_DIRECTORY}/react-ui.md`;
 
 // A role whose plugin grants read_artifact is told it can fetch a newer version; the designer has only these files.
-export const inputFile = (
+export function inputFile(
   document: { kind: string; version: number; content: string },
   readable: boolean,
-) =>
-  `Filed ${document.kind}, version ${document.version}.${readable ? " read_artifact returns a newer version when one is filed." : ""}\n\n${document.content}`;
+) {
+  const header = `Filed ${document.kind}, version ${document.version}.`;
+  if (!readable) return `${header}\n\n${document.content}`;
+  return `${header} read_artifact returns a newer version when one is filed.\n\n${document.content}`;
+}
 
 export function startHere(
   documents: readonly { kind: InputKind; version: number }[],

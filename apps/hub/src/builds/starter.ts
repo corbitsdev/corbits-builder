@@ -390,13 +390,12 @@ export async function prepareWorkspace(
   }
   await writeInputs(role, workspace, read, app.serves, app.kit, inputs);
   const marker = join(dirname(workspace), ".workspace-ready");
-  const setup =
-    !app.stack || (await exists(marker))
-      ? undefined
-      : {
-          command: app.stack.setup,
-          advice: app.stack.setupFailed,
-          done: () => writeFile(marker, ""),
-        };
-  return { setup };
+  if (!app.stack || (await exists(marker))) return { setup: undefined };
+  return {
+    setup: {
+      command: app.stack.setup,
+      advice: app.stack.setupFailed,
+      done: () => writeFile(marker, ""),
+    },
+  };
 }
