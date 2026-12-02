@@ -15,6 +15,7 @@ import {
 import type { WorkspaceInputs } from "@corbits-builder/plugin";
 import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
 import type { DoneChecks } from "@corbits-builder/schemas/activity";
+import type { WorkflowProjectScope } from "@corbits-builder/schemas/installed-workflows";
 import { CHECK_MS, CheckRan } from "@corbits-builder/schemas/artifact";
 import { fileDesignOption } from "../artifacts/design-tools.ts";
 import { DESIGNS } from "../config/design.ts";
@@ -62,6 +63,7 @@ const CODER_EXECUTION = {
 const VERSION_CLOSE_MS = 15_000;
 const SETUP_TIMEOUT_MS = 115_000;
 const SETUP_PROGRESS = "installing the app's packages";
+const SETUP_OUTPUT_CHARS = 2000;
 const DONE_CHECK_CALL_MS =
   CHECK_MS + COMMAND_SECONDS * 1000 + COMMAND_GRACE_MS + 15_000;
 const DONE_CHECK_RESPONSE_BYTES = 65_536;
@@ -101,6 +103,8 @@ export type WorkspaceSessionOptions = {
 export type BuildExecutor = Awaited<
   ReturnType<typeof createPosixBuildExecutor>
 >;
+
+type Setup = NonNullable<Awaited<ReturnType<typeof prepareWorkspace>>["setup"]>;
 
 export type WorkspaceSession = {
   open: (signal: AbortSignal) => Promise<BuildExecutor>;
@@ -146,130 +150,126 @@ export function createWorkspaceSession(
   let declared: Running | undefined;
   let readOnly: readonly string[] = [];
 
-  async function startSandbox(signal: AbortSignal): Promise<BuildExecutor> {
+  function openRepository(workspace: string, scope: WorkflowProjectScope) {
+    opened ??= createAppRepository({
+      workspace,
+      access: (signal) => requestAppPushAccess(capabilities, scope, signal),
+      revoke: (signal) => revokeAppPushAccess(capabilities, scope, signal),
+      sign: signWithSidecarKey,
+    });
+    return opened;
+  }
+
+  function appPreparation(
+    workspace: string,
+    scope: WorkflowProjectScope,
+    signal: AbortSignal,
+  ) {
+    if (!appWorkspace) return undefined;
+    return {
+      repository: openRepository(workspace, scope),
+      signal,
+      stack: scope.stack,
+    };
+  }
+
+  async function executorOptions(scope: WorkflowProjectScope) {
+    const options: Parameters<typeof createPosixBuildExecutor>[3] = {
+      openNetwork: scope.openNetwork,
+      allowedDomains: [],
+      toolchains: scope.toolchains,
+      commands: config.commands,
+      commandModules: config.commandModules,
+      browser: hasBrowser,
+      app: !design,
+      browsers: await sharedBrowser(),
+      readOnly,
+    };
+    if (!design) options.allowedDomains = CODER_REGISTRY_HOSTS;
+    if (declared && appWorkspace)
+      options.pageWatcher = appWorkspace.pageWatcher;
+    return options;
+  }
+
+  async function runSetup(
+    executor: BuildExecutor,
+    workspace: string,
+    setup: Setup,
+    signal: AbortSignal,
+  ) {
+    await noteCommandProgress(workspace, SETUP_PROGRESS);
+    let result: ToolResult;
     try {
-      const scope = await resolveWorkflowProjectScope(
-        capabilities,
-        role,
+      result = await executor.run(
+        {
+          id: "workspace-setup",
+          name: "run_shell",
+          arguments: { command: setup.command, timeout: SETUP_TIMEOUT_MS },
+        },
         signal,
       );
-      const workspace = await realpath(toolCwd);
-      const declaredRole = CATALOG.role(role);
-      if (!declaredRole) throw new Error(`role_unknown:${role}`);
+    } finally {
+      await clearCommandProgress(workspace);
+    }
+    if (toolSucceeded(result)) {
+      await setup.done();
+      return;
+    }
+    log.warn("Workspace setup failed: {command}", { command: setup.command });
+    markReady = setup.done;
+    setupFailure = `workspace_setup_failed: setup ran ${setup.command} and it did not finish. The files are as saved and every tool works on them. Its output:\n${String(result.content).slice(-SETUP_OUTPUT_CHARS)}\n${setup.advice}`;
+  }
 
-      const run = appWorkspace && scope.run;
-      if (run) declared = { run, page: true };
-      else declared = undefined;
+  async function openSandbox(signal: AbortSignal): Promise<BuildExecutor> {
+    const scope = await resolveWorkflowProjectScope(capabilities, role, signal);
+    const workspace = await realpath(toolCwd);
+    const declaredRole = CATALOG.role(role);
+    if (!declaredRole) throw new Error(`role_unknown:${role}`);
 
-      let app: AppRepository | undefined;
-      if (appWorkspace) {
-        if (!opened) {
-          opened = createAppRepository({
-            workspace,
-            access: (abortSignal) =>
-              requestAppPushAccess(capabilities, scope, abortSignal),
-            revoke: (abortSignal) =>
-              revokeAppPushAccess(capabilities, scope, abortSignal),
-            sign: signWithSidecarKey,
-          });
-        }
-        app = opened;
-      }
+    declared = undefined;
+    if (appWorkspace && scope.run) declared = { run: scope.run, page: true };
 
-      let appPrep:
-        | {
-            repository: AppRepository;
-            signal: AbortSignal;
-            stack: typeof scope.stack;
-          }
-        | undefined;
-      if (app) appPrep = { repository: app, signal, stack: scope.stack };
+    const { setup } = await prepareWorkspace(
+      declaredRole,
+      workspace,
+      (kind) => readFiledDocument(capabilities, scope, kind, signal),
+      () => readRunDesignTheme(capabilities, scope, signal),
+      () => readPreviousDesignDraft(capabilities, scope, signal),
+      { app: appPreparation(workspace, scope, signal), inputs },
+    );
+    repository = opened;
+    repository?.schedule("Start");
 
-      const prepared = await prepareWorkspace(
-        declaredRole,
+    readOnly = [INPUTS_DIRECTORY];
+    if (!design) readOnly = await appReadOnly(workspace, scope.firstBuild);
+
+    const executor = await createPosixBuildExecutor(
+      workspace,
+      CODER_EXECUTION,
+      scope.build,
+      await executorOptions(scope),
+    );
+    try {
+      if (setup) await runSetup(executor, workspace, setup, signal);
+    } catch (error) {
+      await executor.dispose();
+      throw error;
+    }
+
+    if (design) {
+      designSubmission = createDesignSubmission(
         workspace,
-        (kind) => readFiledDocument(capabilities, scope, kind, signal),
-        () => readRunDesignTheme(capabilities, scope, signal),
-        () => readPreviousDesignDraft(capabilities, scope, signal),
-        { app: appPrep, inputs },
+        (abortSignal) => executor.command("check-app", [DESIGNS], abortSignal),
+        (submission, abortSignal) =>
+          fileDesignOption(capabilities, role, submission, abortSignal),
       );
+    }
+    return executor;
+  }
 
-      repository = app;
-      repository?.schedule("Start");
-
-      if (design) readOnly = [INPUTS_DIRECTORY];
-      else readOnly = await appReadOnly(workspace, scope.firstBuild);
-
-      let allowedDomains: readonly string[] = [];
-      if (!design) allowedDomains = CODER_REGISTRY_HOSTS;
-
-      const executorOptions: Parameters<typeof createPosixBuildExecutor>[3] = {
-        openNetwork: scope.openNetwork,
-        allowedDomains,
-        toolchains: scope.toolchains,
-        commands: config.commands,
-        commandModules: config.commandModules,
-        browser: hasBrowser,
-        app: !design,
-        browsers: await sharedBrowser(),
-        readOnly,
-      };
-      if (run && appWorkspace) {
-        executorOptions.pageWatcher = appWorkspace.pageWatcher;
-      }
-
-      const executor = await createPosixBuildExecutor(
-        workspace,
-        CODER_EXECUTION,
-        scope.build,
-        executorOptions,
-      );
-
-      try {
-        const { setup } = prepared;
-        if (setup) {
-          await noteCommandProgress(workspace, SETUP_PROGRESS);
-          let result: ToolResult;
-          try {
-            result = await executor.run(
-              {
-                id: "workspace-setup",
-                name: "run_shell",
-                arguments: {
-                  command: setup.command,
-                  timeout: SETUP_TIMEOUT_MS,
-                },
-              },
-              signal,
-            );
-          } finally {
-            await clearCommandProgress(workspace);
-          }
-          if (toolSucceeded(result)) {
-            await setup.done();
-          } else {
-            log.warn("Workspace setup failed: {command}", {
-              command: setup.command,
-            });
-            markReady = setup.done;
-            setupFailure = `workspace_setup_failed: setup ran ${setup.command} and it did not finish. The files are as saved and every tool works on them. Its output:\n${String(result.content).slice(-2000)}\n${setup.advice}`;
-          }
-        }
-      } catch (error) {
-        await executor.dispose();
-        throw error;
-      }
-
-      if (design) {
-        designSubmission = createDesignSubmission(
-          workspace,
-          (abortSignal) =>
-            executor.command("check-app", [DESIGNS], abortSignal),
-          (submission, abortSignal) =>
-            fileDesignOption(capabilities, role, submission, abortSignal),
-        );
-      }
-      return executor;
+  async function startSandbox(signal: AbortSignal): Promise<BuildExecutor> {
+    try {
+      return await openSandbox(signal);
     } catch (error) {
       // Allow a subsequent call to retry opening if setup failed transiently.
       sandbox = undefined;
@@ -366,10 +366,15 @@ export function createWorkspaceSession(
       designSubmission?.dispose();
     },
     disposeSandbox: async () => {
-      await sandbox?.then(
-        (executor) => executor.dispose(),
-        () => undefined,
-      );
+      if (!sandbox) return;
+      let executor: BuildExecutor;
+      try {
+        executor = await sandbox;
+      } catch {
+        // The tool call that opened the sandbox already reported why it failed, and left nothing to dispose.
+        return;
+      }
+      await executor.dispose();
     },
   };
 }
