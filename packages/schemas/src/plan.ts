@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import { CheckRecord } from "./artifact.ts";
 import { AskedScreen, ShownScreen, text } from "./project.ts";
 
 /*
@@ -146,3 +147,17 @@ export const PlanView = type({
 });
 export type PlanView = typeof PlanView.infer;
 export type PlanViewStep = PlanView["steps"][number];
+
+// What the coordinator's discover reads of a project, in one call: what holds, the latest record of
+// each check, the ready-made plans it is following, its plan as a run reads it, and its values.
+export const DiscoverContext = type({
+  "+": "reject",
+  facts: "string[]",
+  personFacts: "string[]",
+  asksApprovals: "boolean",
+  checks: CheckRecord.array(),
+  following: "string[]",
+  steps: PlanViewChild.or(PlanViewGroup).array(),
+  values: { "[string]": "unknown" },
+});
+export type DiscoverContext = typeof DiscoverContext.infer;

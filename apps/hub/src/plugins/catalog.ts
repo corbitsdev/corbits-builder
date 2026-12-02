@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { type } from "arktype";
 import {
+  isReadyPlan,
   isSpecialist,
   isWorkflowAction,
   loadCatalog,
@@ -163,3 +164,21 @@ export const ProjectFollowing = type({
   "+": "reject",
   following: type("string > 0").array(),
 });
+
+// Each installed ready-made plan, by its handle, with the fact that ends it.
+export const READY_PLANS = new Map(
+  PLUGINS.filter(isReadyPlan).map(({ builder }) => [
+    builder.handle,
+    builder.ends,
+  ]),
+);
+
+/** The ready-made plans a project follows that are not finished: none whose ending fact holds. */
+export const unfinishedPlans = (
+  handles: readonly string[],
+  facts: ReadonlySet<string>,
+) =>
+  handles.filter((handle) => {
+    const ends = READY_PLANS.get(handle);
+    return ends === undefined || !facts.has(ends);
+  });

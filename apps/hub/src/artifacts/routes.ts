@@ -56,10 +56,10 @@ import { mountApprovalRoundRoutes } from "../approvals/approval-rounds.ts";
 import {
   CATALOG,
   catalogOf,
-  isReadyPlan,
   isWorkflowAction,
-  PLUGINS,
   ProjectFollowing,
+  READY_PLANS,
+  unfinishedPlans,
 } from "../plugins/catalog.ts";
 import type { createArtifactService } from "./service.ts";
 import { APP_BUILD_TIMEOUT_MS, type AppBuilds } from "./app-build.ts";
@@ -68,14 +68,6 @@ import type { Answer } from "../answers/answer.ts";
 
 // The body of a build's refusal: one of its codes, with the details the code names.
 const AppBuildRefusalBody = type({ code: AppBuildRefusal, "+": "ignore" });
-
-// Each installed ready-made plan, by its handle, with the fact that ends it.
-const READY_PLANS = new Map(
-  PLUGINS.filter(isReadyPlan).map(({ builder }) => [
-    builder.handle,
-    builder.ends,
-  ]),
-);
 
 // The fact a document's approval makes true, followed by its kind.
 const APPROVED = "approved:";
@@ -296,12 +288,11 @@ export function mountArtifactRoutes(
         preferences: listed.preferences,
         checks: (await checks.latest(current, projectId)).records,
       });
-      const handles = await service.projectFollowing(current, projectId);
       return c.json({
-        following: handles.filter((handle) => {
-          const ends = READY_PLANS.get(handle);
-          return ends === undefined || !facts.has(ends);
-        }),
+        following: unfinishedPlans(
+          await service.projectFollowing(current, projectId),
+          facts,
+        ),
       });
     },
   );

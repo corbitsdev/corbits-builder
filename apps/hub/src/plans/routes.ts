@@ -5,7 +5,12 @@ import { describeRoute, resolver } from "hono-openapi";
 import type { TenantEnv } from "@intx/hub-api";
 import { showsScreen } from "@corbits-builder/schemas/conversation";
 import { stepsForAction } from "@corbits-builder/plan";
-import { PlanView, PlanWrite, StoredPlan } from "@corbits-builder/schemas/plan";
+import {
+  DiscoverContext,
+  PlanView,
+  PlanWrite,
+  StoredPlan,
+} from "@corbits-builder/schemas/plan";
 import type { Catalog } from "@corbits-builder/plugin-host/catalog";
 import { planRefusal } from "@corbits-builder/plugin-host/coordinator";
 import { resolveFacts, unmet } from "@corbits-builder/plugin-host/facts";
@@ -22,7 +27,12 @@ import {
 } from "../config/answers.ts";
 import type { createArtifactService } from "../artifacts/service.ts";
 import { body, security } from "../http/route-parts.ts";
-import { CATALOG, catalogOf, projectCatalog } from "../plugins/catalog.ts";
+import {
+  CATALOG,
+  catalogOf,
+  projectCatalog,
+  unfinishedPlans,
+} from "../plugins/catalog.ts";
 import type { Actor } from "../lib/actor.ts";
 import {
   readProjectValues,
@@ -136,6 +146,55 @@ export function mountPlanRoutes(
         screens: project === undefined ? [] : shownScreens(catalog, project),
         asked:
           project === undefined ? [] : askedScreens(catalog, project, asked),
+      });
+    },
+  );
+  app.get(
+    "/:projectId/discover-context",
+    describeRoute({
+      tags: ["Artifacts"],
+      operationId: "readDiscoverContext",
+      description:
+        "What the coordinator's discover reads of the project, in one call: the facts that hold, the go-ahead facts the person's own answers made true, whether the person decides approvals, the latest record of each check, the ready-made plans the project is following and has not finished, its plan with where each step stands as a run reads it, and the value of each project value its plugins declare, null where it has none. A private value is null to a caller who may not manage the project.",
+      security,
+      responses: {
+        200: {
+          description: "What discover reads of the project",
+          content: {
+            "application/json": { schema: resolver(DiscoverContext) },
+          },
+        },
+        503: { description: "The hub cannot read the project's records" },
+      },
+    }),
+    async (c) => {
+      const current = actorOf(c);
+      const projectId = c.req.param("projectId");
+      const { state, catalog } = await projectView(current, projectId);
+      // Only a person reads the conversation, so the coordinator's read has no questions in it.
+      const { recorded, read } = await service.readPlan({
+        actor: current,
+        projectId,
+        catalog,
+        asking: [],
+      });
+      const [following, manages] = await Promise.all([
+        artifacts.projectFollowing(current, projectId),
+        artifacts.managesProject(current, projectId),
+      ]);
+      return c.json({
+        facts: [...recorded.facts],
+        personFacts: [...recorded.personFacts],
+        asksApprovals: recorded.asksApprovals,
+        checks: recorded.checks,
+        following: unfinishedPlans(following, recorded.facts),
+        steps: read.steps,
+        values: readProjectValues(
+          [...catalog.values.keys()],
+          state,
+          CATALOG.values,
+          manages,
+        ),
       });
     },
   );

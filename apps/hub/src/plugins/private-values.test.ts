@@ -58,9 +58,19 @@ test("a private value's content never reaches discover or the assignment of a ru
     "keeper.address": { link: "https://app.keeper.example" },
   });
 
-  const listed = await discoverFor(catalog, kept.project, {
-    query: "publish the app to Keeper",
-  });
+  const listed = discoverFor(
+    catalog,
+    {
+      facts: [],
+      personFacts: [],
+      asksApprovals: false,
+      checks: [],
+      following: [],
+      steps: [],
+      values: await kept.project.values([...catalog.values.keys()]),
+    },
+    { query: "publish the app to Keeper" },
+  );
   expect(listed).toContain("https://app.keeper.example");
   expect(listed).not.toContain(KEEP);
 
