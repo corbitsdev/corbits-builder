@@ -9,7 +9,7 @@ export const linkOrGone = (error: unknown) =>
 
 // The hub unpacks the design and the run's inputs into the workspace before the app is seeded, so
 // they are not the app.
-const HUB_DIRECTORIES = new Set([".builder", INPUTS_DIRECTORY]);
+export const HUB_DIRECTORIES = new Set([".builder", INPUTS_DIRECTORY]);
 
 /** Whether a workspace holds an app yet; one not made yet holds none. */
 export async function workspaceHoldsApp(workspace: string) {

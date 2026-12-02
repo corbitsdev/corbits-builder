@@ -23,6 +23,7 @@ import { INPUTS_DIRECTORY } from "../config/inputs.ts";
 import { CODER_REGISTRY_HOSTS } from "../config/packages.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import { requestErrorMetadata } from "../request-error.ts";
+import { readWorkflowChildEnvironment } from "../workflows/environment.ts";
 import {
   createAppRepository,
   requestAppPushAccess,
@@ -47,6 +48,12 @@ import {
   noteCommandProgress,
   type Running,
 } from "./posix-sandbox.ts";
+import { workspaceHoldsApp } from "./app-workspace.ts";
+import {
+  claimKeptWorkspace,
+  keepWorkspace,
+  keptWorkspacePath,
+} from "./project-workspace.ts";
 import { prepareWorkspace, sharedBrowser } from "./starter.ts";
 import {
   appReadOnly,
@@ -149,6 +156,20 @@ export function createWorkspaceSession(
   let markReady: (() => Promise<void>) | undefined;
   let declared: Running | undefined;
   let readOnly: readonly string[] = [];
+  let kept: string | undefined;
+
+  async function claimProjectWorkspace(
+    workspace: string,
+    scope: WorkflowProjectScope,
+  ) {
+    if (!appWorkspace) return;
+    const { SIDECAR_DATA_DIR: dataDir } = readWorkflowChildEnvironment();
+    if (dataDir === undefined) return;
+    kept = keptWorkspacePath(dataDir, scope.projectId);
+    // A sandbox opened again after a failed open already holds this run's files.
+    if (await workspaceHoldsApp(workspace)) return;
+    await claimKeptWorkspace(kept, workspace);
+  }
 
   function openRepository(workspace: string, scope: WorkflowProjectScope) {
     opened ??= createAppRepository({
@@ -229,6 +250,7 @@ export function createWorkspaceSession(
     declared = undefined;
     if (appWorkspace && scope.run) declared = { run: scope.run, page: true };
 
+    await claimProjectWorkspace(workspace, scope);
     const { setup } = await prepareWorkspace(
       declaredRole,
       workspace,
@@ -375,6 +397,11 @@ export function createWorkspaceSession(
         return;
       }
       await executor.dispose();
+      // Only a workspace whose last version reached the hub is kept, so the next run starts from
+      // the saved app with nothing of this run's left unsaved.
+      if (kept === undefined || repository?.status().state !== "current")
+        return;
+      await keepWorkspace(await realpath(toolCwd), kept);
     },
   };
 }
