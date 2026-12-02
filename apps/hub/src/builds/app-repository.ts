@@ -81,11 +81,11 @@ const excludedDirectory = (name: string) =>
 // the app snapshot drops and .env.example as well.
 const excludedFile = (name: string) =>
   name.toLowerCase().startsWith(".env") || excludedSnapshotFile(name);
-// What no version holds and no check rebuilds: environment files, which may hold a person's
-// secrets, and installed packages.
+// What no version holds and no check rebuilds: every file a version leaves out, such as an
+// environment file, a key or a database, which may hold a person's secrets or data, and installed
+// packages.
 const protectedEntry = (name: string) =>
-  name.toLowerCase().startsWith(".env") ||
-  name.toLowerCase() === "node_modules";
+  excludedFile(name) || name.toLowerCase() === "node_modules";
 
 // isomorphic-git's push always reads its result through GitSideBand.demux (index.js, _push), but
 // Interchange's receive-pack answers raw report-status pkt-lines and advertises no side-band-64k
@@ -709,12 +709,12 @@ export function createAppRepository(options: {
   }
 
   // Removes a folder that sits where main has a file, which the checkout refuses to replace. A
-  // folder that holds environment files or installed packages stays, and the return to main fails:
-  // they are in no version, so removing them could not be undone.
+  // folder that holds files a version leaves out or installed packages stays, and the return to main
+  // fails: they are in no version, so removing them could not be undone.
   async function removeFolder(path: string, filepath: string) {
     if (await holdsProtected(path))
       throw new Error(
-        `app_workspace_protected: ${filepath} is a folder that holds environment files or installed packages where main has a file, so it is not removed`,
+        `app_workspace_protected: ${filepath} is a folder that holds files no version keeps or installed packages where main has a file, so it is not removed`,
       );
     await rm(path, { recursive: true });
   }

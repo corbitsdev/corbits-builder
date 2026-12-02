@@ -341,8 +341,15 @@ export function isGroupGone(error: unknown) {
   return hasCode(error) && (error.code === "ESRCH" || error.code === "EPERM");
 }
 
-async function forgetGroup(child: Bun.Subprocess, record: string) {
+// A group can outlive its leader. What is left of it is stopped while it is still on record, so
+// nothing it started writes the workspace untracked.
+async function forgetGroup(
+  child: Bun.Subprocess,
+  record: string,
+  kill: (child: Bun.Subprocess) => void,
+) {
   await child.exited;
+  kill(child);
   try {
     await rm(record, { force: true });
   } catch (error) {
@@ -371,7 +378,7 @@ async function groupRecorder(
       kill(child);
       throw error;
     }
-    void forgetGroup(child, record);
+    void forgetGroup(child, record, kill);
   };
 }
 

@@ -141,8 +141,75 @@ export function createInstallQueue(
   };
 }
 
+/**
+ * Opens a session's sandbox once and gives it to every call. A run that reads a copy of the app
+ * looks for the workspace itself as a tool call begins: once the run that wrote it let go, the
+ * sandbox on the copy is closed and one opens on the workspace. A turn's tool calls run together
+ * and each asks for the sandbox and its workspace more than once, so the look waits until no call
+ * is in flight, and no call has its sandbox closed under it.
+ */
+export function createSandboxOpener<T>(options: {
+  start: (signal: AbortSignal) => Promise<T>;
+  // The look for the workspace itself, only while the sandbox is on a copy.
+  lookAgain: () =>
+    | ((signal: AbortSignal) => Promise<WorkspaceLease>)
+    | undefined;
+  dispose: (sandbox: T) => Promise<void>;
+}) {
+  const { start, lookAgain, dispose } = options;
+  let sandbox: Promise<T> | undefined;
+  let calls = 0;
+
+  async function started(signal: AbortSignal) {
+    try {
+      return await start(signal);
+    } catch (error) {
+      // Allow a subsequent call to retry opening if setup failed transiently.
+      sandbox = undefined;
+      throw error;
+    }
+  }
+
+  async function onWorkspace(reading: Promise<T>, signal: AbortSignal) {
+    const copy = await reading;
+    const look = lookAgain();
+    if (!look) return copy;
+    let lease: WorkspaceLease;
+    try {
+      lease = await look(signal);
+      if (lease.mode === "writable") await dispose(copy);
+    } catch (error) {
+      // The sandbox on the copy still serves the next call, which looks again.
+      sandbox = reading;
+      throw error;
+    }
+    if (lease.mode !== "writable") return copy;
+    return started(signal);
+  }
+
+  return {
+    open: (signal: AbortSignal) => {
+      if (!sandbox) sandbox = started(signal);
+      return sandbox;
+    },
+    current: () => sandbox,
+    duringCall: async <R>(signal: AbortSignal, call: () => Promise<R>) => {
+      if (calls === 0 && sandbox && lookAgain())
+        sandbox = onWorkspace(sandbox, signal);
+      calls += 1;
+      try {
+        return await call();
+      } finally {
+        calls -= 1;
+      }
+    },
+  };
+}
+
 export type WorkspaceSession = {
   open: (signal: AbortSignal) => Promise<BuildExecutor>;
+  /** Runs one tool call, which keeps the sandbox it is given until it ends. */
+  duringCall: <R>(signal: AbortSignal, call: () => Promise<R>) => Promise<R>;
   workspace: (signal: AbortSignal) => Promise<string>;
   currentExecutor: () => Promise<BuildExecutor> | undefined;
   repository: () => AppRepository | undefined;
@@ -182,7 +249,8 @@ export function createWorkspaceSession(
   let appWorkspace: AppWorkspaceConfig | undefined;
   if (config.kind === "app") appWorkspace = config;
 
-  let sandbox: Promise<BuildExecutor> | undefined;
+  // Set while the run reads a copy: leases the project's workspace to the run again.
+  let lookAgain: ((signal: AbortSignal) => Promise<WorkspaceLease>) | undefined;
   // The sandbox the session runs its calls in, from the moment it exists.
   let live: BuildExecutor | undefined;
   let designSubmission: DesignSubmission | undefined;
@@ -214,6 +282,10 @@ export function createWorkspaceSession(
       if (appWorkspace) {
         held = await leaseRunWorkspace(toolCwd, scope.projectId, signal);
         lease = held;
+        lookAgain = undefined;
+        if (held.mode === "read-only")
+          lookAgain = (abortSignal) =>
+            leaseRunWorkspace(toolCwd, scope.projectId, abortSignal);
         workspace = held.workspace;
       } else {
         workspace = await realpath(toolCwd);
@@ -315,6 +387,8 @@ export function createWorkspaceSession(
 
       try {
         const { setup } = prepared;
+        // A sandbox that opens on the workspace after one on a copy is not told it is read-only.
+        setupFailure = undefined;
         if (readOnlyCopy) setupFailure = READ_ONLY;
         if (setup && !readOnlyCopy) {
           await installs?.begin();
@@ -360,8 +434,6 @@ export function createWorkspaceSession(
       }
       return executor;
     } catch (error) {
-      // Allow a subsequent call to retry opening if setup failed transiently.
-      sandbox = undefined;
       if (error instanceof WorkflowHttpError && error.refused) {
         throw new Error(
           `workspace_unprepared: the hub refused to prepare the workspace (${error.message}). No tool can read or save files here, and this will not succeed by trying again: stop and reply with what happened.`,
@@ -372,13 +444,16 @@ export function createWorkspaceSession(
     }
   }
 
-  const open = (signal: AbortSignal) => {
-    if (!sandbox) sandbox = startSandbox(signal);
-    return sandbox;
-  };
+  const sandboxes = createSandboxOpener({
+    start: startSandbox,
+    lookAgain: () => lookAgain,
+    dispose: disposeExecutor,
+  });
+  const { open } = sandboxes;
 
   return {
     open,
+    duringCall: sandboxes.duringCall,
     // An app's run works in the workspace it was given once the sandbox opened, never in its own
     // folder; a design's run works in its own.
     workspace: async (signal) => {
@@ -386,7 +461,7 @@ export function createWorkspaceSession(
       if (lease) return lease.workspace;
       return realpath(toolCwd);
     },
-    currentExecutor: () => sandbox,
+    currentExecutor: sandboxes.current,
     repository: () => repository,
     declaredRun: () => declared,
     readOnlyPaths: () => readOnly,
@@ -466,7 +541,7 @@ export function createWorkspaceSession(
       designSubmission?.dispose();
     },
     disposeSandbox: async () => {
-      await sandbox?.then(disposeExecutor, () => undefined);
+      await sandboxes.current()?.then(disposeExecutor, () => undefined);
     },
     releaseWorkspace: () => releaseProjectWorkspace(toolCwd, stoppedMidWork),
   };

@@ -738,7 +738,9 @@ export function createSidecarCodingTools(policy: {
           };
           let result: ToolResult;
           try {
-            result = await runCall(call, signal, leaveProbe);
+            result = await session.duringCall(signal, () =>
+              runCall(call, signal, leaveProbe),
+            );
           } finally {
             // A write stopped by its caller may have left its file half-written, whether the stop
             // reached it in the sandbox or in the work around it. A stopped read changed nothing.

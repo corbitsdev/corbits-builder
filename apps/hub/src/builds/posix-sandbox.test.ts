@@ -22,6 +22,7 @@ import { buildPackageLayout } from "./package-layout.ts";
 import {
   createPosixBuildExecutor,
   DENIED_RESOLVED_ADDRESSES,
+  isGroupGone,
   publicHostName,
   toolchainReadPaths,
 } from "./posix-sandbox.ts";
@@ -332,6 +333,44 @@ sandboxTest.skipIf(process.platform === "linux")(
 
         expect({ alive, after: await readdir(groupRecords) }).toEqual({
           alive: [true],
+          after: [],
+        });
+      },
+    ),
+  60_000,
+);
+
+sandboxTest.skipIf(process.platform === "linux")(
+  "a process the app left running is stopped once the app ended by itself, before its group goes off record",
+  () =>
+    withSandbox(
+      { commandTimeoutMs: 10_000, maxToolResultBytes: 10_000 },
+      async ({ root, open }) => {
+        const groupRecords = join(root, "writer-groups");
+        const executor = await open({ app: true, groupRecords });
+
+        await executor.app({
+          run: {
+            command: "sleep 30 >/dev/null 2>&1 & sleep 2",
+            port: "PORT",
+            extraPorts: [],
+          },
+          page: false,
+        });
+        await Bun.sleep(1_000);
+        const groups = (await readdir(groupRecords)).map(Number);
+        await Bun.sleep(2_000);
+
+        const alive = groups.map((pgid) => {
+          try {
+            return process.kill(-pgid, 0);
+          } catch (error) {
+            if (!isGroupGone(error)) throw error;
+            return false;
+          }
+        });
+        expect({ alive, after: await readdir(groupRecords) }).toEqual({
+          alive: [false],
           after: [],
         });
       },

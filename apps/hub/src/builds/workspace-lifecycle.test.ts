@@ -1,5 +1,18 @@
 import { expect, test } from "bun:test";
-import { createInstallQueue } from "./workspace-lifecycle.ts";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  leaseProjectWorkspace,
+  projectWorkspace,
+  projectWorkspaceRoot,
+  releaseProjectWorkspace,
+  type WorkspaceLease,
+} from "./project-workspace.ts";
+import {
+  createInstallQueue,
+  createSandboxOpener,
+} from "./workspace-lifecycle.ts";
 
 // The record of what node_modules holds, as the starter keeps it: gone from when an install begins
 // until one is done.
@@ -55,4 +68,73 @@ test("an install that throws lets the next one run, and only one that succeeded 
     installed: true,
     heldAfterSuccess: true,
   });
+});
+
+test("a run that reads a copy keeps its sandbox while another run writes or a call of its own is in flight, and then has it closed and one opened on the workspace", async () => {
+  const dataDir = await realpath(
+    await mkdtemp(join(tmpdir(), "builder-sandbox-opener-")),
+  );
+  try {
+    const root = projectWorkspaceRoot(dataDir, "project");
+    const signal = new AbortController().signal;
+    const lease = (run: string) =>
+      leaseProjectWorkspace({ root, run, writerWaitMs: 0, signal });
+    await lease("first");
+    // The lease a sandbox opened on stands for the sandbox.
+    let held: WorkspaceLease | undefined;
+    const closed: WorkspaceLease[] = [];
+    const sandboxes = createSandboxOpener({
+      start: async () => {
+        held = await lease("second");
+        return held;
+      },
+      lookAgain: () => {
+        if (held?.mode === "read-only") return () => lease("second");
+        return undefined;
+      },
+      dispose: async (sandbox) => {
+        closed.push(sandbox);
+      },
+    });
+
+    const call = () =>
+      sandboxes.duringCall(signal, () => sandboxes.open(signal));
+
+    const copy = await call();
+    const whileWritten = await call();
+    const ending = Promise.withResolvers<void>();
+    const inFlight = sandboxes.duringCall(signal, async () => {
+      await ending.promise;
+      return sandboxes.open(signal);
+    });
+    await releaseProjectWorkspace("first", false);
+    const besideInFlight = await call();
+    ending.resolve();
+    const keptInFlight = await inFlight;
+    const closedBefore = closed.length;
+    // A turn's calls begin together.
+    const [reopened, together] = await Promise.all([call(), call()]);
+
+    expect({
+      copy: copy.mode,
+      kept: [whileWritten, besideInFlight, keptInFlight].map(
+        (sandbox) => sandbox === copy,
+      ),
+      closedBefore,
+      reopened: [reopened.mode, reopened.workspace],
+      together: together === reopened,
+      closed: closed.map((sandbox) => sandbox === copy),
+    }).toEqual({
+      copy: "read-only",
+      kept: [true, true, true],
+      closedBefore: 0,
+      reopened: ["writable", projectWorkspace(dataDir, "project")],
+      together: true,
+      closed: [true],
+    });
+  } finally {
+    await releaseProjectWorkspace("first", false);
+    await releaseProjectWorkspace("second", false);
+    await rm(dataDir, { recursive: true, force: true });
+  }
 });
