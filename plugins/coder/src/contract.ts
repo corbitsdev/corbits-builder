@@ -23,6 +23,6 @@ export const STARTER_NAMES = Object.keys(STARTERS).filter(isStarterName);
 export const NO_DOCUMENTS_NOTE =
   "The project has no documents filed yet: the instruction below is your whole assignment. Build or change only what it asks; where it leaves something open, choose what suits the project best and say what you chose in your reply. Write ACCEPTANCE.md from what the instruction asks.\n\n";
 
-// A later change starts a fresh coder on the saved code, so its assignment says so after the documents.
+// A later change is a new run on the saved code, so its assignment says so after the documents.
 export const APP_CHANGE_NOTE =
   "The project's code is already built: your workspace holds it as last saved. This is a change to it, not a new build.\n\n";

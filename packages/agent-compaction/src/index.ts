@@ -17,6 +17,16 @@ type ToolResultBlock = Extract<ContentBlock, { type: "tool_result" }>;
 
 // Never keep a clipped opening: a coder read clipped writes as broken files and rewrote them.
 const KEEP_CHARS = 600;
+// Where a note says a result was saved; only the run that saved it can read it there.
+const SAVED_RESULT = "tool-output:///";
+// No provider gives a call an id that starts like this, so a carried call never shares an id with
+// a call the new run makes.
+const RESUMED_CALL = "resumed-";
+// The first block of every message carried on from an earlier run. A carried task can have no tool
+// call, so only this marks where one starts; it is plain text, which every provider takes.
+const CARRIED_MESSAGE = "[Carried on from an earlier run]";
+// The trigger a director gives when the provider refused the prompt as too long.
+const CONTEXT_OVERFLOW = "context_overflow";
 
 const JsonObject = type("Record<string, unknown>");
 const FILE_TOOLS = new Set(["read_file", "write_file", "edit_file"]);
@@ -116,11 +126,19 @@ function textOf(blocks: readonly ContentBlock[]): string {
 const isLong = (item: ToolResultBlock["content"][number]) =>
   item.type === "text" && item.text.length > KEEP_CHARS;
 
-function withNote(block: ToolResultBlock, note: string): ToolResultBlock {
+const isCarriedLong = (item: ToolResultBlock["content"][number]) =>
+  item.type === "text" &&
+  (item.text.length > KEEP_CHARS || item.text.includes(SAVED_RESULT));
+
+function withNote(
+  block: ToolResultBlock,
+  note: string,
+  match: (item: ToolResultBlock["content"][number]) => boolean = isLong,
+): ToolResultBlock {
   return {
     ...block,
     content: block.content.map((item) => {
-      if (item.type === "text" && isLong(item)) return { ...item, text: note };
+      if (item.type === "text" && match(item)) return { ...item, text: note };
       return item;
     }),
   };
@@ -129,30 +147,32 @@ function withNote(block: ToolResultBlock, note: string): ToolResultBlock {
 // A trimmed result is saved where read_file finds it, as the size cap's are; asking for a rerun
 // cost the coder a whole check-app. The key carries the turn's time because a provider such as
 // Gemini numbers calls from 0 in every response, so call ids repeat within one conversation.
+// Without blobs nothing is saved: a later run cannot read what an earlier run saved.
 function trimBlock(
   block: ContentBlock,
   timestamp: number,
-  blobs: StrategyBlob[],
+  blobs: StrategyBlob[] | undefined,
 ): ContentBlock[] {
   if (block.type === "thinking" || block.type === "redacted_thinking") {
     return [];
   }
   if (block.type === "tool_call") return [shortenCall(block)];
   if (block.type === "tool_result") {
-    if (!block.content.some(isLong)) return [block];
+    let match = isLong;
+    if (blobs === undefined) match = isCarriedLong;
+    if (!block.content.some(match)) return [block];
     const text = textOf(block.content);
-    const key = `trimmed-${timestamp}-${block.callId}`;
-    blobs.push({
-      key,
-      bytes: new TextEncoder().encode(text),
-      contentType: "text/plain",
-    });
-    return [
-      withNote(
-        block,
-        `[${text.length} characters of an earlier result, not kept after compaction; read_file tool-output:///${key} returns it]`,
-      ),
-    ];
+    let note = `[${text.length} characters of a result from an earlier run, not kept; make the call again if you need it]`;
+    if (blobs) {
+      const key = `trimmed-${timestamp}-${block.callId}`;
+      blobs.push({
+        key,
+        bytes: new TextEncoder().encode(text),
+        contentType: "text/plain",
+      });
+      note = `[${text.length} characters of an earlier result, not kept after compaction; read_file ${SAVED_RESULT}${key} returns it]`;
+    }
+    return [withNote(block, note, match)];
   }
   return [block];
 }
@@ -249,76 +269,148 @@ function withoutReasoning(turn: ConversationTurn): ConversationTurn {
   };
 }
 
+/**
+ * The tokens of history a model keeps of inputTokens (context window less completion reserve):
+ * half, so the system prompt, the tools and the turns to come fit in the rest.
+ */
+export function keptHistoryTokens(inputTokens: number): number {
+  return Math.floor(inputTokens * KEPT_SHARE);
+}
+
+function hasToolResult(turn: ConversationTurn): boolean {
+  return turn.content.some((block) => block.type === "tool_result");
+}
+
+function isMessage(turn: ConversationTurn): boolean {
+  return turn.role === "user" && !hasToolResult(turn);
+}
+
+function isCarried(turn: ConversationTurn): boolean {
+  const [first] = turn.content;
+  return (
+    isMessage(turn) && first?.type === "text" && first.text === CARRIED_MESSAGE
+  );
+}
+
+function markCarried(turn: ConversationTurn): ConversationTurn {
+  if (!isMessage(turn) || isCarried(turn)) return turn;
+  return {
+    ...turn,
+    content: [{ type: "text", text: CARRIED_MESSAGE }, ...turn.content],
+  };
+}
+
+// Where a history that carries on earlier runs can be cut: the start of each carried task after the
+// first, then the start of the task this run was handed. A cut anywhere else would leave a tool
+// result without its call. Only carried messages mark an earlier task: a later user message can be
+// a director's note, and a cut there would drop the task the note is about.
+function carriedTaskStarts(turns: readonly ConversationTurn[]): number[] {
+  const lastCarried = turns.findLastIndex(isCarried);
+  const starts: number[] = [];
+  if (lastCarried === -1) return starts;
+  for (const [index, turn] of turns.entries()) {
+    if (index === 0 || !isMessage(turn)) continue;
+    starts.push(index);
+    if (index > lastCarried) break;
+  }
+  return starts;
+}
+
+function trimToBudget(turns: readonly ConversationTurn[], budget: number) {
+  const superseded = findSuperseded(turns);
+  const current = turns.map((turn) => ({
+    ...turn,
+    content: turn.content.map((block) => {
+      const note = superseded.results.get(block);
+      if (block.type === "tool_result" && note !== undefined) {
+        return withNote(block, note);
+      }
+      if (block.type === "tool_call" && superseded.calls.has(block)) {
+        return shortenCall(block);
+      }
+      return block;
+    }),
+  }));
+  let used = estimateTokens(current.slice(0, 1));
+  const pinned = new Set<ContentBlock>();
+  for (const { call, result } of pairCalls(current.slice(1)).reverse()) {
+    if (!readsInputSpec(call)) continue;
+    const cost = estimateTokens([result]);
+    if (used + cost > budget) continue;
+    used += cost;
+    pinned.add(result);
+  }
+  let assistantTurns = 0;
+  let trimmedTurns = 0;
+  const blobs: StrategyBlob[] = [];
+  const recentFirst = current
+    .slice(1)
+    .reverse()
+    .map((turn) => {
+      let recent: ConversationTurn;
+      if (turn.role === "assistant" && assistantTurns++ < REASONING_TURNS) {
+        recent = turn;
+      } else {
+        recent = withoutReasoning(turn);
+      }
+      const cost =
+        estimateTokens([recent]) -
+        estimateTokens(recent.content.filter((block) => pinned.has(block)));
+      if (trimmedTurns === 0 && used + cost <= budget) {
+        used += cost;
+        return recent;
+      }
+      trimmedTurns += 1;
+      return {
+        ...turn,
+        content: turn.content.flatMap((block) => {
+          if (pinned.has(block)) return [block];
+          return trimBlock(block, turn.timestamp, blobs);
+        }),
+      };
+    });
+  const output = [...current.slice(0, 1), ...recentFirst.reverse()];
+  return {
+    output,
+    trimmedTurns,
+    blobs,
+    supersededResults: superseded.results.size,
+    pinnedSpecs: pinned.size,
+  };
+}
+
 export function trimHistory(inputTokens: number): Compactor {
   return {
     name: TRIM_HISTORY_COMPACTOR,
-    version: "5",
-    apply: async (turns: ConversationTurn[], { state }) => {
-      const budget = Math.floor(
+    version: "6",
+    apply: async (turns: ConversationTurn[], { state, trigger }) => {
+      const budget = keptHistoryTokens(
         cappedInput(
           state.lastCycleSource?.provider,
           state.lastCycleSource?.model,
           inputTokens,
-        ) * KEPT_SHARE,
+        ),
       );
-      const superseded = findSuperseded(turns);
-      const current = turns.map((turn) => ({
-        ...turn,
-        content: turn.content.map((block) => {
-          const note = superseded.results.get(block);
-          if (block.type === "tool_result" && note !== undefined) {
-            return withNote(block, note);
-          }
-          if (block.type === "tool_call" && superseded.calls.has(block)) {
-            return shortenCall(block);
-          }
-          return block;
-        }),
-      }));
-      let used = estimateTokens(current.slice(0, 1));
-      const pinned = new Set<ContentBlock>();
-      for (const { call, result } of pairCalls(current.slice(1)).reverse()) {
-        if (!readsInputSpec(call)) continue;
-        const cost = estimateTokens([result]);
-        if (used + cost > budget) continue;
-        used += cost;
-        pinned.add(result);
+      const overflowed = trigger === CONTEXT_OVERFLOW;
+      let starts = carriedTaskStarts(turns);
+      // The estimate counts neither the system prompt nor the tools, so on a small window the
+      // provider can refuse a history that fits the budget. The director compacts once before it
+      // asks again, so that one compaction leaves only the task this run was handed.
+      if (overflowed) starts = starts.slice(-1);
+      let evictedTurns = 0;
+      let kept = trimToBudget(turns, budget);
+      for (const start of starts) {
+        if (!overflowed && estimateTokens(kept.output) <= budget) break;
+        evictedTurns = start;
+        kept = trimToBudget(turns.slice(start), budget);
       }
-      let assistantTurns = 0;
-      let trimmedTurns = 0;
-      const blobs: StrategyBlob[] = [];
-      const recentFirst = current
-        .slice(1)
-        .reverse()
-        .map((turn) => {
-          let recent: ConversationTurn;
-          if (turn.role === "assistant" && assistantTurns++ < REASONING_TURNS) {
-            recent = turn;
-          } else {
-            recent = withoutReasoning(turn);
-          }
-          const cost =
-            estimateTokens([recent]) -
-            estimateTokens(recent.content.filter((block) => pinned.has(block)));
-          if (trimmedTurns === 0 && used + cost <= budget) {
-            used += cost;
-            return recent;
-          }
-          trimmedTurns += 1;
-          return {
-            ...turn,
-            content: turn.content.flatMap((block) => {
-              if (pinned.has(block)) return [block];
-              return trimBlock(block, turn.timestamp, blobs);
-            }),
-          };
-        });
-      const output = [...current.slice(0, 1), ...recentFirst.reverse()];
+      const { output, trimmedTurns, blobs, supersededResults, pinnedSpecs } =
+        kept;
       return {
         output,
         record: {
           strategy: TRIM_HISTORY_COMPACTOR,
-          version: "5",
+          version: "6",
           parameters: {
             budget,
             charsPerToken: CHARS_PER_TOKEN,
@@ -327,9 +419,10 @@ export function trimHistory(inputTokens: number): Compactor {
           reason: "context",
           decisions: {
             trimmedTurns,
+            evictedTurns,
             savedResults: blobs.length,
-            supersededResults: superseded.results.size,
-            pinnedSpecs: pinned.size,
+            supersededResults,
+            pinnedSpecs,
             tokensBefore: estimateTokens(turns),
             tokensAfter: estimateTokens(output),
           },
@@ -338,6 +431,62 @@ export function trimHistory(inputTokens: number): Compactor {
       };
     },
   };
+}
+
+// A provider such as Gemini numbers calls from 0 in every response, so a carried call would share
+// its id with a call of the new run, and Interchange refuses a conversation that repeats one. Each
+// carried call takes an id of its own, and its result follows it; a history carried on twice is
+// numbered again from the start.
+function renumberCalls(turns: readonly ConversationTurn[]): ConversationTurn[] {
+  const renumbered = new Map<string, string>();
+  let calls = 0;
+  return turns.map((turn) => ({
+    ...turn,
+    content: turn.content.map((block) => {
+      if (block.type === "tool_call") {
+        const id = `${RESUMED_CALL}${calls}`;
+        calls += 1;
+        renumbered.set(block.id, id);
+        return { ...block, id };
+      }
+      if (block.type === "tool_result") {
+        const callId = renumbered.get(block.callId);
+        if (callId === undefined) return block;
+        return { ...block, callId };
+      }
+      return block;
+    }),
+  }));
+}
+
+/**
+ * The history a new run starts from when it carries on an earlier run's conversation: no reasoning,
+ * every long tool argument and result replaced with a note, every call under an id the new run's
+ * model cannot give, every message marked as carried, and only the newest messages with their work
+ * that fit in tokens. Undefined when the newest message with its work does not fit.
+ */
+export function resumeHistory(
+  turns: readonly ConversationTurn[],
+  tokens: number,
+): ConversationTurn[] | undefined {
+  const shortened = renumberCalls(turns).map((turn) =>
+    markCarried({
+      ...turn,
+      content: turn.content.flatMap((block) =>
+        trimBlock(block, turn.timestamp, undefined),
+      ),
+    }),
+  );
+  // A cut anywhere else would leave a tool result without its call.
+  let from: number | undefined;
+  for (let index = shortened.length - 1; index >= 0; index -= 1) {
+    const turn = shortened[index]!;
+    if (!isMessage(turn)) continue;
+    if (estimateTokens(shortened.slice(index)) > tokens) break;
+    from = index;
+  }
+  if (from === undefined) return undefined;
+  return shortened.slice(from);
 }
 
 // First line holds run_shell's exit code on failure.

@@ -1106,6 +1106,15 @@ browser. A new plugin folder therefore needs the interface rebuilt.
   once and its specialists stop with it; an outdated specialist alone stops,
   and starts again when the coordinator next needs it. A coder saves a version
   after each change, so an upgrade loses only edits whose save failed.
+- A change to the code carries on from the last coder. Each change is a run of
+  its own, deployed with the conversation of the project's last coder as its
+  step state: long tool arguments and results replaced by notes, no reasoning,
+  and only the newest messages that fit a fixed size, or less on a model with
+  a small window. A starter asks for this with `resume` on `startAlone`. The
+  run starts fresh after a run of the same workflow that did not complete, on
+  another model or package, when the saved conversation does not fit the
+  model's window or cannot be carried on, or when the change asks for a fresh
+  start.
 - Runaway model output that repeats one passage is cut off and sampled again,
   and long histories are compacted to fit the model's context.
 - Unavailable is a state. A project with no usable model provider says why and

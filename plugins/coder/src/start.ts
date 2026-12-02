@@ -50,7 +50,8 @@ function startedFrom(name: unknown) {
 // A change starts from the code as last saved; a first build's manifest requires that there is
 // none. A first build saves the starter it names, or that it names none, as the project's stack
 // before the run is assigned; the hub writes that starter's files as the project's first code when
-// the coder first asks for push access.
+// the coder first asks for push access. A change carries on from what the last coder learned of the
+// code, unless it asks for a fresh start.
 export default defineStarter(
   type({
     "+": "reject",
@@ -76,6 +77,7 @@ export default defineStarter(
         app === "new"
           ? () => ({ values: startedFrom(input["starter"]) })
           : undefined,
+      resume: app === "existing" && input["fresh"] !== true,
     });
     return { runs: [{ runId }], notStarted: [] };
   },

@@ -50,6 +50,22 @@ const buildLayout = () =>
   }));
 
 const log = getLogger(["corbits-builder", "agent-callback-auth"]);
+const NATIVE_RUN_TOKEN_PREFIX = "itx_run_";
+const HELD_DEPLOY_MS = 30_000;
+const SETTLE_RECHECK_MS = 1_000;
+
+type RunTokenLookup = {
+  findByHash(
+    tokenHash: Uint8Array,
+  ): Promise<{ principalId: string } | undefined>;
+};
+
+type PresentedRun = {
+  id: string;
+  tenantId: string;
+  definitionId: string;
+  runId: string;
+};
 
 // How code that began from an installed starter, by the project's stack.starter, prepares a fresh
 // workspace: the command and what to do when it fails. Code that began from none declares nothing.
@@ -59,8 +75,6 @@ function declaredStack(values: Readonly<Record<string, unknown>>) {
     typeof name === "string" ? CATALOG.appStarters.get(name) : undefined;
   return starter && { setup: starter.setup, setupFailed: starter.setupFailed };
 }
-
-const NATIVE_RUN_TOKEN_PREFIX = "itx_run_";
 
 // Native run-token auth owns this route and sets the deployer.
 function isNativeWorkflowDeploy(method: string, path: string): boolean {
@@ -73,7 +87,6 @@ function isNativeWorkflowDeploy(method: string, path: string): boolean {
 // The replaced coordinator is stopped within about a second. Answering would hand its model a
 // result to act on and talk about while it still runs, so the call stays open until the stop closes
 // it; a stop that never comes ends in the same refusal a busy handoff gives.
-const HELD_DEPLOY_MS = 30_000;
 async function heldUntilStopped(c: Context) {
   const closed = c.req.raw.signal;
   await new Promise<void>((resolve) => {
@@ -93,7 +106,6 @@ async function heldUntilStopped(c: Context) {
 // Right after an approval the writer that filed the document is still finishing, so a coordinator
 // replaced at once would be refused and retry in front of the person. The call waits for the
 // specialists to settle and is handed off then; only a wait that outlasts the hold is refused.
-const SETTLE_RECHECK_MS = 1_000;
 async function settledHandoff(
   c: Context,
   check: () => Promise<"current" | "busy" | "handed_off">,
@@ -110,19 +122,6 @@ async function settledHandoff(
   }
   return outcome;
 }
-
-type RunTokenLookup = {
-  findByHash(
-    tokenHash: Uint8Array,
-  ): Promise<{ principalId: string } | undefined>;
-};
-
-type PresentedRun = {
-  id: string;
-  tenantId: string;
-  definitionId: string;
-  runId: string;
-};
 
 // Product routes admit the itx_run_ token Interchange delivers on
 // interchange.hub; this resolves that token to its run.
@@ -443,7 +442,7 @@ export function createAgentTokenBridge(
     const projectRoute =
       suffix !== null &&
       ((c.req.method === "GET" &&
-        /^(|\/audit|\/artifacts(?:\/[^/]+)?|\/values|\/following|\/plan|\/runs|\/checks)$/.test(
+        /^(|\/audit|\/artifacts(?:\/[^/]+)?|\/values|\/following|\/plan|\/runs|\/checks|\/saved-transcripts\/[^/]+)$/.test(
           suffix,
         )) ||
         (c.req.method === "POST" &&

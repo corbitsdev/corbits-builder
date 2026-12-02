@@ -381,8 +381,9 @@ run; what it saved before stopping is kept.
 ### Asking for changes
 
 Try it, then describe any change in the conversation. The coordinator sends it
-to the coder. Each change is made by a fresh coder starting from the saved
-code, once the one before it has finished.
+to the coder. Each change starts from the saved code, once the one before it
+has finished, and the coder remembers what it did in its last change. Ask for
+the coder to start over if you want it to forget that.
 
 ## 8. Publish your app
 

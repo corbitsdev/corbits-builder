@@ -1012,13 +1012,17 @@ export type StarterProject = {
   // Deploys the installed workflow, one run of its role at a time: busy refuses while another is
   // starting, or is still at work once a replied one had time to end. assignment writes the run's
   // first message from the project as it then stands; the host adds the values block and the
-  // person's preferences. keep, when given, is kept for the run as deploy keeps it.
+  // person's preferences. keep, when given, is kept for the run as deploy keeps it. With resume the
+  // run carries on the conversation of the workflow's last run in the project, shortened, and the
+  // assignment is its next message; it starts fresh when that run did not complete, ran on another
+  // model or package, or left a conversation that cannot be carried on.
   startAlone(run: {
     workflow: string;
     correlation: string;
     assignment(filed: Filed): string | Promise<string>;
     busy(live?: Working): Error;
     keep?: ((filed: Filed) => Kept | Promise<Kept>) | undefined;
+    resume?: boolean | undefined;
   }): Promise<{ runId: string }>;
   // Deploys the installed workflow, as many runs at a time as are started; assignment writes the
   // run's first message from the project as it then stands, and the host adds the values block and

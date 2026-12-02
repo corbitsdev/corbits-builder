@@ -47,15 +47,16 @@ function project(
   preferences: Record<string, string> = {},
 ) {
   const plan: PlanViewStep[] = [];
-  const state = { artifacts, following, plan };
-  const deployed: string[] = [];
+  // saved is what the hub answers for the conversation a workflow's next run carries on.
+  const state = { artifacts, following, plan, saved: {} };
+  const deployed: unknown[] = [];
   const mailed: string[] = [];
   const approvals: unknown[] = [];
   const recorded: unknown[] = [];
   const fetch = async (path: string, init: RequestInit) => {
     const body = init.body ? JSON.parse(String(init.body)) : undefined;
     if (path.endsWith("/workflows/deployments")) {
-      deployed.push(path);
+      deployed.push(body);
       return Response.json({
         id: "run-" + String(deployed.length),
         tenantId: "tenant",
@@ -95,6 +96,8 @@ function project(
       });
     }
     if (path.endsWith("/checks")) return Response.json({ checks: [] });
+    if (path.endsWith("/saved-transcripts/coder"))
+      return Response.json(state.saved);
     if (path.endsWith("/plan")) {
       if (body) state.plan = PlanWrite.assert(body).steps.map(stored);
       return Response.json({
@@ -287,6 +290,47 @@ test("coder change starts a coder on a project that holds only an imported app, 
   );
   expect(imported.approvals).toEqual([]);
   expect(imported.state.following).toEqual([]);
+});
+
+test("coder change deploys the coder with the conversation the hub saved for it, unless the change asks for a fresh start", async () => {
+  const stepState = {
+    work: {
+      version: 1,
+      turns: [
+        {
+          role: "user",
+          content: [{ type: "text", text: "Build the app." }],
+          timestamp: 1,
+        },
+        {
+          role: "assistant",
+          model: "model",
+          content: [{ type: "text", text: "Built." }],
+          timestamp: 2,
+        },
+      ],
+      tokenUsage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        thinking: 0,
+      },
+      connectorState: null,
+    },
+  };
+  const imported = project([filed("app")]);
+  imported.state.saved = { stepState };
+
+  await imported.execute({ plugin: "coder", action: "change", input: change });
+  await imported.execute({
+    plugin: "coder",
+    action: "change",
+    input: { instruction: change.instruction, fresh: true },
+  });
+
+  expect(imported.deployed).toEqual([{ ...deployment, stepState }, deployment]);
+  expect(imported.mailed).toHaveLength(2);
 });
 
 test("coder build is refused without the filed requirements or build plan, and once an app exists", async () => {

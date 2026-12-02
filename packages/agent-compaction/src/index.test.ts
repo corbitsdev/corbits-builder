@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { stripVTControlCharacters } from "node:util";
-import { createBlobReader } from "@intx/types/runtime";
-import type { ConversationTurn, ReactorState } from "@intx/types/runtime";
+import { ConversationTurn, createBlobReader } from "@intx/types/runtime";
+import type { ReactorState } from "@intx/types/runtime";
 import {
   cacheAwareCompaction,
+  resumeHistory,
   SHELL_OUTPUT_CHARS,
   trimHistory,
   trimShellOutput,
@@ -671,4 +672,227 @@ test("the error line nearest the tail of a shell output is kept when earlier err
   const kept = lines.indexOf(nearest);
   expect(kept).toBeGreaterThan(0);
   expect(lines[kept - 1]).toBe(earlier[29]);
+});
+
+const asked = (text: string, timestamp: number): ConversationTurn => ({
+  role: "user",
+  content: [{ type: "text", text }],
+  timestamp,
+});
+
+const replied = (text: string, timestamp: number): ConversationTurn => ({
+  role: "assistant",
+  content: [
+    { type: "thinking", thinking: "weighing it", signature: "signed" },
+    { type: "text", text },
+  ],
+  timestamp,
+});
+
+test("a resumed history keeps no reasoning, no long result and no pointer to a result another run saved", () => {
+  const long = "x".repeat(700);
+  const pointer =
+    "[900 characters of an earlier result, not kept after compaction; read_file tool-output:///trimmed-5-0 returns it]";
+  const turns = resumeHistory(
+    [
+      asked("Build the app.", 0),
+      ...ran("a", long, 10),
+      ...ran("b", pointer, 20),
+      ...ran("c", "check passed", 30),
+      replied("Built.", 40),
+    ],
+    10_000,
+  );
+
+  if (!turns) throw new Error("resume_kept_nothing");
+  expect(turns).toHaveLength(8);
+  const [first, second, third] = notes(turns);
+  expect(first).not.toBe(long);
+  expect(first?.length).toBeLessThan(600);
+  expect(second).not.toContain("tool-output:///");
+  expect(third).toBe("check passed");
+  expect(turns.flatMap((turn) => turn.content.map(({ type }) => type))).toEqual(
+    [
+      "text",
+      "text",
+      "tool_call",
+      "tool_result",
+      "tool_call",
+      "tool_result",
+      "tool_call",
+      "tool_result",
+      "text",
+    ],
+  );
+});
+
+test("a resumed history that is too long starts at the newest message that fits, never inside a call and its result", () => {
+  const change = [
+    asked("Change the font.", 100),
+    ...ran("b", "check passed", 110),
+    replied("Changed.", 120),
+  ];
+  const build = Array.from({ length: 40 }, (_, index) =>
+    ran(`a${index}`, "check passed", 10 + index * 2),
+  ).flat();
+  const turns = resumeHistory(
+    [asked("Build the app.", 0), ...build, replied("Built.", 95), ...change],
+    400,
+  );
+
+  expect(turns?.map(({ timestamp }) => timestamp)).toEqual([
+    100, 110, 111, 120,
+  ]);
+  expect(resumeHistory(change, 1)).toBeUndefined();
+});
+
+test("a history carried on twice never repeats a call id, though every response numbers its calls from 0", () => {
+  // Gemini numbers calls from 0 in every response, in every run.
+  const build = resumeHistory(
+    [
+      asked("Build the app.", 0),
+      ...ran("0", "written", 10),
+      ...ran("0", "check passed", 20),
+      replied("Built.", 30),
+    ],
+    10_000,
+  );
+  if (!build) throw new Error("resume_kept_nothing");
+  const change = resumeHistory(
+    [
+      ...build,
+      asked("Change the font.", 40),
+      ...ran("0", "check passed", 50),
+      replied("Changed.", 60),
+    ],
+    10_000,
+  );
+  if (!change) throw new Error("resume_kept_nothing");
+  const blocks = [
+    ...change,
+    asked("Change the colour.", 70),
+    ...ran("0", "check passed", 80),
+  ].flatMap((turn) => turn.content);
+  const calls = blocks.flatMap((block) => {
+    if (block.type === "tool_call") return [block.id];
+    return [];
+  });
+  const results = blocks.flatMap((block) => {
+    if (block.type === "tool_result") return [block.callId];
+    return [];
+  });
+
+  expect(calls).toHaveLength(4);
+  expect(new Set(calls).size).toBe(4);
+  expect(results).toEqual(calls);
+});
+
+test("a carried history too long for a small window loses its oldest tasks whole, and all of them when the provider refuses the prompt", async () => {
+  const build = Array.from({ length: 40 }, (_, index) =>
+    ran(`a${index}`, "check passed", 10 + index * 2),
+  ).flat();
+  const carried = resumeHistory(
+    [
+      asked("Build the app.", 0),
+      ...build,
+      replied("Built.", 95),
+      asked("Change the font.", 100),
+      ...ran("0", "check passed", 110),
+      replied("Changed.", 120),
+    ],
+    10_000,
+  );
+  if (!carried) throw new Error("resume_kept_nothing");
+  const followUp = [
+    ...carried,
+    asked("Change the colour.", 200),
+    ...ran("0", "check passed", 210),
+  ];
+  const compacted = async (inputTokens: number, trigger: string) => {
+    const { output } = await trimHistory(inputTokens).apply(followUp, {
+      state,
+      trigger,
+    });
+    const blocks = output.flatMap((turn) => turn.content);
+    return {
+      timestamps: output.map(({ timestamp }) => timestamp),
+      calls: blocks.flatMap((block) => {
+        if (block.type === "tool_call") return [block.id];
+        return [];
+      }),
+      results: blocks.flatMap((block) => {
+        if (block.type === "tool_result") return [block.callId];
+        return [];
+      }),
+    };
+  };
+
+  // The build alone is over the budget; the font change and the follow-up fit in it.
+  const overBudget = await compacted(2_000, "input 1700 > 1600");
+  expect(overBudget.timestamps).toEqual([100, 110, 111, 120, 200, 210, 211]);
+  expect(overBudget.results).toEqual(overBudget.calls);
+
+  // The whole history fits this budget, yet the provider refused it.
+  const refused = await compacted(100_000, "context_overflow");
+  expect(refused.timestamps).toEqual([200, 210, 211]);
+  expect(refused.calls).toEqual(["0"]);
+  expect(refused.results).toEqual(["0"]);
+
+  const fits = await compacted(100_000, "input 1700 > 1600");
+  expect(fits.timestamps).toHaveLength(followUp.length);
+});
+
+const followedUp = async (
+  earlier: ConversationTurn[],
+  inputTokens: number,
+  trigger: string,
+) => {
+  const carried = resumeHistory(earlier, 10_000);
+  if (!carried) throw new Error("resume_kept_nothing");
+  const { output } = await trimHistory(inputTokens).apply(
+    [
+      ...carried,
+      asked("Change the colour.", 200),
+      ...ran("0", "check passed", 210),
+    ],
+    { state, trigger },
+  );
+  ConversationTurn.array().assert(carried);
+  ConversationTurn.array().assert(output);
+  return output.map(({ timestamp }) => timestamp);
+};
+
+test("a carried history with no tool call loses its oldest tasks whole, and all of them when the provider refuses the prompt", async () => {
+  const earlier = [
+    asked("Which stack is the app on?", 0),
+    replied("x".repeat(4_000), 10),
+    asked("Which font does it use?", 20),
+    replied("Inter.", 30),
+  ];
+
+  // The first answer alone is over the budget; the second task and the follow-up fit in it.
+  expect(await followedUp(earlier, 1_000, "input 900 > 800")).toEqual([
+    20, 30, 200, 210, 211,
+  ]);
+  expect(await followedUp(earlier, 100_000, "context_overflow")).toEqual([
+    200, 210, 211,
+  ]);
+});
+
+test("a last carried task with no tool call is dropped like the tasks with calls before it", async () => {
+  const earlier = [
+    asked("Build the app.", 0),
+    ...ran("0", "check passed", 10),
+    replied("Built.", 20),
+    asked("Which font does it use?", 30),
+    replied("x".repeat(4_000), 40),
+  ];
+
+  // The last carried answer alone is over the budget; only the follow-up fits in it.
+  expect(await followedUp(earlier, 1_000, "input 900 > 800")).toEqual([
+    200, 210, 211,
+  ]);
+  expect(await followedUp(earlier, 100_000, "context_overflow")).toEqual([
+    200, 210, 211,
+  ]);
 });

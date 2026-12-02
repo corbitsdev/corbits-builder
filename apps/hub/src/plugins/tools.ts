@@ -73,25 +73,8 @@ const HINT_SEARCHES = {
   fields: { search: fields, least: FIELDS_HINT_LEAST },
 };
 const MAX_HINTED = 3;
-
-// The person's message with a note naming the screens its words suggest, or unchanged when none
-// does: of each plugin its words find, the screens whose when shares one of them.
-export function withPluginHint(hint: PluginHint, message: string): string {
-  if (hint === "off") return message;
-  const { search: hintSearch, least } = HINT_SEARCHES[hint];
-  const asked = words(message);
-  const hinted = hintSearch(message, WITH_SCREENS)
-    .filter(({ score }) => score >= least)
-    .slice(0, MAX_HINTED)
-    .flatMap(({ handle }) =>
-      SCREENS.filter(
-        ({ plugin, when }) =>
-          plugin === handle && [...words(when)].some((word) => asked.has(word)),
-      ),
-    );
-  return hinted.length === 0 ? message : message + pluginHint(hinted);
-}
-
+// A check runs within its action's ms on the hub; the call waits a little longer for its answer.
+const CHECK_CALL_GRACE_MS = 15_000;
 // Interchange parks any call named question until the person answers, whatever definition offered
 // it, so Builder offers it in its own words. Its input schema is Interchange's own JSON Schema form,
 // since the option rules have none and the call is checked against the full type when it arrives.
@@ -140,6 +123,24 @@ const questionDefinition = {
   ),
 };
 
+// The person's message with a note naming the screens its words suggest, or unchanged when none
+// does: of each plugin its words find, the screens whose when shares one of them.
+export function withPluginHint(hint: PluginHint, message: string): string {
+  if (hint === "off") return message;
+  const { search: hintSearch, least } = HINT_SEARCHES[hint];
+  const asked = words(message);
+  const hinted = hintSearch(message, WITH_SCREENS)
+    .filter(({ score }) => score >= least)
+    .slice(0, MAX_HINTED)
+    .flatMap(({ handle }) =>
+      SCREENS.filter(
+        ({ plugin, when }) =>
+          plugin === handle && [...words(when)].some((word) => asked.has(word)),
+      ),
+    );
+  return hinted.length === 0 ? message : message + pluginHint(hinted);
+}
+
 // The project as it stands when a run's assignment is written, from the documents filed in it.
 function filed(
   session: ProjectSession,
@@ -176,9 +177,6 @@ function filed(
     },
   };
 }
-
-// A check runs within its action's ms on the hub; the call waits a little longer for its answer.
-const CHECK_CALL_GRACE_MS = 15_000;
 
 // The project as the coordinator's tools act on it, through the hub.
 function project(session: ProjectSession): Project {
@@ -261,7 +259,7 @@ function project(session: ProjectSession): Project {
       }
     },
     working: async () => (await session.listed()).inFlight,
-    startAlone: ({ workflow, correlation, assignment, busy, keep }) =>
+    startAlone: ({ workflow, correlation, assignment, busy, keep, resume }) =>
       session.startAlone(
         workflow,
         correlation,
@@ -270,6 +268,7 @@ function project(session: ProjectSession): Project {
           return { content: await assignment(now), kept: await keep?.(now) };
         },
         busy,
+        resume,
       ),
     deploy: async ({ workflow, correlation, assignment, keep }) => {
       const { role, spec } = session.installed(workflow);

@@ -2,6 +2,7 @@ import type { BaseEnv } from "@intx/agent/authoring";
 import { WorkflowDeploymentResponse } from "@intx/types";
 import { HUB_CREDENTIAL_HANDLE } from "@intx/types/credential-delivery";
 import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
+import { StepStateImport } from "@intx/types/step-state-snapshot";
 import { deriveRunAddress } from "@intx/workflow-deploy";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type } from "arktype";
@@ -62,7 +63,22 @@ const ArtifactList = type({
   appBuilt: "boolean",
   preferences: Preferences,
 });
+// The step state a new run carries on from, as its deployment imports it; none for a fresh start.
+export const SavedTranscript = type({
+  "+": "reject",
+  "stepState?": StepStateImport,
+});
 type Ref = typeof SourceRef.infer;
+// The plugin action a session starts runs for, the plan step they do when the coordinator could
+// tell which, and the block of project values each run's assignment carries.
+type Assigned = {
+  plugin: string;
+  action: string;
+  values: string;
+  step: string | undefined;
+};
+export type ProjectSession = ReturnType<typeof projectSession>;
+export type ProjectListing = Awaited<ReturnType<ProjectSession["listed"]>>;
 
 // The deployments route answers only after it installs, probes and gates the source, each stage
 // under its own native deadline: sidecar ensure and connection 120s each, the probe 60s. A shorter
@@ -124,15 +140,6 @@ export function checkDeployments(workflows: ProjectOptions["workflows"]) {
       throw new Error("invalid_specialist_default_offering");
   }
 }
-
-// The plugin action a session starts runs for, the plan step they do when the coordinator could
-// tell which, and the block of project values each run's assignment carries.
-type Assigned = {
-  plugin: string;
-  action: string;
-  values: string;
-  step: string | undefined;
-};
 
 /**
  * The coordinator's view of its project through the hub, and the way it starts a specialist there.
@@ -213,7 +220,8 @@ export function projectSession(
   // Mail to a fresh deployment lands in its durable inbox and fires the run, so the deploy
   // response is enough to send the assignment, which carries the person's preferences that
   // apply to the receiving role. Before it is sent, the run keeps what its action's start kept
-  // and beforeAssign records anything else against it.
+  // and beforeAssign records anything else against it. With stepState the run starts from that
+  // conversation, and the assignment is its next message.
   const deploy = async (
     role: Role,
     workflowSpec: NativeSpecialistDeployment | undefined,
@@ -223,9 +231,11 @@ export function projectSession(
     {
       kept,
       beforeAssign,
+      stepState,
     }: {
       kept?: Kept | undefined;
       beforeAssign?: (runId: string) => Promise<unknown>;
+      stepState?: StepStateImport | undefined;
     } = {},
   ) => {
     if (kept && !assigned)
@@ -234,12 +244,15 @@ export function projectSession(
       throw new StartRefusal(
         role.name + "_unavailable: no " + role.name + " workflow is installed",
       );
+    let request: NativeSpecialistDeployment & { stepState?: StepStateImport } =
+      workflowSpec;
+    if (stepState !== undefined) request = { ...workflowSpec, stepState };
     const deployment = WorkflowDeploymentResponse.assert(
       await hub(
         "/api/tenants/" +
           encodeURIComponent(options.tenantId) +
           "/workflows/deployments",
-        workflowSpec,
+        request,
         DEPLOY_TIMEOUT_MS,
       ),
     );
@@ -298,10 +311,24 @@ export function projectSession(
   };
   // The one-at-a-time slot a role takes: its own, unless it declares it shares another's.
   const slotOf = (name: string) => CATALOG.role(name)?.slot ?? name;
+  // The conversation of the workflow's last run in the project, shortened, for a new run to carry
+  // on; none when the hub finds nothing a run can carry on. It runs past the cap on other replies.
+  const savedState = async (workflow: string) =>
+    SavedTranscript.assert(
+      await workflowHttpJson({
+        capabilities: env.capabilities,
+        handle: HUB_CREDENTIAL_HANDLE,
+        path:
+          projectPath + "/saved-transcripts/" + encodeURIComponent(workflow),
+        maxResponseBytes: Number.POSITIVE_INFINITY,
+        signal,
+      }),
+    ).stepState;
   // One run in the workflow's role's slot at a time; a start waits for the last one to end. task builds
   // the assignment from the project as it then stands, and what to keep for the run before it is
   // assigned, or refuses; busy says why none started, with the live run when one is still
-  // working and none while another is starting.
+  // working and none while another is starting. With resume the run carries on the conversation
+  // of the workflow's last run, read once that run has ended.
   const startAlone = (
     workflow: string,
     correlationId: string,
@@ -309,6 +336,7 @@ export function projectSession(
       state: Listed,
     ) => Promise<{ content: string; kept?: Kept | undefined }>,
     busy: (live?: Listed["inFlight"][number]) => Error,
+    resume = false,
   ) => {
     const { role, spec } = installed(workflow);
     const slot = slotOf(role.name);
@@ -316,8 +344,11 @@ export function projectSession(
       const { state, live } = await ended((run) => slotOf(run.role) === slot);
       if (live) throw busy(live);
       const { content, kept } = await task(state);
+      let stepState: StepStateImport | undefined;
+      if (resume) stepState = await savedState(workflow);
       return deploy(role, spec, state.preferences, correlationId, content, {
         kept,
+        stepState,
       });
     });
   };
@@ -405,6 +436,3 @@ export function projectSession(
       projectSession(env, options, signal, action),
   };
 }
-
-export type ProjectSession = ReturnType<typeof projectSession>;
-export type ProjectListing = Awaited<ReturnType<ProjectSession["listed"]>>;

@@ -49,6 +49,7 @@ import {
   createProjectNextStep,
   mountProjectNextStepRoutes,
 } from "./next-step.ts";
+import { mountSavedTranscriptRoutes } from "./saved-transcript.ts";
 import type { Actor } from "../lib/actor.ts";
 import type { LiveApps } from "../live-app/runner.ts";
 import {
@@ -61,6 +62,13 @@ import { readJson } from "../lib/json.ts";
 import { errorCode, requestErrorMetadata } from "../request-error.ts";
 
 const log = getLogger(["corbits-builder", "hub", "projects"]);
+const TENANT_ERROR_STATUS = {
+  400: 400,
+  401: 403,
+  403: 403,
+  404: 404,
+  409: 409,
+} as const;
 
 type CoordinatorStart = {
   ensure: (actor: Actor, projectId: string) => Promise<boolean>;
@@ -87,14 +95,6 @@ async function mailOpening(
     message,
   );
 }
-
-const TENANT_ERROR_STATUS = {
-  400: 400,
-  401: 403,
-  403: 403,
-  404: 404,
-  409: 409,
-} as const;
 
 // Tenant creation is native: POST /api/tenants (hub-api routes/tenants.ts
 // createTenantRoutes) runs as the calling user, checks `create` on `tenant:*`
@@ -760,5 +760,6 @@ export function createProjectRoutes(
   mountProjectNextStepRoutes(app, createProjectNextStep(db, runs, liveApps));
   mountDesignThemeRoutes(app, db);
   mountProjectAuditRoutes(app, db);
+  mountSavedTranscriptRoutes(app, { db, repoStore });
   return app;
 }

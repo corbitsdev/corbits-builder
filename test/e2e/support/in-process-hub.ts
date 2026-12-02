@@ -3,7 +3,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
-import { createDB } from "@intx/db";
+import { toolConsumer } from "@intx/authz";
+import { createNoopCredentialCipher } from "@intx/crypto";
+import { createDB, createRunTokenStore } from "@intx/db";
 import {
   grant,
   principal,
@@ -252,6 +254,40 @@ export async function startInProcessHub(
       };
     },
 
+    // A running coordinator bound to the project, which it manages, and the run token that calls
+    // the hub as it.
+    async seedCoordinator(
+      person: { tenantId: string; principalId: string },
+      projectId: string,
+    ) {
+      const coordinator = await this.seedRun(person, "coordinator", true);
+      await handle.db.execute(
+        sql`insert into project_coordinator (run_id, project_id, registered_by) values (${coordinator.id}, ${projectId}, ${person.principalId})`,
+      );
+      for (const action of ["read", "manage"])
+        await handle.db.insert(grant).values({
+          id: randomUUID(),
+          tenantId: person.tenantId,
+          principalId: coordinator.principalId,
+          resource: `sb-project:${projectId}`,
+          action,
+          effect: "allow",
+          origin: "system",
+        });
+      const tokens = createRunTokenStore({
+        db: handle.db,
+        cipher: createNoopCredentialCipher(),
+      });
+      await tokens.mintIfAbsent(
+        {
+          principalId: coordinator.principalId,
+          consumers: [toolConsumer("question")],
+        },
+        handle.db,
+      );
+      const [delivery] = await tokens.loadDelivery(coordinator.principalId);
+      return { authorization: `Bearer ${delivery!.token}` };
+    },
     close,
   };
 }
