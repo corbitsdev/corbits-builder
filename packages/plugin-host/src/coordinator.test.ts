@@ -254,34 +254,15 @@ test("discoverFor skips project lookups when no plugin matches", async () => {
   expect(output).toContain("No plugin matches");
 });
 
-test("discoverFor uses batched discoverContext in a single call when available", async () => {
+test("discoverFor uses a preloaded snapshot without calling individual project lookups", async () => {
   const plugin = makeStubPlugin(
     "builder",
     "App Builder",
     "@corbits-builder/plugin-app-builder",
   );
   const catalog = makeStubCatalog([plugin], []);
-  let batchCalls = 0;
   let fallbackCalls = 0;
-  const project: Pick<
-    Project,
-    "discoverContext" | "state" | "following" | "plan" | "values"
-  > = {
-    discoverContext: async () => {
-      batchCalls += 1;
-      return {
-        state: {
-          facts: new Set<string>(),
-          personFacts: new Set<string>(),
-          asksApprovals: false,
-          checks: [],
-          preferences: {},
-        },
-        following: [],
-        plan: { steps: [] },
-        values: { "demo.setting": "enabled" },
-      };
-    },
+  const project: Pick<Project, "state" | "following" | "plan" | "values"> = {
     state: async () => {
       fallbackCalls += 1;
       throw new Error("should not call state");
@@ -300,10 +281,23 @@ test("discoverFor uses batched discoverContext in a single call when available",
     },
   };
 
-  const output = await discoverFor(catalog as Catalog, project as Project, {
-    query: "builder",
-  });
-  expect(batchCalls).toBe(1);
+  const output = await discoverFor(
+    catalog as Catalog,
+    project as Project,
+    { query: "builder" },
+    {
+      state: {
+        facts: new Set<string>(),
+        personFacts: new Set<string>(),
+        asksApprovals: false,
+        checks: [],
+        preferences: {},
+      },
+      following: [],
+      plan: { steps: [] },
+      values: { "demo.setting": "enabled" },
+    },
+  );
   expect(fallbackCalls).toBe(0);
   expect(output).toContain("builder: App Builder description");
   expect(output).toContain("enabled");
@@ -311,6 +305,6 @@ test("discoverFor uses batched discoverContext in a single call when available",
   const miss = await discoverFor(catalog as Catalog, project as Project, {
     plugin: "nonexistent-xyz",
   });
-  expect(batchCalls).toBe(1);
+  expect(fallbackCalls).toBe(0);
   expect(miss).toContain("No plugin");
 });

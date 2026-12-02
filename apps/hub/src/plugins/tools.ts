@@ -227,12 +227,9 @@ async function loadDiscoverContext(
 }
 
 // The project as the coordinator's tools act on it, through the hub.
-function project(
-  session: ProjectSession,
-  cachedDiscover?: DiscoverSnapshot,
-): Project {
+function project(session: ProjectSession): Project {
   const path = session.projectPath + "/following";
-  const result: Project = {
+  return {
     appStarters: CATALOG.appStarters,
     heldBack: startAfter,
     state: async () => {
@@ -334,10 +331,6 @@ function project(
         busy,
       ),
   };
-  if (cachedDiscover) {
-    result.discoverContext = async () => cachedDiscover;
-  }
-  return result;
 }
 
 // What the person answers before an execute call goes on, checked against the project as it is
@@ -438,8 +431,9 @@ export function createExecuteTools(
               callId: call.id,
               content: await discoverFor(
                 catalog,
-                project(session, snapshot),
+                project(session),
                 input,
+                snapshot,
               ),
             };
           }

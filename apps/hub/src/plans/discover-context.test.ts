@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { type } from "arktype";
 import { Hono } from "hono";
 import type { TenantEnv } from "@intx/hub-api";
 import {
@@ -11,6 +12,8 @@ import { CATALOG, READY_PLANS, SELECTIONS } from "../plugins/catalog.ts";
 import type { Checks } from "../plugins/checks.ts";
 import { createPlanService } from "./service.ts";
 import { mountPlanRoutes } from "./routes.ts";
+
+const ErrorBody = type({ code: "string", "+": "ignore" });
 
 function emptyArtifacts(
   artifacts: ArtifactList["artifacts"] = [],
@@ -120,8 +123,9 @@ test("GET /:projectId/discover-context returns ArkType-valid context, queries sl
   const endedPlan = [...READY_PLANS.entries()].find(
     ([, ends]) => ends === "filed:user_manual",
   );
-  expect(endedPlan).toBeDefined();
-  const [endedHandle] = endedPlan!;
+  if (!endedPlan)
+    throw new Error("expected a ready-made plan ending on filed:user_manual");
+  const [endedHandle] = endedPlan;
 
   const { app, stats } = buildDiscoverApp({
     delayMs: 25,
@@ -155,8 +159,8 @@ test("GET /:projectId/discover-context masks private values on the default path 
   const privateEntry = [...CATALOG.values.entries()].find(
     ([, declared]) => declared.private,
   );
-  expect(privateEntry).toBeDefined();
-  const [privateKey] = privateEntry!;
+  if (!privateEntry) throw new Error("expected a private declared value");
+  const [privateKey] = privateEntry;
 
   const { app } = buildDiscoverApp({
     manages: false,
@@ -204,6 +208,13 @@ test("GET /:projectId/discover-context evaluates plan steps with stepRuns and re
   const unavailable = buildDiscoverApp({ includeChecks: false });
   const res = await unavailable.app.request("/proj-1/discover-context");
   expect(res.status).toBe(503);
-  const body = (await res.json()) as { code: string };
+  const body = ErrorBody.assert(await res.json());
   expect(body.code).toBe("discover_context_unavailable");
+
+  const invalid = await app.request(
+    "/proj-1/discover-context?includeValues=invalid",
+  );
+  expect(invalid.status).toBe(400);
+  const invalidBody = ErrorBody.assert(await invalid.json());
+  expect(invalidBody.code).toBe("invalid_include_values");
 });

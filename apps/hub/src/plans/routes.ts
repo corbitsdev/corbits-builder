@@ -51,6 +51,8 @@ import type { createPlanService } from "./service.ts";
 const AskFirst = type({ "+": "reject", askFirst: "boolean" });
 const ActionRun = type({ "+": "reject", "input?": "Record<string, unknown>" });
 
+const IncludeValuesQuery = type("'true' | 'false' | undefined");
+
 export function mountPlanRoutes(
   app: Hono<TenantEnv>,
   service: ReturnType<typeof createPlanService>,
@@ -175,27 +177,22 @@ export function mountPlanRoutes(
             "application/json": { schema: resolver(DiscoverContext) },
           },
         },
+        400: { description: "Invalid query parameter" },
         503: { description: "The hub cannot read the project's records" },
       },
     }),
     async (c) => {
       if (!checks) throw new ProjectError(503, "discover_context_unavailable");
-      const includeValues = c.req.query("includeValues") !== "false";
+      const rawIncludeValues = IncludeValuesQuery(c.req.query("includeValues"));
+      if (rawIncludeValues instanceof type.errors) {
+        throw new ProjectError(400, "invalid_include_values");
+      }
+      const includeValues = rawIncludeValues !== "false";
       const current = actorOf(c);
       const projectId = c.req.param("projectId");
-      let needsManageCheck = false;
-      if (includeValues) {
-        for (const value of CATALOG.values.values()) {
-          if (value.private) {
-            needsManageCheck = true;
-            break;
-          }
-        }
-      } else {
-        needsManageCheck = SELECTIONS.some(
-          (name) => CATALOG.values.get(name)?.private,
-        );
-      }
+      const needsManageCheck =
+        includeValues &&
+        [...CATALOG.values.values()].some((value) => value.private);
       let managesPromise: Promise<boolean> = Promise.resolve(true);
       if (needsManageCheck) {
         managesPromise = artifacts.managesProject(current, projectId);

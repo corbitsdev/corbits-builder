@@ -155,8 +155,6 @@ export type Project = StarterProject & {
   savePlan(steps: readonly PlanStepWrite[]): Promise<unknown>;
   // Whether a credential of this name that deploy can use reaches the project, saved in its tenant or one above it.
   hasCredential(name: string): Promise<boolean>;
-  // Optional batched read of state, following, plan and values in one host round-trip for discover.
-  discoverContext?(): Promise<DiscoverSnapshot>;
 };
 
 // The one place the search is chosen.
@@ -517,18 +515,18 @@ function listing(catalog: Catalog, plugin: Plugin, state: ProjectState) {
   );
 }
 
-// Loads discover's project state and optional values in one batched round-trip when supported,
-// falling back to parallel individual reads for hosts or tests that do not expose discoverContext.
+// Resolves discover's project state and optional values from a preloaded batched snapshot when given,
+// falling back to parallel individual reads when called without one.
 async function readDiscoverContext(
   catalog: Catalog,
   project: Project,
   includeValues: boolean,
+  snapshot?: DiscoverSnapshot,
 ): Promise<{
   state: ProjectState;
   values: Readonly<Record<string, unknown>>;
 }> {
-  if (project.discoverContext) {
-    const snapshot = await project.discoverContext();
+  if (snapshot) {
     return {
       state: {
         facts: snapshot.state.facts,
@@ -560,6 +558,7 @@ export async function discoverFor(
   catalog: Catalog,
   project: Project,
   asked: typeof Discover.infer,
+  snapshot?: DiscoverSnapshot,
 ) {
   const found = foundBy(catalog.plugins, asked);
   if (found.length === 0)
@@ -569,7 +568,12 @@ export async function discoverFor(
     .filter(({ using }) => found.includes(using))
     .map(choiceText);
   if (asked.plugin !== undefined) {
-    const { state } = await readDiscoverContext(catalog, project, false);
+    const { state } = await readDiscoverContext(
+      catalog,
+      project,
+      false,
+      snapshot,
+    );
     return [
       guidanceOf(
         catalog,
@@ -580,7 +584,12 @@ export async function discoverFor(
       ...choices,
     ].join("\n\n");
   }
-  const { state, values } = await readDiscoverContext(catalog, project, true);
+  const { state, values } = await readDiscoverContext(
+    catalog,
+    project,
+    true,
+    snapshot,
+  );
   // Project values are longest, so available actions and plan guidance come first.
   return [
     ...found.map((plugin) => listing(catalog, plugin, state)),
