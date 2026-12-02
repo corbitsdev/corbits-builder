@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PAGE_FACTS_SCRIPT, uncoveredRequirements } from "./steps.ts";
+import {
+  DEAD_CONTROLS_SCRIPT,
+  PAGE_FACTS_SCRIPT,
+  uncoveredRequirements,
+} from "./steps.ts";
 
 const REQUIREMENTS = [
   "# Requirements",
@@ -65,6 +69,19 @@ test("PAGE_FACTS_SCRIPT resolves inline SVG SVGAnimatedString hrefs via baseVal"
     overflow: false,
     links: ["/about", "/#/chart", "/details#top"],
   });
+});
+
+test("DEAD_CONTROLS_SCRIPT reports an actionable fix hint for an orphan screen", () => {
+  const document = {
+    querySelectorAll: (selector: string) =>
+      selector === "[data-screen]" ? [{ dataset: { screen: "home" } }] : [],
+    getElementById: () => undefined,
+  };
+  const evaluate = new Function("document", `return ${DEAD_CONTROLS_SCRIPT};`);
+
+  expect(evaluate(document)).toEqual([
+    "screen home has no #/home link to reach it (add <a href='#/home'> in nav or another screen, or remove the orphan [data-screen])",
+  ]);
 });
 
 test("check-app skips bun run build when CHECK_APP_SKIP_BUILD=1", async () => {
