@@ -129,18 +129,30 @@ test("choiceText labels shared handles by human label without internal package n
   );
   const alt = makeStubPlugin(
     "publisher",
-    "Vercel Hosting",
+    "@corbits-builder/plugin-vercel-hosting",
     "@corbits-builder/plugin-vercel-hosting",
   );
+  alt.description = "Deploy static sites to Vercel";
+  const bare = makeStubPlugin(
+    "publisher",
+    "@corbits-builder/plugin-bare",
+    "@corbits-builder/plugin-bare",
+  );
+  bare.description = "";
   const text = choiceText({
     handle: "publisher",
     using: primary,
-    others: [alt],
+    others: [alt, bare],
+    missing: "@corbits-builder/plugin-removed",
   });
   expect(text).toContain("Cloudflare Pages");
-  expect(text).toContain("Vercel Hosting");
+  expect(text).toContain("Deploy static sites to Vercel");
+  expect(text).toContain("publisher (specialist)");
+  expect(text).toContain("select a plugin that is not installed");
   expect(text).not.toContain("@corbits-builder/plugin-cloudflare-pages");
   expect(text).not.toContain("@corbits-builder/plugin-vercel-hosting");
+  expect(text).not.toContain("@corbits-builder/plugin-bare");
+  expect(text).not.toContain("@corbits-builder/plugin-removed");
 });
 
 test("discoverFor runs state, following, plan, and values lookups in parallel and lists actions ahead of project values", async () => {

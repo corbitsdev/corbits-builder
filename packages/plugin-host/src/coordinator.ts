@@ -530,7 +530,7 @@ export async function discoverFor(
     projectState(catalog, project),
     readValues(project, [...catalog.values.keys()]),
   ]);
-  // The values come last: they are the longest part, and a result too long is cut at its end.
+  // Project values are longest, so available actions and plan guidance come first.
   return [
     ...found.map((plugin) => listing(catalog, plugin, state)),
     ...choices,

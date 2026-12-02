@@ -83,6 +83,75 @@ test("an execute call of designer pick-fonts does not pause when the project's f
   );
 });
 
+test("discover reads project state, checks, following, plan, and values concurrently", async () => {
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const fetch = async (input: Request | URL | string) => {
+    let raw = String(input);
+    if (input instanceof Request) raw = input.url;
+    const parsed = new URL(raw, "http://hub.local");
+    const { pathname: path } = parsed;
+    if (
+      path.endsWith("/artifacts") ||
+      path.endsWith("/checks") ||
+      path.endsWith("/following") ||
+      path.endsWith("/plan")
+    ) {
+      inFlight += 1;
+      if (inFlight > maxInFlight) maxInFlight = inFlight;
+      await Bun.sleep(25);
+      inFlight -= 1;
+    }
+    if (path.endsWith("/artifacts"))
+      return Response.json({
+        artifacts: [],
+        inFlight: [],
+        failed: [],
+        awaitingApproval: [],
+        appBuilt: false,
+        preferences: {},
+        preferenceGuidance: [],
+      });
+    if (path.endsWith("/checks")) return Response.json({ checks: [] });
+    if (path.endsWith("/following")) return Response.json({ following: [] });
+    if (path.endsWith("/plan"))
+      return Response.json({
+        steps: [],
+        updatedAt: null,
+        screens: [],
+        asked: [],
+      });
+    if (path.endsWith("/values")) {
+      const keysParam = parsed.searchParams.get("keys");
+      const keys = keysParam ? keysParam.split(",") : [];
+      return Response.json({
+        values: Object.fromEntries(keys.map((key) => [key, null])),
+      });
+    }
+    return Response.json({ code: "not_found" }, { status: 404 });
+  };
+  const capabilities = {
+    resolve: () => ({ resolve: async () => ({ kind: "http", fetch }) }),
+  } as unknown as RuntimeCapabilities;
+  const { run } = createExecuteTools({
+    tenantId: "tenant",
+    projectId: "project",
+    domain: "example.invalid",
+    workflows,
+    maxResultBytes: 16384,
+  })({ capabilities } as never);
+  const result = await run(
+    {
+      id: "call-1",
+      name: "discover",
+      arguments: { query: "build a web app" },
+    },
+    new AbortController().signal,
+  );
+  expect(result.isError).toBeUndefined();
+  expect(maxInFlight).toBeGreaterThanOrEqual(4);
+});
+
 test("the question tool the coordinator is offered describes each of its fields in Builder's words", () => {
   const { definitions } = createExecuteTools()({} as never);
   const question = definitions.find(({ name }) => name === "question");

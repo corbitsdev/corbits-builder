@@ -513,14 +513,22 @@ export const DISCOVER_OWN_PLAN =
 export const DISCOVER_MORE =
   "For an action's full guidance and the input it takes, call discover({ plugin, action }); discover({ plugin }) gives all of a plugin's.";
 
+// A plain human label for a plugin among others sharing its handle, never leaking its package name.
+function choiceLabel(plugin: Plugin): string {
+  if (plugin.label !== plugin.package && plugin.label.trim() !== "")
+    return plugin.label;
+  if (plugin.description.trim() !== "") return plugin.description;
+  return `${plugin.builder.handle} (${plugin.builder.runs})`;
+}
+
 /** discover's line on a handle several installed plugins share: the one the project uses and the others. */
 export function choiceText({ handle, using, others, missing }: Choice) {
   const parts = [
-    `${handle}: using ${using.label}; also installed: ${others.map(({ label }) => label).join("; ")} (the person can switch on the project's values).`,
+    `${handle}: using ${choiceLabel(using)}; also installed: ${others.map(choiceLabel).join("; ")} (the person can switch on the project's values).`,
   ];
   if (missing !== undefined)
     parts.push(
-      `The project's values select ${missing}, which is not installed, so it uses the default.`,
+      "The project's values select a plugin that is not installed, so it uses the default.",
     );
   return parts.join(" ");
 }
