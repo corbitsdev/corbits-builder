@@ -2,11 +2,15 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+<<<<<<< HEAD
 import {
   DEAD_CONTROLS_SCRIPT,
   PAGE_FACTS_SCRIPT,
   uncoveredRequirements,
 } from "./steps.ts";
+=======
+import { MAX_MOCKUP_SCRIPT_CHARS, uncoveredRequirements } from "./steps.ts";
+>>>>>>> e8f91fa1 (feat(app-checks): add SVG overflow, mobile clip, and script size guards)
 
 const REQUIREMENTS = [
   "# Requirements",
@@ -32,56 +36,6 @@ test("a design that names every interface requirement passes", () => {
 
 test("a design made without a requirements document passes", () => {
   expect(uncoveredRequirements(undefined, design("None"))).toEqual([]);
-});
-
-test("PAGE_FACTS_SCRIPT resolves inline SVG SVGAnimatedString hrefs via baseVal", () => {
-  const svgHref = (baseVal: string) => ({
-    baseVal,
-    animVal: baseVal,
-    toString: () => "[object SVGAnimatedString]",
-  });
-  const anchors = [
-    { href: "http://127.0.0.1:4000/about" },
-    { href: svgHref("#/chart") },
-    { href: svgHref("/details#top") },
-    { href: svgHref("https://other.invalid/out") },
-  ];
-  const document = {
-    body: { innerText: "Hello" },
-    documentElement: { scrollWidth: 1280 },
-    querySelectorAll: (selector: string) =>
-      selector === "a[href]" ? anchors : [],
-  };
-  const location = new URL("http://127.0.0.1:4000/");
-  const evaluate = new Function(
-    "document",
-    "window",
-    "location",
-    `return ${PAGE_FACTS_SCRIPT};`,
-  ) as (
-    doc: typeof document,
-    win: { innerWidth: number },
-    loc: URL,
-  ) => { text: number; overflow: boolean; links: string[] };
-
-  expect(evaluate(document, { innerWidth: 1280 }, location)).toEqual({
-    text: 5,
-    overflow: false,
-    links: ["/about", "/#/chart", "/details#top"],
-  });
-});
-
-test("DEAD_CONTROLS_SCRIPT reports an actionable fix hint for an orphan screen", () => {
-  const document = {
-    querySelectorAll: (selector: string) =>
-      selector === "[data-screen]" ? [{ dataset: { screen: "home" } }] : [],
-    getElementById: () => undefined,
-  };
-  const evaluate = new Function("document", `return ${DEAD_CONTROLS_SCRIPT};`);
-
-  expect(evaluate(document)).toEqual([
-    "screen home has no #/home link to reach it (add <a href='#/home'> in nav or another screen, or remove the orphan [data-screen])",
-  ]);
 });
 
 test("check-app skips bun run build when CHECK_APP_SKIP_BUILD=1", async () => {
@@ -147,57 +101,169 @@ async function findHeadlessChrome(): Promise<string | undefined> {
         new Bun.Glob(pattern).scan({ cwd, absolute: true }),
       );
       if (found) return found;
-    } catch {
-      // Directory absent on machines without that cache.
+    } catch (error) {
+      if (
+        !(error instanceof Error && "code" in error && error.code === "ENOENT")
+      )
+        throw error;
     }
   }
   return undefined;
 }
 
-test("check-app settles a multi-route static mockup quickly in headless Chrome", async () => {
-  const chrome = await findHeadlessChrome();
-  if (!chrome) return;
+const HEADLESS_CHROME = await findHeadlessChrome();
 
-  const workspace = await mkdtemp(join(tmpdir(), "check-app-static-settle-"));
-  const mockupDir = join(workspace, "mockup");
-  const script = join(import.meta.dir, "check-app.ts");
-  try {
-    await mkdir(mockupDir, { recursive: true });
-    await symlink(dirname(dirname(chrome)), join(workspace, "browsers"));
-    await writeFile(
-      join(workspace, "DESIGN.md"),
-      "# Fixture\n\n## Screens\n\n### Home\n\n### Settings\n",
-    );
-    await writeFile(
-      join(mockupDir, "index.html"),
-      [
-        "<!doctype html>",
-        '<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
-        "<style>:root{--primary:#1d4ed8;--font-sans:system-ui,sans-serif}body{margin:0;font-family:var(--font-sans)}nav{display:flex;gap:12px;padding:12px}main{padding:12px}</style>",
-        "</head><body>",
-        '<nav><a href="#/home">Home</a><a href="#/settings">Settings</a></nav>',
-        '<main><section data-screen="home"><h1>Home</h1><p>Welcome home.</p></section>',
-        '<section data-screen="settings"><h2>Settings</h2><p>Preferences.</p></section></main>',
-        "</body></html>",
-      ].join("\n"),
-    );
+test.skipIf(!HEADLESS_CHROME)(
+  "check-app settles a multi-route static mockup quickly in headless Chrome",
+  async () => {
+    const chrome = HEADLESS_CHROME!;
+    const workspace = await mkdtemp(join(tmpdir(), "check-app-static-settle-"));
+    const mockupDir = join(workspace, "mockup");
+    const script = join(import.meta.dir, "check-app.ts");
+    try {
+      await mkdir(mockupDir, { recursive: true });
+      await symlink(dirname(dirname(chrome)), join(workspace, "browsers"));
+      await writeFile(
+        join(workspace, "DESIGN.md"),
+        "# Fixture\n\n## Screens\n\n### Home\n\n### Settings\n",
+      );
+      await writeFile(
+        join(mockupDir, "index.html"),
+        [
+          "<!doctype html>",
+          '<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
+          "<style>:root{--primary:#1d4ed8;--font-sans:system-ui,sans-serif}body{margin:0;font-family:var(--font-sans)}nav{display:flex;gap:12px;padding:12px}main{padding:12px}</style>",
+          "</head><body>",
+          '<nav><a href="#/home">Home</a><a href="#/settings">Settings</a></nav>',
+          '<main><section data-screen="home"><h1>Home</h1><p>Welcome home.</p></section>',
+          '<section data-screen="settings"><h2>Settings</h2><p>Preferences.</p></section></main>',
+          "</body></html>",
+        ].join("\n"),
+      );
 
-    const startedAt = Date.now();
-    const child = Bun.spawn(["bun", script, mockupDir], {
-      cwd: workspace,
-      env: { ...process.env, HOME: workspace },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const stdout = await new Response(child.stdout).text();
-    const code = await child.exited;
-    const elapsedMs = Date.now() - startedAt;
+      const startedAt = Date.now();
+      const child = Bun.spawn(["bun", script, mockupDir], {
+        cwd: workspace,
+        env: { ...process.env, HOME: workspace },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const stdout = await new Response(child.stdout).text();
+      const code = await child.exited;
+      const elapsedMs = Date.now() - startedAt;
 
-    expect(code).toBe(0);
-    expect(stdout).toContain("✓ every page shows text");
-    // 3 routes (/, /#/home, /#/settings) x 2 viewports = 6 visits; 1500ms settle would take >9s.
-    expect(elapsedMs).toBeLessThan(7_500);
-  } finally {
-    await rm(workspace, { recursive: true, force: true });
-  }
-});
+      expect(code).toBe(0);
+      expect(stdout).toContain("✓ every page shows text");
+      // 3 routes (/, /#/home, /#/settings) x 2 viewports = 6 visits; 1500ms settle would take >9s.
+      expect(elapsedMs).toBeLessThan(7_500);
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  },
+);
+
+function mockupHtml(body: string, extraHead = ""): string {
+  return [
+    "<!doctype html>",
+    '<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
+    "<style>:root{--primary:#1d4ed8;--font-sans:system-ui,sans-serif}body{margin:0;font-family:var(--font-sans)}nav{display:flex;gap:12px;padding:12px}main{padding:12px}</style>",
+    extraHead,
+    "</head><body>",
+    '<nav><a href="#/home">Home</a><svg width="20" height="20" viewBox="0 0 20 20"><a href="#/home"><rect width="20" height="20" fill="#1d4ed8"/></a></svg></nav>',
+    `<main>${body}</main>`,
+    "</body></html>",
+  ].join("\n");
+}
+
+test.skipIf(!HEADLESS_CHROME)(
+  "check-app guards static mockups against overflow, clipping, script bloat, and orphan screens",
+  async () => {
+    const chrome = HEADLESS_CHROME!;
+    const workspace = await mkdtemp(join(tmpdir(), "check-app-guards-"));
+    const script = join(import.meta.dir, "check-app.ts");
+    const runFixture = async (name: string, html: string) => {
+      const root = join(workspace, name);
+      const mockupDir = join(root, "mockup");
+      await mkdir(mockupDir, { recursive: true });
+      await writeFile(
+        join(root, "DESIGN.md"),
+        "# Fixture\n\n## Screens\n\n### Home\n",
+      );
+      await writeFile(join(mockupDir, "index.html"), html);
+      const child = Bun.spawn(["bun", script, mockupDir], {
+        cwd: root,
+        env: { ...process.env, HOME: workspace },
+        stdout: "pipe",
+        stderr: "ignore",
+      });
+      const stdout = await new Response(child.stdout).text();
+      const code = await child.exited;
+      return { code, stdout };
+    };
+
+    try {
+      await symlink(dirname(dirname(chrome)), join(workspace, "browsers"));
+
+      const [passing, svgOverflow, clippedMobile, scriptBloat, orphanScreen] =
+        await Promise.all([
+          runFixture(
+            "passing",
+            mockupHtml(
+              '<section data-screen="home"><h1>Home</h1><p>Clean mockup.</p></section>',
+            ),
+          ),
+          runFixture(
+            "svg-overflow",
+            mockupHtml(
+              '<section data-screen="home"><h1>Chart</h1><div style="width:200px"><svg width="340" height="40"><rect width="340" height="40"/></svg></div></section>',
+            ),
+          ),
+          runFixture(
+            "clipped-mobile",
+            mockupHtml(
+              '<section data-screen="home"><h1>Actions</h1><div id="saved" role="status">Saved</div><button data-toast="saved" style="margin-left:320px;width:120px">Save</button></section>',
+            ),
+          ),
+          runFixture(
+            "script-bloat",
+            mockupHtml(
+              '<section data-screen="home"><h1>Heavy</h1><p>Too much JS.</p></section>',
+              `<script>/* ${"x".repeat(MAX_MOCKUP_SCRIPT_CHARS + 100)} */</script>`,
+            ),
+          ),
+          runFixture(
+            "orphan-screen",
+            mockupHtml(
+              '<section data-screen="home"><h1>Home</h1></section><section data-screen="orphan"><h2>Orphan</h2></section>',
+            ),
+          ),
+        ]);
+
+      expect(passing.code).toBe(0);
+      expect(passing.stdout).toContain("✓ SVGs stay inside their containers");
+
+      expect(svgOverflow.code).toBe(1);
+      expect(svgOverflow.stdout).toContain(
+        "✗ SVGs stay inside their containers",
+      );
+
+      expect(clippedMobile.code).toBe(1);
+      expect(clippedMobile.stdout).toContain(
+        "✗ controls and headings fit inside the 390px phone screen",
+      );
+
+      expect(scriptBloat.code).toBe(1);
+      expect(scriptBloat.stdout).toContain(
+        "✗ mockups stay static HTML and CSS without bloated inline scripts",
+      );
+
+      expect(orphanScreen.code).toBe(1);
+      expect(orphanScreen.stdout).toContain("✗ every link reaches a screen");
+      expect(orphanScreen.stdout).toContain("orphan");
+      expect(orphanScreen.stdout).toContain("#/orphan");
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);
