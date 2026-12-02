@@ -65,8 +65,9 @@ in the workspace, `install_packages`, `install_planned_packages`, Exa search, `r
 
 ## Working on it
 
-The starter pins `@corbits/react-ui` to the version the hub digests for the
-workspace; the digest fails the bundle when they differ. The check scripts
+The starter's `client/react-ui.d.ts` gives the exact props of the
+`@corbits/react-ui` version `client/package.json` pins; a test fails when the
+pin moves and the sheet does not. The check scripts
 (`check-app`, `check-stack`) are shipped into every coding workspace;
 `check-stack` runs the commands in a project's `CHECKS.txt` and
 `BUILDER-CHECKS.txt`. A defect in generated apps is fixed here, in the starter or prompt,

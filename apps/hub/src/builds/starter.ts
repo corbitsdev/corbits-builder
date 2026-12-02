@@ -28,7 +28,6 @@ import { workspaceHoldsApp } from "./app-workspace.ts";
 import type { AppRepository } from "./app-repository.ts";
 import {
   INPUTS_DIRECTORY,
-  KIT_DIGEST,
   SKILLS_DIRECTORY,
   inputFile,
   inputPath,
@@ -276,15 +275,11 @@ const packFiles = (role: string) =>
   );
 
 // Every warm writes the current filed inputs afresh: the documents the role builds from and its
-// skill packs under INPUTS_DIRECTORY, and for code the chosen design unpacked into .builder, with
-// the component kit digest the plugin gives beside the documents whenever a design is chosen or the
-// code serves a web app.
+// skill packs under INPUTS_DIRECTORY, and for code the chosen design unpacked into .builder.
 async function writeInputs(
   role: Role,
   workspace: string,
   read: ReadFiled,
-  serves: boolean,
-  kit: string | undefined,
   inputs: WorkspaceInputs | undefined,
 ) {
   await rm(join(workspace, INPUTS_DIRECTORY), { recursive: true, force: true });
@@ -301,8 +296,6 @@ async function writeInputs(
   await writeBundle(workspace, packFiles(role.name));
   if (!role.designs) {
     const design = await read("design");
-    if (kit !== undefined && (design || serves))
-      await writeBundle(workspace, { [KIT_DIGEST]: kit });
     if (design) await unpackDesign(design.content, workspace);
   }
   // The plugin makes its files from the workspace as it stands, so they are written last.
@@ -361,8 +354,6 @@ export async function prepareWorkspace(
           repository: AppRepository;
           signal: AbortSignal;
           stack: WorkflowProjectScope["stack"];
-          serves: boolean;
-          kit: string;
         }
       | undefined;
     inputs?: WorkspaceInputs | undefined;
@@ -375,7 +366,7 @@ export async function prepareWorkspace(
   if (role.designs) {
     if (!(await exists(join(workspace, ".builder", "DESIGN.md"))))
       await writeBundle(workspace, await designSeed(readTheme, readPrevious));
-    await writeInputs(role, workspace, read, false, undefined, inputs);
+    await writeInputs(role, workspace, read, inputs);
     return { setup: undefined };
   }
   if (!app) throw new Error("app_workspace_needs_its_repository");
@@ -388,15 +379,14 @@ export async function prepareWorkspace(
         bundleFiles(AppBundle.assert(JSON.parse(filedApp.content))),
       );
   }
-  await writeInputs(role, workspace, read, app.serves, app.kit, inputs);
+  await writeInputs(role, workspace, read, inputs);
   const marker = join(dirname(workspace), ".workspace-ready");
-  const setup =
-    !app.stack || (await exists(marker))
-      ? undefined
-      : {
-          command: app.stack.setup,
-          advice: app.stack.setupFailed,
-          done: () => writeFile(marker, ""),
-        };
-  return { setup };
+  if (!app.stack || (await exists(marker))) return { setup: undefined };
+  return {
+    setup: {
+      command: app.stack.setup,
+      advice: app.stack.setupFailed,
+      done: () => writeFile(marker, ""),
+    },
+  };
 }

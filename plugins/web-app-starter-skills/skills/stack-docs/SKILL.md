@@ -12,5 +12,5 @@ follow its links; search with web_search_exa only when it does not cover it.
 - TanStack Query: https://tanstack.com/llms.txt
 - Tailwind CSS v4: https://tailwindcss.com/docs
 
-@corbits/react-ui is this project's own kit; its props are in this pack's
-`react-ui/SKILL.md`, not on the web.
+@corbits/react-ui is this project's own kit; its props are in the starter's
+`client/react-ui.d.ts`, not on the web.

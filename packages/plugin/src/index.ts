@@ -454,16 +454,14 @@ export function declaredRole(
 // The workspace an agent works in on a POSIX sidecar, as a plugin's module declares it: an app
 // workspace holds the project's code, a design workspace its mockup. commands are the check scripts
 // the workspace runs by name, commandModules the modules they share by the path they import, and,
-// for an app, pageWatcher the script that watches a served app's page, kit a digest of the component
-// kit its code builds with, browser whether the agent gets a browser, and packageInstall whether
-// installing a package asks the person.
+// for an app, pageWatcher the script that watches a served app's page, browser whether the agent
+// gets a browser, and packageInstall whether installing a package asks the person.
 export const Workspace = type({
   "+": "reject",
   kind: "'app'",
   commands: { "[string]": "string" },
   commandModules: { "[string]": "string" },
   pageWatcher: "string",
-  kit: "string",
   browser: "boolean",
   packageInstall: "'ask' | 'allow'",
 }).or({
