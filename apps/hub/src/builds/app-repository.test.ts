@@ -223,35 +223,38 @@ async function withPreparedRepo(
   }
 }
 
-// A version the hub's main moved to that holds one file alone, as git.fetch answers it.
-async function hubVersion(gitdir: string, parent: string, path = "hub.txt") {
+// A version the hub's main moved to that holds one file alone, or that file and a .gitignore, as
+// git.fetch answers it.
+async function hubVersion(
+  gitdir: string,
+  parent: string,
+  path = "hub.txt",
+  ignore?: string,
+) {
   const identity = {
     name: "Hub",
     email: "hub@example.com",
     timestamp: 1_700_000_100,
     timezoneOffset: 0,
   };
+  const blob = async (text: string) =>
+    git.writeBlob({ fs, gitdir, blob: new TextEncoder().encode(text) });
+  const tree = [
+    { mode: "100644", path, oid: await blob("hub"), type: "blob" as const },
+  ];
+  if (ignore !== undefined)
+    tree.unshift({
+      mode: "100644",
+      path: ".gitignore",
+      oid: await blob(ignore),
+      type: "blob",
+    });
   const fetchHead = await git.commit({
     fs,
     gitdir,
     ref: "refs/heads/hub",
     parent: [parent],
-    tree: await git.writeTree({
-      fs,
-      gitdir,
-      tree: [
-        {
-          mode: "100644",
-          path,
-          oid: await git.writeBlob({
-            fs,
-            gitdir,
-            blob: new TextEncoder().encode("hub"),
-          }),
-          type: "blob",
-        },
-      ],
-    }),
+    tree: await git.writeTree({ fs, gitdir, tree }),
     author: identity,
     committer: identity,
     message: "Import\n",
@@ -664,6 +667,37 @@ test("a folder that holds a database where main has a file stays, and the worksp
         status: app.status(),
       }).toEqual({
         database: "rows",
+        marked: true,
+        status: {
+          state: "failed",
+          commit: expect.any(String),
+          error: expect.stringMatching(
+            /^app_workspace_unrestored:.*app_workspace_protected:/,
+          ),
+        },
+      });
+    },
+  ));
+
+test("a folder that holds a file main's .gitignore leaves out where main has a file stays, and the workspace is not returned to main", () =>
+  withPreparedRepo(
+    { "a.txt": "local", ".gitignore": "data/*.json\n" },
+    async ({ app, root, workspace, gitdir, genesis }, { fetchSpy }) => {
+      const data = join(workspace, "data");
+      await mkdir(data);
+      await writeFile(join(data, "records.json"), "rows");
+      fetchSpy.mockResolvedValue(
+        await hubVersion(gitdir, genesis, "data", "data/*.json\n"),
+      );
+
+      await app.prepare(live(), false);
+
+      expect({
+        records: fs.readFileSync(join(data, "records.json"), "utf8"),
+        marked: marked(root),
+        status: app.status(),
+      }).toEqual({
+        records: "rows",
         marked: true,
         status: {
           state: "failed",

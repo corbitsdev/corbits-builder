@@ -206,6 +206,38 @@ test("setup runs again only once the lockfile is not the one it last installed f
   }
 });
 
+test("setup runs again once a package.json is not the one it last installed from, though the lockfile is", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sb-starter-manifest-"));
+  const workspace = join(root, "workspace");
+  const prepare = async () =>
+    (await setupFor(workspace, undefined, false)).setup;
+  try {
+    await mkdir(join(workspace, "node_modules"), { recursive: true });
+    await mkdir(join(workspace, "client"));
+    await writeFile(join(workspace, "package.json"), "{}");
+    await writeFile(join(workspace, "client", "package.json"), "{}");
+    await writeFile(join(workspace, "bun.lock"), "one");
+    await (await setupFor(workspace, undefined, false)).installs?.done();
+    expect(await prepare()).toBeUndefined();
+
+    await writeFile(
+      join(workspace, "package.json"),
+      '{"dependencies":{"left-pad":"1.3.0"}}',
+    );
+    expect((await prepare())?.command).toBe(SETUP);
+    await writeFile(join(workspace, "package.json"), "{}");
+    expect(await prepare()).toBeUndefined();
+
+    await writeFile(
+      join(workspace, "client", "package.json"),
+      '{"dependencies":{"left-pad":"1.3.0"}}',
+    );
+    expect((await prepare())?.command).toBe(SETUP);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("setup runs again once an interrupted run's files were dropped, though the lockfile is the one it last installed from and the preparation that dropped them failed", async () => {
   const root = await mkdtemp(join(tmpdir(), "sb-starter-restored-"));
   const workspace = join(root, "workspace");

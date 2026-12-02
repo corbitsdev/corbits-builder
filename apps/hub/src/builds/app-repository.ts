@@ -706,13 +706,19 @@ export function createAppRepository(options: {
     await checkOutMain(head.tree);
   }
 
+  // Whether a folder holds installed packages or a file no version keeps, by the rule that tells
+  // whether a workspace has unsaved work.
   async function holdsProtected(directory: string): Promise<boolean> {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       if (protectedEntry(entry.name)) return true;
-      if (
-        entry.isDirectory() &&
-        (await holdsProtected(join(directory, entry.name)))
-      )
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        if (!rebuiltDirectory(entry.name) && (await holdsProtected(path)))
+          return true;
+        continue;
+      }
+      const filepath = relative(workspace, path);
+      if (await git.isIgnored({ fs, dir: workspace, gitdir, filepath }))
         return true;
     }
     return false;

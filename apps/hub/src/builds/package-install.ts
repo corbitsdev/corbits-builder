@@ -109,6 +109,20 @@ export async function installedPackages(workspace: string) {
   return names;
 }
 
+/** The package.json of the workspace and of each package it holds, as paths within it. */
+export async function manifestPaths(workspace: string) {
+  // Bun.Glob matches nothing for a brace pattern whose branches hold a "/", so one per layout.
+  const paths = await Promise.all(
+    ["package.json", "*/package.json", "packages/*/package.json"].map(
+      (pattern) =>
+        Array.fromAsync(
+          new Bun.Glob(pattern).scan({ cwd: workspace, onlyFiles: true }),
+        ),
+    ),
+  );
+  return paths.flat();
+}
+
 export function createPackageGate(
   resolveWorkspace: (signal: AbortSignal) => Promise<string>,
   executor: ToolRunner,
@@ -123,20 +137,11 @@ export function createPackageGate(
   const readWorkspaceDependencies = async (workspace: string) => {
     const registryPackages = new Set<string>();
     const outsideRegistry = new Set<string>();
-    // Bun.Glob matches nothing for a brace pattern whose branches hold a "/", so one per layout.
-    const manifestPaths = await Promise.all(
-      ["package.json", "*/package.json", "packages/*/package.json"].map(
-        (pattern) =>
-          Array.fromAsync(
-            new Bun.Glob(pattern).scan({ cwd: workspace, onlyFiles: true }),
-          ),
-      ),
-    );
     // Read unvalidated: Bun installs from a package.json that the Manifest type would reject.
     const packageJsons = await Promise.all(
-      manifestPaths
-        .flat()
-        .map((path) => readPackageJson(join(workspace, path))),
+      (await manifestPaths(workspace)).map((path) =>
+        readPackageJson(join(workspace, path)),
+      ),
     );
     const specs = packageJsons.filter(isRecord).flatMap((packageJson) =>
       SOURCE_FIELDS.flatMap((field) => {
