@@ -1,8 +1,8 @@
-import { type SandboxToolchains } from "@corbits-builder/schemas/installed-workflows";
 import { type } from "arktype";
 import {
   InstalledWorkflows,
   INSTALLED_WORKFLOWS_KEY,
+  type SandboxToolchains,
 } from "@corbits-builder/schemas/installed-workflows";
 import { CheckRun } from "@corbits-builder/schemas/artifact";
 import { projectCoordinator, runAction } from "../db/schema.ts";
@@ -41,6 +41,258 @@ import { projectValueStore, readStoredValues } from "../values/store.ts";
 import { loadSettings } from "../settings/policy.ts";
 import { isFirstBuild } from "../projects/app-repository.ts";
 
+const RouteScope = type.or("'hub'", "'tenant'", "'project'");
+type RouteScope = typeof RouteScope.infer;
+
+const RouteRole = type.or(
+  "'native'",
+  "'runtime'",
+  "'handoff'",
+  "'coordinator'",
+  "'specialist'",
+);
+type RouteRole = typeof RouteRole.infer;
+
+const RoutePolicy = type({
+  scope: RouteScope,
+  path: "string",
+  methods: {
+    "native?": "string[]",
+    "runtime?": "string[]",
+    "handoff?": "string[]",
+    "coordinator?": "string[]",
+    "specialist?": "string[]",
+  },
+  "ownCheck?": "boolean",
+});
+type RoutePolicy = typeof RoutePolicy.infer;
+
+const StoredConfig = type("Record<string, unknown>");
+
+const PresentedRun = type({
+  id: "string",
+  tenantId: "string",
+  definitionId: "string",
+  runId: "string",
+});
+type PresentedRun = typeof PresentedRun.infer;
+
+type RunTokenLookup = {
+  findByHash(
+    tokenHash: Uint8Array,
+  ): Promise<{ principalId: string } | undefined>;
+};
+
+const PROJECT_PATH = /^\/api\/tenants\/[^/]+\/projects\/([^/]+)/;
+const NATIVE_RUN_TOKEN_PREFIX = "itx_run_";
+const HELD_DEPLOY_MS = 30_000;
+const SETTLE_RECHECK_MS = 1_000;
+const log = getLogger(["corbits-builder", "agent-callback-auth"]);
+
+// Plain path patterns: `:param` matches one non-empty segment, trailing `/*` matches any subpath.
+// Native admission selects authentication; coordinator and specialist methods authorize requests.
+const ROUTE_POLICY: readonly RoutePolicy[] = [
+  {
+    scope: "hub",
+    path: "/api/workflow-project-scope",
+    methods: { native: ["*"], runtime: ["GET"] },
+  },
+  {
+    scope: "hub",
+    path: "/api/tenants/:tenantId/projects/*",
+    methods: { native: ["*"] },
+  },
+  {
+    scope: "hub",
+    path: "/api/tenants/:tenantId/workflows/deployments",
+    methods: { handoff: ["POST"] },
+  },
+  {
+    scope: "tenant",
+    path: "/workflows/deployments",
+    methods: { coordinator: ["POST"] },
+  },
+  { scope: "project", path: "", methods: { coordinator: ["GET"] } },
+  { scope: "project", path: "/audit", methods: { coordinator: ["GET"] } },
+  {
+    scope: "project",
+    path: "/artifacts",
+    methods: { coordinator: ["GET", "POST"], specialist: ["GET", "POST"] },
+  },
+  {
+    scope: "project",
+    path: "/artifacts/:name",
+    methods: { coordinator: ["GET"], specialist: ["GET"] },
+  },
+  {
+    scope: "project",
+    path: "/artifact-approvals",
+    methods: { coordinator: ["POST"], specialist: ["GET", "POST"] },
+  },
+  {
+    scope: "project",
+    path: "/design-themes/run",
+    methods: { specialist: ["GET"] },
+  },
+  {
+    scope: "project",
+    path: "/design-draft/previous",
+    methods: { specialist: ["GET"] },
+  },
+  {
+    scope: "project",
+    path: "/app-repository",
+    methods: { specialist: ["GET", "POST"] },
+  },
+  {
+    scope: "project",
+    path: "/app-repository/revoke",
+    methods: { specialist: ["GET", "POST"] },
+  },
+  {
+    scope: "project",
+    path: "/app-repository/approved-packages",
+    methods: { specialist: ["GET", "POST"] },
+  },
+  {
+    scope: "project",
+    path: "/app/archive",
+    methods: { specialist: ["GET"] },
+  },
+  {
+    scope: "project",
+    path: "/app/build-archive",
+    methods: { specialist: ["GET"] },
+  },
+  {
+    scope: "project",
+    path: "/run-values",
+    methods: { specialist: ["GET", "POST"] },
+  },
+  {
+    scope: "project",
+    path: "/run-block",
+    methods: { specialist: ["GET", "POST"] },
+  },
+  {
+    scope: "project",
+    path: "/run-block/end",
+    methods: { specialist: ["GET", "POST"] },
+  },
+  {
+    scope: "project",
+    path: "/run-credentials/:name/key",
+    methods: { specialist: ["GET", "POST"] },
+  },
+  {
+    scope: "project",
+    path: "/run-credentials/:name/bind",
+    methods: { specialist: ["GET", "POST"] },
+  },
+  {
+    scope: "project",
+    path: "/run-credentials/:name/revoke",
+    methods: { specialist: ["GET", "POST"] },
+  },
+  { scope: "project", path: "/values", methods: { coordinator: ["GET"] } },
+  {
+    scope: "project",
+    path: "/following",
+    methods: { coordinator: ["GET", "POST"] },
+  },
+  {
+    scope: "project",
+    path: "/plan",
+    methods: { coordinator: ["GET", "PUT"] },
+  },
+  { scope: "project", path: "/runs", methods: { coordinator: ["GET"] } },
+  { scope: "project", path: "/checks", methods: { coordinator: ["GET"] } },
+  {
+    scope: "project",
+    path: "/mutations",
+    methods: { coordinator: ["POST"] },
+  },
+  {
+    scope: "project",
+    path: "/run-concepts",
+    methods: { coordinator: ["POST"] },
+  },
+  {
+    scope: "project",
+    path: "/run-actions",
+    methods: { coordinator: ["POST"] },
+  },
+  {
+    scope: "project",
+    path: "/check-runs",
+    methods: { coordinator: ["POST"], specialist: ["POST"] },
+    ownCheck: true,
+  },
+  {
+    scope: "project",
+    path: "/runs/:id/stop",
+    methods: { coordinator: ["POST"] },
+  },
+];
+
+function matchesPath(pattern: string, path: string): boolean {
+  if (pattern === path) return true;
+  const patternParts = pattern.split("/");
+  const pathParts = path.split("/");
+  const wildcard = patternParts.at(-1) === "*";
+  let fixedCount = patternParts.length;
+  if (wildcard) fixedCount = patternParts.length - 1;
+  if (wildcard && pathParts.length < patternParts.length) return false;
+  if (!wildcard && pathParts.length !== patternParts.length) return false;
+  for (let i = 0; i < fixedCount; i++) {
+    const expected = patternParts[i];
+    const actual = pathParts[i];
+    if (expected === undefined || actual === undefined) return false;
+    if (expected.startsWith(":")) {
+      if (actual.length === 0) return false;
+      continue;
+    }
+    if (expected !== actual) return false;
+  }
+  return true;
+}
+
+function routesFor(scope: RouteScope, path: string | undefined) {
+  if (path === undefined) return [];
+  return ROUTE_POLICY.filter(
+    (route) => route.scope === scope && matchesPath(route.path, path),
+  );
+}
+
+function allows(
+  routes: readonly RoutePolicy[],
+  role: RouteRole,
+  method: string,
+) {
+  return routes.some((route) => route.methods[role]?.includes(method));
+}
+
+function relativePath(path: string, base: string) {
+  if (path.startsWith(base)) return path.slice(base.length);
+  return undefined;
+}
+
+// The original collection check also admits an artifact whose name ends in a collection
+// route, such as /artifacts/run-values. Keep that behavior without a second allowlist.
+function specialistPost(path: string) {
+  let suffix = path;
+  while (suffix) {
+    const routes = routesFor("project", suffix).filter(
+      (route) => !route.ownCheck,
+    );
+    if (allows(routes, "specialist", "POST")) return true;
+    const slash = suffix.indexOf("/", 1);
+    if (slash < 0) return false;
+    suffix = suffix.slice(slash);
+  }
+  return false;
+}
+
 let layoutPromise: ReturnType<typeof buildPackageLayout> | undefined;
 const buildLayout = () =>
   // oxlint-disable-next-line promise/prefer-await-to-then
@@ -49,31 +301,18 @@ const buildLayout = () =>
     throw error;
   }));
 
-const log = getLogger(["corbits-builder", "agent-callback-auth"]);
-
 // How code that began from an installed starter, by the project's stack.starter, prepares a fresh
 // workspace: the command and what to do when it fails. Code that began from none declares nothing.
 function declaredStack(values: Readonly<Record<string, unknown>>) {
   const name = values["stack.starter"];
-  const starter =
-    typeof name === "string" ? CATALOG.appStarters.get(name) : undefined;
+  if (typeof name !== "string") return undefined;
+  const starter = CATALOG.appStarters.get(name);
   return starter && { setup: starter.setup, setupFailed: starter.setupFailed };
-}
-
-const NATIVE_RUN_TOKEN_PREFIX = "itx_run_";
-
-// Native run-token auth owns this route and sets the deployer.
-function isNativeWorkflowDeploy(method: string, path: string): boolean {
-  return (
-    method === "POST" &&
-    /^\/api\/tenants\/[^/]+\/workflows\/deployments$/.test(path)
-  );
 }
 
 // The replaced coordinator is stopped within about a second. Answering would hand its model a
 // result to act on and talk about while it still runs, so the call stays open until the stop closes
 // it; a stop that never comes ends in the same refusal a busy handoff gives.
-const HELD_DEPLOY_MS = 30_000;
 async function heldUntilStopped(c: Context) {
   const closed = c.req.raw.signal;
   await new Promise<void>((resolve) => {
@@ -93,7 +332,6 @@ async function heldUntilStopped(c: Context) {
 // Right after an approval the writer that filed the document is still finishing, so a coordinator
 // replaced at once would be refused and retry in front of the person. The call waits for the
 // specialists to settle and is handed off then; only a wait that outlasts the hold is refused.
-const SETTLE_RECHECK_MS = 1_000;
 async function settledHandoff(
   c: Context,
   check: () => Promise<"current" | "busy" | "handed_off">,
@@ -110,19 +348,6 @@ async function settledHandoff(
   }
   return outcome;
 }
-
-type RunTokenLookup = {
-  findByHash(
-    tokenHash: Uint8Array,
-  ): Promise<{ principalId: string } | undefined>;
-};
-
-type PresentedRun = {
-  id: string;
-  tenantId: string;
-  definitionId: string;
-  runId: string;
-};
 
 // Product routes admit the itx_run_ token Interchange delivers on
 // interchange.hub; this resolves that token to its run.
@@ -224,7 +449,8 @@ export function createAgentTokenBridge(
           eq(principal.status, "active"),
         ),
       );
-    return actor ? { binding, actor } : null;
+    if (!actor) return null;
+    return { binding, actor };
   };
   const middleware: MiddlewareHandler<TenantEnv> = async (c, next) => {
     authenticated.delete(c.req.raw);
@@ -249,23 +475,17 @@ export function createAgentTokenBridge(
       return c.json({ error: "unauthorized" }, 401);
     }
     const nativeBearer = bearer.startsWith(NATIVE_RUN_TOKEN_PREFIX);
-    const artifactRoute =
-      /^\/api\/tenants\/[^/]+\/projects\/[^/]+\/(?:artifacts(?:\/[^/]+)?|artifact-approvals|design-themes\/run|design-draft\/previous|app-repository(?:\/(?:revoke|approved-packages))?|app\/(?:archive|build-archive)|run-values|run-block(?:\/end)?|run-credentials\/[^/]+\/(?:key|bind|revoke))$/.test(
-        c.req.path,
-      );
-    const runtimeScope = c.req.path === "/api/workflow-project-scope";
-    const nativeProject = /^\/api\/tenants\/[^/]+\/projects\//.test(c.req.path);
-    const identity = nativeBearer
-      ? (artifactRoute || nativeProject || runtimeScope) && runTokens
-        ? await nativeRunIdentity(db, runTokens, bearer)
-        : null
-      : await verifyAgentToken(db, bearer);
+    const hubRoutes = routesFor("hub", c.req.path);
+    const runtimeScope = hubRoutes.some((route) => route.methods.runtime);
+    let identity = null;
+    if (!nativeBearer) identity = await verifyAgentToken(db, bearer);
+    else if (allows(hubRoutes, "native", "*") && runTokens)
+      identity = await nativeRunIdentity(db, runTokens, bearer);
     if (!identity) {
-      if (nativeBearer && isNativeWorkflowDeploy(c.req.method, c.req.path)) {
-        const deployer =
-          runTokens === undefined
-            ? null
-            : await nativeRunIdentity(db, runTokens, bearer);
+      if (nativeBearer && allows(hubRoutes, "handoff", c.req.method)) {
+        let deployer = null;
+        if (runTokens)
+          deployer = await nativeRunIdentity(db, runTokens, bearer);
         if (deployer?.runId && deployer.tenantId === c.req.param("tenantId")) {
           if (upgrades) {
             const outcome = await settledHandoff(c, () =>
@@ -285,7 +505,8 @@ export function createAgentTokenBridge(
       return denied();
     }
     if (runtimeScope) {
-      if (!nativeBearer || c.req.method !== "GET") return denied();
+      if (!nativeBearer || !allows(hubRoutes, "runtime", c.req.method))
+        return denied();
       let binding = await registry.boundRun(identity.runId);
       let role = COORDINATOR.name;
       if (!binding) {
@@ -315,9 +536,12 @@ export function createAgentTokenBridge(
         where: eq(tenant.id, identity.tenantId),
       });
       if (!row) return denied();
-      const config = row.config as Record<string, unknown> | null;
-      const stored = InstalledWorkflows(config?.[INSTALLED_WORKFLOWS_KEY]);
-      let installed = stored instanceof type.errors ? undefined : stored;
+      const config = StoredConfig(row.config);
+      let installed: InstalledWorkflows | undefined;
+      if (!(config instanceof type.errors)) {
+        const stored = InstalledWorkflows(config[INSTALLED_WORKFLOWS_KEY]);
+        if (!(stored instanceof type.errors)) installed = stored;
+      }
       if (!installed && upgrades) {
         // An install records its actor as the creator of any package storage it makes, and
         // Interchange lends the coordinator what that creator holds, so it runs as the person who
@@ -380,21 +604,24 @@ export function createAgentTokenBridge(
     // plugin action reads and writes, which the hub checks for the run. run-block records and ends
     // only the calling run. run-credentials reads, makes, proves and revokes only a key the run's
     // own action provisions. A specialist runs only its own plugin's checks.
-    const checkProject = c.req.path.match(
-      /^\/api\/tenants\/[^/]+\/projects\/([^/]+)\/check-runs$/,
-    )?.[1];
+    const project = c.req.path.match(PROJECT_PATH);
+    let specialistRoutes: RoutePolicy[] = [];
+    if (project)
+      specialistRoutes = routesFor(
+        "project",
+        c.req.path.slice(project[0].length),
+      );
+    const ownCheck = specialistRoutes.some((route) => route.ownCheck);
     if (
-      (artifactRoute || checkProject !== undefined) &&
+      specialistRoutes.some((route) => route.methods.specialist) &&
       !(await registry.boundRun(identity.runId))
     ) {
-      const collection =
-        /\/(?:artifacts|artifact-approvals|app-repository(?:\/(?:revoke|approved-packages))?|run-values|run-block(?:\/end)?|run-credentials\/[^/]+\/(?:key|bind|revoke))$/.test(
-          c.req.path,
-        );
       if (!nativeBearer) return denied();
-      if (checkProject !== undefined) {
+      if (ownCheck) {
+        const checkProject = project?.[1];
         if (
-          c.req.method !== "POST" ||
+          !checkProject ||
+          !allows(specialistRoutes, "specialist", c.req.method) ||
           !(await runsOwnCheck(
             db,
             { runId: identity.runId, tenantId: identity.tenantId },
@@ -404,8 +631,8 @@ export function createAgentTokenBridge(
         )
           return denied();
       } else if (
-        c.req.method !== "GET" &&
-        !(collection && c.req.method === "POST")
+        !allows(specialistRoutes, "specialist", c.req.method) &&
+        !(c.req.method === "POST" && specialistPost(c.req.path))
       )
         return denied();
       const [actor] = await db
@@ -437,23 +664,12 @@ export function createAgentTokenBridge(
       return denied();
     const projectBase =
       base + "/projects/" + encodeURIComponent(binding.projectId);
-    const suffix = c.req.path.startsWith(projectBase)
-      ? c.req.path.slice(projectBase.length)
-      : null;
-    const projectRoute =
-      suffix !== null &&
-      ((c.req.method === "GET" &&
-        /^(|\/audit|\/artifacts(?:\/[^/]+)?|\/values|\/following|\/plan|\/runs|\/checks)$/.test(
-          suffix,
-        )) ||
-        (c.req.method === "POST" &&
-          /^(\/mutations|\/artifacts|\/artifact-approvals|\/run-concepts|\/following|\/run-actions|\/check-runs|\/runs\/[^/]+\/stop)$/.test(
-            suffix,
-          )) ||
-        (c.req.method === "PUT" && suffix === "/plan"));
-    const deployRoute =
-      c.req.method === "POST" && c.req.path === base + "/workflows/deployments";
-    if (!projectRoute && !deployRoute) return denied();
+    const coordinatorRoutes = [
+      ...routesFor("project", relativePath(c.req.path, projectBase)),
+      ...routesFor("tenant", relativePath(c.req.path, base)),
+    ];
+    if (!allows(coordinatorRoutes, "coordinator", c.req.method))
+      return denied();
     const tenantRow = await db.query.tenant.findFirst({
       where: eq(tenant.id, identity.tenantId),
     });
@@ -471,7 +687,9 @@ export function createAgentTokenBridge(
       },
     );
   };
-  const authenticateProject: MiddlewareHandler<AppEnv> = async (c, next) =>
-    authenticated.has(c.req.raw) ? next() : requireAuth(c, next);
+  const authenticateProject: MiddlewareHandler<AppEnv> = async (c, next) => {
+    if (authenticated.has(c.req.raw)) return next();
+    return requireAuth(c, next);
+  };
   return { middleware, authenticateProject, registry };
 }
