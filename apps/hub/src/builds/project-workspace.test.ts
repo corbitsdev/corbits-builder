@@ -335,7 +335,7 @@ test("the hub reads the workspace itself while no run can start to write it, and
   });
 });
 
-test("the hub reads a copy of the last saved version while a run writes the workspace, and after one was stopped mid-work", async () => {
+test("the hub reads a copy of the last saved version while a run writes, after one was stopped mid-work, or while unrestored", async () => {
   const { root, workspace, lease } = await project();
   const readApp = () =>
     readingProjectWorkspace(root, async (dir) => ({
@@ -349,59 +349,21 @@ test("the hub reads a copy of the last saved version while a run writes the work
   await releaseProjectWorkspace("run", true);
   const afterStopped = await readApp();
 
-  expect({ whileWritten, afterStopped }).toEqual({
+  const recovering = await writing(lease);
+  recovering.markRecovered();
+  await releaseProjectWorkspace("run", false);
+  await writeFile(unrestoredMark(workspace), "");
+  const whileUnrestored = await readApp();
+
+  expect({ whileWritten, afterStopped, whileUnrestored }).toEqual({
     whileWritten: { live: false, read: "saved" },
     afterStopped: { live: false, read: "saved" },
+    whileUnrestored: { live: false, read: "saved" },
   });
   expect(await readdir(join(root, "readers"))).toEqual([]);
 });
 
-test("the hub reads a copy of the last saved version while the workspace is still to be returned to main", async () => {
-  const { root, workspace } = await project();
-  await writeFile(join(workspace, "app.ts"), "left by a run");
-  await writeFile(unrestoredMark(workspace), "");
-
-  const read = await readingProjectWorkspace(root, async (dir) => ({
-    live: dir === workspace,
-    read: await readFile(join(dir, "app.ts"), "utf8"),
-  }));
-
-  expect(read).toEqual({ live: false, read: "saved" });
-});
-
-test("an archived project's workspace stays while it holds a file no version keeps, though the hub's repository holds every version", async () => {
-  const { root, workspace, reclaim } = await project();
-  await mkdir(join(workspace, "data"));
-  await writeFile(join(workspace, "data", "app.db"), "rows");
-  // Installed packages are rebuilt, whatever they hold.
-  await mkdir(join(workspace, "node_modules", "pkg"), { recursive: true });
-  await writeFile(join(workspace, "node_modules", "pkg", "cache.db"), "");
-
-  await expect(reclaim(0)).rejects.toThrow(/^project_workspace_unsaved:/);
-  expect(await readFile(join(workspace, "data", "app.db"), "utf8")).toBe(
-    "rows",
-  );
-
-  await rm(join(workspace, "data"), { recursive: true });
-  await reclaim(0);
-  expect(fs.existsSync(root)).toBe(false);
-});
-
-test("an archived project's workspace stays while it holds data .gitignore leaves out of every version", async () => {
-  const { root, workspace, reclaim } = await project();
-  const records = join(workspace, "server", "data", "records.json");
-  await mkdir(join(workspace, "server", "data"), { recursive: true });
-  await writeFile(records, "[1]");
-
-  await expect(reclaim(0)).rejects.toThrow(/^project_workspace_unsaved:/);
-  expect(await readFile(records, "utf8")).toBe("[1]");
-
-  await rm(join(workspace, "server"), { recursive: true });
-  await reclaim(0);
-  expect(fs.existsSync(root)).toBe(false);
-});
-
-test("an archived project's workspace stays while a run writes it, while a run reads its copy of it and while it holds work the hub's repository lacks, and is removed once none does", async () => {
+test("an archived project's workspace stays while busy or holding unsaved, protected, or gitignored data, and is removed once clean", async () => {
   const { root, workspace, lease, reclaim } = await project();
   await lease("first", 0);
   await expect(reclaim(0)).rejects.toThrow(
@@ -419,8 +381,26 @@ test("an archived project's workspace stays while a run writes it, while a run r
   await writeFile(join(workspace, "app.ts"), "unsaved");
   await expect(reclaim(0)).rejects.toThrow(/^project_workspace_unsaved:/);
   expect(await readFile(join(workspace, "app.ts"), "utf8")).toBe("unsaved");
-
   await writeFile(join(workspace, "app.ts"), "saved");
+
+  await mkdir(join(workspace, "data"));
+  await writeFile(join(workspace, "data", "app.db"), "rows");
+  // Installed packages are rebuilt, whatever they hold.
+  await mkdir(join(workspace, "node_modules", "pkg"), { recursive: true });
+  await writeFile(join(workspace, "node_modules", "pkg", "cache.db"), "");
+  await expect(reclaim(0)).rejects.toThrow(/^project_workspace_unsaved:/);
+  expect(await readFile(join(workspace, "data", "app.db"), "utf8")).toBe(
+    "rows",
+  );
+  await rm(join(workspace, "data"), { recursive: true });
+
+  const records = join(workspace, "server", "data", "records.json");
+  await mkdir(join(workspace, "server", "data"), { recursive: true });
+  await writeFile(records, "[1]");
+  await expect(reclaim(0)).rejects.toThrow(/^project_workspace_unsaved:/);
+  expect(await readFile(records, "utf8")).toBe("[1]");
+  await rm(join(workspace, "server"), { recursive: true });
+
   await reclaim(0);
   expect(fs.existsSync(root)).toBe(false);
 });

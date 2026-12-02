@@ -615,100 +615,78 @@ test("main does not move to the hub's while the workspace cannot be marked as no
     },
   ));
 
-test("a folder that holds environment files and installed packages where main has a file stays, and the workspace is not returned to main", () =>
-  withPreparedRepo(
-    { "a.txt": "local" },
-    async ({ app, root, workspace, gitdir, genesis }, { fetchSpy }) => {
-      const client = join(workspace, "client");
-      await mkdir(join(client, "node_modules", "left-pad"), {
-        recursive: true,
-      });
-      await writeFile(join(client, ".env.local"), "SECRET=1");
-      fetchSpy.mockResolvedValue(await hubVersion(gitdir, genesis, "client"));
-
-      await app.prepare(live(), false);
-
-      expect({
-        client: fs.readdirSync(client).sort(),
-        secret: fs.readFileSync(join(client, ".env.local"), "utf8"),
-        installed: fs.readdirSync(join(client, "node_modules")),
-        marked: marked(root),
-        status: app.status(),
-      }).toEqual({
-        client: [".env.local", "node_modules"],
-        secret: "SECRET=1",
-        installed: ["left-pad"],
-        marked: true,
-        status: {
-          state: "failed",
-          commit: expect.any(String),
-          error: expect.stringMatching(
-            /^app_workspace_unrestored:.*app_workspace_protected:/,
-          ),
-        },
-      });
+test.each([
+  {
+    kind: "environment files and installed packages",
+    folder: "client",
+    seed: { "a.txt": "local" } as Record<string, string>,
+    ignore: undefined as string | undefined,
+    setup: async (dir: string) => {
+      await mkdir(join(dir, "node_modules", "left-pad"), { recursive: true });
+      await writeFile(join(dir, ".env.local"), "SECRET=1");
     },
-  ));
-
-test("a folder that holds a database where main has a file stays, and the workspace is not returned to main", () =>
-  withPreparedRepo(
-    { "a.txt": "local" },
-    async ({ app, root, workspace, gitdir, genesis }, { fetchSpy }) => {
-      const data = join(workspace, "data");
-      await mkdir(data);
-      await writeFile(join(data, "app.db"), "rows");
-      fetchSpy.mockResolvedValue(await hubVersion(gitdir, genesis, "data"));
-
-      await app.prepare(live(), false);
-
-      expect({
-        database: fs.readFileSync(join(data, "app.db"), "utf8"),
-        marked: marked(root),
-        status: app.status(),
-      }).toEqual({
-        database: "rows",
-        marked: true,
-        status: {
-          state: "failed",
-          commit: expect.any(String),
-          error: expect.stringMatching(
-            /^app_workspace_unrestored:.*app_workspace_protected:/,
-          ),
-        },
-      });
+    check: (dir: string): unknown => ({
+      entries: fs.readdirSync(dir).sort(),
+      kept: fs.readFileSync(join(dir, ".env.local"), "utf8"),
+    }),
+    expected: { entries: [".env.local", "node_modules"], kept: "SECRET=1" },
+  },
+  {
+    kind: "a database",
+    folder: "data",
+    seed: { "a.txt": "local" } as Record<string, string>,
+    ignore: undefined as string | undefined,
+    setup: async (dir: string) => {
+      await mkdir(dir);
+      await writeFile(join(dir, "app.db"), "rows");
     },
-  ));
-
-test("a folder that holds a file main's .gitignore leaves out where main has a file stays, and the workspace is not returned to main", () =>
-  withPreparedRepo(
-    { "a.txt": "local", ".gitignore": "data/*.json\n" },
-    async ({ app, root, workspace, gitdir, genesis }, { fetchSpy }) => {
-      const data = join(workspace, "data");
-      await mkdir(data);
-      await writeFile(join(data, "records.json"), "rows");
-      fetchSpy.mockResolvedValue(
-        await hubVersion(gitdir, genesis, "data", "data/*.json\n"),
-      );
-
-      await app.prepare(live(), false);
-
-      expect({
-        records: fs.readFileSync(join(data, "records.json"), "utf8"),
-        marked: marked(root),
-        status: app.status(),
-      }).toEqual({
-        records: "rows",
-        marked: true,
-        status: {
-          state: "failed",
-          commit: expect.any(String),
-          error: expect.stringMatching(
-            /^app_workspace_unrestored:.*app_workspace_protected:/,
-          ),
-        },
-      });
+    check: (dir: string) => fs.readFileSync(join(dir, "app.db"), "utf8"),
+    expected: "rows",
+  },
+  {
+    kind: "a file main's .gitignore leaves out",
+    folder: "data",
+    seed: { "a.txt": "local", ".gitignore": "data/*.json\n" },
+    ignore: "data/*.json\n",
+    setup: async (dir: string) => {
+      await mkdir(dir);
+      await writeFile(join(dir, "records.json"), "rows");
     },
-  ));
+    check: (dir: string) => fs.readFileSync(join(dir, "records.json"), "utf8"),
+    expected: "rows",
+  },
+])(
+  "a folder that holds $kind where main has a file stays, and the workspace is not returned to main",
+  ({ folder, seed, ignore, setup, check, expected }) =>
+    withPreparedRepo(
+      seed,
+      async ({ app, root, workspace, gitdir, genesis }, { fetchSpy }) => {
+        const dir = join(workspace, folder);
+        await setup(dir);
+        fetchSpy.mockResolvedValue(
+          await hubVersion(gitdir, genesis, folder, ignore),
+        );
+
+        await app.prepare(live(), false);
+
+        expect({
+          kept: check(dir),
+          marked: marked(root),
+          status: app.status(),
+        }).toEqual({
+          kept: expected,
+          marked: true,
+          status: {
+            state: "failed",
+            commit: expect.any(String),
+            error: expect.stringMatching(
+              /^app_workspace_unrestored:.*app_workspace_protected:/,
+            ),
+          },
+        });
+      },
+    ),
+);
 
 test("a file an interrupted run named in .gitignore is removed with the rest of its work", () =>
   withPreparedRepo(
@@ -881,11 +859,20 @@ test("files a run that was interrupted left in a workspace seeded without the hu
   }
 });
 
-test("a workspace holds unsaved work while its files are not main's or the hub lacks main", () =>
+test("a workspace holds unsaved work for dirty files, unpushed commits, and gitignored data, but not for rebuilt tool folders", () =>
   withPreparedRepo(
-    { "a.txt": "saved" },
+    { "a.txt": "saved", ".gitignore": "server/data/\ncoverage/\n" },
     async ({ app, workspace }, { pushSpy }) => {
       const pushed = await app.unsaved();
+
+      await mkdir(join(workspace, "coverage"));
+      await writeFile(join(workspace, "coverage", "lcov.info"), "");
+      const rebuilt = await app.unsaved();
+
+      await mkdir(join(workspace, "server", "data"), { recursive: true });
+      await writeFile(join(workspace, "server", "data", "records.json"), "[]");
+      const data = await app.unsaved();
+      await rm(join(workspace, "server"), { recursive: true });
 
       await writeFile(join(workspace, "a.txt"), "edited");
       const edited = await app.unsaved();
@@ -895,27 +882,13 @@ test("a workspace holds unsaved work while its files are not main's or the hub l
       await app.idle();
       const unpushed = await app.unsaved();
 
-      expect({ pushed, edited, unpushed }).toEqual({
+      expect({ pushed, rebuilt, data, edited, unpushed }).toEqual({
         pushed: false,
+        rebuilt: false,
+        data: true,
         edited: true,
         unpushed: true,
       });
-    },
-  ));
-
-test("a pushed workspace holds unsaved work once it holds data .gitignore leaves out, but not for a folder its tools fill again", () =>
-  withPreparedRepo(
-    { "a.txt": "saved", ".gitignore": "server/data/\ncoverage/\n" },
-    async ({ app, workspace }) => {
-      await mkdir(join(workspace, "coverage"));
-      await writeFile(join(workspace, "coverage", "lcov.info"), "");
-      const rebuilt = await app.unsaved();
-
-      await mkdir(join(workspace, "server", "data"), { recursive: true });
-      await writeFile(join(workspace, "server", "data", "records.json"), "[]");
-      const data = await app.unsaved();
-
-      expect({ rebuilt, data }).toEqual({ rebuilt: false, data: true });
     },
   ));
 

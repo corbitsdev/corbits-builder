@@ -70,7 +70,16 @@ test("an install that throws lets the next one run, and only one that succeeded 
   });
 });
 
-test("a run that reads a copy keeps its sandbox while another run writes or a call of its own is in flight, and then has it closed and one opened on the workspace", async () => {
+async function withCopyOpener(
+  interrupted: boolean,
+  fn: (ctx: {
+    dataDir: string;
+    signal: AbortSignal;
+    closed: WorkspaceLease[];
+    sandboxes: ReturnType<typeof createSandboxOpener<WorkspaceLease>>;
+    call: () => Promise<WorkspaceLease>;
+  }) => Promise<void>,
+) {
   const dataDir = await realpath(
     await mkdtemp(join(tmpdir(), "builder-sandbox-opener-")),
   );
@@ -80,7 +89,6 @@ test("a run that reads a copy keeps its sandbox while another run writes or a ca
     const lease = (run: string) =>
       leaseProjectWorkspace({ root, run, writerWaitMs: 0, signal });
     await lease("first");
-    // The lease a sandbox opened on stands for the sandbox.
     let held: WorkspaceLease | undefined;
     const closed: WorkspaceLease[] = [];
     const sandboxes = createSandboxOpener({
@@ -92,81 +100,62 @@ test("a run that reads a copy keeps its sandbox while another run writes or a ca
         if (held?.mode === "read-only") return () => lease("second");
         return undefined;
       },
-      interrupted: () => false,
+      interrupted: () => interrupted,
       dispose: async (sandbox) => {
         closed.push(sandbox);
       },
     });
-
     const call = () =>
       sandboxes.duringCall(signal, () => sandboxes.open(signal));
-
-    const copy = await call();
-    const whileWritten = await call();
-    const ending = Promise.withResolvers<void>();
-    const inFlight = sandboxes.duringCall(signal, async () => {
-      await ending.promise;
-      return sandboxes.open(signal);
-    });
-    await releaseProjectWorkspace("first", false);
-    const besideInFlight = await call();
-    ending.resolve();
-    const keptInFlight = await inFlight;
-    const closedBefore = closed.length;
-    // A turn's calls begin together.
-    const [reopened, together] = await Promise.all([call(), call()]);
-
-    expect({
-      copy: copy.mode,
-      kept: [whileWritten, besideInFlight, keptInFlight].map(
-        (sandbox) => sandbox === copy,
-      ),
-      closedBefore,
-      reopened: [reopened.mode, reopened.workspace],
-      together: together === reopened,
-      closed: closed.map((sandbox) => sandbox === copy),
-    }).toEqual({
-      copy: "read-only",
-      kept: [true, true, true],
-      closedBefore: 0,
-      reopened: ["writable", projectWorkspace(dataDir, "project")],
-      together: true,
-      closed: [true],
-    });
+    await fn({ dataDir, signal, closed, sandboxes, call });
   } finally {
     await releaseProjectWorkspace("first", false);
     await releaseProjectWorkspace("second", false);
     await rm(dataDir, { recursive: true, force: true });
   }
-});
+}
 
-test("a call stopped in a sandbox on a copy does not mark the workspace the run writes later, and one stopped in the sandbox on the workspace does", async () => {
-  const dataDir = await realpath(
-    await mkdtemp(join(tmpdir(), "builder-sandbox-stopped-")),
-  );
-  try {
-    const root = projectWorkspaceRoot(dataDir, "project");
-    const signal = new AbortController().signal;
-    const lease = (run: string) =>
-      leaseProjectWorkspace({ root, run, writerWaitMs: 0, signal });
-    await lease("first");
-    let held: WorkspaceLease | undefined;
-    const sandboxes = createSandboxOpener({
-      start: async () => {
-        held = await lease("second");
-        return held;
-      },
-      lookAgain: () => {
-        if (held?.mode === "read-only") return () => lease("second");
-        return undefined;
-      },
-      // Every sandbox had a call stopped mid-work.
-      interrupted: () => true,
-      dispose: async () => undefined,
-    });
-    const call = () =>
-      sandboxes.duringCall(signal, () => sandboxes.open(signal));
+test("a run that reads a copy keeps its sandbox while another run writes or a call of its own is in flight, and then has it closed and one opened on the workspace", () =>
+  withCopyOpener(
+    false,
+    async ({ dataDir, signal, closed, sandboxes, call }) => {
+      const copy = await call();
+      const whileWritten = await call();
+      const ending = Promise.withResolvers<void>();
+      const inFlight = sandboxes.duringCall(signal, async () => {
+        await ending.promise;
+        return sandboxes.open(signal);
+      });
+      await releaseProjectWorkspace("first", false);
+      const besideInFlight = await call();
+      ending.resolve();
+      const keptInFlight = await inFlight;
+      const closedBefore = closed.length;
+      // A turn's calls begin together.
+      const [reopened, together] = await Promise.all([call(), call()]);
 
+      expect({
+        copy: copy.mode,
+        kept: [whileWritten, besideInFlight, keptInFlight].map(
+          (sandbox) => sandbox === copy,
+        ),
+        closedBefore,
+        reopened: [reopened.mode, reopened.workspace],
+        together: together === reopened,
+        closed: closed.map((sandbox) => sandbox === copy),
+      }).toEqual({
+        copy: "read-only",
+        kept: [true, true, true],
+        closedBefore: 0,
+        reopened: ["writable", projectWorkspace(dataDir, "project")],
+        together: true,
+        closed: [true],
+      });
+    },
+  ));
+
+test("a call stopped in a sandbox on a copy does not mark the workspace the run writes later, and one stopped in the sandbox on the workspace does", () =>
+  withCopyOpener(true, async ({ sandboxes, call }) => {
     const copy = await call();
     await releaseProjectWorkspace("first", false);
     const onWorkspace = await call();
@@ -182,9 +171,4 @@ test("a call stopped in a sandbox on a copy does not mark the workspace the run 
       afterCopyClosed: false,
       afterWorkspaceClosed: true,
     });
-  } finally {
-    await releaseProjectWorkspace("first", false);
-    await releaseProjectWorkspace("second", false);
-    await rm(dataDir, { recursive: true, force: true });
-  }
-});
+  }));

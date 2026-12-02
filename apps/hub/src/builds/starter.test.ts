@@ -169,86 +169,76 @@ describe("syncDesignScreensOnDisk", () => {
   });
 });
 
-test("setup runs again only once the lockfile is not the one it last installed from, or an install began and never finished", async () => {
+async function withSetupWorkspace(
+  fn: (ctx: {
+    workspace: string;
+    prepare: () => ReturnType<typeof setupFor>;
+    setupCommand: () => Promise<string | undefined>;
+  }) => Promise<void>,
+) {
   const root = await mkdtemp(join(tmpdir(), "sb-starter-setup-"));
   const workspace = join(root, "workspace");
-  const prepare = async () =>
-    (await setupFor(workspace, undefined, false)).setup;
+  const prepare = () => setupFor(workspace, undefined, false);
+  const setupCommand = async () => (await prepare()).setup?.command;
   try {
     await mkdir(workspace);
     await writeFile(join(workspace, "package.json"), "{}");
     await writeFile(join(workspace, "bun.lock"), "one");
-
-    const first = await setupFor(workspace, undefined, false);
-    expect(first.setup?.command).toBe(SETUP);
-    expect((await prepare())?.command).toBe(SETUP);
-
-    await mkdir(join(workspace, "node_modules"));
-    await first.installs?.done();
-    expect(await prepare()).toBeUndefined();
-
-    await writeFile(join(workspace, "bun.lock"), "two");
-    expect((await prepare())?.command).toBe(SETUP);
-
-    await writeFile(join(workspace, "bun.lock"), "one");
-    expect(await prepare()).toBeUndefined();
-
-    // An install that began and never finished leaves no record, whatever the lockfile.
-    await first.installs?.begin();
-    expect((await prepare())?.command).toBe(SETUP);
-    await first.installs?.done();
-    expect(await prepare()).toBeUndefined();
-
-    await rm(join(workspace, "node_modules"), { recursive: true });
-    expect((await prepare())?.command).toBe(SETUP);
+    await fn({ workspace, prepare, setupCommand });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-});
+}
 
-test("setup runs again once a package.json is not the one it last installed from, though the lockfile is", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sb-starter-manifest-"));
-  const workspace = join(root, "workspace");
-  const prepare = async () =>
-    (await setupFor(workspace, undefined, false)).setup;
-  try {
-    await mkdir(join(workspace, "node_modules"), { recursive: true });
+test("setup runs again only when the lockfile, a package.json, or node_modules changed, or an install never finished", () =>
+  withSetupWorkspace(async ({ workspace, prepare, setupCommand }) => {
     await mkdir(join(workspace, "client"));
-    await writeFile(join(workspace, "package.json"), "{}");
     await writeFile(join(workspace, "client", "package.json"), "{}");
+
+    const first = await prepare();
+    expect(first.setup?.command).toBe(SETUP);
+    expect(await setupCommand()).toBe(SETUP);
+
+    await mkdir(join(workspace, "node_modules"));
+    await first.installs?.done();
+    expect(await setupCommand()).toBeUndefined();
+
+    await writeFile(join(workspace, "bun.lock"), "two");
+    expect(await setupCommand()).toBe(SETUP);
     await writeFile(join(workspace, "bun.lock"), "one");
-    await (await setupFor(workspace, undefined, false)).installs?.done();
-    expect(await prepare()).toBeUndefined();
+    expect(await setupCommand()).toBeUndefined();
 
     await writeFile(
       join(workspace, "package.json"),
       '{"dependencies":{"left-pad":"1.3.0"}}',
     );
-    expect((await prepare())?.command).toBe(SETUP);
+    expect(await setupCommand()).toBe(SETUP);
     await writeFile(join(workspace, "package.json"), "{}");
-    expect(await prepare()).toBeUndefined();
+    expect(await setupCommand()).toBeUndefined();
 
     await writeFile(
       join(workspace, "client", "package.json"),
       '{"dependencies":{"left-pad":"1.3.0"}}',
     );
-    expect((await prepare())?.command).toBe(SETUP);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
+    expect(await setupCommand()).toBe(SETUP);
+    await writeFile(join(workspace, "client", "package.json"), "{}");
+    expect(await setupCommand()).toBeUndefined();
 
-test("setup runs again once an interrupted run's files were dropped, though the lockfile is the one it last installed from and the preparation that dropped them failed", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sb-starter-restored-"));
-  const workspace = join(root, "workspace");
-  const prepare = async () =>
-    (await setupFor(workspace, undefined, false)).setup;
-  try {
+    // An install that began and never finished leaves no record, whatever the lockfile.
+    await first.installs?.begin();
+    expect(await setupCommand()).toBe(SETUP);
+    await first.installs?.done();
+    expect(await setupCommand()).toBeUndefined();
+
+    await rm(join(workspace, "node_modules"), { recursive: true });
+    expect(await setupCommand()).toBe(SETUP);
+  }));
+
+test("setup runs again once an interrupted run's files were dropped, though the lockfile is the one it last installed from and the preparation that dropped them failed", () =>
+  withSetupWorkspace(async ({ workspace, prepare, setupCommand }) => {
     await mkdir(join(workspace, "node_modules"), { recursive: true });
-    await writeFile(join(workspace, "package.json"), "{}");
-    await writeFile(join(workspace, "bun.lock"), "one");
-    await (await setupFor(workspace, undefined, false)).installs?.done();
-    expect(await prepare()).toBeUndefined();
+    await (await prepare()).installs?.done();
+    expect(await setupCommand()).toBeUndefined();
 
     const failed = new Error("the hub did not answer");
     await expect(
@@ -256,11 +246,8 @@ test("setup runs again once an interrupted run's files were dropped, though the 
         throw failed;
       }),
     ).rejects.toBe(failed);
-    expect((await prepare())?.command).toBe(SETUP);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
+    expect(await setupCommand()).toBe(SETUP);
+  }));
 
 test("a design workspace gets its plugin's inputs from the stylesheet it holds at each open, for a ready theme and for none", async () => {
   const designer = CATALOG.packages.get("designer");
