@@ -1,4 +1,4 @@
-import { afterAll, expect, spyOn, test } from "bun:test";
+import { afterAll, expect, spyOn, test, type Mock } from "bun:test";
 import fs from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -10,6 +10,9 @@ import {
   type AppPushAccess,
   type AppRepository,
 } from "./app-repository.ts";
+
+const PUSHED = { ok: true, error: null, refs: {} };
+const SIGNATURE = "-----BEGIN SSH SIGNATURE-----\n-----END SSH SIGNATURE-----";
 
 const roots: string[] = [];
 afterAll(() =>
@@ -140,6 +143,34 @@ test("an edit after a queued check joins it, and the check waits for that one ve
   expect(push.requests()).toBe(2);
 });
 
+// The hub's repository as it is cloned before any app is pushed: main at an empty first commit.
+async function initHubRepo(workspace: string, gitdir: string) {
+  await git.init({ fs, dir: workspace, gitdir, defaultBranch: "main" });
+  const identity = {
+    name: "Test",
+    email: "test@example.com",
+    timestamp: 1_700_000_000,
+    timezoneOffset: 0,
+  };
+  return git.commit({
+    fs,
+    gitdir,
+    ref: "refs/heads/main",
+    tree: await git.writeTree({ fs, gitdir, tree: [] }),
+    author: identity,
+    committer: identity,
+    message: "Genesis\n",
+  });
+}
+
+const openRepository = (workspace: string, url: string) =>
+  createAppRepository({
+    workspace,
+    access: accessTo(url),
+    revoke: async () => undefined,
+    sign: async () => SIGNATURE,
+  });
+
 async function attachedRepository(
   files: Record<string, string>,
   url = "http://127.0.0.1/git",
@@ -151,23 +182,7 @@ async function attachedRepository(
   await mkdir(workspace);
   for (const [name, content] of Object.entries(files))
     await writeFile(join(workspace, name), content);
-  await git.init({ fs, dir: workspace, gitdir, defaultBranch: "main" });
-  const emptyTree = await git.writeTree({ fs, gitdir, tree: [] });
-  const identity = {
-    name: "Test",
-    email: "test@example.com",
-    timestamp: 1_700_000_000,
-    timezoneOffset: 0,
-  };
-  const genesis = await git.commit({
-    fs,
-    gitdir,
-    ref: "refs/heads/main",
-    tree: emptyTree,
-    author: identity,
-    committer: identity,
-    message: "Genesis\n",
-  });
+  const genesis = await initHubRepo(workspace, gitdir);
   await git.writeRef({
     fs,
     gitdir,
@@ -175,15 +190,37 @@ async function attachedRepository(
     value: genesis,
     force: true,
   });
-  const open = () =>
-    createAppRepository({
-      workspace,
-      access: accessTo(url),
-      revoke: async () => undefined,
-      sign: async () =>
-        "-----BEGIN SSH SIGNATURE-----\n-----END SSH SIGNATURE-----",
-    });
-  return { app: open(), open, workspace, gitdir, genesis };
+  const open = () => openRepository(workspace, url);
+  return { app: open(), open, root, workspace, gitdir, genesis };
+}
+
+// Runs a test over a workspace whose first version the hub holds. The hub's main is where that
+// version left it until the test has the fetch answer otherwise, and every push succeeds until the
+// test has it fail.
+async function withPreparedRepo(
+  files: Record<string, string>,
+  fn: (
+    repo: Awaited<ReturnType<typeof attachedRepository>>,
+    hub: {
+      saved: string;
+      pushSpy: Mock<typeof git.push>;
+      fetchSpy: Mock<typeof git.fetch>;
+    },
+  ) => Promise<void>,
+) {
+  const repo = await attachedRepository(files);
+  const pushSpy = spyOn(git, "push").mockResolvedValue(PUSHED);
+  const fetchSpy = spyOn(git, "fetch");
+  try {
+    repo.app.schedule("Start");
+    await repo.app.idle();
+    const saved = await main(repo.gitdir);
+    fetchSpy.mockResolvedValue(fetched(saved));
+    await fn(repo, { saved, pushSpy, fetchSpy });
+  } finally {
+    pushSpy.mockRestore();
+    fetchSpy.mockRestore();
+  }
 }
 
 // A version the hub's main moved to that holds one file alone, as git.fetch answers it.
@@ -281,17 +318,15 @@ async function closeWaitsFor(
   }
 }
 
+const marked = (root: string) => fs.existsSync(join(root, "app.unrestored"));
+
 test("unchanged files are not re-hashed and each edit walks the tree once", async () => {
   const { app, workspace } = await attachedRepository({
     "a.txt": "alpha",
     "b.txt": "beta",
     "c.txt": "gamma",
   });
-  const pushSpy = spyOn(git, "push").mockResolvedValue({
-    ok: true,
-    error: null,
-    refs: {},
-  });
+  const pushSpy = spyOn(git, "push").mockResolvedValue(PUSHED);
   const blobSpy = spyOn(git, "writeBlob");
   const ignoredSpy = spyOn(git, "isIgnored");
   try {
@@ -344,7 +379,7 @@ test("finish-check staleness detection catches post-check edits without re-hashi
         releasePush = resolve;
       });
     }
-    return { ok: true, error: null, refs: {} };
+    return PUSHED;
   });
   const blobSpy = spyOn(git, "writeBlob");
   try {
@@ -361,11 +396,7 @@ test("finish-check staleness detection catches post-check edits without re-hashi
     await writeFile(join(workspace, "a.txt"), "alpha-v2");
     expect(await app.versionChecked(live())).toBeUndefined();
     expect(blobSpy).toHaveBeenCalledTimes(1);
-    const cleanHead = await git.resolveRef({
-      fs,
-      gitdir,
-      ref: "refs/heads/main",
-    });
+    const cleanHead = await main(gitdir);
     const cleanCommit = await git.readCommit({ fs, gitdir, oid: cleanHead });
     expect(cleanCommit.commit.message).toStartWith("Check passed:");
 
@@ -387,11 +418,7 @@ test("finish-check staleness detection catches post-check edits without re-hashi
 
     // Only c.txt was re-hashed (a.txt and b.txt stayed cached), and the commit fell back to Edit.
     expect(blobSpy).toHaveBeenCalledTimes(1);
-    const staleHead = await git.resolveRef({
-      fs,
-      gitdir,
-      ref: "refs/heads/main",
-    });
+    const staleHead = await main(gitdir);
     const staleCommit = await git.readCommit({ fs, gitdir, oid: staleHead });
     expect(staleCommit.commit.message).toStartWith("Edit:");
   } finally {
@@ -400,58 +427,38 @@ test("finish-check staleness detection catches post-check edits without re-hashi
   }
 });
 
-test("same-size rewrite within the same timestamp tick never commits a stale cached blob", async () => {
-  const { app, workspace, gitdir } = await attachedRepository({
-    "target.txt": "aaaa",
-    "sibling.txt": "1",
-  });
-  const pushSpy = spyOn(git, "push").mockResolvedValue({
-    ok: true,
-    error: null,
-    refs: {},
-  });
-  try {
-    app.schedule("Start");
-    await app.idle();
+test("same-size rewrite within the same timestamp tick never commits a stale cached blob, and the version moves main by renaming a whole ref into place", () =>
+  withPreparedRepo(
+    { "target.txt": "aaaa", "sibling.txt": "1" },
+    async ({ app, workspace, gitdir }) => {
+      const ref = join(gitdir, "refs", "heads", "main");
+      const before = fs.statSync(ref).ino;
+      // Immediately overwrite target.txt with the exact same byte length while its metadata sits
+      // inside the racy-clean window, alongside a sibling change.
+      await writeFile(join(workspace, "target.txt"), "bbbb");
+      await writeFile(join(workspace, "sibling.txt"), "2");
+      app.schedule(EDIT);
+      await app.idle();
 
-    // Immediately overwrite target.txt with the exact same byte length while its metadata sits
-    // inside the racy-clean window, alongside a sibling change.
-    await writeFile(join(workspace, "target.txt"), "bbbb");
-    await writeFile(join(workspace, "sibling.txt"), "2");
-    app.schedule(EDIT);
-    await app.idle();
+      const { blob } = await git.readBlob({
+        fs,
+        gitdir,
+        oid: await main(gitdir),
+        filepath: "target.txt",
+      });
+      expect(new TextDecoder().decode(blob)).toBe("bbbb");
+      // A ref written in place keeps its file, and a stop mid-write would leave it cut short.
+      expect(fs.statSync(ref).ino).not.toBe(before);
+      expect(fs.readFileSync(ref, "utf8")).toBe(`${app.status().commit}\n`);
+      expect(
+        fs.readdirSync(gitdir).filter((n) => n.startsWith("main.")),
+      ).toEqual([]);
+    },
+  ));
 
-    const head = await git.resolveRef({
-      fs,
-      gitdir,
-      ref: "refs/heads/main",
-    });
-    const { blob } = await git.readBlob({
-      fs,
-      gitdir,
-      oid: head,
-      filepath: "target.txt",
-    });
-    expect(new TextDecoder().decode(blob)).toBe("bbbb");
-  } finally {
-    pushSpy.mockRestore();
-  }
-});
-
-test("what the run before left unsaved stays for the next run, and is dropped only after a run that was interrupted, which keeps the installed packages", async () => {
-  const { app, workspace, gitdir } = await attachedRepository({
-    "a.txt": "saved",
-  });
-  const pushSpy = spyOn(git, "push").mockResolvedValue({
-    ok: true,
-    error: null,
-    refs: {},
-  });
-  const fetchSpy = spyOn(git, "fetch");
-  try {
-    app.schedule("Start");
-    await app.idle();
-    fetchSpy.mockResolvedValue(fetched(await main(gitdir)));
+test("what the run before left unsaved stays for the next run, and is dropped only after a run that was interrupted, which keeps the installed packages and environment files at any depth", () =>
+  withPreparedRepo({ "a.txt": "saved" }, async ({ app, workspace }) => {
+    const client = join(workspace, "client");
     await writeFile(join(workspace, "a.txt"), "unsaved");
     await writeFile(join(workspace, "stray.txt"), "unsaved");
     await mkdir(join(workspace, "node_modules", "left-pad"), {
@@ -461,422 +468,290 @@ test("what the run before left unsaved stays for the next run, and is dropped on
       join(workspace, "node_modules", "left-pad", "index.js"),
       "",
     );
-    const held = () => ({
-      files: fs.readdirSync(workspace).sort(),
-      a: fs.readFileSync(join(workspace, "a.txt"), "utf8"),
-      installed: fs.readdirSync(join(workspace, "node_modules")),
-    });
-
-    await app.prepare(live(), false);
-    expect(held()).toEqual({
-      files: ["a.txt", "node_modules", "stray.txt"],
-      a: "unsaved",
-      installed: ["left-pad"],
-    });
-
-    await app.prepare(live(), true);
-    expect(held()).toEqual({
-      files: ["a.txt", "node_modules"],
-      a: "saved",
-      installed: ["left-pad"],
-    });
-  } finally {
-    pushSpy.mockRestore();
-    fetchSpy.mockRestore();
-  }
-});
-
-test("a kept workspace keeps versions the hub lacks while they build on its main, and becomes the hub's main once that moved another way", async () => {
-  const { app, workspace, gitdir, genesis } = await attachedRepository({
-    "a.txt": "local",
-  });
-  const pushSpy = spyOn(git, "push").mockRejectedValue(new Error("offline"));
-  const fetchSpy = spyOn(git, "fetch");
-  try {
-    app.schedule("Start");
-    await app.idle();
-    const local = await main(gitdir);
-    await writeFile(join(workspace, "a.txt"), "unsaved");
-
-    fetchSpy.mockResolvedValue(fetched(genesis));
-    await app.prepare(live(), false);
-    expect({
-      main: await main(gitdir),
-      file: fs.readFileSync(join(workspace, "a.txt"), "utf8"),
-    }).toEqual({ main: local, file: "unsaved" });
-
-    const moved = await hubVersion(gitdir, genesis);
-    fetchSpy.mockResolvedValue(moved);
-    await app.prepare(live(), false);
-    expect({
-      main: await main(gitdir),
-      files: fs.readdirSync(workspace),
-      file: fs.readFileSync(join(workspace, "hub.txt"), "utf8"),
-    }).toEqual({ main: moved.fetchHead, files: ["hub.txt"], file: "hub" });
-  } finally {
-    pushSpy.mockRestore();
-    fetchSpy.mockRestore();
-  }
-});
-
-test("a folder the workspace holds where the hub's main has a file does not stop the workspace becoming main", async () => {
-  const { app, workspace, gitdir, genesis } = await attachedRepository({
-    "a.txt": "local",
-  });
-  const pushSpy = spyOn(git, "push").mockRejectedValue(new Error("offline"));
-  const fetchSpy = spyOn(git, "fetch");
-  try {
-    app.schedule("Start");
-    await app.idle();
-    await mkdir(join(workspace, "hub.txt"));
-    await writeFile(join(workspace, "hub.txt", "inner.txt"), "unsaved");
-    await mkdir(join(workspace, "node_modules", "left-pad"), {
-      recursive: true,
-    });
-    const moved = await hubVersion(gitdir, genesis);
-    fetchSpy.mockResolvedValue(moved);
-
-    await app.prepare(live(), false);
-
-    expect({
-      main: await main(gitdir),
-      files: fs.readdirSync(workspace).sort(),
-      file: fs.readFileSync(join(workspace, "hub.txt"), "utf8"),
-      installed: fs.readdirSync(join(workspace, "node_modules")),
-    }).toEqual({
-      main: moved.fetchHead,
-      files: ["hub.txt", "node_modules"],
-      file: "hub",
-      installed: ["left-pad"],
-    });
-  } finally {
-    pushSpy.mockRestore();
-    fetchSpy.mockRestore();
-  }
-});
-
-test("a workspace that could not be returned to a main that moved is never committed over it, and the next run returns it", async () => {
-  const { app, open, workspace, gitdir, genesis } = await attachedRepository({
-    "a.txt": "local",
-  });
-  const pushSpy = spyOn(git, "push").mockResolvedValue({
-    ok: true,
-    error: null,
-    refs: {},
-  });
-  const fetchSpy = spyOn(git, "fetch");
-  const checkoutSpy = spyOn(git, "checkout");
-  try {
-    app.schedule("Start");
-    await app.idle();
-    const moved = await hubVersion(gitdir, genesis);
-    fetchSpy.mockResolvedValue(moved);
-    checkoutSpy.mockRejectedValueOnce(new Error("disk"));
-
-    await app.prepare(live(), false);
-    app.schedule("Start");
-    await app.idle();
-    expect({ main: await main(gitdir), status: app.status() }).toEqual({
-      main: moved.fetchHead,
-      status: {
-        state: "failed",
-        commit: expect.any(String),
-        error: expect.stringMatching(/^app_workspace_unrestored:/),
-      },
-    });
-
-    const next = open();
-    await next.prepare(live(), false);
-    next.schedule("Start");
-    await next.idle();
-    expect({
-      main: await main(gitdir),
-      files: fs.readdirSync(workspace),
-      status: next.status(),
-    }).toEqual({
-      main: moved.fetchHead,
-      files: ["hub.txt"],
-      status: { state: "current" },
-    });
-  } finally {
-    pushSpy.mockRestore();
-    fetchSpy.mockRestore();
-    checkoutSpy.mockRestore();
-  }
-});
-
-test("main does not move to the hub's while the workspace cannot be marked as not yet returned to it", async () => {
-  const { app, workspace, gitdir, genesis } = await attachedRepository({
-    "a.txt": "local",
-  });
-  const pushSpy = spyOn(git, "push").mockResolvedValue({
-    ok: true,
-    error: null,
-    refs: {},
-  });
-  const fetchSpy = spyOn(git, "fetch");
-  try {
-    app.schedule("Start");
-    await app.idle();
-    const local = await main(gitdir);
-    fetchSpy.mockResolvedValue(await hubVersion(gitdir, genesis));
-    // A folder where the mark goes fails its write, as a full disk does.
-    await mkdir(join(workspace, "..", "app.unrestored"));
-
-    await app.prepare(live(), false);
-
-    expect(await main(gitdir)).toBe(local);
-  } finally {
-    pushSpy.mockRestore();
-    fetchSpy.mockRestore();
-  }
-});
-
-test("a workspace returned to main keeps the installed packages and environment files in a folder main lacks", async () => {
-  const { app, workspace, gitdir } = await attachedRepository({
-    "a.txt": "saved",
-  });
-  const pushSpy = spyOn(git, "push").mockResolvedValue({
-    ok: true,
-    error: null,
-    refs: {},
-  });
-  const fetchSpy = spyOn(git, "fetch");
-  try {
-    app.schedule("Start");
-    await app.idle();
-    fetchSpy.mockResolvedValue(fetched(await main(gitdir)));
-    const client = join(workspace, "client");
     await mkdir(join(client, "node_modules", "left-pad"), { recursive: true });
     await mkdir(join(client, "src"));
     await writeFile(join(client, "src", "unsaved.ts"), "");
     await writeFile(join(client, ".env.local"), "SECRET=1");
     await mkdir(join(workspace, "server", "src"), { recursive: true });
     await writeFile(join(workspace, "server", "src", "unsaved.ts"), "");
-
-    await app.prepare(live(), true);
-
-    expect({
+    const held = () => ({
       files: fs.readdirSync(workspace).sort(),
+      a: fs.readFileSync(join(workspace, "a.txt"), "utf8"),
+      installed: fs.readdirSync(join(workspace, "node_modules")),
       client: fs.readdirSync(client).sort(),
-      installed: fs.readdirSync(join(client, "node_modules")),
-    }).toEqual({
-      files: ["a.txt", "client"],
-      client: [".env.local", "node_modules"],
-      installed: ["left-pad"],
+      clientInstalled: fs.readdirSync(join(client, "node_modules")),
     });
-  } finally {
-    pushSpy.mockRestore();
-    fetchSpy.mockRestore();
-  }
-});
-
-test("a folder that holds environment files and installed packages where main has a file stays, and the workspace is not returned to main", async () => {
-  const { app, workspace, gitdir, genesis } = await attachedRepository({
-    "a.txt": "local",
-  });
-  const pushSpy = spyOn(git, "push").mockResolvedValue({
-    ok: true,
-    error: null,
-    refs: {},
-  });
-  const fetchSpy = spyOn(git, "fetch");
-  try {
-    app.schedule("Start");
-    await app.idle();
-    const client = join(workspace, "client");
-    await mkdir(join(client, "node_modules", "left-pad"), { recursive: true });
-    await writeFile(join(client, ".env.local"), "SECRET=1");
-    fetchSpy.mockResolvedValue(await hubVersion(gitdir, genesis, "client"));
 
     await app.prepare(live(), false);
-
-    expect({
-      client: fs.readdirSync(client).sort(),
-      secret: fs.readFileSync(join(client, ".env.local"), "utf8"),
-      installed: fs.readdirSync(join(client, "node_modules")),
-      marked: fs.existsSync(join(workspace, "..", "app.unrestored")),
-      status: app.status(),
-    }).toEqual({
-      client: [".env.local", "node_modules"],
-      secret: "SECRET=1",
+    expect(held()).toEqual({
+      files: ["a.txt", "client", "node_modules", "server", "stray.txt"],
+      a: "unsaved",
       installed: ["left-pad"],
-      marked: true,
-      status: {
-        state: "failed",
-        commit: expect.any(String),
-        error: expect.stringMatching(
-          /^app_workspace_unrestored:.*app_workspace_protected:/,
-        ),
-      },
-    });
-  } finally {
-    pushSpy.mockRestore();
-    fetchSpy.mockRestore();
-  }
-});
-
-test("a file an interrupted run named in .gitignore is removed with the rest of its work", async () => {
-  const { app, workspace, gitdir } = await attachedRepository({
-    "a.txt": "saved",
-    ".gitignore": "node_modules\n",
-  });
-  const pushSpy = spyOn(git, "push").mockResolvedValue({
-    ok: true,
-    error: null,
-    refs: {},
-  });
-  const fetchSpy = spyOn(git, "fetch");
-  try {
-    app.schedule("Start");
-    await app.idle();
-    fetchSpy.mockResolvedValue(fetched(await main(gitdir)));
-    await writeFile(join(workspace, ".gitignore"), "node_modules\nstray.ts\n");
-    await writeFile(join(workspace, "stray.ts"), "unsaved");
-    await mkdir(join(workspace, "node_modules", "left-pad"), {
-      recursive: true,
+      client: [".env.local", "node_modules", "src"],
+      clientInstalled: ["left-pad"],
     });
 
     await app.prepare(live(), true);
-
-    expect({
-      files: fs.readdirSync(workspace).sort(),
-      ignore: fs.readFileSync(join(workspace, ".gitignore"), "utf8"),
-      marked: fs.existsSync(join(workspace, "..", "app.unrestored")),
-    }).toEqual({
-      files: [".gitignore", "a.txt", "node_modules"],
-      ignore: "node_modules\n",
-      marked: false,
+    expect(held()).toEqual({
+      files: ["a.txt", "client", "node_modules"],
+      a: "saved",
+      installed: ["left-pad"],
+      client: [".env.local", "node_modules"],
+      clientInstalled: ["left-pad"],
     });
-  } finally {
-    pushSpy.mockRestore();
-    fetchSpy.mockRestore();
-  }
-});
+  }));
 
-test("a workspace whose files still differ from main after the checkout stays marked as not returned to it", async () => {
-  const { app, workspace, gitdir } = await attachedRepository({
-    "a.txt": "saved",
-  });
-  const pushSpy = spyOn(git, "push").mockResolvedValue({
-    ok: true,
-    error: null,
-    refs: {},
-  });
-  const fetchSpy = spyOn(git, "fetch");
-  const checkoutSpy = spyOn(git, "checkout");
-  try {
-    app.schedule("Start");
-    await app.idle();
-    fetchSpy.mockResolvedValue(fetched(await main(gitdir)));
+test("a kept workspace keeps versions the hub lacks while they build on its main, and becomes the hub's main once that moved another way", () =>
+  withPreparedRepo(
+    { "a.txt": "local" },
+    async ({ app, workspace, gitdir, genesis }, { pushSpy, fetchSpy }) => {
+      pushSpy.mockRejectedValue(new Error("offline"));
+      await writeFile(join(workspace, "a.txt"), "edited");
+      app.schedule(EDIT);
+      await app.idle();
+      const local = await main(gitdir);
+      await writeFile(join(workspace, "a.txt"), "unsaved");
+
+      fetchSpy.mockResolvedValue(fetched(genesis));
+      await app.prepare(live(), false);
+      expect({
+        main: await main(gitdir),
+        file: fs.readFileSync(join(workspace, "a.txt"), "utf8"),
+      }).toEqual({ main: local, file: "unsaved" });
+
+      const moved = await hubVersion(gitdir, genesis);
+      fetchSpy.mockResolvedValue(moved);
+      await app.prepare(live(), false);
+      expect({
+        main: await main(gitdir),
+        files: fs.readdirSync(workspace),
+        file: fs.readFileSync(join(workspace, "hub.txt"), "utf8"),
+      }).toEqual({ main: moved.fetchHead, files: ["hub.txt"], file: "hub" });
+    },
+  ));
+
+test("a folder the workspace holds where the hub's main has a file does not stop the workspace becoming main", () =>
+  withPreparedRepo(
+    { "a.txt": "local" },
+    async ({ app, workspace, gitdir, genesis }, { fetchSpy }) => {
+      await mkdir(join(workspace, "hub.txt"));
+      await writeFile(join(workspace, "hub.txt", "inner.txt"), "unsaved");
+      await mkdir(join(workspace, "node_modules", "left-pad"), {
+        recursive: true,
+      });
+      const moved = await hubVersion(gitdir, genesis);
+      fetchSpy.mockResolvedValue(moved);
+
+      await app.prepare(live(), false);
+
+      expect({
+        main: await main(gitdir),
+        files: fs.readdirSync(workspace).sort(),
+        file: fs.readFileSync(join(workspace, "hub.txt"), "utf8"),
+        installed: fs.readdirSync(join(workspace, "node_modules")),
+      }).toEqual({
+        main: moved.fetchHead,
+        files: ["hub.txt", "node_modules"],
+        file: "hub",
+        installed: ["left-pad"],
+      });
+    },
+  ));
+
+test("a workspace that could not be returned to a main that moved is never committed over it, and the next run returns it", () =>
+  withPreparedRepo(
+    { "a.txt": "local" },
+    async ({ app, open, workspace, gitdir, genesis }, { fetchSpy }) => {
+      const moved = await hubVersion(gitdir, genesis);
+      fetchSpy.mockResolvedValue(moved);
+      const checkoutSpy = spyOn(git, "checkout");
+      checkoutSpy.mockRejectedValueOnce(new Error("disk"));
+      try {
+        await app.prepare(live(), false);
+        app.schedule("Start");
+        await app.idle();
+        expect({ main: await main(gitdir), status: app.status() }).toEqual({
+          main: moved.fetchHead,
+          status: {
+            state: "failed",
+            commit: expect.any(String),
+            error: expect.stringMatching(/^app_workspace_unrestored:/),
+          },
+        });
+
+        const next = open();
+        await next.prepare(live(), false);
+        next.schedule("Start");
+        await next.idle();
+        expect({
+          main: await main(gitdir),
+          files: fs.readdirSync(workspace),
+          status: next.status(),
+        }).toEqual({
+          main: moved.fetchHead,
+          files: ["hub.txt"],
+          status: { state: "current" },
+        });
+      } finally {
+        checkoutSpy.mockRestore();
+      }
+    },
+  ));
+
+test("main does not move to the hub's while the workspace cannot be marked as not yet returned to it", () =>
+  withPreparedRepo(
+    { "a.txt": "local" },
+    async ({ app, root, gitdir, genesis }, { saved, fetchSpy }) => {
+      fetchSpy.mockResolvedValue(await hubVersion(gitdir, genesis));
+      // A folder where the mark goes fails its write, as a full disk does.
+      await mkdir(join(root, "app.unrestored"));
+
+      await app.prepare(live(), false);
+
+      expect(await main(gitdir)).toBe(saved);
+    },
+  ));
+
+test("a folder that holds environment files and installed packages where main has a file stays, and the workspace is not returned to main", () =>
+  withPreparedRepo(
+    { "a.txt": "local" },
+    async ({ app, root, workspace, gitdir, genesis }, { fetchSpy }) => {
+      const client = join(workspace, "client");
+      await mkdir(join(client, "node_modules", "left-pad"), {
+        recursive: true,
+      });
+      await writeFile(join(client, ".env.local"), "SECRET=1");
+      fetchSpy.mockResolvedValue(await hubVersion(gitdir, genesis, "client"));
+
+      await app.prepare(live(), false);
+
+      expect({
+        client: fs.readdirSync(client).sort(),
+        secret: fs.readFileSync(join(client, ".env.local"), "utf8"),
+        installed: fs.readdirSync(join(client, "node_modules")),
+        marked: marked(root),
+        status: app.status(),
+      }).toEqual({
+        client: [".env.local", "node_modules"],
+        secret: "SECRET=1",
+        installed: ["left-pad"],
+        marked: true,
+        status: {
+          state: "failed",
+          commit: expect.any(String),
+          error: expect.stringMatching(
+            /^app_workspace_unrestored:.*app_workspace_protected:/,
+          ),
+        },
+      });
+    },
+  ));
+
+test("a file an interrupted run named in .gitignore is removed with the rest of its work", () =>
+  withPreparedRepo(
+    { "a.txt": "saved", ".gitignore": "node_modules\n" },
+    async ({ app, root, workspace }) => {
+      await writeFile(
+        join(workspace, ".gitignore"),
+        "node_modules\nstray.ts\n",
+      );
+      await writeFile(join(workspace, "stray.ts"), "unsaved");
+      await mkdir(join(workspace, "node_modules", "left-pad"), {
+        recursive: true,
+      });
+
+      await app.prepare(live(), true);
+
+      expect({
+        files: fs.readdirSync(workspace).sort(),
+        ignore: fs.readFileSync(join(workspace, ".gitignore"), "utf8"),
+        marked: marked(root),
+      }).toEqual({
+        files: [".gitignore", "a.txt", "node_modules"],
+        ignore: "node_modules\n",
+        marked: false,
+      });
+    },
+  ));
+
+test("a workspace whose files still differ from main after the checkout stays marked as not returned to it", () =>
+  withPreparedRepo({ "a.txt": "saved" }, async ({ app, root, workspace }) => {
     await writeFile(join(workspace, "a.txt"), "unsaved");
+    const checkoutSpy = spyOn(git, "checkout");
     checkoutSpy.mockResolvedValueOnce(undefined);
+    try {
+      await app.prepare(live(), true);
 
-    await app.prepare(live(), true);
+      expect({ marked: marked(root), status: app.status() }).toEqual({
+        marked: true,
+        status: {
+          state: "failed",
+          commit: expect.any(String),
+          error: expect.stringMatching(
+            /^app_workspace_unrestored:.*app_workspace_differs:/,
+          ),
+        },
+      });
+    } finally {
+      checkoutSpy.mockRestore();
+    }
+  }));
 
-    expect({
-      marked: fs.existsSync(join(workspace, "..", "app.unrestored")),
-      status: app.status(),
-    }).toEqual({
-      marked: true,
-      status: {
-        state: "failed",
-        commit: expect.any(String),
-        error: expect.stringMatching(
-          /^app_workspace_unrestored:.*app_workspace_differs:/,
-        ),
-      },
-    });
-  } finally {
-    pushSpy.mockRestore();
-    fetchSpy.mockRestore();
-    checkoutSpy.mockRestore();
-  }
-});
+test("a main ref a stop cut short goes back to the last version the hub holds, and the workspace with it", () =>
+  withPreparedRepo(
+    { "a.txt": "saved" },
+    async ({ open, workspace, gitdir }, { saved }) => {
+      await writeFile(join(workspace, "a.txt"), "unsaved");
+      await writeFile(join(gitdir, "refs", "heads", "main"), "");
 
-test("a main ref a stop cut short goes back to the last version the hub holds, and the workspace with it", async () => {
-  const { app, open, workspace, gitdir } = await attachedRepository({
-    "a.txt": "saved",
-  });
-  const pushSpy = spyOn(git, "push").mockResolvedValue({
-    ok: true,
-    error: null,
-    refs: {},
-  });
-  const fetchSpy = spyOn(git, "fetch");
-  try {
-    app.schedule("Start");
-    await app.idle();
-    const saved = await main(gitdir);
-    fetchSpy.mockResolvedValue(fetched(saved));
-    await writeFile(join(workspace, "a.txt"), "unsaved");
-    await writeFile(join(gitdir, "refs", "heads", "main"), "");
+      const next = open();
+      const restored = await next.prepare(live(), false);
+      next.schedule("Start");
+      await next.idle();
 
-    const next = open();
-    const restored = await next.prepare(live(), false);
-    next.schedule("Start");
-    await next.idle();
+      expect({
+        restored,
+        main: await main(gitdir),
+        file: fs.readFileSync(join(workspace, "a.txt"), "utf8"),
+        status: next.status(),
+      }).toEqual({
+        restored: true,
+        main: saved,
+        file: "saved",
+        status: { state: "current" },
+      });
+    },
+  ));
 
-    expect({
-      restored,
-      main: await main(gitdir),
-      file: fs.readFileSync(join(workspace, "a.txt"), "utf8"),
-      status: next.status(),
-    }).toEqual({
-      restored: true,
-      main: saved,
-      file: "saved",
-      status: { state: "current" },
-    });
-  } finally {
-    pushSpy.mockRestore();
-    fetchSpy.mockRestore();
-  }
-});
+test("an index a stop cut short is removed, the workspace goes back to main, and later versions are made", () =>
+  withPreparedRepo(
+    { "a.txt": "saved" },
+    async ({ open, workspace, gitdir }, { saved }) => {
+      await writeFile(join(workspace, "a.txt"), "half-written");
+      await writeFile(join(gitdir, "index"), "DIRC");
 
-test("an index a stop cut short is removed, the workspace goes back to main, and later versions are made", async () => {
-  const { app, open, workspace, gitdir } = await attachedRepository({
-    "a.txt": "saved",
-  });
-  const pushSpy = spyOn(git, "push").mockResolvedValue({
-    ok: true,
-    error: null,
-    refs: {},
-  });
-  const fetchSpy = spyOn(git, "fetch");
-  try {
-    app.schedule("Start");
-    await app.idle();
-    const saved = await main(gitdir);
-    fetchSpy.mockResolvedValue(fetched(saved));
-    await writeFile(join(workspace, "a.txt"), "half-written");
-    await writeFile(join(gitdir, "index"), "DIRC");
+      const next = open();
+      const restored = await next.prepare(live(), false);
+      const file = fs.readFileSync(join(workspace, "a.txt"), "utf8");
+      await writeFile(join(workspace, "a.txt"), "edited");
+      next.schedule(EDIT);
+      await next.idle();
 
-    const next = open();
-    const restored = await next.prepare(live(), false);
-    const file = fs.readFileSync(join(workspace, "a.txt"), "utf8");
-    await writeFile(join(workspace, "a.txt"), "edited");
-    next.schedule(EDIT);
-    await next.idle();
-
-    expect({
-      restored,
-      file,
-      index: await git.listFiles({ fs, gitdir }),
-      status: next.status(),
-      moved: (await main(gitdir)) !== saved,
-    }).toEqual({
-      restored: true,
-      file: "saved",
-      index: ["a.txt"],
-      status: { state: "current", commit: await main(gitdir) },
-      moved: true,
-    });
-  } finally {
-    pushSpy.mockRestore();
-    fetchSpy.mockRestore();
-  }
-});
+      expect({
+        restored,
+        file,
+        index: await git.listFiles({ fs, gitdir }),
+        status: next.status(),
+        moved: (await main(gitdir)) !== saved,
+      }).toEqual({
+        restored: true,
+        file: "saved",
+        index: ["a.txt"],
+        status: { state: "current", commit: await main(gitdir) },
+        moved: true,
+      });
+    },
+  ));
 
 test("files a run that was interrupted left in a workspace seeded without the hub's main stay marked while main cannot be cloned, and go back to main once it is", async () => {
   const root = await mkdtemp(join(tmpdir(), "sb-app-repository-seeded-"));
@@ -886,24 +761,13 @@ test("files a run that was interrupted left in a workspace seeded without the hu
   await mkdir(workspace);
   await writeFile(join(workspace, "half.txt"), "half-written");
   await writeFile(join(root, "app.unattached"), "");
-  const open = () =>
-    createAppRepository({
-      workspace,
-      access: accessTo("http://127.0.0.1/git"),
-      revoke: async () => undefined,
-      sign: async () =>
-        "-----BEGIN SSH SIGNATURE-----\n-----END SSH SIGNATURE-----",
-    });
+  const open = () => openRepository(workspace, "http://127.0.0.1/git");
   const marks = () =>
     fs
       .readdirSync(root)
       .filter((name) => name.startsWith("app.un"))
       .sort();
-  const pushSpy = spyOn(git, "push").mockResolvedValue({
-    ok: true,
-    error: null,
-    refs: {},
-  });
+  const pushSpy = spyOn(git, "push").mockResolvedValue(PUSHED);
   const cloneSpy = spyOn(git, "clone").mockRejectedValue(new Error("offline"));
   try {
     const offline = await open().prepare(live(), true);
@@ -913,27 +777,7 @@ test("files a run that was interrupted left in a workspace seeded without the hu
     cloneSpy.mockImplementation(async (options) => {
       const staging = options.gitdir;
       if (staging === undefined) throw new Error("clone_without_gitdir");
-      await git.init({
-        fs,
-        dir: workspace,
-        gitdir: staging,
-        defaultBranch: "main",
-      });
-      const identity = {
-        name: "Hub",
-        email: "hub@example.com",
-        timestamp: 1_700_000_000,
-        timezoneOffset: 0,
-      };
-      const genesis = await git.commit({
-        fs,
-        gitdir: staging,
-        ref: "refs/heads/main",
-        tree: await git.writeTree({ fs, gitdir: staging, tree: [] }),
-        author: identity,
-        committer: identity,
-        message: "Genesis\n",
-      });
+      const genesis = await initHubRepo(workspace, staging);
       hub = (await hubVersion(staging, genesis)).fetchHead;
       await git.writeRef({
         fs,
@@ -974,69 +818,27 @@ test("files a run that was interrupted left in a workspace seeded without the hu
   }
 });
 
-test("a version moves main by renaming a whole ref into place, and leaves nothing else beside it", async () => {
-  const { app, workspace, gitdir } = await attachedRepository({
-    "a.txt": "saved",
-  });
-  const pushSpy = spyOn(git, "push").mockResolvedValue({
-    ok: true,
-    error: null,
-    refs: {},
-  });
-  try {
-    app.schedule("Start");
-    await app.idle();
-    const before = fs.statSync(join(gitdir, "refs", "heads", "main")).ino;
-    await writeFile(join(workspace, "a.txt"), "edited");
-    app.schedule(EDIT);
-    await app.idle();
+test("a workspace holds unsaved work while its files are not main's or the hub lacks main", () =>
+  withPreparedRepo(
+    { "a.txt": "saved" },
+    async ({ app, workspace }, { pushSpy }) => {
+      const pushed = await app.unsaved();
 
-    expect({
-      replaced:
-        fs.statSync(join(gitdir, "refs", "heads", "main")).ino !== before,
-      main: fs.readFileSync(join(gitdir, "refs", "heads", "main"), "utf8"),
-      staging: fs
-        .readdirSync(gitdir)
-        .filter((name) => name.startsWith("main.")),
-    }).toEqual({
-      replaced: true,
-      main: `${app.status().commit}\n`,
-      staging: [],
-    });
-  } finally {
-    pushSpy.mockRestore();
-  }
-});
+      await writeFile(join(workspace, "a.txt"), "edited");
+      const edited = await app.unsaved();
 
-test("a workspace holds unsaved work while its files are not main's or the hub lacks main", async () => {
-  const { app, workspace } = await attachedRepository({ "a.txt": "saved" });
-  const pushSpy = spyOn(git, "push").mockResolvedValue({
-    ok: true,
-    error: null,
-    refs: {},
-  });
-  try {
-    app.schedule("Start");
-    await app.idle();
-    const pushed = await app.unsaved();
+      pushSpy.mockRejectedValue(new Error("offline"));
+      app.schedule("Edit");
+      await app.idle();
+      const unpushed = await app.unsaved();
 
-    await writeFile(join(workspace, "a.txt"), "edited");
-    const edited = await app.unsaved();
-
-    pushSpy.mockRejectedValue(new Error("offline"));
-    app.schedule("Edit");
-    await app.idle();
-    const unpushed = await app.unsaved();
-
-    expect({ pushed, edited, unpushed }).toEqual({
-      pushed: false,
-      edited: true,
-      unpushed: true,
-    });
-  } finally {
-    pushSpy.mockRestore();
-  }
-});
+      expect({ pushed, edited, unpushed }).toEqual({
+        pushed: false,
+        edited: true,
+        unpushed: true,
+      });
+    },
+  ));
 
 test("a fetch the run stops waiting on ends its request to the hub", () =>
   stopEndsRequest(

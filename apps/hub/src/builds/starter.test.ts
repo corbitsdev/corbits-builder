@@ -1,11 +1,9 @@
-import { describe, expect, spyOn, test } from "bun:test";
-import fs from "node:fs";
+import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import git from "isomorphic-git";
 import { CATALOG } from "../plugins/catalog.ts";
-import { createAppRepository, type AppRepository } from "./app-repository.ts";
+import type { AppRepository } from "./app-repository.ts";
 import {
   prepareWorkspace,
   spliceDesignScreens,
@@ -21,7 +19,7 @@ const SETUP = "bun install --frozen-lockfile";
 // The setup a coder's run is told to do in its workspace.
 async function setupFor(
   workspace: string,
-  repository: AppRepository | undefined,
+  repository: Pick<AppRepository, "prepare"> | undefined,
   interrupted: boolean,
   read: Parameters<typeof prepareWorkspace>[2] = async () => undefined,
 ) {
@@ -168,7 +166,7 @@ describe("syncDesignScreensOnDisk", () => {
   });
 });
 
-test("setup runs again only once the lockfile is not the one it last installed from", async () => {
+test("setup runs again only once the lockfile is not the one it last installed from, or an install began and never finished", async () => {
   const root = await mkdtemp(join(tmpdir(), "sb-starter-setup-"));
   const workspace = join(root, "workspace");
   const prepare = async () =>
@@ -191,6 +189,13 @@ test("setup runs again only once the lockfile is not the one it last installed f
 
     await writeFile(join(workspace, "bun.lock"), "one");
     expect(await prepare()).toBeUndefined();
+
+    // An install that began and never finished leaves no record, whatever the lockfile.
+    await first.installs?.begin();
+    expect((await prepare())?.command).toBe(SETUP);
+    await first.installs?.done();
+    expect(await prepare()).toBeUndefined();
+
     await rm(join(workspace, "node_modules"), { recursive: true });
     expect((await prepare())?.command).toBe(SETUP);
   } finally {
@@ -198,94 +203,26 @@ test("setup runs again only once the lockfile is not the one it last installed f
   }
 });
 
-test("setup runs again after an install that began and never finished, though the lockfile is the one it last installed from", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sb-starter-install-"));
+test("setup runs again once an interrupted run's files were dropped, though the lockfile is the one it last installed from and the preparation that dropped them failed", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sb-starter-restored-"));
   const workspace = join(root, "workspace");
-  const prepare = () => setupFor(workspace, undefined, false);
+  const prepare = async () =>
+    (await setupFor(workspace, undefined, false)).setup;
   try {
     await mkdir(join(workspace, "node_modules"), { recursive: true });
     await writeFile(join(workspace, "package.json"), "{}");
     await writeFile(join(workspace, "bun.lock"), "one");
-    await (await prepare()).installs?.done();
-    const installed = await prepare();
-    expect(installed.setup).toBeUndefined();
-
-    await installed.installs?.begin();
-    const cutShort = await prepare();
-    expect(cutShort.setup?.command).toBe(SETUP);
-
-    await cutShort.installs?.begin();
-    await cutShort.installs?.done();
-    expect((await prepare()).setup).toBeUndefined();
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("setup runs again once an interrupted run's files were dropped, though the restored lockfile is the one it last installed from and the preparation that dropped them failed", async () => {
-  const root = await mkdtemp(join(tmpdir(), "sb-starter-restored-"));
-  const workspace = join(root, "workspace");
-  const gitdir = join(root, "app.git");
-  const pushSpy = spyOn(git, "push").mockResolvedValue({
-    ok: true,
-    error: null,
-    refs: {},
-  });
-  const fetchSpy = spyOn(git, "fetch");
-  try {
-    await mkdir(workspace);
-    await writeFile(join(workspace, "package.json"), "{}");
-    await writeFile(join(workspace, "bun.lock"), "one");
-    await git.init({ fs, dir: workspace, gitdir, defaultBranch: "main" });
-    await git.commit({
-      fs,
-      gitdir,
-      message: "Genesis",
-      author: { name: "Test", email: "test@example.com" },
-    });
-    const repository = createAppRepository({
-      workspace,
-      access: async () => ({
-        path: "/git",
-        url: "http://127.0.0.1/git",
-        secret: "token",
-        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-        author: { name: "Builder", email: "builder@example.com" },
-        runId: "run-1",
-      }),
-      revoke: async () => undefined,
-      sign: async () =>
-        "-----BEGIN SSH SIGNATURE-----\n-----END SSH SIGNATURE-----",
-    });
-    repository.schedule("Start");
-    await repository.idle();
-    fetchSpy.mockResolvedValue({
-      defaultBranch: "refs/heads/main",
-      fetchHead: await git.resolveRef({ fs, gitdir, ref: "refs/heads/main" }),
-      fetchHeadDescription: "",
-    });
-    const prepare = async (interrupted: boolean) =>
-      (await setupFor(workspace, repository, interrupted)).setup;
-
-    const first = await setupFor(workspace, repository, false);
-    await mkdir(join(workspace, "node_modules"));
-    await first.installs?.done();
-    expect(await prepare(false)).toBeUndefined();
-
-    await writeFile(join(workspace, "bun.lock"), "two");
-    await mkdir(join(workspace, "node_modules", "added"));
+    await (await setupFor(workspace, undefined, false)).installs?.done();
+    expect(await prepare()).toBeUndefined();
 
     const failed = new Error("the hub did not answer");
     await expect(
-      setupFor(workspace, repository, true, async () => {
+      setupFor(workspace, { prepare: async () => true }, true, async () => {
         throw failed;
       }),
     ).rejects.toBe(failed);
-    expect(await readFile(join(workspace, "bun.lock"), "utf8")).toBe("one");
-    expect((await prepare(false))?.command).toBe(SETUP);
+    expect((await prepare())?.command).toBe(SETUP);
   } finally {
-    pushSpy.mockRestore();
-    fetchSpy.mockRestore();
     await rm(root, { recursive: true, force: true });
   }
 });

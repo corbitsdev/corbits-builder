@@ -174,252 +174,199 @@ sandboxTest(
   60_000,
 );
 
-sandboxTest(
-  "a command stopped by its time limit or its caller marks the sandbox interrupted, and a later call that finishes does not clear it",
-  async () => {
-    const root = await realpath(
-      await mkdtemp(join(tmpdir(), "builder-sandbox-stopped-")),
-    );
-    let executor:
-      | Awaited<ReturnType<typeof createPosixBuildExecutor>>
-      | undefined;
-    try {
-      const workspace = join(root, "workspace");
-      await mkdir(workspace);
-      const layout = await buildPackageLayout();
-      const open = () =>
-        createPosixBuildExecutor(
+// Runs a test over an empty workspace and the sandboxes it opens on it, one at a time, each with
+// the options open is given. Every sandbox and the workspace's folder are gone once it ends.
+async function withSandbox(
+  options: Parameters<typeof createPosixBuildExecutor>[1],
+  fn: (sandbox: {
+    root: string;
+    workspace: string;
+    open: (
+      extra?: Parameters<typeof createPosixBuildExecutor>[3],
+    ) => ReturnType<typeof createPosixBuildExecutor>;
+  }) => Promise<void>,
+) {
+  const root = await realpath(
+    await mkdtemp(join(tmpdir(), "builder-sandbox-")),
+  );
+  const workspace = join(root, "workspace");
+  const opened: Awaited<ReturnType<typeof createPosixBuildExecutor>>[] = [];
+  try {
+    await mkdir(workspace);
+    const layout = await buildPackageLayout();
+    await fn({
+      root,
+      workspace,
+      open: async (extra) => {
+        const executor = await createPosixBuildExecutor(
           workspace,
-          { commandTimeoutMs: 2_000, maxToolResultBytes: 10_000 },
+          options,
           layout,
+          extra,
         );
-      const call = (name: string, args: Record<string, unknown>) => ({
-        id: crypto.randomUUID(),
-        name,
-        arguments: args,
-      });
-      const write = call("write_file", { path: "a.txt", content: "whole" });
-      const sleep = call("run_shell", { command: "sleep 30" });
+        opened.push(executor);
+        return executor;
+      },
+    });
+  } finally {
+    for (const executor of opened) await executor.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+}
 
-      executor = await open();
-      await executor.run(write, new AbortController().signal);
-      const afterWrite = executor.interrupted();
-      await expect(
-        executor.run(sleep, new AbortController().signal),
-      ).rejects.toThrow("tool_deadline_exceeded");
-      await executor.run(write, new AbortController().signal);
-      const afterTimeLimit = executor.interrupted();
-      await executor.dispose();
-
-      executor = await open();
-      const stopping = new AbortController();
-      const stopped = executor.run(sleep, stopping.signal);
-      setTimeout(() => stopping.abort(new Error("stopped")), 500);
-      await expect(stopped).rejects.toThrow("stopped");
-      const afterStop = executor.interrupted();
-
-      expect({ afterWrite, afterTimeLimit, afterStop }).toEqual({
-        afterWrite: false,
-        afterTimeLimit: true,
-        afterStop: true,
-      });
-    } finally {
-      await executor?.dispose();
-      await rm(root, { recursive: true, force: true });
-    }
-  },
-  60_000,
-);
+const call = (name: string, args: Record<string, unknown>) => ({
+  id: crypto.randomUUID(),
+  name,
+  arguments: args,
+});
+const live = () => new AbortController().signal;
 
 sandboxTest(
-  "a command the shell stops at the command's own time limit marks the sandbox interrupted, though nothing is thrown and no caller stopped it",
-  async () => {
-    const root = await realpath(
-      await mkdtemp(join(tmpdir(), "builder-sandbox-cut-short-")),
-    );
-    let executor:
-      | Awaited<ReturnType<typeof createPosixBuildExecutor>>
-      | undefined;
-    try {
-      const workspace = join(root, "workspace");
-      await mkdir(workspace);
-      executor = await createPosixBuildExecutor(
-        workspace,
-        { commandTimeoutMs: 20_000, maxToolResultBytes: 10_000 },
-        await buildPackageLayout(),
-      );
-      const before = executor.interrupted();
+  "a command stopped by its time limit, its own or its caller marks the sandbox interrupted, and a later call that finishes does not clear it",
+  () =>
+    withSandbox(
+      { commandTimeoutMs: 2_000, maxToolResultBytes: 10_000 },
+      async ({ open }) => {
+        const write = call("write_file", { path: "a.txt", content: "whole" });
+        const sleep = call("run_shell", { command: "sleep 30" });
 
-      const result = await executor.run(
-        {
-          id: crypto.randomUUID(),
-          name: "run_shell",
-          arguments: { command: "exec sleep 30", timeout: 300 },
-        },
-        new AbortController().signal,
-      );
+        const limited = await open();
+        await limited.run(write, live());
+        const afterWrite = limited.interrupted();
+        await expect(limited.run(sleep, live())).rejects.toThrow(
+          "tool_deadline_exceeded",
+        );
+        await limited.run(write, live());
+        const afterTimeLimit = limited.interrupted();
+        await limited.dispose();
 
-      expect({
-        before,
-        timedOut: shellTimedOut(result),
-        interrupted: executor.interrupted(),
-      }).toEqual({ before: false, timedOut: true, interrupted: true });
-    } finally {
-      await executor?.dispose();
-      await rm(root, { recursive: true, force: true });
-    }
-  },
+        // The shell stops this one itself: nothing is thrown and no caller stopped it.
+        const cutShort = await open();
+        const timedOut = shellTimedOut(
+          await cutShort.run(
+            call("run_shell", { command: "exec sleep 30", timeout: 300 }),
+            live(),
+          ),
+        );
+        const afterOwnLimit = cutShort.interrupted();
+        await cutShort.dispose();
+
+        const stopped = await open();
+        const stopping = new AbortController();
+        const running = stopped.run(sleep, stopping.signal);
+        setTimeout(() => stopping.abort(new Error("stopped")), 500);
+        await expect(running).rejects.toThrow("stopped");
+
+        expect({
+          afterWrite,
+          afterTimeLimit,
+          ownLimit: [timedOut, afterOwnLimit],
+          afterStop: stopped.interrupted(),
+        }).toEqual({
+          afterWrite: false,
+          afterTimeLimit: true,
+          ownLimit: [true, true],
+          afterStop: true,
+        });
+      },
+    ),
   60_000,
 );
 
 sandboxTest(
   "a call that changes files and ends any way but whole marks the sandbox interrupted, and a read that ends the same way does not",
-  async () => {
-    const root = await realpath(
-      await mkdtemp(join(tmpdir(), "builder-sandbox-abnormal-")),
-    );
-    let executor:
-      | Awaited<ReturnType<typeof createPosixBuildExecutor>>
-      | undefined;
-    try {
-      const workspace = join(root, "workspace");
-      await mkdir(workspace);
-      await writeFile(join(workspace, "long.txt"), "long\n".repeat(2_000));
-      const layout = await buildPackageLayout();
-      const failing = async (name: string, args: Record<string, unknown>) => {
-        executor = await createPosixBuildExecutor(
-          workspace,
-          { commandTimeoutMs: 10_000, maxToolResultBytes: 500 },
-          layout,
-        );
-        let failure = "";
-        try {
-          await executor.run(
-            { id: crypto.randomUUID(), name, arguments: args },
-            new AbortController().signal,
-          );
-        } catch (error) {
-          if (!(error instanceof Error)) throw error;
-          failure = error.message.replace(/:.*/s, "");
-        }
-        const interrupted = executor.interrupted();
-        await executor.dispose();
-        return { failure, interrupted };
-      };
+  () =>
+    withSandbox(
+      { commandTimeoutMs: 10_000, maxToolResultBytes: 500 },
+      async ({ workspace, open }) => {
+        await writeFile(join(workspace, "long.txt"), "long\n".repeat(2_000));
+        const failing = async (name: string, args: Record<string, unknown>) => {
+          const executor = await open();
+          let failure = "";
+          try {
+            await executor.run(call(name, args), live());
+          } catch (error) {
+            if (!(error instanceof Error)) throw error;
+            failure = error.message.replace(/:.*/s, "");
+          }
+          const interrupted = executor.interrupted();
+          await executor.dispose();
+          return [failure, interrupted];
+        };
 
-      expect({
-        longRead: await failing("read_file", { path: "long.txt" }),
-        longOutput: await failing("run_shell", { command: "cat long.txt" }),
-        killed: await failing("run_shell", { command: "kill -9 $PPID" }),
-      }).toEqual({
-        longRead: { failure: "tool_output_limit_exceeded", interrupted: false },
-        longOutput: {
-          failure: "tool_output_limit_exceeded",
-          interrupted: true,
-        },
-        killed: { failure: "sandbox_tool_process_failed", interrupted: true },
-      });
-    } finally {
-      await executor?.dispose();
-      await rm(root, { recursive: true, force: true });
-    }
-  },
+        expect({
+          longRead: await failing("read_file", { path: "long.txt" }),
+          longOutput: await failing("run_shell", { command: "cat long.txt" }),
+          killed: await failing("run_shell", { command: "kill -9 $PPID" }),
+        }).toEqual({
+          longRead: ["tool_output_limit_exceeded", false],
+          longOutput: ["tool_output_limit_exceeded", true],
+          killed: ["sandbox_tool_process_failed", true],
+        });
+      },
+    ),
   60_000,
 );
 
 // Only off Linux does each child lead a process group of its own.
 sandboxTest.skipIf(process.platform === "linux")(
   "each process group the sandbox starts is on record while it runs and off it once it ended",
-  async () => {
-    const root = await realpath(
-      await mkdtemp(join(tmpdir(), "builder-sandbox-groups-")),
-    );
-    let executor:
-      | Awaited<ReturnType<typeof createPosixBuildExecutor>>
-      | undefined;
-    try {
-      const workspace = join(root, "workspace");
-      const groupRecords = join(root, "writer-groups");
-      await mkdir(workspace);
-      executor = await createPosixBuildExecutor(
-        workspace,
-        { commandTimeoutMs: 10_000, maxToolResultBytes: 10_000 },
-        await buildPackageLayout(),
-        { groupRecords },
-      );
+  () =>
+    withSandbox(
+      { commandTimeoutMs: 10_000, maxToolResultBytes: 10_000 },
+      async ({ root, open }) => {
+        const groupRecords = join(root, "writer-groups");
+        const executor = await open({ groupRecords });
 
-      const running = executor.run(
-        {
-          id: crypto.randomUUID(),
-          name: "run_shell",
-          arguments: { command: "sleep 2" },
-        },
-        new AbortController().signal,
-      );
-      await Bun.sleep(1_000);
-      // Signal 0 reaches a group only while it has a process.
-      const alive = (await readdir(groupRecords)).map((pgid) =>
-        process.kill(-Number(pgid), 0),
-      );
-      await running;
-      await Bun.sleep(100);
+        const running = executor.run(
+          call("run_shell", { command: "sleep 2" }),
+          live(),
+        );
+        await Bun.sleep(1_000);
+        // Signal 0 reaches a group only while it has a process.
+        const alive = (await readdir(groupRecords)).map((pgid) =>
+          process.kill(-Number(pgid), 0),
+        );
+        await running;
+        await Bun.sleep(100);
 
-      expect({ alive, after: await readdir(groupRecords) }).toEqual({
-        alive: [true],
-        after: [],
-      });
-    } finally {
-      await executor?.dispose();
-      await rm(root, { recursive: true, force: true });
-    }
-  },
+        expect({ alive, after: await readdir(groupRecords) }).toEqual({
+          alive: [true],
+          after: [],
+        });
+      },
+    ),
   60_000,
 );
 
 sandboxTest(
   "a workspace given whole as read-only is read and never written",
-  async () => {
-    const root = await realpath(
-      await mkdtemp(join(tmpdir(), "builder-sandbox-copy-")),
-    );
-    let executor:
-      | Awaited<ReturnType<typeof createPosixBuildExecutor>>
-      | undefined;
-    try {
-      const workspace = join(root, "project", "workspace");
-      await mkdir(workspace, { recursive: true });
-      await writeFile(join(workspace, "app.ts"), "saved");
-      executor = await createPosixBuildExecutor(
-        workspace,
-        { commandTimeoutMs: 10_000, maxToolResultBytes: 10_000 },
-        await buildPackageLayout(),
-        { readOnly: ["."] },
-      );
-      const run = (name: string, args: Record<string, unknown>) =>
-        executor!.run(
-          { id: crypto.randomUUID(), name, arguments: args },
-          new AbortController().signal,
+  () =>
+    withSandbox(
+      { commandTimeoutMs: 10_000, maxToolResultBytes: 10_000 },
+      async ({ workspace, open }) => {
+        await writeFile(join(workspace, "app.ts"), "saved");
+        const executor = await open({ readOnly: ["."] });
+        const run = (name: string, args: Record<string, unknown>) =>
+          executor.run(call(name, args), live());
+
+        expect((await run("read_file", { path: "app.ts" })).content).toContain(
+          "saved",
         );
-      expect((await run("read_file", { path: "app.ts" })).content).toContain(
-        "saved",
-      );
-      expect(
-        (await run("write_file", { path: "app.ts", content: "changed" }))
-          .isError,
-      ).toBe(true);
-      expect(
-        (await run("write_file", { path: "new.ts", content: "changed" }))
-          .isError,
-      ).toBe(true);
-      expect({
-        files: fs.readdirSync(workspace),
-        app: await readFile(join(workspace, "app.ts"), "utf8"),
-      }).toEqual({ files: ["app.ts"], app: "saved" });
-    } finally {
-      await executor?.dispose();
-      await rm(root, { recursive: true, force: true });
-    }
-  },
+        expect(
+          (await run("write_file", { path: "app.ts", content: "changed" }))
+            .isError,
+        ).toBe(true);
+        expect(
+          (await run("write_file", { path: "new.ts", content: "changed" }))
+            .isError,
+        ).toBe(true);
+        expect({
+          files: fs.readdirSync(workspace),
+          app: await readFile(join(workspace, "app.ts"), "utf8"),
+        }).toEqual({ files: ["app.ts"], app: "saved" });
+      },
+    ),
   60_000,
 );
 

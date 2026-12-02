@@ -250,16 +250,7 @@ export function createWorkspaceSession(
         app = opened;
       }
 
-      let appPrep:
-        | {
-            repository: AppRepository | undefined;
-            interrupted: boolean;
-            signal: AbortSignal;
-            stack: typeof scope.stack;
-            serves: boolean;
-            kit: string;
-          }
-        | undefined;
+      let appPrep: Parameters<typeof prepareWorkspace>[5];
       if (appWorkspace && held) {
         appPrep = {
           repository: app,

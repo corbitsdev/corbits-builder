@@ -17,7 +17,7 @@ import { hasCode } from "@intx/types/has-code";
 import { readWorkflowChildEnvironment } from "../workflows/environment.ts";
 import { createAppRepository } from "./app-repository.ts";
 import { isGroupGone } from "./posix-sandbox.ts";
-import { pathExists } from "./workspace-paths.ts";
+import { pathExists } from "./app-workspace.ts";
 
 const WRITER_POLL_MS = 250;
 // The time the run before may take to close: its last version and the return of its push access.

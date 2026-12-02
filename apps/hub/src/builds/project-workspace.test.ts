@@ -249,38 +249,28 @@ test("the hub reads a copy of the last saved version while a run writes the work
   expect(await readdir(join(root, "readers"))).toEqual([]);
 });
 
-test("an archived project's workspace is removed only once no run writes it", async () => {
-  const { root, lease, reclaim } = await project();
+test("an archived project's workspace stays while a run writes it, while a run reads its copy of it and while it holds work the hub's repository lacks, and is removed once none does", async () => {
+  const { root, workspace, lease, reclaim } = await project();
   await lease("first", 0);
+  await expect(reclaim(0)).rejects.toThrow(
+    /^project_workspace_busy: a run still writes/,
+  );
 
-  await expect(reclaim(0)).rejects.toThrow(/^project_workspace_busy:/);
-  expect(fs.existsSync(join(root, "workspace", "app.ts"))).toBe(true);
-
-  await releaseProjectWorkspace("first", false);
-  await reclaim(0);
-  expect(fs.existsSync(root)).toBe(false);
-});
-
-test("an archived project's workspace stays while a run still reads its copy of it", async () => {
-  const { root, lease, reclaim } = await project();
-  await lease("first", 0);
   const reader = await lease("second", 0);
   await releaseProjectWorkspace("first", false);
-
-  await expect(reclaim(0)).rejects.toThrow(/^project_workspace_busy:/);
+  await expect(reclaim(0)).rejects.toThrow(
+    /^project_workspace_busy: a run still reads/,
+  );
   expect(fs.existsSync(join(reader.workspace, "app.ts"))).toBe(true);
-
   await releaseProjectWorkspace("second", false);
-  await reclaim(0);
-  expect(fs.existsSync(root)).toBe(false);
-});
 
-test("an archived project's workspace stays while it holds work the hub's repository lacks", async () => {
-  const { workspace, reclaim } = await project();
   await writeFile(join(workspace, "app.ts"), "unsaved");
-
   await expect(reclaim(0)).rejects.toThrow(/^project_workspace_unsaved:/);
   expect(await readFile(join(workspace, "app.ts"), "utf8")).toBe("unsaved");
+
+  await writeFile(join(workspace, "app.ts"), "saved");
+  await reclaim(0);
+  expect(fs.existsSync(root)).toBe(false);
 });
 
 test("a project restored while its archive waits for a run keeps its workspace, whether the restore stops the wait or is only found once the run let go", async () => {

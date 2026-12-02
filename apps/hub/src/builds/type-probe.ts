@@ -1,6 +1,6 @@
 import { dirname, join, relative, resolve } from "node:path";
 import type { ToolRunner } from "@intx/types/runtime";
-import { pathExists } from "./workspace-paths.ts";
+import { pathExists } from "./app-workspace.ts";
 
 // Warm, the starter's client checks in about half a second and cold in under two.
 const PROBE_TIMEOUT_MS = 15_000;

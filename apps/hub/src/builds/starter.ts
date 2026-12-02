@@ -22,9 +22,8 @@ import {
 } from "@corbits-builder/schemas/artifact";
 import { unpackDesign, writeBundle } from "../artifacts/design-tools.ts";
 import { bundleFiles } from "@corbits-builder/schemas/app-files";
-import { linkOrGone, workspaceHoldsApp } from "./app-workspace.ts";
+import { linkOrGone, pathExists, workspaceHoldsApp } from "./app-workspace.ts";
 import type { AppRepository } from "./app-repository.ts";
-import { pathExists } from "./workspace-paths.ts";
 import {
   INPUTS_DIRECTORY,
   KIT_DIGEST,
@@ -320,19 +319,10 @@ async function designSeed(
     : DESIGN_STARTER;
 }
 
-// Seeds a fresh workspace and returns the setup command the sandbox must still run, if any: an app
-// is a checkout of its repository's main, where the hub wrote a first build's starter; while main
-// holds no version, or the repository is unavailable, it starts from the project's filed app when
-// there is one, else empty; a seed made while the repository is unavailable becomes a version on
-// top of main once it is reachable. The setup command is the one the project's stack declares;
-// code that declares none has none. A design starts from the draft an earlier designer left for its
-// concept, else from the design starter in the stylesheet of the theme its concept starts from; the
-// theme's sample screens and DESIGN.md only preview it. An app's workspace is kept from run to run,
-// so setup runs only while the lockfile is not the one it last installed from, or once the
-// workspace was returned to main. That record sits beside the workspace, out of the sandbox's
-// reach. Whatever installs packages removes it before it starts and writes it only once it
-// succeeded, so setup runs again after an install that a restart or a stop cut short. A run that
-// only reads the app has no repository.
+// Seeds a workspace and returns the setup command the sandbox must still run, if any. An app is a
+// checkout of its repository's main, or the project's filed app while main cannot be read; a design
+// starts from an earlier draft, else from the starter. An app's workspace is kept from run to run,
+// so setup runs only while the lockfile is not the one the last install that finished read.
 export async function prepareWorkspace(
   role: Role,
   workspace: string,
@@ -340,7 +330,8 @@ export async function prepareWorkspace(
   readTheme: ReadBundle = async () => undefined,
   readPrevious: ReadBundle = async () => undefined,
   app?: {
-    repository: AppRepository | undefined;
+    // A run that only reads the app has no repository.
+    repository: Pick<AppRepository, "prepare"> | undefined;
     // Whether the run that wrote the workspace before this one never released it.
     interrupted: boolean;
     signal: AbortSignal;
@@ -363,6 +354,9 @@ export async function prepareWorkspace(
   }
   if (!app) throw new Error("app_workspace_needs_its_repository");
   const restored = await app.repository?.prepare(app.signal, app.interrupted);
+  // The record of the lockfile node_modules was installed from sits beside the workspace, out of
+  // the sandbox's reach. Whatever installs packages removes it first and writes it only once it
+  // succeeded, so setup runs again after an install that a restart or a stop cut short.
   const marker = join(dirname(workspace), "installed-lockfile");
   // The run whose files were dropped may have installed packages the restored lockfile does not
   // name, so the record no longer says what node_modules holds. It goes before anything else can

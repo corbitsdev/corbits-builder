@@ -1,6 +1,5 @@
 import fs, { constants } from "node:fs";
 import {
-  access,
   lstat,
   mkdir,
   open,
@@ -28,7 +27,7 @@ import { INPUTS_DIRECTORY } from "../config/inputs.ts";
 import { errorCode, requestErrorMetadata } from "../request-error.ts";
 import { readWorkflowChildEnvironment } from "../workflows/environment.ts";
 import { excludedFile as excludedSnapshotFile } from "@corbits-builder/schemas/app-files";
-import { linkOrGone, workspaceHoldsApp } from "./app-workspace.ts";
+import { linkOrGone, pathExists, workspaceHoldsApp } from "./app-workspace.ts";
 import {
   mediatedHttpJson,
   WorkflowHttpError,
@@ -120,13 +119,6 @@ const hubHttp: HttpClient = {
     };
   },
 };
-
-const exists = (path: string) =>
-  // oxlint-disable-next-line promise/prefer-await-to-then
-  access(path).then(
-    () => true,
-    () => false,
-  );
 
 // isomorphic-git's fetch and clone take no signal, so the signal ends their requests instead.
 const stoppedBy = (signal: AbortSignal): HttpClient => ({
@@ -619,6 +611,15 @@ export function createAppRepository(options: {
     await rename(staging, join(gitdir, MAIN));
   }
 
+  async function refOid(ref: string) {
+    try {
+      return await git.resolveRef({ fs, gitdir, ref });
+    } catch (error) {
+      if (error instanceof Errors.NotFoundError) return undefined;
+      throw error;
+    }
+  }
+
   // The commit a ref names, or undefined when the ref is missing, empty or cut short, or names a
   // commit this git directory lacks.
   async function commitAt(ref: string) {
@@ -649,20 +650,21 @@ export function createAppRepository(options: {
   // Makes main name a commit again once its ref was damaged: the last version the hub is known to
   // hold, to which the workspace is then returned. With no such version the git directory is
   // dropped, so setup clones the hub's repository again. A git directory that stays has its index
-  // checked as well. Returns whether the git directory stays.
-  async function repairMain() {
+  // checked as well. Tells whether there was no git directory, or it was kept, or dropped.
+  async function repairMain(): Promise<"missing" | "kept" | "dropped"> {
+    if (!(await pathExists(gitdir))) return "missing";
     if (!(await commitAt(MAIN))) {
       const pushed = await commitAt(PUSHED);
       if (pushed === undefined) {
         blobCache.clear();
         await rm(gitdir, { recursive: true, force: true });
-        return false;
+        return "dropped";
       }
       await writeFile(unrestored, "");
       await writeMain(pushed);
     }
     await repairIndex();
-    return true;
+    return "kept";
   }
 
   // Fits a workspace that already holds an app to the freshly cloned main. It keeps its files when
@@ -673,7 +675,7 @@ export function createAppRepository(options: {
   async function adopt(signal: AbortSignal, starting: boolean) {
     const head = await headCommit();
     if (head.parent.length === 0) {
-      if (!(await exists(join(workspace, ".gitignore")))) {
+      if (!(await pathExists(join(workspace, ".gitignore")))) {
         const { blob } = await git.readBlob({
           fs,
           gitdir,
@@ -686,7 +688,7 @@ export function createAppRepository(options: {
     }
     const snap = await snapshot(signal);
     const tree = await snap.writeTree();
-    if (tree === head.tree || (await exists(unattached))) return;
+    if (tree === head.tree || (await pathExists(unattached))) return;
     if (!starting)
       throw new Error(
         `app_workspace_stale: the hub's main ${head.oid} holds versions this workspace did not start from, so its files are not committed over them`,
@@ -833,16 +835,10 @@ export function createAppRepository(options: {
   }
 
   async function unsaved(signal: AbortSignal) {
-    if (!(await exists(gitdir))) return workspaceHoldsApp(workspace);
+    if (!(await pathExists(gitdir))) return workspaceHoldsApp(workspace);
     const head = await headCommit();
-    let pushed: string;
-    try {
-      pushed = await git.resolveRef({ fs, gitdir, ref: PUSHED });
-    } catch (error) {
-      if (error instanceof Errors.NotFoundError) return true;
-      throw error;
-    }
-    if (head.oid !== pushed) return true;
+    // No record of a push is no version the hub is known to hold.
+    if (head.oid !== (await refOid(PUSHED))) return true;
     const snap = await snapshot(signal);
     return (await snap.writeTree()) !== head.tree;
   }
@@ -866,7 +862,7 @@ export function createAppRepository(options: {
 
   // Makes the git directory a clone of the hub's main, once.
   async function attach(signal: AbortSignal, starting: boolean) {
-    if (await exists(gitdir)) return;
+    if (await pathExists(gitdir)) return;
     const { url, secret } = await pushAccess(signal);
     const seeded = await workspaceHoldsApp(workspace);
     // A clone that fails leaves part of a git directory, so it writes beside the git directory
@@ -965,7 +961,7 @@ export function createAppRepository(options: {
   ): Promise<{ commit: string | undefined }> =>
     serial(async () => {
       await attach(signal, false);
-      if (await exists(unrestored))
+      if (await pathExists(unrestored))
         throw new Error(
           "app_workspace_unrestored: the workspace is still to be returned to main's latest version, so its files are not committed over it",
         );
@@ -1048,7 +1044,6 @@ export function createAppRepository(options: {
         queued = undefined;
         try {
           const outcome = await version(reason, checked, versionSignal());
-          if (!outcome) continue;
           lastCommit = outcome.commit ?? lastCommit;
           failure = undefined;
         } catch (error) {
@@ -1136,21 +1131,20 @@ export function createAppRepository(options: {
       // however this preparation ends. A mark that cannot be written is thrown: nothing else
       // would tell the next run of the interruption once this run releases the workspace.
       if (interrupted) await serial(() => writeFile(unrestored, ""));
-      const held = await exists(gitdir);
-      let kept: boolean;
+      let main: Awaited<ReturnType<typeof repairMain>>;
       try {
-        kept = held && (await serial(repairMain));
+        main = await serial(repairMain);
       } catch (error) {
         failed(error);
         return false;
       }
-      const unfinished = await exists(unrestored);
+      const unfinished = await pathExists(unrestored);
       let moved: boolean;
       try {
-        moved = await serial(() => prepare(signal, kept));
+        moved = await serial(() => prepare(signal, main === "kept"));
       } catch (error) {
         failed(error);
-        if (kept) {
+        if (main === "kept") {
           if (unfinished) await restoreKept(signal);
           return unfinished;
         }
@@ -1169,7 +1163,7 @@ export function createAppRepository(options: {
       // A git directory that was dropped for its damaged main was cloned again, and the clone fits
       // the workspace to main. A fresh clone keeps the files of a workspace that was seeded without
       // it, so those of a run that was interrupted are still returned to main below.
-      if (!kept && !unfinished) return held;
+      if (main !== "kept" && !unfinished) return main === "dropped";
       if (!(moved || unfinished)) return false;
       await restoreKept(signal);
       return true;

@@ -1,12 +1,11 @@
-import { stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { getLogger } from "@intx/log";
-import { hasCode } from "@intx/types/has-code";
 import type { ToolCall, ToolResult } from "@intx/types/runtime";
 import { WorkflowHttpError } from "@corbits-builder/plugin/http-json";
 import { INPUTS_DIRECTORY } from "../config/inputs.ts";
 import { requestErrorMetadata } from "../request-error.ts";
 import type { AppRepository } from "./app-repository.ts";
+import { pathExists } from "./app-workspace.ts";
 import type { CheckDetail } from "@corbits-builder/schemas/check-detail";
 
 const log = getLogger(["corbits-builder", "hub", "sidecar-coding-tools"]);
@@ -22,16 +21,6 @@ const CHECK_VERDICT = /^check (?:passed|failed):/m;
 const CHECK_PASSED = /^check passed: every command in CHECKS\.txt succeeded/m;
 const SHELL_TIMED_OUT = /^command timed out after \d+ms: /;
 
-export async function pathExists(path: string) {
-  try {
-    await stat(path);
-    return true;
-  } catch (error) {
-    if (hasCode(error) && error.code === "ENOENT") return false;
-    throw error;
-  }
-}
-
 // Suggests the likely relative workspace path when a model sends a refused absolute path.
 export async function meant(workspace: string, path: string): Promise<string> {
   const tail = /\/workspace(?:\/(.*))?$/.exec(path);
@@ -41,11 +30,8 @@ export async function meant(workspace: string, path: string): Promise<string> {
   const candidates = [fromTail, stripped, `.${stripped}`];
   for (const candidate of candidates) {
     if (candidate === undefined) continue;
-    const exists = await stat(resolve(workspace, candidate)).then(
-      () => true,
-      () => false,
-    );
-    if (exists) return `use the relative path ${candidate}`;
+    if (await pathExists(resolve(workspace, candidate)))
+      return `use the relative path ${candidate}`;
   }
   return "a path relative to the workspace always works";
 }
