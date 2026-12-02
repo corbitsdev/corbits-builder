@@ -13,7 +13,11 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { hasCode } from "@intx/types";
 import { isWorkflowAction } from "@corbits-builder/plugin-host/catalog";
-import type { Role } from "@corbits-builder/plugin";
+import {
+  WorkspaceInputFiles,
+  type Role,
+  type WorkspaceInputs,
+} from "@corbits-builder/plugin";
 import {
   AppBundle,
   type ArtifactContent,
@@ -301,6 +305,18 @@ async function writeInputs(
   if (design) await unpackDesign(design.content, workspace);
 }
 
+// The plugin makes its files from the workspace as it stands, so they are written last.
+async function writePluginInputs(
+  workspace: string,
+  inputs: WorkspaceInputs | undefined,
+) {
+  if (inputs === undefined) return;
+  await writeBundle(
+    join(workspace, INPUTS_DIRECTORY),
+    WorkspaceInputFiles.assert(await inputs(workspace)),
+  );
+}
+
 const THEME_STYLES = join("designs", "styles.css");
 
 async function designSeed(
@@ -340,13 +356,21 @@ export async function prepareWorkspace(
   read: ReadFiled,
   readTheme: ReadBundle = async () => undefined,
   readPrevious: ReadBundle = async () => undefined,
-  app?: {
-    repository: AppRepository;
-    signal: AbortSignal;
-    stack: WorkflowProjectScope["stack"];
-    serves: boolean;
-    kit: string;
-  },
+  {
+    app,
+    inputs,
+  }: {
+    app?:
+      | {
+          repository: AppRepository;
+          signal: AbortSignal;
+          stack: WorkflowProjectScope["stack"];
+          serves: boolean;
+          kit: string;
+        }
+      | undefined;
+    inputs?: WorkspaceInputs | undefined;
+  } = {},
 ): Promise<{
   setup:
     | { command: string; advice: string; done: () => Promise<void> }
@@ -356,6 +380,7 @@ export async function prepareWorkspace(
     if (!(await exists(join(workspace, ".builder", "DESIGN.md"))))
       await writeBundle(workspace, await designSeed(readTheme, readPrevious));
     await writeInputs(role, workspace, read, false, undefined);
+    await writePluginInputs(workspace, inputs);
     return { setup: undefined };
   }
   if (!app) throw new Error("app_workspace_needs_its_repository");
@@ -369,6 +394,7 @@ export async function prepareWorkspace(
       );
   }
   await writeInputs(role, workspace, read, app.serves, app.kit);
+  await writePluginInputs(workspace, inputs);
   const marker = join(dirname(workspace), ".workspace-ready");
   const setup =
     !app.stack || (await exists(marker))

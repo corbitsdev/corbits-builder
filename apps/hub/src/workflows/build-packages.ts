@@ -68,6 +68,10 @@ export async function buildWorkflowPackages(
       define["process.env.BUILDER_AGENT"] = JSON.stringify(
         JSON.stringify(built.agent),
       );
+      let inputs = "undefined";
+      if (built.agent.inputs !== null)
+        inputs = JSON.stringify(resolve(PLUGINS_FOLDER, built.agent.inputs));
+      define["process.env.BUILDER_INPUTS"] = inputs;
       define["process.env.BUILDER_TOOLS"] =
         built.agent.tools === null
           ? "undefined"

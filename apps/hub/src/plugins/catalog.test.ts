@@ -1,7 +1,10 @@
 import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
-import { loadCatalog } from "@corbits-builder/plugin-host/catalog";
+import {
+  loadCatalog,
+  manifestFiles,
+} from "@corbits-builder/plugin-host/catalog";
 import { readPluginFolder } from "@corbits-builder/plugin-host/folder";
 import { CATALOG, HOST, PLUGINS_FOLDER } from "./catalog.ts";
 
@@ -62,6 +65,75 @@ test("an agent tools module without a proper default export stops the hub, namin
       "presenter's agent presenter tools module ./src/tools.ts has no defineTools factory as its default export",
     );
   }
+});
+
+test("an agent inputs module without a function as its default export stops the hub, naming the plugin and the file", async () => {
+  const { builder } = await Bun.file(
+    join(PLUGINS_FOLDER, "designer", "package.json"),
+  ).json();
+  const found = withBuilder("designer", builder);
+  const module = found.module;
+  found.module = async (path) => {
+    if (path === builder.agents.designer.inputs) return {};
+    return module(path);
+  };
+  const loading = loadCatalog(
+    [...folders.filter(({ folder }) => folder !== "designer"), found],
+    HOST,
+  );
+  await expect(loading).rejects.toThrow("designer's agent designer");
+  await expect(loading).rejects.toThrow(builder.agents.designer.inputs);
+});
+
+test("an agent inputs module outside its plugin, by a path that climbs out or a symlink that leads out, stops the hub before it is imported and is not bundled as present", async () => {
+  // Inside the hub, so the copied plugin still resolves its imports.
+  const scratch = join(import.meta.dir, "../../.tmp");
+  await mkdir(scratch, { recursive: true });
+  const root = await mkdtemp(join(scratch, "escaping-inputs-"));
+  try {
+    const plugin = join(root, "plugins", "tester");
+    await cp(join(import.meta.dir, "fixtures", "tester"), plugin, {
+      recursive: true,
+    });
+    await writeFile(
+      join(plugin, "src", "workspace.ts"),
+      'export default { kind: "design", commands: {}, commandModules: {} };\n',
+    );
+    await writeFile(
+      join(root, "outside.ts"),
+      "globalThis.importedOutsideInputs = true;\nexport default async () => ({});\n",
+    );
+    await symlink(join(root, "outside.ts"), join(plugin, "src", "escape.ts"));
+    const manifest = await Bun.file(join(plugin, "package.json")).json();
+    for (const inputs of ["../../outside.ts", "./src/escape.ts"]) {
+      manifest.builder.agents.tester = {
+        prompt: "./prompt.md",
+        workspace: "./src/workspace.ts",
+        inputs,
+      };
+      await writeFile(join(plugin, "package.json"), JSON.stringify(manifest));
+      const copied = await readPluginFolder(join(root, "plugins"));
+      await expect(loadCatalog([...folders, ...copied], HOST)).rejects.toThrow(
+        `tester's agent tester has no inputs module inside plugins/tester at ${inputs}`,
+      );
+      for (const found of copied) {
+        const { present, modules } = await manifestFiles(found);
+        expect(present).not.toContain(inputs);
+        expect(modules).not.toContain(inputs);
+      }
+    }
+    expect("importedOutsideInputs" in globalThis).toBe(false);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a plugin's inputs module inside its folder is among the files a bundle has", async () => {
+  const designer = folders.find(({ folder }) => folder === "designer");
+  if (designer === undefined) throw new Error("plugins/designer is missing");
+  const { present, modules } = await manifestFiles(designer);
+  expect(present).toContain("./src/styles-map.ts");
+  expect(modules).toContain("./src/styles-map.ts");
 });
 
 test("an action that still says what kind it is stops the hub, naming the field to remove", async () => {
