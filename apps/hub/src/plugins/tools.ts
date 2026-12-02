@@ -75,7 +75,7 @@ const HINT_SEARCHES = {
   fields: { search: fields, least: FIELDS_HINT_LEAST },
 };
 const MAX_HINTED = 3;
-// Five slices batched into one response share five times the single-endpoint byte cap.
+// discover's one answer holds what five hub reads gave before, so it may be five times as long.
 const DISCOVER_BATCH_SLICES = 5;
 // A check runs within its action's ms on the hub; the call waits a little longer for its answer.
 const CHECK_CALL_GRACE_MS = 15_000;
@@ -197,7 +197,7 @@ function buildProjectState(
   };
 }
 
-// Fetches discover's project slices in one hub round-trip and builds the project snapshot.
+// What discover reads of the project, in one call to the hub.
 async function loadDiscoverContext(
   session: ProjectSession,
   includeValues: boolean,
@@ -425,14 +425,12 @@ export function createExecuteTools(
               session,
               input.plugin === undefined,
             );
-            const catalog = CATALOG.select(snapshot.values);
             return {
               callId: call.id,
-              content: await discoverFor(
-                catalog,
-                project(session),
-                input,
+              content: discoverFor(
+                CATALOG.select(snapshot.values),
                 snapshot,
+                input,
               ),
             };
           }

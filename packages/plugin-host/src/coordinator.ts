@@ -122,7 +122,7 @@ export type CheckRan =
     }
   | { started: true; plugin: string; action: string; checkId: string };
 
-/** Batched project snapshot used by discover to load all slices in one host round-trip. */
+/** What discover reads of the project, which the host loads in one round trip. */
 export type DiscoverSnapshot = {
   state: Awaited<ReturnType<StarterProject["state"]>>;
   following: readonly string[];
@@ -330,11 +330,7 @@ export function checkedDiscover(plugins: readonly Plugin[], raw: unknown) {
   return { input };
 }
 
-const followedReadyPlans = (catalog: Catalog, handles: readonly string[]) =>
-  catalog.plugins
-    .filter(isReadyPlan)
-    .filter(({ builder }) => handles.includes(builder.handle));
-
+// What is true of the project, its plan, and the ready-made plans it is following.
 function toProjectState(
   catalog: Catalog,
   state: DiscoverSnapshot["state"],
@@ -346,12 +342,13 @@ function toProjectState(
     personFacts: state.personFacts,
     asksApprovals: state.asksApprovals,
     checks: state.checks,
-    following: followedReadyPlans(catalog, handles),
+    following: catalog.plugins
+      .filter(isReadyPlan)
+      .filter(({ builder }) => handles.includes(builder.handle)),
     plan,
   };
 }
 
-// What is true of the project, its plan, and the ready-made plans it is following.
 async function projectState(catalog: Catalog, project: Project) {
   const [state, handles, plan] = await Promise.all([
     project.state(),
@@ -527,63 +524,27 @@ function listing(catalog: Catalog, plugin: Plugin, state: ProjectState) {
   );
 }
 
-// Resolves discover's project state and optional values from a preloaded batched snapshot when given,
-// falling back to parallel individual reads when called without one.
-async function readDiscoverContext(
-  catalog: Catalog,
-  project: Project,
-  includeValues: boolean,
-  snapshot?: DiscoverSnapshot,
-): Promise<{
-  state: ProjectState;
-  values: Readonly<Record<string, unknown>>;
-}> {
-  if (snapshot) {
-    return {
-      state: toProjectState(
-        catalog,
-        snapshot.state,
-        snapshot.following,
-        snapshot.plan,
-      ),
-      values: snapshot.values,
-    };
-  }
-  if (!includeValues) {
-    const state = await projectState(catalog, project);
-    return { state, values: {} };
-  }
-  const [state, values] = await Promise.all([
-    projectState(catalog, project),
-    readValues(project, [...catalog.values.keys()]),
-  ]);
-  return { state, values };
-}
-
 /**
  * discover for a project. A query or a group lists each plugin found in a line or two, with where
  * each action stands, and the project's values; a plugin, or one of its actions, comes in full.
  */
-export async function discoverFor(
+export function discoverFor(
   catalog: Catalog,
-  project: Project,
+  snapshot: DiscoverSnapshot,
   asked: typeof Discover.infer,
-  snapshot?: DiscoverSnapshot,
 ) {
+  const state = toProjectState(
+    catalog,
+    snapshot.state,
+    snapshot.following,
+    snapshot.plan,
+  );
   const found = foundBy(catalog.plugins, asked);
-  if (found.length === 0)
-    return noPluginFound(asked, groupsOf(catalog.plugins));
   // A line on each handle found that several installed plugins share.
   const choices = catalog.choices
     .filter(({ using }) => found.includes(using))
     .map(choiceText);
-  if (asked.plugin !== undefined) {
-    const { state } = await readDiscoverContext(
-      catalog,
-      project,
-      false,
-      snapshot,
-    );
+  if (asked.plugin !== undefined)
     return [
       guidanceOf(
         catalog,
@@ -593,21 +554,16 @@ export async function discoverFor(
       ),
       ...choices,
     ].join("\n\n");
-  }
-  const { state, values } = await readDiscoverContext(
-    catalog,
-    project,
-    true,
-    snapshot,
-  );
-  // Project values are longest, so available actions and plan guidance come first.
+  if (found.length === 0)
+    return noPluginFound(asked, groupsOf(catalog.plugins));
+  // The values are the longest part, so the actions and the plan come first.
   return [
     ...found.map((plugin) => listing(catalog, plugin, state)),
     ...choices,
     planLine(actionSteps(state.plan.steps)),
     DISCOVER_OWN_PLAN,
     DISCOVER_MORE,
-    projectValuesText(catalog.values, values),
+    projectValuesText(catalog.values, snapshot.values),
   ].join("\n\n");
 }
 

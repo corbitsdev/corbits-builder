@@ -20,17 +20,19 @@ const catalog = await loadCatalog(
   HOST,
 );
 
+const state = {
+  facts: new Set<string>(),
+  personFacts: new Set<string>(),
+  asksApprovals: false,
+  checks: [],
+  preferences: {},
+};
+
 // A project holding these values, with no credential saved, and the assignment each start wrote.
 function project(stored: Record<string, unknown>) {
   const assignments: string[] = [];
   const project = {
-    state: async () => ({
-      facts: new Set<string>(),
-      personFacts: new Set<string>(),
-      asksApprovals: false,
-      checks: [],
-      preferences: {},
-    }),
+    state: async () => state,
     following: async () => [],
     plan: async () => ({ steps: [] }),
     values: async (names: readonly string[]) =>
@@ -58,9 +60,12 @@ test("a private value's content never reaches discover or the assignment of a ru
     "keeper.address": { link: "https://app.keeper.example" },
   });
 
-  const listed = await discoverFor(catalog, kept.project, {
-    query: "publish the app to Keeper",
-  });
+  const values = await kept.project.values([...catalog.values.keys()]);
+  const listed = discoverFor(
+    catalog,
+    { state, following: [], plan: { steps: [] }, values },
+    { query: "publish the app to Keeper" },
+  );
   expect(listed).toContain("https://app.keeper.example");
   expect(listed).not.toContain(KEEP);
 
