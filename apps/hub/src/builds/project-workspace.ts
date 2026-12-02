@@ -34,11 +34,31 @@ export async function claimKeptWorkspace(kept: string, workspace: string) {
 /**
  * Moves a finished run's workspace to where the project's next Coder run claims it, in place of
  * what was kept before. The design and inputs are left behind: each run writes them afresh.
+ * The entries are gathered beside the kept workspace and swapped in by rename, so a run stopped
+ * part way leaves the previous kept workspace whole.
  */
 export async function keepWorkspace(workspace: string, kept: string) {
-  await rm(kept, { recursive: true, force: true });
-  await mkdir(kept, { recursive: true });
-  await moveEntries(workspace, kept, await readdir(workspace));
+  const suffix = crypto.randomUUID();
+  const staged = `${kept}.next-${suffix}`;
+  const previous = `${kept}.old-${suffix}`;
+  try {
+    await mkdir(staged, { recursive: true });
+    await moveEntries(workspace, staged, await readdir(workspace));
+    await moveAside(kept, previous);
+    await rename(staged, kept);
+  } finally {
+    await rm(staged, { recursive: true, force: true });
+    await rm(previous, { recursive: true, force: true });
+  }
+}
+
+async function moveAside(from: string, to: string) {
+  try {
+    await rename(from, to);
+  } catch (error) {
+    if (hasCode(error) && error.code === "ENOENT") return;
+    throw error;
+  }
 }
 
 // Entries are moved one at a time so the run's workspace directory, which the sandbox and the hub
