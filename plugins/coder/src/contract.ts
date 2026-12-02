@@ -29,5 +29,8 @@ export const APP_CHANGE_NOTE =
 
 // Live map generated into .inputs/workspace-map.md on every non-empty workspace warm, named in the
 // assignment so the coder opens it before scanning the workspace.
+export const WORKSPACE_MAP_BULLET =
+  "- .inputs/workspace-map.md: workspace files, package scripts and dependencies, and CSS :root and .dark tokens (when present)";
+
 export const WORKSPACE_MAP_NOTE =
-  "When present, .inputs/workspace-map.md is a read-only map of the workspace's app files, package.json scripts and dependencies, and CSS :root and .dark tokens: read it before scanning the workspace.\n\n";
+  "When present, .inputs/workspace-map.md is a read-only map of workspace files, package scripts and dependencies, and CSS :root and .dark tokens: read it before scanning the workspace.\n\n";
