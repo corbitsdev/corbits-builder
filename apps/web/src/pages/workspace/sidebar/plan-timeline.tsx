@@ -82,6 +82,15 @@ type StepLineProps = {
   startedAt: string | null;
 };
 
+/** Derived display state for one row, computed once so PlanRow never re-derives or overrides it. */
+type RowDisplay = {
+  state: SidebarStepState;
+  /** True when a failed step also waits on the person, so screen readers announce both. */
+  failedWhileWaiting: boolean;
+  /** Opens what it made; null unless it waits on the person and has something to show. */
+  onOpen: (() => void) | null;
+};
+
 export function PlanTimeline({
   plan,
   selected,
@@ -89,21 +98,36 @@ export function PlanTimeline({
   onOpenStep,
 }: PlanTimelineProps) {
   const headingId = `plan-${useId()}`;
-  // A stopped step has nothing for the person to act on until what it made waits in the prompt box.
-  const waitsOnYou = (row: SidebarRow) =>
-    row.state === "needs_you" || (row.opens !== null && row.opens === waitsOn);
-  const opener = (row: SidebarRow) => {
-    const { opens } = row;
-    if (opens === null || !waitsOnYou(row)) return null;
-    return () => onOpenStep(row.id, opens);
+  const displayOf = (row: SidebarRow): RowDisplay => {
+    if (row.state === "running") {
+      return { state: "running", failedWhileWaiting: false, onOpen: null };
+    }
+    // A stopped or finished step waits on the person while what it made waits in the prompt box.
+    const waits =
+      row.state === "needs_you" ||
+      (row.opens !== null && row.opens === waitsOn);
+    if (waits) {
+      let onOpen: (() => void) | null = null;
+      if (row.opens !== null) {
+        const target = row.opens;
+        onOpen = () => onOpenStep(row.id, target);
+      }
+      return {
+        state: "needs_you",
+        failedWhileWaiting: row.state === "failed",
+        onOpen,
+      };
+    }
+    return { state: row.state, failedWhileWaiting: false, onOpen: null };
   };
+  const rows = plan.map((row) => ({ row, display: displayOf(row) }));
   const items = useRef(new Map<string, HTMLElement>());
   const [focused, setFocused] = useState<string | null>(null);
   // Tab enters at the step last focused, else the first.
-  const tabStop =
-    focused !== null && plan.some((row) => row.id === focused)
-      ? focused
-      : plan[0]?.id;
+  let tabStop = plan[0]?.id;
+  if (focused !== null && plan.some((row) => row.id === focused)) {
+    tabStop = focused;
+  }
   const focus = (id: string) => {
     setFocused(id);
     items.current.get(id)?.focus();
@@ -112,11 +136,13 @@ export function PlanTimeline({
   // done. When the plan is taller than the room it has, that step stays in sight as it changes and
   // as the room grows or shrinks, rather than the first steps.
   const here =
-    plan.find(
-      (row) =>
-        row.state === "running" || row.state === "failed" || waitsOnYou(row),
-    ) ?? plan.findLast((row) => row.state === "done");
-  const hereId = here?.id ?? null;
+    rows.find(
+      ({ display }) =>
+        display.state === "running" ||
+        display.state === "failed" ||
+        display.state === "needs_you",
+    ) ?? rows.findLast(({ display }) => display.state === "done");
+  const hereId = here?.row.id ?? null;
   useEffect(() => {
     const step = hereId === null ? undefined : items.current.get(hereId);
     const scroller = step === undefined ? null : scrollerOf(step);
@@ -138,9 +164,9 @@ export function PlanTimeline({
     const on =
       [...items.current].find(([, element]) => element === event.target)?.[0] ??
       tabStop;
-    const index = plan.findIndex((row) => row.id === on);
-    const row = plan[index];
-    if (row === undefined || event.altKey || event.metaKey || event.ctrlKey)
+    const index = rows.findIndex(({ row }) => row.id === on);
+    const entry = rows[index];
+    if (entry === undefined || event.altKey || event.metaKey || event.ctrlKey)
       return;
     const move = (to: SidebarRow | undefined) => {
       if (to !== undefined) focus(to.id);
@@ -160,7 +186,7 @@ export function PlanTimeline({
         break;
       case "Enter":
       case " ":
-        opener(row)?.();
+        entry.display.onOpen?.();
         break;
       default: {
         if (event.key.length !== 1) return;
@@ -195,13 +221,12 @@ export function PlanTimeline({
           className={styles.tree}
           onKeyDown={onKeyDown}
         >
-          {plan.map((row) => (
+          {rows.map(({ row, display }) => (
             <PlanRow
               key={row.id}
               row={row}
+              display={display}
               current={row.id === selected}
-              waits={waitsOnYou(row)}
-              onOpen={opener(row)}
               {...itemProps(row.id)}
             />
           ))}
@@ -220,41 +245,46 @@ export function PlanTimeline({
  */
 function PlanRow({
   row,
+  display,
   current,
-  waits,
-  onOpen,
   ...item
 }: {
   row: SidebarRow;
+  display: RowDisplay;
   /** It was opened from the plan. */
   current: boolean;
-  waits: boolean;
-  /** Opens what it made; null unless it waits on the person and has something to show. */
-  onOpen: (() => void) | null;
 } & StepItemProps) {
-  const state = waits ? "needs_you" : row.state;
+  const { state, failedWhileWaiting, onOpen } = display;
   const next = row.steps.find(
     (step) => step.state === "to_do" && step.declined !== true,
   );
   const pauses = state === "to_do" && next?.askFirst === true;
   const said = [row.name];
-  if (row.state === "failed" && waits) said.push(words.stepState.failed);
+  if (failedWhileWaiting) said.push(words.stepState.failed);
   if (state === "declined") said.push(words.skipped);
   else said.push(words.stepState[state]);
   if (pauses) said.push(words.pausesFirst);
   // The row's label holds only its name and state, so Working and the time go in its description.
   const lineId = useId();
+  let title = row.name;
+  if (row.summary !== null) title = `${row.name}: ${row.summary}`;
+  let describedBy: string | undefined;
+  if (state === "running") describedBy = lineId;
+  let ariaCurrent: "page" | undefined;
+  if (current) ariaCurrent = "page";
+  let dataOpens: string | undefined;
+  if (onOpen !== null) dataOpens = "";
   return (
     <li
       role="treeitem"
       aria-level={1}
       aria-label={said.join(", ")}
-      aria-describedby={state === "running" ? lineId : undefined}
-      aria-current={current ? "page" : undefined}
+      aria-describedby={describedBy}
+      aria-current={ariaCurrent}
       className={`${rowStyles.row} ${styles.step}`}
       data-state={state}
-      data-opens={onOpen === null ? undefined : ""}
-      title={row.summary === null ? row.name : `${row.name}: ${row.summary}`}
+      data-opens={dataOpens}
+      title={title}
       onClick={onOpen ?? undefined}
       {...item}
     >

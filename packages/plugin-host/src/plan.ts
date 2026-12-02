@@ -78,6 +78,16 @@ export type ProtectedStep = {
   reason: "approval" | "done" | "started" | "underway";
 };
 
+type PlanRun = PlanRecords["runs"][number];
+
+type StepRunOutcome =
+  | { kind: "running"; run: PlanRun }
+  | { kind: "approval"; run: PlanRun }
+  | { kind: "done"; run: PlanRun }
+  | { kind: "blocked"; run: PlanRun }
+  | { kind: "failed"; run: PlanRun }
+  | { kind: "none" };
+
 /**
  * The ready-made plans a project's catalog installs, in their manifests' words, each take-down with
  * what its action tells the person it removes.
@@ -110,6 +120,29 @@ export const completedAfterStart = (
   run.status === "completed" &&
   run.endedAt !== undefined &&
   run.endedAt > newest.startedAt;
+
+function classifyStepRun(
+  started: readonly PlanRun[],
+  missingCount: number,
+): StepRunOutcome {
+  const live = started.filter((each) => !ended(each));
+  const working = live.find((each) => each.state !== "approval");
+  if (working !== undefined) return { kind: "running", run: working };
+  const approval = live[0];
+  if (approval !== undefined) return { kind: "approval", run: approval };
+  const [newest] = started;
+  const completed = started.find(
+    (each) =>
+      (each === newest && each.status === "completed") ||
+      (newest !== undefined && completedAfterStart(each, newest)),
+  );
+  const run = completed ?? newest;
+  if (run === undefined) return { kind: "none" };
+  if (run.status === "completed" && missingCount === 0)
+    return { kind: "done", run };
+  if (run.blocked !== undefined) return { kind: "blocked", run };
+  return { kind: "failed", run };
+}
 
 /**
  * Where each step of a plan stands, worked out from the project's records each time, so the plan
@@ -150,21 +183,23 @@ export function planState(
     if (step.requires) view.requires = step.requires;
     if (step.declined) view.declined = step.declined;
     if (step.answered) view.answered = step.answered;
+    const returns = resolveFacts(action.builder.returns ?? [], step.input);
+    const missing = returns.filter((fact) => !holds(fact, facts));
+    const makes = returns.flatMap((fact) => {
+      if (fact === APP_FACT) return ["app"];
+      const filed = patternFact(fact);
+      if (filed?.state === "filed") return [filed.kind];
+      return [];
+    });
+    if (makes.length > 0) view.makes = makes;
     const started = records.runs.filter(
       (each) =>
         each.step === step.id &&
         (step.goAhead === undefined || each.startedAt >= step.goAhead.at),
     );
-    const live = started.filter((each) => !ended(each));
-    const working = live.find((each) => each.state !== "approval");
-    const [newest] = started;
-    const completed = started.find(
-      (each) =>
-        (each === newest && each.status === "completed") ||
-        (newest !== undefined && completedAfterStart(each, newest)),
-    );
-    const run = working ?? live[0] ?? completed ?? newest;
-    if (run) {
+    const outcome = classifyStepRun(started, missing.length);
+    if (outcome.kind !== "none") {
+      const { run } = outcome;
       view.runId = run.runId;
       view.startedAt = run.startedAt;
       if (run.endedAt) view.endedAt = run.endedAt;
@@ -173,10 +208,11 @@ export function planState(
       if (run.blocked) view.summary = run.blocked.reason;
     }
     // A check is recorded on its checked input, so the step's is checked the same way to match.
-    const checked = isCheckAction(action)
-      ? action.validate(step.input)
-      : undefined;
-    const input = checked?.ok ? checked.input : step.input;
+    let input: unknown = step.input;
+    if (isCheckAction(action)) {
+      const checked = action.validate(step.input);
+      if (checked.ok) input = checked.input;
+    }
     const record = records.checks.find(
       (each) =>
         each.plugin === step.plugin &&
@@ -197,15 +233,6 @@ export function planState(
     );
     const goAhead = gates.flatMap((gate) => gate.goAhead);
     const ready = own.length === 0 && goAhead.length === 0;
-    const returns = resolveFacts(action.builder.returns ?? [], step.input);
-    const missing = returns.filter((fact) => !holds(fact, facts));
-    const makes = returns.flatMap((fact) => {
-      if (fact === APP_FACT) return ["app"];
-      const filed = patternFact(fact);
-      return filed?.state === "filed" ? [filed.kind] : [];
-    });
-    if (makes.length > 0) view.makes = makes;
-    const done = run?.status === "completed" && missing.length === 0;
     const asked = records.questions.some(
       (each) => each.plugin === step.plugin && each.action === step.action,
     );
@@ -219,13 +246,13 @@ export function planState(
       if (record?.result === "skipped" && record.current) return "skipped";
       if (record?.result === "fail") return "failed";
       if (record?.result === "pass" && record.current) return "done";
-      if (working) return "running";
-      if (live.length > 0) return "needs_you";
+      if (outcome.kind === "running") return "running";
+      if (outcome.kind === "approval") return "needs_you";
       // A blocked run did not fail at the work: the step waits for its cause to be dealt with.
-      if (run?.blocked && !done) return "waiting";
-      if (run && !done) return "failed";
+      if (outcome.kind === "blocked") return "waiting";
+      if (outcome.kind === "failed") return "failed";
       if (ready && isScreenAction(action) && asked) return "needs_you";
-      if (done) return "done";
+      if (outcome.kind === "done") return "done";
       if (ready && awaitsGoAhead(step)) return "needs_you";
       if (!ready) return "waiting";
       return "not_started";
@@ -233,7 +260,11 @@ export function planState(
     view.state = state();
     view.finished = isFinished(view.state);
     if (isDeclined(step)) view.summary = DECLINED_SUMMARY;
-    if (view.state === "failed" && run?.status === "completed")
+    if (
+      view.state === "failed" &&
+      outcome.kind === "failed" &&
+      outcome.run.status === "completed"
+    )
       view.summary = unfinishedText(missing, catalog.factText);
     if (view.state === "waiting")
       view.needs = [
