@@ -2,9 +2,13 @@ import { expect, test } from "bun:test";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createBlobReader } from "@intx/types/runtime";
 import { PACKAGE_INSTALL_TOOL } from "@corbits-builder/schemas/package-install";
 import { SANDBOX_SHELL } from "./posix-sandbox.ts";
-import { createSidecarCodingTools } from "./coding-tool-dispatch.ts";
+import {
+  createSidecarCodingTools,
+  trimShellResult,
+} from "./coding-tool-dispatch.ts";
 import {
   appCheckDetail,
   appReadOnly,
@@ -177,4 +181,51 @@ test("a change cannot rewrite the check commands the project has, and a first bu
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }
+});
+
+test("a long shell result names a saved copy of its whole output, and the same output always reads the same", async () => {
+  const saved = new Map<string, Uint8Array>();
+  const storage = {
+    writeBlob: async (key: string, bytes: Uint8Array) => {
+      saved.set(key, bytes);
+    },
+  };
+  const reader = createBlobReader({
+    readBlob: async (key) => {
+      const bytes = saved.get(key);
+      if (!bytes) throw new Error(`no blob ${key}`);
+      return bytes;
+    },
+  });
+  const whole = `exit code 1${"\nerror: the build failed".repeat(500)}`;
+  const failed = { callId: "0", content: whole, isError: true };
+
+  const first = await trimShellResult(storage, failed);
+  const again = await trimShellResult(storage, { ...failed, callId: "1" });
+
+  const uri = String(first.content).match(/tool-output:\/\/\/\S+/)?.[0];
+  if (!uri) throw new Error("result_without_uri");
+  expect(new TextDecoder().decode(await reader.read(uri))).toBe(whole);
+  expect(String(first.content).length).toBeLessThan(whole.length);
+  expect(first.isError).toBe(true);
+  expect(again.content).toBe(first.content);
+
+  const short = { callId: "2", content: "ok" };
+  expect(await trimShellResult(storage, short)).toEqual(short);
+  expect(saved.size).toBe(1);
+});
+
+test("a long shell result is returned whole when its saved copy cannot be written", async () => {
+  const storage = {
+    writeBlob: async () => {
+      throw new Error("blob_store_down");
+    },
+  };
+  const failed = {
+    callId: "0",
+    content: `exit code 1${"\nerror: the build failed".repeat(500)}`,
+    isError: true,
+  };
+
+  expect(await trimShellResult(storage, failed)).toEqual(failed);
 });

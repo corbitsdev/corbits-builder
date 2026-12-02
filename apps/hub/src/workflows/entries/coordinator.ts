@@ -1,6 +1,6 @@
 import {
+  cacheAwareCompaction,
   trimHistory,
-  usageCompactionPolicy,
 } from "@corbits-builder/agent-compaction";
 import {
   createDirector,
@@ -10,20 +10,23 @@ import { createCoordinatorAgent } from "@corbits-builder/coordinator/agent";
 import { createCoordinatorWorkflow } from "@corbits-builder/coordinator";
 import { createReadArtifactTools } from "../../artifacts/tools.ts";
 import { FINISH_CHECK_HOLDS } from "../../config/checks.ts";
-import { MODEL_FAILURE_REPLIES } from "../../config/models.ts";
+import {
+  MODEL_FAILURE_REPLIES,
+  PROMPT_CACHE_RETENTION,
+} from "../../config/models.ts";
 import { createExecuteTools } from "../../plugins/tools.ts";
 import { roleInference } from "../role-inference.ts";
 import { savedResultTools } from "../saved-result-tools.ts";
 import { nativePackageName } from "../package-name.ts";
 
+const { source, contextWindow, timeouts, parameters } =
+  roleInference("coordinator");
+const inputTokens = contextWindow - parameters.maxTokens;
 const compacting = createDirector(nativePackageName("coordinator"), {
-  compaction: usageCompactionPolicy,
+  compaction: cacheAwareCompaction(PROMPT_CACHE_RETENTION, inputTokens),
   finishCheckHolds: FINISH_CHECK_HOLDS,
   failureReplies: MODEL_FAILURE_REPLIES,
 });
-
-const { source, contextWindow, timeouts, parameters } =
-  roleInference("coordinator");
 const agent = createCoordinatorAgent({
   director: compacting.build({
     contextWindow,
@@ -53,8 +56,6 @@ const workflow = createCoordinatorWorkflow({
 });
 // The directors module of this package: the director the agent names and the compactors it uses.
 export const director = compacting.factory;
-export const historyCompactor = trimHistory(
-  contextWindow - parameters.maxTokens,
-);
+export const historyCompactor = trimHistory(inputTokens);
 export const degenerateTurnCompactor = dropDegenerateTurn;
 export default workflow;

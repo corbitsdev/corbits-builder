@@ -9,6 +9,7 @@ import type {
   Tiers,
   Timeouts,
 } from "@corbits-builder/schemas/models";
+import type { CacheRetention } from "@corbits-builder/agent-compaction";
 import type { InferenceError } from "@intx/types/runtime";
 import {
   customModelLimits,
@@ -17,6 +18,10 @@ import {
 } from "../inference/model-limits.ts";
 
 export type { Timeouts };
+
+// The Anthropic adapter marks its cache points ephemeral with no ttl, and no adapter asks a
+// provider for extended retention, so a cached prompt lives for the provider's default time.
+export const PROMPT_CACHE_RETENTION: CacheRetention = "short";
 
 type CommonEntry = {
   // What a role binding names. Kept apart from the plugin so two entries can share a wire protocol.

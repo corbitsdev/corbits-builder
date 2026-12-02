@@ -27,15 +27,18 @@ import {
   createSidecarCodingTools,
 } from "../builds/coding-tool-dispatch.ts";
 import {
+  cacheAwareCompaction,
   trimHistory,
-  usageCompactionPolicy,
 } from "@corbits-builder/agent-compaction";
 import {
   createDirector,
   dropDegenerateTurn,
 } from "@corbits-builder/agent-director";
 import { FINISH_CHECK_HOLDS } from "../config/checks.ts";
-import { MODEL_FAILURE_REPLIES } from "../config/models.ts";
+import {
+  MODEL_FAILURE_REPLIES,
+  PROMPT_CACHE_RETENTION,
+} from "../config/models.ts";
 import { FINISH_CHECK } from "../builds/workspace-paths.ts";
 import { createSkillTools } from "../skills/tools.ts";
 import { createBlockedTools } from "./blocked.ts";
@@ -43,6 +46,9 @@ import { createInputFileTools } from "./input-file-tools.ts";
 import { nativePackageName } from "./package-name.ts";
 import { roleInference } from "./role-inference.ts";
 import { savedResultTools } from "./saved-result-tools.ts";
+
+// The longest writer step in stored runs took 276 s; ten minutes leaves room for a slower model.
+const STEP_TIMEOUT_MS = 600_000;
 
 // The host reports unexpected plugin failures and returns their refusals to the agent. It also
 // marks the credentials the plugin can do without as optional, so a run starts without them and the
@@ -78,9 +84,6 @@ function hostPluginTool(
   });
 }
 
-// The longest writer step in stored runs took 276 s; ten minutes leaves room for a slower model.
-const STEP_TIMEOUT_MS = 600_000;
-
 // oxlint-disable-next-line eslint/no-restricted-properties
 const inlined = process.env.BUILDER_AGENT;
 if (!inlined) throw new Error("agent_package_required");
@@ -97,16 +100,17 @@ const {
   optional,
 } = AgentPackage.assert(JSON.parse(inlined));
 const { tools } = role;
-const compacting = createDirector(nativePackageName(name), {
-  compaction: usageCompactionPolicy,
-  finishCheckHolds: FINISH_CHECK_HOLDS,
-  failureReplies: MODEL_FAILURE_REPLIES,
-});
 const { source, contextWindow, timeouts, parameters } = roleInference(
   role.name,
 );
 if (!source.provider.trim() || !source.model.trim())
   throw new Error(`${name} requires an explicit provider and model`);
+const inputTokens = contextWindow - parameters.maxTokens;
+const compacting = createDirector(nativePackageName(name), {
+  compaction: cacheAwareCompaction(PROMPT_CACHE_RETENTION, inputTokens),
+  finishCheckHolds: FINISH_CHECK_HOLDS,
+  failureReplies: MODEL_FAILURE_REPLIES,
+});
 const works = workspace !== null;
 let browser: BrowserTools | undefined;
 if (workspace?.kind === "app" && workspace.browser) {
@@ -269,7 +273,5 @@ export default defineWorkflow({
 });
 // The directors module of this package: the director the agent names and the compactors it uses.
 export const director = compacting.factory;
-export const historyCompactor = trimHistory(
-  contextWindow - parameters.maxTokens,
-);
+export const historyCompactor = trimHistory(inputTokens);
 export const degenerateTurnCompactor = dropDegenerateTurn;

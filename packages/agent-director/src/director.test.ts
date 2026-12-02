@@ -24,7 +24,7 @@ import { DEFAULT_FAILURE_REPLIES as MODEL_FAILURE_REPLIES } from "./retry.ts";
 const CHECK_DESIGN_TOOL = "check_design";
 const testCompaction: CompactionPolicy = {
   compactor: "@corbits-builder/trim-history",
-  shouldCompact: (usage, limit) => {
+  shouldCompact: ({ usage, limit }) => {
     if (!usage) return undefined;
     const input = usage.input + usage.cacheRead;
     if (input <= limit) return undefined;
@@ -1240,4 +1240,67 @@ test("finish-check failures persist across intervening edits, warn at 5, end as 
     latest: undefined,
     firstCallId: undefined,
   });
+});
+
+test("the compaction policy is asked with the last cycle's provider and model and the time since the last assistant turn", async () => {
+  const asked: Parameters<CompactionPolicy["shouldCompact"]>[0][] = [];
+  const subject = createDirector("@corbits-builder/test", {
+    compaction: {
+      compactor: "@corbits-builder/trim-history",
+      shouldCompact: (signal) => {
+        asked.push(signal);
+        return "cache cold";
+      },
+    },
+  }).factory(
+    { contextWindow: 200_000, compactAt: 0.8, timeouts: {} },
+    {} as never,
+    { systemPrompt: "", toolDefinitions: [], compactorNames: [] },
+  ) as ReactorDirector;
+  const usage = {
+    input: 10,
+    output: 5,
+    cacheRead: 20_000,
+    cacheWrite: 30,
+    thinking: 0,
+  };
+  const idleMs = 7 * 60_000;
+  const actions = await subject.decide(
+    {
+      type: "message.received",
+      message: { role: "user", content: [{ type: "text", text: "hi" }] },
+    } as never,
+    {
+      ...state,
+      turns: [
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "Done." }],
+          timestamp: Date.now() - idleMs,
+        },
+        { role: "user", content: [{ type: "text", text: "hi" }], timestamp: 0 },
+      ],
+      lastCycleUsage: usage,
+      lastCycleSource: {
+        sourceId: "source",
+        provider: "anthropic",
+        model: "claude-sonnet-5-5",
+      },
+    },
+    createCapabilities(),
+  );
+
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toMatchObject({
+    usage,
+    provider: "anthropic",
+    model: "claude-sonnet-5-5",
+    limit: 160_000,
+  });
+  expect(asked[0]?.idleMs).toBeGreaterThanOrEqual(idleMs);
+  expect(asked[0]?.idleMs).toBeLessThan(idleMs + 60_000);
+  expect([actions].flat().map((action) => action.type)).toEqual([
+    "checkpoint",
+    "compact",
+  ]);
 });
