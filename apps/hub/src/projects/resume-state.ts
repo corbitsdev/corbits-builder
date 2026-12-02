@@ -19,6 +19,7 @@ import type {
 } from "@intx/types/step-state-snapshot";
 import { resumeHistory } from "@corbits-builder/agent-compaction";
 import { security } from "../http/route-parts.ts";
+import { modelLimits } from "../inference/model-limits.ts";
 import { WORKFLOW_PACKAGES } from "../plugins/catalog.ts";
 import { requestErrorMetadata } from "../request-error.ts";
 import { installedFrom } from "../workflows/install-for-tenant.ts";
@@ -33,9 +34,20 @@ import { staleRuns } from "./upgrade-agents.ts";
 
 const log = getLogger(["corbits-builder", "hub", "resume-state"]);
 
-// Every turn of the new run sends the carried conversation again, so it stays far below what a
-// fresh run spends reading the code.
-const RESUME_TOKENS = 40_000;
+// Every turn of the new run sends the carried conversation again, so the budget scales with the
+// model's context window (25%) up to a fixed ceiling.
+const DEFAULT_RESUME_TOKENS = 40_000;
+const MAX_RESUME_TOKENS = 80_000;
+const RESUME_WINDOW_SHARE = 0.25;
+
+function resumeBudget(contextWindow: number | undefined): number {
+  if (contextWindow === undefined || contextWindow <= 0)
+    return DEFAULT_RESUME_TOKENS;
+  return Math.min(
+    Math.floor(contextWindow * RESUME_WINDOW_SHARE),
+    MAX_RESUME_TOKENS,
+  );
+}
 
 const ResumeQuery = type({ "+": "reject", offering: "string > 0" });
 
@@ -94,7 +106,11 @@ async function offeredModel(
   const found = offerings.find(({ offering }) => offering.id === offeringId);
   if (found === undefined)
     throw new ProjectError(404, "offering_not_found", { offeringId });
-  return found.model.canonicalName;
+  return {
+    canonicalName: found.model.canonicalName,
+    contextWindow: modelLimits(found.provider.name, found.model.canonicalName)
+      ?.contextWindow,
+  };
 }
 
 /**
@@ -130,10 +146,13 @@ async function resumeState(
   });
   if (snapshot === null) return undefined;
   const otherModel = snapshot.turns.some(
-    (turn) => turn.role === "assistant" && turn.model !== model,
+    (turn) => turn.role === "assistant" && turn.model !== model.canonicalName,
   );
   if (otherModel) return undefined;
-  const turns = resumeHistory(snapshot.turns, RESUME_TOKENS);
+  const turns = resumeHistory(
+    snapshot.turns,
+    resumeBudget(model.contextWindow),
+  );
   if (turns.length === 0) return undefined;
   // Throws on a conversation the import would refuse, so the route starts the run fresh instead.
   assertWellFormedToolSequence(turns);
@@ -156,7 +175,7 @@ export function mountResumeStateRoutes(app: Hono<TenantEnv>, ports: Ports) {
       tags: ["Projects"],
       operationId: "readResumeState",
       description:
-        "The step state a new run of the workflow on the `offering` deploys with: the conversation of the workflow's newest run in the project, its newest tasks that fit 40,000 tokens with long tool arguments and results replaced by notes, its token count at zero and no reply thread. It has none when that run did not complete, ran another package version than the one installed, ran on another model, or left a conversation that cannot be read; the new run then starts fresh.",
+        "The step state a new run of the workflow on the `offering` deploys with: the conversation of the workflow's newest run in the project, its newest tasks that fit 25% of the model's context window (capped at 80,000 tokens) with long tool arguments and results replaced by notes, its token count at zero and no reply thread. It has none when that run did not complete, ran another package version than the one installed, ran on another model, or left a conversation that cannot be read; the new run then starts fresh.",
       security,
       responses: {
         200: {
