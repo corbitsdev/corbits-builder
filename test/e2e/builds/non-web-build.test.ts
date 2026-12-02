@@ -98,7 +98,7 @@ const BUILD_CODER: readonly Turn[] = [
   ),
 ];
 
-/** The person files the build plan and asks for the build, and the coder's build finishes. */
+// The person files the build plan and asks for the build, and the coder's build finishes.
 async function built(project: ScriptedProject) {
   await project.heard("Tell me when the plan is filed.");
   const plan = await project.call("POST", `${project.path}/artifacts`, {
@@ -216,9 +216,10 @@ test("a change after the build is a run of its own that starts from the build's 
     const [change] = StartedRuns.assert(
       JSON.parse(project.resultOf("c_change").text),
     ).runs;
+    if (!change) throw new Error("no_change_run");
     const state = await project.call(
       "GET",
-      `/api/tenants/${project.tenantId}/workflows/runs/${change!.runId}/steps/work/state`,
+      `/api/tenants/${project.tenantId}/workflows/runs/${change.runId}/steps/work/state`,
     );
     expect(state.status).toBe(200);
     const { turns } = SavedTexts.assert(state.body);

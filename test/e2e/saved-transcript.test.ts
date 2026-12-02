@@ -44,7 +44,7 @@ const CHANGE: StepStateSnapshot = {
     },
     {
       role: "assistant",
-      model: "recorded-replay",
+      model: MODEL,
       content: [
         {
           type: "tool_call",
@@ -68,7 +68,7 @@ const CHANGE: StepStateSnapshot = {
     },
     {
       role: "assistant",
-      model: "recorded-replay",
+      model: MODEL,
       content: [{ type: "text", text: "The font is changed." }],
       timestamp: 4,
     },
@@ -266,9 +266,9 @@ test("a coder starts fresh when the saved conversation names another model, or n
   const { person, path } = await hub.seedProject("Model changed");
   await install(person, [CODER]);
   const work = CHANGE.turns.slice(0, 3);
-  const report = {
-    role: "assistant" as const,
-    content: [{ type: "text" as const, text: "The font is changed." }],
+  const report: StepStateSnapshot["turns"][number] = {
+    role: "assistant",
+    content: [{ type: "text", text: "The font is changed." }],
     timestamp: 4,
   };
 

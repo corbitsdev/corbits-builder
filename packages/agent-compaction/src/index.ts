@@ -11,6 +11,7 @@ import type {
 } from "@intx/types/runtime";
 
 export const TRIM_HISTORY_COMPACTOR = "@corbits-builder/trim-history";
+const TRIM_HISTORY_VERSION = "6";
 
 type ToolCallBlock = Extract<ContentBlock, { type: "tool_call" }>;
 type ToolResultBlock = Extract<ContentBlock, { type: "tool_result" }>;
@@ -269,10 +270,8 @@ function withoutReasoning(turn: ConversationTurn): ConversationTurn {
   };
 }
 
-/**
- * The tokens of history a model keeps of inputTokens (context window less completion reserve):
- * half, so the system prompt, the tools and the turns to come fit in the rest.
- */
+// The tokens of history a model keeps of inputTokens (context window less completion reserve):
+// half, so the system prompt, the tools and the turns to come fit in the rest.
 export function keptHistoryTokens(inputTokens: number): number {
   return Math.floor(inputTokens * KEPT_SHARE);
 }
@@ -382,7 +381,7 @@ function trimToBudget(turns: readonly ConversationTurn[], budget: number) {
 export function trimHistory(inputTokens: number): Compactor {
   return {
     name: TRIM_HISTORY_COMPACTOR,
-    version: "6",
+    version: TRIM_HISTORY_VERSION,
     apply: async (turns: ConversationTurn[], { state, trigger }) => {
       const budget = keptHistoryTokens(
         cappedInput(
@@ -391,18 +390,23 @@ export function trimHistory(inputTokens: number): Compactor {
           inputTokens,
         ),
       );
-      const overflowed = trigger === CONTEXT_OVERFLOW;
-      let starts = carriedTaskStarts(turns);
+      const starts = carriedTaskStarts(turns);
+      const lastStart = starts.at(-1);
+      let evictedTurns = 0;
+      let kept: ReturnType<typeof trimToBudget>;
       // The estimate counts neither the system prompt nor the tools, so on a small window the
       // provider can refuse a history that fits the budget. The director compacts once before it
       // asks again, so that one compaction leaves only the task this run was handed.
-      if (overflowed) starts = starts.slice(-1);
-      let evictedTurns = 0;
-      let kept = trimToBudget(turns, budget);
-      for (const start of starts) {
-        if (!overflowed && estimateTokens(kept.output) <= budget) break;
-        evictedTurns = start;
-        kept = trimToBudget(turns.slice(start), budget);
+      if (trigger === CONTEXT_OVERFLOW && lastStart !== undefined) {
+        evictedTurns = lastStart;
+        kept = trimToBudget(turns.slice(lastStart), budget);
+      } else {
+        kept = trimToBudget(turns, budget);
+        for (const start of starts) {
+          if (estimateTokens(kept.output) <= budget) break;
+          evictedTurns = start;
+          kept = trimToBudget(turns.slice(start), budget);
+        }
       }
       const { output, trimmedTurns, blobs, supersededResults, pinnedSpecs } =
         kept;
@@ -410,7 +414,7 @@ export function trimHistory(inputTokens: number): Compactor {
         output,
         record: {
           strategy: TRIM_HISTORY_COMPACTOR,
-          version: "6",
+          version: TRIM_HISTORY_VERSION,
           parameters: {
             budget,
             charsPerToken: CHARS_PER_TOKEN,
@@ -459,12 +463,10 @@ function renumberCalls(turns: readonly ConversationTurn[]): ConversationTurn[] {
   }));
 }
 
-/**
- * The history a new run starts from when it carries on an earlier run's conversation: no reasoning,
- * every long tool argument and result replaced with a note, every call under an id the new run's
- * model cannot give, every message marked as carried, and only the newest messages with their work
- * that fit in tokens. Undefined when the newest message with its work does not fit.
- */
+// The history a new run starts from when it carries on an earlier run's conversation: no reasoning,
+// every long tool argument and result replaced with a note, every call under an id the new run's
+// model cannot give, every message marked as carried, and only the newest messages with their work
+// that fit in tokens. Undefined when the newest message with its work does not fit.
 export function resumeHistory(
   turns: readonly ConversationTurn[],
   tokens: number,
@@ -480,8 +482,8 @@ export function resumeHistory(
   // A cut anywhere else would leave a tool result without its call.
   let from: number | undefined;
   for (let index = shortened.length - 1; index >= 0; index -= 1) {
-    const turn = shortened[index]!;
-    if (!isMessage(turn)) continue;
+    const turn = shortened[index];
+    if (!turn || !isMessage(turn)) continue;
     if (estimateTokens(shortened.slice(index)) > tokens) break;
     from = index;
   }

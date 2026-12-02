@@ -80,12 +80,10 @@ async function carriedOn(
   };
 }
 
-/**
- * The step state a new run of the workflow starts from: the conversation of the workflow's last run
- * in the project, which is its own tenant, shortened. Undefined, so the new run starts fresh, when
- * that run did not complete, ran a package or model other than the one installed, does not fit
- * that model's window, or left state a run cannot carry on.
- */
+// The step state a new run of the workflow starts from: the conversation of the workflow's last run
+// in the project, which is its own tenant, shortened. Undefined, so the new run starts fresh, when
+// that run did not complete, ran a package or model other than the one installed, does not fit
+// that model's window, or left state a run cannot carry on.
 export async function savedTranscript(
   ports: TranscriptPorts,
   tenantId: string,
@@ -126,7 +124,10 @@ export async function savedTranscript(
     if (installed.status !== "current") return undefined;
     // The package's version carries the model it runs on.
     const pinned = installed.installed.packages[workflow];
-    if (pinned?.pin !== `${packageName}@${String(last.version)}`)
+    if (
+      last.version === null ||
+      pinned?.pin !== `${packageName}@${last.version}`
+    )
       return undefined;
     const step = spawnedWorkflowStep(last.bundle);
     if (!step) return undefined;

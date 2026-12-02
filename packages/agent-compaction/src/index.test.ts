@@ -61,6 +61,55 @@ const notes = (turns: ConversationTurn[]) =>
       return [];
     });
 
+const asked = (text: string, timestamp: number): ConversationTurn => ({
+  role: "user",
+  content: [{ type: "text", text }],
+  timestamp,
+});
+
+const replied = (text: string, timestamp: number): ConversationTurn => ({
+  role: "assistant",
+  content: [
+    { type: "thinking", thinking: "weighing it", signature: "signed" },
+    { type: "text", text },
+  ],
+  timestamp,
+});
+
+const toolPairIds = (turns: readonly ConversationTurn[]) => {
+  const blocks = turns.flatMap((turn) => turn.content);
+  return {
+    calls: blocks.flatMap((block) => {
+      if (block.type === "tool_call") return [block.id];
+      return [];
+    }),
+    results: blocks.flatMap((block) => {
+      if (block.type === "tool_result") return [block.callId];
+      return [];
+    }),
+  };
+};
+
+const followedUp = async (
+  earlier: ConversationTurn[],
+  inputTokens: number,
+  trigger: string,
+) => {
+  const carried = resumeHistory(earlier, 10_000);
+  if (!carried) throw new Error("resume_kept_nothing");
+  const { output } = await trimHistory(inputTokens).apply(
+    [
+      ...carried,
+      asked("Change the colour.", 200),
+      ...ran("0", "check passed", 210),
+    ],
+    { state, trigger },
+  );
+  ConversationTurn.array().assert(carried);
+  ConversationTurn.array().assert(output);
+  return output.map(({ timestamp }) => timestamp);
+};
+
 test("a trimmed tool result's note points at its whole output, saved where read_file finds it", async () => {
   // Gemini numbers calls from 0 in every response, so two results share the call id "0".
   const first = `check failed: 1 problem(s)${"\n✗ a rule".repeat(200)}`;
@@ -674,21 +723,6 @@ test("the error line nearest the tail of a shell output is kept when earlier err
   expect(lines[kept - 1]).toBe(earlier[29]);
 });
 
-const asked = (text: string, timestamp: number): ConversationTurn => ({
-  role: "user",
-  content: [{ type: "text", text }],
-  timestamp,
-});
-
-const replied = (text: string, timestamp: number): ConversationTurn => ({
-  role: "assistant",
-  content: [
-    { type: "thinking", thinking: "weighing it", signature: "signed" },
-    { type: "text", text },
-  ],
-  timestamp,
-});
-
 test("a resumed history keeps no reasoning, no long result and no pointer to a result another run saved", () => {
   const long = "x".repeat(700);
   const pointer =
@@ -768,19 +802,11 @@ test("a history carried on twice never repeats a call id, though every response 
     10_000,
   );
   if (!change) throw new Error("resume_kept_nothing");
-  const blocks = [
+  const { calls, results } = toolPairIds([
     ...change,
     asked("Change the colour.", 70),
     ...ran("0", "check passed", 80),
-  ].flatMap((turn) => turn.content);
-  const calls = blocks.flatMap((block) => {
-    if (block.type === "tool_call") return [block.id];
-    return [];
-  });
-  const results = blocks.flatMap((block) => {
-    if (block.type === "tool_result") return [block.callId];
-    return [];
-  });
+  ]);
 
   expect(calls).toHaveLength(4);
   expect(new Set(calls).size).toBe(4);
@@ -813,17 +839,9 @@ test("a carried history too long for a small window loses its oldest tasks whole
       state,
       trigger,
     });
-    const blocks = output.flatMap((turn) => turn.content);
     return {
       timestamps: output.map(({ timestamp }) => timestamp),
-      calls: blocks.flatMap((block) => {
-        if (block.type === "tool_call") return [block.id];
-        return [];
-      }),
-      results: blocks.flatMap((block) => {
-        if (block.type === "tool_result") return [block.callId];
-        return [];
-      }),
+      ...toolPairIds(output),
     };
   };
 
@@ -841,26 +859,6 @@ test("a carried history too long for a small window loses its oldest tasks whole
   const fits = await compacted(100_000, "input 1700 > 1600");
   expect(fits.timestamps).toHaveLength(followUp.length);
 });
-
-const followedUp = async (
-  earlier: ConversationTurn[],
-  inputTokens: number,
-  trigger: string,
-) => {
-  const carried = resumeHistory(earlier, 10_000);
-  if (!carried) throw new Error("resume_kept_nothing");
-  const { output } = await trimHistory(inputTokens).apply(
-    [
-      ...carried,
-      asked("Change the colour.", 200),
-      ...ran("0", "check passed", 210),
-    ],
-    { state, trigger },
-  );
-  ConversationTurn.array().assert(carried);
-  ConversationTurn.array().assert(output);
-  return output.map(({ timestamp }) => timestamp);
-};
 
 test("a carried history with no tool call loses its oldest tasks whole, and all of them when the provider refuses the prompt", async () => {
   const earlier = [

@@ -138,7 +138,8 @@ export function withPluginHint(hint: PluginHint, message: string): string {
           plugin === handle && [...words(when)].some((word) => asked.has(word)),
       ),
     );
-  return hinted.length === 0 ? message : message + pluginHint(hinted);
+  if (hinted.length === 0) return message;
+  return message + pluginHint(hinted);
 }
 
 // The project as it stands when a run's assignment is written, from the documents filed in it.

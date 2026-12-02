@@ -286,7 +286,8 @@ export async function startInProcessHub(
         handle.db,
       );
       const [delivery] = await tokens.loadDelivery(coordinator.principalId);
-      return { authorization: `Bearer ${delivery!.token}` };
+      if (!delivery) throw new Error("no_coordinator_token");
+      return { authorization: `Bearer ${delivery.token}` };
     },
     close,
   };
