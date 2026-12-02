@@ -9,6 +9,9 @@ import {
   uncoveredRequirements,
 } from "./steps.ts";
 
+const STATIC_QUIET_MS = 50;
+const LIVE_QUIET_MS = 1_500;
+
 // The kit's values as the designer's starter ships them (plugins/designer/starter).
 const KIT_PRIMARY = "#e98428";
 const KIT_FONT = '"Red Hat Display", "Open Sans", Roboto, Arial, sans-serif';
@@ -658,15 +661,19 @@ async function checkPages(chromePath: string): Promise<void> {
     },
   );
 
-  // Quiet for 1.5 s: long enough for a data library's first retry (TanStack Query waits 1 s) to fail.
+  // A live app stays quiet long enough for a data library's first retry (TanStack Query waits
+  // 1 s) to fail; a static mockup has no backend to retry.
   // A stream or long poll never finishes, so a page settles after 5 s at most.
+  let quietMs = LIVE_QUIET_MS;
+  if (staticRoot) quietMs = STATIC_QUIET_MS;
+  const pollMs = Math.min(quietMs, 100);
   const settle = async () => {
     const deadline = Math.min(Date.now() + 5_000, DEADLINE);
     while (
       Date.now() < deadline &&
-      (inFlight.size > 0 || Date.now() - lastActivity < 1_500)
+      (inFlight.size > 0 || Date.now() - lastActivity < quietMs)
     )
-      await Bun.sleep(100);
+      await Bun.sleep(pollMs);
     inFlight.clear();
   };
 
