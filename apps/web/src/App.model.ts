@@ -513,6 +513,7 @@ export function useApp(): AppScreen {
         props: {
           onChanged: refresh,
           projects,
+          projectsLoaded: projectsRead.data !== undefined,
           user,
           onUserChanged: setUser,
           onSignOut: signOut,

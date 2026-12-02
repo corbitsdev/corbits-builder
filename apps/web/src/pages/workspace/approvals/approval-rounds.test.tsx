@@ -1149,6 +1149,7 @@ describe("approval rounds panel", () => {
           <Settings
             onChanged={() => {}}
             projects={[]}
+            projectsLoaded
             requestedTab="preferences"
             focusPreference="experimental_approvals"
           />

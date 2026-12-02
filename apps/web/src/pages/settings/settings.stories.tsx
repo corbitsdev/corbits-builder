@@ -80,6 +80,7 @@ const exportData: ExportDataDialogViewProps = {
     { id: "prj_florist", title: "Florist site", chosen: true },
     { id: "prj_clinic", title: "Clinic bookings", chosen: true },
   ],
+  projectsLoaded: true,
   onChoose: fn(),
   onChooseAll: fn(),
   exportState: { state: "idle" },
@@ -242,6 +243,22 @@ export const ExportDataWithoutProjects: Story = {
   args: {
     tab: "account",
     exportDialog: <ExportDialog {...exportData} projects={[]} />,
+  },
+};
+
+/** The projects are still being read, so there is nothing to choose and nothing to export yet. */
+export const ExportDataReadingProjects: Story = {
+  args: {
+    tab: "account",
+    exportDialog: (
+      <ExportDialog {...exportData} projects={[]} projectsLoaded={false} />
+    ),
+  },
+  play: async () => {
+    const dialog = within(await screen.findByRole("dialog"));
+    await expect(
+      dialog.getByRole("button", { name: wording.settings.diagnostics.export }),
+    ).toBeDisabled();
   },
 };
 

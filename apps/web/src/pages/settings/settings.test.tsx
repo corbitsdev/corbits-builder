@@ -25,8 +25,14 @@ beforeEach(() => {
   });
 });
 
+const realWindow = globalThis.window;
+
 afterEach(() => {
   queryClient.removeQueries({ queryKey: preferencesQuery.queryKey });
+  Object.defineProperty(globalThis, "window", {
+    value: realWindow,
+    configurable: true,
+  });
 });
 
 function render(props: Omit<SettingsProps, "onChanged">) {
@@ -40,8 +46,23 @@ function render(props: Omit<SettingsProps, "onChanged">) {
 }
 
 test("a link to the trace export preference opens Account with its row highlighted", () => {
-  const html = render({ projects: [], focusPreference: "export_trace" });
+  const html = render({
+    projects: [],
+    projectsLoaded: true,
+    focusPreference: "export_trace",
+  });
   expect(html).toMatch(
     /id="preference-row-export_trace"[^>]*data-highlighted=""/,
   );
+});
+
+test("an address that names a tab opens it, even beside a preference of another tab", () => {
+  Object.defineProperty(globalThis, "window", {
+    value: {
+      location: { search: "?view=settings&tab=preferences&focus=export_trace" },
+    },
+    configurable: true,
+  });
+  const html = render({ projects: [], projectsLoaded: true });
+  expect(html).toMatch(/aria-selected="true"[^>]*>Preferences</);
 });

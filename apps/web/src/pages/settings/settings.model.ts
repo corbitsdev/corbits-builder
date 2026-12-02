@@ -23,6 +23,8 @@ export type SettingsProps = {
   onChanged: () => void;
   /** The workspace's projects, for choosing which an export holds. */
   projects: readonly ProjectSummary[];
+  /** Whether the hub has answered with the projects; until then `projects` is empty. */
+  projectsLoaded: boolean;
   /** Who is signed in; the Account section names them. */
   user?: HubUser | null;
   onUserChanged?: (user: HubUser) => void;
@@ -36,6 +38,7 @@ export type SettingsProps = {
 
 export type ExportDataDialogProps = {
   projects: readonly ProjectSummary[];
+  projectsLoaded: boolean;
   onClose: () => void;
 };
 
@@ -43,10 +46,14 @@ function isSettingsTab(value: string | null): value is SettingsTab {
   return value !== null && Object.hasOwn(wording.settings.tab, value);
 }
 
+/** The tab the address names; one that names only a preference opens the tab it sits on. */
 function tabInUrl(): SettingsTab {
   if (typeof window === "undefined") return "providers";
   const requested = new URLSearchParams(window.location.search).get("tab");
-  return isSettingsTab(requested) ? requested : "providers";
+  if (isSettingsTab(requested)) return requested;
+  const focus = focusInUrl();
+  if (focus !== undefined) return focusTab(focus);
+  return "providers";
 }
 
 function focusInUrl(): string | undefined {
@@ -78,8 +85,7 @@ function useTabInUrl(
 ): [SettingsTab, (tab: SettingsTab) => void] {
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
     if (requestedTab !== undefined) return requestedTab;
-    const focus = focusPreference ?? focusInUrl();
-    if (focus !== undefined) return focusTab(focus);
+    if (focusPreference !== undefined) return focusTab(focusPreference);
     return tabInUrl();
   });
   useEffect(() => {
@@ -87,8 +93,7 @@ function useTabInUrl(
       setActiveTab(requestedTab);
       return;
     }
-    const focus = focusPreference ?? focusInUrl();
-    if (focus !== undefined) setActiveTab(focusTab(focus));
+    if (focusPreference !== undefined) setActiveTab(focusTab(focusPreference));
   }, [requestedTab, focusPreference, focusSeq]);
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
@@ -112,11 +117,12 @@ function useTabInUrl(
     writeSearch((search) => {
       search.set("view", "settings");
       search.set("tab", activeTab);
-      if (
-        focusPreference !== undefined &&
-        activeTab === focusTab(focusPreference)
-      ) {
-        search.set("focus", focusPreference);
+      // A preference is named only beside its own tab, so a reload opens the tab the person chose.
+      const focus = focusPreference ?? focusInUrl();
+      if (focus !== undefined && activeTab === focusTab(focus)) {
+        search.set("focus", focus);
+      } else {
+        search.delete("focus");
       }
     });
   }, [activeTab, focusPreference, focusSeq]);
@@ -125,6 +131,7 @@ function useTabInUrl(
 
 export function useSettings({
   projects,
+  projectsLoaded,
   user = null,
   onSignOut,
   requestedTab,
@@ -141,7 +148,7 @@ export function useSettings({
   const effectiveFocus = focusPreference ?? focusInUrl();
   const [activeTab, setActiveTab] = useTabInUrl(
     requestedTab,
-    effectiveFocus,
+    focusPreference,
     focusSeq,
   );
   const preferences = useQuery({
@@ -173,7 +180,11 @@ export function useSettings({
   const [choosingExport, setChoosingExport] = useState(false);
   let exportDialog: ExportDataDialogProps | null = null;
   if (choosingExport)
-    exportDialog = { projects, onClose: () => setChoosingExport(false) };
+    exportDialog = {
+      projects,
+      projectsLoaded,
+      onClose: () => setChoosingExport(false),
+    };
   return {
     view: {
       tab: activeTab,
@@ -208,6 +219,7 @@ export function useSettings({
  */
 export function useExportDataDialog({
   projects,
+  projectsLoaded,
   onClose,
 }: ExportDataDialogProps): ExportDataDialogViewProps {
   const [exportState, setExportState] = useState<ExportDataState>({
@@ -238,7 +250,8 @@ export function useExportDataDialog({
     setLeftOut(next);
   };
   const exportData = async () => {
-    if (activeExport.current !== null) return;
+    // An unread list leaves no project out, which would ask the hub for every one.
+    if (!projectsLoaded || activeExport.current !== null) return;
     const controller = new AbortController();
     activeExport.current = controller;
     setExportState({ state: "exporting" });
@@ -269,6 +282,7 @@ export function useExportDataDialog({
       title: project.title,
       chosen: !leftOut.has(project.id),
     })),
+    projectsLoaded,
     onChoose: choose,
     onChooseAll: chooseAll,
     exportState,

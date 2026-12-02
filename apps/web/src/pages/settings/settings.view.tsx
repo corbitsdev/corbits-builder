@@ -95,6 +95,8 @@ export type ExportDataState =
 export type ExportDataDialogViewProps = {
   /** The workspace's projects, each with whether the export holds it. */
   projects: readonly { id: string; title: string; chosen: boolean }[];
+  /** Whether the projects have been read; until they are there is nothing to choose or export. */
+  projectsLoaded: boolean;
   onChoose: (projectId: string, chosen: boolean) => void;
   /** Chooses every project, or none. */
   onChooseAll: (chosen: boolean) => void;
@@ -311,6 +313,7 @@ function Diagnostics({ onExport }: DiagnosticsProps) {
 /** Asks which projects the export holds, then saves it; a failed export says why and stays open. */
 export function ExportDataDialogView({
   projects,
+  projectsLoaded,
   onChoose,
   onChooseAll,
   exportState,
@@ -321,9 +324,11 @@ export function ExportDataDialogView({
   // What had focus when the dialog opened: the Export data button.
   const opener = useRef<HTMLElement | null>(null);
   const chosen = projects.filter((project) => project.chosen).length;
-  // An unread project list offers nothing to choose, and the export then holds every project.
+  // A workspace with no project offers nothing to choose, and its export can still be saved.
   const nothingChosen = projects.length > 0 && chosen === 0;
   const exporting = exportState.state === "exporting";
+  let reading: ReactNode = null;
+  if (!projectsLoaded) reading = <p role="status">{wording.library.loading}</p>;
   let failure: ReactNode = null;
   if (exportState.state === "failed")
     failure = <Banner tone="error" role="alert" title={exportState.message} />;
@@ -356,6 +361,7 @@ export function ExportDataDialogView({
         </DialogHeader>
         <DialogBody>
           {failure}
+          {reading}
           <ExportProjects
             projects={projects}
             chosen={chosen}
@@ -371,7 +377,7 @@ export function ExportDataDialogView({
           <Button
             variant="primary"
             loading={exporting}
-            disabled={nothingChosen}
+            disabled={!projectsLoaded || nothingChosen}
             onClick={onExport}
           >
             {copy.export}

@@ -706,6 +706,66 @@ test("Export data asks which projects in a dialog, then saves a zip of the ones 
   }
 }, 30_000);
 
+test("Export stays off until the projects are read, so it never holds projects nobody chose", async () => {
+  await hub.seedProject("Clinic bookings", workspaceId);
+  const page = await browser.newPage();
+  let release = () => {};
+  const projectsHeld = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await page.addInitScript(() =>
+      sessionStorage.setItem("sb.model-setup.later", "1"),
+    );
+    await page.route(/\/projects(\?|$)/, async (route) => {
+      await projectsHeld;
+      await route.continue();
+    });
+    await page.goto(`${server.url}?view=settings&tab=account`);
+    await page
+      .getByRole("button", { name: "Export data", exact: true })
+      .click();
+    const dialog = page.getByRole("dialog");
+    const save = dialog.getByRole("button", { name: "Export", exact: true });
+    await browserExpect(save).toBeDisabled();
+    await browserExpect(dialog.getByRole("checkbox")).toHaveCount(0);
+
+    release();
+    await browserExpect(
+      dialog.getByRole("checkbox", { name: "Clinic bookings", exact: true }),
+    ).toBeChecked();
+    await browserExpect(save).toBeEnabled();
+  } finally {
+    release();
+    await page.close();
+  }
+}, 30_000);
+
+test("leaving the tab of a linked preference drops the link, so a reload keeps the chosen tab", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.addInitScript(() =>
+      sessionStorage.setItem("sb.model-setup.later", "1"),
+    );
+    await page.goto(`${server.url}?view=settings&focus=export_trace`);
+    const preferences = page.getByRole("tab", {
+      name: "Preferences",
+      exact: true,
+    });
+    await browserExpect(
+      page.getByRole("tab", { name: "Account", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
+    await preferences.click();
+    await browserExpect
+      .poll(() => new URL(page.url()).searchParams.has("focus"))
+      .toBe(false);
+    await page.reload();
+    await browserExpect(preferences).toHaveAttribute("aria-selected", "true");
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
 // Last: it ends the session every other test here calls the hub with.
 test("settings tabs open, and sign-out returns to the sign-in screen even when the hub fails", async () => {
   const page = await browser.newPage();
