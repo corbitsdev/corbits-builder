@@ -513,20 +513,17 @@ export const DISCOVER_OWN_PLAN =
 export const DISCOVER_MORE =
   "For an action's full guidance and the input it takes, call discover({ plugin, action }); discover({ plugin }) gives all of a plugin's.";
 
-// A plugin as discover names it among the others with its handle.
-const named = ({ label, package: name }: Plugin) =>
-  label === name ? name : `${label} (${name})`;
-
 /** discover's line on a handle several installed plugins share: the one the project uses and the others. */
-export const choiceText = ({ handle, using, others, missing }: Choice) =>
-  [
-    `${handle}: using ${named(using)}; also installed: ${others.map(named).join("; ")} (the person can switch on the project's values).`,
-    ...(missing === undefined
-      ? []
-      : [
-          `The project's values select ${missing}, which is not installed, so it uses the default.`,
-        ]),
-  ].join(" ");
+export function choiceText({ handle, using, others, missing }: Choice) {
+  const parts = [
+    `${handle}: using ${using.label}; also installed: ${others.map(({ label }) => label).join("; ")} (the person can switch on the project's values).`,
+  ];
+  if (missing !== undefined)
+    parts.push(
+      `The project's values select ${missing}, which is not installed, so it uses the default.`,
+    );
+  return parts.join(" ");
+}
 
 /** A specialist as discover lists it: a line for it, then one for each action. */
 export const specialistListing = (

@@ -187,10 +187,11 @@ function project(session: ProjectSession): Project {
     appStarters: CATALOG.appStarters,
     heldBack: startAfter,
     state: async () => {
-      const listed = await session.listed();
-      const { checks } = CheckList.assert(
-        await session.hub(session.projectPath + "/checks"),
-      );
+      const [listed, checksResponse] = await Promise.all([
+        session.listed(),
+        session.hub(session.projectPath + "/checks"),
+      ]);
+      const { checks } = CheckList.assert(checksResponse);
       return {
         facts: projectFacts({
           artifacts: listed.artifacts,

@@ -324,12 +324,11 @@ export function checkedDiscover(plugins: readonly Plugin[], raw: unknown) {
 
 // What is true of the project, its plan, and the ready-made plans it is following.
 async function projectState(catalog: Catalog, project: Project) {
-  const { facts, personFacts, asksApprovals, checks } = await project.state();
-  const handles = await project.following();
+  const [{ facts, personFacts, asksApprovals, checks }, handles, plan] =
+    await Promise.all([project.state(), project.following(), project.plan()]);
   const following = catalog.plugins
     .filter(isReadyPlan)
     .filter(({ builder }) => handles.includes(builder.handle));
-  const plan = await project.plan();
   return { facts, personFacts, asksApprovals, checks, following, plan };
 }
 type ProjectState = Awaited<ReturnType<typeof projectState>>;
@@ -508,13 +507,13 @@ export async function discoverFor(
   project: Project,
   asked: typeof Discover.infer,
 ) {
-  const state = await projectState(catalog, project);
   const found = foundBy(catalog.plugins, asked);
   // A line on each handle found that several installed plugins share.
   const choices = catalog.choices
     .filter(({ using }) => found.includes(using))
     .map(choiceText);
-  if (asked.plugin !== undefined)
+  if (asked.plugin !== undefined) {
+    const state = await projectState(catalog, project);
     return [
       guidanceOf(
         catalog,
@@ -524,16 +523,21 @@ export async function discoverFor(
       ),
       ...choices,
     ].join("\n\n");
+  }
   if (found.length === 0)
     return noPluginFound(asked, groupsOf(catalog.plugins));
-  const values = await readValues(project, [...catalog.values.keys()]);
+  const [state, values] = await Promise.all([
+    projectState(catalog, project),
+    readValues(project, [...catalog.values.keys()]),
+  ]);
+  // The values come last: they are the longest part, and a result too long is cut at its end.
   return [
     ...found.map((plugin) => listing(catalog, plugin, state)),
     ...choices,
-    projectValuesText(catalog.values, values),
     planLine(actionSteps(state.plan.steps)),
     DISCOVER_OWN_PLAN,
     DISCOVER_MORE,
+    projectValuesText(catalog.values, values),
   ].join("\n\n");
 }
 
