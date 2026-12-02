@@ -969,6 +969,118 @@ test("a step whose run is held on the person's approval needs them, and its grou
   });
 });
 
+test("a step with several runs is at work while one is, then done by one that completed, however the others ended", () => {
+  const step = {
+    id: "design",
+    title: "Design the look",
+    plugin: "designer",
+    action: "mockup",
+    input: {},
+    askFirst: false,
+  };
+  const run = (
+    runId: string,
+    status: PlanRecords["runs"][number]["status"],
+    startedAt: number,
+    endedAt?: number,
+  ) => {
+    const record: PlanRecords["runs"][number] = {
+      runId,
+      plugin: "designer",
+      action: "mockup",
+      step: "design",
+      status,
+      startedAt: new Date(startedAt).toISOString(),
+    };
+    if (endedAt !== undefined) record.endedAt = new Date(endedAt).toISOString();
+    return record;
+  };
+  const viewOf = (runs: PlanRecords["runs"]) =>
+    planState(CATALOG, [step], {
+      facts: new Set(["filed:design_option"]),
+      personFacts: new Set(),
+      asksApprovals: true,
+      checks: [],
+      runs,
+      questions: [],
+    })[0];
+  const stoppedLater = [
+    run("third", "cancelled", 2, 3),
+    run("second", "failed", 1, 3),
+  ];
+  expect(viewOf([...stoppedLater, run("first", "running", 0)])).toMatchObject({
+    state: "running",
+    runId: "first",
+  });
+  expect(
+    viewOf([...stoppedLater, run("first", "cancelled", 0, 3)]),
+  ).toMatchObject({ state: "failed", runId: "third" });
+  expect(
+    viewOf([
+      run("third", "cancelled", 2, 3),
+      run("second", "cancelled", 1, 3),
+      run("first", "completed", 0, 4),
+    ]),
+  ).toMatchObject({ state: "done", runId: "first" });
+  // A try started after the completed run ended replaces it.
+  expect(
+    viewOf([run("again", "cancelled", 2, 3), run("first", "completed", 0, 1)]),
+  ).toMatchObject({ state: "failed", runId: "again" });
+  // A try that began the instant the completed run ended did not overlap it.
+  expect(
+    viewOf([run("again", "failed", 2, 3), run("first", "completed", 0, 2)]),
+  ).toMatchObject({ state: "failed", runId: "again" });
+});
+
+test("a step with a run held on approval is still at work while another of its runs is", () => {
+  const step = {
+    id: "design",
+    title: "Design the look",
+    plugin: "designer",
+    action: "mockup",
+    input: {},
+    askFirst: false,
+  };
+  const held: PlanRecords["runs"][number] = {
+    runId: "held",
+    plugin: "designer",
+    action: "mockup",
+    step: "design",
+    status: "running",
+    state: "approval",
+    startedAt: new Date(1).toISOString(),
+    lastActivity: "Waiting for approval",
+  };
+  const working: PlanRecords["runs"][number] = {
+    runId: "working",
+    plugin: "designer",
+    action: "mockup",
+    step: "design",
+    status: "running",
+    startedAt: new Date(0).toISOString(),
+    lastActivity: "Generating mockup",
+  };
+  const viewOf = (runs: PlanRecords["runs"]) =>
+    planState(CATALOG, [step], {
+      facts: new Set(),
+      personFacts: new Set(),
+      asksApprovals: true,
+      checks: [],
+      runs,
+      questions: [],
+    })[0];
+  expect(viewOf([held, working])).toMatchObject({
+    state: "running",
+    runId: "working",
+    startedAt: working.startedAt,
+    summary: working.lastActivity,
+  });
+  expect(viewOf([held])).toMatchObject({
+    state: "needs_you",
+    runId: "held",
+  });
+});
+
 test("a step is done once its own run finished and its result exists, never by an older result alone", () => {
   const step = {
     id: "revise",

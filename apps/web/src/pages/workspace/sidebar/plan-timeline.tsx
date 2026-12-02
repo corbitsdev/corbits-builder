@@ -75,6 +75,22 @@ type StepItemProps = Required<
   Pick<ComponentProps<"li">, "ref" | "tabIndex" | "onFocus">
 >;
 
+type StepLineProps = {
+  /** Names the line of the step at work, which describes its row. */
+  id: string;
+  state: SidebarStepState;
+  startedAt: string | null;
+};
+
+/** Derived display state for one row, computed once so PlanRow never re-derives or overrides it. */
+type RowDisplay = {
+  state: SidebarStepState;
+  /** True when a failed step also waits on the person, so screen readers announce both. */
+  failedWhileWaiting: boolean;
+  /** Opens what it made; null unless it waits on the person and has something to show. */
+  onOpen: (() => void) | null;
+};
+
 export function PlanTimeline({
   plan,
   selected,
@@ -82,35 +98,51 @@ export function PlanTimeline({
   onOpenStep,
 }: PlanTimelineProps) {
   const headingId = `plan-${useId()}`;
-  // A stopped step waits on the person to try again, as does one whose document what waits in the
-  // prompt box opened.
-  const waitsOnYou = (row: SidebarRow) =>
-    row.state === "needs_you" ||
-    row.state === "failed" ||
-    (row.opens !== null && row.opens === waitsOn);
-  const opener = (row: SidebarRow) => {
-    const { opens } = row;
-    if (opens === null || !waitsOnYou(row)) return null;
-    return () => onOpenStep(row.id, opens);
+  const displayOf = (row: SidebarRow): RowDisplay => {
+    if (row.state === "running") {
+      return { state: "running", failedWhileWaiting: false, onOpen: null };
+    }
+    // A stopped or finished step waits on the person while what it made waits in the prompt box.
+    const waits =
+      row.state === "needs_you" ||
+      (row.opens !== null && row.opens === waitsOn);
+    if (waits) {
+      let onOpen: (() => void) | null = null;
+      if (row.opens !== null) {
+        const target = row.opens;
+        onOpen = () => onOpenStep(row.id, target);
+      }
+      return {
+        state: "needs_you",
+        failedWhileWaiting: row.state === "failed",
+        onOpen,
+      };
+    }
+    return { state: row.state, failedWhileWaiting: false, onOpen: null };
   };
+  const rows = plan.map((row) => ({ row, display: displayOf(row) }));
   const items = useRef(new Map<string, HTMLElement>());
   const [focused, setFocused] = useState<string | null>(null);
   // Tab enters at the step last focused, else the first.
-  const tabStop =
-    focused !== null && plan.some((row) => row.id === focused)
-      ? focused
-      : plan[0]?.id;
+  let tabStop = plan[0]?.id;
+  if (focused !== null && plan.some((row) => row.id === focused)) {
+    tabStop = focused;
+  }
   const focus = (id: string) => {
     setFocused(id);
     items.current.get(id)?.focus();
   };
-  // Where the project is: the step at work or waiting on the person, else the last one done. When
-  // the plan is taller than the room it has, that step stays in sight as it changes and as the
-  // room grows or shrinks, rather than the first steps.
+  // Where the project is: the step at work, stopped or waiting on the person, else the last one
+  // done. When the plan is taller than the room it has, that step stays in sight as it changes and
+  // as the room grows or shrinks, rather than the first steps.
   const here =
-    plan.find((row) => row.state === "running" || waitsOnYou(row)) ??
-    plan.findLast((row) => row.state === "done");
-  const hereId = here?.id ?? null;
+    rows.find(
+      ({ display }) =>
+        display.state === "running" ||
+        display.state === "failed" ||
+        display.state === "needs_you",
+    ) ?? rows.findLast(({ display }) => display.state === "done");
+  const hereId = here?.row.id ?? null;
   useEffect(() => {
     const step = hereId === null ? undefined : items.current.get(hereId);
     const scroller = step === undefined ? null : scrollerOf(step);
@@ -132,9 +164,9 @@ export function PlanTimeline({
     const on =
       [...items.current].find(([, element]) => element === event.target)?.[0] ??
       tabStop;
-    const index = plan.findIndex((row) => row.id === on);
-    const row = plan[index];
-    if (row === undefined || event.altKey || event.metaKey || event.ctrlKey)
+    const index = rows.findIndex(({ row }) => row.id === on);
+    const entry = rows[index];
+    if (entry === undefined || event.altKey || event.metaKey || event.ctrlKey)
       return;
     const move = (to: SidebarRow | undefined) => {
       if (to !== undefined) focus(to.id);
@@ -154,7 +186,7 @@ export function PlanTimeline({
         break;
       case "Enter":
       case " ":
-        opener(row)?.();
+        entry.display.onOpen?.();
         break;
       default: {
         if (event.key.length !== 1) return;
@@ -189,13 +221,12 @@ export function PlanTimeline({
           className={styles.tree}
           onKeyDown={onKeyDown}
         >
-          {plan.map((row) => (
+          {rows.map(({ row, display }) => (
             <PlanRow
               key={row.id}
               row={row}
+              display={display}
               current={row.id === selected}
-              waits={waitsOnYou(row)}
-              onOpen={opener(row)}
               {...itemProps(row.id)}
             />
           ))}
@@ -207,76 +238,90 @@ export function PlanTimeline({
 
 /**
  * One step of the plan, as a stop on a timeline: a circle on the line that joins the steps, and the
- * step's name beside it. Only the step at work, one that waits on the person and one that was
- * skipped have a line under the name: how long it has run, that it waits, or that it was skipped. A step whose work stopped is not shown as an error: it waits on
- * the person to try again, so it is drawn as one that waits, and only its name for a screen reader
- * says it stopped. The one opened from the plan is shaded. What a run last did is often a tool's
- * own words, so it is kept to the row's tooltip.
+ * step's name beside it. A step whose work stopped is not shown as an error, and says it waits on
+ * the person only while what it made waits in the prompt box; its name for a screen reader then
+ * says it stopped as well. The one opened from the plan is shaded. What a run last did is often a
+ * tool's own words, so it is kept to the row's tooltip.
  */
 function PlanRow({
   row,
+  display,
   current,
-  waits,
-  onOpen,
   ...item
 }: {
   row: SidebarRow;
+  display: RowDisplay;
   /** It was opened from the plan. */
   current: boolean;
-  waits: boolean;
-  /** Opens what it made; null unless it waits on the person and has something to show. */
-  onOpen: (() => void) | null;
 } & StepItemProps) {
-  const stopped = row.state === "failed";
-  const state = waits ? "needs_you" : row.state;
+  const { state, failedWhileWaiting, onOpen } = display;
   const next = row.steps.find(
     (step) => step.state === "to_do" && step.declined !== true,
   );
   const pauses = state === "to_do" && next?.askFirst === true;
-  const said = [
-    row.name,
-    ...(stopped ? [words.stepState.failed] : []),
-    state === "declined" ? words.skipped : words.stepState[state],
-    ...(pauses ? [words.pausesFirst] : []),
-  ].join(", ");
+  const said = [row.name];
+  if (failedWhileWaiting) said.push(words.stepState.failed);
+  if (state === "declined") said.push(words.skipped);
+  else said.push(words.stepState[state]);
+  if (pauses) said.push(words.pausesFirst);
   // The row's label holds only its name and state, so Working and the time go in its description.
   const lineId = useId();
-  const line =
-    state === "running" ? (
-      <span id={lineId} className={styles.doing}>
-        <span className={styles.verb}>
-          <WorkingText>{words.stepNow.working}</WorkingText>
-        </span>
-        <RunningFor since={row.startedAt} />
-      </span>
-    ) : state === "needs_you" ? (
-      <span className={styles.doing} data-tone="you">
-        {words.stepNow.needsYou}
-      </span>
-    ) : state === "declined" ? (
-      <span className={styles.doing}>{words.stepNow.skipped}</span>
-    ) : null;
+  let title = row.name;
+  if (row.summary !== null) title = `${row.name}: ${row.summary}`;
+  let describedBy: string | undefined;
+  if (state === "running") describedBy = lineId;
+  let ariaCurrent: "page" | undefined;
+  if (current) ariaCurrent = "page";
+  let dataOpens: string | undefined;
+  if (onOpen !== null) dataOpens = "";
   return (
     <li
       role="treeitem"
       aria-level={1}
-      aria-label={said}
-      aria-describedby={state === "running" ? lineId : undefined}
-      aria-current={current ? "page" : undefined}
+      aria-label={said.join(", ")}
+      aria-describedby={describedBy}
+      aria-current={ariaCurrent}
       className={`${rowStyles.row} ${styles.step}`}
       data-state={state}
-      data-opens={onOpen === null ? undefined : ""}
-      title={row.summary === null ? row.name : `${row.name}: ${row.summary}`}
+      data-opens={dataOpens}
+      title={title}
       onClick={onOpen ?? undefined}
       {...item}
     >
       <span className={styles.circle} />
       <span className={styles.text}>
         <span className={rowStyles.name}>{row.name}</span>
-        {line}
+        <StepLine id={lineId} state={state} startedAt={row.startedAt} />
       </span>
     </li>
   );
+}
+
+/** The line under a step's name that says where it stands; none for a step done or still to do. */
+function StepLine({ id, state, startedAt }: StepLineProps) {
+  switch (state) {
+    case "running":
+      return (
+        <span id={id} className={styles.doing}>
+          <span className={styles.verb}>
+            <WorkingText>{words.stepNow.working}</WorkingText>
+          </span>
+          <RunningFor since={startedAt} />
+        </span>
+      );
+    case "needs_you":
+      return (
+        <span className={styles.doing} data-tone="you">
+          {words.stepNow.needsYou}
+        </span>
+      );
+    case "failed":
+      return <span className={styles.doing}>{words.stepNow.stopped}</span>;
+    case "declined":
+      return <span className={styles.doing}>{words.stepNow.skipped}</span>;
+    default:
+      return null;
+  }
 }
 
 /** The nearest box around the element that scrolls; null when none does. */

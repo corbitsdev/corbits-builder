@@ -1042,7 +1042,7 @@ export async function execute(
   return { content: JSON.stringify(result) };
 }
 
-const ended = (run: Run) =>
+export const ended = (run: Run) =>
   run.status !== "deployed" && run.status !== "running";
 
 export async function manageRuns(
