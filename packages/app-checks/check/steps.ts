@@ -1,102 +1,217 @@
 export const MAX_MOCKUP_SCRIPT_CHARS = 14_000;
 export const MOBILE_CLIP_MAX_WIDTH = 420;
 
-// Evaluated in the browser page.
-// Inline SVG <a href="..."> exposes href as SVGAnimatedString ({ baseVal }), not a string.
-export const PAGE_FACTS_SCRIPT = `({
-  text: document.body.innerText.trim().length,
-  overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
-  links: [...document.querySelectorAll("a[href]")]
-    .map((a) => new URL(typeof a.href === "string" ? a.href : a.href.baseVal, location.href))
-    .filter((url) => url.origin === location.origin)
-    .map((url) => url.pathname + url.hash),
-  svgOverflow: [...document.querySelectorAll("svg")].some((svg) => {
-    if (svg.parentElement && svg.parentElement.closest("svg")) return false;
-    const csSvg = getComputedStyle(svg);
-    if (csSvg.display === "none" || csSvg.visibility === "hidden" || Number(csSvg.opacity) === 0) return false;
-    const sr = svg.getBoundingClientRect();
-    if (sr.width <= 0 || sr.height <= 0) return false;
-    let overflows = false;
-    let outOfFlow = csSvg.position === "fixed";
-    let seekAbs = csSvg.position === "absolute";
-    let scrolledY = false;
-    for (let a = svg.parentElement; a && a !== document.documentElement; a = a.parentElement) {
-      const cs = getComputedStyle(a);
-      if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return false;
-      if ((cs.overflowX === "auto" || cs.overflowX === "scroll") && a.scrollWidth > a.clientWidth + 2) return false;
-      const br = a.getBoundingClientRect();
-      const clipX = cs.overflowX === "hidden" || cs.overflowX === "clip";
-      const clipY = cs.overflowY === "hidden" || cs.overflowY === "clip";
-      if (clipX && (br.width <= 0 || sr.left >= br.right || sr.right <= br.left)) return false;
-      if (clipY && (br.height <= 0 || sr.top >= br.bottom || sr.bottom <= br.top)) return false;
-      if ((cs.overflowY === "auto" || cs.overflowY === "scroll") && a.scrollHeight > a.clientHeight + 2) scrolledY = true;
-      if (seekAbs) {
-        if (cs.position === "static" && cs.transform === "none") continue;
-        seekAbs = false;
-      }
-      if (outOfFlow || a === document.body || cs.display === "inline" || cs.display === "contents") continue;
-      if (br.width > 0) {
-        if (sr.right > br.right + 4 || sr.left < br.left - 4) overflows = true;
-        if (!scrolledY && br.height > 0 && (sr.bottom > br.bottom + 4 || sr.top < br.top - 4)) overflows = true;
-      }
-      if (cs.position === "fixed" || cs.position === "absolute") outOfFlow = true;
+interface BrowserRect {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
+interface BrowserStyle {
+  display: string;
+  visibility: string;
+  opacity: string;
+  overflowX: string;
+  overflowY: string;
+  position: string;
+  transform: string;
+  textOverflow: string;
+}
+
+interface BrowserElement {
+  tagName: string;
+  parentElement: BrowserElement | null;
+  scrollWidth: number;
+  clientWidth: number;
+  scrollHeight: number;
+  clientHeight: number;
+  href?: string | { baseVal: string };
+  type?: string;
+  textContent: string | null;
+  closest(selector: string): BrowserElement | null;
+  getBoundingClientRect(): BrowserRect;
+}
+
+interface BrowserDocument {
+  body: { innerText: string };
+  documentElement: BrowserElement;
+  querySelectorAll(selector: string): Iterable<BrowserElement>;
+}
+
+// Evaluated inside headless Chrome via toString() so the browser check stays typechecked and readable.
+function collectPageFacts(
+  doc: BrowserDocument,
+  win: { innerWidth: number },
+  loc: { href: string; origin: string },
+  getStyle: (el: BrowserElement) => BrowserStyle,
+  mobileMaxWidth: number,
+) {
+  const isHidden = (el: BrowserElement): boolean => {
+    for (
+      let node: BrowserElement | null = el;
+      node && node !== doc.documentElement;
+      node = node.parentElement
+    ) {
+      const style = getStyle(node);
+      if (
+        style.display === "none" ||
+        style.visibility === "hidden" ||
+        Number(style.opacity) === 0
+      )
+        return true;
     }
-    return overflows;
-  }),
-  clippedMobile: window.innerWidth <= ${MOBILE_CLIP_MAX_WIDTH} && [...document.querySelectorAll(
-    "button, h1, h2, h3, h4, h5, h6, [role=heading], select, input, textarea, [role=button], [role=combobox]",
-  )].some((el) => {
-    const r = el.getBoundingClientRect();
-    if (r.width === 0 || r.height === 0 || (r.width <= 1 && r.height <= 1)) return false;
-    const csEl = getComputedStyle(el);
-    for (let a = el; a && a !== document.documentElement; a = a.parentElement) {
-      const cs = getComputedStyle(a);
-      if (cs.visibility === "hidden" || cs.display === "none" || Number(cs.opacity) === 0) return false;
-      if (a !== el) {
-        const clipX = cs.overflowX === "hidden" || cs.overflowX === "clip";
-        const clipY = cs.overflowY === "hidden" || cs.overflowY === "clip";
-        if (clipX || clipY) {
-          const ar = a.getBoundingClientRect();
-          if (clipX && (ar.width <= 0 || r.left >= ar.right || r.right <= ar.left)) return false;
-          if (clipY && (ar.height <= 0 || r.top >= ar.bottom || r.bottom <= ar.top)) return false;
+    return false;
+  };
+
+  const hasScrollableX = (el: BrowserElement): boolean => {
+    for (
+      let node = el.parentElement;
+      node && node !== doc.documentElement;
+      node = node.parentElement
+    ) {
+      const style = getStyle(node);
+      if (
+        (style.overflowX === "auto" || style.overflowX === "scroll") &&
+        node.scrollWidth > node.clientWidth + 2
+      )
+        return true;
+    }
+    return false;
+  };
+
+  const isClippedOut = (el: BrowserElement, rect: BrowserRect): boolean => {
+    for (
+      let node = el.parentElement;
+      node && node !== doc.documentElement;
+      node = node.parentElement
+    ) {
+      const style = getStyle(node);
+      const box = node.getBoundingClientRect();
+      if (
+        (style.overflowX === "hidden" || style.overflowX === "clip") &&
+        (box.width <= 0 || rect.left >= box.right || rect.right <= box.left)
+      )
+        return true;
+      if (
+        (style.overflowY === "hidden" || style.overflowY === "clip") &&
+        (box.height <= 0 || rect.top >= box.bottom || rect.bottom <= box.top)
+      )
+        return true;
+    }
+    return false;
+  };
+
+  const svgOverflow = [...doc.querySelectorAll("svg")].some((svg) => {
+    if (svg.parentElement?.closest("svg") || isHidden(svg)) return false;
+    const rect = svg.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    if (hasScrollableX(svg) || isClippedOut(svg, rect)) return false;
+    let container = svg.parentElement;
+    while (container && container.tagName.toLowerCase() !== "body") {
+      const style = getStyle(container);
+      if (style.display !== "inline" && style.display !== "contents") break;
+      container = container.parentElement;
+    }
+    if (!container || container.tagName.toLowerCase() === "body") return false;
+    const box = container.getBoundingClientRect();
+    if (box.width <= 0) return false;
+    if (rect.right > box.right + 4 || rect.left < box.left - 4) return true;
+    const containerStyle = getStyle(container);
+    const scrollsY =
+      (containerStyle.overflowY === "auto" ||
+        containerStyle.overflowY === "scroll") &&
+      container.scrollHeight > container.clientHeight + 2;
+    return (
+      !scrollsY &&
+      box.height > 0 &&
+      (rect.bottom > box.bottom + 4 || rect.top < box.top - 4)
+    );
+  });
+
+  const clippedMobile =
+    win.innerWidth <= mobileMaxWidth &&
+    [
+      ...doc.querySelectorAll(
+        "button, h1, h2, h3, h4, h5, h6, [role=heading], select, input, textarea, [role=button], [role=combobox]",
+      ),
+    ].some((el) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 1 && rect.height <= 1) return false;
+      if (rect.width === 0 || rect.height === 0) return false;
+      if (isHidden(el) || hasScrollableX(el) || isClippedOut(el, rect))
+        return false;
+      for (
+        let node: BrowserElement | null = el;
+        node && node !== doc.documentElement;
+        node = node.parentElement
+      ) {
+        const style = getStyle(node);
+        if (
+          style.position === "fixed" ||
+          style.position === "absolute" ||
+          style.transform !== "none"
+        ) {
+          const box = node.getBoundingClientRect();
+          if (box.right <= 0 || box.left >= win.innerWidth || box.bottom <= 0)
+            return false;
         }
       }
-      if (a !== el && (cs.overflowX === "auto" || cs.overflowX === "scroll")) {
-        const ar = a.getBoundingClientRect();
-        if (ar.right <= window.innerWidth + 2 && a.scrollWidth > a.clientWidth + 2) return false;
-      }
-      if (cs.position === "fixed" || cs.position === "absolute" || cs.transform !== "none") {
-        const ar = a.getBoundingClientRect();
+      if (rect.left < -2 || rect.right > win.innerWidth + 2) return true;
+      const tag = el.tagName.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select")
+        return false;
+      const style = getStyle(el);
+      return (
+        el.scrollWidth > el.clientWidth + 2 &&
+        rect.left + el.scrollWidth > win.innerWidth + 2 &&
+        style.textOverflow !== "ellipsis" &&
+        style.overflowX === "visible"
+      );
+    });
+
+  // Inline SVG <a href="..."> exposes href as SVGAnimatedString ({ baseVal }), not a string.
+  const links = [...doc.querySelectorAll("a[href]")]
+    .map((anchor) => {
+      let href = "";
+      if (typeof anchor.href === "string") href = anchor.href;
+      else if (anchor.href) href = anchor.href.baseVal;
+      return new URL(href, loc.href);
+    })
+    .filter((url) => url.origin === loc.origin)
+    .map((url) => url.pathname + url.hash);
+
+  const scriptChars = [...doc.querySelectorAll("script")].reduce(
+    (total, script) => {
+      if (script.type) {
+        const kind = script.type.trim();
         if (
-          ar.right <= 0 ||
-          ar.left >= window.innerWidth ||
-          ar.bottom <= 0 ||
-          (cs.position === "fixed" && ar.top >= window.innerHeight)
-        ) return false;
+          kind &&
+          !/^(?:(?:text|application)\/(?:x-)?(?:java|ecma)script|module)$/i.test(
+            kind,
+          )
+        )
+          return total;
       }
-    }
-    if (r.left < -2 || r.right > window.innerWidth + 2) return true;
-    const tag = (el.tagName || "").toLowerCase();
-    if (tag === "input" || tag === "textarea" || tag === "select") return false;
-    return (
-      el.scrollWidth > el.clientWidth + 2 &&
-      r.left + el.scrollWidth > window.innerWidth + 2 &&
-      csEl.textOverflow !== "ellipsis" &&
-      csEl.overflowX !== "hidden" &&
-      csEl.overflowX !== "clip" &&
-      csEl.overflowX !== "auto" &&
-      csEl.overflowX !== "scroll"
-    );
-  }),
-  scriptChars: [...document.querySelectorAll("script")].reduce(
-    (n, s) => {
-      if (s.type && !/^(?:(?:text|application)\\/(?:x-)?(?:java|ecma)script|module)$/i.test(s.type.trim())) return n;
-      if (!s.textContent) return n;
-      return n + s.textContent.length;
+      if (!script.textContent) return total;
+      return total + script.textContent.length;
     },
     0,
-  ),
-})`;
+  );
+
+  return {
+    text: doc.body.innerText.trim().length,
+    overflow: doc.documentElement.scrollWidth > win.innerWidth + 1,
+    links,
+    svgOverflow,
+    clippedMobile,
+    scriptChars,
+  };
+}
+
+export const PAGE_FACTS_SCRIPT = `(${collectPageFacts.toString()})(document, window, location, getComputedStyle, ${MOBILE_CLIP_MAX_WIDTH})`;
 
 // The mockup's script routes #/screen/state and wires these hooks; anything else does nothing.
 export const DEAD_CONTROLS_SCRIPT = `(() => {
