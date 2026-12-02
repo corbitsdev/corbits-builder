@@ -1,7 +1,14 @@
 import { expect, test } from "bun:test";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { type } from "arktype";
 import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
 import { WriterDocumentKind } from "@corbits-builder/schemas/artifact";
+import {
+  projectWorkspace,
+  releaseProjectWorkspace,
+} from "../builds/project-workspace.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import { createArtifactTools, createWriterArtifactTools } from "./tools.ts";
 
@@ -37,9 +44,16 @@ const FlatToolSchema = type({
   "anyOf?": "never",
 });
 
-function harness(role: string, tools: ReturnType<typeof createArtifactTools>) {
+function harness(
+  role: string,
+  tools: ReturnType<typeof createArtifactTools>,
+  // The run's folder, and the documents the hub holds by the path that reads each.
+  reads: { toolCwd?: string; filed?: Record<string, object> } = {},
+) {
   const written: unknown[] = [];
   const fetch = async (path: string, init: RequestInit) => {
+    const filed = reads.filed?.[path.slice(path.lastIndexOf("/") + 1)];
+    if (filed) return Response.json(filed);
     if (path === "/api/workflow-project-scope")
       return Response.json({
         tenantId: "tenant",
@@ -88,7 +102,7 @@ function harness(role: string, tools: ReturnType<typeof createArtifactTools>) {
   const capabilities = {
     resolve: () => ({ resolve: async () => ({ kind: "http", fetch }) }),
   } as unknown as RuntimeCapabilities;
-  const instance = tools({ capabilities } as never);
+  const instance = tools({ capabilities, toolCwd: reads.toolCwd } as never);
   return {
     definitions: instance.definitions,
     written,
@@ -173,6 +187,54 @@ test("a document of any kind is filed only with a summary, and the writer is tol
   };
   await filing.write(summarised);
   expect(filing.written).toEqual([summarised]);
+});
+
+test("a code writer's read of the current design unpacks it into .builder, and its read of an earlier version leaves .builder as it is", async () => {
+  const coder = CATALOG.role("coder");
+  if (!coder) throw new Error("coder_role_missing");
+  const dataDir = await mkdtemp(join(tmpdir(), "sb-artifact-tools-"));
+  const before = process.env.SIDECAR_DATA_DIR;
+  process.env.SIDECAR_DATA_DIR = dataDir;
+  const run = join(dataDir, "run");
+  const design = (version: number, text: string) => ({
+    artifactId: "art-design",
+    kind: "design",
+    title: "Design",
+    version,
+    sha256: "a".repeat(64),
+    filedAt: "2026-01-01T00:00:00.000Z",
+    content: JSON.stringify({
+      files: { "DESIGN.md": text, "designs/index.html": "<html></html>" },
+    }),
+  });
+  const reading = harness(coder.name, createArtifactTools(coder), {
+    toolCwd: run,
+    filed: {
+      design: design(2, "the current look"),
+      "design?version=1": design(1, "the earlier look"),
+    },
+  });
+  try {
+    const current = await reading.write({ kind: "design" }, "read_artifact");
+    const earlier = await reading.write(
+      { kind: "design", version: 1 },
+      "read_artifact",
+    );
+
+    expect(current.content).toContain("Version 2 of the design is unpacked");
+    expect(earlier.content).toContain("the earlier look");
+    expect(
+      await readFile(
+        join(projectWorkspace(dataDir, "sb-project1"), ".builder", "DESIGN.md"),
+        "utf8",
+      ),
+    ).toBe("the current look");
+  } finally {
+    await releaseProjectWorkspace(run, false);
+    if (before === undefined) delete process.env.SIDECAR_DATA_DIR;
+    else process.env.SIDECAR_DATA_DIR = before;
+    await rm(dataDir, { recursive: true, force: true });
+  }
 });
 
 test("report_values takes each value's name as a field, so a dotted name arrives as written", async () => {

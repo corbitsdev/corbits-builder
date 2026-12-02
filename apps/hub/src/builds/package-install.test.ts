@@ -9,7 +9,7 @@ import {
   PLANNED_INSTALL_TOOL,
 } from "@corbits-builder/schemas/package-install";
 import { preapprovedPackages } from "../artifacts/approvals.ts";
-import { createPackageGate } from "./package-install.ts";
+import { createPackageGate, installsPackages } from "./package-install.ts";
 import { createSidecarCodingTools } from "./coding-tool-dispatch.ts";
 
 const plan = (packages: string[]) =>
@@ -160,6 +160,18 @@ test("a bare bun install takes a hand-added package only while the run installs 
   expect(await gate("ask", handAdded).shellRefusal("bun install")).toBe(
     "package_install_refused",
   );
+});
+
+test("an install whose flags come before its subcommand is told from a command that installs nothing", () => {
+  for (const command of [
+    "bun --cwd client install",
+    "bun --filter app install",
+    "cd client && bun --cwd . install",
+    "npm --prefix client install",
+  ])
+    expect([command, installsPackages(command)]).toEqual([command, true]);
+  for (const command of ["bun --cwd client run build", "bun --watch test"])
+    expect([command, installsPackages(command)]).toEqual([command, false]);
 });
 
 test("installsFreely allows unplanned packages via install_planned_packages and safe shell registry adds", async () => {

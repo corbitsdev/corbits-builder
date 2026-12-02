@@ -26,7 +26,12 @@ import {
 } from "@corbits-builder/schemas/artifact";
 import { unpackDesign, writeBundle } from "../artifacts/design-tools.ts";
 import { bundleFiles } from "@corbits-builder/schemas/app-files";
-import { linkOrGone, pathExists, workspaceHoldsApp } from "./app-workspace.ts";
+import {
+  directoryExists,
+  linkOrGone,
+  pathExists,
+  workspaceHoldsApp,
+} from "./app-workspace.ts";
 import type { AppRepository } from "./app-repository.ts";
 import { manifestPaths } from "./package-install.ts";
 import {
@@ -407,7 +412,8 @@ export async function prepareWorkspace(
   if (
     digest !== undefined &&
     digest === (await installedDigest(marker)) &&
-    (await pathExists(join(workspace, "node_modules")))
+    // A file of that name holds no packages.
+    (await directoryExists(join(workspace, "node_modules")))
   )
     return { setup: undefined, installs };
   return { setup: { command, advice }, installs };

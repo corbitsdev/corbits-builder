@@ -405,6 +405,39 @@ test("an archived project's workspace stays while busy or holding unsaved, prote
   expect(fs.existsSync(root)).toBe(false);
 });
 
+test("an archive removes the workspace whole, leaving nothing of it beside the locks", async () => {
+  const { dataDir, reclaim } = await project();
+
+  await reclaim(0);
+
+  expect(
+    (await readdir(join(dataDir, "project-workspaces"))).filter(
+      (name) => !name.endsWith(".lock"),
+    ),
+  ).toEqual([]);
+});
+
+test("an archive stops a process group the writer before left running", async () => {
+  const { workspace, lease, reclaim } = await project();
+  await writing(lease);
+  const stray = Bun.spawn(["sleep", "60"], { detached: true });
+  try {
+    await recordGroup(workspace, stray.pid, {
+      boot: await hostBoot(),
+      started: processStart(stray.pid),
+    });
+    // The writer was killed: it never released the workspace, and the kernel freed its lock.
+    await releaseProjectWorkspace("run", true);
+
+    await reclaim(0);
+
+    await stray.exited;
+    expect(stray.signalCode).toBe("SIGKILL");
+  } finally {
+    stopGroup(stray.pid);
+  }
+});
+
 test("a project restored while its archive waits for a run keeps its workspace, whether the restore stops the wait or is only found once the run let go", async () => {
   const { root, workspace, lease } = await project();
   await lease("run", 0);

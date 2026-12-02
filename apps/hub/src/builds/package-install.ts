@@ -37,6 +37,10 @@ export const packageInstallDefinitions = [
 const FETCHING_COMMAND =
   /(^|[\s;&|(`])((bunx|npx|pnpx)(\s|$)|(npm|pnpm|yarn)\s+(install|i|add|ci|exec|x|dlx|create|update|upgrade|link)(\s|$)|bun\s+(add|a|x|update|upgrade|link|create)(\s|$)|bun\s+(install|i)\s+[^\s;&|-])/;
 const BARE_INSTALL = /(^|[\s;&|(`])bun\s+(install|i)(\s|$)/;
+// An install whose flags, each with or without a value, come before its subcommand, as in
+// `bun --cwd client install`.
+const FLAGGED_INSTALL =
+  /(^|[\s;&|(`])(bun|npm|pnpm|yarn)(\s+-[^\s;&|]+(\s+[^\s;&|-][^\s;&|]*)?)+\s+(install|i|add|a|ci|update|upgrade|link)(\s|$)/;
 const NON_ADD_FETCH =
   /(^|[\s;&|(`])((bunx|npx|pnpx)(\s|$)|bun\s+(x|upgrade|link|create)(\s|$)|(npm|pnpm|yarn)\s+(exec|x|dlx|create|upgrade|link)(\s|$))/;
 const NON_REGISTRY_SPEC =
@@ -53,7 +57,11 @@ const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 /** Whether a command line installs packages, by any form, so it changes what node_modules holds. */
 export function installsPackages(command: string) {
-  return FETCHING_COMMAND.test(command) || BARE_INSTALL.test(command);
+  return (
+    FETCHING_COMMAND.test(command) ||
+    BARE_INSTALL.test(command) ||
+    FLAGGED_INSTALL.test(command)
+  );
 }
 
 async function readPackageJson(path: string): Promise<unknown> {

@@ -480,6 +480,7 @@ export async function reclaimProjectWorkspace(
   const writing = await awaitLock(writerLock(root), deadline, signal);
   if (!writing)
     throw new Error(`project_workspace_busy: a run still writes ${root}`);
+  const reclaiming = `${root}.reclaiming-${crypto.randomUUID()}`;
   try {
     const reading = await awaitLock(readerLock(root), deadline, signal);
     if (!reading)
@@ -497,11 +498,16 @@ export async function reclaimProjectWorkspace(
         );
       if (!(await options.stillArchived())) return;
       signal.throwIfAborted();
-      await rm(root, { recursive: true, force: true });
+      // A group a killed writer left running would go on writing a folder no run holds.
+      await stopStrayGroups(root);
+      // The folder leaves its place in one step, under both locks, so a removal that is cut short
+      // never leaves half a workspace where the next run looks for one.
+      await rename(root, reclaiming);
     } finally {
       reading.close();
     }
   } finally {
     writing.close();
   }
+  await rm(reclaiming, { recursive: true, force: true });
 }

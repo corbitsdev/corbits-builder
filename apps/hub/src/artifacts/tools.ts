@@ -349,6 +349,9 @@ function artifactTools(
             if (
               role.writesCode &&
               document.kind === "design" &&
+              // An earlier version is only read: the next open of the workspace puts the current
+              // design in .builder, over whatever a read unpacked there.
+              input.version === undefined &&
               "toolCwd" in env &&
               typeof env.toolCwd === "string"
             ) {

@@ -232,6 +232,10 @@ test("setup runs again only when the lockfile, a package.json, or node_modules c
 
     await rm(join(workspace, "node_modules"), { recursive: true });
     expect(await setupCommand()).toBe(SETUP);
+
+    // A file of that name holds no packages.
+    await writeFile(join(workspace, "node_modules"), "");
+    expect(await setupCommand()).toBe(SETUP);
   }));
 
 test("setup runs again once an interrupted run's files were dropped, though the lockfile is the one it last installed from and the preparation that dropped them failed", () =>

@@ -19,6 +19,15 @@ export async function pathExists(path: string) {
   }
 }
 
+export async function directoryExists(path: string) {
+  try {
+    return (await stat(path)).isDirectory();
+  } catch (error) {
+    if (hasCode(error) && MISSING.has(error.code)) return false;
+    throw error;
+  }
+}
+
 export const linkOrGone = (error: unknown) =>
   error instanceof Error &&
   "code" in error &&
