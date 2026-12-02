@@ -2,15 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-<<<<<<< HEAD
-import {
-  DEAD_CONTROLS_SCRIPT,
-  PAGE_FACTS_SCRIPT,
-  uncoveredRequirements,
-} from "./steps.ts";
-=======
 import { MAX_MOCKUP_SCRIPT_CHARS, uncoveredRequirements } from "./steps.ts";
->>>>>>> e8f91fa1 (feat(app-checks): add SVG overflow, mobile clip, and script size guards)
 
 const REQUIREMENTS = [
   "# Requirements",

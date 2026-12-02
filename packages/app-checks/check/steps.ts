@@ -44,7 +44,7 @@ interface BrowserDocument {
 // Evaluated inside headless Chrome via toString() so the browser check stays typechecked and readable.
 function collectPageFacts(
   doc: BrowserDocument,
-  win: { innerWidth: number },
+  win: { innerWidth: number; innerHeight: number },
   loc: { href: string; origin: string },
   getStyle: (el: BrowserElement) => BrowserStyle,
   mobileMaxWidth: number,
@@ -66,7 +66,10 @@ function collectPageFacts(
     return false;
   };
 
-  const hasScrollableX = (el: BrowserElement): boolean => {
+  const hasScrollableX = (
+    el: BrowserElement,
+    requireInViewport: boolean,
+  ): boolean => {
     for (
       let node = el.parentElement;
       node && node !== doc.documentElement;
@@ -75,7 +78,9 @@ function collectPageFacts(
       const style = getStyle(node);
       if (
         (style.overflowX === "auto" || style.overflowX === "scroll") &&
-        node.scrollWidth > node.clientWidth + 2
+        node.scrollWidth > node.clientWidth + 2 &&
+        (!requireInViewport ||
+          node.getBoundingClientRect().right <= win.innerWidth + 2)
       )
         return true;
     }
@@ -106,29 +111,48 @@ function collectPageFacts(
 
   const svgOverflow = [...doc.querySelectorAll("svg")].some((svg) => {
     if (svg.parentElement?.closest("svg") || isHidden(svg)) return false;
+    const svgStyle = getStyle(svg);
+    if (svgStyle.position === "fixed") return false;
     const rect = svg.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return false;
-    if (hasScrollableX(svg) || isClippedOut(svg, rect)) return false;
-    let container = svg.parentElement;
-    while (container && container.tagName.toLowerCase() !== "body") {
-      const style = getStyle(container);
-      if (style.display !== "inline" && style.display !== "contents") break;
-      container = container.parentElement;
+    if (hasScrollableX(svg, false) || isClippedOut(svg, rect)) return false;
+    let seekContainingBlock = svgStyle.position === "absolute";
+    let scrollsY = false;
+    for (
+      let node = svg.parentElement;
+      node && node !== doc.documentElement;
+      node = node.parentElement
+    ) {
+      const style = getStyle(node);
+      if (
+        (style.overflowY === "auto" || style.overflowY === "scroll") &&
+        node.scrollHeight > node.clientHeight + 2
+      )
+        scrollsY = true;
+      if (seekContainingBlock) {
+        if (style.position === "static" && style.transform === "none") continue;
+        seekContainingBlock = false;
+      }
+      if (
+        node.tagName.toLowerCase() !== "body" &&
+        style.display !== "inline" &&
+        style.display !== "contents"
+      ) {
+        const box = node.getBoundingClientRect();
+        if (box.width > 0) {
+          if (rect.right > box.right + 4 || rect.left < box.left - 4)
+            return true;
+          if (
+            !scrollsY &&
+            box.height > 0 &&
+            (rect.bottom > box.bottom + 4 || rect.top < box.top - 4)
+          )
+            return true;
+        }
+      }
+      if (style.position === "fixed" || style.position === "absolute") break;
     }
-    if (!container || container.tagName.toLowerCase() === "body") return false;
-    const box = container.getBoundingClientRect();
-    if (box.width <= 0) return false;
-    if (rect.right > box.right + 4 || rect.left < box.left - 4) return true;
-    const containerStyle = getStyle(container);
-    const scrollsY =
-      (containerStyle.overflowY === "auto" ||
-        containerStyle.overflowY === "scroll") &&
-      container.scrollHeight > container.clientHeight + 2;
-    return (
-      !scrollsY &&
-      box.height > 0 &&
-      (rect.bottom > box.bottom + 4 || rect.top < box.top - 4)
-    );
+    return false;
   });
 
   const clippedMobile =
@@ -141,7 +165,7 @@ function collectPageFacts(
       const rect = el.getBoundingClientRect();
       if (rect.width <= 1 && rect.height <= 1) return false;
       if (rect.width === 0 || rect.height === 0) return false;
-      if (isHidden(el) || hasScrollableX(el) || isClippedOut(el, rect))
+      if (isHidden(el) || hasScrollableX(el, true) || isClippedOut(el, rect))
         return false;
       for (
         let node: BrowserElement | null = el;
@@ -155,7 +179,12 @@ function collectPageFacts(
           style.transform !== "none"
         ) {
           const box = node.getBoundingClientRect();
-          if (box.right <= 0 || box.left >= win.innerWidth || box.bottom <= 0)
+          if (
+            box.right <= 0 ||
+            box.left >= win.innerWidth ||
+            box.bottom <= 0 ||
+            (style.position === "fixed" && box.top >= win.innerHeight)
+          )
             return false;
         }
       }
