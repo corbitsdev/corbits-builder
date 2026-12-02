@@ -62,12 +62,21 @@ Presets (`default`, `warm`, `cool`) apply as `data-theme`. `useTheme()` returns
 To avoid a dark first paint for a stored light choice on a dark OS, add
 `.light` to `<html>` before first paint when the stored choice is light.
 
+Because `theme.css` declares its OS-dark fallback on
+`@media (prefers-color-scheme: dark) { :root:not(.dark):not(.light) { ... } }`,
+which has higher specificity than `:root`, put light overrides on
+`:root, .light` and mirror dark overrides on both `.dark` and
+`@media (prefers-color-scheme: dark) { :root:not(.dark):not(.light) { ... } }`.
+
 ## Fonts
 
-The theme names Red Hat Display and Space Mono but does not bundle them.
-Load them (for example from Google Fonts in `index.html`) or the stack falls
-back to system fonts. Override `--font-sans` / `--font-mono` for a face loaded
-under another name.
+The theme names Red Hat Display and Space Mono inside `@theme inline` as
+literal stacks and does not bundle them. Load fonts (for example from Google
+Fonts in `index.html`) or the stack falls back to system fonts. To change
+`font-sans` or `font-mono`, override `--font-sans` / `--font-mono` inside an
+`@theme inline` block in `client/src/styles.css` after importing `theme.css`;
+setting them on `:root` alone does not override Tailwind v4's `@theme inline`
+font utilities.
 
 ## Requirements
 
