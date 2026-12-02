@@ -261,7 +261,7 @@ function project(session: ProjectSession): Project {
       }
     },
     working: async () => (await session.listed()).inFlight,
-    startAlone: ({ workflow, correlation, assignment, busy, keep }) =>
+    startAlone: ({ workflow, correlation, assignment, busy, keep, resume }) =>
       session.startAlone(
         workflow,
         correlation,
@@ -270,6 +270,7 @@ function project(session: ProjectSession): Project {
           return { content: await assignment(now), kept: await keep?.(now) };
         },
         busy,
+        resume === true,
       ),
     deploy: async ({ workflow, correlation, assignment, keep }) => {
       const { role, spec } = session.installed(workflow);

@@ -41,6 +41,28 @@ const workflows = {
 
 type Filed = { kind: string; version: number; approvedVersion?: number };
 
+// The conversation of the project's last coder run, as the hub hands it back to carry on.
+const savedState = {
+  agent: {
+    version: 1,
+    turns: [
+      {
+        role: "user",
+        content: [{ type: "text", text: "Build the app." }],
+        timestamp: 0,
+      },
+    ],
+    tokenUsage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      thinking: 0,
+    },
+    connectorState: null,
+  },
+};
+
 // A project as the hub stores it, and what the coordinator's tools did to it.
 function project(
   artifacts: Filed[],
@@ -49,14 +71,14 @@ function project(
 ) {
   const plan: PlanViewStep[] = [];
   const state = { artifacts, following, plan };
-  const deployed: string[] = [];
+  const deployed: unknown[] = [];
   const mailed: string[] = [];
   const approvals: unknown[] = [];
   const recorded: unknown[] = [];
   const fetch = async (path: string, init: RequestInit) => {
     const body = init.body ? JSON.parse(String(init.body)) : undefined;
     if (path.endsWith("/workflows/deployments")) {
-      deployed.push(path);
+      deployed.push(body);
       return Response.json({
         id: "run-" + String(deployed.length),
         tenantId: "tenant",
@@ -114,6 +136,8 @@ function project(
       });
     }
     if (path.endsWith("/checks")) return Response.json({ checks: [] });
+    if (path.endsWith("/resume-state/coder?offering=offering"))
+      return Response.json({ stepState: savedState });
     if (path.endsWith("/plan")) {
       if (body) state.plan = PlanWrite.assert(body).steps.map(stored);
       return Response.json({
@@ -299,7 +323,7 @@ test("coder change starts a coder on a project that holds only an imported app, 
   expect(imported.recorded).toEqual([
     { runId: "run-1", plugin: "coder", action: "change" },
   ]);
-  expect(imported.deployed).toHaveLength(1);
+  expect(imported.deployed).toEqual([{ ...deployment, stepState: savedState }]);
   expect(imported.mailed[0]).toContain(change.instruction);
   expect(imported.mailed[0]).toContain(
     "save it with report_values, giving its name and value; it saves only these:\n- stack.language (text)",
@@ -362,7 +386,7 @@ test("on build-web-app's steps, coder build waits for the person's go-ahead whil
   expect(started.advice).toBe(
     'The plan step "Build the app" suggests doing this first: the person chose a design from the design options (designer review or designer choose makes this true). The plan orders the work so each step builds on what the one before made; this started without it.',
   );
-  expect(leftToBuilder.deployed).toHaveLength(1);
+  expect(leftToBuilder.deployed).toEqual([deployment]);
   // The one coder is started, and its start saves the starter as the project's stack.
   expect(leftToBuilder.recorded).toContainEqual(
     expect.objectContaining({

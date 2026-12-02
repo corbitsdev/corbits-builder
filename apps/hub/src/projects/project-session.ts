@@ -2,6 +2,7 @@ import type { BaseEnv } from "@intx/agent/authoring";
 import { WorkflowDeploymentResponse } from "@intx/types";
 import { HUB_CREDENTIAL_HANDLE } from "@intx/types/credential-delivery";
 import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
+import { StepStateImport } from "@intx/types/step-state-snapshot";
 import { deriveRunAddress } from "@intx/workflow-deploy";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type } from "arktype";
@@ -61,6 +62,11 @@ const ArtifactList = type({
   }).array(),
   appBuilt: "boolean",
   preferences: Preferences,
+});
+// The step state a new run carries on from, as its deployment imports it; none for a fresh start.
+export const ResumeState = type({
+  "+": "reject",
+  "stepState?": StepStateImport,
 });
 type Ref = typeof SourceRef.infer;
 
@@ -219,7 +225,8 @@ export function projectSession(
   // Mail to a fresh deployment lands in its durable inbox and fires the run, so the deploy
   // response is enough to send the assignment, which carries the person's preferences that
   // apply to the receiving role. Before it is sent, the run keeps what its action's start kept
-  // and beforeAssign records anything else against it.
+  // and beforeAssign records anything else against it. With stepState the run starts from that
+  // conversation, and the assignment is its next message.
   const deploy = async (
     role: Role,
     workflowSpec: NativeSpecialistDeployment | undefined,
@@ -229,9 +236,11 @@ export function projectSession(
     {
       kept,
       beforeAssign,
+      stepState,
     }: {
       kept?: Kept | undefined;
       beforeAssign?: (runId: string) => Promise<unknown>;
+      stepState?: StepStateImport | undefined;
     } = {},
   ) => {
     if (kept && !assigned)
@@ -245,7 +254,7 @@ export function projectSession(
         "/api/tenants/" +
           encodeURIComponent(options.tenantId) +
           "/workflows/deployments",
-        workflowSpec,
+        { ...workflowSpec, stepState },
         DEPLOY_TIMEOUT_MS,
       ),
     );
@@ -304,10 +313,31 @@ export function projectSession(
   };
   // The one-at-a-time slot a role takes: its own, unless it declares it shares another's.
   const slotOf = (name: string) => CATALOG.role(name)?.slot ?? name;
+  // The state a run of the installed workflow carries on from: the conversation of the workflow's
+  // newest run in the project, shortened by the hub. It runs past the cap on other replies.
+  const resumeState = async (
+    workflow: string,
+    workflowSpec: NativeSpecialistDeployment,
+  ) => {
+    const query = new URLSearchParams({
+      offering: workflowSpec.defaultSourceOfferingId,
+    });
+    const found = ResumeState.assert(
+      await workflowHttpJson({
+        capabilities: env.capabilities,
+        handle: HUB_CREDENTIAL_HANDLE,
+        path: `${projectPath}/resume-state/${encodeURIComponent(workflow)}?${query}`,
+        maxResponseBytes: Number.POSITIVE_INFINITY,
+        signal,
+      }),
+    );
+    return found.stepState;
+  };
   // One run in the workflow's role's slot at a time; a start waits for the last one to end. task builds
   // the assignment from the project as it then stands, and what to keep for the run before it is
   // assigned, or refuses; busy says why none started, with the live run when one is still
-  // working and none while another is starting.
+  // working and none while another is starting. With resume the run carries on the conversation of
+  // the workflow's newest run, read once that run has ended.
   const startAlone = (
     workflow: string,
     correlationId: string,
@@ -315,6 +345,7 @@ export function projectSession(
       state: Listed,
     ) => Promise<{ content: string; kept?: Kept | undefined }>,
     busy: (live?: Listed["inFlight"][number]) => Error,
+    resume: boolean,
   ) => {
     const { role, spec } = installed(workflow);
     const slot = slotOf(role.name);
@@ -322,8 +353,11 @@ export function projectSession(
       const { state, live } = await ended((run) => slotOf(run.role) === slot);
       if (live) throw busy(live);
       const { content, kept } = await task(state);
+      let stepState: StepStateImport | undefined;
+      if (resume && spec) stepState = await resumeState(workflow, spec);
       return deploy(role, spec, state.preferences, correlationId, content, {
         kept,
+        stepState,
       });
     });
   };

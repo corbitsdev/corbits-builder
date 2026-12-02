@@ -61,7 +61,8 @@ function withWorkspaceMap(startHere: string | undefined): string {
 // A change starts from the code as last saved; a first build's manifest requires that there is
 // none. A first build saves the starter it names, or that it names none, as the project's stack
 // before the run is assigned; the hub writes that starter's files as the project's first code when
-// the coder first asks for push access.
+// the coder first asks for push access. A change carries on from what the last coder did, so it
+// need not read the whole workspace again.
 export default defineStarter(
   type({
     "+": "reject",
@@ -88,6 +89,7 @@ export default defineStarter(
         taskMessage(input.instruction),
       busy: (other) => coderBusy(project, other),
       keep,
+      resume: app === "existing",
     });
     return { runs: [{ runId }], notStarted: [] };
   },

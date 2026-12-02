@@ -49,6 +49,7 @@ import {
   createProjectNextStep,
   mountProjectNextStepRoutes,
 } from "./next-step.ts";
+import { mountResumeStateRoutes } from "./resume-state.ts";
 import type { Actor } from "../lib/actor.ts";
 import type { LiveApps } from "../live-app/runner.ts";
 import {
@@ -760,5 +761,6 @@ export function createProjectRoutes(
   mountProjectNextStepRoutes(app, createProjectNextStep(db, runs, liveApps));
   mountDesignThemeRoutes(app, db);
   mountProjectAuditRoutes(app, db);
+  mountResumeStateRoutes(app, { db, repoStore });
   return app;
 }

@@ -341,6 +341,57 @@ export function trimHistory(inputTokens: number): Compactor {
   };
 }
 
+// A resumed run cannot read an earlier run's saved tool output, so the note sends it to the source.
+const RESUMED_RESULT_NOTE =
+  "[a result of an earlier run, not kept; read the file or run the command again]";
+
+// A task starts at a message to the agent: a user turn that answers no tool call.
+function startsTask(turn: ConversationTurn): boolean {
+  return (
+    turn.role === "user" &&
+    !turn.content.some((block) => block.type === "tool_result")
+  );
+}
+
+function shortenForResume(turn: ConversationTurn): ConversationTurn {
+  return {
+    ...turn,
+    content: turn.content.flatMap((block): ContentBlock[] => {
+      if (block.type === "thinking" || block.type === "redacted_thinking")
+        return [];
+      if (block.type === "tool_call") return [shortenCall(block)];
+      if (block.type === "tool_result" && block.content.some(isLong))
+        return [withNote(block, RESUMED_RESULT_NOTE)];
+      return [block];
+    }),
+  };
+}
+
+/**
+ * An earlier run's conversation for a new run to carry on: its newest whole tasks that fit the
+ * budget, with reasoning dropped and long tool arguments and results replaced by notes. Whole tasks
+ * keep every tool result after its call, and the history opens on a user turn, as Gemini requires.
+ * Empty when not even the newest task fits.
+ */
+export function resumeHistory(
+  turns: readonly ConversationTurn[],
+  budgetTokens: number,
+): ConversationTurn[] {
+  const tasks: ConversationTurn[][] = [];
+  for (const turn of turns) {
+    if (startsTask(turn)) tasks.push([]);
+    tasks.at(-1)?.push(shortenForResume(turn));
+  }
+  const kept: ConversationTurn[] = [];
+  let used = 0;
+  for (const task of tasks.reverse()) {
+    used += estimateTokens(task);
+    if (used > budgetTokens) break;
+    kept.unshift(...task);
+  }
+  return kept;
+}
+
 // First line holds run_shell's exit code on failure.
 export function trimShellOutput(
   output: string,
