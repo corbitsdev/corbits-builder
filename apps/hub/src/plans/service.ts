@@ -20,6 +20,10 @@ import type {
   StoredPlanGroup,
   StoredPlanStep,
 } from "@corbits-builder/schemas/plan";
+import type {
+  ArtifactList,
+  ProjectRun,
+} from "@corbits-builder/schemas/artifact";
 import type { ScreenQuestion } from "@corbits-builder/schemas/conversation";
 import type { Catalog } from "@corbits-builder/plugin-host/catalog";
 import {
@@ -28,7 +32,6 @@ import {
   type PlanRecords,
   type ProtectedStep,
 } from "@corbits-builder/plugin-host/plan";
-import type { createArtifactService } from "../artifacts/service.ts";
 import type { Checks } from "../plugins/checks.ts";
 import { personFacts, projectFacts } from "../plugins/facts.ts";
 import { agentDecidesApprovals } from "../config/preferences.ts";
@@ -46,6 +49,28 @@ import {
   stepKeptText,
   stepProtectedText,
 } from "../config/answers.ts";
+
+// What the plan service reads and stops of the project's documents and runs.
+type PlanArtifacts = {
+  list(
+    actor: Actor,
+    projectId: string,
+  ): Promise<Pick<ArtifactList, "artifacts" | "preferences">>;
+  stepRuns(
+    actor: Actor,
+    projectId: string,
+    steps: readonly string[],
+  ): Promise<ProjectRun[]>;
+  runs(actor: Actor, projectId: string): Promise<ProjectRun[]>;
+  stopRun(
+    actor: Actor,
+    projectId: string,
+    runId: string,
+    stoppedBy: "person",
+  ): Promise<unknown>;
+};
+
+const NO_QUESTIONS: readonly ScreenQuestion["asked"][] = [];
 
 const newPlanStepId = () => crypto.randomUUID().slice(0, 12);
 
@@ -68,10 +93,7 @@ const writePlan = (tx: DBExecutor, projectId: string, plan: StoredPlan) =>
 
 export function createPlanService(
   rawDB: DB["db"],
-  artifacts: Pick<
-    ReturnType<typeof createArtifactService>,
-    "list" | "stepRuns" | "runs" | "stopRun"
-  >,
+  artifacts: PlanArtifacts,
   checks?: Checks,
 ) {
   return {
@@ -90,12 +112,17 @@ export function createPlanService(
 
     // Where each step of the project's plan stands, worked out from what the hub has recorded and
     // the screens open in front of the person, with the records it was worked out from.
-    async readPlan(
-      actor: Actor,
-      projectId: string,
-      catalog: Catalog,
-      asking: ScreenQuestion["asked"][],
-    ) {
+    async readPlan({
+      actor,
+      projectId,
+      catalog,
+      asking,
+    }: {
+      actor: Actor;
+      projectId: string;
+      catalog: Catalog;
+      asking: readonly ScreenQuestion["asked"][];
+    }) {
       const plan = await this.projectPlan(actor, projectId);
       if (!checks) throw new ProjectError(503, "plan_state_unavailable");
       const { records, appVersion } = await checks.latest(actor, projectId);
@@ -138,12 +165,12 @@ export function createPlanService(
       let kept: readonly ProtectedStep[] = [];
       if (caller?.kind !== "user") {
         // Only a person reads the conversation, so a run's read has no questions in it.
-        const { recorded, read } = await this.readPlan(
+        const { recorded, read } = await this.readPlan({
           actor,
           projectId,
           catalog,
-          [],
-        );
+          asking: NO_QUESTIONS,
+        });
         kept = protectedSteps(read.steps, recorded);
       }
       return rawDB.transaction(async (tx) => {
@@ -270,7 +297,12 @@ export function createPlanService(
         throw new ProjectError(403, "only_a_person_cancels");
       // The screens open in front of the person are left out: an open one only shows a step that has
       // not run as needing them, and that step may be dropped either way.
-      const { read } = await this.readPlan(actor, projectId, catalog, []);
+      const { read } = await this.readPlan({
+        actor,
+        projectId,
+        catalog,
+        asking: NO_QUESTIONS,
+      });
       const cancelled = actionSteps(read.steps).filter(
         ({ id, state }) => cancelling.includes(id) && canDrop(state),
       );

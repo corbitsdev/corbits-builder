@@ -33,7 +33,7 @@ import {
   RUNS_DESCRIPTION,
   startAfter,
 } from "@corbits-builder/plugin-host/text";
-import { PlanView } from "@corbits-builder/schemas/plan";
+import { DiscoverContext, PlanView } from "@corbits-builder/schemas/plan";
 import type { PluginHint } from "../environment.ts";
 import {
   checkDeployments,
@@ -387,9 +387,12 @@ export function createExecuteTools(
             );
             if (!input)
               return { callId: call.id, content: error, isError: true };
+            const context = DiscoverContext.assert(
+              await session.hub(session.projectPath + "/discover-context"),
+            );
             return {
               callId: call.id,
-              content: await discoverFor(catalog, project(session), input),
+              content: discoverFor(catalog, context, input),
             };
           }
           if (call.name === "execute")

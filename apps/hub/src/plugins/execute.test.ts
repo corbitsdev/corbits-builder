@@ -14,6 +14,7 @@ import {
   type PlanViewStep,
   type StoredPlanChild,
 } from "@corbits-builder/schemas/plan";
+import { agentDecidesApprovals } from "../config/preferences.ts";
 import { CATALOG } from "./catalog.ts";
 import { personFacts, projectFacts } from "./facts.ts";
 import { createExecuteTools } from "./tools.ts";
@@ -79,6 +80,24 @@ function project(
         inFlight: [],
         appBuilt: false,
         preferences,
+      });
+    if (path.endsWith("/discover-context"))
+      return Response.json({
+        facts: [
+          ...projectFacts({
+            artifacts: state.artifacts,
+            preferences,
+            checks: [],
+          }),
+        ],
+        personFacts: [...personFacts(state.artifacts)],
+        asksApprovals: !agentDecidesApprovals(preferences),
+        checks: [],
+        following: state.following,
+        steps: state.plan,
+        values: Object.fromEntries(
+          [...CATALOG.values.keys()].map((key) => [key, null]),
+        ),
       });
     if (path.endsWith("/following")) {
       if (body) state.following = body.following;

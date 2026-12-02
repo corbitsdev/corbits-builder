@@ -55,6 +55,7 @@ import {
 } from "@corbits-builder/plan";
 import {
   PlanStepApproval,
+  type DiscoverContext,
   type PlanChildWrite,
   type PlanGroupWrite,
   type PlanStepWrite,
@@ -322,13 +323,15 @@ export function checkedDiscover(plugins: readonly Plugin[], raw: unknown) {
   return { input };
 }
 
+const readyPlansOf = (catalog: Catalog, handles: readonly string[]) =>
+  catalog.plugins
+    .filter(isReadyPlan)
+    .filter(({ builder }) => handles.includes(builder.handle));
+
 // What is true of the project, its plan, and the ready-made plans it is following.
 async function projectState(catalog: Catalog, project: Project) {
   const { facts, personFacts, asksApprovals, checks } = await project.state();
-  const handles = await project.following();
-  const following = catalog.plugins
-    .filter(isReadyPlan)
-    .filter(({ builder }) => handles.includes(builder.handle));
+  const following = readyPlansOf(catalog, await project.following());
   const plan = await project.plan();
   return { facts, personFacts, asksApprovals, checks, following, plan };
 }
@@ -500,15 +503,23 @@ function listing(catalog: Catalog, plugin: Plugin, state: ProjectState) {
 }
 
 /**
- * discover for a project. A query or a group lists each plugin found in a line or two, with where
- * each action stands, and the project's values; a plugin, or one of its actions, comes in full.
+ * discover for a project, from what the host read of it in one call. A query or a group lists each
+ * plugin found in a line or two, with where each action stands, and the project's values; a plugin,
+ * or one of its actions, comes in full.
  */
-export async function discoverFor(
+export function discoverFor(
   catalog: Catalog,
-  project: Project,
+  context: DiscoverContext,
   asked: typeof Discover.infer,
 ) {
-  const state = await projectState(catalog, project);
+  const state: ProjectState = {
+    facts: new Set(context.facts),
+    personFacts: new Set(context.personFacts),
+    asksApprovals: context.asksApprovals,
+    checks: context.checks,
+    following: readyPlansOf(catalog, context.following),
+    plan: { steps: context.steps },
+  };
   const found = foundBy(catalog.plugins, asked);
   // A line on each handle found that several installed plugins share.
   const choices = catalog.choices
@@ -526,11 +537,10 @@ export async function discoverFor(
     ].join("\n\n");
   if (found.length === 0)
     return noPluginFound(asked, groupsOf(catalog.plugins));
-  const values = await readValues(project, [...catalog.values.keys()]);
   return [
     ...found.map((plugin) => listing(catalog, plugin, state)),
     ...choices,
-    projectValuesText(catalog.values, values),
+    projectValuesText(catalog.values, context.values),
     planLine(actionSteps(state.plan.steps)),
     DISCOVER_OWN_PLAN,
     DISCOVER_MORE,

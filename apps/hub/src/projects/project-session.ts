@@ -112,7 +112,7 @@ export async function resolveProjectOptions(
     projectId: scope.projectId,
     domain: scope.domain,
     workflows: scope.workflows,
-    maxResultBytes: 300 * 1024,
+    maxResultBytes: 1024 * 1024,
   };
 }
 

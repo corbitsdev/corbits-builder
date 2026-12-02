@@ -9,9 +9,10 @@ import {
   readPluginFolder,
   type Found,
 } from "@corbits-builder/plugin-host/folder";
-import type {
-  PlanViewChild,
-  StoredPlanStep,
+import {
+  DiscoverContext,
+  type PlanViewChild,
+  type StoredPlanStep,
 } from "@corbits-builder/schemas/plan";
 import { type } from "arktype";
 import type { createArtifactService } from "../artifacts/service.ts";
@@ -83,6 +84,7 @@ function hub(project: {
   artifacts: { kind: string; version: number }[];
   steps?: StoredPlanStep[];
   runs?: unknown[];
+  following?: string[];
 }) {
   const added: { step: unknown; goAhead: readonly string[] | undefined }[] = [];
   const app = new Hono<TenantEnv>();
@@ -99,6 +101,7 @@ function hub(project: {
     runs: async () => [],
     coordinatorTurn: async () => ({ working: false, since: undefined }),
     managesProject: async () => true,
+    projectFollowing: async () => project.following ?? [],
   } as unknown as ReturnType<typeof createArtifactService>;
   const checks = {
     latest: async () => ({ records: [], appVersion: "v3" }),
@@ -132,8 +135,19 @@ function hub(project: {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ input }),
     });
-  return { added, act };
+  return { app, added, act };
 }
+
+test("the coordinator's discover read passes its check and leaves out the ready-made plans that ended", async () => {
+  const { app } = hub({
+    artifacts: [{ kind: "user_manual", version: 1 }],
+    following: ["build-web-app", "cloudflare-publish"],
+  });
+  const response = await app.request("/project-1/discover-context");
+  const read = DiscoverContext.assert(await response.json());
+  expect(read.facts).toContain("filed:user_manual");
+  expect(read.following).toEqual(["cloudflare-publish"]);
+});
 
 test("a screen is listed, with its state, only while its state returns one, and one that throws is left out", async () => {
   const shown = (on: typeof catalog, stored: Record<string, unknown>) =>
