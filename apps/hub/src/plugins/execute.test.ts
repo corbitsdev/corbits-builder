@@ -52,6 +52,29 @@ function project(
   const mailed: string[] = [];
   const approvals: unknown[] = [];
   const recorded: unknown[] = [];
+  const listed = () => ({
+    artifacts: state.artifacts.map(({ kind, version, approvedVersion }) => ({
+      kind,
+      artifactId: kind,
+      title: kind,
+      version,
+      approvedVersion,
+      sha256: "a".repeat(64),
+      filedAt: new Date(0).toISOString(),
+    })),
+    inFlight: [],
+    failed: [],
+    awaitingApproval: [],
+    appBuilt: false,
+    preferences,
+    preferenceGuidance: [],
+  });
+  const planView = () => ({
+    steps: state.plan,
+    updatedAt: null,
+    screens: [],
+    asked: [],
+  });
   const fetch = async (path: string, init: RequestInit) => {
     const body = init.body ? JSON.parse(String(init.body)) : undefined;
     if (path.endsWith("/workflows/deployments")) {
@@ -64,22 +87,7 @@ function project(
         createdAt: new Date(0).toISOString(),
       });
     }
-    if (path.endsWith("/artifacts"))
-      return Response.json({
-        artifacts: state.artifacts.map(
-          ({ kind, version, approvedVersion }) => ({
-            kind,
-            artifactId: kind,
-            title: kind,
-            version,
-            approvedVersion,
-            sha256: "a".repeat(64),
-          }),
-        ),
-        inFlight: [],
-        appBuilt: false,
-        preferences,
-      });
+    if (path.endsWith("/artifacts")) return Response.json(listed());
     if (path.endsWith("/following")) {
       if (body) state.following = body.following;
       return Response.json({ following: state.following });
@@ -97,47 +105,18 @@ function project(
     if (path.endsWith("/checks")) return Response.json({ checks: [] });
     if (path.endsWith("/plan")) {
       if (body) state.plan = PlanWrite.assert(body).steps.map(stored);
-      return Response.json({
-        steps: state.plan,
-        updatedAt: null,
-        screens: [],
-        asked: [],
-      });
+      return Response.json(planView());
     }
-    if (path.includes("/discover-context")) {
+    if (path.includes("/discover-context"))
       return Response.json({
-        artifacts: {
-          artifacts: state.artifacts.map(
-            ({ kind, version, approvedVersion }) => ({
-              kind,
-              artifactId: kind,
-              title: kind,
-              version,
-              approvedVersion,
-              sha256: "a".repeat(64),
-              filedAt: new Date(0).toISOString(),
-            }),
-          ),
-          inFlight: [],
-          failed: [],
-          awaitingApproval: [],
-          appBuilt: false,
-          preferences,
-          preferenceGuidance: [],
-        },
+        artifacts: listed(),
         checks: [],
         following: state.following,
-        plan: {
-          steps: state.plan,
-          updatedAt: null,
-          screens: [],
-          asked: [],
-        },
+        plan: planView(),
         values: Object.fromEntries(
           [...CATALOG.values.keys()].map((key) => [key, null]),
         ),
       });
-    }
     if (path.endsWith("/run-concepts")) {
       recorded.push(body);
       return Response.json(body);
@@ -525,6 +504,8 @@ test("execute on build-web-app is turned to plan add, which puts the plan's step
   expect(shown.content).not.toContain('"finished"');
   const found = await idea.discover({ query: "build me an app" });
   expect(found.content).toContain("This project is following it.");
+  // Two installed plans share the build-web-app handle; its line names neither by its package.
+  expect(found.content).toMatch(/\nbuild-web-app: using [^@\n]+\n/);
   expect(found.content).toContain(
     '  build: The project has no code yet and its requirements or build plan say what to build. Now: needs the person\'s go-ahead, which the step "Build the app" asks for: the person approved',
   );

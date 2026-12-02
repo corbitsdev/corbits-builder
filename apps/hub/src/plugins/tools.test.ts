@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { withoutResumeContext } from "../config/resume.ts";
 import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
-import { CATALOG, SELECTIONS } from "./catalog.ts";
+import { CATALOG } from "./catalog.ts";
 import { createExecuteTools, withPluginHint } from "./tools.ts";
 
 test("a field-matched hint names the font picker alone after the person's words and strips back to them", () => {
@@ -50,20 +50,27 @@ const workflows = {
   designer: deployment,
 };
 
-// The coordinator's check of an execute call before it runs, reading project values from a hub that
-// answers with response.
-function executeCheck(response: () => Response) {
-  const fetch = async () => response();
+// The coordinator's tools on a project whose hub answers each call with fetch.
+function toolsOn(
+  fetch: (path: string) => Promise<Response>,
+  maxResultBytes = 16384,
+) {
   const capabilities = {
     resolve: () => ({ resolve: async () => ({ kind: "http", fetch }) }),
   } as unknown as RuntimeCapabilities;
-  const { checkCall } = createExecuteTools({
+  return createExecuteTools({
     tenantId: "tenant",
     projectId: "project",
     domain: "example.invalid",
     workflows,
-    maxResultBytes: 16384,
+    maxResultBytes,
   })({ capabilities } as never);
+}
+
+// The coordinator's check of an execute call before it runs, reading project values from a hub that
+// answers with response.
+function executeCheck(response: () => Response) {
+  const { checkCall } = toolsOn(async () => response());
   if (!checkCall) throw new Error("the execute tools check no calls");
   return {
     check: (action: string, input: Record<string, unknown>) =>
@@ -84,94 +91,42 @@ test("an execute call of designer pick-fonts does not pause when the project's f
   );
 });
 
-function discoverContextBody(values: Record<string, unknown>) {
-  return {
-    artifacts: {
-      artifacts: [],
-      inFlight: [],
-      failed: [],
-      awaitingApproval: [],
-      appBuilt: false,
-      preferences: {},
-      preferenceGuidance: [],
-    },
-    checks: [],
-    following: [],
-    plan: { steps: [], updatedAt: null, screens: [], asked: [] },
-    values,
-  };
-}
-
-function allNullValues(keys: Iterable<string>) {
-  return Object.fromEntries([...keys].map((key) => [key, null]));
-}
-
-function discoverTool(
-  fetch: (input: Request | URL | string) => Promise<Response>,
-  maxResultBytes = 16384,
-) {
-  const capabilities = {
-    resolve: () => ({ resolve: async () => ({ kind: "http", fetch }) }),
-  } as unknown as RuntimeCapabilities;
-  const { run } = createExecuteTools({
-    tenantId: "tenant",
-    projectId: "project",
-    domain: "example.invalid",
-    workflows,
-    maxResultBytes,
-  })({ capabilities } as never);
-  return (id: string, args: Record<string, unknown>) =>
-    run(
-      { id, name: "discover", arguments: args },
+test("discover reads the project in one hub call, whose answer may be longer than one read's limit", async () => {
+  const paths: string[] = [];
+  const maxResultBytes = 1024;
+  const values: Record<string, unknown> = Object.fromEntries(
+    [...CATALOG.values.keys()].map((key) => [key, null]),
+  );
+  values["brand.guidelines"] = "x".repeat(maxResultBytes * 2);
+  const { run } = toolsOn(async (path) => {
+    paths.push(path);
+    return Response.json({
+      artifacts: {
+        artifacts: [],
+        inFlight: [],
+        failed: [],
+        awaitingApproval: [],
+        appBuilt: false,
+        preferences: {},
+        preferenceGuidance: [],
+      },
+      checks: [],
+      following: [],
+      plan: { steps: [], updatedAt: null, screens: [], asked: [] },
+      values,
+    });
+  }, maxResultBytes);
+  for (const asked of [{ query: "build a web app" }, { plugin: "designer" }]) {
+    const found = await run(
+      { id: "call", name: "discover", arguments: asked },
       new AbortController().signal,
     );
-}
-
-test("discover fetches all project context in 1 batched HTTP call", async () => {
-  const requests: string[] = [];
-  const callDiscover = discoverTool(async (input) => {
-    let raw = String(input);
-    if (input instanceof Request) raw = input.url;
-    const parsed = new URL(raw, "http://hub.local");
-    requests.push(parsed.pathname + parsed.search);
-    if (!parsed.pathname.endsWith("/discover-context")) {
-      return Response.json(
-        { code: "unexpected_route", path: parsed.pathname },
-        { status: 404 },
-      );
-    }
-    let keys: Iterable<string> = CATALOG.values.keys();
-    if (parsed.searchParams.get("includeValues") === "false") keys = SELECTIONS;
-    return Response.json(discoverContextBody(allNullValues(keys)));
-  });
-
-  const byQuery = await callDiscover("call-1", { query: "build a web app" });
-  expect(byQuery.isError).toBeUndefined();
-  expect(requests).toEqual([
-    "/api/tenants/tenant/projects/project/discover-context",
-  ]);
-
-  const byPlugin = await callDiscover("call-2", { plugin: "designer" });
-  expect(byPlugin.isError).toBeUndefined();
-  expect(requests).toEqual([
+    expect(found.isError).toBeUndefined();
+  }
+  expect(paths).toEqual([
     "/api/tenants/tenant/projects/project/discover-context",
     "/api/tenants/tenant/projects/project/discover-context?includeValues=false",
   ]);
-});
-
-test("discover accepts a batched payload larger than a single-slice maxResultBytes cap", async () => {
-  const callDiscover = discoverTool(
-    async () =>
-      Response.json(
-        discoverContextBody({
-          ...allNullValues(CATALOG.values.keys()),
-          "brand.guidelines": "x".repeat(2048),
-        }),
-      ),
-    1024,
-  );
-  const result = await callDiscover("call-large", { query: "build a web app" });
-  expect(result.isError).toBeUndefined();
 });
 
 test("the question tool the coordinator is offered describes each of its fields in Builder's words", () => {

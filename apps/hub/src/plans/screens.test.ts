@@ -15,7 +15,7 @@ import type {
 } from "@corbits-builder/schemas/plan";
 import { type } from "arktype";
 import type { createArtifactService } from "../artifacts/service.ts";
-import { HOST, PLUGINS_FOLDER } from "../plugins/catalog.ts";
+import { HOST, PLUGINS_FOLDER, SELECTIONS } from "../plugins/catalog.ts";
 import type { Checks } from "../plugins/checks.ts";
 import { projectRead, runTask, shownScreens } from "../plugins/screens.ts";
 import { ProjectError } from "../projects/errors.ts";
@@ -83,6 +83,8 @@ function hub(project: {
   artifacts: { kind: string; version: number }[];
   steps?: StoredPlanStep[];
   runs?: unknown[];
+  stored?: Record<string, unknown>;
+  manages?: boolean;
 }) {
   const added: { step: unknown; goAhead: readonly string[] | undefined }[] = [];
   const app = new Hono<TenantEnv>();
@@ -98,20 +100,27 @@ function hub(project: {
     stepRuns: async () => project.runs ?? [],
     runs: async () => [],
     coordinatorTurn: async () => ({ working: false, since: undefined }),
-    managesProject: async () => true,
+    managesProject: async () => project.manages ?? true,
+    projectFollowing: async () => [],
   } as unknown as ReturnType<typeof createArtifactService>;
   const checks = {
     latest: async () => ({
       records: [],
       appVersion: "v3",
       listed: { artifacts: project.artifacts, preferences: {} },
-      state: empty,
+      state: read(project.stored).state,
     }),
   } as unknown as Checks;
+  const { readPlan, evaluatePlan } = createPlanService(
+    {} as DB["db"],
+    artifacts,
+    checks,
+  );
   const plans = {
     authorizeAction: async () => {},
     projectPlan: async () => ({ steps: project.steps ?? [], updatedAt: null }),
-    readPlan: createPlanService({} as DB["db"], artifacts, checks).readPlan,
+    readPlan,
+    evaluatePlan,
     addPlanStep: async (
       _actor: unknown,
       _project: unknown,
@@ -137,8 +146,29 @@ function hub(project: {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ input }),
     });
-  return { added, act };
+  return { app, added, act };
 }
+
+const Values = type({ "+": "ignore", values: "Record<string, unknown>" });
+const PRIVATE = "publish.keep";
+
+test("what discover reads of the project gives a private value only to a caller who manages it, and only the plugin selections when asked for no values", async () => {
+  const valuesFor = async (manages: boolean, query = "") => {
+    const { app } = hub({
+      artifacts: [],
+      stored: { [PRIVATE]: "s3cret" },
+      manages,
+    });
+    const response = await app.request("/project-1/discover-context" + query);
+    expect(response.status).toBe(200);
+    return Values.assert(await response.json()).values;
+  };
+  expect((await valuesFor(true))[PRIVATE]).toBe("s3cret");
+  expect((await valuesFor(false))[PRIVATE]).toBeNull();
+  expect(Object.keys(await valuesFor(true, "?includeValues=false"))).toEqual(
+    SELECTIONS,
+  );
+});
 
 test("a screen is listed, with its state, only while its state returns one, and one that throws is left out", async () => {
   const shown = (on: typeof catalog, stored: Record<string, unknown>) =>
