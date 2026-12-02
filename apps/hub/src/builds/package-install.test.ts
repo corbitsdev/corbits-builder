@@ -190,6 +190,68 @@ test("an install another shell is given, one run by its path, and the project's 
     expect([command, installsPackages(command)]).toEqual([command, false]);
 });
 
+test("a command line is read word by word, so an install is told by the program that runs and not by what a word holds", async () => {
+  const refused = "package_install_refused";
+  // The command, whether it installs, and what a run that installs freely is refused with.
+  const rows: [string, boolean, string?][] = [
+    ["cat scripts/npx", false],
+    ['rg "npm install" README.md', false],
+    ["echo 'bun add left-pad' | tee notes.txt", false],
+    ['git commit -m "use \\`bun add\\` (not npm install)"', false],
+    ["bash scripts/build.sh", false],
+    ["bun --cwd ./client add left-pad", true],
+    ['"/usr/local/bin/bun" add left-pad', true],
+    ['bun --cwd "client app" add left-pad', true],
+    ['sh -c "bun install"', true],
+    ['sh -c "bun add left-pad"', true],
+    ['b"u"n add left-pad', true],
+    ["bun \\\n  add left-pad", true],
+    ["NODE_ENV=production bun add left-pad > /tmp/out 2>&1", true],
+    ["bun install 2>&1 | tail -5", true],
+    ["if true; then bun add left-pad; fi", true],
+    ["env CI=1 bun add left-pad", true],
+    ["env -u NODE_ENV bun add left-pad", true],
+    ["bash -ce 'bun add left-pad'", true],
+    ["# don't skip this\nbun add left-pad", true],
+    ["bun add left-pad>/dev/null", true],
+    ["bun install --cwd ./client", true],
+    ["bun install --cache-dir /tmp/cache", true],
+    ["# it's a note\nbun add left-pad\n# it's done", true],
+    ["echo done # bun add left-pad", false],
+    ["sh -c -e 'bun add left-pad'", true],
+    ["eval 'bun add left-pad'", true],
+    ['bun --cwd "$(pwd)" add left-pad', true, refused],
+    [
+      "npm --registry=https://example.com install left-pad",
+      true,
+      "package_source_refused",
+    ],
+    ["bun install `echo left-pad`", true, refused],
+    ['echo "$(bun add left-pad)"', true, refused],
+    ["bun install --frozen-lockfile ../thing", true, "package_source_refused"],
+    [
+      "bun add --registry=https://example.com left-pad",
+      true,
+      "package_source_refused",
+    ],
+    ['sh -c \'bash -c "zsh -c \\"npx cowsay\\""\'', true, refused],
+    ['sh -c "sh -c \'sh -c \\"sh -c ls\\"\'"', true, refused],
+  ];
+  const free = gate("allow");
+  const asking = gate("ask", { dependencies: { "date-fns": "4.1.0" } });
+  for (const [command, installs, refusal] of rows) {
+    expect([
+      command,
+      installsPackages(command),
+      await free.shellRefusal(command),
+    ]).toEqual([command, installs, refusal]);
+    expect([command, await asking.shellRefusal(command)]).toEqual([
+      command,
+      installs ? (refusal ?? refused) : undefined,
+    ]);
+  }
+});
+
 test("the shell refuses an install with flags first, in another shell or by its path as it refuses a plain one", async () => {
   const { shellRefusal } = gate("ask");
   for (const command of [
@@ -200,6 +262,9 @@ test("the shell refuses an install with flags first, in another shell or by its 
     'sh -c "bun add left-pad"',
     'sh -c "npm install"',
     "/usr/local/bin/bun add left-pad",
+    // A package after a flag, or after a folder named as a subcommand is, is still a package.
+    "bun install --frozen-lockfile left-pad",
+    "bun --cwd run install left-pad",
   ])
     expect([command, await shellRefusal(command)]).toEqual([
       command,
@@ -208,7 +273,12 @@ test("the shell refuses an install with flags first, in another shell or by its 
 
   // A wrapped bare install is checked against package.json like a plain one.
   const handAdded = { dependencies: { "date-fns": "4.1.0" } };
-  for (const command of ['sh -c "bun install"', "bun run install"]) {
+  for (const command of [
+    'sh -c "bun install"',
+    "bun run install",
+    "bun install --cwd ./client 2>&1",
+    "bun install --cwd=./client",
+  ]) {
     expect([command, await shellRefusal(command)]).toEqual([
       command,
       undefined,
