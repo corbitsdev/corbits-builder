@@ -5,9 +5,13 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import {
   DEAD_CONTROLS_SCRIPT,
   failedScript,
+  MAX_MOCKUP_SCRIPT_CHARS,
   PAGE_FACTS_SCRIPT,
   uncoveredRequirements,
 } from "./steps.ts";
+
+const STATIC_QUIET_MS = 50;
+const LIVE_QUIET_MS = 1_500;
 
 // The kit's values as the designer's starter ships them (plugins/designer/starter).
 const KIT_PRIMARY = "#e98428";
@@ -88,6 +92,11 @@ const RULES = [
   { kind: "scroll", rule: "no page scrolls sideways" },
   { kind: "off screen", rule: "text stays inside the screen" },
   { kind: "spills out", rule: "controls stay inside their boxes" },
+  { kind: "svg overflow", rule: "SVGs stay inside their containers" },
+  {
+    kind: "clipped mobile",
+    rule: "controls and headings fit inside the 390px phone screen",
+  },
   {
     kind: "navigation",
     rule: "navigation sits above the page heading on desktop and shows its links",
@@ -95,6 +104,11 @@ const RULES = [
   {
     kind: "dead controls",
     rule: "every link reaches a screen and state that exist, and every button opens, closes, toasts, toggles or links",
+    app: false,
+  },
+  {
+    kind: "script size",
+    rule: "mockups stay static HTML and CSS without bloated inline scripts",
     app: false,
   },
 ].filter((rule) => rule.app === undefined || rule.app === !staticRoot);
@@ -440,10 +454,13 @@ async function checkDesign(root: string, mockup: string | undefined) {
     await checkCoverage(root, design, mockup);
   }
   const files = await Array.fromAsync(
-    new Bun.Glob("**/*.{html,css,js}").scan({ cwd: root }),
+    new Bun.Glob("**/*.{html,css,js,mjs}").scan({ cwd: root }),
   );
+  let externalScriptChars = 0;
   for (const path of files.sort()) {
     const text = await Bun.file(join(root, path)).text();
+    if (path.endsWith(".js") || path.endsWith(".mjs"))
+      externalScriptChars += text.length;
     const light = text.match(/:root\s*\{[^}]*\}/)?.[0] ?? "";
     if (
       light
@@ -473,14 +490,21 @@ async function checkDesign(root: string, mockup: string | undefined) {
         detail: `${path}: ${emoji.length} emoji (${[...new Set(emoji)].slice(0, 5).join(" ")}); use lucide icons or words, or record the person's request for emoji on DESIGN.md's Icons line`,
       });
   }
+  if (externalScriptChars > MAX_MOCKUP_SCRIPT_CHARS)
+    problems.push({
+      kind: "script size",
+      detail: `mockup script files total ${externalScriptChars} characters (limit ${MAX_MOCKUP_SCRIPT_CHARS}); keep mockups static HTML and CSS and rely on the starter script`,
+    });
+  return externalScriptChars;
 }
 
 let origin: string;
 let stop: () => void;
+let mockupExternalScriptChars = 0;
 if (staticRoot) {
   const root = resolve(staticRoot);
   const indexHtml = await readMockupIndex(root);
-  await checkDesign(root, indexHtml);
+  mockupExternalScriptChars = await checkDesign(root, indexHtml);
   const files = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -658,18 +682,23 @@ async function checkPages(chromePath: string): Promise<void> {
     },
   );
 
-  // Quiet for 1.5 s: long enough for a data library's first retry (TanStack Query waits 1 s) to fail.
+  // A live app stays quiet long enough for a data library's first retry (TanStack Query waits
+  // 1 s) to fail; a static mockup has no backend to retry.
   // A stream or long poll never finishes, so a page settles after 5 s at most.
+  let quietMs = LIVE_QUIET_MS;
+  if (staticRoot) quietMs = STATIC_QUIET_MS;
+  const pollMs = Math.min(quietMs, 100);
   const settle = async () => {
     const deadline = Math.min(Date.now() + 5_000, DEADLINE);
     while (
       Date.now() < deadline &&
-      (inFlight.size > 0 || Date.now() - lastActivity < 1_500)
+      (inFlight.size > 0 || Date.now() - lastActivity < quietMs)
     )
-      await Bun.sleep(100);
+      await Bun.sleep(pollMs);
     inFlight.clear();
   };
 
+  const checkedScriptDocs = new Set<string>();
   while (queue.length && visited.length < MAX_PAGES && Date.now() < DEADLINE) {
     const path = queue.shift()!;
     if (visited.includes(path)) continue;
@@ -690,9 +719,34 @@ async function checkPages(chromePath: string): Promise<void> {
         text: number;
         overflow: boolean;
         links: string[];
+        svgOverflow: boolean;
+        clippedMobile: boolean;
+        scriptChars: number;
       }>(PAGE_FACTS_SCRIPT);
       if (facts.text === 0) report("blank", "the page shows no text");
       if (facts.overflow) report("scroll", "content is wider than the screen");
+      if (facts.svgOverflow)
+        report("svg overflow", "an SVG extends past its container bounds");
+      if (facts.clippedMobile)
+        report(
+          "clipped mobile",
+          "a visible control or heading extends past the phone viewport",
+        );
+      const docPath = new URL(origin + path).pathname;
+      if (
+        staticRoot &&
+        w === WIDTHS[0][0] &&
+        mockupExternalScriptChars <= MAX_MOCKUP_SCRIPT_CHARS &&
+        !checkedScriptDocs.has(docPath)
+      ) {
+        checkedScriptDocs.add(docPath);
+        const totalScriptChars = facts.scriptChars + mockupExternalScriptChars;
+        if (totalScriptChars > MAX_MOCKUP_SCRIPT_CHARS)
+          report(
+            "script size",
+            `mockup script content is ${totalScriptChars} characters (limit ${MAX_MOCKUP_SCRIPT_CHARS}); keep mockups static HTML and CSS and rely on the starter script`,
+          );
+      }
       for (const found of await view.evaluate<LayoutProblem[]>(LAYOUT_SCRIPT))
         if (found.kind === "overlap") notes.push({ page, width, ...found });
         else report(found.kind, found.detail);
