@@ -36,10 +36,15 @@ test("enables parallel tool calls and repairs missing Codex Content-Type headers
     },
   );
 
-  const body = JSON.parse(request.body) as Record<string, unknown>;
+  const body = JSON.parse(request.body) as {
+    prompt_cache_key?: string;
+    [key: string]: unknown;
+  };
   expect(body["parallel_tool_calls"]).toBe(true);
   expect(body["store"]).toBe(false);
   expect(body["reasoning"]).toEqual({ effort: "max" });
+  expect(typeof body.prompt_cache_key).toBe("string");
+  expect(request.headers["session_id"]).toBe(body.prompt_cache_key);
 
   // A real server rather than a fetch stub: another test file may import the adapter first, and the repair then
   // wraps whatever fetch existed at that moment.

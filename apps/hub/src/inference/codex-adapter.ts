@@ -1,25 +1,54 @@
 import {
+  CODEX_SESSION_ID_OPTION,
   createCodexResponsesAdapter as createProviderCodexResponsesAdapter,
   withCodexContentTypeRepair,
 } from "@corbits/codex-provider";
 import type { AdapterFactory } from "@intx/inference";
+import type { ConversationTurn } from "@intx/types/runtime";
+import { type } from "arktype";
 import { withCodeMode } from "./code-mode.ts";
+import { derivePromptCacheKey } from "./openai-responses.ts";
 
-// `@corbits/codex-provider` hardcodes `parallel_tool_calls: false`, which
-// forces the model to serialize independent tool calls across turns.
+const NonEmptyString = type("string > 0");
+const CodexBody = type({ "[string]": "unknown" });
+
+function resolveSessionId(
+  existing: unknown,
+  sourceId: string,
+  model: string,
+  firstMessage: ConversationTurn | undefined,
+): string | undefined {
+  if (NonEmptyString.allows(existing)) return existing;
+  return derivePromptCacheKey(sourceId, model, firstMessage);
+}
+
+// `@corbits/codex-provider` hardcodes `parallel_tool_calls: false` and leaves cache keys unset.
 const createParallelCodexAdapter: AdapterFactory = (source, quirks) => {
   const adapter = createProviderCodexResponsesAdapter(source, quirks);
   return {
     ...adapter,
     buildRequest: (messages, model, options) => {
-      const request = adapter.buildRequest(messages, model, options);
-      const body = JSON.parse(request.body) as Record<string, unknown>;
+      const sessionId = resolveSessionId(
+        options.providerOptions?.[CODEX_SESSION_ID_OPTION],
+        source.sourceId,
+        model,
+        messages[0],
+      );
+      let nextOptions = options;
+      if (sessionId !== undefined) {
+        nextOptions = {
+          ...options,
+          providerOptions: {
+            ...options.providerOptions,
+            [CODEX_SESSION_ID_OPTION]: sessionId,
+          },
+        };
+      }
+      const request = adapter.buildRequest(messages, model, nextOptions);
+      const body = CodexBody.assert(JSON.parse(request.body));
       return {
         ...request,
-        body: JSON.stringify({
-          ...body,
-          parallel_tool_calls: true,
-        }),
+        body: JSON.stringify({ ...body, parallel_tool_calls: true }),
       };
     },
   };
@@ -29,9 +58,7 @@ export const createCodexResponsesAdapter = withCodeMode(
   createParallelCodexAdapter,
 );
 
-// The Codex backend omits Content-Type on some response streams, and the inference harness rejects a response
-// without one. A sidecar builds its harness on the global fetch after importing this adapter, so the repair is
-// installed there; it only touches successful Codex responses that arrive without a Content-Type.
+// Codex omits Content-Type on some response streams; install the repair on global fetch before sidecar init.
 globalThis.fetch = Object.assign(withCodexContentTypeRepair(globalThis.fetch), {
   preconnect: globalThis.fetch.preconnect,
 });

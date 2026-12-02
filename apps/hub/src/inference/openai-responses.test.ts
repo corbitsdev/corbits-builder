@@ -32,6 +32,10 @@ test("tools are sent non-strict so their optional fields stay optional", () => {
     },
   );
 
-  const body = JSON.parse(request.body) as { tools: { strict?: boolean }[] };
+  const body = JSON.parse(request.body) as {
+    tools: { strict?: boolean }[];
+    prompt_cache_key?: string;
+  };
   expect(body.tools[0]?.strict).toBe(false);
+  expect(typeof body.prompt_cache_key).toBe("string");
 });
