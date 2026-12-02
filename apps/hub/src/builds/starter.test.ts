@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { CATALOG } from "../plugins/catalog.ts";
+import { dirname, join, resolve } from "node:path";
+import type { WorkspaceInputs } from "@corbits-builder/plugin";
+import { CATALOG, PLUGINS_FOLDER } from "../plugins/catalog.ts";
 import {
+  prepareWorkspace,
   spliceDesignScreens,
   syncDesignScreensOnDisk,
   withoutSplicedScreens,
@@ -137,6 +139,65 @@ describe("syncDesignScreensOnDisk", () => {
       await rm(workspace, { recursive: true, force: true });
     }
   });
+});
+
+test("a design workspace gets its plugin's inputs from the stylesheet it holds at each open, for a ready theme and for none", async () => {
+  const designer = CATALOG.packages.get("designer");
+  if (designer === undefined || !("agent" in designer))
+    throw new Error("the designer declares no agent designer");
+  if (designer.agent.inputs === null)
+    throw new Error("the designer declares no inputs");
+  const inputs: WorkspaceInputs = (
+    await import(resolve(PLUGINS_FOLDER, designer.agent.inputs))
+  ).default;
+  const role = CATALOG.role("designer")!;
+  const root = await mkdtemp(join(tmpdir(), "sb-starter-inputs-"));
+  const lastLines = (css: string) =>
+    css.trimEnd().split("\n").slice(-6).join("\n");
+  const open = async (
+    workspace: string,
+    theme: Readonly<Record<string, string>> | undefined,
+  ) => {
+    await prepareWorkspace(
+      role,
+      workspace,
+      async () => undefined,
+      async () => theme,
+      async () => undefined,
+      { inputs },
+    );
+    const styles = await readFile(
+      join(workspace, ".builder", "designs", "styles.css"),
+      "utf8",
+    );
+    const map = await readFile(
+      join(workspace, ".inputs", "styles-map.md"),
+      "utf8",
+    );
+    return { styles, map };
+  };
+  try {
+    const themed = join(root, "themed");
+    const custom = join(root, "custom");
+    await mkdir(themed);
+    await mkdir(custom);
+    const ready = await open(themed, CATALOG.design!.themes.get("workbench"));
+    expect(ready.styles).not.toBe(STARTER[".builder/designs/styles.css"]!);
+    expect(ready.map).toContain(lastLines(ready.styles));
+    const none = await open(custom, undefined);
+    expect(none.styles).toBe(STARTER[".builder/designs/styles.css"]!);
+    expect(none.map).toContain(lastLines(none.styles));
+
+    await writeFile(
+      join(custom, ".builder", "designs", "styles.css"),
+      `${none.styles}\n.product-row { display: flex; }\n`,
+    );
+    const reopened = await open(custom, undefined);
+    expect(reopened.map).not.toBe(none.map);
+    expect(reopened.map).toContain(lastLines(reopened.styles));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test("a read of the mockup shell leaves out the screens Builder spliced in, whole or in part", () => {

@@ -1,4 +1,4 @@
-import { COMMENT, RULE } from "./design-tweaks.ts";
+import { customProperties } from "@corbits-builder/schemas/stylesheet";
 
 const FRONT_MATTER = /^---\n[\s\S]*?\n---\n+/;
 const COLOR =
@@ -8,17 +8,10 @@ const DIMENSION = /^(-?\d*\.?\d+)(px|rem)$/;
 const PX_PER_REM = 16;
 
 export function declarations(css: string, selector: string) {
-  for (const [, prelude = "", body = ""] of css.matchAll(RULE)) {
-    if (prelude.replace(COMMENT, "").split(/[;}]/).at(-1)?.trim() !== selector)
-      continue;
-    const tokens = new Map<string, string>();
-    for (const part of body.replace(COMMENT, "").split(";")) {
-      const match = /^\s*--([\w-]+)\s*:\s*([\s\S]+?)\s*$/.exec(part);
-      if (match?.[1] && match[2]) tokens.set(match[1], match[2]);
-    }
-    return tokens;
-  }
-  throw new Error(`styles.css has no ${selector} rule`);
+  const tokens = customProperties(css, selector);
+  if (tokens === undefined)
+    throw new Error(`styles.css has no ${selector} rule`);
+  return tokens;
 }
 
 function resolve(

@@ -234,7 +234,7 @@ export type Design = {
 export const selectionName = (handle: string) => `plugins.${handle}`;
 
 // A declared agent as the host builds its workflow package: the prompt's text, the role it plays,
-// what its declaration says, its tools module's path in the plugins folder, each skill's files by
+// what its declaration says, its inputs and tools modules' paths in the plugins folder, each skill's files by
 // path with SKILL.md first, what the actions
 // that start it name: the screens that show its finished work, and the checks the hub runs on the
 // saved result before its reply counts as done; the credentials its plugin's tools may use; and
@@ -247,6 +247,7 @@ export const AgentPackage = type({
   skills: { "[string]": { "[string]": "string" } },
   files: WriterDocumentKind.or("null"),
   workspace: Workspace.or("null"),
+  inputs: "string | null",
   tools: "string | null",
   fileBeforeDone: "boolean",
   presents: "string | null",
@@ -409,7 +410,7 @@ const isText = (prompt: string) => prompt.endsWith(".md");
 
 /**
  * The files a manifest leads to: the modules the catalog imports, the texts it reads, the folders
- * it lays out, and which of its actions' files, package entries and agents' tools modules are there.
+ * it lays out, and which of its actions' files, package entries and agents' inputs and tools modules are there.
  */
 export async function manifestFiles(found: Found) {
   if (RunsSkills.allows(found.manifest))
@@ -431,8 +432,12 @@ export async function manifestFiles(found: Found) {
     const { definition, view, data } = actionFiles(action);
     return [definition, view, data];
   });
+  const inputs = Object.values(builder.agents)
+    .map(({ inputs }) => inputs)
+    .filter((inputs) => inputs !== undefined);
   const entries = [
     ...Object.values(builder.packages).map(({ entry }) => entry),
+    ...inputs,
     ...Object.values(builder.agents).flatMap(({ tools }) =>
       tools === undefined ? [] : [tools],
     ),
@@ -456,6 +461,9 @@ export async function manifestFiles(found: Found) {
       ...Object.values(builder.agents).flatMap(({ workspace }) =>
         workspace === undefined ? [] : [workspace],
       ),
+      // An inputs module the plugin's folder does not hold is never imported, as the catalog
+      // refuses it before it loads it.
+      ...inputs.filter((path) => present.includes(path)),
       ...Object.values(builder.agents).flatMap(({ tools }) =>
         tools === undefined ? [] : [tools],
       ),
@@ -1580,6 +1588,22 @@ async function agentPackages(
         declared.workspace === undefined
           ? null
           : Workspace.assert(await found.module(declared.workspace));
+      let inputs: string | null = null;
+      if (declared.inputs !== undefined) {
+        if (workspace === null)
+          throw new Error(
+            `${builder.handle}'s agent ${name} declares inputs ${declared.inputs} and no workspace to make them from`,
+          );
+        if (!(await found.has(declared.inputs)))
+          throw new Error(
+            `${builder.handle}'s agent ${name} has no inputs module inside plugins/${found.folder} at ${declared.inputs}`,
+          );
+        if (typeof (await found.module(declared.inputs)) !== "function")
+          throw new Error(
+            `${builder.handle}'s agent ${name} inputs module ${declared.inputs} has no defineWorkspaceInputs function as its default export`,
+          );
+        inputs = join(found.folder, declared.inputs);
+      }
       // The agent's runs bind the credentials its tools resolve, so only those hold back the
       // actions that start it. Each must be one the plugin declares, since only those are pushed to
       // a run.
@@ -1613,6 +1637,7 @@ async function agentPackages(
             : bySkill(await found.files(declared.skills)),
         files: declared.files ?? null,
         workspace,
+        inputs,
         tools:
           declared.tools === undefined
             ? null

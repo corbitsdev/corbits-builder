@@ -93,7 +93,8 @@
     "agents": {
       "designer": {
         "prompt": "./src/prompt.ts",
-        "workspace": "./src/workspace.ts"
+        "workspace": "./src/workspace.ts",
+        "inputs": "./src/styles-map.ts"
       }
     },
     "starters": {

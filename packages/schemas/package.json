@@ -30,7 +30,8 @@
     "./approval-round": "./src/approval-round.ts",
     "./app-files": "./src/app-files.ts",
     "./download-name": "./src/download-name.ts",
-    "./repository-import": "./src/repository-import.ts"
+    "./repository-import": "./src/repository-import.ts",
+    "./stylesheet": "./src/stylesheet.ts"
   },
   "dependencies": {
     "@intx/types": "workspace:*",

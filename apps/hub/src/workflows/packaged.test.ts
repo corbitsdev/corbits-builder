@@ -19,7 +19,12 @@ const AGENT_ENTRY = "./agent-package.ts";
 let browser: string | undefined;
 
 // installed sets these for each import, so the process gets back what it had once this file is done.
-const SET = ["BUILDER_AGENT", "BUILDER_BROWSER", "BUILDER_TOOLS"] as const;
+const SET = [
+  "BUILDER_AGENT",
+  "BUILDER_BROWSER",
+  "BUILDER_INPUTS",
+  "BUILDER_TOOLS",
+] as const;
 const had = SET.map((name) => [name, process.env[name]] as const);
 afterAll(() => {
   for (const [name, value] of had)
@@ -39,6 +44,9 @@ async function installed(name: string) {
   browser ??= JSON.stringify(await browserCatalog());
   process.env.BUILDER_AGENT = JSON.stringify(brought.agent);
   process.env.BUILDER_BROWSER = browser;
+  if (brought.agent.inputs === null) delete process.env.BUILDER_INPUTS;
+  else
+    process.env.BUILDER_INPUTS = resolve(PLUGINS_FOLDER, brought.agent.inputs);
   if (brought.agent.tools === null) delete process.env.BUILDER_TOOLS;
   else process.env.BUILDER_TOOLS = resolve(PLUGINS_FOLDER, brought.agent.tools);
   return (await import(`${AGENT_ENTRY}?${name}`)).default;
