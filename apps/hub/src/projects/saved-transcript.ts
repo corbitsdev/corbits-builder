@@ -94,44 +94,49 @@ export async function savedTranscript(
   if (!WORKFLOW_PACKAGES.has(workflow))
     throw new ProjectError(404, "workflow_not_installed", { workflow });
   const packageName = nativePackageName(workflow);
-  const [last] = await ports.db
-    .select({
-      runId: workflowRun.id,
-      status: workflowRun.status,
-      address: workflowRun.address,
-      bundle: workflowRunLaunchSpec.frozenApprovalBundle,
-      version: FROZEN_VERSION,
-      config: tenant.config,
-    })
-    .from(workflowRun)
-    .innerJoin(
-      workflowRunLaunchSpec,
-      eq(workflowRunLaunchSpec.anchorRunId, workflowRun.id),
-    )
-    .innerJoin(tenant, eq(tenant.id, workflowRun.tenantId))
-    .where(
-      and(eq(workflowRun.tenantId, tenantId), eq(FROZEN_PACKAGE, packageName)),
-    )
-    .orderBy(desc(workflowRun.createdAt))
-    .limit(1);
-  if (!last || last.status !== "completed" || last.address === null)
-    return undefined;
-  const installed = installedFrom(last.config);
-  if (installed.status !== "current") return undefined;
-  // The package's version carries the model it runs on.
-  const pinned = installed.installed.packages[workflow];
-  if (pinned?.pin !== `${packageName}@${String(last.version)}`)
-    return undefined;
-  const step = spawnedWorkflowStep(last.bundle);
-  if (!step) return undefined;
-  const target = await carriedOn(
-    ports.db,
-    tenantId,
-    pinned.defaultSourceOfferingId,
-    step.role,
-  );
-  if (!target) return undefined;
+  let runId: string | undefined;
   try {
+    const [last] = await ports.db
+      .select({
+        runId: workflowRun.id,
+        status: workflowRun.status,
+        address: workflowRun.address,
+        bundle: workflowRunLaunchSpec.frozenApprovalBundle,
+        version: FROZEN_VERSION,
+        config: tenant.config,
+      })
+      .from(workflowRun)
+      .innerJoin(
+        workflowRunLaunchSpec,
+        eq(workflowRunLaunchSpec.anchorRunId, workflowRun.id),
+      )
+      .innerJoin(tenant, eq(tenant.id, workflowRun.tenantId))
+      .where(
+        and(
+          eq(workflowRun.tenantId, tenantId),
+          eq(FROZEN_PACKAGE, packageName),
+        ),
+      )
+      .orderBy(desc(workflowRun.createdAt))
+      .limit(1);
+    if (!last || last.status !== "completed" || last.address === null)
+      return undefined;
+    runId = last.runId;
+    const installed = installedFrom(last.config);
+    if (installed.status !== "current") return undefined;
+    // The package's version carries the model it runs on.
+    const pinned = installed.installed.packages[workflow];
+    if (pinned?.pin !== `${packageName}@${String(last.version)}`)
+      return undefined;
+    const step = spawnedWorkflowStep(last.bundle);
+    if (!step) return undefined;
+    const target = await carriedOn(
+      ports.db,
+      tenantId,
+      pinned.defaultSourceOfferingId,
+      step.role,
+    );
+    if (!target) return undefined;
     const snapshot = await readStepStateSnapshot({
       repoStore: ports.repoStore,
       repoId: workflowRunRepoIdForAddress(last.address),
@@ -139,6 +144,8 @@ export async function savedTranscript(
       stepId: step.stepId,
     });
     if (snapshot === null) return undefined;
+    // Validate before renumberCalls so duplicate original tool call IDs cannot be laundered.
+    assertWellFormedToolSequence(snapshot.turns);
     // Interchange refuses a deployment whose imported conversation has an assistant turn that
     // records another model, or none; the run then would not start at all.
     const foreign = snapshot.turns.some(
@@ -159,11 +166,13 @@ export async function savedTranscript(
       state.mailboxUidNext = snapshot.mailboxUidNext;
     return StepStateImport.assert({ [step.stepId]: state });
   } catch (error) {
-    log.warn("Saved conversation of run {runId} cannot be carried on", {
-      runId: last.runId,
+    const fields: Record<string, unknown> = {
+      workflow,
       ...errorCode(error),
       ...requestErrorMetadata(error),
-    });
+    };
+    if (runId !== undefined) fields.runId = runId;
+    log.warn("Saved conversation cannot be carried on", fields);
     return undefined;
   }
 }

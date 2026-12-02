@@ -313,17 +313,23 @@ export function projectSession(
   const slotOf = (name: string) => CATALOG.role(name)?.slot ?? name;
   // The conversation of the workflow's last run in the project, shortened, for a new run to carry
   // on; none when the hub finds nothing a run can carry on. It runs past the cap on other replies.
-  const savedState = async (workflow: string) =>
-    SavedTranscript.assert(
-      await workflowHttpJson({
-        capabilities: env.capabilities,
-        handle: HUB_CREDENTIAL_HANDLE,
-        path:
-          projectPath + "/saved-transcripts/" + encodeURIComponent(workflow),
-        maxResponseBytes: Number.POSITIVE_INFINITY,
-        signal,
-      }),
-    ).stepState;
+  const savedState = async (workflow: string) => {
+    try {
+      return SavedTranscript.assert(
+        await workflowHttpJson({
+          capabilities: env.capabilities,
+          handle: HUB_CREDENTIAL_HANDLE,
+          path:
+            projectPath + "/saved-transcripts/" + encodeURIComponent(workflow),
+          maxResponseBytes: Number.POSITIVE_INFINITY,
+          signal,
+        }),
+      ).stepState;
+    } catch (error) {
+      if (signal.aborted) throw error;
+      return undefined;
+    }
+  };
   // One run in the workflow's role's slot at a time; a start waits for the last one to end. task builds
   // the assignment from the project as it then stands, and what to keep for the run before it is
   // assigned, or refuses; busy says why none started, with the live run when one is still
