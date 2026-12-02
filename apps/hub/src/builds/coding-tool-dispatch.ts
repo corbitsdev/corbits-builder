@@ -605,10 +605,6 @@ export function createSidecarCodingTools(policy: {
         );
       };
 
-      // Whether any tool call was stopped mid-work, which leaves files no version holds. A later
-      // call that finishes does not make those files whole, so it is never set back.
-      let interrupted = false;
-
       const runCall = async (
         rawCall: ToolCall,
         signal: AbortSignal,
@@ -663,10 +659,7 @@ export function createSidecarCodingTools(policy: {
         if (detail) result = { ...ran, detail };
 
         const repo = session.repository();
-        if (
-          repo &&
-          versionsCall(call, result, interrupted || session.interrupted())
-        ) {
+        if (repo && versionsCall(call, result, session.interrupted())) {
           repo.schedule(EDIT);
         }
         if (call.name === "run_shell") {
@@ -744,7 +737,9 @@ export function createSidecarCodingTools(policy: {
           try {
             result = await runCall(call, signal, leaveProbe);
           } finally {
-            interrupted = interrupted || signal.aborted;
+            // A write stopped by its caller may have left its file half-written, whether the stop
+            // reached it in the sandbox or in the work around it. A stopped read changed nothing.
+            if (isWrite && signal.aborted) session.markInterrupted();
             if (isWrite && !probeLeft) {
               probeLeft = true;
               typeProbes.abort();
@@ -772,7 +767,7 @@ export function createSidecarCodingTools(policy: {
             () => undefined,
           );
           await session.disposeSandbox();
-          await session.releaseWorkspace(interrupted);
+          await session.releaseWorkspace();
         },
       };
     },

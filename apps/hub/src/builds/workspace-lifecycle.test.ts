@@ -1,8 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-  createInstallQueue,
-  createSandboxDisposal,
-} from "./workspace-lifecycle.ts";
+import { createInstallQueue } from "./workspace-lifecycle.ts";
 
 // The record of what node_modules holds, as the starter keeps it: gone from when an install begins
 // until one is done.
@@ -57,29 +54,5 @@ test("an install that throws lets the next one run, and only one that succeeded 
     heldAfterFailure: false,
     installed: true,
     heldAfterSuccess: true,
-  });
-});
-
-test("a sandbox that stopped a call mid-work is remembered once a later sandbox that stopped nothing is disposed, and when its own disposal fails", async () => {
-  const sandboxes = createSandboxDisposal();
-  const broken = new Error("dispose failed");
-  const before = sandboxes.stoppedMidWork();
-
-  await expect(
-    sandboxes.dispose({
-      interrupted: () => true,
-      dispose: async () => {
-        throw broken;
-      },
-    }),
-  ).rejects.toBe(broken);
-  await sandboxes.dispose({
-    interrupted: () => false,
-    dispose: async () => undefined,
-  });
-
-  expect({ before, after: sandboxes.stoppedMidWork() }).toEqual({
-    before: false,
-    after: true,
   });
 });

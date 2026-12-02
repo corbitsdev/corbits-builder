@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -336,8 +337,42 @@ export function publicHostName(host: string): boolean {
 }
 
 // macOS answers EPERM, not ESRCH, when every member of the group is an unreaped zombie.
-function isGroupGone(error: unknown) {
+export function isGroupGone(error: unknown) {
   return hasCode(error) && (error.code === "ESRCH" || error.code === "EPERM");
+}
+
+async function forgetGroup(child: Bun.Subprocess, record: string) {
+  await child.exited;
+  try {
+    await rm(record, { force: true });
+  } catch (error) {
+    log.warn("Removing the record of a process group failed", {
+      ...errorCode(error),
+      ...requestErrorMetadata(error),
+    });
+  }
+}
+
+// Off Linux each child leads a process group of its own, which outlives this process when it is
+// killed. Each group is put on record in the folder from its start to its leader's exit, so the
+// next run to take the workspace stops any that was left running. A child that cannot be put on
+// record is stopped.
+async function groupRecorder(
+  folder: string | undefined,
+  kill: (child: Bun.Subprocess) => void,
+) {
+  if (!folder || process.platform === "linux") return () => undefined;
+  await mkdir(folder, { recursive: true });
+  return (child: Bun.Subprocess) => {
+    const record = join(folder, String(child.pid));
+    try {
+      writeFileSync(record, "");
+    } catch (error) {
+      kill(child);
+      throw error;
+    }
+    void forgetGroup(child, record);
+  };
 }
 
 // Playwright launches Chrome with its own sandbox off; the macOS sandbox profile lets no process
@@ -493,6 +528,8 @@ async function createSandboxExecutor(
     app?: boolean;
     // The shared Chrome install, which the sandbox reads through $HOME/browsers but never writes.
     browsers?: string | undefined;
+    // A folder out of the sandbox's reach that holds a record of each process group running here.
+    groupRecords?: string;
     // Toolchain folders the operator lets every build read but never write (SANDBOX_TOOLCHAIN_PATHS).
     toolchains?: SandboxToolchains;
   } = {},
@@ -761,6 +798,7 @@ async function createSandboxExecutor(
         child.kill("SIGKILL");
       }
     };
+    const recordGroup = await groupRecorder(options.groupRecords, kill);
     const childEnv = {
       PATH: `${shimDirectory}:${dirname(executable)}:/usr/local/bin:/usr/bin:/bin`,
       HOME: home,
@@ -777,8 +815,9 @@ async function createSandboxExecutor(
     const commands = new Set<Bun.Subprocess>();
     let disposed = false;
     let running = false;
-    // Set for good once a call that changes files was stopped, by its time limit, its command's own
-    // or its caller, before it finished: its files may be half-written.
+    // Set for good once a call that changes files ended any way but whole: stopped by its time
+    // limit, its command's own or its caller, cut off for its output, or killed. Its files may be
+    // half-written.
     let interrupted = false;
     // Interchange runs a turn's tool calls concurrently (INFERENCE.md "Parallel
     // execution"); the sandbox holds one child at a time, so calls queue here.
@@ -818,6 +857,8 @@ async function createSandboxExecutor(
       running = true;
       const stop = () => kill(child);
       let timedOut = false;
+      // Whether the tool's process ran to its own end and exited cleanly.
+      let exitedWhole = false;
       // Whether the tool stopped its own command at the command's time limit.
       let cutShort = false;
       const timer = setTimeout(() => {
@@ -826,6 +867,7 @@ async function createSandboxExecutor(
       }, trustedGate?.timeoutMs ?? limits.commandTimeoutMs);
       signal.addEventListener("abort", stop, { once: true });
       try {
+        recordGroup(child);
         child.stdin.write(JSON.stringify(call));
         await child.stdin.end();
         // Drained concurrently so a chatty failing child cannot fill the
@@ -857,6 +899,7 @@ async function createSandboxExecutor(
             // from a broken child bundle; surface its tail.
             `sandbox_tool_process_failed: ${(await diagnostics).slice(-2000)}`,
           );
+        exitedWhole = true;
         const result = JSON.parse(Buffer.concat(chunks).toString("utf8"));
         if (
           result.callId !== call.id ||
@@ -867,10 +910,7 @@ async function createSandboxExecutor(
         cutShort = shellTimedOut(result);
         return result as ToolResult;
       } finally {
-        if (
-          (timedOut || cutShort || signal.aborted) &&
-          !READ_TOOLS.has(call.name)
-        )
+        if ((!exitedWhole || cutShort) && !READ_TOOLS.has(call.name))
           interrupted = true;
         clearTimeout(timer);
         signal.removeEventListener("abort", stop);
@@ -930,6 +970,7 @@ async function createSandboxExecutor(
             stderr: "pipe",
             detached: !linux,
           });
+          recordGroup(child);
           const lines: string[] = [];
           let stopped: string | undefined;
           let seen = run.waitFor === undefined;
@@ -1004,6 +1045,7 @@ async function createSandboxExecutor(
                 detached: !linux,
               },
             );
+            recordGroup(page);
             devApp.page = page;
             async function readPageReports() {
               const decoder = new TextDecoder();
@@ -1095,6 +1137,7 @@ async function createSandboxExecutor(
             detached: !linux,
           },
         );
+        recordGroup(child);
         const diagnostics = new Response(child.stderr).text();
         browser = { process: child, url: `http://127.0.0.1:${port}/mcp` };
         const deadline = Date.now() + 30_000;
@@ -1190,6 +1233,7 @@ async function createSandboxExecutor(
             detached: !linux,
           },
         );
+        recordGroup(child);
         commands.add(child);
         const stop = () => kill(child);
         const timer = setTimeout(stop, limits.commandTimeoutMs);

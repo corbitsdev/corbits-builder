@@ -28,6 +28,25 @@ import { createTestDatabase, signUpSessionCookie } from "./hub.ts";
 
 const origin = "http://127.0.0.1:1";
 
+async function leaseAppWorkspace(
+  dataDir: string,
+  projectId: string,
+  runId: string,
+) {
+  const lease = await leaseProjectWorkspace({
+    root: projectWorkspaceRoot(
+      join(dataDir, "local-sidecars", "sidecar"),
+      projectId,
+    ),
+    run: runId,
+    writerWaitMs: 0,
+    signal: new AbortController().signal,
+  });
+  if (lease.mode !== "writable")
+    throw new Error("app_workspace_busy: another run writes it");
+  return lease;
+}
+
 /**
  * The real hub in process, never served or started, so the runs a test seeds stay as seeded, with
  * a signed-up person who calls it. None of the runs has a workspace on the local sidecar's disk
@@ -264,15 +283,7 @@ export async function startInProcessHub(
       runId: string,
       files: Record<string, string>,
     ) {
-      const lease = await leaseProjectWorkspace({
-        root: projectWorkspaceRoot(
-          join(dataDir, "local-sidecars", "sidecar"),
-          projectId,
-        ),
-        run: runId,
-        writerWaitMs: 0,
-        signal: new AbortController().signal,
-      });
+      const lease = await leaseAppWorkspace(dataDir, projectId, runId);
       try {
         await lease.recordRun(runId);
         for (const [path, content] of Object.entries(files))
@@ -280,6 +291,13 @@ export async function startInProcessHub(
       } finally {
         await releaseProjectWorkspace(runId, false);
       }
+    },
+
+    // A run still at work in the project's app workspace on the local sidecar, which it is until
+    // the returned call ends it.
+    async holdAppWorkspace(projectId: string, runId: string) {
+      await leaseAppWorkspace(dataDir, projectId, runId);
+      return () => releaseProjectWorkspace(runId, false);
     },
 
     close,

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import {
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rm,
@@ -263,6 +264,110 @@ sandboxTest(
         timedOut: shellTimedOut(result),
         interrupted: executor.interrupted(),
       }).toEqual({ before: false, timedOut: true, interrupted: true });
+    } finally {
+      await executor?.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);
+
+sandboxTest(
+  "a call that changes files and ends any way but whole marks the sandbox interrupted, and a read that ends the same way does not",
+  async () => {
+    const root = await realpath(
+      await mkdtemp(join(tmpdir(), "builder-sandbox-abnormal-")),
+    );
+    let executor:
+      | Awaited<ReturnType<typeof createPosixBuildExecutor>>
+      | undefined;
+    try {
+      const workspace = join(root, "workspace");
+      await mkdir(workspace);
+      await writeFile(join(workspace, "long.txt"), "long\n".repeat(2_000));
+      const layout = await buildPackageLayout();
+      const failing = async (name: string, args: Record<string, unknown>) => {
+        executor = await createPosixBuildExecutor(
+          workspace,
+          { commandTimeoutMs: 10_000, maxToolResultBytes: 500 },
+          layout,
+        );
+        let failure = "";
+        try {
+          await executor.run(
+            { id: crypto.randomUUID(), name, arguments: args },
+            new AbortController().signal,
+          );
+        } catch (error) {
+          if (!(error instanceof Error)) throw error;
+          failure = error.message.replace(/:.*/s, "");
+        }
+        const interrupted = executor.interrupted();
+        await executor.dispose();
+        return { failure, interrupted };
+      };
+
+      expect({
+        longRead: await failing("read_file", { path: "long.txt" }),
+        longOutput: await failing("run_shell", { command: "cat long.txt" }),
+        killed: await failing("run_shell", { command: "kill -9 $PPID" }),
+      }).toEqual({
+        longRead: { failure: "tool_output_limit_exceeded", interrupted: false },
+        longOutput: {
+          failure: "tool_output_limit_exceeded",
+          interrupted: true,
+        },
+        killed: { failure: "sandbox_tool_process_failed", interrupted: true },
+      });
+    } finally {
+      await executor?.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);
+
+// Only off Linux does each child lead a process group of its own.
+sandboxTest.skipIf(process.platform === "linux")(
+  "each process group the sandbox starts is on record while it runs and off it once it ended",
+  async () => {
+    const root = await realpath(
+      await mkdtemp(join(tmpdir(), "builder-sandbox-groups-")),
+    );
+    let executor:
+      | Awaited<ReturnType<typeof createPosixBuildExecutor>>
+      | undefined;
+    try {
+      const workspace = join(root, "workspace");
+      const groupRecords = join(root, "writer-groups");
+      await mkdir(workspace);
+      executor = await createPosixBuildExecutor(
+        workspace,
+        { commandTimeoutMs: 10_000, maxToolResultBytes: 10_000 },
+        await buildPackageLayout(),
+        { groupRecords },
+      );
+
+      const running = executor.run(
+        {
+          id: crypto.randomUUID(),
+          name: "run_shell",
+          arguments: { command: "sleep 2" },
+        },
+        new AbortController().signal,
+      );
+      await Bun.sleep(1_000);
+      // Signal 0 reaches a group only while it has a process.
+      const alive = (await readdir(groupRecords)).map((pgid) =>
+        process.kill(-Number(pgid), 0),
+      );
+      await running;
+      await Bun.sleep(100);
+
+      expect({ alive, after: await readdir(groupRecords) }).toEqual({
+        alive: [true],
+        after: [],
+      });
     } finally {
       await executor?.dispose();
       await rm(root, { recursive: true, force: true });

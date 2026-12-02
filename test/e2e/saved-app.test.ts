@@ -57,6 +57,8 @@ async function seedProject() {
     // The app workspace on the local sidecar as the named coder run left it.
     writeWorkspace: (runId: string, checklist: string) =>
       hub.writeAppWorkspace(projectId, runId, appFiles(checklist)),
+    // A run that still writes the app workspace, until the returned call ends it.
+    holdWorkspace: (runId: string) => hub.holdAppWorkspace(projectId, runId),
     // The next version of the project's app, as the coder's sidecar files it once check-app
     // passes, or as a person's Save or import files it.
     async file(
@@ -192,6 +194,21 @@ test("a Save files the newest coder run's workspace once that run's own folder i
   expect(await archive.file("build/ACCEPTANCE.md")?.async("string")).toBe(
     "# Workspace\n",
   );
+});
+
+test("a Save while a run still writes the workspace files nothing of its unsaved files, and files them once the run let go", async () => {
+  const project = await seedProject();
+  await project.writeWorkspace(project.coder.id, "# Half-written\n");
+  const save = () => hub.call("POST", `${project.path}/app/snapshot`);
+  const letGo = await project.holdWorkspace("still-writing");
+
+  // The project has no saved version yet, so the copy the hub reads instead holds no app.
+  await expect(save()).rejects.toThrow(
+    `HTTP 409: ${JSON.stringify({ code: "app_workspace_unavailable", runId: project.coder.id, reason: "workspace_empty" })}`,
+  );
+  await letGo();
+
+  expect((await hub.json<AppSnapshotReceipt>(save())).filed).toBe(true);
 });
 
 test("a Save is refused while the newest coder run is on another sidecar, whatever an older run left on this one", async () => {

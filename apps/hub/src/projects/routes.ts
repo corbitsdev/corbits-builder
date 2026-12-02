@@ -230,19 +230,37 @@ export function createProjectRoutes(
     service.lifecycle(actor, id, "archived");
   // A project's app workspace holds nothing its app repository lacks, so an archived project gives
   // its disk back; a restored project's next coder clones the repository again.
-  const reclaimWorkspace = async (projectId: string) => {
+  // The reclaim each archived project still waits on, which a restore stops.
+  const reclaims = new Map<string, AbortController>();
+  const cancelReclaim = (projectId: string) => {
+    reclaims.get(projectId)?.abort();
+    reclaims.delete(projectId);
+  };
+  const reclaimWorkspace = async (actor: Actor, projectId: string) => {
     if (!sidecarDataDir) return;
+    cancelReclaim(projectId);
+    const reclaim = new AbortController();
+    reclaims.set(projectId, reclaim);
     try {
       await reclaimProjectWorkspace(
         projectWorkspaceRoot(sidecarDataDir, projectId),
-        WORKSPACE_RECLAIM_MS,
+        {
+          waitMs: WORKSPACE_RECLAIM_MS,
+          signal: reclaim.signal,
+          // A restore in another hub process stops no reclaim here, so the project is read again.
+          stillArchived: async () =>
+            (await service.read(actor, projectId)).status === "archived",
+        },
       );
     } catch (error) {
+      if (reclaim.signal.aborted) return;
       log.error("Reclaiming an archived project's workspace failed", {
         projectId,
         ...errorCode(error),
         ...requestErrorMetadata(error),
       });
+    } finally {
+      if (reclaims.get(projectId) === reclaim) reclaims.delete(projectId);
     }
   };
   const resumeCoordinator = async (actor: Actor, projectId: string) =>
@@ -675,7 +693,7 @@ export function createProjectRoutes(
       const receipt = await archive(actor, id);
       // Archived projects must not hold a sidecar slot.
       await stopCoordinator?.(actor, id);
-      void reclaimWorkspace(id);
+      void reclaimWorkspace(actor, id);
       return receipt;
     },
   );
@@ -685,6 +703,9 @@ export function createProjectRoutes(
     lifecycle,
     undefined,
     async (actor, id) => {
+      // Stopped before the project is active again, so its workspace is not removed under the
+      // coder the restored project starts.
+      cancelReclaim(id);
       const receipt = await service.lifecycle(actor, id, "active");
       // Restore starts a fresh coordinator run.
       await resumeCoordinator(actor, id);

@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import fs from "node:fs";
 import {
   mkdir,
+  readdir,
   readFile,
   realpath,
   rename,
@@ -15,6 +16,7 @@ import git, { Errors } from "isomorphic-git";
 import { hasCode } from "@intx/types/has-code";
 import { readWorkflowChildEnvironment } from "../workflows/environment.ts";
 import { createAppRepository } from "./app-repository.ts";
+import { isGroupGone } from "./posix-sandbox.ts";
 import { pathExists } from "./workspace-paths.ts";
 
 const WRITER_POLL_MS = 250;
@@ -31,23 +33,37 @@ const WorkspaceRun = type({
   updatedAt: "string.date.iso",
 });
 
-export type WorkspaceLease = {
-  /** The folder the run works in, by its real path. */
-  workspace: string;
-  writable: boolean;
-  /** Whether the run that wrote the workspace before this one never released it. */
-  interrupted: boolean;
-  /**
-   * Told once the workspace was returned to main, or its return is recorded for a later run. Until
-   * then a release keeps the record the interrupted run left.
-   */
-  markRecovered: () => void;
-  /** Records the run that writes the workspace, by the id the hub knows it by. */
-  recordRun: (runId: string) => Promise<void>;
+// A record of a process group is a file named by the group's id. Ids 0 and 1 name this process's
+// own group and every process, so neither is ever signalled.
+const ProcessGroup = type("string.integer.parse").to("number > 1");
+
+export type WorkspaceLease =
+  | {
+      mode: "writable";
+      /** The folder the run works in, by its real path. */
+      workspace: string;
+      /** Whether the run that wrote the workspace before this one never released it. */
+      interrupted: boolean;
+      /**
+       * Told once the workspace was returned to main, or its return is recorded for a later run.
+       * Until then a release keeps the record the interrupted run left.
+       */
+      markRecovered: () => void;
+      /** Records the run that writes the workspace, by the id the hub knows it by. */
+      recordRun: (runId: string) => Promise<void>;
+    }
+  | {
+      mode: "read-only";
+      /** A copy of the last saved version, by its real path. Nothing written to it is kept. */
+      workspace: string;
+    };
+
+type HeldWriter = Extract<WorkspaceLease, { mode: "writable" }> & {
+  release: (interrupted: boolean) => Promise<void>;
 };
 
-type HeldLease = WorkspaceLease & {
-  release: (interrupted: boolean) => Promise<void>;
+type HeldCopy = Extract<WorkspaceLease, { mode: "read-only" }> & {
+  release: () => Promise<void>;
 };
 
 type LeaseOptions = {
@@ -58,11 +74,19 @@ type LeaseOptions = {
   signal: AbortSignal;
 };
 
-const leases = new Map<string, Promise<HeldLease>>();
+type ReclaimOptions = {
+  waitMs: number;
+  /** Aborted when the project is restored, which stops the wait and the removal. */
+  signal: AbortSignal;
+  /** Asked under both locks, since the project may have been restored during the wait. */
+  stillArchived: () => Promise<boolean>;
+};
 
-// A run that reads a copy writes nothing, so it has no interruption to clear and is not the run
-// the hub reads the workspace of.
-const nothingToRecord = async () => undefined;
+// Each run's attempt to take the workspace while it is in flight, and its lease once it writes.
+const leases = new Map<string, Promise<HeldWriter | HeldCopy>>();
+// The copy a run reads while another run writes. It is kept apart from the leases so the run asks
+// for the workspace again on its next call, and writes once the other run is gone.
+const copies = new Map<string, HeldCopy>();
 
 // An archive only reads the repository, so it holds no push access and signs nothing.
 const neverPushes = async (): Promise<never> => {
@@ -87,6 +111,14 @@ export const projectWorkspaceRoot = (
 export const projectWorkspace = (sidecarDataDir: string, projectId: string) =>
   join(projectWorkspaceRoot(sidecarDataDir, projectId), "workspace");
 
+/**
+ * Where a writing run's sandbox records each process group it starts, one file named by the
+ * group's id, removed when the group's first process exits. The folder is beside the workspace,
+ * out of the sandbox's reach.
+ */
+export const writerGroups = (workspace: string) =>
+  join(dirname(workspace), "writer-groups");
+
 // A writing run leaves this record until it releases the workspace, so the run after one that
 // crashed or was stopped mid-work knows the files may be half-written.
 const unreleased = (root: string) => join(root, "unreleased");
@@ -110,11 +142,7 @@ function lockExclusive(file: string) {
   return lock;
 }
 
-async function awaitLock(
-  file: string,
-  deadline: number,
-  signal: AbortSignal | undefined,
-) {
+async function awaitLock(file: string, deadline: number, signal: AbortSignal) {
   let lock = lockExclusive(file);
   while (!lock && Date.now() < deadline) {
     await sleep(WRITER_POLL_MS, undefined, { signal });
@@ -193,73 +221,120 @@ async function writeSavedVersion(gitdir: string, directory: string) {
   await writeTree(gitdir, oid, directory);
 }
 
-async function hold(options: LeaseOptions): Promise<HeldLease> {
-  const { root } = options;
-  await mkdir(dirname(root), { recursive: true });
-  const lock = await awaitLock(
-    writerLock(root),
-    Date.now() + options.writerWaitMs,
-    options.signal,
-  );
-  if (lock) {
-    try {
-      // Made only under the lock: an archive that held it before this run removed the folder.
-      await mkdir(join(root, "workspace"), { recursive: true });
-      const interrupted = await pathExists(unreleased(root));
-      let recovered = !interrupted;
-      await writeFile(unreleased(root), "");
-      return {
-        workspace: await realpath(join(root, "workspace")),
-        writable: true,
-        interrupted,
-        markRecovered: () => {
-          recovered = true;
-        },
-        recordRun: (runId) => recordWorkspaceRun(root, runId),
-        release: async (interruptedNow) => {
-          try {
-            if (!interruptedNow && recovered)
-              await rm(unreleased(root), { force: true });
-          } finally {
-            lock.close();
-          }
-        },
-      };
-    } catch (error) {
-      lock.close();
-      throw error;
-    }
-  }
-  const reading = lockReader(root);
+// A copy of the last saved version that no run writes. Its caller holds the readers' lock for as
+// long as the copy is read.
+async function copySavedVersion(root: string) {
   const copy = join(root, "readers", crypto.randomUUID());
   const saved = join(copy, "workspace");
-  const drop = async () => {
-    try {
-      await rm(copy, { recursive: true, force: true });
-    } finally {
-      reading.close();
-    }
-  };
+  const drop = () => rm(copy, { recursive: true, force: true });
   try {
     await writeSavedVersion(join(root, "app.git"), saved);
     await mkdir(saved, { recursive: true });
-    return {
-      workspace: await realpath(saved),
-      writable: false,
-      interrupted: false,
-      markRecovered: nothingToRecord,
-      recordRun: nothingToRecord,
-      release: drop,
-    };
+    return { workspace: await realpath(saved), drop };
   } catch (error) {
     await drop();
     throw error;
   }
 }
 
+// A writer that was killed leaves the process groups its sandbox started running, since they are
+// groups of their own, and they would go on writing under the next run. Each is stopped before the
+// workspace is recovered.
+async function stopStrayGroups(root: string) {
+  const folder = writerGroups(join(root, "workspace"));
+  let names: string[];
+  try {
+    names = await readdir(folder);
+  } catch (error) {
+    if (hasCode(error) && error.code === "ENOENT") return;
+    throw error;
+  }
+  for (const name of names) {
+    try {
+      process.kill(-ProcessGroup.assert(name), "SIGKILL");
+    } catch (error) {
+      if (!isGroupGone(error)) throw error;
+    }
+    await rm(join(folder, name), { force: true });
+  }
+}
+
+async function holdCopy(options: LeaseOptions): Promise<HeldCopy> {
+  const { root, run } = options;
+  const reading = lockReader(root);
+  try {
+    const copy = await copySavedVersion(root);
+    return {
+      mode: "read-only",
+      workspace: copy.workspace,
+      release: async () => {
+        copies.delete(run);
+        try {
+          await copy.drop();
+        } finally {
+          reading.close();
+        }
+      },
+    };
+  } catch (error) {
+    reading.close();
+    throw error;
+  }
+}
+
+async function hold(options: LeaseOptions): Promise<HeldWriter | HeldCopy> {
+  const { root, run } = options;
+  await mkdir(dirname(root), { recursive: true });
+  const copy = copies.get(run);
+  // A run that already reads a copy waited for the writer once, so it only looks again.
+  let waitMs = options.writerWaitMs;
+  if (copy) waitMs = 0;
+  const lock = await awaitLock(
+    writerLock(root),
+    Date.now() + waitMs,
+    options.signal,
+  );
+  if (!lock) {
+    if (copy) return copy;
+    const held = await holdCopy(options);
+    copies.set(run, held);
+    return held;
+  }
+  try {
+    // Made only under the lock: an archive that held it before this run removed the folder.
+    await mkdir(join(root, "workspace"), { recursive: true });
+    const interrupted = await pathExists(unreleased(root));
+    if (interrupted) await stopStrayGroups(root);
+    let recovered = !interrupted;
+    await writeFile(unreleased(root), "");
+    return {
+      mode: "writable",
+      workspace: await realpath(join(root, "workspace")),
+      interrupted,
+      markRecovered: () => {
+        recovered = true;
+      },
+      recordRun: (runId) => recordWorkspaceRun(root, runId),
+      release: async (interruptedNow) => {
+        try {
+          if (!interruptedNow && recovered)
+            await rm(unreleased(root), { force: true });
+        } finally {
+          lock.close();
+        }
+      },
+    };
+  } catch (error) {
+    lock.close();
+    throw error;
+  }
+}
+
 async function holdOnce(options: LeaseOptions) {
   try {
-    return await hold(options);
+    const held = await hold(options);
+    if (held.mode === "read-only") leases.delete(options.run);
+    return held;
   } catch (error) {
     leases.delete(options.run);
     throw error;
@@ -267,9 +342,11 @@ async function holdOnce(options: LeaseOptions) {
 }
 
 /**
- * Gives a run the project's workspace, the same one to each of the run's tools. A run that starts
- * while another holds the writer lock waits for it, since the run before may still be closing, and
- * after that reads a copy of the last saved version that it cannot change.
+ * Gives a run the project's workspace, the same one to each of the run's tools while it writes. A
+ * run that starts while another holds the writer lock waits for it, since the run before may still
+ * be closing, and after that reads a copy of the last saved version that it cannot change. Only a
+ * writable lease is kept for the run: a run that reads a copy is given the workspace itself on a
+ * later call, once the other run let go of it.
  */
 export function leaseProjectWorkspace(
   options: LeaseOptions,
@@ -305,24 +382,46 @@ export async function releaseProjectWorkspace(
   run: string,
   interrupted: boolean,
 ) {
-  const held = leases.get(run);
-  if (!held) return;
+  const attempt = leases.get(run);
   leases.delete(run);
-  await (await held).release(interrupted);
+  let held: HeldWriter | HeldCopy | undefined;
+  if (attempt) held = await attempt;
+  // Read after the attempt settled, which is when a run's copy is put on record.
+  const copy = copies.get(run);
+  try {
+    if (held?.mode === "writable") await held.release(interrupted);
+  } finally {
+    await copy?.release();
+  }
 }
 
 /**
- * Reads the project's workspace from the hub while no archive can remove it: the hub shares the
- * readers' lock for as long as read runs, and an archive needs that lock alone.
+ * Reads the project's app from the hub, in the folder read is given. No archive can remove that
+ * folder and no run can change it: the hub shares the readers' lock, which an archive needs alone,
+ * and holds the writer lock for as long as read runs. While a run writes the workspace, or one that
+ * was stopped mid-work left it half-written, read is given a copy of the last saved version
+ * instead, so what it collects is never part one run's files and part another's.
  */
 export async function readingProjectWorkspace<T>(
   root: string,
-  read: () => Promise<T>,
+  read: (workspace: string) => Promise<T>,
 ) {
   await mkdir(dirname(root), { recursive: true });
   const reading = lockReader(root);
   try {
-    return await read();
+    const idle = lockExclusive(writerLock(root));
+    try {
+      if (idle && !(await pathExists(unreleased(root))))
+        return await read(join(root, "workspace"));
+    } finally {
+      idle?.close();
+    }
+    const copy = await copySavedVersion(root);
+    try {
+      return await read(copy.workspace);
+    } finally {
+      await copy.drop();
+    }
   } finally {
     reading.close();
   }
@@ -331,16 +430,20 @@ export async function readingProjectWorkspace<T>(
 /**
  * Refuses while a run still writes the workspace or reads a copy of it, so no run loses the folder
  * it works in, and while the workspace holds work the hub's repository lacks, so an archive never
- * removes the only copy of it.
+ * removes the only copy of it. Nothing is removed once the project was restored.
  */
-export async function reclaimProjectWorkspace(root: string, waitMs: number) {
+export async function reclaimProjectWorkspace(
+  root: string,
+  options: ReclaimOptions,
+) {
+  const { signal } = options;
   if (!(await pathExists(root))) return;
-  const deadline = Date.now() + waitMs;
-  const writing = await awaitLock(writerLock(root), deadline, undefined);
+  const deadline = Date.now() + options.waitMs;
+  const writing = await awaitLock(writerLock(root), deadline, signal);
   if (!writing)
     throw new Error(`project_workspace_busy: a run still writes ${root}`);
   try {
-    const reading = await awaitLock(readerLock(root), deadline, undefined);
+    const reading = await awaitLock(readerLock(root), deadline, signal);
     if (!reading)
       throw new Error(`project_workspace_busy: a run still reads ${root}`);
     try {
@@ -354,6 +457,8 @@ export async function reclaimProjectWorkspace(root: string, waitMs: number) {
         throw new Error(
           `project_workspace_unsaved: ${root} holds work the hub's repository lacks`,
         );
+      if (!(await options.stillArchived())) return;
+      signal.throwIfAborted();
       await rm(root, { recursive: true, force: true });
     } finally {
       reading.close();

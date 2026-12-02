@@ -2293,7 +2293,9 @@ export function createArtifactService(
       projectId: string,
     ): Promise<AppSnapshotReceipt> {
       await requireProject(actor, projectId, "manage");
-      const collect = async () => {
+      // Reads the app in the folder it is given, which is the workspace itself only while no run
+      // writes it, else a copy of its last saved version.
+      const collect = async (dir: string | undefined) => {
         const found = await newestCoderWorkspace(actor, projectId);
         if ("code" in found) {
           if (found.code === "coder_run_not_found")
@@ -2303,17 +2305,22 @@ export function createArtifactService(
             reason: found.reason,
           });
         }
-        return { runId: found.runId, content: await appContent(found.dir) };
+        if (dir === undefined || !(await workspaceHoldsApp(dir)))
+          throw new ProjectError(409, "app_workspace_unavailable", {
+            runId: found.runId,
+            reason: "workspace_empty",
+          });
+        return { runId: found.runId, content: await appContent(dir) };
       };
-      // The readers' lock is held from the check of the folder to the end of its reading, so an
-      // archive cannot remove the folder in between.
+      // The locks are held from the check of the folder to the end of its reading, so no archive
+      // removes the folder and no run starts to write it in between.
       let workspace: Awaited<ReturnType<typeof collect>>;
       if (sidecarDataDir)
         workspace = await readingProjectWorkspace(
           projectWorkspaceRoot(sidecarDataDir, projectId),
           collect,
         );
-      else workspace = await collect();
+      else workspace = await collect(undefined);
       const { content } = workspace;
       const metadata = AppVersionMetadata.assert({
         source: "snapshot",

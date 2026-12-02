@@ -353,21 +353,28 @@ function artifactTools(
               typeof env.toolCwd === "string"
             ) {
               // The run's coding tools work in its project's workspace, not the run's own folder.
-              const { workspace } = await leaseRunWorkspace(
+              const lease = await leaseRunWorkspace(
                 env.toolCwd,
                 scope.projectId,
                 signal,
               );
-              const files = await unpackDesign(document.content, workspace);
-              // DESIGN.md runs past the host's tool-output cap, and a cut copy sends the coder
-              // re-reading until the doom guard fails the run; read_file pages through it.
-              return {
-                callId: call.id,
-                content: JSON.stringify({
-                  ...document,
-                  content: `Version ${document.version} of the design is unpacked, read-only, in .builder: ${Object.keys(files).join(", ")}. Read .builder/DESIGN.md with read_file.`,
-                }),
-              };
+              // A copy of the last saved version takes no files: the design is then read in parts
+              // below, like any other document.
+              if (lease.mode === "writable") {
+                const files = await unpackDesign(
+                  document.content,
+                  lease.workspace,
+                );
+                // DESIGN.md runs past the host's tool-output cap, and a cut copy sends the coder
+                // re-reading until the doom guard fails the run; read_file pages through it.
+                return {
+                  callId: call.id,
+                  content: JSON.stringify({
+                    ...document,
+                    content: `Version ${document.version} of the design is unpacked, read-only, in .builder: ${Object.keys(files).join(", ")}. Read .builder/DESIGN.md with read_file.`,
+                  }),
+                };
+              }
             }
             const prepared =
               document.kind === "approval_package"

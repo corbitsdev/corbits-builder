@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createBlobReader } from "@intx/types/runtime";
@@ -12,6 +19,11 @@ import {
   versionsCall,
 } from "./coding-tool-dispatch.ts";
 import { installsPackages } from "./package-install.ts";
+import {
+  leaseProjectWorkspace,
+  projectWorkspaceRoot,
+  releaseProjectWorkspace,
+} from "./project-workspace.ts";
 import {
   appCheckDetail,
   appReadOnly,
@@ -131,6 +143,60 @@ test("once a call was stopped mid-work no later call makes a version, though it 
     whole: versionsCall(shell("ls"), listed, false),
     afterStopped: versionsCall(shell("ls"), listed, true),
   }).toEqual({ whole: true, afterStopped: false });
+});
+
+test("a write its caller stopped leaves the workspace marked for the next run, and a read its caller stopped does not", async () => {
+  const dataDir = await realpath(
+    await mkdtemp(join(tmpdir(), "builder-stopped-call-")),
+  );
+  try {
+    const root = projectWorkspaceRoot(dataDir, "project");
+    // Whether the run after one whose only call was stopped is told the workspace was left
+    // half-written. The run's folder names its lease, which the tools release on dispose.
+    const stoppedCall = async (name: string) => {
+      const toolCwd = join(dataDir, name);
+      await mkdir(toolCwd);
+      const lease = () =>
+        leaseProjectWorkspace({
+          root,
+          run: toolCwd,
+          writerWaitMs: 0,
+          signal: new AbortController().signal,
+        });
+      await lease();
+      const tools = await createSidecarCodingTools({
+        role: "coder",
+        approval: "allow",
+        workspace: {
+          kind: "app",
+          commands: {},
+          commandModules: {},
+          pageWatcher: "",
+          kit: "",
+        },
+        packageInstall: "ask",
+      })({ toolCwd, workdir: toolCwd, capabilities: {} } as never);
+      await expect(
+        tools.run(
+          { id: "call", name, arguments: { path: "a.txt", content: "" } },
+          AbortSignal.abort(),
+        ),
+      ).rejects.toThrow();
+      await tools.dispose?.();
+      const next = await lease();
+      if (next.mode !== "writable") throw new Error("workspace_not_writable");
+      next.markRecovered();
+      await releaseProjectWorkspace(toolCwd, false);
+      return next.interrupted;
+    };
+
+    expect({
+      read: await stoppedCall("read_file"),
+      write: await stoppedCall("write_file"),
+    }).toEqual({ read: false, write: true });
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
 });
 
 test("an app started again with no command named installs when the command it last ran does", () => {

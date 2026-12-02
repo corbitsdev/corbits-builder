@@ -48,6 +48,7 @@ import {
 import {
   leaseRunWorkspace,
   releaseProjectWorkspace,
+  writerGroups,
   type WorkspaceLease,
 } from "./project-workspace.ts";
 import { prepareWorkspace, sharedBrowser } from "./starter.ts";
@@ -138,24 +139,6 @@ export function createInstallQueue(
   };
 }
 
-/**
- * Disposes each sandbox a session opens and keeps, for good, whether any of them stopped a call
- * that changes files before it finished. A session opens another sandbox after a setup that
- * failed, and the one it disposes last may have stopped nothing.
- */
-export function createSandboxDisposal() {
-  let stoppedMidWork = false;
-  return {
-    dispose: async (
-      executor: Pick<BuildExecutor, "interrupted" | "dispose">,
-    ) => {
-      stoppedMidWork = stoppedMidWork || executor.interrupted();
-      await executor.dispose();
-    },
-    stoppedMidWork: () => stoppedMidWork,
-  };
-}
-
 export type WorkspaceSession = {
   open: (signal: AbortSignal) => Promise<BuildExecutor>;
   workspace: (signal: AbortSignal) => Promise<string>;
@@ -165,7 +148,10 @@ export type WorkspaceSession = {
   readOnlyPaths: () => readonly string[];
   designSubmission: () => DesignSubmission | undefined;
   consumeSetupFailure: () => string | undefined;
+  /** Whether any call that changes files was stopped mid-work, in any sandbox the session opened. */
   interrupted: () => boolean;
+  /** Told of a call that changes files and was stopped outside the sandbox. */
+  markInterrupted: () => void;
   install: ReturnType<typeof createInstallQueue>;
   fileWorkspace: (workspace: string, signal: AbortSignal) => Promise<number>;
   runDoneChecks: (
@@ -174,7 +160,7 @@ export type WorkspaceSession = {
   ) => Promise<DoneChecks>;
   closeResources: () => Promise<void>;
   disposeSandbox: () => Promise<void>;
-  releaseWorkspace: (interrupted: boolean) => Promise<void>;
+  releaseWorkspace: () => Promise<void>;
 };
 
 // Owns lazy workspace preparation, sandbox lifecycle, app repository versioning, and teardown. An
@@ -205,7 +191,13 @@ export function createWorkspaceSession(
   let installs: Awaited<ReturnType<typeof prepareWorkspace>>["installs"];
   let declared: Running | undefined;
   let readOnly: readonly string[] = [];
-  const sandboxes = createSandboxDisposal();
+  // Kept for good: a later call that finishes does not make half-written files whole. A session
+  // opens another sandbox after a setup that failed, so each one's answer is taken as it closes.
+  let stoppedMidWork = false;
+  const disposeExecutor = async (executor: BuildExecutor) => {
+    stoppedMidWork = stoppedMidWork || executor.interrupted();
+    await executor.dispose();
+  };
 
   async function startSandbox(signal: AbortSignal): Promise<BuildExecutor> {
     try {
@@ -223,7 +215,9 @@ export function createWorkspaceSession(
       } else {
         workspace = await realpath(toolCwd);
       }
-      const readOnlyCopy = held?.writable === false;
+      const readOnlyCopy = held?.mode === "read-only";
+      let writing: Extract<WorkspaceLease, { mode: "writable" }> | undefined;
+      if (held?.mode === "writable") writing = held;
       const declaredRole = CATALOG.role(role);
       if (!declaredRole) throw new Error(`role_unknown:${role}`);
 
@@ -232,8 +226,8 @@ export function createWorkspaceSession(
       else declared = undefined;
 
       let app: AppRepository | undefined;
-      if (held?.writable) {
-        const writing = held;
+      if (writing) {
+        const { recordRun } = writing;
         if (!opened) {
           opened = createAppRepository({
             workspace,
@@ -245,7 +239,7 @@ export function createWorkspaceSession(
                 scope,
                 abortSignal,
               );
-              await writing.recordRun(access.runId);
+              await recordRun(access.runId);
               return access;
             },
             revoke: (abortSignal) =>
@@ -269,7 +263,7 @@ export function createWorkspaceSession(
       if (appWorkspace && held) {
         appPrep = {
           repository: app,
-          interrupted: held.interrupted,
+          interrupted: writing?.interrupted === true,
           signal,
           stack: scope.stack,
           serves: run !== undefined,
@@ -288,7 +282,7 @@ export function createWorkspaceSession(
       // Only once the preparation returned: by then the repository returned an interrupted run's
       // files to main and checked them against it, or holds its own record that they still have to
       // be. A preparation that could do neither throws, and the lease keeps its record.
-      held?.markRecovered();
+      writing?.markRecovered();
       installs = prepared.installs;
 
       repository = app;
@@ -315,6 +309,7 @@ export function createWorkspaceSession(
       if (run && appWorkspace) {
         executorOptions.pageWatcher = appWorkspace.pageWatcher;
       }
+      if (writing) executorOptions.groupRecords = writerGroups(workspace);
 
       const executor = await createPosixBuildExecutor(
         workspace,
@@ -356,7 +351,7 @@ export function createWorkspaceSession(
           }
         }
       } catch (error) {
-        await sandboxes.dispose(executor);
+        await disposeExecutor(executor);
         throw error;
       }
 
@@ -407,11 +402,13 @@ export function createWorkspaceSession(
       setupFailure = undefined;
       return current;
     },
-    interrupted: () =>
-      sandboxes.stoppedMidWork() || live?.interrupted() === true,
+    interrupted: () => stoppedMidWork || live?.interrupted() === true,
+    markInterrupted: () => {
+      stoppedMidWork = true;
+    },
     install: createInstallQueue(() => installs),
     fileWorkspace: async (workspace, signal) => {
-      if (lease?.writable === false) throw new Error(READ_ONLY);
+      if (lease?.mode === "read-only") throw new Error(READ_ONLY);
       return fileApp(
         capabilities,
         await resolveWorkflowProjectScope(capabilities, role, signal),
@@ -475,12 +472,8 @@ export function createWorkspaceSession(
       designSubmission?.dispose();
     },
     disposeSandbox: async () => {
-      await sandbox?.then(sandboxes.dispose, () => undefined);
+      await sandbox?.then(disposeExecutor, () => undefined);
     },
-    releaseWorkspace: (interrupted) =>
-      releaseProjectWorkspace(
-        toolCwd,
-        interrupted || sandboxes.stoppedMidWork(),
-      ),
+    releaseWorkspace: () => releaseProjectWorkspace(toolCwd, stoppedMidWork),
   };
 }
