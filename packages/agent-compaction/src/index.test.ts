@@ -430,6 +430,13 @@ test("a resumed history keeps the newest whole tasks that fit, opens on a messag
   const both = resumeHistory(history, Infinity);
   expect(both).toHaveLength(8);
   expect(both[0]?.role).toBe("user");
+  // Gemini numbered both tasks' calls from 0; Interchange refuses to import a repeated call id.
+  expect(toolBlocks(both)).toEqual([
+    "call 0",
+    "result 0",
+    "call 0#1",
+    "result 0#1",
+  ]);
   expect(resumeHistory(history, 1)).toEqual([]);
 });
 

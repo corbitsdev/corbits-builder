@@ -367,11 +367,34 @@ function shortenForResume(turn: ConversationTurn): ConversationTurn {
   };
 }
 
+// Interchange refuses to import a conversation that repeats a call id, which Gemini does because it
+// numbers calls from 0 in every response. A result answers the latest call of its id before it.
+function withUniqueCallIds(turns: readonly ConversationTurn[]) {
+  const used = new Set<string>();
+  const renamed = new Map<string, string>();
+  return turns.map((turn) => ({
+    ...turn,
+    content: turn.content.map((block): ContentBlock => {
+      if (block.type === "tool_call") {
+        let id = block.id;
+        for (let copy = 1; used.has(id); copy++) id = `${block.id}#${copy}`;
+        used.add(id);
+        renamed.set(block.id, id);
+        return { ...block, id };
+      }
+      if (block.type !== "tool_result") return block;
+      const callId = renamed.get(block.callId);
+      if (callId === undefined) return block;
+      return { ...block, callId };
+    }),
+  }));
+}
+
 /**
  * An earlier run's conversation for a new run to carry on: its newest whole tasks that fit the
- * budget, with reasoning dropped and long tool arguments and results replaced by notes. Whole tasks
- * keep every tool result after its call, and the history opens on a user turn, as Gemini requires.
- * Empty when not even the newest task fits.
+ * budget, with reasoning dropped, long tool arguments and results replaced by notes, and repeated
+ * call ids made unique. Whole tasks keep every tool result after its call, and the history opens on
+ * a user turn, as Gemini requires. Empty when not even the newest task fits.
  */
 export function resumeHistory(
   turns: readonly ConversationTurn[],
@@ -389,7 +412,7 @@ export function resumeHistory(
     if (used > budgetTokens) break;
     kept.unshift(...task);
   }
-  return kept;
+  return withUniqueCallIds(kept);
 }
 
 // First line holds run_shell's exit code on failure.

@@ -10,6 +10,7 @@ import {
   workflowRunRepoIdForAddress,
   type RepoStore,
 } from "@intx/hub-sessions";
+import { assertWellFormedToolSequence } from "@intx/inference";
 import { getLogger } from "@intx/log";
 import { emptyTokenUsage } from "@intx/types/runtime-core";
 import type {
@@ -134,6 +135,8 @@ async function resumeState(
   if (otherModel) return undefined;
   const turns = resumeHistory(snapshot.turns, RESUME_TOKENS);
   if (turns.length === 0) return undefined;
+  // Throws on a conversation the import would refuse, so the route starts the run fresh instead.
+  assertWellFormedToolSequence(turns);
   // The new run counts its own tokens and replies on its own mail thread.
   const state: StepStateSnapshot = {
     version: 1,
