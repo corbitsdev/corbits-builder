@@ -57,11 +57,13 @@ function leaves(value: unknown): string[] {
   return [];
 }
 
+const MIN_LITERAL_REDACT_LENGTH = 4;
+
 // Each private value as text can carry it: as it is, escaped inside JSON, and encoded in a URL.
 function literalForms(values: readonly unknown[]): Set<string> {
   const forms = new Set<string>();
   for (const literal of values.flatMap(leaves)) {
-    if (literal === "") continue;
+    if (literal.length < MIN_LITERAL_REDACT_LENGTH) continue;
     forms.add(literal);
     forms.add(JSON.stringify(literal).slice(1, -1));
     forms.add(encodeURIComponent(literal));
@@ -101,18 +103,18 @@ export function createRedactor(
   const literal = literalPattern(forms);
 
   const redactText = (text: string, jsonDepth: number): string => {
-    let clean = text;
-    // Parsing first would split a private JSON literal into otherwise public-looking fields.
-    if (literal !== undefined) clean = clean.replace(literal, REDACTED);
-    const parsed = embeddedJson(clean);
+    // An entire string matching a private literal (including serialized JSON) is redacted whole.
+    if (forms.has(text)) return REDACTED;
+    const parsed = embeddedJson(text);
     if (parsed !== undefined) {
       // Withhold deeper encoded content rather than exporting credentials we cannot inspect.
       if (jsonDepth >= MAX_JSON_DEPTH) return REDACTED;
       return JSON.stringify(redact(parsed, jsonDepth + 1));
     }
+    let clean = text;
     for (const [pattern, replacement] of TEXT_SECRETS)
       clean = clean.replace(pattern, replacement);
-    return clean.replace(
+    clean = clean.replace(
       SECRET_ASSIGNMENT,
       (match, name: string, separator: string, held: string) => {
         // Text logs can leave punctuation and closing JSON delimiters on a numeric count.
@@ -121,6 +123,9 @@ export function createRedactor(
         return `${name}${separator}${REDACTED}`;
       },
     );
+    // Replace private literals last so short values never break JSON parsing or credential patterns.
+    if (literal !== undefined) clean = clean.replace(literal, REDACTED);
+    return clean;
   };
 
   const redact = (value: unknown, jsonDepth = 0): unknown => {
