@@ -1,18 +1,44 @@
 import {
+  CODEX_SESSION_ID_OPTION,
   createCodexResponsesAdapter as createProviderCodexResponsesAdapter,
   withCodexContentTypeRepair,
 } from "@corbits/codex-provider";
 import type { AdapterFactory } from "@intx/inference";
 import { withCodeMode } from "./code-mode.ts";
+import { derivePromptCacheKey } from "./openai-responses.ts";
+
+function resolveSessionId(
+  existing: unknown,
+  sourceId: string,
+  model: string,
+  firstMessage: unknown,
+): string {
+  if (typeof existing === "string" && existing.length > 0) return existing;
+  return derivePromptCacheKey(sourceId, model, firstMessage);
+}
 
 // `@corbits/codex-provider` hardcodes `parallel_tool_calls: false`, which
 // forces the model to serialize independent tool calls across turns.
+// It also leaves `prompt_cache_key` and `session_id` unset unless the caller
+// provides `codexSessionId`, causing Codex prompt-cache misses across turns.
 const createParallelCodexAdapter: AdapterFactory = (source, quirks) => {
   const adapter = createProviderCodexResponsesAdapter(source, quirks);
   return {
     ...adapter,
     buildRequest: (messages, model, options) => {
-      const request = adapter.buildRequest(messages, model, options);
+      const sessionId = resolveSessionId(
+        options.providerOptions?.[CODEX_SESSION_ID_OPTION],
+        source.sourceId,
+        model,
+        messages[0],
+      );
+      const request = adapter.buildRequest(messages, model, {
+        ...options,
+        providerOptions: {
+          ...options.providerOptions,
+          [CODEX_SESSION_ID_OPTION]: sessionId,
+        },
+      });
       const body = JSON.parse(request.body) as Record<string, unknown>;
       return {
         ...request,
