@@ -94,22 +94,10 @@ const protectedEntry = (name: string) =>
 export const unrestoredMark = (workspace: string) =>
   join(dirname(workspace), "app.unrestored");
 
-// Whether a folder holds a file no version keeps, such as an environment file or a database. What
-// setup and the checks rebuild, and what filed documents hold, is not looked in.
-async function holdsUnversioned(directory: string): Promise<boolean> {
-  for (const entry of await readdir(directory, { withFileTypes: true })) {
-    if (!entry.isDirectory()) {
-      if (excludedFile(entry.name)) return true;
-      continue;
-    }
-    if (
-      !excludedDirectory(entry.name) &&
-      (await holdsUnversioned(join(directory, entry.name)))
-    )
-      return true;
-  }
-  return false;
-}
+// Folders an app's tools fill again, so what they hold is no one's only copy.
+const REBUILT_DIRECTORIES = new Set([".vite", "coverage", ".cache", "build"]);
+const rebuiltDirectory = (name: string) =>
+  excludedDirectory(name) || REBUILT_DIRECTORIES.has(name.toLowerCase());
 
 // isomorphic-git's push always reads its result through GitSideBand.demux (index.js, _push), but
 // Interchange's receive-pack answers raw report-status pkt-lines and advertises no side-band-64k
@@ -856,6 +844,25 @@ export function createAppRepository(options: {
     return true;
   }
 
+  // Whether a folder holds a file no version keeps: one every version leaves out, such as an
+  // environment file or a database, or one .gitignore leaves out, such as the app's own data. What
+  // setup and the checks rebuild, and what filed documents hold, is not looked in.
+  async function holdsUnversioned(directory: string): Promise<boolean> {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        if (!rebuiltDirectory(entry.name) && (await holdsUnversioned(path)))
+          return true;
+        continue;
+      }
+      if (excludedFile(entry.name)) return true;
+      const filepath = relative(workspace, path);
+      if (await git.isIgnored({ fs, dir: workspace, gitdir, filepath }))
+        return true;
+    }
+    return false;
+  }
+
   async function unsaved(signal: AbortSignal) {
     if (!(await pathExists(gitdir))) return workspaceHoldsApp(workspace);
     const head = await headCommit();
@@ -1241,7 +1248,8 @@ export function createAppRepository(options: {
     /**
      * Whether the workspace holds files, or main holds versions, that the hub's repository lacks:
      * removing the workspace would then destroy the only copy of them. A file no version keeps,
-     * such as a database, counts; installed packages and builds do not.
+     * such as a database or data .gitignore leaves out, counts; installed packages and builds do
+     * not.
      */
     unsaved: () => serial(() => unsaved(versionSignal())),
 

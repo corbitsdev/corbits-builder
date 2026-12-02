@@ -371,24 +371,43 @@ export const GroupRecord = type("string.json.parse").to({
   started: "string > 0",
 });
 
-/** Names the host's current boot. */
+/**
+ * Names the host's current boot, or undefined where the host does not let it be read. No group is
+ * then put on record or stopped by its record, since nothing tells this boot's groups from another's.
+ */
 export async function hostBoot() {
   if (process.platform === "linux")
     return (await readFile("/proc/sys/kernel/random/boot_id", "utf8")).trim();
   const boot = Bun.spawnSync(["/usr/sbin/sysctl", "-n", "kern.boottime"]);
-  if (!boot.success)
-    throw new Error(`host_boot_unread: ${boot.stderr.toString().trim()}`);
+  if (!boot.success) {
+    log.warn("Reading the host's boot time failed: {reason}", {
+      reason: boot.stderr.toString().trim(),
+    });
+    return undefined;
+  }
   return boot.stdout.toString().trim();
 }
 
+// ps prints the time in the locale's words, so one locale is asked for by every reader.
+const ps = (...args: string[]) =>
+  Bun.spawnSync(["/bin/ps", ...args], { env: { LC_ALL: "C" } })
+    .stdout.toString()
+    .split("\n");
+
 /** When the process started, as ps prints it, or the empty string once the process is gone. */
 export function processStart(pid: number) {
-  // ps prints the time in the locale's words, so one locale is asked for by every reader.
-  return Bun.spawnSync(["/bin/ps", "-o", "lstart=", "-p", String(pid)], {
-    env: { LC_ALL: "C" },
-  })
-    .stdout.toString()
-    .trim();
+  return ps("-o", "lstart=", "-p", String(pid)).join("").trim();
+}
+
+/** The processes still in a group, each with when it started as ps prints it. */
+export function groupMembers(pgid: number) {
+  const members: { pid: number; started: string }[] = [];
+  for (const line of ps("-ax", "-o", "pid=,pgid=,lstart=")) {
+    const row = /^\s*(\d+)\s+(\d+)\s+(.*\S)\s*$/.exec(line);
+    if (row?.[1] && row[3] && Number(row[2]) === pgid)
+      members.push({ pid: Number(row[1]), started: row[3] });
+  }
+  return members;
 }
 
 // Off Linux each child leads a process group of its own, which outlives this process when it is
@@ -408,7 +427,7 @@ async function groupRecorder(
       const started = processStart(child.pid);
       // A leader that already ended has no start to tell its group by, and what is left of the
       // group is stopped below.
-      if (started)
+      if (started && boot)
         writeFileSync(
           record,
           JSON.stringify({ pgid: child.pid, boot, started }),

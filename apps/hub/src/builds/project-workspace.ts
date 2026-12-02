@@ -18,9 +18,9 @@ import { readWorkflowChildEnvironment } from "../workflows/environment.ts";
 import { createAppRepository, unrestoredMark } from "./app-repository.ts";
 import {
   GroupRecord,
+  groupMembers,
   hostBoot,
   isGroupGone,
-  processStart,
 } from "./posix-sandbox.ts";
 import { pathExists } from "./app-workspace.ts";
 
@@ -238,6 +238,21 @@ async function copySavedVersion(root: string) {
   }
 }
 
+// Whether the group that now has the record's id is the one put on record. Its leader, while it
+// runs, started when the record says. Once the leader ended, the host gives its id to no other
+// process while the group has members, so what is left is the leader's own descendants, none of
+// which started before it.
+function isRecordedGroup(record: typeof GroupRecord.infer) {
+  const members = groupMembers(record.pgid);
+  const leader = members.find((member) => member.pid === record.pgid);
+  if (leader) return leader.started === record.started;
+  const since = Date.parse(record.started);
+  return (
+    members.length > 0 &&
+    members.every((member) => Date.parse(member.started) >= since)
+  );
+}
+
 // A writer that was killed leaves the process groups its sandbox started running, since they are
 // groups of their own, and they would go on writing under the next run. Each is stopped before the
 // workspace is recovered.
@@ -251,6 +266,9 @@ async function stopStrayGroups(root: string) {
     throw error;
   }
   const boot = await hostBoot();
+  // With no boot to compare, no record tells its group from another's, so each stays for a run
+  // that can read the boot.
+  if (boot === undefined) return;
   for (const name of names) {
     // A file of another name, such as one a file browser leaves, is no record.
     if (!/^\d+$/.test(name)) continue;
@@ -262,7 +280,7 @@ async function stopStrayGroups(root: string) {
       !(record instanceof type.errors) &&
       String(record.pgid) === name &&
       record.boot === boot &&
-      record.started === processStart(record.pgid)
+      isRecordedGroup(record)
     ) {
       try {
         process.kill(-record.pgid, "SIGKILL");

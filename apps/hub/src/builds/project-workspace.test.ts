@@ -13,7 +13,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import git from "isomorphic-git";
 import { unrestoredMark } from "./app-repository.ts";
-import { hostBoot, processStart } from "./posix-sandbox.ts";
+import {
+  groupMembers,
+  hostBoot,
+  isGroupGone,
+  processStart,
+} from "./posix-sandbox.ts";
 import {
   leaseProjectWorkspace,
   projectWorkspace,
@@ -43,7 +48,13 @@ async function project() {
   await mkdir(workspace, { recursive: true });
   await git.init({ fs, dir: workspace, gitdir, defaultBranch: "main" });
   await writeFile(join(workspace, "app.ts"), "saved");
-  await git.add({ fs, dir: workspace, gitdir, filepath: "app.ts" });
+  await writeFile(join(workspace, ".gitignore"), "server/data/\n");
+  await git.add({
+    fs,
+    dir: workspace,
+    gitdir,
+    filepath: ["app.ts", ".gitignore"],
+  });
   const saved = await git.commit({
     fs,
     gitdir,
@@ -173,7 +184,7 @@ test("every run after one that was interrupted is told so until one of them retu
 async function recordGroup(
   workspace: string,
   pgid: number,
-  told: { boot: string; started: string },
+  told: { boot: string | undefined; started: string },
 ) {
   await mkdir(writerGroups(workspace), { recursive: true });
   await writeFile(
@@ -201,6 +212,46 @@ test("a process group the writer before left running is stopped before the next 
     records: await readdir(writerGroups(workspace)),
   }).toEqual({ signal: "SIGKILL", records: [] });
   await releaseProjectWorkspace("run", false);
+});
+
+function stopGroup(pgid: number) {
+  try {
+    process.kill(-pgid, "SIGKILL");
+  } catch (error) {
+    if (!isGroupGone(error)) throw error;
+  }
+}
+
+test("what a recorded group's leader left running when it ended is stopped before the next run takes the workspace", async () => {
+  const { workspace, lease } = await project();
+  await writing(lease);
+  // The leader starts a process in its own group, then ends once its input closes.
+  const leader = Bun.spawn(["sh", "-c", "sleep 60 & read line"], {
+    detached: true,
+    stdin: "pipe",
+  });
+  try {
+    await recordGroup(workspace, leader.pid, {
+      boot: await hostBoot(),
+      started: processStart(leader.pid),
+    });
+    leader.stdin.end();
+    await leader.exited;
+    const left = groupMembers(leader.pid).length;
+    await releaseProjectWorkspace("run", true);
+
+    await writing(lease);
+    for (let tries = 0; tries < 20 && groupMembers(leader.pid).length; tries++)
+      await Bun.sleep(100);
+
+    expect({ left, running: groupMembers(leader.pid) }).toEqual({
+      left: 1,
+      running: [],
+    });
+  } finally {
+    stopGroup(leader.pid);
+    await releaseProjectWorkspace("run", false);
+  }
 });
 
 test("a record whose boot or start is not the running group's stops no process, and a file that is no record stays", async () => {
@@ -332,6 +383,20 @@ test("an archived project's workspace stays while it holds a file no version kee
   );
 
   await rm(join(workspace, "data"), { recursive: true });
+  await reclaim(0);
+  expect(fs.existsSync(root)).toBe(false);
+});
+
+test("an archived project's workspace stays while it holds data .gitignore leaves out of every version", async () => {
+  const { root, workspace, reclaim } = await project();
+  const records = join(workspace, "server", "data", "records.json");
+  await mkdir(join(workspace, "server", "data"), { recursive: true });
+  await writeFile(records, "[1]");
+
+  await expect(reclaim(0)).rejects.toThrow(/^project_workspace_unsaved:/);
+  expect(await readFile(records, "utf8")).toBe("[1]");
+
+  await rm(join(workspace, "server"), { recursive: true });
   await reclaim(0);
   expect(fs.existsSync(root)).toBe(false);
 });

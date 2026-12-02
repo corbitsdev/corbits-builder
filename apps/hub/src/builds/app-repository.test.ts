@@ -869,6 +869,22 @@ test("a workspace holds unsaved work while its files are not main's or the hub l
     },
   ));
 
+test("a pushed workspace holds unsaved work once it holds data .gitignore leaves out, but not for a folder its tools fill again", () =>
+  withPreparedRepo(
+    { "a.txt": "saved", ".gitignore": "server/data/\ncoverage/\n" },
+    async ({ app, workspace }) => {
+      await mkdir(join(workspace, "coverage"));
+      await writeFile(join(workspace, "coverage", "lcov.info"), "");
+      const rebuilt = await app.unsaved();
+
+      await mkdir(join(workspace, "server", "data"), { recursive: true });
+      await writeFile(join(workspace, "server", "data", "records.json"), "[]");
+      const data = await app.unsaved();
+
+      expect({ rebuilt, data }).toEqual({ rebuilt: false, data: true });
+    },
+  ));
+
 test("a fetch the run stops waiting on ends its request to the hub", () =>
   stopEndsRequest(
     async (url) => (await attachedRepository({ "a.txt": "local" }, url)).app,
