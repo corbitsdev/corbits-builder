@@ -29,7 +29,7 @@ export const PAGE_FACTS_SCRIPT = `({
       const clipY = cs.overflowY === "hidden" || cs.overflowY === "clip";
       if (clipX && (br.width <= 0 || sr.left >= br.right || sr.right <= br.left)) return false;
       if (clipY && (br.height <= 0 || sr.top >= br.bottom || sr.bottom <= br.top)) return false;
-      if (cs.overflowY === "auto" || cs.overflowY === "scroll") scrolledY = true;
+      if ((cs.overflowY === "auto" || cs.overflowY === "scroll") && a.scrollHeight > a.clientHeight + 2) scrolledY = true;
       if (seekAbs) {
         if (cs.position === "static" && cs.transform === "none") continue;
         seekAbs = false;
@@ -82,6 +82,8 @@ export const PAGE_FACTS_SCRIPT = `({
       el.scrollWidth > el.clientWidth + 2 &&
       r.left + el.scrollWidth > window.innerWidth + 2 &&
       csEl.textOverflow !== "ellipsis" &&
+      csEl.overflowX !== "hidden" &&
+      csEl.overflowX !== "clip" &&
       csEl.overflowX !== "auto" &&
       csEl.overflowX !== "scroll"
     );
