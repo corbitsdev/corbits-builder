@@ -40,7 +40,7 @@ import {
 } from "./coding-tools.ts";
 import { CHECK_DESIGN_TOOL, touchesDesigns } from "./design-submission.ts";
 import { undeclaredImports } from "./import-scan.ts";
-import { installedPackages, installsPackages } from "./package-install.ts";
+import { installedPackages } from "./package-install.ts";
 import type { DevApp, Running } from "./posix-sandbox.ts";
 import { syncDesignScreensOnDisk, withoutSplicedScreens } from "./starter.ts";
 import { createTypeProbeBatcher, typeProbeBatch } from "./type-probe.ts";
@@ -125,20 +125,6 @@ export async function trimShellResult(
     return result;
   }
   return { ...result, content };
-}
-
-// A program that installs packages as it starts keeps running, so its install is never known to
-// have finished and the record of what node_modules holds stays away.
-const stillInstalling = () => false;
-
-// Whether starting the app runs an install: in the command named or, with none named, in the one
-// the app last ran, which is the one that starts again.
-export function startInstalls(
-  next: Running | undefined,
-  app: Pick<DevApp, "command"> | undefined,
-): boolean {
-  const command = next?.run.command ?? app?.command;
-  return command !== undefined && installsPackages(command);
 }
 
 // Whether a call's files get a version. A passing check makes its own. A command stopped at its
@@ -286,38 +272,6 @@ export function createSidecarCodingTools(policy: {
           }
         | undefined;
 
-      // Every install reaches the sandbox as a command line: the install tools' own, the one a
-      // write's imports bring, and a shell install the gate let through. Each goes, one at a time,
-      // between the removal and the return of the record of what node_modules holds, so one that
-      // was cut short has setup run again.
-      const runInSandbox = (
-        executor: BuildExecutor,
-        call: ToolCall,
-        signal: AbortSignal,
-      ) => {
-        const command = call.arguments?.["command"];
-        const runs = () => executor.run(call, signal);
-        if (
-          call.name === "run_shell" &&
-          typeof command === "string" &&
-          installsPackages(command)
-        ) {
-          return session.install(runs, toolSucceeded);
-        }
-        return runs();
-      };
-      const startApp = (
-        executor: BuildExecutor,
-        next: Running | undefined,
-        signal: AbortSignal,
-      ) => {
-        const starts = () => startUntilReady(executor, next, signal);
-        if (startInstalls(next, executor.appState())) {
-          return session.install(starts, stillInstalling);
-        }
-        return starts();
-      };
-
       const lazySandbox: ToolRunner = {
         run: async (call, signal) => {
           const ready = session.open(signal);
@@ -356,7 +310,7 @@ export function createSidecarCodingTools(policy: {
                 isError: true,
               };
             }
-            const app = await startApp(executor, next, signal);
+            const app = await startUntilReady(executor, next, signal);
             const answers = await fetch(app.url, {
               signal: AbortSignal.timeout(3000),
             }).then(
@@ -451,7 +405,7 @@ export function createSidecarCodingTools(policy: {
             }
           }
 
-          const ran = await runInSandbox(await ready, call, signal);
+          const ran = await (await ready).run(call, signal);
           let result = ran;
           if (!design && passedCheck(call, ran)) {
             const filed = await fileCheckedApp(
@@ -472,17 +426,10 @@ export function createSidecarCodingTools(policy: {
       };
 
       const restartForPackages = async (): Promise<string> => {
-        const executor = await session.currentExecutor();
-        if (!executor) return "";
-        const restarts = async () => executor.restartApp();
+        const restart = (await session.currentExecutor())?.restartApp();
+        if (!restart) return "";
         try {
-          let app: DevApp | undefined;
-          if (startInstalls(undefined, executor.appState())) {
-            app = await session.install(restarts, stillInstalling);
-          } else {
-            app = await restarts();
-          }
-          if (!app) return "";
+          const app = await restart;
           return `The app restarted to load the new packages; it answers at ${app.url}.`;
         } catch (error) {
           log.warn(

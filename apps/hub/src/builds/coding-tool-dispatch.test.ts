@@ -14,11 +14,9 @@ import { PACKAGE_INSTALL_TOOL } from "@corbits-builder/schemas/package-install";
 import { SANDBOX_SHELL } from "./posix-sandbox.ts";
 import {
   createSidecarCodingTools,
-  startInstalls,
   trimShellResult,
   versionsCall,
 } from "./coding-tool-dispatch.ts";
-import { installsPackages } from "./package-install.ts";
 import {
   leaseProjectWorkspace,
   projectWorkspaceRoot,
@@ -124,19 +122,6 @@ test("only a command the shell stopped at its own time limit counts as timed out
   ).toEqual([true, true, false, false, false]);
 });
 
-test("every form of install the shell can run is told from a command that installs nothing", () => {
-  for (const command of [
-    "bun install",
-    "cd client && bun i",
-    "bun install --frozen-lockfile",
-    "bun add --exact --cwd '.' 'zod'",
-    "npm install",
-  ])
-    expect([command, installsPackages(command)]).toEqual([command, true]);
-  for (const command of ["bun run build", "bun test", "ls node_modules"])
-    expect([command, installsPackages(command)]).toEqual([command, false]);
-});
-
 test("once a call was stopped mid-work no later call makes a version, though it finishes", () => {
   const listed = output("a.txt");
   expect({
@@ -197,24 +182,6 @@ test("a write its caller stopped leaves the workspace marked for the next run, a
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }
-});
-
-test("an app started again with no command named installs when the command it last ran does", () => {
-  const dev = {
-    run: { command: "bun run dev", port: "PORT", extraPorts: [] },
-    page: true,
-  };
-  expect({
-    again: startInstalls(undefined, { command: "bun install && bun run dev" }),
-    againPlain: startInstalls(undefined, { command: "bun run dev" }),
-    neverStarted: startInstalls(undefined, undefined),
-    replaced: startInstalls(dev, { command: "bun install && bun run dev" }),
-  }).toEqual({
-    again: true,
-    againPlain: false,
-    neverStarted: false,
-    replaced: false,
-  });
 });
 
 test("a passing check whose push did not reach the app repository is not filed, and the coder is told so", async () => {

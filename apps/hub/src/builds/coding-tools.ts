@@ -89,13 +89,7 @@ export function createCodingTools(options: {
     ),
     factory: (env) => {
       const native = posix({ ...env, toolCwd: options.runFolder });
-      const gate = options.approvedPackages
-        ? createPackageGate(
-            options.workspace,
-            options.executor,
-            options.approvedPackages,
-          )
-        : undefined;
+      const { approvedPackages } = options;
       return {
         definitions: [
           ...native.definitions.map((tool) =>
@@ -103,10 +97,19 @@ export function createCodingTools(options: {
               ? shellDefinition(tool, options.commands)
               : tool,
           ),
-          ...(gate ? packageInstallDefinitions : []),
+          ...(approvedPackages ? packageInstallDefinitions : []),
           ...(options.app ? [appStatusDefinition] : []),
         ],
         run: async (call, signal) => {
+          // The gate reads the package.json files of the folder the call works in, which a run
+          // that read a copy of the app changes once it is given the workspace itself.
+          const gate = approvedPackages
+            ? createPackageGate(
+                await options.workspace(signal),
+                options.executor,
+                approvedPackages,
+              )
+            : undefined;
           if (gate?.handles(call.name)) return gate.run(call, signal);
           return (
             (COMMAND_TOOLS.has(call.name)

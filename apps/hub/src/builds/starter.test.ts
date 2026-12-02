@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { WorkspaceInputs } from "@corbits-builder/plugin";
 import { CATALOG, PLUGINS_FOLDER } from "../plugins/catalog.ts";
-import type { AppRepository } from "./app-repository.ts";
 import {
   prepareWorkspace,
   spliceDesignScreens,
@@ -16,32 +15,6 @@ const STARTER = CATALOG.design!.starter;
 const STARTER_INDEX = STARTER[".builder/designs/index.html"]!;
 const STARTER_HOME_SCREEN = STARTER[".builder/designs/screens/home.html"]!;
 const SETUP = "bun install --frozen-lockfile";
-
-// The setup a coder's run is told to do in its workspace.
-async function setupFor(
-  workspace: string,
-  repository: Pick<AppRepository, "prepare"> | undefined,
-  interrupted: boolean,
-  read: Parameters<typeof prepareWorkspace>[2] = async () => undefined,
-) {
-  return prepareWorkspace(
-    CATALOG.role("coder")!,
-    workspace,
-    read,
-    undefined,
-    undefined,
-    {
-      app: {
-        repository,
-        interrupted,
-        signal: new AbortController().signal,
-        stack: { setup: SETUP, setupFailed: "-" },
-        serves: false,
-        kit: "",
-      },
-    },
-  );
-}
 
 describe("spliceDesignScreens", () => {
   test("is idempotent across repeated splices and replaces the marked block in place", () => {
@@ -169,98 +142,40 @@ describe("syncDesignScreensOnDisk", () => {
   });
 });
 
-async function withSetupWorkspace(
-  fn: (ctx: {
-    workspace: string;
-    prepare: () => ReturnType<typeof setupFor>;
-    setupCommand: () => Promise<string | undefined>;
-  }) => Promise<void>,
-) {
-  const root = await mkdtemp(join(tmpdir(), "sb-starter-setup-"));
-  const workspace = join(root, "workspace");
-  const prepare = () => setupFor(workspace, undefined, false);
-  const setupCommand = async () => (await prepare()).setup?.command;
+test("an app's workspace is set up at every open, though the open before it installed the same lockfile", async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "sb-starter-setup-"));
+  const open = () =>
+    prepareWorkspace(
+      CATALOG.role("coder")!,
+      workspace,
+      async () => undefined,
+      undefined,
+      undefined,
+      {
+        app: {
+          repository: undefined,
+          interrupted: false,
+          signal: new AbortController().signal,
+          stack: { setup: SETUP, setupFailed: "-" },
+          serves: false,
+          kit: "",
+        },
+      },
+    );
   try {
-    await mkdir(workspace);
     await writeFile(join(workspace, "package.json"), "{}");
     await writeFile(join(workspace, "bun.lock"), "one");
-    await fn({ workspace, prepare, setupCommand });
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-}
-
-test("setup runs again only when the lockfile, a package.json, or node_modules changed, or an install never finished", () =>
-  withSetupWorkspace(async ({ workspace, prepare, setupCommand }) => {
-    await mkdir(join(workspace, "client"));
-    await writeFile(join(workspace, "client", "package.json"), "{}");
-
-    const first = await prepare();
-    expect(first.setup?.command).toBe(SETUP);
-    expect(await setupCommand()).toBe(SETUP);
-
+    const first = await open();
     await mkdir(join(workspace, "node_modules"));
-    await first.installs?.done();
-    expect(await setupCommand()).toBeUndefined();
 
-    await writeFile(join(workspace, "bun.lock"), "two");
-    expect(await setupCommand()).toBe(SETUP);
-    await writeFile(join(workspace, "bun.lock"), "one");
-    expect(await setupCommand()).toBeUndefined();
-
-    await writeFile(
-      join(workspace, "package.json"),
-      '{"dependencies":{"left-pad":"1.3.0"}}',
-    );
-    expect(await setupCommand()).toBe(SETUP);
-    await writeFile(join(workspace, "package.json"), "{}");
-    expect(await setupCommand()).toBeUndefined();
-
-    await writeFile(
-      join(workspace, "client", "package.json"),
-      '{"dependencies":{"left-pad":"1.3.0"}}',
-    );
-    expect(await setupCommand()).toBe(SETUP);
-    await writeFile(join(workspace, "client", "package.json"), "{}");
-    expect(await setupCommand()).toBeUndefined();
-
-    // An install that began and never finished leaves no record, whatever the lockfile.
-    await first.installs?.begin();
-    expect(await setupCommand()).toBe(SETUP);
-    await first.installs?.done();
-    expect(await setupCommand()).toBeUndefined();
-
-    // A package's own node_modules, which the install left and something removed since.
-    await mkdir(join(workspace, "client", "node_modules"));
-    await first.installs?.done();
-    expect(await setupCommand()).toBeUndefined();
-    await rm(join(workspace, "client", "node_modules"), { recursive: true });
-    expect(await setupCommand()).toBe(SETUP);
-    await first.installs?.done();
-    expect(await setupCommand()).toBeUndefined();
-
-    await rm(join(workspace, "node_modules"), { recursive: true });
-    expect(await setupCommand()).toBe(SETUP);
-
-    // A file of that name holds no packages.
-    await writeFile(join(workspace, "node_modules"), "");
-    expect(await setupCommand()).toBe(SETUP);
-  }));
-
-test("setup runs again once an interrupted run's files were dropped, though the lockfile is the one it last installed from and the preparation that dropped them failed", () =>
-  withSetupWorkspace(async ({ workspace, prepare, setupCommand }) => {
-    await mkdir(join(workspace, "node_modules"), { recursive: true });
-    await (await prepare()).installs?.done();
-    expect(await setupCommand()).toBeUndefined();
-
-    const failed = new Error("the hub did not answer");
-    await expect(
-      setupFor(workspace, { prepare: async () => true }, true, async () => {
-        throw failed;
-      }),
-    ).rejects.toBe(failed);
-    expect(await setupCommand()).toBe(SETUP);
-  }));
+    expect([first.setup?.command, (await open()).setup?.command]).toEqual([
+      SETUP,
+      SETUP,
+    ]);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
 
 test("a design workspace gets its plugin's inputs from the stylesheet it holds at each open, for a ready theme and for none", async () => {
   const designer = CATALOG.packages.get("designer");

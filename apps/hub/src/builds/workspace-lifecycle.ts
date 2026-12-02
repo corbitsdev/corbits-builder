@@ -112,36 +112,6 @@ export type BuildExecutor = Awaited<
 >;
 
 /**
- * Runs one install at a time, each between the removal of the record of what node_modules holds
- * and its return once the install succeeded. A turn's tool calls run together, so two installs
- * that shared the record could leave the one that succeeded writing it back after the other had
- * failed. The record is read at each install, since a workspace has none until it is prepared.
- */
-export function createInstallQueue(
-  record: () => Awaited<ReturnType<typeof prepareWorkspace>>["installs"],
-) {
-  let queue = Promise.resolve();
-  return async <T>(
-    install: () => Promise<T>,
-    succeeded: (ran: T) => boolean,
-  ): Promise<T> => {
-    const previous = queue;
-    const turn = Promise.withResolvers<void>();
-    queue = turn.promise;
-    await previous;
-    try {
-      const installs = record();
-      await installs?.begin();
-      const ran = await install();
-      if (succeeded(ran)) await installs?.done();
-      return ran;
-    } finally {
-      turn.resolve();
-    }
-  };
-}
-
-/**
  * Opens a session's sandbox once and gives it to every call. A run that reads a copy of the app
  * looks for the workspace itself as a tool call begins: once the run that wrote it let go, the
  * sandbox on the copy is closed and one opens on the workspace. A turn's tool calls run together
@@ -239,7 +209,6 @@ export type WorkspaceSession = {
   interrupted: () => boolean;
   /** Told of a call that changes files and was stopped outside the sandbox. */
   markInterrupted: () => void;
-  install: ReturnType<typeof createInstallQueue>;
   fileWorkspace: (workspace: string, signal: AbortSignal) => Promise<number>;
   runDoneChecks: (
     input: typeof DoneChecksCall.infer,
@@ -277,7 +246,6 @@ export function createWorkspaceSession(
   let opened: AppRepository | undefined;
   let lease: WorkspaceLease | undefined;
   let setupFailure: string | undefined;
-  let installs: Awaited<ReturnType<typeof prepareWorkspace>>["installs"];
   let declared: Running | undefined;
   let readOnly: readonly string[] = [];
 
@@ -360,7 +328,6 @@ export function createWorkspaceSession(
       // files to main and checked them against it, or holds its own record that they still have to
       // be. A preparation that could do neither throws, and the lease keeps its record.
       writing?.markRecovered();
-      installs = prepared.installs;
 
       repository = app;
       repository?.schedule("Start");
@@ -402,7 +369,6 @@ export function createWorkspaceSession(
         setupFailure = undefined;
         if (readOnlyCopy) setupFailure = READ_ONLY;
         if (setup && !readOnlyCopy) {
-          await installs?.begin();
           await noteCommandProgress(workspace, SETUP_PROGRESS);
           let result: ToolResult;
           try {
@@ -420,9 +386,7 @@ export function createWorkspaceSession(
           } finally {
             await clearCommandProgress(workspace);
           }
-          if (toolSucceeded(result)) {
-            await installs?.done();
-          } else {
+          if (!toolSucceeded(result)) {
             log.warn("Workspace setup failed: {command}", {
               command: setup.command,
             });
@@ -486,7 +450,6 @@ export function createWorkspaceSession(
     interrupted: () =>
       sandboxes.stoppedMidWork() || live?.interrupted() === true,
     markInterrupted: sandboxes.markStopped,
-    install: createInstallQueue(() => installs),
     fileWorkspace: async (workspace, signal) => {
       if (lease?.mode === "read-only") throw new Error(READ_ONLY);
       return fileApp(

@@ -1,9 +1,6 @@
-import { createHash } from "node:crypto";
-import { constants } from "node:fs";
 import {
   mkdir,
   mkdtemp,
-  open,
   readdir,
   readFile,
   realpath,
@@ -26,14 +23,8 @@ import {
 } from "@corbits-builder/schemas/artifact";
 import { unpackDesign, writeBundle } from "../artifacts/design-tools.ts";
 import { bundleFiles } from "@corbits-builder/schemas/app-files";
-import {
-  directoryExists,
-  linkOrGone,
-  pathExists,
-  workspaceHoldsApp,
-} from "./app-workspace.ts";
+import { pathExists, workspaceHoldsApp } from "./app-workspace.ts";
 import type { AppRepository } from "./app-repository.ts";
-import { manifestPaths } from "./package-install.ts";
 import {
   INPUTS_DIRECTORY,
   KIT_DIGEST,
@@ -340,8 +331,8 @@ async function designSeed(
 // Seeds a workspace and returns the setup command the sandbox must still run, if any. An app is a
 // checkout of its repository's main, or the project's filed app while main cannot be read; a design
 // starts from an earlier draft, else from the starter. An app's workspace is kept from run to run,
-// so setup runs only while the lockfile or a package.json is not the one the last install that
-// finished read.
+// and setup still runs at every open: against the project's package cache it is quick, and it
+// leaves node_modules holding what the lockfile names whatever the run before left there.
 export async function prepareWorkspace(
   role: Role,
   workspace: string,
@@ -368,28 +359,15 @@ export async function prepareWorkspace(
   } = {},
 ): Promise<{
   setup: { command: string; advice: string } | undefined;
-  // What setup and every later package install call around their work, for an app with a stack.
-  installs:
-    | { begin: () => Promise<void>; done: () => Promise<void> }
-    | undefined;
 }> {
   if (role.designs) {
     if (!(await pathExists(join(workspace, ".builder", "DESIGN.md"))))
       await writeBundle(workspace, await designSeed(readTheme, readPrevious));
     await writeInputs(role, workspace, read, false, undefined, inputs);
-    return { setup: undefined, installs: undefined };
+    return { setup: undefined };
   }
   if (!app) throw new Error("app_workspace_needs_its_repository");
-  const restored = await app.repository?.prepare(app.signal, app.interrupted);
-  // The record of the lockfile and package.json files node_modules was installed from sits beside
-  // the workspace, out of the sandbox's reach. Whatever installs packages removes it first and
-  // writes it only once it succeeded, so setup runs again after an install that a restart or a
-  // stop cut short.
-  const marker = join(dirname(workspace), "installed-lockfile");
-  // The run whose files were dropped may have installed packages the restored lockfile does not
-  // name, so the record no longer says what node_modules holds. It goes before anything else can
-  // fail, so a preparation that fails later never leaves it for the next one.
-  if (restored) await rm(marker, { force: true });
+  await app.repository?.prepare(app.signal, app.interrupted);
   if (!(await workspaceHoldsApp(workspace))) {
     const filedApp = await read("app");
     if (filedApp)
@@ -399,72 +377,8 @@ export async function prepareWorkspace(
       );
   }
   await writeInputs(role, workspace, read, app.serves, app.kit, inputs);
-  if (!app.stack) return { setup: undefined, installs: undefined };
-  const { setup: command, setupFailed: advice } = app.stack;
-  const installs = {
-    begin: () => rm(marker, { force: true }),
-    done: async () => {
-      const installed = await installDigest(workspace, command);
-      if (installed !== undefined) await writeFile(marker, installed);
-    },
+  if (!app.stack) return { setup: undefined };
+  return {
+    setup: { command: app.stack.setup, advice: app.stack.setupFailed },
   };
-  const digest = await installDigest(workspace, command);
-  if (
-    digest !== undefined &&
-    digest === (await installedDigest(marker)) &&
-    // A file of that name holds no packages.
-    (await directoryExists(join(workspace, "node_modules")))
-  )
-    return { setup: undefined, installs };
-  return { setup: { command, advice }, installs };
-}
-
-// The sandbox writes the workspace, so a link or a pipe put in a file's place is never opened.
-async function readRegularFile(path: string) {
-  let file;
-  try {
-    file = await open(
-      path,
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    );
-  } catch (error) {
-    if (linkOrGone(error)) return undefined;
-    throw error;
-  }
-  try {
-    if (!(await file.stat()).isFile()) return undefined;
-    return await file.readFile();
-  } finally {
-    await file.close();
-  }
-}
-
-// What an install reads: the lockfile and every package.json, since one edited without the
-// lockfile names packages node_modules does not hold. And which packages it left a node_modules in.
-async function installDigest(workspace: string, command: string) {
-  const lockfile = await readRegularFile(join(workspace, "bun.lock"));
-  if (lockfile === undefined) return undefined;
-  const hash = createHash("sha256")
-    .update(command)
-    .update("\0")
-    .update(lockfile);
-  for (const path of (await manifestPaths(workspace)).sort()) {
-    const manifest = await readRegularFile(join(workspace, path));
-    if (manifest === undefined) continue;
-    hash.update("\0").update(path).update("\0").update(manifest);
-    // Which packages hold a node_modules of their own depends on how Bun links them, so the
-    // install's own outcome is recorded: one that is gone since has setup run again.
-    if (await directoryExists(join(workspace, dirname(path), "node_modules")))
-      hash.update("\0node_modules");
-  }
-  return hash.digest("hex");
-}
-
-async function installedDigest(marker: string) {
-  try {
-    return await readFile(marker, "utf8");
-  } catch (error) {
-    if (hasCode(error) && error.code === "ENOENT") return undefined;
-    throw error;
-  }
 }
