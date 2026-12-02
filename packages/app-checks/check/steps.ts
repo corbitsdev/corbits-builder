@@ -87,7 +87,14 @@ function collectPageFacts(
     return false;
   };
 
-  const isClippedOut = (el: BrowserElement, rect: BrowserRect): boolean => {
+  const paintedRect = (
+    el: BrowserElement,
+    rect: BrowserRect,
+  ): BrowserRect | undefined => {
+    let left = rect.left;
+    let right = rect.right;
+    let top = rect.top;
+    let bottom = rect.bottom;
     for (
       let node = el.parentElement;
       node && node !== doc.documentElement;
@@ -95,27 +102,35 @@ function collectPageFacts(
     ) {
       const style = getStyle(node);
       const box = node.getBoundingClientRect();
-      if (
-        (style.overflowX === "hidden" || style.overflowX === "clip") &&
-        (box.width <= 0 || rect.left >= box.right || rect.right <= box.left)
-      )
-        return true;
-      if (
-        (style.overflowY === "hidden" || style.overflowY === "clip") &&
-        (box.height <= 0 || rect.top >= box.bottom || rect.bottom <= box.top)
-      )
-        return true;
+      if (style.overflowX === "hidden" || style.overflowX === "clip") {
+        left = Math.max(left, box.left);
+        right = Math.min(right, box.right);
+      }
+      if (style.overflowY === "hidden" || style.overflowY === "clip") {
+        top = Math.max(top, box.top);
+        bottom = Math.min(bottom, box.bottom);
+      }
+      if (right <= left || bottom <= top) return undefined;
     }
-    return false;
+    return {
+      left,
+      right,
+      top,
+      bottom,
+      width: right - left,
+      height: bottom - top,
+    };
   };
 
   const svgOverflow = [...doc.querySelectorAll("svg")].some((svg) => {
     if (svg.parentElement?.closest("svg") || isHidden(svg)) return false;
     const svgStyle = getStyle(svg);
     if (svgStyle.position === "fixed") return false;
-    const rect = svg.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return false;
-    if (hasScrollableX(svg, false) || isClippedOut(svg, rect)) return false;
+    const rawRect = svg.getBoundingClientRect();
+    if (rawRect.width <= 0 || rawRect.height <= 0) return false;
+    if (hasScrollableX(svg, false)) return false;
+    const rect = paintedRect(svg, rawRect);
+    if (!rect) return false;
     let seekContainingBlock = svgStyle.position === "absolute";
     let scrollsY = false;
     for (
@@ -162,11 +177,12 @@ function collectPageFacts(
         "button, h1, h2, h3, h4, h5, h6, [role=heading], select, input, textarea, [role=button], [role=combobox]",
       ),
     ].some((el) => {
-      const rect = el.getBoundingClientRect();
-      if (rect.width <= 1 && rect.height <= 1) return false;
-      if (rect.width === 0 || rect.height === 0) return false;
-      if (isHidden(el) || hasScrollableX(el, true) || isClippedOut(el, rect))
-        return false;
+      const rawRect = el.getBoundingClientRect();
+      if (rawRect.width <= 1 && rawRect.height <= 1) return false;
+      if (rawRect.width === 0 || rawRect.height === 0) return false;
+      if (isHidden(el) || hasScrollableX(el, true)) return false;
+      const rect = paintedRect(el, rawRect);
+      if (!rect) return false;
       for (
         let node: BrowserElement | null = el;
         node && node !== doc.documentElement;

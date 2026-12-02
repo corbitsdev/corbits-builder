@@ -201,7 +201,7 @@ test.skipIf(!HEADLESS_CHROME)(
           runFixture(
             "passing",
             mockupHtml(
-              '<section data-screen="home"><h1>Home</h1><p>Clean mockup.</p></section>',
+              '<section data-screen="home"><h1>Home</h1><p>Clean mockup.</p><div style="width:200px;overflow:hidden"><svg width="340" height="40"><rect width="340" height="40"/></svg><div id="clip-toast" role="status">Ok</div><button data-toast="clip-toast" style="width:400px">Wide clipped</button></div></section>',
             ),
           ),
           runFixture(
