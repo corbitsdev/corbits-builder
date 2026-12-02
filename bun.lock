@@ -358,7 +358,6 @@
         "@corbits-builder/app-checks": "workspace:*",
         "@corbits-builder/plugin": "workspace:*",
         "@corbits-builder/schemas": "workspace:*",
-        "@corbits/react-ui": "0.5.1",
         "arktype": "catalog:",
       },
     },
@@ -509,6 +508,9 @@
     "plugins/web-app-starter-skills": {
       "name": "@corbits-builder/web-app-starter-skills",
       "version": "0.1.0-rc.3",
+      "devDependencies": {
+        "@corbits/react-ui": "0.5.1",
+      },
     },
     "plugins/worker": {
       "name": "@corbits-builder/worker",

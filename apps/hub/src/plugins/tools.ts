@@ -22,6 +22,7 @@ import {
   manageRuns,
   type Project,
 } from "@corbits-builder/plugin-host/coordinator";
+import { packsFor } from "@corbits-builder/plugin-host/catalog";
 import { fields } from "@corbits-builder/plugin-host/search/fields";
 import { triggers } from "@corbits-builder/plugin-host/search/triggers";
 import { words } from "@corbits-builder/plugin-host/search/words";
@@ -232,7 +233,7 @@ function project(session: ProjectSession): Project {
             step,
           }),
         ),
-        skillPacksIndex(action.packs),
+        (starter) => skillPacksIndex(packsFor(action.packs, starter)),
       ),
     runs: async () =>
       ProjectRuns.assert(await session.hub(session.projectPath + "/runs")).runs,

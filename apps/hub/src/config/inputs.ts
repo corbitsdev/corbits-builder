@@ -34,8 +34,6 @@ export const isInputKind = (kind: string): kind is InputKind =>
 export const inputPath = (kind: InputKind) =>
   `${INPUTS_DIRECTORY}/${INPUTS[kind].file}`;
 
-export const KIT_DIGEST = `${INPUTS_DIRECTORY}/react-ui.md`;
-
 // A role whose plugin grants read_artifact is told it can fetch a newer version; the designer has only these files.
 export const inputFile = (
   document: { kind: string; version: number; content: string },
@@ -54,7 +52,6 @@ export function startHere(
   if (design !== undefined)
     lines.push(
       `- .builder/DESIGN.md and the mockup in .builder/designs/: the approved design: its tokens (exact CSS in .builder/designs/styles.css), screens, states and flows (version ${design})`,
-      `- ${KIT_DIGEST}: every @corbits/react-ui component the starter installs, with its exact props and import path`,
     );
   return `Start here, read-only in your workspace:\n${lines.join("\n")}\n\n`;
 }

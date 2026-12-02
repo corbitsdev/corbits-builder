@@ -49,6 +49,21 @@ function startedFrom(name: unknown) {
   });
 }
 
+// The starter the project's code began from, whose skill packs the assignment lists: the one a
+// first build names, else the one the project recorded.
+async function starterName(
+  app: "new" | "existing",
+  named: unknown,
+  project: StarterProject,
+) {
+  const values =
+    app === "new"
+      ? startedFrom(named)
+      : await project.values(["stack.starter"]);
+  const name = values["stack.starter"];
+  return typeof name === "string" ? name : undefined;
+}
+
 function withWorkspaceMap(startHere: string | undefined): string {
   if (startHere === undefined) return NO_DOCUMENTS_NOTE + WORKSPACE_MAP_NOTE;
   return `${startHere.trimEnd()}\n${WORKSPACE_MAP_BULLET}\n\n`;
@@ -73,9 +88,9 @@ export default defineStarter(
       correlation,
       // The filed documents a coder works from and the chosen design; with none, the note that the
       // instruction is the whole assignment.
-      assignment: (filed) =>
+      assignment: async (filed) =>
         withWorkspaceMap(filed.startHere(CODER_INPUTS, true)) +
-        skills +
+        skills(await starterName(app, input["starter"], project)) +
         (app === "existing" ? APP_CHANGE_NOTE : "") +
         taskMessage(input.instruction),
       busy: (other) => coderBusy(project, other),

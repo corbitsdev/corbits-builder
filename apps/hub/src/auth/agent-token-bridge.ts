@@ -51,13 +51,20 @@ const buildLayout = () =>
 
 const log = getLogger(["corbits-builder", "agent-callback-auth"]);
 
-// How code that began from an installed starter, by the project's stack.starter, prepares a fresh
-// workspace: the command and what to do when it fails. Code that began from none declares nothing.
+// The installed starter the project's code began from, by the project's stack.starter, and how that
+// code prepares a fresh workspace: the command and what to do when it fails. Code that began from
+// none declares nothing.
 function declaredStack(values: Readonly<Record<string, unknown>>) {
   const name = values["stack.starter"];
-  const starter =
-    typeof name === "string" ? CATALOG.appStarters.get(name) : undefined;
-  return starter && { setup: starter.setup, setupFailed: starter.setupFailed };
+  if (typeof name !== "string") return undefined;
+  const starter = CATALOG.appStarters.get(name);
+  return (
+    starter && {
+      starter: name,
+      setup: starter.setup,
+      setupFailed: starter.setupFailed,
+    }
+  );
 }
 
 const NATIVE_RUN_TOKEN_PREFIX = "itx_run_";

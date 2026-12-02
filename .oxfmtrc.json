@@ -4,6 +4,7 @@
   "ignorePatterns": [
     "vendor/**",
     "plugins/designer/skills/react-ui/reference/api-*.md",
+    "plugins/web-app-starter-skills/skills/react-ui/reference/props.d.ts",
     "plugins/*/prompt.md",
     "plugins/writer/reviewer.md",
     "**/node_modules/**",

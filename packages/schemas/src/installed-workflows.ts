@@ -51,10 +51,12 @@ export const WorkflowProjectScope = type({
   openNetwork: "boolean",
   // Toolchain folders the hub's operator lets every build sandbox read but never write.
   toolchains: SandboxToolchains,
-  // How the project's code prepares a fresh workspace, from the starter it began from: the command
-  // and what to do when it fails. Code that began from no starter declares nothing.
+  // The starter the project's code began from, by name, and how that code prepares a fresh
+  // workspace: the command and what to do when it fails. Code that began from no starter declares
+  // nothing.
   "stack?": {
     "+": "reject",
+    starter: "string > 0",
     setup: "string > 0",
     setupFailed: "string > 0",
   },

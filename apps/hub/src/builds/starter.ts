@@ -12,7 +12,10 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { hasCode } from "@intx/types";
-import { isWorkflowAction } from "@corbits-builder/plugin-host/catalog";
+import {
+  isWorkflowAction,
+  packsFor,
+} from "@corbits-builder/plugin-host/catalog";
 import {
   WorkspaceInputFiles,
   type Role,
@@ -28,7 +31,6 @@ import { workspaceHoldsApp } from "./app-workspace.ts";
 import type { AppRepository } from "./app-repository.ts";
 import {
   INPUTS_DIRECTORY,
-  KIT_DIGEST,
   SKILLS_DIRECTORY,
   inputFile,
   inputPath,
@@ -260,13 +262,13 @@ type ReadFiled = (kind: string) => Promise<ArtifactContent | undefined>;
 type ReadBundle = () => Promise<Readonly<Record<string, string>> | undefined>;
 
 // The files of every skill pack of an action that starts a workflow of the role, each in its pack's
-// folder.
-const packFiles = (role: string) =>
+// folder, for code that began from the named starter or from none.
+const packFiles = (role: string, starter: string | undefined) =>
   Object.fromEntries(
     CATALOG.actions
       .filter(isWorkflowAction)
       .filter((action) => CATALOG.packages.get(action.workflow)?.role === role)
-      .flatMap((action) => action.packs)
+      .flatMap((action) => packsFor(action.packs, starter))
       .flatMap(({ path, files }) =>
         Object.entries(files).map(([file, text]) => [
           `${SKILLS_DIRECTORY}/${path}/${file}`,
@@ -275,16 +277,14 @@ const packFiles = (role: string) =>
       ),
   );
 
-// Every warm writes the current filed inputs afresh: the documents the role builds from and its
-// skill packs under INPUTS_DIRECTORY, and for code the chosen design unpacked into .builder, with
-// the component kit digest the plugin gives beside the documents whenever a design is chosen or the
-// code serves a web app.
+// Every warm writes the current filed inputs afresh: the documents the role builds from and, under
+// INPUTS_DIRECTORY, its skill packs for the starter the code began from, and for code the chosen
+// design unpacked into .builder.
 async function writeInputs(
   role: Role,
   workspace: string,
   read: ReadFiled,
-  serves: boolean,
-  kit: string | undefined,
+  starter: string | undefined,
   inputs: WorkspaceInputs | undefined,
 ) {
   await rm(join(workspace, INPUTS_DIRECTORY), { recursive: true, force: true });
@@ -298,11 +298,9 @@ async function writeInputs(
         ),
       });
   }
-  await writeBundle(workspace, packFiles(role.name));
+  await writeBundle(workspace, packFiles(role.name, starter));
   if (!role.designs) {
     const design = await read("design");
-    if (kit !== undefined && (design || serves))
-      await writeBundle(workspace, { [KIT_DIGEST]: kit });
     if (design) await unpackDesign(design.content, workspace);
   }
   // The plugin makes its files from the workspace as it stands, so they are written last.
@@ -358,11 +356,9 @@ export async function prepareWorkspace(
   }: {
     app?:
       | {
-          repository: AppRepository;
+          repository: Pick<AppRepository, "prepare">;
           signal: AbortSignal;
           stack: WorkflowProjectScope["stack"];
-          serves: boolean;
-          kit: string;
         }
       | undefined;
     inputs?: WorkspaceInputs | undefined;
@@ -375,7 +371,7 @@ export async function prepareWorkspace(
   if (role.designs) {
     if (!(await exists(join(workspace, ".builder", "DESIGN.md"))))
       await writeBundle(workspace, await designSeed(readTheme, readPrevious));
-    await writeInputs(role, workspace, read, false, undefined, inputs);
+    await writeInputs(role, workspace, read, undefined, inputs);
     return { setup: undefined };
   }
   if (!app) throw new Error("app_workspace_needs_its_repository");
@@ -388,7 +384,7 @@ export async function prepareWorkspace(
         bundleFiles(AppBundle.assert(JSON.parse(filedApp.content))),
       );
   }
-  await writeInputs(role, workspace, read, app.serves, app.kit, inputs);
+  await writeInputs(role, workspace, read, app.stack?.starter, inputs);
   const marker = join(dirname(workspace), ".workspace-ready");
   const setup =
     !app.stack || (await exists(marker))

@@ -155,7 +155,6 @@ if (workspace?.kind === "app")
         commands: workspace.commands,
         commandModules: workspace.commandModules,
         pageWatcher: workspace.pageWatcher,
-        kit: workspace.kit,
       },
       packageInstall: workspace.packageInstall,
       browser,

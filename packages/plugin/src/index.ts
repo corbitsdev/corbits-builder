@@ -454,16 +454,14 @@ export function declaredRole(
 // The workspace an agent works in on a POSIX sidecar, as a plugin's module declares it: an app
 // workspace holds the project's code, a design workspace its mockup. commands are the check scripts
 // the workspace runs by name, commandModules the modules they share by the path they import, and,
-// for an app, pageWatcher the script that watches a served app's page, kit a digest of the component
-// kit its code builds with, browser whether the agent gets a browser, and packageInstall whether
-// installing a package asks the person.
+// for an app, pageWatcher the script that watches a served app's page, browser whether the agent
+// gets a browser, and packageInstall whether installing a package asks the person.
 export const Workspace = type({
   "+": "reject",
   kind: "'app'",
   commands: { "[string]": "string" },
   commandModules: { "[string]": "string" },
   pageWatcher: "string",
-  kit: "string",
   browser: "boolean",
   packageInstall: "'ask' | 'allow'",
 }).or({
@@ -702,14 +700,16 @@ export type ReadyPlanManifest = typeof ReadyPlanManifest.infer;
 // Guidance a specialist's agent reads when its work calls for it: the markdown files in skills,
 // which the host lays into the agent's workspace and lists in its assignment, one line per pack.
 // extends names the specialist, or the pack this one narrows, as a framework's pack narrows a web
-// app pack, so a new framework is a new pack without a change to the one it narrows. The
-// coordinator never sees a pack.
+// app pack, so a new framework is a new pack without a change to the one it narrows. starter names
+// the one app starter the pack is for: only a project whose code began from it gets the pack, and a
+// pack that narrows it. The coordinator never sees a pack.
 export const SkillsBuilder = type({
   handle: "string > 0",
   runs: "'skills'",
   extends: "string > 0",
   // The specialist's actions it serves; without it, every action the pack it narrows serves.
   "actions?": "string[] > 0",
+  "starter?": "string > 0",
   when: "string > 0",
   skills: "string > 0",
 });
@@ -1048,6 +1048,12 @@ export type StarterProject = {
   >;
 };
 
+/**
+ * The index of an action's skill packs for an assignment, for a project whose code began from the
+ * named starter, or from none.
+ */
+export type SkillIndex = (starter?: string) => string;
+
 /** A starter a plugin brings, which starts its run in the project with the action's skill packs. */
 export type Starter = {
   // Why a start block is wrong for this starter, or undefined when it takes it.
@@ -1058,7 +1064,7 @@ export type Starter = {
     start: unknown,
     input: unknown,
     project: StarterProject,
-    skills: string,
+    skills: SkillIndex,
   ): Promise<Started>;
 };
 
@@ -1074,7 +1080,7 @@ export function defineStarter<Start extends Type, Input extends Type<object>>(
     start: Start["infer"],
     input: Input["infer"],
     project: StarterProject,
-    skills: string,
+    skills: SkillIndex,
   ) => Promise<Started>,
 ): Starter {
   return {

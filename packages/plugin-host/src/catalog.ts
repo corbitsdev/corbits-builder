@@ -184,7 +184,7 @@ function agentStarter(agent: string, returns: readonly Fact[]): Starter {
             workflow: agent,
             correlation: agent,
             assignment: ({ versions }) =>
-              agentAssignment(checked, filing, versions, skills),
+              agentAssignment(checked, filing, versions, skills()),
           }),
         ],
         notStarted: [],
@@ -229,6 +229,15 @@ export type Design = {
   looks: DesignBuilder["looks"];
   themeOf(label: string): DesignBuilder["looks"][number] | undefined;
 };
+
+/** The packs a project whose code began from the named starter, or from none, gets. */
+export const packsFor = (
+  packs: readonly SkillPack[],
+  starter: string | undefined,
+) =>
+  packs.filter(
+    (pack) => pack.starter === undefined || pack.starter === starter,
+  );
 
 /** The project value that selects which of the plugins sharing a handle a project uses, by package name. */
 export const selectionName = (handle: string) => `plugins.${handle}`;
@@ -1515,6 +1524,14 @@ async function loadPacks(
         throw new Error(
           `${builder.handle} names ${unknown}, which is not an action of ${specialist.handle}`,
         );
+      const starter = chain.find((pack) => pack.starter !== undefined)?.starter;
+      if (
+        starter !== undefined &&
+        specialist.appStarters?.[starter] === undefined
+      )
+        throw new Error(
+          `${builder.handle} is for the starter ${starter}, which is not a starter of ${specialist.handle}`,
+        );
       const files = await found.files(builder.skills);
       if (Object.keys(files).length === 0)
         throw new Error(
@@ -1532,6 +1549,7 @@ async function loadPacks(
               ),
           )
           .map(([action]) => `${specialist.handle} ${action}`),
+        starter,
         path: chain
           .map((pack) => pack.handle)
           .reverse()

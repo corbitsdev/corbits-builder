@@ -41,7 +41,7 @@ export default defineStarter(
     const { runId } = await project.startAlone({
       workflow,
       correlation: workflow,
-      assignment: () => `${taskMessage(instruction)}\n\n${skills.trim()}`,
+      assignment: () => `${taskMessage(instruction)}\n\n${skills().trim()}`,
       busy: (live) => busy(ACTIONS[workflow], project, live),
     });
     return { runs: [{ runId }], notStarted: [] };

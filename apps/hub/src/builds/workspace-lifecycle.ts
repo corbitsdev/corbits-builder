@@ -72,7 +72,6 @@ export const AppWorkspaceConfig = type({
   commands: { "[string]": "string" },
   commandModules: { "[string]": "string" },
   pageWatcher: "string",
-  kit: "string",
 });
 export type AppWorkspaceConfig = typeof AppWorkspaceConfig.infer;
 
@@ -182,19 +181,9 @@ export function createWorkspaceSession(
             repository: AppRepository;
             signal: AbortSignal;
             stack: typeof scope.stack;
-            serves: boolean;
-            kit: string;
           }
         | undefined;
-      if (app && appWorkspace) {
-        appPrep = {
-          repository: app,
-          signal,
-          stack: scope.stack,
-          serves: run !== undefined,
-          kit: appWorkspace.kit,
-        };
-      }
+      if (app) appPrep = { repository: app, signal, stack: scope.stack };
 
       const prepared = await prepareWorkspace(
         declaredRole,

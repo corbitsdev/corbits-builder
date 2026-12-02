@@ -144,6 +144,9 @@ export type SkillPack = {
   specialist: string;
   // The workflow actions it serves, by name, such as "coder change".
   serves: readonly string[];
+  // The app starter a project's code must have begun from to get it: its own, or that of a pack it
+  // narrows. Without one, every project gets it.
+  starter: string | undefined;
   // Its folder among the packs: its handle under the folder of the pack it narrows.
   path: string;
   // How many packs it narrows: 0 for one that extends the specialist itself.
