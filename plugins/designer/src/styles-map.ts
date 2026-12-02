@@ -160,7 +160,9 @@ async function readStyles(workspace: string) {
     if (
       error instanceof Error &&
       "code" in error &&
-      (error.code === "ENOENT" || error.code === "ELOOP")
+      (error.code === "ENOENT" ||
+        error.code === "ELOOP" ||
+        error.code === "ENOTDIR")
     )
       return undefined;
     throw error;

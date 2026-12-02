@@ -227,3 +227,14 @@ test("a stylesheet that is a symlink, or under a folder that is one, gives no ma
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a regular file where a parent folder belongs gives no map instead of throwing ENOTDIR", async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "sb-styles-map-"));
+  try {
+    await mkdir(join(workspace, ".builder"), { recursive: true });
+    await writeFile(join(workspace, ".builder", "designs"), "not a folder");
+    expect(await inputs(workspace)).toEqual({});
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
