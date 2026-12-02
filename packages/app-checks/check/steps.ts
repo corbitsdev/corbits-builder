@@ -24,7 +24,7 @@ export const DEAD_CONTROLS_SCRIPT = `(() => {
   }
   for (const s of document.querySelectorAll("[data-screen]"))
     if (s.dataset.screen && !linked.has(s.dataset.screen))
-      dead.push("screen " + s.dataset.screen + " has no #/" + s.dataset.screen + " link to reach it");
+      dead.push("screen " + s.dataset.screen + " has no #/" + s.dataset.screen + " link to reach it (add <a href='#/" + s.dataset.screen + "'> in nav or another screen, or remove the orphan [data-screen])");
   for (const el of document.querySelectorAll("[data-open]:not([data-open=true]):not([data-open=false])"))
     if (document.getElementById(el.dataset.open)?.tagName !== "DIALOG")
       dead.push(name(el) + " opens #" + el.dataset.open + ", which is not a dialog");
