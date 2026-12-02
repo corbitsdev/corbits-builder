@@ -1,6 +1,3 @@
-export const STATIC_QUIET_MS = 50;
-export const LIVE_QUIET_MS = 1_500;
-
 // Evaluated in the browser page to collect text, horizontal overflow, and same-origin links.
 // Inline SVG <a href="..."> exposes href as SVGAnimatedString ({ baseVal }), not a string.
 export const PAGE_FACTS_SCRIPT = `({
@@ -40,11 +37,6 @@ export const DEAD_CONTROLS_SCRIPT = `(() => {
       dead.push(name(button) + " does nothing: give it data-open, data-close, data-toast, aria-pressed or role=tab, or make it a link");
   return [...new Set(dead)];
 })()`;
-
-export function quietSettleMs(isStatic: boolean): number {
-  if (isStatic) return STATIC_QUIET_MS;
-  return LIVE_QUIET_MS;
-}
 
 // A command's output when it failed, cut to the end where the failure is, or undefined when it
 // passed.

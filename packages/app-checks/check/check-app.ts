@@ -6,9 +6,11 @@ import {
   DEAD_CONTROLS_SCRIPT,
   failedScript,
   PAGE_FACTS_SCRIPT,
-  quietSettleMs,
   uncoveredRequirements,
 } from "./steps.ts";
+
+const STATIC_QUIET_MS = 50;
+const LIVE_QUIET_MS = 1_500;
 
 // The kit's values as the designer's starter ships them (plugins/designer/starter).
 const KIT_PRIMARY = "#e98428";
@@ -662,7 +664,8 @@ async function checkPages(chromePath: string): Promise<void> {
   // A live app stays quiet long enough for a data library's first retry (TanStack Query waits
   // 1 s) to fail; a static mockup has no backend to retry.
   // A stream or long poll never finishes, so a page settles after 5 s at most.
-  const quietMs = quietSettleMs(Boolean(staticRoot));
+  let quietMs = LIVE_QUIET_MS;
+  if (staticRoot) quietMs = STATIC_QUIET_MS;
   const pollMs = Math.min(quietMs, 100);
   const settle = async () => {
     const deadline = Math.min(Date.now() + 5_000, DEADLINE);
