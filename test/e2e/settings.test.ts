@@ -124,17 +124,8 @@ async function readPreferences() {
   ).fields.preferences!;
 }
 
-// The diagnostics group is on the Account tab; every other group is on Preferences.
-async function openTabOf(page: Page, id: string) {
-  const preference = registry.preferences.find((entry) => entry.id === id)!;
-  let name = "Preferences";
-  if (preference.group === "diagnostics") name = "Account";
-  await page.getByRole("tab", { name, exact: true }).click();
-}
-
 async function choose(page: Page, id: string, choice: string) {
   const preference = registry.preferences.find((entry) => entry.id === id)!;
-  await openTabOf(page, id);
   const row = page.locator(`#preference-row-${id}`);
   if (preference.ends) {
     const index = preference.options.findIndex(
@@ -364,7 +355,6 @@ test("a failed save restores each preference and a later retry can save", async 
   try {
     await openSettings(page);
     for (const preference of registry.preferences) {
-      await openTabOf(page, preference.id);
       const before = await readPreferences();
       const oldChoice = before.value?.[preference.id] ?? preference.default;
       const option = preference.options.find(
@@ -737,31 +727,6 @@ test("Export stays off until the projects are read, so it never holds projects n
     await browserExpect(save).toBeEnabled();
   } finally {
     release();
-    await page.close();
-  }
-}, 30_000);
-
-test("leaving the tab of a linked preference drops the link, so a reload keeps the chosen tab", async () => {
-  const page = await browser.newPage();
-  try {
-    await page.addInitScript(() =>
-      sessionStorage.setItem("sb.model-setup.later", "1"),
-    );
-    await page.goto(`${server.url}?view=settings&focus=export_trace`);
-    const preferences = page.getByRole("tab", {
-      name: "Preferences",
-      exact: true,
-    });
-    await browserExpect(
-      page.getByRole("tab", { name: "Account", exact: true }),
-    ).toHaveAttribute("aria-selected", "true");
-    await preferences.click();
-    await browserExpect
-      .poll(() => new URL(page.url()).searchParams.has("focus"))
-      .toBe(false);
-    await page.reload();
-    await browserExpect(preferences).toHaveAttribute("aria-selected", "true");
-  } finally {
     await page.close();
   }
 }, 30_000);

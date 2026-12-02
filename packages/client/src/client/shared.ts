@@ -503,16 +503,10 @@ export type ProductApiClient = Readonly<{
     version?: number,
     signal?: AbortSignal,
   ): Promise<{ filename: string; archive: Blob }>;
-  /** The project's run logs, agent spans and audit events as a zip, with secrets removed. */
-  exportProjectTrace(
-    tenantId: string,
-    projectId: string,
-    signal?: AbortSignal,
-  ): Promise<{ filename: string; archive: Blob }>;
   /**
-   * The same for the projects of the workspace the person reads, in one zip: all of them, or only
-   * those in `projectIds`, which must name at least one. Only for a person who may manage the
-   * workspace's settings.
+   * The run logs, agent spans and audit events of the workspace's projects the person reads, as
+   * one zip with secrets removed: all of them, or only those in `projectIds`, which must name at
+   * least one. Only for a person who may manage the workspace's settings.
    */
   exportDiagnostics(
     tenantId: string,

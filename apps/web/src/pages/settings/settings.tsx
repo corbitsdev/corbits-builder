@@ -35,15 +35,7 @@ export function Settings(props: SettingsProps) {
       workingPreferences={
         <WorkingPreferences
           {...workingPreferences}
-          tab="preferences"
           reviewers={<WorkspaceApprovals />}
-        />
-      }
-      accountPreferences={
-        <WorkingPreferences
-          {...workingPreferences}
-          tab="account"
-          reviewers={null}
         />
       }
     />

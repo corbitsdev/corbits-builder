@@ -17,9 +17,7 @@ import {
   type SettingsViewProps,
 } from "./settings.view.tsx";
 import { WorkingPreferencesView } from "./working-preferences.view.tsx";
-import workingPreferences, {
-  Account as AccountPreferences,
-} from "./working-preferences.stories.tsx";
+import workingPreferences from "./working-preferences.stories.tsx";
 
 // Holds what the page asks its host to keep: the open tab, the look and whether the export's
 // dialog is open.
@@ -108,12 +106,6 @@ const meta = {
     collaborators: <CollaboratorsView {...collaborators.args} />,
     secrets: <SecretsSectionView {...secrets.args} />,
     workingPreferences: <WorkingPreferencesView {...workingPreferences.args} />,
-    accountPreferences: (
-      <WorkingPreferencesView
-        {...workingPreferences.args}
-        {...AccountPreferences.args}
-      />
-    ),
     appearance: {
       theme: "system",
       onThemeChange: fn(),
@@ -149,19 +141,13 @@ export const Profiles: Story = { args: { tab: "profiles" } };
 export const Preferences: Story = { args: { tab: "preferences" } };
 
 /**
- * Who is signed in, the data export as one row, and whether a project's menu offers its trace.
- * Export data opens the dialog that asks which projects the export holds; Cancel closes it.
+ * Who is signed in, and the data export as one row. Export data opens the dialog that asks which
+ * projects the export holds; Cancel closes it.
  */
 export const Account: Story = {
   args: { tab: "account" },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
-    const preference = canvasElement.querySelector<HTMLElement>(
-      "#preference-row-export_trace",
-    );
-    if (!preference) throw new Error("Missing trace preference");
-    await expect(within(preference).getAllByRole("radio")).toHaveLength(2);
-    await expect(canvas.queryAllByRole("checkbox")).toHaveLength(0);
     await userEvent.click(
       canvas.getByRole("button", {
         name: wording.settings.diagnostics.exportData,
@@ -203,22 +189,6 @@ export const ExportData: Story = {
     await expect(
       dialog.getAllByRole("checkbox", { checked: true }),
     ).toHaveLength(exportData.projects.length);
-  },
-};
-
-/** Some projects are left out of the export, so the toggle offers them all again. */
-export const ExportDataSomeProjects: Story = {
-  args: {
-    tab: "account",
-    exportDialog: (
-      <ExportDialog
-        {...exportData}
-        projects={exportData.projects.map((project) => ({
-          ...project,
-          chosen: project.id === "prj_florist",
-        }))}
-      />
-    ),
   },
 };
 

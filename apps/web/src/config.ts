@@ -413,7 +413,6 @@ export const wording = {
     },
     action: "Export",
   },
-  exportTrace: { action: "Export trace", saved: "Trace exported." },
   importProject: {
     action: "Import project",
     source: `A project ${productName} or the original Solution Builder exported`,
@@ -1482,10 +1481,6 @@ export const wording = {
           title: "Stakeholder approvals",
           tag: "Experimental",
           lead: "Share approval packages with reviewers",
-        },
-        diagnostics: {
-          title: "Project traces",
-          lead: "In each project's menu",
         },
       } satisfies Record<
         PreferenceGroup,

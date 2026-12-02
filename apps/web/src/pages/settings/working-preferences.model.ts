@@ -13,8 +13,6 @@ import { workspaceTenantId } from "../../api/auth.ts";
 import type { WorkingPreferencesViewProps } from "./working-preferences.view.tsx";
 
 export type WorkingPreferencesProps = {
-  /** The tab the section is on: Account has the diagnostics group, Preferences every other. */
-  tab: "preferences" | "account";
   focusPreference?: string;
   focusSeq?: number;
 };
@@ -26,17 +24,12 @@ function message(cause: unknown): string {
 }
 
 export function useWorkingPreferences({
-  tab,
   focusPreference,
   focusSeq = 0,
 }: WorkingPreferencesProps): Omit<WorkingPreferencesViewProps, "reviewers"> {
   const queryClient = useQueryClient();
   const preferences = useQuery(preferencesQuery);
   const registry = preferences.data?.registry;
-  const shown = registry?.filter(
-    (preference) =>
-      (preference.group === "diagnostics") === (tab === "account"),
-  );
   const saved = preferences.data?.saved;
   const [save, setSave] = useState<{
     id: string;
@@ -109,9 +102,9 @@ export function useWorkingPreferences({
 
   return {
     preferences:
-      shown === undefined
+      registry === undefined
         ? null
-        : shown.map((preference) => ({
+        : registry.map((preference) => ({
             id: preference.id,
             label: preference.label,
             group: preference.group,

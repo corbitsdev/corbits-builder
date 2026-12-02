@@ -109,9 +109,7 @@ The same tab also has **Appearance** (a Light, System or Dark theme).
 **Diagnostics**, **Export data** opens a dialog that lists your projects. Every
 project is selected to start; clear the ones you do not want, or use
 **Select all** and **Clear**. **Export** then saves a zip of run logs, agent
-traces and audit events with secrets removed. Under **Project traces**,
-**Export trace** set to Shown adds an **Export trace** option to each project's
-menu.
+traces and audit events with secrets removed.
 
 ## 2. Start a project
 

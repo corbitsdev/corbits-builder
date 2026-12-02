@@ -71,8 +71,6 @@ export type SettingsSlots = {
   secrets: ReactNode;
   /** The Preferences tab's groups above Appearance. */
   workingPreferences: ReactNode;
-  /** The Account tab's preferences, under the data export. */
-  accountPreferences: ReactNode;
   /** The data export's dialog while it is open, else null. */
   exportDialog: ReactNode;
 };
@@ -141,7 +139,6 @@ export function SettingsView({
   collaborators,
   secrets,
   workingPreferences,
-  accountPreferences,
   exportDialog,
   preferencesLoad,
   appearance,
@@ -170,7 +167,6 @@ export function SettingsView({
         <>
           {signedIn}
           <Diagnostics {...diagnostics} />
-          {accountPreferences}
         </>
       );
     }

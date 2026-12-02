@@ -26,7 +26,6 @@ export function buildArtifactsMethods(
   | "appVersions"
   | "downloadApp"
   | "exportProjectArchive"
-  | "exportProjectTrace"
   | "exportDiagnostics"
   | "saveDesignTweaks"
   | "projectPlan"
@@ -160,13 +159,6 @@ export function buildArtifactsMethods(
       return download(
         `${projectPath(tenantId, projectId)}/export/archive${query}`,
         "project.zip",
-        signal,
-      );
-    },
-    exportProjectTrace(tenantId, projectId, signal) {
-      return download(
-        `${projectPath(tenantId, projectId)}/trace/archive`,
-        "trace.zip",
         signal,
       );
     },

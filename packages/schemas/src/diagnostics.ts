@@ -2,12 +2,9 @@ import { type } from "arktype";
 import { ProjectAuditPage } from "./audit.ts";
 import { ProjectId } from "./project.ts";
 
-/** A diagnostics route takes no query: a parameter it does not know is refused, never ignored. */
-export const DiagnosticsQuery = type({ "+": "reject" });
-
 /**
- * The workspace export's query: a `projectId` for each project to export, repeated. With none,
- * every project is exported.
+ * The export's query: a `projectId` for each project to export, repeated. With none, every project
+ * is exported. A parameter it does not know is refused, never ignored.
  */
 export const DiagnosticsExportQuery = type({
   "+": "reject",
@@ -65,7 +62,6 @@ export const DiagnosticsManifest = type({
   "+": "reject",
   format: "'corbits-builder.diagnostics'",
   version: "1",
-  scope: type.or("'workspace'", "'project'"),
   exportedAt: "string.date.iso",
   redaction: "'credentials_and_private_values_removed'",
   projects: type({

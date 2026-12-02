@@ -19,11 +19,11 @@ function Section(args: WorkingPreferencesViewProps) {
       onChoose={(id, choice) => {
         if (preferences === null) return;
         setPreferences(
-          preferences.map((preference) => {
-            if (preference.id === id)
-              return { ...preference, choice, save: "saved" };
-            return preference;
-          }),
+          preferences.map((preference) =>
+            preference.id === id
+              ? { ...preference, choice, save: "saved" }
+              : preference,
+          ),
         );
       }}
     />
@@ -62,19 +62,6 @@ const replies: PreferenceRow = {
     { id: "detailed", label: "Detailed" },
   ],
   choice: "concise",
-};
-
-const exportTrace: PreferenceRow = {
-  ...row,
-  id: "export_trace",
-  label: "Export trace",
-  group: "diagnostics",
-  hint: "A project menu option that saves what its agents did, with secrets removed.",
-  options: [
-    { id: "no", label: "Hidden" },
-    { id: "yes", label: "Shown" },
-  ],
-  choice: "no",
 };
 
 const documents: PreferenceRow = {
@@ -155,9 +142,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Loaded: Story = {};
-
-/** The one group the Account tab shows, under its data export. */
-export const Account: Story = { args: { preferences: [exportTrace] } };
 
 export const Unreadable: Story = {
   args: {

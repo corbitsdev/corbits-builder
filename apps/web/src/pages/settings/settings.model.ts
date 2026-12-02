@@ -46,26 +46,16 @@ function isSettingsTab(value: string | null): value is SettingsTab {
   return value !== null && Object.hasOwn(wording.settings.tab, value);
 }
 
-/** The tab the address names; one that names only a preference opens the tab it sits on. */
 function tabInUrl(): SettingsTab {
   if (typeof window === "undefined") return "providers";
   const requested = new URLSearchParams(window.location.search).get("tab");
-  if (isSettingsTab(requested)) return requested;
-  const focus = focusInUrl();
-  if (focus !== undefined) return focusTab(focus);
-  return "providers";
+  return isSettingsTab(requested) ? requested : "providers";
 }
 
 function focusInUrl(): string | undefined {
   if (typeof window === "undefined") return undefined;
   const requested = new URLSearchParams(window.location.search).get("focus");
   return requested !== null && requested.length > 0 ? requested : undefined;
-}
-
-/** The tab a preference sits on: the trace export is on Account, beside the data export. */
-function focusTab(focusPreference: string): SettingsTab {
-  if (focusPreference === "export_trace") return "account";
-  return "preferences";
 }
 
 /** Replaces rather than pushes, so switching tabs never adds a Back step. */
@@ -85,15 +75,17 @@ function useTabInUrl(
 ): [SettingsTab, (tab: SettingsTab) => void] {
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
     if (requestedTab !== undefined) return requestedTab;
-    if (focusPreference !== undefined) return focusTab(focusPreference);
+    if (focusPreference !== undefined || focusInUrl() !== undefined) {
+      return "preferences";
+    }
     return tabInUrl();
   });
   useEffect(() => {
     if (requestedTab !== undefined) {
       setActiveTab(requestedTab);
-      return;
+    } else if (focusPreference !== undefined || focusInUrl() !== undefined) {
+      setActiveTab("preferences");
     }
-    if (focusPreference !== undefined) setActiveTab(focusTab(focusPreference));
   }, [requestedTab, focusPreference, focusSeq]);
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
@@ -117,12 +109,8 @@ function useTabInUrl(
     writeSearch((search) => {
       search.set("view", "settings");
       search.set("tab", activeTab);
-      // A preference is named only beside its own tab, so a reload opens the tab the person chose.
-      const focus = focusPreference ?? focusInUrl();
-      if (focus !== undefined && activeTab === focusTab(focus)) {
-        search.set("focus", focus);
-      } else {
-        search.delete("focus");
+      if (activeTab === "preferences" && focusPreference !== undefined) {
+        search.set("focus", focusPreference);
       }
     });
   }, [activeTab, focusPreference, focusSeq]);
@@ -148,7 +136,7 @@ export function useSettings({
   const effectiveFocus = focusPreference ?? focusInUrl();
   const [activeTab, setActiveTab] = useTabInUrl(
     requestedTab,
-    focusPreference,
+    effectiveFocus,
     focusSeq,
   );
   const preferences = useQuery({

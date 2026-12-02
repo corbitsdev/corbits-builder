@@ -226,21 +226,9 @@ export async function exportProject(
   }
 }
 
-/** The project's run logs, agent spans and audit events as a zip, with secrets removed. */
-export async function exportProjectTrace(projectId: string) {
-  try {
-    return await productClient().exportProjectTrace(
-      await workspaceTenantId(),
-      projectId,
-    );
-  } catch (cause) {
-    throw await readableFailure(cause);
-  }
-}
-
 /**
- * The same for the projects of the workspace the person reads, in one zip: all of them, or only
- * those in `projectIds`.
+ * The run logs, agent spans and audit events of the workspace's projects the person reads, as one
+ * zip with secrets removed: all of them, or only those in `projectIds`.
  */
 export async function exportDiagnostics(
   projectIds?: readonly string[],

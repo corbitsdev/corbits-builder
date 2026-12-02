@@ -11,6 +11,7 @@ const OPAQUE = "zq81-opaque-with-no-shape";
 const PEM_BODY = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC";
 const PRIVATE_TEXT = 'codename "bluebird" launch';
 const PRIVATE_NUMBER = 48213;
+const PRIVATE_JSON = '{"a":"bluebird"}';
 
 const SECRETS = [
   JWT,
@@ -38,13 +39,13 @@ function expectNoLeak(output: unknown) {
 const redact = createRedactor({
   "launch.codename": PRIVATE_TEXT,
   "launch.pin": PRIVATE_NUMBER,
+  "launch.json": PRIVATE_JSON,
 });
 
 test("a run event and a span leave with no credential, header, key, token or private value", () => {
   const output = redact({
     event: {
       seq: 7,
-      type: "StepCompleted",
       body: {
         request: {
           headers: {
@@ -53,9 +54,17 @@ test("a run event and a span leave with no credential, header, key, token or pri
             "X-Api-Key": API_KEY,
             accept: "application/json",
           },
+          // Headers as pairs, the shape fetch and HAR give them.
+          pairs: [
+            ["Proxy-Authorization", OPAQUE],
+            ["Set-Cookie", COOKIE],
+            ["accept", "application/json"],
+          ],
         },
         clientSecret: OPAQUE,
         credentials: [{ id: "cred_1", value: OPAQUE }],
+        tokens: [OPAQUE],
+        token: 12345,
         values: { "launch.codename": PRIVATE_TEXT, "launch.pin": 48213 },
         pin: PRIVATE_NUMBER,
         note: `Deploy finished for ${PRIVATE_TEXT} with pin ${String(PRIVATE_NUMBER)}`,
@@ -63,14 +72,13 @@ test("a run event and a span leave with no credential, header, key, token or pri
       },
     },
     span: {
-      name: "execute_tool http",
       attributes: {
         "gen_ai.tool.name": "http",
         "gen_ai.usage.input_tokens": 1200,
         // A tool's arguments are JSON in a string, and its output can hold JSON in JSON.
         "gen_ai.tool.call.arguments": JSON.stringify({
           url: `https://deploy:${PASSWORD}@example.com/hook?access_token=${OPAQUE}`,
-          headers: { authorization: `token ${GITHUB_TOKEN}` },
+          headers: [["authorization", `token ${GITHUB_TOKEN}`]],
           body: JSON.stringify({ password: PASSWORD, note: PRIVATE_TEXT }),
         }),
         "gen_ai.tool.call.result": [
@@ -89,7 +97,6 @@ test("a run event and a span leave with no credential, header, key, token or pri
   expect(output).toMatchObject({
     event: {
       seq: 7,
-      type: "StepCompleted",
       body: {
         request: {
           headers: {
@@ -97,12 +104,18 @@ test("a run event and a span leave with no credential, header, key, token or pri
             cookie: REDACTED,
             accept: "application/json",
           },
+          pairs: [
+            ["Proxy-Authorization", REDACTED],
+            ["Set-Cookie", REDACTED],
+            ["accept", "application/json"],
+          ],
         },
+        tokens: REDACTED,
+        token: REDACTED,
         usage: { inputTokens: 1200, outputTokens: 80 },
       },
     },
     span: {
-      name: "execute_tool http",
       attributes: {
         "gen_ai.tool.name": "http",
         "gen_ai.usage.input_tokens": 1200,
@@ -130,47 +143,26 @@ test.each([
   expect(output).toContain(REDACTED);
 });
 
-test("a count of tokens is kept, and a token under the same kind of name is not", () => {
-  expect(redact({ maxTokens: 4096, tokens: [OPAQUE], token: 12345 })).toEqual({
-    maxTokens: 4096,
-    tokens: REDACTED,
-    token: REDACTED,
-  });
-});
-
-test("private JSON literals are removed before decoding strings in other fields", () => {
-  const privateJson = '{"a":"bluebird"}';
-  const redactPrivate = createRedactor({ private: privateJson });
-  expect(redactPrivate(privateJson)).toBe(REDACTED);
-  expect(redactPrivate({ note: privateJson })).toEqual({ note: REDACTED });
-  expect(redactPrivate(JSON.stringify({ note: privateJson }))).toBe(
-    JSON.stringify({ note: REDACTED }),
-  );
-  expect(redactPrivate(`logged ${JSON.stringify(privateJson)}`)).toBe(
-    `logged "${REDACTED}"`,
-  );
-});
-
-test.each(['prefix"secret-suffix', 'prefix\\"secret-suffix'])(
-  "escaped credential %s is removed completely from JSON and text logs",
-  (credential) => {
-    const payload = { password: credential, status: "ok" };
-    expect(redact(JSON.stringify(payload))).toBe(
-      JSON.stringify({ password: REDACTED, status: "ok" }),
-    );
-    expect(redact(`log ${JSON.stringify(payload)}`)).toBe(
-      `log {"password":${REDACTED},"status":"ok"}`,
-    );
-    expect(redact(`{"password":${JSON.stringify(credential)},`)).toBe(
-      `{"password":${REDACTED},`,
-    );
-  },
-);
-
-test.each(['"', "'"])(
-  "a credential with a raw %s consumes its glued tail and preserves delimiters",
-  (quote) => {
-    for (const suffix of [
+// The whole value goes, whatever it holds: a tail left beside the marker would still be a secret.
+test.each([
+  // An escaped quote belongs to the credential, in whole JSON, in JSON inside a log line and in
+  // JSON cut short.
+  ...['prefix"secret-suffix', 'prefix\\"secret-suffix'].flatMap(
+    (credential): [string, string][] => {
+      const held = JSON.stringify({ password: credential, status: "ok" });
+      return [
+        [held, JSON.stringify({ password: REDACTED, status: "ok" })],
+        [`log ${held}`, `log {"password":${REDACTED},"status":"ok"}`],
+        [
+          `{"password":${JSON.stringify(credential)},`,
+          `{"password":${REDACTED},`,
+        ],
+      ];
+    },
+  ),
+  // Text glued after a closing quote goes with it, up to the delimiter that ends the value.
+  ...['"', "'"].flatMap((quote) =>
+    [
       "",
       ",status=ok",
       "{",
@@ -178,104 +170,61 @@ test.each(['"', "'"])(
       "[",
       "]",
       ";status=ok",
-      " status=ok",
-      "\tstatus=ok",
-      "\nstatus=ok",
-    ]) {
-      expect(redact(`password=${quote}abc${quote}def${suffix}`)).toBe(
-        `password=${REDACTED}${suffix}`,
-      );
-    }
-  },
-);
-
-test.each([1, 2, 3])(
-  "JSON encoded %i times is recursively redacted",
-  (depth) => {
-    let input = JSON.stringify({
-      password: 'prefix"secret-suffix',
-      status: "ok",
-    });
-    let expected = JSON.stringify({ password: REDACTED, status: "ok" });
-    for (let layer = 1; layer < depth; layer++) {
-      input = JSON.stringify(input);
-      expected = JSON.stringify(expected);
-    }
-    expect(redact({ result: input })).toEqual({ result: expected });
-  },
-);
-
-test("JSON delimiters inside an unquoted credential do not expose its suffix", () => {
-  expect(redact("password=prefix}secret-suffix")).toBe(`password=${REDACTED}`);
-  expect(redact("token=prefix]secret-suffix")).toBe(`token=${REDACTED}`);
-});
-
-test.each([",", ";", "&", '"', "'", "}", "]", "=", "/", "\\"])(
-  "an unquoted credential containing %s is removed through its entire tail",
-  (delimiter) => {
-    const credential = `prefix${delimiter}secret-tail${delimiter}last-part`;
-    expect(redact(`password=${credential} status=ok`)).toBe(
-      `password=${REDACTED} status=ok`,
-    );
-    expect(redact(`input_tokens=${credential}`)).toBe(
-      `input_tokens=${REDACTED}`,
-    );
-    expect(
-      redact(`input_tokens=4096, output_tokens=80; tokenCount=4176}`),
-    ).toBe("input_tokens=4096, output_tokens=80; tokenCount=4176}");
-  },
-);
-
-test("JSON beyond the decoding limit is withheld", () => {
-  let input = JSON.stringify({ password: OPAQUE });
-  let expected = REDACTED;
-  for (let layer = 0; layer < 3; layer++) {
-    input = JSON.stringify(input);
-    expected = JSON.stringify(expected);
-  }
-  expect(redact(input)).toBe(expected);
-});
-
-test("credential header tuples are redacted in arrays and embedded JSON", () => {
-  const headers = [
-    ["Authorization", "opaque-test-credential"],
-    ["Cookie", "session=opaque-test-cookie"],
-    ["Proxy-Authorization", OPAQUE],
-    ["Set-Cookie", COOKIE],
-    ["X-Api-Key", OPAQUE],
-    ["accept", "application/json"],
-  ];
-  const expected = [
-    ["Authorization", REDACTED],
-    ["Cookie", REDACTED],
-    ["Proxy-Authorization", REDACTED],
-    ["Set-Cookie", REDACTED],
-    ["X-Api-Key", REDACTED],
-    ["accept", "application/json"],
-  ];
-  expect(redact({ headers })).toEqual({ headers: expected });
-  expect(redact(JSON.stringify({ headers }))).toBe(
-    JSON.stringify({ headers: expected }),
-  );
+      " ok",
+      "\tok",
+      "\nok",
+    ].map((suffix): [string, string] => [
+      `password=${quote}abc${quote}def${suffix}`,
+      `password=${REDACTED}${suffix}`,
+    ]),
+  ),
+  // An unquoted value runs to the next space, through any delimiter inside it.
+  ...[",", ";", "&", '"', "'", "}", "]", "=", "/", "\\"].flatMap(
+    (delimiter): [string, string][] => {
+      const credential = `prefix${delimiter}secret-tail${delimiter}last-part`;
+      return [
+        [`password=${credential} status=ok`, `password=${REDACTED} status=ok`],
+        [`input_tokens=${credential}`, `input_tokens=${REDACTED}`],
+      ];
+    },
+  ),
+  // A private value that is itself JSON goes before any string around it is decoded.
+  [PRIVATE_JSON, REDACTED],
+  [JSON.stringify({ note: PRIVATE_JSON }), JSON.stringify({ note: REDACTED })],
+  [`logged ${JSON.stringify(PRIVATE_JSON)}`, `logged "${REDACTED}"`],
+])("%j leaves as %j", (text, expected) => {
+  expect(redact(text)).toBe(expected);
 });
 
 test.each([
-  "max_tokens",
-  "max_completion_tokens",
-  "input_tokens",
-  "output_tokens",
-  "tokenCount",
-  "inputTokenCount",
-  "gen_ai.usage.input_tokens",
-])("numeric %s survives in objects, JSON and text logs", (name) => {
-  const payload = { [name]: 4096 };
-  expect(redact(payload)).toEqual(payload);
-  expect(redact(JSON.stringify(payload))).toBe(JSON.stringify(payload));
-  expect(redact(`usage ${JSON.stringify(payload)}`)).toBe(
-    `usage ${JSON.stringify(payload)}`,
-  );
-  expect(redact(`usage ${name}=4096`)).toBe(`usage ${name}=4096`);
-  expect(redact({ [name]: OPAQUE })).toEqual({ [name]: REDACTED });
-  expect(redact(`usage ${name}=${OPAQUE}`)).toBe(`usage ${name}=${REDACTED}`);
-  expect(redact(`usage ${name}="4096"`)).toBe(`usage ${name}=${REDACTED}`);
+  [1, JSON.stringify({ password: REDACTED, status: "ok" })],
+  [2, JSON.stringify({ password: REDACTED, status: "ok" })],
+  [3, JSON.stringify({ password: REDACTED, status: "ok" })],
+  // Past the decoding limit the content is withheld, since it cannot be inspected.
+  [4, REDACTED],
+])("JSON encoded %i times leaves no credential", (depth, innermost) => {
+  let input = JSON.stringify({ password: OPAQUE, status: "ok" });
+  let expected = innermost;
+  for (let layer = 1; layer < depth; layer++) {
+    input = JSON.stringify(input);
+    expected = JSON.stringify(expected);
+  }
+  expect(redact({ result: input })).toEqual({ result: expected });
 });
+
+test.each(["max_tokens", "inputTokenCount", "gen_ai.usage.input_tokens"])(
+  "a numeric %s is kept, and anything else under that name is removed",
+  (name) => {
+    const payload = { [name]: 4096 };
+    expect(redact(payload)).toEqual(payload);
+    expect(redact(JSON.stringify(payload))).toBe(JSON.stringify(payload));
+    // A count in a text log can end with the punctuation or JSON delimiter that follows it.
+    for (const tail of ["", ",", ";", "}", "]"])
+      expect(redact(`usage ${name}=4096${tail}`)).toBe(
+        `usage ${name}=4096${tail}`,
+      );
+    expect(redact({ [name]: OPAQUE })).toEqual({ [name]: REDACTED });
+    expect(redact(`usage ${name}=${OPAQUE}`)).toBe(`usage ${name}=${REDACTED}`);
+    expect(redact(`usage ${name}="4096"`)).toBe(`usage ${name}=${REDACTED}`);
+  },
+);

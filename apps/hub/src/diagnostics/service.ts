@@ -1,4 +1,3 @@
-import { type } from "arktype";
 import { zip, type ZipEntry } from "@corbits/zip";
 import { getLogger } from "@intx/log";
 import type { WorkflowRunEvent } from "@intx/hub-sessions";
@@ -10,10 +9,8 @@ import {
   DiagnosticsSpan,
 } from "@corbits-builder/schemas/diagnostics";
 import { downloadName } from "@corbits-builder/schemas/download-name";
-import { ProjectId } from "@corbits-builder/schemas/project";
 import { diagnosticsWording } from "../config/diagnostics.ts";
 import type { Actor } from "../lib/actor.ts";
-import { ProjectError } from "../projects/errors.ts";
 import { requestErrorMetadata } from "../request-error.ts";
 import type { FinishedSpan } from "../telemetry/run-spans.ts";
 import { toOtlpTracesJson } from "../telemetry/run-export.ts";
@@ -69,8 +66,8 @@ export type DiagnosticsService = ReturnType<typeof createDiagnosticsService>;
 const SLUG_LENGTH = 40;
 
 /**
- * The name a project's folder and trace download carry: its title in lowercase letters, digits and
- * hyphens, then its id. The title is redacted first and left out when anything was removed from
+ * The name a project's folder carries: its title in lowercase letters, digits and hyphens, then
+ * its id. The title is redacted first and left out when anything was removed from
  * it, since what stays beside a removed secret can still give it away.
  */
 function buildProjectExportSlug(
@@ -95,15 +92,11 @@ function buildProjectExportSlug(
 export function createDiagnosticsService(store: DiagnosticsStore) {
   async function projectFiles(
     actor: Actor,
-    rawProjectId: string,
-  ): Promise<ProjectFiles & { slug: string }> {
-    const projectId = ProjectId(rawProjectId);
-    if (projectId instanceof type.errors)
-      throw new ProjectError(400, "invalid_project_id");
+    projectId: string,
+  ): Promise<ProjectFiles> {
     const { title, privateValues } = await store.project(actor, projectId);
     const redact = createRedactor(privateValues);
-    const slug = buildProjectExportSlug(redact, title, projectId);
-    const directory = `projects/${slug}`;
+    const directory = `projects/${buildProjectExportSlug(redact, title, projectId)}`;
     const entries: ZipEntry[] = [];
     // The one way a project's file enters the archive, so none is written unredacted.
     const write = (name: string, lines: readonly unknown[]) =>
@@ -156,17 +149,13 @@ export function createDiagnosticsService(store: DiagnosticsStore) {
         auditEvents: audit.length,
       }),
     ]);
-    return { projectId, slug, directory, entries };
+    return { projectId, directory, entries };
   }
 
-  async function pack(
-    scope: DiagnosticsManifest["scope"],
-    projects: readonly ProjectFiles[],
-  ) {
+  async function pack(projects: readonly ProjectFiles[]) {
     const manifest = DiagnosticsManifest.assert({
       format: "corbits-builder.diagnostics",
       version: 1,
-      scope,
       exportedAt: store.now().toISOString(),
       redaction: "credentials_and_private_values_removed",
       projects: projects.map(({ projectId, directory }) => ({
@@ -181,17 +170,10 @@ export function createDiagnosticsService(store: DiagnosticsStore) {
   }
 
   return {
-    /** One project's run logs, agent spans and audit events, redacted, as a zip named after it. */
-    async projectTrace(actor: Actor, projectId: string) {
-      const files = await projectFiles(actor, projectId);
-      return {
-        filename: `${files.slug}-trace.zip`,
-        archive: await pack("project", [files]),
-      };
-    },
     /**
-     * The same for the projects of the workspace the person reads, in one zip: all of them, or
-     * only those in `projectIds`. An id that is not one of them is left out.
+     * The run logs, agent spans and audit events of the workspace's projects the person reads,
+     * redacted, in one zip: all of them, or only those in `projectIds`. An id that is not one of
+     * them is left out.
      */
     async workspace(
       actor: Actor,
@@ -233,7 +215,7 @@ export function createDiagnosticsService(store: DiagnosticsStore) {
       const day = store.now().toISOString().slice(0, 10);
       return {
         filename: `${downloadName("diagnostics", [day])}.zip`,
-        archive: await pack("workspace", projects),
+        archive: await pack(projects),
       };
     },
   };
