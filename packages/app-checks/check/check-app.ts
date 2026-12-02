@@ -6,6 +6,7 @@ import {
   DEAD_CONTROLS_SCRIPT,
   failedScript,
   PAGE_FACTS_SCRIPT,
+  quietSettleMs,
   uncoveredRequirements,
 } from "./steps.ts";
 
@@ -658,15 +659,18 @@ async function checkPages(chromePath: string): Promise<void> {
     },
   );
 
-  // Quiet for 1.5 s: long enough for a data library's first retry (TanStack Query waits 1 s) to fail.
+  // A live app stays quiet long enough for a data library's first retry (TanStack Query waits
+  // 1 s) to fail; a static mockup has no backend to retry.
   // A stream or long poll never finishes, so a page settles after 5 s at most.
+  const quietMs = quietSettleMs(Boolean(staticRoot));
+  const pollMs = Math.min(quietMs, 100);
   const settle = async () => {
     const deadline = Math.min(Date.now() + 5_000, DEADLINE);
     while (
       Date.now() < deadline &&
-      (inFlight.size > 0 || Date.now() - lastActivity < 1_500)
+      (inFlight.size > 0 || Date.now() - lastActivity < quietMs)
     )
-      await Bun.sleep(100);
+      await Bun.sleep(pollMs);
     inFlight.clear();
   };
 
