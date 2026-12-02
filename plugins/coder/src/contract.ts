@@ -27,7 +27,7 @@ export const NO_DOCUMENTS_NOTE =
 export const APP_CHANGE_NOTE =
   "The project's code is already built: your workspace holds it as last saved. This is a change to it, not a new build.\n\n";
 
-// Live map generated into .inputs/workspace-map.md on every workspace warm, listed in the Turn 1
-// Start here preamble so the coder reads it before scanning the repo.
-export const WORKSPACE_MAP_ENTRY =
-  "- .inputs/workspace-map.md: live map of the workspace's app files, package.json scripts and dependencies, and CSS :root and .dark tokens (read this on Turn 1 instead of scanning the repo with search_files)";
+// Live map generated into .inputs/workspace-map.md on every non-empty workspace warm, named in the
+// assignment so the coder opens it before scanning the workspace.
+export const WORKSPACE_MAP_NOTE =
+  "When present, .inputs/workspace-map.md is a read-only map of the workspace's app files, package.json scripts and dependencies, and CSS :root and .dark tokens: read it before scanning the workspace.\n\n";

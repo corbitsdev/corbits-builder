@@ -154,7 +154,7 @@ test("symlinks, pipes, ENOTDIR, oversized files, huge trees, and swapped files a
     const file = await realOpen(path, flags);
     if (!swapped && String(path) === join(swapWs, STYLES)) {
       swapped = true;
-      await fs.rename(join(swapWs, STYLES), join(swapWs, "moved.css"));
+      await fs.rename(join(swapWs, STYLES), join(root, "moved.css"));
       await fs.writeFile(join(swapWs, STYLES), ":root { --swapped: red; }");
     }
     return file;

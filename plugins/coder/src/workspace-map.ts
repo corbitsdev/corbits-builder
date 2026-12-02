@@ -87,6 +87,11 @@ function designTokens(css: string) {
   return tokens;
 }
 
+function sortedKeys(record: Record<string, string> | undefined): string[] {
+  if (record === undefined) return [];
+  return Object.keys(record).sort().map(singleLine);
+}
+
 function parsePackageInfo(path: string, raw: string): PackageInfo | undefined {
   let parsed: unknown;
   try {
@@ -96,15 +101,13 @@ function parsePackageInfo(path: string, raw: string): PackageInfo | undefined {
   }
   const manifest = PackageManifest(parsed);
   if (manifest instanceof type.errors) return undefined;
-  const scripts: [string, string][] = Object.entries(
-    manifest.scripts ?? {},
-  ).map(([name, cmd]) => [singleLine(name), singleLine(cmd)]);
-  const dependencies = Object.keys(manifest.dependencies ?? {})
-    .sort()
-    .map(singleLine);
-  const devDependencies = Object.keys(manifest.devDependencies ?? {})
-    .sort()
-    .map(singleLine);
+  const scripts: [string, string][] = [];
+  if (manifest.scripts !== undefined) {
+    for (const [name, cmd] of Object.entries(manifest.scripts))
+      scripts.push([singleLine(name), singleLine(cmd)]);
+  }
+  const dependencies = sortedKeys(manifest.dependencies);
+  const devDependencies = sortedKeys(manifest.devDependencies);
   if (scripts.length + dependencies.length + devDependencies.length === 0)
     return undefined;
   return { path, scripts, dependencies, devDependencies };
@@ -169,8 +172,7 @@ async function listWorkspaceFiles(workspaceReal: string): Promise<FileList> {
     head += 1;
     if (relDir === undefined) continue;
     visitedDirs += 1;
-    let dir = workspaceReal;
-    if (relDir !== "") dir = join(workspaceReal, relDir);
+    const dir = join(workspaceReal, relDir);
     const dirs: string[] = [];
     const found: string[] = [];
     try {
@@ -259,29 +261,27 @@ export default defineWorkspaceInputs(async (workspace) => {
     if (isSkippableFsError(error)) return {};
     throw error;
   }
-  const [list, pkgTexts, cssTexts] = await Promise.all([
+  const [list, rawPackages, rawTokenSources] = await Promise.all([
     listWorkspaceFiles(workspaceReal),
     Promise.all(
-      PACKAGE_PATHS.map((path) => readInside(workspace, workspaceReal, path)),
+      PACKAGE_PATHS.map(async (path) => {
+        const text = await readInside(workspace, workspaceReal, path);
+        if (text === undefined) return undefined;
+        return parsePackageInfo(path, text);
+      }),
     ),
     Promise.all(
-      TOKEN_CSS_PATHS.map((path) => readInside(workspace, workspaceReal, path)),
+      TOKEN_CSS_PATHS.map(async (path) => {
+        const css = await readInside(workspace, workspaceReal, path);
+        if (css === undefined) return undefined;
+        const schemes = designTokens(css);
+        if (schemes.size === 0) return undefined;
+        return { path, schemes };
+      }),
     ),
   ]);
-  const packages: PackageInfo[] = [];
-  for (const [index, text] of pkgTexts.entries()) {
-    const path = PACKAGE_PATHS[index];
-    if (path === undefined || text === undefined) continue;
-    const info = parsePackageInfo(path, text);
-    if (info !== undefined) packages.push(info);
-  }
-  const tokenSources: TokenSource[] = [];
-  for (const [index, css] of cssTexts.entries()) {
-    const path = TOKEN_CSS_PATHS[index];
-    if (path === undefined || css === undefined) continue;
-    const schemes = designTokens(css);
-    if (schemes.size > 0) tokenSources.push({ path, schemes });
-  }
+  const packages = rawPackages.filter((pkg) => pkg !== undefined);
+  const tokenSources = rawTokenSources.filter((src) => src !== undefined);
   if (
     !list.truncated &&
     list.files.length + packages.length + tokenSources.length === 0
