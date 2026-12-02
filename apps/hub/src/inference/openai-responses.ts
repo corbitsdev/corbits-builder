@@ -6,7 +6,9 @@ export function derivePromptCacheKey(
   sourceId: string,
   model: string,
   firstMessage: unknown,
-): string {
+): string | undefined {
+  // Runs with no first message would all hash to one key and share a cache shard.
+  if (firstMessage === undefined) return undefined;
   const hex = createHash("sha256")
     .update(JSON.stringify([sourceId, model, firstMessage]))
     .digest("hex");

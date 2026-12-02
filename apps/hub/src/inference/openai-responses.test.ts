@@ -66,11 +66,14 @@ test("derives a stable prompt_cache_key per run and distinct keys across runs", 
     "gpt-6.1-terra",
     {},
   );
+  const emptyRun = adapter.buildRequest([], "gpt-6.1-terra", {});
 
   const body1 = JSON.parse(turn1.body) as Record<string, unknown>;
   const body2 = JSON.parse(turn2.body) as Record<string, unknown>;
   const bodyOther = JSON.parse(otherRun.body) as Record<string, unknown>;
+  const bodyEmpty = JSON.parse(emptyRun.body) as Record<string, unknown>;
 
   expect(body1["prompt_cache_key"]).toBe(body2["prompt_cache_key"]);
   expect(bodyOther["prompt_cache_key"]).not.toBe(body1["prompt_cache_key"]);
+  expect(bodyEmpty["prompt_cache_key"]).toBeUndefined();
 });

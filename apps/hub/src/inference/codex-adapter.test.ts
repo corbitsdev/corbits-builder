@@ -114,8 +114,8 @@ test("derives a stable prompt_cache_key and session_id per run and preserves exp
   expect(turn2.headers["session_id"]).toBe(body2.prompt_cache_key);
   expect(bodyOther.prompt_cache_key).not.toBe(body1.prompt_cache_key);
   expect(otherRun.headers["session_id"]).toBe(bodyOther.prompt_cache_key);
-  expect(typeof bodyEmpty.prompt_cache_key).toBe("string");
-  expect(emptyRun.headers["session_id"]).toBe(bodyEmpty.prompt_cache_key);
+  expect(bodyEmpty.prompt_cache_key).toBeUndefined();
+  expect(emptyRun.headers["session_id"]).toBeUndefined();
   expect(bodyExplicit.prompt_cache_key).toBe("explicit-session-1");
   expect(explicitRun.headers["session_id"]).toBe("explicit-session-1");
 });

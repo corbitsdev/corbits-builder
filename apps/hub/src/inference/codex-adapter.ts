@@ -12,7 +12,7 @@ function resolveSessionId(
   sourceId: string,
   model: string,
   firstMessage: unknown,
-): string {
+): string | undefined {
   if (typeof existing === "string" && existing.length > 0) return existing;
   return derivePromptCacheKey(sourceId, model, firstMessage);
 }
@@ -32,13 +32,19 @@ const createParallelCodexAdapter: AdapterFactory = (source, quirks) => {
         model,
         messages[0],
       );
-      const request = adapter.buildRequest(messages, model, {
-        ...options,
-        providerOptions: {
-          ...options.providerOptions,
-          [CODEX_SESSION_ID_OPTION]: sessionId,
-        },
-      });
+      const request = adapter.buildRequest(
+        messages,
+        model,
+        sessionId === undefined
+          ? options
+          : {
+              ...options,
+              providerOptions: {
+                ...options.providerOptions,
+                [CODEX_SESSION_ID_OPTION]: sessionId,
+              },
+            },
+      );
       const body = JSON.parse(request.body) as Record<string, unknown>;
       return {
         ...request,
