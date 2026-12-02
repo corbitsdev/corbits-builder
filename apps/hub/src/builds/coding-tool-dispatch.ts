@@ -15,6 +15,7 @@ import type {
 import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
 import { ToolDefinition } from "@intx/types/runtime-core";
 import { trimShellOutput } from "@corbits-builder/agent-compaction";
+import type { WorkspaceInputs } from "@corbits-builder/plugin";
 import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
 import {
   PACKAGE_INSTALL_TOOL,
@@ -245,6 +246,7 @@ export function createSidecarCodingTools(policy: {
   workspace: WorkspaceConfig;
   packageInstall?: "ask" | "allow";
   browser?: BrowserCatalog | undefined;
+  inputs?: WorkspaceInputs | undefined;
 }) {
   if (!ApprovalMode.allows(policy.approval)) {
     throw new Error("invalid_coding_policy");
@@ -272,6 +274,7 @@ export function createSidecarCodingTools(policy: {
         capabilities: env.capabilities,
         workspace: policy.workspace,
         hasBrowser: policy.browser !== undefined,
+        inputs: policy.inputs,
       });
 
       let browser:

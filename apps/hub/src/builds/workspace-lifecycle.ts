@@ -12,6 +12,7 @@ import {
   WorkflowHttpError,
   workflowHttpJson,
 } from "@corbits-builder/plugin/http-json";
+import type { WorkspaceInputs } from "@corbits-builder/plugin";
 import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
 import type { DoneChecks } from "@corbits-builder/schemas/activity";
 import { CHECK_MS, CheckRan } from "@corbits-builder/schemas/artifact";
@@ -103,6 +104,7 @@ export type WorkspaceSessionOptions = {
   capabilities: RuntimeCapabilities;
   workspace: WorkspaceConfig;
   hasBrowser: boolean;
+  inputs: WorkspaceInputs | undefined;
 };
 
 export type BuildExecutor = Awaited<
@@ -174,6 +176,7 @@ export function createWorkspaceSession(
     capabilities,
     workspace: config,
     hasBrowser,
+    inputs,
   } = options;
   const design = config.kind === "design";
   let appWorkspace: AppWorkspaceConfig | undefined;
@@ -250,7 +253,7 @@ export function createWorkspaceSession(
         app = opened;
       }
 
-      let appPrep: Parameters<typeof prepareWorkspace>[5];
+      let appPrep: NonNullable<Parameters<typeof prepareWorkspace>[5]>["app"];
       if (appWorkspace && held) {
         appPrep = {
           repository: app,
@@ -268,7 +271,7 @@ export function createWorkspaceSession(
         (kind) => readFiledDocument(capabilities, scope, kind, signal),
         () => readRunDesignTheme(capabilities, scope, signal),
         () => readPreviousDesignDraft(capabilities, scope, signal),
-        appPrep,
+        { app: appPrep, inputs },
       );
       // Only once the preparation returned: by then the repository returned an interrupted run's
       // files to main and checked them against it, or holds its own record that they still have to

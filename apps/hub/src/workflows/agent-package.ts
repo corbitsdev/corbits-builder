@@ -2,7 +2,11 @@
 // the role it plays, which build-packages.ts inlines with what the actions that start it name and
 // the workspace it declares, and, for a workspace with a browser, the browser's tools.
 import { mcpTools } from "@corbits/mcp/interchange/client";
-import { credentialProvider, ROLE_TAG } from "@corbits-builder/plugin";
+import {
+  credentialProvider,
+  ROLE_TAG,
+  type WorkspaceInputs,
+} from "@corbits-builder/plugin";
 import type { AgentTools, ToolEnv } from "@corbits-builder/plugin/tools";
 import {
   AgentPackage,
@@ -135,6 +139,12 @@ if (tools.includes("web"))
       allowWithoutAsk: ["exa.web_search_exa", "exa.web_fetch_exa"],
     }),
   );
+let inputs: WorkspaceInputs | undefined;
+// build-packages.ts defines the path, so the bundler inlines the plugin's inputs module here.
+// oxlint-disable-next-line eslint/no-restricted-properties
+if (process.env.BUILDER_INPUTS !== undefined)
+  // oxlint-disable-next-line eslint/no-restricted-properties
+  inputs = (await import(process.env.BUILDER_INPUTS)).default;
 if (workspace?.kind === "app")
   factories.push(
     createSidecarCodingTools({
@@ -149,6 +159,7 @@ if (workspace?.kind === "app")
       },
       packageInstall: workspace.packageInstall,
       browser,
+      inputs,
     }),
   );
 if (workspace?.kind === "design")
@@ -157,6 +168,7 @@ if (workspace?.kind === "design")
       role: role.name,
       approval: "allow",
       workspace,
+      inputs,
     }),
   );
 if (Object.keys(skills).length > 0) factories.push(createSkillTools(skills));

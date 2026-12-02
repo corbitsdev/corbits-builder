@@ -15,7 +15,11 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { hasCode } from "@intx/types";
 import { isWorkflowAction } from "@corbits-builder/plugin-host/catalog";
-import type { Role } from "@corbits-builder/plugin";
+import {
+  WorkspaceInputFiles,
+  type Role,
+  type WorkspaceInputs,
+} from "@corbits-builder/plugin";
 import {
   AppBundle,
   type ArtifactContent,
@@ -276,6 +280,7 @@ async function writeInputs(
   read: ReadFiled,
   serves: boolean,
   kit: string | undefined,
+  inputs: WorkspaceInputs | undefined,
 ) {
   await rm(join(workspace, INPUTS_DIRECTORY), { recursive: true, force: true });
   for (const input of role.buildsFrom.filter(isInputKind)) {
@@ -289,11 +294,18 @@ async function writeInputs(
       });
   }
   await writeBundle(workspace, packFiles(role.name));
-  if (role.designs) return;
-  const design = await read("design");
-  if (kit !== undefined && (design || serves))
-    await writeBundle(workspace, { [KIT_DIGEST]: kit });
-  if (design) await unpackDesign(design.content, workspace);
+  if (!role.designs) {
+    const design = await read("design");
+    if (kit !== undefined && (design || serves))
+      await writeBundle(workspace, { [KIT_DIGEST]: kit });
+    if (design) await unpackDesign(design.content, workspace);
+  }
+  // The plugin makes its files from the workspace as it stands, so they are written last.
+  if (inputs !== undefined)
+    await writeBundle(
+      join(workspace, INPUTS_DIRECTORY),
+      WorkspaceInputFiles.assert(await inputs(workspace)),
+    );
 }
 
 const THEME_STYLES = join("designs", "styles.css");
@@ -329,16 +341,24 @@ export async function prepareWorkspace(
   read: ReadFiled,
   readTheme: ReadBundle = async () => undefined,
   readPrevious: ReadBundle = async () => undefined,
-  app?: {
-    // A run that only reads the app has no repository.
-    repository: Pick<AppRepository, "prepare"> | undefined;
-    // Whether the run that wrote the workspace before this one never released it.
-    interrupted: boolean;
-    signal: AbortSignal;
-    stack: WorkflowProjectScope["stack"];
-    serves: boolean;
-    kit: string;
-  },
+  {
+    app,
+    inputs,
+  }: {
+    app?:
+      | {
+          // A run that only reads the app has no repository.
+          repository: Pick<AppRepository, "prepare"> | undefined;
+          // Whether the run that wrote the workspace before this one never released it.
+          interrupted: boolean;
+          signal: AbortSignal;
+          stack: WorkflowProjectScope["stack"];
+          serves: boolean;
+          kit: string;
+        }
+      | undefined;
+    inputs?: WorkspaceInputs | undefined;
+  } = {},
 ): Promise<{
   setup: { command: string; advice: string } | undefined;
   // What setup and every later package install call around their work, for an app with a stack.
@@ -349,7 +369,7 @@ export async function prepareWorkspace(
   if (role.designs) {
     if (!(await pathExists(join(workspace, ".builder", "DESIGN.md"))))
       await writeBundle(workspace, await designSeed(readTheme, readPrevious));
-    await writeInputs(role, workspace, read, false, undefined);
+    await writeInputs(role, workspace, read, false, undefined, inputs);
     return { setup: undefined, installs: undefined };
   }
   if (!app) throw new Error("app_workspace_needs_its_repository");
@@ -370,7 +390,7 @@ export async function prepareWorkspace(
         bundleFiles(AppBundle.assert(JSON.parse(filedApp.content))),
       );
   }
-  await writeInputs(role, workspace, read, app.serves, app.kit);
+  await writeInputs(role, workspace, read, app.serves, app.kit, inputs);
   if (!app.stack) return { setup: undefined, installs: undefined };
   const { setup: command, setupFailed: advice } = app.stack;
   const installs = {
