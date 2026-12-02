@@ -117,7 +117,7 @@ export default defineStarter(
       concepts: free,
       assignment: (filed, concept) =>
         (filed.startHere(DESIGNER_INPUTS, false) ?? "") +
-        skills() +
+        skills +
         conceptAssignment(concept, input),
       busy: designerBusy,
     });

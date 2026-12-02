@@ -59,7 +59,7 @@ test("what a plugin's start keeps for its run is checked against its action alon
     probe.builder.start,
     { instruction: asked },
     project,
-    () => "",
+    "",
   );
   expect(started.runs).toEqual([{ runId: "run-1" }]);
   expect(records.get("run-1")).toEqual({ asked });

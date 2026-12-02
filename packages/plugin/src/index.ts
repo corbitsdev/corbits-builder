@@ -701,8 +701,8 @@ export type ReadyPlanManifest = typeof ReadyPlanManifest.infer;
 // which the host lays into the agent's workspace and lists in its assignment, one line per pack.
 // extends names the specialist, or the pack this one narrows, as a framework's pack narrows a web
 // app pack, so a new framework is a new pack without a change to the one it narrows. starter names
-// the one app starter the pack is for: only a project whose code began from it gets the pack, and a
-// pack that narrows it. The coordinator never sees a pack.
+// the one app starter the pack is for: only a workspace whose code began from it gets the files of
+// the pack, and of a pack that narrows it. The coordinator never sees a pack.
 export const SkillsBuilder = type({
   handle: "string > 0",
   runs: "'skills'",
@@ -1048,12 +1048,6 @@ export type StarterProject = {
   >;
 };
 
-/**
- * The index of an action's skill packs for an assignment, for a project whose code began from the
- * named starter, or from none.
- */
-export type SkillIndex = (starter?: string) => string;
-
 /** A starter a plugin brings, which starts its run in the project with the action's skill packs. */
 export type Starter = {
   // Why a start block is wrong for this starter, or undefined when it takes it.
@@ -1064,7 +1058,7 @@ export type Starter = {
     start: unknown,
     input: unknown,
     project: StarterProject,
-    skills: SkillIndex,
+    skills: string,
   ): Promise<Started>;
 };
 
@@ -1080,7 +1074,7 @@ export function defineStarter<Start extends Type, Input extends Type<object>>(
     start: Start["infer"],
     input: Input["infer"],
     project: StarterProject,
-    skills: SkillIndex,
+    skills: string,
   ) => Promise<Started>,
 ): Starter {
   return {

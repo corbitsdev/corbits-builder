@@ -184,7 +184,7 @@ function agentStarter(agent: string, returns: readonly Fact[]): Starter {
             workflow: agent,
             correlation: agent,
             assignment: ({ versions }) =>
-              agentAssignment(checked, filing, versions, skills()),
+              agentAssignment(checked, filing, versions, skills),
           }),
         ],
         notStarted: [],
@@ -229,15 +229,6 @@ export type Design = {
   looks: DesignBuilder["looks"];
   themeOf(label: string): DesignBuilder["looks"][number] | undefined;
 };
-
-/** The packs a project whose code began from the named starter, or from none, gets. */
-export const packsFor = (
-  packs: readonly SkillPack[],
-  starter: string | undefined,
-) =>
-  packs.filter(
-    (pack) => pack.starter === undefined || pack.starter === starter,
-  );
 
 /** The project value that selects which of the plugins sharing a handle a project uses, by package name. */
 export const selectionName = (handle: string) => `plugins.${handle}`;

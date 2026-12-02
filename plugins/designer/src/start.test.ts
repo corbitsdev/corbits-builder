@@ -59,7 +59,7 @@ const task = {
 };
 
 const start = (input: Record<string, unknown>, project: StarterProject) =>
-  starter.run({ workflow: "designer" }, input, project, () => "");
+  starter.run({ workflow: "designer" }, input, project, "");
 
 const refusal = async (promise: Promise<unknown>) => {
   try {

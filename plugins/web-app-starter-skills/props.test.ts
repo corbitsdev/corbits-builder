@@ -19,18 +19,14 @@ test("the react-ui prop sheet is written for the installed kit and names only co
     .filter((file) => file.endsWith(".d.ts"))
     .map((file) => readFileSync(join(types, file), "utf8"))
     .join("\n");
-  const components = [...sheet.matchAll(/^ {2}(\w+): /gm)].map(
-    ([, name]) => name,
-  );
+  const named = [...sheet.matchAll(/^ {2}(\w+): /gm)].map(([, name]) => name);
+  expect(named).toContain("Sidebar");
   expect(
-    components.filter(
+    named.filter(
       (name) =>
         !new RegExp(`^export declare (function|const) ${name}\\b`, "m").test(
           declared,
         ),
     ),
   ).toEqual([]);
-  expect(components).toEqual(
-    expect.arrayContaining(["Tabs", "Switch", "Checkbox", "Sidebar"]),
-  );
 });

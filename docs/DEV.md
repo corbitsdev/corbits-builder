@@ -569,8 +569,8 @@ so the agent reads only the packs that apply. `extends` names the specialist,
 or a pack this one narrows, as `react-router-skills` extends `web-app-skills`;
 a narrowing pack sits inside the one it narrows. `actions` limits a pack to
 some of the specialist's actions. `starter` names one of the specialist's
-starters, as `web-app-starter-skills` names `web-app`: only a project whose
-code began from that starter gets the pack. The coordinator never sees packs.
+starters, as `web-app-starter-skills` names `web-app`: only a workspace whose
+code began from that starter gets the pack's files. The coordinator never sees packs.
 
 ### A starter for the coder
 

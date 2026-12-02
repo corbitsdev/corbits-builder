@@ -13,7 +13,7 @@
     "runs": "skills",
     "extends": "coder",
     "starter": "web-app",
-    "when": "For a project started from the web-app starter, with client/, server/ and packages/shared at its root.",
+    "when": "For a project started from the web-app starter, with client/, server/ and packages/shared at its root; any other project ignores it.",
     "skills": "./skills"
   }
 }

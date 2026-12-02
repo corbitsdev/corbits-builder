@@ -12,10 +12,7 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { hasCode } from "@intx/types";
-import {
-  isWorkflowAction,
-  packsFor,
-} from "@corbits-builder/plugin-host/catalog";
+import { isWorkflowAction } from "@corbits-builder/plugin-host/catalog";
 import {
   WorkspaceInputFiles,
   type Role,
@@ -268,7 +265,8 @@ const packFiles = (role: string, starter: string | undefined) =>
     CATALOG.actions
       .filter(isWorkflowAction)
       .filter((action) => CATALOG.packages.get(action.workflow)?.role === role)
-      .flatMap((action) => packsFor(action.packs, starter))
+      .flatMap((action) => action.packs)
+      .filter((pack) => pack.starter === undefined || pack.starter === starter)
       .flatMap(({ path, files }) =>
         Object.entries(files).map(([file, text]) => [
           `${SKILLS_DIRECTORY}/${path}/${file}`,

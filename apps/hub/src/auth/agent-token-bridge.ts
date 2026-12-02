@@ -58,13 +58,12 @@ function declaredStack(values: Readonly<Record<string, unknown>>) {
   const name = values["stack.starter"];
   if (typeof name !== "string") return undefined;
   const starter = CATALOG.appStarters.get(name);
-  return (
-    starter && {
-      starter: name,
-      setup: starter.setup,
-      setupFailed: starter.setupFailed,
-    }
-  );
+  if (starter === undefined) return undefined;
+  return {
+    starter: name,
+    setup: starter.setup,
+    setupFailed: starter.setupFailed,
+  };
 }
 
 const NATIVE_RUN_TOKEN_PREFIX = "itx_run_";

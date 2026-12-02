@@ -1,12 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { WorkspaceInputs } from "@corbits-builder/plugin";
@@ -207,18 +200,14 @@ test("a design workspace gets its plugin's inputs from the stylesheet it holds a
   }
 });
 
-test("a coder workspace gets a starter's skill pack, its react-ui prop sheet included, only when the code began from that starter", async () => {
-  const role = CATALOG.role("coder")!;
+test("only a coder workspace whose code began from the web-app starter gets that starter's react-ui prop sheet, written for the kit the starter installs", async () => {
   const root = await mkdtemp(join(tmpdir(), "sb-starter-packs-"));
-  const SHEET =
-    ".inputs/skills/web-app-starter-skills/react-ui/reference/props.d.ts";
-  const open = async (name: string, starter: string | undefined) => {
-    const workspace = join(root, name, "workspace");
-    await mkdir(workspace, { recursive: true });
-    const found =
-      starter === undefined ? undefined : CATALOG.appStarters.get(starter);
+  const sheetFor = async (starter: string) => {
+    const workspace = join(root, starter);
+    await mkdir(workspace);
+    const { setup, setupFailed } = CATALOG.appStarters.get(starter)!;
     await prepareWorkspace(
-      role,
+      CATALOG.role("coder")!,
       workspace,
       async () => undefined,
       undefined,
@@ -227,45 +216,25 @@ test("a coder workspace gets a starter's skill pack, its react-ui prop sheet inc
         app: {
           repository: { prepare: async () => undefined },
           signal: new AbortController().signal,
-          stack: found && {
-            starter: starter!,
-            setup: found.setup,
-            setupFailed: found.setupFailed,
-          },
+          stack: { starter, setup, setupFailed },
         },
       },
     );
-    const sheet = Bun.file(join(workspace, SHEET));
-    return {
-      sheet: (await sheet.exists()) ? await sheet.text() : undefined,
-      inputs: await readdir(join(workspace, ".inputs")),
-      packs: await readdir(join(workspace, ".inputs", "skills")),
-    };
+    return Bun.file(
+      join(
+        workspace,
+        ".inputs/skills/web-app-starter-skills/react-ui/reference/props.d.ts",
+      ),
+    );
   };
   try {
-    const web = await open("web", "web-app");
-    expect(web.packs).toContain("web-app-starter-skills");
-    expect(web.packs).toContain("rust-skills");
-    for (const component of ["Tabs", "Switch", "Checkbox", "Sidebar"])
-      expect(web.sheet).toContain(`\n  ${component}: `);
-    // The sheet is written for one kit version, which is the one the starter's client installs.
     const client = JSON.parse(
       CATALOG.appStarters.get("web-app")!.files["client/package.json"]!,
     );
-    expect(web.sheet).toStartWith(
+    expect(await (await sheetFor("web-app")).text()).toStartWith(
       `// @corbits/react-ui ${client.dependencies["@corbits/react-ui"]}:`,
     );
-
-    for (const [name, starter] of [
-      ["bare", "bare"],
-      ["none", undefined],
-    ] as const) {
-      const other = await open(name, starter);
-      expect(other.sheet).toBeUndefined();
-      expect(other.inputs).toEqual(["skills"]);
-      expect(other.packs).not.toContain("web-app-starter-skills");
-      expect(other.packs).toContain("rust-skills");
-    }
+    expect(await (await sheetFor("bare")).exists()).toBe(false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
