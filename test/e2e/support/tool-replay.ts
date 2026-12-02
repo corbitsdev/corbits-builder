@@ -110,6 +110,7 @@ export const createReplayExecutor: ReplayExecutorFactory = async (
     app: unsupported("app"),
     browser: unsupported("browser"),
     appState: () => undefined,
+    interrupted: () => false,
     restartApp: () => undefined,
     dispose: () => tools.dispose(),
   };

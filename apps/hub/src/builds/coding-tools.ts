@@ -64,7 +64,10 @@ export function startedRun(
 }
 
 export function createCodingTools(options: {
-  workspace: string;
+  // The run's own folder, which exists before any workspace is open.
+  runFolder: string;
+  // The folder the tools work in, which an app's run is given only once its sandbox opens.
+  workspace: (signal: AbortSignal) => Promise<string>;
   executor: ToolRunner;
   // The commands the sandbox adds to PATH, by name.
   commands: readonly string[];
@@ -85,7 +88,7 @@ export function createCodingTools(options: {
         : { name: item.name },
     ),
     factory: (env) => {
-      const native = posix({ ...env, toolCwd: options.workspace });
+      const native = posix({ ...env, toolCwd: options.runFolder });
       const gate = options.approvedPackages
         ? createPackageGate(
             options.workspace,

@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
+import { constants } from "node:fs";
 import {
-  access,
   mkdir,
   mkdtemp,
+  open,
   readdir,
   readFile,
   realpath,
@@ -20,8 +22,9 @@ import {
 } from "@corbits-builder/schemas/artifact";
 import { unpackDesign, writeBundle } from "../artifacts/design-tools.ts";
 import { bundleFiles } from "@corbits-builder/schemas/app-files";
-import { workspaceHoldsApp } from "./app-workspace.ts";
+import { linkOrGone, workspaceHoldsApp } from "./app-workspace.ts";
 import type { AppRepository } from "./app-repository.ts";
+import { pathExists } from "./workspace-paths.ts";
 import {
   INPUTS_DIRECTORY,
   KIT_DIGEST,
@@ -192,13 +195,6 @@ const CHROME_PLATFORM = CHROME_PLATFORMS[`${process.platform}-${process.arch}`];
 const BROWSER_DOWNLOAD_MS = 300_000;
 const chrome = `https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/${CHROME_PLATFORM}/chrome-headless-shell-${CHROME_PLATFORM}.zip`;
 
-const exists = (path: string) =>
-  // oxlint-disable-next-line promise/prefer-await-to-then
-  access(path).then(
-    () => true,
-    () => false,
-  );
-
 // One Chrome for every sandbox, unpacked once beside the hub's other caches and only ever read by
 // the sandboxes. On a host Chrome for Testing has no build for, no browser is installed and
 // check-app reports it missing.
@@ -215,7 +211,7 @@ let installing: Promise<string | undefined> | undefined;
 // rename wins.
 async function installBrowser() {
   if (!CHROME_PLATFORM) return undefined;
-  if (await exists(BROWSER_CACHE)) return realpath(BROWSER_CACHE);
+  if (await pathExists(BROWSER_CACHE)) return realpath(BROWSER_CACHE);
   await mkdir(dirname(BROWSER_CACHE), { recursive: true });
   const staging = await mkdtemp(`${BROWSER_CACHE}-`);
   try {
@@ -236,7 +232,7 @@ async function installBrowser() {
       );
     await rm(archive);
     await rename(staging, BROWSER_CACHE).catch(async (error: unknown) => {
-      if (!(await exists(BROWSER_CACHE))) throw error;
+      if (!(await pathExists(BROWSER_CACHE))) throw error;
     });
   } finally {
     await rm(staging, { recursive: true, force: true });
@@ -331,9 +327,12 @@ async function designSeed(
 // top of main once it is reachable. The setup command is the one the project's stack declares;
 // code that declares none has none. A design starts from the draft an earlier designer left for its
 // concept, else from the design starter in the stylesheet of the theme its concept starts from; the
-// theme's sample screens and DESIGN.md only preview it. The marker sits beside the workspace, out
-// of the sandbox's reach, and is written only once setup succeeded, so a sidecar that restarts
-// mid-setup runs it again.
+// theme's sample screens and DESIGN.md only preview it. An app's workspace is kept from run to run,
+// so setup runs only while the lockfile is not the one it last installed from, or once the
+// workspace was returned to main. That record sits beside the workspace, out of the sandbox's
+// reach. Whatever installs packages removes it before it starts and writes it only once it
+// succeeded, so setup runs again after an install that a restart or a stop cut short. A run that
+// only reads the app has no repository.
 export async function prepareWorkspace(
   role: Role,
   workspace: string,
@@ -341,25 +340,34 @@ export async function prepareWorkspace(
   readTheme: ReadBundle = async () => undefined,
   readPrevious: ReadBundle = async () => undefined,
   app?: {
-    repository: AppRepository;
+    repository: AppRepository | undefined;
+    // Whether the run that wrote the workspace before this one never released it.
+    interrupted: boolean;
     signal: AbortSignal;
     stack: WorkflowProjectScope["stack"];
     serves: boolean;
     kit: string;
   },
 ): Promise<{
-  setup:
-    | { command: string; advice: string; done: () => Promise<void> }
+  setup: { command: string; advice: string } | undefined;
+  // What setup and every later package install call around their work, for an app with a stack.
+  installs:
+    | { begin: () => Promise<void>; done: () => Promise<void> }
     | undefined;
 }> {
   if (role.designs) {
-    if (!(await exists(join(workspace, ".builder", "DESIGN.md"))))
+    if (!(await pathExists(join(workspace, ".builder", "DESIGN.md"))))
       await writeBundle(workspace, await designSeed(readTheme, readPrevious));
     await writeInputs(role, workspace, read, false, undefined);
-    return { setup: undefined };
+    return { setup: undefined, installs: undefined };
   }
   if (!app) throw new Error("app_workspace_needs_its_repository");
-  await app.repository.prepare(app.signal);
+  const restored = await app.repository?.prepare(app.signal, app.interrupted);
+  const marker = join(dirname(workspace), "installed-lockfile");
+  // The run whose files were dropped may have installed packages the restored lockfile does not
+  // name, so the record no longer says what node_modules holds. It goes before anything else can
+  // fail, so a preparation that fails later never leaves it for the next one.
+  if (restored) await rm(marker, { force: true });
   if (!(await workspaceHoldsApp(workspace))) {
     const filedApp = await read("app");
     if (filedApp)
@@ -369,14 +377,54 @@ export async function prepareWorkspace(
       );
   }
   await writeInputs(role, workspace, read, app.serves, app.kit);
-  const marker = join(dirname(workspace), ".workspace-ready");
-  const setup =
-    !app.stack || (await exists(marker))
-      ? undefined
-      : {
-          command: app.stack.setup,
-          advice: app.stack.setupFailed,
-          done: () => writeFile(marker, ""),
-        };
-  return { setup };
+  if (!app.stack) return { setup: undefined, installs: undefined };
+  const { setup: command, setupFailed: advice } = app.stack;
+  const installs = {
+    begin: () => rm(marker, { force: true }),
+    done: async () => {
+      const installed = await lockfileDigest(workspace, command);
+      if (installed !== undefined) await writeFile(marker, installed);
+    },
+  };
+  const digest = await lockfileDigest(workspace, command);
+  if (
+    digest !== undefined &&
+    digest === (await installedDigest(marker)) &&
+    (await pathExists(join(workspace, "node_modules")))
+  )
+    return { setup: undefined, installs };
+  return { setup: { command, advice }, installs };
+}
+
+// The sandbox writes the workspace, so a link or a pipe put in the lockfile's place is never opened.
+async function lockfileDigest(workspace: string, command: string) {
+  let file;
+  try {
+    file = await open(
+      join(workspace, "bun.lock"),
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+  } catch (error) {
+    if (linkOrGone(error)) return undefined;
+    throw error;
+  }
+  try {
+    if (!(await file.stat()).isFile()) return undefined;
+    return createHash("sha256")
+      .update(command)
+      .update("\0")
+      .update(await file.readFile())
+      .digest("hex");
+  } finally {
+    await file.close();
+  }
+}
+
+async function installedDigest(marker: string) {
+  try {
+    return await readFile(marker, "utf8");
+  } catch (error) {
+    if (hasCode(error) && error.code === "ENOENT") return undefined;
+    throw error;
+  }
 }

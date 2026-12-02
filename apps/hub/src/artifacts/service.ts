@@ -146,6 +146,12 @@ import {
   warmStepWorkspace,
   designSizeIssue,
 } from "./design-draft.ts";
+import {
+  projectWorkspace,
+  projectWorkspaceRoot,
+  readingProjectWorkspace,
+  readWorkspaceRun,
+} from "../builds/project-workspace.ts";
 import type { LiveApps } from "../live-app/runner.ts";
 import { declaredRun } from "@corbits-builder/plugin";
 import { projectValueStore, readStoredValues } from "../values/store.ts";
@@ -656,10 +662,24 @@ export function createArtifactService(
     );
   }
 
-  // The newest coder run's workspace, or why it cannot be snapshotted. Only the newest run is the
-  // app's current code; an older run's workspace is stale.
+  // Every coder of a project works in the same folder on its sidecar. The folder here is the live
+  // one only while a live coder is the run that last wrote it: a coder on another sidecar leaves
+  // this one holding an older run's files.
+  async function liveAppWorkspace(actor: Actor, projectId: string) {
+    if (!sidecarDataDir) return undefined;
+    const writer = await readWorkspaceRun(
+      projectWorkspaceRoot(sidecarDataDir, projectId),
+    );
+    if (writer === undefined) return undefined;
+    const coders = await roleRuns(actor, writesCode, false);
+    if (!coders.some((run) => run.runId === writer)) return undefined;
+    return projectWorkspace(sidecarDataDir, projectId);
+  }
+
+  // The project's app workspace with its newest coder run, or why it cannot be snapshotted.
   async function newestCoderWorkspace(
     actor: Actor,
+    projectId: string,
   ): Promise<
     { runId: string; dir: string } | Exclude<AppSnapshotState, { ready: true }>
   > {
@@ -676,9 +696,15 @@ export function createArtifactService(
         runId: run.runId,
         reason,
       }) as const;
-    if (!sidecarDataDir || run.address === null)
-      return unavailable("not_on_local_sidecar");
-    const dir = warmStepWorkspace(sidecarDataDir, run.address, run.stepId);
+    if (!sidecarDataDir) return unavailable("not_on_local_sidecar");
+    // The record of the run that last wrote the project's folder here outlives that run's own
+    // folder, which Interchange removes on undeploy. A newest run that is not that run worked on
+    // another sidecar, and the folder here is then an older run's.
+    const writer = await readWorkspaceRun(
+      projectWorkspaceRoot(sidecarDataDir, projectId),
+    );
+    if (writer !== run.runId) return unavailable("not_on_local_sidecar");
+    const dir = projectWorkspace(sidecarDataDir, projectId);
     if (!(await isDirectory(dir))) return unavailable("workspace_missing");
     if (!(await workspaceHoldsApp(dir))) return unavailable("workspace_empty");
     return { runId: run.runId, dir };
@@ -808,18 +834,15 @@ export function createArtifactService(
   // The project's current files: a coder's workspace while it builds, read where it lies, else
   // the saved app; undefined while the project has no app files at all.
   async function appSource(actor: Actor, projectId: string) {
-    for (const { dir } of await liveWorkspaces(actor, writesCode))
-      if (await workspaceHoldsApp(dir)) {
-        const login = await readDemoLogin(dir);
-        return {
-          key: dir,
-          source: { dir },
-          shown: {
-            source: "builder",
-            ...(login ? { demoLogin: login } : {}),
-          } as const,
-        };
-      }
+    const dir = await liveAppWorkspace(actor, projectId);
+    if (dir && (await workspaceHoldsApp(dir))) {
+      const shown: Pick<LiveApp, "source" | "demoLogin"> = {
+        source: "builder",
+      };
+      const login = await readDemoLogin(dir);
+      if (login) shown.demoLogin = login;
+      return { key: dir, source: { dir }, shown };
+    }
     const saved = await savedApp(actor, projectId);
     if (!saved) return undefined;
     const login = demoLogin(saved.bundle.files);
@@ -1298,15 +1321,17 @@ export function createArtifactService(
         if (!sidecarDataDir || address === null) return undefined;
         const step = spawnedWorkflowStep(bundle);
         if (!step) return undefined;
-        const file = join(
-          dirname(warmStepWorkspace(sidecarDataDir, address, step.stepId)),
-          COMMAND_PROGRESS_FILE,
-        );
         // No file is the usual case: nothing long is running. A file caught mid-write reads as
-        // broken JSON for a moment and is read again on the next poll.
+        // broken JSON for a moment and is read again on the next poll. A coder works in its
+        // project's workspace, not in its run's own folder.
+        let folder = dirname(
+          warmStepWorkspace(sidecarDataDir, address, step.stepId),
+        );
+        if (writesCode(step.role))
+          folder = projectWorkspaceRoot(sidecarDataDir, projectId);
         let raw: unknown;
         try {
-          raw = await Bun.file(file).json();
+          raw = await Bun.file(join(folder, COMMAND_PROGRESS_FILE)).json();
         } catch (error) {
           if (hasCode(error) && error.code === "ENOENT") return undefined;
           if (error instanceof SyntaxError) return undefined;
@@ -1982,7 +2007,8 @@ export function createArtifactService(
       projectId: string,
     ): Promise<AcceptanceChecklist> {
       await requireProject(actor, projectId, "read");
-      for (const { dir } of await liveWorkspaces(actor, writesCode)) {
+      const dir = await liveAppWorkspace(actor, projectId);
+      if (dir) {
         const markdown = await readAcceptance(dir);
         if (markdown !== undefined) return { markdown };
       }
@@ -1997,7 +2023,8 @@ export function createArtifactService(
     // ends, the one saved with the app, whose pictures the bundle carries as binaries.
     async manual(actor: Actor, projectId: string): Promise<UserManual> {
       await requireProject(actor, projectId, "read");
-      for (const { dir } of await liveWorkspaces(actor, writesCode)) {
+      const dir = await liveAppWorkspace(actor, projectId);
+      if (dir) {
         const manual = await readUserManual(dir);
         if (manual !== undefined) return manual;
       }
@@ -2266,15 +2293,28 @@ export function createArtifactService(
       projectId: string,
     ): Promise<AppSnapshotReceipt> {
       await requireProject(actor, projectId, "manage");
-      const workspace = await newestCoderWorkspace(actor);
-      if ("code" in workspace)
-        throw workspace.code === "coder_run_not_found"
-          ? new ProjectError(404, workspace.code)
-          : new ProjectError(409, workspace.code, {
-              runId: workspace.runId,
-              reason: workspace.reason,
-            });
-      const content = await appContent(workspace.dir);
+      const collect = async () => {
+        const found = await newestCoderWorkspace(actor, projectId);
+        if ("code" in found) {
+          if (found.code === "coder_run_not_found")
+            throw new ProjectError(404, found.code);
+          throw new ProjectError(409, found.code, {
+            runId: found.runId,
+            reason: found.reason,
+          });
+        }
+        return { runId: found.runId, content: await appContent(found.dir) };
+      };
+      // The readers' lock is held from the check of the folder to the end of its reading, so an
+      // archive cannot remove the folder in between.
+      let workspace: Awaited<ReturnType<typeof collect>>;
+      if (sidecarDataDir)
+        workspace = await readingProjectWorkspace(
+          projectWorkspaceRoot(sidecarDataDir, projectId),
+          collect,
+        );
+      else workspace = await collect();
+      const { content } = workspace;
       const metadata = AppVersionMetadata.assert({
         source: "snapshot",
         runId: workspace.runId,
@@ -2358,9 +2398,12 @@ export function createArtifactService(
       projectId: string,
     ): Promise<AppVersionList> {
       const allowed = await requireProject(actor, projectId, "read");
-      const workspace = (await allowed(projectResource(projectId), "manage"))
-        ? await newestCoderWorkspace(actor)
-        : ({ ready: false, code: "forbidden" } as const);
+      let workspace: Awaited<ReturnType<typeof newestCoderWorkspace>> = {
+        ready: false,
+        code: "forbidden",
+      };
+      if (await allowed(projectResource(projectId), "manage"))
+        workspace = await newestCoderWorkspace(actor, projectId);
       const snapshot: AppSnapshotState =
         "dir" in workspace
           ? { ready: true, runId: workspace.runId }

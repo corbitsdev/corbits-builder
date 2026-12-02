@@ -59,8 +59,14 @@ import { MODEL_CHOICE_REFUSALS } from "../config/models.ts";
 import { mailRunAsCaller } from "../mail/caller-mail.ts";
 import { readJson } from "../lib/json.ts";
 import { errorCode, requestErrorMetadata } from "../request-error.ts";
+import {
+  projectWorkspaceRoot,
+  reclaimProjectWorkspace,
+} from "../builds/project-workspace.ts";
 
 const log = getLogger(["corbits-builder", "hub", "projects"]);
+// How long an archive waits for the project's stopped coder to let go of its workspace.
+const WORKSPACE_RECLAIM_MS = 60_000;
 
 type CoordinatorStart = {
   ensure: (actor: Actor, projectId: string) => Promise<boolean>;
@@ -222,6 +228,23 @@ export function createProjectRoutes(
   // resume context (coordinator-resume.ts), so the resume itself mails nothing.
   const archive = (actor: Actor, id: string) =>
     service.lifecycle(actor, id, "archived");
+  // A project's app workspace holds nothing its app repository lacks, so an archived project gives
+  // its disk back; a restored project's next coder clones the repository again.
+  const reclaimWorkspace = async (projectId: string) => {
+    if (!sidecarDataDir) return;
+    try {
+      await reclaimProjectWorkspace(
+        projectWorkspaceRoot(sidecarDataDir, projectId),
+        WORKSPACE_RECLAIM_MS,
+      );
+    } catch (error) {
+      log.error("Reclaiming an archived project's workspace failed", {
+        projectId,
+        ...errorCode(error),
+        ...requestErrorMetadata(error),
+      });
+    }
+  };
   const resumeCoordinator = async (actor: Actor, projectId: string) =>
     (await startCoordinator?.ensure(actor, projectId)) ?? false;
   app.use("*", authenticate, createResolveTenant({ db }));
@@ -652,6 +675,7 @@ export function createProjectRoutes(
       const receipt = await archive(actor, id);
       // Archived projects must not hold a sidecar slot.
       await stopCoordinator?.(actor, id);
+      void reclaimWorkspace(id);
       return receipt;
     },
   );

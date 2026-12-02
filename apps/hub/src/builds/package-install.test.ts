@@ -50,7 +50,7 @@ function gate(installs: "allow" | "ask" | "deny", packageJson?: object) {
     writeFileSync(join(workspace, "package.json"), JSON.stringify(packageJson));
   const commands: string[] = [];
   const packageGate = createPackageGate(
-    workspace,
+    async () => workspace,
     {
       run: async (call) => {
         commands.push(String(call.arguments["command"]));

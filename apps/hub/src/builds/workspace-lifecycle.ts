@@ -45,6 +45,11 @@ import {
   noteCommandProgress,
   type Running,
 } from "./posix-sandbox.ts";
+import {
+  leaseRunWorkspace,
+  releaseProjectWorkspace,
+  type WorkspaceLease,
+} from "./project-workspace.ts";
 import { prepareWorkspace, sharedBrowser } from "./starter.ts";
 import {
   appReadOnly,
@@ -64,6 +69,8 @@ const SETUP_PROGRESS = "installing the app's packages";
 const DONE_CHECK_CALL_MS =
   CHECK_MS + COMMAND_SECONDS * 1000 + COMMAND_GRACE_MS + 15_000;
 const DONE_CHECK_RESPONSE_BYTES = 65_536;
+const READ_ONLY =
+  "workspace_read_only: another run is changing this project's app, so this workspace is a copy of the app's last saved version that cannot be changed. Read it; nothing can be written, installed or filed here.";
 
 export const AppWorkspaceConfig = type({
   "+": "reject",
@@ -101,15 +108,65 @@ export type BuildExecutor = Awaited<
   ReturnType<typeof createPosixBuildExecutor>
 >;
 
+/**
+ * Runs one install at a time, each between the removal of the record of what node_modules holds
+ * and its return once the install succeeded. A turn's tool calls run together, so two installs
+ * that shared the record could leave the one that succeeded writing it back after the other had
+ * failed. The record is read at each install, since a workspace has none until it is prepared.
+ */
+export function createInstallQueue(
+  record: () => Awaited<ReturnType<typeof prepareWorkspace>>["installs"],
+) {
+  let queue = Promise.resolve();
+  return async <T>(
+    install: () => Promise<T>,
+    succeeded: (ran: T) => boolean,
+  ): Promise<T> => {
+    const previous = queue;
+    const turn = Promise.withResolvers<void>();
+    queue = turn.promise;
+    await previous;
+    try {
+      const installs = record();
+      await installs?.begin();
+      const ran = await install();
+      if (succeeded(ran)) await installs?.done();
+      return ran;
+    } finally {
+      turn.resolve();
+    }
+  };
+}
+
+/**
+ * Disposes each sandbox a session opens and keeps, for good, whether any of them stopped a call
+ * that changes files before it finished. A session opens another sandbox after a setup that
+ * failed, and the one it disposes last may have stopped nothing.
+ */
+export function createSandboxDisposal() {
+  let stoppedMidWork = false;
+  return {
+    dispose: async (
+      executor: Pick<BuildExecutor, "interrupted" | "dispose">,
+    ) => {
+      stoppedMidWork = stoppedMidWork || executor.interrupted();
+      await executor.dispose();
+    },
+    stoppedMidWork: () => stoppedMidWork,
+  };
+}
+
 export type WorkspaceSession = {
   open: (signal: AbortSignal) => Promise<BuildExecutor>;
+  workspace: (signal: AbortSignal) => Promise<string>;
   currentExecutor: () => Promise<BuildExecutor> | undefined;
   repository: () => AppRepository | undefined;
   declaredRun: () => Running | undefined;
   readOnlyPaths: () => readonly string[];
   designSubmission: () => DesignSubmission | undefined;
   consumeSetupFailure: () => string | undefined;
-  markSetupReady: () => Promise<void>;
+  interrupted: () => boolean;
+  install: ReturnType<typeof createInstallQueue>;
   fileWorkspace: (workspace: string, signal: AbortSignal) => Promise<number>;
   runDoneChecks: (
     input: typeof DoneChecksCall.infer,
@@ -117,9 +174,11 @@ export type WorkspaceSession = {
   ) => Promise<DoneChecks>;
   closeResources: () => Promise<void>;
   disposeSandbox: () => Promise<void>;
+  releaseWorkspace: (interrupted: boolean) => Promise<void>;
 };
 
-// Owns lazy workspace preparation, sandbox lifecycle, app repository versioning, and teardown.
+// Owns lazy workspace preparation, sandbox lifecycle, app repository versioning, and teardown. An
+// app's workspace is its project's, kept from run to run and leased to one writing run at a time.
 export function createWorkspaceSession(
   options: WorkspaceSessionOptions,
 ): WorkspaceSession {
@@ -135,14 +194,18 @@ export function createWorkspaceSession(
   if (config.kind === "app") appWorkspace = config;
 
   let sandbox: Promise<BuildExecutor> | undefined;
+  // The sandbox the session runs its calls in, from the moment it exists.
+  let live: BuildExecutor | undefined;
   let designSubmission: DesignSubmission | undefined;
   let repository: AppRepository | undefined;
   // Kept from the start of setup so teardown during setup still closes and revokes tokens.
   let opened: AppRepository | undefined;
+  let lease: WorkspaceLease | undefined;
   let setupFailure: string | undefined;
-  let markReady: (() => Promise<void>) | undefined;
+  let installs: Awaited<ReturnType<typeof prepareWorkspace>>["installs"];
   let declared: Running | undefined;
   let readOnly: readonly string[] = [];
+  const sandboxes = createSandboxDisposal();
 
   async function startSandbox(signal: AbortSignal): Promise<BuildExecutor> {
     try {
@@ -151,7 +214,16 @@ export function createWorkspaceSession(
         role,
         signal,
       );
-      const workspace = await realpath(toolCwd);
+      let workspace: string;
+      let held: WorkspaceLease | undefined;
+      if (appWorkspace) {
+        held = await leaseRunWorkspace(toolCwd, scope.projectId, signal);
+        lease = held;
+        workspace = held.workspace;
+      } else {
+        workspace = await realpath(toolCwd);
+      }
+      const readOnlyCopy = held?.writable === false;
       const declaredRole = CATALOG.role(role);
       if (!declaredRole) throw new Error(`role_unknown:${role}`);
 
@@ -160,12 +232,22 @@ export function createWorkspaceSession(
       else declared = undefined;
 
       let app: AppRepository | undefined;
-      if (appWorkspace) {
+      if (held?.writable) {
+        const writing = held;
         if (!opened) {
           opened = createAppRepository({
             workspace,
-            access: (abortSignal) =>
-              requestAppPushAccess(capabilities, scope, abortSignal),
+            // The hub names the run with the access it issues, which is the id it later looks the
+            // workspace up by.
+            access: async (abortSignal) => {
+              const access = await requestAppPushAccess(
+                capabilities,
+                scope,
+                abortSignal,
+              );
+              await writing.recordRun(access.runId);
+              return access;
+            },
             revoke: (abortSignal) =>
               revokeAppPushAccess(capabilities, scope, abortSignal),
             sign: signWithSidecarKey,
@@ -176,16 +258,18 @@ export function createWorkspaceSession(
 
       let appPrep:
         | {
-            repository: AppRepository;
+            repository: AppRepository | undefined;
+            interrupted: boolean;
             signal: AbortSignal;
             stack: typeof scope.stack;
             serves: boolean;
             kit: string;
           }
         | undefined;
-      if (app && appWorkspace) {
+      if (appWorkspace && held) {
         appPrep = {
           repository: app,
+          interrupted: held.interrupted,
           signal,
           stack: scope.stack,
           serves: run !== undefined,
@@ -201,11 +285,17 @@ export function createWorkspaceSession(
         () => readPreviousDesignDraft(capabilities, scope, signal),
         appPrep,
       );
+      // Only once the preparation returned: by then the repository returned an interrupted run's
+      // files to main and checked them against it, or holds its own record that they still have to
+      // be. A preparation that could do neither throws, and the lease keeps its record.
+      held?.markRecovered();
+      installs = prepared.installs;
 
       repository = app;
       repository?.schedule("Start");
 
       if (design) readOnly = [INPUTS_DIRECTORY];
+      else if (readOnlyCopy) readOnly = ["."];
       else readOnly = await appReadOnly(workspace, scope.firstBuild);
 
       let allowedDomains: readonly string[] = [];
@@ -232,10 +322,13 @@ export function createWorkspaceSession(
         scope.build,
         executorOptions,
       );
+      live = executor;
 
       try {
         const { setup } = prepared;
-        if (setup) {
+        if (readOnlyCopy) setupFailure = READ_ONLY;
+        if (setup && !readOnlyCopy) {
+          await installs?.begin();
           await noteCommandProgress(workspace, SETUP_PROGRESS);
           let result: ToolResult;
           try {
@@ -254,17 +347,16 @@ export function createWorkspaceSession(
             await clearCommandProgress(workspace);
           }
           if (toolSucceeded(result)) {
-            await setup.done();
+            await installs?.done();
           } else {
             log.warn("Workspace setup failed: {command}", {
               command: setup.command,
             });
-            markReady = setup.done;
             setupFailure = `workspace_setup_failed: setup ran ${setup.command} and it did not finish. The files are as saved and every tool works on them. Its output:\n${String(result.content).slice(-2000)}\n${setup.advice}`;
           }
         }
       } catch (error) {
-        await executor.dispose();
+        await sandboxes.dispose(executor);
         throw error;
       }
 
@@ -291,10 +383,19 @@ export function createWorkspaceSession(
     }
   }
 
+  const open = (signal: AbortSignal) => {
+    if (!sandbox) sandbox = startSandbox(signal);
+    return sandbox;
+  };
+
   return {
-    open: (signal) => {
-      if (!sandbox) sandbox = startSandbox(signal);
-      return sandbox;
+    open,
+    // An app's run works in the workspace it was given once the sandbox opened, never in its own
+    // folder; a design's run works in its own.
+    workspace: async (signal) => {
+      await open(signal);
+      if (lease) return lease.workspace;
+      return realpath(toolCwd);
     },
     currentExecutor: () => sandbox,
     repository: () => repository,
@@ -306,18 +407,18 @@ export function createWorkspaceSession(
       setupFailure = undefined;
       return current;
     },
-    markSetupReady: async () => {
-      if (!markReady) return;
-      await markReady();
-      markReady = undefined;
-    },
-    fileWorkspace: async (workspace, signal) =>
-      fileApp(
+    interrupted: () =>
+      sandboxes.stoppedMidWork() || live?.interrupted() === true,
+    install: createInstallQueue(() => installs),
+    fileWorkspace: async (workspace, signal) => {
+      if (lease?.writable === false) throw new Error(READ_ONLY);
+      return fileApp(
         capabilities,
         await resolveWorkflowProjectScope(capabilities, role, signal),
         workspace,
         signal,
-      ),
+      );
+    },
     runDoneChecks: async ({ plugin, checks }, signal) => {
       await repository?.idle();
       const saved = repository?.status();
@@ -374,10 +475,12 @@ export function createWorkspaceSession(
       designSubmission?.dispose();
     },
     disposeSandbox: async () => {
-      await sandbox?.then(
-        (executor) => executor.dispose(),
-        () => undefined,
-      );
+      await sandbox?.then(sandboxes.dispose, () => undefined);
     },
+    releaseWorkspace: (interrupted) =>
+      releaseProjectWorkspace(
+        toolCwd,
+        interrupted || sandboxes.stoppedMidWork(),
+      ),
   };
 }

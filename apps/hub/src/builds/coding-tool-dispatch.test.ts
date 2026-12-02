@@ -7,14 +7,18 @@ import { PACKAGE_INSTALL_TOOL } from "@corbits-builder/schemas/package-install";
 import { SANDBOX_SHELL } from "./posix-sandbox.ts";
 import {
   createSidecarCodingTools,
+  startInstalls,
   trimShellResult,
+  versionsCall,
 } from "./coding-tool-dispatch.ts";
+import { installsPackages } from "./package-install.ts";
 import {
   appCheckDetail,
   appReadOnly,
   fileCheckedApp,
   loadedByApp,
   outsideWorkspace,
+  shellTimedOut,
   workspacePath,
 } from "./workspace-paths.ts";
 
@@ -89,6 +93,62 @@ test("a command that only names check-stack, or runs check-app on its own, recor
       output("check passed: built, started, and opened / at 1280 and 390 px"),
     ),
   ).toBeUndefined();
+});
+
+test("only a command the shell stopped at its own time limit counts as timed out, whatever follows its report", () => {
+  const stopped = "command timed out after 30000ms: bun add --exact 'zod'";
+  expect(
+    [
+      { callId: "call", content: stopped, isError: true },
+      {
+        callId: "call",
+        content: `${stopped}\n\nzod: allowed by the approved build plan, without asking the person.`,
+        isError: true,
+      },
+      output(stopped),
+      output(`exit code 1\n${stopped}`),
+      { callId: "call", content: "command aborted: sleep 30", isError: true },
+    ].map(shellTimedOut),
+  ).toEqual([true, true, false, false, false]);
+});
+
+test("every form of install the shell can run is told from a command that installs nothing", () => {
+  for (const command of [
+    "bun install",
+    "cd client && bun i",
+    "bun install --frozen-lockfile",
+    "bun add --exact --cwd '.' 'zod'",
+    "npm install",
+  ])
+    expect([command, installsPackages(command)]).toEqual([command, true]);
+  for (const command of ["bun run build", "bun test", "ls node_modules"])
+    expect([command, installsPackages(command)]).toEqual([command, false]);
+});
+
+test("once a call was stopped mid-work no later call makes a version, though it finishes", () => {
+  const listed = output("a.txt");
+  expect({
+    whole: versionsCall(shell("ls"), listed, false),
+    afterStopped: versionsCall(shell("ls"), listed, true),
+  }).toEqual({ whole: true, afterStopped: false });
+});
+
+test("an app started again with no command named installs when the command it last ran does", () => {
+  const dev = {
+    run: { command: "bun run dev", port: "PORT", extraPorts: [] },
+    page: true,
+  };
+  expect({
+    again: startInstalls(undefined, { command: "bun install && bun run dev" }),
+    againPlain: startInstalls(undefined, { command: "bun run dev" }),
+    neverStarted: startInstalls(undefined, undefined),
+    replaced: startInstalls(dev, { command: "bun install && bun run dev" }),
+  }).toEqual({
+    again: true,
+    againPlain: false,
+    neverStarted: false,
+    replaced: false,
+  });
 });
 
 test("a passing check whose push did not reach the app repository is not filed, and the coder is told so", async () => {

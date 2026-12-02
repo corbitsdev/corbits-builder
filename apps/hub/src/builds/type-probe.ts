@@ -1,19 +1,12 @@
-import { access } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import type { ToolRunner } from "@intx/types/runtime";
+import { pathExists } from "./workspace-paths.ts";
 
 // Warm, the starter's client checks in about half a second and cold in under two.
 const PROBE_TIMEOUT_MS = 15_000;
 const SHOWN_ERRORS = 5;
 const TYPE_ERROR = /(^|: )error TS\d+: /;
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-
-const exists = (path: string) =>
-  // oxlint-disable-next-line promise/prefer-await-to-then
-  access(path).then(
-    () => true,
-    () => false,
-  );
 
 /**
  * Resolves the package directory (relative to workspace) whose tsconfig.json covers a written
@@ -28,7 +21,7 @@ async function typeProbeProject(
   if (!/\.(m|c)?tsx?$/.test(file) || relative(workspace, file).startsWith(".."))
     return undefined;
   let directory = dirname(file);
-  while (!(await exists(join(directory, "tsconfig.json")))) {
+  while (!(await pathExists(join(directory, "tsconfig.json")))) {
     if (directory === workspace || directory === dirname(directory))
       return undefined;
     directory = dirname(directory);

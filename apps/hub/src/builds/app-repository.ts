@@ -9,6 +9,7 @@ import {
   realpath,
   rename,
   rm,
+  rmdir,
   writeFile,
 } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -56,7 +57,7 @@ const CLONE_RETRY_MS = 1000;
 const LISTED_PATHS = 10;
 // Failures that no change to the workspace can clear.
 const PERMANENT =
-  /^(app_workspace_stale|app_main_diverged|sidecar_signing_key_missing):/;
+  /^(app_workspace_stale|app_workspace_unrestored|app_main_diverged|sidecar_signing_key_missing):/;
 // The label of a version requested after check-app passed, and the one it falls back to when the
 // files changed since the check.
 const CHECK_PASSED = "Check passed";
@@ -81,6 +82,11 @@ const excludedDirectory = (name: string) =>
 // the app snapshot drops and .env.example as well.
 const excludedFile = (name: string) =>
   name.toLowerCase().startsWith(".env") || excludedSnapshotFile(name);
+// What no version holds and no check rebuilds: environment files, which may hold a person's
+// secrets, and installed packages.
+const protectedEntry = (name: string) =>
+  name.toLowerCase().startsWith(".env") ||
+  name.toLowerCase() === "node_modules";
 
 // isomorphic-git's push always reads its result through GitSideBand.demux (index.js, _push), but
 // Interchange's receive-pack answers raw report-status pkt-lines and advertises no side-band-64k
@@ -122,7 +128,15 @@ const exists = (path: string) =>
     () => false,
   );
 
-// isomorphic-git's clone and fetch take no signal, so the caller stops waiting on them instead.
+// isomorphic-git's fetch and clone take no signal, so the signal ends their requests instead.
+const stoppedBy = (signal: AbortSignal): HttpClient => ({
+  request(request) {
+    request.signal = signal;
+    return http.request(request);
+  },
+});
+
+// Stops the caller waiting on work once the signal aborts; the work itself goes on.
 const abortable = <T>(work: Promise<T>, signal: AbortSignal) =>
   new Promise<T>((resolve, reject) => {
     if (signal.aborted) return reject(signal.reason);
@@ -303,6 +317,9 @@ export function createAppRepository(options: {
   // Marks a workspace setup seeded while the hub's main could not be cloned, so its files did not
   // come from main and are committed on top of it once the clone succeeds.
   const unattached = join(dirname(workspace), "app.unattached");
+  // Marks a workspace being returned to main until its files are main's, so a run after one that
+  // could not return it tries again before anything is committed.
+  const unrestored = join(dirname(workspace), "app.unrestored");
   let current: AppPushAccess | undefined;
   // The latest mint, which close waits out before it revokes.
   let minting: Promise<AppPushAccess> | undefined;
@@ -594,6 +611,60 @@ export function createAppRepository(options: {
     return { oid, ...(await git.readCommit({ fs, gitdir, oid })).commit };
   }
 
+  // Main's ref is written beside the refs and renamed into place, so a run stopped mid-write
+  // leaves the ref it had, never an empty or cut one.
+  async function writeMain(oid: string) {
+    const staging = join(gitdir, `main.${crypto.randomUUID()}`);
+    await writeFile(staging, `${oid}\n`);
+    await rename(staging, join(gitdir, MAIN));
+  }
+
+  // The commit a ref names, or undefined when the ref is missing, empty or cut short, or names a
+  // commit this git directory lacks.
+  async function commitAt(ref: string) {
+    try {
+      const oid = await git.resolveRef({ fs, gitdir, ref });
+      await git.readCommit({ fs, gitdir, oid });
+      return oid;
+    } catch (error) {
+      if (error instanceof Errors.NotFoundError) return undefined;
+      throw error;
+    }
+  }
+
+  // Only a checkout writes the index, and every commit reads it, so an index that is cut short or
+  // unreadable was left by a checkout that stopped mid-write and would fail every later version.
+  // It is removed, for the next checkout to write whole, and the workspace is marked first, so it
+  // is returned to main.
+  async function repairIndex() {
+    try {
+      await git.listFiles({ fs, gitdir });
+    } catch (error) {
+      if (!(error instanceof Errors.InternalError)) throw error;
+      await writeFile(unrestored, "");
+      await rm(join(gitdir, "index"), { force: true });
+    }
+  }
+
+  // Makes main name a commit again once its ref was damaged: the last version the hub is known to
+  // hold, to which the workspace is then returned. With no such version the git directory is
+  // dropped, so setup clones the hub's repository again. A git directory that stays has its index
+  // checked as well. Returns whether the git directory stays.
+  async function repairMain() {
+    if (!(await commitAt(MAIN))) {
+      const pushed = await commitAt(PUSHED);
+      if (pushed === undefined) {
+        blobCache.clear();
+        await rm(gitdir, { recursive: true, force: true });
+        return false;
+      }
+      await writeFile(unrestored, "");
+      await writeMain(pushed);
+    }
+    await repairIndex();
+    return true;
+  }
+
   // Fits a workspace that already holds an app to the freshly cloned main. It keeps its files when
   // they are main's, when main is still the hub's genesis commit, whose .gitignore it gains, or when
   // setup seeded them while main could not be cloned, so the next version commits them on top of
@@ -620,9 +691,98 @@ export function createAppRepository(options: {
       throw new Error(
         `app_workspace_stale: the hub's main ${head.oid} holds versions this workspace did not start from, so its files are not committed over them`,
       );
-    const kept = await flatten(head.tree);
-    for (const path of snap.blobs.keys())
-      if (!kept.has(path)) await rm(join(workspace, path), { force: true });
+    await checkOutMain(head.tree);
+  }
+
+  async function holdsProtected(directory: string): Promise<boolean> {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      if (protectedEntry(entry.name)) return true;
+      if (
+        entry.isDirectory() &&
+        (await holdsProtected(join(directory, entry.name)))
+      )
+        return true;
+    }
+    return false;
+  }
+
+  // Removes a folder that sits where main has a file, which the checkout refuses to replace. A
+  // folder that holds environment files or installed packages stays, and the return to main fails:
+  // they are in no version, so removing them could not be undone.
+  async function removeFolder(path: string, filepath: string) {
+    if (await holdsProtected(path))
+      throw new Error(
+        `app_workspace_protected: ${filepath} is a folder that holds environment files or installed packages where main has a file, so it is not removed`,
+      );
+    await rm(path, { recursive: true });
+  }
+
+  // Puts main's .gitignore in a directory before anything there is judged by it. The one an
+  // interrupted run left could name that run's own stray files, which would then stay.
+  async function writeMainIgnore(
+    directory: string,
+    files: Map<string, string>,
+  ) {
+    const path = join(directory, ".gitignore");
+    const filepath = relative(workspace, path);
+    const oid = files.get(filepath);
+    let present: fs.Stats | undefined;
+    try {
+      present = await lstat(path);
+    } catch (error) {
+      if (!linkOrGone(error)) throw error;
+    }
+    if (present?.isDirectory()) {
+      if (oid === undefined) return;
+      await removeFolder(path, filepath);
+    } else if (present) await rm(path);
+    if (oid === undefined) return;
+    const { blob } = await git.readBlob({ fs, gitdir, oid });
+    await writeFile(path, blob);
+  }
+
+  // Removes what main lacks from a directory. What no version holds, such as installed packages,
+  // stays at any depth, by main's own .gitignore.
+  async function clear(
+    directory: string,
+    files: Map<string, string>,
+    folders: Set<string>,
+  ) {
+    await writeMainIgnore(directory, files);
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      const filepath = relative(workspace, path);
+      if (folders.has(filepath)) {
+        if (entry.isDirectory()) await clear(path, files, folders);
+        else await rm(path);
+        continue;
+      }
+      if (files.has(filepath)) {
+        if (entry.isDirectory()) await removeFolder(path, filepath);
+        else if (!entry.isFile()) await rm(path);
+        continue;
+      }
+      if (entry.isDirectory() && excludedDirectory(entry.name)) continue;
+      if (entry.isFile() && excludedFile(entry.name)) continue;
+      if (await git.isIgnored({ fs, dir: workspace, gitdir, filepath }))
+        continue;
+      if (!entry.isDirectory()) {
+        await rm(path);
+        continue;
+      }
+      await clear(path, files, folders);
+      // A folder main lacks stays only while it still holds what no version holds.
+      if ((await readdir(path)).length === 0) await rmdir(path);
+    }
+  }
+
+  async function checkOutMain(tree: string) {
+    const files = await flatten(tree);
+    const folders = new Set<string>();
+    for (const path of files.keys())
+      for (let folder = dirname(path); folder !== "."; folder = dirname(folder))
+        folders.add(folder);
+    await clear(workspace, files, folders);
     await git.checkout({
       fs,
       dir: workspace,
@@ -632,32 +792,103 @@ export function createAppRepository(options: {
     });
   }
 
+  // The fetch is waited out even once the signal ended its requests, so it never writes the git
+  // directory after its caller returned.
+  async function fetchMain(url: string, secret: string, signal: AbortSignal) {
+    const { fetchHead } = await git.fetch({
+      fs,
+      http: stoppedBy(signal),
+      gitdir,
+      url,
+      ref: "main",
+      singleBranch: true,
+      tags: false,
+      onAuth: credentials(secret),
+    });
+    signal.throwIfAborted();
+    return fetchHead;
+  }
+
+  // Versions the hub lacks stay while they build on the hub's main, for the next push to carry;
+  // once the hub's main moved another way, main becomes the hub's. Returns whether main moved.
+  async function follow(signal: AbortSignal) {
+    const { url, secret } = await pushAccess(signal);
+    const fetchHead = await fetchMain(url, secret, signal);
+    const local = await git.resolveRef({ fs, gitdir, ref: MAIN });
+    if (fetchHead === null || fetchHead === local) return false;
+    if (
+      await git.isDescendent({
+        fs,
+        gitdir,
+        oid: local,
+        ancestor: fetchHead,
+        depth: -1,
+      })
+    )
+      return false;
+    // Marked first: a main that moved with no mark has the next run commit over it.
+    await writeFile(unrestored, "");
+    await writeMain(fetchHead);
+    return true;
+  }
+
+  async function unsaved(signal: AbortSignal) {
+    if (!(await exists(gitdir))) return workspaceHoldsApp(workspace);
+    const head = await headCommit();
+    let pushed: string;
+    try {
+      pushed = await git.resolveRef({ fs, gitdir, ref: PUSHED });
+    } catch (error) {
+      if (error instanceof Errors.NotFoundError) return true;
+      throw error;
+    }
+    if (head.oid !== pushed) return true;
+    const snap = await snapshot(signal);
+    return (await snap.writeTree()) !== head.tree;
+  }
+
+  // The mark goes only once the files a version would hold are main's: a checkout that left a
+  // stray file behind would otherwise have the next version commit it.
+  async function restore(signal: AbortSignal) {
+    await writeFile(unrestored, "");
+    const head = await headCommit();
+    const snap = await snapshot(signal);
+    if ((await snap.writeTree()) !== head.tree) {
+      await checkOutMain(head.tree);
+      const returned = await snapshot(signal);
+      if ((await returned.writeTree()) !== head.tree)
+        throw new Error(
+          `app_workspace_differs: the workspace still differs from main ${head.oid} after it was checked out`,
+        );
+    }
+    await rm(unrestored);
+  }
+
   // Makes the git directory a clone of the hub's main, once.
   async function attach(signal: AbortSignal, starting: boolean) {
     if (await exists(gitdir)) return;
     const { url, secret } = await pushAccess(signal);
     const seeded = await workspaceHoldsApp(workspace);
-    // A clone given up on keeps writing, so it writes beside the git directory until it completes.
+    // A clone that fails leaves part of a git directory, so it writes beside the git directory
+    // until it completes. It is waited out even once the signal ended its requests, so it never
+    // writes the workspace after its caller returned.
     const staging = `${gitdir}.${crypto.randomUUID()}`;
-    const cloning = git.clone({
-      fs,
-      http,
-      dir: workspace,
-      gitdir: staging,
-      url,
-      ref: "main",
-      singleBranch: true,
-      noTags: true,
-      noCheckout: seeded,
-      onAuth: credentials(secret),
-    });
-    const discard = () => rm(staging, { recursive: true, force: true });
     try {
-      await abortable(cloning, signal);
+      await git.clone({
+        fs,
+        http: stoppedBy(signal),
+        dir: workspace,
+        gitdir: staging,
+        url,
+        ref: "main",
+        singleBranch: true,
+        noTags: true,
+        noCheckout: seeded,
+        onAuth: credentials(secret),
+      });
+      signal.throwIfAborted();
     } catch (error) {
-      // oxlint-disable-next-line promise/prefer-await-to-then
-      void cloning.then(discard, discard);
-      await discard();
+      await rm(staging, { recursive: true, force: true });
       throw error;
     }
     await rename(staging, gitdir);
@@ -699,19 +930,7 @@ export function createAppRepository(options: {
       });
     } catch (error) {
       if (!(error instanceof Errors.PushRejectedError)) throw error;
-      const { fetchHead } = await abortable(
-        git.fetch({
-          fs,
-          http,
-          gitdir,
-          url,
-          ref: "main",
-          singleBranch: true,
-          tags: false,
-          onAuth: credentials(secret),
-        }),
-        signal,
-      );
+      const fetchHead = await fetchMain(url, secret, signal);
       throw new Error(
         `app_main_diverged: the hub's main is at ${fetchHead}, which this workspace's main ${local} does not build on`,
       );
@@ -746,6 +965,10 @@ export function createAppRepository(options: {
   ): Promise<{ commit: string | undefined }> =>
     serial(async () => {
       await attach(signal, false);
+      if (await exists(unrestored))
+        throw new Error(
+          "app_workspace_unrestored: the workspace is still to be returned to main's latest version, so its files are not committed over it",
+        );
       const snap = await snapshot(signal);
       if (snap.content === versioned) return { commit: undefined };
       let created: string | undefined;
@@ -769,7 +992,9 @@ export function createAppRepository(options: {
         created = await git.commit({
           fs,
           gitdir,
+          // Named so the commit never reads HEAD to find its branch; writeMain moves main.
           ref: MAIN,
+          noUpdateBranch: true,
           tree,
           parent: [head.oid],
           author: identity,
@@ -780,6 +1005,7 @@ export function createAppRepository(options: {
             signature: await options.sign(payload),
           }),
         });
+        await writeMain(created);
       }
       await push(signal);
       versioned = snap.content;
@@ -860,16 +1086,35 @@ export function createAppRepository(options: {
     while (running) await running;
   };
 
-  // Setup's clone, tried again after a transient failure. Once every attempt failed, a workspace
+  // A failure here ends versioning for this run: the workspace's files are not main's, so a version
+  // of them would be committed over versions they did not start from.
+  const restoreKept = async (signal: AbortSignal) => {
+    try {
+      await serial(() => restore(signal));
+    } catch (error) {
+      failed(
+        new Error(
+          `app_workspace_unrestored: the workspace could not be returned to main's latest version, so its files are not committed over it: ${oneLine(error)}`,
+          { cause: error },
+        ),
+      );
+    }
+  };
+
+  // Setup's clone, or its fetch into a git directory kept from an earlier run, tried again after a
+  // transient failure; it returns whether a kept main moved. Once every attempt failed, a workspace
   // setup is about to seed is marked as not from main.
-  const prepare = async (signal: AbortSignal) => {
+  const prepare = async (signal: AbortSignal, kept: boolean) => {
     const stopping = AbortSignal.any([signal, teardown.signal]);
     for (let attempt = 1; ; attempt += 1) {
+      const trying = AbortSignal.any([
+        stopping,
+        AbortSignal.timeout(VERSION_MS),
+      ]);
       try {
-        return await attach(
-          AbortSignal.any([stopping, AbortSignal.timeout(VERSION_MS)]),
-          true,
-        );
+        if (kept) return await follow(trying);
+        await attach(trying, true);
+        return false;
       } catch (error) {
         if (attempt === CLONE_ATTEMPTS || stopping.aborted) throw error;
       }
@@ -879,23 +1124,55 @@ export function createAppRepository(options: {
 
   return {
     /**
-     * Makes the workspace a checkout of the hub repository's main before the builder starts. The
-     * repository being unavailable is a failure for status and the next tool result, never a
-     * thrown error: the next version retries the clone.
+     * Makes the workspace a checkout of the hub repository's main before the builder starts. What
+     * the run before left unsaved stays for this run's first version. It is dropped only when that
+     * run was interrupted, so its files may be half-written, when main moved to versions the
+     * workspace did not start from, or when an earlier run could not return it. The repository
+     * being unavailable is a failure for status and the next tool result, never a thrown error: the
+     * next version retries the clone. Returns whether the workspace was returned to main.
      */
-    async prepare(signal: AbortSignal) {
+    async prepare(signal: AbortSignal, interrupted: boolean) {
+      // Recorded before anything else can fail, so the files stay marked until they are main's
+      // however this preparation ends. A mark that cannot be written is thrown: nothing else
+      // would tell the next run of the interruption once this run releases the workspace.
+      if (interrupted) await serial(() => writeFile(unrestored, ""));
+      const held = await exists(gitdir);
+      let kept: boolean;
       try {
-        await serial(() => prepare(signal));
+        kept = held && (await serial(repairMain));
       } catch (error) {
         failed(error);
+        return false;
+      }
+      const unfinished = await exists(unrestored);
+      let moved: boolean;
+      try {
+        moved = await serial(() => prepare(signal, kept));
+      } catch (error) {
+        failed(error);
+        if (kept) {
+          if (unfinished) await restoreKept(signal);
+          return unfinished;
+        }
         try {
-          if (await workspaceHoldsApp(workspace)) return;
+          // Files that are still to be returned to main keep their mark for the next run.
+          if (await workspaceHoldsApp(workspace)) return false;
+          // A workspace that holds no app has nothing to return to main.
+          await rm(unrestored, { force: true });
           await mkdir(dirname(unattached), { recursive: true });
           await writeFile(unattached, "");
         } catch (marking) {
           failed(marking);
         }
+        return false;
       }
+      // A git directory that was dropped for its damaged main was cloned again, and the clone fits
+      // the workspace to main. A fresh clone keeps the files of a workspace that was seeded without
+      // it, so those of a run that was interrupted are still returned to main below.
+      if (!kept && !unfinished) return held;
+      if (!(moved || unfinished)) return false;
+      await restoreKept(signal);
+      return true;
     },
 
     /**
@@ -944,18 +1221,33 @@ export function createAppRepository(options: {
     idle,
 
     /**
+     * Whether the workspace holds files, or main holds versions, that the hub's repository lacks:
+     * removing the workspace would then destroy the only copy of them.
+     */
+    unsaved: () => serial(() => unsaved(versionSignal())),
+
+    /**
      * Refuses further requests and lets setup, the running version and the queued one finish until
-     * the signal aborts them. Then it refuses push access and gives up what this run was issued, if
-     * anything, within its own time limit.
+     * the signal aborts them, and waits for what it aborted to settle. Then it refuses push access
+     * and gives up what this run was issued, if anything, within its own time limit.
      */
     async close(signal: AbortSignal) {
       draining = true;
       const stop = () => teardown.abort(signal.reason);
       signal.addEventListener("abort", stop, { once: true });
-      await abortable(
-        idle().then(() => queue),
-        signal,
-      ).catch(() => stop());
+      const settled = async () => {
+        await idle();
+        await queue;
+      };
+      try {
+        await abortable(settled(), signal);
+      } catch (error) {
+        if (!signal.aborted) throw error;
+        stop();
+        // What was stopped still writes the git directory until it settles, and the workspace is
+        // released to the next run as soon as this returns.
+        await settled();
+      }
       closed = true;
       if (!minting) return;
       const revoking = AbortSignal.timeout(REVOKE_MS);

@@ -29,6 +29,7 @@ import { COORDINATOR } from "../workflows/coordinator-role.ts";
 import { offersReportValues } from "@corbits-builder/plugin-host/catalog";
 import { CATALOG } from "../plugins/catalog.ts";
 import { stripApprovalPackageBinaries } from "../approvals/approval-package.ts";
+import { leaseRunWorkspace } from "../builds/project-workspace.ts";
 import { unpackDesign } from "./design-tools.ts";
 import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
 import { toolFailure } from "../workflows/project-scope.ts";
@@ -345,11 +346,18 @@ function artifactTools(
             const { approaches: _, ...document } = HubArtifactContent.assert(
               await request(base + "/" + encodeURIComponent(target) + query),
             );
-            const workspace =
-              "toolCwd" in env && typeof env.toolCwd === "string"
-                ? env.toolCwd
-                : undefined;
-            if (role.writesCode && document.kind === "design" && workspace) {
+            if (
+              role.writesCode &&
+              document.kind === "design" &&
+              "toolCwd" in env &&
+              typeof env.toolCwd === "string"
+            ) {
+              // The run's coding tools work in its project's workspace, not the run's own folder.
+              const { workspace } = await leaseRunWorkspace(
+                env.toolCwd,
+                scope.projectId,
+                signal,
+              );
               const files = await unpackDesign(document.content, workspace);
               // DESIGN.md runs past the host's tool-output cap, and a cut copy sends the coder
               // re-reading until the doom guard fails the run; read_file pages through it.

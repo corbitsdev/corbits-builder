@@ -51,6 +51,11 @@ export const Manifest = type({
 });
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
+/** Whether a command line installs packages, by any form, so it changes what node_modules holds. */
+export function installsPackages(command: string) {
+  return FETCHING_COMMAND.test(command) || BARE_INSTALL.test(command);
+}
+
 async function readPackageJson(path: string): Promise<unknown> {
   try {
     return JSON.parse(await readFile(path, "utf8"));
@@ -105,7 +110,7 @@ export async function installedPackages(workspace: string) {
 }
 
 export function createPackageGate(
-  workspace: string,
+  resolveWorkspace: (signal: AbortSignal) => Promise<string>,
   executor: ToolRunner,
   approved: (signal: AbortSignal) => Promise<ApprovedPackages>,
 ) {
@@ -115,7 +120,7 @@ export function createPackageGate(
     isError: true,
   });
 
-  const readWorkspaceDependencies = async () => {
+  const readWorkspaceDependencies = async (workspace: string) => {
     const registryPackages = new Set<string>();
     const outsideRegistry = new Set<string>();
     // Bun.Glob matches nothing for a brace pattern whose branches hold a "/", so one per layout.
@@ -167,7 +172,9 @@ export function createPackageGate(
     signal: AbortSignal,
   ): Promise<ToolResult> => {
     // bun add resolves every package.json, not only the packages it is given.
-    const { outsideRegistry } = await readWorkspaceDependencies();
+    const { outsideRegistry } = await readWorkspaceDependencies(
+      await resolveWorkspace(signal),
+    );
     if (outsideRegistry.size)
       return refuseOutsideRegistry(call, outsideRegistry);
     const result = await executor.run(
@@ -213,8 +220,9 @@ export function createPackageGate(
       if (fetching && NON_REGISTRY_SPEC.test(command)) {
         return refuseOutsideRegistry(call, new Set([command]));
       }
+      const workspace = await resolveWorkspace(signal);
       const { registryPackages, outsideRegistry } =
-        await readWorkspaceDependencies();
+        await readWorkspaceDependencies(workspace);
       if (outsideRegistry.size)
         return refuseOutsideRegistry(call, outsideRegistry);
       if ((await approved(signal)).installsFreely) return undefined;

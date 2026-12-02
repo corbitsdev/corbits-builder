@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import fs from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -23,6 +24,7 @@ import {
   publicHostName,
   toolchainReadPaths,
 } from "./posix-sandbox.ts";
+import { shellTimedOut } from "./workspace-paths.ts";
 
 test("the open network admits only public names, however a private address is spelled", () => {
   for (const host of [
@@ -166,6 +168,208 @@ sandboxTest(
     } finally {
       await executor?.dispose();
       await rm(root, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);
+
+sandboxTest(
+  "a command stopped by its time limit or its caller marks the sandbox interrupted, and a later call that finishes does not clear it",
+  async () => {
+    const root = await realpath(
+      await mkdtemp(join(tmpdir(), "builder-sandbox-stopped-")),
+    );
+    let executor:
+      | Awaited<ReturnType<typeof createPosixBuildExecutor>>
+      | undefined;
+    try {
+      const workspace = join(root, "workspace");
+      await mkdir(workspace);
+      const layout = await buildPackageLayout();
+      const open = () =>
+        createPosixBuildExecutor(
+          workspace,
+          { commandTimeoutMs: 2_000, maxToolResultBytes: 10_000 },
+          layout,
+        );
+      const call = (name: string, args: Record<string, unknown>) => ({
+        id: crypto.randomUUID(),
+        name,
+        arguments: args,
+      });
+      const write = call("write_file", { path: "a.txt", content: "whole" });
+      const sleep = call("run_shell", { command: "sleep 30" });
+
+      executor = await open();
+      await executor.run(write, new AbortController().signal);
+      const afterWrite = executor.interrupted();
+      await expect(
+        executor.run(sleep, new AbortController().signal),
+      ).rejects.toThrow("tool_deadline_exceeded");
+      await executor.run(write, new AbortController().signal);
+      const afterTimeLimit = executor.interrupted();
+      await executor.dispose();
+
+      executor = await open();
+      const stopping = new AbortController();
+      const stopped = executor.run(sleep, stopping.signal);
+      setTimeout(() => stopping.abort(new Error("stopped")), 500);
+      await expect(stopped).rejects.toThrow("stopped");
+      const afterStop = executor.interrupted();
+
+      expect({ afterWrite, afterTimeLimit, afterStop }).toEqual({
+        afterWrite: false,
+        afterTimeLimit: true,
+        afterStop: true,
+      });
+    } finally {
+      await executor?.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);
+
+sandboxTest(
+  "a command the shell stops at the command's own time limit marks the sandbox interrupted, though nothing is thrown and no caller stopped it",
+  async () => {
+    const root = await realpath(
+      await mkdtemp(join(tmpdir(), "builder-sandbox-cut-short-")),
+    );
+    let executor:
+      | Awaited<ReturnType<typeof createPosixBuildExecutor>>
+      | undefined;
+    try {
+      const workspace = join(root, "workspace");
+      await mkdir(workspace);
+      executor = await createPosixBuildExecutor(
+        workspace,
+        { commandTimeoutMs: 20_000, maxToolResultBytes: 10_000 },
+        await buildPackageLayout(),
+      );
+      const before = executor.interrupted();
+
+      const result = await executor.run(
+        {
+          id: crypto.randomUUID(),
+          name: "run_shell",
+          arguments: { command: "exec sleep 30", timeout: 300 },
+        },
+        new AbortController().signal,
+      );
+
+      expect({
+        before,
+        timedOut: shellTimedOut(result),
+        interrupted: executor.interrupted(),
+      }).toEqual({ before: false, timedOut: true, interrupted: true });
+    } finally {
+      await executor?.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);
+
+sandboxTest(
+  "a workspace given whole as read-only is read and never written",
+  async () => {
+    const root = await realpath(
+      await mkdtemp(join(tmpdir(), "builder-sandbox-copy-")),
+    );
+    let executor:
+      | Awaited<ReturnType<typeof createPosixBuildExecutor>>
+      | undefined;
+    try {
+      const workspace = join(root, "project", "workspace");
+      await mkdir(workspace, { recursive: true });
+      await writeFile(join(workspace, "app.ts"), "saved");
+      executor = await createPosixBuildExecutor(
+        workspace,
+        { commandTimeoutMs: 10_000, maxToolResultBytes: 10_000 },
+        await buildPackageLayout(),
+        { readOnly: ["."] },
+      );
+      const run = (name: string, args: Record<string, unknown>) =>
+        executor!.run(
+          { id: crypto.randomUUID(), name, arguments: args },
+          new AbortController().signal,
+        );
+      expect((await run("read_file", { path: "app.ts" })).content).toContain(
+        "saved",
+      );
+      expect(
+        (await run("write_file", { path: "app.ts", content: "changed" }))
+          .isError,
+      ).toBe(true);
+      expect(
+        (await run("write_file", { path: "new.ts", content: "changed" }))
+          .isError,
+      ).toBe(true);
+      expect({
+        files: fs.readdirSync(workspace),
+        app: await readFile(join(workspace, "app.ts"), "utf8"),
+      }).toEqual({ files: ["app.ts"], app: "saved" });
+    } finally {
+      await executor?.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);
+
+sandboxTest(
+  "a project's packages are cached under its own home, and its sandbox neither reads nor writes another project's cache or one the sidecar shares",
+  async () => {
+    const data = await realpath(
+      await mkdtemp(join(tmpdir(), "builder-sandbox-cache-")),
+    );
+    let executor:
+      | Awaited<ReturnType<typeof createPosixBuildExecutor>>
+      | undefined;
+    try {
+      const mine = join(data, "project-workspaces", "one");
+      const others = [
+        join(data, "project-workspaces", "two", "home", ".bun"),
+        join(data, "bun-install-cache"),
+      ];
+      await mkdir(join(mine, "workspace"), { recursive: true });
+      await writeFile(join(mine, "workspace", "package.json"), "{}");
+      for (const other of others) {
+        await mkdir(other, { recursive: true });
+        await writeFile(join(other, "entry"), "theirs");
+      }
+      executor = await createPosixBuildExecutor(
+        join(mine, "workspace"),
+        { commandTimeoutMs: 10_000, maxToolResultBytes: 10_000 },
+        await buildPackageLayout(),
+      );
+      const shell = async (command: string) =>
+        String(
+          (
+            await executor!.run(
+              {
+                id: crypto.randomUUID(),
+                name: "run_shell",
+                arguments: { command },
+              },
+              new AbortController().signal,
+            )
+          ).content,
+        );
+
+      expect(await shell("bun pm cache")).toContain(
+        join(mine, "home", ".bun", "install", "cache"),
+      );
+      for (const other of others) {
+        const entry = join(other, "entry");
+        await shell(`printf poisoned > ${entry}`);
+        expect(await shell(`cat ${entry}`)).not.toContain("theirs");
+        expect(await readFile(entry, "utf8")).toBe("theirs");
+      }
+    } finally {
+      await executor?.dispose();
+      await rm(data, { recursive: true, force: true });
     }
   },
   60_000,

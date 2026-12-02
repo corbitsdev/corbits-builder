@@ -1,6 +1,4 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import JSZip from "jszip";
 import { createArtifact, writeArtifactVersion } from "@corbits/artifacts";
 import {
@@ -12,6 +10,7 @@ import {
 import type {
   AcceptanceChecklist,
   AppSnapshotReceipt,
+  AppVersionList,
   ArtifactList,
   LiveApp,
 } from "@corbits-builder/schemas/artifact";
@@ -55,6 +54,9 @@ async function seedProject() {
   return {
     path,
     coder,
+    // The app workspace on the local sidecar as the named coder run left it.
+    writeWorkspace: (runId: string, checklist: string) =>
+      hub.writeAppWorkspace(projectId, runId, appFiles(checklist)),
     // The next version of the project's app, as the coder's sidecar files it once check-app
     // passes, or as a person's Save or import files it.
     async file(
@@ -171,12 +173,10 @@ test("a download names the version it holds as a check reads the saved app", asy
   expect(second).not.toBe(first);
 });
 
-test("an export after a Save carries the version it filed in build/", async () => {
+test("a Save files the newest coder run's workspace once that run's own folder is gone, and an export after it carries that version in build/", async () => {
   const project = await seedProject();
   await project.push("# Pushed\n");
-  await mkdir(project.coder.workspace, { recursive: true });
-  for (const [path, content] of Object.entries(appFiles("# Workspace\n")))
-    await writeFile(join(project.coder.workspace, path), content);
+  await project.writeWorkspace(project.coder.id, "# Workspace\n");
   const { artifact } = await hub.json<AppSnapshotReceipt>(
     hub.call("POST", `${project.path}/app/snapshot`),
   );
@@ -192,6 +192,22 @@ test("an export after a Save carries the version it filed in build/", async () =
   expect(await archive.file("build/ACCEPTANCE.md")?.async("string")).toBe(
     "# Workspace\n",
   );
+});
+
+test("a Save is refused while the newest coder run is on another sidecar, whatever an older run left on this one", async () => {
+  const project = await seedProject();
+  await project.writeWorkspace("an-older-run", "# Older run\n");
+
+  const { snapshot } = await hub.json<AppVersionList>(
+    hub.call("GET", `${project.path}/app/versions`),
+  );
+
+  expect(snapshot).toEqual({
+    ready: false,
+    code: "app_workspace_unavailable",
+    runId: project.coder.id,
+    reason: "not_on_local_sidecar",
+  });
 });
 
 test("an imported app counts as built only once a coder's passing check files a version", async () => {

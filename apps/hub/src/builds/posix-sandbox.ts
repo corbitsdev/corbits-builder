@@ -21,6 +21,7 @@ import type { ToolCall, ToolResult } from "@intx/types/runtime";
 import { errorCode, requestErrorMetadata } from "../request-error.ts";
 import type { buildPackageLayout } from "./package-layout.ts";
 import { BROWSER_ARGS } from "./browser.ts";
+import { shellTimedOut } from "./workspace-paths.ts";
 import { COMMAND_PROGRESS_FILE } from "@corbits-builder/schemas/activity";
 import type {
   AppRun,
@@ -35,6 +36,8 @@ const log = getLogger(["corbits-builder", "hub", "posix-sandbox"]);
 const PROGRESS_PREFIX = "progress: ";
 const PROGRESS_ENV = "SB_PROGRESS";
 const MAX_PROGRESS_LINE = 200;
+// The agent's tools that change no file, so stopping one mid-work leaves nothing half-written.
+const READ_TOOLS = new Set(["read_file", "grep", "glob"]);
 // Progress is read on a poll; writing it more often than this changes nothing the person sees.
 const PROGRESS_MIN_INTERVAL_MS = 1_000;
 
@@ -601,7 +604,9 @@ async function createSandboxExecutor(
         `sandbox_unavailable:dependencies ${dependencies.errors.join("; ")}`,
       );
     // Bun's install cache and Library go to HOME; keeping that beside the
-    // workspace leaves the app tree holding only what the coder wrote.
+    // workspace leaves the app tree holding only what the coder wrote. An app's
+    // workspace is its project's, so the cache is kept from run to run and no
+    // other project's sandbox reads or writes it.
     const home = join(dirname(cwd), "home");
     await mkdir(home, { recursive: true });
     // A home set up before the install was shared holds its own copy of Chrome here.
@@ -772,6 +777,9 @@ async function createSandboxExecutor(
     const commands = new Set<Bun.Subprocess>();
     let disposed = false;
     let running = false;
+    // Set for good once a call that changes files was stopped, by its time limit, its command's own
+    // or its caller, before it finished: its files may be half-written.
+    let interrupted = false;
     // Interchange runs a turn's tool calls concurrently (INFERENCE.md "Parallel
     // execution"); the sandbox holds one child at a time, so calls queue here.
     let queue: Promise<unknown> = Promise.resolve();
@@ -810,6 +818,8 @@ async function createSandboxExecutor(
       running = true;
       const stop = () => kill(child);
       let timedOut = false;
+      // Whether the tool stopped its own command at the command's time limit.
+      let cutShort = false;
       const timer = setTimeout(() => {
         timedOut = true;
         stop();
@@ -854,8 +864,14 @@ async function createSandboxExecutor(
           (result.isError !== undefined && typeof result.isError !== "boolean")
         )
           throw new BuildExecutionError("invalid_native_tool_result");
+        cutShort = shellTimedOut(result);
         return result as ToolResult;
       } finally {
+        if (
+          (timedOut || cutShort || signal.aborted) &&
+          !READ_TOOLS.has(call.name)
+        )
+          interrupted = true;
         clearTimeout(timer);
         signal.removeEventListener("abort", stop);
         stop();
@@ -1270,6 +1286,8 @@ async function createSandboxExecutor(
       browser: startBrowser,
       /** The app's address, state and recent output, or undefined until it is started. */
       appState: (): DevApp | undefined => devApp?.view(),
+      /** Whether a call that changes files was ever stopped before it finished. */
+      interrupted: () => interrupted,
       /**
        * Starts the running app again so it loads packages installed since it started; calls within
        * the cooldown share one restart. Nothing happens when no app is running.

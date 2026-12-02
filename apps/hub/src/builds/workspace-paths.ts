@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { getLogger } from "@intx/log";
+import { hasCode } from "@intx/types/has-code";
 import type { ToolCall, ToolResult } from "@intx/types/runtime";
 import { WorkflowHttpError } from "@corbits-builder/plugin/http-json";
 import { INPUTS_DIRECTORY } from "../config/inputs.ts";
@@ -19,6 +20,17 @@ export const FINISH_CHECK = "check-stack";
 
 const CHECK_VERDICT = /^check (?:passed|failed):/m;
 const CHECK_PASSED = /^check passed: every command in CHECKS\.txt succeeded/m;
+const SHELL_TIMED_OUT = /^command timed out after \d+ms: /;
+
+export async function pathExists(path: string) {
+  try {
+    await stat(path);
+    return true;
+  } catch (error) {
+    if (hasCode(error) && error.code === "ENOENT") return false;
+    throw error;
+  }
+}
 
 // Suggests the likely relative workspace path when a model sends a refused absolute path.
 export async function meant(workspace: string, path: string): Promise<string> {
@@ -71,6 +83,15 @@ export function designPath(raw: string): string {
 // run_shell reports a failed command as its output headed by its exit code.
 export function toolSucceeded(result: ToolResult): boolean {
   return !result.isError && !String(result.content).startsWith("exit code ");
+}
+
+// run_shell kills a command at its own time limit and reports it as an error result: nothing is
+// thrown and no signal aborts, yet the command's files may be half-written. A command's own output
+// is never an error result, so one that prints these words is not taken for it.
+export function shellTimedOut(result: ToolResult): boolean {
+  return (
+    result.isError === true && SHELL_TIMED_OUT.test(String(result.content))
+  );
 }
 
 export function filingFailure(error: unknown): string {

@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
@@ -14,6 +14,11 @@ import {
 } from "@intx/db/schema";
 import { workflowRunRepoIdForAddress } from "@intx/hub-sessions";
 import { createHubRuntime } from "@corbits-builder/hub/app";
+import {
+  leaseProjectWorkspace,
+  projectWorkspaceRoot,
+  releaseProjectWorkspace,
+} from "@corbits-builder/hub/builds/project-workspace";
 import {
   readHubEnvironment,
   readMigrationEnvironment,
@@ -250,6 +255,31 @@ export async function startInProcessHub(
           "workspace",
         ),
       };
+    },
+
+    // A coder run's work in the project's app workspace on the local sidecar, as its tools leave
+    // it: the files, and the record of the run that wrote them.
+    async writeAppWorkspace(
+      projectId: string,
+      runId: string,
+      files: Record<string, string>,
+    ) {
+      const lease = await leaseProjectWorkspace({
+        root: projectWorkspaceRoot(
+          join(dataDir, "local-sidecars", "sidecar"),
+          projectId,
+        ),
+        run: runId,
+        writerWaitMs: 0,
+        signal: new AbortController().signal,
+      });
+      try {
+        await lease.recordRun(runId);
+        for (const [path, content] of Object.entries(files))
+          await writeFile(join(lease.workspace, path), content);
+      } finally {
+        await releaseProjectWorkspace(runId, false);
+      }
     },
 
     close,
