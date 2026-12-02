@@ -14,6 +14,7 @@ import {
   NO_DOCUMENTS_NOTE,
   STARTER_NAMES,
   STARTERS,
+  WORKSPACE_MAP_ENTRY,
 } from "./contract.ts";
 
 // One coder works on the code at a time: the project has one app repository, and a second coder
@@ -47,6 +48,13 @@ function startedFrom(name: unknown) {
   });
 }
 
+export function withWorkspaceMap(startHere: string | undefined): string {
+  if (startHere === undefined) {
+    return `Start here, read-only in your workspace:\n${WORKSPACE_MAP_ENTRY}\n\n${NO_DOCUMENTS_NOTE}`;
+  }
+  return `${startHere.trimEnd()}\n${WORKSPACE_MAP_ENTRY}\n\n`;
+}
+
 // A change starts from the code as last saved; a first build's manifest requires that there is
 // none. A first build saves the starter it names, or that it names none, as the project's stack
 // before the run is assigned; the hub writes that starter's files as the project's first code when
@@ -67,7 +75,7 @@ export default defineStarter(
       // The filed documents a coder works from and the chosen design; with none, the note that the
       // instruction is the whole assignment.
       assignment: (filed) =>
-        (filed.startHere(CODER_INPUTS, true) ?? NO_DOCUMENTS_NOTE) +
+        withWorkspaceMap(filed.startHere(CODER_INPUTS, true)) +
         skills +
         (app === "existing" ? APP_CHANGE_NOTE : "") +
         taskMessage(input.instruction),

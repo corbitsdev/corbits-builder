@@ -26,3 +26,8 @@ export const NO_DOCUMENTS_NOTE =
 // A later change starts a fresh coder on the saved code, so its assignment says so after the documents.
 export const APP_CHANGE_NOTE =
   "The project's code is already built: your workspace holds it as last saved. This is a change to it, not a new build.\n\n";
+
+// Live map generated into .inputs/workspace-map.md on every workspace warm, listed in the Turn 1
+// Start here preamble so the coder reads it before scanning the repo.
+export const WORKSPACE_MAP_ENTRY =
+  "- .inputs/workspace-map.md: live map of the workspace's app files, package.json scripts and dependencies, and CSS :root and .dark tokens (read this on Turn 1 instead of scanning the repo with search_files)";

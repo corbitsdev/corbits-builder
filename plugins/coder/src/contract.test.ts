@@ -1,7 +1,13 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { AppStarter } from "@corbits-builder/plugin";
-import { STARTER_NAMES, STARTERS } from "./contract.ts";
+import {
+  NO_DOCUMENTS_NOTE,
+  STARTER_NAMES,
+  STARTERS,
+  WORKSPACE_MAP_ENTRY,
+} from "./contract.ts";
+import { withWorkspaceMap } from "./start.ts";
 import workspace from "./workspace.ts";
 
 const BUILDER = Object.keys(workspace.commands);
@@ -43,4 +49,15 @@ test("each starter's production data folders are kept out of its code", async ()
     const ignored = await listed(folder, ".gitignore");
     for (const data of production.data) expect(ignored).toContain(`${data}/`);
   }
+});
+
+test("withWorkspaceMap lists .inputs/workspace-map.md inside the Turn 1 Start here preamble", () => {
+  const existing =
+    "Start here, read-only in your workspace:\n- .inputs/build-plan.md: plan (version 1)\n\n";
+  expect(withWorkspaceMap(existing)).toBe(
+    `Start here, read-only in your workspace:\n- .inputs/build-plan.md: plan (version 1)\n${WORKSPACE_MAP_ENTRY}\n\n`,
+  );
+  expect(withWorkspaceMap(undefined)).toBe(
+    `Start here, read-only in your workspace:\n${WORKSPACE_MAP_ENTRY}\n\n${NO_DOCUMENTS_NOTE}`,
+  );
 });
