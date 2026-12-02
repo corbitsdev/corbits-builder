@@ -148,33 +148,44 @@ function withNote(
 // A trimmed result is saved where read_file finds it, as the size cap's are; asking for a rerun
 // cost the coder a whole check-app. The key carries the turn's time because a provider such as
 // Gemini numbers calls from 0 in every response, so call ids repeat within one conversation.
-// Without blobs nothing is saved: a later run cannot read what an earlier run saved.
+function savedResult(
+  block: ToolResultBlock,
+  timestamp: number,
+  blobs: StrategyBlob[],
+): ToolResultBlock {
+  if (!block.content.some(isLong)) return block;
+  const text = textOf(block.content);
+  const key = `trimmed-${timestamp}-${block.callId}`;
+  blobs.push({
+    key,
+    bytes: new TextEncoder().encode(text),
+    contentType: "text/plain",
+  });
+  return withNote(
+    block,
+    `[${text.length} characters of an earlier result, not kept after compaction; read_file ${SAVED_RESULT}${key} returns it]`,
+  );
+}
+
+// Nothing is saved for a later run: it cannot read what an earlier run saved.
+function carriedResult(block: ToolResultBlock): ToolResultBlock {
+  if (!block.content.some(isCarriedLong)) return block;
+  return withNote(
+    block,
+    `[${textOf(block.content).length} characters of a result from an earlier run, not kept; make the call again if you need it]`,
+    isCarriedLong,
+  );
+}
+
 function trimBlock(
   block: ContentBlock,
-  timestamp: number,
-  blobs: StrategyBlob[] | undefined,
+  shortenResult: (block: ToolResultBlock) => ToolResultBlock,
 ): ContentBlock[] {
   if (block.type === "thinking" || block.type === "redacted_thinking") {
     return [];
   }
   if (block.type === "tool_call") return [shortenCall(block)];
-  if (block.type === "tool_result") {
-    let match = isLong;
-    if (blobs === undefined) match = isCarriedLong;
-    if (!block.content.some(match)) return [block];
-    const text = textOf(block.content);
-    let note = `[${text.length} characters of a result from an earlier run, not kept; make the call again if you need it]`;
-    if (blobs) {
-      const key = `trimmed-${timestamp}-${block.callId}`;
-      blobs.push({
-        key,
-        bytes: new TextEncoder().encode(text),
-        contentType: "text/plain",
-      });
-      note = `[${text.length} characters of an earlier result, not kept after compaction; read_file ${SAVED_RESULT}${key} returns it]`;
-    }
-    return [withNote(block, note, match)];
-  }
+  if (block.type === "tool_result") return [shortenResult(block)];
   return [block];
 }
 
@@ -364,7 +375,9 @@ function trimToBudget(turns: readonly ConversationTurn[], budget: number) {
         ...turn,
         content: turn.content.flatMap((block) => {
           if (pinned.has(block)) return [block];
-          return trimBlock(block, turn.timestamp, blobs);
+          return trimBlock(block, (result) =>
+            savedResult(result, turn.timestamp, blobs),
+          );
         }),
       };
     });
@@ -376,6 +389,31 @@ function trimToBudget(turns: readonly ConversationTurn[], budget: number) {
     supersededResults: superseded.results.size,
     pinnedSpecs: pinned.size,
   };
+}
+
+// The estimate counts neither the system prompt nor the tools, so on a small window the provider
+// can refuse a history that fits the budget. The director compacts once before it asks again, so
+// after a refusal that one compaction leaves only the task this run was handed. Otherwise the
+// oldest carried tasks go, whole, until the rest fits.
+function evictToBudget(
+  turns: readonly ConversationTurn[],
+  budget: number,
+  refused: boolean,
+) {
+  const starts = carriedTaskStarts(turns);
+  const lastStart = starts.at(-1);
+  if (refused && lastStart !== undefined) {
+    const kept = trimToBudget(turns.slice(lastStart), budget);
+    return { evictedTurns: lastStart, kept };
+  }
+  let evictedTurns = 0;
+  let kept = trimToBudget(turns, budget);
+  for (const start of starts) {
+    if (estimateTokens(kept.output) <= budget) break;
+    evictedTurns = start;
+    kept = trimToBudget(turns.slice(start), budget);
+  }
+  return { evictedTurns, kept };
 }
 
 export function trimHistory(inputTokens: number): Compactor {
@@ -390,24 +428,11 @@ export function trimHistory(inputTokens: number): Compactor {
           inputTokens,
         ),
       );
-      const starts = carriedTaskStarts(turns);
-      const lastStart = starts.at(-1);
-      let evictedTurns = 0;
-      let kept: ReturnType<typeof trimToBudget>;
-      // The estimate counts neither the system prompt nor the tools, so on a small window the
-      // provider can refuse a history that fits the budget. The director compacts once before it
-      // asks again, so that one compaction leaves only the task this run was handed.
-      if (trigger === CONTEXT_OVERFLOW && lastStart !== undefined) {
-        evictedTurns = lastStart;
-        kept = trimToBudget(turns.slice(lastStart), budget);
-      } else {
-        kept = trimToBudget(turns, budget);
-        for (const start of starts) {
-          if (estimateTokens(kept.output) <= budget) break;
-          evictedTurns = start;
-          kept = trimToBudget(turns.slice(start), budget);
-        }
-      }
+      const { evictedTurns, kept } = evictToBudget(
+        turns,
+        budget,
+        trigger === CONTEXT_OVERFLOW,
+      );
       const { output, trimmedTurns, blobs, supersededResults, pinnedSpecs } =
         kept;
       return {
@@ -474,9 +499,7 @@ export function resumeHistory(
   const shortened = renumberCalls(turns).map((turn) =>
     markCarried({
       ...turn,
-      content: turn.content.flatMap((block) =>
-        trimBlock(block, turn.timestamp, undefined),
-      ),
+      content: turn.content.flatMap((block) => trimBlock(block, carriedResult)),
     }),
   );
   // A cut anywhere else would leave a tool result without its call.

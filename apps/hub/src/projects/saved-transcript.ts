@@ -80,10 +80,62 @@ async function carriedOn(
   };
 }
 
+// The newest run of the package in the project, which is its own tenant, with what the project has
+// installed now.
+function lastRun(db: DB["db"], tenantId: string, packageName: string) {
+  return db
+    .select({
+      runId: workflowRun.id,
+      status: workflowRun.status,
+      address: workflowRun.address,
+      bundle: workflowRunLaunchSpec.frozenApprovalBundle,
+      version: FROZEN_VERSION,
+      config: tenant.config,
+    })
+    .from(workflowRun)
+    .innerJoin(
+      workflowRunLaunchSpec,
+      eq(workflowRunLaunchSpec.anchorRunId, workflowRun.id),
+    )
+    .innerJoin(tenant, eq(tenant.id, workflowRun.tenantId))
+    .where(
+      and(eq(workflowRun.tenantId, tenantId), eq(FROZEN_PACKAGE, packageName)),
+    )
+    .orderBy(desc(workflowRun.createdAt))
+    .limit(1);
+}
+
+// The saved state as a run on the target model carries it on: the conversation shortened to the
+// target's tokens, or undefined when the target cannot take it.
+function carriedState(
+  snapshot: StepStateSnapshot,
+  target: { model: string; tokens: number },
+): StepStateSnapshot | undefined {
+  // Interchange refuses a deployment whose imported conversation has an assistant turn that
+  // records another model, or none; the run then would not start at all.
+  const foreign = snapshot.turns.some(
+    (turn) => turn.role === "assistant" && turn.model !== target.model,
+  );
+  if (foreign) return undefined;
+  const turns = resumeHistory(snapshot.turns, target.tokens);
+  if (turns === undefined) return undefined;
+  assertWellFormedToolSequence(turns);
+  // The new run counts its own tokens and replies on its own mail thread.
+  const state: StepStateSnapshot = {
+    version: 1,
+    turns,
+    tokenUsage: emptyTokenUsage(),
+    connectorState: null,
+  };
+  if (snapshot.mailboxUidNext !== undefined)
+    state.mailboxUidNext = snapshot.mailboxUidNext;
+  return state;
+}
+
 // The step state a new run of the workflow starts from: the conversation of the workflow's last run
-// in the project, which is its own tenant, shortened. Undefined, so the new run starts fresh, when
-// that run did not complete, ran a package or model other than the one installed, does not fit
-// that model's window, or left state a run cannot carry on.
+// in the project, shortened. Undefined, so the new run starts fresh, when that run did not
+// complete, ran a package or model other than the one installed, does not fit that model's window,
+// or left state a run cannot carry on.
 export async function savedTranscript(
   ports: TranscriptPorts,
   tenantId: string,
@@ -94,29 +146,7 @@ export async function savedTranscript(
   const packageName = nativePackageName(workflow);
   let runId: string | undefined;
   try {
-    const [last] = await ports.db
-      .select({
-        runId: workflowRun.id,
-        status: workflowRun.status,
-        address: workflowRun.address,
-        bundle: workflowRunLaunchSpec.frozenApprovalBundle,
-        version: FROZEN_VERSION,
-        config: tenant.config,
-      })
-      .from(workflowRun)
-      .innerJoin(
-        workflowRunLaunchSpec,
-        eq(workflowRunLaunchSpec.anchorRunId, workflowRun.id),
-      )
-      .innerJoin(tenant, eq(tenant.id, workflowRun.tenantId))
-      .where(
-        and(
-          eq(workflowRun.tenantId, tenantId),
-          eq(FROZEN_PACKAGE, packageName),
-        ),
-      )
-      .orderBy(desc(workflowRun.createdAt))
-      .limit(1);
+    const [last] = await lastRun(ports.db, tenantId, packageName);
     if (!last || last.status !== "completed" || last.address === null)
       return undefined;
     runId = last.runId;
@@ -145,24 +175,8 @@ export async function savedTranscript(
       stepId: step.stepId,
     });
     if (snapshot === null) return undefined;
-    // Interchange refuses a deployment whose imported conversation has an assistant turn that
-    // records another model, or none; the run then would not start at all.
-    const foreign = snapshot.turns.some(
-      (turn) => turn.role === "assistant" && turn.model !== target.model,
-    );
-    if (foreign) return undefined;
-    const turns = resumeHistory(snapshot.turns, target.tokens);
-    if (turns === undefined) return undefined;
-    assertWellFormedToolSequence(turns);
-    // The new run counts its own tokens and replies on its own mail thread.
-    const state: StepStateSnapshot = {
-      version: 1,
-      turns,
-      tokenUsage: emptyTokenUsage(),
-      connectorState: null,
-    };
-    if (snapshot.mailboxUidNext !== undefined)
-      state.mailboxUidNext = snapshot.mailboxUidNext;
+    const state = carriedState(snapshot, target);
+    if (!state) return undefined;
     return StepStateImport.assert({ [step.stepId]: state });
   } catch (error) {
     const fields: Record<string, unknown> = {

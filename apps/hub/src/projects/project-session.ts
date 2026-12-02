@@ -244,15 +244,13 @@ export function projectSession(
       throw new StartRefusal(
         role.name + "_unavailable: no " + role.name + " workflow is installed",
       );
-    let request: NativeSpecialistDeployment & { stepState?: StepStateImport } =
-      workflowSpec;
-    if (stepState !== undefined) request = { ...workflowSpec, stepState };
     const deployment = WorkflowDeploymentResponse.assert(
       await hub(
         "/api/tenants/" +
           encodeURIComponent(options.tenantId) +
           "/workflows/deployments",
-        request,
+        // An undefined stepState is left out of the request.
+        { ...workflowSpec, stepState },
         DEPLOY_TIMEOUT_MS,
       ),
     );
