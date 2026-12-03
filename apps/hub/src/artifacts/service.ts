@@ -1401,11 +1401,7 @@ export function createArtifactService(
           tools: seen.tools,
           ...(seen.said ? { said: seen.said } : {}),
         });
-      const specialists = await liveSpecialistRuns(
-        rawDB,
-        actor.tenantId,
-        "oldest-first",
-      );
+      const specialists = await liveSpecialistRuns(rawDB, actor.tenantId);
       for (const run of specialists) {
         const shown = tracker?.of(run.runId);
         // A specialist between turns is not at work; only a turn in progress is work,

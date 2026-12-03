@@ -4,16 +4,10 @@ import {
   workflowRun,
   workflowRunLaunchSpec,
 } from "@intx/db/schema";
-import { and, asc, eq, inArray, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { spawnedWorkflowStep } from "./spawn-role.ts";
 
-export async function liveSpecialistRuns(
-  db: DB["db"],
-  tenantId: string,
-  order?: "oldest-first",
-) {
-  const orderBy: SQL[] = [];
-  if (order === "oldest-first") orderBy.push(asc(workflowRun.createdAt));
+export async function liveSpecialistRuns(db: DB["db"], tenantId: string) {
   const rows = await db
     .select({
       runId: workflowRun.id,
@@ -31,7 +25,7 @@ export async function liveSpecialistRuns(
         inArray(workflowRun.status, [...liveWorkflowRunStatuses]),
       ),
     )
-    .orderBy(...orderBy);
+    .orderBy(asc(workflowRun.createdAt));
 
   return rows.flatMap((row) => {
     const step = spawnedWorkflowStep(row.bundle);
