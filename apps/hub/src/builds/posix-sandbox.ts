@@ -1,7 +1,11 @@
+import type { Stats } from "node:fs";
 import {
   chmod,
+  link,
+  lstat,
   mkdir,
   mkdtemp,
+  readdir,
   realpath,
   rm,
   symlink,
@@ -29,6 +33,7 @@ import type {
 
 type SandboxPolicy = ReturnType<typeof SandboxRuntimeConfigSchema.parse>;
 
+const COMMAND_NAME = /^[A-Za-z0-9._-]+$/;
 // File tools reuse one sandboxed child because they never leave background processes behind.
 const FILE_TOOLS = new Set([
   "read_file",
@@ -216,6 +221,15 @@ function parseToolResult(line: string): ToolResult {
 // kqueue and needs neither.
 const MACOS_WATCH_POLLING = { WATCH_POLL_MS: "300" };
 const SANDBOX_RUNTIME_VERSION = "0.0.81";
+// Hash these build options so flag changes invalidate cached executables.
+const COMMAND_BUILD = {
+  minify: true,
+  autoloadDotenv: false,
+  autoloadBunfig: false,
+};
+const CURRENT_UID = process.getuid?.();
+// Hard-links require the same filesystem as shim folders; macOS Seatbelt denies reads here.
+export const COMMAND_CACHE = commandCacheDir(CURRENT_UID);
 // Where the sandbox allows Unix sockets: for the browser, and on Linux for the app's relays.
 const needsSockets = (options: { browser?: boolean; app?: boolean }) =>
   options.browser === true ||
@@ -513,6 +527,155 @@ export async function toolchainReadPaths(
   return reads;
 }
 
+function commandCacheDir(uid: number | undefined): string {
+  if (uid === undefined) return join(tmpdir(), "sb-commands");
+  return join(tmpdir(), `sb-commands-${uid}`);
+}
+
+function isValidCommandName(name: string): boolean {
+  return name !== "." && name !== ".." && COMMAND_NAME.test(name);
+}
+
+function isTrustedCacheDir(info: Stats): boolean {
+  if (!info.isDirectory() || info.isSymbolicLink()) return false;
+  if (CURRENT_UID === undefined) return true;
+  return info.uid === CURRENT_UID && (info.mode & 0o777) === 0o700;
+}
+
+function isTrustedCacheFile(info: Stats): boolean {
+  if (!info.isFile() || info.isSymbolicLink()) return false;
+  if (CURRENT_UID === undefined) return true;
+  return info.uid === CURRENT_UID && (info.mode & 0o022) === 0;
+}
+
+// Reject symlinks or shared folders in tmpdir so another user cannot poison cached executables.
+async function trustedCacheDir(dir: string): Promise<boolean> {
+  try {
+    return isTrustedCacheDir(await lstat(dir));
+  } catch (error) {
+    if (!hasCode(error) || error.code !== "ENOENT") return false;
+  }
+  try {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    return isTrustedCacheDir(await lstat(dir));
+  } catch {
+    return false;
+  }
+}
+
+// Distinguish missing cache entries from untrusted ones so mismatches bypass cache writes too.
+async function cacheEntryStatus(
+  path: string,
+): Promise<"missing" | "trusted" | "untrusted"> {
+  try {
+    if (isTrustedCacheFile(await lstat(path))) return "trusted";
+    return "untrusted";
+  } catch (error) {
+    if (hasCode(error) && error.code === "ENOENT") return "missing";
+    return "untrusted";
+  }
+}
+
+// Workflow runs use separate processes, so the disk cache persists compiled executables across starts.
+// Atomic hard-links prevent partial reads under concurrent starts and keep running sandboxes intact on prune.
+async function compileCommand(
+  name: string,
+  source: string,
+  modules: Readonly<Record<string, string>>,
+  executable: string,
+  binary: string,
+) {
+  const folder = join(COMMAND_CACHE, name);
+  let cached: string | undefined;
+  if (
+    (await trustedCacheDir(COMMAND_CACHE)) &&
+    (await trustedCacheDir(folder))
+  ) {
+    const version = new Bun.CryptoHasher("sha256")
+      .update(
+        JSON.stringify([
+          Bun.revision,
+          executable,
+          COMMAND_BUILD,
+          source,
+          modules,
+        ]),
+      )
+      .digest("hex");
+    const candidate = join(folder, `${version}.bin`);
+    const status = await cacheEntryStatus(candidate);
+    if (status === "trusted") {
+      try {
+        await link(candidate, binary);
+        return;
+      } catch (error) {
+        if (!hasCode(error) || error.code !== "ENOENT") throw error;
+      }
+      cached = candidate;
+    } else if (status === "missing") {
+      cached = candidate;
+    }
+  }
+  const entry = `/${name}.ts`;
+  const built = await Bun.build({
+    entrypoints: [entry],
+    files: { ...modules, [entry]: source },
+    target: "bun",
+    minify: COMMAND_BUILD.minify,
+    compile: {
+      outfile: binary,
+      executablePath: executable,
+      autoloadDotenv: COMMAND_BUILD.autoloadDotenv,
+      autoloadBunfig: COMMAND_BUILD.autoloadBunfig,
+    },
+  });
+  if (!built.success)
+    throw new BuildExecutionError(
+      `command_build_failed:${name} ${built.logs.join("; ")}`,
+    );
+  if (cached === undefined) return;
+  if (
+    !(await trustedCacheDir(COMMAND_CACHE)) ||
+    !(await trustedCacheDir(folder))
+  )
+    return;
+  try {
+    await link(binary, cached);
+  } catch (error) {
+    if (!hasCode(error) || error.code !== "EEXIST") throw error;
+  }
+  for (const file of await readdir(folder))
+    if (join(folder, file) !== cached)
+      await rm(join(folder, file), { force: true });
+}
+
+// Compiled binaries hide helper source from agents on macOS, where Seatbelt allows exec without read access.
+// A readable shim handles PATH lookup because macOS read-denial also blocks stat metadata.
+export async function installCommands(
+  shimDirectory: string,
+  executable: string,
+  commands: Readonly<Record<string, string>>,
+  modules: Readonly<Record<string, string>>,
+) {
+  const executables: string[] = [];
+  for (const [name, source] of Object.entries(commands)) {
+    if (!isValidCommandName(name))
+      throw new BuildExecutionError("invalid_command_name");
+    const binary = join(shimDirectory, `${name}.bin`);
+    await compileCommand(name, source, modules, executable, binary);
+    const shim = join(shimDirectory, name);
+    // srt points TMPDIR at a folder it does not make inside the sandbox's own /tmp, and Bun's
+    // WebView cannot start Chrome without a temp folder.
+    await writeFile(
+      shim,
+      `#!/bin/sh\n[ -z "$TMPDIR" ] || mkdir -p -- "$TMPDIR"\nexec ${quote(binary)} "$@"\n`,
+    );
+    await chmod(shim, 0o755);
+    executables.push(binary);
+  }
+  return executables;
+}
+
 export type ReplayExecutorFactory = (
   workspace: string,
   options: Parameters<typeof createSandboxExecutor>[3],
@@ -623,42 +786,12 @@ async function createSandboxExecutor(
       throw new BuildExecutionError(
         `tool_runner_build_failed: ${toolBuild.logs.join("; ")}`,
       );
-    // An agent that can read check-app's source reads it instead of its own work. Each command is
-    // compiled to an executable, which macOS runs with its reads denied (Seatbelt checks
-    // process-exec apart from file-read*), so the source never sits where the agent can read it.
-    // The denial covers metadata too, which a PATH lookup needs, so a readable shim execs it by its
-    // path. A Linux sandbox masks a read-denied file, so there the executable stays readable.
-    const executables = Object.keys(options.commands ?? {}).map((name) =>
-      join(shimDirectory!, `${name}.bin`),
+    const executables = await installCommands(
+      shimDirectory,
+      executable,
+      options.commands ?? {},
+      options.commandModules ?? {},
     );
-    for (const [name, source] of Object.entries(options.commands ?? {})) {
-      const entry = `/${name}.ts`;
-      const binary = join(shimDirectory, `${name}.bin`);
-      const built = await Bun.build({
-        entrypoints: [entry],
-        files: { ...options.commandModules, [entry]: source },
-        target: "bun",
-        minify: true,
-        compile: {
-          outfile: binary,
-          executablePath: executable,
-          autoloadDotenv: false,
-          autoloadBunfig: false,
-        },
-      });
-      if (!built.success)
-        throw new BuildExecutionError(
-          `command_build_failed:${name} ${built.logs.join("; ")}`,
-        );
-      const shim = join(shimDirectory, name);
-      // srt points TMPDIR at a folder it does not make inside the sandbox's own /tmp, and Bun's
-      // WebView cannot start Chrome without a temp folder.
-      await writeFile(
-        shim,
-        `#!/bin/sh\n[ -z "$TMPDIR" ] || mkdir -p -- "$TMPDIR"\nexec ${quote(binary)} "$@"\n`,
-      );
-      await chmod(shim, 0o755);
-    }
     const pageWatcher = join(shimDirectory, "watch-page.ts");
     if (options.pageWatcher) await writeFile(pageWatcher, options.pageWatcher);
     const rg = layout.ripgrepPath;
@@ -696,17 +829,15 @@ async function createSandboxExecutor(
     if (!options.openNetwork && options.allowedDomains) {
       allowedDomains = [...options.allowedDomains];
     }
+    const denyRead = ["/", join(cwd, "**/.env"), join(cwd, "**/.env.*")];
+    if (process.platform === "darwin")
+      denyRead.push(...executables, COMMAND_CACHE);
     stage = "policy";
     const policy = SandboxRuntimeConfigSchema.parse({
       filesystem: {
         // Reads are default-deny: the host's homes, projects, hub data and other workspaces stay
         // hidden, and only the system runtime and this job's own trees are re-opened.
-        denyRead: [
-          "/",
-          join(cwd, "**/.env"),
-          join(cwd, "**/.env.*"),
-          ...(process.platform === "darwin" ? executables : []),
-        ],
+        denyRead,
         allowRead: [
           ...SYSTEM_READ_PATHS,
           cwd,
