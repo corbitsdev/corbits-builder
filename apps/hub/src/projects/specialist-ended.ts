@@ -94,32 +94,6 @@ async function unansweredAssignment(
     : undefined;
 }
 
-/** A tenant's specialist runs that still hold a sidecar slot. */
-export async function liveSpecialistRuns(
-  db: DB["db"],
-  tenantId: string,
-): Promise<string[]> {
-  const live = await db
-    .select({
-      runId: workflowRun.id,
-      bundle: workflowRunLaunchSpec.frozenApprovalBundle,
-    })
-    .from(workflowRun)
-    .innerJoin(
-      workflowRunLaunchSpec,
-      eq(workflowRunLaunchSpec.anchorRunId, workflowRun.id),
-    )
-    .where(
-      and(
-        eq(workflowRun.tenantId, tenantId),
-        inArray(workflowRun.status, ["deployed", "running"]),
-      ),
-    );
-  return live
-    .filter((run) => spawnedWorkflowRole(run.bundle))
-    .map((run) => run.runId);
-}
-
 /**
  * Mails a project's coordinator once when one of its specialists ends failed or cancelled with an
  * assignment it never answered. The terminal status is read from the run row on the native scheduler

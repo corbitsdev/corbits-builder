@@ -134,6 +134,7 @@ import {
   spawnedWorkflowRole,
   spawnedWorkflowStep,
 } from "../workflows/spawn-role.ts";
+import { liveSpecialistRuns } from "../workflows/live-specialists.ts";
 import {
   demoLogin,
   editDesignStyles,
@@ -1365,13 +1366,11 @@ export function createArtifactService(
       // behind, so a stale line is not shown.
       const commandProgress = async (
         address: string | null,
-        bundle: unknown,
+        stepId: string,
       ): Promise<CommandProgress | undefined> => {
         if (!sidecarDataDir || address === null) return undefined;
-        const step = spawnedWorkflowStep(bundle);
-        if (!step) return undefined;
         const file = join(
-          dirname(warmStepWorkspace(sidecarDataDir, address, step.stepId)),
+          dirname(warmStepWorkspace(sidecarDataDir, address, stepId)),
           COMMAND_PROGRESS_FILE,
         );
         // No file is the usual case: nothing long is running. A file caught mid-write reads as
@@ -1400,35 +1399,16 @@ export function createArtifactService(
           tools: seen.tools,
           ...(seen.said ? { said: seen.said } : {}),
         });
-      const specialists = await rawDB
-        .select({
-          runId: workflowRun.id,
-          address: workflowRun.address,
-          bundle: workflowRunLaunchSpec.frozenApprovalBundle,
-        })
-        .from(workflowRun)
-        .innerJoin(
-          workflowRunLaunchSpec,
-          eq(workflowRunLaunchSpec.anchorRunId, workflowRun.id),
-        )
-        .where(
-          and(
-            eq(workflowRun.tenantId, actor.tenantId),
-            inArray(workflowRun.status, ["deployed", "running"]),
-          ),
-        )
-        .orderBy(workflowRun.createdAt);
+      const specialists = await liveSpecialistRuns(rawDB, actor.tenantId);
       for (const run of specialists) {
-        const role = spawnedWorkflowRole(run.bundle);
-        if (!role) continue;
         const shown = tracker?.of(run.runId);
         // A specialist between turns is not at work; only a turn in progress is work,
         // timed from that turn's start rather than the run's deploy.
         if (!shown?.working || !shown.since) continue;
-        const command = await commandProgress(run.address, run.bundle);
+        const command = await commandProgress(run.address, run.stepId);
         agents.push({
           runId: run.runId,
-          role: role.name,
+          role: run.role,
           since: shown.since,
           tools: shown.tools,
           ...(shown.said ? { said: shown.said } : {}),
