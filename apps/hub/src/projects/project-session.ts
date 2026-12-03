@@ -1,4 +1,5 @@
 import type { BaseEnv } from "@intx/agent/authoring";
+import { getLogger } from "@intx/log";
 import { WorkflowDeploymentResponse } from "@intx/types";
 import { HUB_CREDENTIAL_HANDLE } from "@intx/types/credential-delivery";
 import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
@@ -28,6 +29,7 @@ import {
   WorkflowHttpError,
 } from "@corbits-builder/plugin/http-json";
 import { DESIGN_STYLES } from "../artifacts/design-tweaks.ts";
+import { requestErrorMetadata } from "../request-error.ts";
 
 export interface DeployEnv extends BaseEnv {
   capabilities: RuntimeCapabilities;
@@ -74,6 +76,7 @@ type Ref = typeof SourceRef.infer;
 // under its own native deadline: sidecar ensure and connection 120s each, the probe 60s. A shorter
 // client deadline abandons a deploy the hub still completes.
 const DEPLOY_TIMEOUT_MS = 300_000;
+const log = getLogger(["corbits-builder", "hub", "project-session"]);
 // How long a start waits for a replied run of the same work to end; see ended below.
 const TEARDOWN_WAIT_MS = 30_000;
 const TEARDOWN_POLL_MS = 1_000;
@@ -315,6 +318,8 @@ export function projectSession(
   const slotOf = (name: string) => CATALOG.role(name)?.slot ?? name;
   // The state a run of the installed workflow carries on from: the conversation of the workflow's
   // newest run in the project, shortened by the hub. It runs past the cap on other replies.
+  // A failed read falls back to a fresh start so a transient hub error or missing offering does
+  // not block the person's change.
   const resumeState = async (
     workflow: string,
     workflowSpec: NativeSpecialistDeployment,
@@ -322,16 +327,26 @@ export function projectSession(
     const query = new URLSearchParams({
       offering: workflowSpec.defaultSourceOfferingId,
     });
-    const found = ResumeState.assert(
-      await workflowHttpJson({
-        capabilities: env.capabilities,
-        handle: HUB_CREDENTIAL_HANDLE,
-        path: `${projectPath}/resume-state/${encodeURIComponent(workflow)}?${query}`,
-        maxResponseBytes: Number.POSITIVE_INFINITY,
-        signal,
-      }),
-    );
-    return found.stepState;
+    try {
+      const found = ResumeState.assert(
+        await workflowHttpJson({
+          capabilities: env.capabilities,
+          handle: HUB_CREDENTIAL_HANDLE,
+          path: `${projectPath}/resume-state/${encodeURIComponent(workflow)}?${query}`,
+          maxResponseBytes: Number.POSITIVE_INFINITY,
+          signal,
+        }),
+      );
+      return found.stepState;
+    } catch (error) {
+      if (signal.aborted) throw error;
+      log.warn("Saved conversation could not be read; starting fresh", {
+        projectId: options.projectId,
+        workflow,
+        ...requestErrorMetadata(error),
+      });
+      return undefined;
+    }
   };
   // One run in the workflow's role's slot at a time; a start waits for the last one to end. task builds
   // the assignment from the project as it then stands, and what to keep for the run before it is

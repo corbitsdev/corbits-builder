@@ -68,6 +68,8 @@ function project(
   artifacts: Filed[],
   following: string[] = [],
   preferences: Record<string, string> = {},
+  resume: () => Response | Promise<Response> = () =>
+    Response.json({ stepState: savedState }),
 ) {
   const plan: PlanViewStep[] = [];
   const state = { artifacts, following, plan };
@@ -136,8 +138,7 @@ function project(
       });
     }
     if (path.endsWith("/checks")) return Response.json({ checks: [] });
-    if (path.endsWith("/resume-state/coder?offering=offering"))
-      return Response.json({ stepState: savedState });
+    if (path.endsWith("/resume-state/coder?offering=offering")) return resume();
     if (path.endsWith("/plan")) {
       if (body) state.plan = PlanWrite.assert(body).steps.map(stored);
       return Response.json({
@@ -330,6 +331,25 @@ test("coder change starts a coder on a project that holds only an imported app, 
   );
   expect(imported.approvals).toEqual([]);
   expect(imported.state.following).toEqual([]);
+});
+
+test("coder change starts fresh without stepState when reading resume-state fails", async () => {
+  const unavailable = project([filed("app")], [], {}, () =>
+    Response.json({ code: "offering_not_found" }, { status: 404 }),
+  );
+  const started = await unavailable.execute({
+    plugin: "coder",
+    action: "change",
+    input: change,
+  });
+  expect(started.isError).toBeUndefined();
+  expect(JSON.parse(String(started.content))).toEqual({
+    started: true,
+    plugin: "coder",
+    action: "change",
+    runs: [{ runId: "run-1" }],
+  });
+  expect(unavailable.deployed).toEqual([deployment]);
 });
 
 test("coder build is refused without the filed requirements or build plan, and once an app exists", async () => {
