@@ -196,18 +196,28 @@ export function sentAnswer(
 }
 
 /**
+ * Whether words in the prompt box answer the open question rather than reply: always where there
+ * is nothing to pick, and once any question is answered, since a reply would close the card and
+ * lose those answers.
+ */
+function wordsAnswer(question: Question, started: boolean): boolean {
+  return question.options.length === 0 || started;
+}
+
+/**
  * Words sent from the prompt box as this question's answer: details beside a pick, or the answer
- * itself where there is nothing to pick. Undefined leaves them to the conversation as a reply, so
+ * itself where words answer the question. Undefined leaves them to the conversation as a reply, so
  * a person can write back to the coordinator before answering.
  */
 export function withWords(
   question: Question,
   answer: Answer,
   words: string,
+  started: boolean,
 ): Answer | undefined {
   if (chosenOf(question, answer).length > 0)
     return { ...answer, details: words };
-  if (question.options.length === 0) return { chosen: [], own: words };
+  if (wordsAnswer(question, started)) return { chosen: [], own: words };
   return undefined;
 }
 
@@ -215,10 +225,11 @@ export function withWords(
 function boxPlaceholder(
   question: Question,
   picked: readonly string[],
+  started: boolean,
 ): string | undefined {
-  if (question.options.length === 0) return text.typed;
   if (picked.length > 0)
     return text.addDetails(picked.map(shownLabel).join(", "));
+  if (wordsAnswer(question, started)) return text.typed;
   return undefined;
 }
 
@@ -512,10 +523,13 @@ function OpenCard({
     question === undefined
       ? []
       : chosenOf(question, answers[step] ?? { chosen: [], own: "" });
+  const started = answers.some(answered);
   // The person's own words go in the prompt box, the one place to type, even where there is
   // nothing to pick: then the box asks for the answer itself.
   usePromptPlaceholder(
-    question === undefined ? undefined : boxPlaceholder(question, picked),
+    question === undefined
+      ? undefined
+      : boxPlaceholder(question, picked, started),
   );
   usePromptSend(
     question !== undefined && !blocked && !sending
@@ -584,7 +598,8 @@ function OpenCard({
   function takeWords(words: string): boolean {
     if (question === undefined) return false;
     // Enter on an empty box goes forward as Continue does, with the details already given.
-    const current = words === "" ? answer : withWords(question, answer, words);
+    const current =
+      words === "" ? answer : withWords(question, answer, words, started);
     if (current === undefined) return false;
     next(current);
     return true;

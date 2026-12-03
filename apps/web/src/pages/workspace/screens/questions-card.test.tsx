@@ -363,12 +363,14 @@ test("a refusal sent outside the card is shown by the card from the shared quest
 
 describe("words sent from the prompt box", () => {
   const [audience, firstVersion, devices] = ask.questions;
+  const typedOnly = { ...devices!, options: [] };
 
   test("after a pick they are details that go with it, not in place of it", () => {
     const answer = withWords(
       audience!,
       { chosen: ["Just me"], own: "" },
       "Mostly at weekends",
+      false,
     );
     expect(answer).toEqual({
       chosen: ["Just me"],
@@ -393,22 +395,50 @@ describe("words sent from the prompt box", () => {
     });
   });
 
-  test("with nothing picked they are left to the conversation as a reply", () => {
+  test.each([
+    {
+      when: "with nothing picked and nothing answered yet, a reply",
+      question: firstVersion!,
+      started: false,
+      expected: undefined,
+    },
+    {
+      when: "with nothing picked once a question is answered, the answer",
+      question: devices!,
+      started: true,
+      expected: { chosen: [], own: "On a tablet" },
+    },
+    {
+      when: "on a question with nothing to pick, the answer",
+      question: typedOnly,
+      started: false,
+      expected: { chosen: [], own: "On a tablet" },
+    },
+  ])("$when", ({ question, started, expected }) => {
     expect(
-      withWords(firstVersion!, { chosen: [], own: "" }, "Explain the options"),
-    ).toBeUndefined();
-    expect(
-      withWords(devices!, { chosen: [], own: "" }, "On a tablet"),
-    ).toBeUndefined();
+      withWords(question, { chosen: [], own: "" }, "On a tablet", started),
+    ).toEqual(expected);
   });
 
-  test("on a question with nothing to pick they are the answer", () => {
+  test("typed as a later answer, they keep the answers before them", () => {
+    const own = withWords(
+      devices!,
+      { chosen: [], own: "" },
+      "On a tablet",
+      true,
+    );
     expect(
-      withWords(
-        { ...devices!, options: [] },
-        { chosen: [], own: "" },
-        "On a tablet",
-      ),
-    ).toEqual({ chosen: [], own: "On a tablet" });
+      sentAnswer([
+        { question: audience!, answer: { chosen: ["Just me"], own: "" } },
+        { question: firstVersion!, answer: { chosen: [], own: "Share lists" } },
+        { question: devices!, answer: own! },
+      ]),
+    ).toEqual({
+      answers: {
+        [audience!.id]: ["Just me"],
+        [firstVersion!.id]: ["Share lists"],
+        [devices!.id]: ["On a tablet"],
+      },
+    });
   });
 });

@@ -1196,7 +1196,7 @@ export const wording = {
     pickAny: "Pick any that apply",
     selected: (picked: number, count: number) =>
       `${String(picked)} of ${String(count)} selected`,
-    /** The prompt box under a question with no options to pick from. */
+    /** The prompt box under a question with no options to pick from, or once any question is answered. */
     typed: "Type your answer…",
     back: "Back",
     next: "Continue",
@@ -1204,7 +1204,7 @@ export const wording = {
     backKeys: { label: "Previous question", keys: ["←"] },
     nextKeys: { label: "Next question", keys: ["Enter", "→"] },
     sendKeys: { label: "Send your answers", keys: ["Enter"] },
-    /** The prompt box under a question nothing is picked for yet: words sent now are a reply. */
+    /** The prompt box before any question is answered: words sent now are a reply. */
     composerPlaceholder: "Or reply in your own words…",
     /** The prompt box once an option is picked: words sent now go with it. */
     addDetails: (picked: string) => `Add details for ${picked}…`,
