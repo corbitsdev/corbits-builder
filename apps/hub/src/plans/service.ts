@@ -43,6 +43,7 @@ import { ProjectError } from "../projects/errors.ts";
 import {
   STEP_NOT_ASK_FIRST_TEXT,
   STEP_REQUIRED_TEXT,
+  STEP_RUNNING_TEXT,
   stepAskFirstNote,
   stepDeclinedNote,
   stepGoAheadNote,
@@ -228,7 +229,7 @@ export function createPlanService(
     },
 
     // The person declines an optional plan step, or restores one, and the coordinator is told. Only a
-    // person may, and never on a step its ready-made plan requires.
+    // person may, and never on a step its ready-made plan requires or one that is running.
     async declinePlanStep(
       actor: Actor,
       projectId: string,
@@ -245,6 +246,19 @@ export function createPlanService(
         .where(eq(principal.id, actor.principalId));
       if (caller?.kind !== "user")
         throw new ProjectError(403, "only_a_person_declines");
+      if (change.declined) {
+        // A run waiting on the person's approval leaves the step needing them, not running.
+        const runs = await artifacts.stepRuns(actor, projectId, [stepId]);
+        const working = runs.some(
+          (run) =>
+            isLiveWorkflowRunStatus(run.status) && run.state !== "approval",
+        );
+        if (working)
+          throw new ProjectError(409, "plan_step_running", {
+            id: stepId,
+            text: STEP_RUNNING_TEXT,
+          });
+      }
       const { plan, title, changed } = await rawDB.transaction(async (tx) => {
         const plan = await lockedPlan(tx, projectId);
         const step = stepById(plan.steps, stepId);
