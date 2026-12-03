@@ -18,6 +18,7 @@ import type {
   StepStateSnapshot,
 } from "@intx/types/step-state-snapshot";
 import { resumeHistory } from "@corbits-builder/agent-compaction";
+import { runAction } from "../db/schema.ts";
 import { security } from "../http/route-parts.ts";
 import { modelLimits } from "../inference/model-limits.ts";
 import { WORKFLOW_PACKAGES } from "../plugins/catalog.ts";
@@ -56,7 +57,12 @@ function resumeBudget(contextWindow: number | undefined): number {
   );
 }
 
-async function newestRun(db: DB["db"], tenantId: string, role: string) {
+async function newestRun(
+  db: DB["db"],
+  tenantId: string,
+  projectId: string,
+  role: string,
+) {
   const bundle = workflowRunLaunchSpec.frozenApprovalBundle;
   const [run] = await db
     .select({
@@ -66,6 +72,7 @@ async function newestRun(db: DB["db"], tenantId: string, role: string) {
       bundle,
     })
     .from(workflowRun)
+    .innerJoin(runAction, eq(runAction.runId, workflowRun.id))
     .innerJoin(
       workflowRunLaunchSpec,
       eq(workflowRunLaunchSpec.anchorRunId, workflowRun.id),
@@ -73,6 +80,7 @@ async function newestRun(db: DB["db"], tenantId: string, role: string) {
     .where(
       and(
         eq(workflowRun.tenantId, tenantId),
+        eq(runAction.projectId, projectId),
         eq(workflowRoleSql(bundle), role),
       ),
     )
@@ -122,6 +130,7 @@ async function offeredModel(
 async function resumeState(
   ports: Ports,
   tenantId: string,
+  projectId: string,
   workflow: string,
   offeringId: string,
 ): Promise<StepStateImport | undefined> {
@@ -129,7 +138,7 @@ async function resumeState(
   if (role === undefined)
     throw new ProjectError(404, "workflow_not_installed", { workflow });
   const model = await offeredModel(ports.db, tenantId, offeringId);
-  const run = await newestRun(ports.db, tenantId, role);
+  const run = await newestRun(ports.db, tenantId, projectId, role);
   if (run?.status !== "completed" || run.address === null) return undefined;
   const current = await fromInstalledPackage(ports.db, tenantId, {
     role,
@@ -202,6 +211,7 @@ export function mountResumeStateRoutes(app: Hono<TenantEnv>, ports: Ports) {
         const stepState = await resumeState(
           ports,
           actor.tenantId,
+          projectId,
           workflow,
           query.offering,
         );
