@@ -513,6 +513,54 @@ export async function toolchainReadPaths(
   return reads;
 }
 
+/**
+ * Puts each command on PATH in the shim folder and returns the executables they run.
+ *
+ * An agent that can read check-app's source reads it instead of its own work. Each command is
+ * compiled to an executable, which macOS runs with its reads denied (Seatbelt checks process-exec
+ * apart from file-read*), so the source never sits where the agent can read it. The denial covers
+ * metadata too, which a PATH lookup needs, so a readable shim execs it by its path. A Linux
+ * sandbox masks a read-denied file, so there the executable stays readable.
+ */
+async function installCommands(
+  shimDirectory: string,
+  executable: string,
+  commands: Readonly<Record<string, string>>,
+  modules: Readonly<Record<string, string>>,
+) {
+  const executables: string[] = [];
+  for (const [name, source] of Object.entries(commands)) {
+    const entry = `/${name}.ts`;
+    const binary = join(shimDirectory, `${name}.bin`);
+    const built = await Bun.build({
+      entrypoints: [entry],
+      files: { ...modules, [entry]: source },
+      target: "bun",
+      minify: true,
+      compile: {
+        outfile: binary,
+        executablePath: executable,
+        autoloadDotenv: false,
+        autoloadBunfig: false,
+      },
+    });
+    if (!built.success)
+      throw new BuildExecutionError(
+        `command_build_failed:${name} ${built.logs.join("; ")}`,
+      );
+    const shim = join(shimDirectory, name);
+    // srt points TMPDIR at a folder it does not make inside the sandbox's own /tmp, and Bun's
+    // WebView cannot start Chrome without a temp folder.
+    await writeFile(
+      shim,
+      `#!/bin/sh\n[ -z "$TMPDIR" ] || mkdir -p -- "$TMPDIR"\nexec ${quote(binary)} "$@"\n`,
+    );
+    await chmod(shim, 0o755);
+    executables.push(binary);
+  }
+  return executables;
+}
+
 export type ReplayExecutorFactory = (
   workspace: string,
   options: Parameters<typeof createSandboxExecutor>[3],
@@ -623,42 +671,12 @@ async function createSandboxExecutor(
       throw new BuildExecutionError(
         `tool_runner_build_failed: ${toolBuild.logs.join("; ")}`,
       );
-    // An agent that can read check-app's source reads it instead of its own work. Each command is
-    // compiled to an executable, which macOS runs with its reads denied (Seatbelt checks
-    // process-exec apart from file-read*), so the source never sits where the agent can read it.
-    // The denial covers metadata too, which a PATH lookup needs, so a readable shim execs it by its
-    // path. A Linux sandbox masks a read-denied file, so there the executable stays readable.
-    const executables = Object.keys(options.commands ?? {}).map((name) =>
-      join(shimDirectory!, `${name}.bin`),
+    const executables = await installCommands(
+      shimDirectory,
+      executable,
+      options.commands ?? {},
+      options.commandModules ?? {},
     );
-    for (const [name, source] of Object.entries(options.commands ?? {})) {
-      const entry = `/${name}.ts`;
-      const binary = join(shimDirectory, `${name}.bin`);
-      const built = await Bun.build({
-        entrypoints: [entry],
-        files: { ...options.commandModules, [entry]: source },
-        target: "bun",
-        minify: true,
-        compile: {
-          outfile: binary,
-          executablePath: executable,
-          autoloadDotenv: false,
-          autoloadBunfig: false,
-        },
-      });
-      if (!built.success)
-        throw new BuildExecutionError(
-          `command_build_failed:${name} ${built.logs.join("; ")}`,
-        );
-      const shim = join(shimDirectory, name);
-      // srt points TMPDIR at a folder it does not make inside the sandbox's own /tmp, and Bun's
-      // WebView cannot start Chrome without a temp folder.
-      await writeFile(
-        shim,
-        `#!/bin/sh\n[ -z "$TMPDIR" ] || mkdir -p -- "$TMPDIR"\nexec ${quote(binary)} "$@"\n`,
-      );
-      await chmod(shim, 0o755);
-    }
     const pageWatcher = join(shimDirectory, "watch-page.ts");
     if (options.pageWatcher) await writeFile(pageWatcher, options.pageWatcher);
     const rg = layout.ripgrepPath;
