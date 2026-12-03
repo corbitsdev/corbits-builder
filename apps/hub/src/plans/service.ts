@@ -33,7 +33,7 @@ import {
   type ProtectedStep,
 } from "@corbits-builder/plugin-host/plan";
 import type { Checks } from "../plugins/checks.ts";
-import { personFacts, projectFacts } from "../plugins/facts.ts";
+import { personFacts, projectFacts, stepApprovals } from "../plugins/facts.ts";
 import { agentDecidesApprovals } from "../config/preferences.ts";
 import { project } from "../db/schema.ts";
 import { activeCoordinator } from "../auth/coordinator-registry.ts";
@@ -137,6 +137,7 @@ export function createPlanService(
         facts,
         personFacts: personFacts(listed.artifacts),
         asksApprovals: !agentDecidesApprovals(listed.preferences),
+        stepApprovals: stepApprovals(listed.artifacts),
         checks: records,
         runs: await artifacts.stepRuns(
           actor,

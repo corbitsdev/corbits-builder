@@ -602,7 +602,6 @@ export const wording = {
     openTab: (tab: string) => `Open the ${tab} page`,
     /** A plan step's settings, in its row's menu in the project sidebar. */
     plan: {
-      askFirst: "Ask me first",
       notChanged: "That step could not be changed.",
     },
   },

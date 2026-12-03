@@ -396,6 +396,14 @@ export const DocumentApprovalReceipt = type({
 });
 export type DocumentApprovalReceipt = typeof DocumentApprovalReceipt.infer;
 
+// Newest version filed by a plan-step run, tying approval checks back to that step.
+const ArtifactWrittenFor = type({
+  "+": "reject",
+  step: "string > 0",
+  version: "number.integer > 0",
+  at: "string > 0",
+});
+
 export const ArtifactListItem = type({
   "+": "reject",
   artifactId: "string > 0",
@@ -409,6 +417,7 @@ export const ArtifactListItem = type({
   "approvedAt?": "string > 0",
   // How many open questions the current version leaves for the person; none when absent.
   "openQuestionCount?": "number.integer > 0",
+  "writtenFor?": ArtifactWrittenFor,
 });
 export type ArtifactListItem = typeof ArtifactListItem.infer;
 // What a run's own native tool events showed the hub since it started: its turns, its latest calls
@@ -542,7 +551,7 @@ export const ArtifactList = type({
   artifacts: ArtifactListItem.array(),
   inFlight: InFlightRun.array(),
   failed: FailedRun.array(),
-  // The kinds of filed documents the person has approved no version of.
+  // The kinds of filed documents waiting for the person's approval.
   awaitingApproval: type("string > 0").array(),
   // Whether the app's first build is done: a version filed after a coder's passing check.
   appBuilt: "boolean",
@@ -639,3 +648,14 @@ export const AcceptedMaterials = type({
   maxTotalBytes: "number.integer > 0",
 });
 export type AcceptedMaterials = typeof AcceptedMaterials.infer;
+
+// A document stays approved across small unplanned rewrites, and re-gates when a plan step rewrites it.
+export function isApproved(item: {
+  approvedVersion?: number;
+  writtenFor?: { version: number };
+}): boolean {
+  if (item.approvedVersion === undefined) return false;
+  if (item.writtenFor !== undefined)
+    return item.approvedVersion >= item.writtenFor.version;
+  return true;
+}

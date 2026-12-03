@@ -76,6 +76,26 @@ test("a document revised after the person approved it is shown at its newest ver
   expect(revised.status).not.toContain("v1");
   // The viewer read v1; v2 is new to them, so the tab opens on it unread.
   expect(revised.unread).toBe(true);
+
+  // A document rewritten by a plan step after v1 was approved shows as drafted until v2 is approved.
+  const plannedRewrite = paneDocument(
+    {
+      artifactId: "44444444-4444-4444-8444-444444444444",
+      kind: "product_requirements",
+      title: "Product requirements",
+      version: 2,
+      sha256: "0".repeat(64),
+      filedAt: new Date(20).toISOString(),
+      approvedVersion: 1,
+      writtenFor: {
+        step: "revise",
+        version: 2,
+        at: new Date(20).toISOString(),
+      },
+    },
+    { "44444444-4444-4444-8444-444444444444": 1 },
+  );
+  expect(plannedRewrite.status).toBe(wording.documentStatus.drafted(2));
 });
 
 describe("a document as an approval lists it", () => {
