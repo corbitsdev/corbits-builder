@@ -294,12 +294,15 @@ export function createSidecarCodingTools(policy: {
               };
             }
             const app = await startUntilReady(executor, next, signal);
-            const answers = await fetch(app.url, {
-              signal: AbortSignal.timeout(3000),
-            }).then(
-              (response) => response.status,
-              () => null,
-            );
+            let answers: number | null = null;
+            try {
+              const response = await fetch(app.url, {
+                signal: AbortSignal.timeout(3000),
+              });
+              answers = response.status;
+            } catch {
+              // An app that does not answer yet reads as null; the payload still reports its state.
+            }
             const payload: Record<string, unknown> = { ...app, answers };
             const repo = session.repository();
             if (repo) payload["versioning"] = repo.status();

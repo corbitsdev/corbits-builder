@@ -100,9 +100,8 @@ export async function workflowHttpJson(options: {
       throw new WorkflowHttpError(undefined, "credential_kind");
     return mediatedHttpJson({ ...options, credential });
   };
-  return options.signedIn === undefined
-    ? once()
-    : askingWhileRenewed(once, options.signal, options.signedIn);
+  if (options.signedIn === undefined) return once();
+  return askingWhileRenewed(once, options.signal, options.signedIn);
 }
 
 /**
