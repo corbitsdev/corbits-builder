@@ -1,8 +1,9 @@
 import { createPosixTools } from "@intx/tools-posix";
 import { type } from "arktype";
 
-// A single native tool invocation, with no agent loop, provider access or
-// inherited operator environment. The parent owns OS isolation and limits.
+// Native tool calls, one JSON line each on stdin, each answered as one JSON line on stdout in the
+// order they finish. No agent loop, provider access or inherited operator environment: the parent
+// owns OS isolation, limits and cancellation, and ends a call by killing this process.
 const Call = type({
   "+": "reject",
   id: "string > 0",
@@ -15,23 +16,44 @@ function formatError(error: unknown): string {
   return String(error);
 }
 
+async function runWorker() {
+  const cwd = process.argv[2];
+  if (!cwd) throw new Error("missing_workspace");
+  const tools = createPosixTools({ cwd });
+  const signal = new AbortController().signal;
+  const pending = new Map<string, Promise<void>>();
+
+  async function answer(call: typeof Call.infer) {
+    try {
+      const result = await tools.run(call, signal);
+      process.stdout.write(`${JSON.stringify(result)}\n`);
+    } catch (error) {
+      // The parent surfaces this stderr in its sandbox_tool_process_failed error.
+      console.error(formatError(error));
+      process.exit(1);
+    } finally {
+      pending.delete(call.id);
+    }
+  }
+
+  try {
+    for await (const line of console) {
+      if (!line.trim()) continue;
+      const call = Call.assert(JSON.parse(line));
+      pending.set(call.id, answer(call));
+    }
+    await Promise.all(pending.values());
+  } finally {
+    await tools.dispose();
+  }
+}
+
 if (import.meta.main) {
   try {
-    const call = Call.assert(JSON.parse(await Bun.stdin.text()));
-    const cwd = process.argv[2];
-    if (!cwd) throw new Error("missing_workspace");
-    const tools = createPosixTools({ cwd });
-    try {
-      console.log(
-        JSON.stringify(await tools.run(call, new AbortController().signal)),
-      );
-    } finally {
-      await tools.dispose();
-    }
+    await runWorker();
   } catch (error) {
     // The parent surfaces this stderr in its sandbox_tool_process_failed error.
     console.error(formatError(error));
-    console.log(JSON.stringify({ error: "native_tool_execution_failed" }));
-    process.exitCode = 1;
+    process.exit(1);
   }
 }

@@ -10,10 +10,7 @@ import {
 } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  SandboxManager,
-  SandboxRuntimeConfigSchema,
-} from "@anthropic-ai/sandbox-runtime";
+import { SandboxManager } from "@anthropic-ai/sandbox-runtime";
 import { rgPath } from "@vscode/ripgrep";
 import { declaredRun, starterValues } from "@corbits-builder/plugin";
 import { type } from "arktype";
@@ -25,7 +22,6 @@ import {
   DENIED_RESOLVED_ADDRESSES,
   publicHostName,
   toolchainReadPaths,
-  withAllUnixSockets,
 } from "./posix-sandbox.ts";
 
 test("the open network admits only public names, however a private address is spelled", () => {
@@ -544,23 +540,84 @@ sandboxTest(
   60_000,
 );
 
-test("withAllUnixSockets copies the policy instead of mutating it in place", () => {
-  const original = SandboxRuntimeConfigSchema.parse({
-    filesystem: {
-      denyRead: ["/"],
-      allowRead: ["/usr"],
-      allowWrite: [],
-      denyWrite: [],
-    },
-    network: {
-      allowedDomains: [],
-      deniedDomains: [],
-    },
-  });
-  const copy = withAllUnixSockets(original);
-  expect(copy.network.allowAllUnixSockets).toBe(true);
-  expect(original.network.allowAllUnixSockets).toBeUndefined();
-});
+sandboxTest(
+  "reads run together, and a read made after a write in the same turn sees it",
+  async () => {
+    await withRunner({ "note.txt": "before" }, async (executor) => {
+      const call = (name: string, args: Record<string, unknown>) =>
+        executor.run(
+          { id: crypto.randomUUID(), name, arguments: args },
+          new AbortController().signal,
+        );
+      const [, ...reads] = await Promise.all([
+        call("write_file", { path: "note.txt", content: "after" }),
+        ...Array.from({ length: 5 }, () =>
+          call("read_file", { path: "note.txt" }),
+        ),
+      ]);
+      for (const read of reads) expect(read.content).toContain("after");
+    });
+  },
+  60_000,
+);
+
+sandboxTest(
+  "the file worker restarts cleanly after timeout, abort, and output-limit kills",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "builder-worker-restart-"));
+    let executor:
+      | Awaited<ReturnType<typeof createPosixBuildExecutor>>
+      | undefined;
+    try {
+      const workspace = join(root, "workspace");
+      await mkdir(workspace);
+      await writeFile(join(workspace, "ok.txt"), "healthy");
+      await writeFile(join(workspace, "big.txt"), "x".repeat(4_096));
+      const mkfifo = Bun.spawn(["mkfifo", join(workspace, "stall.txt")]);
+      expect(await mkfifo.exited).toBe(0);
+      executor = await createPosixBuildExecutor(
+        workspace,
+        { commandTimeoutMs: 1_500, maxToolResultBytes: 2_048 },
+        await buildPackageLayout(),
+      );
+      const read = (path: string, signal = new AbortController().signal) =>
+        executor!.run(
+          { id: crypto.randomUUID(), name: "read_file", arguments: { path } },
+          signal,
+        );
+
+      expect((await read("ok.txt")).content).toContain("healthy");
+
+      // 1. Output-limit kill -> next file call restarts worker cleanly.
+      await expect(read("big.txt")).rejects.toThrow(
+        "tool_output_limit_exceeded",
+      );
+      expect((await read("ok.txt")).content).toContain("healthy");
+
+      // 2. Timeout kill -> next file call restarts worker cleanly.
+      await expect(read("stall.txt")).rejects.toThrow("tool_deadline_exceeded");
+      expect((await read("ok.txt")).content).toContain("healthy");
+
+      // 3. Abort kill -> next file call restarts worker cleanly.
+      const controller = new AbortController();
+      const pending = read("stall.txt", controller.signal);
+      await Bun.sleep(50);
+      controller.abort(new Error("caller_aborted"));
+      await expect(pending).rejects.toThrow("caller_aborted");
+      expect((await read("ok.txt")).content).toContain("healthy");
+
+      // 4. Output-limit kill with a read in flight -> the read is stopped, not blamed for the limit.
+      const stalled = read("stall.txt");
+      await expect(read("big.txt")).rejects.toThrow("tool_child_stopped");
+      await expect(stalled).rejects.toThrow("tool_child_stopped");
+      expect((await read("ok.txt")).content).toContain("healthy");
+    } finally {
+      await executor?.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);
 
 sandboxTest(
   "a line the program writes in two parts is read as one line",

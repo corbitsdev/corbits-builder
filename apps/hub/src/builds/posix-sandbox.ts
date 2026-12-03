@@ -27,8 +27,16 @@ import type {
   SandboxToolchains,
 } from "@corbits-builder/schemas/installed-workflows";
 
-const log = getLogger(["corbits-builder", "hub", "posix-sandbox"]);
+type SandboxPolicy = ReturnType<typeof SandboxRuntimeConfigSchema.parse>;
 
+// File tools reuse one sandboxed child because they never leave background processes behind.
+const FILE_TOOLS = new Set([
+  "read_file",
+  "write_file",
+  "edit_file",
+  "grep",
+  "search_files",
+]);
 const MAX_PROGRESS_LINE = 200;
 // Caps an unfinished log line without a newline so progress bars cannot grow memory without bound.
 const MAX_UNBOUNDED_LINE_BYTES = 64 * 1024;
@@ -38,6 +46,10 @@ const PROGRESS_ENV = "SB_PROGRESS";
 const PROGRESS_MIN_INTERVAL_MS = 1_000;
 // Marks stderr lines that the sandbox relays as progress instead of keeping them as errors.
 const PROGRESS_PREFIX = "progress: ";
+// Read-only file tools can run concurrently without conflicting with each other.
+const READ_TOOLS = new Set(["read_file", "grep", "search_files"]);
+
+const log = getLogger(["corbits-builder", "hub", "posix-sandbox"]);
 
 /** Where a command's latest word about itself sits: beside the workspace, out of the sandbox's reach. */
 const progressFile = (workspace: string) =>
@@ -183,6 +195,21 @@ const MAX_COMPLAINTS = 5;
 // Several installs in a row restart the app once, then at most this often.
 const RESTART_COOLDOWN_MS = 5_000;
 const PageError = type({ detail: "string" });
+
+function parseToolResult(line: string): ToolResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch (error) {
+    if (error instanceof SyntaxError)
+      throw new BuildExecutionError("invalid_native_tool_result");
+    throw error;
+  }
+  const result = ToolResult(parsed);
+  if (result instanceof type.errors)
+    throw new BuildExecutionError("invalid_native_tool_result");
+  return result;
+}
 // The macOS sandbox profile has no mach-lookup for com.apple.FSEvents, so Vite's watcher never
 // hears a write, and chokidar keeps FSEvents even under CHOKIDAR_USEPOLLING. The starter's Vite
 // config polls when given WATCH_POLL_MS, which stays inside the read policy; bun --watch uses
@@ -415,9 +442,7 @@ async function isReachable(url: string): Promise<boolean> {
   }
 }
 
-export type SandboxPolicy = ReturnType<typeof SandboxRuntimeConfigSchema.parse>;
-
-export function withAllUnixSockets(policy: SandboxPolicy): SandboxPolicy {
+function withAllUnixSockets(policy: SandboxPolicy): SandboxPolicy {
   const copy = structuredClone(policy);
   copy.network.allowAllUnixSockets = true;
   return copy;
@@ -430,6 +455,11 @@ async function after<T>(
 ): Promise<T> {
   await Promise.allSettled(earlier);
   return work();
+}
+
+// The call queue waits on this so it does not keep each call's result in memory.
+async function settled(promise: Promise<unknown>): Promise<void> {
+  await Promise.allSettled([promise]);
 }
 
 async function configureLinuxBridgeSockets(policy: SandboxPolicy) {
@@ -820,15 +850,10 @@ async function createSandboxExecutor(
     // Every tool child alive now; dispose kills them, so a call in flight fails with sandbox_closed.
     const toolChildren = new Set<Bun.Subprocess>();
     let disposed = false;
-    // Interchange runs a turn's tool calls concurrently (INFERENCE.md "Parallel
-    // execution"); the sandbox holds one child at a time, so calls queue here.
-    let queue: Promise<unknown> = Promise.resolve();
-    const execute = async (
-      call: ToolCall,
-      signal: AbortSignal,
-    ): Promise<ToolResult> => {
-      if (disposed) throw new BuildExecutionError("sandbox_closed");
-      signal.throwIfAborted();
+    // A sandboxed child that answers tool calls written as NDJSON on stdin and returned on stdout
+    // in completion order. Aborting or timing out a call kills the child, since nothing inside it
+    // can be cancelled, and any other call on that child fails with tool_child_stopped.
+    const startToolChild = () => {
       const child = Bun.spawn(["/bin/sh", "-c", wrapped], {
         cwd,
         env: childEnv,
@@ -838,62 +863,149 @@ async function createSandboxExecutor(
         detached: !linux,
       });
       toolChildren.add(child);
-      const stop = () => kill(child);
-      let timedOut = false;
-      const timer = setTimeout(() => {
-        timedOut = true;
-        stop();
-      }, limits.commandTimeoutMs);
-      signal.addEventListener("abort", stop, { once: true });
-      try {
-        child.stdin.write(JSON.stringify(call));
-        await child.stdin.end();
-        // Drained concurrently so a chatty failing child cannot fill the
-        // pipe and block before its own exit status is observed.
-        const diagnostics = new Response(child.stderr).text();
-        const reader = child.stdout.getReader();
-        const chunks: Uint8Array[] = [];
-        let length = 0;
+      // Drained concurrently so a chatty failing child cannot fill the
+      // pipe and block before its own exit status is observed.
+      const diagnostics = new Response(child.stderr).text();
+      const waiting = new Map<string, PromiseWithResolvers<ToolResult>>();
+      let alive = true;
+      const fail = (error: unknown) => {
+        if (!alive) return;
+        alive = false;
+        kill(child);
+        for (const waiter of waiting.values()) waiter.reject(error);
+        waiting.clear();
+      };
+      const readAnswers = async () => {
         try {
-          while (true) {
-            const next = await reader.read();
-            if (next.done) break;
-            length += next.value.length;
-            if (length > limits.maxToolResultBytes) {
-              stop();
-              throw new BuildExecutionError("tool_output_limit_exceeded");
-            }
-            chunks.push(next.value);
+          for await (const line of readLines(
+            child.stdout,
+            limits.maxToolResultBytes,
+          )) {
+            const result = parseToolResult(line);
+            const waiter = waiting.get(result.callId);
+            if (!waiter)
+              throw new BuildExecutionError("invalid_native_tool_result");
+            waiting.delete(result.callId);
+            waiter.resolve(result);
           }
-        } finally {
-          reader.releaseLock();
-        }
-        const code = await child.exited;
-        if (disposed) throw new BuildExecutionError("sandbox_closed");
-        signal.throwIfAborted();
-        if (timedOut) throw new BuildExecutionError("tool_deadline_exceeded");
-        if (code !== 0)
+          await child.exited;
+          if (!alive) return;
+          if (disposed) throw new BuildExecutionError("sandbox_closed");
+          // A discarded stderr makes a sandbox refusal indistinguishable
+          // from a broken child bundle; surface its tail.
           throw new BuildExecutionError(
-            // A discarded stderr makes a sandbox refusal indistinguishable
-            // from a broken child bundle; surface its tail.
             `sandbox_tool_process_failed: ${(await diagnostics).slice(-2000)}`,
           );
-        const result = ToolResult(
-          JSON.parse(Buffer.concat(chunks).toString("utf8")),
-        );
-        if (result instanceof type.errors || result.callId !== call.id)
-          throw new BuildExecutionError("invalid_native_tool_result");
-        return result;
-      } catch (error) {
-        if (disposed) throw new BuildExecutionError("sandbox_closed");
-        throw error;
-      } finally {
-        clearTimeout(timer);
-        signal.removeEventListener("abort", stop);
-        stop();
-        await child.exited;
-        toolChildren.delete(child);
+        } catch (error) {
+          if (disposed) {
+            fail(new BuildExecutionError("sandbox_closed"));
+          } else if (alive && waiting.size === 0) {
+            log.warn("Sandboxed tool child exited while idle", {
+              exitCode: child.exitCode,
+              ...requestErrorMetadata(error),
+            });
+            fail(error);
+          } else if (
+            error instanceof BuildExecutionError &&
+            error.message === "tool_output_limit_exceeded" &&
+            waiting.size > 1
+          ) {
+            fail(new BuildExecutionError("tool_child_stopped"));
+          } else {
+            fail(error);
+          }
+        } finally {
+          await child.exited;
+          toolChildren.delete(child);
+        }
+      };
+      void readAnswers();
+      return {
+        alive: () => alive,
+        async call(call: ToolCall, signal: AbortSignal): Promise<ToolResult> {
+          if (!alive) {
+            if (disposed) throw new BuildExecutionError("sandbox_closed");
+            throw new BuildExecutionError("tool_child_stopped");
+          }
+          if (waiting.has(call.id))
+            throw new BuildExecutionError("duplicate_tool_call_id");
+          const waiter = Promise.withResolvers<ToolResult>();
+          waiting.set(call.id, waiter);
+          const end = (error: unknown) => {
+            waiting.delete(call.id);
+            if (disposed) {
+              waiter.reject(new BuildExecutionError("sandbox_closed"));
+            } else {
+              waiter.reject(error);
+            }
+            fail(new BuildExecutionError("tool_child_stopped"));
+          };
+          const timer = setTimeout(
+            () => end(new BuildExecutionError("tool_deadline_exceeded")),
+            limits.commandTimeoutMs,
+          );
+          const abort = () => end(signal.reason);
+          signal.addEventListener("abort", abort, { once: true });
+          try {
+            try {
+              child.stdin.write(`${JSON.stringify(call)}\n`);
+            } catch (error) {
+              waiting.delete(call.id);
+              if (disposed) throw new BuildExecutionError("sandbox_closed");
+              fail(new BuildExecutionError("tool_child_stopped"));
+              throw error;
+            }
+            const [result] = await Promise.all([
+              waiter.promise,
+              child.stdin.flush(),
+            ]);
+            return result;
+          } catch (error) {
+            if (disposed) throw new BuildExecutionError("sandbox_closed");
+            fail(new BuildExecutionError("tool_child_stopped"));
+            throw error;
+          } finally {
+            clearTimeout(timer);
+            signal.removeEventListener("abort", abort);
+            waiting.delete(call.id);
+          }
+        },
+        async stop() {
+          fail(new BuildExecutionError("tool_child_stopped"));
+          await child.exited;
+        },
+      };
+    };
+    // The file tools share one long-lived child, started again after it stops.
+    let fileChild: ReturnType<typeof startToolChild> | undefined;
+    // A shell command gets a child of its own, whose process group dies with the call, so nothing
+    // it left running in the background outlives it.
+    const execute = async (
+      call: ToolCall,
+      signal: AbortSignal,
+    ): Promise<ToolResult> => {
+      if (disposed) throw new BuildExecutionError("sandbox_closed");
+      signal.throwIfAborted();
+      if (FILE_TOOLS.has(call.name)) {
+        if (!fileChild?.alive()) fileChild = startToolChild();
+        return fileChild.call(call, signal);
       }
+      const shell = startToolChild();
+      try {
+        return await shell.call(call, signal);
+      } finally {
+        await shell.stop();
+      }
+    };
+    // Interchange runs a turn's tool calls concurrently (INFERENCE.md "Parallel execution"). Reads
+    // run together; a write or a shell command waits for every call before it and holds back every
+    // call after it, so each call still sees the work of the calls made before it.
+    let exclusive: Promise<void> = Promise.resolve();
+    const reading = new Set<Promise<void>>();
+    const trackRead = async (done: Promise<void>) => {
+      reading.add(done);
+      await done;
+      reading.delete(done);
     };
     const stopApp = async () => {
       if (!devApp) return;
@@ -1139,12 +1251,7 @@ async function createSandboxExecutor(
         });
       }
     };
-    const runAfter = async (
-      previous: Promise<unknown>,
-      call: ToolCall,
-      signal: AbortSignal,
-    ) => {
-      await previous;
+    const executeAndReload = async (call: ToolCall, signal: AbortSignal) => {
       const result = await execute(call, signal);
       if (call.name === "write_file" || call.name === "edit_file")
         void reloadPreview();
@@ -1153,9 +1260,21 @@ async function createSandboxExecutor(
     return {
       version: SANDBOX_RUNTIME_VERSION,
       run(call: ToolCall, signal: AbortSignal): Promise<ToolResult> {
-        const turn = runAfter(queue, call, signal);
-        // oxlint-disable-next-line promise/prefer-await-to-then
-        queue = turn.catch(() => undefined);
+        const isRead = READ_TOOLS.has(call.name);
+        let earlier: Promise<unknown>[];
+        if (isRead) {
+          earlier = [exclusive];
+        } else {
+          earlier = [exclusive, ...reading];
+        }
+        const turn = after(earlier, () => executeAndReload(call, signal));
+        const done = settled(turn);
+        if (isRead) {
+          void trackRead(done);
+        } else {
+          exclusive = done;
+          reading.clear();
+        }
         return turn;
       },
       /**
