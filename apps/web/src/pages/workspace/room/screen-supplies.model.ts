@@ -146,9 +146,7 @@ export function useScreenSupplies({
               ? state.document.content
               : undefined;
           },
-          design !== undefined && design.approvedVersion === design.version
-            ? design.title
-            : undefined,
+          design,
         );
   // Filed concepts wait on the person's choice on the designer's choose screen.
   const choosable = concepts.some((concept) => concept.chosen) ? [] : concepts;
