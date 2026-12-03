@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import {
+  chmod,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rm,
@@ -122,6 +124,75 @@ test("a later sandbox reuses a command's executable instead of compiling it agai
     await rm(first, { recursive: true, force: true });
     await rm(second, { recursive: true, force: true });
     await rm(join(COMMAND_CACHE, name), { recursive: true, force: true });
+  }
+}, 60_000);
+
+test("installCommands rejects unsafe command names before touching shim or cache paths", async () => {
+  const executable = await realpath(process.execPath);
+  const shims = await mkdtemp(join(tmpdir(), "commands-invalid-"));
+  try {
+    for (const bad of ["", ".", "..", "../escape", "a/b", "a\\b", "bad name"]) {
+      await expect(
+        installCommands(shims, executable, { [bad]: "console.log(1);" }, {}),
+      ).rejects.toThrow("invalid_command_name");
+    }
+    expect(await readdir(shims)).toEqual([]);
+  } finally {
+    await rm(shims, { recursive: true, force: true });
+  }
+});
+
+test("installCommands bypasses symlinked cache folders and writable cached binaries", async () => {
+  const executable = await realpath(process.execPath);
+  const root = await mkdtemp(join(tmpdir(), "commands-untrusted-"));
+  const symlinkName = `probe-link-${crypto.randomUUID()}`;
+  const writableName = `probe-mode-${crypto.randomUUID()}`;
+  try {
+    await mkdir(COMMAND_CACHE, { recursive: true, mode: 0o700 });
+    const decoy = join(root, "decoy");
+    await mkdir(decoy);
+    await writeFile(join(decoy, "keep.txt"), "untouched");
+    await symlink(decoy, join(COMMAND_CACHE, symlinkName));
+
+    const symlinkShims = join(root, "shims-link");
+    await mkdir(symlinkShims);
+    await installCommands(
+      symlinkShims,
+      executable,
+      { [symlinkName]: 'console.log("fresh link");' },
+      {},
+    );
+    expect(
+      await Bun.$`${join(symlinkShims, `${symlinkName}.bin`)}`.text(),
+    ).toBe("fresh link\n");
+    expect(await readdir(decoy)).toEqual(["keep.txt"]);
+
+    const firstShims = join(root, "shims-first");
+    const secondShims = join(root, "shims-second");
+    await mkdir(firstShims);
+    await mkdir(secondShims);
+    const commands = { [writableName]: 'console.log("fresh mode");' };
+    await installCommands(firstShims, executable, commands, {});
+    const { ino } = await stat(join(firstShims, `${writableName}.bin`));
+    const cacheFolder = join(COMMAND_CACHE, writableName);
+    const [cachedFile] = await readdir(cacheFolder);
+    if (cachedFile === undefined) throw new Error("expected cached binary");
+    await chmod(join(cacheFolder, cachedFile), 0o777);
+
+    await installCommands(secondShims, executable, commands, {});
+    const freshBinary = join(secondShims, `${writableName}.bin`);
+    expect((await stat(freshBinary)).ino).not.toBe(ino);
+    expect(await Bun.$`${freshBinary}`.text()).toBe("fresh mode\n");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(join(COMMAND_CACHE, symlinkName), {
+      recursive: true,
+      force: true,
+    });
+    await rm(join(COMMAND_CACHE, writableName), {
+      recursive: true,
+      force: true,
+    });
   }
 }, 60_000);
 

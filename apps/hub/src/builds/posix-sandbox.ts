@@ -33,6 +33,7 @@ import type {
 
 type SandboxPolicy = ReturnType<typeof SandboxRuntimeConfigSchema.parse>;
 
+const COMMAND_NAME = /^[A-Za-z0-9._-]+$/;
 // File tools reuse one sandboxed child because they never leave background processes behind.
 const FILE_TOOLS = new Set([
   "read_file",
@@ -531,27 +532,47 @@ function commandCacheDir(uid: number | undefined): string {
   return join(tmpdir(), `sb-commands-${uid}`);
 }
 
-function isTrustedCacheInfo(info: Stats): boolean {
-  return (
-    info.isDirectory() &&
-    !info.isSymbolicLink() &&
-    (CURRENT_UID === undefined ||
-      (info.uid === CURRENT_UID && (info.mode & 0o022) === 0))
-  );
+function isValidCommandName(name: string): boolean {
+  return name !== "." && name !== ".." && COMMAND_NAME.test(name);
+}
+
+function isTrustedCacheDir(info: Stats): boolean {
+  if (!info.isDirectory() || info.isSymbolicLink()) return false;
+  if (CURRENT_UID === undefined) return true;
+  return info.uid === CURRENT_UID && (info.mode & 0o777) === 0o700;
+}
+
+function isTrustedCacheFile(info: Stats): boolean {
+  if (!info.isFile() || info.isSymbolicLink()) return false;
+  if (CURRENT_UID === undefined) return true;
+  return info.uid === CURRENT_UID && (info.mode & 0o022) === 0;
 }
 
 // Reject symlinks or shared folders in tmpdir so another user cannot poison cached executables.
 async function trustedCacheDir(dir: string): Promise<boolean> {
   try {
-    return isTrustedCacheInfo(await lstat(dir));
+    return isTrustedCacheDir(await lstat(dir));
   } catch (error) {
     if (!hasCode(error) || error.code !== "ENOENT") return false;
   }
   try {
     await mkdir(dir, { recursive: true, mode: 0o700 });
-    return isTrustedCacheInfo(await lstat(dir));
+    return isTrustedCacheDir(await lstat(dir));
   } catch {
     return false;
+  }
+}
+
+// Distinguish missing cache entries from untrusted ones so mismatches bypass cache writes too.
+async function cacheEntryStatus(
+  path: string,
+): Promise<"missing" | "trusted" | "untrusted"> {
+  try {
+    if (isTrustedCacheFile(await lstat(path))) return "trusted";
+    return "untrusted";
+  } catch (error) {
+    if (hasCode(error) && error.code === "ENOENT") return "missing";
+    return "untrusted";
   }
 }
 
@@ -566,7 +587,10 @@ async function compileCommand(
 ) {
   const folder = join(COMMAND_CACHE, name);
   let cached: string | undefined;
-  if (await trustedCacheDir(COMMAND_CACHE)) {
+  if (
+    (await trustedCacheDir(COMMAND_CACHE)) &&
+    (await trustedCacheDir(folder))
+  ) {
     const version = new Bun.CryptoHasher("sha256")
       .update(
         JSON.stringify([
@@ -578,12 +602,18 @@ async function compileCommand(
         ]),
       )
       .digest("hex");
-    cached = join(folder, `${version}.bin`);
-    try {
-      await link(cached, binary);
-      return;
-    } catch (error) {
-      if (!hasCode(error) || error.code !== "ENOENT") throw error;
+    const candidate = join(folder, `${version}.bin`);
+    const status = await cacheEntryStatus(candidate);
+    if (status === "trusted") {
+      try {
+        await link(candidate, binary);
+        return;
+      } catch (error) {
+        if (!hasCode(error) || error.code !== "ENOENT") throw error;
+      }
+      cached = candidate;
+    } else if (status === "missing") {
+      cached = candidate;
     }
   }
   const entry = `/${name}.ts`;
@@ -604,7 +634,11 @@ async function compileCommand(
       `command_build_failed:${name} ${built.logs.join("; ")}`,
     );
   if (cached === undefined) return;
-  await mkdir(folder, { recursive: true, mode: 0o700 });
+  if (
+    !(await trustedCacheDir(COMMAND_CACHE)) ||
+    !(await trustedCacheDir(folder))
+  )
+    return;
   try {
     await link(binary, cached);
   } catch (error) {
@@ -625,6 +659,8 @@ export async function installCommands(
 ) {
   const executables: string[] = [];
   for (const [name, source] of Object.entries(commands)) {
+    if (!isValidCommandName(name))
+      throw new BuildExecutionError("invalid_command_name");
     const binary = join(shimDirectory, `${name}.bin`);
     await compileCommand(name, source, modules, executable, binary);
     const shim = join(shimDirectory, name);
