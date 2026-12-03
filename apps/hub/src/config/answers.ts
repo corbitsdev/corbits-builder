@@ -48,6 +48,8 @@ export const stepProtectedText = (
 // Why a plan step cannot be declined, for the person.
 export const STEP_REQUIRED_TEXT =
   "This step is required by the plan, so it cannot be declined. Only a step marked optional can be.";
+export const STEP_RUNNING_TEXT =
+  "This step is running, so it cannot be declined until it stops.";
 
 // The hub's note to the coordinator once the person gave the go-ahead for a step they asked to be consulted on.
 export const stepGoAheadNote = (title: string) =>

@@ -53,7 +53,17 @@ async function planned() {
   );
   const [delivery] = await tokens.loadDelivery(coordinator.principalId);
   await hub.call("PUT", `${path}/plan`, { steps: [build] });
-  return { path, run: { authorization: `Bearer ${delivery!.token}` } };
+  return {
+    path,
+    // A specialist's run for the build step that is still running.
+    async working() {
+      const run = await hub.seedRun(person, "writer", true);
+      await hub.db.execute(
+        sql`insert into sb_run_action (run_id, tenant_id, project_id, plugin, action, plan_step) values (${run.id}, ${person.tenantId}, ${projectId}, 'writer', 'write', 'build')`,
+      );
+    },
+    run: { authorization: `Bearer ${delivery!.token}` },
+  };
 }
 
 // The person's change to a step, which the hub stores and then mails to the coordinator; that run is
@@ -93,6 +103,17 @@ test("a person's decline is never lost to a coordinator's save made at the same 
     expect(await stored(path)).toHaveProperty("declined");
     await personChanges(hub.call("POST", `${path}/plan/steps/build/undecline`));
   }
+});
+
+test("a step that is running cannot be declined", async () => {
+  const { path, working } = await planned();
+  await working();
+  expect(await stored(path)).toMatchObject({ id: "build", state: "running" });
+
+  await expect(
+    hub.call("POST", `${path}/plan/steps/build/decline`),
+  ).rejects.toThrow("HTTP 409");
+  expect(await stored(path)).not.toHaveProperty("declined");
 });
 
 test("a cancelled step can no longer be declined or set to ask first", async () => {
