@@ -68,6 +68,8 @@ const meta = {
       </div>
     ),
   ],
+  // Every story answers call-1; the card keeps unsent progress per call, so each starts afresh.
+  beforeEach: () => sessionStorage.removeItem("unsent:questions:call-1"),
 } satisfies Meta<typeof QuestionsCard>;
 
 export default meta;

@@ -11,6 +11,7 @@ import {
   enterAnswer,
   isRecommended,
   keyIntent,
+  pick,
   sentAnswer,
   shownLabel,
   withWords,
@@ -334,6 +335,16 @@ describe("question keys", () => {
     expect(
       answerLabels(multi!, { chosen: ["Track tasks"], own: "Export" }),
     ).toEqual(["Track tasks", "Export"]);
+  });
+
+  test("a pick drops typed words the box no longer shows", () => {
+    const [single, multi] = ask.questions;
+    const typed = { chosen: [], own: "Export reports" };
+    expect(pick(multi!, typed, 0)).toEqual({
+      chosen: ["Track tasks"],
+      own: "",
+    });
+    expect(pick(single!, typed, 1)).toEqual({ chosen: ["Just me"], own: "" });
   });
 });
 

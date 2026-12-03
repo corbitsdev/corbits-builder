@@ -236,8 +236,14 @@ function boxPlaceholder(
 /**
  * Option `index` picked: the only choice on a pick-one question, toggled on a pick-any one.
  * Picking a pick-one question's choice again takes it back, so the box answers in words again.
+ * A pick drops words typed earlier as the answer: the box no longer shows them, so they would be
+ * sent unseen.
  */
-function pick(question: Question, answer: Answer, index: number): Answer {
+export function pick(
+  question: Question,
+  answer: Answer,
+  index: number,
+): Answer {
   const value = question.options[index]?.label;
   if (value === undefined) return answer;
   if (!question.multiple)
@@ -250,6 +256,7 @@ function pick(question: Question, answer: Answer, index: number): Answer {
     chosen: answer.chosen.includes(value)
       ? answer.chosen.filter((item) => item !== value)
       : [...answer.chosen, value],
+    own: "",
   };
 }
 
