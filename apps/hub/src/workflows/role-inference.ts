@@ -51,19 +51,17 @@ export function resolveRoleInference(
     throw new Error(
       `model_budget_exceeds_window:${bound.provider}:${bound.model}`,
     );
+  const parameters: RoleInference["parameters"] = {
+    maxTokens: budget.maxOutputTokens,
+  };
+  if (limits.efforts.includes(bound.effort)) parameters.effort = bound.effort;
+  if (budget.temperature !== undefined)
+    parameters.temperature = budget.temperature;
   return {
     source: { provider: plugin, model: bound.model },
     contextWindow: limits.contextWindow,
     timeouts: provider.timeouts ?? INTERCHANGE_DEFAULTS,
-    parameters: {
-      ...(limits.efforts.includes(bound.effort)
-        ? { effort: bound.effort }
-        : {}),
-      maxTokens: budget.maxOutputTokens,
-      ...(budget.temperature !== undefined
-        ? { temperature: budget.temperature }
-        : {}),
-    },
+    parameters,
   };
 }
 
