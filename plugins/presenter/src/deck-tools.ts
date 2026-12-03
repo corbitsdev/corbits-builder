@@ -15,7 +15,7 @@ import {
 export const DECK_JSON = ".builder/deck.json";
 export const DECK_PPTX = ".builder/deck.pptx";
 export const DECK_PDF = ".builder/deck.pdf";
-const DECK_CHECK_PATH = ".builder/deck-check.json";
+export const DECK_CHECK = join(".builder", "deck-check.json");
 
 async function resolveWorkspaceAssets(
   workspace: string,
@@ -58,7 +58,7 @@ export async function writeDeckToWorkspace(
     await rm(join(workspace, DECK_JSON), { force: true });
     await rm(join(workspace, DECK_PPTX), { force: true });
     await rm(join(workspace, DECK_PDF), { force: true });
-    await rm(join(workspace, DECK_CHECK_PATH), { force: true });
+    await rm(join(workspace, DECK_CHECK), { force: true });
     return {
       deck,
       slideCount: deck.slides.length,

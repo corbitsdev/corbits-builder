@@ -9,6 +9,7 @@ import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-sco
 import { workflowHttpJson } from "@corbits-builder/plugin/http-json";
 import { defineTools, type ToolEnv } from "@corbits-builder/plugin/tools";
 import {
+  DECK_CHECK,
   DECK_JSON,
   DECK_PDF,
   DECK_PPTX,
@@ -17,10 +18,11 @@ import {
 } from "./deck-tools.ts";
 import { HubArtifactReceipt } from "@corbits-builder/schemas/artifact";
 
-export { DECK_JSON, DECK_PDF, DECK_PPTX };
+export { DECK_CHECK, DECK_JSON, DECK_PDF, DECK_PPTX };
 
-export const DECK_CHECK = join(".builder", "deck-check.json");
 export const PACKAGE_ASSIGNMENT = join(".builder", "package-assignment.json");
+
+const HexSha256 = /^[a-f0-9]{64}$/;
 
 export const PackageSourcePin = type({
   "+": "ignore",
@@ -28,7 +30,7 @@ export const PackageSourcePin = type({
   kind: "string > 0",
   title: "string > 0",
   version: "number.integer > 0",
-  sha256: /^[a-f0-9]{64}$/,
+  sha256: HexSha256,
 });
 export type PackageSourcePin = typeof PackageSourcePin.infer;
 
@@ -47,8 +49,6 @@ export const PackageAssignmentFile = type({
 });
 export type PackageAssignmentFile = typeof PackageAssignmentFile.infer;
 
-const HexSha256 = /^[a-f0-9]{64}$/;
-
 const DeckCheckRecord = type({
   "+": "ignore",
   passed: "boolean",
@@ -57,6 +57,7 @@ const DeckCheckRecord = type({
   pdfSha256: HexSha256,
   "checklist?": "string",
 });
+type DeckCheckState = typeof DeckCheckRecord.infer;
 
 const FilePackageArgs = type({
   "+": "ignore",
@@ -75,14 +76,6 @@ const WriteDeckArgs = type({
   deck: Deck,
   "assignment?": PackageAssignmentFile,
 });
-
-type DeckCheckState = {
-  passed: boolean;
-  sha256: string;
-  pptxSha256: string;
-  pdfSha256: string;
-  checklist: string;
-};
 
 const deckChecks = new Map<string, DeckCheckState>();
 
@@ -217,7 +210,7 @@ async function verifyDeckCheckPassed(
   const currentPdfSha = sha256Hex(pdfBytes);
   const inMemory = deckChecks.get(workspace);
   const diskText = await readTextIfPresent(join(workspace, DECK_CHECK));
-  let diskRecord: typeof DeckCheckRecord.infer | undefined;
+  let diskRecord: DeckCheckState | undefined;
   if (diskText !== undefined) {
     try {
       const parsed = DeckCheckRecord(JSON.parse(diskText));
