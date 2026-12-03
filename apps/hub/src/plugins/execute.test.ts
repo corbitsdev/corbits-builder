@@ -548,6 +548,7 @@ test("on build-web-app, write-build-plan waits for design approval while the per
       artifacts.map((item) => ({ ...item, filedAt: "2026-01-01" })),
     ),
     asksApprovals: preferences["agent_decides_approvals"] !== "yes",
+    stepApprovals: new Map(),
     checks: [],
     runs: [],
     questions: [],
@@ -699,6 +700,7 @@ test("build-web-app asks how many looks before the mockup step; the answer sets 
       facts: new Set(),
       personFacts: new Set(),
       asksApprovals,
+      stepApprovals: new Map(),
       checks: [],
       runs: [],
       questions: [],
@@ -739,6 +741,7 @@ test("a step held with no input is done once its run files what the run was give
     facts: new Set(["filed:user_manual"]),
     personFacts: new Set(),
     asksApprovals: true,
+    stepApprovals: new Map(),
     checks: [],
     runs: [
       {
@@ -761,6 +764,7 @@ test("a step says what it makes, as its action's returns name it for its input",
     facts: new Set<string>(),
     personFacts: new Set<string>(),
     asksApprovals: true,
+    stepApprovals: new Map(),
     checks: [],
     runs: [],
     questions: [],
@@ -834,6 +838,7 @@ test("a step whose run ended blocked waits again rather than failing", () => {
       facts: new Set(),
       personFacts: new Set(),
       asksApprovals: true,
+      stepApprovals: new Map(),
       checks: [],
       runs: [run],
       questions: [],
@@ -879,6 +884,7 @@ test("a group is finished once nothing in it is left to do, so an optional step 
       facts: new Set(),
       personFacts: new Set(),
       asksApprovals: true,
+      stepApprovals: new Map(),
       checks: [],
       runs,
       questions: [],
@@ -965,6 +971,7 @@ test("a step whose run is held on the person's approval needs them, and its grou
       facts: new Set(),
       personFacts: new Set(),
       asksApprovals: true,
+      stepApprovals: new Map(),
       checks: [],
       runs: [
         {
@@ -1020,6 +1027,7 @@ test("a step with several runs is at work while one is, then done by one that co
       facts: new Set(["filed:design_option"]),
       personFacts: new Set(),
       asksApprovals: true,
+      stepApprovals: new Map(),
       checks: [],
       runs,
       questions: [],
@@ -1085,6 +1093,7 @@ test("a step with a run held on approval is still at work while another of its r
       facts: new Set(),
       personFacts: new Set(),
       asksApprovals: true,
+      stepApprovals: new Map(),
       checks: [],
       runs,
       questions: [],
@@ -1132,6 +1141,7 @@ test("a step is done once its own run finished and its result exists, never by a
       facts: new Set(["filed:design_option"]),
       personFacts: new Set(),
       asksApprovals: true,
+      stepApprovals: new Map(),
       checks: [],
       runs,
       questions: [],
@@ -1208,4 +1218,188 @@ test("selfBlockingGate rejects steps waiting on approvals only their own action 
   const saved = await seeded.plan({ operation: "set", steps: [mockupStep] });
   expect(saved.isError).toBeUndefined();
   expect(seeded.state.plan).toHaveLength(1);
+});
+
+test("a filing step waits in needs_you until its work is approved by a downstream gate, then becomes done", () => {
+  const reqStep: StoredPlanChild = {
+    id: "requirements",
+    title: "Write the requirements",
+    plugin: "writer",
+    action: "write-requirements",
+    input: {},
+    askFirst: false,
+  };
+  const designStep: StoredPlanChild = {
+    id: "design",
+    title: "Design the look",
+    plugin: "designer",
+    action: "mockup",
+    input: {},
+    askFirst: false,
+    approval: { of: ["product_requirements"], when: "optional" },
+  };
+  const completedRun: PlanRecords["runs"][number] = {
+    runId: "run-req",
+    plugin: "writer",
+    action: "write-requirements",
+    step: "requirements",
+    status: "completed",
+    startedAt: new Date(0).toISOString(),
+    endedAt: new Date(1).toISOString(),
+  };
+  const awaiting = planState(CATALOG, [reqStep, designStep], {
+    facts: new Set(["filed:product_requirements"]),
+    personFacts: new Set(),
+    asksApprovals: true,
+    stepApprovals: new Map([
+      ["requirements", ["approved:product_requirements"]],
+    ]),
+    checks: [],
+    runs: [completedRun],
+    questions: [],
+  });
+  expect(awaiting[0]?.state).toBe("needs_you");
+  expect(awaiting[0]?.finished).toBe(false);
+  expect(awaiting[1]?.state).toBe("waiting");
+
+  // Once approved, the filing step is done and the downstream step can start.
+  const approved = planState(CATALOG, [reqStep, designStep], {
+    facts: new Set([
+      "filed:product_requirements",
+      "approved:product_requirements",
+    ]),
+    personFacts: new Set(["approved:product_requirements"]),
+    asksApprovals: true,
+    stepApprovals: new Map(),
+    checks: [],
+    runs: [completedRun],
+    questions: [],
+  });
+  expect(approved[0]?.state).toBe("done");
+  expect(approved[1]?.state).toBe("not_started");
+
+  // When Builder decides approvals automatically, the filing step is done without waiting.
+  const automatic = planState(CATALOG, [reqStep, designStep], {
+    facts: new Set([
+      "filed:product_requirements",
+      "approved:product_requirements",
+    ]),
+    personFacts: new Set(),
+    asksApprovals: false,
+    stepApprovals: new Map([
+      ["requirements", ["approved:product_requirements"]],
+    ]),
+    checks: [],
+    runs: [completedRun],
+    questions: [],
+  });
+  expect(automatic[0]?.state).toBe("done");
+
+  // When no unfinished downstream step awaits approval, the filing step is done.
+  const cancelledDesign: StoredPlanChild = {
+    ...designStep,
+    cancelled: { by: "person", at: new Date(2).toISOString() },
+  };
+  const noGate = planState(CATALOG, [reqStep, cancelledDesign], {
+    facts: new Set(["filed:product_requirements"]),
+    personFacts: new Set(),
+    asksApprovals: true,
+    stepApprovals: new Map([
+      ["requirements", ["approved:product_requirements"]],
+    ]),
+    checks: [],
+    runs: [completedRun],
+    questions: [],
+  });
+  expect(noGate[0]?.state).toBe("done");
+
+  // Rewritten requirements stay needs_you when a downstream required step previously failed or blocked.
+  const failedDesignRun: PlanRecords["runs"][number] = {
+    runId: "run-design-failed",
+    plugin: "designer",
+    action: "mockup",
+    step: "design",
+    status: "failed",
+    startedAt: new Date(2).toISOString(),
+    endedAt: new Date(3).toISOString(),
+    error: "timed out",
+  };
+  const blockedDesignRun: PlanRecords["runs"][number] = {
+    runId: "run-design-blocked",
+    plugin: "designer",
+    action: "mockup",
+    step: "design",
+    status: "cancelled",
+    startedAt: new Date(2).toISOString(),
+    endedAt: new Date(3).toISOString(),
+    blocked: { reason: "hub refused write" },
+  };
+  for (const downstreamRun of [failedDesignRun, blockedDesignRun]) {
+    const retrying = planState(CATALOG, [reqStep, designStep], {
+      facts: new Set(["filed:product_requirements"]),
+      personFacts: new Set(),
+      asksApprovals: true,
+      stepApprovals: new Map([
+        ["requirements", ["approved:product_requirements"]],
+      ]),
+      checks: [],
+      runs: [downstreamRun, completedRun],
+      questions: [],
+    });
+    expect(retrying[0]?.state).toBe("needs_you");
+  }
+
+  // An untouched optional downstream step does not hold completed requirements or its group in needs_you.
+  const optionalDesign: StoredPlanChild = { ...designStep, optional: true };
+  const optionalGroup = planState(
+    CATALOG,
+    [{ id: "group", title: "Plan", steps: [reqStep, optionalDesign] }],
+    {
+      facts: new Set(["filed:product_requirements"]),
+      personFacts: new Set(),
+      asksApprovals: true,
+      stepApprovals: new Map([
+        ["requirements", ["approved:product_requirements"]],
+      ]),
+      checks: [],
+      runs: [completedRun],
+      questions: [],
+    },
+  )[0];
+  expect(optionalGroup).toMatchObject({
+    state: "done",
+    finished: true,
+    steps: [{ id: "requirements", state: "done" }, { id: "design" }],
+  });
+
+  // A step that files a design_option waits in needs_you on design_chosen for a downstream gate.
+  const buildPlanStep: StoredPlanChild = {
+    id: "build-plan",
+    title: "Write the build plan",
+    plugin: "writer",
+    action: "write-build-plan",
+    input: {},
+    askFirst: false,
+    approval: { of: ["design"], when: "optional" },
+  };
+  const completedDesignRun: PlanRecords["runs"][number] = {
+    runId: "run-design",
+    plugin: "designer",
+    action: "mockup",
+    step: "design",
+    status: "completed",
+    startedAt: new Date(0).toISOString(),
+    endedAt: new Date(1).toISOString(),
+  };
+  const awaitingDesign = planState(CATALOG, [designStep, buildPlanStep], {
+    facts: new Set(["filed:design_option", "approved:product_requirements"]),
+    personFacts: new Set(["approved:product_requirements"]),
+    asksApprovals: true,
+    stepApprovals: new Map([["design", ["design_chosen"]]]),
+    checks: [],
+    runs: [completedDesignRun],
+    questions: [],
+  });
+  expect(awaitingDesign[0]?.state).toBe("needs_you");
+  expect(awaitingDesign[1]?.state).toBe("waiting");
 });

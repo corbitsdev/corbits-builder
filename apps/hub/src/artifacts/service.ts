@@ -6,6 +6,7 @@ import {
   desc,
   eq,
   inArray,
+  isNotNull,
   ne,
   notInArray,
   sql,
@@ -1080,6 +1081,43 @@ export function createArtifactService(
     return row.createdAt;
   }
 
+  // Resolves filedAt and the newest plan-step version in one pass over version history.
+  async function versionFiling(
+    artifactId: string,
+    version: number,
+    stepPrincipals: ReadonlyMap<string, string>,
+  ): Promise<{
+    filedAt: string;
+    writtenFor?: ArtifactListItem["writtenFor"];
+  }> {
+    const options: { cursor: number; limit?: number } = {
+      cursor: version + 1,
+    };
+    if (stepPrincipals.size === 0) options.limit = 1;
+    let filed: string | undefined;
+    let writtenFor: ArtifactListItem["writtenFor"];
+    for await (const entry of everyVersion(db, artifactId, options)) {
+      if (filed === undefined) {
+        if (entry.version !== version) break;
+        filed = entry.createdAt;
+      }
+      const step = stepPrincipals.get(entry.authorId);
+      if (step !== undefined) {
+        writtenFor = { step, version: entry.version, at: entry.createdAt };
+        break;
+      }
+      if (stepPrincipals.size === 0) break;
+    }
+    if (filed === undefined) {
+      throw new ProjectError(404, "artifact_not_found", {
+        artifactId,
+        version,
+      });
+    }
+    if (writtenFor === undefined) return { filedAt: filed };
+    return { filedAt: filed, writtenFor };
+  }
+
   // What a run's start kept as the run's record; undefined for a run that kept none.
   async function runRecord(tenantId: string, runId: string) {
     const [row] = await rawDB
@@ -1238,37 +1276,60 @@ export function createArtifactService(
       const { rows } = await listArtifacts(db, actor.tenantId, {
         limit: MAX_LIST_LIMIT,
       });
+      const stepPrincipals = new Map<string, string>();
+      const stepRunRows = await rawDB
+        .select({
+          principalId: principal.id,
+          step: runAction.planStep,
+        })
+        .from(runAction)
+        .innerJoin(principal, eq(principal.refId, runAction.runId))
+        .where(
+          and(
+            eq(principal.kind, "workflow"),
+            eq(runAction.tenantId, actor.tenantId),
+            eq(runAction.projectId, projectId),
+            isNotNull(runAction.planStep),
+          ),
+        );
+      for (const entry of stepRunRows) {
+        if (entry.step !== null)
+          stepPrincipals.set(entry.principalId, entry.step);
+      }
       const artifacts: ArtifactListItem[] = [];
       for (const row of rows) {
         if (!row.contentSha256) continue;
         const approved = await approvedVersion(db, actor.tenantId, row.id);
         // When the person recorded it; an approval given through a deploy's ask has no such record.
-        const [record] =
-          approved === undefined
-            ? []
-            : await rawDB
-                .select({ at: artifactImportApproval.createdAt })
-                .from(artifactImportApproval)
-                .where(
-                  and(
-                    eq(artifactImportApproval.artifactId, row.id),
-                    eq(artifactImportApproval.version, approved),
-                  ),
-                );
+        let record: { at: Date } | undefined;
+        if (approved !== undefined) {
+          const [found] = await rawDB
+            .select({ at: artifactImportApproval.createdAt })
+            .from(artifactImportApproval)
+            .where(
+              and(
+                eq(artifactImportApproval.artifactId, row.id),
+                eq(artifactImportApproval.version, approved),
+              ),
+            );
+          record = found;
+        }
         const openQuestionCount = openQuestionsOf(row.metadata).length;
-        artifacts.push({
+        const filing = await versionFiling(row.id, row.version, stepPrincipals);
+        const item: ArtifactListItem = {
           artifactId: row.id,
           kind: row.kind,
           title: row.title,
           version: row.version,
           sha256: row.contentSha256,
-          filedAt: await filedAt(row.id, row.version),
-          ...(approved === undefined ? {} : { approvedVersion: approved }),
-          ...(record === undefined
-            ? {}
-            : { approvedAt: record.at.toISOString() }),
-          ...(openQuestionCount ? { openQuestionCount } : {}),
-        });
+          filedAt: filing.filedAt,
+        };
+        if (approved !== undefined) item.approvedVersion = approved;
+        if (record !== undefined) item.approvedAt = record.at.toISOString();
+        if (openQuestionCount > 0) item.openQuestionCount = openQuestionCount;
+        if (filing.writtenFor !== undefined)
+          item.writtenFor = filing.writtenFor;
+        artifacts.push(item);
       }
       const settings = await loadSettings(rawDB, actor.tenantId, projectId);
       const preferences = resolvePreferences(settings.preferences.value);

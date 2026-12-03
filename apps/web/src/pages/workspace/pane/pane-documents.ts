@@ -1,5 +1,5 @@
 import type { ProjectArtifact } from "@corbits-builder/client";
-import { isDocumentKind } from "@corbits-builder/schemas/artifact";
+import { isApproved, isDocumentKind } from "@corbits-builder/schemas/artifact";
 import { inShort } from "@corbits-builder/schemas/in-short";
 import { wording } from "../../../config.ts";
 import type { DeliverableState } from "./deliverable-block.tsx";
@@ -87,23 +87,21 @@ export function paneDocument(
   item: ProjectArtifact,
   seen: SeenVersions,
 ): PaneDocument {
-  return {
+  let status = wording.documentStatus.drafted(item.version);
+  if (isApproved(item)) status = wording.documentStatus.approved(item.version);
+  const doc: PaneDocument = {
     id: item.kind,
     title: item.title,
-    status:
-      item.approvedVersion === undefined
-        ? wording.documentStatus.drafted(item.version)
-        : wording.documentStatus.approved(item.version),
+    status,
     unread: seen[item.artifactId] !== item.version,
-    ...(isDocumentKind(item.kind)
-      ? {
-          approval: {
-            approvedVersion: item.approvedVersion,
-            approvedAt: item.approvedAt,
-          },
-        }
-      : {}),
   };
+  if (isDocumentKind(item.kind)) {
+    doc.approval = {
+      approvedVersion: item.approvedVersion,
+      approvedAt: item.approvedAt,
+    };
+  }
+  return doc;
 }
 
 /** A filed document as an approval lists it, with its In short section once its body has loaded. */

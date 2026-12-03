@@ -41,6 +41,8 @@ export type PlanRecords = {
   // rather than leaving them to Builder, which a step's approval is held to.
   personFacts: ReadonlySet<Fact>;
   asksApprovals: boolean;
+  // Unapproved approval facts each plan step's filed work awaits, keyed by step id.
+  stepApprovals: ReadonlyMap<string, readonly Fact[]>;
   // The latest record of each check, one for each input it ran on.
   checks: readonly {
     checkId: string;
@@ -102,6 +104,10 @@ type ResolvedStep = {
   goAhead: readonly Fact[];
   asked: boolean;
 };
+
+type ResolvedEntry =
+  | { kind: "group"; group: StoredPlanGroup; children: ResolvedStep[] }
+  | { kind: "step"; step: ResolvedStep };
 
 /**
  * The ready-made plans a project's catalog installs, in their manifests' words, each take-down with
@@ -225,7 +231,7 @@ function resolveStep(
   };
 }
 
-function deriveStepState(
+function baseStepState(
   resolved: ResolvedStep,
   records: PlanRecords,
 ): PlanStepStateName {
@@ -252,15 +258,58 @@ function deriveStepState(
   return "not_started";
 }
 
+function awaitedApprovalFacts(
+  resolvedSteps: readonly ResolvedStep[],
+  records: PlanRecords,
+): ReadonlySet<Fact> {
+  const awaited = new Set<Fact>();
+  for (const resolved of resolvedSteps) {
+    const state = baseStepState(resolved, records);
+    if (isFinished(state)) continue;
+    const { step, outcome, goAhead } = resolved;
+    // Only unstarted or retryable steps still wait on their approval gate.
+    if (outcome.kind === "running" || outcome.kind === "approval") continue;
+    // An untouched optional step never holds an upstream filing step or group in needs_you.
+    if (
+      step.optional === true &&
+      outcome.kind === "none" &&
+      step.goAhead === undefined
+    ) {
+      continue;
+    }
+    for (const fact of goAhead) awaited.add(fact);
+  }
+  return awaited;
+}
+
+function deriveStepState(
+  resolved: ResolvedStep,
+  records: PlanRecords,
+  awaited: ReadonlySet<Fact>,
+): PlanStepStateName {
+  const state = baseStepState(resolved, records);
+  if (state === "done" && resolved.outcome.kind === "done") {
+    const stepFacts = records.stepApprovals.get(resolved.step.id);
+    if (
+      stepFacts !== undefined &&
+      stepFacts.some((fact) => awaited.has(fact))
+    ) {
+      return "needs_you";
+    }
+  }
+  return state;
+}
+
 function buildStepView(
   catalog: Catalog,
   makers: (fact: Fact) => string[],
   records: PlanRecords,
   resolved: ResolvedStep,
+  awaited: ReadonlySet<Fact>,
 ): PlanViewChild {
   const { step, action, missing, makes, outcome, record, own, goAhead } =
     resolved;
-  const state = deriveStepState(resolved, records);
+  const state = deriveStepState(resolved, records, awaited);
   let summary: string | undefined;
   let endedAt: string | undefined;
   if (outcome.kind !== "none") {
@@ -363,24 +412,31 @@ export function planState(
   records: PlanRecords,
 ): PlanViewStep[] {
   const makers = makersIn(catalog);
-  return steps.map((step) => {
+  const resolvedEntries: ResolvedEntry[] = steps.map((step) => {
     if ("steps" in step) {
-      const children = step.steps.map((child) =>
-        buildStepView(
-          catalog,
-          makers,
-          records,
+      return {
+        kind: "group",
+        group: step,
+        children: step.steps.map((child) =>
           resolveStep(catalog, records, child),
         ),
-      );
-      return buildGroupView(step, children);
+      };
     }
-    return buildStepView(
-      catalog,
-      makers,
-      records,
-      resolveStep(catalog, records, step),
-    );
+    return { kind: "step", step: resolveStep(catalog, records, step) };
+  });
+  const allResolved = resolvedEntries.flatMap((entry) => {
+    if (entry.kind === "group") return entry.children;
+    return [entry.step];
+  });
+  const awaited = awaitedApprovalFacts(allResolved, records);
+  return resolvedEntries.map((entry) => {
+    if (entry.kind === "group") {
+      const children = entry.children.map((resolved) =>
+        buildStepView(catalog, makers, records, resolved, awaited),
+      );
+      return buildGroupView(entry.group, children);
+    }
+    return buildStepView(catalog, makers, records, entry.step, awaited);
   });
 }
 
