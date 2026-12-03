@@ -10,7 +10,10 @@ import {
 } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { SandboxManager } from "@anthropic-ai/sandbox-runtime";
+import {
+  SandboxManager,
+  SandboxRuntimeConfigSchema,
+} from "@anthropic-ai/sandbox-runtime";
 import { rgPath } from "@vscode/ripgrep";
 import { declaredRun, starterValues } from "@corbits-builder/plugin";
 import { type } from "arktype";
@@ -22,6 +25,7 @@ import {
   DENIED_RESOLVED_ADDRESSES,
   publicHostName,
   toolchainReadPaths,
+  withAllUnixSockets,
 } from "./posix-sandbox.ts";
 
 test("the open network admits only public names, however a private address is spelled", () => {
@@ -536,6 +540,99 @@ sandboxTest(
         expect(read.content).not.toContain("ENV_FILE_SENTINEL");
       },
     );
+  },
+  60_000,
+);
+
+test("withAllUnixSockets copies the policy instead of mutating it in place", () => {
+  const original = SandboxRuntimeConfigSchema.parse({
+    filesystem: {
+      denyRead: ["/"],
+      allowRead: ["/usr"],
+      allowWrite: [],
+      denyWrite: [],
+    },
+    network: {
+      allowedDomains: [],
+      deniedDomains: [],
+    },
+  });
+  const copy = withAllUnixSockets(original);
+  expect(copy.network.allowAllUnixSockets).toBe(true);
+  expect(original.network.allowAllUnixSockets).toBeUndefined();
+});
+
+sandboxTest(
+  "a line the program writes in two parts is read as one line",
+  async () => {
+    await withRunner({}, async (executor) => {
+      await executor.app({
+        run: {
+          command: "printf listen; sleep 0.5; printf 'ing\\n'; exec sleep 300",
+          port: "PORT",
+          extraPorts: [],
+          waitFor: "listening",
+        },
+        page: false,
+      });
+      expect(await untilReady(executor)).toMatchObject({ ready: true });
+    });
+  },
+  60_000,
+);
+
+sandboxTest(
+  "two programs started at once each answer with their own",
+  async () => {
+    await withRunner({}, async (executor) => {
+      const run = (command: string) => ({
+        run: { command, port: "PORT", extraPorts: [], waitFor: "up" },
+        page: false,
+      });
+      const [first, second] = await Promise.all([
+        executor.app(run("echo up; exec sleep 300")),
+        executor.app(run("echo up again; exec sleep 300")),
+      ]);
+      expect(first.command).toBe("echo up; exec sleep 300");
+      expect(second.command).toBe("echo up again; exec sleep 300");
+      expect(executor.appState()?.command).toBe(
+        "echo up again; exec sleep 300",
+      );
+    });
+  },
+  60_000,
+);
+
+sandboxTest(
+  "dispose stops a shell command still running, which fails as closed",
+  async () => {
+    await withRunner({}, async (executor, workspace) => {
+      const shell = executor.run(
+        {
+          id: "slow",
+          name: "run_shell",
+          arguments: {
+            command: "touch started; sleep 3; echo late > late.txt",
+          },
+        },
+        new AbortController().signal,
+      );
+      // Settled here, since expect(...).rejects would wait for the command to finish first.
+      const settled = Promise.allSettled([shell]);
+      const started = Bun.file(join(workspace, "started"));
+      const deadline = Date.now() + 10_000;
+      while (!(await started.exists()) && Date.now() < deadline)
+        await Bun.sleep(50);
+      expect(await started.exists()).toBe(true);
+      await executor.dispose();
+      const [outcome] = await settled;
+      expect(outcome).toMatchObject({
+        status: "rejected",
+        reason: expect.objectContaining({ message: "sandbox_closed" }),
+      });
+      await Bun.sleep(3_000);
+      expect(await Bun.file(join(workspace, "late.txt")).exists()).toBe(false);
+    });
   },
   60_000,
 );
