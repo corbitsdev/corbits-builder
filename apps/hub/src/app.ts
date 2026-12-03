@@ -73,14 +73,12 @@ import {
 import { CATALOG } from "./plugins/catalog.ts";
 import { signInWording } from "./config/sign-in.ts";
 import { createWorkflowMailPersistence } from "./projects/report-mail.ts";
-import {
-  createSpecialistEndNotices,
-  liveSpecialistRuns,
-} from "./projects/specialist-ended.ts";
+import { createSpecialistEndNotices } from "./projects/specialist-ended.ts";
 import { createCoordinatorResumeContext } from "./projects/coordinator-resume.ts";
 import { createAgentUpgrades } from "./projects/upgrade-agents.ts";
 import { agentUpgrade } from "./config/agent-upgrade.ts";
 import { installForTenant } from "./workflows/install-for-tenant.ts";
+import { liveSpecialistRuns } from "./workflows/live-specialists.ts";
 import { createHubMail, hubRequestSession } from "./mail/hub-mail.ts";
 import { join, resolve } from "node:path";
 import { createProductRoutes } from "./product.ts";
@@ -621,9 +619,9 @@ export async function createHubRuntime(
             handle.db,
             actor.tenantId,
           );
-          for (const runId of bound
-            ? [bound.runId, ...specialists]
-            : specialists)
+          const runIds = specialists.map(({ runId }) => runId);
+          if (bound) runIds.unshift(bound.runId);
+          for (const runId of runIds)
             await workflows.services.workflowLifecycleService.requestCancellation(
               actor.tenantId,
               runId,

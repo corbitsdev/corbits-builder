@@ -9,7 +9,7 @@ import {
 } from "@intx/hub-sessions";
 import { getLogger } from "@intx/log";
 import type { InstalledWorkflows } from "@corbits-builder/schemas/installed-workflows";
-import { spawnedWorkflowRole } from "../workflows/spawn-role.ts";
+import { liveSpecialistRuns } from "../workflows/live-specialists.ts";
 import { WORKFLOW_PACKAGES } from "../plugins/catalog.ts";
 import { MODEL_CHOICE_REFUSALS } from "../config/models.ts";
 import { SPECIALIST_OUTDATED } from "../config/agent-upgrade.ts";
@@ -162,27 +162,7 @@ export function createAgentUpgrades(deps: {
         desc(projectCoordinator.createdAt),
       )
       .limit(1);
-    const live = await db
-      .select({
-        runId: workflowRun.id,
-        address: workflowRun.address,
-        bundle: workflowRunLaunchSpec.frozenApprovalBundle,
-      })
-      .from(workflowRun)
-      .innerJoin(
-        workflowRunLaunchSpec,
-        eq(workflowRunLaunchSpec.anchorRunId, workflowRun.id),
-      )
-      .where(
-        and(
-          eq(workflowRun.tenantId, tenantId),
-          inArray(workflowRun.status, ["deployed", "running"]),
-        ),
-      );
-    const specialists = live.flatMap((run) => {
-      const role = spawnedWorkflowRole(run.bundle);
-      return role ? [{ ...run, role: role.name }] : [];
-    });
+    const specialists = await liveSpecialistRuns(db, tenantId);
     return {
       coordinator: coordinator && {
         ...coordinator,
