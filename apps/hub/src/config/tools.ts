@@ -28,3 +28,19 @@ export const emptyReportValues = (names: readonly string[]) =>
 
 export const invalidReportValues = (issues: string) =>
   `Nothing was saved: pass the values as ${REPORT_VALUES_EXAMPLE}; ${issues}`;
+
+export const APPLY_PATCH_DESCRIPTION = [
+  "Changes files in the workspace with a patch. input is the whole patch:",
+  "*** Begin Patch",
+  "*** Add File: <path>          then the file's lines, each starting with +",
+  "*** Delete File: <path>",
+  "*** Update File: <path>",
+  "*** Move to: <new path>       optional, right after Update File",
+  "@@ <optional nearby line>     starts each hunk",
+  " <context line>   -<removed line>   +<added line>",
+  "*** End Patch",
+  "Paths are relative to the workspace. Give each hunk enough unchanged lines around the change that its old lines appear once in the file. Operations run in order and stop at the first that fails; those before it stay applied.",
+].join("\n");
+
+export const PATCH_STOPPED =
+  "The patch stopped at the step above. The steps before it were applied, so send a patch with only what is left.";

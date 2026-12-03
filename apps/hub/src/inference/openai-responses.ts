@@ -3,7 +3,11 @@ import { createOpenAIResponsesAdapter as createProviderOpenAIResponsesAdapter } 
 import type { AdapterFactory } from "@intx/inference";
 import type { ConversationTurn } from "@intx/types/runtime";
 import { type } from "arktype";
+import { withApplyPatch } from "./apply-patch.ts";
 
+const createPatchingAdapter = withApplyPatch(
+  createProviderOpenAIResponsesAdapter,
+);
 const ResponsesBody = type({
   "prompt_cache_key?": "string",
   "tools?": "Record<string, unknown>[]",
@@ -27,7 +31,7 @@ export const createOpenAIResponsesAdapter: AdapterFactory = (
   source,
   quirks,
 ) => {
-  const adapter = createProviderOpenAIResponsesAdapter(source, quirks);
+  const adapter = createPatchingAdapter(source, quirks);
   return {
     ...adapter,
     buildRequest: (messages, model, options) => {

@@ -176,6 +176,47 @@ test("turns the tool call in a script into an ordinary tool call", () => {
   ]);
 });
 
+test("Codex models with edit_file expose apply_patch and parse it back to edit_file", () => {
+  const input = "*** Begin Patch\n*** Delete File: a.ts\n*** End Patch";
+  const editFile = {
+    name: "edit_file",
+    description: "Edit a file",
+    inputSchema: { type: "object", properties: {} },
+  };
+  const { adapter, body } = build(
+    [
+      user,
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_call",
+            id: "call_9",
+            name: "edit_file",
+            arguments: { input },
+          },
+        ],
+        timestamp: 1,
+      },
+    ],
+    [editFile],
+  );
+  expect(body.tools[0].description).toContain("apply_patch(args: {");
+  expect(body.input).toContainEqual(
+    expect.objectContaining({
+      call_id: "call_9",
+      input: expect.stringContaining("await tools.apply_patch({"),
+    }),
+  );
+  expect(
+    toolCalls(
+      adapter.parseResponse(
+        done(`await tools.apply_patch({input: ${JSON.stringify(input)}});`),
+      ),
+    ),
+  ).toEqual([{ callId: "call_1", name: "edit_file", args: { input } }]);
+});
+
 test("replays a call to a tool no longer offered under its decoded alias", () => {
   const { body } = build([
     user,

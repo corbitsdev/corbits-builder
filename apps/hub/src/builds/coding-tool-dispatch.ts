@@ -27,6 +27,7 @@ import { checkDesignDefinition } from "../config/design.ts";
 import { errorCode, requestErrorMetadata } from "../request-error.ts";
 import { savedResultTools } from "../workflows/saved-result-tools.ts";
 import { EDIT, readApprovedPackages } from "./app-repository.ts";
+import { ApplyPatchArguments, runPatch } from "./apply-patch.ts";
 import { browserTools } from "./browser.ts";
 import type { BrowserCatalog } from "./browser-catalog.ts";
 import {
@@ -661,7 +662,13 @@ export function createSidecarCodingTools(policy: {
           ...native.definitions.filter((tool) => offered(tool.name)),
           ...extraDefinitions,
         ],
-        run: async (call, signal) => {
+        run: async function runTool(call, signal): Promise<ToolResult> {
+          const patch = ApplyPatchArguments(call.arguments);
+          if (call.name === "edit_file" && !(patch instanceof type.errors)) {
+            return runPatch(call.id, patch.input, offered, (step) =>
+              runTool(step, signal),
+            );
+          }
           const isWrite = !design && WRITES.has(call.name);
           if (isWrite) typeProbes.enter();
           let probeLeft = false;

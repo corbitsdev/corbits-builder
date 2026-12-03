@@ -6,6 +6,7 @@ import {
 import type { AdapterFactory } from "@intx/inference";
 import type { ConversationTurn } from "@intx/types/runtime";
 import { type } from "arktype";
+import { withApplyPatch } from "./apply-patch.ts";
 import { withCodeMode } from "./code-mode.ts";
 import { derivePromptCacheKey } from "./openai-responses.ts";
 
@@ -55,7 +56,7 @@ const createParallelCodexAdapter: AdapterFactory = (source, quirks) => {
 };
 
 export const createCodexResponsesAdapter = withCodeMode(
-  createParallelCodexAdapter,
+  withApplyPatch(createParallelCodexAdapter),
 );
 
 // Codex omits Content-Type on some response streams; install the repair on global fetch before sidecar init.
