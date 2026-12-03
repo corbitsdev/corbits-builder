@@ -1,4 +1,5 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
+import * as fsPromises from "node:fs/promises";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -50,5 +51,40 @@ test("the next run claims the last run's files and installed packages, never the
     "node_modules/left-pad/index.js",
     "package.json",
   ]);
+  expect(await readdir(dirname(kept))).toEqual([]);
+});
+
+test("a failed swap restores the previous kept workspace and cleans up staged files", async () => {
+  const root = await mkdtemp(join(tmpdir(), "sb-project-workspace-"));
+  roots.push(root);
+  const kept = join(root, "kept", "project");
+  const first = await workspaceWith(root, {
+    "package.json": "{}",
+    "src/kept.ts": "export const kept = true;",
+  });
+  await keepWorkspace(first, kept);
+
+  const second = await workspaceWith(root, {
+    "package.json": "{}",
+    "src/new.ts": "export const fresh = true;",
+  });
+  const realRename = fsPromises.rename;
+  const renameSpy = spyOn(fsPromises, "rename").mockImplementation(
+    async (from, to) => {
+      if (String(from).startsWith(`${kept}.next-`) && String(to) === kept) {
+        throw new Error("swap_failed");
+      }
+      return realRename(from, to);
+    },
+  );
+  try {
+    await expect(keepWorkspace(second, kept)).rejects.toThrow("swap_failed");
+  } finally {
+    renameSpy.mockRestore();
+  }
+
+  const next = await workspaceWith(root, {});
+  await claimKeptWorkspace(kept, next);
+  expect(await listFiles(next)).toEqual(["package.json", "src", "src/kept.ts"]);
   expect(await readdir(dirname(kept))).toEqual([]);
 });

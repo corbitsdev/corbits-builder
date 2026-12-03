@@ -655,11 +655,22 @@ export function createProjectRoutes(
       // Archived projects must not hold a sidecar slot.
       await stopCoordinator?.(actor, id);
       // Nor the disk of the app workspace its Coder runs reuse; a restored project installs again.
-      if (sidecarDataDir !== undefined)
-        await rm(keptWorkspacePath(sidecarDataDir, id), {
-          recursive: true,
-          force: true,
-        });
+      if (sidecarDataDir !== undefined) {
+        try {
+          await rm(keptWorkspacePath(sidecarDataDir, id), {
+            recursive: true,
+            force: true,
+          });
+        } catch (error) {
+          log.warn(
+            "Removing kept workspace for archived project {projectId} failed",
+            {
+              projectId: id,
+              ...requestErrorMetadata(error),
+            },
+          );
+        }
+      }
       return receipt;
     },
   );

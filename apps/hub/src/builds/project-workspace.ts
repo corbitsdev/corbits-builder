@@ -41,22 +41,39 @@ export async function keepWorkspace(workspace: string, kept: string) {
   const suffix = crypto.randomUUID();
   const staged = `${kept}.next-${suffix}`;
   const previous = `${kept}.old-${suffix}`;
+  let movedPrevious = false;
+  let swapped = false;
   try {
     await mkdir(staged, { recursive: true });
     await moveEntries(workspace, staged, await readdir(workspace));
-    await moveAside(kept, previous);
-    await rename(staged, kept);
+    movedPrevious = await moveAside(kept, previous);
+    try {
+      await rename(staged, kept);
+      swapped = true;
+    } catch (error) {
+      if (movedPrevious) {
+        try {
+          await rename(previous, kept);
+        } catch {
+          // Keep previous intact if restoration fails; rethrow the swap error.
+        }
+      }
+      throw error;
+    }
   } finally {
     await rm(staged, { recursive: true, force: true });
-    await rm(previous, { recursive: true, force: true });
+    if (swapped && movedPrevious) {
+      await rm(previous, { recursive: true, force: true });
+    }
   }
 }
 
 async function moveAside(from: string, to: string) {
   try {
     await rename(from, to);
+    return true;
   } catch (error) {
-    if (hasCode(error) && error.code === "ENOENT") return;
+    if (hasCode(error) && error.code === "ENOENT") return false;
     throw error;
   }
 }
