@@ -70,14 +70,6 @@ import { errorCode, requestErrorMetadata } from "../request-error.ts";
 
 const log = getLogger(["corbits-builder", "hub", "projects"]);
 
-const TENANT_ERROR_STATUS = {
-  400: 400,
-  401: 403,
-  403: 403,
-  404: 404,
-  409: 409,
-} as const;
-
 type CoordinatorStart = {
   ensure: (actor: Actor, projectId: string) => Promise<boolean>;
   attached: (actor: Actor, projectId: string) => Promise<boolean>;
@@ -138,13 +130,18 @@ export function nativeTenantCreation(
       upstream !== null && typeof upstream === "object" && "code" in upstream
         ? String(upstream.code)
         : "tenant_create_failed";
-    if (response.status === 409)
-      throw new ProjectError(409, "tenant_slug_taken");
-    const status =
-      TENANT_ERROR_STATUS[
-        response.status as keyof typeof TENANT_ERROR_STATUS
-      ] ?? 503;
-    throw new ProjectError(status, code);
+    const status = response.status;
+    switch (status) {
+      case 400:
+      case 401:
+      case 403:
+      case 404:
+        throw new ProjectError(status, code);
+      case 409:
+        throw new ProjectError(status, "tenant_slug_taken");
+      default:
+        throw new ProjectError(503, code);
+    }
   };
 }
 
