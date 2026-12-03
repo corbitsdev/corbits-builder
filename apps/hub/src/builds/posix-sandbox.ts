@@ -1,7 +1,11 @@
+import type { Stats } from "node:fs";
 import {
   chmod,
+  link,
+  lstat,
   mkdir,
   mkdtemp,
+  readdir,
   realpath,
   rm,
   symlink,
@@ -216,6 +220,15 @@ function parseToolResult(line: string): ToolResult {
 // kqueue and needs neither.
 const MACOS_WATCH_POLLING = { WATCH_POLL_MS: "300" };
 const SANDBOX_RUNTIME_VERSION = "0.0.81";
+// Hash these build options so flag changes invalidate cached executables.
+const COMMAND_BUILD = {
+  minify: true,
+  autoloadDotenv: false,
+  autoloadBunfig: false,
+};
+const CURRENT_UID = process.getuid?.();
+// Hard-links require the same filesystem as shim folders; macOS Seatbelt denies reads here.
+export const COMMAND_CACHE = commandCacheDir(CURRENT_UID);
 // Where the sandbox allows Unix sockets: for the browser, and on Linux for the app's relays.
 const needsSockets = (options: { browser?: boolean; app?: boolean }) =>
   options.browser === true ||
@@ -513,16 +526,98 @@ export async function toolchainReadPaths(
   return reads;
 }
 
-/**
- * Puts each command on PATH in the shim folder and returns the executables they run.
- *
- * An agent that can read check-app's source reads it instead of its own work. Each command is
- * compiled to an executable, which macOS runs with its reads denied (Seatbelt checks process-exec
- * apart from file-read*), so the source never sits where the agent can read it. The denial covers
- * metadata too, which a PATH lookup needs, so a readable shim execs it by its path. A Linux
- * sandbox masks a read-denied file, so there the executable stays readable.
- */
-async function installCommands(
+function commandCacheDir(uid: number | undefined): string {
+  if (uid === undefined) return join(tmpdir(), "sb-commands");
+  return join(tmpdir(), `sb-commands-${uid}`);
+}
+
+function isTrustedCacheInfo(info: Stats): boolean {
+  return (
+    info.isDirectory() &&
+    !info.isSymbolicLink() &&
+    (CURRENT_UID === undefined ||
+      (info.uid === CURRENT_UID && (info.mode & 0o022) === 0))
+  );
+}
+
+// Reject symlinks or shared folders in tmpdir so another user cannot poison cached executables.
+async function trustedCacheDir(dir: string): Promise<boolean> {
+  try {
+    return isTrustedCacheInfo(await lstat(dir));
+  } catch (error) {
+    if (!hasCode(error) || error.code !== "ENOENT") return false;
+  }
+  try {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    return isTrustedCacheInfo(await lstat(dir));
+  } catch {
+    return false;
+  }
+}
+
+// Workflow runs use separate processes, so the disk cache persists compiled executables across starts.
+// Atomic hard-links prevent partial reads under concurrent starts and keep running sandboxes intact on prune.
+async function compileCommand(
+  name: string,
+  source: string,
+  modules: Readonly<Record<string, string>>,
+  executable: string,
+  binary: string,
+) {
+  const folder = join(COMMAND_CACHE, name);
+  let cached: string | undefined;
+  if (await trustedCacheDir(COMMAND_CACHE)) {
+    const version = new Bun.CryptoHasher("sha256")
+      .update(
+        JSON.stringify([
+          Bun.revision,
+          executable,
+          COMMAND_BUILD,
+          source,
+          modules,
+        ]),
+      )
+      .digest("hex");
+    cached = join(folder, `${version}.bin`);
+    try {
+      await link(cached, binary);
+      return;
+    } catch (error) {
+      if (!hasCode(error) || error.code !== "ENOENT") throw error;
+    }
+  }
+  const entry = `/${name}.ts`;
+  const built = await Bun.build({
+    entrypoints: [entry],
+    files: { ...modules, [entry]: source },
+    target: "bun",
+    minify: COMMAND_BUILD.minify,
+    compile: {
+      outfile: binary,
+      executablePath: executable,
+      autoloadDotenv: COMMAND_BUILD.autoloadDotenv,
+      autoloadBunfig: COMMAND_BUILD.autoloadBunfig,
+    },
+  });
+  if (!built.success)
+    throw new BuildExecutionError(
+      `command_build_failed:${name} ${built.logs.join("; ")}`,
+    );
+  if (cached === undefined) return;
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  try {
+    await link(binary, cached);
+  } catch (error) {
+    if (!hasCode(error) || error.code !== "EEXIST") throw error;
+  }
+  for (const file of await readdir(folder))
+    if (join(folder, file) !== cached)
+      await rm(join(folder, file), { force: true });
+}
+
+// Compiled binaries hide helper source from agents on macOS, where Seatbelt allows exec without read access.
+// A readable shim handles PATH lookup because macOS read-denial also blocks stat metadata.
+export async function installCommands(
   shimDirectory: string,
   executable: string,
   commands: Readonly<Record<string, string>>,
@@ -530,24 +625,8 @@ async function installCommands(
 ) {
   const executables: string[] = [];
   for (const [name, source] of Object.entries(commands)) {
-    const entry = `/${name}.ts`;
     const binary = join(shimDirectory, `${name}.bin`);
-    const built = await Bun.build({
-      entrypoints: [entry],
-      files: { ...modules, [entry]: source },
-      target: "bun",
-      minify: true,
-      compile: {
-        outfile: binary,
-        executablePath: executable,
-        autoloadDotenv: false,
-        autoloadBunfig: false,
-      },
-    });
-    if (!built.success)
-      throw new BuildExecutionError(
-        `command_build_failed:${name} ${built.logs.join("; ")}`,
-      );
+    await compileCommand(name, source, modules, executable, binary);
     const shim = join(shimDirectory, name);
     // srt points TMPDIR at a folder it does not make inside the sandbox's own /tmp, and Bun's
     // WebView cannot start Chrome without a temp folder.
@@ -714,17 +793,15 @@ async function createSandboxExecutor(
     if (!options.openNetwork && options.allowedDomains) {
       allowedDomains = [...options.allowedDomains];
     }
+    const denyRead = ["/", join(cwd, "**/.env"), join(cwd, "**/.env.*")];
+    if (process.platform === "darwin")
+      denyRead.push(...executables, COMMAND_CACHE);
     stage = "policy";
     const policy = SandboxRuntimeConfigSchema.parse({
       filesystem: {
         // Reads are default-deny: the host's homes, projects, hub data and other workspaces stay
         // hidden, and only the system runtime and this job's own trees are re-opened.
-        denyRead: [
-          "/",
-          join(cwd, "**/.env"),
-          join(cwd, "**/.env.*"),
-          ...(process.platform === "darwin" ? executables : []),
-        ],
+        denyRead,
         allowRead: [
           ...SYSTEM_READ_PATHS,
           cwd,

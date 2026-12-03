@@ -5,6 +5,7 @@ import {
   readFile,
   realpath,
   rm,
+  stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
@@ -18,8 +19,10 @@ import { CATALOG } from "../plugins/catalog.ts";
 import { startedRun } from "./coding-tools.ts";
 import { buildPackageLayout } from "./package-layout.ts";
 import {
+  COMMAND_CACHE,
   createPosixBuildExecutor,
   DENIED_RESOLVED_ADDRESSES,
+  installCommands,
   publicHostName,
   toolchainReadPaths,
 } from "./posix-sandbox.ts";
@@ -98,6 +101,29 @@ test("toolchain links cannot expose hub data or overlap writable folders", async
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("a later sandbox reuses a command's executable instead of compiling it again", async () => {
+  const name = `probe-${crypto.randomUUID()}`;
+  const commands = { [name]: 'console.log("probe ran");' };
+  const executable = await realpath(process.execPath);
+  const first = await mkdtemp(join(tmpdir(), "commands-first-"));
+  const second = await mkdtemp(join(tmpdir(), "commands-second-"));
+  try {
+    await installCommands(first, executable, commands, {});
+    const { ino } = await stat(join(first, `${name}.bin`));
+    await rm(first, { recursive: true, force: true });
+    const reused = join(second, `${name}.bin`);
+    expect(await installCommands(second, executable, commands, {})).toEqual([
+      reused,
+    ]);
+    expect((await stat(reused)).ino).toBe(ino);
+    expect(await Bun.$`${reused}`.text()).toBe("probe ran\n");
+  } finally {
+    await rm(first, { recursive: true, force: true });
+    await rm(second, { recursive: true, force: true });
+    await rm(join(COMMAND_CACHE, name), { recursive: true, force: true });
+  }
+}, 60_000);
 
 // Exercise real isolation where the host has the required OS sandbox tools.
 const sandboxTest = test.skipIf(
