@@ -104,9 +104,8 @@ const {
   optional,
 } = AgentPackage.assert(JSON.parse(inlined));
 const { tools } = role;
-const { source, contextWindow, timeouts, parameters } = roleInference(
-  role.name,
-);
+const { source, contextWindow, timeouts, parameters, routineEffort } =
+  roleInference(role.name);
 if (!source.provider.trim() || !source.model.trim())
   throw new Error(`${name} requires an explicit provider and model`);
 const inputTokens = contextWindow - parameters.maxTokens;
@@ -218,6 +217,7 @@ const agent = defineAgent({
     fileBeforeDone,
     done,
     presents,
+    routineEffort,
     asks: factories.flatMap((factory) =>
       factory.definitions
         .filter((definition) => definition.approval === "ask")

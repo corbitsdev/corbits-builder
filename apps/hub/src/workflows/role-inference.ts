@@ -3,6 +3,7 @@ import type { OutputBudget } from "@corbits-builder/plugin";
 import { Effort, type RoleBinding } from "@corbits-builder/schemas/models";
 import {
   bindingLimits,
+  EFFORTS,
   modelProvider,
   type ModelDirectory,
   type Timeouts,
@@ -28,6 +29,8 @@ export const RoleInference = type({
     maxTokens: "number.integer > 0",
     "temperature?": "number >= 0",
   },
+  // The lower effort a checked run's routine turns take; null keeps every turn at the bound effort.
+  routineEffort: type.or(Effort, "null"),
 });
 export type RoleInference = typeof RoleInference.infer;
 
@@ -51,20 +54,30 @@ export function resolveRoleInference(
     throw new Error(
       `model_budget_exceeds_window:${bound.provider}:${bound.model}`,
     );
+  const parameters: RoleInference["parameters"] = {
+    maxTokens: budget.maxOutputTokens,
+  };
+  if (limits.efforts.includes(bound.effort)) parameters.effort = bound.effort;
+  if (budget.temperature !== undefined)
+    parameters.temperature = budget.temperature;
   return {
     source: { provider: plugin, model: bound.model },
     contextWindow: limits.contextWindow,
     timeouts: provider.timeouts ?? INTERCHANGE_DEFAULTS,
-    parameters: {
-      ...(limits.efforts.includes(bound.effort)
-        ? { effort: bound.effort }
-        : {}),
-      maxTokens: budget.maxOutputTokens,
-      ...(budget.temperature !== undefined
-        ? { temperature: budget.temperature }
-        : {}),
-    },
+    parameters,
+    routineEffort: effortBelow(limits.efforts, bound.effort),
   };
+}
+
+/** The highest effort the model takes below the bound one, when it takes the bound one at all. */
+function effortBelow(efforts: readonly Effort[], bound: Effort): Effort | null {
+  if (!efforts.includes(bound)) return null;
+  let below: Effort | null = null;
+  for (const { id } of EFFORTS) {
+    if (id === bound) return below;
+    if (efforts.includes(id)) below = id;
+  }
+  return below;
 }
 
 // build-packages.ts inlines what the project's profile resolved for this role, so the frozen

@@ -13,9 +13,11 @@ import type { DoneChecks } from "@corbits-builder/schemas/activity";
 import { isNonAppPath } from "@corbits-builder/schemas/app-files";
 import {
   DONE_CHECKS_TOOL,
+  readCheckDetail,
   readDoneChecks,
 } from "@corbits-builder/schemas/check-detail";
 import {
+  Effort,
   REPETITION_ABORT,
   type Timeouts,
 } from "@corbits-builder/schemas/models";
@@ -24,6 +26,7 @@ import { accessRefused } from "@corbits-builder/plugin/http-json";
 import { BLOCKED_RULE, END_BLOCKED_RUN, REPORT_BLOCKED } from "./blocked.ts";
 import {
   finishCheckFailureStreak,
+  isTaskTurn,
   readTaskCalls,
   withBlockedExit,
   type TaskCall,
@@ -34,7 +37,12 @@ import {
   withRetryPolicy,
   type FailureReplies,
 } from "./retry.ts";
-import { DROP_DEGENERATE, HELD_REPLY, textOf } from "./turn-compactor.ts";
+import {
+  DROP_DEGENERATE,
+  HELD_REPLY,
+  isDirectorNote,
+  textOf,
+} from "./turn-compactor.ts";
 
 export { finishCheckFailureStreak, SIGN_IN_REJECTED };
 
@@ -105,6 +113,7 @@ const DirectorConfigSchema = type({
   "replyOnFailure?": "boolean",
   "presents?": "string | null",
   "asks?": "string[]",
+  "routineEffort?": type.or(Effort, "null"),
   timeouts: {
     "+": "reject",
     "totalTimeoutMs?": "number.integer > 0",
@@ -245,6 +254,44 @@ function finishCheckState(
   return "done";
 }
 
+// A failed finish check or a director's note means the task is in recovery until a check passes.
+// One turn holds one model call's results, so any check failing among them keeps it in recovery.
+function needsFullEffort(turns: readonly ConversationTurn[]): boolean {
+  for (const turn of turns.toReversed()) {
+    if (isTaskTurn(turn)) return false;
+    if (turn.role !== "user") continue;
+    let checked = false;
+    for (const block of turn.content) {
+      if (block.type === "text" && isDirectorNote(block.text)) return true;
+      if (block.type !== "tool_result") continue;
+      const check = readCheckDetail(block.detail);
+      if (!check) continue;
+      if (block.isError === true || !check.checkPassed) return true;
+      checked = true;
+    }
+    if (checked) return false;
+  }
+  return false;
+}
+
+// A director's options override the step's, so a routine turn sends the lower effort and a
+// recovery turn sends none, which leaves the step's full effort in place.
+function withRoutineEffort(
+  director: ReactorDirector,
+  effort: Effort,
+): ReactorDirector {
+  return {
+    decide: async (event, state, caps) => {
+      const decided = await director.decide(event, state, caps);
+      if (needsFullEffort(state.turns)) return decided;
+      return toActionList(decided).map((action) => {
+        if (action.type !== "infer") return action;
+        return { ...action, options: { ...action.options, effort } };
+      });
+    },
+  };
+}
+
 function isFilingCall(call: TaskCall): boolean {
   return (
     !call.isError &&
@@ -331,6 +378,7 @@ export function createDirector(
     replyOnFailure?: boolean;
     presents?: string | null;
     asks?: string[];
+    routineEffort?: Effort | null;
     timeouts: Timeouts;
   }>({
     id: `${packageName}/compacting`,
@@ -572,8 +620,16 @@ export function createDirector(
         },
       };
 
+      let directed = withBlockedExit(
+        director,
+        blocks,
+        config.checkBeforeDone ?? undefined,
+      );
+      // Only a checked run has a failure to escalate on, so only it takes routine turns lower.
+      if (config.routineEffort && (config.checkBeforeDone || config.done))
+        directed = withRoutineEffort(directed, config.routineEffort);
       return withRetryPolicy(
-        withBlockedExit(director, blocks, config.checkBeforeDone ?? undefined),
+        directed,
         !config.replyOnFailure,
         config.timeouts,
         failureReplies,

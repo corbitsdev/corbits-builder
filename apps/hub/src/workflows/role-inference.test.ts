@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { type } from "arktype";
 import { PerCallInferenceOptions } from "@intx/types/runtime-core";
-import { MODEL_PROVIDERS } from "../config/models.ts";
+import { bindingLimits, EFFORTS, MODEL_PROVIDERS } from "../config/models.ts";
 import { RoleInference, resolveRoleInference } from "./role-inference.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 
@@ -30,6 +30,32 @@ test("every output budget gives both xAI connections their longer timeouts and k
         } else {
           expect(parsed.timeouts).toEqual({});
         }
+      }
+    }
+  }
+});
+
+test("a routine effort is one the model takes, just below the bound one, and none below its lowest", () => {
+  const budget = CATALOG.budgets.values().next().value;
+  if (!budget) throw new Error("budget_missing");
+  for (const provider of MODEL_PROVIDERS) {
+    for (const model of provider.models) {
+      const limits = bindingLimits(MODEL_PROVIDERS, provider.id, model.id);
+      if (!limits) throw new Error(`limits_missing:${provider.id}:${model.id}`);
+      const taken = EFFORTS.map(({ id }) => id).filter((id) =>
+        limits.efforts.includes(id),
+      );
+      for (const [index, effort] of taken.entries()) {
+        const { routineEffort } = resolveRoleInference(
+          MODEL_PROVIDERS,
+          budget,
+          {
+            provider: provider.id,
+            model: model.id,
+            effort,
+          },
+        );
+        expect(routineEffort).toBe(taken[index - 1] ?? null);
       }
     }
   }
