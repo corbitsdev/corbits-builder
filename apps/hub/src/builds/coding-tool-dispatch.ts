@@ -16,6 +16,7 @@ import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
 import { ToolDefinition } from "@intx/types/runtime-core";
 import { trimShellOutput } from "@corbits-builder/agent-compaction";
 import type { WorkspaceInputs } from "@corbits-builder/plugin";
+import { accessRefusal } from "@corbits-builder/plugin/http-json";
 import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
 import {
   PACKAGE_INSTALL_TOOL,
@@ -257,7 +258,6 @@ export function createSidecarCodingTools(policy: {
 
       const lazySandbox: ToolRunner = {
         run: async (call, signal) => {
-          const ready = session.open(signal);
           const command = call.arguments?.["command"];
           if (
             (call.name === "run_shell" || call.name === APP_STATUS_TOOL) &&
@@ -272,7 +272,7 @@ export function createSidecarCodingTools(policy: {
           }
 
           if (call.name === APP_STATUS_TOOL) {
-            const executor = await ready;
+            const executor = await session.open(signal);
             const input = AppStatusInput(call.arguments);
             if (input instanceof type.errors) {
               return {
@@ -294,12 +294,15 @@ export function createSidecarCodingTools(policy: {
               };
             }
             const app = await startUntilReady(executor, next, signal);
-            const answers = await fetch(app.url, {
-              signal: AbortSignal.timeout(3000),
-            }).then(
-              (response) => response.status,
-              () => null,
-            );
+            let answers: number | null = null;
+            try {
+              const response = await fetch(app.url, {
+                signal: AbortSignal.timeout(3000),
+              });
+              answers = response.status;
+            } catch {
+              // An app that does not answer yet reads as null; the payload still reports its state.
+            }
             const payload: Record<string, unknown> = { ...app, answers };
             const repo = session.repository();
             if (repo) payload["versioning"] = repo.status();
@@ -322,7 +325,7 @@ export function createSidecarCodingTools(policy: {
           }
 
           if (typeof path === "string" && outsideWorkspace(workspace, path)) {
-            await ready;
+            await session.open(signal);
             return {
               callId: call.id,
               content: `path_outside_workspace: ${path} is not inside the workspace ${workspace}; ${await meant(workspace, path)}`,
@@ -335,7 +338,7 @@ export function createSidecarCodingTools(policy: {
               typeof path === "string" &&
               relative(workspace, resolve(workspace, path)) === CHECKS_FILE
             ) {
-              await ready;
+              await session.open(signal);
               if (session.readOnlyPaths().includes(CHECKS_FILE)) {
                 return {
                   callId: call.id,
@@ -388,7 +391,8 @@ export function createSidecarCodingTools(policy: {
             }
           }
 
-          const ran = await (await ready).run(call, signal);
+          const executor = await session.open(signal);
+          const ran = await executor.run(call, signal);
           let result = ran;
           if (!design && passedCheck(call, ran)) {
             const filed = await fileCheckedApp(
@@ -669,6 +673,17 @@ export function createSidecarCodingTools(policy: {
           let result: ToolResult;
           try {
             result = await runCall(call, signal, leaveProbe);
+          } catch (error) {
+            // Interchange answers a thrown call without its detail, and the director holds a reply
+            // until a result says the run's access is gone.
+            const { detail } = accessRefusal(error);
+            if (!detail || !(error instanceof Error)) throw error;
+            return {
+              callId: call.id,
+              content: error.message,
+              isError: true,
+              detail,
+            };
           } finally {
             if (isWrite && !probeLeft) {
               probeLeft = true;

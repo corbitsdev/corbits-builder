@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import type { HttpMediatedCredential } from "@intx/types";
 import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
 import {
+  accessRefusal,
+  accessRefused,
   mediatedHttpJson,
   workflowHttpJson,
   WorkflowHttpError,
@@ -51,6 +53,35 @@ test("a refusal without a hint names its code, status and field issues", async (
     message:
       "invalid_artifact_write: the hub refused the call (HTTP 400); content must be a design bundle",
   });
+});
+
+const LOOPED = new Error("looped");
+LOOPED.cause = new Error("wraps", { cause: LOOPED });
+
+test.each([
+  [
+    "a lost grant other errors wrap",
+    new Error("workspace_unprepared", {
+      cause: new Error("setup", {
+        cause: new WorkflowHttpError(403, "unspecified", "forbidden"),
+      }),
+    }),
+    true,
+  ],
+  [
+    "a wrapped refusal the agent can correct",
+    new Error("wrapped", {
+      cause: new WorkflowHttpError(
+        403,
+        "unspecified",
+        "artifact_write_refused",
+      ),
+    }),
+    false,
+  ],
+  ["errors that wrap each other", LOOPED, false],
+])("%s reads as access refused: %p", (_, error, refused) => {
+  expect(accessRefused(accessRefusal(error).detail)).toBe(refused);
 });
 
 test("a hub that failed or could not be reached is unavailable, not a refusal", async () => {
