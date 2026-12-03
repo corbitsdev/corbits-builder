@@ -10,30 +10,43 @@ import type {
   StrategyBlob,
 } from "@intx/types/runtime";
 
-export const TRIM_HISTORY_COMPACTOR = "@corbits-builder/trim-history";
-
-type ToolCallBlock = Extract<ContentBlock, { type: "tool_call" }>;
-type ToolResultBlock = Extract<ContentBlock, { type: "tool_result" }>;
-
-// Never keep a clipped opening: a coder read clipped writes as broken files and rewrote them.
-const KEEP_CHARS = 600;
-
-const JsonObject = type("Record<string, unknown>");
-const FILE_TOOLS = new Set(["read_file", "write_file", "edit_file"]);
-
 // Overestimates history tokens to leave room for system prompt and tools.
 const CHARS_PER_TOKEN = 3.5;
+const FILE_TOOLS = new Set(["read_file", "write_file", "edit_file"]);
+// Never keep a clipped opening: a coder read clipped writes as broken files and rewrote them.
+const KEEP_CHARS = 600;
 const KEPT_SHARE = 0.5;
+const MIN_COLD_COMPACTION_TOKENS = 15_000;
+const MINUTE_MS = 60_000;
+// Wait the full 10m upper bound so we never rewrite a still-warm OpenAI prefix.
+const OPENAI_CACHE = {
+  softCap: 220_000,
+  ttlMs: { short: 10 * MINUTE_MS, long: 24 * 60 * MINUTE_MS },
+};
 const REASONING_TURNS = 2;
-
+// A resumed run cannot read an earlier run's saved tool output, so the note sends it to the source.
+const RESUMED_RESULT_NOTE =
+  "[a result of an earlier run, not kept; read the file or run the command again]";
+const SHELL_ERROR_LINE =
+  /error|fail|✗|exception|panic|fatal|denied|cannot|not found/i;
+const SHELL_ERROR_SHARE = 0.5;
+const SHELL_LINE_CHARS = 240;
+const SHELL_NOTE_CHARS = 320;
 // Under Interchange's 10,000-character tool result cap, which would cut a longer result again.
 export const SHELL_OUTPUT_CHARS = 9_800;
 const SHELL_TAIL_LINES = 120;
-const SHELL_LINE_CHARS = 240;
-const SHELL_NOTE_CHARS = 320;
-const SHELL_ERROR_SHARE = 0.5;
-const SHELL_ERROR_LINE =
-  /error|fail|✗|exception|panic|fatal|denied|cannot|not found/i;
+export const TRIM_HISTORY_COMPACTOR = "@corbits-builder/trim-history";
+
+export const CacheRetention = type.or("'short'", "'long'");
+export type CacheRetention = typeof CacheRetention.infer;
+const CachingProvider = type.or(
+  "'anthropic'",
+  "'openai-responses'",
+  "'codex'",
+  "'xai'",
+  "'google-genai'",
+);
+const JsonObject = type("Record<string, unknown>");
 
 export type CompactionPolicy = {
   compactor: string;
@@ -45,24 +58,9 @@ export type CompactionPolicy = {
     limit: number;
   }) => string | undefined;
 };
+type ToolCallBlock = Extract<ContentBlock, { type: "tool_call" }>;
+type ToolResultBlock = Extract<ContentBlock, { type: "tool_result" }>;
 
-export const CacheRetention = type.or("'short'", "'long'");
-export type CacheRetention = typeof CacheRetention.infer;
-
-const CachingProvider = type.or(
-  "'anthropic'",
-  "'openai-responses'",
-  "'codex'",
-  "'xai'",
-  "'google-genai'",
-);
-
-const MINUTE_MS = 60_000;
-// Wait the full 10m upper bound so we never rewrite a still-warm OpenAI prefix.
-const OPENAI_CACHE = {
-  softCap: 220_000,
-  ttlMs: { short: 10 * MINUTE_MS, long: 24 * 60 * MINUTE_MS },
-};
 const PROVIDER_CACHES: Record<
   typeof CachingProvider.infer,
   { softCap: number; ttlMs: Record<CacheRetention, number> }
@@ -82,8 +80,6 @@ const PROVIDER_CACHES: Record<
     ttlMs: { short: 5 * MINUTE_MS, long: 5 * MINUTE_MS },
   },
 };
-
-const MIN_COLD_COMPACTION_TOKENS = 15_000;
 
 function shortenObject(record: Readonly<Record<string, unknown>>) {
   const result: Record<string, unknown> = {};
@@ -340,10 +336,6 @@ export function trimHistory(inputTokens: number): Compactor {
     },
   };
 }
-
-// A resumed run cannot read an earlier run's saved tool output, so the note sends it to the source.
-const RESUMED_RESULT_NOTE =
-  "[a result of an earlier run, not kept; read the file or run the command again]";
 
 // A task starts at a message to the agent: a user turn that answers no tool call.
 function startsTask(turn: ConversationTurn): boolean {

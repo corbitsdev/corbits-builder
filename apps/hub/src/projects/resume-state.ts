@@ -32,13 +32,20 @@ import { ProjectError } from "./errors.ts";
 import { ResumeState } from "./project-session.ts";
 import { staleRuns } from "./upgrade-agents.ts";
 
-const log = getLogger(["corbits-builder", "hub", "resume-state"]);
-
 // Every turn of the new run sends the carried conversation again, so the budget scales with the
 // model's context window (25%) up to a fixed ceiling.
 const DEFAULT_RESUME_TOKENS = 40_000;
 const MAX_RESUME_TOKENS = 80_000;
 const RESUME_WINDOW_SHARE = 0.25;
+
+const ResumeQuery = type({ "+": "reject", offering: "string > 0" });
+
+type Ports = {
+  db: DB["db"];
+  repoStore: Pick<RepoStore, "openCommittedReads">;
+};
+
+const log = getLogger(["corbits-builder", "hub", "resume-state"]);
 
 function resumeBudget(contextWindow: number | undefined): number {
   if (contextWindow === undefined || contextWindow <= 0)
@@ -48,13 +55,6 @@ function resumeBudget(contextWindow: number | undefined): number {
     MAX_RESUME_TOKENS,
   );
 }
-
-const ResumeQuery = type({ "+": "reject", offering: "string > 0" });
-
-type Ports = {
-  db: DB["db"];
-  repoStore: Pick<RepoStore, "openCommittedReads">;
-};
 
 async function newestRun(db: DB["db"], tenantId: string, role: string) {
   const bundle = workflowRunLaunchSpec.frozenApprovalBundle;

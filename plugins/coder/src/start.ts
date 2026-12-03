@@ -19,6 +19,18 @@ import {
   WORKSPACE_MAP_NOTE,
 } from "./contract.ts";
 
+const CoderStart = type({
+  "+": "reject",
+  workflow: "'coder'",
+  correlation: "string > 0",
+  app: type.or("'new'", "'existing'"),
+});
+// The build action may also name a starter, which a change does not.
+const CoderStartInput = type({
+  instruction: "string",
+  "[string]": "unknown",
+});
+
 // One coder works on the code at a time: the project has one app repository, and a second coder
 // would start from the code without the first one's work and overwrite it when it saves. Without
 // live, the other coder is still starting, from another execute in the same turn.
@@ -64,14 +76,8 @@ function withWorkspaceMap(startHere: string | undefined): string {
 // the coder first asks for push access. A change carries on from what the last coder did, so it
 // need not read the whole workspace again.
 export default defineStarter(
-  type({
-    "+": "reject",
-    workflow: "'coder'",
-    correlation: "string > 0",
-    app: "'new' | 'existing'",
-  }),
-  // The build action may also name a starter, which a change does not.
-  type({ instruction: "string", "[string]": "unknown" }),
+  CoderStart,
+  CoderStartInput,
   async ({ correlation, app }, input, project, skills) => {
     let changeNote = "";
     let keep: (() => Kept) | undefined;

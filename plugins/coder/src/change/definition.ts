@@ -1,8 +1,10 @@
 import { defineWorkflow, Instruction } from "@corbits-builder/plugin";
 import { type } from "arktype";
 
+const ChangeInput = type({ "+": "reject", instruction: Instruction });
+
 export default defineWorkflow({
-  input: type({ "+": "reject", instruction: Instruction }),
+  input: ChangeInput,
   describe: {
     says: { doing: "Changing the code", done: "Changed the code" },
     summary:

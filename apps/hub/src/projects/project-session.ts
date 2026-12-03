@@ -9,7 +9,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type } from "arktype";
 import { NativeSpecialistDeployment } from "@corbits-builder/schemas/native-specialist";
 import { SourceRef } from "@corbits-builder/schemas";
-import type { WorkflowProjectScope } from "@corbits-builder/schemas/installed-workflows";
 import { StartRefusal, type Kept, type Role } from "@corbits-builder/plugin";
 import {
   ArtifactContent,
@@ -31,17 +30,14 @@ import {
 import { DESIGN_STYLES } from "../artifacts/design-tweaks.ts";
 import { requestErrorMetadata } from "../request-error.ts";
 
-export interface DeployEnv extends BaseEnv {
-  capabilities: RuntimeCapabilities;
-}
-
-export type ProjectOptions = {
-  tenantId: string;
-  projectId: string;
-  domain: string;
-  workflows: WorkflowProjectScope["workflows"];
-  maxResultBytes: number;
-};
+// The deployments route answers only after it installs, probes and gates the source, each stage
+// under its own native deadline: sidecar ensure and connection 120s each, the probe 60s. A shorter
+// client deadline abandons a deploy the hub still completes.
+const DEPLOY_TIMEOUT_MS = 300_000;
+const MAX_RESULT_BYTES = 1024 * 1024;
+const TEARDOWN_POLL_MS = 1_000;
+// How long a start waits for a replied run of the same work to end; see ended below.
+const TEARDOWN_WAIT_MS = 30_000;
 
 const ArtifactList = type({
   "+": "ignore",
@@ -58,29 +54,47 @@ const ArtifactList = type({
     "+": "ignore",
     runId: "string > 0",
     role: "string > 0",
-    status: "'deployed' | 'running'",
-    state: "'working' | 'waiting' | 'approval'",
+    status: type.or("'deployed'", "'running'"),
+    state: type.or("'working'", "'waiting'", "'approval'"),
     "concept?": "string > 0",
   }).array(),
   appBuilt: "boolean",
   preferences: Preferences,
 });
-// The step state a new run carries on from, as its deployment imports it; none for a fresh start.
+const Assigned = type({
+  plugin: "string",
+  action: "string",
+  values: "string",
+  step: type.or("string", "undefined"),
+});
+type Assigned = typeof Assigned.infer;
+export const ProjectOptions = type({
+  tenantId: "string",
+  projectId: "string",
+  domain: "string",
+  workflows: { "[string]": NativeSpecialistDeployment },
+  maxResultBytes: "number",
+});
+export type ProjectOptions = typeof ProjectOptions.infer;
 export const ResumeState = type({
   "+": "reject",
   "stepState?": StepStateImport,
 });
+
+export interface DeployEnv extends BaseEnv {
+  capabilities: RuntimeCapabilities;
+}
+export type ProjectListing = {
+  artifacts: (typeof ArtifactList.infer)["artifacts"];
+  byKind: Map<string, Ref>;
+  inFlight: (typeof ArtifactList.infer)["inFlight"];
+  appBuilt: boolean;
+  preferences: Preferences;
+};
+export type ProjectSession = ReturnType<typeof projectSession>;
 type Ref = typeof SourceRef.infer;
 
-// The deployments route answers only after it installs, probes and gates the source, each stage
-// under its own native deadline: sidecar ensure and connection 120s each, the probe 60s. A shorter
-// client deadline abandons a deploy the hub still completes.
-const DEPLOY_TIMEOUT_MS = 300_000;
 const log = getLogger(["corbits-builder", "hub", "project-session"]);
-// How long a start waits for a replied run of the same work to end; see ended below.
-const TEARDOWN_WAIT_MS = 30_000;
-const TEARDOWN_POLL_MS = 1_000;
-
 // A turn's tool calls run concurrently (INFERENCE.md "Parallel execution"), so two starts of the
 // coder, or of one concept's designer, in the same turn would both find it missing from inFlight.
 const starting = new Set<string>();
@@ -105,7 +119,6 @@ export const refusalText = (error: unknown) => {
   return String(error);
 };
 
-/** The project the coordinator's run belongs to, with the specialists it may start. */
 export async function resolveProjectOptions(
   capabilities: RuntimeCapabilities,
   signal: AbortSignal,
@@ -120,7 +133,7 @@ export async function resolveProjectOptions(
     projectId: scope.projectId,
     domain: scope.domain,
     workflows: scope.workflows,
-    maxResultBytes: 1024 * 1024,
+    maxResultBytes: MAX_RESULT_BYTES,
   };
 }
 
@@ -133,20 +146,6 @@ export function checkDeployments(workflows: ProjectOptions["workflows"]) {
   }
 }
 
-// The plugin action a session starts runs for, the plan step they do when the coordinator could
-// tell which, and the block of project values each run's assignment carries.
-type Assigned = {
-  plugin: string;
-  action: string;
-  values: string;
-  step: string | undefined;
-};
-
-/**
- * The coordinator's view of its project through the hub, and the way it starts a specialist there.
- * With assigned, each run it starts is recorded as started for that plugin action before its
- * assignment, which carries the action's block of project values.
- */
 export function projectSession(
   env: DeployEnv,
   options: ProjectOptions,
@@ -176,7 +175,7 @@ export function projectSession(
     if (timeoutMs !== undefined) request.timeoutMs = timeoutMs;
     return workflowHttpJson(request);
   };
-  const listed = async () => {
+  const listed = async (): Promise<ProjectListing> => {
     const list = ArtifactList.assert(await hub(projectPath + "/artifacts"));
     const byKind = new Map<string, Ref>();
     for (const { kind, artifactId, version, sha256 } of list.artifacts)
@@ -190,7 +189,6 @@ export function projectSession(
       preferences: list.preferences,
     };
   };
-  type Listed = Awaited<ReturnType<typeof listed>>;
   // A filed design runs to MAX_DESIGN_BYTES, past the cap on the hub's other replies.
   const readDesign = async (ref: Ref) => {
     const { title, content } = ArtifactContent.assert(
@@ -291,7 +289,9 @@ export function projectSession(
   // access, VERSION_CLOSE_MS in the sidecar's tools, before it ends. A start for the same
   // work waits that out, with room for the run to settle, rather than refuse a change the person
   // just approved. Any other live run is still at work.
-  const ended = async (isRun: (run: Listed["inFlight"][number]) => boolean) => {
+  const ended = async (
+    isRun: (run: ProjectListing["inFlight"][number]) => boolean,
+  ) => {
     const deadline = Date.now() + TEARDOWN_WAIT_MS;
     for (;;) {
       const state = await listed();
@@ -306,10 +306,11 @@ export function projectSession(
       await sleep(TEARDOWN_POLL_MS, undefined, { signal });
     }
   };
-  // The role and installed deployment of a workflow a project starts.
   const installed = (workflow: string) => {
     const name = WORKFLOW_PACKAGES.get(workflow);
-    const role = name === undefined ? undefined : CATALOG.role(name);
+    if (name === undefined)
+      throw new Error(`${workflow} is not a workflow a project starts`);
+    const role = CATALOG.role(name);
     if (role === undefined)
       throw new Error(`${workflow} is not a workflow a project starts`);
     return { role, spec: options.workflows[workflow] };
@@ -357,9 +358,9 @@ export function projectSession(
     workflow: string,
     correlationId: string,
     task: (
-      state: Listed,
+      state: ProjectListing,
     ) => Promise<{ content: string; kept?: Kept | undefined }>,
-    busy: (live?: Listed["inFlight"][number]) => Error,
+    busy: (live?: ProjectListing["inFlight"][number]) => Error,
     resume: boolean,
   ) => {
     const { role, spec } = installed(workflow);
@@ -376,16 +377,12 @@ export function projectSession(
       });
     });
   };
-  // A run of the workflow for each concept, each concept one run's at a time and recorded as that
-  // run's before its assignment. task builds a concept's assignment from the project as it then
-  // stands, or refuses; busy says why a concept did not start, with the live run when one still
-  // works on it and none while another is starting. Each concept reports its own outcome.
   const startConcepts = async (
     workflow: string,
     correlationId: string,
     concepts: readonly DesignConcept[],
-    task: (state: Listed, concept: DesignConcept) => string,
-    busy: (concept: string, live?: Listed["inFlight"][number]) => Error,
+    task: (state: ProjectListing, concept: DesignConcept) => string,
+    busy: (concept: string, live?: ProjectListing["inFlight"][number]) => Error,
   ) => {
     const { role, spec } = installed(workflow);
     const { inFlight } = await listed();
@@ -393,11 +390,10 @@ export function projectSession(
     // named no number, so only the ceiling holds here.
     const limit = designConceptCeiling();
     // A requested concept already at work is refused below but still counts toward the limit.
-    const labels = new Set(
-      inFlight.flatMap((run) =>
-        run.role === role.name && run.concept ? [run.concept] : [],
-      ),
-    );
+    const labels = new Set<string>();
+    for (const run of inFlight) {
+      if (run.role === role.name && run.concept) labels.add(run.concept);
+    }
     for (const concept of concepts) labels.add(concept.label);
     if (labels.size > limit)
       throw new StartRefusal(
@@ -434,15 +430,16 @@ export function projectSession(
         },
       );
     // One concept that fails to start leaves the others at work, so each reports its own outcome.
-    return (await Promise.allSettled(concepts.map(start))).map(
-      (outcome, index) =>
-        outcome.status === "fulfilled"
-          ? outcome.value
-          : {
-              concept: concepts[index]!.label,
-              error: refusalText(outcome.reason),
-            },
-    );
+    const outcomes = await Promise.allSettled(concepts.map(start));
+    return outcomes.map((outcome, index) => {
+      if (outcome.status === "fulfilled") return outcome.value;
+      const concept = concepts[index];
+      if (!concept) throw new Error("missing concept for settled outcome");
+      return {
+        concept: concept.label,
+        error: refusalText(outcome.reason),
+      };
+    });
   };
   return {
     options,
@@ -455,11 +452,7 @@ export function projectSession(
     installed,
     startAlone,
     startConcepts,
-    // The same session, starting runs for a plugin action.
     forAction: (action: Assigned) =>
       projectSession(env, options, signal, action),
   };
 }
-
-export type ProjectSession = ReturnType<typeof projectSession>;
-export type ProjectListing = Awaited<ReturnType<ProjectSession["listed"]>>;
