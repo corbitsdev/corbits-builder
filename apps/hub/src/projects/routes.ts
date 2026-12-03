@@ -654,7 +654,7 @@ export function createProjectRoutes(
       const receipt = await archive(actor, id);
       // Archived projects must not hold a sidecar slot.
       await stopCoordinator?.(actor, id);
-      // Nor the disk of the app workspace its Coder runs reuse; a restored project installs again.
+      // Free kept workspace disk space on archive; a restored project installs packages again.
       if (sidecarDataDir !== undefined) {
         try {
           await rm(keptWorkspacePath(sidecarDataDir, id), {

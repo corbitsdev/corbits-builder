@@ -2,16 +2,15 @@ import { readdir } from "node:fs/promises";
 import { holdsApp } from "@corbits-builder/schemas/app-files";
 import { INPUTS_DIRECTORY } from "../config/inputs.ts";
 
+// Exclude hub-managed directories because the hub unpacks them before seeding the app.
+export const HUB_DIRECTORIES = new Set([".builder", INPUTS_DIRECTORY]);
+
 export const linkOrGone = (error: unknown) =>
   error instanceof Error &&
   "code" in error &&
   (error.code === "ELOOP" || error.code === "ENOENT");
 
-// The hub unpacks the design and the run's inputs into the workspace before the app is seeded, so
-// they are not the app.
-export const HUB_DIRECTORIES = new Set([".builder", INPUTS_DIRECTORY]);
-
-/** Whether a workspace holds an app yet; one not made yet holds none. */
+// Return false when the workspace directory does not exist yet or cannot be followed.
 export async function workspaceHoldsApp(workspace: string) {
   try {
     const entries = await readdir(workspace);

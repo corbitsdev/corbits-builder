@@ -61,19 +61,19 @@ import {
   toolSucceeded,
 } from "./workspace-paths.ts";
 
-const log = getLogger(["corbits-builder", "hub", "sidecar-coding-tools"]);
-
 const CODER_EXECUTION = {
   commandTimeoutMs: 120_000,
   maxToolResultBytes: 256 * 1024,
 };
-const VERSION_CLOSE_MS = 15_000;
-const SETUP_TIMEOUT_MS = 115_000;
-const SETUP_PROGRESS = "installing the app's packages";
-const SETUP_OUTPUT_CHARS = 2000;
 const DONE_CHECK_CALL_MS =
   CHECK_MS + COMMAND_SECONDS * 1000 + COMMAND_GRACE_MS + 15_000;
 const DONE_CHECK_RESPONSE_BYTES = 65_536;
+const SETUP_OUTPUT_CHARS = 2000;
+const SETUP_PROGRESS = "installing the app's packages";
+const SETUP_TIMEOUT_MS = 115_000;
+const VERSION_CLOSE_MS = 15_000;
+
+const log = getLogger(["corbits-builder", "hub", "sidecar-coding-tools"]);
 
 export const AppWorkspaceConfig = type({
   "+": "reject",
@@ -98,15 +98,6 @@ export const WorkspaceConfig = type.or(
 );
 export type WorkspaceConfig = typeof WorkspaceConfig.infer;
 
-export type WorkspaceSessionOptions = {
-  role: string;
-  toolCwd: string;
-  capabilities: RuntimeCapabilities;
-  workspace: WorkspaceConfig;
-  hasBrowser: boolean;
-  inputs: WorkspaceInputs | undefined;
-};
-
 export type BuildExecutor = Awaited<
   ReturnType<typeof createPosixBuildExecutor>
 >;
@@ -129,6 +120,15 @@ export type WorkspaceSession = {
   ) => Promise<DoneChecks>;
   closeResources: () => Promise<void>;
   disposeSandbox: () => Promise<void>;
+};
+
+export type WorkspaceSessionOptions = {
+  role: string;
+  toolCwd: string;
+  capabilities: RuntimeCapabilities;
+  workspace: WorkspaceConfig;
+  hasBrowser: boolean;
+  inputs: WorkspaceInputs | undefined;
 };
 
 // Owns lazy workspace preparation, sandbox lifecycle, app repository versioning, and teardown.
@@ -265,11 +265,12 @@ export function createWorkspaceSession(
     readOnly = [INPUTS_DIRECTORY];
     if (!design) readOnly = await appReadOnly(workspace, scope.firstBuild);
 
+    const posixOptions = await executorOptions(scope);
     const executor = await createPosixBuildExecutor(
       workspace,
       CODER_EXECUTION,
       scope.build,
-      await executorOptions(scope),
+      posixOptions,
     );
     try {
       if (setup) await runSetup(executor, workspace, setup, signal);
@@ -325,13 +326,14 @@ export function createWorkspaceSession(
       await markReady();
       markReady = undefined;
     },
-    fileWorkspace: async (workspace, signal) =>
-      fileApp(
+    fileWorkspace: async (workspace, signal) => {
+      const scope = await resolveWorkflowProjectScope(
         capabilities,
-        await resolveWorkflowProjectScope(capabilities, role, signal),
-        workspace,
+        role,
         signal,
-      ),
+      );
+      return fileApp(capabilities, scope, workspace, signal);
+    },
     runDoneChecks: async ({ plugin, checks }, signal) => {
       await repository?.idle();
       const saved = repository?.status();
@@ -397,8 +399,7 @@ export function createWorkspaceSession(
         return;
       }
       await executor.dispose();
-      // Only a workspace whose last version reached the hub is kept, so the next run starts from
-      // the saved app with nothing of this run's left unsaved.
+      // Keep the workspace only when the latest version reached the hub so the next run starts clean.
       if (kept === undefined || repository?.status().state !== "current")
         return;
       try {
