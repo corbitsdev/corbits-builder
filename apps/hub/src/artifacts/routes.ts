@@ -52,7 +52,6 @@ import { documentApprovedNote } from "../config/answers.ts";
 import { askedQuestions } from "../plugins/question.ts";
 import type { Checks } from "../plugins/checks.ts";
 import { projectFacts } from "../plugins/facts.ts";
-import { mountApprovalRoundRoutes } from "../approvals/approval-rounds.ts";
 import {
   CATALOG,
   catalogOf,
@@ -1327,5 +1326,4 @@ export function mountArtifactRoutes(
       );
     },
   );
-  mountApprovalRoundRoutes(app, service.approvalRounds, nativeFetch);
 }

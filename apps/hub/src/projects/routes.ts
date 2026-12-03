@@ -1,5 +1,10 @@
 import { rm } from "node:fs/promises";
 import { type } from "arktype";
+import { createPgApprovalRoundStore } from "../approvals/approval-round-store.ts";
+import {
+  createApprovalRoundService,
+  mountApprovalRoundRoutes,
+} from "../approvals/approval-rounds.ts";
 import { mountArtifactRoutes } from "../artifacts/routes.ts";
 import { keptWorkspacePath } from "../builds/project-workspace.ts";
 import { mountDesignThemeRoutes } from "../artifacts/design-themes.ts";
@@ -65,6 +70,14 @@ import { errorCode, requestErrorMetadata } from "../request-error.ts";
 
 const log = getLogger(["corbits-builder", "hub", "projects"]);
 
+const TENANT_ERROR_STATUS = {
+  400: 400,
+  401: 403,
+  403: 403,
+  404: 404,
+  409: 409,
+} as const;
+
 type CoordinatorStart = {
   ensure: (actor: Actor, projectId: string) => Promise<boolean>;
   attached: (actor: Actor, projectId: string) => Promise<boolean>;
@@ -90,14 +103,6 @@ async function mailOpening(
     message,
   );
 }
-
-const TENANT_ERROR_STATUS = {
-  400: 400,
-  401: 403,
-  403: 403,
-  404: 404,
-  409: 409,
-} as const;
 
 // Tenant creation is native: POST /api/tenants (hub-api routes/tenants.ts
 // createTenantRoutes) runs as the calling user, checks `create` on `tenant:*`
@@ -772,6 +777,10 @@ export function createProjectRoutes(
     checks,
     appBuilds,
   });
+  const approvalRounds = createApprovalRoundService(
+    createPgApprovalRoundStore(db),
+  );
+  mountApprovalRoundRoutes(app, approvalRounds, nativeFetch);
   mountAnswerRoutes(app, answer);
   mountPlanRoutes(app, plans, artifacts, values, nativeFetch, checks);
   mountValueRoutes(app, values, artifacts, nativeFetch);

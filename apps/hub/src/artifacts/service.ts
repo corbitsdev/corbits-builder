@@ -185,8 +185,6 @@ import {
   validateApprovalPackage,
   type StoredSourceReader,
 } from "../approvals/approval-package.ts";
-import { createPgApprovalRoundStore } from "../approvals/approval-round-store.ts";
-import { createApprovalRoundService } from "../approvals/approval-rounds.ts";
 import { requestErrorMetadata } from "../request-error.ts";
 
 const log = getLogger(["corbits-builder", "hub", "artifacts"]);
@@ -2866,9 +2864,5 @@ export function createArtifactService(
         );
       return { design, concept: stored.title };
     },
-
-    approvalRounds: createApprovalRoundService(
-      createPgApprovalRoundStore(rawDB),
-    ),
   };
 }
