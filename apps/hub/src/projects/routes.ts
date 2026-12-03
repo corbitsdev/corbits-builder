@@ -1,5 +1,7 @@
+import { rm } from "node:fs/promises";
 import { type } from "arktype";
 import { mountArtifactRoutes } from "../artifacts/routes.ts";
+import { keptWorkspacePath } from "../builds/project-workspace.ts";
 import { mountDesignThemeRoutes } from "../artifacts/design-themes.ts";
 import { createArtifactService } from "../artifacts/service.ts";
 import type { AgentActivityTracker } from "../artifacts/activity.ts";
@@ -652,6 +654,23 @@ export function createProjectRoutes(
       const receipt = await archive(actor, id);
       // Archived projects must not hold a sidecar slot.
       await stopCoordinator?.(actor, id);
+      // Free kept workspace disk space on archive; a restored project installs packages again.
+      if (sidecarDataDir !== undefined) {
+        try {
+          await rm(keptWorkspacePath(sidecarDataDir, id), {
+            recursive: true,
+            force: true,
+          });
+        } catch (error) {
+          log.warn(
+            "Removing kept workspace for archived project {projectId} failed",
+            {
+              projectId: id,
+              ...requestErrorMetadata(error),
+            },
+          );
+        }
+      }
       return receipt;
     },
   );
