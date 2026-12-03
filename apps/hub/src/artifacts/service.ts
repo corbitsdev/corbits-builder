@@ -404,15 +404,23 @@ export async function runFailure(
 }
 
 // Every version of the artifact, newest first, read a page at a time.
-async function* everyVersion(db: ArtifactDb, artifactId: string) {
-  let cursor: number | undefined;
+async function* everyVersion(
+  db: ArtifactDb,
+  artifactId: string,
+  options: { cursor?: number; limit?: number } = {},
+) {
+  let cursor = options.cursor;
+  const limit = options.limit ?? MAX_LIST_LIMIT;
   do {
-    const page = await listArtifactVersions(db, artifactId, {
-      limit: MAX_LIST_LIMIT,
-      ...(cursor === undefined ? {} : { cursor }),
-    });
+    const filters: { limit: number; cursor?: number } = { limit };
+    if (cursor !== undefined) filters.cursor = cursor;
+    const page = await listArtifactVersions(db, artifactId, filters);
     yield* page.versions;
-    cursor = page.nextCursor === null ? undefined : Number(page.nextCursor);
+    if (page.nextCursor === null) {
+      cursor = undefined;
+    } else {
+      cursor = Number(page.nextCursor);
+    }
   } while (cursor !== undefined);
 }
 

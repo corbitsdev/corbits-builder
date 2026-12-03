@@ -75,6 +75,7 @@ function project(
             version,
             approvedVersion,
             sha256: "a".repeat(64),
+            filedAt: new Date(0).toISOString(),
           }),
         ),
         inFlight: [],

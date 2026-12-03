@@ -11,6 +11,7 @@ import type { WorkflowProjectScope } from "@corbits-builder/schemas/installed-wo
 import { StartRefusal, type Kept, type Role } from "@corbits-builder/plugin";
 import {
   ArtifactContent,
+  ArtifactListItem,
   DesignBundle,
   type DesignConcept,
 } from "@corbits-builder/schemas/artifact";
@@ -42,15 +43,7 @@ export type ProjectOptions = {
 
 const ArtifactList = type({
   "+": "ignore",
-  artifacts: type({
-    "+": "ignore",
-    kind: "string > 0",
-    artifactId: "string > 0",
-    title: "string > 0",
-    version: "number.integer > 0",
-    sha256: /^[a-f0-9]{64}$/,
-    "approvedVersion?": "number.integer > 0",
-  }).array(),
+  artifacts: ArtifactListItem.onDeepUndeclaredKey("ignore").array(),
   inFlight: type({
     "+": "ignore",
     runId: "string > 0",

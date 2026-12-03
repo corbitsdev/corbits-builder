@@ -33,6 +33,7 @@ import type {
   AppSnapshotReceipt,
   AppVersionList,
   ArtifactContent,
+  ArtifactListItem,
   DecidedApprovalList,
   DesignDraft,
   DesignThemeList,
@@ -105,18 +106,7 @@ export type PackageZipReviewerQuery = {
 };
 
 /** One row of the artifact list route: the current version of a project document. */
-export type ProjectArtifact = {
-  artifactId: string;
-  kind: string;
-  title: string;
-  version: number;
-  sha256: string;
-  /** When the current version was filed. */
-  filedAt: string;
-  approvedVersion?: number;
-  /** When the person recorded that approval, where the record says. */
-  approvedAt?: string;
-};
+export type ProjectArtifact = ArtifactListItem;
 
 export type MePrincipal = Readonly<{
   principalId: string;
