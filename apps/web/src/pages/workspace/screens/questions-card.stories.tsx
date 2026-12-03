@@ -3,7 +3,7 @@ import { wording } from "../../../config.ts";
 import { useState, type ReactNode } from "react";
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import type { PromptQuestion } from "@corbits-builder/schemas/conversation";
-import { expect, fn, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import { composer } from "../prompt/prompt-box.fixtures.ts";
 import { QuestionsCard } from "./questions-card.tsx";
 import { RoomDockView } from "../prompt/prompt-box.view.tsx";
@@ -68,6 +68,8 @@ const meta = {
       </div>
     ),
   ],
+  // Every story answers call-1; the card keeps unsent progress per call, so each starts afresh.
+  beforeEach: () => sessionStorage.removeItem("unsent:questions:call-1"),
 } satisfies Meta<typeof QuestionsCard>;
 
 export default meta;
@@ -139,6 +141,25 @@ export const TypedAnswer: Story = {
     const fields = within(canvasElement).getAllByRole("textbox");
     await expect(fields).toHaveLength(1);
     await expect(fields[0]).toHaveAttribute(
+      "placeholder",
+      wording.questions.typed,
+    );
+  },
+};
+
+/**
+ * A later question with nothing picked: once an earlier one is answered, the prompt box asks for
+ * the answer, since a reply would close the card and lose the answers given.
+ */
+export const LaterQuestion: Story = {
+  decorators: [inPromptBox],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getAllByRole("radio")[0]!);
+    await userEvent.click(
+      canvas.getByRole("button", { name: wording.questions.next }),
+    );
+    await expect(canvas.getByRole("textbox")).toHaveAttribute(
       "placeholder",
       wording.questions.typed,
     );
