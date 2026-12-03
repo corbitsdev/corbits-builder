@@ -11,7 +11,7 @@ import type {
   RetryPolicy,
   ToolCall,
 } from "@intx/types/runtime";
-import { REPETITION_ABORT } from "@corbits-builder/schemas/models";
+import { REPETITION_ABORT, type Effort } from "@corbits-builder/schemas/models";
 import { COORDINATOR_NOTE_LEAD } from "@corbits-builder/schemas/native-specialist";
 import { END_BLOCKED_RUN, REPORT_BLOCKED } from "./blocked.ts";
 import {
@@ -886,7 +886,7 @@ test("a coder's held reply says whether its finish check never ran, failed, or p
 });
 
 // A specialist offered the blocked exit, held to every rule a finished reply waits on.
-const specialist = () =>
+const specialist = (routineEffort: Effort | null = null) =>
   compactingDirector("@corbits-builder/designer-test").factory(
     {
       contextWindow: 200_000,
@@ -894,6 +894,7 @@ const specialist = () =>
       checkBeforeDone: CHECK_DESIGN_TOOL,
       fileBeforeDone: true,
       done: { plugin: "designer", checks: ["check-app"] },
+      routineEffort,
       timeouts: {},
     },
     {} as never,
@@ -1241,6 +1242,51 @@ test("finish-check failures persist across intervening edits, warn at 5, end as 
     firstCallId: undefined,
   });
 });
+
+const designEdit: Result = { name: "write_file", text: "edited" };
+const designFail: Result = {
+  name: CHECK_DESIGN_TOOL,
+  text: "check failed",
+  detail: { checkPassed: false },
+};
+const designPass: Result = {
+  name: CHECK_DESIGN_TOOL,
+  text: "all checks passed",
+  detail: { checkPassed: true },
+};
+
+test.each<[string, Result[][], Effort | undefined]>([
+  ["routine work", [[designEdit]], "medium"],
+  ["a failed check", [[designEdit], [designFail]], undefined],
+  [
+    "edits after a failed check",
+    [[designEdit], [designFail], [designEdit]],
+    undefined,
+  ],
+  [
+    "a pass after a failed check",
+    [[designEdit], [designFail], [designPass]],
+    "medium",
+  ],
+  [
+    "a turn with a failed then a passed check",
+    [[designFail, designPass]],
+    undefined,
+  ],
+  [
+    "a turn with a passed then a failed check",
+    [[designPass, designFail]],
+    undefined,
+  ],
+])(
+  "a checked run's turn after %s sends the lower effort only when no check is failing",
+  async (_, batches, effort) => {
+    const actions = await afterTurns(specialist("medium"), batches);
+    const infer = actions.find((action) => action.type === "infer");
+    if (infer?.type !== "infer") throw new Error("infer_missing");
+    expect(infer.options?.effort).toBe(effort);
+  },
+);
 
 test("the compaction policy is asked with the last cycle's provider and model and the time since the last assistant turn", async () => {
   const asked: Parameters<CompactionPolicy["shouldCompact"]>[0][] = [];

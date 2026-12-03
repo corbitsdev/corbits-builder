@@ -32,6 +32,7 @@ process.env.BUILDER_ROLE_INFERENCE = JSON.stringify({
   contextWindow: 200_000,
   timeouts: {},
   parameters: { maxTokens: 32_768 },
+  routineEffort: null,
 });
 const ENTRY = "./agent-package.ts";
 const workflow = (await import(`${ENTRY}?writer-document`)).default;
