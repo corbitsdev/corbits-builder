@@ -17,7 +17,7 @@ import {
 import { type } from "arktype";
 import { getLogger } from "@intx/log";
 import { hasCode } from "@intx/types/has-code";
-import type { ToolCall, ToolResult } from "@intx/types/runtime";
+import { type ToolCall, ToolResult } from "@intx/types/runtime";
 import { errorCode, requestErrorMetadata } from "../request-error.ts";
 import type { buildPackageLayout } from "./package-layout.ts";
 import { BROWSER_ARGS } from "./browser.ts";
@@ -27,16 +27,29 @@ import type {
   SandboxToolchains,
 } from "@corbits-builder/schemas/installed-workflows";
 
-const log = getLogger(["corbits-builder", "hub", "posix-sandbox"]);
+type SandboxPolicy = ReturnType<typeof SandboxRuntimeConfigSchema.parse>;
 
-// A command's own word on its progress: a stderr line with this prefix, which the sandbox relays
-// to the hub and keeps out of the command's output. Set for commands the hub runs, so a command
-// the agent runs itself prints no such lines into what the agent reads.
-const PROGRESS_PREFIX = "progress: ";
-const PROGRESS_ENV = "SB_PROGRESS";
+// File tools reuse one sandboxed child because they never leave background processes behind.
+const FILE_TOOLS = new Set([
+  "read_file",
+  "write_file",
+  "edit_file",
+  "grep",
+  "search_files",
+]);
 const MAX_PROGRESS_LINE = 200;
+// Caps an unfinished log line without a newline so progress bars cannot grow memory without bound.
+const MAX_UNBOUNDED_LINE_BYTES = 64 * 1024;
+// Set only for hub-owned commands so agent commands do not emit progress lines into tool output.
+const PROGRESS_ENV = "SB_PROGRESS";
 // Progress is read on a poll; writing it more often than this changes nothing the person sees.
 const PROGRESS_MIN_INTERVAL_MS = 1_000;
+// Marks stderr lines that the sandbox relays as progress instead of keeping them as errors.
+const PROGRESS_PREFIX = "progress: ";
+// Read-only file tools can run concurrently without conflicting with each other.
+const READ_TOOLS = new Set(["read_file", "grep", "search_files"]);
+
+const log = getLogger(["corbits-builder", "hub", "posix-sandbox"]);
 
 /** Where a command's latest word about itself sits: beside the workspace, out of the sandbox's reach. */
 const progressFile = (workspace: string) =>
@@ -76,6 +89,46 @@ export async function clearCommandProgress(workspace: string) {
 }
 
 /**
+ * Yields completed lines from a byte stream. Pipes can split a line across arbitrary chunk
+ * boundaries, so incomplete tails wait for the next newline. Throws when a line exceeds maxBytes.
+ */
+async function* readLines(
+  stream: ReadableStream<Uint8Array>,
+  maxBytes?: number,
+) {
+  const decoder = new TextDecoder();
+  let pending = "";
+  for await (const chunk of stream) {
+    const text = decoder.decode(chunk, { stream: true });
+    const end = text.lastIndexOf("\n");
+    if (end === -1) {
+      pending += text;
+    } else {
+      const done = (pending + text.slice(0, end)).split("\n");
+      pending = text.slice(end + 1);
+      for (const line of done) {
+        if (maxBytes !== undefined && Buffer.byteLength(line) > maxBytes)
+          throw new BuildExecutionError("tool_output_limit_exceeded");
+        yield line;
+      }
+    }
+    if (maxBytes !== undefined) {
+      if (Buffer.byteLength(pending) > maxBytes)
+        throw new BuildExecutionError("tool_output_limit_exceeded");
+    } else if (Buffer.byteLength(pending) > MAX_UNBOUNDED_LINE_BYTES) {
+      yield pending;
+      pending = "";
+    }
+  }
+  pending += decoder.decode();
+  if (pending !== "") {
+    if (maxBytes !== undefined && Buffer.byteLength(pending) > maxBytes)
+      throw new BuildExecutionError("tool_output_limit_exceeded");
+    yield pending;
+  }
+}
+
+/**
  * Relays a command's progress lines to the hub as they arrive and keeps the rest of its stderr
  * for a failure. A progress line is noted at most once a second, since it is read on a poll.
  */
@@ -84,28 +137,17 @@ async function relayStderr(
   workspace: string,
   errors: string[],
 ) {
-  const decoder = new TextDecoder();
-  let pending = "";
   let noted = 0;
-  const take = async (line: string) => {
+  for await (const line of readLines(stderr)) {
     if (!line.startsWith(PROGRESS_PREFIX)) {
       errors.push(line);
-      return;
+      continue;
     }
     const now = Date.now();
-    if (now - noted < PROGRESS_MIN_INTERVAL_MS) return;
+    if (now - noted < PROGRESS_MIN_INTERVAL_MS) continue;
     noted = now;
     await noteCommandProgress(workspace, line.slice(PROGRESS_PREFIX.length));
-  };
-  for await (const chunk of stderr) {
-    pending += decoder.decode(chunk, { stream: true });
-    const end = pending.lastIndexOf("\n");
-    if (end === -1) continue;
-    const lines = pending.slice(0, end).split("\n");
-    pending = pending.slice(end + 1);
-    for (const line of lines) await take(line);
   }
-  if (pending !== "") await take(pending);
 }
 
 export type BuildPackageLayout = Awaited<ReturnType<typeof buildPackageLayout>>;
@@ -153,6 +195,21 @@ const MAX_COMPLAINTS = 5;
 // Several installs in a row restart the app once, then at most this often.
 const RESTART_COOLDOWN_MS = 5_000;
 const PageError = type({ detail: "string" });
+
+function parseToolResult(line: string): ToolResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch (error) {
+    if (error instanceof SyntaxError)
+      throw new BuildExecutionError("invalid_native_tool_result");
+    throw error;
+  }
+  const result = ToolResult(parsed);
+  if (result instanceof type.errors)
+    throw new BuildExecutionError("invalid_native_tool_result");
+  return result;
+}
 // The macOS sandbox profile has no mach-lookup for com.apple.FSEvents, so Vite's watcher never
 // hears a write, and chokidar keeps FSEvents even under CHOKIDAR_USEPOLLING. The starter's Vite
 // config polls when given WATCH_POLL_MS, which stays inside the read policy; bun --watch uses
@@ -385,9 +442,27 @@ async function isReachable(url: string): Promise<boolean> {
   }
 }
 
-async function configureLinuxBridgeSockets(
-  policy: ReturnType<typeof SandboxRuntimeConfigSchema.parse>,
-) {
+function withAllUnixSockets(policy: SandboxPolicy): SandboxPolicy {
+  const copy = structuredClone(policy);
+  copy.network.allowAllUnixSockets = true;
+  return copy;
+}
+
+// Runs work once every earlier call has settled; their failures belong to their own callers.
+async function after<T>(
+  earlier: readonly Promise<unknown>[],
+  work: () => Promise<T>,
+): Promise<T> {
+  await Promise.allSettled(earlier);
+  return work();
+}
+
+// The call queue waits on this so it does not keep each call's result in memory.
+async function settled(promise: Promise<unknown>): Promise<void> {
+  await Promise.allSettled([promise]);
+}
+
+async function configureLinuxBridgeSockets(policy: SandboxPolicy) {
   if (process.platform !== "linux") return;
   await SandboxManager.waitForNetworkInitialization();
   const bridges = new Set(
@@ -700,12 +775,13 @@ async function createSandboxExecutor(
     const wrapped = await wrapShell(childCommand);
     // Agent tool calls use `wrapped` above with Unix sockets blocked by seccomp;
     // sidecar-owned helpers wrapped below (dev app relay, browser, check-app)
-    // need Unix sockets for socat, Playwright and Chrome IPC.
+    // need Unix sockets for socat, Playwright and Chrome IPC. srt reads this
+    // switch only from its global config and holds the policy given to
+    // initialize by reference, so the agent's policy is never edited in place
+    // and no agent tool child is wrapped again after this point.
     if (allowsLinuxUnixSockets(sockets, options.browsers)) {
-      policy.network.allowAllUnixSockets = true;
-      SandboxManager.updateConfig(policy);
+      SandboxManager.updateConfig(withAllUnixSockets(policy));
     }
-    let trustedGate: { nonce: string; timeoutMs: number } | undefined;
     // What app() starts again when it is called with nothing to run: the last program it started.
     let lastRun: Running | undefined;
     let devApp:
@@ -765,41 +841,20 @@ async function createSandboxExecutor(
     const appRelay = createAppRelay(sockets);
     let browser: { process: Bun.Subprocess; url: string } | undefined;
     let browserStarting: Promise<string> | undefined;
-    // A turn's tool calls run in parallel; two app_status calls must not each start a server.
-    let devAppStarting: Promise<DevApp> | undefined;
+    // A turn's tool calls run in parallel; app() calls take turns, so two app_status calls never
+    // each start a server and no call answers with the launch of a program it did not ask for.
+    let appTurn: Promise<unknown> = Promise.resolve();
     let restarting: Promise<DevApp> | undefined;
     let restartedAt = 0;
     const commands = new Set<Bun.Subprocess>();
+    // Every tool child alive now; dispose kills them, so a call in flight fails with sandbox_closed.
+    const toolChildren = new Set<Bun.Subprocess>();
     let disposed = false;
-    let running = false;
-    // Interchange runs a turn's tool calls concurrently (INFERENCE.md "Parallel
-    // execution"); the sandbox holds one child at a time, so calls queue here.
-    let queue: Promise<unknown> = Promise.resolve();
-    const execute = async (
-      call: ToolCall,
-      signal: AbortSignal,
-    ): Promise<ToolResult> => {
-      if (disposed) throw new BuildExecutionError("sandbox_closed");
-      signal.throwIfAborted();
-      const gateWrapped = trustedGate
-        ? await wrapShell(
-            childCommand,
-            {
-              filesystem: {
-                ...policy.filesystem,
-                allowWrite: [],
-                denyWrite: [
-                  ...protectedPaths,
-                  "/tmp/claude",
-                  "/private/tmp/claude",
-                  cwd,
-                ],
-              },
-            },
-            signal,
-          )
-        : wrapped;
-      const child = Bun.spawn(["/bin/sh", "-c", gateWrapped], {
+    // A sandboxed child that answers tool calls written as NDJSON on stdin and returned on stdout
+    // in completion order. Aborting or timing out a call kills the child, since nothing inside it
+    // can be cancelled, and any other call on that child fails with tool_child_stopped.
+    const startToolChild = () => {
+      const child = Bun.spawn(["/bin/sh", "-c", wrapped], {
         cwd,
         env: childEnv,
         stdin: "pipe",
@@ -807,61 +862,150 @@ async function createSandboxExecutor(
         stderr: "pipe",
         detached: !linux,
       });
-      running = true;
-      const stop = () => kill(child);
-      let timedOut = false;
-      const timer = setTimeout(() => {
-        timedOut = true;
-        stop();
-      }, trustedGate?.timeoutMs ?? limits.commandTimeoutMs);
-      signal.addEventListener("abort", stop, { once: true });
-      try {
-        child.stdin.write(JSON.stringify(call));
-        await child.stdin.end();
-        // Drained concurrently so a chatty failing child cannot fill the
-        // pipe and block before its own exit status is observed.
-        const diagnostics = new Response(child.stderr).text();
-        const reader = child.stdout.getReader();
-        const chunks: Uint8Array[] = [];
-        let length = 0;
+      toolChildren.add(child);
+      // Drained concurrently so a chatty failing child cannot fill the
+      // pipe and block before its own exit status is observed.
+      const diagnostics = new Response(child.stderr).text();
+      const waiting = new Map<string, PromiseWithResolvers<ToolResult>>();
+      let alive = true;
+      const fail = (error: unknown) => {
+        if (!alive) return;
+        alive = false;
+        kill(child);
+        for (const waiter of waiting.values()) waiter.reject(error);
+        waiting.clear();
+      };
+      const readAnswers = async () => {
         try {
-          while (true) {
-            const next = await reader.read();
-            if (next.done) break;
-            length += next.value.length;
-            if (length > limits.maxToolResultBytes) {
-              stop();
-              throw new BuildExecutionError("tool_output_limit_exceeded");
-            }
-            chunks.push(next.value);
+          for await (const line of readLines(
+            child.stdout,
+            limits.maxToolResultBytes,
+          )) {
+            const result = parseToolResult(line);
+            const waiter = waiting.get(result.callId);
+            if (!waiter)
+              throw new BuildExecutionError("invalid_native_tool_result");
+            waiting.delete(result.callId);
+            waiter.resolve(result);
           }
-        } finally {
-          reader.releaseLock();
-        }
-        const code = await child.exited;
-        signal.throwIfAborted();
-        if (timedOut) throw new BuildExecutionError("tool_deadline_exceeded");
-        if (code !== 0)
+          await child.exited;
+          if (!alive) return;
+          if (disposed) throw new BuildExecutionError("sandbox_closed");
+          // A discarded stderr makes a sandbox refusal indistinguishable
+          // from a broken child bundle; surface its tail.
           throw new BuildExecutionError(
-            // A discarded stderr makes a sandbox refusal indistinguishable
-            // from a broken child bundle; surface its tail.
             `sandbox_tool_process_failed: ${(await diagnostics).slice(-2000)}`,
           );
-        const result = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        if (
-          result.callId !== call.id ||
-          typeof result.content !== "string" ||
-          (result.isError !== undefined && typeof result.isError !== "boolean")
-        )
-          throw new BuildExecutionError("invalid_native_tool_result");
-        return result as ToolResult;
-      } finally {
-        clearTimeout(timer);
-        signal.removeEventListener("abort", stop);
-        stop();
-        await child.exited;
-        running = false;
+        } catch (error) {
+          if (disposed) {
+            fail(new BuildExecutionError("sandbox_closed"));
+          } else if (alive && waiting.size === 0) {
+            log.warn("Sandboxed tool child exited while idle", {
+              exitCode: child.exitCode,
+              ...requestErrorMetadata(error),
+            });
+            fail(error);
+          } else if (
+            error instanceof BuildExecutionError &&
+            error.message === "tool_output_limit_exceeded" &&
+            waiting.size > 1
+          ) {
+            fail(new BuildExecutionError("tool_child_stopped"));
+          } else {
+            fail(error);
+          }
+        } finally {
+          await child.exited;
+          toolChildren.delete(child);
+        }
+      };
+      void readAnswers();
+      return {
+        alive: () => alive,
+        async call(call: ToolCall, signal: AbortSignal): Promise<ToolResult> {
+          if (!alive) {
+            if (disposed) throw new BuildExecutionError("sandbox_closed");
+            throw new BuildExecutionError("tool_child_stopped");
+          }
+          if (waiting.has(call.id))
+            throw new BuildExecutionError("duplicate_tool_call_id");
+          const waiter = Promise.withResolvers<ToolResult>();
+          waiting.set(call.id, waiter);
+          const end = (error: unknown) => {
+            waiting.delete(call.id);
+            if (disposed) {
+              waiter.reject(new BuildExecutionError("sandbox_closed"));
+            } else {
+              waiter.reject(error);
+            }
+            fail(new BuildExecutionError("tool_child_stopped"));
+          };
+          const timer = setTimeout(
+            () => end(new BuildExecutionError("tool_deadline_exceeded")),
+            limits.commandTimeoutMs,
+          );
+          const abort = () => end(signal.reason);
+          signal.addEventListener("abort", abort, { once: true });
+          try {
+            try {
+              child.stdin.write(`${JSON.stringify(call)}\n`);
+            } catch (error) {
+              waiting.delete(call.id);
+              if (disposed) throw new BuildExecutionError("sandbox_closed");
+              fail(new BuildExecutionError("tool_child_stopped"));
+              throw error;
+            }
+            const [result] = await Promise.all([
+              waiter.promise,
+              child.stdin.flush(),
+            ]);
+            return result;
+          } catch (error) {
+            if (disposed) throw new BuildExecutionError("sandbox_closed");
+            fail(new BuildExecutionError("tool_child_stopped"));
+            throw error;
+          } finally {
+            clearTimeout(timer);
+            signal.removeEventListener("abort", abort);
+            waiting.delete(call.id);
+          }
+        },
+        async stop() {
+          fail(new BuildExecutionError("tool_child_stopped"));
+          await child.exited;
+        },
+      };
+    };
+    // The file tools share one long-lived child, started again after it stops.
+    let fileChild: ReturnType<typeof startToolChild> | undefined;
+    // A shell command gets a child of its own, whose process group dies with the call, so nothing
+    // it left running in the background outlives it.
+    const execute = async (
+      call: ToolCall,
+      signal: AbortSignal,
+    ): Promise<ToolResult> => {
+      if (disposed) throw new BuildExecutionError("sandbox_closed");
+      signal.throwIfAborted();
+      if (FILE_TOOLS.has(call.name)) {
+        if (!fileChild?.alive()) fileChild = startToolChild();
+        return fileChild.call(call, signal);
       }
+      const shell = startToolChild();
+      try {
+        return await shell.call(call, signal);
+      } finally {
+        await shell.stop();
+      }
+    };
+    // Interchange runs a turn's tool calls concurrently (INFERENCE.md "Parallel execution"). Reads
+    // run together; a write or a shell command waits for every call before it and holds back every
+    // call after it, so each call still sees the work of the calls made before it.
+    let exclusive: Promise<void> = Promise.resolve();
+    const reading = new Set<Promise<void>>();
+    const trackRead = async (done: Promise<void>) => {
+      reading.add(done);
+      await done;
+      reading.delete(done);
     };
     const stopApp = async () => {
       if (!devApp) return;
@@ -871,160 +1015,151 @@ async function createSandboxExecutor(
       if (page) kill(page);
       await Promise.all([child.exited, page?.exited, appRelay.stop()]);
     };
-    const startApp = (next?: Running): Promise<DevApp> => {
-      if (disposed)
-        return Promise.reject(new BuildExecutionError("sandbox_closed"));
+    const inAppTurn = (work: () => Promise<DevApp>) => {
+      const turn = after([appTurn], work);
+      appTurn = Promise.allSettled([turn]);
+      return turn;
+    };
+    const ensureApp = async (next?: Running): Promise<DevApp> => {
+      if (disposed) throw new BuildExecutionError("sandbox_closed");
       const wanted = next ?? lastRun;
-      if (!wanted)
-        return Promise.reject(new BuildExecutionError("nothing_to_run"));
+      if (!wanted) throw new BuildExecutionError("nothing_to_run");
       if (
         devApp &&
         devApp.running.run.command === wanted.run.command &&
         devApp.process.exitCode === null &&
         devApp.view().stopped === undefined
       )
-        return Promise.resolve(devApp.view());
+        return devApp.view();
       lastRun = wanted;
       const { run, page: watchesPage } = wanted;
-      const launchDevApp = async () => {
-        try {
-          await stopApp();
-          const given: Record<string, number> = {};
-          for (const name of [run.port, ...run.extraPorts])
-            given[name] = await portFor(name);
-          const address = given[run.port]!;
-          await appRelay.reserve();
-          const command = await wrapShell(
-            `${appRelay.serve(address)}exec /bin/sh -c ${quote(run.command)}`,
-          );
-          const child = Bun.spawn(["/bin/sh", "-c", command], {
-            cwd,
-            env: {
-              ...childEnv,
-              ...Object.fromEntries(
-                Object.entries(given).map(([name, port]) => [
-                  name,
-                  String(port),
-                ]),
-              ),
-              ...(process.platform === "darwin" ? MACOS_WATCH_POLLING : {}),
-            },
-            stdin: "ignore",
-            stdout: "pipe",
-            stderr: "pipe",
-            detached: !linux,
-          });
-          const lines: string[] = [];
-          let stopped: string | undefined;
-          let seen = run.waitFor === undefined;
-          const current = () => !disposed && devApp?.process === child;
-          const collect = async (stream: ReadableStream<Uint8Array>) => {
-            const decoder = new TextDecoder();
-            // The last complaint on this stream, which the frame on the next line locates.
-            let complaint: string | undefined;
-            for await (const chunk of stream)
-              for (const line of decoder
-                .decode(chunk, { stream: true })
-                .split("\n")) {
-                if (!line.trim()) continue;
-                if (lines.push(line) > 200) lines.shift();
-                if (run.waitFor !== undefined && line.includes(run.waitFor))
-                  seen = true;
-                // `bun --filter` keeps the other half running when one fails, so the dev server still
-                // answers while its API is gone; the next app() call starts the whole app again.
-                const exited = PART_EXITED.exec(line);
-                if (exited) stopped ??= exited[1];
-                if (!current()) continue;
-                const match = PART_LINE.exec(line);
-                const part = match?.[1] ?? "app";
-                const said = match?.[2] ?? line;
-                const text = said.replace(TIME_OF_DAY, "");
-                if (FRAME.test(text)) {
-                  if (complaint && !RUNTIME_FRAME.test(text)) {
-                    complaints.delete(complaint);
-                    complain(`${complaint} (${text.trim()})`);
-                  }
-                  complaint = undefined;
-                } else
-                  complaint =
-                    COMPLAINT.test(text) &&
-                    !SOURCE_LINE.test(text) &&
-                    !BARE_ERROR.test(text)
-                      ? complain(`${part}: ${text}`)
-                      : undefined;
-              }
-          };
-          void Promise.all([collect(child.stdout), collect(child.stderr)]);
-          await appRelay.start();
-          // Where the wraps have loopbacks of their own, the relays serve it on one port everywhere.
-          const url = appRelay.url(address);
-          const view = (): DevApp => ({
-            command: run.command,
-            url,
-            ports: given,
-            running: child.exitCode === null,
-            ready: child.exitCode === null && seen,
-            log: lines.slice(-40),
-            ...(stopped === undefined ? {} : { stopped }),
-          });
-          devApp = { running: wanted, process: child, view };
-          if (options.pageWatcher && watchesPage) {
-            const page = Bun.spawn(
-              [
-                "/bin/sh",
-                "-c",
-                await wrapShell(
-                  appRelay.into(
-                    `exec ${[executable, "--no-env-file", pageWatcher, url].map(quote).join(" ")}`,
-                  ),
-                ),
-              ],
-              {
-                cwd,
-                env: childEnv,
-                stdin: "pipe",
-                stdout: "pipe",
-                stderr: "ignore",
-                detached: !linux,
-              },
-            );
-            devApp.page = page;
-            async function readPageReports() {
-              const decoder = new TextDecoder();
-              try {
-                for await (const chunk of page.stdout)
-                  for (const line of decoder
-                    .decode(chunk, { stream: true })
-                    .split("\n")) {
-                    if (!line.trim() || !current()) continue;
-                    let parsed: unknown;
-                    try {
-                      parsed = JSON.parse(line);
-                    } catch (error) {
-                      if (error instanceof SyntaxError) continue;
-                      throw error;
-                    }
-                    const report = PageError(parsed);
-                    if (!(report instanceof type.errors))
-                      complain(`page: ${report.detail}`);
-                  }
-              } catch (error) {
-                log.warn(
-                  "Reading the page watcher's output failed",
-                  requestErrorMetadata(error),
-                );
-              }
+      await stopApp();
+      const given: Record<string, number> = {};
+      for (const name of [run.port, ...run.extraPorts])
+        given[name] = await portFor(name);
+      const address = given[run.port]!;
+      await appRelay.reserve();
+      const command = await wrapShell(
+        `${appRelay.serve(address)}exec /bin/sh -c ${quote(run.command)}`,
+      );
+      if (disposed) throw new BuildExecutionError("sandbox_closed");
+      const appEnv: Record<string, string> = { ...childEnv };
+      for (const [name, port] of Object.entries(given))
+        appEnv[name] = String(port);
+      if (process.platform === "darwin")
+        Object.assign(appEnv, MACOS_WATCH_POLLING);
+      const child = Bun.spawn(["/bin/sh", "-c", command], {
+        cwd,
+        env: appEnv,
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+        detached: !linux,
+      });
+      const output: string[] = [];
+      let stopped: string | undefined;
+      let seen = run.waitFor === undefined;
+      const current = () => !disposed && devApp?.process === child;
+      const collect = async (stream: ReadableStream<Uint8Array>) => {
+        // The last complaint on this stream, which the frame on the next line locates.
+        let complaint: string | undefined;
+        for await (const line of readLines(stream)) {
+          if (!line.trim()) continue;
+          if (output.push(line) > 200) output.shift();
+          if (run.waitFor !== undefined && line.includes(run.waitFor))
+            seen = true;
+          // `bun --filter` keeps the other half running when one fails, so the dev server still
+          // answers while its API is gone; the next app() call starts the whole app again.
+          const exited = PART_EXITED.exec(line);
+          if (exited) stopped ??= exited[1];
+          if (!current()) continue;
+          const match = PART_LINE.exec(line);
+          const part = match?.[1] ?? "app";
+          const said = match?.[2] ?? line;
+          const text = said.replace(TIME_OF_DAY, "");
+          if (FRAME.test(text)) {
+            if (complaint && !RUNTIME_FRAME.test(text)) {
+              complaints.delete(complaint);
+              complain(`${complaint} (${text.trim()})`);
             }
-            void readPageReports();
+            complaint = undefined;
+          } else if (
+            COMPLAINT.test(text) &&
+            !SOURCE_LINE.test(text) &&
+            !BARE_ERROR.test(text)
+          ) {
+            complaint = complain(`${part}: ${text}`);
+          } else {
+            complaint = undefined;
           }
-          return view();
-        } finally {
-          devAppStarting = undefined;
         }
       };
-      devAppStarting ??= launchDevApp();
-      return devAppStarting;
+      void Promise.all([collect(child.stdout), collect(child.stderr)]);
+      await appRelay.start();
+      // Where the wraps have loopbacks of their own, the relays serve it on one port everywhere.
+      const url = appRelay.url(address);
+      const view = (): DevApp => {
+        const snapshot: DevApp = {
+          command: run.command,
+          url,
+          ports: given,
+          running: child.exitCode === null,
+          ready: child.exitCode === null && seen,
+          log: output.slice(-40),
+        };
+        if (stopped !== undefined) snapshot.stopped = stopped;
+        return snapshot;
+      };
+      devApp = { running: wanted, process: child, view };
+      if (options.pageWatcher && watchesPage) {
+        const page = Bun.spawn(
+          [
+            "/bin/sh",
+            "-c",
+            await wrapShell(
+              appRelay.into(
+                `exec ${[executable, "--no-env-file", pageWatcher, url].map(quote).join(" ")}`,
+              ),
+            ),
+          ],
+          {
+            cwd,
+            env: childEnv,
+            stdin: "pipe",
+            stdout: "pipe",
+            stderr: "ignore",
+            detached: !linux,
+          },
+        );
+        devApp.page = page;
+        async function readPageReports() {
+          try {
+            for await (const line of readLines(page.stdout)) {
+              if (!line.trim() || !current()) continue;
+              let parsed: unknown;
+              try {
+                parsed = JSON.parse(line);
+              } catch (error) {
+                if (error instanceof SyntaxError) continue;
+                throw error;
+              }
+              const report = PageError(parsed);
+              if (!(report instanceof type.errors))
+                complain(`page: ${report.detail}`);
+            }
+          } catch (error) {
+            log.warn(
+              "Reading the page watcher's output failed",
+              requestErrorMetadata(error),
+            );
+          }
+        }
+        void readPageReports();
+      }
+      return view();
     };
+    const startApp = (next?: Running): Promise<DevApp> =>
+      inAppTurn(() => ensureApp(next));
     // Playwright's MCP server for the coder's browser, under the same sandbox as its app and driving
     // the shared Chrome under $HOME/browsers.
     const startBrowser = (): Promise<string> => {
@@ -1116,12 +1251,7 @@ async function createSandboxExecutor(
         });
       }
     };
-    const runAfter = async (
-      previous: Promise<unknown>,
-      call: ToolCall,
-      signal: AbortSignal,
-    ) => {
-      await previous;
+    const executeAndReload = async (call: ToolCall, signal: AbortSignal) => {
       const result = await execute(call, signal);
       if (call.name === "write_file" || call.name === "edit_file")
         void reloadPreview();
@@ -1130,16 +1260,21 @@ async function createSandboxExecutor(
     return {
       version: SANDBOX_RUNTIME_VERSION,
       run(call: ToolCall, signal: AbortSignal): Promise<ToolResult> {
-        if (
-          call.name === "__sb_host_gate" &&
-          (!trustedGate || call.id !== trustedGate.nonce)
-        )
-          throw new BuildExecutionError("host_gate_invocation_refused");
-        if (trustedGate && call.id !== trustedGate.nonce)
-          throw new BuildExecutionError("concurrent_build_tool_refused");
-        const turn = runAfter(queue, call, signal);
-        // oxlint-disable-next-line promise/prefer-await-to-then
-        queue = turn.catch(() => undefined);
+        const isRead = READ_TOOLS.has(call.name);
+        let earlier: Promise<unknown>[];
+        if (isRead) {
+          earlier = [exclusive];
+        } else {
+          earlier = [exclusive, ...reading];
+        }
+        const turn = after(earlier, () => executeAndReload(call, signal));
+        const done = settled(turn);
+        if (isRead) {
+          void trackRead(done);
+        } else {
+          exclusive = done;
+          reading.clear();
+        }
         return turn;
       },
       /**
@@ -1208,57 +1343,6 @@ async function createSandboxExecutor(
         complaints.clear();
         return said;
       },
-      async runGate(
-        config: {
-          command: { argv: string[]; cwd: string };
-          limits: { timeoutMs: number; maxOutputBytes: number };
-        },
-        signal: AbortSignal,
-      ) {
-        if (trustedGate)
-          throw new BuildExecutionError("concurrent_build_tool_refused");
-        const nonce = crypto.randomUUID();
-        trustedGate = { nonce, timeoutMs: config.limits.timeoutMs };
-        try {
-          const result = await this.run(
-            {
-              id: nonce,
-              name: "__sb_host_gate",
-              arguments: {
-                nonce,
-                argv: config.command.argv,
-                cwd: config.command.cwd,
-                ...config.limits,
-              },
-            },
-            signal,
-          );
-          if (typeof result.content !== "string")
-            throw new BuildExecutionError("host_gate_result_refused");
-          const receipt = JSON.parse(result.content);
-          if (
-            receipt.nonce !== nonce ||
-            typeof receipt.timedOut !== "boolean" ||
-            typeof receipt.outputLimited !== "boolean" ||
-            (receipt.exitCode !== null &&
-              (!Number.isInteger(receipt.exitCode) ||
-                receipt.exitCode < 0 ||
-                receipt.exitCode > 255))
-          )
-            throw new BuildExecutionError("host_gate_result_refused");
-          return receipt as {
-            exitCode: number | null;
-            timedOut: boolean;
-            outputLimited: boolean;
-            stdout: { sha256: string; bytes: number } | null;
-            stderr: { sha256: string; bytes: number } | null;
-          };
-        } finally {
-          trustedGate = undefined;
-        }
-      },
-      violationCount: () =>
-        SandboxManager.getSandboxViolationStore().getTotalCount(),
       /**
        * Starts a program that keeps running in the workspace under the same sandbox and keeps it
        * running until dispose or until another is started, which stops it first. Called with
@@ -1283,23 +1367,25 @@ async function createSandboxExecutor(
           // An install that finishes from here on needs a restart of its own.
           restarting = undefined;
           restartedAt = Date.now();
-          await stopApp();
-          return startApp();
+          return inAppTurn(async () => {
+            if (disposed) throw new BuildExecutionError("sandbox_closed");
+            await stopApp();
+            return ensureApp();
+          });
         })();
         return restarting;
       },
+      /** Stops everything the sandbox runs; tool calls still in flight fail with sandbox_closed. */
       async dispose() {
-        if (running) throw new BuildExecutionError("build_tool_still_running");
         if (disposed) return;
         disposed = true;
+        const children = [...toolChildren, ...commands];
+        if (browser) children.push(browser.process);
+        for (const child of children) kill(child);
+        // A launch already under way spawns its app before this stops it.
+        await appTurn;
         await stopApp();
-        if (browser) kill(browser.process);
-        for (const child of commands) kill(child);
-        await Promise.all(
-          [...commands, ...(browser ? [browser.process] : [])].map(
-            (child) => child.exited,
-          ),
-        );
+        await Promise.all(children.map((child) => child.exited));
         try {
           await SandboxManager.reset();
         } finally {

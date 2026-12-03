@@ -105,8 +105,6 @@ export const createReplayExecutor: ReplayExecutorFactory = async (
       return replay.command(name, args);
     },
     reports: () => [],
-    runGate: unsupported("runGate"),
-    violationCount: () => 0,
     app: unsupported("app"),
     browser: unsupported("browser"),
     appState: () => undefined,

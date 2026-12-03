@@ -540,6 +540,160 @@ sandboxTest(
   60_000,
 );
 
+sandboxTest(
+  "reads run together, and a read made after a write in the same turn sees it",
+  async () => {
+    await withRunner({ "note.txt": "before" }, async (executor) => {
+      const call = (name: string, args: Record<string, unknown>) =>
+        executor.run(
+          { id: crypto.randomUUID(), name, arguments: args },
+          new AbortController().signal,
+        );
+      const [, ...reads] = await Promise.all([
+        call("write_file", { path: "note.txt", content: "after" }),
+        ...Array.from({ length: 5 }, () =>
+          call("read_file", { path: "note.txt" }),
+        ),
+      ]);
+      for (const read of reads) expect(read.content).toContain("after");
+    });
+  },
+  60_000,
+);
+
+sandboxTest(
+  "the file worker restarts cleanly after timeout, abort, and output-limit kills",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "builder-worker-restart-"));
+    let executor:
+      | Awaited<ReturnType<typeof createPosixBuildExecutor>>
+      | undefined;
+    try {
+      const workspace = join(root, "workspace");
+      await mkdir(workspace);
+      await writeFile(join(workspace, "ok.txt"), "healthy");
+      await writeFile(join(workspace, "big.txt"), "x".repeat(4_096));
+      const mkfifo = Bun.spawn(["mkfifo", join(workspace, "stall.txt")]);
+      expect(await mkfifo.exited).toBe(0);
+      executor = await createPosixBuildExecutor(
+        workspace,
+        { commandTimeoutMs: 1_500, maxToolResultBytes: 2_048 },
+        await buildPackageLayout(),
+      );
+      const read = (path: string, signal = new AbortController().signal) =>
+        executor!.run(
+          { id: crypto.randomUUID(), name: "read_file", arguments: { path } },
+          signal,
+        );
+
+      expect((await read("ok.txt")).content).toContain("healthy");
+
+      // 1. Output-limit kill -> next file call restarts worker cleanly.
+      await expect(read("big.txt")).rejects.toThrow(
+        "tool_output_limit_exceeded",
+      );
+      expect((await read("ok.txt")).content).toContain("healthy");
+
+      // 2. Timeout kill -> next file call restarts worker cleanly.
+      await expect(read("stall.txt")).rejects.toThrow("tool_deadline_exceeded");
+      expect((await read("ok.txt")).content).toContain("healthy");
+
+      // 3. Abort kill -> next file call restarts worker cleanly.
+      const controller = new AbortController();
+      const pending = read("stall.txt", controller.signal);
+      await Bun.sleep(50);
+      controller.abort(new Error("caller_aborted"));
+      await expect(pending).rejects.toThrow("caller_aborted");
+      expect((await read("ok.txt")).content).toContain("healthy");
+
+      // 4. Output-limit kill with a read in flight -> the read is stopped, not blamed for the limit.
+      const stalled = read("stall.txt");
+      await expect(read("big.txt")).rejects.toThrow("tool_child_stopped");
+      await expect(stalled).rejects.toThrow("tool_child_stopped");
+      expect((await read("ok.txt")).content).toContain("healthy");
+    } finally {
+      await executor?.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);
+
+sandboxTest(
+  "a line the program writes in two parts is read as one line",
+  async () => {
+    await withRunner({}, async (executor) => {
+      await executor.app({
+        run: {
+          command: "printf listen; sleep 0.5; printf 'ing\\n'; exec sleep 300",
+          port: "PORT",
+          extraPorts: [],
+          waitFor: "listening",
+        },
+        page: false,
+      });
+      expect(await untilReady(executor)).toMatchObject({ ready: true });
+    });
+  },
+  60_000,
+);
+
+sandboxTest(
+  "two programs started at once each answer with their own",
+  async () => {
+    await withRunner({}, async (executor) => {
+      const run = (command: string) => ({
+        run: { command, port: "PORT", extraPorts: [], waitFor: "up" },
+        page: false,
+      });
+      const [first, second] = await Promise.all([
+        executor.app(run("echo up; exec sleep 300")),
+        executor.app(run("echo up again; exec sleep 300")),
+      ]);
+      expect(first.command).toBe("echo up; exec sleep 300");
+      expect(second.command).toBe("echo up again; exec sleep 300");
+      expect(executor.appState()?.command).toBe(
+        "echo up again; exec sleep 300",
+      );
+    });
+  },
+  60_000,
+);
+
+sandboxTest(
+  "dispose stops a shell command still running, which fails as closed",
+  async () => {
+    await withRunner({}, async (executor, workspace) => {
+      const shell = executor.run(
+        {
+          id: "slow",
+          name: "run_shell",
+          arguments: {
+            command: "touch started; sleep 3; echo late > late.txt",
+          },
+        },
+        new AbortController().signal,
+      );
+      // Settled here, since expect(...).rejects would wait for the command to finish first.
+      const settled = Promise.allSettled([shell]);
+      const started = Bun.file(join(workspace, "started"));
+      const deadline = Date.now() + 10_000;
+      while (!(await started.exists()) && Date.now() < deadline)
+        await Bun.sleep(50);
+      expect(await started.exists()).toBe(true);
+      await executor.dispose();
+      const [outcome] = await settled;
+      expect(outcome).toMatchObject({
+        status: "rejected",
+        reason: expect.objectContaining({ message: "sandbox_closed" }),
+      });
+      await Bun.sleep(3_000);
+      expect(await Bun.file(join(workspace, "late.txt")).exists()).toBe(false);
+    });
+  },
+  60_000,
+);
+
 test("DENIED_RESOLVED_ADDRESSES blocks LAN, CGNAT, cloud metadata, loopback, and link-local CIDRs", () => {
   for (const cidr of [
     "10.0.0.0/8",
