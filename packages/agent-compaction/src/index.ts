@@ -10,30 +10,43 @@ import type {
   StrategyBlob,
 } from "@intx/types/runtime";
 
-export const TRIM_HISTORY_COMPACTOR = "@corbits-builder/trim-history";
-
-type ToolCallBlock = Extract<ContentBlock, { type: "tool_call" }>;
-type ToolResultBlock = Extract<ContentBlock, { type: "tool_result" }>;
-
-// Never keep a clipped opening: a coder read clipped writes as broken files and rewrote them.
-const KEEP_CHARS = 600;
-
-const JsonObject = type("Record<string, unknown>");
-const FILE_TOOLS = new Set(["read_file", "write_file", "edit_file"]);
-
 // Overestimates history tokens to leave room for system prompt and tools.
 const CHARS_PER_TOKEN = 3.5;
+const FILE_TOOLS = new Set(["read_file", "write_file", "edit_file"]);
+// Never keep a clipped opening: a coder read clipped writes as broken files and rewrote them.
+const KEEP_CHARS = 600;
 const KEPT_SHARE = 0.5;
+const MIN_COLD_COMPACTION_TOKENS = 15_000;
+const MINUTE_MS = 60_000;
+// Wait the full 10m upper bound so we never rewrite a still-warm OpenAI prefix.
+const OPENAI_CACHE = {
+  softCap: 220_000,
+  ttlMs: { short: 10 * MINUTE_MS, long: 24 * 60 * MINUTE_MS },
+};
 const REASONING_TURNS = 2;
-
+// A resumed run cannot read an earlier run's saved tool output, so the note sends it to the source.
+const RESUMED_RESULT_NOTE =
+  "[a result of an earlier run, not kept; read the file or run the command again]";
+const SHELL_ERROR_LINE =
+  /error|fail|✗|exception|panic|fatal|denied|cannot|not found/i;
+const SHELL_ERROR_SHARE = 0.5;
+const SHELL_LINE_CHARS = 240;
+const SHELL_NOTE_CHARS = 320;
 // Under Interchange's 10,000-character tool result cap, which would cut a longer result again.
 export const SHELL_OUTPUT_CHARS = 9_800;
 const SHELL_TAIL_LINES = 120;
-const SHELL_LINE_CHARS = 240;
-const SHELL_NOTE_CHARS = 320;
-const SHELL_ERROR_SHARE = 0.5;
-const SHELL_ERROR_LINE =
-  /error|fail|✗|exception|panic|fatal|denied|cannot|not found/i;
+export const TRIM_HISTORY_COMPACTOR = "@corbits-builder/trim-history";
+
+export const CacheRetention = type.or("'short'", "'long'");
+export type CacheRetention = typeof CacheRetention.infer;
+const CachingProvider = type.or(
+  "'anthropic'",
+  "'openai-responses'",
+  "'codex'",
+  "'xai'",
+  "'google-genai'",
+);
+const JsonObject = type("Record<string, unknown>");
 
 export type CompactionPolicy = {
   compactor: string;
@@ -45,24 +58,9 @@ export type CompactionPolicy = {
     limit: number;
   }) => string | undefined;
 };
+type ToolCallBlock = Extract<ContentBlock, { type: "tool_call" }>;
+type ToolResultBlock = Extract<ContentBlock, { type: "tool_result" }>;
 
-export const CacheRetention = type.or("'short'", "'long'");
-export type CacheRetention = typeof CacheRetention.infer;
-
-const CachingProvider = type.or(
-  "'anthropic'",
-  "'openai-responses'",
-  "'codex'",
-  "'xai'",
-  "'google-genai'",
-);
-
-const MINUTE_MS = 60_000;
-// Wait the full 10m upper bound so we never rewrite a still-warm OpenAI prefix.
-const OPENAI_CACHE = {
-  softCap: 220_000,
-  ttlMs: { short: 10 * MINUTE_MS, long: 24 * 60 * MINUTE_MS },
-};
 const PROVIDER_CACHES: Record<
   typeof CachingProvider.infer,
   { softCap: number; ttlMs: Record<CacheRetention, number> }
@@ -82,8 +80,6 @@ const PROVIDER_CACHES: Record<
     ttlMs: { short: 5 * MINUTE_MS, long: 5 * MINUTE_MS },
   },
 };
-
-const MIN_COLD_COMPACTION_TOKENS = 15_000;
 
 function shortenObject(record: Readonly<Record<string, unknown>>) {
   const result: Record<string, unknown> = {};
@@ -339,6 +335,76 @@ export function trimHistory(inputTokens: number): Compactor {
       };
     },
   };
+}
+
+// A task starts at a message to the agent: a user turn that answers no tool call.
+function startsTask(turn: ConversationTurn): boolean {
+  return (
+    turn.role === "user" &&
+    !turn.content.some((block) => block.type === "tool_result")
+  );
+}
+
+function shortenForResume(turn: ConversationTurn): ConversationTurn {
+  return {
+    ...turn,
+    content: turn.content.flatMap((block): ContentBlock[] => {
+      if (block.type === "thinking" || block.type === "redacted_thinking")
+        return [];
+      if (block.type === "tool_call") return [shortenCall(block)];
+      if (block.type === "tool_result" && block.content.some(isLong))
+        return [withNote(block, RESUMED_RESULT_NOTE)];
+      return [block];
+    }),
+  };
+}
+
+// Interchange refuses to import a conversation that repeats a call id, which Gemini does because it
+// numbers calls from 0 in every response. A result answers the latest call of its id before it.
+function withUniqueCallIds(turns: readonly ConversationTurn[]) {
+  const used = new Set<string>();
+  const renamed = new Map<string, string>();
+  return turns.map((turn) => ({
+    ...turn,
+    content: turn.content.map((block): ContentBlock => {
+      if (block.type === "tool_call") {
+        let id = block.id;
+        for (let copy = 1; used.has(id); copy++) id = `${block.id}#${copy}`;
+        used.add(id);
+        renamed.set(block.id, id);
+        return { ...block, id };
+      }
+      if (block.type !== "tool_result") return block;
+      const callId = renamed.get(block.callId);
+      if (callId === undefined) return block;
+      return { ...block, callId };
+    }),
+  }));
+}
+
+/**
+ * An earlier run's conversation for a new run to carry on: its newest whole tasks that fit the
+ * budget, with reasoning dropped, long tool arguments and results replaced by notes, and repeated
+ * call ids made unique. Whole tasks keep every tool result after its call, and the history opens on
+ * a user turn, as Gemini requires. Empty when not even the newest task fits.
+ */
+export function resumeHistory(
+  turns: readonly ConversationTurn[],
+  budgetTokens: number,
+): ConversationTurn[] {
+  const tasks: ConversationTurn[][] = [];
+  for (const turn of turns) {
+    if (startsTask(turn)) tasks.push([]);
+    tasks.at(-1)?.push(shortenForResume(turn));
+  }
+  const kept: ConversationTurn[] = [];
+  let used = 0;
+  for (const task of tasks.reverse()) {
+    used += estimateTokens(task);
+    if (used > budgetTokens) break;
+    kept.unshift(...task);
+  }
+  return withUniqueCallIds(kept);
 }
 
 // First line holds run_shell's exit code on failure.

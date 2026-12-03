@@ -5,6 +5,7 @@ import {
   StartRefusal,
   defineStarter,
   taskMessage,
+  type Kept,
   type StarterProject,
   type Working,
 } from "@corbits-builder/plugin";
@@ -18,18 +19,33 @@ import {
   WORKSPACE_MAP_NOTE,
 } from "./contract.ts";
 
+const CoderStart = type({
+  "+": "reject",
+  workflow: "'coder'",
+  correlation: "string > 0",
+  app: type.or("'new'", "'existing'"),
+});
+// The build action may also name a starter, which a change does not.
+const CoderStartInput = type({
+  instruction: "string",
+  "[string]": "unknown",
+});
+
 // One coder works on the code at a time: the project has one app repository, and a second coder
 // would start from the code without the first one's work and overwrite it when it saves. Without
 // live, the other coder is still starting, from another execute in the same turn.
 function coderBusy(project: StarterProject, live?: Working) {
-  const other =
-    live === undefined
-      ? "Another coder is starting on the project's code from an execute call in this same turn"
-      : `The coder in run ${live.runId} is ${live.state === "waiting" ? "between turns, just started or saving its last files after its report" : "still at work on the code"}`;
-  const next =
-    live === undefined
-      ? `That call returns its run id. ${project.heldBack("its run id")}`
-      : project.heldBack(JSON.stringify(live.runId));
+  let other =
+    "Another coder is starting on the project's code from an execute call in this same turn";
+  let next = `That call returns its run id. ${project.heldBack("its run id")}`;
+  if (live !== undefined) {
+    let doing = "still at work on the code";
+    if (live.state === "waiting")
+      doing =
+        "between turns, just started or saving its last files after its report";
+    other = `The coder in run ${live.runId} is ${doing}`;
+    next = project.heldBack(JSON.stringify(live.runId));
+  }
   return new StartRefusal(
     `The coder was not started. ${other}, and one coder works on the code at a time because the project has one repository for it: a second coder would start without that run's work and overwrite it. ${next} Giving each coder its own branch, merged when it finishes, would lift this.`,
   );
@@ -57,17 +73,16 @@ function withWorkspaceMap(startHere: string | undefined): string {
 // A change starts from the code as last saved; a first build's manifest requires that there is
 // none. A first build saves the starter it names, or that it names none, as the project's stack
 // before the run is assigned; the hub writes that starter's files as the project's first code when
-// the coder first asks for push access.
+// the coder first asks for push access. A change carries on from what the last coder did, so it
+// need not read the whole workspace again.
 export default defineStarter(
-  type({
-    "+": "reject",
-    workflow: "'coder'",
-    correlation: "string > 0",
-    app: "'new' | 'existing'",
-  }),
-  // The build action may also name a starter, which a change does not.
-  type({ instruction: "string", "[string]": "unknown" }),
+  CoderStart,
+  CoderStartInput,
   async ({ correlation, app }, input, project, skills) => {
+    let changeNote = "";
+    let keep: (() => Kept) | undefined;
+    if (app === "existing") changeNote = APP_CHANGE_NOTE;
+    if (app === "new") keep = () => ({ values: startedFrom(input["starter"]) });
     const { runId } = await project.startAlone({
       workflow: "coder",
       correlation,
@@ -76,13 +91,11 @@ export default defineStarter(
       assignment: (filed) =>
         withWorkspaceMap(filed.startHere(CODER_INPUTS, true)) +
         skills +
-        (app === "existing" ? APP_CHANGE_NOTE : "") +
+        changeNote +
         taskMessage(input.instruction),
       busy: (other) => coderBusy(project, other),
-      keep:
-        app === "new"
-          ? () => ({ values: startedFrom(input["starter"]) })
-          : undefined,
+      keep,
+      resume: app === "existing",
     });
     return { runs: [{ runId }], notStarted: [] };
   },

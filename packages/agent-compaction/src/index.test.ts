@@ -4,6 +4,7 @@ import { createBlobReader } from "@intx/types/runtime";
 import type { ConversationTurn, ReactorState } from "@intx/types/runtime";
 import {
   cacheAwareCompaction,
+  resumeHistory,
   SHELL_OUTPUT_CHARS,
   trimHistory,
   trimShellOutput,
@@ -387,6 +388,56 @@ test("an input spec that was read and then rewritten is still kept or saved", as
 
   const saved = blobs?.map((blob) => new TextDecoder().decode(blob.bytes));
   expect([resultOf(output, 2).text, saved].flat()).toContain(spec);
+});
+
+test("a resumed history keeps the newest whole tasks that fit, opens on a message and keeps no reasoning or long output", () => {
+  const message = (text: string, timestamp: number): ConversationTurn => ({
+    role: "user",
+    content: [{ type: "text", text }],
+    timestamp,
+  });
+  const reply = (timestamp: number): ConversationTurn => ({
+    role: "assistant",
+    content: [
+      { type: "thinking", thinking: "plan", signature: "s" },
+      { type: "text", text: "Done." },
+    ],
+    model: "m",
+    timestamp,
+  });
+  const output = "x".repeat(5_000);
+  const history = [
+    reply(0),
+    message(`Build the app.${" A rule.".repeat(2_000)}`, 1),
+    ...ran("0", output, 2),
+    reply(4),
+    message("Make the header blue.", 5),
+    ...ran("0", output, 6),
+    reply(8),
+  ];
+  const opening = (turns: ConversationTurn[]) => turns[0]?.content[0];
+
+  const newest = resumeHistory(history, 1_000);
+  expect(newest).toHaveLength(4);
+  expect(opening(newest)).toEqual({
+    type: "text",
+    text: "Make the header blue.",
+  });
+  expect(notes(newest)[0]).toContain("not kept");
+  const blocks = newest.flatMap((turn) => turn.content);
+  expect(blocks.some((block) => block.type === "thinking")).toBe(false);
+
+  const both = resumeHistory(history, Infinity);
+  expect(both).toHaveLength(8);
+  expect(both[0]?.role).toBe("user");
+  // Gemini numbered both tasks' calls from 0; Interchange refuses to import a repeated call id.
+  expect(toolBlocks(both)).toEqual([
+    "call 0",
+    "result 0",
+    "call 0#1",
+    "result 0#1",
+  ]);
+  expect(resumeHistory(history, 1)).toEqual([]);
 });
 
 test("a long shell output keeps its first line, its error lines and its tail under the cap, and saves the whole", () => {

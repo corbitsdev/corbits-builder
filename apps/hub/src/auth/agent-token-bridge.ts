@@ -210,6 +210,11 @@ const ROUTE_POLICY: readonly RoutePolicy[] = [
     path: "/discover-context",
     methods: { coordinator: ["GET"] },
   },
+  {
+    scope: "project",
+    path: "/resume-state/:workflow",
+    methods: { coordinator: ["GET"] },
+  },
   { scope: "project", path: "/runs", methods: { coordinator: ["GET"] } },
   { scope: "project", path: "/checks", methods: { coordinator: ["GET"] } },
   {
