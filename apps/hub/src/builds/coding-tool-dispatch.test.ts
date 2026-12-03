@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createDefaultDirectorRegistry } from "@intx/agent";
+import { noopAuditStore, permissiveAuthorize } from "@intx/agent/testing";
+import { createIsogitStore } from "@intx/storage-isogit/node";
 import { createBlobReader } from "@intx/types/runtime";
+import { createRuntimeCapabilities } from "@intx/types/runtime-capabilities";
 import { PACKAGE_INSTALL_TOOL } from "@corbits-builder/schemas/package-install";
 import { SANDBOX_SHELL } from "./posix-sandbox.ts";
 import {
@@ -212,6 +216,55 @@ test("a long shell result names a saved copy of its whole output, and the same o
   const short = { callId: "2", content: "ok" };
   expect(await trimShellResult(storage, short)).toEqual(short);
   expect(saved.size).toBe(1);
+});
+
+test("a workspace the hub refuses to prepare for access tags the call's result as access refused", async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "builder-refused-"));
+  try {
+    const tools = createSidecarCodingTools({
+      role: "coder",
+      approval: "allow",
+      workspace: {
+        kind: "app",
+        commands: {},
+        commandModules: {},
+        pageWatcher: "",
+      },
+    })({
+      sources: [],
+      defaultSource: "test",
+      storage: await createIsogitStore(workspace),
+      workdir: workspace,
+      toolCwd: workspace,
+      audit: noopAuditStore(),
+      authorize: permissiveAuthorize(),
+      directors: createDefaultDirectorRegistry(),
+      capabilities: createRuntimeCapabilities({
+        credentials: {
+          resolve: async () => ({
+            kind: "http",
+            dispose: async () => undefined,
+            fetch: async () =>
+              Response.json({ code: "forbidden" }, { status: 403 }),
+          }),
+        },
+      }),
+    });
+
+    const result = await tools.run(
+      { id: "read", name: "read_file", arguments: { path: "a.txt" } },
+      new AbortController().signal,
+    );
+
+    expect(result).toMatchObject({
+      callId: "read",
+      isError: true,
+      detail: { accessRefused: true },
+    });
+    expect(String(result.content)).toStartWith("workspace_unprepared:");
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
 });
 
 test("a long shell result is returned whole when its saved copy cannot be written", async () => {

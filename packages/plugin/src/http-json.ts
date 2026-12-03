@@ -60,12 +60,26 @@ function workflowHttpMessage(
 // any other 403, such as artifact_write_refused, is a mistake the agent can correct.
 const AccessRefused = type({ accessRefused: "true" });
 
-/** The detail an access-refused tool result carries, or nothing for any other failure. */
+// The hub refusal an error is or wraps as a cause. Causes are walked once each, as they can loop.
+function hubRefusal(error: unknown) {
+  const seen = new Set<Error>();
+  let current = error;
+  while (current instanceof Error && !seen.has(current)) {
+    if (current instanceof WorkflowHttpError) return current;
+    seen.add(current);
+    current = current.cause;
+  }
+  return undefined;
+}
+
+/** The detail an access-refused tool result carries, or nothing for any other failure. A refusal
+ * another error wraps as its cause is still a refusal. */
 export function accessRefusal(error: unknown) {
-  if (!(error instanceof WorkflowHttpError)) return {};
+  const refusal = hubRefusal(error);
+  if (!refusal) return {};
   if (
-    error.status === 401 ||
-    (error.status === 403 && error.refusalCode === "forbidden")
+    refusal.status === 401 ||
+    (refusal.status === 403 && refusal.refusalCode === "forbidden")
   ) {
     return { detail: { accessRefused: true } };
   }
