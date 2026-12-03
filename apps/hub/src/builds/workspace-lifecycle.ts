@@ -401,7 +401,15 @@ export function createWorkspaceSession(
       // the saved app with nothing of this run's left unsaved.
       if (kept === undefined || repository?.status().state !== "current")
         return;
-      await keepWorkspace(await realpath(toolCwd), kept);
+      try {
+        const workspace = await realpath(toolCwd);
+        await keepWorkspace(workspace, kept);
+      } catch (error) {
+        log.warn(
+          "Keeping the project workspace failed",
+          requestErrorMetadata(error),
+        );
+      }
     },
   };
 }
