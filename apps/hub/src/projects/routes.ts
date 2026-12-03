@@ -1,5 +1,10 @@
 import { rm } from "node:fs/promises";
 import { type } from "arktype";
+import { createPgApprovalRoundStore } from "../approvals/approval-round-store.ts";
+import {
+  createApprovalRoundService,
+  mountApprovalRoundRoutes,
+} from "../approvals/approval-rounds.ts";
 import { mountArtifactRoutes } from "../artifacts/routes.ts";
 import { keptWorkspacePath } from "../builds/project-workspace.ts";
 import { mountDesignThemeRoutes } from "../artifacts/design-themes.ts";
@@ -91,14 +96,6 @@ async function mailOpening(
   );
 }
 
-const TENANT_ERROR_STATUS = {
-  400: 400,
-  401: 403,
-  403: 403,
-  404: 404,
-  409: 409,
-} as const;
-
 // Tenant creation is native: POST /api/tenants (hub-api routes/tenants.ts
 // createTenantRoutes) runs as the calling user, checks `create` on `tenant:*`
 // in the parent, and makes the caller the child's owner principal. hub-api does
@@ -133,13 +130,18 @@ export function nativeTenantCreation(
       upstream !== null && typeof upstream === "object" && "code" in upstream
         ? String(upstream.code)
         : "tenant_create_failed";
-    if (response.status === 409)
-      throw new ProjectError(409, "tenant_slug_taken");
-    const status =
-      TENANT_ERROR_STATUS[
-        response.status as keyof typeof TENANT_ERROR_STATUS
-      ] ?? 503;
-    throw new ProjectError(status, code);
+    const status = response.status;
+    switch (status) {
+      case 400:
+      case 401:
+      case 403:
+      case 404:
+        throw new ProjectError(status, code);
+      case 409:
+        throw new ProjectError(status, "tenant_slug_taken");
+      default:
+        throw new ProjectError(503, code);
+    }
   };
 }
 
@@ -772,6 +774,10 @@ export function createProjectRoutes(
     checks,
     appBuilds,
   });
+  const approvalRounds = createApprovalRoundService(
+    createPgApprovalRoundStore(db),
+  );
+  mountApprovalRoundRoutes(app, approvalRounds, nativeFetch);
   mountAnswerRoutes(app, answer);
   mountPlanRoutes(app, plans, artifacts, values, nativeFetch, checks);
   mountValueRoutes(app, values, artifacts, nativeFetch);

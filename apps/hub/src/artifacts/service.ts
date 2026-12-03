@@ -185,35 +185,9 @@ import {
   validateApprovalPackage,
   type StoredSourceReader,
 } from "../approvals/approval-package.ts";
-import { createPgApprovalRoundStore } from "../approvals/approval-round-store.ts";
-import { createApprovalRoundService } from "../approvals/approval-rounds.ts";
 import { requestErrorMetadata } from "../request-error.ts";
 
 const log = getLogger(["corbits-builder", "hub", "artifacts"]);
-
-function readProjectPackageSource(
-  db: ArtifactDb,
-  tenantId: string,
-  isApproved: (
-    artifactId: string,
-    kind: string,
-    version: number,
-  ) => Promise<boolean>,
-): StoredSourceReader {
-  return async (artifactId, version) => {
-    if (!isUuid(artifactId)) return undefined;
-    const row = await getArtifact(db, artifactId);
-    if (!row || row.tenantId !== tenantId) return undefined;
-    const stored = await getArtifactVersion(db, artifactId, version);
-    if (!stored?.contentSha256) return undefined;
-    return {
-      kind: row.kind,
-      version: stored.version,
-      sha256: stored.contentSha256,
-      approved: await isApproved(artifactId, row.kind, stored.version),
-    };
-  };
-}
 
 // The native asks are the human approvals. A request_approval approval covers the documents of
 // the kinds it asked about and an instruct_coder approval every filed document. The person approves
@@ -251,6 +225,47 @@ const isContainedPath = (path: string) =>
 
 // A file's extension: a dot and a few letters or digits at the name's end.
 const EXTENSION = /\.[\p{L}\p{N}]{1,12}$/u;
+
+// Earlier and imported document versions can omit open questions.
+// An approaches version can include the metadata for side-by-side comparison.
+const DocumentMetadata = type({
+  "openQuestions?": OpenQuestions,
+  "approaches?": ApproachesMeta,
+});
+const documentMetadataOf = (metadata: unknown) =>
+  DocumentMetadata.assert(metadata ?? {});
+const openQuestionsOf = (metadata: unknown) => {
+  const { openQuestions } = documentMetadataOf(metadata);
+  if (openQuestions === undefined) return [];
+  return openQuestions;
+};
+
+// The cancellation reason Interchange keeps for a run that ended blocked.
+const BLOCKED_CANCELLATION = "blocked";
+
+function readProjectPackageSource(
+  db: ArtifactDb,
+  tenantId: string,
+  isApproved: (
+    artifactId: string,
+    kind: string,
+    version: number,
+  ) => Promise<boolean>,
+): StoredSourceReader {
+  return async (artifactId, version) => {
+    if (!isUuid(artifactId)) return undefined;
+    const row = await getArtifact(db, artifactId);
+    if (!row || row.tenantId !== tenantId) return undefined;
+    const stored = await getArtifactVersion(db, artifactId, version);
+    if (!stored?.contentSha256) return undefined;
+    return {
+      kind: row.kind,
+      version: stored.version,
+      sha256: stored.contentSha256,
+      approved: await isApproved(artifactId, row.kind, stored.version),
+    };
+  };
+}
 
 // A material's or design option's title as the name of its file or folder in an export, cut as a
 // download's name is; `taken` holds the folder's names so far, compared as a case-blind system
@@ -359,21 +374,6 @@ function validateArtifactWriteContent(
   return bundled;
 }
 
-// A document version records the open questions it leaves for the person; a version filed without
-// them, before they were recorded or by an import, leaves none. An approaches version may also
-// record its approaches for a side-by-side comparison.
-const DocumentMetadata = type({
-  "openQuestions?": OpenQuestions,
-  "approaches?": ApproachesMeta,
-});
-const documentMetadataOf = (metadata: unknown) =>
-  DocumentMetadata.assert(metadata ?? {});
-const openQuestionsOf = (metadata: unknown) =>
-  documentMetadataOf(metadata).openQuestions ?? [];
-
-// The cancellation reason Interchange keeps for a run that ended blocked.
-const BLOCKED_CANCELLATION = "blocked";
-
 // The failed step's error names the cause; RunFailed only says a step failed.
 // A run the hub failed itself, such as on lost capacity, records why on its row.
 export async function runFailure(
@@ -460,9 +460,12 @@ export async function appBuilt(db: ArtifactDb, tenantId: string) {
 }
 
 /** The saved app's version as a check records it: its commit, or v<N> for a filed version. */
-export const savedAppVersion = (
+export function savedAppVersion(
   saved: { commit: string } | { version: number },
-) => ("commit" in saved ? saved.commit : `v${saved.version}`);
+) {
+  if ("commit" in saved) return saved.commit;
+  return `v${saved.version}`;
+}
 
 // A project is its own tenant, so the library's tenant scope is the project
 // scope. The hub adds project grants and the exact versions each resolved
@@ -2861,9 +2864,5 @@ export function createArtifactService(
         );
       return { design, concept: stored.title };
     },
-
-    approvalRounds: createApprovalRoundService(
-      createPgApprovalRoundStore(rawDB),
-    ),
   };
 }
