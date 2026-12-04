@@ -160,18 +160,21 @@ const savesAs =
     return fields instanceof type.errors ? fields : { ...fields, kind };
   };
 
-// A role's artifact tools, as its tools name them: reading the project's documents, and with
-// write_artifact filing a document of any kind, saved under the kind it names.
-export const createArtifactTools = (role: Role) =>
-  artifactTools(
+// A role's artifact tools, as its tools name them: reading the project's documents, reporting
+// project values, and with write_artifact filing a document of any kind, saved under the kind it
+// names.
+export const createArtifactTools = (role: Role) => {
+  const definitions = [];
+  if (role.tools.includes("write_artifact"))
+    definitions.push(documentWriteDefinition);
+  if (role.tools.includes("read_artifact")) definitions.push(readDefinition);
+  return artifactTools(
     role,
     role.tools.includes("write_artifact")
-      ? {
-          definitions: [documentWriteDefinition, readDefinition],
-          save: AnyDocumentFields,
-        }
-      : { definitions: [readDefinition] },
+      ? { definitions, save: AnyDocumentFields }
+      : { definitions },
   );
+};
 
 // The coordinator reads the project; specialists write every document.
 export const createReadArtifactTools = () =>

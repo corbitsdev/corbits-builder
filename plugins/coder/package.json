@@ -27,6 +27,7 @@
         "model": "builder",
         "limits": "coding",
         "tools": [
+          "report_values",
           "web"
         ],
         "status": {

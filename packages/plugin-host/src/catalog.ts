@@ -336,7 +336,9 @@ export const isCheckAction = (action: Action): action is CheckAction =>
 
 /** Whether a role's agent gets the hub's document tools, which is where report_values lives. */
 export const hasDocumentTools = (role: Pick<Role, "tools">) =>
-  role.tools.includes("read_artifact") || role.tools.includes("write_artifact");
+  role.tools.includes("read_artifact") ||
+  role.tools.includes("write_artifact") ||
+  role.tools.includes("report_values");
 
 /**
  * Whether a run of the role is offered report_values: it has the document tools, and an action that

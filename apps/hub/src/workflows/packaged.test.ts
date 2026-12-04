@@ -287,6 +287,7 @@ test("built packages contain importable production workflow metadata and definit
         expect(declared).toContain("read_file");
         expect(declared).toContain("run_shell");
         expect(declared).toContain("app_status");
+        expect(declared).toContain("report_values");
         expect(declared).not.toContain("read_artifact");
         expect(
           declared.some((toolName) => toolName.startsWith("browser.")),
