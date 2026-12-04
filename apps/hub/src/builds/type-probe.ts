@@ -2,7 +2,6 @@ import { access } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import type { ToolRunner } from "@intx/types/runtime";
 
-// Warm, the starter's client checks in about half a second and cold in under two.
 const PROBE_TIMEOUT_MS = 15_000;
 const SHOWN_ERRORS = 5;
 const TYPE_ERROR = /(^|: )error TS\d+: /;
