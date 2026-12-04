@@ -19,6 +19,10 @@ import type { WorkspaceInputs } from "@corbits-builder/plugin";
 import { accessRefusal } from "@corbits-builder/plugin/http-json";
 import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
 import {
+  DONE_CHECKS_TOOL,
+  DoneChecksCall,
+} from "@corbits-builder/schemas/check-detail";
+import {
   PACKAGE_INSTALL_TOOL,
   PLANNED_INSTALL_TOOL,
   WorkspacePath,
@@ -29,10 +33,6 @@ import { savedResultTools } from "../workflows/saved-result-tools.ts";
 import { EDIT, readApprovedPackages } from "./app-repository.ts";
 import { browserTools } from "./browser.ts";
 import type { BrowserCatalog } from "./browser-catalog.ts";
-import {
-  DONE_CHECKS_TOOL,
-  DoneChecksCall,
-} from "@corbits-builder/schemas/check-detail";
 import {
   APP_STATUS_TOOL,
   AppStatusInput,
@@ -65,11 +65,6 @@ import {
 
 const ApprovalMode = type.or("'ask'", "'allow'");
 
-export interface CodingSidecarEnv extends BaseEnv {
-  toolCwd: string;
-  capabilities: RuntimeCapabilities;
-}
-
 const log = getLogger(["corbits-builder", "hub", "sidecar-coding-tools"]);
 
 // A lone `&` (not `&&`, `2>&1` or `&>`), nohup, disown, and setsid background a command and hang.
@@ -100,6 +95,19 @@ const doneChecksDefinition = {
 
 const READY_MS = 60_000;
 const READY_POLL_MS = 250;
+
+export const BrowserTools = type({
+  "+": "reject",
+  definitions: type({ name: "string", "approval?": "'ask'" }).array(),
+  tools: ToolDefinition.array(),
+});
+
+export interface CodingSidecarEnv extends BaseEnv {
+  toolCwd: string;
+  capabilities: RuntimeCapabilities;
+}
+
+export type BrowserTools = typeof BrowserTools.infer;
 
 function runsInBackground(command: string): boolean {
   return BACKGROUND.test(command.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "''"));
@@ -162,13 +170,6 @@ function resolveNextRun(
     page: false,
   };
 }
-
-export const BrowserTools = type({
-  "+": "reject",
-  definitions: type({ name: "string", "approval?": "'ask'" }).array(),
-  tools: ToolDefinition.array(),
-});
-export type BrowserTools = typeof BrowserTools.infer;
 
 function buildToolDefinitions(policy: {
   approval: "ask" | "allow";

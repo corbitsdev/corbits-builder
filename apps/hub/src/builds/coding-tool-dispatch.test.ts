@@ -6,7 +6,10 @@ import { createDefaultDirectorRegistry } from "@intx/agent";
 import { noopAuditStore, permissiveAuthorize } from "@intx/agent/testing";
 import { createIsogitStore } from "@intx/storage-isogit/node";
 import { createBlobReader } from "@intx/types/runtime";
-import { createRuntimeCapabilities } from "@intx/types/runtime-capabilities";
+import {
+  createRuntimeCapabilities,
+  type RuntimeCapabilities,
+} from "@intx/types/runtime-capabilities";
 import { PACKAGE_INSTALL_TOOL } from "@corbits-builder/schemas/package-install";
 import { SANDBOX_SHELL } from "./posix-sandbox.ts";
 import {
@@ -30,6 +33,20 @@ const shell = (command: string) => ({
   arguments: { command },
 });
 const output = (content: string) => ({ callId: "call", content });
+
+async function toolEnv(workspace: string, capabilities: RuntimeCapabilities) {
+  return {
+    sources: [],
+    defaultSource: "test",
+    storage: await createIsogitStore(workspace),
+    workdir: workspace,
+    toolCwd: workspace,
+    audit: noopAuditStore(),
+    authorize: permissiveAuthorize(),
+    directors: createDefaultDirectorRegistry(),
+    capabilities,
+  };
+}
 
 test("a check-stack run records its verdict however the command runs it", () => {
   for (const command of [
@@ -130,28 +147,29 @@ test("a package installed for a scratch file or a test leaves the running app al
 });
 
 test("the coder's shell names the commands Builder puts on its PATH and what the sandbox has", async () => {
-  const tools = await createSidecarCodingTools({
-    role: "coder",
-    approval: "allow",
-    workspace: {
-      kind: "app",
-      commands: { "check-stack": "", "check-app": "" },
-      commandModules: {},
-      pageWatcher: "",
-    },
-    packageInstall: "ask",
-  })({
-    toolCwd: tmpdir(),
-    workdir: tmpdir(),
-    capabilities: {},
-  } as never);
-  const described = (name: string) =>
-    tools.definitions.find((tool) => tool.name === name)?.description;
-  expect(described("run_shell")).toContain(
-    "Builder adds check-stack and check-app to PATH: each is a shell command",
-  );
-  expect(described("run_shell")).toContain(SANDBOX_SHELL);
-  expect(described(PACKAGE_INSTALL_TOOL)).toContain("refuses bunx, npx");
+  const workspace = await mkdtemp(join(tmpdir(), "builder-shell-"));
+  try {
+    const tools = createSidecarCodingTools({
+      role: "coder",
+      approval: "allow",
+      workspace: {
+        kind: "app",
+        commands: { "check-stack": "", "check-app": "" },
+        commandModules: {},
+        pageWatcher: "",
+      },
+      packageInstall: "ask",
+    })(await toolEnv(workspace, createRuntimeCapabilities({})));
+    const described = (name: string) =>
+      tools.definitions.find((tool) => tool.name === name)?.description;
+    expect(described("run_shell")).toContain(
+      "Builder adds check-stack and check-app to PATH: each is a shell command",
+    );
+    expect(described("run_shell")).toContain(SANDBOX_SHELL);
+    expect(described(PACKAGE_INSTALL_TOOL)).toContain("refuses bunx, npx");
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
 });
 
 test("a /workspace path names the workspace's own file, and every path that leaves it is refused", async () => {
@@ -230,26 +248,21 @@ test("a workspace the hub refuses to prepare for access tags the call's result a
         commandModules: {},
         pageWatcher: "",
       },
-    })({
-      sources: [],
-      defaultSource: "test",
-      storage: await createIsogitStore(workspace),
-      workdir: workspace,
-      toolCwd: workspace,
-      audit: noopAuditStore(),
-      authorize: permissiveAuthorize(),
-      directors: createDefaultDirectorRegistry(),
-      capabilities: createRuntimeCapabilities({
-        credentials: {
-          resolve: async () => ({
-            kind: "http",
-            dispose: async () => undefined,
-            fetch: async () =>
-              Response.json({ code: "forbidden" }, { status: 403 }),
-          }),
-        },
-      }),
-    });
+    })(
+      await toolEnv(
+        workspace,
+        createRuntimeCapabilities({
+          credentials: {
+            resolve: async () => ({
+              kind: "http",
+              dispose: async () => undefined,
+              fetch: async () =>
+                Response.json({ code: "forbidden" }, { status: 403 }),
+            }),
+          },
+        }),
+      ),
+    );
 
     const result = await tools.run(
       { id: "read", name: "read_file", arguments: { path: "a.txt" } },
