@@ -69,8 +69,13 @@ const PathArguments = type({ path: "string" });
 
 const log = getLogger(["corbits-builder", "hub", "sidecar-coding-tools"]);
 
-// A lone `&` (not `&&`, `2>&1` or `&>`), nohup, disown, and setsid background a command and hang.
-const BACKGROUND = /(?<![&|>])&(?![&>])|\b(nohup|disown|setsid)\b/;
+// A lone `&` (not `&&`, `2>&1`, `<&0`, `<&-` or `&>`), nohup, disown, and setsid background a command and hang.
+const BACKGROUND =
+  /(?<![&|>])&(?!&|>)(?!(?<=<&)[0-9-])|\b(nohup|disown|setsid)\b/;
+// Matches quoted strings, comments, or quoted heredoc openers (`<<'EOF'`, `<<"EOF"`, `<<-'EOF'`,
+// `<<-"EOF"`), skipping `<<<` here-strings, unquoted `<<EOF`, and partial delimiters like `<<'E'OF`.
+const QUOTED_HEREDOC =
+  /'[^']*'|"(?:\\.|[^"\\])*"|(?:^|[\s;|&()])#[^\n]*|(?<!<)<<(-?)[ \t]*(?:'([^'\r\n]+)'|"([^"\\\r\n]+)")(?=$|[\s;|&()<>])|(?<!<)<<(-?)[ \t]*[^'"\s<]/g;
 
 const WRITES = new Set(["write_file", "edit_file"]);
 const DESIGNER_TOOLS = new Set([
@@ -111,8 +116,51 @@ export interface CodingSidecarEnv extends BaseEnv {
 
 export type BrowserTools = typeof BrowserTools.infer;
 
+// Strips literal quoted-heredoc bodies before quote stripping so file content never triggers the background check.
+function stripQuotedHeredocs(command: string): string {
+  const lines = command.split("\n");
+  const kept: string[] = [];
+  const pending: { delimiter: string; stripTabs: boolean }[] = [];
+  let buffered: string[] = [];
+  for (const line of lines) {
+    const active = pending[0];
+    if (active !== undefined) {
+      let candidate = line;
+      if (active.stripTabs) candidate = candidate.replace(/^\t+/, "");
+      if (candidate === active.delimiter) {
+        pending.shift();
+        buffered = [];
+      } else {
+        buffered.push(line);
+      }
+      continue;
+    }
+    kept.push(line);
+    // Line continuations delay heredoc bodies until after the logical command ends; stay fail-closed.
+    if (line.endsWith("\\")) continue;
+    const found: { delimiter: string; stripTabs: boolean }[] = [];
+    let hasUnquoted = false;
+    for (const match of line.matchAll(QUOTED_HEREDOC)) {
+      if (match[4] !== undefined) {
+        hasUnquoted = true;
+        break;
+      }
+      const delimiter = match[2] ?? match[3];
+      if (delimiter !== undefined) {
+        found.push({ delimiter, stripTabs: match[1] === "-" });
+      }
+    }
+    if (!hasUnquoted) pending.push(...found);
+  }
+  // An unclosed heredoc (e.g., from an unclosed quote) fails closed so trailing commands stay scanned.
+  if (pending.length > 0) kept.push(...buffered);
+  return kept.join("\n");
+}
+
 function runsInBackground(command: string): boolean {
-  return BACKGROUND.test(command.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "''"));
+  return BACKGROUND.test(
+    stripQuotedHeredocs(command).replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "''"),
+  );
 }
 
 // The whole output is saved under its own hash. Call ids repeat within a conversation, and a

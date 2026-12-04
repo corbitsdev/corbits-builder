@@ -396,3 +396,111 @@ test("a screen sync that overlaps the designer's write of the mockup leaves the 
     await rm(workspace, { recursive: true, force: true });
   }
 });
+
+async function runShellWithMock(commands: readonly string[]) {
+  const workspace = await mkdtemp(join(tmpdir(), "builder-bg-"));
+  const ran: string[] = [];
+  const executor: lifecycle.BuildExecutor = {
+    version: "test",
+    run: async (call: ToolCall) => {
+      ran.push(String(call.arguments["command"]));
+      return { callId: call.id, content: "ok" };
+    },
+    command: async () => ({ exitCode: 0, output: "" }),
+    reports: () => [],
+    app: async () => {
+      throw new Error("no app");
+    },
+    browser: async () => {
+      throw new Error("no browser");
+    },
+    appState: () => undefined,
+    restartApp: () => undefined,
+    dispose: async () => undefined,
+  };
+  const session = spyOn(lifecycle, "createWorkspaceSession").mockReturnValue({
+    open: async () => executor,
+    currentExecutor: () => Promise.resolve(executor),
+    repository: () => undefined,
+    declaredRun: () => undefined,
+    readOnlyPaths: () => [],
+    designSubmission: () => undefined,
+    consumeSetupFailure: () => undefined,
+    markSetupReady: async () => undefined,
+    fileWorkspace: async () => 0,
+    runDoneChecks: async () => {
+      throw new Error("no done checks");
+    },
+    closeResources: async () => undefined,
+    disposeSandbox: async () => undefined,
+  });
+  try {
+    const tools = createSidecarCodingTools({
+      role: "coder",
+      approval: "allow",
+      workspace: {
+        kind: "app",
+        commands: {},
+        commandModules: {},
+        pageWatcher: "",
+      },
+    })(await toolEnv(workspace, createRuntimeCapabilities({})));
+    const results = [];
+    for (const command of commands) {
+      results.push(
+        await tools.run(shell(command), new AbortController().signal),
+      );
+    }
+    return { ran, results };
+  } finally {
+    session.mockRestore();
+    await rm(workspace, { recursive: true, force: true });
+  }
+}
+
+test("run_shell allows ampersands and keywords inside quoted heredocs and input redirects", async () => {
+  const allowed = [
+    "cat > a.ts <<'EOF'\ntype T = Error & { ok: boolean };\n<span>Find &gt;</span>\nDo not use nohup.\nEOF",
+    'cat > a.txt <<"EOF"\nfoo & bar\nEOF',
+    "cat > a.txt <<-'EOF'\n\tfoo & bar\n\tEOF",
+    "cat > a.txt <<'EOF'\ndon't\nEOF\necho \"it's\" \"a&b\"",
+    "cat <<'A'; cat <<'B'\n1 & 2\nA\n3 & 4\nB",
+    "cat <&0",
+  ];
+  const { ran, results } = await runShellWithMock(allowed);
+  for (const result of results) {
+    expect(result.isError).toBeUndefined();
+    expect(result.content).toBe("ok");
+  }
+  expect(ran).toEqual(allowed);
+});
+
+test("run_shell refuses real background operators and commands even beside heredocs or shell edge cases", async () => {
+  const refused = [
+    "bun run dev &",
+    "nohup bun run dev",
+    "disown",
+    "setsid bun run dev",
+    "cat > a.txt <<'EOF' &\nhello\nEOF",
+    "cat > a.txt <<'EOF'\nhello\nEOF\nnohup bun run dev",
+    "cat <<EOF\n$(sleep 1 & echo started)\nEOF",
+    "echo $((1 << 2))\nsleep 1 & wait",
+    "((1 << 2))\nsleep 1 & wait",
+    "cat <<< 'hello'\nsleep 1 & wait",
+    "echo \"cat <<'EOF'\"\nsleep 1 & wait",
+    "# example <<'EOF'\nsleep 1 & wait",
+    "cat <<'E'OF\nhello\nEOF\nsleep 1 & wait",
+    "cat <<A <<'B'\n$(sleep 1 & echo started)\nA\nliteral\nB",
+    "cat <<'EOF' \\\n; sleep 1 &\nhello\nEOF\nwait",
+    "echo \\<& wait",
+    "echo foo#bar &",
+    "echo foo\\ #bar & wait",
+    "\\nohup true",
+  ];
+  const { ran, results } = await runShellWithMock(refused);
+  for (const result of results) {
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain("nothing runs in the background here");
+  }
+  expect(ran).toEqual([]);
+});
