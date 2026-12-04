@@ -86,6 +86,15 @@ const WriteDeckArgs = type({
   "assignment?": PackageAssignmentFile,
 });
 
+type DeckFiles = {
+  text: string;
+  pptx: Buffer;
+  pdf: Buffer;
+  sha256: string;
+  pptxSha256: string;
+  pdfSha256: string;
+};
+
 function sha256Hex(input: string | Uint8Array): string {
   return createHash("sha256").update(input).digest("hex");
 }
@@ -151,39 +160,14 @@ export async function writePackageAssignment(
   await writeFile(target, JSON.stringify(checked, null, 2), "utf8");
 }
 
-export async function recordDeckCheck(
+async function recordDeckCheck(
   workspace: string,
-  result: {
-    passed: boolean;
-    checklist: string;
-    sha256?: string;
-    pptxSha256?: string;
-    pdfSha256?: string;
-  },
+  record: DeckCheckState,
 ): Promise<void> {
-  const root = await realpath(workspace);
-  let sha256 = result.sha256;
-  if (!sha256) {
-    const rawDeck = await readFile(join(root, DECK_JSON), "utf8");
-    sha256 = sha256Hex(rawDeck);
-  }
-  const pptxBytes = await readBytesIfPresent(join(root, DECK_PPTX));
-  const pdfBytes = await readBytesIfPresent(join(root, DECK_PDF));
-  const pptxSha256 =
-    result.pptxSha256 ?? (pptxBytes ? sha256Hex(pptxBytes) : "0".repeat(64));
-  const pdfSha256 =
-    result.pdfSha256 ?? (pdfBytes ? sha256Hex(pdfBytes) : "0".repeat(64));
-  const state: DeckCheckState = {
-    passed: result.passed,
-    sha256,
-    pptxSha256,
-    pdfSha256,
-    checklist: result.checklist,
-  };
-  deckChecks.set(root, state);
-  const target = join(root, DECK_CHECK);
+  deckChecks.set(workspace, record);
+  const target = join(workspace, DECK_CHECK);
   await mkdir(dirname(target), { recursive: true });
-  await writeFile(target, JSON.stringify(state, null, 2), "utf8");
+  await writeFile(target, JSON.stringify(record, null, 2), "utf8");
 }
 
 async function readTextIfPresent(path: string): Promise<string | undefined> {
@@ -200,65 +184,55 @@ async function readBytesIfPresent(path: string): Promise<Buffer | undefined> {
   }
 }
 
-async function verifyDeckCheckPassed(
+async function readDeckFiles(
   workspace: string,
-  deckJsonText: string,
-  pptxBytes: Uint8Array,
-  pdfBytes: Uint8Array,
-): Promise<{ ok: true } | { ok: false; message: string }> {
-  const currentSha = sha256Hex(deckJsonText);
-  const currentPptxSha = sha256Hex(pptxBytes);
-  const currentPdfSha = sha256Hex(pdfBytes);
+): Promise<DeckFiles | undefined> {
+  const text = await readTextIfPresent(join(workspace, DECK_JSON));
+  const pptx = await readBytesIfPresent(join(workspace, DECK_PPTX));
+  const pdf = await readBytesIfPresent(join(workspace, DECK_PDF));
+  if (!text || !pptx?.byteLength || !pdf?.byteLength) return undefined;
+  return {
+    text,
+    pptx,
+    pdf,
+    sha256: sha256Hex(text),
+    pptxSha256: sha256Hex(pptx),
+    pdfSha256: sha256Hex(pdf),
+  };
+}
+
+async function deckCheckRefusal(
+  workspace: string,
+  deck: DeckFiles,
+): Promise<string | undefined> {
   const inMemory = deckChecks.get(workspace);
   const diskText = await readTextIfPresent(join(workspace, DECK_CHECK));
   let diskRecord: DeckCheckState | undefined;
   if (diskText !== undefined) {
     const parsed = DeckCheckJson(diskText);
     if (parsed instanceof type.errors) {
-      return {
-        ok: false,
-        message: `deck_check_failed: invalid ${DECK_CHECK} (${parsed.summary})`,
-      };
+      return `deck_check_failed: invalid ${DECK_CHECK} (${parsed.summary})`;
     }
     diskRecord = parsed;
   }
   const record = diskRecord ?? inMemory;
   if (!record) {
-    return {
-      ok: false,
-      message:
-        "deck_check_failed: check_deck has not run on the current deck yet",
-    };
+    return "deck_check_failed: check_deck has not run on the current deck yet";
   }
   if (!record.passed) {
-    const suffix = record.checklist ? `\n${record.checklist}` : "";
-    return {
-      ok: false,
-      message: `deck_check_failed: the deck is filed only once check_deck passes.${suffix}`,
-    };
+    let suffix = "";
+    if (record.checklist) suffix = `\n${record.checklist}`;
+    return `deck_check_failed: the deck is filed only once check_deck passes.${suffix}`;
   }
-  if (record.sha256 !== currentSha) {
-    return {
-      ok: false,
-      message:
-        "deck_check_failed: .builder/deck.json changed after check_deck passed; run check_deck again",
-    };
+  if (record.sha256 !== deck.sha256) {
+    return "deck_check_failed: .builder/deck.json changed after check_deck passed; run check_deck again";
   }
-  if (record.pptxSha256 !== currentPptxSha) {
-    return {
-      ok: false,
-      message:
-        "deck_check_failed: .builder/deck.pptx changed after check_deck passed; run check_deck again",
-    };
+  if (record.pptxSha256 !== deck.pptxSha256) {
+    return "deck_check_failed: .builder/deck.pptx changed after check_deck passed; run check_deck again";
   }
-  if (record.pdfSha256 !== currentPdfSha) {
-    return {
-      ok: false,
-      message:
-        "deck_check_failed: .builder/deck.pdf changed after check_deck passed; run check_deck again",
-    };
+  if (record.pdfSha256 !== deck.pdfSha256) {
+    return "deck_check_failed: .builder/deck.pdf changed after check_deck passed; run check_deck again";
   }
-  return { ok: true };
 }
 
 async function resolveAssignment(
@@ -350,10 +324,8 @@ async function runWriteDeck(
 }
 
 async function runCheckDeck(workspace: string, callId: string) {
-  const deckText = await readTextIfPresent(join(workspace, DECK_JSON));
-  const pptxBytes = await readBytesIfPresent(join(workspace, DECK_PPTX));
-  const pdfBytes = await readBytesIfPresent(join(workspace, DECK_PDF));
-  if (!deckText || !pptxBytes?.byteLength || !pdfBytes?.byteLength) {
+  const deck = await readDeckFiles(workspace);
+  if (!deck) {
     return {
       callId,
       content:
@@ -361,9 +333,6 @@ async function runCheckDeck(workspace: string, callId: string) {
       isError: true,
     };
   }
-  const sha256 = sha256Hex(deckText);
-  const pptxSha256 = sha256Hex(pptxBytes);
-  const pdfSha256 = sha256Hex(pdfBytes);
   let checked: Awaited<ReturnType<typeof checkDeckInWorkspace>>;
   try {
     const deckInput = JsonText(
@@ -384,31 +353,26 @@ async function runCheckDeck(workspace: string, callId: string) {
       isError: true,
     };
   }
+  let checklist = `check passed: verified ${DECK_JSON}, ${DECK_PPTX} and ${DECK_PDF}.`;
   if (!checked.passed) {
-    const checklist = checked.issues
+    checklist = checked.issues
       .map((issue) => `${issue.path}: ${issue.message}`)
       .join("\n");
-    await recordDeckCheck(workspace, {
-      passed: false,
-      sha256,
-      pptxSha256,
-      pdfSha256,
-      checklist,
-    });
+  }
+  await recordDeckCheck(workspace, {
+    passed: checked.passed,
+    sha256: deck.sha256,
+    pptxSha256: deck.pptxSha256,
+    pdfSha256: deck.pdfSha256,
+    checklist,
+  });
+  if (!checked.passed) {
     return {
       callId,
       content: `deck_check_failed:\n${checklist}`,
       isError: true,
     };
   }
-  const checklist = `check passed: verified ${DECK_JSON}, ${DECK_PPTX} and ${DECK_PDF}.`;
-  await recordDeckCheck(workspace, {
-    passed: true,
-    sha256,
-    pptxSha256,
-    pdfSha256,
-    checklist,
-  });
   return { callId, content: checklist };
 }
 
@@ -496,10 +460,8 @@ function createPackageTools(role: string) {
           role,
           signal,
         );
-        const deckText = await readTextIfPresent(join(workspace, DECK_JSON));
-        const pptxBytes = await readBytesIfPresent(join(workspace, DECK_PPTX));
-        const pdfBytes = await readBytesIfPresent(join(workspace, DECK_PDF));
-        if (!deckText || !pptxBytes?.byteLength || !pdfBytes?.byteLength) {
+        const deck = await readDeckFiles(workspace);
+        if (!deck) {
           return {
             callId: call.id,
             content:
@@ -507,20 +469,11 @@ function createPackageTools(role: string) {
             isError: true,
           };
         }
-        const checkStatus = await verifyDeckCheckPassed(
-          workspace,
-          deckText,
-          pptxBytes,
-          pdfBytes,
-        );
-        if (!checkStatus.ok) {
-          return {
-            callId: call.id,
-            content: checkStatus.message,
-            isError: true,
-          };
+        const refusal = await deckCheckRefusal(workspace, deck);
+        if (refusal) {
+          return { callId: call.id, content: refusal, isError: true };
         }
-        const deckInput = JsonText(deckText);
+        const deckInput = JsonText(deck.text);
         if (deckInput instanceof type.errors) {
           return {
             callId: call.id,
@@ -545,8 +498,6 @@ function createPackageTools(role: string) {
           };
         }
         const { assignment } = resolved;
-        const pptxBase64 = pptxBytes.toString("base64");
-        const pdfBase64 = pdfBytes.toString("base64");
         const sources = assignment.sources.map((source) => ({
           artifactId: source.artifactId,
           kind: source.kind,
@@ -563,8 +514,8 @@ function createPackageTools(role: string) {
             sources,
           },
           deck: validated.deck,
-          pptxBase64,
-          pdfBase64,
+          pptxBase64: deck.pptx.toString("base64"),
+          pdfBase64: deck.pdf.toString("base64"),
         });
         const title = deriveDeckTitle(validated.deck, assignment).slice(0, 512);
         const projectPath =
