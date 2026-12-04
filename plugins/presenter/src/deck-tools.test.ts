@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unzip } from "@corbits/zip";
@@ -78,7 +78,10 @@ test("workspace helpers write deck JSON, PPTX and PDF and verify issues", async 
     expect(new TextDecoder("latin1").decode(pdfBytes)).toContain(
       "(Quarter Review) Tj",
     );
-    expect(await checkDeckInWorkspace(workspace)).toEqual({
+    const deckInput = JSON.parse(
+      await readFile(join(workspace, DECK_JSON), "utf8"),
+    );
+    expect(await checkDeckInWorkspace(workspace, deckInput)).toEqual({
       passed: true,
       issues: [],
     });
@@ -135,14 +138,7 @@ test("workspace helpers name the slide and field on validation or check failures
     await expect(readFile(join(workspace, DECK_PPTX))).rejects.toThrow();
     await expect(readFile(join(workspace, DECK_PDF))).rejects.toThrow();
 
-    await mkdir(join(workspace, ".builder"), { recursive: true });
-    await writeFile(
-      join(workspace, DECK_JSON),
-      `${JSON.stringify(lowContrastDeck, null, 2)}\n`,
-      "utf8",
-    );
-
-    const checked = await checkDeckInWorkspace(workspace);
+    const checked = await checkDeckInWorkspace(workspace, lowContrastDeck);
     expect(checked.passed).toBe(false);
     expect(checked.issues).toEqual([
       expect.objectContaining({
@@ -152,22 +148,17 @@ test("workspace helpers name the slide and field on validation or check failures
       }),
     ]);
 
-    await mkdir(join(workspace, ".builder"), { recursive: true });
-    await writeFile(
-      join(workspace, DECK_JSON),
-      JSON.stringify({
-        theme: sampleDeck.theme,
-        footer: sampleDeck.footer,
-        slides: [
-          {
-            layout: "image",
-            title: "Missing image",
-            image: { path: "does-not-exist.png" },
-          },
-        ],
-      }),
-    );
-    const missingImage = await checkDeckInWorkspace(workspace);
+    const missingImage = await checkDeckInWorkspace(workspace, {
+      theme: sampleDeck.theme,
+      footer: sampleDeck.footer,
+      slides: [
+        {
+          layout: "image",
+          title: "Missing image",
+          image: { path: "does-not-exist.png" },
+        },
+      ],
+    });
     expect(missingImage.passed).toBe(false);
     expect(missingImage.issues).toEqual([
       expect.objectContaining({

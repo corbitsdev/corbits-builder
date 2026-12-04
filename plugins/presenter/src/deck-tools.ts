@@ -11,11 +11,12 @@ import {
   type Assets,
   type Deck as SlideDeck,
 } from "@corbits/slidedeck";
+import { hasCode } from "@intx/types";
 
 export const DECK_JSON = ".builder/deck.json";
 export const DECK_PPTX = ".builder/deck.pptx";
 export const DECK_PDF = ".builder/deck.pdf";
-const DECK_CHECK_PATH = ".builder/deck-check.json";
+export const DECK_CHECK = join(".builder", "deck-check.json");
 
 async function resolveWorkspaceAssets(
   workspace: string,
@@ -31,14 +32,16 @@ async function resolveWorkspaceAssets(
     try {
       const target = await realpath(candidate);
       if (!target.startsWith(root + sep)) continue;
-      const bytes = await readFile(target);
-      const copy = new Uint8Array(bytes.byteLength);
-      copy.set(bytes);
-      merged.set(key, copy);
+      merged.set(key, new Uint8Array(await readFile(target)));
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== "ENOENT" && code !== "EISDIR" && code !== "ENOTDIR")
-        throw error;
+      if (
+        hasCode(error) &&
+        (error.code === "ENOENT" ||
+          error.code === "EISDIR" ||
+          error.code === "ENOTDIR")
+      )
+        continue;
+      throw error;
     }
   }
   return merged;
@@ -53,12 +56,12 @@ export async function writeDeckToWorkspace(
   const { deck } = validated;
   const resolvedAssets = await resolveWorkspaceAssets(workspace, deck);
   const issues = checkDeck(deck, resolvedAssets);
+  await rm(join(workspace, DECK_CHECK), { force: true });
 
   if (issues.length > 0) {
     await rm(join(workspace, DECK_JSON), { force: true });
     await rm(join(workspace, DECK_PPTX), { force: true });
     await rm(join(workspace, DECK_PDF), { force: true });
-    await rm(join(workspace, DECK_CHECK_PATH), { force: true });
     return {
       deck,
       slideCount: deck.slides.length,
@@ -86,24 +89,16 @@ export async function writeDeckToWorkspace(
   };
 }
 
-export async function checkDeckInWorkspace(workspace: string) {
-  const raw = await readFile(join(workspace, DECK_JSON), "utf8");
-  const parsed: unknown = JSON.parse(raw);
-  const validated = validateDeck(parsed);
-  if (!validated.ok) {
-    return {
-      passed: false,
-      issues: validated.issues,
-    };
-  }
+export async function checkDeckInWorkspace(
+  workspace: string,
+  deckInput: unknown,
+) {
+  const validated = validateDeck(deckInput);
+  if (!validated.ok) return { passed: false, issues: validated.issues };
   const resolvedAssets = await resolveWorkspaceAssets(
     workspace,
     validated.deck,
   );
   const issues = checkDeck(validated.deck, resolvedAssets);
-  const passed = issues.length === 0;
-  return {
-    passed,
-    issues,
-  };
+  return { passed: issues.length === 0, issues };
 }
