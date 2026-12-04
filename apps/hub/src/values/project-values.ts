@@ -35,8 +35,8 @@ type Styled = ValueDeclaration & {
 const isStyled = (declaration: ValueDeclaration): declaration is Styled =>
   declaration.style !== undefined;
 
-function tokenValues(styles: string, { style }: Styled) {
-  const token = declarations(styles, ":root").get(style.token);
+function tokenValues(tokens: ReadonlyMap<string, string>, { style }: Styled) {
+  const token = tokens.get(style.token);
   if (token === undefined) return [];
   if (!style.leads) return [token];
   return token
@@ -57,8 +57,8 @@ const declaredSchema = (declaration: ValueDeclaration) =>
     .map((valueType) => schemaForType(valueType, declaration))
     .reduce((one, other) => one.or(other));
 
-function readStyled(styles: string, declaration: Styled) {
-  let [value] = tokenValues(styles, declaration);
+function readStyled(tokens: ReadonlyMap<string, string>, declaration: Styled) {
+  let [value] = tokenValues(tokens, declaration);
   if (value === undefined) return null;
   // writeStyled quotes the leading value, so it reads back without its quotes.
   if (declaration.style.leads) value = value.replace(/^"|"$/g, "");
@@ -70,7 +70,7 @@ function writeStyled(value: string, styles: string, declaration: Styled) {
   if (!declaration.style.leads) return value;
   return [
     JSON.stringify(value),
-    ...tokenValues(styles, declaration).slice(1),
+    ...tokenValues(declarations(styles, ":root"), declaration).slice(1),
   ].join(", ");
 }
 
@@ -159,6 +159,7 @@ export function readProjectValues(
   declared: ReadonlyMap<string, ValueDeclaration>,
   manages = true,
 ): Record<string, unknown> {
+  let tokens: ReadonlyMap<string, string> | undefined;
   return Object.fromEntries(
     names.map((name) => {
       const declaration = declared.get(name);
@@ -170,7 +171,8 @@ export function readProjectValues(
         !isStyled(declaration)
       )
         return [name, state.stored[name] ?? null];
-      return [name, readStyled(state.styles, declaration)];
+      tokens ??= declarations(state.styles, ":root");
+      return [name, readStyled(tokens, declaration)];
     }),
   );
 }
