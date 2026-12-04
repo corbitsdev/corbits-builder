@@ -20,6 +20,7 @@ import {
   ArtifactContent,
   ArtifactKindWrite,
   ArtifactList,
+  type ArtifactRead,
   ArtifactReceipt,
   DecidedApprovalList,
   DesignChoice,
@@ -70,6 +71,8 @@ const AppBuildRefusalBody = type({ code: AppBuildRefusal, "+": "ignore" });
 
 // The fact a document's approval makes true, followed by its kind.
 const APPROVED = "approved:";
+
+const IdleTimeoutServer = type({ timeout: "Function" });
 
 // The app version a download or an export names, or undefined for the saved app.
 function appVersionQuery(c: {
@@ -1160,14 +1163,8 @@ export function mountArtifactRoutes(
       }),
       async (c) => {
         // A build outlasts the server's idle timeout; a request served in process has no server.
-        const server: unknown = c.env;
-        if (
-          typeof server === "object" &&
-          server !== null &&
-          "timeout" in server &&
-          typeof server.timeout === "function"
-        )
-          server.timeout(c.req.raw, APP_BUILD_TIMEOUT_MS / 1000 + 60);
+        if (IdleTimeoutServer.allows(c.env))
+          c.env.timeout(c.req.raw, APP_BUILD_TIMEOUT_MS / 1000 + 60);
         // A caller that goes away stops the build, which frees the project's command slot.
         const { version, archive } = await appBuilds.build(
           actorOf(c),
@@ -1211,12 +1208,11 @@ export function mountArtifactRoutes(
       },
     }),
     async (c) => {
+      const read: ArtifactRead = { artifactId: c.req.param("artifactId") };
       const version = c.req.query("version");
+      if (version !== undefined) read.version = Number(version);
       return c.json(
-        await service.read(actorOf(c), c.req.param("projectId"), {
-          artifactId: c.req.param("artifactId"),
-          ...(version === undefined ? {} : { version: Number(version) }),
-        }),
+        await service.read(actorOf(c), c.req.param("projectId"), read),
       );
     },
   );
