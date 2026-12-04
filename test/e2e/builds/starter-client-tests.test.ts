@@ -10,8 +10,11 @@ test("sees Bun's ambient globals", () => {
   expect(typeof process.env.HOME).toBe("string");
 });
 `;
+const CLIENT_SOURCE = `addEventListener("storage", (e) => e.key);
+window.addEventListener("storage", (e) => e.key);
+`;
 
-test("a coder's bun test typechecks in the web-app starter's client, server and shared package", async () => {
+test("a coder's bun test typechecks in the web-app starter's client, server and shared package, and so does browser code in the client", async () => {
   const app = await mkdtemp(join(tmpdir(), "starter-client-tests-"));
   try {
     await cp(STARTER, app, {
@@ -22,6 +25,7 @@ test("a coder's bun test typechecks in the web-app starter's client, server and 
       cwd: app,
     });
     expect(install.exitCode).toBe(0);
+    await writeFile(join(app, "client/src/storage.ts"), CLIENT_SOURCE);
     for (const workspace of ["client", "server", "packages/shared"]) {
       await writeFile(
         join(app, workspace, "src/ambient-globals.test.ts"),
