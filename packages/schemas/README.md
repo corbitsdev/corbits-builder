@@ -8,10 +8,9 @@ and model profiles.
 ## Where it fits
 
 A plain shared library with no runtime of its own. It depends only on
-arktype, and imports nothing from Builder or
-Interchange. The [hub][hub] validates requests and stored content with it,
-and the [client][client] and [interface][web] use the same types for the
-responses they read.
+arktype and imports nothing from Builder or Interchange. The [hub][hub]
+validates requests and stored content with it, and the [client][client] and
+[interface][web] use the same types for the responses they read.
 
 ## Layout
 
@@ -33,7 +32,7 @@ others:
   profiles and per-person settings.
 
 Modules not listed in `package.json` exports, such as `roles.ts`, are
-internal building blocks of the exported ones.
+internal parts of the exported ones.
 
 ## Working on it
 

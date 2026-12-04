@@ -1,10 +1,10 @@
 # Builder: implementation
 
-The concrete technology, package layout and configuration behind
+The technology, package layout and configuration behind
 [ARCHITECTURE.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/ARCHITECTURE.md).
-Running it locally is in
-[DEV.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/DEV.md),
-and running it with Docker in
+To run it locally, see
+[DEV.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/DEV.md);
+to run it with Docker, see
 [SELF_HOST.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/SELF_HOST.md).
 
 ## Stack
@@ -26,16 +26,16 @@ and running it with Docker in
 
 ## Interchange in the hub
 
-The hub composes Interchange's control plane in its own process
-([apps/hub/src/app.ts](https://github.com/corbitsdev/corbits-builder/blob/main/apps/hub/src/app.ts)):
-the database stores from `@intx/db`, the session service, sidecar router and
-workflow services from `@intx/hub-sessions`, and the native routes from
-`@intx/hub-api` (`mountHubRoutes`), alongside the hub's own routes on one Hono
-app.
+The hub runs Interchange's control plane in its own process
+([apps/hub/src/app.ts](https://github.com/corbitsdev/corbits-builder/blob/main/apps/hub/src/app.ts)).
+One Hono app holds the hub's own routes and these Interchange parts: the
+database stores from `@intx/db`; the session service, sidecar router and
+workflow services from `@intx/hub-sessions`; and the native routes from
+`@intx/hub-api` (`mountHubRoutes`).
 
-Every `@intx/*` package resolves to `vendor/interchange`, including those
-pinned to a version number. Scripts run with `--conditions=intx-src` so the
-vendored packages load from source.
+Every `@intx/*` package resolves to `vendor/interchange`, even one pinned to a
+version number. Scripts run with `--conditions=intx-src` so the vendored
+packages load from source.
 
 ### Sidecars
 
@@ -44,7 +44,7 @@ Agents run on sidecars, which the hub provisions
 
 - **Local process sidecars** are always available. The hub spawns them from
   the vendored sidecar app on the same machine, keeps their state under
-  `HUB_DATA_DIR`, and restores them after a restart. One holds up to
+  `HUB_DATA_DIR`, and restores them after a restart. Each holds up to
   `SIDECAR_LOCAL_MAX_ACTIVE` deployments.
 - **Docker sidecars** are added when `SIDECAR_IMAGE` names an image (built
   from the `sidecar` target of
@@ -54,32 +54,34 @@ Agents run on sidecars, which the hub provisions
 Placement uses the local sidecar until it is full, then the first matching
 sandbox
 ([apps/hub/src/sidecar/placement.ts](https://github.com/corbitsdev/corbits-builder/blob/main/apps/hub/src/sidecar/placement.ts)).
-Default lifetimes and retention come from `WORKFLOW_DEFAULT_*`; a completed
-run's files are kept fifteen minutes after it ends, a failed one's for a day.
+Default lifetimes and retention come from `WORKFLOW_DEFAULT_*`. A completed
+run's files are kept for fifteen minutes after it ends, and a failed run's
+files for a day.
 
 ### Plugins
 
-The hub reads `plugins/` once when it loads
-([apps/hub/src/plugins/catalog.ts](https://github.com/corbitsdev/corbits-builder/blob/main/apps/hub/src/plugins/catalog.ts)),
-through `@corbits-builder/plugin-host`, and a wrong manifest or action folder
-stops it. Each workflow package a plugin declares, and each agent it asks the
-host to build from a prompt, is bundled per set of model bindings
-([apps/hub/src/workflows/build-packages.ts](https://github.com/corbitsdev/corbits-builder/blob/main/apps/hub/src/workflows/build-packages.ts))
-and installed into the project's tenant
+The hub reads `plugins/` once, when it loads, through
+`@corbits-builder/plugin-host`
+([apps/hub/src/plugins/catalog.ts](https://github.com/corbitsdev/corbits-builder/blob/main/apps/hub/src/plugins/catalog.ts)).
+A wrong manifest or action folder stops the hub loading. The hub bundles each
+workflow package a plugin declares, and each agent the plugin asks the host to
+build from a prompt, once per set of model bindings
+([apps/hub/src/workflows/build-packages.ts](https://github.com/corbitsdev/corbits-builder/blob/main/apps/hub/src/workflows/build-packages.ts)).
+It then installs them into the project's tenant
 ([apps/hub/src/workflows/install-for-tenant.ts](https://github.com/corbitsdev/corbits-builder/blob/main/apps/hub/src/workflows/install-for-tenant.ts)).
-A bundle cannot read a folder when it runs, so the bundler swaps the folder
+A bundle cannot read a folder when it runs. So the bundler swaps the folder
 reader for one that carries every file the manifests name, and Bun macros
 inline a plugin's skills, starters and themes.
 
-The interface compiles each plugin's manifest and its actions' definitions,
-views and data in with `import.meta.glob`
+The interface compiles in each plugin's manifest and its actions' definitions,
+views and data with `import.meta.glob`
 ([apps/web/src/pages/workspace/screens/screen-files.ts](https://github.com/corbitsdev/corbits-builder/blob/main/apps/web/src/pages/workspace/screens/screen-files.ts)),
 and nothing else from the folder.
 
 ### Hub tools
 
-The tools agents call live in the hub and reach the hub's API with the run's
-own credential:
+The tools agents call live in the hub. They reach the hub's API with the
+run's own credential:
 
 - documents: `read_artifact`, `write_artifact`
   ([apps/hub/src/artifacts/tools.ts](https://github.com/corbitsdev/corbits-builder/blob/main/apps/hub/src/artifacts/tools.ts));
@@ -103,13 +105,13 @@ limited to loopback; its web search is Exa's MCP server
 
 The designer's and coder's shell and file tools run under srt
 ([apps/hub/src/builds/posix-sandbox.ts](https://github.com/corbitsdev/corbits-builder/blob/main/apps/hub/src/builds/posix-sandbox.ts)).
-srt's sandbox manager is process-global, so each job uses its own sidecar
-process. `check-app` and `check_design` drive a shared Chrome for Testing
+srt's sandbox manager is global to its process, so each job uses its own
+sidecar process. `check-app` and `check_design` drive a shared Chrome for Testing
 headless shell.
 
 The live app
 ([apps/hub/src/live-app/](https://github.com/corbitsdev/corbits-builder/blob/main/apps/hub/src/live-app))
-is one host process per open project, running the project's `stack.run`
+is one host process per open project. It runs the project's `stack.run`
 command under srt, behind a proxy that gives each project's app its own port.
 
 ### App repository
@@ -145,10 +147,8 @@ Environment files, installs and build output never leave the workspace.
 
 The coordinator and each plugin with agent code declare their agents and
 workflows with Interchange's definition exports (`@intx/agent/authoring`,
-`@intx/workflow/definition`).
-Cross-workspace
-imports use declared `@corbits-builder/*` exports and `workspace:*`
-dependencies;
+`@intx/workflow/definition`). Imports across workspaces use declared
+`@corbits-builder/*` exports and `workspace:*` dependencies.
 [test/integration/architecture.test.ts](https://github.com/corbitsdev/corbits-builder/blob/main/test/integration/architecture.test.ts)
 checks that code imports Interchange by package name and that the interface
 never imports the server or the database.
@@ -190,27 +190,27 @@ from an empty workspace in whatever stack the build plan names.
 [vendor/VENDORED_REVISION](https://github.com/corbitsdev/corbits-builder/blob/main/vendor/VENDORED_REVISION),
 plus deliberate changes. Only what Builder runs is vendored: the packages
 Builder depends on, directly or through other vendored packages, and
-`apps/sidecar`, without their tests or the database migration snapshots,
-plus the root `package.json`, `tsconfig.json`, `tsconfig.base.json`,
-`bunfig.toml` and `LICENSE`; `bun run vendor:verify` rejects anything
-else. Each change is its own `(vendor)` commit that
-also updates
+`apps/sidecar`, without their tests or the database migration snapshots. The
+root `package.json`, `tsconfig.json`, `tsconfig.base.json`, `bunfig.toml` and
+`LICENSE` are vendored too. `bun run vendor:verify` rejects anything else.
+
+Each change is its own `(vendor)` commit that also updates
 [vendor/interchange.manifest.json](https://github.com/corbitsdev/corbits-builder/blob/main/vendor/interchange.manifest.json).
 `bun run vendor:verify` fails on any unrecorded change.
 
 ## Who owns what
 
-Builder sits on two sets of packages it does not own. Use theirs before
-writing anything of its kind.
+Builder sits on two sets of packages it does not own. Use what they provide
+before you write your own.
 
 - **Interchange** (`@intx/*`) owns running agents: workflows, triggers and
   gates, the agent loop, tools and tool packages, directors and compaction,
   inference providers, mail, approvals, grants and credentials, sidecars and
   isolation, lifetimes and cancellation. Its docs are in
   [Interchange's](https://github.com/faremeter/interchange) `docs/` folder at
-  the commit in `vendor/VENDORED_REVISION`, and each package documents itself in `vendor/interchange/packages/<name>/`.
-  A vendor design marked as not yet built is not a capability; confirm the
-  code exists before relying on it.
+  the commit in `vendor/VENDORED_REVISION`. Each package documents itself in
+  `vendor/interchange/packages/<name>/`. A vendor design marked as not yet
+  built is not a capability; confirm the code exists before you rely on it.
 - **Corbits packages** (`@corbits/*`) are shared across Corbits products:
   document storage (`artifacts`), the interface kit (`react-ui`), provider
   adapters and logins, MCP and agent tokens.
@@ -219,23 +219,23 @@ writing anything of its kind.
   host, the plugins with their prompts and skills, its tool packages, product
   configuration and the interface.
 
-When a change needs something that none of them clearly owns, or that one of
-the first two almost covers, raise it before building: it may belong upstream,
-as a deliberate vendor change, or in a Corbits package.
+If a change needs something none of them clearly owns, or something
+Interchange or Corbits almost covers, raise it before you build it. It may
+belong upstream, in a deliberate vendor change, or in a Corbits package.
 
-Making a credential on the server side for a run falls between Interchange and
-Builder: Interchange stores credentials and binds them to runs, but has no
-route a run can call to have one made. The hub does it in
-`apps/hub/src/credentials/`, the one place where it writes a plugin's provider
-and credential rows itself; this should be raised upstream.
+Making a credential on the server for a run falls between Interchange and
+Builder. Interchange stores credentials and binds them to runs, but has no
+route a run can call to get one created. The hub does it in
+`apps/hub/src/credentials/`, the one place where the hub writes a plugin's
+provider and credential rows itself. This should be raised upstream.
 
 Signing in at a plugin's provider falls between Builder and Corbits. The hub
 does it itself (`apps/hub/src/credentials/sign-ins.ts` and
 `sign-in-routes.ts`), beside `@corbits/oauth-core/hub`, whose
 `mountOAuthLogin`, `mountOAuthCallback` and `createOAuthLoginStore` serve model
 logins (`apps/hub/src/inference/oauth-login.ts` mounts the first). Builder
-needs what they do not do: exchange the callback only for the session that
-started the sign-in; take the authorize, token and revoke addresses from the
+needs five things they do not do: exchange the callback only for the session
+that started the sign-in; take the authorize, token and revoke addresses from the
 plugin's manifest; save the token as the plugin's `plugin.<name>` credential
 under a workspace provider row, replacing a pasted key; keep the client it
 registered dynamically, so every sign-in uses the same one; and revoke the

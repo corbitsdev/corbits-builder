@@ -28,10 +28,11 @@ serves the built `dist/` on its own origin.
 
 ## Working on it
 
-`bun run dev` starts the hub and this interface with live reload; the dev
+`bun run dev` starts the hub and this interface with live reload. The dev
 server reads `UI_PORT` and `UI_HUB_ORIGIN` from `.env.web`, copied from
-`.env.web.example`. Put new user-visible wording in `src/config.ts`, except
-for a plugin's screen, whose view keeps its own wording in its plugin folder.
+`.env.web.example`. Put new user-visible wording in `src/config.ts`. The
+exception is a plugin's screen, whose view keeps its wording in its plugin
+folder.
 `bun run lint`, `bun run format:check`, `bun run typecheck` and `bun run test`
 check it with the rest of the repo. Setup is in [CONTRIBUTING.md][setup].
 
