@@ -20,6 +20,5 @@ and tokens, so every screen reads alike. Each is its own entry point.
   one put up for approval and one simply handed back finished read the same.
 - `comparison`: `Comparison`, things the person weighs side by side and picks
   one of.
-- `steps`: `Steps`, a list of steps and where each stands.
 - `markdown`: `Markdown`, a passage of model-written markdown rendered safely,
   and `DocumentView`, a whole document read for itself.
