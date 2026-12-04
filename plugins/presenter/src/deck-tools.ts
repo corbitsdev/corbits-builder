@@ -56,12 +56,12 @@ export async function writeDeckToWorkspace(
   const { deck } = validated;
   const resolvedAssets = await resolveWorkspaceAssets(workspace, deck);
   const issues = checkDeck(deck, resolvedAssets);
+  await rm(join(workspace, DECK_CHECK), { force: true });
 
   if (issues.length > 0) {
     await rm(join(workspace, DECK_JSON), { force: true });
     await rm(join(workspace, DECK_PPTX), { force: true });
     await rm(join(workspace, DECK_PDF), { force: true });
-    await rm(join(workspace, DECK_CHECK), { force: true });
     return {
       deck,
       slideCount: deck.slides.length,

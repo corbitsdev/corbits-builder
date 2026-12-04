@@ -219,7 +219,10 @@ test("file_package refuses until check_deck passes on the current deck, then fil
     expect(tamperedPdfRes.content).toContain(".builder/deck.pdf changed");
     await writeFile(join(workspace, DECK_PDF), originalPdf);
 
-    await rm(join(workspace, DECK_CHECK));
+    await runner.run(
+      { id: "w2", name: "write_deck", arguments: { deck: passingDeck } },
+      new AbortController().signal,
+    );
     const invalidated = await runner.run(
       { id: "f-invalidated", name: "file_package", arguments: {} },
       new AbortController().signal,
