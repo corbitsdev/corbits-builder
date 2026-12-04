@@ -1,11 +1,19 @@
-import { expect, test } from "bun:test";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDefaultDirectorRegistry } from "@intx/agent";
 import { noopAuditStore, permissiveAuthorize } from "@intx/agent/testing";
 import { createIsogitStore } from "@intx/storage-isogit/node";
-import { createBlobReader } from "@intx/types/runtime";
+import { createBlobReader, type ToolCall } from "@intx/types/runtime";
 import {
   createRuntimeCapabilities,
   type RuntimeCapabilities,
@@ -16,6 +24,8 @@ import {
   createSidecarCodingTools,
   trimShellResult,
 } from "./coding-tool-dispatch.ts";
+import { spliceDesignScreens, STARTER_HOME_SCREEN } from "./starter.ts";
+import * as lifecycle from "./workspace-lifecycle.ts";
 import {
   appCheckDetail,
   appReadOnly,
@@ -293,4 +303,96 @@ test("a long shell result is returned whole when its saved copy cannot be writte
   };
 
   expect(await trimShellResult(storage, failed)).toEqual(failed);
+});
+
+test("a screen sync that overlaps the designer's write of the mockup leaves the designer's mockup in place", async () => {
+  if (STARTER_HOME_SCREEN === undefined) throw new Error("no starter home");
+  const workspace = await realpath(
+    await mkdtemp(join(tmpdir(), "builder-design-sync-")),
+  );
+  const index = join(workspace, ".builder", "designs", "index.html");
+  const screens = join(workspace, ".builder", "designs", "screens");
+  const search = '<section data-screen="search">find a city</section>';
+  const mockup =
+    '<main><section data-screen="compare">two cities</section></main>';
+  await mkdir(screens, { recursive: true });
+  await writeFile(index, "<main></main>");
+  await writeFile(join(screens, "home.html"), STARTER_HOME_SCREEN);
+  await writeFile(join(screens, "search.html"), search);
+
+  const executor: lifecycle.BuildExecutor = {
+    version: "test",
+    run: async (call: ToolCall) => {
+      const path = String(call.arguments["path"]);
+      await writeFile(join(workspace, path), String(call.arguments["content"]));
+      return { callId: call.id, content: `wrote ${path}` };
+    },
+    command: async () => ({ exitCode: 0, output: "" }),
+    reports: () => [],
+    app: async () => {
+      throw new Error("no app");
+    },
+    browser: async () => {
+      throw new Error("no browser");
+    },
+    appState: () => undefined,
+    restartApp: () => undefined,
+    dispose: async () => undefined,
+  };
+  const session = spyOn(lifecycle, "createWorkspaceSession").mockReturnValue({
+    open: async () => executor,
+    currentExecutor: () => Promise.resolve(executor),
+    repository: () => undefined,
+    declaredRun: () => undefined,
+    readOnlyPaths: () => [],
+    designSubmission: () => undefined,
+    consumeSetupFailure: () => undefined,
+    markSetupReady: async () => undefined,
+    fileWorkspace: async () => 0,
+    runDoneChecks: async () => {
+      throw new Error("no done checks");
+    },
+    closeResources: async () => undefined,
+    disposeSandbox: async () => undefined,
+  });
+  // After it reads the mockup, the first sync removes the starter's home screen, and waits there.
+  const held = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const remove = fs.rm;
+  const removal = spyOn(fs, "rm").mockImplementationOnce(
+    async (path, options) => {
+      held.resolve();
+      await release.promise;
+      return remove(path, options);
+    },
+  );
+
+  try {
+    const tools = createSidecarCodingTools({
+      role: "designer",
+      approval: "allow",
+      workspace: { kind: "design", commands: {}, commandModules: {} },
+    })(await toolEnv(workspace, createRuntimeCapabilities({})));
+    const write = (path: string, content: string) =>
+      tools.run(
+        { id: path, name: "write_file", arguments: { path, content } },
+        new AbortController().signal,
+      );
+
+    const styles = write("designs/styles.css", "main { color: navy; }");
+    await held.promise;
+    // Unless something makes it wait, the mockup's write lands well before the first sync goes on.
+    const written = write("designs/index.html", mockup);
+    await Promise.race([written, Bun.sleep(100)]);
+    release.resolve();
+    await Promise.all([styles, written]);
+
+    expect(await readFile(index, "utf8")).toBe(
+      spliceDesignScreens(mockup, { "search.html": search }),
+    );
+  } finally {
+    session.mockRestore();
+    removal.mockRestore();
+    await rm(workspace, { recursive: true, force: true });
+  }
 });

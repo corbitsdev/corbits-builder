@@ -28,6 +28,7 @@ import {
   WorkspacePath,
 } from "@corbits-builder/schemas/package-install";
 import { checkDesignDefinition } from "../config/design.ts";
+import { createSerialQueue } from "../lib/serial-queue.ts";
 import { errorCode, requestErrorMetadata } from "../request-error.ts";
 import { savedResultTools } from "../workflows/saved-result-tools.ts";
 import { EDIT, readApprovedPackages } from "./app-repository.ts";
@@ -64,6 +65,7 @@ import {
 } from "./workspace-paths.ts";
 
 const ApprovalMode = type.or("'ask'", "'allow'");
+const PathArguments = type({ path: "string" });
 
 const log = getLogger(["corbits-builder", "hub", "sidecar-coding-tools"]);
 
@@ -525,6 +527,22 @@ export function createSidecarCodingTools(policy: {
       const native = createCodingTools(codingOptions).factory(env);
 
       const typeProbes = createTypeProbeBatcher();
+      // A screen sync writes back the mockup it read, so it must not overlap another design write.
+      const designFiles = createSerialQueue();
+      const runNative = async (call: ToolCall, signal: AbortSignal) => {
+        if (!WRITES.has(call.name) || !PathArguments.allows(call.arguments)) {
+          return native.run(call, signal);
+        }
+        const workspace = await realpath(env.toolCwd);
+        if (!touchesDesigns(workspace, call.arguments.path)) {
+          return native.run(call, signal);
+        }
+        return designFiles.enqueue(async () => {
+          const output = await native.run(call, signal);
+          if (!output.isError) await syncDesignScreensOnDisk(workspace);
+          return output;
+        });
+      };
       const finishProbeBatch = async (
         batch: string[] | undefined,
         callId: string,
@@ -575,7 +593,9 @@ export function createSidecarCodingTools(policy: {
           await session.open(signal);
           const submission = session.designSubmission();
           if (!submission) throw new Error("design_submission_missing");
-          await syncDesignScreensOnDisk(await realpath(env.toolCwd));
+          await designFiles.enqueue(async () =>
+            syncDesignScreensOnDisk(await realpath(env.toolCwd)),
+          );
           return submission.run(call, signal);
         }
         if (!offered(call.name)) {
@@ -586,7 +606,7 @@ export function createSidecarCodingTools(policy: {
           };
         }
 
-        const output = await native.run(call, signal);
+        const output = await runNative(call, signal);
         let ran = output;
         if (call.name === "read_file" && typeof output.content === "string") {
           ran = { ...output, content: withoutSplicedScreens(output.content) };
@@ -625,14 +645,10 @@ export function createSidecarCodingTools(policy: {
         const path = call.arguments["path"];
         const executor = await session.currentExecutor();
         if (WRITES.has(call.name) && typeof path === "string") {
-          const workspace = await realpath(env.toolCwd);
           if (policy.packageInstall) {
             notes.push(await installImports(call, path, signal));
           }
           notes.push(await finishProbeBatch(leaveProbe(path), call.id, signal));
-          if (touchesDesigns(workspace, path)) {
-            await syncDesignScreensOnDisk(workspace);
-          }
         }
         if (INSTALLS.has(call.name) && toolSucceeded(result)) {
           await session.markSetupReady();
