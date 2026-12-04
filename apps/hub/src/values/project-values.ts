@@ -36,7 +36,8 @@ const isStyled = (declaration: ValueDeclaration): declaration is Styled =>
   declaration.style !== undefined;
 
 function tokenValues(styles: string, { style }: Styled) {
-  const token = declarations(styles, ":root").get(style.token) ?? "";
+  const token = declarations(styles, ":root").get(style.token);
+  if (token === undefined) return [];
   if (!style.leads) return [token];
   return token
     .split(",")
