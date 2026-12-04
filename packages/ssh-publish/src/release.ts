@@ -500,7 +500,7 @@ export function publishFolder(
  * project. Once the server runs the release, records it under `target`, the publish target's
  * handle. If the server already runs the app as it is with the same production settings, records it
  * without a rebuild. Just before a release goes on the server, saves the publish folder into the app,
- * where the action's `maintainsFolder` says, so a copy of the app can publish itself.
+ * where the action's `writesToFolder` says, so a copy of the app can publish itself.
  */
 export async function release(target: string, deps: Deps): Promise<Outcome> {
   const deadline = performance.now() + RELEASE_LIMIT_MS;

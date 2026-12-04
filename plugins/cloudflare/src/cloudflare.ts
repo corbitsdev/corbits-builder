@@ -623,7 +623,7 @@ async function finish(
 
 /**
  * Publishes the saved app to Cloudflare, records it, and waits for its address to answer. Before it
- * builds, saves the publish folder where the action's `maintainsFolder` says, so a copy of the app
+ * builds, saves the publish folder where the action's `writesToFolder` says, so a copy of the app
  * can publish itself.
  */
 async function releaseApp(deps: Deps): Promise<Outcome> {

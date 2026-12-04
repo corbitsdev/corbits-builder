@@ -277,8 +277,8 @@ export const WorkflowActionBuilder = type({
   // prove or revoke through the run-credential routes, as a create or a take-down does. The plugin's
   // other actions that need one are refused until it exists.
   "provisions?": "string[] > 0",
-  // The folder, relative to the app's root, that the action can write files to and maintain.
-  "maintainsFolder?": AppBuildPath,
+  // The folder, relative to the app's root, that the action can write files to.
+  "writesToFolder?": AppBuildPath,
   // The screen actions of the same plugin that can show the finished work to the person; each
   // screen's when says which fits.
   "presents?": "string[] > 0",

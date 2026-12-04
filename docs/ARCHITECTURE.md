@@ -598,7 +598,7 @@ from outside is still recorded and can be taken down, and the tool answers
 of the app's files and production settings. When the server already runs that
 release and answers, it changes nothing and the release is recorded without a
 new build. Just before a release, the archetype writes a publish folder into
-the app (see `maintainsFolder` below). Its `publish.sh` runs the same server scripts over
+the app (see `writesToFolder` below). Its `publish.sh` runs the same server scripts over
 the person's own SSH, so a copy of the app can publish itself. The
 archetype's guidance for the coder stays in the `publish-skills` packs, which
 say how to make an app ready for it. Each target is a specialist with its own
@@ -617,7 +617,7 @@ A new target implements this contract:
   cannot update.
 - Its tools are `fixedTools` that reach the hub through `runHub` and answer
   with fixed codes and a few typed fields, never the target's own output.
-- A target whose `publish` action declares `maintainsFolder: publish/<handle>` gets
+- A target whose `publish` action declares `writesToFolder: publish/<handle>` gets
   the publish folder (`server`, `digitalocean` and `cloudflare` all do); the folder sits two levels below
   the app's root, which `publish.sh` relies on.
 - Its account key is an http credential, which may declare `signIn` so the
@@ -962,8 +962,8 @@ main before the coder clones it, with the starter's checks and run command
 saved as the project's `stack.*` values. A project whose main holds no app,
 such as an imported one, shows its last filed app instead.
 
-A workflow action may also declare `maintainsFolder`, one folder of the app's
-code it maintains. Its live run saves files by posting them to the hub's `app/folder` route, and the hub commits them
+A workflow action may also declare `writesToFolder`, one folder of the app's
+code it can write files to. Its live run saves files by posting them to the hub's `app/folder` route, and the hub commits them
 to main under that folder as itself and answers main's version. Files main
 already holds make no commit. The write adds and replaces files and deletes
 none. The hub refuses when the run's action maintains no folder, when the app

@@ -1112,7 +1112,7 @@ export function mountArtifactRoutes(
       tags: ["Artifacts"],
       operationId: "saveAppFolder",
       description:
-        "A live specialist run whose plugin action declares `maintainsFolder` saves files into that one folder of the saved app, by their paths inside it, as a new version of the app repository's main. Files main holds already are not written again, so sending the same folder twice adds no version. Other paths of the app are never changed.",
+        "A live specialist run whose plugin action declares `writesToFolder` saves files into that one folder of the saved app, by their paths inside it, as a new version of the app repository's main. Files main holds already are not written again, so sending the same folder twice adds no version. Other paths of the app are never changed.",
       security,
       requestBody: {
         required: true,
@@ -1166,7 +1166,7 @@ export function mountArtifactRoutes(
               true,
             );
             Object.assign(asked, { plugin: run.plugin, action: run.action });
-            const folder = action?.builder.maintainsFolder;
+            const folder = action?.builder.writesToFolder;
             if (folder === undefined)
               throw new ProjectError(403, "folder_not_maintained", {
                 hint: `${run.plugin} ${run.action} maintains no folder of the app, so this run saves none.`,
