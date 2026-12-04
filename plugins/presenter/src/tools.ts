@@ -3,6 +3,7 @@ import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { type } from "arktype";
 import { defineTool } from "@intx/agent/authoring";
+import { hasCode } from "@intx/types";
 import { HUB_CREDENTIAL_HANDLE } from "@intx/types/credential-delivery";
 import { Deck, DeckError, validateDeck } from "@corbits/slidedeck";
 import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
@@ -21,6 +22,8 @@ import { HubArtifactReceipt } from "@corbits-builder/schemas/artifact";
 export { DECK_CHECK, DECK_JSON, DECK_PDF, DECK_PPTX };
 
 export const PACKAGE_ASSIGNMENT = join(".builder", "package-assignment.json");
+
+const deckChecks = new Map<string, DeckCheckState>();
 
 const HexSha256 = /^[a-f0-9]{64}$/;
 
@@ -77,8 +80,6 @@ const WriteDeckArgs = type({
   "assignment?": PackageAssignmentFile,
 });
 
-const deckChecks = new Map<string, DeckCheckState>();
-
 function sha256Hex(input: string | Uint8Array): string {
   return createHash("sha256").update(input).digest("hex");
 }
@@ -123,7 +124,7 @@ function assignmentsMatch(
 export async function writePackageAssignment(
   workspace: string,
   assignment: PackageAssignmentFile,
-): Promise<void> {
+): Promise<string | undefined> {
   const checked = PackageAssignmentFile.assert({
     ...assignment,
     sealed: true,
@@ -137,9 +138,7 @@ export async function writePackageAssignment(
       existing.sealed === true &&
       !assignmentsMatch(existing, checked)
     ) {
-      throw new Error(
-        "invalid_package_assignment: sealed hand-off assignment cannot be overwritten with a different audience or sources",
-      );
+      return "invalid_package_assignment: sealed hand-off assignment cannot be overwritten with a different audience or sources";
     }
   }
   await mkdir(dirname(target), { recursive: true });
@@ -182,19 +181,15 @@ export async function recordDeckCheck(
 }
 
 async function readTextIfPresent(path: string): Promise<string | undefined> {
-  try {
-    return await readFile(path, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
+  const bytes = await readBytesIfPresent(path);
+  return bytes?.toString("utf8");
 }
 
 async function readBytesIfPresent(path: string): Promise<Buffer | undefined> {
   try {
     return await readFile(path);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    if (hasCode(error) && error.code === "ENOENT") return undefined;
     throw error;
   }
 }
@@ -293,13 +288,7 @@ async function resolveAssignment(
       };
     }
     if (
-      !assignmentsMatch(sealed, {
-        ...(args.audience !== undefined ? { audience: args.audience } : {}),
-        ...(args.decisionNeeded !== undefined
-          ? { decisionNeeded: args.decisionNeeded }
-          : {}),
-        ...(args.sources !== undefined ? { sources: args.sources } : {}),
-      }) ||
+      !assignmentsMatch(sealed, args) ||
       (args.assignment !== undefined &&
         !assignmentsMatch(sealed, args.assignment))
     ) {
@@ -309,25 +298,18 @@ async function resolveAssignment(
           "invalid_package_assignment: audience, decisionNeeded and sources must match the sealed hand-off assignment",
       };
     }
-    return {
-      ok: true,
-      assignment: {
-        ...sealed,
-        ...(args.title ? { title: args.title } : {}),
-        ...(args.summary ? { summary: args.summary } : {}),
-      },
-    };
+    if (args.title) sealed.title = args.title;
+    if (args.summary) sealed.summary = args.summary;
+    return { ok: true, assignment: sealed };
   }
-  const merged = {
-    ...(args.assignment ?? undefined),
-    ...(args.audience ? { audience: args.audience } : {}),
-    ...(args.decisionNeeded ? { decisionNeeded: args.decisionNeeded } : {}),
-    ...(args.tone ? { tone: args.tone } : {}),
-    ...(args.length ? { length: args.length } : {}),
-    ...(args.title ? { title: args.title } : {}),
-    ...(args.summary ? { summary: args.summary } : {}),
-    ...(args.sources ? { sources: args.sources } : {}),
-  };
+  const merged: Partial<PackageAssignmentFile> = { ...args.assignment };
+  if (args.audience) merged.audience = args.audience;
+  if (args.decisionNeeded) merged.decisionNeeded = args.decisionNeeded;
+  if (args.tone) merged.tone = args.tone;
+  if (args.length) merged.length = args.length;
+  if (args.title) merged.title = args.title;
+  if (args.summary) merged.summary = args.summary;
+  if (args.sources) merged.sources = args.sources;
   const checked = PackageAssignmentFile(merged);
   if (checked instanceof type.errors) {
     return {
@@ -351,42 +333,29 @@ async function runWriteDeck(
       isError: true,
     };
   }
+  if (input.assignment) {
+    const refusal = await writePackageAssignment(workspace, input.assignment);
+    if (refusal) return { callId, content: refusal, isError: true };
+  }
   try {
-    if (input.assignment) {
-      await writePackageAssignment(workspace, input.assignment);
-    }
     const written = await writeDeckToWorkspace(workspace, input.deck);
+    const content = JSON.stringify({
+      slides: written.slideCount,
+      deckPath: DECK_JSON,
+      pptxPath: DECK_PPTX,
+      pdfPath: DECK_PDF,
+      passed: written.passed,
+      issues: written.issues,
+    });
+    if (!written.passed) return { callId, content, isError: true };
+    return { callId, content };
+  } catch (error) {
+    if (!(error instanceof DeckError)) throw error;
     return {
       callId,
-      content: JSON.stringify({
-        slides: written.slideCount,
-        deckPath: DECK_JSON,
-        pptxPath: DECK_PPTX,
-        pdfPath: DECK_PDF,
-        passed: written.passed,
-        issues: written.issues,
-      }),
-      ...(written.passed ? {} : { isError: true }),
+      content: `invalid_deck: ${error.issues.map((issue) => `${issue.path}: ${issue.message}`).join("; ")}`,
+      isError: true,
     };
-  } catch (error) {
-    if (error instanceof DeckError) {
-      return {
-        callId,
-        content: `invalid_deck: ${error.issues.map((issue) => `${issue.path}: ${issue.message}`).join("; ")}`,
-        isError: true,
-      };
-    }
-    if (
-      error instanceof Error &&
-      error.message.startsWith("invalid_package_assignment:")
-    ) {
-      return {
-        callId,
-        content: error.message,
-        isError: true,
-      };
-    }
-    throw error;
   }
 }
 
@@ -455,7 +424,6 @@ function deriveDeckTitle(
   return `Approval package for ${assignment.personaLabel ?? assignment.audience}`;
 }
 
-// The deck and approval package tools of a run of the named role.
 function createPackageTools(role: string) {
   const definitions = [
     {
@@ -466,7 +434,7 @@ function createPackageTools(role: string) {
         type: "object",
         properties: {
           deck: Deck.toJsonSchema({ fallback: { default: (ctx) => ctx.base } }),
-          assignment: { ...PackageAssignmentFile.toJsonSchema() },
+          assignment: PackageAssignmentFile.toJsonSchema(),
         },
         required: ["deck"],
         additionalProperties: false,
@@ -515,11 +483,7 @@ function createPackageTools(role: string) {
             isError: true,
           };
         }
-        const rawArgs =
-          call.arguments && typeof call.arguments === "object"
-            ? call.arguments
-            : { title: undefined };
-        const args = FilePackageArgs(rawArgs);
+        const args = FilePackageArgs(call.arguments);
         if (args instanceof type.errors) {
           return {
             callId: call.id,
@@ -596,10 +560,8 @@ function createPackageTools(role: string) {
           manifest: {
             audience: assignment.audience,
             decisionNeeded: assignment.decisionNeeded,
-            tone: assignment.tone?.trim() ? assignment.tone.trim() : "concise",
-            length: assignment.length?.trim()
-              ? assignment.length.trim()
-              : "short",
+            tone: assignment.tone?.trim() || "concise",
+            length: assignment.length?.trim() || "short",
             sources,
           },
           deck: validated.deck,

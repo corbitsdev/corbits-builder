@@ -11,6 +11,7 @@ import {
   type Assets,
   type Deck as SlideDeck,
 } from "@corbits/slidedeck";
+import { hasCode } from "@intx/types";
 
 export const DECK_JSON = ".builder/deck.json";
 export const DECK_PPTX = ".builder/deck.pptx";
@@ -31,14 +32,16 @@ async function resolveWorkspaceAssets(
     try {
       const target = await realpath(candidate);
       if (!target.startsWith(root + sep)) continue;
-      const bytes = await readFile(target);
-      const copy = new Uint8Array(bytes.byteLength);
-      copy.set(bytes);
-      merged.set(key, copy);
+      merged.set(key, new Uint8Array(await readFile(target)));
     } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== "ENOENT" && code !== "EISDIR" && code !== "ENOTDIR")
-        throw error;
+      if (
+        hasCode(error) &&
+        (error.code === "ENOENT" ||
+          error.code === "EISDIR" ||
+          error.code === "ENOTDIR")
+      )
+        continue;
+      throw error;
     }
   }
   return merged;
