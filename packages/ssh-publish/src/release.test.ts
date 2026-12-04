@@ -66,17 +66,17 @@ const SAVED = {
   "package.json": "{}",
   "server/src/index.ts": "export default {}",
 };
-// The folder the publish action of this test's target maintains.
+// The folder the publish action of this test's target can write to.
 const FOLDER = `publish/${TARGET}`;
 
 // A server that answers each script with the report given for it, or fails as ssh fails. The hub
-// holds the saved app, and saves a folder as a new version for a run whose action maintains one;
-// with no folder maintained it refuses, so the app is published as saved.
+// holds the saved app, and saves a folder as a new version for a run whose action can write to one;
+// with none it refuses, so the app is published as saved.
 function setup(
   answers: Partial<Record<ScriptName, Record<string, string> | Error>>,
   values: Record<string, unknown> = { "stack.production": PRODUCTION },
   outside = true,
-  maintains?: string,
+  writesTo?: string,
 ) {
   const ran: Ran[] = [];
   const recorded: (PublishRelease | null)[] = [];
@@ -117,10 +117,9 @@ function setup(
         Object.fromEntries(names.map((name) => [name, values[name] ?? null])),
       saveFolder: async (folder) => {
         savedFolders.push(folder);
-        if (maintains === undefined)
-          return { refused: "folder_not_maintained" };
+        if (writesTo === undefined) return { refused: "folder_not_writable" };
         for (const [path, text] of Object.entries(folder))
-          files.set(`${maintains}/${path}`, new TextEncoder().encode(text));
+          files.set(`${writesTo}/${path}`, new TextEncoder().encode(text));
         version = SAVED_VERSION;
         return { version };
       },

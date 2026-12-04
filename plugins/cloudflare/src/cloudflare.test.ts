@@ -373,7 +373,7 @@ function hub(options: {
       saveFolder: async (folder: Readonly<Record<string, string>>) => {
         folders.push({ ...folder });
         if (options.folder === "refused")
-          return { refused: "folder_not_maintained" as const };
+          return { refused: "folder_not_writable" as const };
         if (options.folder === "new") version = SAVED_VERSION;
         return { version };
       },

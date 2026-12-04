@@ -966,7 +966,7 @@ A workflow action may also declare `writesToFolder`, one folder of the app's
 code it can write files to. Its live run saves files by posting them to the hub's `app/folder` route, and the hub commits them
 to main under that folder as itself and answers main's version. Files main
 already holds make no commit. The write adds and replaces files and deletes
-none. The hub refuses when the run's action maintains no folder, when the app
+none. The hub refuses when the run's action can write to no folder, when the app
 repository holds no app, and while a run that writes code is working, because
 that run can push only on top of the main it started from.
 

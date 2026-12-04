@@ -639,7 +639,7 @@ files and deletes none, and writes nothing when main already holds them. It
 answers `{ version }`, the saved app's version that holds the files, or
 `{ refused }`:
 
-- `folder_not_maintained`: the run's action maintains no folder.
+- `folder_not_writable`: the run's action can write to no folder.
 - `app_not_filed`: the app repository holds no app.
 - `app_being_written`: a coder is at work.
 

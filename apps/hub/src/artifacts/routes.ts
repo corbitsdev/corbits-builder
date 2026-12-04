@@ -1129,7 +1129,7 @@ export function mountArtifactRoutes(
         },
         403: {
           description:
-            "`folder_not_maintained`: the run's action maintains no folder, or a caller that is not a live run started for an installed action",
+            "`folder_not_writable`: the run's action can write to no folder, or a caller that is not a live run started for an installed action",
           ...folderRefusal,
         },
         404: {
@@ -1168,8 +1168,8 @@ export function mountArtifactRoutes(
             Object.assign(asked, { plugin: run.plugin, action: run.action });
             const folder = action?.builder.writesToFolder;
             if (folder === undefined)
-              throw new ProjectError(403, "folder_not_maintained", {
-                hint: `${run.plugin} ${run.action} maintains no folder of the app, so this run saves none.`,
+              throw new ProjectError(403, "folder_not_writable", {
+                hint: `${run.plugin} ${run.action} can write to no folder of the app, so this run saves none.`,
               });
             return service.saveAppFolder(actor, projectId, folder, input.files);
           },

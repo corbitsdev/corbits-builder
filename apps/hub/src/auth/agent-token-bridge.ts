@@ -619,7 +619,7 @@ export function createAgentTokenBridge(
     // plugin action reads and writes, which the hub checks for the run. run-block records and ends
     // only the calling run. run-credentials reads, makes, proves and revokes only a key the run's
     // own action provisions. app/folder writes only into the one folder of the app the run's own
-    // action maintains. A specialist runs only its own plugin's checks.
+    // action can write to. A specialist runs only its own plugin's checks.
     const project = c.req.path.match(PROJECT_PATH);
     let specialistRoutes: RoutePolicy[] = [];
     if (project)

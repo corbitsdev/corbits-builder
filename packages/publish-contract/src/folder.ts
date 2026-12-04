@@ -6,7 +6,7 @@ import {
 /**
  * Saves a target's publish folder into the app and answers the new version that made, or undefined
  * when the app already held the folder at `version`, the one the publish read. Saving never fails a
- * publish: when the hub refuses, as it does for an action that maintains no folder, or cannot
+ * publish: when the hub refuses, as it does for an action that can write to no folder, or cannot
  * answer, the answer is undefined and the app is published as read.
  */
 export async function savedNewVersion(

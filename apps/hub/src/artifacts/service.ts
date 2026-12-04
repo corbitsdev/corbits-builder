@@ -2030,7 +2030,7 @@ export function createArtifactService(
       return savedApp(actor, projectId);
     },
 
-    // Saves the calling run's files into the folder its action maintains in the saved app. A code-writing run that is working pushes
+    // Saves the calling run's files into the folder its action can write to in the saved app. A code-writing run that is working pushes
     // only on top of the main it started from, so nothing is written under it.
     async saveAppFolder(
       actor: Actor,

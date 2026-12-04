@@ -148,8 +148,8 @@ async function saved(path: string) {
   return { version: response.headers.get(APP_VERSION_HEADER), files };
 }
 
-test("a run whose action maintains a folder saves files into it in the saved app and gets the version the app's download names, and the same files again write nothing", async () => {
-  const { path, person, projectId, token } = await publishing("Maintained");
+test("a run whose action can write to a folder saves files into it in the saved app and gets the version the app's download names, and the same files again write nothing", async () => {
+  const { path, person, projectId, token } = await publishing("Folder");
   const saveFolder = (files: Record<string, string>) =>
     hub.json<{ version: string }>(
       hub.call("POST", `${path}/app/folder`, { files }, token),
@@ -186,9 +186,9 @@ test("a run whose action maintains a folder saves files into it in the saved app
   expect(await saved(path)).toEqual(unchanged);
 });
 
-test("a run whose action maintains no folder saves none", async () => {
+test("a run whose action can write to no folder saves none", async () => {
   const { path, token } = await publishing("Removing", "remove");
   await expect(
     hub.call("POST", `${path}/app/folder`, { files: { "a.md": "#\n" } }, token),
-  ).rejects.toThrow("folder_not_maintained");
+  ).rejects.toThrow("folder_not_writable");
 });

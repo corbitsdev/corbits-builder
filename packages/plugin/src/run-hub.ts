@@ -56,7 +56,7 @@ export type RunHub = {
   build(
     paths: readonly string[],
   ): Promise<AppFiles | { refused: AppBuildRefusal }>;
-  // Saves these files into the folder the run's action maintains, by their paths inside it, and
+  // Saves these files into the folder the run's action can write to, by their paths inside it, and
   // answers the saved app's version. Files the app already holds make no new version.
   saveFolder(
     files: Readonly<Record<string, string>>,
