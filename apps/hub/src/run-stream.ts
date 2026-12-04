@@ -106,12 +106,11 @@ export function createWorkflowRunStreamRoutes(deps: {
         const unsubscribe = deps.sidecarRouter.subscribeAgent(
           record.address,
           (raw) => {
-            const mail = MailDelivered(raw);
-            if (!(mail instanceof type.errors)) {
+            if (MailDelivered.allows(raw)) {
               // The page only reloads on mail and route-loss frames, so they carry no mail content.
               write("mail", {
-                id: mail.data.id,
-                direction: mail.data.direction,
+                id: raw.data.id,
+                direction: raw.data.direction,
               });
               return;
             }

@@ -160,6 +160,10 @@ test("forwards delivered mail and a lost route without mail content", async () =
   const decoder = new TextDecoder();
   sidecarRouter.dispatchAgentEvent(runAddress, {
     type: "mail.delivered",
+    data: { id: "mail-invalid", direction: "draft" },
+  });
+  sidecarRouter.dispatchAgentEvent(runAddress, {
+    type: "mail.delivered",
     data: {
       id: "mail-1",
       direction: "inbound",
