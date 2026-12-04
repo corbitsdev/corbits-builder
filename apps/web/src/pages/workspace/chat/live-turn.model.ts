@@ -1,13 +1,9 @@
-/**
- * The coordinator's turn as the room shows it. The durable mirror is the committed transcript; the
- * run's stream fills the gap while a message run is producing it, and each committed reply keeps
- * the thinking and tool work this session watched, or else its saved calls. A run that died before
- * replying is said once.
- */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { ConversationPart } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
+import { keys } from "../../../queries/keys.ts";
 import { subscribeWorkflowRun } from "../../../api/run-stream.ts";
 import type {
   ConversationEvent,
@@ -32,6 +28,13 @@ import {
 } from "./run-preview.ts";
 import { useSessionMemory, withEntries } from "./session-memory.ts";
 import { visibleChatText, withSteps } from "./visible-chat.ts";
+
+/**
+ * The coordinator's turn as the room shows it. The durable mirror is the committed transcript; the
+ * run's stream fills the gap while a message run is producing it, and each committed reply keeps
+ * the thinking and tool work this session watched, or else its saved calls. A run that died before
+ * replying is said once.
+ */
 
 const NO_STEPS: ReadonlyMap<number, readonly ConversationPart[]> = new Map();
 
@@ -123,6 +126,16 @@ export function useLiveTurn({
   );
   // What this session watched the coordinator do wins; a reply from before it has its saved calls.
   const coordinatorSteps = useSavedRunSteps(runTenantId, runId);
+  // A call the person answered in its place never streams its result, so the saved calls are read
+  // again on each conversation event, an answer among them, and each committed reply.
+  const queryClient = useQueryClient();
+  const eventCount = events?.length;
+  useEffect(() => {
+    if (runId === null || runTenantId === undefined) return;
+    void queryClient.invalidateQueries({
+      queryKey: keys.runSteps(runTenantId, runId),
+    });
+  }, [queryClient, runTenantId, runId, committedAt, eventCount]);
   const turns = useMemo(
     () =>
       withSteps(

@@ -35,6 +35,33 @@ import {
 import { workUnitStanding } from "./work-unit-step.model.ts";
 import { workUnits } from "./work-unit.ts";
 
+test("a hand-off answered by the person's screen instead of a run is no piece of work", () => {
+  const call = {
+    kind: "tool-trace" as const,
+    toolCallId: "call-review",
+    name: "execute",
+    status: "output-available" as const,
+    input: {
+      plugin: "writer",
+      action: "write",
+      input: { instruction: "Write the requirements." },
+    },
+  };
+  expect(dispatchesOf(call, undefined)).toHaveLength(1);
+  expect(
+    dispatchesOf(call, {
+      content: JSON.stringify({ output: { chose: "skip" } }),
+      isError: false,
+    }),
+  ).toEqual([]);
+  expect(
+    dispatchesOf(call, {
+      content: JSON.stringify({ reply: "Not now" }),
+      isError: false,
+    }),
+  ).toEqual([]);
+});
+
 test("a hand-off and its reports join as one piece of work", () => {
   const approaches = dispatchesOf(
     {

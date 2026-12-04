@@ -193,6 +193,10 @@ export function useRoomGate({
             runStepsQuery(tenantId, started, false),
           ),
   });
+  // Once a project's room is ready, a run started later loads in place rather than unmounting it mid-turn.
+  const [readyProject, setReadyProject] = useState<string | null>(null);
+  const startedRunsPending =
+    readyProject !== projectId && startedRuns.some((read) => read.isPending);
 
   if (status === undefined) {
     if (projectRead.isError)
@@ -203,12 +207,13 @@ export function useRoomGate({
   if (
     !roomSnapshotReady(projectId, snapshot) ||
     coordinatorSteps.pending ||
-    startedRuns.some((read) => read.isPending)
+    startedRunsPending
   ) {
     if (room.isError)
       return { state: "failed", onRetry: () => void room.refetch() };
     return { state: "loading" };
   }
+  if (readyProject !== projectId) setReadyProject(projectId);
   return {
     state: "ready",
     room: {
