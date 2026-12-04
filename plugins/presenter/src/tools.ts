@@ -55,6 +55,21 @@ const PackageAssignmentJson = type("string.json.parse").to(
   PackageAssignmentFile,
 );
 
+// Defaults live here, not in PackageAssignmentFile: a morph cannot be expressed in the tool input
+// schemas built from that type.
+const PackageManifest = type({
+  "+": "delete",
+  audience: "string > 0",
+  decisionNeeded: "string > 0",
+  tone: type("string.trim")
+    .pipe((tone) => tone || "concise")
+    .default("concise"),
+  length: type("string.trim")
+    .pipe((length) => length || "short")
+    .default("short"),
+  sources: PackageSourcePin.onUndeclaredKey("delete").array().atLeastLength(1),
+});
+
 const DeckCheckRecord = type({
   "+": "ignore",
   passed: "boolean",
@@ -498,21 +513,8 @@ function createPackageTools(role: string) {
           };
         }
         const { assignment } = resolved;
-        const sources = assignment.sources.map((source) => ({
-          artifactId: source.artifactId,
-          kind: source.kind,
-          title: source.title,
-          version: source.version,
-          sha256: source.sha256,
-        }));
         const payloadContent = JSON.stringify({
-          manifest: {
-            audience: assignment.audience,
-            decisionNeeded: assignment.decisionNeeded,
-            tone: assignment.tone?.trim() || "concise",
-            length: assignment.length?.trim() || "short",
-            sources,
-          },
+          manifest: PackageManifest.assert(assignment),
           deck: validated.deck,
           pptxBase64: deck.pptx.toString("base64"),
           pdfBase64: deck.pdf.toString("base64"),
