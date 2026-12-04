@@ -70,6 +70,7 @@ function project(
   preferences: Record<string, string> = {},
   resume: () => Response | Promise<Response> = () =>
     Response.json({ stepState: savedState }),
+  projectValues: Record<string, unknown> = {},
 ) {
   const plan: PlanViewStep[] = [];
   const state = { artifacts, following, plan };
@@ -135,7 +136,9 @@ function project(
     if (path.includes("/values?")) {
       const keys = new URL(path, "http://hub").searchParams.get("keys") ?? "";
       return Response.json({
-        values: Object.fromEntries(keys.split(",").map((key) => [key, null])),
+        values: Object.fromEntries(
+          keys.split(",").map((key) => [key, projectValues[key] ?? null]),
+        ),
       });
     }
     if (path.endsWith("/checks")) return Response.json({ checks: [] });
@@ -332,6 +335,20 @@ test("coder change starts a coder on a project that holds only an imported app, 
   );
   expect(imported.approvals).toEqual([]);
   expect(imported.state.following).toEqual([]);
+});
+
+test("coder change does not tell the coder to call read_artifact for an attached brand guidelines file", async () => {
+  const attached = project([filed("app")], [], {}, undefined, {
+    "brand.guidelines": { file: "art-brand-1", name: "brand.pdf" },
+  });
+  const started = await attached.execute({
+    plugin: "coder",
+    action: "change",
+    input: change,
+  });
+  expect(started.isError).toBeUndefined();
+  expect(attached.mailed[0]).toContain("brand.pdf");
+  expect(attached.mailed[0]).not.toContain("read_artifact");
 });
 
 test("coder change starts fresh without stepState when reading resume-state fails", async () => {
