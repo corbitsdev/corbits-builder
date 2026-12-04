@@ -525,8 +525,9 @@ export async function release(target: string, deps: Deps): Promise<Outcome> {
     publishFolder(projectId, server.address, runs),
     app.version,
   ))
-    ? ((await deps.hub.source()) ?? app)
+    ? await deps.hub.source()
     : app;
+  if (published === undefined) return failed("app_not_saved");
   const at = deps.now();
   const report = await runScript(
     deps,

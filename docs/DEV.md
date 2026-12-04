@@ -644,7 +644,7 @@ answers `{ version }`, the saved app's version that holds the files, or
 - `app_being_written`: a coder is at work.
 
 `savedNewVersion` from `@corbits-builder/publish-contract/folder` saves a
-target's folder and says whether the publish must read the app again; a save
+target's folder and answers the new version it made, if any; a save
 the hub refuses or cannot answer never fails the publish. `settingsFile` there writes the folder's
 `settings`. The SSH release and `plugins/cloudflare` both use them.
 

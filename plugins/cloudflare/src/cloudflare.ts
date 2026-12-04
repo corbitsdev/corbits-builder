@@ -637,16 +637,15 @@ async function releaseApp(deps: Deps): Promise<Outcome> {
   if (isOutcome(read)) return read;
   const chosen = await chosenAccount(deps, values);
   if (isOutcome(chosen)) return chosen;
-  // Once a publish is going somewhere, its folder goes into the app, and the app is read again when
-  // that made a new version, so what is built and recorded holds the folder.
-  const saved = (await savedNewVersion(
+  // Once a publish is going somewhere, its folder goes into the app. The folder touches none of the
+  // config, migrations or production settings read, so only the version moves, and what is built
+  // and recorded is the version that holds the folder.
+  const version = await savedNewVersion(
     deps.hub,
     publishFolder(read),
     read.version,
-  ))
-    ? await savedApp(deps.hub, values)
-    : read;
-  if (isOutcome(saved)) return saved;
+  );
+  const saved = version === undefined ? read : { ...read, version };
   const built = await builtApp(deps.hub, saved);
   if (isOutcome(built)) return built;
   const beyond = beyondLimits(chosen.account, built);

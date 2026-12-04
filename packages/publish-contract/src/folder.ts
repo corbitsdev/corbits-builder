@@ -4,21 +4,22 @@ import {
 } from "@corbits-builder/plugin/run-hub";
 
 /**
- * Saves a target's publish folder into the app and says whether that made a version other than
- * `version`, the one the publish read, so it reads the app again. Saving never fails a publish:
- * when the hub refuses, as it does for an action that maintains no folder, or cannot answer, the
- * answer is no and the app is published as read.
+ * Saves a target's publish folder into the app and answers the new version that made, or undefined
+ * when the app already held the folder at `version`, the one the publish read. Saving never fails a
+ * publish: when the hub refuses, as it does for an action that maintains no folder, or cannot
+ * answer, the answer is undefined and the app is published as read.
  */
 export async function savedNewVersion(
   hub: Pick<RunHub, "saveFolder">,
   folder: Readonly<Record<string, string>>,
   version: string,
-): Promise<boolean> {
+): Promise<string | undefined> {
   try {
     const saved = await hub.saveFolder(folder);
-    return !("refused" in saved) && saved.version !== version;
+    if ("refused" in saved || saved.version === version) return undefined;
+    return saved.version;
   } catch (error) {
-    if (error instanceof BuilderUnavailable) return false;
+    if (error instanceof BuilderUnavailable) return undefined;
     throw error;
   }
 }
