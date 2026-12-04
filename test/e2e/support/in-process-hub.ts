@@ -12,13 +12,21 @@ import {
   workflowRun,
   workflowRunLaunchSpec,
 } from "@intx/db/schema";
-import { workflowRunRepoIdForAddress } from "@intx/hub-sessions";
+import {
+  createAgentRepoStore,
+  createAssetService,
+  DEFAULT_ASSET_REF,
+  type RepoStore,
+  workflowRunRepoIdForAddress,
+} from "@intx/hub-sessions";
 import { createHubRuntime } from "@corbits-builder/hub/app";
 import {
   readHubEnvironment,
   readMigrationEnvironment,
 } from "@corbits-builder/hub/environment";
 import { migrateDatabase } from "@corbits-builder/hub/migrate";
+import { ensureAppAsset } from "@corbits-builder/hub/projects/app-repository";
+import { loadHubSigningKey } from "@corbits-builder/hub/signing-key";
 import { createTestDatabase, signUpSessionCookie } from "./hub.ts";
 
 const origin = "http://127.0.0.1:1";
@@ -57,6 +65,7 @@ export async function startInProcessHub(
     await rm(directory, { recursive: true, force: true });
   };
   let cookie: string;
+  let repoStore: RepoStore;
   try {
     await migrateDatabase(readMigrationEnvironment(environment));
     runtime = await createHubRuntime(readHubEnvironment(environment), testing);
@@ -68,11 +77,28 @@ export async function startInProcessHub(
       randomBytes(16).toString("hex"),
       "In-process e2e",
     );
+    repoStore = createAgentRepoStore({
+      dataDir,
+      signingKey: await loadHubSigningKey(dataDir),
+    }).repoStore;
   } catch (error) {
     await close();
     throw error;
   }
   const { app } = runtime;
+
+  // The project's app repository, created as the hub creates it for a coder's first push.
+  const seedAppRepository = (
+    person: { tenantId: string; principalId: string },
+    projectId: string,
+  ) =>
+    ensureAppAsset(
+      handle.db,
+      createAssetService({ db: handle.db, repoStore }),
+      person.tenantId,
+      projectId,
+      person.principalId,
+    );
 
   // The response, or the error naming its status and body; the person's session unless the
   // credentials say otherwise.
@@ -174,6 +200,22 @@ export async function startInProcessHub(
         title: "App",
         content: JSON.stringify({ files }),
       });
+    },
+
+    seedAppRepository,
+
+    // A coder's push of these files to the project's app repository's main.
+    async pushApp(
+      person: { tenantId: string; principalId: string },
+      projectId: string,
+      files: Record<string, string>,
+    ) {
+      await repoStore.writeTree(
+        { kind: "hub" },
+        { kind: "app", id: await seedAppRepository(person, projectId) },
+        DEFAULT_ASSET_REF,
+        { files, message: "Edit" },
+      );
     },
 
     // A run of the role in the project under its own workflow principal, deployed by the person:

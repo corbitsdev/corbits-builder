@@ -5,26 +5,13 @@ import { toolConsumer } from "@intx/authz";
 import { createNoopCredentialCipher } from "@intx/crypto";
 import { createRunTokenStore } from "@intx/db";
 import { grant } from "@intx/db/schema";
-import {
-  createAgentRepoStore,
-  createAssetService,
-  DEFAULT_ASSET_REF,
-  type RepoStore,
-} from "@intx/hub-sessions";
 import { APP_VERSION_HEADER } from "@corbits-builder/schemas/app-files";
-import { ensureAppAsset } from "@corbits-builder/hub/projects/app-repository";
-import { loadHubSigningKey } from "@corbits-builder/hub/signing-key";
 import { startInProcessHub } from "./support/in-process-hub.ts";
 
 let hub: Awaited<ReturnType<typeof startInProcessHub>>;
-let repoStore: RepoStore;
 
 beforeAll(async () => {
   hub = await startInProcessHub();
-  repoStore = createAgentRepoStore({
-    dataDir: hub.dataDir,
-    signingKey: await loadHubSigningKey(hub.dataDir),
-  }).repoStore;
 }, 120_000);
 
 afterAll(() => hub?.close());
@@ -172,21 +159,7 @@ test("a run whose action maintains a folder saves files into it in the saved app
     "app_not_filed",
   );
 
-  await repoStore.writeTree(
-    { kind: "hub" },
-    {
-      kind: "app",
-      id: await ensureAppAsset(
-        hub.db,
-        createAssetService({ db: hub.db, repoStore }),
-        person.tenantId,
-        projectId,
-        person.principalId,
-      ),
-    },
-    DEFAULT_ASSET_REF,
-    { files: { "package.json": "{}" }, message: "Edit" },
-  );
+  await hub.pushApp(person, projectId, { "package.json": "{}" });
   const before = await saved(path);
   const folder = { "README.md": "# Publishing\n", settings: "A=1\n" };
   const { version } = await saveFolder(folder);
