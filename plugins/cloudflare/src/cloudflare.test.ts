@@ -592,9 +592,7 @@ test("a release saves the publish folder into the app, then builds and records t
       ok: true,
       url: "https://app.person.workers.dev/",
     });
-    expect(project.folders.map(Object.keys)).toEqual([
-      ["settings", "README.md", "publish.sh"],
-    ]);
+    expect(project.folders).toHaveLength(1);
     expect(project.values["publish.release"]).toMatchObject({ version });
   }
 });

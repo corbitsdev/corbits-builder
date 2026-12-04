@@ -114,7 +114,7 @@ export function publishFolder({
 }: SavedApp): Record<string, string> {
   return {
     settings: settingsFile(
-      "What publish.sh needs, as Builder last published the app. Builder writes this file when it\npublishes.",
+      "What publish.sh needs. Builder rewrites this file each time it publishes.",
       [
         [
           "PUBLISH_INSTALL",

@@ -480,7 +480,7 @@ export function publishFolder(
   ];
   return {
     settings: settingsFile(
-      "What publish.sh needs, as Builder last published the app. Builder writes this file when it\npublishes, so put a setting of your own, such as another server, in .env beside it; .env wins.",
+      "What publish.sh needs. Builder rewrites this file each time it publishes, so put your own\nsettings, such as another server, in .env beside it. .env wins.",
       settings,
     ),
     "bun.pins": [
