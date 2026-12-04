@@ -1,9 +1,3 @@
-/**
- * The documents the project view lists and the one it shows. The pane follows the newest version
- * filed while the room is open unless the person picked one since; a document that failed to read
- * can be read again, the version a viewer opened is kept in this browser, and approving the one
- * they read closes the project view on the conversation.
- */
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";

@@ -1,10 +1,3 @@
-/**
- * The project room's one read.
- *
- * Conversation and documents land in the shared query cache together. A newer
- * read wins. A document that already loaded is not fetched again, and a failed
- * sync returns the snapshot already in the client instead of an empty room.
- */
 import { wording } from "../../../config.ts";
 import type { QueryClient } from "@tanstack/react-query";
 import type { ProjectArtifact } from "@corbits-builder/client";
@@ -49,6 +42,24 @@ export type RoomSnapshot = {
   documents: Record<string, DeliverableState>;
 };
 
+const DESIGN_KINDS = new Set(["design", "design_option"]);
+
+const MATERIAL_KIND = "material";
+
+const settled = new Map<string, DeliverableState>();
+
+const generation = new Map<string, number>();
+
+const refetchKeys = new Set<string>();
+
+const listeners = new Map<
+  string,
+  Set<{
+    resolve: (snapshot: RoomSnapshot) => void;
+    reject: (cause: unknown) => void;
+  }>
+>();
+
 export function roomDocumentKey(
   projectId: string,
   artifact: ProjectArtifact,
@@ -66,25 +77,12 @@ export function roomDocumentKey(
 export const paneDocumentKey = (projectId: string, item: ProjectArtifact) =>
   roomDocumentKey(projectId, filedArtifact(item));
 
-const DESIGN_KINDS = new Set(["design", "design_option"]);
-const MATERIAL_KIND = "material";
-
 // A material holds text as itself and any other file as a data: URL.
 function materialMediaType(content: string): string {
   return content.startsWith("data:")
     ? content.slice(5, content.indexOf(";"))
     : "text/plain";
 }
-const settled = new Map<string, DeliverableState>();
-const generation = new Map<string, number>();
-const refetchKeys = new Set<string>();
-const listeners = new Map<
-  string,
-  Set<{
-    resolve: (snapshot: RoomSnapshot) => void;
-    reject: (cause: unknown) => void;
-  }>
->();
 
 function currentSnapshot(
   client: QueryClient,

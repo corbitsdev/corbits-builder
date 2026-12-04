@@ -1,7 +1,3 @@
-/**
- * The working preferences as they look: a group under each heading, a row per preference with what
- * its choice means, chosen with segments or, where the choices have an order, a scale.
- */
 import { wording } from "../../config.ts";
 import type { PreferenceGroup } from "@corbits-builder/schemas/preferences";
 import { useEffect, useState, type ReactNode } from "react";

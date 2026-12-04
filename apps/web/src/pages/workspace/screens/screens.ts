@@ -61,6 +61,33 @@ export const selectionNames = () =>
     .filter(([, sharing]) => sharing.length > 1)
     .map(([handle]) => selectionName(handle));
 
+/**
+ * Finds the screen a question names for a project with these values: the package its selection
+ * names among those sharing the handle, else the default one, else the only one. Undefined when
+ * this interface has no screen for it.
+ */
+export const screensFor =
+  (values: Readonly<Record<string, unknown>>) =>
+  ({ plugin, action }: { plugin: string; action?: string }) => {
+    if (action === undefined) return undefined;
+    const sharing = packages.get(plugin);
+    if (sharing === undefined) return undefined;
+    const chosen =
+      sharing.find(({ name }) => name === values[selectionName(plugin)]) ??
+      sharing.find(({ isDefault }) => isDefault) ??
+      (sharing.length === 1 ? sharing[0] : undefined);
+    return chosen && installed.get(key(chosen.name, action));
+  };
+
+export type ScreenLookup = ReturnType<typeof screensFor>;
+
+type PluginScreensRoom = {
+  screens: readonly ShownScreen[];
+  screenOf: ScreenLookup;
+  supplies: HostSupplies;
+  act: ListedHostProps["act"];
+};
+
 /** Makes every screen action in the given files drawable. */
 export function installScreens({
   manifests,
@@ -127,26 +154,6 @@ export function installScreens({
   packages = sharing;
 }
 
-/**
- * Finds the screen a question names for a project with these values: the package its selection
- * names among those sharing the handle, else the default one, else the only one. Undefined when
- * this interface has no screen for it.
- */
-export const screensFor =
-  (values: Readonly<Record<string, unknown>>) =>
-  ({ plugin, action }: { plugin: string; action?: string }) => {
-    if (action === undefined) return undefined;
-    const sharing = packages.get(plugin);
-    if (sharing === undefined) return undefined;
-    const chosen =
-      sharing.find(({ name }) => name === values[selectionName(plugin)]) ??
-      sharing.find(({ isDefault }) => isDefault) ??
-      (sharing.length === 1 ? sharing[0] : undefined);
-    return chosen && installed.get(key(chosen.name, action));
-  };
-
-export type ScreenLookup = ReturnType<typeof screensFor>;
-
 /** Whether a call's plugin and action name a screen of any package with that handle. */
 export function namesScreen(input: unknown) {
   if (typeof input !== "object" || input === null) return false;
@@ -157,13 +164,6 @@ export function namesScreen(input: unknown) {
   if (sharing === undefined) return false;
   return sharing.some(({ name }) => installed.has(key(name, action)));
 }
-
-type PluginScreensRoom = {
-  screens: readonly ShownScreen[];
-  screenOf: ScreenLookup;
-  supplies: HostSupplies;
-  act: ListedHostProps["act"];
-};
 
 /** The project view's plugin tabs, and when the clock alone next changes any shown screen. */
 export function pluginTabs(room: PluginScreensRoom) {

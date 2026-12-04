@@ -1,9 +1,3 @@
-/**
- * A question the coordinator asked as a plugin's screen. The plugin, not the agent, decides what is
- * drawn: its view gets the project's values it reads, the checked input and the draft. Its output
- * answers the question through the hub, which saves the values it writes and records what it approves.
- * What the person has chosen so far is kept across a reload as the question card keeps its answers.
- */
 import type {
   ChoosableConcept,
   ReviewedDesign,
@@ -108,50 +102,6 @@ export type ReplyBox = {
   drafted: boolean;
 };
 
-/**
- * Send in the prompt box while a decision has feedback pending. It sends the feedback, with any
- * typed words as a note, and its label names the feedback. With no words and no feedback there's
- * nothing to send.
- */
-function usePromptSendBack<Out>(
-  settled: boolean,
-  decision: Declared<Out> | undefined,
-  offer: Offer<Out> | undefined,
-  answerWith: (chosen: Out) => Promise<boolean>,
-) {
-  const pending =
-    decision === undefined ? null : pendingItems(decision, offer?.sendBack);
-  // The prompt box sends the feedback back only where the decision sends it back as output.
-  const staging =
-    !settled &&
-    decision?.sendBack !== undefined &&
-    offer?.sendBack !== undefined;
-  const sendBack = useRef<(message: string | undefined) => Promise<boolean>>(
-    () => Promise.resolve(false),
-  );
-  const note = decision?.sendBack?.note;
-  const offered = offer?.sendBack;
-  if (note !== undefined && offered !== undefined)
-    sendBack.current = (message) =>
-      answerWith(sentBack(note, offered, message));
-  const back: {
-    take: PromptTake | undefined;
-    label: string | null;
-    placeholder: string | undefined;
-  } = !staging
-    ? { take: undefined, label: null, placeholder: undefined }
-    : {
-        take: (words) =>
-          words === "" && pending === null
-            ? false
-            : sendBack.current(words === "" ? undefined : words),
-        label: pending === null ? null : text.sendBack(pending),
-        placeholder: pending === null ? undefined : text.sendBackReply(pending),
-      };
-  usePromptSend(back.take, back.label);
-  usePromptPlaceholder(back.placeholder);
-}
-
 const SUPPLIED: ReadonlySet<string> = new Set<keyof ViewResources>([
   "design",
   "mockupFrame",
@@ -167,55 +117,6 @@ type Declared<Out> = Pick<
   Decision<unknown, Out, unknown, unknown>,
   "accept" | "sendBack"
 >;
-
-/** The pending items an offer would send back, in the decision's words; null while there are none. */
-export function pendingItems<Out>(
-  decision: Declared<Out>,
-  sendBack: Out | undefined,
-): string | null {
-  if (
-    decision.sendBack === undefined ||
-    sendBack === undefined ||
-    sendBack === null
-  )
-    return null;
-  const { items, one, many } = decision.sendBack;
-  const held = sendBack[items];
-  const count = Array.isArray(held) ? held.length : 0;
-  if (count === 0) return null;
-  return count === 1 ? `1 ${one}` : `${String(count)} ${many}`;
-}
-
-/** The controls a screen's decision gets from what it offers and the prompt box holds. */
-export function decisionControls<Out>(
-  decision: Declared<Out>,
-  offer: Offer<Out> | undefined,
-  room: { drafted: boolean; accept: (output: Out) => void },
-): DecisionControls {
-  const accept = offer?.accept;
-  const accepted =
-    accept !== undefined && "output" in accept ? accept.output : undefined;
-  return {
-    accept: decision.accept,
-    onAccept: accepted === undefined ? null : () => room.accept(accepted),
-    unavailable:
-      accept !== undefined && "unavailable" in accept
-        ? accept.unavailable
-        : undefined,
-    pending: pendingItems(decision, offer?.sendBack),
-    drafted: room.drafted,
-  };
-}
-
-/** The answer sending back gives: the offered output, with the typed note in the decision's field. */
-export function sentBack<Out>(
-  note: string,
-  sendBack: Out,
-  message: string | undefined,
-): Out {
-  if (message === undefined) return sendBack;
-  return Object.assign({}, sendBack, { [note]: message });
-}
 
 // Draft text may be unfinished; output validation still gates every submission.
 const isDraft = <Out,>(
@@ -268,6 +169,125 @@ export type ScreenHostProps = {
   onAnswer: (answer: QuestionAnswer) => Promise<boolean>;
   host: HostSupplies;
 };
+
+export type ListedHostProps = {
+  state: unknown;
+  act: (
+    plugin: string,
+    action: string,
+    input: Record<string, unknown>,
+  ) => Promise<string | undefined>;
+  host: HostSupplies;
+};
+
+type Click =
+  | { is: "idle" }
+  | { is: "acting" }
+  | { is: "failed"; reason: string };
+
+export type ScreenQuestionProps = {
+  signalName: string;
+  host: ComponentType<ScreenHostProps> | undefined;
+  input: Record<string, unknown>;
+  projectValues: ProjectValuesStore | undefined;
+  answer: QuestionAnswer | undefined;
+  disabled: boolean;
+  onAnswer: ScreenHostProps["onAnswer"];
+  supplies: HostSupplies | undefined;
+};
+
+/**
+ * Send in the prompt box while a decision has feedback pending. It sends the feedback, with any
+ * typed words as a note, and its label names the feedback. With no words and no feedback there's
+ * nothing to send.
+ */
+function usePromptSendBack<Out>(
+  settled: boolean,
+  decision: Declared<Out> | undefined,
+  offer: Offer<Out> | undefined,
+  answerWith: (chosen: Out) => Promise<boolean>,
+) {
+  const pending =
+    decision === undefined ? null : pendingItems(decision, offer?.sendBack);
+  // The prompt box sends the feedback back only where the decision sends it back as output.
+  const staging =
+    !settled &&
+    decision?.sendBack !== undefined &&
+    offer?.sendBack !== undefined;
+  const sendBack = useRef<(message: string | undefined) => Promise<boolean>>(
+    () => Promise.resolve(false),
+  );
+  const note = decision?.sendBack?.note;
+  const offered = offer?.sendBack;
+  if (note !== undefined && offered !== undefined)
+    sendBack.current = (message) =>
+      answerWith(sentBack(note, offered, message));
+  const back: {
+    take: PromptTake | undefined;
+    label: string | null;
+    placeholder: string | undefined;
+  } = !staging
+    ? { take: undefined, label: null, placeholder: undefined }
+    : {
+        take: (words) =>
+          words === "" && pending === null
+            ? false
+            : sendBack.current(words === "" ? undefined : words),
+        label: pending === null ? null : text.sendBack(pending),
+        placeholder: pending === null ? undefined : text.sendBackReply(pending),
+      };
+  usePromptSend(back.take, back.label);
+  usePromptPlaceholder(back.placeholder);
+}
+
+/** The pending items an offer would send back, in the decision's words; null while there are none. */
+export function pendingItems<Out>(
+  decision: Declared<Out>,
+  sendBack: Out | undefined,
+): string | null {
+  if (
+    decision.sendBack === undefined ||
+    sendBack === undefined ||
+    sendBack === null
+  )
+    return null;
+  const { items, one, many } = decision.sendBack;
+  const held = sendBack[items];
+  const count = Array.isArray(held) ? held.length : 0;
+  if (count === 0) return null;
+  return count === 1 ? `1 ${one}` : `${String(count)} ${many}`;
+}
+
+/** The controls a screen's decision gets from what it offers and the prompt box holds. */
+export function decisionControls<Out>(
+  decision: Declared<Out>,
+  offer: Offer<Out> | undefined,
+  room: { drafted: boolean; accept: (output: Out) => void },
+): DecisionControls {
+  const accept = offer?.accept;
+  const accepted =
+    accept !== undefined && "output" in accept ? accept.output : undefined;
+  return {
+    accept: decision.accept,
+    onAccept: accepted === undefined ? null : () => room.accept(accepted),
+    unavailable:
+      accept !== undefined && "unavailable" in accept
+        ? accept.unavailable
+        : undefined,
+    pending: pendingItems(decision, offer?.sendBack),
+    drafted: room.drafted,
+  };
+}
+
+/** The answer sending back gives: the offered output, with the typed note in the decision's field. */
+export function sentBack<Out>(
+  note: string,
+  sendBack: Out,
+  message: string | undefined,
+): Out {
+  if (message === undefined) return sendBack;
+  return Object.assign({}, sendBack, { [note]: message });
+}
 
 /** One plugin's screen action, by its name such as "designer pick-fonts", typed end to end, behind props every screen shares. */
 export function screenHost<In, Out, Data, Prepared>(
@@ -496,16 +516,6 @@ export function screenHost<In, Out, Data, Prepared>(
   };
 }
 
-export type ListedHostProps = {
-  state: unknown;
-  act: (
-    plugin: string,
-    action: string,
-    input: Record<string, unknown>,
-  ) => Promise<string | undefined>;
-  host: HostSupplies;
-};
-
 /**
  * Placeholder rows at a screen card's inset, so the box opens near the card's size before the view
  * loads. The heading is a row too, because some screens word it from the data being loaded.
@@ -524,11 +534,6 @@ function ScreenLoading() {
     </div>
   );
 }
-
-type Click =
-  | { is: "idle" }
-  | { is: "acting" }
-  | { is: "failed"; reason: string };
 
 export function listedHost(
   name: string,
@@ -576,17 +581,6 @@ export function listedHost(
     );
   };
 }
-
-export type ScreenQuestionProps = {
-  signalName: string;
-  host: ComponentType<ScreenHostProps> | undefined;
-  input: Record<string, unknown>;
-  projectValues: ProjectValuesStore | undefined;
-  answer: QuestionAnswer | undefined;
-  disabled: boolean;
-  onAnswer: ScreenHostProps["onAnswer"];
-  supplies: HostSupplies | undefined;
-};
 
 /** The screen, or a plain notice when it has no view or no project to read. */
 export function ScreenQuestion({

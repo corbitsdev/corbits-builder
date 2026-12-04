@@ -86,6 +86,24 @@ export const storySupplies: HostSupplies = {
   asked: () => undefined,
 };
 
+// The project as the hub reads it for a screen, from the story's values, plan and ready-made plans.
+const storyRead = (
+  values: ProjectValues,
+  plan: readonly PlanStepRead[],
+  plans: (group: string) => readonly ReadyPlanOffer[],
+): ProjectRead => ({
+  value: (name) => values[name] ?? null,
+  facts: new Set(),
+  plan,
+  planned: [],
+  now: Date.now(),
+  app: { version: undefined },
+  coordinator: { working: false, since: undefined },
+  runs: [],
+  asking: [],
+  plans,
+});
+
 /** One plugin's screen action, hosted as the interface hosts it. */
 export function storyScreen<In, Out, Data, Prepared>(
   handle: string,
@@ -113,24 +131,6 @@ export function storyScreen<In, Out, Data, Prepared>(
       plugin.screen.fromProject?.(plugin.screen.input.assert(input), project),
   };
 }
-
-// The project as the hub reads it for a screen, from the story's values, plan and ready-made plans.
-const storyRead = (
-  values: ProjectValues,
-  plan: readonly PlanStepRead[],
-  plans: (group: string) => readonly ReadyPlanOffer[],
-): ProjectRead => ({
-  value: (name) => values[name] ?? null,
-  facts: new Set(),
-  plan,
-  planned: [],
-  now: Date.now(),
-  app: { version: undefined },
-  coordinator: { working: false, since: undefined },
-  runs: [],
-  asking: [],
-  plans,
-});
 
 export function ScreenStory({
   screen,

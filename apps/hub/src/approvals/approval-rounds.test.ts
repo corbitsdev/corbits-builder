@@ -5,11 +5,11 @@ import { unzip } from "@corbits/zip";
 import type { TenantEnv } from "@intx/hub-api";
 import {
   createApprovalRoundService,
-  mountApprovalRoundRoutes,
   type ApprovalRoundStore,
   type StoredApprovalRound,
   type StoredPackageVersion,
 } from "./approval-rounds.ts";
+import { mountApprovalRoundRoutes } from "./approval-round-routes.ts";
 import { makePackageFixture, PDF_BYTES, PPTX_BYTES } from "./test-fixture.ts";
 import type { WorkspaceReviewer } from "@corbits-builder/schemas/approval-round";
 import { ProjectError } from "../projects/errors.ts";

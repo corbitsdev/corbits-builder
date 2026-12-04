@@ -1,9 +1,3 @@
-/**
- * One thing an agent wrote, in the reading pane. Prose is markdown. A design
- * is the sandboxed page inside a device frame, not a dump of its source.
- * Changes are retained versions: inline tracked changes for prose, line diff
- * for HTML and JSON.
- */
 import { wording } from "../../../config.ts";
 import { Fragment, useState, type ReactNode } from "react";
 import { CsvTable, ShimmerText } from "@corbits/react-ui";
@@ -58,6 +52,40 @@ export type DeliverableState =
   | { status: "loading" }
   | { status: "error"; message: string; retryable: boolean }
   | { status: "ready"; document: LoadedDeliverable };
+
+/** A spreadsheet or a written document's page fills its pane edge to edge, as a mockup does. */
+export const fillsPane = (
+  state: DeliverableState | undefined,
+  designPart: DesignPart = "mockup",
+) =>
+  state?.status === "ready" &&
+  (writtenPage(state.document, designPart) !== null ||
+    mediaKind(state.document.mediaType, state.document.title) === "sheet");
+
+/** What an approval package's tab hands the approval rounds drawn in it. */
+export type PackageRounds = {
+  /** The package version being read. */
+  packageVersion: number;
+  packageContent: string;
+  packageVersions: readonly number[];
+  onReadPackageVersion: (version: number) => Promise<string>;
+  /** The bar's Add new reviewer is on. */
+  shareOpen: boolean;
+  onShareOpenChange: (open: boolean) => void;
+  onOpenSource?: ((kind: string, version: number) => void) | undefined;
+  onAddToPrompt?: ((passage: PassageQuote) => void) | undefined;
+  onDeliverMessage?: ((message: string) => Promise<boolean | void>) | undefined;
+};
+
+/** The parts of a document that read the hub for themselves, which whoever draws it fills. */
+export type DeliverableSlots = {
+  /** An approval package's rounds: who was asked to sign off and what each decided. */
+  approvalRounds: (rounds: PackageRounds) => ReactNode;
+  /** The look panel a design mockup's bar opens over it. */
+  tweakPanel: (panel: TweakPanelProps) => ReactNode;
+  /** A written document's printed page, which reads the versions it is asked for. */
+  writtenDocument: (page: DocumentPageProps) => ReactNode;
+};
 
 function mediaKind(
   mediaType: string,
@@ -122,40 +150,6 @@ function writtenPage(document: LoadedDeliverable, designPart: DesignPart) {
     text,
   };
 }
-
-/** A spreadsheet or a written document's page fills its pane edge to edge, as a mockup does. */
-export const fillsPane = (
-  state: DeliverableState | undefined,
-  designPart: DesignPart = "mockup",
-) =>
-  state?.status === "ready" &&
-  (writtenPage(state.document, designPart) !== null ||
-    mediaKind(state.document.mediaType, state.document.title) === "sheet");
-
-/** What an approval package's tab hands the approval rounds drawn in it. */
-export type PackageRounds = {
-  /** The package version being read. */
-  packageVersion: number;
-  packageContent: string;
-  packageVersions: readonly number[];
-  onReadPackageVersion: (version: number) => Promise<string>;
-  /** The bar's Add new reviewer is on. */
-  shareOpen: boolean;
-  onShareOpenChange: (open: boolean) => void;
-  onOpenSource?: ((kind: string, version: number) => void) | undefined;
-  onAddToPrompt?: ((passage: PassageQuote) => void) | undefined;
-  onDeliverMessage?: ((message: string) => Promise<boolean | void>) | undefined;
-};
-
-/** The parts of a document that read the hub for themselves, which whoever draws it fills. */
-export type DeliverableSlots = {
-  /** An approval package's rounds: who was asked to sign off and what each decided. */
-  approvalRounds: (rounds: PackageRounds) => ReactNode;
-  /** The look panel a design mockup's bar opens over it. */
-  tweakPanel: (panel: TweakPanelProps) => ReactNode;
-  /** A written document's printed page, which reads the versions it is asked for. */
-  writtenDocument: (page: DocumentPageProps) => ReactNode;
-};
 
 export function DeliverableBody({
   state,

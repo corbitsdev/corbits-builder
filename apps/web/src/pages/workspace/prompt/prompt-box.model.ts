@@ -1,9 +1,3 @@
-/**
- * What the prompt box and the status pill above it show, and the plugin space beside the room's
- * main area. It reads what the room knows and the hub's live app, runs waiting.ts for what waits on
- * the person and room-status.ts for what one line says is happening, and hands the box, the pill
- * and the space their props. The room's model only puts it together with the rest.
- */
 import { useCallback, useMemo, useState } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -138,6 +132,37 @@ export type PromptBox = {
 
 const at = (iso: string | undefined) =>
   iso === undefined ? Number.NaN : Date.parse(iso);
+
+/** What the room knows that the comment drafts and their sending need. */
+export type CommentsRoom = {
+  /** The coordinator's question is open, so a message would answer it. */
+  question: boolean;
+  /** An approval is open, so a message would decline it. */
+  approval: boolean;
+  /** A message or an answer is on its way. */
+  sending: boolean;
+  /** Re-reads the hub for an open approval just before the comments go. */
+  approvalOpenNow: () => Promise<boolean>;
+  /**
+   * Sends one ordinary message as the person; resolves whether it went. With the person's own
+   * words in it, the box is cleared once it went.
+   */
+  mail: (message: string, clearBox: boolean) => Promise<boolean>;
+};
+
+/** The comment token in the prompt box: how many wait, sending, showing and removing them. */
+export type BoxComments = {
+  count: number;
+  /** Why they cannot be sent now, naming what to deal with first; null while they can. */
+  blocked: string | null;
+  sending: boolean;
+  /** Sends them as one message, with any words typed beside them last. */
+  onSend: (words?: string) => void;
+  /** Opens the page they are on. */
+  onShow: () => void;
+  /** Removes them all, with a moment to undo it. */
+  onRemove: () => void;
+};
 
 export function usePromptBox(
   session: RoomSession,
@@ -392,37 +417,6 @@ export function usePromptBox(
     onStop: stop,
   };
 }
-
-/** What the room knows that the comment drafts and their sending need. */
-export type CommentsRoom = {
-  /** The coordinator's question is open, so a message would answer it. */
-  question: boolean;
-  /** An approval is open, so a message would decline it. */
-  approval: boolean;
-  /** A message or an answer is on its way. */
-  sending: boolean;
-  /** Re-reads the hub for an open approval just before the comments go. */
-  approvalOpenNow: () => Promise<boolean>;
-  /**
-   * Sends one ordinary message as the person; resolves whether it went. With the person's own
-   * words in it, the box is cleared once it went.
-   */
-  mail: (message: string, clearBox: boolean) => Promise<boolean>;
-};
-
-/** The comment token in the prompt box: how many wait, sending, showing and removing them. */
-export type BoxComments = {
-  count: number;
-  /** Why they cannot be sent now, naming what to deal with first; null while they can. */
-  blocked: string | null;
-  sending: boolean;
-  /** Sends them as one message, with any words typed beside them last. */
-  onSend: (words?: string) => void;
-  /** Opens the page they are on. */
-  onShow: () => void;
-  /** Removes them all, with a moment to undo it. */
-  onRemove: () => void;
-};
 
 /**
  * The person's comment drafts on the project's documents, kept in this tab beside the unsent

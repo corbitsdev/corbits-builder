@@ -1,10 +1,3 @@
-/**
- * What the room hands the plugins' screens: the design under review and the concepts to choose
- * from, the project's documents and values, the last answer given on the same screen, and a way
- * to run a plugin's action. It also places each plugin's screens in tabs of their own, reads the
- * room again when a screen's clock says, and remembers a document opened from the screen waiting
- * in the box.
- */
 import { useEffect, useMemo, useState } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import type { ProjectArtifact } from "@corbits-builder/client";

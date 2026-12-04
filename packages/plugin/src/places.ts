@@ -1,7 +1,3 @@
-/**
- * Where a plugin's screen sits in the room, validated and derived once for both the hub's loader
- * and the web interface.
- */
 import type { Type } from "arktype";
 import {
   ENTRY_PLACES,
