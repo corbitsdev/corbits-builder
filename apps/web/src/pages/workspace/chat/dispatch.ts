@@ -1,10 +1,3 @@
-/**
- * The coordinator's hand-offs: who each started, on what, the instruction it
- * actually gave, and that run's state as native records report it. The call
- * and its result come from the run stream's own tool frames; the run's state
- * comes from the project's run list (at work, parked, failed) and its filed
- * documents.
- */
 import type { ConversationPart, PartTool } from "@corbits/react-ui";
 import type { ProjectArtifact } from "@corbits-builder/client";
 import {
@@ -18,12 +11,29 @@ import type { CallResult } from "./live-run.ts";
 import { withEntries } from "./session-memory.ts";
 import { actionRole, roleOf, startingActions } from "../roles.ts";
 
+/**
+ * The coordinator's hand-offs: who each started, on what, the instruction it
+ * actually gave, and that run's state as native records report it. The call
+ * and its result come from the run stream's own tool frames; the run's state
+ * comes from the project's run list (at work, parked, failed) and its filed
+ * documents.
+ */
+
 const text = wording.dispatch;
 
 // Whether a role files a document of whatever kind its task names.
 const writesDocuments = (role: string) => roleOf(role)?.filesDocuments === true;
 
 const EXECUTE = "execute";
+
+// The documents a writer files, so a writer run's own document is the one of these that moved.
+const WRITTEN = new Set([
+  "problem_brief",
+  "constraints",
+  "approaches",
+  "product_requirements",
+  "build_plan",
+]);
 
 /** One run a hand-off started or instructed. A design call with concepts is one per concept. */
 export type Dispatch = {
@@ -46,6 +56,68 @@ export type Dispatch = {
   readonly pending: boolean;
   /** A run with no hand-off in view, named by the document it filed. */
   readonly filed?: boolean;
+};
+
+/** A run or filed thing with no hand-off in this session's view, placed at its start or filing. */
+export type PlacedDispatch = {
+  readonly at: number;
+  readonly dispatch: Dispatch;
+};
+
+export type DispatchRoom = {
+  readonly artifacts: readonly ProjectArtifact[];
+  readonly inFlight: readonly InFlightRun[];
+  readonly failed: readonly FailedRun[];
+  /** What this session saw when each hand-off first appeared, by its key. */
+  readonly seen: ReadonlyMap<string, Sighting>;
+  /** What each streamed run is producing right now, by run id. */
+  readonly previews?: ReadonlyMap<string, RunPreview>;
+  /** Each call a streamed run made while the room watched it, in order, by run id. */
+  readonly steps?: ReadonlyMap<string, readonly PartTool[]>;
+  /** How each shown run ended, as its saved record or a stop made here says, by run id. */
+  readonly ended?: ReadonlyMap<string, RunEnd>;
+  /** Each filed document's own `## In short` section, by kind, once its body has loaded. */
+  readonly summaries?: ReadonlyMap<string, string>;
+  readonly onOpenDocument?: (kind: string) => void;
+  /** Stops a working specialist's run as the person. */
+  readonly onStop?: (runId: string) => Promise<void>;
+  /** What each run held on an open approval asked the person, by run id. */
+  readonly asked?: ReadonlyMap<string, string>;
+};
+
+export type RunPreview =
+  | { readonly kind: "writing"; readonly text: string }
+  | { readonly kind: "thinking"; readonly text: string };
+
+/** A run's status as Interchange reports it, with why when it failed and what blocked it. */
+export type RunEnd = {
+  readonly status: string;
+  readonly error?: string;
+  readonly blocked?: { readonly reason: string };
+};
+
+export type DispatchStatus =
+  | { readonly state: "starting" }
+  | { readonly state: "working"; readonly since: string }
+  /** Mid-turn but held on an approval only the person can give, with what it asked once known. */
+  | { readonly state: "approval"; readonly asked?: string }
+  | {
+      readonly state: "ready";
+      readonly title: string;
+      readonly version: number;
+      readonly kind: string;
+    }
+  | { readonly state: "finished" }
+  /** The person or the coordinator stopped it. */
+  | { readonly state: "stopped" }
+  | { readonly state: "failed"; readonly reason: string }
+  /** It reported something it could not get past, in its own words or Builder's. */
+  | { readonly state: "blocked"; readonly reason: string };
+
+/** When a hand-off was first seen, and each filed thing's version then. */
+export type Sighting = {
+  readonly at: number;
+  readonly versions: ReadonlyMap<string, number>;
 };
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -176,44 +248,6 @@ export function partsDispatches(
   );
 }
 
-/** A run or filed thing with no hand-off in this session's view, placed at its start or filing. */
-export type PlacedDispatch = {
-  readonly at: number;
-  readonly dispatch: Dispatch;
-};
-
-export type DispatchRoom = {
-  readonly artifacts: readonly ProjectArtifact[];
-  readonly inFlight: readonly InFlightRun[];
-  readonly failed: readonly FailedRun[];
-  /** What this session saw when each hand-off first appeared, by its key. */
-  readonly seen: ReadonlyMap<string, Sighting>;
-  /** What each streamed run is producing right now, by run id. */
-  readonly previews?: ReadonlyMap<string, RunPreview>;
-  /** Each call a streamed run made while the room watched it, in order, by run id. */
-  readonly steps?: ReadonlyMap<string, readonly PartTool[]>;
-  /** How each shown run ended, as its saved record or a stop made here says, by run id. */
-  readonly ended?: ReadonlyMap<string, RunEnd>;
-  /** Each filed document's own `## In short` section, by kind, once its body has loaded. */
-  readonly summaries?: ReadonlyMap<string, string>;
-  readonly onOpenDocument?: (kind: string) => void;
-  /** Stops a working specialist's run as the person. */
-  readonly onStop?: (runId: string) => Promise<void>;
-  /** What each run held on an open approval asked the person, by run id. */
-  readonly asked?: ReadonlyMap<string, string>;
-};
-
-export type RunPreview =
-  | { readonly kind: "writing"; readonly text: string }
-  | { readonly kind: "thinking"; readonly text: string };
-
-/** A run's status as Interchange reports it, with why when it failed and what blocked it. */
-export type RunEnd = {
-  readonly status: string;
-  readonly error?: string;
-  readonly blocked?: { readonly reason: string };
-};
-
 /** The artifact a hand-off files, by kind. */
 export function targetKind(dispatch: Dispatch): string | undefined {
   if (writesDocuments(dispatch.role)) return dispatch.kind;
@@ -233,30 +267,6 @@ function target(dispatch: Dispatch, artifacts: readonly ProjectArtifact[]) {
     ? undefined
     : artifacts.find((item) => item.kind === kind);
 }
-
-export type DispatchStatus =
-  | { readonly state: "starting" }
-  | { readonly state: "working"; readonly since: string }
-  /** Mid-turn but held on an approval only the person can give, with what it asked once known. */
-  | { readonly state: "approval"; readonly asked?: string }
-  | {
-      readonly state: "ready";
-      readonly title: string;
-      readonly version: number;
-      readonly kind: string;
-    }
-  | { readonly state: "finished" }
-  /** The person or the coordinator stopped it. */
-  | { readonly state: "stopped" }
-  | { readonly state: "failed"; readonly reason: string }
-  /** It reported something it could not get past, in its own words or Builder's. */
-  | { readonly state: "blocked"; readonly reason: string };
-
-/** When a hand-off was first seen, and each filed thing's version then. */
-export type Sighting = {
-  readonly at: number;
-  readonly versions: ReadonlyMap<string, number>;
-};
 
 const sightingNow = (artifacts: readonly ProjectArtifact[]): Sighting => ({
   at: Date.now(),
@@ -284,15 +294,6 @@ export function noteDispatches(
 
 const identity = (item: ProjectArtifact) =>
   item.kind === "design_option" ? `${item.kind}:${item.title}` : item.kind;
-
-// The documents a writer files, so a writer run's own document is the one of these that moved.
-const WRITTEN = new Set([
-  "problem_brief",
-  "constraints",
-  "approaches",
-  "product_requirements",
-  "build_plan",
-]);
 
 // The kind a ready card opens: a concept's option opens under its concept.
 const openedKind = (filed: ProjectArtifact) =>
