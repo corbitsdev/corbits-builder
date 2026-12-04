@@ -69,6 +69,8 @@ async function ran(
     { ...view, check: () => Promise.reject(new Error("no ready-made check")) },
     {},
   );
+  let result: "pass" | "fail" = "fail";
+  if (outcome.pass) result = "pass";
   return {
     id: action,
     tenantId: "tenant",
@@ -77,7 +79,7 @@ async function ran(
     action,
     input: {},
     versions,
-    result: outcome.pass ? "pass" : "fail",
+    result,
     summary: outcome.summary,
     evidence: [...outcome.evidence],
     triggeredBy: "hub",

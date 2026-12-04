@@ -639,13 +639,6 @@ export type ProductApiClient = Readonly<{
   ): Promise<ApprovalRound>;
 }>;
 
-export class ProductApiError extends Error {
-  constructor(readonly response: Response) {
-    super(response.statusText);
-    this.name = "ProductApiError";
-  }
-}
-
 export type ClientDeps = {
   request: <T>(
     path: string,
@@ -658,6 +651,13 @@ export type ClientDeps = {
   fetchRequest: (request: Request) => Promise<Response>;
   options: ProductApiClientOptions;
 };
+
+export class ProductApiError extends Error {
+  constructor(readonly response: Response) {
+    super(response.statusText);
+    this.name = "ProductApiError";
+  }
+}
 
 export function tenantPath(tenantId: string): string {
   return `/api/tenants/${encodeURIComponent(tenantId)}`;

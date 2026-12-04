@@ -24,20 +24,21 @@ export const defaultSettings = (): ResolvedSettings => ({
 });
 export const personalScopeKey = (principalId: string) =>
   `principal:${principalId}`;
-export const settingsScopeKey = (projectId?: string) =>
-  projectId ? `project:${projectId}` : "tenant";
+export function settingsScopeKey(projectId?: string) {
+  if (projectId) return `project:${projectId}`;
+  return "tenant";
+}
 export function validateProviderOverride(
   override: ProviderNames,
   tenant: ProviderNames,
 ) {
-  return override !== null &&
-    tenant !== null &&
-    override.some((name) => !tenant.includes(name))
-    ? "provider_override_exceeds_tenant_policy"
-    : undefined;
+  if (override === null || tenant === null) return undefined;
+  if (override.some((name) => !tenant.includes(name)))
+    return "provider_override_exceeds_tenant_policy";
+  return undefined;
 }
 export function reduceSettings(current: SettingsFields, save: SettingsSave) {
-  const resolved: ResolvedSettings = { ...defaultSettings(), ...current };
+  const resolved: ResolvedSettings = Object.assign(defaultSettings(), current);
   const fields = structuredClone(resolved);
   const savedFields: (keyof ResolvedSettings)[] = [];
   const conflicts: SettingsConflict[] = [];
@@ -85,9 +86,8 @@ export async function assertProjectProviderAllowed(
     .where(eq(settingsRecord.tenantId, tenantId));
   for (const scopeKey of [settingsScopeKey(), settingsScopeKey(projectId)]) {
     const row = rows.find((row) => row.scopeKey === scopeKey);
-    const names = row
-      ? SettingsFields.assert(row.fields).providerNames.value
-      : null;
+    if (!row) continue;
+    const names = SettingsFields.assert(row.fields).providerNames.value;
     if (names && !names.includes(providerName))
       throw new ProjectError(409, "provider_refused_by_settings");
   }

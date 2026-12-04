@@ -1,7 +1,3 @@
-/**
- * A plugin and its actions as the catalog holds them once read and checked: what the coordinator's
- * discover lists, what execute starts, opens or runs, and what the host's wording and checks take.
- */
 import type { EntryPlace } from "@corbits-builder/schemas/project";
 import type {
   CheckActionBuilder,
@@ -25,6 +21,9 @@ import type {
   TaskActionBuilder,
   WorkflowActionBuilder,
 } from "@corbits-builder/plugin";
+
+// A plugin and its actions as the catalog holds them once read and checked: what the coordinator's
+// discover lists, what execute starts, opens or runs, and what the host's wording and checks take.
 
 type Base = {
   description: string;

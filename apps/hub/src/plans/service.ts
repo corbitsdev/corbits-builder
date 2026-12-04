@@ -174,11 +174,8 @@ export function createPlanService(
         );
         const stored = (step: PlanChildWrite) => {
           const id = step.id ?? newPlanStepId();
-          return toStoredStep(
-            step,
-            id,
-            caller?.kind === "user" ? step : before.get(id),
-          );
+          if (caller?.kind === "user") return toStoredStep(step, id, step);
+          return toStoredStep(step, id, before.get(id));
         };
         const saved = steps.map((step): StoredPlanStep => {
           if (!("steps" in step)) return stored(step);
@@ -264,12 +261,12 @@ export function createPlanService(
           });
         if (change.declined === (step.declined !== undefined))
           return { plan, title: step.title, changed: false };
-        setDeclined(
-          step,
-          change.declined
-            ? { by: actor.principalId, at: new Date().toISOString() }
-            : undefined,
-        );
+        if (change.declined)
+          setDeclined(step, {
+            by: actor.principalId,
+            at: new Date().toISOString(),
+          });
+        else setDeclined(step, undefined);
         plan.updatedAt = new Date().toISOString();
         await writePlan(tx, projectId, plan);
         return { plan, title: step.title, changed: true };
@@ -408,9 +405,8 @@ export function createPlanService(
       mailRun: (runId: string, content: string) => Promise<void>,
     ) {
       const coordinator = await activeCoordinator(rawDB, projectId);
-      return coordinator
-        ? (note: string) => mailRun(coordinator.runId, note)
-        : undefined;
+      if (!coordinator) return undefined;
+      return (note: string) => mailRun(coordinator.runId, note);
     },
 
     // The person gives the go-ahead on a step they asked to be consulted on, or turns "ask me

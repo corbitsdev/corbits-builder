@@ -29,8 +29,10 @@ export { canDrop } from "@corbits-builder/plan";
 export type { Field, ReadyPlanOffer, Removes, ScreenStatus };
 
 /** The value an arktype type checked, or undefined when the check failed. */
-export const parsed = <T>(checked: T | ArkErrors) =>
-  checked instanceof type.errors ? undefined : checked;
+export const parsed = <T>(checked: T | ArkErrors) => {
+  if (checked instanceof type.errors) return undefined;
+  return checked;
+};
 
 // Something true of the project that Builder works out from what it stores, such as "app_exists". A
 // workflow's fact may name one of its input fields, as "filed:{kind}", for the value passed there.
@@ -147,45 +149,6 @@ export const WorkspaceInputFiles = type({ "[string]": "string" });
 export type WorkspaceInputs = (
   workspace: string,
 ) => Promise<typeof WorkspaceInputFiles.infer>;
-
-/** The project values a project's code records for the starter it began from, or for none. */
-export function starterValues(
-  started: { name: string; starter: AppStarter } | null,
-): Record<string, unknown> {
-  if (started === null)
-    return Object.fromEntries(STACK_VALUES.map((name) => [name, null]));
-  const { name, starter } = started;
-  return {
-    "stack.starter": name,
-    "stack.checks": starter.checks.join("\n"),
-    "stack.run": starter.run ?? null,
-    "stack.production": starter.production ?? null,
-  };
-}
-
-/**
- * How the project's program starts so a person can open it, from the project's stack.run, whatever
- * its stack: undefined when it has none, so it serves nothing, else the run or why it is not one.
- */
-export function declaredRun(
-  values: Readonly<Record<string, unknown>> | undefined,
-) {
-  const run = values?.["stack.run"];
-  if (run === undefined || run === null) return undefined;
-  return AppRun(run);
-}
-
-/**
- * How the project's program runs in production, from the project's stack.production: undefined
- * when it has none, so nothing says how to publish it, else the block or why it is not one.
- */
-export function declaredProduction(
-  values: Readonly<Record<string, unknown>> | undefined,
-) {
-  const production = values?.["stack.production"];
-  if (production === undefined || production === null) return undefined;
-  return AppProduction(production);
-}
 
 // A look a design can start from: its id, what a person calls it, the theme of the plugin's themes
 // it starts from, when it starts from one, and how its designer adjusts that theme's tokens.
@@ -442,18 +405,6 @@ export type Role = typeof Role.infer;
 // The agent tag every specialist's agent carries, naming its role, by which the hub tells its runs.
 export const ROLE_TAG = "role";
 
-/** A role a plugin's manifest declares, by name, its handle's unless stated. */
-export function declaredRole(
-  builder: { handle: string; roles?: readonly unknown[] },
-  name = builder.handle,
-): Role {
-  const declared = (builder.roles ?? [])
-    .map((each) => Role.assert(each))
-    .find((role) => role.name === name);
-  if (!declared) throw new Error(`${builder.handle} declares no role ${name}`);
-  return declared;
-}
-
 // The workspace an agent works in on a POSIX sidecar, as a plugin's module declares it: an app
 // workspace holds the project's code, a design workspace its mockup. commands are the check scripts
 // the workspace runs by name, commandModules the modules they share by the path they import, and,
@@ -609,8 +560,10 @@ export type SshCredentialDeclaration = typeof SshCredentialDeclaration.infer;
 export type CredentialDeclaration = typeof CredentialDeclaration.infer;
 
 /** The project value that lets a credential's plugin start without it while set, when it names one. */
-export const notNeededWhileOf = (declaration: CredentialDeclaration) =>
-  "notNeededWhile" in declaration ? declaration.notNeededWhile : undefined;
+export const notNeededWhileOf = (declaration: CredentialDeclaration) => {
+  if (!("notNeededWhile" in declaration)) return undefined;
+  return declaration.notNeededWhile;
+};
 
 /** Whether the hub makes a credential for its plugin's actions, rather than a person giving it. */
 export const isProvisioned = (
@@ -762,12 +715,6 @@ export type ScreenSays<In, Out> = {
   label: (input: In) => string;
   chose?: (output: Out) => string | undefined;
 };
-
-/** A phrase with the thing named, or without one, where it names none. */
-export function saidOf(phrase: string, thing: string | undefined) {
-  if (!phrase.includes("{thing}")) return phrase;
-  return thing === undefined ? undefined : phrase.replaceAll("{thing}", thing);
-}
 
 // A filed artifact at the version the person was shown, such as a document they approved.
 export type Shown = { artifactId: string; version: number };
@@ -922,9 +869,6 @@ export type Started = {
   notStarted: { concept: string; reason: string }[];
 };
 
-/** A refusal the coordinator reads as it stands, such as a starter's reason for starting nothing. */
-export class StartRefusal extends Error {}
-
 /** A run at work in the project, of any role, with the concept it works on when it has one. */
 export type Working = {
   runId: string;
@@ -1067,58 +1011,27 @@ export type Starter = {
   ): Promise<Started>;
 };
 
-/**
- * A starter of one workflow: start is the start block it takes, input the fields of the action's
- * checked input it reads, and run starts the work in the project with the index of the action's
- * skill packs for the assignment.
- */
-export function defineStarter<Start extends Type, Input extends Type<object>>(
-  start: Start,
-  input: Input,
-  run: (
-    start: Start["infer"],
-    input: Input["infer"],
-    project: StarterProject,
-    skills: string,
-  ) => Promise<Started>,
-): Starter {
-  return {
-    check(raw: unknown) {
-      const checked = start(raw);
-      return checked instanceof type.errors ? checked.summary : undefined;
-    },
-    reads: input.props.map(({ key }) => String(key)),
-    run: (raw, checked, project, skills) =>
-      run(start.assert(raw), input.assert(checked), project, skills),
-  };
-}
-
-/** The coordinator's instruction as a run's task, or, without one, to build what its documents describe. */
-export function taskMessage(task: string | undefined): string {
-  return task?.trim() || "Build what these documents describe.";
-}
-
 // The ready-made checks by name, for custom code to combine and run with view.check.
 export const file = (path: string): Proof => ({ file: path });
 export const fileContains = (
   path: string,
   holds: string | { key: string; equals: unknown },
-): Proof => ({
-  fileContains:
-    typeof holds === "string"
-      ? { path, text: holds }
-      : { path, key: holds.key, equals: holds.equals },
-});
+): Proof => {
+  if (typeof holds === "string") return { fileContains: { path, text: holds } };
+  return { fileContains: { path, key: holds.key, equals: holds.equals } };
+};
 export const filed = (kind: string): Proof => ({ filed: kind });
 export const approved = (kind: string): Proof => ({ approved: kind });
 export const designChosen = (): Proof => ({ designChosen: true });
 // Set, or with equals, holding that JSON value.
-export const value = (name: string, equals?: unknown): Proof => ({
-  value: equals === undefined ? name : { name, equals },
-});
-export const command = (run: string[], timeoutSeconds?: number): Proof => ({
-  command: timeoutSeconds === undefined ? { run } : { run, timeoutSeconds },
-});
+export const value = (name: string, equals?: unknown): Proof => {
+  if (equals === undefined) return { value: name };
+  return { value: { name, equals } };
+};
+export const command = (run: string[], timeoutSeconds?: number): Proof => {
+  if (timeoutSeconds === undefined) return { command: { run } };
+  return { command: { run, timeoutSeconds } };
+};
 export const all = (...proofs: Proof[]): Proof => ({ all: proofs });
 export const any = (...proofs: Proof[]): Proof => ({ any: proofs });
 export const not = (proof: Proof): Proof => ({ not: proof });
@@ -1274,13 +1187,10 @@ export function wrongFields(errors: ArkErrors) {
   for (const error of errors) {
     const [head = "input", ...inside] = error.path;
     const field = String(head);
-    if (!wrong.has(field))
-      wrong.set(
-        field,
-        inside.length > 0
-          ? `${inside.join(".")} ${error.problem}`
-          : error.problem,
-      );
+    if (wrong.has(field)) continue;
+    if (inside.length > 0)
+      wrong.set(field, `${inside.join(".")} ${error.problem}`);
+    else wrong.set(field, error.problem);
   }
   return [...wrong].map(([field, problem]) => ({ field, problem }));
 }
@@ -1410,7 +1320,8 @@ const wrongNames = ({ wrong }: Refusal) => [
 /** How many fields are wrong, as a sentence: "One field is wrong." */
 export function wrongCount(refusal: Refusal) {
   const { length } = wrongNames(refusal);
-  return length === 1 ? "One field is wrong." : `${length} fields are wrong.`;
+  if (length === 1) return "One field is wrong.";
+  return `${length} fields are wrong.`;
 }
 
 /** Each wrong field with its problem and what it takes, a line or more each. */
@@ -1437,7 +1348,9 @@ export function refusalText(
     "",
   ];
   const names = wrongNames(refusal);
-  const fine = Object.entries(isRecord(input) ? input : {})
+  let given: Record<string, unknown> = {};
+  if (isRecord(input)) given = input;
+  const fine = Object.entries(given)
     .filter(([name]) => !names.includes(name))
     .map(([name, value]) => `${name} ${JSON.stringify(value)}`);
   if (fine.length > 0)
@@ -1447,3 +1360,96 @@ export function refusalText(
   );
   return lines.join("\n");
 }
+
+/** The project values a project's code records for the starter it began from, or for none. */
+export function starterValues(
+  started: { name: string; starter: AppStarter } | null,
+): Record<string, unknown> {
+  if (started === null)
+    return Object.fromEntries(STACK_VALUES.map((name) => [name, null]));
+  const { name, starter } = started;
+  return {
+    "stack.starter": name,
+    "stack.checks": starter.checks.join("\n"),
+    "stack.run": starter.run ?? null,
+    "stack.production": starter.production ?? null,
+  };
+}
+
+/**
+ * How the project's program starts so a person can open it, from the project's stack.run, whatever
+ * its stack: undefined when it has none, so it serves nothing, else the run or why it is not one.
+ */
+export function declaredRun(
+  values: Readonly<Record<string, unknown>> | undefined,
+) {
+  const run = values?.["stack.run"];
+  if (run === undefined || run === null) return undefined;
+  return AppRun(run);
+}
+
+/**
+ * How the project's program runs in production, from the project's stack.production: undefined
+ * when it has none, so nothing says how to publish it, else the block or why it is not one.
+ */
+export function declaredProduction(
+  values: Readonly<Record<string, unknown>> | undefined,
+) {
+  const production = values?.["stack.production"];
+  if (production === undefined || production === null) return undefined;
+  return AppProduction(production);
+}
+
+/** A role a plugin's manifest declares, by name, its handle's unless stated. */
+export function declaredRole(
+  builder: { handle: string; roles?: readonly unknown[] },
+  name = builder.handle,
+): Role {
+  const declared = builder.roles
+    ?.map((each) => Role.assert(each))
+    .find((role) => role.name === name);
+  if (!declared) throw new Error(`${builder.handle} declares no role ${name}`);
+  return declared;
+}
+
+/** A phrase with the thing named, or without one, where it names none. */
+export function saidOf(phrase: string, thing: string | undefined) {
+  if (!phrase.includes("{thing}")) return phrase;
+  if (thing === undefined) return undefined;
+  return phrase.replaceAll("{thing}", thing);
+}
+
+/**
+ * A starter of one workflow: start is the start block it takes, input the fields of the action's
+ * checked input it reads, and run starts the work in the project with the index of the action's
+ * skill packs for the assignment.
+ */
+export function defineStarter<Start extends Type, Input extends Type<object>>(
+  start: Start,
+  input: Input,
+  run: (
+    start: Start["infer"],
+    input: Input["infer"],
+    project: StarterProject,
+    skills: string,
+  ) => Promise<Started>,
+): Starter {
+  return {
+    check(raw: unknown) {
+      const checked = start(raw);
+      if (checked instanceof type.errors) return checked.summary;
+      return undefined;
+    },
+    reads: input.props.map(({ key }) => String(key)),
+    run: (raw, checked, project, skills) =>
+      run(start.assert(raw), input.assert(checked), project, skills),
+  };
+}
+
+/** The coordinator's instruction as a run's task, or, without one, to build what its documents describe. */
+export function taskMessage(task: string | undefined): string {
+  return task?.trim() || "Build what these documents describe.";
+}
+
+/** A refusal the coordinator reads as it stands, such as a starter's reason for starting nothing. */
+export class StartRefusal extends Error {}

@@ -1,7 +1,8 @@
 import { tenantPath, type ClientDeps, type ProductApiClient } from "./shared";
 
 function settingsPath(tenantId: string, projectId?: string) {
-  return `${tenantPath(tenantId)}/settings/${projectId ? `projects/${encodeURIComponent(projectId)}` : "tenant"}`;
+  if (!projectId) return `${tenantPath(tenantId)}/settings/tenant`;
+  return `${tenantPath(tenantId)}/settings/projects/${encodeURIComponent(projectId)}`;
 }
 
 function personalSettingsPath(tenantId: string) {
@@ -9,7 +10,9 @@ function personalSettingsPath(tenantId: string) {
 }
 
 function customProvidersPath(tenantId: string, providerId?: string) {
-  return `${tenantPath(tenantId)}/settings/custom-providers${providerId ? `/${encodeURIComponent(providerId)}` : ""}`;
+  const path = `${tenantPath(tenantId)}/settings/custom-providers`;
+  if (!providerId) return path;
+  return `${path}/${encodeURIComponent(providerId)}`;
 }
 
 export function buildSettingsMethods(

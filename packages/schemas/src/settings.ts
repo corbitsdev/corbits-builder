@@ -139,16 +139,6 @@ export const ServerAddress = type({
 export type ServerAddress = typeof ServerAddress.infer;
 // SSH's default port, which a server's address leaves out when the server uses it.
 export const SSH_PORT = 22;
-/**
- * How a server is named to the person, from the ssh origin it is pinned to: its address, with the
- * port only when it is not SSH's, as they would type it.
- */
-export function serverLabel(origin: string): string {
-  const url = new URL(origin);
-  return url.port === "" || Number(url.port) === SSH_PORT
-    ? url.hostname
-    : url.host;
-}
 // A host key's fingerprint as Interchange's ssh provider stores it in a server key's secret.
 export const SshHostKeyFingerprint = type(/^SHA256:[A-Za-z0-9+/]{43}$/);
 // A server key the hub made for a project: the public key to put on the server, the server's name
@@ -255,3 +245,13 @@ export const PluginSignInDisconnected = type({
   code: "'disconnected' | 'provider_may_hold_grant'",
 });
 export type PluginSignInDisconnected = typeof PluginSignInDisconnected.infer;
+
+/**
+ * How a server is named to the person, from the ssh origin it is pinned to: its address, with the
+ * port only when it is not SSH's, as they would type it.
+ */
+export function serverLabel(origin: string): string {
+  const url = new URL(origin);
+  if (url.port === "" || Number(url.port) === SSH_PORT) return url.hostname;
+  return url.host;
+}

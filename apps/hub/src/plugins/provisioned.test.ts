@@ -36,9 +36,10 @@ function changed(
   return loadCatalog(
     [
       ...installed,
-      ...fixtures.map((each) =>
-        each === found ? { ...each, manifest } : each,
-      ),
+      ...fixtures.map((each) => {
+        if (each !== found) return each;
+        return { ...each, manifest };
+      }),
     ],
     HOST,
   );

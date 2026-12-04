@@ -92,19 +92,6 @@ import {
   suppliedText,
 } from "./text.ts";
 
-/**
- * The handles of the plugin's credentials that an agent's tools resolve, as their factories declare
- * them. It leaves out the run's hub credential, which every run has.
- */
-function toolCredentials(tools: AgentTools, role: string): string[] {
-  const handles = tools({ role }).flatMap((factory) =>
-    (factory.credentials ?? []).map(({ handle }) => handle),
-  );
-  return [...new Set(handles)].filter(
-    (handle) => handle !== HUB_CREDENTIAL_HANDLE,
-  );
-}
-
 /** What a host supplies the catalog: all it needs that the plugins themselves cannot say. */
 export type Host = {
   // Every fact the host works out from what it stores.
@@ -125,73 +112,6 @@ export const startsAgent = (
 ): start is Exclude<Start, { workflow: string }> => !("workflow" in start);
 
 const AgentInput = type({ instruction: "string", "[string]": "unknown" });
-
-// The default starter's first message: the instruction, each other input field on a line of its own,
-// the documents filed, the kind to file the result under, and the skill packs.
-function agentAssignment(
-  { instruction, ...fields }: typeof AgentInput.infer,
-  filing: readonly string[],
-  versions: ReadonlyMap<string, FiledVersion>,
-  skills: string,
-) {
-  const filed = [...versions].map(
-    ([kind, { version }]) => `${kind} (version ${version})`,
-  );
-  return [
-    instruction,
-    Object.entries(fields)
-      .map(
-        ([name, value]) =>
-          `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`,
-      )
-      .join("\n"),
-    filed.length === 0
-      ? "Nothing is filed in the project yet."
-      : `Filed in the project: ${filed.join(", ")}.`,
-    ...filing.map((kind) =>
-      versions.has(kind)
-        ? `File your result with write_artifact as kind ${kind}. A version of it is already filed: read it first, as yours replaces it.`
-        : `File your result with write_artifact as kind ${kind}.`,
-    ),
-    skills.trim(),
-  ]
-    .filter((part) => part !== "")
-    .join("\n\n");
-}
-
-// The starter of an agent a plugin declares: one run, whose first message is built from the action's
-// checked input and the project, filing under each kind the action's returns name.
-function agentStarter(agent: string, returns: readonly Fact[]): Starter {
-  return {
-    check: (start) =>
-      startsAgent(start) && start.agent === agent
-        ? undefined
-        : `starts the agent ${agent}`,
-    reads: ["instruction"],
-    run: async (_start, input, project, skills) => {
-      const checked = AgentInput.assert(input);
-      const filing = resolveFacts(returns, checked)
-        .map(parseFact)
-        .flatMap(({ prefix, value, not }) => {
-          if (not === undefined && prefix === "filed" && value !== undefined) {
-            return [value];
-          }
-          return [];
-        });
-      return {
-        runs: [
-          await project.deploy({
-            workflow: agent,
-            correlation: agent,
-            assignment: ({ versions }) =>
-              agentAssignment(checked, filing, versions, skills),
-          }),
-        ],
-        notStarted: [],
-      };
-    },
-  };
-}
 
 const StarterExport = type({
   check: "Function",
@@ -340,6 +260,62 @@ export const hasDocumentTools = (role: Pick<Role, "tools">) =>
   role.tools.includes("write_artifact") ||
   role.tools.includes("report_values");
 
+const lines = (
+  name: string,
+  { when, unless }: { when: string; unless: string },
+  summary: string,
+) => [`${name}: ${summary}`, `Use it when: ${when}`, `Not when: ${unless}`];
+
+// An action as its folder and manifest entry declare it: its kind, its entry checked against that
+// kind's builder, its definition and, for a screen, the data it ships.
+type Declared =
+  | {
+      kind: "screen";
+      builder: ScreenActionBuilder;
+      definition: Screen<unknown, unknown, unknown, unknown>;
+      data: unknown;
+    }
+  | {
+      kind: "workflow";
+      builder: WorkflowActionBuilder;
+      definition: Workflow<unknown>;
+    }
+  | { kind: "check"; builder: CheckActionBuilder; definition: Check<unknown> }
+  | {
+      kind: "task";
+      builder: TaskActionBuilder;
+      definition: Task<unknown>;
+    };
+
+type Manifested = Awaited<ReturnType<typeof manifested>>;
+
+type Installing = {
+  // Every fact the host works out or a check makes.
+  known: ReadonlySet<Fact>;
+  factText: (fact: Fact) => string;
+  packs: readonly SkillPack[];
+  values: ReadonlyMap<string, ValueDeclaration>;
+  preferences: ReadonlySet<string>;
+  starters: ReadonlyMap<string, Starter>;
+};
+
+// The value names that no plugin declares, of those an action names.
+const undeclared = (
+  values: ReadonlyMap<string, ValueDeclaration>,
+  named: readonly string[],
+) => named.find((name) => !values.has(name));
+
+// A namespace and a name, such as "brand.guidelines".
+const VALUE_NAME = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
+
+const sameSends = (
+  a: CredentialDeclaration["sends"],
+  b: CredentialDeclaration["sends"],
+) => {
+  if (typeof a === "string" || typeof b === "string") return a === b;
+  return a.header === b.header && a.prefix === b.prefix;
+};
+
 /**
  * Whether a run of the role is offered report_values: it has the document tools, and an action that
  * starts it saves project values a model may hold. A role whose actions save only private values,
@@ -362,12 +338,6 @@ export function offersReportValues(
       )
   );
 }
-
-const lines = (
-  name: string,
-  { when, unless }: { when: string; unless: string },
-  summary: string,
-) => [`${name}: ${summary}`, `Use it when: ${when}`, `Not when: ${unless}`];
 
 // The plugin a folder holds, refused with the folder and field when its manifest is wrong.
 function manifestOf(found: Found) {
@@ -482,27 +452,6 @@ export async function manifestFiles(found: Found) {
     present,
   };
 }
-
-// An action as its folder and manifest entry declare it: its kind, its entry checked against that
-// kind's builder, its definition and, for a screen, the data it ships.
-type Declared =
-  | {
-      kind: "screen";
-      builder: ScreenActionBuilder;
-      definition: Screen<unknown, unknown, unknown, unknown>;
-      data: unknown;
-    }
-  | {
-      kind: "workflow";
-      builder: WorkflowActionBuilder;
-      definition: Workflow<unknown>;
-    }
-  | { kind: "check"; builder: CheckActionBuilder; definition: Check<unknown> }
-  | {
-      kind: "task";
-      builder: TaskActionBuilder;
-      definition: Task<unknown>;
-    };
 
 // An action with a view is shown to the person; one with check proofs, or whose definition is a
 // check's, is a check; any other starts work.
@@ -621,7 +570,6 @@ function checkProvisions(
         `${builder.handle}'s credential ${name} is provisioned, but no action of ${builder.handle} provisions it`,
       );
 }
-type Manifested = Awaited<ReturnType<typeof manifested>>;
 
 // A template the host fills, or one a check returns, such as "live:{address}".
 function knownTemplate(fact: Fact, known: ReadonlySet<Fact>) {
@@ -710,15 +658,6 @@ function factWords(
     return `the person approved a version of the ${pattern.kind} document, or leaves approvals to you`;
   };
 }
-
-// The value names that no plugin declares, of those an action names.
-const undeclared = (
-  values: ReadonlyMap<string, ValueDeclaration>,
-  named: readonly string[],
-) => named.find((name) => !values.has(name));
-
-// A namespace and a name, such as "brand.guidelines".
-const VALUE_NAME = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
 
 // Each handle several plugins share, with its default, the one that says so; exactly one must.
 function sharedHandles<
@@ -831,14 +770,6 @@ function declaredValues(manifests: readonly Manifested[]) {
     }
   return values;
 }
-
-const sameSends = (
-  a: CredentialDeclaration["sends"],
-  b: CredentialDeclaration["sends"],
-) => {
-  if (typeof a === "string" || typeof b === "string") return a === b;
-  return a.header === b.header && a.prefix === b.prefix;
-};
 
 // How a credential is obtained besides its form: by signing in, by the hub making it, or neither.
 // Plugins that share a name must agree on it, or one could sign in where another takes a pasted
@@ -1155,16 +1086,6 @@ function installCheck(
   };
 }
 
-type Installing = {
-  // Every fact the host works out or a check makes.
-  known: ReadonlySet<Fact>;
-  factText: (fact: Fact) => string;
-  packs: readonly SkillPack[];
-  values: ReadonlyMap<string, ValueDeclaration>;
-  preferences: ReadonlySet<string>;
-  starters: ReadonlyMap<string, Starter>;
-};
-
 // The finished work's line about the screens that show it, each with when it fits.
 function presentsOf(
   name: string,
@@ -1184,6 +1105,84 @@ function presentsOf(
       return { action: screen, when: declared.definition.describe.when };
     }),
   );
+}
+
+/**
+ * The handles of the plugin's credentials that an agent's tools resolve, as their factories declare
+ * them. It leaves out the run's hub credential, which every run has.
+ */
+function toolCredentials(tools: AgentTools, role: string): string[] {
+  const handles = new Set<string>();
+  for (const { credentials } of tools({ role })) {
+    if (credentials === undefined) continue;
+    for (const { handle } of credentials)
+      if (handle !== HUB_CREDENTIAL_HANDLE) handles.add(handle);
+  }
+  return [...handles];
+}
+
+// The default starter's first message: the instruction, each other input field on a line of its own,
+// the documents filed, the kind to file the result under, and the skill packs.
+function agentAssignment(
+  { instruction, ...fields }: typeof AgentInput.infer,
+  filing: readonly string[],
+  versions: ReadonlyMap<string, FiledVersion>,
+  skills: string,
+) {
+  const named: string[] = [];
+  for (const [name, value] of Object.entries(fields)) {
+    if (typeof value === "string") named.push(`${name}: ${value}`);
+    else named.push(`${name}: ${JSON.stringify(value)}`);
+  }
+  const filed = [...versions].map(
+    ([kind, { version }]) => `${kind} (version ${version})`,
+  );
+  const parts = [instruction, named.join("\n")];
+  if (filed.length === 0) parts.push("Nothing is filed in the project yet.");
+  else parts.push(`Filed in the project: ${filed.join(", ")}.`);
+  for (const kind of filing) {
+    if (versions.has(kind))
+      parts.push(
+        `File your result with write_artifact as kind ${kind}. A version of it is already filed: read it first, as yours replaces it.`,
+      );
+    else parts.push(`File your result with write_artifact as kind ${kind}.`);
+  }
+  parts.push(skills.trim());
+  return parts.filter((part) => part !== "").join("\n\n");
+}
+
+// The starter of an agent a plugin declares: one run, whose first message is built from the action's
+// checked input and the project, filing under each kind the action's returns name.
+function agentStarter(agent: string, returns: readonly Fact[]): Starter {
+  return {
+    check: (start) =>
+      startsAgent(start) && start.agent === agent
+        ? undefined
+        : `starts the agent ${agent}`,
+    reads: ["instruction"],
+    run: async (_start, input, project, skills) => {
+      const checked = AgentInput.assert(input);
+      const filing = resolveFacts(returns, checked)
+        .map(parseFact)
+        .flatMap(({ prefix, value, not }) => {
+          if (not === undefined && prefix === "filed" && value !== undefined) {
+            return [value];
+          }
+          return [];
+        });
+      return {
+        runs: [
+          await project.deploy({
+            workflow: agent,
+            correlation: agent,
+            assignment: ({ versions }) =>
+              agentAssignment(checked, filing, versions, skills),
+          }),
+        ],
+        notStarted: [],
+      };
+    },
+  };
 }
 
 function installAction(

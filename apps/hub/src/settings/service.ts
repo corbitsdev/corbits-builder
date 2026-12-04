@@ -3,9 +3,9 @@ import { and, eq, sql } from "drizzle-orm";
 import { listVisibleProviders, type DB, type DBExecutor } from "@intx/db";
 import { tenant } from "@intx/db/schema";
 import {
+  SettingsReceipt,
   SettingsSave,
   type SettingsRecord,
-  type SettingsReceipt,
 } from "@corbits-builder/schemas/settings";
 import { ProjectId } from "@corbits-builder/schemas/project";
 import {
@@ -31,15 +31,19 @@ import { modelDirectory } from "./custom-providers.ts";
 import { digest } from "../lib/digest.ts";
 import type { Actor } from "../lib/actor.ts";
 
-const record = <Fields extends SettingsRecord["fields"]>(
+const StoredReceipt = type("string.json.parse").to(SettingsReceipt);
+
+function record<Fields extends SettingsRecord["fields"]>(
   fields: Fields,
   projectId?: string,
   personal = false,
-): SettingsRecord & { fields: Fields } => ({
-  scope: personal ? "personal" : projectId ? "project" : "tenant",
-  ...(projectId ? { projectId } : {}),
-  fields,
-});
+): SettingsRecord & { fields: Fields } {
+  let scope: SettingsRecord["scope"] = "tenant";
+  if (projectId) scope = "project";
+  if (personal) scope = "personal";
+  if (!projectId) return { scope, fields };
+  return { scope, projectId, fields };
+}
 
 export function createSettingsService(db: DB["db"]) {
   async function authorize(
@@ -50,12 +54,9 @@ export function createSettingsService(db: DB["db"]) {
     if (projectId && ProjectId(projectId) instanceof type.errors)
       throw new ProjectError(400, "invalid_project_id");
     const allowed = await reportAuthorization(db, actor);
-    if (
-      !(await allowed(
-        projectId ? projectResource(projectId) : "sb-settings:tenant",
-        action,
-      ))
-    )
+    let resource = "sb-settings:tenant";
+    if (projectId) resource = projectResource(projectId);
+    if (!(await allowed(resource, action)))
       throw new ProjectError(403, "forbidden");
     return allowed;
   }
@@ -65,17 +66,16 @@ export function createSettingsService(db: DB["db"]) {
     projectId?: string,
     lock = false,
   ) {
+    const conditions = [eq(project.tenantId, actor.tenantId)];
+    if (projectId) conditions.push(eq(project.id, projectId));
     const query = tx
       .select()
       .from(project)
-      .where(
-        and(
-          eq(project.tenantId, actor.tenantId),
-          ...(projectId ? [eq(project.id, projectId)] : []),
-        ),
-      )
+      .where(and(...conditions))
       .orderBy(project.id);
-    const rows = await (lock ? query.for("update") : query);
+    let rows;
+    if (lock) rows = await query.for("update");
+    else rows = await query;
     if (projectId && !rows.length)
       throw new ProjectError(404, "project_not_found");
     return rows;
@@ -148,22 +148,26 @@ export function createSettingsService(db: DB["db"]) {
         );
       if (!projectId && input.fields.title)
         throw new ProjectError(400, "title_is_project_setting");
-      const scopeKey = personal
-        ? personalScopeKey(actor.principalId)
-        : settingsScopeKey(projectId);
+      let scopeKey = settingsScopeKey(projectId);
+      let target = projectId ?? "tenant";
+      if (personal) {
+        scopeKey = personalScopeKey(actor.principalId);
+        target = "personal";
+      }
       const visibleProviders = (
         await listVisibleProviders(db, actor.tenantId)
       ).map(({ row }) => row.name);
       return db.transaction(async (tx) => {
         // Project writers share these locks. Tenant policy changes lock every
         // affected project before the tenant row, keeping admission ordered.
-        const rows = personal ? [] : await projects(tx, actor, projectId, true);
+        let rows: Awaited<ReturnType<typeof projects>> = [];
+        if (!personal) rows = await projects(tx, actor, projectId, true);
         await tx
           .select({ id: tenant.id })
           .from(tenant)
           .where(eq(tenant.id, actor.tenantId))
           .for("update");
-        const command = `save_settings:${personal ? "personal" : (projectId ?? "tenant")}`;
+        const command = `save_settings:${target}`;
         await tx.execute(
           sql`SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify([actor.tenantId, actor.principalId, command, input.idempotencyKey])},0))`,
         );
@@ -182,7 +186,7 @@ export function createSettingsService(db: DB["db"]) {
         if (prior) {
           if (prior.payloadSha256 !== payloadSha256)
             throw new ProjectError(409, "idempotency_conflict");
-          return JSON.parse(prior.resultBody) as SettingsReceipt;
+          return StoredReceipt.assert(prior.resultBody);
         }
         const current = await loadSettingsAt(tx, actor.tenantId, scopeKey);
         if (projectId && current.title.value === null)
@@ -241,16 +245,22 @@ export function createSettingsService(db: DB["db"]) {
               set: { fields: reduced.fields },
             });
           if (projectId) {
+            const changed: { title?: string; updatedAt: Date } = {
+              updatedAt: new Date(),
+            };
+            if (reduced.savedFields.includes("title")) {
+              const title = reduced.fields.title.value;
+              if (title === null)
+                throw new Error("a saved project title is never null");
+              changed.title = title;
+            }
             await tx
               .update(project)
-              .set({
-                ...(reduced.savedFields.includes("title")
-                  ? { title: reduced.fields.title.value! }
-                  : {}),
-                updatedAt: new Date(),
-              })
+              .set(changed)
               .where(eq(project.id, projectId));
           }
+          let scope = "tenant";
+          if (projectId) scope = "project";
           for (const row of rows)
             await tx.insert(outbox).values({
               id: crypto.randomUUID(),
@@ -259,7 +269,7 @@ export function createSettingsService(db: DB["db"]) {
               payload: {
                 command: "save_settings",
                 actorPrincipalId: actor.principalId,
-                scope: projectId ? "project" : "tenant",
+                scope,
                 savedFields: reduced.savedFields,
               },
             });

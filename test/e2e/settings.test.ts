@@ -7,6 +7,7 @@ import {
   chromium,
   expect as browserExpect,
   type Browser,
+  type LaunchOptions,
   type Page,
 } from "@playwright/test";
 import { PreferenceRegistry } from "@corbits-builder/schemas/preferences";
@@ -57,29 +58,29 @@ beforeAll(async () => {
     async fetch(request) {
       const url = new URL(request.url);
       if (url.pathname.startsWith("/api/")) {
-        if (request.method !== "GET" && request.method !== "POST")
+        if (request.method === "GET")
+          return hub.call("GET", url.pathname + url.search);
+        if (request.method !== "POST")
           return new Response(null, { status: 405 });
         return hub.call(
-          request.method,
+          "POST",
           url.pathname + url.search,
-          request.method === "POST"
-            ? type("object").assert(await request.json())
-            : undefined,
+          type("object").assert(await request.json()),
         );
       }
       const filename = resolve(dist, `.${url.pathname}`);
       if (filename !== dist && !filename.startsWith(dist + sep))
         return new Response(null, { status: 404 });
       const file = Bun.file(filename);
-      return new Response(
-        url.pathname !== "/" && (await file.exists())
-          ? file
-          : Bun.file(resolve(dist, "index.html")),
-      );
+      if (url.pathname !== "/" && (await file.exists()))
+        return new Response(file);
+      return new Response(Bun.file(resolve(dist, "index.html")));
     },
   });
   const executablePath = process.env["PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"];
-  browser = await chromium.launch(executablePath ? { executablePath } : {});
+  const launch: LaunchOptions = {};
+  if (executablePath) launch.executablePath = executablePath;
+  browser = await chromium.launch(launch);
 }, 120_000);
 
 beforeEach(async () => {
@@ -364,9 +365,9 @@ test("a failed save restores each preference and a later retry can save", async 
       const row = page.locator(`#preference-row-${preference.id}`);
       if (preference.ends) {
         await row.getByRole("slider").focus();
-        await page.keyboard.press(
-          option.id === preference.options[0]!.id ? "Home" : "End",
-        );
+        let key = "End";
+        if (option.id === preference.options[0]!.id) key = "Home";
+        await page.keyboard.press(key);
       } else {
         await row
           .getByRole("radio", { name: option.label, exact: true })
@@ -402,8 +403,10 @@ test("reviewers can be added with built-in and custom roles, reopened and remove
   const page = await browser.newPage();
   try {
     await openSettings(page);
-    for (const custom of [false, true]) {
-      const name = custom ? "Custom reviewer" : "Built-in reviewer";
+    for (const { custom, name } of [
+      { custom: false, name: "Built-in reviewer" },
+      { custom: true, name: "Custom reviewer" },
+    ]) {
       await page
         .getByRole("button", { name: "Add reviewer", exact: true })
         .click();

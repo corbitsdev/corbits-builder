@@ -1,10 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { toolConsumer } from "@intx/authz";
-import { createNoopCredentialCipher } from "@intx/crypto";
-import { createRunTokenStore } from "@intx/db";
-import { grant } from "@intx/db/schema";
 import type { StoredPlan } from "@corbits-builder/schemas/plan";
 import { startInProcessHub } from "./support/in-process-hub.ts";
 
@@ -28,41 +23,20 @@ const build = {
 
 // A project with the build step on its plan, and the credentials its coordinator calls the hub with.
 async function planned() {
-  const { projectId, person, path } = await hub.seedProject("Plan");
-  const coordinator = await hub.seedRun(person, "coordinator", true);
-  await hub.db.execute(
-    sql`insert into project_coordinator (run_id, project_id, registered_by) values (${coordinator.id}, ${projectId}, ${person.principalId})`,
-  );
-  for (const action of ["read", "manage"])
-    await hub.db.insert(grant).values({
-      id: randomUUID(),
-      tenantId: person.tenantId,
-      principalId: coordinator.principalId,
-      resource: `sb-project:${projectId}`,
-      action,
-      effect: "allow",
-      origin: "system",
-    });
-  const tokens = createRunTokenStore({
-    db: hub.db,
-    cipher: createNoopCredentialCipher(),
-  });
-  await tokens.mintIfAbsent(
-    { principalId: coordinator.principalId, consumers: [toolConsumer("plan")] },
-    hub.db,
-  );
-  const [delivery] = await tokens.loadDelivery(coordinator.principalId);
+  const seeded = await hub.seedProject("Plan");
+  const { projectId, person, path } = seeded;
+  const { headers: run } = await hub.seedCoordinator(seeded);
   await hub.call("PUT", `${path}/plan`, { steps: [build] });
   return {
     path,
     // A specialist's run for the build step that is still running.
     async working() {
-      const run = await hub.seedRun(person, "writer", true);
+      const writer = await hub.seedRun(person, "writer", true);
       await hub.db.execute(
-        sql`insert into sb_run_action (run_id, tenant_id, project_id, plugin, action, plan_step) values (${run.id}, ${person.tenantId}, ${projectId}, 'writer', 'write', 'build')`,
+        sql`insert into sb_run_action (run_id, tenant_id, project_id, plugin, action, plan_step) values (${writer.id}, ${person.tenantId}, ${projectId}, 'writer', 'write', 'build')`,
       );
     },
-    run: { authorization: `Bearer ${delivery!.token}` },
+    run,
   };
 }
 

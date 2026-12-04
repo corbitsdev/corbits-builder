@@ -54,8 +54,10 @@ test("an agent tools module without a proper default export stops the hub, namin
   const found = withBuilder("presenter", builder);
   const module = found.module;
   for (const exported of [undefined, {}]) {
-    found.module = async (path) =>
-      path === "./src/tools.ts" ? exported : module(path);
+    found.module = async (path) => {
+      if (path === "./src/tools.ts") return exported;
+      return module(path);
+    };
     await expect(
       loadCatalog(
         [...folders.filter(({ folder }) => folder !== "presenter"), found],

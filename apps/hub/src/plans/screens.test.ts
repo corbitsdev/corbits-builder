@@ -41,7 +41,10 @@ function tester(path: string, definition: unknown): Found {
     has: found.has,
     text: found.text,
     files: found.files,
-    module: async (each) => (each === path ? definition : found.module(each)),
+    module: async (each) => {
+      if (each === path) return definition;
+      return found.module(each);
+    },
   };
 }
 

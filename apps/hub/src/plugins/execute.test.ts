@@ -79,7 +79,8 @@ function project(
   const approvals: unknown[] = [];
   const recorded: unknown[] = [];
   const fetch = async (path: string, init: RequestInit) => {
-    const body = init.body ? JSON.parse(String(init.body)) : undefined;
+    let body;
+    if (init.body) body = JSON.parse(String(init.body));
     if (path.endsWith("/workflows/deployments")) {
       deployed.push(body);
       return Response.json({
@@ -163,14 +164,15 @@ function project(
     return Response.json({ code: "unexpected_route" }, { status: 404 });
   };
   const capabilities = {
-    resolve: (name: string) =>
-      name === "credentials"
-        ? { resolve: async () => ({ kind: "http", fetch }) }
-        : {
-            send: async (message: { content: string }) => {
-              mailed.push(message.content);
-            },
-          },
+    resolve: (name: string) => {
+      if (name === "credentials")
+        return { resolve: async () => ({ kind: "http", fetch }) };
+      return {
+        send: async (message: { content: string }) => {
+          mailed.push(message.content);
+        },
+      };
+    },
   } as unknown as RuntimeCapabilities;
   const tools = createExecuteTools({
     tenantId: "tenant",
@@ -218,8 +220,10 @@ function storedChild(step: PlanChildWrite): PlanViewChild {
   if (step.requires) view.requires = step.requires;
   return view;
 }
-const stepsOf = (step: PlanViewStep | undefined) =>
-  step !== undefined && "steps" in step ? step.steps : [];
+function stepsOf(step: PlanViewStep | undefined) {
+  if (step === undefined || !("steps" in step)) return [];
+  return step.steps;
+}
 function stored(step: PlanStepWrite): PlanViewStep {
   if (!("steps" in step)) return storedChild(step);
   const group: PlanViewStep = {
@@ -306,9 +310,8 @@ test("execute refuses an unknown plugin and a bad input, pauses on a screen, and
 });
 
 function filed(kind: string, approved = false): Filed {
-  return approved
-    ? { kind, version: 1, approvedVersion: 1 }
-    : { kind, version: 1 };
+  if (approved) return { kind, version: 1, approvedVersion: 1 };
+  return { kind, version: 1 };
 }
 
 test("coder change starts a coder on a project that holds only an imported app, and records no approval", async () => {
@@ -836,8 +839,10 @@ test("a step says what it makes, as its action's returns name it for its input",
       [{ id, title: id, plugin: "writer", action, input, askFirst: false }],
       records,
     )[0];
-  const makes = (view: ReturnType<typeof step>) =>
-    view && "makes" in view ? view.makes : undefined;
+  const makes = (view: ReturnType<typeof step>) => {
+    if (!view || !("makes" in view)) return undefined;
+    return view.makes;
+  };
   expect(makes(step("requirements", "write-requirements", {}))).toEqual([
     "product_requirements",
   ]);
@@ -910,7 +915,8 @@ test("a step whose run ended blocked waits again rather than failing", () => {
     blocked: { reason: "The hub refused every file write." },
   });
   expect(blocked?.state).toBe("waiting");
-  expect(blocked && "summary" in blocked ? blocked.summary : "").toBe(
+  expect(blocked).toHaveProperty(
+    "summary",
     "The hub refused every file write.",
   );
 });

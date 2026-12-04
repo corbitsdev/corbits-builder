@@ -229,6 +229,230 @@ const RUNS_FIELDS = {
   },
 } satisfies Record<keyof typeof Runs.infer, Described>;
 
+const PlanChildInput = type({
+  "+": "reject",
+  title: "string > 0",
+  plugin: "string > 0",
+  action: "string > 0",
+  input: "Record<string, unknown>",
+  "askFirst?": "boolean",
+  "optional?": "boolean",
+  "approval?": PlanStepApproval,
+});
+type PlanChildInput = typeof PlanChildInput.infer;
+export const Plan = type({
+  "+": "reject",
+  operation: "'show' | 'set' | 'add' | 'remove'",
+  "steps?": PlanChildInput.or({
+    "+": "reject",
+    title: "string > 0",
+    steps: PlanChildInput.array(),
+  }).array(),
+  "plan?": "string > 0",
+  "after?": "string > 0",
+  "before?": "string > 0",
+  "stepIds?": type("string > 0").array().atLeastLength(1),
+});
+type PlanCall = typeof Plan.infer;
+type Problem = { field: string; problem: string };
+
+// The fields each operation of plan takes besides operation.
+const PLAN_TAKES: Record<PlanCall["operation"], readonly string[]> = {
+  show: [],
+  set: ["steps"],
+  add: ["steps", "plan", "after", "before"],
+  remove: ["stepIds"],
+};
+
+// A step on the plan: an action step, or a group holding action steps.
+const STEP_FIELDS: Record<string, Described> = {
+  title: {
+    about: "What the step does, in a few words the person reads on the plan.",
+  },
+  plugin: {
+    about:
+      "For an action step: the handle of the plugin whose action it does, as discover lists it. Leave it out of a group.",
+  },
+  action: {
+    about:
+      "For an action step: the action it does, as discover lists that plugin's actions. Leave it out of a group.",
+  },
+  input: {
+    about:
+      "For an action step: the input that action's guidance describes. When only earlier work can say what it is, pass {} and give the real input when you start the step with execute. Leave it out of a group.",
+  },
+  askFirst: {
+    about:
+      "Set it to true when the person asked to be consulted before this step: it then waits until they give the go on the plan. Leave it out to let the step start once it is ready.",
+  },
+  optional: {
+    about:
+      "Set it to true when the person may decline this step because the work is complete without it, such as an extra review; a declined step is not started. Leave it out for a step the work needs.",
+  },
+  approval: {
+    about:
+      "Set it to hold the step until the person approves documents or chooses the design. Taking the step out of the plan takes its approval with it. Leave it out when the step needs no approval.",
+    fields: {
+      of: {
+        about:
+          'The document kinds to approve, as read_artifact lists them, or "design" for choosing the design.',
+      },
+      when: {
+        about: "When the step waits.",
+        choices: {
+          required: "Always wait for the person's own approval.",
+          optional:
+            "Wait only while the person decides approvals rather than leaving them to you.",
+        },
+      },
+    },
+  },
+};
+STEP_FIELDS["steps"] = {
+  about:
+    "For a group: the action steps it holds, in order. A group holds no groups. Leave it out of an action step.",
+  fields: STEP_FIELDS,
+};
+
+const PLAN_FIELDS = {
+  operation: {
+    about: "What to do; each answers with the plan as it now stands.",
+    choices: {
+      show: "The plan.",
+      set: "Replace the plan with steps, a plan of your own; [] empties it. The project then follows no ready-made plan. Refused while the plan holds a step only the person may take out: one waiting for their approval, one running or done, or a required unfinished step of a plan under way. Use add and remove then.",
+      add: "Add steps, or one ready-made plan, at the end, after the step after names or before the step before names.",
+      remove:
+        "Take out each step stepIds names, with the steps it holds; taking out a ready-made plan's group stops the project following that plan. A step only the person may take out is refused, and the refusal says what to do instead.",
+    },
+  },
+  steps: {
+    about:
+      "For set and add: the steps, in order. Each is an action step { title, plugin, action, input, askFirst?, optional?, approval? }, which does one plugin action, or a group { title, steps }, which starts nothing and holds action steps. A step with both steps and an action is refused.",
+    fields: STEP_FIELDS,
+  },
+  plan: {
+    about:
+      "For add, in place of steps: a ready-made plan, by its handle as discover lists it. It goes on as one group holding its steps, each saying whether the person may decline it, the approval it waits for and what it suggests having first, and the project follows that plan while its group is on the plan. Leave it out when you add steps of your own.",
+  },
+  after: {
+    about:
+      "For add: the id of the step the new steps go after. Leave out both after and before to add them at the end.",
+  },
+  before: {
+    about:
+      "For add, in place of after: the id of the step the new steps go before.",
+  },
+  stepIds: { about: "For remove: the ids of the steps to take out." },
+} satisfies Record<keyof PlanCall, Described>;
+
+/** The input schema of each of the coordinator's tools, as the model reads it. */
+export const INPUT_SCHEMAS = {
+  discover: describedSchema(Discover, DISCOVER_FIELDS),
+  execute: describedSchema(Execute, EXECUTE_FIELDS),
+  runs: describedSchema(Runs, RUNS_FIELDS),
+  plan: describedSchema(Plan, PLAN_FIELDS),
+};
+
+/** What gates a plan step: the approval it waits for and the facts it suggests having first. */
+type Gate = { requires?: readonly Fact[]; approval?: PlanStepApproval };
+
+type PlannedStep = {
+  title: string;
+  plugin: string;
+  action: string;
+  input: unknown;
+  approval?: Gate["approval"];
+};
+
+type PlannedEntry = PlannedStep | { steps: readonly PlannedStep[] };
+
+type ProjectState = Awaited<ReturnType<typeof projectState>>;
+
+export type Outcome = { content: string; isError?: true };
+
+/** What execute answers for a workflow action it started. */
+type Result = {
+  started: true;
+  plugin: string;
+  action: string;
+  runs: Started["runs"];
+  notStarted?: Started["notStarted"];
+  // The screen actions that can show the finished work, as plugin and action.
+  presents?: string[];
+  // What the plan step the start does suggests doing first, and why.
+  advice?: string;
+};
+
+/** A screen an execute call waits on: its answer is the call's result, or the call then runs. */
+export type ExecutePause = {
+  plugin: string;
+  action: string;
+  input: Record<string, unknown>;
+  resume: "result" | "rerun";
+};
+
+// Each step of a ready-made plan with where it would stand on the project's plan, gated as adding
+// the plan saves it.
+const stepsOf = (
+  catalog: Catalog,
+  readyPlan: ReadyPlanPlugin,
+  state: ProjectState,
+) =>
+  readyPlanStep(readyPlan).steps.map((step) => {
+    const action = catalog.action(step.plugin, step.action);
+    if (!action)
+      throw new Error(
+        `${readyPlan.builder.handle} names ${step.plugin} ${step.action}`,
+      );
+    let name = action.name;
+    if (step.optional) name += " (optional, the person may decline it)";
+    return {
+      name,
+      readiness: readinessText(
+        readiness(action, state, [step]),
+        catalog.factText,
+      ),
+    };
+  });
+
+const formatStepRefusal = (
+  number: string,
+  step: Pick<PlannedStep, "title" | "plugin" | "action">,
+  reason: string,
+) => ({
+  step: number,
+  text: `Step ${number}, "${step.title}" (${step.plugin} ${step.action}), cannot be in the plan, so the plan was not saved.\n\n${reason}`,
+});
+
+const planFields = (catalog: Catalog): Record<string, Field> => ({
+  operation: PLAN_FIELDS.operation,
+  steps: PLAN_FIELDS.steps,
+  plan: {
+    about: PLAN_FIELDS.plan.about,
+    choices: Object.fromEntries(
+      catalog.plugins
+        .filter(isReadyPlan)
+        .map(({ builder, description }) => [builder.handle, description]),
+    ),
+  },
+  after: PLAN_FIELDS.after,
+  before: PLAN_FIELDS.before,
+  stepIds: PLAN_FIELDS.stepIds,
+});
+
+const wrongPlanCall = (
+  catalog: Catalog,
+  wrong: readonly Problem[],
+): Outcome => ({
+  content: wrongCall(
+    "plan",
+    "the plan was not changed",
+    wrong,
+    planFields(catalog),
+  ),
+  isError: true,
+});
+
 const groupsOf = (plugins: readonly Plugin[]) => {
   const groups = new Map<string, Plugin[]>();
   for (const plugin of plugins)
@@ -335,14 +559,10 @@ async function projectState(catalog: Catalog, project: Project) {
   const plan = await project.plan();
   return { facts, personFacts, asksApprovals, checks, following, plan };
 }
-type ProjectState = Awaited<ReturnType<typeof projectState>>;
 
 /** The names of the actions whose finished work makes a fact true. */
 export const makersIn = (catalog: Catalog) => (fact: Fact) =>
   catalog.makers(fact).map(({ name }) => name);
-
-/** What gates a plan step: the approval it waits for and the facts it suggests having first. */
-type Gate = { requires?: readonly Fact[]; approval?: PlanStepApproval };
 
 /**
  * What a plan step's gate asks that the project lacks. Its approval holds the step back: one
@@ -358,11 +578,14 @@ export function gateOf(
   }: Pick<ProjectState, "facts" | "personFacts" | "asksApprovals">,
 ) {
   const when = approval?.when;
+  let approvedBy = facts;
+  if (when === "required") approvedBy = personFacts;
   const unapproved = approvalFacts(approval).filter(
-    (fact) => !holds(fact, when === "required" ? personFacts : facts),
+    (fact) => !holds(fact, approvedBy),
   );
   const waits = when === "required" || (when === "optional" && asksApprovals);
-  const goAhead = waits ? unapproved : [];
+  let goAhead: Fact[] = [];
+  if (waits) goAhead = unapproved;
   const advice = [
     ...requires.filter((fact) => !holds(fact, facts)),
     ...unapproved.filter((fact) => !goAhead.includes(fact)),
@@ -412,30 +635,6 @@ function requirementRefusal(
 const gatingSteps = (action: Action, steps: readonly PlanViewStep[]) =>
   stepsForAction(steps, action).filter((step) => !step.finished);
 
-// Each step of a ready-made plan with where it would stand on the project's plan, gated as adding
-// the plan saves it.
-const stepsOf = (
-  catalog: Catalog,
-  readyPlan: ReadyPlanPlugin,
-  state: ProjectState,
-) =>
-  readyPlanStep(readyPlan).steps.map((step) => {
-    const action = catalog.action(step.plugin, step.action);
-    if (!action)
-      throw new Error(
-        `${readyPlan.builder.handle} names ${step.plugin} ${step.action}`,
-      );
-    let name = action.name;
-    if (step.optional) name += " (optional, the person may decline it)";
-    return {
-      name,
-      readiness: readinessText(
-        readiness(action, state, [step]),
-        catalog.factText,
-      ),
-    };
-  });
-
 // Whether an action could start, or a screen open, in the project now; for a check that can run,
 // its latest result.
 function now(catalog: Catalog, action: Action, state: ProjectState) {
@@ -459,16 +658,18 @@ function status(
   plugin: Plugin,
   state: ProjectState,
 ): string[] {
-  if (isReadyPlan(plugin))
+  if (isReadyPlan(plugin)) {
+    let standing = `Take it up with plan({ operation: "add", plan: "${plugin.builder.handle}" }): its steps go on the project's plan as a group, and the project follows it besides any ready-made plan it is following already.`;
+    if (state.following.includes(plugin))
+      standing = "This project is following it.";
     return [
-      state.following.includes(plugin)
-        ? "This project is following it."
-        : `Take it up with plan({ operation: "add", plan: "${plugin.builder.handle}" }): its steps go on the project's plan as a group, and the project follows it besides any ready-made plan it is following already.`,
+      standing,
       "Steps:",
       ...stepsOf(catalog, plugin, state).map(
         ({ name, readiness: line }) => `  ${name}: ${line}`,
       ),
     ];
+  }
   if (!isSpecialist(plugin)) return [];
   return [
     "",
@@ -630,16 +831,6 @@ const isEmpty = (input: unknown) =>
   input !== null &&
   Object.keys(input).length === 0;
 
-type PlannedStep = {
-  title: string;
-  plugin: string;
-  action: string;
-  input: unknown;
-  approval?: Gate["approval"];
-};
-
-type PlannedEntry = PlannedStep | { steps: readonly PlannedStep[] };
-
 function numberPlanSteps(steps: readonly PlannedEntry[]) {
   const numbered: { number: string; step: PlannedStep }[] = [];
   for (let at = 0; at < steps.length; at += 1) {
@@ -657,15 +848,6 @@ function numberPlanSteps(steps: readonly PlannedEntry[]) {
   }
   return numbered;
 }
-
-const formatStepRefusal = (
-  number: string,
-  step: Pick<PlannedStep, "title" | "plugin" | "action">,
-  reason: string,
-) => ({
-  step: number,
-  text: `Step ${number}, "${step.title}" (${step.plugin} ${step.action}), cannot be in the plan, so the plan was not saved.\n\n${reason}`,
-});
 
 // Returns the first fact required by every maker of wanted that only own produces.
 function findBlockingOwnFact(
@@ -755,8 +937,6 @@ export function planRefusal(catalog: Catalog, steps: readonly PlannedEntry[]) {
   return undefined;
 }
 
-export type Outcome = { content: string; isError?: true };
-
 // The plan steps this start would do: the same action, making the same facts for its input, as
 // writer write for a user manual is not a step that writes a report. A step held with no input,
 // which only the work so far can say, is done by any start of its action.
@@ -788,19 +968,6 @@ const executeFields = (catalog: Catalog): Record<string, Field> => ({
   input: EXECUTE_FIELDS.input,
   step: EXECUTE_FIELDS.step,
 });
-
-/** What execute answers for a workflow action it started. */
-type Result = {
-  started: true;
-  plugin: string;
-  action: string;
-  runs: Started["runs"];
-  notStarted?: Started["notStarted"];
-  // The screen actions that can show the finished work, as plugin and action.
-  presents?: string[];
-  // What the plan step the start does suggests doing first, and why.
-  advice?: string;
-};
 
 // What an execute call acts on: the screen it opens, or the action it starts with its checked input,
 // the project as it stands, the plan step the start does and where the action stands for that step;
@@ -853,14 +1020,6 @@ async function executing(
   const ready = readiness(action, state, open, checked.input);
   return { plugin, action, checked: checked.input, stepId, ready };
 }
-
-/** A screen an execute call waits on: its answer is the call's result, or the call then runs. */
-export type ExecutePause = {
-  plugin: string;
-  action: string;
-  input: Record<string, unknown>;
-  resume: "result" | "rerun";
-};
 
 function pauseOnScreen(
   screen: ScreenAction,
@@ -1066,23 +1225,23 @@ export async function execute(
 export const ended = (run: Run) =>
   run.status !== "deployed" && run.status !== "running";
 
+function wrongRunsCall(wrong: Problem[]): Outcome {
+  return {
+    content: wrongCall("runs", "nothing was done", wrong, RUNS_FIELDS),
+    isError: true,
+  };
+}
+
 export async function manageRuns(
   project: Project,
   raw: unknown,
 ): Promise<Outcome> {
   const asked = Runs(raw);
-  const wrong = asked instanceof type.errors ? wrongFields(asked) : [];
-  if (
-    !(asked instanceof type.errors) &&
-    asked.operation === "stop" &&
-    asked.runIds === undefined
-  )
-    wrong.push({ field: "runIds", problem: "stop needs the runs to stop" });
-  if (asked instanceof type.errors || wrong.length > 0)
-    return {
-      content: wrongCall("runs", "nothing was done", wrong, RUNS_FIELDS),
-      isError: true,
-    };
+  if (asked instanceof type.errors) return wrongRunsCall(wrongFields(asked));
+  if (asked.operation === "stop" && asked.runIds === undefined)
+    return wrongRunsCall([
+      { field: "runIds", problem: "stop needs the runs to stop" },
+    ]);
   const runs = await project.runs();
   if (asked.operation === "list") return { content: JSON.stringify({ runs }) };
   const named = asked.runIds ?? [];
@@ -1106,161 +1265,16 @@ export async function manageRuns(
   };
 }
 
-const PlanChildInput = type({
-  "+": "reject",
-  title: "string > 0",
-  plugin: "string > 0",
-  action: "string > 0",
-  input: "Record<string, unknown>",
-  "askFirst?": "boolean",
-  "optional?": "boolean",
-  "approval?": PlanStepApproval,
-});
-type PlanChildInput = typeof PlanChildInput.infer;
-export const Plan = type({
-  "+": "reject",
-  operation: "'show' | 'set' | 'add' | 'remove'",
-  "steps?": PlanChildInput.or({
-    "+": "reject",
-    title: "string > 0",
-    steps: PlanChildInput.array(),
-  }).array(),
-  "plan?": "string > 0",
-  "after?": "string > 0",
-  "before?": "string > 0",
-  "stepIds?": type("string > 0").array().atLeastLength(1),
-});
-type PlanCall = typeof Plan.infer;
-type Problem = { field: string; problem: string };
-
-// The fields each operation of plan takes besides operation.
-const PLAN_TAKES: Record<PlanCall["operation"], readonly string[]> = {
-  show: [],
-  set: ["steps"],
-  add: ["steps", "plan", "after", "before"],
-  remove: ["stepIds"],
-};
-
-// A step on the plan: an action step, or a group holding action steps.
-const STEP_FIELDS: Record<string, Described> = {
-  title: {
-    about: "What the step does, in a few words the person reads on the plan.",
-  },
-  plugin: {
-    about:
-      "For an action step: the handle of the plugin whose action it does, as discover lists it. Leave it out of a group.",
-  },
-  action: {
-    about:
-      "For an action step: the action it does, as discover lists that plugin's actions. Leave it out of a group.",
-  },
-  input: {
-    about:
-      "For an action step: the input that action's guidance describes. When only earlier work can say what it is, pass {} and give the real input when you start the step with execute. Leave it out of a group.",
-  },
-  askFirst: {
-    about:
-      "Set it to true when the person asked to be consulted before this step: it then waits until they give the go on the plan. Leave it out to let the step start once it is ready.",
-  },
-  optional: {
-    about:
-      "Set it to true when the person may decline this step because the work is complete without it, such as an extra review; a declined step is not started. Leave it out for a step the work needs.",
-  },
-  approval: {
-    about:
-      "Set it to hold the step until the person approves documents or chooses the design. Taking the step out of the plan takes its approval with it. Leave it out when the step needs no approval.",
-    fields: {
-      of: {
-        about:
-          'The document kinds to approve, as read_artifact lists them, or "design" for choosing the design.',
-      },
-      when: {
-        about: "When the step waits.",
-        choices: {
-          required: "Always wait for the person's own approval.",
-          optional:
-            "Wait only while the person decides approvals rather than leaving them to you.",
-        },
-      },
-    },
-  },
-};
-STEP_FIELDS["steps"] = {
-  about:
-    "For a group: the action steps it holds, in order. A group holds no groups. Leave it out of an action step.",
-  fields: STEP_FIELDS,
-};
-
-const PLAN_FIELDS = {
-  operation: {
-    about: "What to do; each answers with the plan as it now stands.",
-    choices: {
-      show: "The plan.",
-      set: "Replace the plan with steps, a plan of your own; [] empties it. The project then follows no ready-made plan. Refused while the plan holds a step only the person may take out: one waiting for their approval, one running or done, or a required unfinished step of a plan under way. Use add and remove then.",
-      add: "Add steps, or one ready-made plan, at the end, after the step after names or before the step before names.",
-      remove:
-        "Take out each step stepIds names, with the steps it holds; taking out a ready-made plan's group stops the project following that plan. A step only the person may take out is refused, and the refusal says what to do instead.",
-    },
-  },
-  steps: {
-    about:
-      "For set and add: the steps, in order. Each is an action step { title, plugin, action, input, askFirst?, optional?, approval? }, which does one plugin action, or a group { title, steps }, which starts nothing and holds action steps. A step with both steps and an action is refused.",
-    fields: STEP_FIELDS,
-  },
-  plan: {
-    about:
-      "For add, in place of steps: a ready-made plan, by its handle as discover lists it. It goes on as one group holding its steps, each saying whether the person may decline it, the approval it waits for and what it suggests having first, and the project follows that plan while its group is on the plan. Leave it out when you add steps of your own.",
-  },
-  after: {
-    about:
-      "For add: the id of the step the new steps go after. Leave out both after and before to add them at the end.",
-  },
-  before: {
-    about:
-      "For add, in place of after: the id of the step the new steps go before.",
-  },
-  stepIds: { about: "For remove: the ids of the steps to take out." },
-} satisfies Record<keyof PlanCall, Described>;
-
-const planFields = (catalog: Catalog): Record<string, Field> => ({
-  operation: PLAN_FIELDS.operation,
-  steps: PLAN_FIELDS.steps,
-  plan: {
-    about: PLAN_FIELDS.plan.about,
-    choices: Object.fromEntries(
-      catalog.plugins
-        .filter(isReadyPlan)
-        .map(({ builder, description }) => [builder.handle, description]),
-    ),
-  },
-  after: PLAN_FIELDS.after,
-  before: PLAN_FIELDS.before,
-  stepIds: PLAN_FIELDS.stepIds,
-});
-
-/** The input schema of each of the coordinator's tools, as the model reads it. */
-export const INPUT_SCHEMAS = {
-  discover: describedSchema(Discover, DISCOVER_FIELDS),
-  execute: describedSchema(Execute, EXECUTE_FIELDS),
-  runs: describedSchema(Runs, RUNS_FIELDS),
-  plan: describedSchema(Plan, PLAN_FIELDS),
-};
-
-const wrongPlanCall = (
-  catalog: Catalog,
-  wrong: readonly Problem[],
-): Outcome => ({
-  content: wrongCall(
-    "plan",
-    "the plan was not changed",
-    wrong,
-    planFields(catalog),
-  ),
-  isError: true,
-});
-
 // What is wrong with a call before the plan is read: a field its operation does not take, one it
 // needs, or a ready-made plan the catalog does not have.
+// The installed ready-made plan a call names, if it names one.
+function readyPlanNamed(catalog: Catalog, name: string | undefined) {
+  if (name === undefined) return undefined;
+  const named = catalog.installed(name);
+  if (!named || !isReadyPlan(named)) return undefined;
+  return named;
+}
+
 function planCallProblems(catalog: Catalog, asked: PlanCall) {
   const { operation } = asked;
   const wrong: Problem[] = Object.keys(asked)
@@ -1292,9 +1306,10 @@ function planCallProblems(catalog: Catalog, asked: PlanCall) {
       field: "before",
       problem: "add takes either after or before, and not both",
     });
-  const named =
-    asked.plan === undefined ? undefined : catalog.installed(asked.plan);
-  if (asked.plan !== undefined && (!named || !isReadyPlan(named)))
+  if (
+    asked.plan !== undefined &&
+    readyPlanNamed(catalog, asked.plan) === undefined
+  )
     wrong.push({
       field: "plan",
       problem: `${JSON.stringify(asked.plan)} is not an installed ready-made plan`,
@@ -1308,13 +1323,12 @@ function planIdProblems(
   saved: readonly PlanViewStep[],
   adding: readonly PlanStepWrite[],
 ) {
-  const children = saved.flatMap((step) => ("steps" in step ? step.steps : []));
+  const children = [];
+  for (const step of saved) if ("steps" in step) children.push(...step.steps);
   const all = [...saved, ...children];
   const ids = stepIds(saved);
-  const listed =
-    all.length === 0
-      ? "the plan has no steps yet"
-      : `the plan's steps: ${all.map(({ id, title }) => `${id} (${title})`).join(", ")}`;
+  let listed = `the plan's steps: ${all.map(({ id, title }) => `${id} (${title})`).join(", ")}`;
+  if (all.length === 0) listed = "the plan has no steps yet";
   const wrong: Problem[] = [];
   const unknown = (asked.stepIds ?? []).filter((id) => !ids.includes(id));
   if (unknown.length > 0)
@@ -1388,7 +1402,8 @@ function planForModel(saved: { steps: readonly PlanViewStep[] }) {
   return JSON.stringify(
     saved,
     function (this: unknown, key: string, value: unknown) {
-      return key === "finished" && steps.has(this) ? undefined : value;
+      if (key === "finished" && steps.has(this)) return undefined;
+      return value;
     },
   );
 }
@@ -1430,9 +1445,7 @@ export async function managePlan(
   if (wrong.length > 0) return wrongPlanCall(catalog, wrong);
   if (asked.operation === "show")
     return { content: await planAnswer(await project.plan(), project) };
-  const named =
-    asked.plan === undefined ? undefined : catalog.installed(asked.plan);
-  const readyPlan = named && isReadyPlan(named) ? named : undefined;
+  const readyPlan = readyPlanNamed(catalog, asked.plan);
   const ends = readyPlan?.builder.ends;
   if (
     readyPlan &&
@@ -1452,7 +1465,8 @@ export async function managePlan(
       )
     )
       return { content: readyPlanFollowing(readyPlan.builder.handle) };
-    const adding = readyPlan ? [readyPlanStep(readyPlan)] : steps;
+    let adding: readonly PlanStepWrite[] = steps;
+    if (readyPlan) adding = [readyPlanStep(readyPlan)];
     const wrongIds = planIdProblems(asked, saved, adding);
     if (wrongIds.length > 0) return wrongPlanCall(catalog, wrongIds);
     steps = saved.map(toWriteStep);

@@ -92,21 +92,19 @@ export function createCoordinatorResumeContext(deps: {
       });
     }
     const turns = [];
-    for (const { address } of prior)
-      if (address)
-        turns.push(
-          ...(await readDurableConversationTurns({
-            repoStore: deps.repoStore,
-            address,
-            approvalDecisions: "decision",
-          })),
-        );
-    const questions = await earlierRunQuestions(
-      deps.runs,
-      prior.flatMap(({ runId: priorRunId, address }) =>
-        address ? [{ runId: priorRunId, address }] : [],
-      ),
-    );
+    const addressed = [];
+    for (const { runId: priorRunId, address } of prior) {
+      if (!address) continue;
+      addressed.push({ runId: priorRunId, address });
+      turns.push(
+        ...(await readDurableConversationTurns({
+          repoStore: deps.repoStore,
+          address,
+          approvalDecisions: "decision",
+        })),
+      );
+    }
+    const questions = await earlierRunQuestions(deps.runs, addressed);
     turns.sort((left, right) => left.at - right.at);
     const actor = { tenantId, principalId: bound.principalId };
     const {

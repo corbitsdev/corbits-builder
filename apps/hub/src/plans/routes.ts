@@ -50,6 +50,39 @@ import type { createPlanService } from "./service.ts";
 const AskFirst = type({ "+": "reject", askFirst: "boolean" });
 const ActionRun = type({ "+": "reject", "input?": "Record<string, unknown>" });
 
+const DECLINE_ROUTES = [
+  {
+    declined: true,
+    path: "decline",
+    operationId: "declinePlanStep",
+    description:
+      "The signed-in person declines an optional plan step. The step stays in the plan as skipped, declined by the person, the coordinator cannot start that work while it is declined, and the coordinator gets a hub note saying so. A step its ready-made plan requires cannot be declined.",
+  },
+  {
+    declined: false,
+    path: "undecline",
+    operationId: "undeclinePlanStep",
+    description:
+      "The signed-in person restores an optional plan step they declined, and the coordinator gets a hub note saying so.",
+  },
+];
+const ASK_ROUTES = [
+  {
+    goAhead: true,
+    path: "go",
+    operationId: "goAheadPlanStep",
+    description:
+      "The signed-in person gives the go-ahead on a plan step they asked to be consulted on, and the coordinator gets a hub note saying so. A step not set to ask first cannot be given one.",
+  },
+  {
+    goAhead: false,
+    path: "ask-first",
+    operationId: "askFirstPlanStep",
+    description:
+      'The signed-in person turns "ask me first" on or off for a plan step that has not started. Turning it on clears an earlier go-ahead. The coordinator gets a hub note saying so.',
+  },
+];
+
 export function mountPlanRoutes(
   app: Hono<TenantEnv>,
   service: Pick<
@@ -82,22 +115,23 @@ export function mountPlanRoutes(
     );
     return { state, catalog };
   };
+  // Only a person reads the conversation; the coordinator, which asks the questions, cannot be
+  // reading the plan while one waits on an answer.
+  const personQuestions = async (c: Context<TenantEnv>, projectId: string) => {
+    if (c.get("principal")?.kind !== "user") return [];
+    const { questions } = await askedQuestions(c, nativeFetch, projectId);
+    return questions;
+  };
   const readPlan = async (
     c: Context<TenantEnv>,
     projectId: string,
     catalog: Catalog,
   ) => {
-    // Only a person reads the conversation; the coordinator, which asks the questions, cannot be
-    // reading the plan while one waits on an answer.
-    const asked =
-      c.get("principal")?.kind === "user"
-        ? (await askedQuestions(c, nativeFetch, projectId)).questions
-        : [];
-    const asking = asked.flatMap((question) =>
-      question.status === "open" && showsScreen(question)
-        ? [question.asked]
-        : [],
-    );
+    const asked = await personQuestions(c, projectId);
+    const asking = [];
+    for (const question of asked)
+      if (question.status === "open" && showsScreen(question))
+        asking.push(question.asked);
     const { plan, read } = await service.readPlan({
       actor: actorOf(c),
       projectId,
@@ -153,16 +187,25 @@ export function mountPlanRoutes(
       // A screen's state, or what a question's screen draws, may hold what no model may read, so
       // only a person's read works them out. Only a person reads the questions, too.
       const person = c.get("principal")?.kind === "user";
-      const project =
-        person && (catalog.shown.length > 0 || asked.length > 0)
-          ? await readProject(current, projectId, catalog, state, read)
-          : undefined;
+      if (!person || (catalog.shown.length === 0 && asked.length === 0))
+        return c.json({
+          steps: read.steps,
+          updatedAt: plan.updatedAt,
+          screens: [],
+          asked: [],
+        });
+      const project = await readProject(
+        current,
+        projectId,
+        catalog,
+        state,
+        read,
+      );
       return c.json({
         steps: read.steps,
         updatedAt: plan.updatedAt,
-        screens: project === undefined ? [] : shownScreens(catalog, project),
-        asked:
-          project === undefined ? [] : askedScreens(catalog, project, asked),
+        screens: shownScreens(catalog, project),
+        asked: askedScreens(catalog, project, asked),
       });
     },
   );
@@ -301,6 +344,11 @@ export function mountPlanRoutes(
         const planned = stepsForAction(steps, { plugin, action: name }).filter(
           (step) => isDeepStrictEqual(step.input, input),
         );
+        let goAhead: string[] | undefined;
+        if (planned.length > 0)
+          goAhead = planned
+            .filter(({ state }) => state !== "running")
+            .map(({ id }) => id);
         await service.addPlanStep(
           current,
           projectId,
@@ -312,12 +360,7 @@ export function mountPlanRoutes(
             askFirst: false,
           },
           {
-            goAhead:
-              planned.length === 0
-                ? undefined
-                : planned
-                    .filter(({ state }) => state !== "running")
-                    .map(({ id }) => id),
+            goAhead,
             note: workflowAddedNote(action.description, action.name),
             mailRun,
           },
@@ -334,10 +377,9 @@ export function mountPlanRoutes(
           input: checked.input,
           teller: async () => {
             const tell = await service.coordinatorTeller(projectId, mailRun);
-            return tell === undefined
-              ? undefined
-              : (note) =>
-                  tell(taskNote(action.definition.says, action.name, note));
+            if (tell === undefined) return undefined;
+            return (note: string) =>
+              tell(taskNote(action.definition.says, action.name, note));
           },
         },
         { artifacts, values },
@@ -391,15 +433,13 @@ export function mountPlanRoutes(
       );
     },
   );
-  for (const declined of [true, false])
+  for (const { declined, path, operationId, description } of DECLINE_ROUTES)
     app.post(
-      `/:projectId/plan/steps/:stepId/${declined ? "decline" : "undecline"}`,
+      `/:projectId/plan/steps/:stepId/${path}`,
       describeRoute({
         tags: ["Artifacts"],
-        operationId: declined ? "declinePlanStep" : "undeclinePlanStep",
-        description: declined
-          ? "The signed-in person declines an optional plan step. The step stays in the plan as skipped, declined by the person, the coordinator cannot start that work while it is declined, and the coordinator gets a hub note saying so. A step its ready-made plan requires cannot be declined."
-          : "The signed-in person restores an optional plan step they declined, and the coordinator gets a hub note saying so.",
+        operationId,
+        description,
         security: [{ sessionCookie: [] }, { deviceBearer: [] }],
         responses: {
           200: {
@@ -436,15 +476,13 @@ export function mountPlanRoutes(
         );
       },
     );
-  for (const goAhead of [true, false])
+  for (const { goAhead, path, operationId, description } of ASK_ROUTES)
     app.post(
-      `/:projectId/plan/steps/:stepId/${goAhead ? "go" : "ask-first"}`,
+      `/:projectId/plan/steps/:stepId/${path}`,
       describeRoute({
         tags: ["Artifacts"],
-        operationId: goAhead ? "goAheadPlanStep" : "askFirstPlanStep",
-        description: goAhead
-          ? "The signed-in person gives the go-ahead on a plan step they asked to be consulted on, and the coordinator gets a hub note saying so. A step not set to ask first cannot be given one."
-          : 'The signed-in person turns "ask me first" on or off for a plan step that has not started. Turning it on clears an earlier go-ahead. The coordinator gets a hub note saying so.',
+        operationId,
+        description,
         security: [{ sessionCookie: [] }, { deviceBearer: [] }],
         responses: {
           200: {
@@ -462,16 +500,20 @@ export function mountPlanRoutes(
       }),
       async (c) => {
         const current = actorOf(c);
-        const input = goAhead ? { goAhead: true } : AskFirst(await body(c));
-        if (input instanceof type.errors)
-          throw new ProjectError(400, "invalid_ask_first", { issues: input });
+        let ask: { goAhead: true } | { askFirst: boolean } = { goAhead: true };
+        if (!goAhead) {
+          const input = AskFirst(await body(c));
+          if (input instanceof type.errors)
+            throw new ProjectError(400, "invalid_ask_first", { issues: input });
+          ask = input;
+        }
         return c.json(
           await service.askPlanStep(
             current,
             c.req.param("projectId"),
             c.req.param("stepId"),
             {
-              ask: "goAhead" in input ? { goAhead: true } : input,
+              ask,
               mailRun: (runId, content) =>
                 mailRunAsCaller(
                   c,

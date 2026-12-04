@@ -42,6 +42,8 @@ export type AnswerOptions = {
     | undefined;
 };
 
+export type Answer = ReturnType<typeof createAnswer>;
+
 export function createAnswer({
   service,
   plans,
@@ -186,5 +188,3 @@ export function createAnswer({
   };
   return answer;
 }
-
-export type Answer = ReturnType<typeof createAnswer>;
