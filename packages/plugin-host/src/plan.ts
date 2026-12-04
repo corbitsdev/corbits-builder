@@ -440,6 +440,16 @@ export function planState(
   });
 }
 
+/** A step whose run has started and is still going, or is waiting on the person. */
+export function runStarted(
+  step: Pick<PlanViewChild, "state" | "runId">,
+): boolean {
+  return (
+    step.state === "running" ||
+    (step.state === "needs_you" && step.runId !== undefined)
+  );
+}
+
 /**
  * The steps of a plan, as planState worked them out, that only the person may take out of it: one
  * waiting for their approval, one running or done, and a required unfinished step of a plan under
@@ -454,9 +464,6 @@ export function protectedSteps(
     steps.flatMap((step) => ("steps" in step ? [] : [step])),
     ...steps.flatMap((step) => ("steps" in step ? [step.steps] : [])),
   ];
-  const started = (step: PlanViewChild) =>
-    step.state === "running" ||
-    (step.state === "needs_you" && step.runId !== undefined);
   return plans.flatMap((plan) => {
     // A check's record names no step, so a new step can match an older plan's: only a run started
     // for the step or the person's answer to it says the plan has begun.
@@ -471,7 +478,7 @@ export function protectedSteps(
       )
         return "approval";
       if (step.state === "done") return "done";
-      if (started(step)) return "started";
+      if (runStarted(step)) return "started";
       if (underway && !step.optional && !step.finished) return "underway";
       return null;
     };

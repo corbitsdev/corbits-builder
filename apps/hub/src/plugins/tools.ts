@@ -34,6 +34,11 @@ import {
   startAfter,
 } from "@corbits-builder/plugin-host/text";
 import { DiscoverContext, PlanView } from "@corbits-builder/schemas/plan";
+import {
+  ResolvedPluginSettings,
+  WorkStanding,
+} from "@corbits-builder/schemas/plugin-settings";
+import { isTurnedOff } from "@corbits-builder/plugin-host/settings";
 import type { PluginHint } from "../environment.ts";
 import {
   checkDeployments,
@@ -74,23 +79,8 @@ const HINT_SEARCHES = {
 };
 const MAX_HINTED = 3;
 
-// The person's message with a note naming the screens its words suggest, or unchanged when none
-// does: of each plugin its words find, the screens whose when shares one of them.
-export function withPluginHint(hint: PluginHint, message: string): string {
-  if (hint === "off") return message;
-  const { search: hintSearch, least } = HINT_SEARCHES[hint];
-  const asked = words(message);
-  const hinted = hintSearch(message, WITH_SCREENS)
-    .filter(({ score }) => score >= least)
-    .slice(0, MAX_HINTED)
-    .flatMap(({ handle }) =>
-      SCREENS.filter(
-        ({ plugin, when }) =>
-          plugin === handle && [...words(when)].some((word) => asked.has(word)),
-      ),
-    );
-  return hinted.length === 0 ? message : message + pluginHint(hinted);
-}
+// A check runs within its action's ms on the hub; the call waits a little longer for its answer.
+const CHECK_CALL_GRACE_MS = 15_000;
 
 // Interchange parks any call named question until the person answers, whatever definition offered
 // it, so Builder offers it in its own words. Its input schema is Interchange's own JSON Schema form,
@@ -170,15 +160,36 @@ function filed(
       const staged = kinds
         .filter(isInputKind)
         .filter((kind) => byKind.has(kind));
-      const version = design ? byKind.get("design")?.version : undefined;
+      let version: number | undefined;
+      if (design) version = byKind.get("design")?.version;
       if (staged.length === 0 && version === undefined) return undefined;
       return startHere(session.inputs(staged, byKind), version);
     },
   };
 }
 
-// A check runs within its action's ms on the hub; the call waits a little longer for its answer.
-const CHECK_CALL_GRACE_MS = 15_000;
+// The message with a note on screens its words suggest, leaving out plugins the person turned off.
+export function withPluginHint(
+  hint: PluginHint,
+  message: string,
+  settings: ResolvedPluginSettings,
+): string {
+  if (hint === "off") return message;
+  const { search: hintSearch, least } = HINT_SEARCHES[hint];
+  const asked = words(message);
+  const hinted = hintSearch(message, WITH_SCREENS)
+    .filter(({ handle }) => !isTurnedOff(settings, handle))
+    .filter(({ score }) => score >= least)
+    .slice(0, MAX_HINTED)
+    .flatMap(({ handle }) =>
+      SCREENS.filter(
+        ({ plugin, when }) =>
+          plugin === handle && [...words(when)].some((word) => asked.has(word)),
+      ),
+    );
+  if (hinted.length === 0) return message;
+  return message + pluginHint(hinted);
+}
 
 // The project as the coordinator's tools act on it, through the hub.
 function project(session: ProjectSession): Project {
@@ -245,6 +256,14 @@ function project(session: ProjectSession): Project {
       PlanView.assert(await session.hub(session.projectPath + "/plan")),
     savePlan: (steps) =>
       session.hub(session.projectPath + "/plan", { steps }, undefined, "PUT"),
+    pluginSettings: async () =>
+      ResolvedPluginSettings.assert(
+        await session.hub(session.projectPath + "/plugin-settings"),
+      ),
+    workStanding: async (work) =>
+      WorkStanding.assert(
+        await session.hub(session.projectPath + "/work-admission", work),
+      ),
     hasCredential: async (name) => {
       try {
         const found = CredentialResponse.assert(

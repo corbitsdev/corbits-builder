@@ -81,4 +81,6 @@ export const keys = {
   modelChoice: ["modelChoice"] as const,
   /** The person's own working preferences. */
   preferences: ["preferences"] as const,
+  /** The workspace's plugin settings, with what each installed plugin declares. */
+  pluginSettings: ["pluginSettings"] as const,
 } as const;

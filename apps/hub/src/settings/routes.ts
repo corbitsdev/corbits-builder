@@ -23,6 +23,7 @@ import {
   type ProviderAvailability,
 } from "@corbits-builder/schemas/settings";
 import { PreferenceRegistry } from "@corbits-builder/schemas/preferences";
+import { PluginSettingsList } from "@corbits-builder/schemas/plugin-settings";
 import {
   CustomApi,
   CustomProviderCreate,
@@ -64,6 +65,15 @@ import { reportAuthorization } from "../projects/authorization.ts";
 import { createSettingsService } from "./service.ts";
 import { ProjectError } from "../projects/errors.ts";
 
+const SETTINGS_SCOPES = [
+  { path: "/tenant", read: "tenantSettings", save: "tenantSettingsSave" },
+  {
+    path: "/projects/:projectId",
+    read: "projectSettings",
+    save: "projectSettingsSave",
+  },
+] as const;
+
 const isJsonRequest = (c: Context<TenantEnv>) =>
   /^application\/json(?:\s*;|$)/i.test(c.req.header("content-type") ?? "");
 
@@ -71,6 +81,12 @@ const actor = (c: Context<TenantEnv>) => ({
   tenantId: c.get("tenant").id,
   principalId: c.get("principal").id,
 });
+
+// A stored row name is the catalog's unique key, not something a person chose.
+function connectionName(label: string, index: number) {
+  if (index === 0) return label;
+  return `${label} ${index + 1}`;
+}
 
 function settingsAvailability(
   plugin: string,
@@ -154,37 +170,37 @@ export function createSettingsRoutes(
       const providers = [];
       for (const { row } of await listVisibleProviders(db, tenantId)) {
         if (!(await allowed(`model-provider:${row.id}`, "read"))) continue;
-        const credential = row.credentialId
-          ? await resolveTenantOwnedCredentialById(
-              db,
-              tenantId,
-              row.credentialId,
-            )
-          : null;
+        const set = Boolean(
+          row.credentialId &&
+          (await resolveTenantOwnedCredentialById(
+            db,
+            tenantId,
+            row.credentialId,
+          )),
+        );
+        // A custom endpoint is an address a person typed, so it is probed only when they ask.
+        let availability: ProviderAvailability | undefined;
+        if (providerOfRow(directory, row)?.kind !== "custom")
+          availability = settingsAvailability(
+            row.plugin,
+            await probe(tenantId, row.id),
+          );
         providers.push({
           id: row.id,
           name: row.name,
-          // A custom endpoint is an address a person typed, so it is probed only when they ask.
-          ...(providerOfRow(directory, row)?.kind === "custom"
-            ? {}
-            : {
-                availability: settingsAvailability(
-                  row.plugin,
-                  await probe(tenantId, row.id),
-                ),
-              }),
-          secrets: { credential: { set: Boolean(credential) } },
+          availability,
+          secrets: { credential: { set } },
         });
       }
       return c.json({ providers });
     },
   );
-  for (const path of ["/tenant", "/projects/:projectId"] as const) {
+  for (const { path, read, save } of SETTINGS_SCOPES) {
     app.get(
       path,
       describeRoute({
         tags: ["Settings"],
-        operationId: path === "/tenant" ? "tenantSettings" : "projectSettings",
+        operationId: read,
         responses: {
           200: {
             description: "Versioned nonsecret settings fields",
@@ -201,7 +217,7 @@ export function createSettingsRoutes(
       `${path}/save`,
       describeRoute({
         tags: ["Settings"],
-        operationId: `${path === "/tenant" ? "tenant" : "project"}SettingsSave`,
+        operationId: save,
         requestBody: {
           required: true,
           content: { "application/json": { schema: resolver(SettingsSave) } },
@@ -242,6 +258,23 @@ export function createSettingsRoutes(
       },
     }),
     (c) => c.json(preferenceRegistry()),
+  );
+  app.get(
+    "/plugins",
+    describeRoute({
+      tags: ["Settings"],
+      operationId: "pluginSettings",
+      responses: {
+        200: {
+          description:
+            "Each installed plugin's declared settings with the workspace's saved values",
+          content: {
+            "application/json": { schema: resolver(PluginSettingsList) },
+          },
+        },
+      },
+    }),
+    async (c) => c.json(await service.plugins(actor(c))),
   );
   app.get(
     "/plugin-credentials",
@@ -295,22 +328,21 @@ export function createSettingsRoutes(
       const connections = await Promise.all(
         visible.map(async ({ row, fromServer }) => {
           const entry = providerOfRow(directory, row);
+          let keyless: boolean | undefined;
+          let status: AvailabilityState | undefined;
+          if (row.disabled) status = "unavailable";
+          if (entry?.kind === "custom") keyless = entry.keyless;
+          else if (!row.disabled) status = await probe(tenantId, row.id);
+          let note: string | undefined;
+          if (fromServer) note = installRoot.connectionNote;
           return {
             entry: entry?.id,
             id: row.id,
             name: row.name,
-            ...(entry?.kind === "custom"
-              ? {
-                  keyless: entry.keyless,
-                  ...(row.disabled ? { status: "unavailable" as const } : {}),
-                }
-              : {
-                  status: row.disabled
-                    ? ("unavailable" as const)
-                    : await probe(tenantId, row.id),
-                }),
+            keyless,
+            status,
             credentialSet: row.credentialId !== null,
-            ...(fromServer ? { note: installRoot.connectionNote } : {}),
+            note,
           };
         }),
       );
@@ -324,6 +356,14 @@ export function createSettingsRoutes(
         null,
         await connectedProviders(db, directory, tenantId),
       );
+      let unresolved: { code: string; message: string } | undefined;
+      let automaticProfile: string | undefined;
+      if ("refused" in automatic)
+        unresolved = {
+          code: automatic.refused,
+          message: MODEL_CHOICE_REFUSALS[automatic.refused],
+        };
+      else automaticProfile = automatic.choice.profile;
       return c.json({
         providers: directory
           // A custom provider shows only to someone who may read the connection it runs on.
@@ -340,12 +380,11 @@ export function createSettingsRoutes(
             hint: entry.hint,
             baseURL: entry.baseURL,
             models: [...entry.models],
-            // A stored row name is the catalog's unique key, not something a person chose.
             connections: connections
               .filter((connection) => connection.entry === entry.id)
               .map(({ entry: _entry, ...connection }, index) => ({
                 ...connection,
-                name: `${entry.label}${index === 0 ? "" : ` ${index + 1}`}`,
+                name: connectionName(entry.label, index),
               })),
           })),
         roles: [...CATALOG.settings].map(([id, { label, hint, tier }]) => ({
@@ -360,14 +399,8 @@ export function createSettingsRoutes(
           id,
           label,
         })),
-        ...("refused" in automatic
-          ? {
-              unresolved: {
-                code: automatic.refused,
-                message: MODEL_CHOICE_REFUSALS[automatic.refused],
-              },
-            }
-          : { automaticProfile: automatic.choice.profile }),
+        unresolved,
+        automaticProfile,
         profiles: PROFILES.map((profile) => ({
           ...profile,
           available: Object.values(profile.tiers).every((binding) =>
@@ -413,13 +446,9 @@ export function createSettingsRoutes(
       if (entry && !("secret" in input))
         throw new ProjectError(400, "secret_required");
       if (!baseURL) throw new ProjectError(400, "base_url_required");
-      return c.json({
-        status: await probeKey(
-          input.plugin,
-          baseURL,
-          "secret" in input ? input.secret : undefined,
-        ),
-      });
+      let secret: string | undefined;
+      if ("secret" in input) secret = input.secret;
+      return c.json({ status: await probeKey(input.plugin, baseURL, secret) });
     },
   );
   app.post(

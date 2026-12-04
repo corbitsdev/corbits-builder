@@ -1,7 +1,3 @@
-/**
- * A plugin and its actions as the catalog holds them once read and checked: what the coordinator's
- * discover lists, what execute starts, opens or runs, and what the host's wording and checks take.
- */
 import type { EntryPlace } from "@corbits-builder/schemas/project";
 import type {
   CheckActionBuilder,
@@ -25,6 +21,9 @@ import type {
   TaskActionBuilder,
   WorkflowActionBuilder,
 } from "@corbits-builder/plugin";
+
+// A plugin and its actions as the catalog holds them once read and checked: what the coordinator's
+// discover lists, what execute starts, opens or runs, and what the host's wording and checks take.
 
 type Base = {
   description: string;
@@ -83,10 +82,15 @@ export type ScreenAction = ActionBase & {
   fromProject?: (input: unknown, project: ProjectRead) => unknown;
   // Why this input cannot be shown, or undefined when it can.
   refusal: (input: unknown, project: ProjectValues) => string | undefined;
+  // Whether the host opens it for a plan step whose plugin is off.
+  heldBack: boolean;
   // The person's answer checked against the screen's output, with the project values it saves, the
   // preferences it sets, what it approves and the plan steps it cancels, or the refusal when it does
-  // not fit.
-  answer: (output: unknown) =>
+  // not fit. shown is the input the question was shown with.
+  answer: (
+    output: unknown,
+    shown: unknown,
+  ) =>
     | {
         ok: true;
         // null clears a value; the value's declared type decides whether anything else fits.

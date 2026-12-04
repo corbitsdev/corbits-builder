@@ -7,10 +7,17 @@ import {
   type Field,
   type ValueDeclaration,
 } from "@corbits-builder/plugin";
+import type { settingsGuidance } from "./settings.ts";
 import type { Choice, Plugin, ScreenAction } from "./plugins.ts";
 
 // A fact in plain words, as the catalog has it from the plugins.
 type FactText = (fact: Fact) => string;
+
+// The word that fits how many things a line names.
+const forCount = (count: number, one: string, many: string) => {
+  if (count === 1) return one;
+  return many;
+};
 
 // What the coordinator reads about execute, the facts an action requires, and why nothing started.
 
@@ -27,35 +34,13 @@ export const PLAN_DESCRIPTION =
 export const startAfter = (runIds: string) =>
   `Its report reaches you as a message: end your turn and call execute again then. If you already have its report, it is saving its last files: call execute again once. To start sooner, runs({ operation: "stop", runIds: [${runIds}] }) stops it; then call execute again.`;
 
-/** Why a tool call was not run, every wrong field at once, then everything the tool takes. */
-export function wrongCall(
-  tool: string,
-  outcome: string,
-  wrong: readonly { field: string; problem: string }[],
-  fields: Record<string, Field>,
-) {
-  return [
-    `${tool} was not run, so ${outcome}. ${wrong.length === 1 ? "One field is" : `${wrong.length} fields are`} wrong:`,
-    ...wrong.map(({ field, problem }) =>
-      Object.hasOwn(fields, field)
-        ? `  ${field}: ${problem}`
-        : `  ${field}: ${tool} takes no ${field}`,
-    ),
-    "",
-    `What ${tool} takes:`,
-    inputText(fields),
-    "",
-    "Call again with every field above corrected.",
-  ].join("\n");
-}
-
 /**
  * What a run's assignment says about the project values its tools save. A run offered
  * report_values saves values as it learns them; a run whose tools save them is told so, and does
  * not go looking for a way to save them itself.
  */
 export const savedByToolsText = (writes: readonly string[]) =>
-  `\n\nYour own tools save ${writes.join(", ")} to the project themselves; there is nothing for you to save or report about ${writes.length === 1 ? "it" : "them"}.`;
+  `\n\nYour own tools save ${writes.join(", ")} to the project themselves; there is nothing for you to save or report about ${forCount(writes.length, "it", "them")}.`;
 
 /**
  * The values of writes that a run's agent may save with report_values. Only the person or a
@@ -96,10 +81,14 @@ export const missingTexts = (
   own: readonly (readonly Fact[])[],
   makers: (fact: Fact) => string[],
   factText: FactText,
-) =>
-  (own.length === 1 ? own[0]!.map((fact) => [fact]) : own).map((facts) =>
+) => {
+  const [only] = own;
+  let alternatives = own;
+  if (own.length === 1 && only) alternatives = only.map((fact) => [fact]);
+  return alternatives.map((facts) =>
     missingText(facts, facts.flatMap(makers), factText),
   );
+};
 
 /** Why a plan step whose run completed has not finished: what it makes true does not hold. */
 export const unfinishedText = (missing: readonly Fact[], factText: FactText) =>
@@ -117,20 +106,20 @@ export const gateNeverOpens = (
 export const requiresText = (
   requires: readonly (readonly Fact[])[],
   factText: FactText,
-) =>
-  requires.length === 0
-    ? "nothing"
-    : requires
-        .map((alternative) => alternative.map(factText).join(" and "))
-        .join("; or ");
+) => {
+  if (requires.length === 0) return "nothing";
+  return requires
+    .map((alternative) => alternative.map(factText).join(" and "))
+    .join("; or ");
+};
 
 /** The guidance line for an action whose run Builder hands project values, or none. */
-export const suppliedText = (reads: readonly string[]) =>
-  reads.length === 0
-    ? []
-    : [
-        `Builder gives the run the project's ${reads.join(", ")} itself; do not pass them.`,
-      ];
+export const suppliedText = (reads: readonly string[]) => {
+  if (reads.length === 0) return [];
+  return [
+    `Builder gives the run the project's ${reads.join(", ")} itself; do not pass them.`,
+  ];
+};
 
 type Values = ReadonlyMap<string, ValueDeclaration>;
 
@@ -154,6 +143,359 @@ export const PRIVATE_VALUE =
 
 // How much of a value discover shows; the actions that read it get all of it.
 const SHOWN_VALUE = 200;
+
+/** The project's values as discover lists them, each with what it holds now. */
+export const projectValuesText = (
+  values: Values,
+  read: Readonly<Record<string, unknown>>,
+) =>
+  [
+    "Project values (Builder hands each to the actions and screens that read it; the person sets them on screens, and an action that writes one saves it as its run learns it):",
+    ...[...values].map(
+      ([name, declared]) =>
+        `  ${name}: ${declared.about} ${valueText(read[name], declared, "shown")}`,
+    ),
+  ].join("\n");
+
+// What the plan step an action does asks of it that the project lacks: the person's go-ahead, which
+// holds the step back, and the rest, which is advice.
+export type StepGate = { step: string; goAhead: Fact[]; advice: Fact[] };
+
+export type Readiness = {
+  // For each of the action's own alternatives, what it still lacks; empty when one holds.
+  own: Fact[][];
+  // What each plan step the action does asks of it that the project lacks.
+  steps: StepGate[];
+};
+
+/** Whether nothing holds an action back: what it needs of its own and the person's go-ahead. */
+export const isReady = ({ own, steps }: Readiness) =>
+  own.length === 0 && steps.every(({ goAhead }) => goAhead.length === 0);
+
+/** What the plan steps suggest doing before an action that started anyway, and why; empty for nothing. */
+export const stepAdvice = (
+  steps: readonly StepGate[],
+  makers: (fact: Fact) => string[],
+  factText: FactText,
+) =>
+  steps
+    .filter(({ advice }) => advice.length > 0)
+    .map(
+      ({ step, advice }) =>
+        `The plan step "${step}" suggests doing this first: ${advice
+          .map((fact) => missingText([fact], makers(fact), factText))
+          .join(
+            "; ",
+          )}. The plan orders the work so each step builds on what the one before made; this started without it.`,
+    )
+    .join("\n");
+
+export const unknownPlugin = (handle: string, startable: readonly string[]) =>
+  [
+    `${JSON.stringify(handle)} is not an installed plugin, so nothing was started.`,
+    "",
+    `What execute starts, as plugin and action: ${startable.join(", ")}.`,
+    "Call again with plugin and action set to one of them, or use discover to find one for what the person wants.",
+  ].join("\n");
+
+export const unknownAction = (
+  handle: string,
+  asked: string | undefined,
+  actions: readonly { action: string; description: string }[],
+) => {
+  let refusal = `${handle} has no action ${JSON.stringify(asked)}, so nothing was started.`;
+  if (asked === undefined)
+    refusal = `${handle} is a specialist and execute needs one of its actions, so nothing was started.`;
+  return [
+    refusal,
+    "",
+    "Its actions:",
+    ...actions.map(({ action, description }) => `  ${action}: ${description}`),
+    "",
+    "Call again with action set to one of them.",
+  ].join("\n");
+};
+
+/** Why runs did nothing with run ids that are not runs the coordinator started here. */
+export const unknownRuns = (
+  unknown: readonly string[],
+  yours: readonly { runId: string; plugin: string; action: string }[],
+) => {
+  let lead = "Your runs:";
+  if (yours.length === 0)
+    lead = "You have started no runs here yet; execute starts one.";
+  return [
+    `${unknown.join(", ")} ${forCount(unknown.length, "is not a run", "are not runs")} you started in this project, so nothing was stopped.`,
+    "",
+    lead,
+    ...yours.map(
+      ({ runId, plugin, action }) => `  ${runId}: ${plugin} ${action}`,
+    ),
+    "",
+    "Call again with runIds from that list.",
+  ].join("\n");
+};
+
+/** Why execute did not start or open an action of a plugin the person turned off in Settings. */
+export const pluginTurnedOff = (name: string, title: string) =>
+  `${name} was not started: the person turned ${title} off in Settings. Do not start it another way; carry on with the rest of the work, and tell the person if it needs ${title}.`;
+
+/** Why execute does not open the screen the host shows for a step held back while its plugin is off. */
+export const heldBackScreen = (name: string) =>
+  `${name} was not opened: Builder opens it itself when execute reaches a step whose plugin the person turned off. Do not call it; carry on with the rest of the work.`;
+
+/** A plugin's settings as discover and a started run read them. */
+export const pluginSettingsText = (
+  title: string,
+  enabled: boolean,
+  guidance: string | undefined,
+  settings: ReturnType<typeof settingsGuidance>,
+) => {
+  const lines = [
+    `Settings of ${title}, read only; the person changes them in Settings:`,
+  ];
+  if (!enabled)
+    lines.push(
+      "- Turned off: do not suggest its work. When execute reaches a plan step of it, Builder asks the person whether to skip that step.",
+    );
+  if (guidance !== undefined) lines.push(guidance);
+  for (const setting of settings) {
+    const said = [`- ${setting.label}: ${JSON.stringify(setting.value)}`];
+    if (setting.guidance !== undefined) said.push(setting.guidance);
+    lines.push(said.join(" "));
+  }
+  return lines.join("\n");
+};
+
+/** Why execute did not start a step the person declined on the plan. */
+export const stepDeclined = (name: string, title: string) =>
+  `${name} was not started: the person declined this step ("${title}"); they can undo that on the plan. Do not start it another way; carry on with the rest of the plan.`;
+
+/**
+ * Why execute did not start an action that needs a credential its plugin makes, when no action
+ * that makes it has made it yet. No form can give it, so the person is not asked.
+ */
+export const notProvisioned = (
+  name: string,
+  about: string,
+  makers: readonly string[],
+) =>
+  `${name} was not started: it needs ${about}, which ${makers.join(" or ")} makes, and that has not finished yet. Start ${forCount(makers.length, "it", "one of them")} first, or wait for the run that makes it to end, then call execute again.`;
+
+/** Why execute did not start a step the person asked to be consulted on before it starts. */
+export const stepAwaitsGoAhead = (name: string, title: string) =>
+  `${name} was not started: the person asked to be consulted before this step ("${title}"); they give the go on the plan. Do not start it another way; carry on with the rest of the plan.`;
+
+/** What the plan tool's answers remind the coordinator of. */
+export const PLAN_STEP_REMINDER =
+  "When you start one of these steps with execute, pass its id as step.";
+
+/** The optional steps not started once every other step is done, which a done report once left out silently. */
+export const optionalLeft = (titles: readonly string[], asks: boolean) => {
+  const named = titles.map((title) => `"${title}"`).join(", ");
+  if (asks)
+    return `Every other step is done. Offer these optional steps to the person as a quick yes or no before saying the work is done, and say which they left out: ${named}.`;
+  return `Every other step is done. The person lets you decide on these optional steps; when you say the work is done, say which you left out: ${named}.`;
+};
+
+/** Why a ready-made plan is neither started with execute nor held as one plan step. */
+export const readyPlanIsAdded = (handle: string) =>
+  `${handle} is a ready-made plan, not an action, so it is neither started nor held as one step. Take it up with plan({ operation: "add", plan: "${handle}" }), which puts its steps on the project's plan as a group and has the project follow it.`;
+
+const screenCall = (plugin: string, action: string) =>
+  `execute({ plugin: "${plugin}", action: "${action}", input })`;
+
+const RAN = {
+  pass: "passed",
+  fail: "failed",
+  skipped: "was skipped by the person",
+};
+
+/** How a screen action is opened, as its guidance ends. */
+export const screenText = (plugin: string, action: string) =>
+  `Open it with ${screenCall(plugin, action)}.`;
+
+/**
+ * What a finished run's report tells the coordinator about the screens that can show its work to
+ * the person, in Builder's note after the specialist's own words.
+ */
+export const presentsText = (
+  plugin: string,
+  screens: readonly { action: string; when: string }[],
+) =>
+  [
+    `To show this to the person, open the ${plugin}'s screen that fits; Builder fills in the newest version itself:`,
+    ...screens.map(
+      ({ action, when }) => `- The ${action} screen, when: ${when}`,
+    ),
+  ].join("\n");
+
+export const readyPlanDone = (handle: string, ends: Fact, factText: FactText) =>
+  `${handle} was not added, so the plan was not changed: what ends it already holds (${factText(ends)}). Start the action the person's request needs directly.`;
+
+export const readyPlanFollowing = (handle: string) =>
+  `${handle} was not added, so the plan was not changed: the project is already following it. Show the plan with plan({ operation: "show" }) to see where its steps stand.`;
+
+/** A ready-made plan's guidance, how it combines with the others the project is following, and where each step stands. */
+export const readyPlanFollowed = (
+  handle: string,
+  others: readonly string[],
+  guidance: string,
+  steps: readonly { name: string; readiness: string }[],
+) => {
+  const lines = [
+    `The project is now following the ${handle} plan. It keeps following it until what ends it holds or its group is taken out of the plan.`,
+  ];
+  if (others.length > 0)
+    lines.push(
+      `It is also following ${others.join(", ")}. Each step on the plan waits only for the approval it carries.`,
+    );
+  lines.push(
+    "",
+    guidance,
+    "",
+    "Where each step stands now:",
+    ...steps.map(({ name, readiness }) => `  ${name}: ${readiness}`),
+  );
+  return lines.join("\n");
+};
+
+export const DISCOVER_NEEDS_ONE =
+  "Pass one of query, with what the person asked for, group, or plugin.";
+
+export const DISCOVER_ACTION_NEEDS_PLUGIN =
+  "Pass action with the plugin whose action it is.";
+
+/** What discover's listing says of a plan the coordinator writes itself. */
+export const DISCOVER_OWN_PLAN =
+  'When no ready-made plan fits the work, write the project\'s plan yourself with plan({ operation: "set", steps }) from the actions that do.';
+
+/** What discover's listing ends with: how to read an action in full. */
+export const DISCOVER_MORE =
+  "For an action's full guidance and the input it takes, call discover({ plugin, action }); discover({ plugin }) gives all of a plugin's.";
+
+// A plugin as discover names it among the others with its handle.
+const named = ({ label, package: name }: Plugin) => {
+  if (label === name) return name;
+  return `${label} (${name})`;
+};
+
+/** discover's line on a handle several installed plugins share: the one the project uses and the others. */
+export const choiceText = ({ handle, using, others, missing }: Choice) => {
+  const lines = [
+    `${handle}: using ${named(using)}; also installed: ${others.map(named).join("; ")} (the person can switch on the project's values).`,
+  ];
+  if (missing !== undefined)
+    lines.push(
+      `The project's values select ${missing}, which is not installed, so it uses the default.`,
+    );
+  return lines.join(" ");
+};
+
+// How discover marks an action that opens a screen.
+const screenMark = (screen: boolean) => {
+  if (screen) return " (screen)";
+  return "";
+};
+
+/** A specialist as discover lists it: a line for it, then one for each action. */
+export const specialistListing = (
+  handle: string,
+  description: string,
+  actions: readonly {
+    action: string;
+    screen: boolean;
+    when: string;
+    now: string;
+  }[],
+) =>
+  [
+    `${handle}: ${description}`,
+    ...actions.map(
+      ({ action, screen, when, now }) =>
+        `  ${action}${screenMark(screen)}: ${when} Now: ${now}.`,
+    ),
+  ].join("\n");
+
+/** A ready-made plan as discover lists it: a line for it, then one for each step. */
+export const readyPlanListing = (
+  handle: string,
+  description: string,
+  following: boolean,
+  steps: readonly { name: string; readiness: string }[],
+) => {
+  let standing = `Take it up with plan({ operation: "add", plan: "${handle}" }), which puts its steps on the project's plan and has the project follow it.`;
+  if (following) standing = "This project is following it.";
+  return [
+    `${handle} (ready-made plan): ${description} ${standing}`,
+    ...steps.map(({ name, readiness }) => `  step ${name}: ${readiness}.`),
+  ].join("\n");
+};
+
+export const noActionFound = (
+  handle: string,
+  asked: string,
+  actions: readonly string[],
+) => {
+  if (actions.length === 0)
+    return `${handle} has no actions. Call discover({ plugin: "${handle}" }) for its guidance.`;
+  return `${handle} has no action ${JSON.stringify(asked)}. Its actions: ${actions.join(", ")}. Call discover again with one of them.`;
+};
+
+// Each plugin found, with what status says of it for the project when discover knows the project.
+export const foundPlugins = (
+  found: readonly Plugin[],
+  status: (plugin: Plugin) => string[] = () => [],
+) =>
+  found
+    .map((plugin) =>
+      [
+        `${plugin.builder.handle} runs a ${plugin.builder.runs}. Groups: ${plugin.builder.groups.join(", ")}.`,
+        plugin.guidance,
+        ...status(plugin),
+      ].join("\n"),
+    )
+    .join("\n\n");
+
+// Appended after the person's words, so the person's view strips from the lead to the end.
+export const PLUGIN_HINT_LEAD =
+  "\n\nBuilder's note, not written by the person: Builder noticed plugins that may fit this message.";
+export const PLUGIN_HINT_END =
+  "If none fits, call discover or carry on without a plugin.";
+
+export const pluginHint = (screens: readonly ScreenAction[]) =>
+  [
+    PLUGIN_HINT_LEAD,
+    ...screens.map(
+      ({ name, plugin, action, description }) =>
+        `- ${name}: ${description} Open it with execute({ plugin: "${plugin}", action: "${action}" }); Builder supplies the values it reads.`,
+    ),
+    PLUGIN_HINT_END,
+  ].join("\n");
+
+/** Why a tool call was not run, every wrong field at once, then everything the tool takes. */
+export function wrongCall(
+  tool: string,
+  outcome: string,
+  wrong: readonly { field: string; problem: string }[],
+  fields: Record<string, Field>,
+) {
+  let count = `${wrong.length} fields are`;
+  if (wrong.length === 1) count = "One field is";
+  const lines = [`${tool} was not run, so ${outcome}. ${count} wrong:`];
+  for (const { field, problem } of wrong) {
+    if (Object.hasOwn(fields, field)) lines.push(`  ${field}: ${problem}`);
+    else lines.push(`  ${field}: ${tool} takes no ${field}`);
+  }
+  return [
+    ...lines,
+    "",
+    `What ${tool} takes:`,
+    inputText(fields),
+    "",
+    "Call again with every field above corrected.",
+  ].join("\n");
+}
 
 // Assignments add reading instructions; discover shows the same value in a bounded preview.
 function valueText(
@@ -190,34 +532,6 @@ function valueText(
   return `Now: ${text}`;
 }
 
-/** The project's values as discover lists them, each with what it holds now. */
-export const projectValuesText = (
-  values: Values,
-  read: Readonly<Record<string, unknown>>,
-) =>
-  [
-    "Project values (Builder hands each to the actions and screens that read it; the person sets them on screens, and an action that writes one saves it as its run learns it):",
-    ...[...values].map(
-      ([name, declared]) =>
-        `  ${name}: ${declared.about} ${valueText(read[name], declared, "shown")}`,
-    ),
-  ].join("\n");
-
-// What the plan step an action does asks of it that the project lacks: the person's go-ahead, which
-// holds the step back, and the rest, which is advice.
-export type StepGate = { step: string; goAhead: Fact[]; advice: Fact[] };
-
-export type Readiness = {
-  // For each of the action's own alternatives, what it still lacks; empty when one holds.
-  own: Fact[][];
-  // What each plan step the action does asks of it that the project lacks.
-  steps: StepGate[];
-};
-
-/** Whether nothing holds an action back: what it needs of its own and the person's go-ahead. */
-export const isReady = ({ own, steps }: Readiness) =>
-  own.length === 0 && steps.every(({ goAhead }) => goAhead.length === 0);
-
 /** Whether an action could start, or a screen open, now, in a line for discover and a ready-made plan's steps. */
 export function readinessText(
   readiness: Readiness,
@@ -225,7 +539,8 @@ export function readinessText(
   ready = "can start now",
 ) {
   const facts = (list: readonly Fact[]) => list.map(factText).join(" and ");
-  const parts = isReady(readiness) ? [ready] : [];
+  const parts: string[] = [];
+  if (isReady(readiness)) parts.push(ready);
   if (readiness.own.length > 0)
     parts.push(`needs: ${requiresText(readiness.own, factText)}`);
   for (const { step, goAhead } of readiness.steps)
@@ -256,7 +571,7 @@ export function unmetRequirement(
   ];
   if (own.length > 0)
     lines.push(
-      own.length === 1 ? "It needs:" : "It needs one of these:",
+      forCount(own.length, "It needs:", "It needs one of these:"),
       ...missingTexts(own, makers, factText).map((line) => `  - ${line}`),
     );
   const holding = steps.filter(({ goAhead }) => goAhead.length > 0);
@@ -276,116 +591,16 @@ export function unmetRequirement(
   return lines.join("\n");
 }
 
-/** What the plan steps suggest doing before an action that started anyway, and why; empty for nothing. */
-export const stepAdvice = (
-  steps: readonly StepGate[],
-  makers: (fact: Fact) => string[],
-  factText: FactText,
-) =>
-  steps
-    .filter(({ advice }) => advice.length > 0)
-    .map(
-      ({ step, advice }) =>
-        `The plan step "${step}" suggests doing this first: ${advice
-          .map((fact) => missingText([fact], makers(fact), factText))
-          .join(
-            "; ",
-          )}. The plan orders the work so each step builds on what the one before made; this started without it.`,
-    )
-    .join("\n");
-
-export const unknownPlugin = (handle: string, startable: readonly string[]) =>
-  [
-    `${JSON.stringify(handle)} is not an installed plugin, so nothing was started.`,
-    "",
-    `What execute starts, as plugin and action: ${startable.join(", ")}.`,
-    "Call again with plugin and action set to one of them, or use discover to find one for what the person wants.",
-  ].join("\n");
-
-export const unknownAction = (
-  handle: string,
-  asked: string | undefined,
-  actions: readonly { action: string; description: string }[],
-) =>
-  [
-    asked === undefined
-      ? `${handle} is a specialist and execute needs one of its actions, so nothing was started.`
-      : `${handle} has no action ${JSON.stringify(asked)}, so nothing was started.`,
-    "",
-    "Its actions:",
-    ...actions.map(({ action, description }) => `  ${action}: ${description}`),
-    "",
-    "Call again with action set to one of them.",
-  ].join("\n");
-
-/** Why runs did nothing with run ids that are not runs the coordinator started here. */
-export const unknownRuns = (
-  unknown: readonly string[],
-  yours: readonly { runId: string; plugin: string; action: string }[],
-) =>
-  [
-    `${unknown.join(", ")} ${unknown.length === 1 ? "is not a run" : "are not runs"} you started in this project, so nothing was stopped.`,
-    "",
-    yours.length === 0
-      ? "You have started no runs here yet; execute starts one."
-      : "Your runs:",
-    ...yours.map(
-      ({ runId, plugin, action }) => `  ${runId}: ${plugin} ${action}`,
-    ),
-    "",
-    "Call again with runIds from that list.",
-  ].join("\n");
-
-/** Why execute did not start a step the person declined on the plan. */
-export const stepDeclined = (name: string, title: string) =>
-  `${name} was not started: the person declined this step ("${title}"); they can undo that on the plan. Do not start it another way; carry on with the rest of the plan.`;
-
-/**
- * Why execute did not start an action that needs a credential its plugin makes, when no action
- * that makes it has made it yet. No form can give it, so the person is not asked.
- */
-export const notProvisioned = (
-  name: string,
-  about: string,
-  makers: readonly string[],
-) =>
-  `${name} was not started: it needs ${about}, which ${makers.join(" or ")} makes, and that has not finished yet. Start ${makers.length === 1 ? "it" : "one of them"} first, or wait for the run that makes it to end, then call execute again.`;
-
-/** Why execute did not start a step the person asked to be consulted on before it starts. */
-export const stepAwaitsGoAhead = (name: string, title: string) =>
-  `${name} was not started: the person asked to be consulted before this step ("${title}"); they give the go on the plan. Do not start it another way; carry on with the rest of the plan.`;
-
-/** What the plan tool's answers remind the coordinator of. */
-export const PLAN_STEP_REMINDER =
-  "When you start one of these steps with execute, pass its id as step.";
-
-/** The optional steps not started once every other step is done, which a done report once left out silently. */
-export const optionalLeft = (titles: readonly string[], asks: boolean) => {
-  const named = titles.map((title) => `"${title}"`).join(", ");
-  return asks
-    ? `Every other step is done. Offer these optional steps to the person as a quick yes or no before saying the work is done, and say which they left out: ${named}.`
-    : `Every other step is done. The person lets you decide on these optional steps; when you say the work is done, say which you left out: ${named}.`;
-};
-
 /** The plan in a line for discover: how many steps it holds and which the person declined. */
 export function planLine(
   steps: readonly { title: string; declined?: unknown }[],
 ) {
   if (steps.length === 0) return "Plan: none saved yet.";
   const declined = steps.filter((step) => step.declined !== undefined);
-  const said =
-    declined.length === 0
-      ? "the person declined none"
-      : `the person declined ${declined.length}, which stay undone until they restore them: ${declined.map(({ title }) => title).join(", ")}`;
-  return `Plan: ${steps.length} steps; ${said}.`;
+  if (declined.length === 0)
+    return `Plan: ${steps.length} steps; the person declined none.`;
+  return `Plan: ${steps.length} steps; the person declined ${declined.length}, which stay undone until they restore them: ${declined.map(({ title }) => title).join(", ")}.`;
 }
-
-/** Why a ready-made plan is neither started with execute nor held as one plan step. */
-export const readyPlanIsAdded = (handle: string) =>
-  `${handle} is a ready-made plan, not an action, so it is neither started nor held as one step. Take it up with plan({ operation: "add", plan: "${handle}" }), which puts its steps on the project's plan as a group and has the project follow it.`;
-
-const screenCall = (plugin: string, action: string) =>
-  `execute({ plugin: "${plugin}", action: "${action}", input })`;
 
 /** A check's guidance: what it proves, when to run it, how long it runs and what it takes. */
 export function checkText(
@@ -399,14 +614,9 @@ export function checkText(
   speed: CheckActionBuilder["speed"],
   { requires, input }: { requires: string; input: string },
 ) {
-  const lines = [
-    `${name} (check): ${summary}`,
-    `Use it when: ${when}`,
-    ...(unless === undefined ? [] : [`Not when: ${unless}`]),
-    `Requires: ${requires}.`,
-    input,
-    `If it fails: ${failed}`,
-  ];
+  const lines = [`${name} (check): ${summary}`, `Use it when: ${when}`];
+  if (unless !== undefined) lines.push(`Not when: ${unless}`);
+  lines.push(`Requires: ${requires}.`, input, `If it fails: ${failed}`);
   if (speed === undefined || speed === "person")
     lines.push(
       "Run it with execute; Builder checks the project as saved, never work in progress, and execute returns { ran, result, summary, evidence }.",
@@ -426,19 +636,17 @@ export function checkText(
 function ago(ms: number) {
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 1) return "just now";
-  if (minutes < 60)
-    return minutes === 1 ? "1 minute ago" : `${minutes} minutes ago`;
+  if (minutes < 60) return counted(minutes, "minute");
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return hours === 1 ? "1 hour ago" : `${hours} hours ago`;
-  const days = Math.floor(hours / 24);
-  return days === 1 ? "1 day ago" : `${days} days ago`;
+  if (hours < 24) return counted(hours, "hour");
+  return counted(Math.floor(hours / 24), "day");
 }
 
-const RAN = {
-  pass: "passed",
-  fail: "failed",
-  skipped: "was skipped by the person",
-};
+// "1 day ago" or "3 days ago".
+function counted(count: number, unit: string) {
+  if (count === 1) return `1 ${unit} ago`;
+  return `${count} ${unit}s ago`;
+}
 
 /** Where a check stands, from its latest record, as discover lists it after "Now:". */
 export function checkStandingText(
@@ -459,136 +667,6 @@ export function checkStandingText(
   if (latest.result === "fail") return `failed: ${latest.summary}`;
   return `${RAN[latest.result]} ${when}`;
 }
-
-/** How a screen action is opened, as its guidance ends. */
-export const screenText = (plugin: string, action: string) =>
-  `Open it with ${screenCall(plugin, action)}.`;
-
-/**
- * What a finished run's report tells the coordinator about the screens that can show its work to
- * the person, in Builder's note after the specialist's own words.
- */
-export const presentsText = (
-  plugin: string,
-  screens: readonly { action: string; when: string }[],
-) =>
-  [
-    `To show this to the person, open the ${plugin}'s screen that fits; Builder fills in the newest version itself:`,
-    ...screens.map(
-      ({ action, when }) => `- The ${action} screen, when: ${when}`,
-    ),
-  ].join("\n");
-
-export const readyPlanDone = (handle: string, ends: Fact, factText: FactText) =>
-  `${handle} was not added, so the plan was not changed: what ends it already holds (${factText(ends)}). Start the action the person's request needs directly.`;
-
-export const readyPlanFollowing = (handle: string) =>
-  `${handle} was not added, so the plan was not changed: the project is already following it. Show the plan with plan({ operation: "show" }) to see where its steps stand.`;
-
-/** A ready-made plan's guidance, how it combines with the others the project is following, and where each step stands. */
-export const readyPlanFollowed = (
-  handle: string,
-  others: readonly string[],
-  guidance: string,
-  steps: readonly { name: string; readiness: string }[],
-) =>
-  [
-    `The project is now following the ${handle} plan. It keeps following it until what ends it holds or its group is taken out of the plan.`,
-    ...(others.length > 0
-      ? [
-          `It is also following ${others.join(", ")}. Each step on the plan waits only for the approval it carries.`,
-        ]
-      : []),
-    "",
-    guidance,
-    "",
-    "Where each step stands now:",
-    ...steps.map(({ name, readiness }) => `  ${name}: ${readiness}`),
-  ].join("\n");
-
-export const DISCOVER_NEEDS_ONE =
-  "Pass one of query, with what the person asked for, group, or plugin.";
-
-export const DISCOVER_ACTION_NEEDS_PLUGIN =
-  "Pass action with the plugin whose action it is.";
-
-/** What discover's listing says of a plan the coordinator writes itself. */
-export const DISCOVER_OWN_PLAN =
-  'When no ready-made plan fits the work, write the project\'s plan yourself with plan({ operation: "set", steps }) from the actions that do.';
-
-/** What discover's listing ends with: how to read an action in full. */
-export const DISCOVER_MORE =
-  "For an action's full guidance and the input it takes, call discover({ plugin, action }); discover({ plugin }) gives all of a plugin's.";
-
-// A plugin as discover names it among the others with its handle.
-const named = ({ label, package: name }: Plugin) =>
-  label === name ? name : `${label} (${name})`;
-
-/** discover's line on a handle several installed plugins share: the one the project uses and the others. */
-export const choiceText = ({ handle, using, others, missing }: Choice) =>
-  [
-    `${handle}: using ${named(using)}; also installed: ${others.map(named).join("; ")} (the person can switch on the project's values).`,
-    ...(missing === undefined
-      ? []
-      : [
-          `The project's values select ${missing}, which is not installed, so it uses the default.`,
-        ]),
-  ].join(" ");
-
-/** A specialist as discover lists it: a line for it, then one for each action. */
-export const specialistListing = (
-  handle: string,
-  description: string,
-  actions: readonly {
-    action: string;
-    screen: boolean;
-    when: string;
-    now: string;
-  }[],
-) =>
-  [
-    `${handle}: ${description}`,
-    ...actions.map(
-      ({ action, screen, when, now }) =>
-        `  ${action}${screen ? " (screen)" : ""}: ${when} Now: ${now}.`,
-    ),
-  ].join("\n");
-
-/** A ready-made plan as discover lists it: a line for it, then one for each step. */
-export const readyPlanListing = (
-  handle: string,
-  description: string,
-  following: boolean,
-  steps: readonly { name: string; readiness: string }[],
-) =>
-  [
-    `${handle} (ready-made plan): ${description} ${following ? "This project is following it." : `Take it up with plan({ operation: "add", plan: "${handle}" }), which puts its steps on the project's plan and has the project follow it.`}`,
-    ...steps.map(({ name, readiness }) => `  step ${name}: ${readiness}.`),
-  ].join("\n");
-
-export const noActionFound = (
-  handle: string,
-  asked: string,
-  actions: readonly string[],
-) =>
-  actions.length === 0
-    ? `${handle} has no actions. Call discover({ plugin: "${handle}" }) for its guidance.`
-    : `${handle} has no action ${JSON.stringify(asked)}. Its actions: ${actions.join(", ")}. Call discover again with one of them.`;
-
-// Each plugin found, with what status says of it for the project when discover knows the project.
-export const foundPlugins = (
-  found: readonly Plugin[],
-  status: (plugin: Plugin) => string[] = () => [],
-) =>
-  found
-    .map((plugin) =>
-      [
-        `${plugin.builder.handle} runs a ${plugin.builder.runs}. Groups: ${plugin.builder.groups.join(", ")}.`,
-        plugin.guidance,
-        ...status(plugin),
-      ].join("\n"),
-    )
-    .join("\n\n");
 
 export function noPluginFound(
   asked: { query?: string; group?: string; plugin?: string },
@@ -611,19 +689,3 @@ export function noPluginFound(
     "Call again with group set to one of them, or carry on without a plugin.",
   ].join("\n");
 }
-
-// Appended after the person's words, so the person's view strips from the lead to the end.
-export const PLUGIN_HINT_LEAD =
-  "\n\nBuilder's note, not written by the person: Builder noticed plugins that may fit this message.";
-export const PLUGIN_HINT_END =
-  "If none fits, call discover or carry on without a plugin.";
-
-export const pluginHint = (screens: readonly ScreenAction[]) =>
-  [
-    PLUGIN_HINT_LEAD,
-    ...screens.map(
-      ({ name, plugin, action, description }) =>
-        `- ${name}: ${description} Open it with execute({ plugin: "${plugin}", action: "${action}" }); Builder supplies the values it reads.`,
-    ),
-    PLUGIN_HINT_END,
-  ].join("\n");

@@ -59,6 +59,7 @@ import { createHubMail } from "../mail/hub-mail.ts";
 import { actorOf } from "../projects/authorization.ts";
 import { ProjectError } from "../projects/errors.ts";
 import { requestErrorMetadata } from "../request-error.ts";
+import { admitWork } from "./availability.ts";
 import { CATALOG, catalogOf, projectCatalog } from "./catalog.ts";
 import type { createCommandRunner } from "./command-runner.ts";
 import { projectFacts } from "./facts.ts";
@@ -76,6 +77,16 @@ type Artifacts = ReturnType<typeof createArtifactService>;
 type Versions = Record<string, string | number | boolean | null>;
 export type Row = typeof checkRun.$inferSelect;
 type Now = (key: string) => string | number | boolean | null;
+
+const resultOf = (outcome: CheckOutcome) => {
+  if (outcome.pass) return "pass";
+  return "fail";
+};
+
+const hashOf = (value: unknown) => {
+  if (value === null || value === undefined) return null;
+  return sha256(value);
+};
 
 /** What the hub has stored of a project that its checks read, with the latest record of each check. */
 export type Stored = {
@@ -123,7 +134,7 @@ export function savedProject({
   runCommand,
 }: Stored) {
   const byKind = new Map(listed.artifacts.map((item) => [item.kind, item]));
-  const appVersion = app === undefined ? undefined : savedAppVersion(app);
+  const appVersion = app && savedAppVersion(app);
   const base = projectFacts({
     artifacts: listed.artifacts,
     preferences: listed.preferences,
@@ -141,18 +152,13 @@ export function savedProject({
         (Object.hasOwn(app.bundle.files, name) ||
           Object.hasOwn(app.bundle.binary ?? {}, name))
       );
-    if (what === "file") {
-      const text = app?.bundle.files[name];
-      return text === undefined ? null : sha256(text);
-    }
+    if (what === "file") return hashOf(app?.bundle.files[name]);
     if (what === "documents") return [...byKind.keys()].sort().join(",");
     if (what === "facts") return [...base].sort().join(",");
     if (what === "document") return byKind.get(name)?.version ?? null;
     if (what === "approval") return approvedNow(name);
-    if (what === "value") {
-      const stored = readProjectValues([name], state, CATALOG.values)[name];
-      return stored === null ? null : sha256(stored);
-    }
+    if (what === "value")
+      return hashOf(readProjectValues([name], state, CATALOG.values)[name]);
     throw new Error(`A check recorded ${key}, which Builder does not read`);
   };
   // A fresh view for one run of a check, with what it read so far.
@@ -178,18 +184,16 @@ export function savedProject({
         // A command reads the whole app, so its record goes stale with any change to it. It reaches
         // the hosts the project's builds do, so a build that fetches from another registry passes or
         // fails here as it does for the coder.
-        run: async (command, timeoutSeconds) =>
-          inApp(
-            "app",
-            app === undefined
-              ? { error: NO_APP }
-              : await runCommand(
-                  app.bundle,
-                  command,
-                  timeoutSeconds,
-                  read("internet", opensNetwork(listed.preferences)),
-                ),
-          ),
+        run: async (command, timeoutSeconds) => {
+          if (app === undefined) return inApp("app", { error: NO_APP });
+          const ran = await runCommand(
+            app.bundle,
+            command,
+            timeoutSeconds,
+            read("internet", opensNetwork(listed.preferences)),
+          );
+          return inApp("app", ran);
+        },
       },
       documents: {
         kinds: async () => read("documents", [...byKind.keys()]),
@@ -214,11 +218,10 @@ export function savedProject({
   const due = rows.flatMap((row, index) => {
     const action = installedCheck(CATALOG, row.plugin, row.action);
     const record = records[index];
-    return action &&
-      record &&
-      rerunsOn(action.builder.rerun, staleReads(row.versions, now))
-      ? [{ record, action }]
-      : [];
+    if (!action || !record) return [];
+    if (!rerunsOn(action.builder.rerun, staleReads(row.versions, now)))
+      return [];
+    return [{ record, action }];
   });
   // What is true of the project, a check's facts among it while its latest record stands.
   const facts = projectFacts({
@@ -277,7 +280,7 @@ export function runLeaves(
     action.builder.rerun === "value"
   )
     return undefined;
-  const result = outcome.pass ? "pass" : "fail";
+  const result = resultOf(outcome);
   return {
     record: {
       id: row.id,
@@ -522,20 +525,19 @@ export function createChecks(deps: {
       await db.insert(checkRun).values(left.record);
       if (!caller.waited) await note(projectId, caller.origin, left.note);
     }
-    const result = ran.outcome.pass ? "pass" : "fail";
+    const answer = CheckRan.assert({
+      ran: true,
+      checkId: row.id,
+      plugin: action.plugin,
+      action: action.action,
+      result: resultOf(ran.outcome),
+      summary: ran.outcome.summary,
+      evidence: ran.outcome.evidence,
+    });
+    if (left) return { answer, settled: Promise.resolve<Settled>({}) };
     return {
-      answer: CheckRan.assert({
-        ran: true,
-        checkId: row.id,
-        plugin: action.plugin,
-        action: action.action,
-        result,
-        summary: ran.outcome.summary,
-        evidence: ran.outcome.evidence,
-      }),
-      settled: Promise.resolve<Settled>(
-        left ? {} : { unrecorded: ran.versions },
-      ),
+      answer,
+      settled: Promise.resolve<Settled>({ unrecorded: ran.versions }),
     };
   };
 
@@ -629,6 +631,16 @@ export function createChecks(deps: {
           plugin: asked.plugin,
           action: asked.action,
         });
+      // A person's check is new work. The coordinator's execute asked already, and a specialist's
+      // own check is part of work that is running.
+      if (!caller.triggeredBy.startsWith("run:")) {
+        const standing = await admitWork(db, projectId, asked, catalog);
+        if (!standing.admitted)
+          throw new ProjectError(409, "plugin_turned_off", {
+            plugin: asked.plugin,
+            hint: standing.hint,
+          });
+      }
       return start(actor, projectId, action, asked.input ?? {}, caller);
     },
 
@@ -726,18 +738,17 @@ export function createChecks(deps: {
 }
 
 // A check's checked input as stored: its fields, or none.
-const inputRecord = (input: unknown): Record<string, unknown> =>
-  typeof input === "object" && input !== null
-    ? Object.fromEntries(Object.entries(input))
-    : {};
+function inputRecord(input: unknown): Record<string, unknown> {
+  if (typeof input !== "object" || input === null) return {};
+  return Object.fromEntries(Object.entries(input));
+}
 
 // Who asked: a person, or the coordinator's run by its run token.
-const triggeredBy = (c: Context<TenantEnv>) => {
+function triggeredBy(c: Context<TenantEnv>) {
   const caller = c.get("principal");
-  return caller?.kind === "workflow" && caller.refId
-    ? `run:${caller.refId}`
-    : `person:${actorOf(c).principalId}`;
-};
+  if (caller?.kind === "workflow" && caller.refId) return `run:${caller.refId}`;
+  return `person:${actorOf(c).principalId}`;
+}
 
 /** The routes that run, list and skip a project's checks. */
 export function mountCheckRoutes(app: Hono<TenantEnv>, checks: Checks) {

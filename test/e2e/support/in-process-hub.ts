@@ -2,8 +2,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type } from "arktype";
 import { and, eq, sql } from "drizzle-orm";
-import { createDB } from "@intx/db";
+import { toolConsumer } from "@intx/authz";
+import { createNoopCredentialCipher } from "@intx/crypto";
+import { createDB, createRunTokenStore } from "@intx/db";
 import {
   grant,
   principal,
@@ -30,6 +33,7 @@ import { loadHubSigningKey } from "@corbits-builder/hub/signing-key";
 import { createTestDatabase, signUpSessionCookie } from "./hub.ts";
 
 const origin = "http://127.0.0.1:1";
+export const TenantId = type({ id: "string" });
 
 /**
  * The real hub in process, never served or started, so the runs a test seeds stay as seeded, with
@@ -108,13 +112,12 @@ export async function startInProcessHub(
     body?: object,
     credentials: Record<string, string> = { cookie },
   ) {
-    const response = await app.fetch(
-      new Request(`${origin}${path}`, {
-        method,
-        headers: { origin, "content-type": "application/json", ...credentials },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      }),
-    );
+    const init: RequestInit = {
+      method,
+      headers: { origin, "content-type": "application/json", ...credentials },
+    };
+    if (body) init.body = JSON.stringify(body);
+    const response = await app.fetch(new Request(`${origin}${path}`, init));
     if (!response.ok)
       throw new Error(
         `HTTP ${String(response.status)}: ${await response.text()}`,
@@ -129,14 +132,23 @@ export async function startInProcessHub(
     json: async <T>(response: Promise<Response>) =>
       (await (await response).json()) as T,
 
-    // A project in a tenant of its own, which the person created and so manages.
-    async seedProject(title: string) {
+    // A project tenant under the workspace (a new root one when none is named), which the person manages.
+    async seedProject(title: string, workspace?: string) {
       const projectId = `p-${randomUUID().replaceAll("-", "")}`;
+      let parentId = workspace;
+      if (parentId === undefined) {
+        const root = await call("POST", "/api/tenants", {
+          name: `ws-${projectId}`,
+          slug: `ws-${projectId}`,
+        });
+        parentId = TenantId.assert(await root.json()).id;
+      }
       const created = await call("POST", "/api/tenants", {
         name: projectId,
         slug: projectId,
+        parentId,
       });
-      const { id: tenantId } = (await created.json()) as { id: string };
+      const { id: tenantId } = TenantId.assert(await created.json());
       await handle.db.execute(
         sql`insert into project (id, tenant_id, title) values (${projectId}, ${tenantId}, ${title})`,
       );
@@ -150,6 +162,7 @@ export async function startInProcessHub(
         projectId,
         person: { tenantId, principalId: person!.id },
         path: `/api/tenants/${tenantId}/projects/${projectId}`,
+        workspace: parentId,
       };
     },
 
@@ -240,21 +253,24 @@ export async function startInProcessHub(
       await handle.db
         .insert(workflowDefinition)
         .values({ id, tenantId: person.tenantId, name: id });
-      await handle.db.insert(workflowRun).values({
+      const run: typeof workflowRun.$inferInsert = {
         id,
         definitionId: id,
         anchorRunId: id,
         tenantId: person.tenantId,
         principalId,
         address,
-        ...(running
-          ? { status: "running" as const }
-          : {
-              status: "cancelled" as const,
-              cancellationReason: "stopped",
-              endedAt: new Date(Date.now() - 60_000),
-            }),
-      });
+        status: "running",
+      };
+      if (!running) {
+        run.status = "cancelled";
+        run.cancellationReason = "stopped";
+        run.endedAt = new Date(Date.now() - 60_000);
+      }
+      await handle.db.insert(workflowRun).values(run);
+      // The coordinator's agent carries its version; a specialist's, its role.
+      let tags: Record<string, string> = { role };
+      if (role === "coordinator") tags = { "coordinator.version": "1" };
       await handle.db.insert(workflowRunLaunchSpec).values({
         anchorRunId: id,
         sessionId: id,
@@ -264,13 +280,7 @@ export async function startInProcessHub(
           projection: {
             steps: {
               work: {
-                agent: {
-                  // The coordinator's agent carries its version; a specialist's, its role.
-                  tags:
-                    role === "coordinator"
-                      ? { "coordinator.version": "1" }
-                      : { role },
-                },
+                agent: { tags },
               },
             },
           },
@@ -292,6 +302,47 @@ export async function startInProcessHub(
           "workspace",
         ),
       };
+    },
+
+    // The project's running coordinator with its grants, and the headers it calls the hub with.
+    async seedCoordinator(project: {
+      projectId: string;
+      person: { tenantId: string; principalId: string };
+    }) {
+      const { projectId, person } = project;
+      const coordinator = await this.seedRun(person, "coordinator", true);
+      await handle.db.execute(
+        sql`insert into project_coordinator (run_id, project_id, registered_by) values (${coordinator.id}, ${projectId}, ${person.principalId})`,
+      );
+      for (const action of ["read", "manage"])
+        await handle.db.insert(grant).values({
+          id: randomUUID(),
+          tenantId: person.tenantId,
+          principalId: coordinator.principalId,
+          resource: `sb-project:${projectId}`,
+          action,
+          effect: "allow",
+          origin: "system",
+        });
+      return {
+        principalId: coordinator.principalId,
+        headers: await this.runHeaders(coordinator.principalId),
+      };
+    },
+
+    // The headers a seeded run calls the hub with, by its own run token.
+    async runHeaders(principalId: string) {
+      const tokens = createRunTokenStore({
+        db: handle.db,
+        cipher: createNoopCredentialCipher(),
+      });
+      await tokens.mintIfAbsent(
+        { principalId, consumers: [toolConsumer("plan")] },
+        handle.db,
+      );
+      const [delivery] = await tokens.loadDelivery(principalId);
+      if (delivery === undefined) throw new Error("no run token");
+      return { authorization: `Bearer ${delivery.token}` };
     },
 
     close,

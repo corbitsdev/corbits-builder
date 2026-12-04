@@ -7,6 +7,8 @@ import { ProfilesView } from "./profiles.view.tsx";
 import profiles from "./profiles.stories.tsx";
 import { ProvidersSectionView } from "./providers.view.tsx";
 import providers from "./providers.stories.tsx";
+import { PluginSettingsView } from "./plugin-settings.view.tsx";
+import pluginSettings from "./plugin-settings.stories.tsx";
 import { SecretsSectionView } from "./secrets.view.tsx";
 import secrets from "./secrets.stories.tsx";
 import { SettingsView, type SettingsViewProps } from "./settings.view.tsx";
@@ -50,6 +52,7 @@ const meta = {
     collaborators: <CollaboratorsView {...collaborators.args} />,
     secrets: <SecretsSectionView {...secrets.args} />,
     workingPreferences: <WorkingPreferencesView {...workingPreferences.args} />,
+    plugins: <PluginSettingsView {...pluginSettings.args} />,
     appearance: {
       theme: "system",
       onThemeChange: fn(),
@@ -91,6 +94,8 @@ export const SigningOut: Story = {
 export const PreferencesSignedOut: Story = {
   args: { tab: "preferences", account: null },
 };
+
+export const Plugins: Story = { args: { tab: "plugins" } };
 
 export const Collaborators: Story = { args: { tab: "collaborators" } };
 

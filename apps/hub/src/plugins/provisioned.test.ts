@@ -36,9 +36,10 @@ function changed(
   return loadCatalog(
     [
       ...installed,
-      ...fixtures.map((each) =>
-        each === found ? { ...each, manifest } : each,
-      ),
+      ...fixtures.map((each) => {
+        if (each !== found) return each;
+        return { ...each, manifest };
+      }),
     ],
     HOST,
   );
@@ -70,6 +71,8 @@ const holding = (saved: readonly string[]) =>
     values: async (names: readonly string[]) =>
       Object.fromEntries(names.map((name) => [name, null])),
     hasCredential: async (name: string) => saved.includes(name),
+    pluginSettings: async () => ({}),
+    workStanding: async () => ({ admitted: true }),
   }) as unknown as Project;
 
 const asked = (action: string) => ({

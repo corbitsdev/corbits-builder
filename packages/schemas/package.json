@@ -16,6 +16,7 @@
     "./installed-workflows": "./src/installed-workflows.ts",
     "./native-specialist": "./src/native-specialist.ts",
     "./plan": "./src/plan.ts",
+    "./plugin-settings": "./src/plugin-settings.ts",
     "./project": "./src/project.ts",
     "./project-import": "./src/project-import.ts",
     "./project-status": "./src/project-status.ts",

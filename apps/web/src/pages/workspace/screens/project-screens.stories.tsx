@@ -5,8 +5,12 @@ import changeDirectionDefinition, {
   text,
 } from "@plugins/project/src/change-direction/definition.ts";
 import ChangeDirectionView from "@plugins/project/src/change-direction/view.tsx";
+import pluginOffDefinition, {
+  text as pluginOffText,
+} from "@plugins/project/src/plugin-off/definition.ts";
+import PluginOffView from "@plugins/project/src/plugin-off/view.tsx";
 import type { PlanStepRead } from "@corbits-builder/plugin";
-import { ScreenStory, storyScreen } from "./screen-story.tsx";
+import { ScreenStory, storyScreen, type ScreenState } from "./screen-story.tsx";
 
 const changeDirectionScreen = storyScreen(
   "@corbits-builder/project change-direction",
@@ -16,6 +20,11 @@ const changeDirectionScreen = storyScreen(
     view: ChangeDirectionView,
     data: undefined,
   },
+);
+const pluginOffScreen = storyScreen(
+  "@corbits-builder/project plugin-off",
+  project.builder.actions["plugin-off"],
+  { screen: pluginOffDefinition, view: PluginOffView, data: undefined },
 );
 
 const step = (
@@ -37,6 +46,7 @@ const PLAN: readonly PlanStepRead[] = [
   step("brief", "Write the brief", "done"),
   step("design", "Design the look", "needs_you"),
   step("build-plan", "Write the build plan", "not_started"),
+  step("sign-off", "Get stakeholder sign-off on the build plan", "not_started"),
   step("build", "Build the app", "not_started"),
   step("checks", "Check the app works", "cancelled"),
   step(
@@ -59,6 +69,20 @@ const changeDirection = (
   project: {},
   plan: PLAN,
   output: { agreed },
+});
+
+// Execute reached this plan step while the person had turned its plugin off in Settings.
+const pluginOff = (step: string, state: ScreenState) => ({
+  screen: pluginOffScreen,
+  input: {
+    step,
+    plugin: "stakeholder-approvals",
+    title: "Stakeholder approvals",
+  },
+  project: {},
+  plan: PLAN,
+  output: { chose: "skip" },
+  state,
 });
 
 const meta = {
@@ -111,5 +135,31 @@ export const PlanKept: Story = {
   args: {
     ...changeDirection(["design", "build-plan", "build"], INSTEAD, null),
     state: "answered",
+  },
+};
+
+/** A turned-off plugin's plan step: skip it, or type what to do instead. */
+export const PluginOff: Story = { args: pluginOff("sign-off", "open") };
+
+/** The step left the plan, so there is nothing to skip. */
+export const PluginOffStepGone: Story = {
+  args: pluginOff("removed", "open"),
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText(pluginOffText.gone)).toBeVisible();
+    await expect(
+      canvas.queryByRole("button", { name: pluginOffText.skip }),
+    ).toBeNull();
+  },
+};
+
+/** The settled line names the step that was skipped. */
+export const StepSkipped: Story = {
+  args: pluginOff("sign-off", "answered"),
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByText(
+        pluginOffText.skippedStep("Get stakeholder sign-off on the build plan"),
+      ),
+    ).toBeVisible();
   },
 };

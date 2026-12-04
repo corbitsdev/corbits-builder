@@ -8,7 +8,7 @@ import {
   MenuTrigger,
 } from "@corbits/react-ui/ui/menu";
 import { Ellipsis } from "lucide-react";
-import { DangerMenuItem } from "../../components.jsx";
+import { DangerMenuItem, dataFlag } from "../../components.jsx";
 import styles from "./settings-row.module.css";
 
 /** A row's left column: its name in bold, then its hint, or one line per hint in a list. */
@@ -23,7 +23,8 @@ function SettingsRowKey({
   hint?: ReactNode;
   htmlFor?: string | undefined;
 }) {
-  const hints: readonly ReactNode[] = Array.isArray(hint) ? hint : [hint];
+  let hints: readonly ReactNode[] = [hint];
+  if (Array.isArray(hint)) hints = hint;
   let name: ReactNode = null;
   if (label !== undefined) name = <span className={styles.label}>{label}</span>;
   if (label !== undefined && htmlFor !== undefined)
@@ -38,12 +39,15 @@ function SettingsRowKey({
   return (
     <div className={styles.key} data-slot="settings-row-key">
       {name}
-      {hints.map((line, index) =>
-        line === undefined || line === null || line === "" ? null : (
-          <span key={index} className={styles.hint}>
-            {line}
-          </span>
-        ),
+      {hints.map(
+        (line, index) =>
+          line !== undefined &&
+          line !== null &&
+          line !== "" && (
+            <span key={index} className={styles.hint}>
+              {line}
+            </span>
+          ),
       )}
     </div>
   );
@@ -84,7 +88,7 @@ export function SettingsRow({
   /** Muted lines under the label; a list puts each on its own line. */
   hint?: ReactNode;
   /** The control the label names, when the row holds one. */
-  htmlFor?: string;
+  htmlFor?: string | undefined;
   children?: ReactNode;
 }) {
   return (
@@ -92,10 +96,10 @@ export function SettingsRow({
       id={id}
       className={styles.row}
       data-slot="settings-row"
-      data-highlighted={highlighted ? "" : undefined}
+      data-highlighted={dataFlag(highlighted)}
       data-layout={layout}
     >
-      {label === undefined && hint === undefined ? null : (
+      {(label !== undefined || hint !== undefined) && (
         <SettingsRowKey
           label={label}
           aside={aside}
@@ -155,6 +159,23 @@ export function SettingsRowActions({
 }) {
   // The destructive action takes two clicks, both in the menu, as deleting a project does.
   const [confirming, setConfirming] = useState(false);
+  let danger = (
+    <DangerMenuItem
+      disabled={busy}
+      onSelect={(event) => {
+        event.preventDefault();
+        setConfirming(true);
+      }}
+    >
+      {dangerLabel}
+    </DangerMenuItem>
+  );
+  if (confirming)
+    danger = (
+      <DangerMenuItem disabled={busy} onSelect={onConfirm}>
+        {confirmLabel}
+      </DangerMenuItem>
+    );
   return (
     <Menu
       onOpenChange={(open) => {
@@ -172,7 +193,7 @@ export function SettingsRowActions({
         </UiButton>
       </MenuTrigger>
       <MenuContent align="end">
-        {onEdit === undefined ? null : (
+        {onEdit !== undefined && (
           <>
             <MenuItem disabled={busy || !editable} onSelect={onEdit}>
               {editLabel}
@@ -180,21 +201,7 @@ export function SettingsRowActions({
             <MenuSeparator />
           </>
         )}
-        {confirming ? (
-          <DangerMenuItem disabled={busy} onSelect={onConfirm}>
-            {confirmLabel}
-          </DangerMenuItem>
-        ) : (
-          <DangerMenuItem
-            disabled={busy}
-            onSelect={(event) => {
-              event.preventDefault();
-              setConfirming(true);
-            }}
-          >
-            {dangerLabel}
-          </DangerMenuItem>
-        )}
+        {danger}
       </MenuContent>
     </Menu>
   );

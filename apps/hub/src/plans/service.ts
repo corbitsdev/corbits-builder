@@ -9,10 +9,16 @@ import {
   markAnswered,
   setAskFirst,
   setDeclined,
+  stepsForAction,
   stepById,
   stepIds,
   toStoredStep,
 } from "@corbits-builder/plan";
+import type {
+  WorkAdmission,
+  WorkStanding,
+} from "@corbits-builder/schemas/plugin-settings";
+import { admitWork, projectPluginSettings } from "../plugins/availability.ts";
 import type {
   PlanChildWrite,
   PlanStepWrite,
@@ -26,6 +32,7 @@ import type { Catalog } from "@corbits-builder/plugin-host/catalog";
 import {
   planState,
   protectedSteps,
+  runStarted,
   type PlanRecords,
   type ProtectedStep,
 } from "@corbits-builder/plugin-host/plan";
@@ -174,11 +181,8 @@ export function createPlanService(
         );
         const stored = (step: PlanChildWrite) => {
           const id = step.id ?? newPlanStepId();
-          return toStoredStep(
-            step,
-            id,
-            caller?.kind === "user" ? step : before.get(id),
-          );
+          if (caller?.kind === "user") return toStoredStep(step, id, step);
+          return toStoredStep(step, id, before.get(id));
         };
         const saved = steps.map((step): StoredPlanStep => {
           if (!("steps" in step)) return stored(step);
@@ -264,12 +268,12 @@ export function createPlanService(
           });
         if (change.declined === (step.declined !== undefined))
           return { plan, title: step.title, changed: false };
-        setDeclined(
-          step,
-          change.declined
-            ? { by: actor.principalId, at: new Date().toISOString() }
-            : undefined,
-        );
+        if (change.declined)
+          setDeclined(step, {
+            by: actor.principalId,
+            at: new Date().toISOString(),
+          });
+        else setDeclined(step, undefined);
         plan.updatedAt = new Date().toISOString();
         await writePlan(tx, projectId, plan);
         return { plan, title: step.title, changed: true };
@@ -358,6 +362,36 @@ export function createPlanService(
       });
     },
 
+    // Whether work may start; for a turned-off plugin's open plan step, ask names that step.
+    async workStanding(
+      actor: Actor,
+      projectId: string,
+      work: WorkAdmission,
+      catalog: Catalog,
+    ): Promise<WorkStanding> {
+      await authorizeProject(rawDB, actor, projectId, "manage");
+      const standing = await admitWork(rawDB, projectId, work, catalog);
+      if (standing.admitted) return standing;
+      const { read } = await this.readPlan({
+        actor,
+        projectId,
+        catalog,
+        asking: NO_QUESTIONS,
+      });
+      // Skipping a step stops its live run, and turning a plugin off never stops running work.
+      const open = stepsForAction(read.steps, work).filter(
+        (step) => !step.finished && !runStarted(step),
+      );
+      const step = open.find(({ id }) => id === work.step) ?? open[0];
+      if (step !== undefined) standing.ask = step.id;
+      return standing;
+    },
+
+    async pluginSettings(actor: Actor, projectId: string) {
+      await authorizeProject(rawDB, actor, projectId, "read");
+      return projectPluginSettings(rawDB, projectId);
+    },
+
     async authorizeAction(actor: Actor, projectId: string) {
       await authorizeProject(rawDB, actor, projectId, "manage");
     },
@@ -408,9 +442,8 @@ export function createPlanService(
       mailRun: (runId: string, content: string) => Promise<void>,
     ) {
       const coordinator = await activeCoordinator(rawDB, projectId);
-      return coordinator
-        ? (note: string) => mailRun(coordinator.runId, note)
-        : undefined;
+      if (!coordinator) return undefined;
+      return (note: string) => mailRun(coordinator.runId, note);
     },
 
     // The person gives the go-ahead on a step they asked to be consulted on, or turns "ask me

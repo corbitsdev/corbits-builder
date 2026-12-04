@@ -1,7 +1,9 @@
+import { PluginSettingsList } from "@corbits-builder/schemas/plugin-settings";
 import { tenantPath, type ClientDeps, type ProductApiClient } from "./shared";
 
 function settingsPath(tenantId: string, projectId?: string) {
-  return `${tenantPath(tenantId)}/settings/${projectId ? `projects/${encodeURIComponent(projectId)}` : "tenant"}`;
+  if (!projectId) return `${tenantPath(tenantId)}/settings/tenant`;
+  return `${tenantPath(tenantId)}/settings/projects/${encodeURIComponent(projectId)}`;
 }
 
 function personalSettingsPath(tenantId: string) {
@@ -9,7 +11,9 @@ function personalSettingsPath(tenantId: string) {
 }
 
 function customProvidersPath(tenantId: string, providerId?: string) {
-  return `${tenantPath(tenantId)}/settings/custom-providers${providerId ? `/${encodeURIComponent(providerId)}` : ""}`;
+  const path = `${tenantPath(tenantId)}/settings/custom-providers`;
+  if (!providerId) return path;
+  return `${path}/${encodeURIComponent(providerId)}`;
 }
 
 export function buildSettingsMethods(
@@ -19,6 +23,7 @@ export function buildSettingsMethods(
   | "settings"
   | "saveSettings"
   | "preferenceRegistry"
+  | "pluginSettings"
   | "pluginCredentials"
   | "modelCatalog"
   | "testProvider"
@@ -42,6 +47,13 @@ export function buildSettingsMethods(
     },
     preferenceRegistry(tenantId, signal) {
       return request(`${tenantPath(tenantId)}/settings/preferences`, signal);
+    },
+    async pluginSettings(tenantId, signal) {
+      const listed = await request(
+        `${tenantPath(tenantId)}/settings/plugins`,
+        signal,
+      );
+      return PluginSettingsList.assert(listed);
     },
     pluginCredentials(tenantId, signal) {
       return request(

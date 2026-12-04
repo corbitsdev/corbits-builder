@@ -41,7 +41,10 @@ function tester(path: string, definition: unknown): Found {
     has: found.has,
     text: found.text,
     files: found.files,
-    module: async (each) => (each === path ? definition : found.module(each)),
+    module: async (each) => {
+      if (each === path) return definition;
+      return found.module(each);
+    },
   };
 }
 
@@ -143,6 +146,8 @@ function hub({
   } satisfies Pick<Checks, "latest" | "run">;
   const plans = {
     authorizeAction: async () => {},
+    workStanding: async () => ({ admitted: true }),
+    pluginSettings: async () => ({}),
     projectPlan: async () => ({ steps, updatedAt: null }),
     readPlan: createPlanService({} as DB["db"], artifacts, checks).readPlan,
     addPlanStep: async (_actor, _project, step, told) => {

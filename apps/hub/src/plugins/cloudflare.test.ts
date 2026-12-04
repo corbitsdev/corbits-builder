@@ -69,6 +69,8 @@ async function ran(
     { ...view, check: () => Promise.reject(new Error("no ready-made check")) },
     {},
   );
+  let result: "pass" | "fail" = "fail";
+  if (outcome.pass) result = "pass";
   return {
     id: action,
     tenantId: "tenant",
@@ -77,7 +79,7 @@ async function ran(
     action,
     input: {},
     versions,
-    result: outcome.pass ? "pass" : "fail",
+    result,
     summary: outcome.summary,
     evidence: [...outcome.evidence],
     triggeredBy: "hub",
@@ -130,15 +132,15 @@ test("the account screen saves the person's acceptance when they start without a
     ({ plugin, action }) => plugin === "cloudflare" && action === "account",
   );
   if (!account) throw new Error("cloudflare account is not installed");
-  const started = account.answer({ account: "temporary", accepted: true });
+  const started = account.answer({ account: "temporary", accepted: true }, {});
   if (!started.ok) throw new Error(started.text);
   expect(Object.keys(started.values)).toEqual(["cloudflare.terms"]);
   expect(
     new Date(String(started.values["cloudflare.terms"])).getTime(),
   ).not.toBeNaN();
-  const saved = account.answer({ account: "own", saved: true });
+  const saved = account.answer({ account: "own", saved: true }, {});
   expect(saved.ok && saved.values).toEqual({ "cloudflare.terms": null });
-  expect(account.answer({ account: "temporary", accepted: false }).ok).toBe(
+  expect(account.answer({ account: "temporary", accepted: false }, {}).ok).toBe(
     false,
   );
 });

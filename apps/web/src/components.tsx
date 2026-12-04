@@ -1,4 +1,4 @@
-import { Fragment, type ComponentProps, type ReactNode } from "react";
+import { Fragment, type ComponentProps, type ReactNode, type Ref } from "react";
 import { clsx } from "clsx";
 import { Loader2 } from "lucide-react";
 import {
@@ -37,6 +37,12 @@ const STATE_TONES: Record<
   loading: { badge: "neutral", dot: "emphasis" },
   disabled: { badge: "neutral", dot: "neutral" },
 };
+
+/** A data attribute flag: present and empty when on, left off the element when off. */
+export function dataFlag(on: boolean) {
+  if (on) return "";
+  return undefined;
+}
 
 /**
  * A state, in the system's own vocabulary: a badge that names it and a dot
@@ -83,16 +89,16 @@ export function QuietState({
       className={styles.quietState}
       data-slot="quiet-state"
       data-tone={tone}
-      data-words={dot ? undefined : ""}
+      data-words={dataFlag(!dot)}
     >
-      {dot ? (
+      {dot && (
         <StatusDot
           label=""
           tone={mapped.dot}
           size="sm"
           live={tone === "loading"}
         />
-      ) : null}
+      )}
       {children}
     </span>
   );
@@ -136,8 +142,13 @@ export function Button({
   /** A control that opens and closes a panel says so. */
   "aria-expanded"?: boolean;
   "aria-controls"?: string;
+  /** Names a control whose words alone do not say what it acts on. */
+  "aria-label"?: string;
+  ref?: Ref<HTMLButtonElement>;
 }) {
   const inert = disabled || loading;
+  let click = onClick;
+  if (inert) click = undefined;
   return (
     <UiButton
       type={type}
@@ -146,10 +157,10 @@ export function Button({
       size={size}
       disabled={inert}
       aria-busy={loading}
-      onClick={inert ? undefined : onClick}
+      onClick={click}
       {...rest}
     >
-      {loading ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
+      {loading && <Loader2 className="animate-spin" aria-hidden="true" />}
       {children}
     </UiButton>
   );
@@ -181,7 +192,7 @@ export function Banner({
       <p className={styles.bannerTitle}>{title}</p>
       {/* A div, not a p: banners can carry block children, such as a form,
           and a form inside a p is invalid HTML. */}
-      {children ? <div className={styles.bannerBody}>{children}</div> : null}
+      {Boolean(children) && <div className={styles.bannerBody}>{children}</div>}
     </div>
   );
 }
@@ -206,12 +217,15 @@ export function WorkingText({
   role?: "status";
   children: string;
 }) {
+  if (role === undefined)
+    return (
+      <span className={styles.working}>
+        <ShimmerText className={styles.sweep}>{children}</ShimmerText>
+      </span>
+    );
   return (
     <span className={styles.working}>
-      <ShimmerText
-        {...(role === undefined ? {} : { role })}
-        className={styles.sweep}
-      >
+      <ShimmerText role={role} className={styles.sweep}>
         {children}
       </ShimmerText>
     </span>
@@ -236,7 +250,7 @@ export function InlineNote({
     <Tag
       className={styles.inlineNote}
       data-slot="inline-note"
-      data-pill={pill ? "" : undefined}
+      data-pill={dataFlag(pill)}
       role={role}
     >
       {children}
@@ -323,7 +337,7 @@ export function KeyHint({
       <span className={styles.keys}>
         {keys.map((key, index) => (
           <Fragment key={key}>
-            {index === 0 ? null : wording.keyHint.or}
+            {index > 0 && wording.keyHint.or}
             <kbd className={styles.key}>{key}</kbd>
           </Fragment>
         ))}

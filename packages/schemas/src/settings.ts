@@ -2,8 +2,13 @@ import { type } from "arktype";
 import { ProjectId } from "./project.ts";
 import { Preferences } from "./preferences.ts";
 import { ModelChoice, StoredModelChoice } from "./models.ts";
+import { PluginSettingsValue } from "./plugin-settings.ts";
 
 const version = type("number.integer >= 0").atMost(Number.MAX_SAFE_INTEGER);
+// Versioned per plugin so saving one never conflicts with another.
+export const PluginsField = type({
+  "[string]": { "+": "reject", value: PluginSettingsValue, version },
+});
 export const ProviderNames = type("string > 0")
   .atMostLength(200)
   .array()
@@ -26,6 +31,7 @@ export const SettingsFields = type({
   title: { "+": "reject", value: "string | null", version },
   "preferences?": PreferencesField,
   "models?": ModelsField,
+  "plugins?": PluginsField,
 });
 export type SettingsFields = typeof SettingsFields.infer;
 export const SettingsSave = type({
@@ -46,6 +52,13 @@ export const SettingsSave = type({
     },
     "preferences?": { "+": "reject", value: Preferences, baseVersion: version },
     "models?": { "+": "reject", value: ModelChoice, baseVersion: version },
+    "plugins?": {
+      "[string]": {
+        "+": "reject",
+        value: PluginSettingsValue,
+        baseVersion: version,
+      },
+    },
   }),
 });
 export type SettingsSave = typeof SettingsSave.infer;
@@ -67,17 +80,26 @@ export const SettingsRecord = type({
   fields: SettingsFields,
 });
 export type SettingsRecord = typeof SettingsRecord.infer;
-const SettingsFieldName = type(
+const OneValueFieldName = type(
   "'providerNames' | 'title' | 'preferences' | 'models'",
 );
+const SettingsFieldName = OneValueFieldName.or("'plugins'");
 const settingValue = ProviderNames.or("string").or(Preferences).or(ModelChoice);
 export const SettingsConflict = type({
   "+": "reject",
-  field: SettingsFieldName,
+  field: OneValueFieldName,
   baseVersion: version,
   currentVersion: version,
   requestedValue: settingValue,
   currentValue: settingValue,
+}).or({
+  "+": "reject",
+  field: "'plugins'",
+  plugin: "string > 0",
+  baseVersion: version,
+  currentVersion: version,
+  requestedValue: PluginSettingsValue,
+  currentValue: PluginSettingsValue.or("null"),
 });
 export type SettingsConflict = typeof SettingsConflict.infer;
 export const SettingsReceipt = type({
@@ -139,16 +161,6 @@ export const ServerAddress = type({
 export type ServerAddress = typeof ServerAddress.infer;
 // SSH's default port, which a server's address leaves out when the server uses it.
 export const SSH_PORT = 22;
-/**
- * How a server is named to the person, from the ssh origin it is pinned to: its address, with the
- * port only when it is not SSH's, as they would type it.
- */
-export function serverLabel(origin: string): string {
-  const url = new URL(origin);
-  return url.port === "" || Number(url.port) === SSH_PORT
-    ? url.hostname
-    : url.host;
-}
 // A host key's fingerprint as Interchange's ssh provider stores it in a server key's secret.
 export const SshHostKeyFingerprint = type(/^SHA256:[A-Za-z0-9+/]{43}$/);
 // A server key the hub made for a project: the public key to put on the server, the server's name
@@ -255,3 +267,13 @@ export const PluginSignInDisconnected = type({
   code: "'disconnected' | 'provider_may_hold_grant'",
 });
 export type PluginSignInDisconnected = typeof PluginSignInDisconnected.infer;
+
+/**
+ * How a server is named to the person, from the ssh origin it is pinned to: its address, with the
+ * port only when it is not SSH's, as they would type it.
+ */
+export function serverLabel(origin: string): string {
+  const url = new URL(origin);
+  if (url.port === "" || Number(url.port) === SSH_PORT) return url.hostname;
+  return url.host;
+}

@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import type { TenantEnv } from "@intx/hub-api";
 import type { GivenQuestionAnswer } from "@intx/types/signals";
 import { getLogger } from "@intx/log";
+import type { ScreenAction } from "@corbits-builder/plugin-host/plugins";
 import type { createArtifactService } from "../artifacts/service.ts";
 import type { createPlanService } from "../plans/service.ts";
 import type { createSettingsService } from "../settings/service.ts";
@@ -41,6 +42,8 @@ export type AnswerOptions = {
     | Pick<ReturnType<typeof createSettingsService>, "read" | "save">
     | undefined;
 };
+
+export type Answer = ReturnType<typeof createAnswer>;
 
 export function createAnswer({
   service,
@@ -91,10 +94,11 @@ export function createAnswer({
     );
     const catalog = await catalogOf(service.projectState, current, projectId);
     const screen = screenOf(catalog, asked);
-    const answered =
-      screen !== undefined && "output" in given
-        ? screen.answer(given.output)
-        : undefined;
+    let shown: unknown;
+    if ("input" in asked) shown = asked.input;
+    let answered: ReturnType<ScreenAction["answer"]> | undefined;
+    if (screen !== undefined && "output" in given)
+      answered = screen.answer(given.output, shown);
     if (screen !== undefined && answered?.ok === false)
       throw new ProjectError(400, "answer_refused", {
         text: answerRefusedText(screen.name, answered.refusal),
@@ -107,14 +111,13 @@ export function createAnswer({
     try {
       if (screen !== undefined && answered?.ok) {
         const names = Object.keys(answered.values);
-        const held =
-          names.length === 0
-            ? {}
-            : readProjectValues(
-                names,
-                await service.projectState(current, projectId),
-                CATALOG.values,
-              );
+        let held: ReturnType<typeof readProjectValues> = {};
+        if (names.length > 0)
+          held = readProjectValues(
+            names,
+            await service.projectState(current, projectId),
+            CATALOG.values,
+          );
         await saveValues(
           c,
           projectId,
@@ -134,7 +137,7 @@ export function createAnswer({
             current,
             projectId,
             answered.approves,
-            screen.returns("input" in asked ? asked.input : undefined),
+            screen.returns(shown),
             (coordinator, content) =>
               mailRunAsCaller(
                 c,
@@ -186,5 +189,3 @@ export function createAnswer({
   };
   return answer;
 }
-
-export type Answer = ReturnType<typeof createAnswer>;

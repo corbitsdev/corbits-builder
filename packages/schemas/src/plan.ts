@@ -1,6 +1,7 @@
 import { type } from "arktype";
 import { CheckRecord } from "./artifact.ts";
 import { AskedScreen, ShownScreen, text } from "./project.ts";
+import { ResolvedPluginSettings } from "./plugin-settings.ts";
 
 /*
  * A project's plan: the plugin actions still to run, in order. A plan step is an action step or a
@@ -159,5 +160,7 @@ export const DiscoverContext = type({
   following: "string[]",
   steps: PlanViewChild.or(PlanViewGroup).array(),
   values: { "[string]": "unknown" },
+  // Whether each plugin with settings is on, and its settings' values; one not named is always on.
+  plugins: ResolvedPluginSettings,
 });
 export type DiscoverContext = typeof DiscoverContext.infer;

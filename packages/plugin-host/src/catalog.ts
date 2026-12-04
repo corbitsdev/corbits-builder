@@ -68,6 +68,12 @@ import {
   templateField,
 } from "./facts.ts";
 import type { AgentTools } from "@corbits-builder/plugin/tools";
+import {
+  describeSettings,
+  SettingsDeclaration,
+  settingsProblems,
+  type Settings,
+} from "./settings.ts";
 import type { Found } from "./folder.ts";
 import type {
   Action,
@@ -92,19 +98,6 @@ import {
   suppliedText,
 } from "./text.ts";
 
-/**
- * The handles of the plugin's credentials that an agent's tools resolve, as their factories declare
- * them. It leaves out the run's hub credential, which every run has.
- */
-function toolCredentials(tools: AgentTools, role: string): string[] {
-  const handles = tools({ role }).flatMap((factory) =>
-    (factory.credentials ?? []).map(({ handle }) => handle),
-  );
-  return [...new Set(handles)].filter(
-    (handle) => handle !== HUB_CREDENTIAL_HANDLE,
-  );
-}
-
 /** What a host supplies the catalog: all it needs that the plugins themselves cannot say. */
 export type Host = {
   // Every fact the host works out from what it stores.
@@ -125,73 +118,6 @@ export const startsAgent = (
 ): start is Exclude<Start, { workflow: string }> => !("workflow" in start);
 
 const AgentInput = type({ instruction: "string", "[string]": "unknown" });
-
-// The default starter's first message: the instruction, each other input field on a line of its own,
-// the documents filed, the kind to file the result under, and the skill packs.
-function agentAssignment(
-  { instruction, ...fields }: typeof AgentInput.infer,
-  filing: readonly string[],
-  versions: ReadonlyMap<string, FiledVersion>,
-  skills: string,
-) {
-  const filed = [...versions].map(
-    ([kind, { version }]) => `${kind} (version ${version})`,
-  );
-  return [
-    instruction,
-    Object.entries(fields)
-      .map(
-        ([name, value]) =>
-          `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`,
-      )
-      .join("\n"),
-    filed.length === 0
-      ? "Nothing is filed in the project yet."
-      : `Filed in the project: ${filed.join(", ")}.`,
-    ...filing.map((kind) =>
-      versions.has(kind)
-        ? `File your result with write_artifact as kind ${kind}. A version of it is already filed: read it first, as yours replaces it.`
-        : `File your result with write_artifact as kind ${kind}.`,
-    ),
-    skills.trim(),
-  ]
-    .filter((part) => part !== "")
-    .join("\n\n");
-}
-
-// The starter of an agent a plugin declares: one run, whose first message is built from the action's
-// checked input and the project, filing under each kind the action's returns name.
-function agentStarter(agent: string, returns: readonly Fact[]): Starter {
-  return {
-    check: (start) =>
-      startsAgent(start) && start.agent === agent
-        ? undefined
-        : `starts the agent ${agent}`,
-    reads: ["instruction"],
-    run: async (_start, input, project, skills) => {
-      const checked = AgentInput.assert(input);
-      const filing = resolveFacts(returns, checked)
-        .map(parseFact)
-        .flatMap(({ prefix, value, not }) => {
-          if (not === undefined && prefix === "filed" && value !== undefined) {
-            return [value];
-          }
-          return [];
-        });
-      return {
-        runs: [
-          await project.deploy({
-            workflow: agent,
-            correlation: agent,
-            assignment: ({ versions }) =>
-              agentAssignment(checked, filing, versions, skills),
-          }),
-        ],
-        notStarted: [],
-      };
-    },
-  };
-}
 
 const StarterExport = type({
   check: "Function",
@@ -316,6 +242,8 @@ export type Catalog = {
   design: Design | undefined;
   // Each handle several installed plugins share, with the one this catalog uses.
   choices: readonly Choice[];
+  // The settings each plugin with settings declares, by handle; a handle with none is always on.
+  pluginSettings: ReadonlyMap<string, Settings>;
   // The catalog as a project with these values sees it; only the selection values are read.
   select(values: Readonly<Record<string, unknown>>): Catalog;
 };
@@ -340,6 +268,62 @@ export const hasDocumentTools = (role: Pick<Role, "tools">) =>
   role.tools.includes("write_artifact") ||
   role.tools.includes("report_values");
 
+const lines = (
+  name: string,
+  { when, unless }: { when: string; unless: string },
+  summary: string,
+) => [`${name}: ${summary}`, `Use it when: ${when}`, `Not when: ${unless}`];
+
+// An action as its folder and manifest entry declare it: its kind, its entry checked against that
+// kind's builder, its definition and, for a screen, the data it ships.
+type Declared =
+  | {
+      kind: "screen";
+      builder: ScreenActionBuilder;
+      definition: Screen<unknown, unknown, unknown, unknown>;
+      data: unknown;
+    }
+  | {
+      kind: "workflow";
+      builder: WorkflowActionBuilder;
+      definition: Workflow<unknown>;
+    }
+  | { kind: "check"; builder: CheckActionBuilder; definition: Check<unknown> }
+  | {
+      kind: "task";
+      builder: TaskActionBuilder;
+      definition: Task<unknown>;
+    };
+
+type Manifested = Awaited<ReturnType<typeof manifested>>;
+
+type Installing = {
+  // Every fact the host works out or a check makes.
+  known: ReadonlySet<Fact>;
+  factText: (fact: Fact) => string;
+  packs: readonly SkillPack[];
+  values: ReadonlyMap<string, ValueDeclaration>;
+  preferences: ReadonlySet<string>;
+  starters: ReadonlyMap<string, Starter>;
+};
+
+// The value names that no plugin declares, of those an action names.
+const undeclared = (
+  values: ReadonlyMap<string, ValueDeclaration>,
+  named: readonly string[],
+) => named.find((name) => !values.has(name));
+
+// A namespace and a name, such as "brand.guidelines".
+const VALUE_NAME = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
+
+const sameSends = (
+  a: CredentialDeclaration["sends"],
+  b: CredentialDeclaration["sends"],
+) => {
+  if (typeof a === "string" || typeof b === "string") return a === b;
+  return a.header === b.header && a.prefix === b.prefix;
+};
+
 /**
  * Whether a run of the role is offered report_values: it has the document tools, and an action that
  * starts it saves project values a model may hold. A role whose actions save only private values,
@@ -363,12 +347,6 @@ export function offersReportValues(
   );
 }
 
-const lines = (
-  name: string,
-  { when, unless }: { when: string; unless: string },
-  summary: string,
-) => [`${name}: ${summary}`, `Use it when: ${when}`, `Not when: ${unless}`];
-
 // The plugin a folder holds, refused with the folder and field when its manifest is wrong.
 function manifestOf(found: Found) {
   const manifest = Manifest(found.manifest);
@@ -377,15 +355,9 @@ function manifestOf(found: Found) {
       `plugins/${found.folder}/package.json: ${manifest.summary}`,
     );
   const { name, builder, description = "" } = manifest;
-  return {
-    found,
-    builder,
-    about: {
-      package: name,
-      label: description === "" ? name : description,
-      description,
-    },
-  };
+  let label = description;
+  if (description === "") label = name;
+  return { found, builder, about: { package: name, label, description } };
 }
 
 function packOf(found: Found) {
@@ -412,7 +384,8 @@ const isText = (prompt: string) => prompt.endsWith(".md");
 
 /**
  * The files a manifest leads to: the modules the catalog imports, the texts it reads, the folders
- * it lays out, and which of its actions' files, package entries and agents' inputs and tools modules are there.
+ * it lays out, and which of its actions' files, package entries, agents' inputs and tools modules
+ * and settings module are there.
  */
 export async function manifestFiles(found: Found) {
   if (RunsSkills.allows(found.manifest))
@@ -425,7 +398,7 @@ export async function manifestFiles(found: Found) {
   const { builder } = manifestOf(found);
   if (builder.runs !== "specialist")
     return {
-      modules: typeof builder.steps === "string" ? [builder.steps] : [],
+      modules: [builder.steps].filter((steps) => typeof steps === "string"),
       texts: [builder.guidance],
       folders: [],
       present: [],
@@ -434,24 +407,23 @@ export async function manifestFiles(found: Found) {
     const { definition, view, data } = actionFiles(action);
     return [definition, view, data];
   });
-  const inputs = Object.values(builder.agents)
+  const agents = Object.values(builder.agents);
+  const inputs = agents
     .map(({ inputs }) => inputs)
     .filter((inputs) => inputs !== undefined);
+  const tools = agents
+    .map(({ tools }) => tools)
+    .filter((tools) => tools !== undefined);
   const entries = [
     ...Object.values(builder.packages).map(({ entry }) => entry),
     ...inputs,
-    ...Object.values(builder.agents).flatMap(({ tools }) =>
-      tools === undefined ? [] : [tools],
-    ),
+    ...tools,
+    ...settingsModule(builder),
   ];
-  const prompts = Object.values(builder.agents).map(({ prompt }) => prompt);
-  const present = (
-    await Promise.all(
-      [...files, ...entries].map(async (path) =>
-        (await found.has(path)) ? [path] : [],
-      ),
-    )
-  ).flat();
+  const prompts = agents.map(({ prompt }) => prompt);
+  const paths = [...files, ...entries];
+  const held = await Promise.all(paths.map((path) => found.has(path)));
+  const present = paths.filter((_, index) => held[index]);
   return {
     // A view is the interface's to bundle, never the hub's; a package entry is built on its own.
     modules: [
@@ -460,49 +432,29 @@ export async function manifestFiles(found: Found) {
       ),
       ...Object.values(builder.starters ?? {}),
       ...prompts.filter((prompt) => !isText(prompt)),
-      ...Object.values(builder.agents).flatMap(({ workspace }) =>
-        workspace === undefined ? [] : [workspace],
-      ),
+      ...agents
+        .map(({ workspace }) => workspace)
+        .filter((workspace) => workspace !== undefined),
       // An inputs module the plugin's folder does not hold is never imported, as the catalog
       // refuses it before it loads it.
       ...inputs.filter((path) => present.includes(path)),
-      ...Object.values(builder.agents).flatMap(({ tools }) =>
-        tools === undefined ? [] : [tools],
-      ),
+      ...tools,
+      // Like an inputs module, a settings module outside the folder is refused before import.
+      ...settingsModule(builder).filter((path) => present.includes(path)),
     ],
     texts: prompts.filter(isText),
     folders: [
-      ...Object.values(builder.agents).flatMap(({ skills }) =>
-        skills === undefined ? [] : [skills],
-      ),
+      ...agents
+        .map(({ skills }) => skills)
+        .filter((skills) => skills !== undefined),
       ...Object.values(builder.appStarters ?? {}).map(({ folder }) => folder),
-      ...(builder.design?.starter ? [builder.design.starter] : []),
-      ...(builder.design?.themes ? [builder.design.themes] : []),
+      ...[builder.design?.starter, builder.design?.themes].filter(
+        (folder) => folder !== undefined,
+      ),
     ],
     present,
   };
 }
-
-// An action as its folder and manifest entry declare it: its kind, its entry checked against that
-// kind's builder, its definition and, for a screen, the data it ships.
-type Declared =
-  | {
-      kind: "screen";
-      builder: ScreenActionBuilder;
-      definition: Screen<unknown, unknown, unknown, unknown>;
-      data: unknown;
-    }
-  | {
-      kind: "workflow";
-      builder: WorkflowActionBuilder;
-      definition: Workflow<unknown>;
-    }
-  | { kind: "check"; builder: CheckActionBuilder; definition: Check<unknown> }
-  | {
-      kind: "task";
-      builder: TaskActionBuilder;
-      definition: Task<unknown>;
-    };
 
 // An action with a view is shown to the person; one with check proofs, or whose definition is a
 // check's, is a check; any other starts work.
@@ -574,6 +526,7 @@ async function declaredAction(
 async function manifested(found: Found) {
   const { builder, about } = manifestOf(found);
   const actions = new Map<string, Declared>();
+  let settings: Settings | undefined;
   if (builder.runs === "specialist") {
     for (const [action, entry] of Object.entries(builder.actions))
       actions.set(
@@ -589,8 +542,65 @@ async function manifested(found: Found) {
           `${builder.handle}'s credential ${provider} shows its form on ${declaration.screen}, which is not a screen of ${builder.handle}`,
         );
     checkProvisions(builder, actions);
+    settings = await declaredSettings(found, builder);
   }
-  return { found, builder, about, actions };
+  return { found, builder, about, actions, settings };
+}
+
+// The settings a specialist's module declares, checked: a wrong one stops the catalog loading.
+async function declaredSettings(found: Found, builder: SpecialistBuilder) {
+  const path = builder.pluginSettings;
+  if (path === undefined) return undefined;
+  const where = `plugins/${found.folder}/package.json: ${builder.handle}'s pluginSettings ${path}`;
+  if (!(await found.has(path)))
+    throw new Error(`${where} is not a file inside its folder`);
+  const settings = SettingsDeclaration(await found.module(path));
+  if (settings instanceof type.errors)
+    throw new Error(
+      `${where} has no defineSettings default export: ${settings.summary}`,
+    );
+  const problems = settingsProblems(settings);
+  if (problems.length > 0) throw new Error(`${where}: ${problems.join("; ")}`);
+  return settings;
+}
+
+// Settings by handle; plugins sharing a handle must declare the same settings.
+function pluginSettingsOf(manifests: readonly Manifested[]) {
+  const byHandle = new Map<string, Settings>();
+  const declared = new Map<string, string>();
+  for (const { builder, about, settings } of manifests) {
+    if (builder.runs !== "specialist") continue;
+    let described = "no settings";
+    if (settings)
+      described = JSON.stringify(describeSettings(builder.handle, settings));
+    const other = declared.get(builder.handle);
+    if (other !== undefined && other !== described)
+      throw new Error(
+        `${about.package} declares settings for ${builder.handle} unlike another plugin with that handle`,
+      );
+    declared.set(builder.handle, described);
+    if (settings) byHandle.set(builder.handle, settings);
+  }
+  return byHandle;
+}
+
+// Execute opens one screen for every held-back step, so a second would leave which one to chance.
+function checkHeldBackScreen(plugins: readonly Plugin[]) {
+  const names = plugins
+    .filter(isSpecialist)
+    .flatMap(({ actions }) => actions)
+    .filter(isScreenAction)
+    .filter(({ heldBack }) => heldBack)
+    .map(({ name }) => name);
+  if (names.length > 1)
+    throw new Error(
+      `${names.join(" and ")} each declare heldBack; at most one screen may`,
+    );
+}
+
+function settingsModule(builder: SpecialistBuilder) {
+  if (builder.pluginSettings === undefined) return [];
+  return [builder.pluginSettings];
 }
 
 // Only a run of its plugin makes a provisioned credential. So an action may provision only its
@@ -621,7 +631,6 @@ function checkProvisions(
         `${builder.handle}'s credential ${name} is provisioned, but no action of ${builder.handle} provisions it`,
       );
 }
-type Manifested = Awaited<ReturnType<typeof manifested>>;
 
 // A template the host fills, or one a check returns, such as "live:{address}".
 function knownTemplate(fact: Fact, known: ReadonlySet<Fact>) {
@@ -642,9 +651,8 @@ function checkFacts(
 ) {
   const unknown = facts.find((fact) => {
     const field = templateField(fact);
-    return field === undefined
-      ? !known.has(negated(fact) ?? fact)
-      : !takes(field) || !knownTemplate(fact, known);
+    if (field === undefined) return !known.has(negated(fact) ?? fact);
+    return !takes(field) || !knownTemplate(fact, known);
   });
   if (unknown !== undefined)
     throw new Error(
@@ -711,15 +719,6 @@ function factWords(
   };
 }
 
-// The value names that no plugin declares, of those an action names.
-const undeclared = (
-  values: ReadonlyMap<string, ValueDeclaration>,
-  named: readonly string[],
-) => named.find((name) => !values.has(name));
-
-// A namespace and a name, such as "brand.guidelines".
-const VALUE_NAME = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
-
 // Each handle several plugins share, with its default, the one that says so; exactly one must.
 function sharedHandles<
   Each extends { builder: { handle: string; default?: true } },
@@ -760,9 +759,8 @@ function valueProblem(
   if (value.style === undefined) return undefined;
   if (!text) return "lives in the design's styles, where only text can";
   const other = tokens.get(value.style.token);
-  return other === undefined
-    ? undefined
-    : `lives in the design's ${value.style.token} token, as ${other} does`;
+  if (other === undefined) return undefined;
+  return `lives in the design's ${value.style.token} token, as ${other} does`;
 }
 
 // Every project value by name: the selection of each handle several plugins share, then each a
@@ -818,12 +816,10 @@ function declaredValues(manifests: readonly Manifested[]) {
           `${builder.handle} ${action} names ${unknown}, which no plugin declares as a project value`,
         );
       // A run saves only into the project's plain store, never into the design's styles.
-      const unwritable =
-        declared.kind === "workflow"
-          ? declared.builder.writes?.find(
-              (name) => !owners.has(name) || values.get(name)?.style,
-            )
-          : undefined;
+      if (declared.kind !== "workflow") continue;
+      const unwritable = declared.builder.writes?.find(
+        (name) => !owners.has(name) || values.get(name)?.style,
+      );
       if (unwritable !== undefined)
         throw new Error(
           `${builder.handle} ${action} writes ${unwritable}, which no plugin declares as a project value kept in the project's store`,
@@ -831,14 +827,6 @@ function declaredValues(manifests: readonly Manifested[]) {
     }
   return values;
 }
-
-const sameSends = (
-  a: CredentialDeclaration["sends"],
-  b: CredentialDeclaration["sends"],
-) => {
-  if (typeof a === "string" || typeof b === "string") return a === b;
-  return a.header === b.header && a.prefix === b.prefix;
-};
 
 // How a credential is obtained besides its form: by signing in, by the hub making it, or neither.
 // Plugins that share a name must agree on it, or one could sign in where another takes a pasted
@@ -928,6 +916,28 @@ function declaredCredentials(
   return [...credentials.values()];
 }
 
+// What a screen's answer saves, by project value; a value its answer leaves out is not saved.
+function savedValues<Output, Saved>(
+  writes: readonly (readonly [string, (output: Output) => Saved | undefined])[],
+  output: Output,
+) {
+  const saved: Record<string, Saved> = {};
+  for (const [value, from] of writes) {
+    const each = from(output);
+    if (each !== undefined) saved[value] = each;
+  }
+  return saved;
+}
+
+// The guidance line on what an action requires, or none.
+function requiresLine(
+  requires: readonly (readonly Fact[])[],
+  factText: (fact: Fact) => string,
+) {
+  if (requires.length === 0) return [];
+  return [`Requires: ${requiresText(requires, factText)}.`];
+}
+
 function installScreen(
   handle: string,
   action: string,
@@ -967,11 +977,11 @@ function installScreen(
   checkFacts(name, [...requires.flat(), ...returns], known, (field) =>
     Object.hasOwn(screen.describe.fields, field),
   );
-  if (returns.length > 0 !== (screen.approves !== undefined))
+  if (returns.length > 0 && screen.approves === undefined)
+    throw new Error(`${name} returns facts, but its screen approves nothing`);
+  if (returns.length === 0 && screen.approves !== undefined)
     throw new Error(
-      returns.length > 0
-        ? `${name} returns facts, but its screen approves nothing`
-        : `${name}'s screen approves, but its manifest returns no facts`,
+      `${name}'s screen approves, but its manifest returns no facts`,
     );
   for (const part of ["state", "changesAt", "fromProject"] as const)
     if (screen[part] !== undefined && typeof screen[part] !== "function")
@@ -995,31 +1005,29 @@ function installScreen(
     description: screen.describe.summary,
     guidance: [
       guidanceText(name, screen, builder.reads ?? []),
-      ...(requires.length > 0
-        ? [`Requires: ${requiresText(requires, factText)}.`]
-        : []),
+      ...requiresLine(requires, factText),
       screenText(handle, action),
     ].join("\n"),
     refusal(input, project) {
       const validated = validateInput(name, screen, input, data, project);
-      return validated.ok ? undefined : validated.text;
+      if (validated.ok) return undefined;
+      return validated.text;
     },
-    answer(raw) {
+    heldBack: screen.heldBack === true,
+    answer(raw, shown) {
       const validated = validateOutput(name, screen, raw);
       if (!validated.ok) return validated;
+      let cancels: readonly string[] = [];
+      if (screen.cancels)
+        cancels = screen.cancels(validated.output, screen.input.assert(shown));
       return {
         ok: true,
-        values: Object.fromEntries(
-          writes.flatMap(([value, from]) => {
-            const saved = from(validated.output);
-            return saved === undefined ? [] : [[value, saved]];
-          }),
-        ),
+        values: savedValues(writes, validated.output),
         preferences: Object.fromEntries(
           prefers.map(([id, from]) => [id, from(validated.output)]),
         ),
         approves: screen.approves?.(validated.output) ?? [],
-        cancels: screen.cancels?.(validated.output) ?? [],
+        cancels,
       };
     },
     returns: (input) => resolveFacts(returns, input),
@@ -1071,9 +1079,11 @@ function checkProof(
         `${name} declares no proofs in its manifest, so its definition needs a summary and a run of its own`,
       );
     checkFacts(name, facts, known, () => true);
+    let takes = "It takes no input.";
+    if (input) takes = `Input: ${input.expression}`;
     return {
       description: summary,
-      input: input ? `Input: ${input.expression}` : "It takes no input.",
+      input: takes,
       validate: (raw: unknown) => validateCodeInput(name, definition, raw),
       run: async (view: ProjectView, given: unknown) => run(view, given),
       ms: CHECK_MS,
@@ -1083,15 +1093,15 @@ function checkProof(
     throw new Error(
       `${name} declares proofs in its manifest, which say what it proves, so its definition has no summary or run of its own`,
     );
-  const proof = builder.all ? { all: proofs } : { any: proofs };
+  let proof: Proof = { any: proofs };
+  if (builder.all) proof = { all: proofs };
   const fields = [...new Set(factFields(facts))];
   checkFacts(name, facts, known, (field) => fields.includes(field));
+  let takes = "It takes no input.";
+  if (fields.length > 0) takes = `Input: ${fields.join(", ")}, each as text.`;
   return {
     description: `Proves ${proofText(proof)}.`,
-    input:
-      fields.length === 0
-        ? "It takes no input."
-        : `Input: ${fields.join(", ")}, each as text.`,
+    input: takes,
     validate: (raw: unknown) => validateFields(name, fields, raw),
     run: async (view: ProjectView) => view.check(proof),
     ms: checkMs(proof),
@@ -1155,16 +1165,6 @@ function installCheck(
   };
 }
 
-type Installing = {
-  // Every fact the host works out or a check makes.
-  known: ReadonlySet<Fact>;
-  factText: (fact: Fact) => string;
-  packs: readonly SkillPack[];
-  values: ReadonlyMap<string, ValueDeclaration>;
-  preferences: ReadonlySet<string>;
-  starters: ReadonlyMap<string, Starter>;
-};
-
 // The finished work's line about the screens that show it, each with when it fits.
 function presentsOf(
   name: string,
@@ -1184,6 +1184,89 @@ function presentsOf(
       return { action: screen, when: declared.definition.describe.when };
     }),
   );
+}
+
+/**
+ * The handles of the plugin's credentials that an agent's tools resolve, as their factories declare
+ * them. It leaves out the run's hub credential, which every run has.
+ */
+// A tools module exports a defineTools factory; only calling it shows the tools it makes.
+function isAgentTools(value: unknown): value is AgentTools {
+  return typeof value === "function";
+}
+
+function toolCredentials(tools: AgentTools, role: string): string[] {
+  const handles = new Set<string>();
+  for (const { credentials } of tools({ role })) {
+    if (credentials === undefined) continue;
+    for (const { handle } of credentials)
+      if (handle !== HUB_CREDENTIAL_HANDLE) handles.add(handle);
+  }
+  return [...handles];
+}
+
+// The default starter's first message: the instruction, each other input field on a line of its own,
+// the documents filed, the kind to file the result under, and the skill packs.
+function agentAssignment(
+  { instruction, ...fields }: typeof AgentInput.infer,
+  filing: readonly string[],
+  versions: ReadonlyMap<string, FiledVersion>,
+  skills: string,
+) {
+  const named: string[] = [];
+  for (const [name, value] of Object.entries(fields)) {
+    if (typeof value === "string") named.push(`${name}: ${value}`);
+    else named.push(`${name}: ${JSON.stringify(value)}`);
+  }
+  const filed = [...versions].map(
+    ([kind, { version }]) => `${kind} (version ${version})`,
+  );
+  const parts = [instruction, named.join("\n")];
+  if (filed.length === 0) parts.push("Nothing is filed in the project yet.");
+  else parts.push(`Filed in the project: ${filed.join(", ")}.`);
+  for (const kind of filing) {
+    if (versions.has(kind))
+      parts.push(
+        `File your result with write_artifact as kind ${kind}. A version of it is already filed: read it first, as yours replaces it.`,
+      );
+    else parts.push(`File your result with write_artifact as kind ${kind}.`);
+  }
+  parts.push(skills.trim());
+  return parts.filter((part) => part !== "").join("\n\n");
+}
+
+// The starter of an agent a plugin declares: one run, whose first message is built from the action's
+// checked input and the project, filing under each kind the action's returns name.
+function agentStarter(agent: string, returns: readonly Fact[]): Starter {
+  return {
+    check: (start) => {
+      if (startsAgent(start) && start.agent === agent) return undefined;
+      return `starts the agent ${agent}`;
+    },
+    reads: ["instruction"],
+    run: async (_start, input, project, skills) => {
+      const checked = AgentInput.assert(input);
+      const filing = resolveFacts(returns, checked)
+        .map(parseFact)
+        .flatMap(({ prefix, value, not }) => {
+          if (not === undefined && prefix === "filed" && value !== undefined) {
+            return [value];
+          }
+          return [];
+        });
+      return {
+        runs: [
+          await project.deploy({
+            workflow: agent,
+            correlation: agent,
+            assignment: ({ versions }) =>
+              agentAssignment(checked, filing, versions, skills),
+          }),
+        ],
+        notStarted: [],
+      };
+    },
+  };
 }
 
 function installAction(
@@ -1213,10 +1296,10 @@ function installAction(
     throw new Error(
       `${name} starts the agent ${start.agent}, which ${handle} does not declare`,
     );
-  const started = startsAgent(start) ? start.agent : start.workflow;
-  const starter = startsAgent(start)
-    ? agentStarter(start.agent, builder.returns)
-    : starters.get(start.workflow);
+  const started = startedBy(start);
+  let starter: Starter | undefined;
+  if (startsAgent(start)) starter = agentStarter(start.agent, builder.returns);
+  else starter = starters.get(start.workflow);
   if (!starter)
     throw new Error(
       `${name} starts ${started}, which is not an installed workflow`,
@@ -1289,19 +1372,28 @@ function specialistPlugin(
   const { handle } = builder;
   const { description } = about;
   const { packs } = installing;
-  const installed = [...declared].flatMap(([name, each]) =>
-    each.kind === "task"
-      ? []
-      : [installAction(builder, declared, name, each, installing)],
-  );
+  const installed: Action[] = [];
+  for (const [name, each] of declared)
+    if (each.kind !== "task")
+      installed.push(installAction(builder, declared, name, each, installing));
   const shown = installed.filter(isShownAction);
   const actions = installed.filter((action) => !isShownAction(action));
-  const tasks = [...declared].flatMap(([name, each]) =>
-    each.kind === "task" ? [installTask(handle, name, each, installing)] : [],
-  );
+  const tasks = [];
+  for (const [name, each] of declared)
+    if (each.kind === "task")
+      tasks.push(installTask(handle, name, each, installing));
   const own = packs
     .filter((pack) => pack.specialist === handle && pack.depth === 0)
     .map((pack) => pack.builder.handle);
+  const guidance = [
+    ...lines(handle, builder, description),
+    `Start one of its actions with execute({ plugin: "${handle}", action, input }), with the input that action describes; a screen opens the same way.`,
+  ];
+  if (own.length > 0)
+    guidance.push(
+      `Its agent has skill packs it opens as the work calls for them, which are not started: ${own.join(", ")}.`,
+    );
+  guidance.push(...actions.flatMap((action) => ["", action.guidance]));
   return {
     builder,
     package: about.package,
@@ -1310,16 +1402,7 @@ function specialistPlugin(
     actions,
     tasks,
     shown,
-    guidance: [
-      ...lines(handle, builder, description),
-      `Start one of its actions with execute({ plugin: "${handle}", action, input }), with the input that action describes; a screen opens the same way.`,
-      ...(own.length > 0
-        ? [
-            `Its agent has skill packs it opens as the work calls for them, which are not started: ${own.join(", ")}.`,
-          ]
-        : []),
-      ...actions.flatMap(({ guidance }) => ["", guidance]),
-    ].join("\n"),
+    guidance: guidance.join("\n"),
   };
 }
 
@@ -1348,7 +1431,7 @@ async function readyPlanPlugin(
         ...step.requires,
         ...approvalFacts(step.approval),
       ]),
-      ...(builder.ends === undefined ? [] : [builder.ends]),
+      ...[builder.ends].filter((ends) => ends !== undefined),
     ],
     known,
     () => false,
@@ -1580,16 +1663,17 @@ async function agentPackages(
 ) {
   return Promise.all(
     Object.entries(builder.agents).map(async ([name, declared]) => {
-      const starting = [...actions].flatMap(([action, entry]) =>
-        entry.kind === "workflow" && startedBy(entry.builder.start) === name
-          ? [{ action, builder: entry.builder }]
-          : [],
-      );
+      const starting = [];
+      for (const [action, entry] of actions)
+        if (
+          entry.kind === "workflow" &&
+          startedBy(entry.builder.start) === name
+        )
+          starting.push({ action, builder: entry.builder });
       const role = declaredRole(builder, declared.role);
-      const workspace =
-        declared.workspace === undefined
-          ? null
-          : Workspace.assert(await found.module(declared.workspace));
+      let workspace: Workspace | null = null;
+      if (declared.workspace !== undefined)
+        workspace = Workspace.assert(await found.module(declared.workspace));
       let inputs: string | null = null;
       if (declared.inputs !== undefined) {
         if (workspace === null)
@@ -1616,11 +1700,11 @@ async function agentPackages(
             `${builder.handle}'s agent ${name} has no tools module inside plugins/${found.folder} at ${declared.tools}`,
           );
         const tools = await found.module(declared.tools);
-        if (typeof tools !== "function")
+        if (!isAgentTools(tools))
           throw new Error(
             `${builder.handle}'s agent ${name} tools module ${declared.tools} has no defineTools factory as its default export`,
           );
-        credentials = toolCredentials(tools as AgentTools, role.name);
+        credentials = toolCredentials(tools, role.name);
         const undeclared = credentials.find(
           (handle) => !Object.hasOwn(builder.credentials, handle),
         );
@@ -1629,21 +1713,22 @@ async function agentPackages(
             `${builder.handle}'s agent ${name} tools module ${declared.tools} uses the credential ${undeclared}, which ${builder.handle} does not declare`,
           );
       }
+      const prompt = await agentPrompt(found, builder.handle, name, declared);
+      let skills = {};
+      if (declared.skills !== undefined)
+        skills = bySkill(await found.files(declared.skills));
+      let toolsPath: string | null = null;
+      if (declared.tools !== undefined)
+        toolsPath = join(found.folder, declared.tools);
       const agent: AgentPackage = {
         name,
-        prompt: await agentPrompt(found, builder.handle, name, declared),
+        prompt,
         role,
-        skills:
-          declared.skills === undefined
-            ? {}
-            : bySkill(await found.files(declared.skills)),
+        skills,
         files: declared.files ?? null,
         workspace,
         inputs,
-        tools:
-          declared.tools === undefined
-            ? null
-            : join(found.folder, declared.tools),
+        tools: toolsPath,
         fileBeforeDone:
           starting.length > 0 &&
           starting.every(({ builder }) =>
@@ -1672,8 +1757,10 @@ async function agentPackages(
 }
 
 // The package a start block starts: the agent it names, or the workflow its starter deploys.
-const startedBy = (start: Start) =>
-  startsAgent(start) ? start.agent : start.workflow;
+function startedBy(start: Start) {
+  if (startsAgent(start)) return start.agent;
+  return start.workflow;
+}
 
 async function agentPrompt(
   found: Found,
@@ -1886,16 +1973,21 @@ function byFolder(files: Readonly<Record<string, string>>) {
   return folders;
 }
 
+// A declared folder's files, or none when the manifest declares no folder.
+async function folderFiles(found: Found, folder: string | undefined) {
+  if (folder === undefined) return {};
+  return found.files(folder);
+}
+
 // The design workspace the one plugin that declares it brings, read: each look starts from one of
 // its themes.
 async function declaredDesign(
   manifests: readonly Manifested[],
 ): Promise<Design | undefined> {
-  const declaring = manifests.flatMap(({ found, builder, about }) =>
-    builder.runs === "specialist" && builder.design
-      ? [{ found, design: builder.design, about }]
-      : [],
-  );
+  const declaring = [];
+  for (const { found, builder, about } of manifests)
+    if (builder.runs === "specialist" && builder.design)
+      declaring.push({ found, design: builder.design, about });
   if (declaring.length > 1)
     throw new Error(
       `${declaring.map(({ about }) => about.package).join(" and ")} each declare a design workspace; at most one may`,
@@ -1903,9 +1995,7 @@ async function declaredDesign(
   const [declared] = declaring;
   if (declared === undefined) return undefined;
   const { found, design, about } = declared;
-  const themes = byFolder(
-    design.themes === undefined ? {} : await found.files(design.themes),
-  );
+  const themes = byFolder(await folderFiles(found, design.themes));
   const unthemed = design.looks.find(
     ({ theme }) => theme !== undefined && !themes.has(theme),
   );
@@ -1914,8 +2004,7 @@ async function declaredDesign(
       `${about.package}'s look ${unthemed.id} starts from ${unthemed.theme}, which is not one of its themes`,
     );
   return {
-    starter:
-      design.starter === undefined ? {} : await found.files(design.starter),
+    starter: await folderFiles(found, design.starter),
     themes,
     looks: design.looks,
     themeOf: (label) => {
@@ -1959,6 +2048,7 @@ export async function loadCatalog(
   );
   const values = declaredValues(manifests);
   const credentials = declaredCredentials(manifests, values);
+  const pluginSettings = pluginSettingsOf(manifests);
   const made = checkMade(manifests);
   const known = new Set([...host.facts, ...made.keys()]);
   const factText = factWords(manifests, host.facts, made);
@@ -1981,6 +2071,7 @@ export async function loadCatalog(
   );
   checkCatalog(plugins);
   checkReadyPlanSteps(plugins);
+  checkHeldBackScreen(plugins);
   const models = declaredModels(manifests, host);
   const roles = declaredRoles(manifests, host, models);
   const packages = await pluginPackages(manifests);
@@ -2028,6 +2119,7 @@ export async function loadCatalog(
       },
       design,
       choices,
+      pluginSettings,
       select: (selected) => catalogOf(choose(shared, selected)),
     };
   };

@@ -1,10 +1,8 @@
-/**
- * The product name and every piece of wording the interface reuses, so a
- * rename is one edit here. The interface cannot read the hub's product config:
- * its only route for it is tenant-scoped, and the sign-in screens and the page
- * title render before any authenticated request.
- */
 import type { PreferenceGroup } from "@corbits-builder/schemas/preferences";
+
+// The product name and every piece of wording the interface reuses, so a rename is one edit here.
+// The interface cannot read the hub's product config: its only route for it is tenant-scoped, and
+// the sign-in screens and the page title render before any authenticated request.
 
 export const productName = "Builder";
 
@@ -19,6 +17,22 @@ export const IMPORTED_PROJECT_LEAD =
 
 const megabytes = (bytes: number) =>
   `${String(Math.floor(bytes / 1_048_576))} MB`;
+
+// The words for a count: the first for one thing, else the second.
+const forCount = (count: number, one: string, many: string) => {
+  if (count === 1) return one;
+  return many;
+};
+
+// The words for what a call names, else the words for a call that names nothing.
+const withSubject = (
+  subject: string | undefined,
+  alone: string,
+  named: (subject: string) => string,
+) => {
+  if (subject === undefined) return alone;
+  return named(subject);
+};
 
 /** Which pieces of the agents' activity the conversation draws, each switched on its own. */
 export const ACTIVITY_SHOWN = {
@@ -49,9 +63,9 @@ const naming = (
   alone: readonly [string, string],
 ): StepPhrase => ({
   working: (subject) =>
-    subject === undefined ? alone[0] : `${verbs[0]} ${subject}`,
+    withSubject(subject, alone[0], (named) => `${verbs[0]} ${named}`),
   done: (subject) =>
-    subject === undefined ? alone[1] : `${verbs[1]} ${subject}`,
+    withSubject(subject, alone[1], (named) => `${verbs[1]} ${named}`),
 });
 
 // The coordinator's runs and plan calls, by operation; a call still streaming names none yet.
@@ -92,20 +106,24 @@ const STEPS: Record<string, StepPhrase> = {
   ),
   grep: {
     working: (subject) =>
-      subject === undefined
-        ? "Searching the code"
-        : `Searching the code for “${subject}”`,
+      withSubject(
+        subject,
+        "Searching the code",
+        (named) => `Searching the code for “${named}”`,
+      ),
     done: (subject) =>
-      subject === undefined
-        ? "Searched the code"
-        : `Searched the code for “${subject}”`,
+      withSubject(
+        subject,
+        "Searched the code",
+        (named) => `Searched the code for “${named}”`,
+      ),
   },
   run_shell: naming(["Running", "Ran"], ["Running a command", "Ran a command"]),
   app_status: {
     working: (command) =>
-      command === undefined ? "Checking the app" : "Starting the app",
+      withSubject(command, "Checking the app", () => "Starting the app"),
     done: (command) =>
-      command === undefined ? "Checked the app" : "Started the app",
+      withSubject(command, "Checked the app", () => "Started the app"),
   },
   install_packages: naming(
     ["Installing", "Installed"],
@@ -119,13 +137,17 @@ const STEPS: Record<string, StepPhrase> = {
   ),
   read_skill: {
     working: (guide) =>
-      guide === undefined
-        ? "Studying a guide"
-        : `Studying the ${guide.replaceAll("-", " ")} guide`,
+      withSubject(
+        guide,
+        "Studying a guide",
+        (named) => `Studying the ${named.replaceAll("-", " ")} guide`,
+      ),
     done: (guide) =>
-      guide === undefined
-        ? "Studied a guide"
-        : `Studied the ${guide.replaceAll("-", " ")} guide`,
+      withSubject(
+        guide,
+        "Studied a guide",
+        (named) => `Studied the ${named.replaceAll("-", " ")} guide`,
+      ),
   },
   read_artifact: naming(
     ["Reading the", "Read the"],
@@ -211,6 +233,133 @@ const BROWSER_STEPS: Record<string, StepPhrase> = {
   drop: fixed("Dropping a file onto the page", "Dropped a file onto the page"),
 };
 
+// The lookups below are read by a key the hub sends, so each is typed for any key.
+
+/** Tab labels by document kind; the document's own title is the tab's tooltip and heading. */
+const DOCUMENT_TABS: Record<string, string> & { user_manual: string } = {
+  problem_brief: "Brief",
+  constraints: "Constraints",
+  approaches: "Approaches",
+  product_requirements: "Requirements",
+  build_plan: "Build plan",
+  design: "Design plan",
+  approval_package: "Approval",
+  app: "App",
+  user_manual: "User manual",
+};
+
+// Refusals of the app's code a person reads in plain words instead of by status and code.
+const CODE_REFUSALS: Record<string, string | undefined> = {
+  app_repository_unreadable: `${productName} cannot read this project's saved code right now.`,
+};
+
+const PROJECT_REFUSALS: Record<string, string | undefined> = {
+  forbidden: "You can see this project but not change it.",
+  project_archived: "This project is archived. Restore it to make changes.",
+  project_not_found: "This project is no longer in this workspace.",
+};
+
+const KNOWN_FILES: Record<string, string> = {
+  "DESIGN.md": "the design notes",
+  "README.md": "the read-me",
+  "USER-MANUAL.md": "the user manual",
+  "ACCEPTANCE.md": "the acceptance checklist",
+  "AGENTS.md": "the project guide",
+  "package.json": "the package setup",
+  "index.html": "the main page",
+  "styles.css": "the styles",
+  "deck.json": "the slide deck",
+  "deck.pptx": "the PowerPoint deck",
+  "deck.pdf": "the PDF deck",
+};
+
+/** Verbs for file work, one picked per file so a line reads like a person at work. */
+const FILE_VERBS: Record<string, readonly string[]> = {
+  read_file: ["reading", "studying", "looking over", "checking"],
+  write_file: ["drafting", "sketching", "shaping", "building", "writing"],
+  edit_file: ["polishing", "refining", "tweaking", "reworking"],
+};
+
+/** The recorded native failure code in plain words. */
+const FAILURE_CAUSES: Record<string, string> = {
+  "crash-mid-invocation": "the server restarted while it was working",
+  cancelled: "it was cancelled",
+  timeout: "it ran out of time",
+  "timed-out": "it ran out of time",
+};
+
+/** The work, by the kind of thing it files. */
+const FILED_WORK: Record<string, string> = {
+  design: "the design",
+  app: "the build",
+  approval_package: "the presentation",
+};
+
+const ATTACH_FAULTS: Record<string, string> = {
+  material_type_not_accepted: "The coordinator cannot read that kind of file.",
+  disallowed_mime_type: "The coordinator cannot read that kind of file.",
+  material_missing: "Pick a file to attach.",
+  invalid_form: "Those files could not be read. Try attaching them again.",
+  too_many_attachments: "That is too many files for one message.",
+  oversize_attachment: "One of those files is too large.",
+  oversize_total: "Those files are too large together.",
+  invalid_attachment_name:
+    "One of those file names cannot be used. Rename it and try again.",
+  coordinator_not_running:
+    "The coordinator is not running, so it cannot receive files yet.",
+  artifact_write_refused: "Files cannot be added to this project.",
+};
+
+const AFFIRMATIONS: readonly string[] = [
+  "yes",
+  "yep",
+  "yeah",
+  "ok",
+  "okay",
+  "sure",
+  "approve",
+  "approved",
+  "go",
+  "go ahead",
+  "yes go ahead",
+  "do it",
+  "make it happen",
+  "sounds good",
+  "lgtm",
+  "ship it",
+];
+
+/** A document's name as an earlier-document warning says it. */
+const DOCUMENT_SHORT_NAMES: Record<string, string> = {
+  problem_brief: "brief",
+  constraints: "constraints",
+  approaches: "approaches",
+  product_requirements: "requirements",
+  build_plan: "build plan",
+  design: "design",
+  approval_package: "approval package",
+};
+
+const MOCKUP_FONTS: Record<string, string> = {
+  current: "Mockup's own",
+  system: "System sans",
+  serif: "Serif",
+  rounded: "Rounded",
+  mono: "Monospace",
+};
+
+const INVITATION_REFUSALS: Record<string, string> = {
+  invitation_delegation_refused:
+    "You can only invite someone to a role whose access you hold yourself.",
+  invitation_management_refused:
+    "Your role does not let you manage invitations.",
+  invitation_role_too_large:
+    "That role has too many permissions to offer by invitation.",
+  invitation_role_not_found: "That role no longer exists. Pick another.",
+  invalid_invitation: "Enter a valid email address and pick a role.",
+  human_session_required: "Sign in again to invite collaborators.",
+};
+
 export const wording = {
   builtBy: { label: "Built by Corbits.dev", href: "https://corbits.dev" },
   flourish: {
@@ -277,18 +426,7 @@ export const wording = {
     delivered: "Delivered",
     working: "Working",
   },
-  /** Tab labels by document kind; the document's own title is the tab's tooltip and heading. */
-  documentTab: {
-    problem_brief: "Brief",
-    constraints: "Constraints",
-    approaches: "Approaches",
-    product_requirements: "Requirements",
-    build_plan: "Build plan",
-    design: "Design plan",
-    approval_package: "Approval",
-    app: "App",
-    user_manual: "User manual",
-  } as Record<string, string> & { user_manual: string },
+  documentTab: DOCUMENT_TABS,
   documentRetryFailed: "The project could not be read. Try again.",
   liveApp: {
     frameTitle: "The running preview",
@@ -304,8 +442,8 @@ export const wording = {
       notWritten: "The coder has not written any files yet.",
       /** The build so far: "12 files written · last: routines · 20 s ago". */
       progress: (files: number, last: string | undefined, ago: string) =>
-        `${String(files)} ${files === 1 ? "file" : "files"} written` +
-        (last === undefined ? "" : ` · last: ${last}`) +
+        `${String(files)} ${forCount(files, "file", "files")} written` +
+        withSubject(last, "", (named) => ` · last: ${named}`) +
         ` · ${ago}`,
       nothingYet: (ago: string) =>
         `No files written yet · last activity ${ago}`,
@@ -371,9 +509,12 @@ export const wording = {
     approveLabel: (version: number) => `Approve version ${String(version)}`,
     approved: (version: number) => `Approved v${String(version)}`,
     approvedLabel: (version: number, at: string | undefined) =>
-      at === undefined
-        ? `Version ${String(version)} is approved`
-        : `Version ${String(version)} was approved on ${new Date(at).toLocaleString()}`,
+      withSubject(
+        at,
+        `Version ${String(version)} is approved`,
+        (approvedAt) =>
+          `Version ${String(version)} was approved on ${new Date(approvedAt).toLocaleString()}`,
+      ),
     failed: "That approval was not recorded.",
   },
   newProject: {
@@ -393,10 +534,7 @@ export const wording = {
     failed:
       "Downloaded the saved code. The latest changes could not be included.",
     refused: "Request failed. Try again.",
-    // Refusals a person reads in plain words instead of by status and code.
-    refusals: {
-      app_repository_unreadable: `${productName} cannot read this project's saved code right now.`,
-    } as Record<string, string | undefined>,
+    refusals: CODE_REFUSALS,
     unreadable: "Something went wrong. Reload the page.",
   },
   exportProject: {
@@ -574,11 +712,7 @@ export const wording = {
     failed: "Your projects could not be read.",
     actionFailed: "That change to the project did not go through.",
     nameRequired: "A project needs a name.",
-    refused: {
-      forbidden: "You can see this project but not change it.",
-      project_archived: "This project is archived. Restore it to make changes.",
-      project_not_found: "This project is no longer in this workspace.",
-    } as Record<string, string | undefined>,
+    refused: PROJECT_REFUSALS,
   },
   workspace: {
     setupFailed: "The workspace could not be set up.",
@@ -597,8 +731,10 @@ export const wording = {
     backToChat: "Back to chat",
     backToChatHint: "Back to chat (Esc)",
     /** A plugin tab's status in the room's top bar, for a screen reader, which otherwise hears only it. */
-    tabStatus: (tab: string, status: string) =>
-      status === tab ? tab : `${tab}: ${status}`,
+    tabStatus: (tab: string, status: string) => {
+      if (status === tab) return tab;
+      return `${tab}: ${status}`;
+    },
     openTab: (tab: string) => `Open the ${tab} page`,
     /** A plan step's settings, in its row's menu in the project sidebar. */
     plan: {
@@ -631,10 +767,10 @@ export const wording = {
       /** The hub has no retry, so the button asks for one in the chat. */
       tryAgain: "Try again",
       tryAgainMessage: "That did not finish. Please try again.",
-      ready: (title: string, version: number) =>
-        version > 1
-          ? `${title} version ${String(version)} is ready`
-          : `${title} is ready`,
+      ready: (title: string, version: number) => {
+        if (version > 1) return `${title} version ${String(version)} is ready`;
+        return `${title} is ready`;
+      },
       appRunning: "The app is running",
       appFailed: "The app did not start",
       open: "Open",
@@ -656,20 +792,22 @@ export const wording = {
     /** The space beside the main area where plugin screens open. */
     /** The token in the typing row while comments on a document wait to be sent. */
     comments: (count: number) =>
-      count === 1 ? "1 comment" : `${String(count)} comments`,
+      forCount(count, "1 comment", `${String(count)} comments`),
     /** The placeholder beside that token: Send sends the comments, with any words typed after them. */
     commentsPlaceholder: "Add to your comments…",
     /** The token's name and what it does: opens the page the comments are on. */
     showComments: (count: number) =>
-      count === 1 ? "Show the comment" : `Show the ${String(count)} comments`,
+      forCount(count, "Show the comment", `Show the ${String(count)} comments`),
     /** The cross on the token, which removes every comment waiting. */
     removeComments: (count: number) =>
-      count === 1
-        ? "Remove the comment"
-        : `Remove the ${String(count)} comments`,
+      forCount(
+        count,
+        "Remove the comment",
+        `Remove the ${String(count)} comments`,
+      ),
     /** Said once they are removed, with Undo to bring them back. */
     commentsRemoved: (count: number) =>
-      count === 1 ? "Comment removed" : `${String(count)} comments removed`,
+      forCount(count, "Comment removed", `${String(count)} comments removed`),
     undoRemove: "Undo",
     /** Why the comments wait: a message now would answer the question or decline the approval. */
     commentsAfterQuestion:
@@ -704,26 +842,9 @@ export const wording = {
       generic: "the project's files",
       checkApp: "a full check of the work",
       command: "a quick check",
-      known: {
-        "DESIGN.md": "the design notes",
-        "README.md": "the read-me",
-        "USER-MANUAL.md": "the user manual",
-        "ACCEPTANCE.md": "the acceptance checklist",
-        "AGENTS.md": "the project guide",
-        "package.json": "the package setup",
-        "index.html": "the main page",
-        "styles.css": "the styles",
-        "deck.json": "the slide deck",
-        "deck.pptx": "the PowerPoint deck",
-        "deck.pdf": "the PDF deck",
-      } as Record<string, string>,
+      known: KNOWN_FILES,
     },
-    /** Verbs for file work, one picked per file so a line reads like a person at work. */
-    fileVerbs: {
-      read_file: ["reading", "studying", "looking over", "checking"],
-      write_file: ["drafting", "sketching", "shaping", "building", "writing"],
-      edit_file: ["polishing", "refining", "tweaking", "reworking"],
-    } as Record<string, readonly string[]>,
+    fileVerbs: FILE_VERBS,
     thinking: "thinking",
     /** The line while the coordinator works before it has said anything. */
     thinkingNow: "Thinking…",
@@ -737,7 +858,7 @@ export const wording = {
       "output-denied": "Stopped",
     },
     /** A list's header: how many steps it holds, which no one of its rows says. */
-    run: (count: number) => (count === 1 ? "1 step" : `${String(count)} steps`),
+    run: (count: number) => forCount(count, "1 step", `${String(count)} steps`),
     /** A run's live line and failure count. */
     trigger: {
       thinking: "Thinking",
@@ -753,7 +874,10 @@ export const wording = {
     /** A command that runs the project's own checks, by what it does rather than its name. */
     checks: fixed("Running the project's checks", "Ran the project's checks"),
     /** The word before a command shown as itself: "Ran" `bun test`. */
-    ran: (done: boolean) => (done ? "Ran" : "Running"),
+    ran: (done: boolean) => {
+      if (done) return "Ran";
+      return "Running";
+    },
     /** An opened step: the command it ran and what that printed, else what came of it in words. */
     command: "Command",
     commandOutput: "Output",
@@ -763,11 +887,11 @@ export const wording = {
     detail: {
       changedIn: (count: number) => `Changed in ${String(count)} places`,
       lines: (count: number) =>
-        count === 1 ? "1 line" : `${String(count)} lines`,
+        forCount(count, "1 line", `${String(count)} lines`),
       matchingLines: (count: number) =>
-        count === 1 ? "1 matching line" : `${String(count)} matching lines`,
+        forCount(count, "1 matching line", `${String(count)} matching lines`),
       matchingFiles: (count: number) =>
-        count === 1 ? "1 file matched" : `${String(count)} files matched`,
+        forCount(count, "1 file matched", `${String(count)} files matched`),
       nothingMatched: "Nothing matched",
       version: (version: number) => `Version ${String(version)}`,
       document: (title: string, version: number) =>
@@ -775,10 +899,10 @@ export const wording = {
       part: (part: number, parts: number) =>
         `part ${String(part)} of ${String(parts)}`,
       documents: (count: number) =>
-        count === 1 ? "1 document" : `${String(count)} documents`,
+        forCount(count, "1 document", `${String(count)} documents`),
       unchanged: "Nothing changed since the version already filed",
       slides: (count: number) =>
-        count === 1 ? "1 slide" : `${String(count)} slides`,
+        forCount(count, "1 slide", `${String(count)} slides`),
       deckPassed: "The slide deck passed its checks",
       running: (url: string) => `Running at ${url}`,
       notRunning: "Not running",
@@ -799,7 +923,7 @@ export const wording = {
       const seconds = total % 60;
       const two = (count: number) => String(count).padStart(2, "0");
       const say = (count: number, unit: string) =>
-        `${String(count)} ${unit}${count === 1 ? "" : "s"}`;
+        `${String(count)} ${unit}${forCount(count, "", "s")}`;
       if (hours > 0)
         return {
           parts: [
@@ -889,13 +1013,7 @@ export const wording = {
   },
   /** A specialist that ended before finishing, as the thread's quiet notice. */
   specialistEnded: {
-    /** The recorded native failure code in plain words. */
-    cause: {
-      "crash-mid-invocation": "the server restarted while it was working",
-      cancelled: "it was cancelled",
-      timeout: "it ran out of time",
-      "timed-out": "it ran out of time",
-    } as Record<string, string>,
+    cause: FAILURE_CAUSES,
     restart: "The coordinator can start it again.",
     details: "Details",
   },
@@ -903,9 +1021,11 @@ export const wording = {
   dispatch: {
     /** Heads the work still running, gathered in one list under the coordinator's words. */
     inProgress: (count: number) =>
-      count === 1
-        ? "1 thing in progress"
-        : `${String(count)} things in progress`,
+      forCount(
+        count,
+        "1 thing in progress",
+        `${String(count)} things in progress`,
+      ),
     /** What a specialist of no known role does when no action of its own names it. */
     working: "Working",
     done: "Done",
@@ -958,12 +1078,7 @@ export const wording = {
    */
   earlierDocument: {
     restarts: (work: string) => `Sending this restarts ${work}.`,
-    /** The work, by the kind of thing it files. */
-    work: {
-      design: "the design",
-      app: "the build",
-      approval_package: "the presentation",
-    } as Record<string, string>,
+    work: FILED_WORK,
     /** Work that files something not named above. */
     someWork: "work that has started",
   },
@@ -979,28 +1094,14 @@ export const wording = {
     duplicate: (name: string) => `${name} is already attached.`,
     notSent: "Those files were not sent.",
     open: (name: string) => `Download ${name}`,
-    fault: {
-      material_type_not_accepted:
-        "The coordinator cannot read that kind of file.",
-      disallowed_mime_type: "The coordinator cannot read that kind of file.",
-      material_missing: "Pick a file to attach.",
-      invalid_form: "Those files could not be read. Try attaching them again.",
-      too_many_attachments: "That is too many files for one message.",
-      oversize_attachment: "One of those files is too large.",
-      oversize_total: "Those files are too large together.",
-      invalid_attachment_name:
-        "One of those file names cannot be used. Rename it and try again.",
-      coordinator_not_running:
-        "The coordinator is not running, so it cannot receive files yet.",
-      artifact_write_refused: "Files cannot be added to this project.",
-    } as Record<string, string>,
+    fault: ATTACH_FAULTS,
   },
   projectImported: "Project imported",
   /** The opened body of a specialist's reports. */
   reported: "What they reported",
   /** A specialist's reports, named by what they were about: "Constraints", "Build · 4 updates". */
   updates: (subject: string, count: number) =>
-    count === 1 ? subject : `${subject} · ${String(count)} updates`,
+    forCount(count, subject, `${subject} · ${String(count)} updates`),
   /** Report rows in a row, gathered under one line. */
   updatesFolded: (count: number) => `${String(count)} updates`,
   /** Folds a list of the agents' items in the conversation, and opens it again. */
@@ -1023,24 +1124,7 @@ export const wording = {
     shellPrompt: "$ ",
     /** A whole message that approves the one open card, after a countdown the person can undo. */
     typedYes: {
-      affirmations: [
-        "yes",
-        "yep",
-        "yeah",
-        "ok",
-        "okay",
-        "sure",
-        "approve",
-        "approved",
-        "go",
-        "go ahead",
-        "yes go ahead",
-        "do it",
-        "make it happen",
-        "sounds good",
-        "lgtm",
-        "ship it",
-      ] as readonly string[],
+      affirmations: AFFIRMATIONS,
       countdown: (seconds: number) => `Approving in ${String(seconds)}s`,
       undo: "Undo",
       undoHint: "Undo sends your message instead",
@@ -1051,17 +1135,12 @@ export const wording = {
     settledUnnamed: "the request",
     /** An ask by its tool and main argument. */
     tool: (tool: string, subject?: string) =>
-      subject === undefined ? `Allow ${tool}?` : `Allow ${tool} on ${subject}?`,
-    /** A document's name as an earlier-document warning says it. */
-    shortName: {
-      problem_brief: "brief",
-      constraints: "constraints",
-      approaches: "approaches",
-      product_requirements: "requirements",
-      build_plan: "build plan",
-      design: "design",
-      approval_package: "approval package",
-    } as Record<string, string>,
+      withSubject(
+        subject,
+        `Allow ${tool}?`,
+        (named) => `Allow ${tool} on ${named}?`,
+      ),
+    shortName: DOCUMENT_SHORT_NAMES,
     /** A decided card's one line: "Approved · the request". */
     approved: (line: string) => `Approved · ${line}`,
     /** A declined card's one line. */
@@ -1111,13 +1190,18 @@ export const wording = {
       `Page ${String(current)} of ${String(total)}`,
     zoom: (percent: number) => `${String(percent)}%`,
     /** The zoom readout, which sets the page back to its own size. */
-    zoomReset: (percent: number) =>
-      percent === 100 ? "Zoom 100%" : `Zoom ${String(percent)}%, back to 100%`,
+    zoomReset: (percent: number) => {
+      if (percent === 100) return "Zoom 100%";
+      return `Zoom ${String(percent)}%, back to 100%`;
+    },
     zoomIn: "Zoom in",
     zoomOut: "Zoom out",
     /** Opens what is said about a passage when the margin is too narrow to show it beside. */
-    passageNote: (quote: string) =>
-      `Comment on “${quote.length > 40 ? `${quote.slice(0, 40).trimEnd()}…` : quote}”`,
+    passageNote: (quote: string) => {
+      if (quote.length > 40)
+        return `Comment on “${quote.slice(0, 40).trimEnd()}…”`;
+      return `Comment on “${quote}”`;
+    },
   },
   versions: {
     menu: (version: number) => `Version ${String(version)}, pick a version`,
@@ -1155,18 +1239,17 @@ export const wording = {
     background: "Background",
     radius: "Corner radius",
     font: "Font",
-    fonts: {
-      current: "Mockup's own",
-      system: "System sans",
-      serif: "Serif",
-      rounded: "Rounded",
-      mono: "Monospace",
-    } as Record<string, string>,
+    fonts: MOCKUP_FONTS,
     reset: "Reset",
     save: "Save these",
     /** Where a save landed; it never approves the design. */
-    saved: (updated: readonly ("workspace" | "version")[]) =>
-      `${updated.includes("version") ? "Saved as a new version of the design" : "Saved to the designer's draft"}${updated.length > 1 ? " and the designer's draft" : ""}. Saving does not approve it.`,
+    saved: (updated: readonly ("workspace" | "version")[]) => {
+      if (!updated.includes("version"))
+        return "Saved to the designer's draft. Saving does not approve it.";
+      if (updated.length > 1)
+        return "Saved as a new version of the design and the designer's draft. Saving does not approve it.";
+      return "Saved as a new version of the design. Saving does not approve it.";
+    },
     saveFailed: "The look could not be saved.",
   },
   message: {
@@ -1218,9 +1301,11 @@ export const wording = {
     answeredInChat: "Answered in your own words",
     /** A question whose coordinator stopped before it was answered, so it takes no answer now. */
     closed: (count: number) =>
-      count === 1
-        ? "This question is no longer open"
-        : "These questions are no longer open",
+      forCount(
+        count,
+        "This question is no longer open",
+        "These questions are no longer open",
+      ),
     notAnswered: "Not answered",
     /** The frame of an answered screen, over what it asked and what the person chose. */
     screenAnswered: "Your answer",
@@ -1351,7 +1436,7 @@ export const wording = {
       about: (label: string) => `About ${label}`,
       models: "Models",
       modelCount: (count: number) =>
-        count === 1 ? "1 model" : `${count} models`,
+        forCount(count, "1 model", `${count} models`),
       duplicateIds: "Each model needs its own model ID.",
       modelId: "Model ID",
       modelName: "Name",
@@ -1412,10 +1497,14 @@ export const wording = {
     detail: (label: string) => `What ${label} runs`,
     show: "Details",
     tier: (label: string) => `${label} tier`,
-    usedBy: (roles: readonly string[]) =>
-      roles.length ? `Used by ${roles.join(", ")}.` : "No role uses this tier.",
-    binding: (model: string, provider: string | null, effort: string) =>
-      `${model}${provider ? ` on ${provider}` : ""}, ${effort.toLowerCase()} effort`,
+    usedBy: (roles: readonly string[]) => {
+      if (roles.length === 0) return "No role uses this tier.";
+      return `Used by ${roles.join(", ")}.`;
+    },
+    binding: (model: string, provider: string | null, effort: string) => {
+      if (!provider) return `${model}, ${effort.toLowerCase()} effort`;
+      return `${model} on ${provider}, ${effort.toLowerCase()} effort`;
+    },
     effortOption: (effort: string) => `${effort} effort`,
     unavailable:
       "Its provider is not connected, so a project cannot start on it.",
@@ -1438,6 +1527,7 @@ export const wording = {
       providers: "Providers",
       profiles: "Profiles",
       preferences: "Preferences",
+      plugins: "Plugins",
       collaborators: "Collaborators",
       secrets: "Secrets",
       about: "About",
@@ -1498,6 +1588,24 @@ export const wording = {
       addReviewer: "Add reviewer",
       removeReviewer: "Remove",
     },
+    plugins: {
+      loading: "Reading plugin settings…",
+      readFailed: "Plugin settings could not be read. Try again.",
+      enabled: "Enabled",
+      switchName: (plugin: string, setting: string) => `${plugin}: ${setting}`,
+      optional: (label: string) => `${label} (optional)`,
+      add: "Add",
+      addTo: (list: string) => `Add to ${list}`,
+      remove: "Remove",
+      removeRow: (row: string) => `Remove ${row}`,
+      row: (position: number) => `Row ${String(position)}`,
+      invalid: "No longer accepted. Change it.",
+      invalidList: "An entry is no longer accepted",
+      notAccepted: "Not accepted. Change it.",
+      required: "Required",
+      email: "Enter an email address",
+      incomplete: "Not saved until each row is filled in",
+    },
     appearance: {
       section: "Appearance",
       lead: "Saved in this browser",
@@ -1510,17 +1618,7 @@ export const wording = {
       email: "Email",
     },
     collaborators: {
-      refused: {
-        invitation_delegation_refused:
-          "You can only invite someone to a role whose access you hold yourself.",
-        invitation_management_refused:
-          "Your role does not let you manage invitations.",
-        invitation_role_too_large:
-          "That role has too many permissions to offer by invitation.",
-        invitation_role_not_found: "That role no longer exists. Pick another.",
-        invalid_invitation: "Enter a valid email address and pick a role.",
-        human_session_required: "Sign in again to invite collaborators.",
-      } as Record<string, string>,
+      refused: INVITATION_REFUSALS,
       failed: "That did not go through. Try again.",
     },
   },
@@ -1567,8 +1665,10 @@ export const wording = {
     workspaceReviewerPlaceholder: "Pick a saved reviewer…",
     workspaceReviewerOption: (name: string, persona: string) =>
       `${name} (${persona})`,
-    saveToWorkspaceLabel: (name: string) =>
-      name === "" ? "Save to workspace?" : `Save ${name} to workspace?`,
+    saveToWorkspaceLabel: (name: string) => {
+      if (name === "") return "Save to workspace?";
+      return `Save ${name} to workspace?`;
+    },
     saveToWorkspaceNote: "Save reviewer for future projects",
     saveToWorkspaceTooltip:
       "Saves this reviewer to the workspace so you can pick them in any project without retyping their details.",
@@ -1614,7 +1714,7 @@ export const wording = {
       "All package files are selected by default. Uncheck any items you do not want to include for this reviewer.",
     downloadAllButton: "Download all",
     downloadSelectedCount: (count: number) =>
-      count === 1 ? "Download 1 file" : `Download ${String(count)} files`,
+      forCount(count, "Download 1 file", `Download ${String(count)} files`),
     selectAllFiles: "Select all",
     deselectAllFiles: "Deselect all",
     packageItemPptx: "Slide deck (.pptx)",

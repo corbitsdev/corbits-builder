@@ -1,0 +1,72 @@
+{
+  "name": "@corbits-builder/panel",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A review panel",
+  "type": "module",
+  "builder": {
+    "handle": "panel",
+    "runs": "specialist",
+    "groups": [
+      "review"
+    ],
+    "when": "The person wants a panel of reviewers to read the work.",
+    "unless": "They want the work changed.",
+    "roles": [
+      {
+        "name": "panel",
+        "label": "Panel",
+        "model": "panel",
+        "limits": "panel",
+        "tools": [
+          "read_artifact"
+        ],
+        "status": {
+          "working": "Reviewing the work",
+          "done": "Reviewed the work"
+        }
+      }
+    ],
+    "settings": {
+      "panel": {
+        "label": "Panel",
+        "hint": "Reviews the work.",
+        "tier": "medium"
+      }
+    },
+    "budgets": {
+      "panel": {
+        "maxOutputTokens": 4096
+      }
+    },
+    "agents": {
+      "panel": {
+        "prompt": "./prompt.md"
+      }
+    },
+    "pluginSettings": "./src/settings.ts",
+    "actions": {
+      "review": {
+        "returns": [],
+        "start": {
+          "agent": "panel"
+        }
+      },
+      "ready": {
+        "returns": [
+          "panel_ready"
+        ],
+        "rerun": "value"
+      }
+    },
+    "facts": {
+      "panel_ready": "the panel is ready to review"
+    },
+    "values": {
+      "panel.note": {
+        "about": "A note for the panel.",
+        "type": "text"
+      }
+    }
+  }
+}
