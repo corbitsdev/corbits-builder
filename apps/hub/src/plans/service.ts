@@ -9,10 +9,16 @@ import {
   markAnswered,
   setAskFirst,
   setDeclined,
+  stepsForAction,
   stepById,
   stepIds,
   toStoredStep,
 } from "@corbits-builder/plan";
+import type {
+  WorkAdmission,
+  WorkStanding,
+} from "@corbits-builder/schemas/plugin-settings";
+import { admitWork, projectPluginSettings } from "../plugins/availability.ts";
 import type {
   PlanChildWrite,
   PlanStepWrite,
@@ -26,6 +32,7 @@ import type { Catalog } from "@corbits-builder/plugin-host/catalog";
 import {
   planState,
   protectedSteps,
+  runStarted,
   type PlanRecords,
   type ProtectedStep,
 } from "@corbits-builder/plugin-host/plan";
@@ -353,6 +360,36 @@ export function createPlanService(
         plan.updatedAt = at;
         await writePlan(tx, projectId, plan);
       });
+    },
+
+    // Whether work may start; for a turned-off plugin's open plan step, ask names that step.
+    async workStanding(
+      actor: Actor,
+      projectId: string,
+      work: WorkAdmission,
+      catalog: Catalog,
+    ): Promise<WorkStanding> {
+      await authorizeProject(rawDB, actor, projectId, "manage");
+      const standing = await admitWork(rawDB, projectId, work, catalog);
+      if (standing.admitted) return standing;
+      const { read } = await this.readPlan({
+        actor,
+        projectId,
+        catalog,
+        asking: NO_QUESTIONS,
+      });
+      // Skipping a step stops its live run, and turning a plugin off never stops running work.
+      const open = stepsForAction(read.steps, work).filter(
+        (step) => !step.finished && !runStarted(step),
+      );
+      const step = open.find(({ id }) => id === work.step) ?? open[0];
+      if (step !== undefined) standing.ask = step.id;
+      return standing;
+    },
+
+    async pluginSettings(actor: Actor, projectId: string) {
+      await authorizeProject(rawDB, actor, projectId, "read");
+      return projectPluginSettings(rawDB, projectId);
     },
 
     async authorizeAction(actor: Actor, projectId: string) {

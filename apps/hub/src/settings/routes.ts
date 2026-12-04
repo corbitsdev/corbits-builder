@@ -23,6 +23,7 @@ import {
   type ProviderAvailability,
 } from "@corbits-builder/schemas/settings";
 import { PreferenceRegistry } from "@corbits-builder/schemas/preferences";
+import { PluginSettingsList } from "@corbits-builder/schemas/plugin-settings";
 import {
   CustomApi,
   CustomProviderCreate,
@@ -257,6 +258,23 @@ export function createSettingsRoutes(
       },
     }),
     (c) => c.json(preferenceRegistry()),
+  );
+  app.get(
+    "/plugins",
+    describeRoute({
+      tags: ["Settings"],
+      operationId: "pluginSettings",
+      responses: {
+        200: {
+          description:
+            "Each installed plugin's declared settings with the workspace's saved values",
+          content: {
+            "application/json": { schema: resolver(PluginSettingsList) },
+          },
+        },
+      },
+    }),
+    async (c) => c.json(await service.plugins(actor(c))),
   );
   app.get(
     "/plugin-credentials",

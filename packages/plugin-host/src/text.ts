@@ -7,6 +7,7 @@ import {
   type Field,
   type ValueDeclaration,
 } from "@corbits-builder/plugin";
+import type { settingsGuidance } from "./settings.ts";
 import type { Choice, Plugin, ScreenAction } from "./plugins.ts";
 
 // A fact in plain words, as the catalog has it from the plugins.
@@ -233,6 +234,37 @@ export const unknownRuns = (
     "",
     "Call again with runIds from that list.",
   ].join("\n");
+};
+
+/** Why execute did not start or open an action of a plugin the person turned off in Settings. */
+export const pluginTurnedOff = (name: string, title: string) =>
+  `${name} was not started: the person turned ${title} off in Settings. Do not start it another way; carry on with the rest of the work, and tell the person if it needs ${title}.`;
+
+/** Why execute does not open the screen the host shows for a step held back while its plugin is off. */
+export const heldBackScreen = (name: string) =>
+  `${name} was not opened: Builder opens it itself when execute reaches a step whose plugin the person turned off. Do not call it; carry on with the rest of the work.`;
+
+/** A plugin's settings as discover and a started run read them. */
+export const pluginSettingsText = (
+  title: string,
+  enabled: boolean,
+  guidance: string | undefined,
+  settings: ReturnType<typeof settingsGuidance>,
+) => {
+  const lines = [
+    `Settings of ${title}, read only; the person changes them in Settings:`,
+  ];
+  if (!enabled)
+    lines.push(
+      "- Turned off: do not suggest its work. When execute reaches a plan step of it, Builder asks the person whether to skip that step.",
+    );
+  if (guidance !== undefined) lines.push(guidance);
+  for (const setting of settings) {
+    const said = [`- ${setting.label}: ${JSON.stringify(setting.value)}`];
+    if (setting.guidance !== undefined) said.push(setting.guidance);
+    lines.push(said.join(" "));
+  }
+  return lines.join("\n");
 };
 
 /** Why execute did not start a step the person declined on the plan. */

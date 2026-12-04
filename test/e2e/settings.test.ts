@@ -15,12 +15,19 @@ import {
   SettingsReceipt,
   SettingsRecord,
 } from "@corbits-builder/schemas/settings";
-import { startInProcessHub } from "./support/in-process-hub.ts";
+import { PANEL_FOLDER } from "./support/panel-plugin.ts";
+
+const Identified = type({ id: "string > 0" }).array();
+const Workspaces = type({ data: Identified });
+
+const { startInProcessHub } = await import("./support/in-process-hub.ts");
 
 let hub: Awaited<ReturnType<typeof startInProcessHub>>;
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
 let path: string;
+// The workspace the browser opens: the person's oldest, since none is chosen.
+let workspaceId: string;
 let registry: PreferenceRegistry;
 let dist: string;
 
@@ -48,6 +55,11 @@ beforeAll(async () => {
     ).json(),
   );
   path = `/api/tenants/${workspace.id}/settings`;
+  const [oldest] = Workspaces.assert(
+    await hub.json(hub.call("GET", "/api/workspaces")),
+  ).data;
+  if (oldest === undefined) throw new Error("The person has no workspace");
+  workspaceId = oldest.id;
   registry = PreferenceRegistry.assert(
     await (await hub.call("GET", `${path}/preferences`)).json(),
   );
@@ -105,6 +117,7 @@ afterAll(async () => {
   await server?.stop(true);
   await hub?.close();
   if (dist) await rm(dist, { recursive: true, force: true });
+  await rm(PANEL_FOLDER, { recursive: true, force: true });
 });
 
 async function openSettings(page: Page) {
@@ -146,6 +159,47 @@ async function choose(page: Page, id: string, choice: string) {
   await browserExpect
     .poll(async () => (await readPreferences()).value?.[id])
     .toBe(choice);
+}
+
+// The panel's saved settings; nothing is saved until a save names the plugin.
+async function readPanel() {
+  const { plugins } = SettingsRecord.assert(
+    await hub.json(
+      hub.call("GET", `/api/tenants/${workspaceId}/settings/tenant`),
+    ),
+  ).fields;
+  const saved = plugins?.["panel"];
+  if (saved === undefined) return { value: {}, version: 0 };
+  return saved;
+}
+
+// Saves the panel's settings on its current version, as the Settings page does.
+async function savePanel(value: Record<string, unknown>) {
+  const before = await readPanel();
+  const saving = hub.call(
+    "POST",
+    `/api/tenants/${workspaceId}/settings/tenant/save`,
+    {
+      command: "save_settings",
+      idempotencyKey: crypto.randomUUID(),
+      fields: { plugins: { panel: { value, baseVersion: before.version } } },
+    },
+  );
+  const receipt = SettingsReceipt.assert(await hub.json(saving));
+  expect(receipt.conflicts).toEqual([]);
+}
+
+// Opens the Plugins tab and returns the panel's settings group.
+async function openPanel(page: Page) {
+  await page.addInitScript(() =>
+    sessionStorage.setItem("sb.model-setup.later", "1"),
+  );
+  await page.goto(`${server.url}?view=settings&tab=plugins`);
+  const group = page.locator('[data-slot="settings-group"]', {
+    has: page.getByRole("heading", { name: "Review panel", exact: true }),
+  });
+  await browserExpect(group).toBeVisible();
+  return group;
 }
 
 test("selected settings choices keep their option names for assistive technology", async () => {
@@ -626,6 +680,190 @@ test("keyboard choices keep focus and save the selected option", async () => {
     await page.close();
   }
 }, 30_000);
+
+test("plugin settings save from Settings and stay editable while the plugin is off", async () => {
+  await savePanel({});
+  const page = await browser.newPage();
+  try {
+    const group = await openPanel(page);
+    await group
+      .getByRole("switch", { name: "Review panel: Enabled", exact: true })
+      .click();
+    await browserExpect
+      .poll(async () => (await readPanel()).value["enabled"])
+      .toBe(false);
+    await group
+      .getByRole("switch", {
+        name: "Review panel: Strict reviews",
+        exact: true,
+      })
+      .click();
+    await browserExpect
+      .poll(async () => (await readPanel()).value["strict"])
+      .toBe(true);
+    await browserExpect(group.getByRole("status")).toHaveText("Saved");
+    const reopened = await openPanel(page);
+    await browserExpect(
+      reopened.getByRole("switch", {
+        name: "Review panel: Enabled",
+        exact: true,
+      }),
+    ).toHaveAttribute("aria-checked", "false");
+    await browserExpect(
+      reopened.getByRole("switch", {
+        name: "Review panel: Strict reviews",
+        exact: true,
+      }),
+    ).toHaveAttribute("aria-checked", "true");
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("list rows are added, edited and removed by keyboard", async () => {
+  await savePanel({});
+  const page = await browser.newPage();
+  try {
+    const group = await openPanel(page);
+    const add = group.getByRole("button", {
+      name: "Add to Reviewers",
+      exact: true,
+    });
+    await add.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Ada");
+    await page.keyboard.press("Tab");
+    await browserExpect(
+      group.getByText("Not saved until each row is filled in"),
+    ).toBeVisible();
+    await page.keyboard.type("Budget approver");
+    await page.keyboard.press("Tab");
+    await browserExpect
+      .poll(async () => (await readPanel()).value["reviewers"])
+      .toEqual([
+        {
+          id: browserExpect.any(String),
+          name: "Ada",
+          persona: "Budget approver",
+        },
+      ]);
+    const [saved] = Identified.assert((await readPanel()).value["reviewers"]);
+    if (saved === undefined) throw new Error("The reviewer was not saved");
+    const email = group.getByRole("textbox", { name: "Email (optional)" });
+    await browserExpect(email).toBeFocused();
+    await page.keyboard.type("ada@example.com");
+    await page.keyboard.press("Enter");
+    await browserExpect
+      .poll(async () => (await readPanel()).value["reviewers"])
+      .toEqual([
+        {
+          id: saved.id,
+          name: "Ada",
+          persona: "Budget approver",
+          email: "ada@example.com",
+        },
+      ]);
+    await group
+      .getByRole("button", { name: "Remove Ada", exact: true })
+      .focus();
+    await page.keyboard.press("Enter");
+    await browserExpect(add).toBeFocused();
+    await browserExpect
+      .poll(async () => (await readPanel()).value["reviewers"])
+      .toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("removing a row keeps focus in the list when the next row is a form", async () => {
+  await savePanel({
+    reviewers: [{ id: "r-ada", name: "Ada", persona: "CTO" }],
+  });
+  const page = await browser.newPage();
+  try {
+    const group = await openPanel(page);
+    const add = group.getByRole("button", {
+      name: "Add to Reviewers",
+      exact: true,
+    });
+    await add.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Bo");
+    await page.keyboard.press("Tab");
+    await browserExpect(
+      group.getByText("Not saved until each row is filled in"),
+    ).toBeVisible();
+    await group
+      .getByRole("list", { name: "Reviewers", exact: true })
+      .getByRole("button")
+      .filter({ hasText: "Ada" })
+      .click();
+    await group
+      .getByRole("button", { name: "Remove Ada", exact: true })
+      .focus();
+    await page.keyboard.press("Enter");
+    await browserExpect(add).toBeFocused();
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("a plugin settings conflict shows an error and the newer saved settings", async () => {
+  await savePanel({});
+  const page = await browser.newPage();
+  try {
+    const group = await openPanel(page);
+    const elsewhere = { id: "r-elsewhere", name: "Bo", persona: "CTO" };
+    await savePanel({ reviewers: [elsewhere] });
+    const strict = group.getByRole("switch", {
+      name: "Review panel: Strict reviews",
+      exact: true,
+    });
+    await strict.click();
+    await browserExpect(
+      page.getByText("That step could not finish.", { exact: true }),
+    ).toBeVisible();
+    await browserExpect(
+      group.getByText("Not saved", { exact: true }),
+    ).toBeVisible();
+    await browserExpect(strict).toHaveAttribute("aria-checked", "false");
+    await browserExpect(
+      group
+        .getByRole("list", { name: "Reviewers", exact: true })
+        .getByRole("button")
+        .filter({ hasText: "Bo" }),
+    ).toBeVisible();
+    expect((await readPanel()).value).toEqual({ reviewers: [elsewhere] });
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("plugin settings keep the last of rapid changes", async () => {
+  await savePanel({});
+  const page = await browser.newPage();
+  try {
+    const group = await openPanel(page);
+    const strict = group.getByRole("switch", {
+      name: "Review panel: Strict reviews",
+      exact: true,
+    });
+    for (let click = 0; click < 5; click++) await strict.click();
+    await browserExpect
+      .poll(async () => (await readPanel()).value["strict"])
+      .toBe(true);
+    await browserExpect(
+      group.getByText("Saved", { exact: true }),
+    ).toBeVisible();
+    await browserExpect(strict).toHaveAttribute("aria-checked", "true");
+    await browserExpect(
+      group.getByText("These settings changed somewhere else."),
+    ).toHaveCount(0);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
 
 test("settings tabs open, and sign-out returns to the sign-in screen even when the hub fails", async () => {
   const page = await browser.newPage();

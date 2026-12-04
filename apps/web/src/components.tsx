@@ -1,4 +1,4 @@
-import { Fragment, type ComponentProps, type ReactNode } from "react";
+import { Fragment, type ComponentProps, type ReactNode, type Ref } from "react";
 import { clsx } from "clsx";
 import { Loader2 } from "lucide-react";
 import {
@@ -142,6 +142,9 @@ export function Button({
   /** A control that opens and closes a panel says so. */
   "aria-expanded"?: boolean;
   "aria-controls"?: string;
+  /** Names a control whose words alone do not say what it acts on. */
+  "aria-label"?: string;
+  ref?: Ref<HTMLButtonElement>;
 }) {
   const inert = disabled || loading;
   let click = onClick;

@@ -36,7 +36,7 @@ test("a resumed message with a plugin hint shows only the person's words", () =>
   });
   const delivered = resumeMessage(
     context,
-    withPluginHint("fields", "the font is ugly"),
+    withPluginHint("fields", "the font is ugly", {}),
   );
   expect(delivered).toContain("Builder's note");
   expect(withoutResumeContext(delivered)).toBe("the font is ugly");
@@ -119,7 +119,7 @@ test("turn-1 preference context covers every questions mode and strips back to t
     expect(withoutResumeContext(delivered)).toBe("Build a weather app");
     const withHint = resumeMessage(
       context,
-      withPluginHint("fields", "the font is ugly"),
+      withPluginHint("fields", "the font is ugly", {}),
     );
     expect(withoutResumeContext(withHint)).toBe("the font is ugly");
   }

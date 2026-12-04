@@ -10,6 +10,7 @@ import {
   wrongFields,
   type Fact,
   type Field,
+  type HeldBackInput,
   type Started,
   type StarterProject,
 } from "@corbits-builder/plugin";
@@ -53,6 +54,13 @@ import {
   stepsForAction,
   toWriteStep,
 } from "@corbits-builder/plan";
+import { isTurnedOff, settingsGuidance } from "./settings.ts";
+import {
+  ownValue,
+  type ResolvedPluginSettings,
+  type WorkAdmission,
+  type WorkStanding,
+} from "@corbits-builder/schemas/plugin-settings";
 import {
   PlanStepApproval,
   type DiscoverContext,
@@ -87,6 +95,8 @@ import {
   optionalLeft,
   PLAN_STEP_REMINDER,
   notProvisioned,
+  heldBackScreen,
+  pluginSettingsText,
   stepAwaitsGoAhead,
   stepDeclined,
   specialistListing,
@@ -148,6 +158,10 @@ export type Project = StarterProject & {
   savePlan(steps: readonly PlanStepWrite[]): Promise<unknown>;
   // Whether a credential of this name that deploy can use reaches the project, saved in its tenant or one above it.
   hasCredential(name: string): Promise<boolean>;
+  // Each plugin's on/off and settings, from the project's workspace.
+  pluginSettings(): Promise<ResolvedPluginSettings>;
+  // Whether the hub lets this work start now; it alone decides for a turned-off plugin.
+  workStanding(work: WorkAdmission): Promise<WorkStanding>;
 };
 
 // The one place the search is chosen.
@@ -721,7 +735,12 @@ export function discoverFor(
     following: readyPlansOf(catalog, context.following),
     plan: { steps: context.steps },
   };
-  const found = foundBy(catalog.plugins, asked);
+  // Asked by its handle, a turned-off plugin is still described; a search leaves it out.
+  const found = foundBy(catalog.plugins, asked).filter(
+    ({ builder }) =>
+      asked.plugin !== undefined ||
+      !isTurnedOff(context.plugins, builder.handle),
+  );
   // A line on each handle found that several installed plugins share.
   const choices = catalog.choices
     .filter(({ using }) => found.includes(using))
@@ -734,6 +753,7 @@ export function discoverFor(
         (plugin) => status(catalog, plugin, state),
         (action) => [`Now: ${now(catalog, action, state)}.`],
       ),
+      ...settingsLines(catalog, context.plugins, asked.plugin),
       ...choices,
     ].join("\n\n");
   if (found.length === 0)
@@ -746,6 +766,25 @@ export function discoverFor(
     DISCOVER_OWN_PLAN,
     DISCOVER_MORE,
   ].join("\n\n");
+}
+
+// What discover and a started run read of a plugin's settings; nothing for a plugin without any.
+function settingsLines(
+  catalog: Catalog,
+  resolved: ResolvedPluginSettings,
+  handle: string,
+) {
+  const declared = catalog.pluginSettings.get(handle);
+  const settings = ownValue(resolved, handle);
+  if (declared === undefined || settings === undefined) return [];
+  return [
+    pluginSettingsText(
+      declared.title,
+      settings.enabled,
+      declared.guidance,
+      settingsGuidance(declared, settings.values),
+    ),
+  ];
 }
 
 // The hub refuses a read of no names.
@@ -979,6 +1018,7 @@ async function executing(
 ): Promise<
   | { refused: string }
   | { screen: ScreenAction; input: Record<string, unknown> }
+  | { refused: string; heldBack: { step: string; plugin: string } }
   | {
       plugin: SpecialistPlugin;
       action: WorkflowAction | CheckAction;
@@ -1000,6 +1040,18 @@ async function executing(
   const resolved = resolveAction(catalog, asked.plugin, asked.action);
   if ("refused" in resolved) return resolved;
   const { plugin, action } = resolved;
+  if (isScreenAction(action) && action.heldBack)
+    return { refused: heldBackScreen(action.name) };
+  const work: WorkAdmission = { plugin: action.plugin, action: action.action };
+  if (asked.step !== undefined) work.step = asked.step;
+  const standing = await project.workStanding(work);
+  if (!standing.admitted) {
+    if (standing.ask === undefined) return { refused: standing.hint };
+    return {
+      refused: standing.hint,
+      heldBack: { step: standing.ask, plugin: action.plugin },
+    };
+  }
   if (isScreenAction(action))
     return { screen: action, input: asked.input ?? {} };
   const state = await projectState(catalog, project);
@@ -1072,6 +1124,21 @@ export async function executePause(
   raw: unknown,
 ): Promise<ExecutePause | string | undefined> {
   const call = await executing(catalog, project, raw);
+  if ("heldBack" in call) {
+    // The held-back screen asks the person to skip the step or say what they want instead.
+    const screen = catalog.screens.find(({ heldBack }) => heldBack);
+    const settings = catalog.pluginSettings.get(call.heldBack.plugin);
+    if (screen === undefined || settings === undefined) return undefined;
+    const input: HeldBackInput = {
+      step: call.heldBack.step,
+      plugin: call.heldBack.plugin,
+      title: settings.title,
+    };
+    return (
+      (await screenRefusal(catalog, project, screen, input)) ??
+      pauseOnScreen(screen, input, "result")
+    );
+  }
   if ("refused" in call) return undefined;
   if ("screen" in call) {
     const { screen, input } = call;
@@ -1207,6 +1274,9 @@ export async function execute(
     if (reported.length > 0) values += writesText(catalog.values, reported);
     if (byTools.length > 0) values += savedByToolsText(byTools);
   }
+  const settings = await project.pluginSettings();
+  for (const line of settingsLines(catalog, settings, action.plugin))
+    values += "\n\n" + line;
   const started = await project.start(action, call.checked, values, stepId);
   const result: Result = {
     started: true,

@@ -59,6 +59,7 @@ import { createHubMail } from "../mail/hub-mail.ts";
 import { actorOf } from "../projects/authorization.ts";
 import { ProjectError } from "../projects/errors.ts";
 import { requestErrorMetadata } from "../request-error.ts";
+import { admitWork } from "./availability.ts";
 import { CATALOG, catalogOf, projectCatalog } from "./catalog.ts";
 import type { createCommandRunner } from "./command-runner.ts";
 import { projectFacts } from "./facts.ts";
@@ -630,6 +631,16 @@ export function createChecks(deps: {
           plugin: asked.plugin,
           action: asked.action,
         });
+      // A person's check is new work. The coordinator's execute asked already, and a specialist's
+      // own check is part of work that is running.
+      if (!caller.triggeredBy.startsWith("run:")) {
+        const standing = await admitWork(db, projectId, asked, catalog);
+        if (!standing.admitted)
+          throw new ProjectError(409, "plugin_turned_off", {
+            plugin: asked.plugin,
+            hint: standing.hint,
+          });
+      }
       return start(actor, projectId, action, asked.input ?? {}, caller);
     },
 

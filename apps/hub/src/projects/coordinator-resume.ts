@@ -15,6 +15,8 @@ import { readDurableConversationTurns } from "../mail/conversation-turns.ts";
 import { hubRequestSession } from "../mail/hub-mail.ts";
 import type { PluginHint } from "../environment.ts";
 import { withPluginHint } from "../plugins/tools.ts";
+import { projectPluginSettings } from "../plugins/availability.ts";
+import type { ResolvedPluginSettings } from "@corbits-builder/schemas/plugin-settings";
 import { earlierRunQuestions } from "../mail/earlier-questions.ts";
 import { getLogger } from "@intx/log";
 import { requestErrorMetadata } from "../request-error.ts";
@@ -42,7 +44,8 @@ export function createCoordinatorResumeContext(deps: {
   const artifacts =
     deps.artifacts ?? createArtifactService(db, deps.runs, deps.repoStore);
 
-  async function heldContext(tenantId: string, runId: string) {
+  // The project whose active coordinator this run is, and who registered it.
+  async function boundProject(tenantId: string, runId: string) {
     const [bound] = await db
       .select({
         projectId: projectCoordinator.projectId,
@@ -57,7 +60,14 @@ export function createCoordinatorResumeContext(deps: {
           eq(workflowRun.tenantId, tenantId),
         ),
       );
-    if (!bound) return undefined;
+    return bound;
+  }
+
+  async function heldContext(
+    tenantId: string,
+    runId: string,
+    bound: { projectId: string; principalId: string },
+  ) {
     const [mailed] = await db
       .select({ id: workflowRunDispatch.id })
       .from(workflowRunDispatch)
@@ -127,26 +137,31 @@ export function createCoordinatorResumeContext(deps: {
     const tenantId = c.req.param("tenantId");
     const runId = c.req.param("runId");
     if (c.req.method !== "POST" || !tenantId || !runId) return next();
-    // A context that cannot be read must not cost the person their message.
+    // The hub's own openings are not the person's words. Answers to open questions arrive as signals.
+    let hinting =
+      deps.pluginHint !== "off" &&
+      hubRequestSession(c.req.raw.headers) === null;
+    // A context or settings read that fails must not cost the person their message, and is not hinted.
     let context: Awaited<ReturnType<typeof heldContext>>;
+    let plugins: ResolvedPluginSettings = {};
     try {
-      context = await heldContext(tenantId, runId);
+      const bound = await boundProject(tenantId, runId);
+      if (bound) {
+        context = await heldContext(tenantId, runId, bound);
+        if (hinting) plugins = await projectPluginSettings(db, bound.projectId);
+      }
     } catch (error) {
+      hinting = false;
       log.error("Resume context unavailable", {
         runId,
         ...requestErrorMetadata(error),
       });
     }
-    // The hub's own openings are not the person's words. Answers to open questions arrive as signals.
-    const hinting =
-      deps.pluginHint !== "off" &&
-      hubRequestSession(c.req.raw.headers) === null;
     if (context === undefined && !hinting) return next();
     const body = await readJson(c.req.raw.clone());
     if (!isRecord(body) || typeof body["content"] !== "string") return next();
-    const message = hinting
-      ? withPluginHint(deps.pluginHint, body["content"])
-      : body["content"];
+    let message = body["content"];
+    if (hinting) message = withPluginHint(deps.pluginHint, message, plugins);
     if (context === undefined && message === body["content"]) return next();
     const headers = new Headers(c.req.raw.headers);
     headers.delete("content-length");

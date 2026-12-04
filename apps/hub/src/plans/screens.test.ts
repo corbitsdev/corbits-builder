@@ -146,6 +146,8 @@ function hub({
   } satisfies Pick<Checks, "latest" | "run">;
   const plans = {
     authorizeAction: async () => {},
+    workStanding: async () => ({ admitted: true }),
+    pluginSettings: async () => ({}),
     projectPlan: async () => ({ steps, updatedAt: null }),
     readPlan: createPlanService({} as DB["db"], artifacts, checks).readPlan,
     addPlanStep: async (_actor, _project, step, told) => {

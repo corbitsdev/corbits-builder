@@ -21,6 +21,11 @@ import { mailRunAsCaller } from "../mail/caller-mail.ts";
 import { askedQuestions } from "../plugins/question.ts";
 import type { Checks } from "../plugins/checks.ts";
 import {
+  ResolvedPluginSettings,
+  WorkAdmission,
+  WorkStanding,
+} from "@corbits-builder/schemas/plugin-settings";
+import {
   actionUnmetText,
   taskNote,
   workflowAddedNote,
@@ -94,6 +99,8 @@ export function mountPlanRoutes(
     | "savePlan"
     | "declinePlanStep"
     | "askPlanStep"
+    | "workStanding"
+    | "pluginSettings"
   >,
   artifacts: Pick<
     ReturnType<typeof createArtifactService>,
@@ -238,9 +245,10 @@ export function mountPlanRoutes(
         catalog,
         asking: [],
       });
-      const [following, manages] = await Promise.all([
+      const [following, manages, plugins] = await Promise.all([
         artifacts.projectFollowing(current, projectId),
         artifacts.managesProject(current, projectId),
+        service.pluginSettings(current, projectId),
       ]);
       return c.json({
         facts: [...recorded.facts],
@@ -255,7 +263,61 @@ export function mountPlanRoutes(
           CATALOG.values,
           manages,
         ),
+        plugins,
       });
+    },
+  );
+  app.get(
+    "/:projectId/plugin-settings",
+    describeRoute({
+      tags: ["Artifacts"],
+      operationId: "readProjectPluginSettings",
+      description:
+        "Each plugin's on or off and settings for the project's work, from its workspace's Settings.",
+      security,
+      responses: {
+        200: {
+          description: "Each plugin's resolved settings",
+          content: {
+            "application/json": { schema: resolver(ResolvedPluginSettings) },
+          },
+        },
+      },
+    }),
+    async (c) =>
+      c.json(
+        await service.pluginSettings(actorOf(c), c.req.param("projectId")),
+      ),
+  );
+  app.post(
+    "/:projectId/work-admission",
+    describeRoute({
+      tags: ["Artifacts"],
+      operationId: "admitPluginWork",
+      description:
+        "The coordinator asks, before it starts or opens a plugin's action, whether that work may start. Work of a plugin turned off in Settings does not start; when it is an open plan step, the answer names the step the person is asked to skip or to replace with what they type.",
+      security: [{ coordinatorBearer: [] }],
+      requestBody: {
+        required: true,
+        content: { "application/json": { schema: resolver(WorkAdmission) } },
+      },
+      responses: {
+        200: {
+          description: "Whether the work may start",
+          content: { "application/json": { schema: resolver(WorkStanding) } },
+        },
+      },
+    }),
+    async (c) => {
+      const work = WorkAdmission(await body(c));
+      if (work instanceof type.errors)
+        throw new ProjectError(400, "invalid_work_admission", { issues: work });
+      const current = actorOf(c);
+      const projectId = c.req.param("projectId");
+      const { catalog } = await projectView(current, projectId);
+      return c.json(
+        await service.workStanding(current, projectId, work, catalog),
+      );
     },
   );
   app.post(
@@ -318,6 +380,17 @@ export function mountPlanRoutes(
             },
           ),
         );
+      const standing = await service.workStanding(
+        current,
+        projectId,
+        { plugin, action: name },
+        catalog,
+      );
+      if (!standing.admitted)
+        throw new ProjectError(409, "plugin_turned_off", {
+          plugin,
+          hint: standing.hint,
+        });
       const checked = action.validate(input);
       if (!checked.ok)
         throw new ProjectError(400, "action_input_refused", {

@@ -1,7 +1,7 @@
 /**
  * Settings as it looks: Providers (model connections), Profiles (which model and effort
  * each role runs on), Preferences (how Builder works with the person, the
- * look, and their account at the bottom),
+ * look, and their account at the bottom), Plugins (each plugin's own settings),
  * Collaborators (roles and invitations), Secrets (the keys plugins saved),
  * and About (with its open source notices). Only what has a real backing shows.
  *
@@ -41,6 +41,7 @@ const SETTINGS_TABS: readonly { id: SettingsTab; label: string }[] = [
   { id: "providers", label: wording.settings.tab.providers },
   { id: "profiles", label: wording.settings.tab.profiles },
   { id: "preferences", label: wording.settings.tab.preferences },
+  { id: "plugins", label: wording.settings.tab.plugins },
   { id: "collaborators", label: wording.settings.tab.collaborators },
   { id: "secrets", label: wording.settings.tab.secrets },
   { id: "about", label: wording.settings.tab.about },
@@ -60,6 +61,7 @@ export type SettingsSlots = {
   secrets: ReactNode;
   /** The Preferences tab's groups above Appearance and Account. */
   workingPreferences: ReactNode;
+  plugins: ReactNode;
 };
 
 type AppearanceProps = {
@@ -100,6 +102,7 @@ export function SettingsView({
   collaborators,
   secrets,
   workingPreferences,
+  plugins,
   preferencesLoad,
   appearance,
   account,
@@ -115,6 +118,9 @@ export function SettingsView({
     }
     if (active === "collaborators") {
       return collaborators;
+    }
+    if (active === "plugins") {
+      return plugins;
     }
     if (active === "secrets") {
       return secrets;

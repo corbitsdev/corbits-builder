@@ -1,4 +1,5 @@
 import type { PreferenceRegistry } from "@corbits-builder/schemas/preferences";
+import type { PluginSettingsList } from "@corbits-builder/schemas/plugin-settings";
 import type {
   CustomProviderCreate,
   CustomProviderReceipt,
@@ -247,6 +248,10 @@ export type ProductApiClient = Readonly<{
     tenantId: string,
     signal?: AbortSignal,
   ): Promise<PreferenceRegistry>;
+  pluginSettings(
+    tenantId: string,
+    signal?: AbortSignal,
+  ): Promise<PluginSettingsList>;
   pluginCredentials(
     tenantId: string,
     signal?: AbortSignal,

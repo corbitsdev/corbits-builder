@@ -5,10 +5,60 @@ import {
   loadCatalog,
   manifestFiles,
 } from "@corbits-builder/plugin-host/catalog";
-import { readPluginFolder } from "@corbits-builder/plugin-host/folder";
+import {
+  readPluginFolder,
+  type Found,
+} from "@corbits-builder/plugin-host/folder";
+import { discoverFor } from "@corbits-builder/plugin-host/coordinator";
+import { resolveSettings } from "@corbits-builder/plugin-host/settings";
+import type { DiscoverContext } from "@corbits-builder/schemas/plan";
+import { type, type Type } from "arktype";
 import { CATALOG, HOST, PLUGINS_FOLDER } from "./catalog.ts";
 
+const ADA = { id: "r1", name: "Ada", persona: "Editor" };
+const PANEL_SETTINGS = "./src/settings.ts";
+
 const folders = await readPluginFolder(PLUGINS_FOLDER);
+const [panel] = (
+  await readPluginFolder(join(import.meta.dir, "fixtures"))
+).filter(({ folder }) => folder === "panel");
+if (panel === undefined) throw new Error("the panel fixture is missing");
+// Every project value the installed plugins and the panel declare, none of them set.
+const UNSET: Record<string, null> = { "panel.note": null };
+for (const name of CATALOG.values.keys()) UNSET[name] = null;
+
+// A toggle setting, made with the schema and default given.
+const toggle = (schema: Type, value: unknown) => ({
+  label: "Strict",
+  description: "Hold the work to every point.",
+  schema,
+  default: value,
+  control: { kind: "toggle" },
+});
+
+// The panel fixture, whose settings module default-exports the given declaration in place of its own.
+const panelWith = (settings: unknown): Found => ({
+  folder: panel.folder,
+  manifest: panel.manifest,
+  has: panel.has,
+  text: panel.text,
+  files: panel.files,
+  module: async (path) => {
+    if (path === PANEL_SETTINGS) return settings;
+    return panel.module(path);
+  },
+});
+
+const context = (plugins: DiscoverContext["plugins"]): DiscoverContext => ({
+  facts: [],
+  personFacts: [],
+  asksApprovals: false,
+  checks: [],
+  following: [],
+  steps: [],
+  values: UNSET,
+  plugins,
+});
 
 // An installed plugin folder with its builder block replaced.
 function withBuilder(folder: string, builder: unknown) {
@@ -370,4 +420,58 @@ test("the coordinator reads every look the designer declares, by label and direc
 test("a look's label names its theme, and a label that is none of the looks names none", () => {
   expect(CATALOG.design?.themeOf("Workbench")?.id).toBe("workbench");
   expect(CATALOG.design?.themeOf("Quiet ledger")).toBeUndefined();
+});
+
+// A built hub imports a plugin's modules from its bundle, which end-to-end runs from source never read.
+test("a plugin's settings module is bundled with it", async () => {
+  expect((await manifestFiles(panel)).modules).toContain(PANEL_SETTINGS);
+});
+
+test.each([
+  [
+    "a field named enabled",
+    { enabled: toggle(type("boolean"), false) },
+    "on and off switch",
+  ],
+  [
+    "a default its schema refuses",
+    { strict: toggle(type("boolean"), "yes") },
+    "its own schema refuses",
+  ],
+])(
+  "a plugin whose settings declare %s stops the hub, naming its module",
+  async (_, fields, problem) => {
+    const declared = { title: "Review panel", enabled: true, fields };
+    const loading = loadCatalog([...folders, panelWith(declared)], HOST);
+    await expect(loading).rejects.toThrow(
+      `panel's pluginSettings ${PANEL_SETTINGS}`,
+    );
+    await expect(loading).rejects.toThrow(problem);
+  },
+);
+
+test("a search leaves a plugin turned off out", async () => {
+  const catalog = await loadCatalog([...folders, panel], HOST);
+  const declared = catalog.pluginSettings.get("panel");
+  if (declared === undefined) throw new Error("the panel declares no settings");
+  const off = resolveSettings(declared, { enabled: false });
+  const on = resolveSettings(declared, null);
+  const query = { query: "a panel of reviewers to read the work" };
+  expect(discoverFor(catalog, context({ panel: off }), query)).not.toContain(
+    "panel review",
+  );
+  expect(discoverFor(catalog, context({ panel: on }), query)).toContain(
+    "panel review",
+  );
+});
+
+test("each resolution of a plugin's settings gets its own copy of a default", async () => {
+  const catalog = await loadCatalog([...folders, panel], HOST);
+  const declared = catalog.pluginSettings.get("panel");
+  if (declared === undefined) throw new Error("the panel declares no settings");
+  const first = resolveSettings(declared, null);
+  const reviewers = first.values["reviewers"];
+  if (!Array.isArray(reviewers)) throw new Error("reviewers is not a list");
+  reviewers.push(ADA);
+  expect(resolveSettings(declared, null).values["reviewers"]).toEqual([]);
 });

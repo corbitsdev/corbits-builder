@@ -29,6 +29,8 @@ import { invalidModelChoice } from "../config/models.ts";
 import { connectedProviders } from "../projects/model-choice.ts";
 import { modelDirectory } from "./custom-providers.ts";
 import { digest } from "../lib/digest.ts";
+import { CATALOG } from "../plugins/catalog.ts";
+import { checkPluginSave, listPluginSettings } from "./plugin-settings.ts";
 import type { Actor } from "../lib/actor.ts";
 
 const StoredReceipt = type("string.json.parse").to(SettingsReceipt);
@@ -80,6 +82,11 @@ export function createSettingsService(db: DB["db"]) {
       throw new ProjectError(404, "project_not_found");
     return rows;
   }
+  // Plugin settings belong to a workspace; a project's own tenant, or the project, holds its row.
+  function workspaceOnly(rows: readonly object[]) {
+    if (rows.length > 0)
+      throw new ProjectError(400, "plugin_settings_are_workspace_settings");
+  }
   async function parse(actor: Actor, raw: unknown) {
     const input = SettingsSave(structuredClone(raw));
     if (input instanceof type.errors || Object.keys(input.fields).length === 0)
@@ -112,6 +119,16 @@ export function createSettingsService(db: DB["db"]) {
           fields.title.value = rows[0]!.title;
         return record(fields, projectId);
       });
+    },
+    async plugins(actor: Actor) {
+      await authorize(actor, undefined, "read");
+      workspaceOnly(await projects(db, actor));
+      const { plugins } = await loadSettingsAt(
+        db,
+        actor.tenantId,
+        settingsScopeKey(),
+      );
+      return listPluginSettings(CATALOG.pluginSettings, plugins);
     },
     // A person's own preferences: no tenant grant decides them, and nobody else reads them.
     readPersonal(actor: Actor) {
@@ -191,6 +208,14 @@ export function createSettingsService(db: DB["db"]) {
         const current = await loadSettingsAt(tx, actor.tenantId, scopeKey);
         if (projectId && current.title.value === null)
           current.title.value = rows[0]!.title;
+        if (input.fields.plugins) {
+          workspaceOnly(rows);
+          checkPluginSave(
+            CATALOG.pluginSettings,
+            current.plugins,
+            input.fields.plugins,
+          );
+        }
         const reduced = reduceSettings(current, input);
         if (reduced.savedFields.includes("providerNames")) {
           const names = reduced.fields.providerNames.value;

@@ -132,12 +132,21 @@ export async function startInProcessHub(
     json: async <T>(response: Promise<Response>) =>
       (await (await response).json()) as T,
 
-    // A project in a tenant of its own, which the person created and so manages.
-    async seedProject(title: string) {
+    // A project tenant under the workspace (a new root one when none is named), which the person manages.
+    async seedProject(title: string, workspace?: string) {
       const projectId = `p-${randomUUID().replaceAll("-", "")}`;
+      let parentId = workspace;
+      if (parentId === undefined) {
+        const root = await call("POST", "/api/tenants", {
+          name: `ws-${projectId}`,
+          slug: `ws-${projectId}`,
+        });
+        parentId = TenantId.assert(await root.json()).id;
+      }
       const created = await call("POST", "/api/tenants", {
         name: projectId,
         slug: projectId,
+        parentId,
       });
       const { id: tenantId } = TenantId.assert(await created.json());
       await handle.db.execute(
@@ -153,6 +162,7 @@ export async function startInProcessHub(
         projectId,
         person: { tenantId, principalId: person!.id },
         path: `/api/tenants/${tenantId}/projects/${projectId}`,
+        workspace: parentId,
       };
     },
 

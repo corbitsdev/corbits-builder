@@ -1,3 +1,4 @@
+import { PluginSettingsList } from "@corbits-builder/schemas/plugin-settings";
 import { tenantPath, type ClientDeps, type ProductApiClient } from "./shared";
 
 function settingsPath(tenantId: string, projectId?: string) {
@@ -22,6 +23,7 @@ export function buildSettingsMethods(
   | "settings"
   | "saveSettings"
   | "preferenceRegistry"
+  | "pluginSettings"
   | "pluginCredentials"
   | "modelCatalog"
   | "testProvider"
@@ -45,6 +47,13 @@ export function buildSettingsMethods(
     },
     preferenceRegistry(tenantId, signal) {
       return request(`${tenantPath(tenantId)}/settings/preferences`, signal);
+    },
+    async pluginSettings(tenantId, signal) {
+      const listed = await request(
+        `${tenantPath(tenantId)}/settings/plugins`,
+        signal,
+      );
+      return PluginSettingsList.assert(listed);
     },
     pluginCredentials(tenantId, signal) {
       return request(

@@ -220,6 +220,16 @@ export const ScreenActionBuilder = type({
 });
 export type ScreenActionBuilder = typeof ScreenActionBuilder.infer;
 
+// The input of the heldBack screen: the plan step whose plugin is off, and that plugin by handle
+// and by its title in Settings.
+export const HeldBackInput = type({
+  "+": "reject",
+  step: "string > 0",
+  plugin: "string > 0",
+  title: "string > 0",
+});
+export type HeldBackInput = typeof HeldBackInput.infer;
+
 // Another agent does the work in its own run, with the facts it needs to start and the facts its
 // finished work makes.
 export const WorkflowActionBuilder = type({
@@ -606,6 +616,8 @@ export const SpecialistBuilder = Common.merge({
   // What its design workspaces start from and the looks they offer.
   "design?": DesignBuilder,
   credentials: Credentials.default(() => ({})),
+  // The module whose default export is defineSettings' result.
+  "pluginSettings?": "string > 0",
   // Each action by its folder's name; its folder says which kind it is, and so which builder its
   // entry is checked against.
   actions: { "[string]": "object" },
@@ -835,9 +847,15 @@ export type Screen<In, Out, Data, Prepared, Resources = unknown> = {
   // What the answer approves, each at the version the person was shown; the manifest's returns
   // says which facts that may make true.
   approves?: (output: Type<Out>["infer"]) => readonly Shown[];
-  // The ids of the plan steps the answer cancels, each read from ProjectRead's plan; a step that is
-  // done stays as it is.
-  cancels?: (output: Type<Out>["infer"]) => readonly string[];
+  // The ids of the plan steps the answer cancels, read from ProjectRead's plan or the input the
+  // question was shown with; a step that is done stays as it is.
+  cancels?: (
+    output: Type<Out>["infer"],
+    input: Type<In>["infer"],
+  ) => readonly string[];
+  // The one screen the host opens, never the coordinator, for a plan step whose plugin is off; its
+  // input is HeldBackInput.
+  heldBack?: true;
 };
 
 export const defineScreen = <In, Out, Data, Prepared, Resources = unknown>(

@@ -34,6 +34,11 @@ import {
   startAfter,
 } from "@corbits-builder/plugin-host/text";
 import { DiscoverContext, PlanView } from "@corbits-builder/schemas/plan";
+import {
+  ResolvedPluginSettings,
+  WorkStanding,
+} from "@corbits-builder/schemas/plugin-settings";
+import { isTurnedOff } from "@corbits-builder/plugin-host/settings";
 import type { PluginHint } from "../environment.ts";
 import {
   checkDeployments,
@@ -163,13 +168,17 @@ function filed(
   };
 }
 
-// The person's message with a note naming the screens its words suggest, or unchanged when none
-// does: of each plugin its words find, the screens whose when shares one of them.
-export function withPluginHint(hint: PluginHint, message: string): string {
+// The message with a note on screens its words suggest, leaving out plugins the person turned off.
+export function withPluginHint(
+  hint: PluginHint,
+  message: string,
+  settings: ResolvedPluginSettings,
+): string {
   if (hint === "off") return message;
   const { search: hintSearch, least } = HINT_SEARCHES[hint];
   const asked = words(message);
   const hinted = hintSearch(message, WITH_SCREENS)
+    .filter(({ handle }) => !isTurnedOff(settings, handle))
     .filter(({ score }) => score >= least)
     .slice(0, MAX_HINTED)
     .flatMap(({ handle }) =>
@@ -247,6 +256,14 @@ function project(session: ProjectSession): Project {
       PlanView.assert(await session.hub(session.projectPath + "/plan")),
     savePlan: (steps) =>
       session.hub(session.projectPath + "/plan", { steps }, undefined, "PUT"),
+    pluginSettings: async () =>
+      ResolvedPluginSettings.assert(
+        await session.hub(session.projectPath + "/plugin-settings"),
+      ),
+    workStanding: async (work) =>
+      WorkStanding.assert(
+        await session.hub(session.projectPath + "/work-admission", work),
+      ),
     hasCredential: async (name) => {
       try {
         const found = CredentialResponse.assert(

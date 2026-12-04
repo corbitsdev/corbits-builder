@@ -125,7 +125,11 @@ function project(
         values: Object.fromEntries(
           [...CATALOG.values.keys()].map((key) => [key, null]),
         ),
+        plugins: {},
       });
+    if (path.endsWith("/plugin-settings")) return Response.json({});
+    if (path.endsWith("/work-admission"))
+      return Response.json({ admitted: true });
     if (path.endsWith("/following")) {
       if (body) state.following = body.following;
       return Response.json({ following: state.following });
@@ -735,7 +739,7 @@ test("build-web-app asks how many looks before the mockup step; the answer sets 
   const looks = CATALOG.screens.find(
     ({ plugin, action }) => plugin === "designer" && action === "looks",
   );
-  const answered = looks?.answer({ looks: "two" });
+  const answered = looks?.answer({ looks: "two" }, {});
   expect(answered?.ok && answered.preferences).toEqual({
     design_concepts: "two",
   });

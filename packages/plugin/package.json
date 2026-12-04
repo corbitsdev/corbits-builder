@@ -10,6 +10,7 @@
     "./project-scope": "./src/project-scope.ts",
     "./run-hub": "./src/run-hub.ts",
     "./server-key": "./src/server-key.ts",
+    "./settings": "./src/settings.ts",
     "./tools": "./src/tools.ts"
   },
   "dependencies": {

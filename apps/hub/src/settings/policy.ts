@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { and, eq } from "drizzle-orm";
 import type { DBExecutor } from "@intx/db";
 import { settingsRecord } from "../db/schema.ts";
@@ -6,14 +7,20 @@ import {
   type ProviderNames,
   type PreferencesField,
   type ModelsField,
+  type PluginsField,
   SettingsFields,
   type SettingsSave,
   type SettingsConflict,
 } from "@corbits-builder/schemas/settings";
+import {
+  ownValue,
+  type PluginSettingsValue,
+} from "@corbits-builder/schemas/plugin-settings";
 
 type ResolvedSettings = SettingsFields & {
   preferences: typeof PreferencesField.infer;
   models: typeof ModelsField.infer;
+  plugins: typeof PluginsField.infer;
 };
 
 export const defaultSettings = (): ResolvedSettings => ({
@@ -21,6 +28,7 @@ export const defaultSettings = (): ResolvedSettings => ({
   title: { value: null, version: 0 },
   preferences: { value: null, version: 0 },
   models: { value: null, version: 0 },
+  plugins: {},
 });
 export const personalScopeKey = (principalId: string) =>
   `principal:${principalId}`;
@@ -36,6 +44,15 @@ export function validateProviderOverride(
   if (override.some((name) => !tenant.includes(name)))
     return "provider_override_exceeds_tenant_policy";
   return undefined;
+}
+/** A plugin's saved settings and their version; none saved yet is version 0. */
+export function savedPlugin(
+  saved: typeof PluginsField.infer,
+  plugin: string,
+): { value: PluginSettingsValue | null; version: number } {
+  const row = ownValue(saved, plugin);
+  if (row !== undefined) return row;
+  return { value: null, version: 0 };
 }
 export function reduceSettings(current: SettingsFields, save: SettingsSave) {
   const resolved: ResolvedSettings = Object.assign(defaultSettings(), current);
@@ -68,6 +85,30 @@ export function reduceSettings(current: SettingsFields, save: SettingsSave) {
       [field]: { value: change.value, version: resolved[field].version + 1 },
     });
     savedFields.push(field);
+  }
+  if (save.fields.plugins) {
+    for (const [plugin, change] of Object.entries(save.fields.plugins)) {
+      const current = savedPlugin(resolved.plugins, plugin);
+      if (change.baseVersion !== current.version) {
+        conflicts.push({
+          field: "plugins",
+          plugin,
+          baseVersion: change.baseVersion,
+          currentVersion: current.version,
+          requestedValue: change.value,
+          currentValue: current.value,
+        });
+        continue;
+      }
+      if (isDeepStrictEqual(change.value, current.value)) continue;
+      if (current.version >= Number.MAX_SAFE_INTEGER)
+        throw new ProjectError(409, "settings_version_limit");
+      fields.plugins[plugin] = {
+        value: change.value,
+        version: current.version + 1,
+      };
+      if (!savedFields.includes("plugins")) savedFields.push("plugins");
+    }
   }
   return { fields, savedFields, conflicts };
 }
