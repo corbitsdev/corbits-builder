@@ -22,11 +22,12 @@ import { isRecord } from "./lib/json.ts";
 const HEARTBEAT_MS = 5_000;
 // A result is kept to its end, as long as a command's report keeps of its output.
 const RESULT_TAIL_CHARS = 4096;
+const log = getLogger(["corbits-builder", "run-stream"]);
+
 const MailDelivered = type({
   type: "'mail.delivered'",
   data: { id: "string", direction: "'inbound' | 'outbound'" },
 });
-const log = getLogger(["corbits-builder", "run-stream"]);
 
 /**
  * Each call in saved turns, in the order the run made them, with when its turn was saved and the

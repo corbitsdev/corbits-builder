@@ -9,8 +9,6 @@ import { createAgentActivity } from "./artifacts/activity.ts";
 import type { ConversationRepoStore } from "./mail/conversation-turns.ts";
 import { createWorkflowRunStreamRoutes, runSteps } from "./run-stream.ts";
 
-type Routable = Awaited<ReturnType<typeof findRoutableById>>;
-
 const tenantId = "tenant-a";
 const runId = "run-a";
 const runAddress = "run-a@stream.test";
@@ -21,6 +19,8 @@ const sidecarRouter = createSidecarRouter({
   resolveSidecarBindings: async () => [],
 });
 const activity = createAgentActivity(sidecarRouter.events);
+
+type Routable = Awaited<ReturnType<typeof findRoutableById>>;
 
 const requireGrant: RequireGrant = () =>
   createMiddleware<TenantEnv>(async (c, next) => {
@@ -99,7 +99,8 @@ test("streams live InferenceEvent frames and drops anything else", async () => {
   expect(res.status).toBe(200);
   expect(res.headers.get("content-type")).toContain("text/event-stream");
 
-  const reader = res.body!.getReader();
+  if (res.body === null) throw new Error("The stream response has no body.");
+  const reader = res.body.getReader();
   const decoder = new TextDecoder();
   const startEvent: InferenceEvent = {
     type: "inference.start",
@@ -154,7 +155,8 @@ test("forwards delivered mail and a lost route without mail content", async () =
       signal: abort.signal,
     },
   );
-  const reader = res.body!.getReader();
+  if (res.body === null) throw new Error("The stream response has no body.");
+  const reader = res.body.getReader();
   const decoder = new TextDecoder();
   sidecarRouter.dispatchAgentEvent(runAddress, {
     type: "mail.delivered",
@@ -192,8 +194,8 @@ test("forwards delivered mail and a lost route without mail content", async () =
         .find((line) => line.startsWith("data:"))
         ?.slice("data:".length)
         .trim();
-      if (event === "mail" || event === "status")
-        received.push({ event, data: JSON.parse(data!) });
+      if ((event === "mail" || event === "status") && data !== undefined)
+        received.push({ event, data: JSON.parse(data) });
     }
   }
 
