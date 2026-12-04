@@ -4,27 +4,37 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 
 const STARTER = join(import.meta.dir, "../../../plugins/coder/starter");
-const CLIENT_TEST = `import { expect, test } from "bun:test";
-test("adds", () => expect(1 + 1).toBe(2));
+const AMBIENT_GLOBALS_TEST = `import { expect, test } from "bun:test";
+test("sees Bun's ambient globals", () => {
+  expect(typeof console.log).toBe("function");
+  expect(typeof process.env.HOME).toBe("string");
+});
 `;
 
-test("a coder's bun test in the web-app starter's client typechecks", async () => {
+test("a coder's bun test typechecks in the web-app starter's client, server and shared package", async () => {
   const app = await mkdtemp(join(tmpdir(), "starter-client-tests-"));
   try {
     await cp(STARTER, app, {
       recursive: true,
       filter: (source) => basename(source) !== "node_modules",
     });
-    await writeFile(join(app, "client/src/sum.test.ts"), CLIENT_TEST);
     const install = Bun.spawnSync(["bun", "install", "--frozen-lockfile"], {
       cwd: app,
     });
     expect(install.exitCode).toBe(0);
-    const typecheck = Bun.spawnSync(["bun", "run", "typecheck"], {
-      cwd: join(app, "client"),
-    });
-    expect(typecheck.stdout.toString()).toBe("");
-    expect(typecheck.exitCode).toBe(0);
+    for (const workspace of ["client", "server", "packages/shared"]) {
+      await writeFile(
+        join(app, workspace, "src/ambient-globals.test.ts"),
+        AMBIENT_GLOBALS_TEST,
+      );
+      const typecheck = Bun.spawnSync(["bun", "run", "typecheck"], {
+        cwd: join(app, workspace),
+      });
+      expect(`${workspace}: ${typecheck.stdout.toString()}`).toBe(
+        `${workspace}: `,
+      );
+      expect(typecheck.exitCode).toBe(0);
+    }
   } finally {
     await rm(app, { recursive: true, force: true });
   }
