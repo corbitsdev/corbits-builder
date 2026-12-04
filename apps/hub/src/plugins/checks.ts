@@ -226,7 +226,7 @@ export function savedProject({
     preferences: listed.preferences,
     checks: records,
   });
-  return { now, view, records, due, facts, appVersion };
+  return { now, view, records, due, facts, appVersion, listed };
 }
 
 // The reads of a record that no longer match what the project has saved. This is the only rule for
@@ -651,11 +651,15 @@ export function createChecks(deps: {
       );
     },
 
-    // The latest record of each check of the project, with whether it is still current, and the
-    // saved app's version they were read against.
+    // The latest record of each check of the project, with whether it is still current, the saved
+    // app's version they were read against, and the filed documents and facts of that same read, so
+    // a caller never combines two reads.
     async latest(actor: Actor, projectId: string) {
-      const { records, appVersion } = await standing(actor, projectId);
-      return { records, appVersion };
+      const { records, appVersion, listed, facts } = await standing(
+        actor,
+        projectId,
+      );
+      return { records, appVersion, listed, facts };
     },
 
     /**

@@ -52,7 +52,6 @@ import { mailRunAsCaller } from "../mail/caller-mail.ts";
 import { documentApprovedNote } from "../config/answers.ts";
 import { askedQuestions } from "../plugins/question.ts";
 import type { Checks } from "../plugins/checks.ts";
-import { projectFacts } from "../plugins/facts.ts";
 import {
   CATALOG,
   catalogOf,
@@ -98,7 +97,7 @@ export function mountArtifactRoutes(
   }: {
     answer: Answer;
     nativeFetch?: ((request: Request) => Promise<Response>) | undefined;
-    checks?: Checks | undefined;
+    checks?: Pick<Checks, "latest"> | undefined;
     appBuilds?: AppBuilds | undefined;
   },
 ) {
@@ -284,12 +283,7 @@ export function mountArtifactRoutes(
       const current = actorOf(c);
       const projectId = c.req.param("projectId");
       if (!checks) throw new ProjectError(503, "following_unavailable");
-      const listed = await service.list(current, projectId);
-      const facts = projectFacts({
-        artifacts: listed.artifacts,
-        preferences: listed.preferences,
-        checks: (await checks.latest(current, projectId)).records,
-      });
+      const { facts } = await checks.latest(current, projectId);
       return c.json({
         following: unfinishedPlans(
           await service.projectFollowing(current, projectId),

@@ -19,6 +19,7 @@ import {
 import { type } from "arktype";
 import { HOST, PLUGINS_FOLDER } from "../plugins/catalog.ts";
 import type { Checks } from "../plugins/checks.ts";
+import { projectFacts } from "../plugins/facts.ts";
 import { projectRead, runTask, shownScreens } from "../plugins/screens.ts";
 import { ProjectError } from "../projects/errors.ts";
 import { mountPlanRoutes } from "./routes.ts";
@@ -112,7 +113,6 @@ function hub({
   }));
   const artifacts = {
     projectState: async () => empty,
-    list: async () => ({ artifacts: filed, preferences: {} }),
     stepRuns: async () => runs,
     runs: async () => [],
     stopRun: async () => {
@@ -127,7 +127,16 @@ function hub({
   } satisfies Parameters<typeof createPlanService>[1] &
     Parameters<typeof mountPlanRoutes>[2];
   const checks = {
-    latest: async () => ({ records: [], appVersion: "v3" }),
+    latest: async () => ({
+      records: [],
+      appVersion: "v3",
+      listed: { artifacts: filed, preferences: {} },
+      facts: projectFacts({
+        artifacts: filed,
+        preferences: {},
+        checks: [],
+      }),
+    }),
     run: async () => {
       throw new Error("these tests run no check");
     },
