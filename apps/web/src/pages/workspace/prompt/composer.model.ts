@@ -78,7 +78,7 @@ async function attachFaultText(cause: unknown): Promise<string> {
   );
 }
 
-const notSent = "That message was not sent.";
+const notSent = wording.message.notSent;
 
 export function useComposer({
   projectId,

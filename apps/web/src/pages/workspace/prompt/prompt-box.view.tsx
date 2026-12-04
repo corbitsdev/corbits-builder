@@ -661,7 +661,7 @@ function RoomComposerView({
             <div
               className={styles.replies}
               role="group"
-              aria-label="Suggested replies"
+              aria-label={wording.promptBox.suggestedReplies}
             >
               {suggestedReplies.map((reply) => (
                 <UiButton

@@ -18,7 +18,6 @@ import { Banner, BannerAction, Button } from "../components.jsx";
 import { Dictated } from "../dictation.jsx";
 import { useShellReply } from "../flourish.tsx";
 import { Composer } from "../composer.tsx";
-import { HOME_COMPOSER_PLACEHOLDER } from "./home-view.ts";
 import { RoomSkeleton } from "./workspace/room/room-skeleton.tsx";
 import type { MarkWays } from "../sidebar-header.tsx";
 import { ProjectCards, type LibraryProject } from "./project-library.view.tsx";
@@ -177,7 +176,9 @@ export function ProjectsView({
                 status={starting ? "submitted" : "ready"}
                 disabled={busy}
               >
-                <PromptInputTextarea placeholder={HOME_COMPOSER_PLACEHOLDER} />
+                <PromptInputTextarea
+                  placeholder={wording.newProject.placeholder}
+                />
                 <PromptInputToolbar>
                   {profile === undefined ? null : (
                     <PromptInputModelSelect
@@ -250,21 +251,21 @@ export function ProjectsView({
         {approvals === null ? null : (
           <Banner
             tone="warning"
-            title={`${approvals.fileName} marks ${approvals.documents.join(", ")} as approved.`}
+            title={wording.importProject.marksApproved(
+              approvals.fileName,
+              approvals.documents,
+            )}
           >
-            <p>
-              Importing with approvals records your own approval of exactly
-              these versions.
-            </p>
+            <p>{wording.importProject.approvalsLead}</p>
             <div className={styles.importActions}>
               <Button
                 variant="primary"
                 onClick={() => approvals.onImport(true)}
               >
-                Import and approve
+                {wording.importProject.withApprovals}
               </Button>
               <Button onClick={() => approvals.onImport(false)}>
-                Import without approvals
+                {wording.importProject.withoutApprovals}
               </Button>
               <Button variant="ghost" onClick={approvals.onCancel}>
                 {wording.action.cancel}

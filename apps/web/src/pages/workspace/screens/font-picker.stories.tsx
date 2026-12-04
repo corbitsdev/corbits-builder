@@ -2,10 +2,12 @@ import { useState, type ComponentProps } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn } from "storybook/test";
 import { validateInput } from "@corbits-builder/plugin";
-import pickFonts from "@plugins/designer/src/pick-fonts/definition.ts";
+import pickFonts, {
+  text,
+} from "@plugins/designer/src/pick-fonts/definition.ts";
 import fonts from "@plugins/designer/src/pick-fonts/data.json";
 import { Fonts } from "@plugins/designer/src/pick-fonts/schema.ts";
-import { FontPicker, text } from "@plugins/designer/src/pick-fonts/view.tsx";
+import { FontPicker } from "@plugins/designer/src/pick-fonts/view.tsx";
 
 const prepare = (
   input: Record<string, unknown>,
@@ -100,7 +102,11 @@ export const Browsing: Story = {
     await expect(canvas.getByRole("button", { name: text.keep })).toBeVisible();
     await userEvent.type(canvas.getByRole("combobox"), "fra");
     await userEvent.keyboard("{ArrowDown}{Enter}");
-    await expect(canvas.getByText(text.was("JetBrains Mono"))).toBeVisible();
+    // The changed primary says what it was; the kept secondary says nothing.
+    await expect(canvas.getByText(text.was("Inter"))).toBeVisible();
+    await expect(
+      canvas.queryByText(text.was("JetBrains Mono")),
+    ).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole("button", { name: text.change }));
     await expect(args.submit).toHaveBeenCalledWith({
       primary: font("Fraunces"),

@@ -52,10 +52,17 @@ const when = (at: string) =>
 export const text = {
   label: "Your Cloudflare account",
   title: "Publish to Cloudflare",
+  // The two ways to publish, as the choice at the top of the card names them.
+  ways: {
+    label: "How to publish",
+    temporary: "Without an account",
+    own: "My Cloudflare account",
+  },
   temporary: {
-    heading: "Start without a Cloudflare account",
+    // Removal is not to be missed, so it stays with the lead; the rest is help.
     about:
-      "Your app goes online now. To keep it, sign in to Cloudflare or make a free account from the Publish tab within about an hour, or Cloudflare removes it. Publishing changes later needs that account.",
+      "Your app goes online right away, on a temporary account. Cloudflare removes it after about an hour unless you keep it from the Publish tab, by signing in or making a free account.",
+    help: "You'll need that account to publish changes later.",
     acceptBefore: "I accept Cloudflare's ",
     terms: "Terms of Service",
     and: " and ",
@@ -63,29 +70,40 @@ export const text = {
     go: "Publish without an account",
   },
   own: {
-    heading: "Use my Cloudflare account",
     // Account API tokens, and the permission names Cloudflare's dashboard gives them:
     // https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/
     // https://developers.cloudflare.com/fundamentals/api/reference/permissions/
-    about:
-      "Paste an API token from your Cloudflare dashboard. Make it under Manage account, then Account API tokens, with these permissions: Workers Scripts Edit, D1 Edit and Account Settings Read.",
+    // The token field's label, then how to make the token.
+    label: "Paste an API token from your Cloudflare dashboard",
+    help: "Make it under Manage account, then Account API tokens, with these permissions: Workers Scripts Edit, D1 Edit and Account Settings Read.",
   },
   // For an app already on Cloudflare in a temporary account Builder made.
   already: {
     keepable:
-      "To publish changes to the app you have now, keep it from the Publish tab, then add a token for that account below. Publishing without an account puts a new copy at a new address instead, and the first one can no longer be kept from Builder.",
+      "Your app is on a temporary account. To publish changes to it, keep it from the Publish tab first, then add a token for that account below.",
     lapsed:
-      "The time to keep your app has passed. If you kept it, add a token for that account below to publish changes. If not, Cloudflare has removed it, and publishing without an account puts it at a new address.",
+      "The time to keep your app has passed. If you kept it, add a token for that account below to publish changes.",
+  },
+  alreadyHelp: {
+    keepable:
+      "If you publish without an account instead, you get a new copy at a new address, and Builder can no longer keep the first one.",
+    lapsed:
+      "If not, Cloudflare has removed it, and publishing without an account makes a new copy at a new address.",
   },
   // Once the person agreed to take the app down and no key for its account is saved.
   takeDown: {
     title: "Take your app down from Cloudflare",
     about:
       "To take it down, Builder needs an API token for the Cloudflare account your app is in.",
-    pending: (until: string) =>
-      `Your app is on a temporary account. If you don't keep it, Cloudflare removes it by itself on ${when(until)}, so there may be nothing to do. If you kept it, Builder needs an API token for that account to take it down.`,
-    passed: (until: string) =>
-      `Your app went out on a temporary account. If you never kept it, Cloudflare removed it on ${when(until)}, so there's nothing to take down. If you kept it, Builder needs an API token for that account to take it down.`,
+    // What happened and what Builder needs lead; when Cloudflare removes it by itself is help.
+    pending:
+      "Your app is on a temporary account. If you kept it, Builder needs an API token for that account to take it down.",
+    pendingHelp: (until: string) =>
+      `If you don't keep it, Cloudflare removes it on ${when(until)} anyway, so there may be nothing to do.`,
+    passed:
+      "Your app went out on a temporary account. If you kept it, Builder needs an API token for that account to take it down.",
+    passedHelp: (until: string) =>
+      `If you never kept it, Cloudflare removed it on ${when(until)}, so there's nothing to take down.`,
   },
   terms: { href: TERMS_OF_SERVICE },
   privacy: { href: PRIVACY_POLICY },

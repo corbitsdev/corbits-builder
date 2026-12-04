@@ -77,7 +77,7 @@
 .dictate[aria-pressed="true"] {
   border-color: var(--wb-okay);
   color: var(--wb-okay);
-  background: color-mix(in srgb, var(--wb-okay) 12%, var(--wb-card));
+  background: color-mix(in srgb, var(--wb-okay) 10%, var(--wb-card));
 }
 
 .state {

@@ -37,11 +37,10 @@
   background: var(--wb-card);
 }
 
-/* The pick is marked in ink, never the brand colour, so it reads as chosen rather than as a call
-   to act. */
+/* The pick takes the action edge every chosen option takes. No tint, so the concept inside it
+   shows in its own colours. */
 .items .item[data-chosen] {
-  border-color: var(--wb-foreground);
-  box-shadow: 0 0 0 1px var(--wb-foreground);
+  border-color: var(--wb-action);
 }
 
 .pick {
@@ -55,7 +54,7 @@
 
 .pick input {
   margin: 0;
-  accent-color: var(--wb-foreground);
+  accent-color: var(--wb-action);
 }
 
 .body {

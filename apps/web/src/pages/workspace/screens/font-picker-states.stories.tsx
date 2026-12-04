@@ -71,3 +71,30 @@ export const Replied: Story = { args: { state: "replied" } };
 export const Closed: Story = { args: { state: "closed" } };
 /** This interface has no view for the screen. */
 export const NotInstalled: Story = { args: { state: "missing" } };
+
+/**
+ * Neither font in use is one the list offers: the primary is the system's own font, and no
+ * secondary was ever chosen. The main action waits until both are picked.
+ */
+export const NotFromTheList: Story = {
+  args: { input: {}, project: { "look.font-primary": "system-ui" } },
+};
+
+/** Keeping the fonts as they were, on its way. */
+export const Keeping: Story = { args: { state: "sending", draft: {} } };
+
+// The offered fonts with a single one that needs Adobe Fonts connected.
+const oneAdobe = storyScreen(
+  "@corbits-builder/designer pick-fonts",
+  designer.builder.actions["pick-fonts"],
+  {
+    screen: definition,
+    view: View,
+    data: offered.filter(
+      (each) => each.needs === undefined || each.name === "Proxima Nova",
+    ),
+  },
+);
+
+/** One font in the list needs Adobe Fonts connected, and the note says so of that one. */
+export const OneMoreWithAdobe: Story = { args: { screen: oneAdobe } };

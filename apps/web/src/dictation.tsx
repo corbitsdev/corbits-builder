@@ -11,6 +11,7 @@
  * has been said.
  */
 import { clsx } from "clsx";
+import { wording } from "./config.ts";
 import styles from "./dictation.module.css";
 import {
   useCallback,
@@ -57,14 +58,6 @@ export async function openMicrophone(): Promise<{
   }
 }
 
-/** Why it stopped, in words a person can act on. Anything else is shown as is. */
-const REFUSALS: Record<string, string> = {
-  "not-allowed":
-    "Dictation was not allowed. Microphone and speech recognition permission are needed.",
-  "service-not-allowed": "Speech recognition is not available on this system.",
-  "audio-capture": "No microphone was found.",
-  network: "Speech recognition could not reach its service.",
-};
 /** Ends that are not failures. */
 const QUIET_ENDS = new Set(["stopped", "silence", "final"]);
 
@@ -154,7 +147,7 @@ function useDictation(value: string, onValueChange: (value: string) => void) {
 
     const Recognizer = browserRecognizer();
     if (!Recognizer) {
-      finish("Speech recognition is not available in this browser.");
+      finish(wording.dictation.unsupported);
       return;
     }
     // Registered before the microphone is asked for, which can wait on a
@@ -239,8 +232,9 @@ function useDictation(value: string, onValueChange: (value: string) => void) {
     recognition.onerror = (event) => {
       if (event.error === "aborted" || event.error === "no-speech") return;
       ended =
-        REFUSALS[event.error] ??
-        `Dictation stopped unexpectedly (${event.error}${event.message ? `: ${event.message}` : ""}). Try again.`;
+        // A refusal the person can act on reads in plain words; anything else is shown as is.
+        wording.dictation.refused[event.error] ??
+        wording.dictation.failed(event.error, event.message);
     };
     recognition.onend = () => {
       closeMeter();
@@ -248,7 +242,7 @@ function useDictation(value: string, onValueChange: (value: string) => void) {
         ended ??
           (heardSpeech || stoppedByUs
             ? "final"
-            : "Dictation ended before anything was heard."),
+            : wording.dictation.nothingHeard),
       );
     };
     session.current = {
@@ -343,7 +337,7 @@ export function Dictated({
         className={styles.state}
         state={refusal ? "denied" : state}
         levels={levels}
-        startingLabel="Starting the microphone… If macOS asks, allow it."
+        startingLabel={wording.dictation.starting}
         {...(refusal ? { errorMessage: refusal } : {})}
       />
     </div>

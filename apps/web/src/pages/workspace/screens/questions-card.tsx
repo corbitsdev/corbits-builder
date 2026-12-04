@@ -17,6 +17,7 @@ import { Check, ChevronLeft, MessageCircleQuestionMark } from "lucide-react";
 import { Button } from "@corbits/react-ui";
 import { Tooltip } from "@corbits/react-ui/ui/tooltip";
 import {
+  ScreenTag,
   SettledAnswers,
   SettledFrame,
 } from "@corbits-builder/plugin-ui/screen-card";
@@ -406,7 +407,7 @@ function OptionText({ label, description }: Question["options"][number]) {
       <span className={styles.choiceLabel}>
         {shownLabel(label)}
         {isRecommended(label) ? (
-          <span className={styles.recommended}>{text.recommended}</span>
+          <ScreenTag tone="ok">{text.recommended}</ScreenTag>
         ) : null}
       </span>
       {description === "" ? null : (

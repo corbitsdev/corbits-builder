@@ -334,7 +334,7 @@ export function RoomView({
   // puts its way back in that corner, so the entries give way.
   const entriesShown = projectReady && !covered && topRight.length > 0;
   return (
-    <StageView aria-label={`Conversation for ${title}`}>
+    <StageView aria-label={wording.conversation.of(title)}>
       <RoomFrame
         sidebar={
           <ProjectSidebarView
@@ -355,7 +355,7 @@ export function RoomView({
           <section
             ref={conversationRef}
             className={styles.conversationPane}
-            aria-label="Project conversation"
+            aria-label={wording.conversation.project}
           >
             <div
               className={styles.conversation}

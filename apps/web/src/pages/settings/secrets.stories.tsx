@@ -225,3 +225,44 @@ export const SignedOutAtProvider: Story = {
     ],
   },
 };
+
+/** A typed key's options menu, opened: it is replaced or revoked. */
+export const KeyMenu: Story = {
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: wording.secrets.options("Exa API key"),
+      }),
+    );
+    await screen.findByRole("menuitem", { name: wording.secrets.revoke });
+  },
+};
+
+/** A signed-in key's options menu, opened: it is only disconnected, never replaced. */
+export const SignInMenu: Story = {
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: wording.secrets.options("Hoster account"),
+      }),
+    );
+    await screen.findByRole("menuitem", { name: wording.secrets.disconnect });
+  },
+};
+
+/** Disconnect picked, which asks once more, since it also signs out at the provider. */
+export const DisconnectConfirm: Story = {
+  play: async ({ canvasElement }) => {
+    await userEvent.click(
+      within(canvasElement).getByRole("button", {
+        name: wording.secrets.options("Hoster account"),
+      }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: wording.secrets.disconnect }),
+    );
+    await screen.findByRole("menuitem", {
+      name: wording.secrets.confirmDisconnect,
+    });
+  },
+};

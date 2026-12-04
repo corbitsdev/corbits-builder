@@ -91,9 +91,23 @@
   background: none;
 }
 
+/* A screen's card scrolls its own body under its title, so the panel holding it does not scroll:
+   the panel and everything around the card pass its height down instead. */
+.panel:not([hidden]):has([data-gate-kind]) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.panel :has([data-gate-kind]) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
 /* A screen in the box keeps the box's inset, and its heading reads at the size of the words. */
 .panel [data-gate-kind] {
-  padding: var(--space-4) var(--space-4) 14px;
+  padding: var(--space-4);
 }
 
 .panel [data-gate-kind] > h3 {
@@ -104,7 +118,7 @@
 }
 
 .panel [data-gate-kind] > h3 + div {
-  margin-top: 10px;
+  margin-top: var(--space-3);
 }
 
 /* The question's rail runs on into the typing row, so no rule parts them. */
@@ -147,30 +161,13 @@
   display: none;
 }
 
-/* A card's action moves the work forward, whichever card it comes from, so it is the proceed
-   green, pill-shaped like Send. The library's Button names its variant only in its classes. */
+/* A card's actions stand where Send does, so they take its pill shape and size. */
 .box [data-slot="composer-actions"] [data-slot="button"] {
   height: 32px;
   padding-inline: 14px;
   border-radius: 9999px;
   font-size: var(--text-sm);
   transition: scale var(--duration-micro) var(--ease-out);
-}
-
-/* Every main action in the box moves the work forward, Enable AI included, so none is orange. */
-.box [data-slot="button"][class~="bg-primary"] {
-  background: var(--wb-proceed);
-  color: var(--wb-proceed-foreground);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .box [data-slot="button"][class~="bg-primary"]:hover {
-    background: color-mix(
-      in oklab,
-      var(--wb-proceed) 85%,
-      var(--wb-foreground)
-    );
-  }
 }
 
 .box [data-slot="composer-actions"] [data-slot="button"]:active {

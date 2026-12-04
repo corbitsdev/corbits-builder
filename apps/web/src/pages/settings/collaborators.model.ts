@@ -30,8 +30,8 @@ function expiresInLabel(expiresAt: string): string {
   if (Number.isNaN(at)) return expiresAt;
   const days = Math.ceil((at - Date.now()) / 86_400_000);
   return days <= 0
-    ? "expired"
-    : `${String(days)} day${days === 1 ? "" : "s"} left`;
+    ? wording.settings.collaborators.expired
+    : wording.settings.collaborators.daysLeft(days);
 }
 
 async function refusal(cause: unknown): Promise<string> {
@@ -102,7 +102,11 @@ export function useCollaborators({
         expiresAt,
       });
       setNotice(
-        `Invitation created for ${creation.invitation.email}. Their link: ${invitationLink(creation.invitationPath)}${creation.delivery === "sent" ? " — an email was sent." : " — email delivery is not configured; share the link yourself."}`,
+        wording.settings.collaborators.invited(
+          creation.invitation.email,
+          invitationLink(creation.invitationPath),
+          creation.delivery === "sent",
+        ),
       );
       setEmail("");
       await read();

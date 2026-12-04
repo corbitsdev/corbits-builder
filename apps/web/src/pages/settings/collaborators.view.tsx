@@ -19,6 +19,8 @@ import {
 import { SettingsSectionBody } from "./settings-section.tsx";
 import styles from "./collaborators.module.css";
 
+const text = wording.settings.collaborators;
+
 export type CollaboratorsViewProps = {
   /** Why the workspace's roles and invitations could not be read. */
   fault: string | null;
@@ -74,10 +76,7 @@ export function CollaboratorsView({
   onRevoke,
 }: CollaboratorsViewProps) {
   return (
-    <Section
-      title="Collaborators"
-      description="Who works in this workspace, and what they may do."
-    >
+    <Section title={text.title} description={text.lead}>
       <SettingsSectionBody>
         {fault ? <Banner tone="error" title={fault} /> : null}
         {notice ? <Banner tone="okay" title={notice} /> : null}
@@ -85,42 +84,36 @@ export function CollaboratorsView({
           label={you ? you.name : wording.speaker.you}
           hint={you?.email}
         >
-          <SettingsRowValue>{names(yourRoles, "Member")}</SettingsRowValue>
+          <SettingsRowValue>{names(yourRoles, text.member)}</SettingsRowValue>
         </SettingsRow>
-        <SettingsRow
-          label="Workspace roles"
-          hint="What an invitation can grant."
-        >
+        <SettingsRow label={text.roles} hint={text.rolesHint}>
           <SettingsRowValue>
             {names(
               roles === null ? null : roles.map((role) => role.name),
-              "None defined yet.",
+              text.noRoles,
             )}
           </SettingsRowValue>
         </SettingsRow>
-        <SettingsRow
-          label="Invite a collaborator"
-          hint="They appear here once they accept their link."
-        >
+        <SettingsRow label={text.invite} hint={text.inviteHint}>
           <SettingsRowValue>
             {roles !== null && roles.length > 0 ? (
               <span className={styles.inviteForm}>
                 <SettingsInput
                   type="email"
-                  aria-label="Their email"
-                  placeholder="name@example.com"
+                  aria-label={text.email}
+                  placeholder={text.emailPlaceholder}
                   value={email}
                   disabled={busy}
                   onChange={(event) => onEmailChange(event.target.value)}
                 />
                 <QuietSelect
-                  aria-label="Role"
+                  aria-label={text.role}
                   value={roleId}
                   disabled={busy}
                   onChange={(event) => onRoleChange(event.target.value)}
                 >
                   <option value="" disabled>
-                    Choose a role…
+                    {text.chooseRole}
                   </option>
                   {roles.map((role) => (
                     <option key={role.id} value={role.id}>
@@ -134,42 +127,36 @@ export function CollaboratorsView({
                   disabled={busy || !canInvite}
                   onClick={onInvite}
                 >
-                  {busy ? "Inviting…" : "Invite"}
+                  {busy ? text.inviting : text.inviteAction}
                 </Button>
               </span>
             ) : (
-              "No roles are defined yet, so there is nothing to invite into."
+              text.nothingToInvite
             )}
           </SettingsRowValue>
         </SettingsRow>
         {invitations.length > 0 ? (
-          <SettingsRow
-            label="Open invitations"
-            hint="Each is a link the invited person accepts from."
-          >
+          <SettingsRow label={text.open} hint={text.openHint}>
             <SettingsRowValue>
               {invitations.map((invitation) => (
                 <span key={invitation.id}>
                   <span>
                     {invitation.email} · {invitation.expires}
                   </span>
-                  <StateLabel tone="info">pending</StateLabel>
+                  <StateLabel tone="info">{text.pending}</StateLabel>
                   <Button
                     variant="outline"
                     disabled={busy}
                     onClick={() => onRevoke(invitation.id)}
                   >
-                    Revoke
+                    {text.revoke}
                   </Button>
                 </span>
               ))}
             </SettingsRowValue>
           </SettingsRow>
         ) : null}
-        <InlineNote>
-          A full member directory is not part of this workspace yet, so only you
-          and open invitations are shown.
-        </InlineNote>
+        <InlineNote>{text.directoryNote}</InlineNote>
       </SettingsSectionBody>
     </Section>
   );

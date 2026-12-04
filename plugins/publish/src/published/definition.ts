@@ -12,7 +12,7 @@ const minutesText = (count: number) =>
 
 // Words said in more than one place, each kept once.
 const PUBLISH = "Publish";
-const CARRY_ON = "Carry on publishing";
+const CARRY_ON = "Continue publishing";
 const PUBLISH_CHANGES = "Publish changes";
 const TAKING_DOWN = "Taking it down…";
 const UNDER_WAY =
@@ -49,12 +49,12 @@ export const text = {
   // A publish under way that nothing is working on and nothing asks about.
   stalled: {
     title: "Publishing is paused",
-    lead: "If Builder asked you something in the conversation, answer it there, or carry on from where it left off.",
+    lead: "If Builder asked you something, answer it in the conversation. If not, continue from where it stopped.",
     action: CARRY_ON,
   },
   needsYou: {
     title: "Publishing needs your answer",
-    lead: "Builder asked you something. Publishing carries on once you answer.",
+    lead: "Builder asked you something. Publishing continues once you answer.",
   },
   published: { title: "Your app is published" },
   changes: {
@@ -83,7 +83,7 @@ export const text = {
   keep: {
     heading: KEEP_YOUR_APP,
     lead: (place: string) =>
-      `It's on a temporary ${place} account for now. Sign in or make a free account at ${place} to keep it, or ${place} removes it when the time runs out.`,
+      `Your app is on a temporary ${place} account. Sign in there, or make a free account, to keep it. Otherwise ${place} removes it when the time runs out.`,
     left: (minutes: number) => {
       if (minutes < 1) return "Less than a minute left";
       if (minutes < 60) return `${minutesText(minutes)} left`;
@@ -101,7 +101,7 @@ export const text = {
     // Asked before the link is cleared, since it cannot be shown again.
     sure: {
       lead: (place: string) =>
-        `Say yes only once you've kept it at ${place}: the Keep my app button won't come back.`,
+        `Say yes only after you've kept it at ${place}, because the Keep my app button won't come back.`,
       yes: "Yes, I kept it",
       notYet: "Not yet",
     },
@@ -116,7 +116,7 @@ export const text = {
       // Says the app was not kept, so Builder no longer counts it as published.
       gone: "I didn't keep it",
       again:
-        "Publishing again gives it a new address, unless you connect your own account first.",
+        "Publishing again makes a new copy at a new address, unless you connect your own account first.",
       action: "Publish again",
     },
   },

@@ -4,16 +4,25 @@ import {
   type AnswerOutcome,
 } from "./question-outcome.tsx";
 import { wording } from "../../../config.ts";
-import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
+import type {
+  Credentials,
+  ScreenViewProps,
+} from "@corbits-builder/plugin-ui/screen";
 /**
  * A plugin's screen as the room hosts it, in each state a person can meet it, for the
  * screens' stories: the real host around the real view, with the project's values, the host's
  * supplies and the hub's answer stood in by plain values.
  */
-import { useLayoutEffect, useState, type ComponentType } from "react";
+import {
+  useContext,
+  useLayoutEffect,
+  useState,
+  type ComponentType,
+} from "react";
 import { type Type } from "arktype";
 import {
   ScreenActionBuilder,
+  screenPlacement,
   type ProjectRead,
   type ProjectValues,
   type Screen,
@@ -22,7 +31,9 @@ import {
 import type { ReadyPlanOffer } from "@corbits-builder/schemas/project";
 import type { QuestionAnswer } from "@corbits-builder/schemas/conversation";
 import type { ApprovalRound } from "@corbits-builder/schemas/approval-round";
+import { ActionsSlot } from "@corbits-builder/plugin-ui/screen-actions";
 import { ClosedQuestions } from "./questions-card.tsx";
+import { ScreenInBox } from "./screen-in-box.testing.tsx";
 import { sampleDesign } from "../design/sample-design.ts";
 import {
   ScreenQuestion,
@@ -87,6 +98,28 @@ const STORY_ROUND: ApprovalRound = {
   ],
 };
 
+// The states a question still waits in, which the room draws in the prompt box.
+const WAITING: ReadonlySet<ScreenState> = new Set([
+  "open",
+  "chosen",
+  "sending",
+  "refused",
+]);
+
+// A story has no hub, so every credential call is refused as an unreachable hub would be.
+const refused = () => Promise.reject(new Error("503"));
+const storyCredentials: Credentials = {
+  apiKey: { save: refused },
+  signIn: {
+    saved: refused,
+    start: refused,
+    status: refused,
+    cancel: refused,
+    disconnect: refused,
+  },
+  serverKey: { held: refused, issue: refused, connect: refused },
+};
+
 export const storySupplies: HostSupplies = {
   design: {
     files: sampleDesign,
@@ -129,7 +162,7 @@ export const storySupplies: HostSupplies = {
     },
   ],
   reply: { drafted: false },
-  tenants: { project: "tenant-project", workspace: "tenant-workspace" },
+  credentials: storyCredentials,
   reviews: {
     list: () =>
       Promise.resolve({
@@ -185,6 +218,8 @@ export function storyScreen<In, Out, Data, Prepared>(
 ) {
   return {
     host: screenHost(handle, ScreenActionBuilder.assert(declared), plugin),
+    // The room asks every screen that does not take the main pane in the prompt box.
+    inBox: !screenPlacement(plugin.screen).mainPane,
     label: (input: unknown) =>
       plugin.screen.describe.says?.label(plugin.screen.input.assert(input)) ??
       handle,
@@ -204,6 +239,7 @@ export function ScreenStory({
   plan = [],
   plans = () => [],
   inSpace = false,
+  inThread = false,
   loading = false,
   supplies = storySupplies,
 }: {
@@ -221,12 +257,16 @@ export function ScreenStory({
   plans?: (group: string) => readonly ReadyPlanOffer[];
   /** Drawn in the plugin space, as the room draws a screen for the page, not as a thread entry. */
   inSpace?: boolean;
+  /** Drawn as an entry in the conversation, where its own way out is offered, not in the box. */
+  inThread?: boolean;
   /** The project read never resolves, to show the screen's loading state. */
   loading?: boolean;
   /** What the host supplies the screen, where a story shows it without one of them. */
   supplies?: HostSupplies;
 }) {
   const signalName = `story-${state}`;
+  // A room story already hosts the screen, in the box or beside it, and gives it its row.
+  const hosted = useContext(ActionsSlot) !== null;
   const [ready, setReady] = useState(false);
   useLayoutEffect(() => {
     const key = `unsent:screen:${signalName}`;
@@ -288,12 +328,17 @@ export function ScreenStory({
       }}
     />
   );
+  if (inSpace)
+    return <QuestionOutcomes value={outcomes}>{question}</QuestionOutcomes>;
+  const entry = (
+    <QuestionEntry signalName={signalName}>{question}</QuestionEntry>
+  );
   return (
     <QuestionOutcomes value={outcomes}>
-      {inSpace ? (
-        question
+      {screen.inBox && !inThread && !hosted && WAITING.has(state) ? (
+        <ScreenInBox>{entry}</ScreenInBox>
       ) : (
-        <QuestionEntry signalName={signalName}>{question}</QuestionEntry>
+        entry
       )}
     </QuestionOutcomes>
   );

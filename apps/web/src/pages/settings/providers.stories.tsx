@@ -154,3 +154,19 @@ export const AddingProvider: Story = {
     ),
   },
 };
+
+/** A key provider set up on the server with no key to go with it. */
+export const KeyMissing: Story = {
+  args: {
+    connections: [
+      anthropic,
+      {
+        id: "conn-mistral",
+        name: "Mistral",
+        provider: null,
+        source: "From the server's keys.",
+        status: "unconfigured",
+      },
+    ],
+  },
+};

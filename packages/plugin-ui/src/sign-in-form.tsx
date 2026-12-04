@@ -7,69 +7,27 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Button, ConfirmButton } from "@corbits/react-ui";
 import type { HttpCredentialDeclaration } from "@corbits-builder/plugin";
+import type { Credentials, SavedSignIn } from "./screen.ts";
 import {
-  cancelSignIn,
-  disconnectSignIn,
   followSignIn,
-  savedSignIn,
   SIGN_IN_DEADLINE_MS,
-  startSignIn,
-  type SavedSignIn,
   type SignInEnd,
 } from "./sign-in.ts";
 import form from "./form.module.css";
+import { text as kit } from "./text.ts";
 import styles from "./sign-in-form.module.css";
+
+const text = kit.signInForm;
 
 export type SignInFormProps = {
   /** The credential's name as its plugin declares it. */
   name: string;
   declaration: HttpCredentialDeclaration;
-  /** A sign-in belongs to the project only, because a token that can spend money is not shared
-   * across a workspace. */
-  tenants: { project: string };
+  /** The host's supply, which saves the sign-in in the project. */
+  credentials: Credentials;
   onSaved: () => void;
-  /** A line the plugin's screen shows above Disconnect, such as what still costs money there. */
+  /** A line the plugin's screen shows above the buttons, such as what still costs money there. */
   warning?: string;
-};
-
-const text = {
-  reading: "Reading your sign-in…",
-  signIn: "Sign in",
-  signInHint:
-    "The sign-in page opens in a new tab. Come back to this one once you've signed in.",
-  signedOut:
-    "The provider stopped accepting this sign-in. Sign in again to keep going.",
-  waiting: "Waiting for you to sign in…",
-  openAgain: "Open the sign-in page again",
-  cancel: "Cancel",
-  signedInAs: (account: string) => `Signed in as ${account}`,
-  signedIn: "Signed in",
-  use: "Use this account",
-  signInAgain: "Sign in again",
-  disconnect: "Disconnect",
-  confirmDisconnect: "Yes, disconnect",
-  disconnecting: "Disconnecting…",
-  providerMayHold:
-    "Disconnected here. The provider may still hold the sign-in: remove it in your account there.",
-  readFailed: "Your sign-in could not be read. Try again in a moment.",
-  failed: (code: string): string => {
-    switch (code) {
-      case "sign_in_refused":
-        return "The sign-in was cancelled at the provider.";
-      case "sign_in_other_session":
-        return "The sign-in came back to a browser that is not signed in as you. Sign in again from this browser.";
-      case "sign_in_expired":
-      case "late":
-        return "The sign-in took too long. Try again.";
-      case "sign_in_replaced":
-        return "A newer sign-in took this one's place.";
-      case "sign_in_unregistered":
-        return "The provider is not taking sign-ins right now. Try again later.";
-      default:
-        return "Not signed in. Try again in a moment.";
-    }
-  },
-  notDisconnected: "Not disconnected. Try again in a moment.",
 };
 
 /** What the form shows: reading the saved sign-in, no sign-in saved (or the provider stopped
@@ -120,7 +78,7 @@ export function SignInFormView({
     );
   if (stage.step === "reading")
     return (
-      <div className={form.form} data-slot="sign-in-form">
+      <div className={form.group} data-slot="sign-in-form">
         <p className={form.hint} role="status">
           {text.reading}
         </p>
@@ -130,7 +88,7 @@ export function SignInFormView({
   if (stage.step === "waiting")
     return (
       <section
-        className={form.form}
+        className={form.group}
         data-slot="sign-in-form"
         aria-label={about}
         aria-busy
@@ -138,34 +96,35 @@ export function SignInFormView({
         <p className={form.hint} role="status">
           {text.waiting}
         </p>
-        {/* If the browser blocked the new tab, the person can open the link themselves. */}
-        <a
-          className={styles.link}
-          href={stage.url}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {text.openAgain}
-        </a>
         {faultLine}
         <div className={styles.actions}>
           <Button type="button" variant="outline" onClick={stage.onCancel}>
             {text.cancel}
           </Button>
+          {/* If the browser blocked the new tab, the person can open the link themselves. */}
+          <a
+            className={styles.link}
+            href={stage.url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {text.openAgain}
+          </a>
         </div>
       </section>
     );
   if (stage.step === "signedOut")
     return (
       <section
-        className={form.form}
+        className={form.group}
         data-slot="sign-in-form"
         aria-label={about}
         aria-busy={stage.starting}
       >
-        <p id={`${id}-hint`} className={form.hint}>
-          {stage.lapsed ? text.signedOut : text.signInHint}
-        </p>
+        {/* What happened is what to act on, so it leads at the words' own strength. */}
+        {stage.lapsed ? (
+          <p className={styles.warning}>{text.signedOut}</p>
+        ) : null}
         {faultLine}
         <div className={styles.actions}>
           <Button
@@ -177,12 +136,15 @@ export function SignInFormView({
             {stage.lapsed ? text.signInAgain : text.signIn}
           </Button>
         </div>
+        <p id={`${id}-hint`} className={form.hint}>
+          {text.signInHint}
+        </p>
       </section>
     );
   const busy = stage.starting || stage.disconnecting;
   return (
     <section
-      className={form.form}
+      className={form.group}
       data-slot="sign-in-form"
       aria-label={about}
       aria-busy={busy}
@@ -192,6 +154,10 @@ export function SignInFormView({
           ? text.signedIn
           : text.signedInAs(stage.account)}
       </p>
+      {/* A warning the person must not miss, so at the words' own strength. */}
+      {warning === undefined ? null : (
+        <p className={styles.warning}>{warning}</p>
+      )}
       {faultLine}
       <div className={styles.actions}>
         <Button type="button" disabled={busy} onClick={stage.onUse}>
@@ -205,9 +171,6 @@ export function SignInFormView({
         >
           {text.signInAgain}
         </Button>
-      </div>
-      {warning === undefined ? null : <p className={form.hint}>{warning}</p>}
-      <div className={styles.actions}>
         {/* Disconnecting takes a second, deliberate press. */}
         <ConfirmButton
           variant="ghost"
@@ -225,7 +188,7 @@ export function SignInFormView({
 export function SignInForm({
   name,
   declaration,
-  tenants,
+  credentials,
   onSaved,
   warning,
 }: SignInFormProps) {
@@ -248,7 +211,7 @@ export function SignInForm({
 
   useEffect(() => {
     // oxlint-disable-next-line promise/prefer-await-to-then
-    savedSignIn(tenants.project, name).then(
+    credentials.signIn.saved(name).then(
       (read) => {
         if (current.current) setSaved(read ?? null);
       },
@@ -260,7 +223,7 @@ export function SignInForm({
         setSaved(null);
       },
     );
-  }, [tenants.project, name]);
+  }, [credentials, name]);
 
   const ended = (end: SignInEnd) => {
     if (end.status === "done") {
@@ -277,7 +240,7 @@ export function SignInForm({
     setFault(undefined);
     let started: { id: string; url: string };
     try {
-      started = await startSignIn(tenants.project, name);
+      started = await credentials.signIn.start(name);
     } catch (cause) {
       if (!(cause instanceof Error)) throw cause;
       if (current.current) {
@@ -293,10 +256,13 @@ export function SignInForm({
     const controller = new AbortController();
     following.current = controller;
     try {
-      const end = await followSignIn(tenants.project, started.id, {
-        deadline: Date.now() + SIGN_IN_DEADLINE_MS,
-        signal: controller.signal,
-      });
+      const end = await followSignIn(
+        () => credentials.signIn.status(started.id),
+        {
+          deadline: Date.now() + SIGN_IN_DEADLINE_MS,
+          signal: controller.signal,
+        },
+      );
       if (current.current) ended(end);
     } catch (cause) {
       if (controller.signal.aborted) return;
@@ -313,7 +279,7 @@ export function SignInForm({
     setWaiting(undefined);
     // The hub stops waiting too, so a code the provider sends now is not exchanged.
     // oxlint-disable-next-line promise/prefer-await-to-then
-    cancelSignIn(tenants.project, waiting.id).catch((cause: unknown) => {
+    credentials.signIn.cancel(waiting.id).catch((cause: unknown) => {
       if (!(cause instanceof Error)) throw cause;
     });
   };
@@ -323,7 +289,7 @@ export function SignInForm({
     setDisconnecting(true);
     setFault(undefined);
     try {
-      const { code } = await disconnectSignIn(tenants.project, name);
+      const { code } = await credentials.signIn.disconnect(name);
       if (!current.current) return;
       setSaved(null);
       if (code === "provider_may_hold_grant") setFault(text.providerMayHold);

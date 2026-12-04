@@ -10,8 +10,12 @@ import { Button, Checkbox } from "@corbits/react-ui";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
 import {
   ScreenCard,
+  ScreenGroup,
+  ScreenHelp,
   ScreenSettled,
+  ScreenTag,
 } from "@corbits-builder/plugin-ui/screen-card";
+import { text } from "./definition.ts";
 import type { Input, Output, Step } from "./schema.ts";
 import styles from "./view.module.css";
 
@@ -20,30 +24,6 @@ type Props = ScreenViewProps<
   typeof Output.infer,
   typeof Input.infer
 >;
-
-const count = (n: number, one: string, many: string) =>
-  `${String(n)} ${n === 1 ? one : many}`;
-
-export const text = {
-  noSecrets:
-    "Builder never asks for or stores the keys and secrets these steps create.",
-  needsDeployment: "Needs a deployment first",
-  open: (link: string) => `Open ${new URL(link).host}`,
-  // Around the setting's name, which is drawn as code.
-  settingBefore: "Put the value in ",
-  settingAfter:
-    " in your deployment's settings, or in your own machine's environment.",
-  done: "Done",
-  later: "I'll do this later",
-  tickEach: "Tick each step as you do it.",
-  settled: (done: number, total: number, deployment: number, later: number) => {
-    const parts = [`${String(done)} of ${String(total)} done`];
-    if (deployment > 0)
-      parts.push(count(deployment, "needs a deployment", "need a deployment"));
-    if (later > 0) parts.push(`${String(later)} left for later`);
-    return parts.join("; ");
-  },
-};
 
 // Steps by their number in the order given, from 1.
 const numbers = (steps: readonly Step[]) =>
@@ -110,18 +90,20 @@ export function Setup({
         </ScreenActions>
       }
     >
-      <ol className={styles.steps} data-slot="setup">
-        {input.steps.map((step, index) => (
-          <SetupStep
-            // The steps are fixed once asked, so their place is their identity.
-            key={index}
-            step={step}
-            checked={ticked.includes(index + 1)}
-            onCheckedChange={(checked) => tick(index + 1, checked)}
-          />
-        ))}
-      </ol>
-      <p className={styles.hint}>{text.noSecrets}</p>
+      <ScreenGroup>
+        <ol className={styles.steps} data-slot="setup">
+          {input.steps.map((step, index) => (
+            <SetupStep
+              // The steps are fixed once asked, so their place is their identity.
+              key={index}
+              step={step}
+              checked={ticked.includes(index + 1)}
+              onCheckedChange={(checked) => tick(index + 1, checked)}
+            />
+          ))}
+        </ol>
+        <ScreenHelp>{text.noSecrets}</ScreenHelp>
+      </ScreenGroup>
     </ScreenCard>
   );
 }
@@ -140,12 +122,15 @@ function SetupStep({
     <li className={styles.step}>
       <Checkbox id={id} checked={checked} onCheckedChange={onCheckedChange} />
       <div className={styles.body}>
-        <label htmlFor={id} className={styles.instruction}>
-          {step.instruction}
-        </label>
-        {step.needsDeployment === true ? (
-          <span className={styles.label}>{text.needsDeployment}</span>
-        ) : null}
+        {/* The tag follows the words on their line, and drops below only when it does not fit. */}
+        <div className={styles.head}>
+          <label htmlFor={id} className={styles.instruction}>
+            {step.instruction}
+          </label>
+          {step.needsDeployment === true ? (
+            <ScreenTag>{text.needsDeployment}</ScreenTag>
+          ) : null}
+        </div>
         {step.detail === undefined ? null : (
           <p className={styles.detail}>{step.detail}</p>
         )}

@@ -63,7 +63,7 @@
 /* The app is up: the green ring breathes, gathering into one bright point and opening out again,
    and turns a little with each breath, so it reads as alive rather than busy. */
 .ring[data-kind="bloom"] {
-  color: var(--wb-proceed);
+  color: var(--wb-okay);
   animation: turn 6.4s linear infinite;
 }
 

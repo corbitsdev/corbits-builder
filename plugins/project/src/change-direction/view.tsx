@@ -6,6 +6,7 @@ import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
 import {
   ScreenCard,
+  ScreenGroup,
   ScreenSettled,
 } from "@corbits-builder/plugin-ui/screen-card";
 import { Button } from "@corbits/react-ui";
@@ -63,7 +64,7 @@ export function ChangeDirection({
           {text.nothing}
         </p>
       ) : (
-        <div data-slot="change-direction">
+        <ScreenGroup data-slot="change-direction">
           <p className={styles.line}>
             {text.goal} {instead}
           </p>
@@ -73,7 +74,7 @@ export function ChangeDirection({
               {stops.map(({ title }) => title).join(", ")}
             </span>
           </p>
-        </div>
+        </ScreenGroup>
       )}
     </ScreenCard>
   );

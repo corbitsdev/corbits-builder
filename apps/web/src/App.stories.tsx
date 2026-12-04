@@ -10,7 +10,7 @@ import projects from "./pages/projects.stories.tsx";
 import { ProjectsView } from "./pages/projects.view.tsx";
 import library from "./pages/project-library.stories.tsx";
 import { ProjectLibraryView } from "./pages/project-library.view.tsx";
-import { productName } from "./config.ts";
+import { productName, wording } from "./config.ts";
 import settings from "./pages/settings/settings.stories.tsx";
 import { SettingsView } from "./pages/settings/settings.view.tsx";
 
@@ -207,7 +207,7 @@ export const ProjectLoadFailed: Story = {
     current: "project",
     page: (
       <ProjectLoadFailure
-        detail="The project is not in this workspace's list, or reading it failed."
+        detail={wording.projectLoadFailure.notListed}
         onRetry={fn()}
         onBackToProjects={fn()}
       />

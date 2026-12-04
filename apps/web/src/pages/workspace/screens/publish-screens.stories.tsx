@@ -48,7 +48,8 @@ const PLANS: readonly ReadyPlanOffer[] = [
     handle: "publish-to-host",
     about:
       "Example Host: a secure (https) web address of its own. Free to start, and no account needed.",
-    firstRun: "It goes on Example Host, at a secure web address of its own.",
+    firstRun:
+      "Your app goes on Example Host, at a secure (https) web address of its own.",
     groups: ["publish"],
     plugins: ["host", "publish"],
     takeDown: {
@@ -252,3 +253,6 @@ export const KeptUp: Story = {
     state: "answered",
   },
 };
+
+/** No ready-made publish plan is installed, so there is nowhere to choose. */
+export const ChooseNowhere: Story = { args: { plans: () => [] } };

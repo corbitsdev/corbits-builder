@@ -21,7 +21,7 @@
     "guidance": "./SKILL.md",
     "steps": "./steps.ts",
     "ends": "published:cloudflare",
-    "firstRun": "It goes on Cloudflare, at a secure web address of its own.",
+    "firstRun": "Your app goes on Cloudflare, at a secure (https) web address of its own.",
     "takeDown": {
       "plugin": "cloudflare",
       "action": "remove"

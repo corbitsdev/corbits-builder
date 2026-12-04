@@ -1,6 +1,6 @@
 /**
  * Third-party work that npm license metadata does not cover: vendored source,
- * binaries fetched at run time, local patches, and bundled fonts. `license` is
+ * binaries fetched at run time and local patches. `license` is
  * read from the named LICENSE file; where the repository holds no such file it
  * is null and the link is the only authority.
  */
@@ -57,19 +57,5 @@ export const openSourceNotices: readonly OpenSourceNotice[] = [
     kind: "binary",
     license: null,
     link: "https://googlechromelabs.github.io/chrome-for-testing/",
-  },
-  {
-    name: "Red Hat Display",
-    use: "The interface's display typeface.",
-    kind: "vendored",
-    license: null,
-    link: "https://fonts.google.com/specimen/Red+Hat+Display/license",
-  },
-  {
-    name: "Space Mono",
-    use: "The interface's monospace typeface.",
-    kind: "vendored",
-    license: null,
-    link: "https://fonts.google.com/specimen/Space+Mono/license",
   },
 ];

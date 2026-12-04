@@ -13,6 +13,7 @@ import {
   ScreenCard,
   ScreenSettled,
 } from "@corbits-builder/plugin-ui/screen-card";
+import { text } from "./definition.ts";
 import { Color, type Input as ScreenInput, type Output } from "./schema.ts";
 import styles from "./view.module.css";
 
@@ -23,31 +24,6 @@ type Answer = typeof Output.infer;
 export type Prepared = { current: Pair; proposed: Pair };
 
 type Props = ScreenViewProps<typeof ScreenInput.infer, Answer, Prepared>;
-
-export const text = {
-  title: "Choose your colours",
-  sides: { primary: "Primary", background: "Background" } satisfies Record<
-    Side,
-    string
-  >,
-  about:
-    "Primary is the brand colour of buttons and links; background is the page behind everything.",
-  pick: (side: string) => `Pick the ${side.toLowerCase()} colour`,
-  was: (value: string) => `was ${value}`,
-  useProposed: (value: string) => `Use the proposed ${value}`,
-  usingProposed: (value: string) => `Using the proposed ${value}`,
-  missing: "Choose both colours to save.",
-  format: 'Write each colour as # and six hex digits, such as "#1d4ed8".',
-  keep: "Keep my colours",
-  change: "Change my colours",
-  reset: "Reset",
-  keeping: "Keeping your colours…",
-  changing: "Changing your colours…",
-  asked: "Which colours?",
-  kept: "Kept as they were",
-  settled: (primary: string, background: string) =>
-    `Primary ${primary}, background ${background}`,
-};
 
 const sides: readonly Side[] = ["primary", "background"];
 
@@ -90,11 +66,7 @@ export function ColourPicker({
     return (
       <ScreenSettled
         asked={text.asked}
-        answer={
-          sides.some((of) => differs(answer[of], prepared.current[of]))
-            ? text.settled(answer.primary, answer.background)
-            : text.kept
-        }
+        answer={text.settled(answer.primary, answer.background)}
       />
     );
   const value = (of: Side) => draft[of] ?? prepared.current[of];

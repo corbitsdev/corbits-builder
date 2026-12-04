@@ -1,0 +1,16 @@
+.said {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.said > p {
+  margin: 0;
+}
+
+/* Underlined as the kit's other links are, so an address inside a sentence still reads as one. */
+.address {
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

@@ -56,12 +56,14 @@ const cityOf = (slug: string) =>
 
 export const text = {
   title: "Publish to DigitalOcean",
-  about:
-    "Builder sets up a server for your app in your DigitalOcean account, and DigitalOcean bills you for it each month until you take the app down. Choose a size and where it runs, then sign in and pick the team that pays.",
+  // What to do leads. What it costs follows at the same strength, as it is not to be missed.
+  lead: "Pick a size and a region, then sign in and choose the team that pays",
+  bills:
+    "Builder sets up a server for your app in your DigitalOcean account. DigitalOcean bills you for it each month until you take the app down.",
   signedOut: "Sign in to DigitalOcean again so Builder can reach your server.",
   size: "Size",
-  region: "Where it runs",
-  regionHint: "Choose the place nearest the people who'll use your app.",
+  region: "Region",
+  regionHint: "Choose the region nearest the people who'll use your app.",
   sizeLabel: (size: SizeOffer) =>
     `${size.memory} memory, ${size.disk} disk, ${monthlyWords(size.monthly)}`,
   smallest: "Enough for most apps.",

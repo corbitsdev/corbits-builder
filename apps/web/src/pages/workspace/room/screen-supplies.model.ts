@@ -20,6 +20,7 @@ import {
   triageReviewerFeedback,
 } from "../../../api/artifacts.ts";
 import { workspaceTenantId } from "../../../api/auth.ts";
+import { screenCredentials } from "../../../api/credentials.ts";
 import { humanFault, responseCode } from "../../../human-fault.ts";
 import { queryClient } from "../../../queries/client.ts";
 import { keys } from "../../../queries/keys.ts";
@@ -140,6 +141,15 @@ export function useScreenSupplies({
         ? skipToken
         : ({ signal }) => readProjectValues(projectId, selectionKeys, signal),
   });
+  const workspace = workspaceRead.data;
+  // Kept stable, so an open form reads its saved credential once rather than on every render.
+  const credentials = useMemo(
+    () =>
+      runTenantId === undefined || workspace === undefined
+        ? null
+        : screenCredentials({ project: runTenantId, workspace }),
+    [runTenantId, workspace],
+  );
   const screenOf = useMemo(
     () => screensFor(selection.data ?? {}),
     [selection.data],
@@ -283,10 +293,7 @@ export function useScreenSupplies({
       },
     },
     reply: { drafted },
-    tenants:
-      runTenantId === undefined || workspaceRead.data === undefined
-        ? null
-        : { project: runTenantId, workspace: workspaceRead.data },
+    credentials,
     reviews,
     asked: (signalName) =>
       snapshot.plan.asked.find((each) => each.signalName === signalName)?.data,

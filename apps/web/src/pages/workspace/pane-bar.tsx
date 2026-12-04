@@ -126,7 +126,9 @@ function ActionButton({
             >
               <MenuItemLabel>
                 {item.text ?? item.label}
-                {item.active ? <Check size={14} aria-label="Shown" /> : null}
+                {item.active ? (
+                  <Check size={14} aria-label={wording.shownMark} />
+                ) : null}
               </MenuItemLabel>
             </MenuItem>
           )),

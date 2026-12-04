@@ -49,3 +49,12 @@ export const CommentsDone: Story = {
     action: pill.seeChanges,
   },
 };
+
+/** The app did not start; the pill opens it to see why. */
+export const AppFailed: Story = {
+  args: {
+    state: "failed",
+    label: wording.promptBox.status.appFailed,
+    action: pill.open,
+  },
+};

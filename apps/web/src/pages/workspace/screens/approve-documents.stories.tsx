@@ -4,7 +4,7 @@ import writer from "@plugins/writer/package.json";
 import definition from "@plugins/writer/src/approve/definition.ts";
 import View from "@plugins/writer/src/approve/view.tsx";
 import { wording } from "../../../config.ts";
-import { ScreenStory, storyScreen } from "./screen-story.tsx";
+import { ScreenStory, storyScreen, storySupplies } from "./screen-story.tsx";
 
 // Approving is the screen's only choice, so a choice made reads as the open card.
 const SEND = "Approve";
@@ -64,3 +64,26 @@ export const Replied: Story = { args: { state: "replied" } };
 export const Closed: Story = { args: { state: "closed" } };
 /** This interface has no view for the screen. */
 export const NotInstalled: Story = { args: { state: "missing" } };
+
+/** Two documents, one approved at the version shown, which its chip says. */
+export const OneAlreadyApproved: Story = {
+  args: {
+    input: { kinds: ["product_requirements", "build_plan"] },
+    supplies: {
+      ...storySupplies,
+      documents: {
+        ...storySupplies.documents,
+        list: [
+          {
+            kind: "product_requirements",
+            title: "Product requirements",
+            artifactId: "artifact-requirements",
+            version: 3,
+            approvedVersion: 3,
+          },
+          ...storySupplies.documents.list,
+        ],
+      },
+    },
+  },
+};

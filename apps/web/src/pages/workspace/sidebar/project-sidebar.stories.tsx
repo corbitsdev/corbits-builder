@@ -205,7 +205,8 @@ export const FilesFinished: Story = {
     await userEvent.click(step);
     await expect(step).toHaveAttribute("aria-current", "page");
     const brief = canvas.getByRole("treeitem", { name: "Brief" });
-    await userEvent.click(brief);
+    // A file opens from its visible line, not the item around it, which also holds a folder's files.
+    await userEvent.click(within(brief).getByText("Brief"));
     await expect(brief).toHaveAttribute("aria-current", "page");
     await expect(file).not.toHaveAttribute("aria-current");
     await expect(step).toHaveAttribute("aria-current", "page");

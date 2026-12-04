@@ -1,6 +1,24 @@
 import { defineScreen } from "@corbits-builder/plugin";
 import { Input, Output } from "./schema.ts";
 
+export const text = {
+  title: "Choose a design",
+  comment: "Comment",
+  choose: "Choose this design",
+  /** The forward button once a concept is picked. */
+  use: (concept: string) => `Use ${concept}`,
+  /** The prompt box once a concept is picked: words sent now go with it. */
+  addDetails: (concept: string) => `Add details for ${concept}…`,
+  noConcepts: "There are no design concepts to choose from yet.",
+  asked: "Which design?",
+  chosen: (concept: string, comments: number) => {
+    if (comments === 0) return concept;
+    return comments === 1
+      ? `${concept}, with 1 comment`
+      : `${concept}, with ${String(comments)} comments`;
+  },
+};
+
 export default defineScreen({
   places: {
     "main-pane": {},

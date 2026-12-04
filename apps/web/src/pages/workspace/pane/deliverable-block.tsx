@@ -153,7 +153,8 @@ export function DeliverableBody({
   /** The person's pick of a filed approach, and how to make it. */
   approachChoice?: ApproachChoice;
 }) {
-  if (state === undefined) return <InlineNote>Nothing to read yet.</InlineNote>;
+  if (state === undefined)
+    return <InlineNote>{wording.documentPane.nothing}</InlineNote>;
   if (state.status === "loading") {
     return (
       <div
@@ -161,7 +162,7 @@ export function DeliverableBody({
         data-slot="document-loading"
         role="status"
       >
-        <ShimmerText>Reading the document…</ShimmerText>
+        <ShimmerText>{wording.documentPane.reading}</ShimmerText>
       </div>
     );
   }

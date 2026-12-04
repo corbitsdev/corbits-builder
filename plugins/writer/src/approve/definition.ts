@@ -2,6 +2,25 @@ import { defineScreen, type Offer } from "@corbits-builder/plugin";
 import type { ShownDocument } from "@corbits-builder/plugin-ui/screen";
 import { Input, Output } from "./schema.ts";
 
+// A lone document is named by its own kind, so any document reads by name, such as the user manual.
+const named = (kind: string) => `the ${kind.replaceAll("_", " ")}`;
+
+export const text = {
+  ask: ([only, ...others]: readonly string[]) =>
+    only !== undefined && others.length === 0
+      ? `Review ${named(only)}`
+      : `Review these ${String(others.length + 1)} documents`,
+  approved: "already approved",
+  notFiled: (kind: string) => `${kind} is not filed yet.`,
+  // A lone document is named by its kind; several are listed by their titles.
+  settled: (kinds: readonly string[], titles: ReadonlyMap<string, string>) => {
+    const [only] = kinds;
+    return only !== undefined && kinds.length === 1
+      ? `You approved ${named(only)}`
+      : `You approved ${kinds.map((kind) => titles.get(kind) ?? kind).join(", ")}`;
+  },
+};
+
 /** What the host supplies the screen: the project's filed documents. */
 export type Host = {
   documents: { list: readonly ShownDocument[] };

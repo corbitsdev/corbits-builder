@@ -504,10 +504,10 @@ const COPIED_MS = 2_000;
 /** The name of what was asked: a screen by what it is for, else the first question's own header. */
 function askedLabel(asked: AskedQuestion): string {
   if (!("plugin" in asked))
-    return asked.questions[0]?.header ?? wording.questions.title(1);
+    return asked.questions[0]?.header ?? wording.questions.title;
   return (
     screenWords(asked.plugin, asked.action)?.label(asked.input) ??
-    wording.questions.title(1)
+    wording.questions.title
   );
 }
 
@@ -533,17 +533,20 @@ function SpecialistEnded({ text }: { text: string }) {
   const code = recorded?.[1];
   const cause =
     code === undefined ? undefined : wording.specialistEnded.cause[code];
+  // The notice is one line of text, so the folded reason stands under it rather than inside it.
   return (
-    <span>
-      {cause === undefined ? line : `${line.replace(/\.$/, "")} (${cause}).`}{" "}
-      {wording.specialistEnded.restart}
+    <div className={styles.ended}>
+      <ConversationNotice>
+        {cause === undefined ? line : `${line.replace(/\.$/, "")} (${cause}).`}{" "}
+        {wording.specialistEnded.restart}
+      </ConversationNotice>
       {recorded === null ? null : (
         <details className={styles.endedDetails}>
           <summary>{wording.specialistEnded.details}</summary>
           {code === undefined ? recorded[2] : `${code}: ${recorded[2] ?? ""}`}
         </details>
       )}
-    </span>
+    </div>
   );
 }
 
@@ -961,15 +964,15 @@ export function RoomThread({
           if (entry === "notice")
             return (
               <ConversationItem key={itemId} itemId={itemId}>
-                <ConversationNotice>
-                  {RECORDED_REASON.test(turn.text) ? (
-                    <SpecialistEnded
-                      text={turn.text.slice(HUB_NOTE_LEAD.length)}
-                    />
-                  ) : (
-                    hubNoteLine(turn.text)
-                  )}
-                </ConversationNotice>
+                {RECORDED_REASON.test(turn.text) ? (
+                  <SpecialistEnded
+                    text={turn.text.slice(HUB_NOTE_LEAD.length)}
+                  />
+                ) : (
+                  <ConversationNotice>
+                    {hubNoteLine(turn.text)}
+                  </ConversationNotice>
+                )}
               </ConversationItem>
             );
           const visible = visibleTurnParts(turn);

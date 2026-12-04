@@ -1,9 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import type { PromptQuestion } from "@corbits-builder/schemas/conversation";
+import {
+  HUB_NOTE_LEAD,
+  type PromptQuestion,
+} from "@corbits-builder/schemas/conversation";
 import { fn } from "storybook/test";
 import { RoomThread } from "./transcript.tsx";
 import type { TranscriptTurn } from "./visible-chat.ts";
-import { ACTIVITY_SHOWN } from "../../../config.ts";
+import { ACTIVITY_SHOWN, IMPORTED_PROJECT_LEAD } from "../../../config.ts";
 import workUnit from "./work-unit-step.stories.tsx";
 import type { WorkUnit } from "./work-unit.ts";
 
@@ -344,6 +347,156 @@ export const SpecialistUpdates: Story = {
         at: 2.5,
       },
       { sender: "Designer", text: "Three concepts are ready.", at: 2.6 },
+    ],
+  },
+};
+
+const call = (
+  toolCallId: string,
+  name: string,
+  input: unknown,
+  status: "pending" | "running" | "output-available" = "output-available",
+) => ({ kind: "tool-trace" as const, toolCallId, name, status, input });
+
+/**
+ * The coordinator's run opened, each step open onto what came of it in words: a read's length, a
+ * search's matches, a filed document unchanged, the deck's checks, the app not running, a step it
+ * was asked to write again, and the project's own checks run once and going again with one call
+ * queued behind.
+ */
+export const StepResults: Story = {
+  args: {
+    turns: [
+      ...opening,
+      { role: "person", text: "Is the order list ready to show?", at: 4 },
+      {
+        role: "assistant",
+        text: "",
+        at: 5,
+        streaming: true,
+        parts: [
+          call("call-earlier", "read_file", { path: "tool-output:call-grep" }),
+          call("call-grep", "grep", { pattern: "collectAt" }),
+          call("call-find", "search_files", { pattern: "orders" }),
+          call("call-none", "grep", { pattern: "deliveryFee" }),
+          call("call-list", "read_artifact", {}),
+          call("call-file", "write_artifact", { kind: "problem_brief" }),
+          call("call-deck", "write_deck", {}),
+          call("call-check-deck", "check_deck", {}),
+          call("call-app", "app_status", {}),
+          call("call-exec", "exec", {}),
+          call("call-checked", "run_shell", { command: "bun run check-app" }),
+          call(
+            "call-checks",
+            "run_shell",
+            { command: "bun run check-app" },
+            "running",
+          ),
+          call(
+            "call-queued",
+            "read_file",
+            { path: "src/orders.ts" },
+            "pending",
+          ),
+        ],
+      },
+    ],
+    shows: { ...ACTIVITY_SHOWN, coordinatorSteps: true },
+    results: new Map([
+      [
+        "call-earlier",
+        { isError: false, content: "src/orders.ts:12: collectAt" },
+      ],
+      [
+        "call-grep",
+        { isError: false, content: "src/orders.ts:12:  collectAt: Date;" },
+      ],
+      ["call-find", { isError: false, content: "src/orders.ts" }],
+      ["call-none", { isError: false, content: "no matches for deliveryFee" }],
+      [
+        "call-list",
+        { isError: false, content: JSON.stringify({ artifacts: [{}] }) },
+      ],
+      ["call-file", { isError: false, content: "unchanged: problem_brief" }],
+      [
+        "call-deck",
+        { isError: false, content: JSON.stringify({ slideCount: 1 }) },
+      ],
+      [
+        "call-check-deck",
+        {
+          isError: false,
+          content: JSON.stringify({ passed: true, issues: [] }),
+        },
+      ],
+      [
+        "call-app",
+        {
+          isError: false,
+          content: JSON.stringify({ url: "", running: false, log: [] }),
+        },
+      ],
+      ["call-exec", { isError: false, content: "" }],
+      ["call-checked", { isError: false, content: "✓ typecheck\n✓ test" }],
+    ]),
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /13 steps/ }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: /earlier steps/ }),
+    );
+    for (const step of canvas.getAllByRole("button", { expanded: false }))
+      await userEvent.click(step);
+  },
+};
+
+/** A run of one step says so in its header, before it is opened. */
+export const OneStep: Story = {
+  args: {
+    turns: [
+      ...opening,
+      {
+        role: "assistant",
+        text: "I've read the brief.",
+        at: 4,
+        parts: [
+          call("call-read", "read_artifact", { name: "problem_brief" }),
+          { kind: "text", text: "I've read the brief." },
+        ],
+      },
+    ],
+    shows: { ...ACTIVITY_SHOWN, coordinatorSteps: true },
+  },
+};
+
+/** The hub's note that a specialist ended early, with the recorded reason folded under Details. */
+export const SpecialistEnded: Story = {
+  args: {
+    turns: [
+      ...opening,
+      {
+        role: "person",
+        text: `${HUB_NOTE_LEAD}The writer stopped before finishing.\n\nWriting the constraints in run run-7 failed before finishing, so no result is coming from it. Recorded reason (timed-out): the run passed its deadline`,
+        at: 4,
+      },
+    ],
+  },
+};
+
+/** A project imported from a file opens on a divider in place of the hub's opening message. */
+export const ImportedProject: Story = {
+  args: {
+    turns: [
+      {
+        role: "person",
+        text: `${IMPORTED_PROJECT_LEAD}\n\nFiled: Problem brief v2.`,
+        at: 1,
+      },
+      {
+        role: "assistant",
+        text: "The import brought the **Problem brief**: phone orders get lost on busy Saturdays. Next I'll draft the requirements.",
+        at: 2,
+      },
     ],
   },
 };

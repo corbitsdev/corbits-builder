@@ -6,7 +6,7 @@ import {
   ScreenSettled,
 } from "@corbits-builder/plugin-ui/screen-card";
 import { Button } from "@corbits/react-ui";
-import { Address, Points } from "../points.tsx";
+import { Address, Said } from "../said.tsx";
 import confirm, { text } from "./definition.ts";
 import type { Input, Output } from "./schema.ts";
 
@@ -42,27 +42,30 @@ export function ConfirmPublish({
         </ScreenActions>
       }
     >
-      <Points slot="publish-confirm">
-        {changes && url !== undefined ? (
-          <li>
-            {text.replaces.before}
-            <Address url={url} />
-            {text.replaces.after}
-          </li>
-        ) : (
-          <>
-            {firstRun === undefined ? null : <li>{firstRun}</li>}
-            {url === undefined ? null : (
-              <li>
-                {text.elsewhere.before}
-                <Address url={url} />
-                {text.elsewhere.after}
-              </li>
-            )}
-            <li>{text.anyone}</li>
-          </>
-        )}
-      </Points>
+      <Said
+        slot="publish-confirm"
+        sentences={
+          changes && url !== undefined
+            ? [
+                <>
+                  {text.replaces.before}
+                  <Address url={url} />
+                  {text.replaces.after}
+                </>,
+              ]
+            : [
+                firstRun ?? null,
+                url === undefined ? null : (
+                  <>
+                    {text.elsewhere.before}
+                    <Address url={url} />
+                    {text.elsewhere.after}
+                  </>
+                ),
+                text.anyone,
+              ]
+        }
+      />
     </ScreenCard>
   );
 }

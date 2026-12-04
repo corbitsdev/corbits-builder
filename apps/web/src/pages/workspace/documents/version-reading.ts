@@ -5,6 +5,7 @@
  */
 import { useRef, useState } from "react";
 import type { ApproachesMeta } from "@corbits-builder/schemas/approaches";
+import { wording } from "../../../config.ts";
 import { predecessorOf, type RetainedVersion } from "./document-versions.ts";
 
 /** One version's text, when it was filed and, on an approaches document that filed them, its approaches. */
@@ -76,8 +77,7 @@ export function useVersionReading({
     const known = textFor(version);
     if (known !== null) return known;
     const read = readRef.current;
-    if (read === undefined)
-      throw new Error("This version is listed, but the room cannot read it.");
+    if (read === undefined) throw new Error(wording.versions.unreadable);
     const loaded = await read(version);
     setCache((current) => ({ ...current, [version]: loaded }));
     return loaded.content;

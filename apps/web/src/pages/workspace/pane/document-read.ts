@@ -4,6 +4,7 @@
  * its tab so the person can retry.
  */
 import { ProductApiError } from "@corbits-builder/client";
+import { wording } from "../../../config.ts";
 import { humanFault } from "../../../human-fault.ts";
 
 export function documentReadFailure(cause: unknown): {
@@ -19,8 +20,8 @@ export function documentReadFailure(cause: unknown): {
     status === 429 ||
     status >= 500;
   const fallback = retryable
-    ? "The document could not be read. Try again."
-    : "This document is not available.";
+    ? wording.documentPane.readFailed
+    : wording.documentPane.unavailable;
   return { message: humanFault(cause, fallback), retryable };
 }
 

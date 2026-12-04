@@ -1,19 +1,22 @@
 import type { SshCredentialDeclaration } from "@corbits-builder/plugin";
-import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
+import type {
+  Credentials,
+  ScreenViewProps,
+} from "@corbits-builder/plugin-ui/screen";
 import {
   ScreenCard,
+  ScreenGroup,
   ScreenSettled,
 } from "@corbits-builder/plugin-ui/screen-card";
 import { ServerKeyForm } from "@corbits-builder/plugin-ui/server-key-form";
 import manifest from "../../package.json";
 import { text } from "./definition.ts";
-import styles from "./view.module.css";
 
 type Props = ScreenViewProps<
   Record<string, never>,
   { saved: true },
   Record<string, never>,
-  { tenants: { project: string; workspace: string } }
+  { credentials: Credentials }
 >;
 
 const NAME = "server";
@@ -27,13 +30,14 @@ export function Connect({ prepared: { resources }, submit, answer }: Props) {
     return <ScreenSettled asked={text.title} answer={text.settled} />;
   return (
     <ScreenCard title={text.title}>
-      <p className={styles.about} data-slot="connect-server">
-        {text.about}
-      </p>
+      <ScreenGroup data-slot="connect-server">
+        <p>{text.about}</p>
+        <p>{text.rebuild}</p>
+      </ScreenGroup>
       <ServerKeyForm
         name={NAME}
         declaration={declaration}
-        tenants={{ project: resources.tenants.project }}
+        credentials={resources.credentials}
         onSaved={() => void submit({ saved: true })}
       />
     </ScreenCard>

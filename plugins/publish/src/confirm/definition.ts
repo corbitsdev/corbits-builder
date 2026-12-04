@@ -22,10 +22,10 @@ export const text = {
     after: " will see the version you saved last.",
   },
   elsewhere: {
-    before: "It gets a new address. People who open ",
-    after: " keep seeing the earlier version.",
+    before: "This makes a new copy at a new address, so people who open ",
+    after: " still see the earlier version.",
   },
-  anyone: "Anyone who has its address can open it.",
+  anyone: "Anyone with the address can open it.",
   go: (changes: boolean) => (changes ? "Publish changes" : "Publish"),
   orWrite: "Or write below what you want instead.",
 };

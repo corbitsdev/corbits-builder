@@ -10,12 +10,19 @@ import type {
   ProviderTestResult,
 } from "@corbits-builder/schemas/models";
 import type {
+  PersonServerKeyState,
   PluginCredentials,
   PluginSignInDisconnected,
+  PluginSignInStarted,
+  PluginSignInState,
+  ServerAddress,
+  ServerKeyIssue,
   SettingsSave,
   SettingsRecord,
   SettingsReceipt,
 } from "@corbits-builder/schemas/settings";
+import type { HttpCredentialDeclaration } from "@corbits-builder/plugin";
+import type { CredentialResponse } from "@intx/types";
 import type {
   ExportSection,
   ProjectExport,
@@ -181,6 +188,16 @@ export type ModelLoginState = Readonly<
   | { status: "failed"; message: string }
 >;
 
+/** A plugin credential Interchange holds, without its secret. */
+export type HeldCredential = typeof CredentialResponse.infer;
+
+/** Where an API key is sent, and how, as its plugin declares it. */
+export type ApiKeySending = Pick<HttpCredentialDeclaration, "origin" | "sends">;
+
+/** The tenant a key is saved in, the project or the workspace, and the workspace that keeps the
+ * provider it is sent through. */
+export type KeyOwner = { owner: string; workspace: string };
+
 export type ProductApiClient = Readonly<{
   addModelCredential(
     tenantId: string,
@@ -212,6 +229,87 @@ export type ProductApiClient = Readonly<{
     name: string,
     signal?: AbortSignal,
   ): Promise<PluginSignInDisconnected>;
+  /** Starts a sign-in for the plugin credential `name`, saved in the tenant once the person signs
+   * in. */
+  startPluginSignIn(
+    tenantId: string,
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<PluginSignInStarted>;
+  pluginSignIn(
+    tenantId: string,
+    signInId: string,
+    signal?: AbortSignal,
+  ): Promise<PluginSignInState>;
+  cancelPluginSignIn(
+    tenantId: string,
+    signInId: string,
+    signal?: AbortSignal,
+  ): Promise<PluginSignInState>;
+  /** Every credential the tenant has itself, read page by page. */
+  heldCredentials(
+    tenantId: string,
+    signal?: AbortSignal,
+  ): Promise<HeldCredential[]>;
+  /** The credential the tenant itself has for the plugin credential `name`. Undefined when it has
+   * none, even if a tenant above it does. */
+  heldCredential(
+    tenantId: string,
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<HeldCredential | undefined>;
+  /** The servers the tenant has keys for: each server's address, keyed by the id of the provider
+   * its key is pinned to. */
+  heldServers(
+    tenantId: string,
+    signal?: AbortSignal,
+  ): Promise<Record<string, string>>;
+  /** Saves an API key for the plugin credential `name` in `tenants.owner`, under the workspace's
+   * provider for it. */
+  saveApiKey(
+    tenants: KeyOwner,
+    name: string,
+    sending: ApiKeySending,
+    key: string,
+    signal?: AbortSignal,
+  ): Promise<void>;
+  /** Puts a new key in the owner's credential `credentialId`, sent the way its plugin declares. */
+  replaceCredential(
+    tenants: KeyOwner,
+    credentialId: string,
+    name: string,
+    sending: ApiKeySending,
+    key: string,
+    signal?: AbortSignal,
+  ): Promise<void>;
+  /** Deletes one of the tenant's credentials. For a server key it also deletes the tenant's
+   * provider row for that server, so the old address does not shadow a key saved for the next
+   * server. */
+  revokeCredential(
+    tenantId: string,
+    credentialId: string,
+    signal?: AbortSignal,
+  ): Promise<void>;
+  /** The server the tenant is connected to under `name`, or the key the person was given to
+   * connect one. Reading does not make a key. */
+  serverKey(
+    tenantId: string,
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<PersonServerKeyState>;
+  issueServerKey(
+    tenantId: string,
+    name: string,
+    ask: ServerKeyIssue,
+    signal?: AbortSignal,
+  ): Promise<PersonServerKeyState>;
+  /** Has the hub prove the issued key on `server` and save it for the tenant. */
+  connectServerKey(
+    tenantId: string,
+    name: string,
+    server: ServerAddress,
+    signal?: AbortSignal,
+  ): Promise<PersonServerKeyState>;
 
   projectArtifacts(
     tenantId: string,

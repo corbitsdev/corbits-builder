@@ -90,7 +90,7 @@ export function screenActions(
                           <MenuItemLabel>
                             {stateName(state)}
                             {entry === current && shown?.state === state ? (
-                              <Check size={14} aria-label="Shown" />
+                              <Check size={14} aria-label={wording.shownMark} />
                             ) : null}
                           </MenuItemLabel>
                         </MenuItem>
@@ -327,7 +327,7 @@ export function DesignPreviewView({
   tweakPanel,
 }: DesignPreviewViewProps) {
   if (!files || files[`designs/${INDEX_PAGE}`] === undefined)
-    return <InlineNote>This design cannot be shown.</InlineNote>;
+    return <InlineNote>{wording.design.unreadable}</InlineNote>;
   if (part === "mockup")
     return (
       <MockupFrameView

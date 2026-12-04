@@ -73,6 +73,48 @@ const quoted = (names: string[]) =>
 type Slot = "primary" | "secondary";
 const SLOTS: readonly Slot[] = ["primary", "secondary"];
 
+export const text = {
+  title: "Choose your fonts",
+  sides: { primary: "Primary", secondary: "Secondary" } satisfies Record<
+    Slot,
+    string
+  >,
+  about:
+    "Primary is for headings and body text. Secondary is only for code and figures, never headings.",
+  sidesLabel: "Choosing for",
+  notChosen: "Not chosen",
+  search: "Search fonts",
+  clear: "Clear search",
+  noMatch: (query: string) => `No font matches “${query}”.`,
+  results: (count: number) => (count === 1 ? "1 font" : `${count} fonts`),
+  inUse: "In use",
+  inUseNamed: (name: string) => `In use: ${name}`,
+  systemFont: "the system's default font",
+  was: (name: string) => `was ${name}`,
+  proposed: "Proposed",
+  useProposed: (name: string, side: string) =>
+    `Use ${name} as ${side.toLowerCase()}`,
+  usingProposed: (name: string) => `Using ${name}`,
+  paid: "Paid",
+  lists: {
+    sans: "Sans serif",
+    serif: "Serif",
+    display: "Display",
+    mono: "Monospace",
+  } satisfies Record<Font["lists"][number], string>,
+  hidden: (count: number) =>
+    `${count} more ${count === 1 ? "font is" : "fonts are"} available with Adobe Fonts connected.`,
+  missing: (sides: string) => `Choose a ${sides} font to save.`,
+  keep: "Keep my fonts",
+  change: "Change my fonts",
+  reset: "Reset",
+  keeping: "Keeping your fonts…",
+  changing: "Changing your fonts…",
+  asked: "Which fonts?",
+  settled: (primary: string, secondary: string) =>
+    `Primary ${primary}, secondary ${secondary}`,
+};
+
 // The project values, as the manifest reads them, that hold each font in use.
 const IN_USE = {
   primary: "look.font-primary",

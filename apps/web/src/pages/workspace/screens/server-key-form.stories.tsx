@@ -69,11 +69,11 @@ export const NewServerKey: Story = {
       canvas.getByRole("button", { name: "Connect" }),
     ).toBeDisabled();
     await userEvent.tab();
+    await expect(canvas.getByRole("button", { name: "Copy" })).toHaveFocus();
+    await userEvent.tab();
     await expect(
       canvas.getByLabelText("The key to give your hosting provider"),
     ).toHaveFocus();
-    await userEvent.tab();
-    await expect(canvas.getByRole("button", { name: "Copy" })).toHaveFocus();
     await userEvent.tab();
     await expect(canvas.getByLabelText("Server address")).toHaveFocus();
     await userEvent.click(

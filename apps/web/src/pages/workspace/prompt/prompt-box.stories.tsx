@@ -22,6 +22,14 @@ const waits = {
       onAnswer={fn(() => Promise.resolve(true))}
     />
   ),
+  // The hub has not yet said whether it took the answers.
+  questionSending: () => (
+    <QuestionsCard
+      question={question}
+      disabled={false}
+      onAnswer={fn(() => new Promise<boolean>(() => {}))}
+    />
+  ),
   step: () => <StepCard title="Build the app" busy={false} onGoAhead={fn()} />,
   screen: () => <ScreenCard title="Approve documents" onOpen={fn()} />,
   tool: () => (
@@ -56,11 +64,13 @@ type Args = {
   dock: ComposerDock;
   waiting?: keyof typeof waits;
   width?: number;
+  /** The box over the project view, where the conversation is out of sight and the pill says what runs. */
+  overProject?: boolean;
 };
 
 // Holds the words being typed, so a story can be typed into; the box sits at the foot of the
 // space it is given, as it does under the page.
-function Box({ dock, waiting, width = 560 }: Args) {
+function Box({ dock, waiting, width = 560, overProject = false }: Args) {
   const [text, setText] = useState(dock.text);
   return (
     <div
@@ -72,6 +82,7 @@ function Box({ dock, waiting, width = 560 }: Args) {
     >
       <RoomDockView
         waiting={waiting === undefined ? undefined : waits[waiting]()}
+        chatStart={overProject ? { saysWork: true } : undefined}
         dock={{
           ...dock,
           text,
@@ -123,15 +134,26 @@ export const Typing: Story = {
   },
 };
 
-/** The message is on its way: the box and its words stay, only Send waits, and the pill says so. */
+/**
+ * The message is on its way over the project view: the box keeps its words and waits, and the pill
+ * says so. Over the conversation the pill stays away, as the conversation's own thinking says it.
+ */
 export const Sending: Story = {
   args: {
+    overProject: true,
     dock: {
       ...composer,
       text: typed,
       busy: true,
-      status: { state: "working", label: "Sending your message" },
+      disabled: true,
+      status: { state: "working", label: wording.promptBox.status.sending },
     },
+  },
+  play: async ({ canvas }) => {
+    // The pill fades in as it comes.
+    await waitFor(() =>
+      expect(canvas.getByText(wording.promptBox.status.sending)).toBeVisible(),
+    );
   },
 };
 
@@ -245,8 +267,8 @@ export const QuestionOwnAnswer: Story = {
 };
 
 /**
- * A step the person asked to be consulted on: the ask heads the box, and Yes, go ahead, green,
- * stands where Send is.
+ * A step the person asked to be consulted on: the ask heads the box, and Yes, go ahead stands where
+ * Send is.
  */
 export const StepGoAhead: Story = {
   args: {
@@ -499,5 +521,64 @@ export const Keyboard: Story = {
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(box).toHaveValue(""));
     await expect(args.dock.onSend).toHaveBeenCalledOnce();
+  },
+};
+
+/** The hub refused the files held for the message, so they wait with its reason under them. */
+export const AttachRefused: Story = {
+  args: {
+    dock: {
+      ...composer,
+      text: "Here is last Saturday's order sheet.",
+      attachments: {
+        ...composer.attachments,
+        files: [
+          {
+            id: "orders",
+            name: "saturday-orders.csv",
+            mediaType: "text/plain",
+            size: 18_400,
+          },
+        ],
+        fault: wording.attach.fault.coordinator_not_running ?? null,
+      },
+    },
+  },
+};
+
+/** On the last question, Continue's tooltip says it sends the answers. */
+export const QuestionSendHint: Story = {
+  args: asking,
+  beforeEach: questionAt(2, ["Phone"]),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.hover(
+      canvas.getByRole("button", { name: wording.questions.next }),
+    );
+  },
+};
+
+/** The answers are on their way to the hub; Continue waits until it says it took them. */
+export const QuestionSending: Story = {
+  args: { ...asking, waiting: "questionSending" },
+  beforeEach: questionAt(2, ["Phone"]),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      canvas.getByRole("button", { name: wording.questions.next }),
+    );
+  },
+};
+
+/** Files held over the box: it rings itself and says a drop attaches them. */
+export const DroppingFiles: Story = {
+  play: async ({ canvasElement }) => {
+    const zone = canvasElement.querySelector(
+      '[data-slot="attachment-drop-zone"]',
+    );
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["Order,Cake"], "saturday-orders.csv"));
+    zone?.dispatchEvent(
+      new DragEvent("dragenter", { bubbles: true, dataTransfer }),
+    );
+    await within(canvasElement).findByText(wording.conversation.dropFiles);
   },
 };

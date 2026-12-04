@@ -308,16 +308,19 @@ export const TakeDownFailedWithoutReason: Story = {
 
 const removed = text.takeDownFailed;
 
+// The take-down that failed on a server the person may have cancelled themselves.
+const unanswered = shown({
+  state: "takeDownFailed",
+  reason: "Your server did not answer.",
+  released: true,
+});
+
 /**
  * A take-down that can never finish, as when the person cancelled the app's server. The menu beside
  * the remover's reason says it is gone, and confirms before anything is cleared.
  */
 export const TakeDownFailedGone: Story = {
-  args: shown({
-    state: "takeDownFailed",
-    reason: "Your server did not answer.",
-    released: true,
-  }),
+  args: unanswered,
   play: async ({ args, userEvent }) => {
     await userEvent.click(
       screen.getByRole("button", { name: removed.options }),
@@ -422,4 +425,35 @@ export const HoldingWithoutCost: Story = {
 /** On a temporary account and hosted at a cost: the deadline comes first, the hosting is a fact. */
 export const HoldingWithKeep: Story = {
   args: shown(LIVE, pending(40), HOSTED_LINE),
+};
+
+/** The take-down menu open beside the remover's reason: its one item says the app is gone. */
+export const TakeDownFailedOptions: Story = {
+  args: unanswered,
+  play: async ({ args, userEvent }) => {
+    await userEvent.click(
+      screen.getByRole("button", { name: removed.options }),
+    );
+    await expect(
+      await screen.findByRole("menuitem", { name: removed.gone }),
+    ).toBeVisible();
+    await expect(args.act).not.toHaveBeenCalled();
+  },
+};
+
+/** Saying it is gone asks once more in the same menu before anything is cleared. */
+export const TakeDownFailedConfirm: Story = {
+  args: unanswered,
+  play: async ({ args, userEvent }) => {
+    await userEvent.click(
+      screen.getByRole("button", { name: removed.options }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: removed.gone }),
+    );
+    await expect(
+      await screen.findByRole("menuitem", { name: removed.sure }),
+    ).toBeVisible();
+    await expect(args.act).not.toHaveBeenCalled();
+  },
 };

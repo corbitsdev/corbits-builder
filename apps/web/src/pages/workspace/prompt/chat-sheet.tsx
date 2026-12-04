@@ -69,7 +69,9 @@ export function PullHandle({
       className={styles.handle}
       data-slot="pull-handle"
       data-state={state}
-      aria-label={expanded ? copy.chat.putBack : copy.handle.label}
+      // A toggle keeps its name and tells its state by aria-expanded, so with the chat up it is not a
+      // second "Put the chat back" beside the sheet's own button.
+      aria-label={copy.handle.label}
       title={expanded ? undefined : copy.handle.hint}
       aria-expanded={expanded}
       aria-controls={controls}

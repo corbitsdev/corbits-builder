@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect } from "storybook/test";
+import { expect, waitFor } from "storybook/test";
 import designer from "@plugins/designer/package.json";
 import definition from "@plugins/designer/src/looks/definition.ts";
 import View from "@plugins/designer/src/looks/view.tsx";
@@ -50,9 +50,12 @@ export const Refused: Story = {
   args: { state: "refused" },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole("button", { name: SEND }));
-    await expect(
-      await canvas.findByText(wording.questions.answerFault.refused),
-    ).toBeVisible();
+    // The card fades into the prompt box as it opens, so the fault can come before it is shown.
+    await waitFor(() =>
+      expect(
+        canvas.getByText(wording.questions.answerFault.refused),
+      ).toBeVisible(),
+    );
   },
 };
 export const Answered: Story = { args: { state: "answered" } };
@@ -60,3 +63,6 @@ export const Replied: Story = { args: { state: "replied" } };
 export const Closed: Story = { args: { state: "closed" } };
 /** This interface has no view for the screen. */
 export const NotInstalled: Story = { args: { state: "missing" } };
+
+/** The person has one look now, so the card offers to make one rather than compare. */
+export const OneLook: Story = { args: { input: { current: "one" } } };

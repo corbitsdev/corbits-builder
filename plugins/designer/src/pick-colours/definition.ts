@@ -28,6 +28,30 @@ const describe = {
 type Slot = "primary" | "background";
 const SLOTS: readonly Slot[] = ["primary", "background"];
 
+export const text = {
+  title: "Choose your colours",
+  sides: { primary: "Primary", background: "Background" } satisfies Record<
+    Slot,
+    string
+  >,
+  about:
+    "Primary is the brand colour of buttons and links; background is the page behind everything.",
+  pick: (side: string) => `Pick the ${side.toLowerCase()} colour`,
+  was: (value: string) => `was ${value}`,
+  useProposed: (value: string) => `Use the proposed ${value}`,
+  usingProposed: (value: string) => `Using the proposed ${value}`,
+  missing: "Choose both colours to save.",
+  format: 'Write each colour as # and six hex digits, such as "#1d4ed8".',
+  keep: "Keep my colours",
+  change: "Change my colours",
+  reset: "Reset",
+  keeping: "Keeping your colours…",
+  changing: "Changing your colours…",
+  asked: "Which colours?",
+  settled: (primary: string, background: string) =>
+    `Primary ${primary}, background ${background}`,
+};
+
 // The project values, as the manifest reads them, that hold each colour in use.
 const IN_USE = {
   primary: "look.color-primary",

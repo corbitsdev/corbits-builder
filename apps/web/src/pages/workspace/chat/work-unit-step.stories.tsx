@@ -161,3 +161,30 @@ export const PausedOnALongRequest: Story = {
     steps: STEPS,
   },
 };
+
+/** The run's words stream in under the row as it writes them. */
+export const Writing: Story = {
+  args: {
+    status: {
+      state: "working",
+      since: new Date(Date.now() - 95_000).toISOString(),
+    },
+    steps: STEPS,
+    preview: {
+      kind: "writing",
+      text: "## Constraints\n\n- **One counter tablet** takes every order.\n- No customer accounts.",
+    },
+  },
+};
+
+/** The run's model is thinking and has said nothing yet. */
+export const ThinkingThrough: Story = {
+  args: {
+    status: {
+      state: "working",
+      since: new Date(Date.now() - 95_000).toISOString(),
+    },
+    steps: STEPS,
+    preview: { kind: "thinking", text: "" },
+  },
+};

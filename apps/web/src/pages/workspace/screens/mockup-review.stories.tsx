@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect } from "storybook/test";
 import designer from "@plugins/designer/package.json";
-import definition from "@plugins/designer/src/review/definition.ts";
-import View, { text } from "@plugins/designer/src/review/view.tsx";
+import definition, { text } from "@plugins/designer/src/review/definition.ts";
+import View from "@plugins/designer/src/review/view.tsx";
 import { wording } from "../../../config.ts";
 import { ScreenStory, storyScreen, storySupplies } from "./screen-story.tsx";
 
@@ -94,4 +94,55 @@ export const Closed: Story = {
 /** This interface has no view for the screen. */
 export const NotInstalled: Story = {
   args: { state: "missing" },
+};
+
+/** Tagging is on: the bar says to click a place to pin a comment. */
+export const Tagging: Story = {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: text.tag }),
+    );
+    await expect(await canvas.findByText(text.tagHint)).toBeVisible();
+  },
+};
+
+/** A second round: what the designer said of it, and the comments sent on the last one. */
+export const LastRound: Story = {
+  args: {
+    supplies: {
+      ...storySupplies,
+      earlierAnswer: { decision: "changes", version: 1, comments: [comment] },
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: text.about }),
+    );
+    await expect(await canvas.findByText(text.lastRound)).toBeVisible();
+  },
+};
+
+export const Approved: Story = {
+  args: {
+    state: "answered",
+    output: {
+      decision: "approved",
+      version: 2,
+      option: "design-option-2",
+      comments: [],
+    },
+  },
+};
+
+/** Changes asked for in words alone, with no pinned comment. */
+export const ChangesWithoutComments: Story = {
+  args: {
+    state: "answered",
+    output: {
+      decision: "changes",
+      version: 2,
+      comments: [],
+      message: "Make the headings bolder.",
+    },
+  },
 };

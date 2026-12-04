@@ -1,19 +1,19 @@
-/* Segments: the chosen one is filled, the rest are quiet text in the same frame. */
+/* Segments: the chosen one takes the picked tint, the rest are quiet text in the same frame. */
+/* One line always: a set too long for it is a select's to show, not a second row of segments. */
 .segments {
   display: inline-flex;
-  flex-wrap: wrap;
   max-width: 100%;
   flex-shrink: 0;
   gap: 2px;
-  padding: 3px;
+  padding: var(--space-1);
   border: 1px solid var(--border);
   /* Concentric with the segments inside: their radius plus the frame's padding. */
-  border-radius: calc(var(--radius-control) + 3px);
+  border-radius: var(--radius-lg);
   background: var(--background);
 }
 
 .segment {
-  height: 34px;
+  height: 32px;
   padding: 0 var(--space-3);
   border: 0;
   border-radius: var(--radius-control);
@@ -36,13 +36,14 @@
   color: var(--muted-foreground);
 }
 
+/* The picked tint alone: an edge inside the track's own would be one frame too many. */
 .segment[aria-checked="true"] {
-  background: var(--muted);
+  background: var(--wb-selected);
   color: var(--foreground);
   font-weight: 600;
 }
 
-/* Rows: the whole row picks, and the chosen one is outlined and filled. */
+/* Rows: the whole row picks, and the chosen one takes the picked tint and the action edge. */
 .rows {
   display: flex;
   flex-direction: column;
@@ -52,21 +53,21 @@
 .row {
   padding: var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-lg);
   background: transparent;
   color: var(--foreground);
   font-size: 0.875rem;
-  line-height: 1.4;
+  line-height: 20px;
   text-align: start;
 }
 
-.row:hover:not(:disabled) {
+.row:hover:not(:disabled, [aria-checked="true"]) {
   background: var(--muted);
 }
 
 .row[aria-checked="true"] {
-  border-color: var(--foreground);
-  background: var(--muted);
+  border-color: var(--wb-action);
+  background: var(--wb-selected);
 }
 
 .rowLabel {

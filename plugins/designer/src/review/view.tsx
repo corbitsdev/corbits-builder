@@ -21,6 +21,7 @@ import {
   ScreenSettled,
   ScreenSettledLine,
 } from "@corbits-builder/plugin-ui/screen-card";
+import { text } from "./definition.ts";
 import { Output, type At, type Comment, type Input } from "./schema.ts";
 import styles from "./view.module.css";
 
@@ -103,25 +104,6 @@ type Props = ScreenViewProps<
   typeof Input.infer,
   Host
 >;
-
-const plural = (count: number) =>
-  count === 1 ? "1 comment" : `${String(count)} comments`;
-
-export const text = {
-  title: "Review the mockup",
-  tag: "Tag a place to comment on",
-  tagHint: "Click a place to pin a comment.",
-  about: "About this version",
-  lastRound: "Last round",
-  commentOn: (pin: number) => `Comment on pin ${String(pin)}`,
-  pin: (pin: number, said: string | undefined) =>
-    said === undefined ? `Pin ${String(pin)}` : `Pin ${String(pin)}: ${said}`,
-  noDesign: "There is no design to review yet.",
-  asked: "Approve the design?",
-  approved: "You approved the design",
-  changes: (count: number) =>
-    count === 0 ? "Asked for changes" : `Sent ${plural(count)} instead`,
-};
 
 /** A comment and where its pin sits. Its number is its place in the list, from 1. */
 export type Pin = { comment: Said; spot: Spot };

@@ -18,11 +18,11 @@
   overflow-wrap: anywhere;
 }
 
-/* A run held on the person reads in the proceed green, and what it asked wraps rather than
+/* A run held on the person reads in the status green, and what it asked wraps rather than
    pushing the row's words aside. */
 .waiting > span:last-of-type {
   flex-shrink: 1;
-  color: var(--wb-proceed);
+  color: var(--wb-okay);
   text-align: end;
 }
 

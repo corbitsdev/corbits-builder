@@ -466,7 +466,7 @@ export function useRoom({
         onSelect: chooseDocument,
         onSeen: markDocumentSeen,
         onReadVersion: async (version) => {
-          if (selected === null) throw new Error("No artifact is selected.");
+          if (selected === null) throw new Error(wording.versions.noneSelected);
           const { content, filedAt, approaches } = await readArtifact(
             projectId,
             selected.artifactId,

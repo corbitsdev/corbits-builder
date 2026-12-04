@@ -9,7 +9,7 @@ import { wording } from "../../../config.ts";
 import { InBox, useBoxPorts } from "../prompt/box-ports.tsx";
 import { composer } from "../prompt/prompt-box.fixtures.ts";
 import { RoomDockView } from "../prompt/prompt-box.view.tsx";
-import { ScreenStory, storyScreen } from "./screen-story.tsx";
+import { ScreenStory, storyScreen, storySupplies } from "./screen-story.tsx";
 
 // Crisp is picked in the draft, so the forward button names it.
 const SEND = "Use Crisp";
@@ -67,7 +67,7 @@ type Story = StoryObj<typeof meta>;
 
 /** Nothing picked yet: the forward button waits, saying what it does. */
 export const Open: Story = {};
-/** A concept picked: it is marked in ink and the forward button, green, names it. */
+/** A concept picked: it is marked in ink and the forward button names it. */
 export const Chosen: Story = { args: { state: "chosen" } };
 /** While the answer is on its way the whole screen is inert. */
 export const Sending: Story = { args: { state: "sending" } };
@@ -127,10 +127,15 @@ function OverTheBox(props: ComponentProps<typeof ScreenStory>) {
 export const OverTheBoxNothingPicked: Story = { render: OverTheBox };
 
 /**
- * A concept picked: "Use Crisp", green, stands where Send does, and the box asks for details to go
+ * A concept picked: "Use Crisp" stands where Send does, and the box asks for details to go
  * with it.
  */
 export const OverTheBoxPicked: Story = {
   args: { state: "chosen" },
   render: OverTheBox,
+};
+
+/** No concept is filed yet, so there is nothing to choose between. */
+export const NoConcepts: Story = {
+  args: { supplies: { ...storySupplies, designConcepts: [] } },
 };

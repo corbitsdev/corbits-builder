@@ -19,7 +19,7 @@ import {
   MenuItem,
   MenuTrigger,
 } from "@corbits/react-ui/ui/menu";
-import { Address } from "../points.tsx";
+import { Address } from "../said.tsx";
 import { text } from "./definition.ts";
 import type { PublishHolding } from "@corbits-builder/publish-contract";
 import type { PublishKeepNotice, Publishing } from "./state.ts";
@@ -44,10 +44,24 @@ function Note({ id, children }: { id?: string; children: ReactNode }) {
   );
 }
 
-/** Where the app is now, when it went out, and where it is hosted while that is recorded. */
-function Where({ url, at, held }: { url: string; at: string; held: Held }) {
+/**
+ * Where the app is now, when it went out, and where it is hosted while that is recorded, under the
+ * state's lead when it has one.
+ */
+function Where({
+  lead,
+  url,
+  at,
+  held,
+}: {
+  lead?: string;
+  url: string;
+  at: string;
+  held: Held;
+}) {
   return (
     <span className={styles.lines}>
+      {lead === undefined ? null : <span>{lead}</span>}
       <Address url={url} label={text.addressLabel(url)} />
       <span>{text.publishedAt(at)}</span>
       {held(true)}
@@ -335,6 +349,14 @@ export function Published({
         busy={submitting}
       />
     );
+  // A press that did not go through is said under the state's own button, the one most presses
+  // come from, rather than at the foot of the tab.
+  const failed =
+    fault === undefined ? null : (
+      <p className={styles.fault} role="alert">
+        {fault}
+      </p>
+    );
   const standing = (
     <Standing
       state={data.state}
@@ -342,6 +364,7 @@ export function Published({
       run={run}
       busy={submitting}
       held={held}
+      failed={failed}
     />
   );
   const offer = data.takeDown ? (
@@ -359,13 +382,7 @@ export function Published({
       </Button>
     </div>
   ) : null;
-  const failed =
-    fault === undefined ? null : (
-      <p className={styles.fault} role="alert">
-        {fault}
-      </p>
-    );
-  if (data.keep === null && failed === null && offer === null) return standing;
+  if (data.keep === null && offer === null) return standing;
   return (
     <div className={styles.stack} data-slot="publish-notices">
       {data.keep === null ? null : (
@@ -383,7 +400,6 @@ export function Published({
         </div>
       )}
       {standing}
-      {failed}
       {offer}
     </div>
   );
@@ -407,12 +423,14 @@ function Standing({
   run,
   busy,
   held,
+  failed,
 }: {
   state: Publishing["state"];
   press: (label: string) => ReactNode;
   run: Run;
   busy: boolean;
   held: Held;
+  failed: ReactNode;
 }) {
   const state = (
     icon: ReactNode,
@@ -426,7 +444,16 @@ function Standing({
         icon={icon}
         title={title}
         description={description}
-        action={action}
+        action={
+          failed === null ? (
+            action
+          ) : (
+            <>
+              {action}
+              {failed}
+            </>
+          )
+        }
       />
     </div>
   );
@@ -441,10 +468,12 @@ function Standing({
     return state(
       <Globe />,
       text.changes.title,
-      <>
-        {text.changes.lead}{" "}
-        <Where url={publish.url} at={publish.at} held={held} />
-      </>,
+      <Where
+        lead={text.changes.lead}
+        url={publish.url}
+        at={publish.at}
+        held={held}
+      />,
       press(text.changes.action),
     );
   if (publish.state === "takeDownFailed") {

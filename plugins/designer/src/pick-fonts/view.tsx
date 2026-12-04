@@ -13,6 +13,7 @@ import {
   ScreenCard,
   ScreenSettled,
 } from "@corbits-builder/plugin-ui/screen-card";
+import { text } from "./definition.ts";
 import type { Font, Input as ScreenInput, Output } from "./schema.ts";
 import styles from "./view.module.css";
 
@@ -30,49 +31,6 @@ type List = Font["lists"][number];
 const STORED: Record<Side, string> = {
   primary: "look.font-primary",
   secondary: "look.font-secondary",
-};
-
-export const text = {
-  title: "Choose your fonts",
-  sides: { primary: "Primary", secondary: "Secondary" } satisfies Record<
-    Side,
-    string
-  >,
-  about:
-    "Primary is for headings and body text. Secondary is only for code and figures, never headings.",
-  sidesLabel: "Choosing for",
-  notChosen: "Not chosen",
-  search: "Search fonts",
-  clear: "Clear search",
-  noMatch: (query: string) => `No font matches “${query}”.`,
-  results: (count: number) => (count === 1 ? "1 font" : `${count} fonts`),
-  inUse: "In use",
-  inUseNamed: (name: string) => `In use: ${name}`,
-  systemFont: "the system's default font",
-  was: (name: string) => `was ${name}`,
-  proposed: "Proposed",
-  useProposed: (name: string, side: string) =>
-    `Use ${name} as ${side.toLowerCase()}`,
-  usingProposed: (name: string) => `Using ${name}`,
-  paid: "Paid",
-  lists: {
-    sans: "Sans serif",
-    serif: "Serif",
-    display: "Display",
-    mono: "Monospace",
-  } satisfies Record<List, string>,
-  hidden: (count: number) =>
-    `${count} more ${count === 1 ? "font is" : "fonts are"} available with Adobe Fonts connected.`,
-  missing: (sides: string) => `Choose a ${sides} font to save.`,
-  keep: "Keep my fonts",
-  change: "Change my fonts",
-  reset: "Reset",
-  keeping: "Keeping your fonts…",
-  changing: "Changing your fonts…",
-  asked: "Which fonts?",
-  kept: "Kept as they were",
-  settled: (primary: string, secondary: string) =>
-    `Primary ${primary}, secondary ${secondary}`,
 };
 
 // CSS's generic families, which name whatever font the system picks rather than a font.
@@ -165,11 +123,7 @@ export function FontPicker({
     return (
       <ScreenSettled
         asked={text.asked}
-        answer={
-          sides.some((of) => answer[of].name !== prepared.current[of]?.name)
-            ? text.settled(answer.primary.name, answer.secondary.name)
-            : text.kept
-        }
+        answer={text.settled(answer.primary.name, answer.secondary.name)}
       />
     );
   return (

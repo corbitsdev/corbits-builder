@@ -381,11 +381,11 @@ export const wording = {
     unreachable: "Connection failed. Try again.",
     signIn: {
       failed: "Could not sign in.",
-      noUser: "There was a problem signing in. Try again.",
+      noUser: "Could not sign in. Try again.",
     },
     signUp: {
       failed: "Could not create the account.",
-      noUser: "There was a problem creating your account. Try again.",
+      noUser: "Could not create the account. Try again.",
     },
     signOutFailed: "Could not sign out.",
     noWorkspace: "You are not a member of any workspace yet.",
@@ -394,12 +394,49 @@ export const wording = {
   hub: {
     notAnswering: "Connection lost. Reconnecting…",
   },
+  /** What a person reads when a request fails, in place of its status and code. */
+  fault: {
+    /** A refusal by its code. */
+    refused: {
+      artifact_ask_target_changed:
+        "This document changed while you were reviewing it. Reopen it to see the latest version.",
+      artifact_review_mismatch:
+        "This request no longer matches the document. Reopen it to see the latest version.",
+      invalid_artifact_ask:
+        "This request could not be read. Ask the coordinator to send it again.",
+      artifact_ask_coordinator_unavailable:
+        "The coordinator is not running, so it cannot receive your decision yet.",
+      artifact_ask_bytes_unavailable:
+        "That document is not available to review yet.",
+      artifact_decision_invalid: "That decision could not be read.",
+      artifact_decision_native_proof_unavailable:
+        "That decision cannot be confirmed right now.",
+      project_archived: "This project is archived. Restore it to make changes.",
+      stale_revision:
+        "The project changed while you were working. Reopen it and try again.",
+      artifact_ref_stale:
+        "A newer version of this document is filed. Read that one, then approve it.",
+      project_busy: "The project is busy right now. Try again in a moment.",
+      coordinator_capacity_full:
+        "This computer is running as many agents as it allows, so this project could not start. Archive another project, then try again.",
+    } as Record<string, string>,
+    /** A failure by its HTTP status, where no code says more. */
+    status: {
+      signIn: "You need to sign in again.",
+      notFound: "That is not available.",
+      slow: "That is taking too long. Try again.",
+      busy: "That is still being updated. Try again.",
+      unreachable: "The project could not be reached. Try again.",
+    },
+  },
   boot: {
     starting: "Starting…",
     slow: "Still starting. This takes longer the first time.",
   },
   /** While the hub cannot be reached: the app waits on its loading screen and retries. */
   loading: `${productName} is loading…`,
+  /** The tick on the menu item already on show, as a screen reader names it. */
+  shownMark: "Shown",
   /** Between keys a tooltip offers, any one of which does it: "Enter or →". */
   keyHint: { or: "or" },
   action: {
@@ -498,6 +535,18 @@ export const wording = {
     shareReady: (name: string) => `${name} is ready to share.`,
     shareNow: "Share now",
   },
+  /** The pane beside the conversation where documents open. */
+  documentPane: {
+    label: "Documents",
+    emptyTitle: "What you make appears here",
+    emptyLead:
+      "Keep the conversation going on the left. Documents, designs, code and previews show here as they are made.",
+    /** Before a document is there to read. */
+    nothing: "Nothing to read yet.",
+    reading: "Reading the document…",
+    readFailed: "The document could not be read. Try again.",
+    unavailable: "This document is not available.",
+  },
   documentStatus: {
     /** An approved document at the version on show, its newest, whichever version the approval named. */
     approved: (version: number) => `Approved · v${String(version)}`,
@@ -520,6 +569,7 @@ export const wording = {
   newProject: {
     title: "What do you want to make today?",
     lead: "Build, publish and maintain anything. Say what you want and Builder will guide you from there.",
+    placeholder: "Describe what you want to build…",
     starting: "Starting your project…",
     titleRequired: "A project needs a title.",
     createFailed: "The project could not be created.",
@@ -535,7 +585,12 @@ export const wording = {
       "Downloaded the saved code. The latest changes could not be included.",
     refused: "Request failed. Try again.",
     refusals: CODE_REFUSALS,
-    unreadable: "Something went wrong. Reload the page.",
+    unreadable: "The saved code could not be read. Reload the page.",
+  },
+  renameProject: {
+    action: "Rename",
+    name: "Name",
+    nameLabel: "Project name",
   },
   exportProject: {
     title: "Export the project",
@@ -554,6 +609,15 @@ export const wording = {
     source: `A project ${productName} or the original Solution Builder exported`,
     invalid: `This file is not a project ${productName} or the original Solution Builder exported.`,
     omitted: (kinds: string[]) => `Not carried over: ${kinds.join(", ")}.`,
+    /** A file that carries approvals: the person picks whether they become their own. */
+    marksApproved: (fileName: string, documents: readonly string[]) =>
+      `${fileName} marks ${documents.join(", ")} as approved.`,
+    approvalsLead:
+      "Importing with approvals records your own approval of exactly these versions.",
+    withApprovals: "Import and approve",
+    withoutApprovals: "Import without approvals",
+    importing: (name: string) => `Importing ${name}…`,
+    imported: (name: string) => `Imported ${name}.`,
     folderAction: "Import a folder",
     folderSource:
       "A folder of code, usually a git repository, to make a project from",
@@ -579,7 +643,6 @@ export const wording = {
     newProject: "New project",
     projectOptions: (title: string) => `Options for ${title}`,
     projects: "Projects",
-    inProgress: "Projects in progress",
     settings: "Settings",
     untitledProject: "Project",
     noProjectTitle: "No project open",
@@ -654,7 +717,7 @@ export const wording = {
     copy: "Copy",
     copied: "Copied",
     notListed:
-      "The project is not in this workspace's list, or reading it failed.",
+      "This project is not in this workspace, or it could not be read.",
   },
   library: {
     title: "Projects",
@@ -706,7 +769,6 @@ export const wording = {
       all: "Show all projects",
       idea: "Show ideas",
       building: "Show projects being built",
-      shipped: "Show shipped",
       archived: "Show archived",
     },
     failed: "Your projects could not be read.",
@@ -720,6 +782,9 @@ export const wording = {
   },
   conversation: {
     label: "Conversation",
+    /** The project's whole page, and its conversation within it, as a screen reader names them. */
+    of: (title: string) => `Conversation for ${title}`,
+    project: "Project conversation",
     empty: "Nothing in the conversation yet",
     emptyLead:
       "Replies show here, and each saved document opens from where it was saved.",
@@ -809,6 +874,8 @@ export const wording = {
     commentsRemoved: (count: number) =>
       forCount(count, "Comment removed", `${String(count)} comments removed`),
     undoRemove: "Undo",
+    /** The replies the coordinator offers, one press each. */
+    suggestedReplies: "Suggested replies",
     /** Why the comments wait: a message now would answer the question or decline the approval. */
     commentsAfterQuestion:
       "Answer the question first, then send your comments.",
@@ -832,7 +899,6 @@ export const wording = {
     you: "You",
   },
   activity: {
-    label: "Who is working",
     notRead: "Who is working could not be read.",
     /** Before the run's first tool call: the hub has seen nothing from it yet. */
     starting: "getting started",
@@ -956,6 +1022,10 @@ export const wording = {
       `Design mockup ${number} · ${label}`,
     /** The pane bar's control that shows what a design concept is going for. */
     conceptDirection: "What this design mockup is going for",
+    /** The frame a design's page is drawn in, as a screen reader names it. */
+    frameTitle: "Design",
+    nothing: "No design to show.",
+    unreadable: "This design cannot be shown.",
   },
   /** The approaches document's comparison, above its prose. */
   approaches: {
@@ -1002,7 +1072,6 @@ export const wording = {
       "output-available": "Done",
       error: "Did not finish",
       "approval-requested": "Waiting for you",
-      "output-denied": "Not done",
     },
     /** A row whose run is held on the person, with what it asked: "Waiting for you to approve installing zod". */
     waitingFor: (asked: string) => `Waiting for you to approve ${asked}`,
@@ -1036,7 +1105,6 @@ export const wording = {
     stopAsk: (role: string) => `Stop the ${role.toLowerCase()}?`,
     keepGoing: "Keep going",
     notStopped: "The run could not be stopped.",
-    refusedUnknown: "the request failed",
   },
   /**
    * Above the typing row while the words name a document work already builds from. It names the
@@ -1084,6 +1152,7 @@ export const wording = {
     notRead: "Open decisions could not be read.",
     /** A decision on an approval card did not reach the hub. */
     notSaved: "That decision was not saved.",
+    decidedNotRead: "Decided approvals could not be read.",
     /** In the prompt box, the ask to run a shell command; the command shows beneath. */
     run: "Allow this command to run?",
     /** Before a command line in the prompt box, as a terminal shows one. */
@@ -1130,6 +1199,9 @@ export const wording = {
     edit: "Edit comment",
     remove: "Delete comment",
     saveFailed: "Your comment was not saved. Try again.",
+    /** A quoted passage as it opens a message: the document, the version and the words. */
+    quote: (title: string, version: number, quote: string) =>
+      `On "${title}" v${String(version)}:\n\n> ${quote}\n\n`,
   },
   documentBar: "Document controls",
   /** The print-like page a written document is read on, with its contents beside it. */
@@ -1154,14 +1226,6 @@ export const wording = {
     stopped: "Writing stopped here",
     page: (current: number, total: number) =>
       `Page ${String(current)} of ${String(total)}`,
-    zoom: (percent: number) => `${String(percent)}%`,
-    /** The zoom readout, which sets the page back to its own size. */
-    zoomReset: (percent: number) => {
-      if (percent === 100) return "Zoom 100%";
-      return `Zoom ${String(percent)}%, back to 100%`;
-    },
-    zoomIn: "Zoom in",
-    zoomOut: "Zoom out",
     /** Opens what is said about a passage when the margin is too narrow to show it beside. */
     passageNote: (quote: string) => {
       if (quote.length > 40)
@@ -1175,6 +1239,15 @@ export const wording = {
     comparing: (older: number, newer: number) =>
       `Comparing v${String(older)} → v${String(newer)}`,
     stopComparing: "Stop comparing",
+    /** How a comparison of prose is drawn: changes marked in the text, or line by line. */
+    style: "Comparison style",
+    inline: "Inline",
+    lines: "Lines",
+    trackedChanges: "Tracked changes",
+    noEarlier: "No earlier version.",
+    /** The versions a line comparison runs between: "v1 → v2". */
+    range: (older: number, newer: number) =>
+      `v${String(older)} → v${String(newer)}`,
     /** An older version read from the menu, while the plan names the newest. */
     showing: (shown: number, newest: number) =>
       `Showing v${String(shown)}. The plan names v${String(newest)}.`,
@@ -1182,11 +1255,15 @@ export const wording = {
     readingForComparison: (version: number) =>
       `Reading v${String(version)} for comparison…`,
     historyUnavailable: (reason: string) => `History unavailable: ${reason}`,
+    earlierUnavailable: "Earlier versions are not available.",
+    unreadable: "This version could not be read.",
+    noneSelected: "No document is selected.",
     /** A design version whose bundle carries no written plan, read from the plan's page. */
     noPlan: (version: number) => `v${String(version)} has no design plan.`,
   },
   preview: {
     actions: "Preview controls",
+    device: "Device preview",
     screen: "Screen",
     defaultState: "Default",
     /** The strip of one-click states for the screen shown: "States of Home". */
@@ -1229,14 +1306,32 @@ export const wording = {
     projectLoading: (title: string) => `Opening ${title}…`,
     projectEmpty: "Describe what you want to build to start a project.",
     stepFailed: "That step could not finish.",
+    notSent: "That message was not sent.",
+    /** A specialist's report that says only whether it is ready to go on. */
+    specialistReady: "The specialist can take the next step.",
+    specialistNotReady: "The specialist is not ready yet.",
+  },
+  /** Speaking into a box instead of typing, by the browser's speech recognition. */
+  dictation: {
+    /** Why it stopped, in words a person can act on, by the recognizer's error. */
+    refused: {
+      "not-allowed":
+        "Dictation was not allowed. Allow the microphone and speech recognition, then try again.",
+      "service-not-allowed":
+        "Speech recognition is not available on this system.",
+      "audio-capture": "No microphone was found.",
+      network: "Speech recognition could not reach its service.",
+    } as Record<string, string | undefined>,
+    unsupported: "Speech recognition is not available in this browser.",
+    failed: (error: string, message: string | undefined) =>
+      `Dictation stopped unexpectedly (${error}${message ? `: ${message}` : ""}). Try again.`,
+    nothingHeard: "Dictation ended before anything was heard.",
+    starting: "Starting the microphone… If macOS asks, allow it.",
   },
   /** The coordinator's questions as a card the person answers in the conversation. */
   questions: {
-    /** The card's heading by how many questions it asks; three or more read "a few". */
-    title: (count: number) =>
-      ({ 1: "A question for you", 2: "A couple of questions for you" })[
-        count
-      ] ?? "A few questions for you",
+    /** What a question is called when it has no name of its own. */
+    title: "A question for you",
     /** Where the open question sits among them, beside the heading. */
     position: (at: number, count: number) =>
       `${String(at)} of ${String(count)}`,
@@ -1282,7 +1377,7 @@ export const wording = {
       refused: "Your answer was not accepted. Your choice is kept.",
       unsent: "Your answer could not be sent. Try again.",
       unknown:
-        "We could not confirm your answer. Reload to see whether it arrived.",
+        "Your answer could not be confirmed. Reload to see whether it arrived.",
     },
     /** In place of a plugin's screen the interface has no view for, or whose input it refuses. */
     screenUnavailable:
@@ -1290,6 +1385,9 @@ export const wording = {
     screenLoading: "Loading…",
     /** Beside Send, and its name, while a screen's decision has items to send back, such as "2 comments". */
     sendBack: (items: string) => `Send feedback · ${items}`,
+    /** How many items a decision would send back, counted in the decision's own nouns: "2 comments". */
+    items: (count: number, one: string, many: string) =>
+      count === 1 ? `1 ${one}` : `${String(count)} ${many}`,
     /** What the prompt box asks meanwhile. */
     sendBackReply: (items: string) =>
       `Add a note (optional). ${items} will be sent.`,
@@ -1370,6 +1468,7 @@ export const wording = {
       modelsUnreadable:
         "This provider's models could not be read, so nothing was saved.",
       tileHint: "Your own server, on the API it speaks.",
+      baseUrlPlaceholder: "https://example.com/v1",
       addTitle: "Add a custom server",
       addLead: "Connect your own server. It is saved once the test passes.",
       name: "Name",
@@ -1394,10 +1493,11 @@ export const wording = {
         baseUrl: "The address requests go to, usually ending in /v1.",
         key: "The key your server asks for. Kept encrypted and never shown again.",
         modelId: "The exact model name your server expects.",
-        modelName: "How the model is shown. Empty shows its model ID.",
+        modelName:
+          "The name shown for the model. Leave it empty to show the model ID.",
         contextWindow: "How much text the model can read at once.",
         maxOutputTokens:
-          "The most text it writes in one reply. Below the context window.",
+          "The most text it writes in one reply. It must be less than the context window.",
       },
       about: (label: string) => `About ${label}`,
       models: "Models",
@@ -1405,6 +1505,8 @@ export const wording = {
         forCount(count, "1 model", `${count} models`),
       duplicateIds: "Each model needs its own model ID.",
       modelId: "Model ID",
+      /** One of a model's fields, named with the model: "gpt-5 Context window". */
+      modelField: (model: string, field: string) => `${model} ${field}`,
       modelName: "Name",
       optional: "Optional",
       contextWindow: "Context window",
@@ -1565,9 +1667,69 @@ export const wording = {
       email: "Email",
     },
     collaborators: {
+      title: "Collaborators",
+      lead: "Who works in this workspace, and what they may do.",
+      /** The person's roles when they hold none by name. */
+      member: "Member",
+      roles: "Workspace roles",
+      rolesHint: "What an invitation can grant.",
+      noRoles: "None defined yet.",
+      invite: "Invite a collaborator",
+      inviteHint: "They appear here once they accept their link.",
+      email: "Their email",
+      emailPlaceholder: "name@example.com",
+      role: "Role",
+      chooseRole: "Choose a role…",
+      inviteAction: "Invite",
+      inviting: "Inviting…",
+      nothingToInvite:
+        "No roles are defined yet, so there is nothing to invite into.",
+      open: "Open invitations",
+      openHint: "Each is a link the invited person accepts from.",
+      pending: "pending",
+      /** How long an open invitation's link still works. */
+      daysLeft: (days: number) =>
+        `${String(days)} day${days === 1 ? "" : "s"} left`,
+      expired: "expired",
+      /** The invitation just made: who it is for, their link, and whether an email went out. */
+      invited: (email: string, link: string, emailed: boolean) =>
+        `Invitation created for ${email}. Their link: ${link}${emailed ? " — an email was sent." : " — email delivery is not configured; share the link yourself."}`,
+      revoke: "Revoke",
+      directoryNote:
+        "A full member directory is not part of this workspace yet, so only you and open invitations are shown.",
       refused: INVITATION_REFUSALS,
       failed: "That did not go through. Try again.",
     },
+  },
+  /** The page an invitation link opens. */
+  invitation: {
+    title: "You're invited",
+    opening: "Opening the invitation…",
+    unreadable: "This invitation could not be read",
+    askAgain: "Ask the person who invited you for a fresh link.",
+    invitedBy: "Invited by",
+    workspace: "Workspace",
+    role: "Role",
+    email: "Email",
+    stateLabel: "State",
+    /** Where the invitation stands. */
+    state: {
+      pending: "Pending",
+      activated: "Accepted",
+      expired: "Expired",
+      revoked: "Revoked",
+    },
+    closed: (state: string) =>
+      `This invitation is ${state}. Ask the person who invited you for a new one.`,
+    signInFirst: "Sign in first",
+    signInLead:
+      "Accepting needs an account. Sign in or create one, then come back to this link.",
+    accept: "Accept the invitation",
+    accepting: "Accepting…",
+    welcome: "Welcome in",
+    member: (role: string | null) =>
+      `You are now a member of this workspace${role === null ? "" : ` with the ${role} role`}.`,
+    openProjects: "Go to your projects",
   },
 } as const;
 

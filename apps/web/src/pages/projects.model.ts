@@ -226,7 +226,7 @@ export function useProjects({
     withApprovals: boolean,
   ) => {
     setPendingImport(null);
-    const importing = toast.loading(`Importing ${name}…`);
+    const importing = toast.loading(wording.importProject.importing(name));
     setActivity("importing");
     try {
       const created = await importProject({
@@ -241,7 +241,7 @@ export function useProjects({
             },
         ...(profile === undefined ? {} : { profile }),
       });
-      toast.success(`Imported ${name}.`, {
+      toast.success(wording.importProject.imported(name), {
         id: importing,
         ...(omitted.length > 0
           ? { description: wording.importProject.omitted(omitted) }

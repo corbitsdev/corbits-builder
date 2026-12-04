@@ -39,6 +39,8 @@ function Clickable(args: SidebarSectionsProps) {
 const meta = {
   title: "Screens/Workspace/ProjectSidebar/Sections",
   component: SidebarSections,
+  // The sidebar's stories show the same section.
+  excludeStories: ["preview"],
   args: {
     sections: [preview],
     onOpen: fn(),
