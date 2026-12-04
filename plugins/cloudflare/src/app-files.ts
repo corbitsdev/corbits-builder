@@ -134,7 +134,7 @@ export function publishFolder({
         [
           "PUBLISH_DATABASE",
           config.database ? (config.database.name ?? config.name) : "",
-          "The name of the app's database in the Cloudflare account, which wrangler.jsonc must give as\ndatabase_name. Nothing when the app has no database.",
+          "The name of the app's database in the Cloudflare account, or nothing when it has none.",
         ],
       ],
     ),

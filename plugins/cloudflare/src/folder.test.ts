@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -52,6 +53,7 @@ async function published(wrangler: string, build: string) {
     mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, text);
   }
+  writeFileSync(join(app, "wrangler.jsonc"), wrangler);
   const stub = join(base, "wrangler");
   writeFileSync(
     stub,
@@ -65,7 +67,11 @@ async function published(wrangler: string, build: string) {
     stderr: "ignore",
   });
   const exit = await ran.exited;
-  return { exit, ran: readFileSync(log, "utf8").trim().split("\n"), app };
+  return {
+    exit,
+    ran: existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [],
+    app,
+  };
 }
 
 const BUILD = 'mkdir -p client/dist && echo build >>"$LOG"';
@@ -103,4 +109,13 @@ test("publish.sh stops at a build that fails, before wrangler runs", async () =>
   const { exit, ran } = await published(WRANGLER, "exit 3");
   expect(exit).not.toBe(0);
   expect(ran).toEqual(["install"]);
+});
+
+test("publish.sh changes nothing when wrangler.jsonc does not name the database as Builder made it", async () => {
+  const { exit, ran } = await published(
+    WRANGLER.replace('"database_name": "app-data", ', ""),
+    BUILD,
+  );
+  expect(exit).toBe(2);
+  expect(ran).toEqual([]);
 });

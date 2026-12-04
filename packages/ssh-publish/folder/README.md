@@ -11,8 +11,13 @@ From anywhere, run `publish.sh` in this folder:
     sh publish.sh
 
 It needs `ssh`, `tar`, `curl` and `unzip` on your computer, and signs in to the server as root with
-your own SSH key. A server Builder rented for you has Builder's key on it, not yours, so first add
-your key to it in your provider's console.
+your own SSH key.
+
+A server Builder rented for you has Builder's key on it, not yours. To add yours, print your public
+key with `cat ~/.ssh/id_ed25519.pub`, open the server's console at your provider, and run this
+there with the key between the quotes:
+
+    echo "your public key" >> /root/.ssh/authorized_keys
 
 The first time, it readies the server with a user for the app, its folders, the Bun runtime and a
 service that starts the app when the server starts. Bun is fetched to your computer and checked

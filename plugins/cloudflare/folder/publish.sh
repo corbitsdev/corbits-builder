@@ -25,6 +25,12 @@ DATABASE=${setting_PUBLISH_DATABASE-}
 
 # The folder sits two levels below the app's root, where wrangler.jsonc is.
 cd -P -- "$HERE/../.."
+# wrangler finds the database Builder made by this name, so wrangler.jsonc has to give it. Under
+# another name it would make a new, empty database.
+if [ -n "$DATABASE" ] && ! grep -q "\"database_name\": *\"$DATABASE\"" wrangler.jsonc; then
+  printf '%s\n' "wrangler.jsonc: give the database in d1_databases \"database_name\": \"$DATABASE\"" >&2
+  exit 2
+fi
 sh -c "${setting_PUBLISH_INSTALL-}"
 sh -c "${setting_PUBLISH_BUILD-}"
 
