@@ -43,7 +43,7 @@ approved document's `## Packages` section names; the hub reads them from the
 approved version on each call. The [coordinator][coordinator] starts the
 coder with `execute`. Its tools are file edits and `run_shell` in the
 workspace, `install_packages`, `install_planned_packages`, Exa search,
-`read_artifact`, `mail`, `app_status` and a headless browser.
+`report_values`, `mail`, and `app_status`.
 
 ## Layout
 

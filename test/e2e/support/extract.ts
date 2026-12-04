@@ -1404,7 +1404,6 @@ export async function extractWeatherAppFixture(options?: {
     extractTurnText(coderTurns.filter((t) => t.role === "assistant").at(-1)) ||
     "The automatic app check passed again just now.";
   const coderTools = [
-    "read_artifact",
     "write_file",
     "edit_file",
     "read_file",
@@ -1432,8 +1431,8 @@ export async function extractWeatherAppFixture(options?: {
         toolCalls: [
           {
             id: "coder_read_design",
-            name: "read_artifact",
-            arguments: { kind: "design" },
+            name: "read_file",
+            arguments: { path: ".builder/DESIGN.md" },
           },
           ...writeCalls,
         ],
@@ -1458,9 +1457,8 @@ export async function extractWeatherAppFixture(options?: {
           toolResults: [
             {
               callId: "coder_read_design",
-              toolName: "read_artifact",
+              toolName: "read_file",
               isError: false,
-              keys: ["artifactId", "kind", "version", "content"],
             },
             ...writeCalls.map((c) => ({
               callId: c.id,

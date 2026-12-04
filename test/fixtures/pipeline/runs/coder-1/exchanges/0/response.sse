@@ -1,8 +1,8 @@
 data: {"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}
 
-data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"coder_read_design","function":{"name":"read_artifact","arguments":""}}]},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"coder_read_design","function":{"name":"read_file","arguments":""}}]},"finish_reason":null}]}
 
-data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"kind\":\"design\"}"}}]},"finish_reason":null}]}
+data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"path\":\".builder/DESIGN.md\"}"}}]},"finish_reason":null}]}
 
 data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"coder_write_0","function":{"name":"write_file","arguments":""}}]},"finish_reason":null}]}
 

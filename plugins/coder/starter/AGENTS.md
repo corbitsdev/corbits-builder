@@ -57,9 +57,9 @@ Commands, run from the root:
 2. opens `/` in a headless browser at 1280 px and 390 px, follows every same-origin link it finds, and loads each page by its own URL, the way a person opening a link or refreshing does;
 3. fails on an uncaught error, a console error, a failed request or any response of 400 or more, a request that leaves the app, a page with no text, content wider than the screen, text off screen, a control spilling out of its box, or navigation that hides its links.
 
-So once it passes, do not open pages yourself to see that they load, show no errors or fit both widths. It does not use features: prove a requirement that works through the server with a test against the server's API, kept beside the route it tests and run by `bun test` in `CHECKS.txt`, and use the browser tools only to find why a check failed or to try a flow that only a browser shows, such as a drag, a file picker or a dialog's steps. When you do use the browser, verify interactive flows in 1-2 consolidated `browser.browser_run_code_unsafe` Playwright calls that return a compact JSON summary; use single-step `browser_click` or `browser_snapshot` only when inspecting a specific failure.
+So once it passes, do not open pages yourself to see that they load, show no errors or fit both widths. It does not use features: prove a requirement that works through the server with a test against the server's API, kept beside the route it tests and run by `bun test` in `CHECKS.txt`.
 
-`app_status` starts the app's dev server, which then reloads as files change, and gives its address and the server log; the browser tools open that address. Keep throwaway files, such as screenshots, under `.scratch/`; nothing there is part of the app.
+`app_status` starts the app's dev server, which then reloads as files change, and gives its address and the server log. Keep throwaway files under `.scratch/`; nothing there is part of the app.
 
 ## The app's README
 

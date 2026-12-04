@@ -1,7 +1,6 @@
 {
   "lastMessageRole": "tool",
   "requiredTools": [
-    "read_artifact",
     "write_file",
     "edit_file",
     "read_file",

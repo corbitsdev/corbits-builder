@@ -27,7 +27,6 @@
         "model": "builder",
         "limits": "coding",
         "tools": [
-          "read_artifact",
           "web"
         ],
         "status": {

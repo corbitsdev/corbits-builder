@@ -42,7 +42,7 @@ Never list `bun run start`, `electron` or an installer step: each needs a displa
 
 ## Trying it here
 
-Try the logic through its tests. Try the page in a browser: start the program with the app runner as `bun --port 5173 ./src/renderer/index.html`; it has started when its output says `dev server ready` and gives `url: http://localhost:5173/`. Open that address with the browser tools. The preload's API does not exist in a browser, so what calls the main process fails there; check the layout and everything else on the page. The main process itself is tried only on the person's machine.
+Try the logic through its tests. Start the renderer with the app runner as `bun --port 5173 ./src/renderer/index.html`; it has started when its output says `dev server ready` and gives `url: http://localhost:5173/`. The preload's API does not exist in a browser, so what calls the main process fails there; check the renderer bundle and tests here, and note that the main process itself is tried only on the person's machine.
 
 ## README.md
 
@@ -50,4 +50,4 @@ Say how the person runs it on their own computer: install Bun from bun.com, then
 
 ## The hand-back
 
-Say that the window was never opened here: what was checked (tests, the build, the page in a browser without the main process) and what the person should look at first when they start it.
+Say that the window was never opened here: what was checked (tests, the build, the renderer bundle) and what the person should look at first when they start it.
