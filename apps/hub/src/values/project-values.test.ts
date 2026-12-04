@@ -1,9 +1,12 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { Hono } from "hono";
 import type { TenantEnv } from "@intx/hub-api";
+import type { ValueDeclaration } from "@corbits-builder/plugin";
 import { ProjectError } from "../projects/errors.ts";
+import * as designTokens from "../artifacts/design-tokens.ts";
 import { setThemeTokens } from "../artifacts/design-tweaks.ts";
 import type { createArtifactService } from "../artifacts/service.ts";
+import { readProjectValues } from "./project-values.ts";
 import { mountValueRoutes } from "./routes.ts";
 
 const STARTER = new URL(
@@ -132,4 +135,47 @@ test("saving null never clears a filed design's token", async () => {
     code: "invalid_project_value",
     key: "look.font-primary",
   });
+});
+
+test("a read parses the filed design's styles once, and only for a styled value its reader may see", async () => {
+  const declared = new Map<string, ValueDeclaration>([
+    [
+      "font",
+      {
+        about: "A font.",
+        type: "text",
+        style: { token: "font-sans", leads: true },
+      },
+    ],
+    ["color", { about: "A color.", type: "text", style: { token: "primary" } }],
+    [
+      "ring",
+      {
+        about: "A secret.",
+        type: "text",
+        private: true,
+        style: { token: "ring" },
+      },
+    ],
+    ["note", { about: "A note.", type: "text" }],
+  ]);
+  const state = {
+    styles: await Bun.file(STARTER).text(),
+    stored: { note: "hi" },
+    materials: [],
+  };
+  const parses = spyOn(designTokens, "declarations");
+  expect(
+    readProjectValues(["font", "color", "ring", "note"], state, declared),
+  ).toEqual({
+    font: "Red Hat Display",
+    color: "#e98428",
+    ring: "#9a5416",
+    note: "hi",
+  });
+  expect(parses).toHaveBeenCalledTimes(1);
+  parses.mockClear();
+  readProjectValues(["ring", "note"], state, declared, false);
+  expect(parses).not.toHaveBeenCalled();
+  parses.mockRestore();
 });
