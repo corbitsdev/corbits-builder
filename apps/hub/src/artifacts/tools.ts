@@ -29,7 +29,6 @@ import { COORDINATOR } from "../workflows/coordinator-role.ts";
 import { offersReportValues } from "@corbits-builder/plugin-host/catalog";
 import { CATALOG } from "../plugins/catalog.ts";
 import { stripApprovalPackageBinaries } from "../approvals/approval-package.ts";
-import { unpackDesign } from "./design-tools.ts";
 import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
 import { toolFailure } from "../workflows/project-scope.ts";
 import {
@@ -160,18 +159,21 @@ const savesAs =
     return fields instanceof type.errors ? fields : { ...fields, kind };
   };
 
-// A role's artifact tools, as its tools name them: reading the project's documents, and with
-// write_artifact filing a document of any kind, saved under the kind it names.
-export const createArtifactTools = (role: Role) =>
-  artifactTools(
+// A role's artifact tools, as its tools name them: reading the project's documents, reporting
+// project values, and with write_artifact filing a document of any kind, saved under the kind it
+// names.
+export const createArtifactTools = (role: Role) => {
+  const definitions = [];
+  if (role.tools.includes("write_artifact"))
+    definitions.push(documentWriteDefinition);
+  if (role.tools.includes("read_artifact")) definitions.push(readDefinition);
+  return artifactTools(
     role,
     role.tools.includes("write_artifact")
-      ? {
-          definitions: [documentWriteDefinition, readDefinition],
-          save: AnyDocumentFields,
-        }
-      : { definitions: [readDefinition] },
+      ? { definitions, save: AnyDocumentFields }
+      : { definitions },
   );
+};
 
 // The coordinator reads the project; specialists write every document.
 export const createReadArtifactTools = () =>
@@ -189,7 +191,7 @@ export function createWriterArtifactTools(
 }
 
 function artifactTools(
-  role: Pick<Role, "name" | "writesCode">,
+  role: Pick<Role, "name">,
   { definitions: own, save }: ArtifactToolSet,
 ): AnnotatedToolFactory<ArtifactToolEnv> {
   // Only a role an action starts to save project values can save any; every other call is refused.
@@ -199,8 +201,7 @@ function artifactTools(
   return defineTool<ArtifactToolEnv>({
     id: "@corbits-builder/artifacts/tools",
     credentials: [{ handle: HUB_CREDENTIAL_HANDLE }],
-    // A code writer's read of the design unpacks it into its workspace.
-    requires: role.writesCode ? ["capabilities", "toolCwd"] : ["capabilities"],
+    requires: ["capabilities"],
     definitions: definitions.map(({ name }) => ({ name })),
     factory: (env) => {
       // Filing the same document again makes a new identical version each time until the doom
@@ -345,22 +346,6 @@ function artifactTools(
             const { approaches: _, ...document } = HubArtifactContent.assert(
               await request(base + "/" + encodeURIComponent(target) + query),
             );
-            const workspace =
-              "toolCwd" in env && typeof env.toolCwd === "string"
-                ? env.toolCwd
-                : undefined;
-            if (role.writesCode && document.kind === "design" && workspace) {
-              const files = await unpackDesign(document.content, workspace);
-              // DESIGN.md runs past the host's tool-output cap, and a cut copy sends the coder
-              // re-reading until the doom guard fails the run; read_file pages through it.
-              return {
-                callId: call.id,
-                content: JSON.stringify({
-                  ...document,
-                  content: `Version ${document.version} of the design is unpacked, read-only, in .builder: ${Object.keys(files).join(", ")}. Read .builder/DESIGN.md with read_file.`,
-                }),
-              };
-            }
             const prepared =
               document.kind === "approval_package"
                 ? {

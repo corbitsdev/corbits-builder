@@ -2,7 +2,6 @@
   "lastMessageRole": "user",
   "userTextContains": ".inputs/build-plan.md",
   "requiredTools": [
-    "read_artifact",
     "write_file",
     "edit_file",
     "read_file",

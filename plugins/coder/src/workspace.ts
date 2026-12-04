@@ -21,6 +21,6 @@ export default defineWorkspace({
   },
   commandModules: checkModules(),
   pageWatcher: coderScript("watch-page"),
-  browser: true,
+  browser: false,
   packageInstall: "ask",
 });

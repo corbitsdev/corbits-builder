@@ -1,7 +1,6 @@
 {
   "lastMessageRole": "tool",
   "requiredTools": [
-    "read_artifact",
     "write_file",
     "edit_file",
     "read_file",
@@ -12,9 +11,8 @@
   "toolResults": [
     {
       "callId": "coder_read_design",
-      "toolName": "read_artifact",
-      "isError": false,
-      "keys": ["artifactId", "kind", "version", "content"]
+      "toolName": "read_file",
+      "isError": false
     },
     {
       "callId": "coder_write_0",

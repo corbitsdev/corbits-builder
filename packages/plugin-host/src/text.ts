@@ -138,12 +138,13 @@ type Values = ReadonlyMap<string, ValueDeclaration>;
 export const assignedValuesText = (
   values: Values,
   read: Readonly<Record<string, unknown>>,
+  canReadArtifact = true,
 ) =>
   [
     "\n\nProject values, as the project has them; follow each that is set:",
     ...Object.entries(read).map(
       ([name, value]) =>
-        `- ${name}: ${values.get(name)?.about} ${valueText(value, values.get(name), "assigned")}`,
+        `- ${name}: ${values.get(name)?.about} ${valueText(value, values.get(name), "assigned", canReadArtifact)}`,
     ),
   ].join("\n");
 
@@ -159,6 +160,7 @@ function valueText(
   value: unknown,
   declared: ValueDeclaration | undefined,
   mode: "assigned" | "shown",
+  canReadArtifact = true,
 ) {
   if (value === null) return "Not set.";
   if (declared?.private) {
@@ -173,7 +175,12 @@ function valueText(
       "\n  This is a link the person gave; what it points to is the value.";
   } else if (FileValue.allows(value)) {
     text = value.name ?? value.file;
-    instruction = `, a file the person attached.\n  Read it with read_artifact({ artifactId: "${value.file}" }).`;
+    if (canReadArtifact) {
+      instruction = `, a file the person attached.\n  Read it with read_artifact({ artifactId: "${value.file}" }).`;
+    } else {
+      instruction =
+        ", a file the person attached (not readable directly in this workspace; ask the coordinator if you need its contents).";
+    }
   } else {
     text = JSON.stringify(value);
     if (mode === "shown" && text.length > SHOWN_VALUE)

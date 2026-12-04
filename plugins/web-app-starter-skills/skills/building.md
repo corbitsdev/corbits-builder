@@ -14,7 +14,7 @@ Start by choosing how much of the starter the app needs: an app with no server w
 
 Scaffold the interface first. Build every screen from the design as a route with its layout, components and sample data before wiring anything to the server, so the person sees their app taking shape early. Match `.builder/designs/` screen by screen: the mockup's layout, copy and `data-testid` values are the spec. `check-stack` ends with `check-app`, which opens every screen at desktop and phone width, so run it after each screen rather than opening each one yourself. Once every screen renders and navigates, wire them to the real API one page at a time, replacing the sample data with `getJson` calls until none is left.
 
-`AGENTS.md` says what `check-stack` and `check-app` each prove; the browser tools are for what neither can.
+`AGENTS.md` says what `check-stack` and `check-app` each prove; prove server and API requirements with `bun test` in `CHECKS.txt`.
 
 ## The product standard
 

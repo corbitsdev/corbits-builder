@@ -1025,11 +1025,22 @@ export async function execute(
       content: JSON.stringify(await project.check(action, call.checked)),
     };
   const { reads = [], writes = [], presents } = action.builder;
+  const role = catalog.packages.get(action.workflow)?.role;
+  let canReadArtifact = false;
+  if (role !== undefined) {
+    const declaredRole = catalog.role(role);
+    canReadArtifact =
+      declaredRole !== undefined &&
+      declaredRole.tools.includes("read_artifact");
+  }
   let values = "";
   if (reads.length > 0)
-    values = assignedValuesText(catalog.values, await project.values(reads));
+    values = assignedValuesText(
+      catalog.values,
+      await project.values(reads),
+      canReadArtifact,
+    );
   if (writes.length > 0) {
-    const role = catalog.packages.get(action.workflow)?.role;
     let reported: string[] = [];
     if (role !== undefined && offersReportValues(catalog, role))
       reported = modelWrites(catalog.values, writes);

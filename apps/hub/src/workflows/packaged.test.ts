@@ -278,6 +278,21 @@ test("built packages contain importable production workflow metadata and definit
         ]);
         expect(declared.filter((tool) => tool.approval)).toEqual([]);
       }
+      if (metadata.packageName === nativePackageName("coder")) {
+        const declared: string[] =
+          entry.default.steps.work.agent.toolFactories.flatMap(
+            (tool: { definitions: { name: string }[] }) =>
+              tool.definitions.map(({ name: toolName }) => toolName),
+          );
+        expect(declared).toContain("read_file");
+        expect(declared).toContain("run_shell");
+        expect(declared).toContain("app_status");
+        expect(declared).toContain("report_values");
+        expect(declared).not.toContain("read_artifact");
+        expect(
+          declared.some((toolName) => toolName.startsWith("browser.")),
+        ).toBe(false);
+      }
     }
     expect(manifest).toHaveLength(WORKFLOW_PACKAGES.size);
     expect(optional).toBeGreaterThan(0);

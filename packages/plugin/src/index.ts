@@ -378,12 +378,12 @@ export type TaskActionBuilder = typeof TaskActionBuilder.infer;
 
 // The hub's tools a role's agent gets, by name. read_artifact lists and reads the project's
 // documents, with report_values when an action that starts the role writes project values;
-// write_artifact adds filing a document of any kind; web is Exa's web search and page fetch;
-// input_files reads and searches the documents its assignment names. A role that writes code or
-// designs also gets the workspace it works in. Every agent has read_file, for reading back a
-// trimmed tool result.
+// report_values grants only report_values without read_artifact; write_artifact adds filing a
+// document of any kind; web is Exa's web search and page fetch; input_files reads and searches
+// the documents its assignment names. A role that writes code or designs also gets the workspace
+// it works in. Every agent has read_file, for reading back a trimmed tool result.
 export const AgentTool = type(
-  "'read_artifact' | 'write_artifact' | 'web' | 'input_files'",
+  "'read_artifact' | 'write_artifact' | 'report_values' | 'web' | 'input_files'",
 );
 export type AgentTool = typeof AgentTool.infer;
 
