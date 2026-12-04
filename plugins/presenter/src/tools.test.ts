@@ -210,6 +210,17 @@ test("file_package refuses until check_deck passes on the current deck, then fil
     expect(tamperedPdfRes.content).toContain(".builder/deck.pdf changed");
     await writeFile(join(workspace, DECK_PDF), originalPdf);
 
+    await rm(join(workspace, DECK_CHECK));
+    const invalidated = await runner.run(
+      { id: "f-invalidated", name: "file_package", arguments: {} },
+      new AbortController().signal,
+    );
+    expect(invalidated.isError).toBe(true);
+    expect(invalidated.content).toBe(
+      "deck_check_failed: check_deck has not run on the current deck yet",
+    );
+    expect(posted).toHaveLength(0);
+
     // Re-check and verify file_package refuses overriding sealed audience or sources.
     await runner.run(
       { id: "c2", name: "check_deck", arguments: {} },

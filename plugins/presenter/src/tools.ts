@@ -23,8 +23,6 @@ export { DECK_CHECK, DECK_JSON, DECK_PDF, DECK_PPTX };
 
 export const PACKAGE_ASSIGNMENT = join(".builder", "package-assignment.json");
 
-const deckChecks = new Map<string, DeckCheckState>();
-
 const HexSha256 = /^[a-f0-9]{64}$/;
 
 export const PackageSourcePin = type({
@@ -70,7 +68,7 @@ const PackageManifest = type({
   sources: PackageSourcePin.onUndeclaredKey("delete").array().atLeastLength(1),
 });
 
-const DeckCheckRecord = type({
+const DeckCheckJson = type("string.json.parse").to({
   "+": "ignore",
   passed: "boolean",
   sha256: HexSha256,
@@ -78,8 +76,6 @@ const DeckCheckRecord = type({
   pdfSha256: HexSha256,
   "checklist?": "string",
 });
-type DeckCheckState = typeof DeckCheckRecord.infer;
-const DeckCheckJson = type("string.json.parse").to(DeckCheckRecord);
 
 const JsonText = type("string.json.parse");
 
@@ -175,16 +171,6 @@ export async function writePackageAssignment(
   await writeFile(target, JSON.stringify(checked, null, 2), "utf8");
 }
 
-async function recordDeckCheck(
-  workspace: string,
-  record: DeckCheckState,
-): Promise<void> {
-  deckChecks.set(workspace, record);
-  const target = join(workspace, DECK_CHECK);
-  await mkdir(dirname(target), { recursive: true });
-  await writeFile(target, JSON.stringify(record, null, 2), "utf8");
-}
-
 async function readTextIfPresent(path: string): Promise<string | undefined> {
   const bytes = await readBytesIfPresent(path);
   return bytes?.toString("utf8");
@@ -220,19 +206,13 @@ async function deckCheckRefusal(
   workspace: string,
   deck: DeckFiles,
 ): Promise<string | undefined> {
-  const inMemory = deckChecks.get(workspace);
   const diskText = await readTextIfPresent(join(workspace, DECK_CHECK));
-  let diskRecord: DeckCheckState | undefined;
-  if (diskText !== undefined) {
-    const parsed = DeckCheckJson(diskText);
-    if (parsed instanceof type.errors) {
-      return `deck_check_failed: invalid ${DECK_CHECK} (${parsed.summary})`;
-    }
-    diskRecord = parsed;
-  }
-  const record = diskRecord ?? inMemory;
-  if (!record) {
+  if (diskText === undefined) {
     return "deck_check_failed: check_deck has not run on the current deck yet";
+  }
+  const record = DeckCheckJson(diskText);
+  if (record instanceof type.errors) {
+    return `deck_check_failed: invalid ${DECK_CHECK} (${record.summary})`;
   }
   if (!record.passed) {
     let suffix = "";
@@ -374,13 +354,18 @@ async function runCheckDeck(workspace: string, callId: string) {
       .map((issue) => `${issue.path}: ${issue.message}`)
       .join("\n");
   }
-  await recordDeckCheck(workspace, {
+  const record = {
     passed: checked.passed,
     sha256: deck.sha256,
     pptxSha256: deck.pptxSha256,
     pdfSha256: deck.pdfSha256,
     checklist,
-  });
+  };
+  await writeFile(
+    join(workspace, DECK_CHECK),
+    JSON.stringify(record, null, 2),
+    "utf8",
+  );
   if (!checked.passed) {
     return {
       callId,
