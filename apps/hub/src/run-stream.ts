@@ -8,7 +8,7 @@ import { idResource, type RequireGrant, type TenantEnv } from "@intx/hub-api";
 import { findRoutableById, type SidecarRouter } from "@intx/hub-sessions";
 import { getLogger } from "@intx/log";
 import { parseInferenceEvent } from "@intx/types/runtime";
-import { ContentBlock } from "@intx/types/runtime-core";
+import type { ConversationTurn } from "@intx/types/runtime-core";
 import type { RunStep, RunSteps } from "@corbits-builder/schemas/activity";
 import type { AgentActivityTracker } from "./artifacts/activity.ts";
 import { runAction } from "./db/schema.ts";
@@ -17,7 +17,6 @@ import {
   type ConversationRepoStore,
 } from "./mail/conversation-turns.ts";
 import { errorCode, requestErrorMetadata } from "./request-error.ts";
-import { isRecord } from "./lib/json.ts";
 
 const HEARTBEAT_MS = 5_000;
 // A result is kept to its end, as long as a command's report keeps of its output.
@@ -33,15 +32,12 @@ const MailDelivered = type({
  * Each call in saved turns, in the order the run made them, with when its turn was saved and the
  * text of its result once it came back, kept to its end as a command's output is.
  */
-export function runSteps(turns: readonly unknown[]): RunStep[] {
-  const blocks = turns.filter(isRecord).flatMap((turn) => {
-    const at = turn["timestamp"];
-    if (typeof at !== "number" || !Array.isArray(turn["content"])) return [];
-    return turn["content"].flatMap((block) => {
-      const parsed = ContentBlock(block);
-      return parsed instanceof type.errors ? [] : [{ at, block: parsed }];
-    });
-  });
+export function runSteps(
+  turns: readonly Pick<ConversationTurn, "timestamp" | "content">[],
+): RunStep[] {
+  const blocks = turns.flatMap(({ timestamp: at, content }) =>
+    content.map((block) => ({ at, block })),
+  );
   const results = new Map<string, NonNullable<RunStep["result"]>>();
   for (const { block } of blocks) {
     if (block.type !== "tool_result") continue;

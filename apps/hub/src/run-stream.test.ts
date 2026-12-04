@@ -211,7 +211,6 @@ test("a saved step carries when it was made and the end of its result", () => {
   const long = `${"x".repeat(5000)}done`;
   const steps = runSteps([
     {
-      role: "assistant",
       timestamp: 100,
       content: [
         {
@@ -229,7 +228,6 @@ test("a saved step carries when it was made and the end of its result", () => {
       ],
     },
     {
-      role: "tool",
       timestamp: 200,
       content: [
         {
