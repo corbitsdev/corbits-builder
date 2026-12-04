@@ -20,10 +20,7 @@ import type {
   StoredPlanGroup,
   StoredPlanStep,
 } from "@corbits-builder/schemas/plan";
-import type {
-  ArtifactList,
-  ProjectRun,
-} from "@corbits-builder/schemas/artifact";
+import type { ProjectRun } from "@corbits-builder/schemas/artifact";
 import type { ScreenQuestion } from "@corbits-builder/schemas/conversation";
 import type { Catalog } from "@corbits-builder/plugin-host/catalog";
 import {
@@ -33,7 +30,7 @@ import {
   type ProtectedStep,
 } from "@corbits-builder/plugin-host/plan";
 import type { Checks } from "../plugins/checks.ts";
-import { personFacts, projectFacts, stepApprovals } from "../plugins/facts.ts";
+import { personFacts, stepApprovals } from "../plugins/facts.ts";
 import { agentDecidesApprovals } from "../config/preferences.ts";
 import { project } from "../db/schema.ts";
 import { activeCoordinator } from "../auth/coordinator-registry.ts";
@@ -51,12 +48,10 @@ import {
   stepProtectedText,
 } from "../config/answers.ts";
 
-// What the plan service reads and stops of the project's documents and runs.
+const NO_QUESTIONS: readonly ScreenQuestion["asked"][] = [];
+
+// What the plan service reads and stops of the project's runs.
 type PlanArtifacts = {
-  list(
-    actor: Actor,
-    projectId: string,
-  ): Promise<Pick<ArtifactList, "artifacts" | "preferences">>;
   stepRuns(
     actor: Actor,
     projectId: string,
@@ -70,8 +65,6 @@ type PlanArtifacts = {
     stoppedBy: "person",
   ): Promise<unknown>;
 };
-
-const NO_QUESTIONS: readonly ScreenQuestion["asked"][] = [];
 
 const newPlanStepId = () => crypto.randomUUID().slice(0, 12);
 
@@ -95,7 +88,7 @@ const writePlan = (tx: DBExecutor, projectId: string, plan: StoredPlan) =>
 export function createPlanService(
   rawDB: DB["db"],
   artifacts: PlanArtifacts,
-  checks?: Checks,
+  checks?: Pick<Checks, "latest">,
 ) {
   return {
     // The plan's steps as stored; where each stands is worked out when it is read.
@@ -126,13 +119,10 @@ export function createPlanService(
     }) {
       const plan = await this.projectPlan(actor, projectId);
       if (!checks) throw new ProjectError(503, "plan_state_unavailable");
-      const { records, appVersion } = await checks.latest(actor, projectId);
-      const listed = await artifacts.list(actor, projectId);
-      const facts = projectFacts({
-        artifacts: listed.artifacts,
-        preferences: listed.preferences,
-        checks: records,
-      });
+      const { records, appVersion, listed, facts } = await checks.latest(
+        actor,
+        projectId,
+      );
       const recorded: PlanRecords = {
         facts,
         personFacts: personFacts(listed.artifacts),

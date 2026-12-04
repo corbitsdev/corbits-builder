@@ -52,11 +52,28 @@ const ActionRun = type({ "+": "reject", "input?": "Record<string, unknown>" });
 
 export function mountPlanRoutes(
   app: Hono<TenantEnv>,
-  service: ReturnType<typeof createPlanService>,
-  artifacts: ReturnType<typeof createArtifactService>,
+  service: Pick<
+    ReturnType<typeof createPlanService>,
+    | "readPlan"
+    | "authorizeAction"
+    | "addPlanStep"
+    | "coordinatorTeller"
+    | "savePlan"
+    | "declinePlanStep"
+    | "askPlanStep"
+  >,
+  artifacts: Pick<
+    ReturnType<typeof createArtifactService>,
+    | "projectState"
+    | "managesProject"
+    | "coordinatorTurn"
+    | "runs"
+    | "projectFollowing"
+    | "saveStyleTokens"
+  >,
   values: Pick<ReturnType<typeof createValueService>, "saveStoredValues">,
   nativeFetch?: (request: Request) => Promise<Response>,
-  checks?: Checks,
+  checks?: Pick<Checks, "run">,
 ) {
   const projectView = async (current: Actor, projectId: string) => {
     const state = await artifacts.projectState(current, projectId);

@@ -9,15 +9,17 @@ import {
   readPluginFolder,
   type Found,
 } from "@corbits-builder/plugin-host/folder";
+import type { ProjectRun } from "@corbits-builder/schemas/artifact";
 import {
   DiscoverContext,
+  type PlanChildWrite,
   type PlanViewChild,
   type StoredPlanStep,
 } from "@corbits-builder/schemas/plan";
 import { type } from "arktype";
-import type { createArtifactService } from "../artifacts/service.ts";
 import { HOST, PLUGINS_FOLDER } from "../plugins/catalog.ts";
 import type { Checks } from "../plugins/checks.ts";
+import { projectFacts } from "../plugins/facts.ts";
 import { projectRead, runTask, shownScreens } from "../plugins/screens.ts";
 import { ProjectError } from "../projects/errors.ts";
 import { mountPlanRoutes } from "./routes.ts";
@@ -28,6 +30,7 @@ const fixtures = await readPluginFolder(
   join(import.meta.dir, "../plugins/fixtures"),
 );
 const catalog = await loadCatalog([...installed, ...fixtures], HOST);
+const empty = { styles: undefined, stored: {}, materials: [] };
 
 function tester(path: string, definition: unknown): Found {
   const found = fixtures.find(({ folder }) => folder === "tester");
@@ -66,8 +69,6 @@ const signedIn: MiddlewareHandler<TenantEnv> = async (c, next) => {
   await next();
 };
 
-const empty = { styles: undefined, stored: {}, materials: [] };
-
 const read = (stored: Record<string, unknown> = {}) => ({
   state: { styles: undefined, stored, materials: [] },
   facts: new Set<string>(),
@@ -80,13 +81,21 @@ const read = (stored: Record<string, unknown> = {}) => ({
   manages: true,
 });
 
-function hub(project: {
+function hub({
+  artifacts: kinds,
+  steps = [],
+  runs = [],
+  following = [],
+}: {
   artifacts: { kind: string; version: number }[];
   steps?: StoredPlanStep[];
-  runs?: unknown[];
+  runs?: ProjectRun[];
   following?: string[];
 }) {
-  const added: { step: unknown; goAhead: readonly string[] | undefined }[] = [];
+  const added: {
+    step: PlanChildWrite;
+    goAhead: readonly string[] | undefined;
+  }[] = [];
   const app = new Hono<TenantEnv>();
   app.onError((error, c) => {
     if (error instanceof ProjectError)
@@ -94,31 +103,67 @@ function hub(project: {
     throw error;
   });
   app.use("*", signedIn);
+  const filed = kinds.map(({ kind, version }) => ({
+    artifactId: `${kind}-1`,
+    kind,
+    title: kind,
+    version,
+    sha256: "0".repeat(64),
+    filedAt: "2026-11-18T10:00:00.000Z",
+  }));
   const artifacts = {
     projectState: async () => empty,
-    list: async () => ({ artifacts: project.artifacts, preferences: {} }),
-    stepRuns: async () => project.runs ?? [],
+    stepRuns: async () => runs,
     runs: async () => [],
+    stopRun: async () => {
+      throw new Error("these tests stop no run");
+    },
     coordinatorTurn: async () => ({ working: false, since: undefined }),
     managesProject: async () => true,
-    projectFollowing: async () => project.following ?? [],
-  } as unknown as ReturnType<typeof createArtifactService>;
+    projectFollowing: async () => following,
+    saveStyleTokens: async () => {
+      throw new Error("these tests save no design token");
+    },
+  } satisfies Parameters<typeof createPlanService>[1] &
+    Parameters<typeof mountPlanRoutes>[2];
   const checks = {
-    latest: async () => ({ records: [], appVersion: "v3" }),
-  } as unknown as Checks;
+    latest: async () => ({
+      records: [],
+      appVersion: "v3",
+      listed: { artifacts: filed, preferences: {} },
+      facts: projectFacts({
+        artifacts: filed,
+        preferences: {},
+        checks: [],
+      }),
+    }),
+    run: async () => {
+      throw new Error("these tests run no check");
+    },
+  } satisfies Pick<Checks, "latest" | "run">;
   const plans = {
     authorizeAction: async () => {},
-    projectPlan: async () => ({ steps: project.steps ?? [], updatedAt: null }),
+    projectPlan: async () => ({ steps, updatedAt: null }),
     readPlan: createPlanService({} as DB["db"], artifacts, checks).readPlan,
-    addPlanStep: async (
-      _actor: unknown,
-      _project: unknown,
-      step: unknown,
-      told: { goAhead: readonly string[] | undefined },
-    ) => {
+    addPlanStep: async (_actor, _project, step, told) => {
       added.push({ step, goAhead: told.goAhead });
+      return {
+        steps,
+        updatedAt: new Date().toISOString(),
+      };
     },
-  } as unknown as ReturnType<typeof createPlanService>;
+    coordinatorTeller: async () => undefined,
+    savePlan: async () => {
+      throw new Error("these tests save no plan");
+    },
+    declinePlanStep: async () => {
+      throw new Error("these tests decline no step");
+    },
+    askPlanStep: async () => {
+      throw new Error("these tests change no ask-first step");
+    },
+  } satisfies Parameters<typeof mountPlanRoutes>[1] &
+    Pick<ReturnType<typeof createPlanService>, "projectPlan">;
   const conversation = async () =>
     Response.json({ runId: null, events: [], questions: [] });
   mountPlanRoutes(
