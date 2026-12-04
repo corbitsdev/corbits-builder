@@ -11,12 +11,14 @@ import {
 import { extractAddrSpec } from "@intx/mime";
 import { isRunAddress } from "@intx/types/agent-address";
 import { isMail } from "@intx/types/runtime";
+import type { ConversationTurn } from "@intx/types/runtime-core";
 import { ApprovalDecision } from "@intx/types/signals";
 import { type } from "arktype";
 import {
   clippedTurnText,
   deliveredText,
   maxConversationTurns,
+  type ConversationEvents,
   type ConversationTextTurn,
   type ConversationThread,
 } from "@corbits-builder/schemas/conversation";
@@ -29,7 +31,7 @@ import { declinedWords } from "../config/decline.ts";
 import { readCoordinatorMailThreads } from "./conversation-threads.ts";
 import { getLogger } from "@intx/log";
 import { errorCode, requestErrorMetadata } from "../request-error.ts";
-import { isRecord, parseJson } from "../lib/json.ts";
+import { parseJson } from "../lib/json.ts";
 
 const log = getLogger(["corbits-builder", "hub", "conversation-turns"]);
 
@@ -37,20 +39,19 @@ export type ConversationRepoStore = Pick<RepoStore, "openCommittedReads">;
 
 // The mirror stores every inbound message under the inference role `user`,
 // whether a person or a workflow run sent it; the envelope's sender tells them apart.
-const mirrorRole = (role: unknown): "inbound" | "assistant" | undefined => {
-  if (role === "user" || role === "person") return "inbound";
+const mirrorRole = (
+  role: ConversationTurn["role"],
+): "inbound" | "assistant" | undefined => {
+  if (role === "user") return "inbound";
   if (role === "assistant") return "assistant";
   return undefined;
 };
 
-const textFromContent = (content: unknown): string | undefined => {
-  if (!Array.isArray(content)) return undefined;
+const textFromContent = (
+  content: ConversationTurn["content"],
+): string | undefined => {
   let text = "";
-  for (const block of content) {
-    if (!isRecord(block)) continue;
-    if (block["type"] === "text" && typeof block["text"] === "string")
-      text += block["text"];
-  }
+  for (const block of content) if (block.type === "text") text += block.text;
   return text.trim() === "" ? undefined : text;
 };
 
@@ -95,20 +96,16 @@ function personText(body: string): string | undefined {
   return clippedTurnText(text);
 }
 
-// A missing or corrupt turn list is empty; it does not throw.
 function mapMirrorConversationTurns(
-  turns: unknown,
+  turns: readonly ConversationTurn[],
   decisions: ApprovalDecisionTurns,
 ): ConversationTextTurn[] {
-  if (!Array.isArray(turns)) return [];
   const mapped: ConversationTextTurn[] = [];
   for (const turn of turns) {
-    if (!isRecord(turn)) continue;
-    const role = mirrorRole(turn["role"]);
-    const at = turn["timestamp"];
-    if (role === undefined || typeof at !== "number" || !Number.isFinite(at))
-      continue;
-    const raw = textFromContent(turn["content"]);
+    const role = mirrorRole(turn.role);
+    const at = turn.timestamp;
+    if (role === undefined) continue;
+    const raw = textFromContent(turn.content);
     if (raw === undefined) continue;
     if (role === "assistant") {
       mapped.push({ role, text: clippedTurnText(raw), at });
@@ -140,19 +137,18 @@ function mapMirrorConversationTurns(
  * so a received message is unsaved while no saved person turn is as late as the receipt.
  */
 export function unsavedPersonTurns(
-  events: unknown,
+  events: ConversationEvents["events"],
   saved: readonly ConversationTextTurn[],
 ): ConversationTextTurn[] {
-  if (!Array.isArray(events)) return [];
   const latestSaved = Math.max(
     -Infinity,
     ...saved.flatMap((turn) => (turn.role === "person" ? [turn.at] : [])),
   );
   const unsaved: ConversationTextTurn[] = [];
   for (const event of events) {
-    if (!isRecord(event) || event["type"] !== "SignalReceived") continue;
-    const body = event["body"];
-    if (!isRecord(body) || typeof body["at"] !== "string") continue;
+    if (event.type !== "SignalReceived") continue;
+    const { body } = event;
+    if (typeof body["at"] !== "string") continue;
     const at = Date.parse(body["at"]);
     const mail = body["payload"];
     if (!(at > latestSaved) || !isMail(mail)) continue;
@@ -180,7 +176,7 @@ export function unsavedPersonTurns(
 export async function readCommittedTurns(
   repoStore: ConversationRepoStore,
   address: string,
-): Promise<unknown[]> {
+): Promise<ConversationTurn[]> {
   const repoId = workflowRunRepoIdForAddress(address);
   const reads = await repoStore.openCommittedReads(
     { kind: "hub" },
@@ -188,7 +184,7 @@ export async function readCommittedTurns(
     WORKFLOW_RUN_REF,
   );
   if (reads === null) return [];
-  const collected: unknown[] = [];
+  const collected: ConversationTurn[] = [];
   for (const run of await reads.listDir(WORKFLOW_RUN_RUNS_PREFIX)) {
     if (run.type !== "tree") continue;
     // Interchange exports each step's state prefix but not the folder that lists the steps.

@@ -1,10 +1,3 @@
-// Live SSE stream of a workflow run's InferenceEvent frames from
-// `sidecarRouter.subscribeAgent`. Mail the router delivers for the run's address and the loss of its sidecar route
-// ride along as `mail` and `status` frames, carrying no mail content. The stream does not replay
-// calls made before it opened, so the calls a run made so far are read from its saved conversation,
-// and those of the message it is on, which it saves only once that message is done, from what the
-// hub has seen of its events.
-
 import { type } from "arktype";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
@@ -15,7 +8,7 @@ import { idResource, type RequireGrant, type TenantEnv } from "@intx/hub-api";
 import { findRoutableById, type SidecarRouter } from "@intx/hub-sessions";
 import { getLogger } from "@intx/log";
 import { parseInferenceEvent } from "@intx/types/runtime";
-import { ContentBlock } from "@intx/types/runtime-core";
+import type { ConversationTurn } from "@intx/types/runtime-core";
 import type { RunStep, RunSteps } from "@corbits-builder/schemas/activity";
 import type { AgentActivityTracker } from "./artifacts/activity.ts";
 import { runAction } from "./db/schema.ts";
@@ -24,30 +17,27 @@ import {
   type ConversationRepoStore,
 } from "./mail/conversation-turns.ts";
 import { errorCode, requestErrorMetadata } from "./request-error.ts";
-import { isRecord } from "./lib/json.ts";
 
 const HEARTBEAT_MS = 5_000;
 // A result is kept to its end, as long as a command's report keeps of its output.
 const RESULT_TAIL_CHARS = 4096;
+const log = getLogger(["corbits-builder", "run-stream"]);
+
 const MailDelivered = type({
   type: "'mail.delivered'",
   data: { id: "string", direction: "'inbound' | 'outbound'" },
 });
-const log = getLogger(["corbits-builder", "run-stream"]);
 
 /**
  * Each call in saved turns, in the order the run made them, with when its turn was saved and the
  * text of its result once it came back, kept to its end as a command's output is.
  */
-export function runSteps(turns: readonly unknown[]): RunStep[] {
-  const blocks = turns.filter(isRecord).flatMap((turn) => {
-    const at = turn["timestamp"];
-    if (typeof at !== "number" || !Array.isArray(turn["content"])) return [];
-    return turn["content"].flatMap((block) => {
-      const parsed = ContentBlock(block);
-      return parsed instanceof type.errors ? [] : [{ at, block: parsed }];
-    });
-  });
+export function runSteps(
+  turns: readonly Pick<ConversationTurn, "timestamp" | "content">[],
+): RunStep[] {
+  const blocks = turns.flatMap(({ timestamp: at, content }) =>
+    content.map((block) => ({ at, block })),
+  );
   const results = new Map<string, NonNullable<RunStep["result"]>>();
   for (const { block } of blocks) {
     if (block.type !== "tool_result") continue;
@@ -116,11 +106,11 @@ export function createWorkflowRunStreamRoutes(deps: {
         const unsubscribe = deps.sidecarRouter.subscribeAgent(
           record.address,
           (raw) => {
-            const mail = MailDelivered(raw);
-            if (!(mail instanceof type.errors)) {
+            if (MailDelivered.allows(raw)) {
+              // The page only reloads on mail and route-loss frames, so they carry no mail content.
               write("mail", {
-                id: mail.data.id,
-                direction: mail.data.direction,
+                id: raw.data.id,
+                direction: raw.data.direction,
               });
               return;
             }
@@ -157,6 +147,7 @@ export function createWorkflowRunStreamRoutes(deps: {
     },
   );
 
+  // Read past calls from saved turns and unsaved activity because the stream only forwards live events.
   app.get(
     "/workflows/runs/:runId/steps",
     deps.requireGrant(idResource("workflow-run", "runId"), "read"),
