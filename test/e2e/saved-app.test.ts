@@ -3,12 +3,6 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import JSZip from "jszip";
 import { createArtifact, writeArtifactVersion } from "@corbits/artifacts";
-import {
-  createAgentRepoStore,
-  createAssetService,
-  DEFAULT_ASSET_REF,
-  type RepoStore,
-} from "@intx/hub-sessions";
 import type {
   AcceptanceChecklist,
   AppSnapshotReceipt,
@@ -16,19 +10,12 @@ import type {
   LiveApp,
 } from "@corbits-builder/schemas/artifact";
 import { APP_VERSION_HEADER } from "@corbits-builder/schemas/app-files";
-import { ensureAppAsset } from "@corbits-builder/hub/projects/app-repository";
-import { loadHubSigningKey } from "@corbits-builder/hub/signing-key";
 import { startInProcessHub } from "./support/in-process-hub.ts";
 
 let hub: Awaited<ReturnType<typeof startInProcessHub>>;
-let repoStore: RepoStore;
 
 beforeAll(async () => {
   hub = await startInProcessHub();
-  repoStore = createAgentRepoStore({
-    dataDir: hub.dataDir,
-    signingKey: await loadHubSigningKey(hub.dataDir),
-  }).repoStore;
 });
 
 afterAll(() => hub?.close());
@@ -43,15 +30,6 @@ async function seedProject() {
   const { projectId, person, path } = await hub.seedProject("Saved app");
   const coder = await hub.seedRun(person, "coder");
   let app: string | undefined;
-  // The project's app repository, created as the hub creates it for the coder's first push.
-  const repository = () =>
-    ensureAppAsset(
-      hub.db,
-      createAssetService({ db: hub.db, repoStore }),
-      person.tenantId,
-      projectId,
-      person.principalId,
-    );
   return {
     path,
     coder,
@@ -86,17 +64,9 @@ async function seedProject() {
           )
         ).id;
     },
-    repository,
-    // A coder's push to the project's app repository's main.
-    async push(checklist: string) {
-      const assetId = await repository();
-      await repoStore.writeTree(
-        { kind: "hub" },
-        { kind: "app", id: assetId },
-        DEFAULT_ASSET_REF,
-        { files: appFiles(checklist), message: "Edit" },
-      );
-    },
+    repository: () => hub.seedAppRepository(person, projectId),
+    push: (checklist: string) =>
+      hub.pushApp(person, projectId, appFiles(checklist)),
   };
 }
 

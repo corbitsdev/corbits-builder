@@ -123,6 +123,7 @@
           "cloudflare.site",
           "cloudflare.terms"
         ],
+        "writesToFolder": "publish/cloudflare",
         "returns": [],
         "start": {
           "agent": "cloudflare"

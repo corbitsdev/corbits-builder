@@ -1,10 +1,12 @@
-import { type } from "arktype";
+import { type, type ArkErrors } from "arktype";
 import { unzip, ZipError } from "@corbits/zip";
 import { HUB_CREDENTIAL_HANDLE } from "@intx/types/credential-delivery";
 import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
 import {
   APP_VERSION_HEADER,
   AppBuildRefusal,
+  AppFolderSaved,
+  AppFolderRefusal,
 } from "@corbits-builder/schemas/app-files";
 import { ProjectValues } from "@corbits-builder/schemas/artifact";
 import {
@@ -54,6 +56,11 @@ export type RunHub = {
   build(
     paths: readonly string[],
   ): Promise<AppFiles | { refused: AppBuildRefusal }>;
+  // Saves these files into the folder the run's action can write to, by their paths inside it, and
+  // answers the saved app's version. Files the app already holds make no new version.
+  saveFolder(
+    files: Readonly<Record<string, string>>,
+  ): Promise<{ version: string } | { refused: AppFolderRefusal }>;
   // The server key the run's action provisions under name, or why the hub refuses it. The hub makes
   // the key on the first ask and answers with the same key and label after that.
   serverKey(
@@ -241,20 +248,25 @@ export function runHub(
     });
   const serverKeyPath = (name: string, step: "key" | "bind" | "revoke") =>
     `/run-credentials/${encodeURIComponent(name)}/${step}`;
-  // A server key refusal is the hub's fixed answer for the tool to act on; any other is Builder's.
+  // A refusal of one of the codes is the hub's fixed answer for the tool to act on; any other is
+  // Builder's.
+  const refusable = <Answer, Code>(
+    answer: { assert(value: unknown): Answer },
+    codes: (code: unknown) => Code | ArkErrors,
+    call: () => Promise<unknown>,
+  ) =>
+    hub(async (): Promise<Answer | { refused: Code }> => {
+      try {
+        return answer.assert(await call());
+      } catch (error) {
+        if (!(error instanceof WorkflowHttpError)) throw error;
+        const code = codes(error.refusalCode);
+        if (code instanceof type.errors) throw error;
+        return { refused: code };
+      }
+    });
   const serverKeyCall = (call: () => Promise<unknown>) =>
-    hub(
-      async (): Promise<ServerKeyState | { refused: ServerKeyRefusalCode }> => {
-        try {
-          return ServerKeyState.assert(await call());
-        } catch (error) {
-          if (!(error instanceof WorkflowHttpError)) throw error;
-          const code = ServerKeyRefusalCode(error.refusalCode);
-          if (code instanceof type.errors) throw error;
-          return { refused: code };
-        }
-      },
-    );
+    refusable(ServerKeyState, ServerKeyRefusalCode, call);
   return {
     projectId: () => hub(async () => (await scope()).projectId),
     values: (names) =>
@@ -270,6 +282,10 @@ export function runHub(
       hub(async () => {
         await json("/run-values", { values });
       }),
+    saveFolder: (files) =>
+      refusable(AppFolderSaved, AppFolderRefusal, () =>
+        json("/app/folder", { files }),
+      ),
     source: () =>
       hub(async () => {
         const response = await download("/app/archive");

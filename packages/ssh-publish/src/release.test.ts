@@ -11,7 +11,7 @@ import {
   type Outcome,
 } from "./release.ts";
 import { BUN } from "./runtime.ts";
-import { serverScript, type ScriptName } from "./scripts.ts";
+import { SCRIPT_NAMES, serverScript, type ScriptName } from "./scripts.ts";
 
 const PROJECT = "00000000-0000-4000-8000-000000000001";
 // The handle of the place a vendor publishes to, which its releases are recorded under.
@@ -40,17 +40,9 @@ const AGREED = {
   "publish.take-down": { target: TARGET, release: RELEASED.at },
 };
 
-const PREPARED = {
-  os: "debian",
-  os_version: "12",
-  arch: "x86_64",
-  systemd: "yes",
-  disk_free_mb: "20000",
-  port80: "ours",
-  holder: "this",
-  bun: "yes",
-  unit: "yes",
-};
+const PREPARED = { arch: "x86_64", bun: "yes", prepared: "yes" };
+// The saved app's version once a release saved its publish folder into it.
+const SAVED_VERSION = "fedcba9876543210fedcba9876543210fedcba98";
 
 // What each script reports on a server ready for this project, with nothing published on it yet.
 const READY: Record<ScriptName, Record<string, string>> = {
@@ -60,7 +52,6 @@ const READY: Record<ScriptName, Record<string, string>> = {
   status: { code: "ok", holder: "this", running: "no", answering: "no" },
   unpublish: { code: "ok" },
 };
-const SCRIPTS = Object.keys(READY) as ScriptName[];
 
 const report = (fields: Record<string, string>) =>
   [
@@ -71,21 +62,39 @@ const report = (fields: Record<string, string>) =>
 
 type Ran = { script: ScriptName; args: string[]; stdin?: Uint8Array };
 
-// A server that answers each script with the report given for it, or fails as ssh fails.
+const SAVED = {
+  "package.json": "{}",
+  "server/src/index.ts": "export default {}",
+};
+// The folder the publish action of this test's target can write to.
+const FOLDER = `publish/${TARGET}`;
+
+// A server that answers each script with the report given for it, or fails as ssh fails. The hub
+// holds the saved app, and saves a folder as a new version for a run whose action can write to one;
+// with none it refuses, so the app is published as saved.
 function setup(
   answers: Partial<Record<ScriptName, Record<string, string> | Error>>,
   values: Record<string, unknown> = { "stack.production": PRODUCTION },
   outside = true,
+  writesTo?: string,
 ) {
   const ran: Ran[] = [];
   const recorded: (PublishRelease | null)[] = [];
   const downloads: string[] = [];
+  const savedFolders: Record<string, string>[] = [];
+  let version = VERSION;
+  const files = new Map(
+    Object.entries(SAVED).map(([path, text]): [string, Uint8Array] => [
+      path,
+      new TextEncoder().encode(text),
+    ]),
+  );
   const deps: Deps = {
     server: async () => ({
       address: { host: "203.0.113.7", port: 22 },
       exec: async (argv, options) => {
         const [, , text = "", , ...args] = argv;
-        const script = SCRIPTS.find((name) => text === serverScript(name));
+        const script = SCRIPT_NAMES.find((name) => text === serverScript(name));
         if (script === undefined) throw new Error("unknown script");
         ran.push({
           script,
@@ -106,16 +115,15 @@ function setup(
       projectId: async () => PROJECT,
       values: async (names) =>
         Object.fromEntries(names.map((name) => [name, values[name] ?? null])),
-      source: async () => ({
-        version: VERSION,
-        files: new Map([
-          ["package.json", new TextEncoder().encode("{}")],
-          [
-            "server/src/index.ts",
-            new TextEncoder().encode("export default {}"),
-          ],
-        ]),
-      }),
+      saveFolder: async (folder) => {
+        savedFolders.push(folder);
+        if (writesTo === undefined) return { refused: "folder_not_writable" };
+        for (const [path, text] of Object.entries(folder))
+          files.set(`${writesTo}/${path}`, new TextEncoder().encode(text));
+        version = SAVED_VERSION;
+        return { version };
+      },
+      source: async () => ({ version, files }),
       build: async () => {
         throw new Error("a server publish never asks the hub to build");
       },
@@ -144,7 +152,7 @@ function setup(
     now: () => new Date("2026-11-17T10:00:00.000Z"),
     signal: new AbortController().signal,
   };
-  return { deps, ran, recorded, downloads };
+  return { deps, ran, recorded, downloads, savedFolders };
 }
 
 const noRawOutput = (outcome: Outcome) =>
@@ -154,54 +162,52 @@ const noRawOutput = (outcome: Outcome) =>
 const changed = (ran: readonly Ran[]) =>
   ran.filter(({ script }) => script === "prepare" || script === "release");
 
-test("a server that is not Debian or Ubuntu with systemd, holds another app, serves port 80 or is full is refused before anything changes, saying only typed facts", async () => {
+test("a server the check refuses, or that names a processor it was not asked about, is refused before anything changes, saying only typed facts", async () => {
   const refused = async (fields: Record<string, string>) => {
-    const { deps, ran } = setup({
-      check: { ...PREPARED, ...fields, code: "ok" },
-    });
+    const { deps, ran } = setup({ check: fields });
     const outcome = await release(TARGET, deps);
     noRawOutput(outcome);
     expect(changed(ran)).toEqual([]);
     return outcome;
   };
-  expect(await refused({ os: "centos", os_version: "9" })).toEqual({
+  const unsupported = { code: "unsupported_os", os: "centos", os_version: "9" };
+  expect(await refused({ ...unsupported, arch: "x86_64" })).toEqual({
     ok: false,
     code: "unsupported_os",
     os: "centos",
     version: "9",
     arch: "x86_64",
   });
-  expect(await refused({ os: "debian", os_version: "10" })).toMatchObject({
-    code: "unsupported_os",
-  });
-  expect(await refused({ systemd: "no" })).toMatchObject({
-    code: "unsupported_os",
-  });
-  expect(await refused({ arch: "$(reboot)" })).toEqual({
+  expect(await refused({ ...unsupported, arch: "$(reboot)" })).toEqual({
     ok: false,
     code: "unsupported_os",
-    os: "debian",
-    version: "12",
+    os: "centos",
+    version: "9",
     arch: "unknown",
   });
-  expect(await refused({ holder: "other" })).toEqual({
+  expect(await refused({ code: "other_app_present" })).toEqual({
     ok: false,
     code: "other_app_present",
   });
-  expect(await refused({ port80: "taken" })).toEqual({
+  expect(await refused({ code: "port_80_taken" })).toEqual({
     ok: false,
     code: "port_80_taken",
   });
-  expect(await refused({ disk_free_mb: "300" })).toEqual({
+  expect(await refused({ code: "disk_full", disk_free_mb: "300" })).toEqual({
     ok: false,
     code: "disk_full",
     diskFreeMb: 300,
+  });
+  expect(await refused({ ...PREPARED, arch: "mips", code: "ok" })).toEqual({
+    ok: false,
+    code: "unexpected",
+    step: "look",
   });
 });
 
 test("a release readies a server that is not ready for this project first, sending Bun only when the server lacks it and only the build Bun published", async () => {
   const fresh = setup({
-    check: { ...PREPARED, holder: "none", bun: "no", unit: "no", code: "ok" },
+    check: { ...PREPARED, bun: "no", prepared: "no", code: "ok" },
   });
   // The fake download is not the published build, so nothing is sent.
   expect(await release(TARGET, fresh.deps)).toEqual({
@@ -213,17 +219,11 @@ test("a release readies a server that is not ready for this project first, sendi
   expect(changed(fresh.ran)).toEqual([]);
 
   const withBun = setup({
-    check: { ...PREPARED, holder: "none", unit: "no", code: "ok" },
+    check: { ...PREPARED, prepared: "no", code: "ok" },
   });
   expect(await release(TARGET, withBun.deps)).toMatchObject({ ok: true });
   expect(withBun.downloads).toEqual([]);
-  expect(withBun.ran.map(({ script }) => script)).toEqual([
-    "status",
-    "check",
-    "prepare",
-    "release",
-  ]);
-  expect(withBun.ran[2]).toEqual({
+  expect(withBun.ran.find(({ script }) => script === "prepare")).toEqual({
     script: "prepare",
     args: [PROJECT, BUN.version, "none"],
   });
@@ -234,7 +234,7 @@ test("a release readies a server that is not ready for this project first, sendi
 });
 
 test("a server the runtime reached damaged, or that a prepare found taken, stops the release before it starts", async () => {
-  const unprepared = { ...PREPARED, holder: "none", unit: "no", code: "ok" };
+  const unprepared = { ...PREPARED, prepared: "no", code: "ok" };
   for (const [answer, expected] of [
     [
       { code: "runtime_mismatch" },
@@ -295,7 +295,7 @@ test("a release passes each production setting as its own argument, the time its
   const { deps, ran } = setup({});
   await release(TARGET, deps);
   const sent = ran.find(({ script }) => script === "release");
-  const [project, , seconds, ...rest] = sent?.args ?? [];
+  const [project, seconds, ...rest] = sent?.args ?? [];
   expect(project).toBe(PROJECT);
   // Whole seconds, ending before the agent's ten-minute run does.
   expect(Number.isInteger(Number(seconds))).toBe(true);
@@ -401,92 +401,33 @@ test("a release is recorded once, by the tool, with the version the archive held
   ]);
 });
 
-// The release id an earlier publish of the saved version with these settings gave the server.
-async function releasedAs(production: typeof PRODUCTION) {
-  const { deps, ran } = setup({}, { "stack.production": production });
-  await release(TARGET, deps);
-  const id = ran.find(({ script }) => script === "release")?.args[1];
-  if (id === undefined) throw new Error("no release was sent");
-  return id;
-}
-
-// A server that runs and answers the release with this id.
-const runningRelease = (id: string) => ({
-  code: "ok",
-  holder: "this",
-  release: id,
-  running: "yes",
-  answering: "yes",
-});
-
-test("a server that already runs the saved version with its production settings and answers has it recorded without a rebuild, and any other release is released anew", async () => {
-  const running = runningRelease(await releasedAs(PRODUCTION));
-  const { deps, ran, recorded } = setup({ status: running });
+test("a release the server runs already, unchanged, is recorded like a new one", async () => {
+  const { deps, recorded } = setup({
+    release: {
+      release: "20261117090000000-0123456789abcdef",
+      unchanged: "yes",
+      code: "ok",
+    },
+  });
   expect(await release(TARGET, deps)).toEqual({
     ok: true,
     url: "http://203.0.113.7/",
   });
-  expect(changed(ran)).toEqual([]);
-  expect(recorded).toEqual([
-    {
-      target: TARGET,
-      url: "http://203.0.113.7/",
-      version: VERSION,
-      at: "2026-11-17T10:00:00.000Z",
-    },
-  ]);
-
-  // Another version, or one that does not answer there, is released anew.
-  for (const status of [
-    { ...running, release: "20261117090000000-fedcba987654" },
-    { ...running, answering: "no" },
-  ]) {
-    const again = setup({ status });
-    expect(await release(TARGET, again.deps)).toMatchObject({ ok: true });
-    expect(changed(again.ran).map(({ script }) => script)).toEqual(["release"]);
-  }
-
-  // The saved version with other production settings is released anew, applying them.
-  for (const production of [
-    { ...PRODUCTION, install: "bun install" },
-    { ...PRODUCTION, build: "bun run build:prod" },
-    { ...PRODUCTION, start: "bun run start:prod" },
-    { ...PRODUCTION, port: "HTTP_PORT" },
-    { ...PRODUCTION, data: ["server/data", "server/uploads"] },
-  ]) {
-    const { deps, ran } = setup(
-      { status: running },
-      { "stack.production": production },
-    );
-    expect(await release(TARGET, deps)).toMatchObject({ ok: true });
-    const sent = ran.find(({ script }) => script === "release");
-    expect(sent?.args.slice(3)).toEqual([
-      production.install,
-      production.build,
-      production.start,
-      production.port,
-      ...production.data,
-    ]);
-  }
+  expect(recorded.map((each) => each?.version)).toEqual([VERSION]);
 });
 
 test("a report outside its script's vocabulary is refused as unexpected, never read as an answer", async () => {
-  const { running, ...adoptable } = runningRelease(
-    await releasedAs(PRODUCTION),
-  );
+  const running = {
+    code: "ok",
+    holder: "this",
+    release: "20261117090000000-0123456789abcdef",
+    answering: "yes",
+  };
   for (const answer of [
-    { ...adoptable, runing: running },
-    { ...adoptable, running: "true" },
-    { ...adoptable, running, code: "fine" },
+    { ...running, runing: "yes" },
+    { ...running, running: "true" },
+    { ...running, running: "yes", code: "fine" },
   ]) {
-    const { deps, ran, recorded } = setup({ status: answer });
-    expect(await release(TARGET, deps)).toEqual({
-      ok: false,
-      code: "unexpected",
-      step: "status",
-    });
-    expect(changed(ran)).toEqual([]);
-    expect(recorded).toEqual([]);
     expect(await status(setup({ status: answer }).deps)).toEqual({
       ok: false,
       code: "unexpected",
@@ -508,7 +449,7 @@ test("a report outside its script's vocabulary is refused as unexpected, never r
   }
 
   const { deps, ran } = setup({
-    check: { ...PREPARED, systemd: "true", code: "ok" },
+    check: { ...PREPARED, prepared: "true", code: "ok" },
   });
   expect(await release(TARGET, deps)).toEqual({
     ok: false,
@@ -538,5 +479,33 @@ test("unpublish acts only on the person's go-ahead for the release recorded now,
     });
     expect(ran).toEqual([]);
     expect(recorded).toEqual([]);
+  }
+});
+
+test("a release saves the publish folder only once the server is ready for it, then publishes and records the app that holds it", async () => {
+  const { deps, ran, recorded } = setup({}, undefined, true, FOLDER);
+  expect(await release(TARGET, deps)).toMatchObject({ ok: true });
+  const sent = ran.find(({ script }) => script === "release")?.stdin;
+  const files = await new Bun.Archive(sent ?? new Uint8Array()).files();
+  expect([...files.keys()].some((path) => path.startsWith(`${FOLDER}/`))).toBe(
+    true,
+  );
+  expect(recorded.map((each) => each?.version)).toEqual([SAVED_VERSION]);
+
+  for (const answers of [
+    {
+      check: Object.assign(new Error("unreachable"), {
+        name: "SshCredentialError",
+        failure: "unreachable",
+      }),
+    },
+    {
+      check: { ...PREPARED, prepared: "no", code: "ok" },
+      prepare: { code: "other_app_present" },
+    },
+  ]) {
+    const refused = setup(answers, undefined, true, FOLDER);
+    expect(await release(TARGET, refused.deps)).toMatchObject({ ok: false });
+    expect(refused.savedFolders).toEqual([]);
   }
 });

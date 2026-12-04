@@ -10,9 +10,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { publishFolder } from "./release.ts";
 import { appTar } from "./release-archive.ts";
-import { serverScript, type ScriptName } from "./scripts.ts";
+import { BUN } from "./runtime.ts";
+import { SCRIPT_NAMES, serverScript, type ScriptName } from "./scripts.ts";
 
 // The scripts run as root on Debian or Ubuntu, with GNU coreutils and util-linux; elsewhere they
 // are only parsed.
@@ -22,16 +24,9 @@ const linux =
   Bun.which("timeout") !== null;
 
 const PROJECT = "00000000-0000-4000-8000-000000000001";
-const NAMES: ScriptName[] = [
-  "check",
-  "prepare",
-  "release",
-  "status",
-  "unpublish",
-];
 
 test("every script parses as sh", () => {
-  for (const name of NAMES) {
+  for (const name of SCRIPT_NAMES) {
     const parsed = Bun.spawnSync(["sh", "-n", "-c", serverScript(name)]);
     expect({ name, exit: parsed.exitCode }).toEqual({ name, exit: 0 });
   }
@@ -76,8 +71,12 @@ if [ "$1" = -a ] && [ "$2" = "${root}/data" ]; then
 fi
 exec ${real("cp")} "$@"`,
     mv: `
-if [ -f "${state}/fail-restore" ] && [ "$2" = "${root}/snapshots/$(cat "${state}/fail-restore")" ]; then exit 1; fi
+case $2 in "${root}/snapshots/"*) [ "$3" != "${root}/data" ] || [ ! -f "${state}/fail-restore" ] || exit 1 ;; esac
 exec ${real("mv")} "$@"`,
+    // A release's name starts with the time the clock file holds, when there is one.
+    date: `
+if [ "$*" = "-u +%Y%m%d%H%M%S%3N" ] && [ -f "${state}/clock" ]; then exec cat "${state}/clock"; fi
+exec ${real("date")} "$@"`,
     df: `
 if [ -f "${state}/free-kb" ]; then
   echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
@@ -91,24 +90,36 @@ exec ${real("df")} "$@"`,
     writeFileSync(join(at, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
 }
 
-// The script as the tool sends it, with its fixed places moved under a temporary folder and the
-// stubs first on its PATH. Each line is replaced exactly, so a change to them fails here first.
+// The fixed places the scripts use, each moved under a temporary folder, with the stubs first on
+// the scripts' PATH.
+const moves = (base: string): [string, string][] => [
+  ["PATH=/usr/local/sbin", `PATH=${base}/stubs:/usr/local/sbin`],
+  ["/srv/builder", `${base}/srv/builder`],
+  ["/opt/builder", `${base}/opt/builder`],
+  [
+    "/etc/systemd/system/builder-app.service",
+    `${base}/etc/builder-app.service`,
+  ],
+  ["/etc/os-release", `${base}/etc/os-release`],
+  ["/run/systemd/system", `${base}/run/systemd/system`],
+  ["/proc/net/tcp", `${base}/proc/net/tcp`],
+];
+
+const moved = (text: string, base: string) =>
+  moves(base).reduce((at, [from, to]) => at.replaceAll(from, to), text);
+
+// The script as the tool sends it, with its fixed places moved. The places lib.sh sets are each set
+// there exactly once, so a change to them fails here first.
 function composed(name: ScriptName, base: string) {
-  let text = serverScript(name);
-  const moves: [string, string][] = [
-    ["PATH=/usr/local/sbin", `PATH=${base}/stubs:/usr/local/sbin`],
-    ["ROOT=/srv/builder\n", `ROOT=${base}/srv/builder\n`],
-    ["BUN_HOME=/opt/builder\n", `BUN_HOME=${base}/opt/builder\n`],
-    [
-      "UNIT_FILE=/etc/systemd/system/builder-app.service\n",
-      `UNIT_FILE=${base}/etc/builder-app.service\n`,
-    ],
-  ];
-  for (const [from, to] of moves) {
-    expect(text.split(from).length).toBe(2);
-    text = text.replace(from, to);
-  }
-  return text;
+  const text = serverScript(name);
+  for (const line of [
+    "PATH=/usr/local/sbin",
+    "ROOT=/srv/builder\n",
+    "BUN_HOME=/opt/builder\n",
+    "UNIT_FILE=/etc/systemd/system/builder-app.service\n",
+  ])
+    expect(text.split(line).length).toBe(2);
+  return moved(text, base);
 }
 
 type Report = Record<string, string>;
@@ -126,11 +137,14 @@ describe.skipIf(!linux)("the server scripts on a machine", () => {
     state = join(base, "state");
     mkdirSync(state);
     mkdirSync(join(base, "etc"));
+    writeFileSync(join(base, "etc/os-release"), 'ID=debian\nVERSION_ID="12"\n');
+    mkdirSync(join(base, "run/systemd/system"), { recursive: true });
     stubs(join(base, "stubs"), root, state);
     // The runtime a prepared server has: here it only says whether the app answers.
-    mkdirSync(join(base, "opt/builder/bun-1.4.4/bin"), { recursive: true });
+    const runtime = `opt/builder/bun-${BUN.version}/bin`;
+    mkdirSync(join(base, runtime), { recursive: true });
     writeFileSync(
-      join(base, "opt/builder/bun-1.4.4/bin/bun"),
+      join(base, runtime, "bun"),
       `#!/bin/sh\n[ -f "${state}/answering" ]\n`,
       { mode: 0o755 },
     );
@@ -145,13 +159,17 @@ describe.skipIf(!linux)("the server scripts on a machine", () => {
       stderr: "ignore",
     });
 
-  const finished = async (run: ReturnType<typeof start>): Promise<Report> => {
+  const finished = async (run: {
+    stdout: ReadableStream<Uint8Array>;
+    exited: Promise<number>;
+  }): Promise<Report> => {
     const stdout = await new Response(run.stdout).text();
     await run.exited;
     return Object.fromEntries(
       stdout
         .split("\n")
-        .filter((line) => line.includes("=") && !line.startsWith("stage="))
+        // A release's name is the server's time and a digest; a test reads it from current.
+        .filter((line) => line.includes("=") && !/^(stage|release)=/.test(line))
         .map((line) => [
           line.slice(0, line.indexOf("=")),
           line.slice(line.indexOf("=") + 1),
@@ -162,10 +180,7 @@ describe.skipIf(!linux)("the server scripts on a machine", () => {
   const run = (name: ScriptName, args: string[], stdin?: Uint8Array) =>
     finished(start(name, args, stdin));
 
-  const prepare = () => run("prepare", [PROJECT, "1.4.4", "none"]);
-
-  const releaseId = () =>
-    `2026111710000${String(releases++).padStart(4, "0")}-0123456789ab`;
+  const prepare = () => run("prepare", [PROJECT, BUN.version, "none"]);
 
   const app = (files: Record<string, string> = {}) =>
     appTar(
@@ -178,7 +193,6 @@ describe.skipIf(!linux)("the server scripts on a machine", () => {
 
   const releaseRun = async (
     options: {
-      id?: string;
       startCommand?: string;
       install?: string;
       seconds?: string;
@@ -189,7 +203,6 @@ describe.skipIf(!linux)("the server scripts on a machine", () => {
       "release",
       [
         PROJECT,
-        options.id ?? releaseId(),
         options.seconds ?? "60",
         options.install ?? "true",
         "true",
@@ -197,35 +210,33 @@ describe.skipIf(!linux)("the server scripts on a machine", () => {
         "PORT",
         "server/data",
       ],
-      await app(options.files),
+      // Each release differs from the one before unless the test gives the files.
+      await app(options.files ?? { "release.txt": String(releases++) }),
     );
 
   const release = async (options: Parameters<typeof releaseRun>[0] = {}) =>
     finished(await releaseRun(options));
 
-  const current = () => readlinkSync(join(root, "current"));
+  const current = () => basename(readlinkSync(join(root, "current")));
   const kept = (path: string) => join(root, "data/server/data", path);
   const read = (path: string) => readFileSync(path, "utf8");
 
   test("a prepared server takes a release whose data folder is a link into the kept data, and what people entered survives the next one", async () => {
     expect(await prepare()).toEqual({ code: "ok" });
 
-    const first = releaseId();
     expect(
-      await release({ id: first, files: { "server/data/seed.txt": "seed" } }),
+      await release({ files: { "server/data/seed.txt": "seed" } }),
     ).toEqual({ code: "ok" });
-    expect(current()).toBe(`releases/${first}`);
     expect(read(kept("seed.txt"))).toBe("seed");
-    expect(readlinkSync(join(root, current(), "app/server/data"))).toBe(
+    expect(readlinkSync(join(root, "current/app/server/data"))).toBe(
       join(root, "data/server/data"),
     );
     writeFileSync(kept("entered.txt"), "entered");
 
-    const second = releaseId();
-    expect(
-      await release({ id: second, files: { "server/data/seed.txt": "new" } }),
-    ).toEqual({ code: "ok" });
-    expect(current()).toBe(`releases/${second}`);
+    expect(await release({ files: { "server/data/seed.txt": "new" } })).toEqual(
+      { code: "ok" },
+    );
+    const second = current();
     expect(read(kept("entered.txt"))).toBe("entered");
     expect(read(kept("seed.txt"))).toBe("seed");
     // The copy of the data was taken with the app stopped.
@@ -233,6 +244,31 @@ describe.skipIf(!linux)("the server scripts on a machine", () => {
     expect(
       read(join(root, "snapshots", second, "server/data/entered.txt")),
     ).toBe("entered");
+  });
+
+  test("the same app with the same settings, running and answering, changes nothing, and a changed file or setting or an app that does not answer is released anew", async () => {
+    await prepare();
+    const files = { "index.ts": "a" };
+    await release({ files });
+    const first = current();
+    rmSync(join(state, "systemctl"));
+    expect(await release({ files })).toEqual({ unchanged: "yes", code: "ok" });
+    expect(current()).toBe(first);
+    expect(readdirSync(join(root, "releases"))).toEqual([first]);
+    // Nothing was stopped, started or restarted.
+    expect(read(join(state, "systemctl"))).not.toMatch(
+      /^(stop|start|restart)/m,
+    );
+
+    const anew = async (options: Parameters<typeof release>[0]) => {
+      const before = current();
+      expect(await release(options)).toEqual({ code: "ok" });
+      expect(current()).not.toBe(before);
+    };
+    await anew({ files: { "index.ts": "b" } });
+    await anew({ files: { "index.ts": "b" }, install: "true; true" });
+    rmSync(join(state, "answering"));
+    await anew({ files: { "index.ts": "b" }, install: "true; true" });
   });
 
   test("a release that never answers puts back the release before and the data as it was, and a first one leaves nothing published", async () => {
@@ -244,37 +280,38 @@ describe.skipIf(!linux)("the server scripts on a machine", () => {
     expect(existsSync(join(root, "current"))).toBe(false);
     expect(readdirSync(join(root, "releases"))).toEqual([]);
 
-    const first = releaseId();
-    await release({ id: first });
+    await release();
+    const first = current();
     writeFileSync(kept("entered.txt"), "entered");
 
-    const failing = releaseId();
-    expect(await release({ id: failing, startCommand: "crash" })).toEqual({
+    expect(await release({ startCommand: "crash" })).toEqual({
       code: "did_not_start",
       rolled_back: "yes",
     });
-    expect(current()).toBe(`releases/${first}`);
+    expect(current()).toBe(first);
     expect(read(kept("entered.txt"))).toBe("entered");
     expect(existsSync(kept("written-by-crash"))).toBe(false);
-    expect(existsSync(join(root, "releases", failing))).toBe(false);
+    expect(readdirSync(join(root, "releases"))).toEqual([first]);
     expect(existsSync(join(state, "answering"))).toBe(true);
   });
 
   test("a restore that fails keeps the copy of the data, puts the release before back and says it needs attention", async () => {
     await prepare();
-    const first = releaseId();
-    await release({ id: first });
+    await release();
+    const first = current();
     writeFileSync(kept("entered.txt"), "entered");
 
-    const failing = releaseId();
-    writeFileSync(join(state, "fail-restore"), failing);
-    expect(await release({ id: failing, startCommand: "crash" })).toEqual({
+    writeFileSync(join(state, "fail-restore"), "");
+    expect(await release({ startCommand: "crash" })).toEqual({
       code: "rollback_failed",
       rolled_back: "yes",
     });
-    expect(current()).toBe(`releases/${first}`);
+    expect(current()).toBe(first);
     expect(read(kept("entered.txt"))).toBe("entered");
-    const copy = join(root, "snapshots", failing, "server/data");
+    const failing = readdirSync(join(root, "snapshots")).find(
+      (name) => name !== first,
+    );
+    const copy = join(root, "snapshots", failing ?? "", "server/data");
     expect(read(join(copy, "entered.txt"))).toBe("entered");
     expect(existsSync(join(copy, "written-by-crash"))).toBe(false);
   });
@@ -296,8 +333,8 @@ describe.skipIf(!linux)("the server scripts on a machine", () => {
 
   test("a release whose connection is gone stops before it changes anything, and leaves the server free", async () => {
     await prepare();
-    const first = releaseId();
-    await release({ id: first });
+    await release();
+    const first = current();
     const gone = Bun.spawn(
       [
         "/bin/sh",
@@ -305,7 +342,6 @@ describe.skipIf(!linux)("the server scripts on a machine", () => {
         'exec /bin/sh -c "$0" builder "$@" >&-',
         composed("release", base),
         PROJECT,
-        releaseId(),
         "60",
         "true",
         "true",
@@ -316,20 +352,20 @@ describe.skipIf(!linux)("the server scripts on a machine", () => {
       { stdin: new Blob([await app()]), stdout: "ignore", stderr: "ignore" },
     );
     await gone.exited;
-    expect(current()).toBe(`releases/${first}`);
+    expect(current()).toBe(first);
     expect(readdirSync(join(root, "releases"))).toEqual([first]);
     expect(await release()).toEqual({ code: "ok" });
   });
 
   test("an install that runs past its time is stopped and reported, and the server takes the next release", async () => {
     await prepare();
-    const first = releaseId();
-    await release({ id: first });
+    await release();
+    const first = current();
     expect(await release({ install: "sleep 30", seconds: "1" })).toEqual({
       code: "build_timed_out",
       step: "install",
     });
-    expect(current()).toBe(`releases/${first}`);
+    expect(current()).toBe(first);
     expect(await release({ install: "false" })).toEqual({
       code: "app_not_built",
       step: "install",
@@ -339,25 +375,28 @@ describe.skipIf(!linux)("the server scripts on a machine", () => {
 
   test("a disk without room for a copy of the data refuses the release before anything is stopped or switched", async () => {
     await prepare();
-    const first = releaseId();
-    await release({ id: first });
+    await release();
+    const first = current();
     rmSync(join(state, "systemctl"));
     writeFileSync(join(state, "free-kb"), "1024");
     expect(await release()).toEqual({ code: "disk_full", disk_free_mb: "1" });
-    expect(current()).toBe(`releases/${first}`);
+    expect(current()).toBe(first);
     expect(existsSync(join(state, "systemctl"))).toBe(false);
     expect(readdirSync(join(root, "releases"))).toEqual([first]);
   });
 
   test("pruning keeps the newest three releases and data copies, and never the one running", async () => {
     await prepare();
-    const [fifth, sixth, seventh] = ["5", "6", "7"].map(
-      (n) => `2026111710000000${n}-0123456789ab`,
-    ) as [string, string, string];
-    for (const id of [fifth, sixth, seventh]) await release({ id });
+    const at = async (time: string) => {
+      writeFileSync(join(state, "clock"), time);
+      expect(await release()).toEqual({ code: "ok" });
+      return current();
+    };
+    const fifth = await at("20261117100000005");
+    const sixth = await at("20261117100000006");
+    const seventh = await at("20261117100000007");
     // A release whose name sorts first, as one from a clock set back would.
-    const earliest = "20261117100000001-0123456789ab";
-    expect(await release({ id: earliest })).toEqual({ code: "ok" });
+    const earliest = await at("20261117100000001");
     expect(readdirSync(join(root, "releases")).sort()).toEqual([
       earliest,
       fifth,
@@ -366,15 +405,14 @@ describe.skipIf(!linux)("the server scripts on a machine", () => {
     ]);
     // One cut off before it went live leaves its folder behind.
     mkdirSync(join(root, "releases", "20261117100000007-cutoff"));
-    const latest = "20261117100000008-0123456789ab";
-    await release({ id: latest });
+    const latest = await at("20261117100000008");
     for (const folder of ["releases", "snapshots"])
       expect(readdirSync(join(root, folder)).sort()).toEqual([
         sixth,
         seventh,
         latest,
       ]);
-    expect(current()).toBe(`releases/${latest}`);
+    expect(current()).toBe(latest);
   });
 
   test("another project's server is refused, and unpublishing keeps the data", async () => {
@@ -382,7 +420,7 @@ describe.skipIf(!linux)("the server scripts on a machine", () => {
     await release();
     writeFileSync(kept("entered.txt"), "entered");
     const other = "00000000-0000-4000-8000-000000000002";
-    expect(await run("prepare", [other, "1.4.4", "none"])).toEqual({
+    expect(await run("prepare", [other, BUN.version, "none"])).toEqual({
       code: "other_app_present",
     });
     expect(await run("unpublish", [other])).toEqual({
@@ -396,5 +434,125 @@ describe.skipIf(!linux)("the server scripts on a machine", () => {
       running: "no",
       code: "ok",
     });
+  });
+  test("the check says whether the app can go on the server, and how ready the server is", async () => {
+    const machine = Bun.spawnSync(["uname", "-m"]).stdout.toString().trim();
+    const check = (project = PROJECT, pinned = machine) =>
+      run("check", [project, BUN.version, pinned]);
+    expect(await check()).toEqual({
+      arch: machine,
+      bun: "yes",
+      prepared: "no",
+      code: "ok",
+    });
+    await prepare();
+    expect(await check()).toMatchObject({ prepared: "yes", code: "ok" });
+
+    writeFileSync(
+      join(base, "etc/os-release"),
+      "ID=ubuntu\nVERSION_ID=18.04\n",
+    );
+    expect(await check()).toEqual({
+      os: "ubuntu",
+      os_version: "18.04",
+      arch: machine,
+      code: "unsupported_os",
+    });
+    writeFileSync(join(base, "etc/os-release"), 'ID=debian\nVERSION_ID="12"\n');
+
+    expect(await check("00000000-0000-4000-8000-000000000002")).toEqual({
+      code: "other_app_present",
+    });
+    // Something listens on port 80, which is the app only while its service runs.
+    mkdirSync(join(base, "proc/net"), { recursive: true });
+    writeFileSync(
+      join(base, "proc/net/tcp"),
+      "  sl  local_address rem_address   st\n   0: 00000000:0050 00000000:0000 0A\n",
+    );
+    expect(await check()).toEqual({ code: "port_80_taken" });
+    writeFileSync(join(state, "active"), "");
+    expect(await check()).toMatchObject({ code: "ok" });
+    writeFileSync(join(state, "free-kb"), String(1000 * 1024));
+    expect(await check()).toEqual({ disk_free_mb: "1000", code: "disk_full" });
+  });
+
+  test("publish.sh in the folder a release saves readies the server and releases the app, says whether it runs, takes it down, and reports a build that fails", async () => {
+    const app = join(base, "app");
+    const folder = join(app, "publish/server");
+    const files = {
+      "package.json": "{}",
+      "server/data/seed.txt": "seed",
+      ...Object.fromEntries(
+        Object.entries(
+          publishFolder(
+            PROJECT,
+            { host: "127.0.0.1", port: 22 },
+            {
+              install: "true",
+              build: "true",
+              start: "bun serve",
+              port: "PORT",
+              data: ["server/data"],
+            },
+          ),
+        ).map(([path, text]) => [`publish/server/${path}`, text]),
+      ),
+    };
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(app, path)), { recursive: true });
+      writeFileSync(join(app, path), text);
+    }
+    // ssh runs the command here, on the machine's places moved under the temporary folder, and
+    // the app answers from outside.
+    const sed = moves(base)
+      .map(([from, to]) => `-e 's#${from}#${to}#g'`)
+      .join(" ");
+    writeFileSync(
+      join(base, "ssh"),
+      `#!/bin/sh\nshift\nexec /bin/sh -c "$(printf '%s' "$1" | sed ${sed})"\n`,
+      { mode: 0o755 },
+    );
+    mkdirSync(join(base, "client"));
+    writeFileSync(join(base, "client/curl"), "#!/bin/sh\nexit 0\n", {
+      mode: 0o755,
+    });
+    const publish = async (...mode: string[]) => {
+      const ran = Bun.spawn(["sh", join(folder, "publish.sh"), ...mode], {
+        env: {
+          ...process.env,
+          SSH: join(base, "ssh"),
+          PATH: `${join(base, "client")}:${process.env["PATH"]}`,
+        },
+        stdout: "pipe",
+        stderr: "ignore",
+      });
+      return { report: await finished(ran), exit: await ran.exited };
+    };
+
+    expect(await publish()).toEqual({
+      exit: 0,
+      report: { code: "ok", url: "http://127.0.0.1/" },
+    });
+    const released = current();
+    expect(read(kept("seed.txt"))).toBe("seed");
+    expect(await publish("status")).toMatchObject({
+      exit: 0,
+      report: { holder: "this", running: "yes", answering: "yes", code: "ok" },
+    });
+
+    // .env wins over the settings Builder wrote.
+    writeFileSync(join(folder, ".env"), "PUBLISH_BUILD=false\n");
+    expect(await publish()).toMatchObject({
+      exit: 1,
+      report: { code: "app_not_built" },
+    });
+    expect(current()).toBe(released);
+
+    expect(await publish("unpublish")).toMatchObject({
+      exit: 0,
+      report: { code: "ok" },
+    });
+    expect(existsSync(join(state, "active"))).toBe(false);
+    expect(read(kept("seed.txt"))).toBe("seed");
   });
 });

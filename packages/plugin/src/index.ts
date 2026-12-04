@@ -1,5 +1,6 @@
 import { scope, type, type ArkErrors, type Type } from "arktype";
 import { ToolCredentialHandle } from "@intx/types/package-json";
+import { AppBuildPath } from "@corbits-builder/schemas/app-files";
 import type { DescribedField as Field } from "@corbits-builder/schemas/described-schema";
 import {
   WriterDocumentKind,
@@ -276,6 +277,8 @@ export const WorkflowActionBuilder = type({
   // prove or revoke through the run-credential routes, as a create or a take-down does. The plugin's
   // other actions that need one are refused until it exists.
   "provisions?": "string[] > 0",
+  // The folder, relative to the app's root, that the action can write files to.
+  "writesToFolder?": AppBuildPath,
   // The screen actions of the same plugin that can show the finished work to the person; each
   // screen's when says which fits.
   "presents?": "string[] > 0",

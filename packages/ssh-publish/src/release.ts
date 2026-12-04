@@ -16,18 +16,14 @@ import {
   TAKE_DOWN_VALUES,
   takeDownAgreed,
 } from "@corbits-builder/publish-contract";
-import { serverScript } from "./scripts.ts" with { type: "macro" };
-import type { ScriptName } from "./scripts.ts";
 import {
-  appTar,
-  isReleaseOf,
-  releaseId,
-  type Production,
-} from "./release-archive.ts";
+  savedNewVersion,
+  settingsFile,
+} from "@corbits-builder/publish-contract/folder";
+import { folderFiles, serverScript } from "./scripts.ts" with { type: "macro" };
+import type { ScriptName } from "./scripts.ts";
+import { appTar, type Production } from "./release-archive.ts";
 import { BUN, bunBinary, isArch, sha256, type Arch } from "./runtime.ts";
-
-// Below this a release's install and build are likely to fill the disk.
-const MIN_FREE_MB = 1024;
 
 // The codes a tool fails with. The agent's skills explain each one.
 export const CODES = [
@@ -145,19 +141,28 @@ const Stopped = type({ "+": "delete", code: "'unexpected'", "step?": Step }).or(
 // What a script that changes the server reports while another such script holds the lock.
 const Busy = type({ "+": "reject", code: "'busy'" });
 
+// The server says whether the app can go on it. An ok names the processor, which is one of the
+// processors it was sent.
 const CheckReport = type({
   "+": "reject",
   code: "'ok'",
-  os: "string",
-  os_version: "string",
   arch: "string",
-  systemd: YesNo,
-  disk_free_mb: "string.integer.parse",
-  port80: "'free' | 'ours' | 'taken'",
-  holder: "'none' | 'this' | 'other'",
   bun: YesNo,
-  unit: YesNo,
-});
+  prepared: YesNo,
+})
+  .or({
+    "+": "reject",
+    code: "'unsupported_os'",
+    os: "string",
+    os_version: "string",
+    arch: "string",
+  })
+  .or({ "+": "reject", code: "'other_app_present' | 'port_80_taken'" })
+  .or({
+    "+": "reject",
+    code: "'disk_full'",
+    disk_free_mb: "string.integer.parse",
+  });
 
 const PrepareReport = type({
   "+": "reject",
@@ -165,11 +170,18 @@ const PrepareReport = type({
 });
 
 // Each step of a release before the app stops reports that it started; only the last one is kept.
+// Once the server has named the release, it reports the name.
 const releasing = {
   "+": "reject",
   "stage?": "'unpack' | 'data' | 'install' | 'build' | 'snapshot'",
+  "release?": "string > 0",
 } as const;
-const ReleaseReport = type({ ...releasing, code: "'ok'" })
+// unchanged says the server runs this very release already, so nothing was built or restarted.
+const ReleaseReport = type({
+  ...releasing,
+  code: "'ok'",
+  "unchanged?": "'yes'",
+})
   .or({
     ...releasing,
     code: "'app_not_built' | 'build_timed_out'",
@@ -313,11 +325,6 @@ const isOutcome = <Report extends object>(
 
 type Facts = { arch: Arch; prepared: boolean; hasBun: boolean };
 
-const supportedOs = (os: string, version: string) => {
-  const major = Number(version.split(".")[0]);
-  return (os === "debian" && major >= 11) || (os === "ubuntu" && major >= 20);
-};
-
 // A reported word the agent may read, or "unknown" when it is not a short plain word.
 const word = (value: string) =>
   /^[A-Za-z0-9._-]{1,40}$/.test(value) ? value : "unknown";
@@ -332,24 +339,28 @@ async function look(
     deps,
     server,
     SCRIPTS.check,
-    [projectId, BUN.version],
+    [projectId, BUN.version, ...Object.keys(BUN.builds)],
     LIMITS.check,
   );
   if (isOutcome(report)) return report;
-  const os = word(report.os);
-  const version = word(report.os_version);
-  const arch = word(report.arch);
-  if (!supportedOs(os, version) || report.systemd !== "yes" || !isArch(arch))
-    return failed("unsupported_os", { os, version, arch });
-  if (report.holder === "other") return failed("other_app_present");
-  if (report.port80 === "taken") return failed("port_80_taken");
-  if (report.disk_free_mb < MIN_FREE_MB)
-    return failed("disk_full", { diskFreeMb: report.disk_free_mb });
-  const hasBun = report.bun === "yes";
+  switch (report.code) {
+    case "unsupported_os":
+      return failed(report.code, {
+        os: word(report.os),
+        version: word(report.os_version),
+        arch: word(report.arch),
+      });
+    case "disk_full":
+      return failed(report.code, { diskFreeMb: report.disk_free_mb });
+    case "other_app_present":
+    case "port_80_taken":
+      return failed(report.code);
+  }
+  if (!isArch(report.arch)) return failed("unexpected", { step: "look" });
   return {
-    arch,
-    prepared: report.holder === "this" && hasBun && report.unit === "yes",
-    hasBun,
+    arch: report.arch,
+    prepared: report.prepared === "yes",
+    hasBun: report.bun === "yes",
   };
 }
 
@@ -427,39 +438,69 @@ async function recorded(
   return { ok: true, url };
 }
 
-// Whether the server already runs this saved version of the app with these production settings,
-// and it answers there, or the code that says why that cannot be told. That happens when a release
-// went out but was not recorded, because the connection dropped after the switch or recording
-// failed.
-async function runsAlready(
-  deps: Deps,
-  server: Server,
+/**
+ * The files of the publish folder a release saves into the app, by path: the settings as Builder
+ * knows them, the Bun build pinned for each processor, and the files every app shares. With them,
+ * publish.sh publishes the app as a release does, from wherever the app is.
+ */
+export function publishFolder(
   projectId: string,
-  version: string,
+  { host, port }: Server["address"],
   runs: Production,
-): Promise<boolean | Outcome> {
-  const report = await runScript(
-    deps,
-    server,
-    SCRIPTS.status,
-    [projectId],
-    LIMITS.status,
-  );
-  if (isOutcome(report)) return report;
-  return (
-    report.holder === "this" &&
-    report.release !== undefined &&
-    isReleaseOf(report.release, version, runs) &&
-    report.running === "yes" &&
-    report.answering === "yes"
-  );
+): Record<string, string> {
+  const bracketed = host.includes(":") ? `[${host}]` : host;
+  const settings: [name: string, value: string, about: string][] = [
+    [
+      "PUBLISH_APP",
+      projectId,
+      "The id the server marks the app with. A server marked with another id is never changed.",
+    ],
+    [
+      "PUBLISH_SERVER",
+      port === 22 ? `root@${host}` : `ssh://root@${bracketed}:${port}`,
+      "The server, as ssh reaches it: root@ and its address, or ssh://root@address:port when\nSSH listens on a port other than 22.",
+    ],
+    [
+      "PUBLISH_INSTALL",
+      runs.install,
+      "How the app installs, run in its folder on the server.",
+    ],
+    ["PUBLISH_BUILD", runs.build, "How the app builds, after it installs."],
+    ["PUBLISH_START", runs.start, "How the app starts."],
+    [
+      "PUBLISH_PORT",
+      runs.port,
+      "The variable the app reads its port from. It is set to 80.",
+    ],
+    [
+      "PUBLISH_DATA",
+      runs.data.join(" "),
+      "The folders, space separated, where the app keeps what people enter. They stay on the\nserver from one release to the next.",
+    ],
+  ];
+  return {
+    settings: settingsFile(
+      "What publish.sh needs. Builder rewrites this file each time it publishes, so put your own\nsettings, such as another server, in .env beside it. .env wins.",
+      settings,
+    ),
+    "bun.pins": [
+      `BUN_VERSION=${BUN.version}`,
+      `BUN_ARCHES=${Object.keys(BUN.builds).join(" ")}`,
+      ...Object.entries(BUN.builds).map(
+        ([arch, { asset, sha256: zip }]) => `BUN_${arch}=${asset} ${zip}`,
+      ),
+      "",
+    ].join("\n"),
+    ...folderFiles(),
+  };
 }
 
 /**
  * Publishes the saved app to the server, setting the server up first if it is not ready for this
  * project. Once the server runs the release, records it under `target`, the publish target's
- * handle. If the server already runs the saved version with the same production settings, records
- * it without a rebuild.
+ * handle. If the server already runs the app as it is with the same production settings, records it
+ * without a rebuild. Just before a release goes on the server, saves the publish folder into the app,
+ * where the action's `writesToFolder` says, so a copy of the app can publish itself.
  */
 export async function release(target: string, deps: Deps): Promise<Outcome> {
   const deadline = performance.now() + RELEASE_LIMIT_MS;
@@ -469,11 +510,6 @@ export async function release(target: string, deps: Deps): Promise<Outcome> {
   if (app === undefined) return failed("app_not_saved");
   const server = await deps.server();
   const projectId = await deps.hub.projectId();
-  const runsNow = await runsAlready(deps, server, projectId, app.version, runs);
-  if (runsNow === true)
-    return recorded(deps, target, server, app.version, deps.now());
-  if (runsNow !== false) return runsNow;
-  const tar = await appTar(app.files);
   const facts = await look(deps, server, projectId);
   if (!isFacts(facts)) return facts;
   if (!facts.prepared) {
@@ -483,6 +519,15 @@ export async function release(target: string, deps: Deps): Promise<Outcome> {
   const left = deadline - performance.now() - OUTSIDE_MS;
   const buildMs = left - SWITCH_MS;
   if (buildMs < MIN_BUILD_MS) return failed("server_timeout");
+  // The files published and the version recorded come from one read of the app.
+  const published = (await savedNewVersion(
+    deps.hub,
+    publishFolder(projectId, server.address, runs),
+    app.version,
+  ))
+    ? await deps.hub.source()
+    : app;
+  if (published === undefined) return failed("app_not_saved");
   const at = deps.now();
   const report = await runScript(
     deps,
@@ -490,7 +535,6 @@ export async function release(target: string, deps: Deps): Promise<Outcome> {
     SCRIPTS.release,
     [
       projectId,
-      releaseId(at, app.version, runs),
       String(Math.floor(buildMs / 1000)),
       runs.install,
       runs.build,
@@ -499,11 +543,12 @@ export async function release(target: string, deps: Deps): Promise<Outcome> {
       ...runs.data,
     ],
     left,
-    tar,
+    await appTar(published.files),
   );
   if (isOutcome(report)) return report;
   // The server's output stays in its log under the release's name. The person needs neither the
-  // output nor the release id, so the agent gets neither.
+  // output nor the release's name, so the agent gets neither. A release the server already ran is
+  // recorded like a new one.
   switch (report.code) {
     case "ok":
       break;
@@ -518,7 +563,7 @@ export async function release(target: string, deps: Deps): Promise<Outcome> {
     case "other_app_present":
       return failed(report.code);
   }
-  return recorded(deps, target, server, app.version, at);
+  return recorded(deps, target, server, published.version, at);
 }
 
 /** Whether the app is published on the server and answers, there and from outside. */

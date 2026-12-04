@@ -304,6 +304,8 @@ each the facts that together let the action start; `returns` the facts its
 finished work makes true; `reads` and `writes` the project values the run is
 given and may save; `provisions` the provisioned credentials of the same plugin
 its run starts without and may have the hub make, prove or revoke (above);
+`writesToFolder` one folder of the app's code its run may save files into with
+`saveFolder` (below);
 `presents` the screens of the same plugin that show what it made; `done` the checks of the same plugin that must pass before its reply goes
 out. A fact the action needs or makes must be one the hub works out, one a
 check returns, or a template on an input field such as `filed:{kind}`; the
@@ -629,6 +631,23 @@ values its action reads, `record` for the values it writes (null clears one),
 the saved app's source, and its production build. The tool records
 `publish.release`, and `publish.keep` for an app the person must still keep.
 
+An action that declares `"writesToFolder": "<folder>"`, a path from the app's
+root, can write files to that folder: its run may save files into it in the saved app with
+`saveFolder({ path: text })`. Paths
+are inside the folder, and one call takes up to 1 MiB. The hub adds and replaces
+files and deletes none, and writes nothing when main already holds them. It
+answers `{ version }`, the saved app's version that holds the files, or
+`{ refused }`:
+
+- `folder_not_writable`: the run's action can write to no folder.
+- `app_not_filed`: the app repository holds no app.
+- `app_being_written`: a coder is at work.
+
+`savedNewVersion` from `@corbits-builder/publish-contract/folder` saves a
+target's folder and answers the new version it made, if any; a save
+the hub refuses or cannot answer never fails the publish. `settingsFile` there writes the folder's
+`settings`. The SSH release and `plugins/cloudflare` both use them.
+
 A run of an action that lists a credential in `provisions` has the hub make
 that server key, through these `runHub` calls to
 `/api/tenants/:tenantId/projects/:projectId/run-credentials/:name/{key,bind,revoke}`.
@@ -716,7 +735,8 @@ A target that publishes to a Debian or Ubuntu machine over SSH builds on
 `sshReleaseTools`, named and described in its own words, and its remove tools
 call `unpublish` and `status`, each with its own target handle and with
 `sshReleaseDeps` over its own `ssh` credential; its `ready` check runs
-`productionReady` from `@corbits-builder/publish-contract`. Every target's take-down tool checks the person's go-ahead
+`productionReady` from `@corbits-builder/publish-contract`. A release saves
+the publish folder where its action's `writesToFolder` says (above). Every target's take-down tool checks the person's go-ahead
 for itself with `takeDownAgreed` from `@corbits-builder/publish-contract` and
 answers `not_agreed` without it, as `unpublish` does.
 

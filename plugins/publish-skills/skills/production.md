@@ -8,6 +8,7 @@ The project's `stack.production` value says how the app runs where people use it
 
 - Prove the three commands before you call the app ready. Builder runs `CHECKS.txt` on the saved code, which covers the frozen install and the build; `check-app` builds and starts a web app from the starter. For anything else, run `build` and then `start` yourself with the port variable set, and open `/api/health` (or the app's page) on it. A command that only works here, because of a file that is not saved, a package installed by hand or a build left over in `dist/`, fails the publish.
 - When you change how the app installs, builds, starts or where it keeps data, save the new block with `report_values` as `stack.production`, and keep `stack.checks` and `CHECKS.txt` in step.
+- Leave `publish/` alone: Builder writes its files when it publishes, from `stack.production`, replacing any change to them.
 
 ## Nothing lives only in development
 

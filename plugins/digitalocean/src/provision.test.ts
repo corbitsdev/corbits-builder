@@ -333,6 +333,7 @@ function fakeHub(
     },
     source: async () => undefined,
     build: async () => ({ refused: "app_not_filed" }),
+    saveFolder: async () => ({ refused: "app_not_filed" }),
     serverKey: async () => {
       key ??= { publicKey: LOGIN_KEY, label: LABEL, state: "issued" };
       return key;

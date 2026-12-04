@@ -166,6 +166,11 @@ const ROUTE_POLICY: readonly RoutePolicy[] = [
   },
   {
     scope: "project",
+    path: "/app/folder",
+    methods: { specialist: ["POST"] },
+  },
+  {
+    scope: "project",
     path: "/run-values",
     methods: { specialist: ["GET", "POST"] },
   },
@@ -613,7 +618,8 @@ export function createAgentTokenBridge(
     // GET that changes nothing in the project. run-values reads and saves only what the run's own
     // plugin action reads and writes, which the hub checks for the run. run-block records and ends
     // only the calling run. run-credentials reads, makes, proves and revokes only a key the run's
-    // own action provisions. A specialist runs only its own plugin's checks.
+    // own action provisions. app/folder writes only into the one folder of the app the run's own
+    // action can write to. A specialist runs only its own plugin's checks.
     const project = c.req.path.match(PROJECT_PATH);
     let specialistRoutes: RoutePolicy[] = [];
     if (project)
