@@ -13,8 +13,8 @@ Builder takes it from there._
 
 ## What is Builder?
 
-Builder is a tool that takes an idea you describe in your own words and turns
-it into real, working software, most often a web application.
+Builder turns an idea you describe in your own words into working software,
+most often a web application.
 
 Move from a client brief to a working prototype, with the requirements, the
 design decisions and the build plan written down along the way. No coding
@@ -78,10 +78,10 @@ _The same screen at phone width. Builder checks every page at 1280 px and
 ![A second design concept for a different project, a daily habit tracker, in a warm serif style with a summary card and a list of streaks](images/brochure-concept-habits.png)
 
 _Concepts differ in more than color. Builder can start three at once so the
-client sees genuinely different directions._
+client sees really different directions._
 
 **4. Watch it get built.**
-Builder writes a build plan and then builds the app in front of you. A live
+Builder writes a build plan, then builds the app in front of you. A live
 preview runs in your browser from the first change. A checklist ticks off each
 acceptance item as it is met, and the activity line says what the builder is
 doing right now. Try the app as it takes shape and ask for changes along the
@@ -90,8 +90,8 @@ way.
 **5. Take it with you.**
 Download the source code, the design and the planning documents for client
 review and the next stage of delivery. A whole project exports as one zip, with
-the planning documents, the design files and the app's source in their own
-folders, and imports again later.
+the planning documents, the design files and the app's source each in its own
+folder, and you can import it again later.
 
 ---
 
@@ -99,8 +99,8 @@ folders, and imports again later.
 
 **Clarify the work before building.**
 Define who the application serves, what it needs to do and what the prototype
-should demonstrate. Review the approaches and the editable designs before
-committing to the build. Nothing moves to the next step until you approve it,
+should show. Review the approaches and the editable designs before you commit
+to the build. Nothing moves to the next step until you approve it,
 unless you tell Builder to go ahead without asking.
 
 **Give clients something they can try.**
@@ -111,15 +111,16 @@ client can see and use, not a document they have to imagine.
 **Carry the work into delivery.**
 Keep the source code, the designs and the planning documents for the next
 stage. Every finished app ships with a README for engineers, and Builder writes
-a user manual for the people who will use it when you want one. Corbits audit and governance capabilities are built into
-the applications, supporting enterprise requirements from the start.
+a user manual for the people who will use it when you want one. Corbits audit
+and governance features are built into the apps, so they support enterprise
+requirements from the start.
 
 **Present it to the right audience.**
 Ask Builder to present the project for a CEO, a CTO, an investor, a client or
-an end user, and it builds a tailored 16:9 slide deck as PowerPoint and PDF
+an end user, and it builds a 16:9 slide deck for them as PowerPoint and PDF
 from the approved documents, in the project's own colors and type. Share it
-with reviewers, record their decisions, and pull their feedback straight into
-the next revision.
+with reviewers, record their decisions, and pull their feedback into the next
+revision.
 
 **Your choice of AI.**
 Builder works with the AI service you already pay for: a ChatGPT or xAI

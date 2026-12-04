@@ -1,7 +1,7 @@
 # Contributing
 
-Thanks for your interest in Builder. This guide takes you from a fresh clone
-to a running app, then through sending a change.
+This guide takes you from a fresh clone to a running app, then through
+sending a change.
 
 ## Prerequisites
 
@@ -33,10 +33,10 @@ one [model provider](https://github.com/corbitsdev/corbits-builder/blob/main/doc
    cp .env.web.example .env.web
    ```
 
-   Fill in each secret `.env.hub` marks as required with its own random value, for
-   example from `openssl rand -hex 32`. Losing the encryption keys makes stored
-   provider keys unreadable. The other defaults work as they are; every
-   variable is described in
+   Fill in each secret `.env.hub` marks as required with its own random value,
+   for example from `openssl rand -hex 32`. If you lose the encryption keys,
+   stored provider keys can no longer be read. The other defaults work as they
+   are. Every variable is described in
    [.env.hub.example](https://github.com/corbitsdev/corbits-builder/blob/main/.env.hub.example) and
    [.env.web.example](https://github.com/corbitsdev/corbits-builder/blob/main/.env.web.example).
 
@@ -66,21 +66,22 @@ one [model provider](https://github.com/corbitsdev/corbits-builder/blob/main/doc
    ```
 
    This applies the migrations, then starts the hub on http://localhost:8000
-   and the UI on http://localhost:5173. The UI hot-reloads; restart after
-   changing `apps/hub`, `workflows/`, `packages/` or `plugins/`. If a port is taken, set
+   and the UI on http://localhost:5173. The UI reloads by itself; restart after
+   you change `apps/hub`, `workflows/`, `packages/` or `plugins/`. If a port is taken, set
    `PORT` or `DB_PORT` in `.env.hub` (and `UI_HUB_ORIGIN` in `.env.web` to
    match `PORT`), or `UI_PORT` in `.env.web`.
    `bun run dev:stop` stops the whole stack, including anything an earlier
-   run left behind, and names whatever else holds a port `bun run dev` needs,
-   such as another project's dev server or the Compose stack.
+   run left behind. It also names anything else that holds a port
+   `bun run dev` needs, such as another project's dev server or the Compose
+   stack.
 
 5. Sign in. Open http://localhost:5173 and choose **Create an account** with
    any email and password. Locally there is no email to verify.
 
 6. Connect a model provider on the **Connect a model provider** screen that
    follows, or later under **Settings → Providers**. Or, before step 4, set
-   `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `GEMINI_API_KEY` in `.env.hub`; every
-   workspace inherits it and the screen is skipped.
+   `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `GEMINI_API_KEY` in `.env.hub`. Every
+   workspace then inherits it and skips the screen.
 
 Now describe an idea in a new project.
 [docs/DEV.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/DEV.md)
@@ -97,7 +98,7 @@ covers the architecture, tests and other scripts.
    Before each commit they run the format check, lint and typecheck, and check
    the commit message.
 
-2. Make one logical change. One change per pull request and per commit.
+2. Make one logical change: one change per pull request and per commit.
 
 3. Run the gate. These must pass before and after your change:
 
@@ -111,8 +112,8 @@ covers the architecture, tests and other scripts.
    bun run environment:verify # example env files match the schemas
    ```
 
-   `bun run format` fixes formatting. Changes to model logins, workflows, tools,
-   approvals or sidecars also need `bun run test:e2e` against a real Postgres
+   `bun run format` fixes formatting. A change to model logins, workflows, tools,
+   approvals or sidecars also needs `bun run test:e2e` against a real Postgres
    ([docs/DEV.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/DEV.md#tests)).
 
 4. Commit with a [Conventional Commit](https://www.conventionalcommits.org)
@@ -137,7 +138,7 @@ change follows, whether a person or a coding agent writes it.
 - **Model-agnostic.** Every role runs on any supported provider and model.
 - **Hub routes stay compatible with the previous deploy.** A running agent
   keeps the tools it started with until it is idle and replaced, so a route
-  those tools call must still accept them.
+  those tools call must still accept their calls.
 - **No secrets.** The `.env.*.example` files are the only tracked env files.
 - **`vendor/interchange` is the upstream code Builder runs**, pinned at
   [vendor/VENDORED_REVISION](https://github.com/corbitsdev/corbits-builder/blob/main/vendor/VENDORED_REVISION). Propose changes at
@@ -152,10 +153,10 @@ change follows, whether a person or a coding agent writes it.
 
 Maintainers bump `version` in the root, `apps/hub`, `apps/web`,
 `packages/client` and `packages/schemas` package.json files, run
-`bun install`, and merge. Once the publish workflow for that commit on main has
-finished, `git tag -s vX.Y.Z && git push origin vX.Y.Z` retags its hub and
-sidecar images as `X.Y.Z` and publishes the GitHub release; a 0.x version or
-one with a `-` suffix is a pre-release tagged `rc`, any other is `latest`.
+`bun install`, and merge. When the publish workflow for that commit on main
+has finished, `git tag -s vX.Y.Z && git push origin vX.Y.Z` retags its hub and
+sidecar images as `X.Y.Z` and publishes the GitHub release. A 0.x version, or
+one with a `-` suffix, is a pre-release tagged `rc`; any other is `latest`.
 
 ## Security
 

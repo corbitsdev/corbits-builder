@@ -3,11 +3,11 @@
 Builder lets you build, write, edit or improve almost anything: an app, a
 command-line tool, a library, a document, research, an analysis, or a small
 change to something that already exists. You talk to one assistant, the
-coordinator. It talks the work through with you, then brings in specialists
-such as a writer, a designer, a coder, a presenter and others that are
-installed, and ready-made plans, as the work needs them. There is no fixed
-path: what happens depends on what you ask for. You approve what needs your
-approval before the work goes on.
+coordinator. It talks the work through with you. Then, as the work needs them,
+it brings in specialists (a writer, a designer, a coder, a presenter or any
+others that are installed) and ready-made plans. There is no fixed path: what
+happens depends on what you ask for. Before the work goes on, you approve what
+needs your approval.
 
 This guide follows what you see in the browser, in the order you meet it.
 
@@ -38,9 +38,9 @@ Later, manage providers in **Settings → Providers**. Each one shows a status:
 **Connected**, **Key refused**, **Not reachable** or **No key**. Keys are kept
 encrypted and never shown again. Use **Add provider** to connect another.
 
-You can also sign in with a ChatGPT or xAI subscription instead of a key. Those rows read **Login with
-ChatGPT (Subscription)** and **Login with xAI (Subscription)**. Choose **Log
-in** and finish signing in in the new browser tab.
+Subscriptions show here as **Login with ChatGPT (Subscription)** and **Login
+with xAI (Subscription)**. Choose **Log in** and finish signing in in the new
+browser tab.
 
 ### Pick a profile
 
@@ -118,9 +118,9 @@ From **New project** in the sidebar you see "What do you want to make today?"
    use. Change it here if you want a different one.
 3. Send it. You see "Starting your project…" and then the project opens.
 
-The project opens on the conversation. **Project** opens everything the
-project has, its documents, design and preview, over the conversation, and
-**Back to the conversation** returns.
+The project opens on the conversation. **Project** opens the project's
+documents, design and preview over the conversation, and **Back to the
+conversation** returns.
 
 The coordinator replies first. It welcomes what you asked for, asks what it
 needs to know and lays out a plan, which may bring in a writer, a designer, a
@@ -133,9 +133,9 @@ change, such as "make the buttons green", goes straight to the work without
 reopening any document. A question about your project, or research, comes back
 as an answer or a document.
 
-You can reply in your own words at any time. When a reply ends with a short list
-of options, they also appear as buttons above the message box; choose one to
-send it.
+You can reply in your own words at any time. When a reply ends with a short
+list of options, they also appear as buttons above the message box; choose one
+to send it.
 
 To share files, use **Attach files** (the paperclip) in the message box. Each
 file is filed with the project for the coordinator to read.
@@ -222,8 +222,8 @@ is advice, never an approval.
 ### Reading a document
 
 Open **Project** and choose a document's tab, or choose the document where it
-appears in the conversation. A dot on a tab means a new
-version you have not opened yet. Hover over a tab to see whether it is
+appears in the conversation. A dot on a tab means a new version you have not
+opened yet. Hover over a tab to see whether it is
 **Drafted** or **Approved**, and at which version.
 
 While reading, you can:
@@ -246,8 +246,8 @@ see a warning that it may cost more and restart some of their work. Choose
 ### Approving a document
 
 When documents are ready for you, the **Approve the documents** screen appears
-in the conversation, asking "Approve the product requirements?" or "Approve these 2
-documents?". It shows each document with its version and summary; choose a
+in the conversation, asking "Approve the product requirements?" or "Approve
+these 2 documents?". It shows each document with its version and summary; choose a
 document's title to read it in full.
 
 - **Approve** approves exactly the versions shown. The card becomes "Approved,
@@ -281,7 +281,7 @@ still waits for you.
 
 ## 5. Approaches
 
-When the coordinator has had ways of doing the work compared, the
+When the coordinator has had different ways of doing the work compared, the
 **Approaches** document opens with **Approaches side by side**: one card per
 approach, with its name, a summary, the effort (**Low effort**, **Medium
 effort** or **High effort**), **Best for**, **Pros**, **Cons** and **Risks**.
@@ -294,9 +294,9 @@ approach." Your pick is marked **Your choice**.
 
 When the work has something to look at, the coordinator checks in. It may ask
 **How many looks do you want to compare?**, with **One**, **Two** and
-**Three** to choose from and a button to go on, such as **Compare three looks**,
-and whether you have a look in mind:
-examples you like, colours or a feel. If you did not say how many, you get as
+**Three** to choose from and a button to go on, such as **Compare three
+looks**. It may also ask whether you have a look in mind: examples you like,
+colours or a feel. If you did not say how many, you get as
 many as your **Design concepts** setting says. Each look starts from one of
 Builder's five themes, or from a theme made for your brand or your own
 description.
@@ -304,8 +304,8 @@ description.
 ### Following a design
 
 Each concept gets a tab in the project view, such as **Design mockup 1 ·
-Workbench**, which shows the draft as its designer works.
-In a mockup you can switch **Screen**, try its states, **Switch light and
+Workbench**, which shows the draft as its designer works. In a mockup you can
+switch **Screen**, try its states, **Switch light and
 dark**, view it as **Desktop** or **Phone**, and **Expand to full screen**.
 **Tweak the look** opens **Primary colour**, **Background**, **Corner radius**
 and **Font**. **Save these** keeps your tweaks; saving does not approve the
@@ -367,11 +367,11 @@ to do anything except answer what is asked of you:
 
 - **Packages**: with **New packages** set to **Ask me first** in Settings, a
   card asks "Install … into your project?" for packages that no approved build
-  plan names. Choose **Yes, go ahead**, **Always allow**
-  (for the rest of this build or change; the next change asks again) or
-  **Decline**. While the card is open, typing a plain "yes", "ok" or "go ahead"
-  approves it after a short countdown ("Approving in 5s"); **Undo** sends your
-  words as an ordinary message instead.
+  plan names. Choose **Yes, go ahead**, **Always allow** (for the rest of this
+  build or change; the next change asks again) or **Decline**. While the card
+  is open, typing a plain "yes", "ok" or "go ahead" approves it after a short
+  countdown ("Approving in 5s"); **Undo** sends your words as an ordinary
+  message instead.
 - **Questions**: the coder never asks you directly. The coordinator passes its
   questions on when they need you.
 
@@ -381,8 +381,8 @@ run; what it saved before stopping is kept.
 ### Asking for changes
 
 Try it, then describe any change in the conversation. The coordinator sends it
-to the coder. Each change is made by a new coder starting from the saved
-code, once the one before it has finished. It carries on from what the coder
+to the coder. A new coder makes each change, once the one before it has
+finished. It starts from the saved code and carries on from what the coder
 before it did, so it does not have to read all the code again.
 
 ## 8. Publish your app
@@ -485,13 +485,14 @@ beside that line, choose **I already removed it from DigitalOcean…**, then
   print** to print it.
 - **The design**: choose **Download the design** on the design.
 - **The whole project**: open the project's menu and choose **Export**. Tick
-  **Documents**, **Designs and mockups** and **Code**, then **Export**. You get a zip that always includes a `project.json` file.
+  **Documents**, **Designs and mockups** and **Code**, then **Export**. You get
+  a zip that always includes a `project.json` file.
 
 An app you published to your own server carries how to publish it again: its
 code has a `publish/server` folder, which Builder writes when it publishes.
-From the app's folder, `sh publish/server/publish.sh` publishes it
-to the same server over your own SSH key, without Builder; put another server
-in `publish/server/.env`. The folder's `README.md` says what each answer means.
+From the app's folder, `sh publish/server/publish.sh` publishes it to the same
+server over your own SSH key, without Builder; put another server in
+`publish/server/.env`. The folder's `README.md` says what each answer means.
 An app published to a DigitalOcean server has a `publish/digitalocean` folder
 that works the same way, once you add your own SSH key to that server in
 DigitalOcean. An app published to Cloudflare has a `publish/cloudflare` folder:
@@ -504,15 +505,16 @@ exactly those versions) or **Import without approvals**.
 
 To make a project from code you already have, choose **Import a folder** on
 the new-project page and pick the folder, usually a git repository. Builder
-reads it the way it reads its own exports: the code becomes the project's code, and any
-documents or design kept in the folder are filed with it. Dependencies,
-build output, environment files and whatever the folder's `.gitignore` files
-leave out are never read. A card then shows what was found, what Builder still
-has to write with you, and files you may want to leave out: those whose names
-suggest a secret, and lockfiles of package managers Builder does not use, start
-out left out, and you can keep any of them. Choose **Import**. The coordinator
-reads what was imported, asks you what you want to do and what the code cannot
-tell it, and has only the documents written that the work you ask for needs.
+reads it the way it reads its own exports: the code becomes the project's code,
+and any documents or design kept in the folder are filed with it. Builder never
+reads dependencies, build output, environment files or whatever the folder's
+`.gitignore` files leave out. A card then shows what was found, what Builder
+still has to write with you, and files you may want to leave out. Files whose
+names suggest a secret, and lockfiles of package managers Builder does not use,
+start out left out; you can keep any of them. Choose **Import**. The coordinator
+reads what was imported and asks you what you want to do and what the code
+cannot tell it. It has only the documents written that the work you ask for
+needs.
 
 ## 10. Manage projects
 
@@ -536,8 +538,8 @@ Each project has a menu (the "…" beside it, or its title at the top):
 
 ### Archived projects
 
-An archived project says "This project is archived." Everything it
-made stays open to read and download, but its conversation is closed. Choose
+An archived project says "This project is archived." Everything it made stays
+open to read and download, but its conversation is closed. Choose
 **Restore** to work on it again.
 
 ### Reopening a project
@@ -564,8 +566,8 @@ provider's status in **Settings → Providers**, then send your message again.
   whoever runs it to restart it.
 - **"Builder is responding slowly"**: everything waits on the server. If it
   stays slow, restart it.
-- **"Describe what you want to build to start a project."**: the box
-  is empty; type what you want first.
+- **"Describe what you want to build to start a project."**: the box is empty;
+  type what you want first.
 - **"No model provider connected"**: choose **Connect a model provider**.
 - **"The provider refused this key."**: check the key and test again.
 - **"The provider did not answer with a model list."**: check the **Base URL**
@@ -586,9 +588,9 @@ provider's status in **Settings → Providers**, then send your message again.
 - **"Blocked"** at the end of a specialist's row: it hit something it could
   not get past, and says why underneath. Deal with what it names, or ask the
   coordinator to try another way.
-- **A quiet line saying a specialist ended**: it gives the
-  reason, such as "it ran out of time". The coordinator can start it again; ask the
-  coordinator to carry on.
+- **A quiet line saying a specialist ended**: it gives the reason, such as
+  "it ran out of time". The coordinator can start it again; ask the coordinator
+  to carry on.
 - **"It could not start."**: open **Its last output** to see why, and ask the
   coordinator to fix it. It starts again when its files next change.
 - **"It is stopped."**: nothing is running it right now. Ask the coordinator to

@@ -91,8 +91,8 @@ flowchart TD
   client --> schemas
 ```
 
-An arrow means "may import". Code imports only from its own layer's arrows and
-never the other way, so nothing points back up. That is why a plugin can be
+An arrow means "may import". Code imports only along the arrows, never against
+them, so nothing points back up. That is why a plugin can be
 added, renamed or removed without touching the hub, the web app or any other
 plugin, and why imports cannot form a cycle. `bun run boundaries`
 (dependency-cruiser) checks the plugin, host and package rules and rejects
@@ -111,7 +111,7 @@ Not allowed:
 The hub is the server and the system of record. It:
 
 - signs people in and holds tenancy: an install has workspaces, and each
-  project is a tenant of its own under its workspace, holding the project's
+  project is its own tenant under its workspace, holding the project's
   principals, documents, approvals and runs;
 - creates projects and starts each project's coordinator;
 - loads the plugins folder once at start, and refuses to start if any
@@ -129,10 +129,9 @@ directly.
 
 ### The coordinator's tools
 
-The coordinator has a small fixed set of tools, and the set does not grow when
-a plugin is added. A new capability is found by searching, not by a new tool,
-so the coordinator's prompt stays the same size however many plugins are
-installed.
+The coordinator has a small fixed set of tools, and adding a plugin adds none.
+The coordinator finds a new capability by searching, so its prompt stays the
+same size however many plugins are installed.
 
 - `discover` finds what can be done. With a query, in the person's words, it
   lists the plugins that match, each action on a line saying whether it can
@@ -154,9 +153,9 @@ installed.
 With `PLUGIN_HINT` set to `triggers` or `fields` (it is `off` unless set), the
 hub also reads each message the person sends and, when its words match a
 screen's `when`, appends a short note naming that screen and how to open it.
-The note is marked as Builder's and stripped from what the person sees. It
-exists because a model left to itself will often invent its own list of fonts
-rather than look for the font picker.
+The note is marked as Builder's and stripped from what the person sees.
+Without it, a model will often invent a list of fonts instead of looking for
+the font picker.
 
 ### Plugins
 
@@ -165,8 +164,8 @@ block. The hub and the interface find plugins by reading that folder, so adding
 one registers nothing anywhere else, and the host's code names no plugin. A
 plugin builds only on the plugin API (`@corbits-builder/plugin`), the plugin UI
 kit (`@corbits-builder/plugin-ui`), the shared schemas and shared packages such
-as `@corbits-builder/app-checks`. The hub loads, searches, checks and starts plugins through
-`@corbits-builder/plugin-host`, which no plugin imports.
+as `@corbits-builder/app-checks`. The hub loads, searches, checks and starts
+plugins through `@corbits-builder/plugin-host`, which no plugin imports.
 
 A plugin is one of three kinds, by its `runs`:
 
@@ -212,9 +211,9 @@ folder, not written down:
   that can show what it made (`presents`), and the checks it must pass before
   it counts as finished (`done`).
 
-An action's guidance and its refusals are written from the same field
-descriptions, so what the coordinator is told before a call and what it is told
-after a wrong one cannot disagree.
+An action's guidance and its refusals come from the same field descriptions,
+so what the coordinator is told before a call cannot disagree with what it is
+told after a wrong one.
 
 ### What execute does
 
@@ -229,13 +228,12 @@ what to do next.
    takes it up.
 3. The action. One the plugin does not have is refused with the plugin's
    actions and what each is for.
-4. A screen goes no further here: the call is held open on it, as the next
-   section describes.
+4. A screen goes no further here: the call is held open on it (see Screens
+   below).
 5. The input, against the action's schema. The refusal names every wrong field
    at once, each with its problem and its choices or the rule it must meet,
    lists the fields that were fine, and asks for the same call with those
-   fields corrected. Naming every field at once means the model is never
-   refused again for the next one.
+   fields corrected, so the model is never refused again for the next one.
 6. The plan. A step the person declined, or asked to be consulted on and has
    not given the go-ahead, is refused and the coordinator is told to carry on
    with the rest of the plan.
@@ -245,25 +243,25 @@ what to do next.
    be waiting for the person's approval. When something is missing the refusal
    names each fact in plain words and which installed actions make it true.
 
-Then a check runs and returns its record, and a workflow action is handed to
-its starter. The starter writes the run's assignment from the project as it
-stands, and the hub adds the values the action reads and the ones its run may
-save. A starter can refuse too, in its own words: one coder works on a
-project's code at a time, because the project has one app repository, and a
-designer refuses a concept with no theme, or a call with nothing saying what
-to design. `execute` returns at once with the run ids, the screens that can
+If the call passes, a check runs and returns its record, and a workflow action
+goes to its starter. The starter writes the run's assignment from the project
+as it stands, and the hub adds the values the action reads and the ones its run
+may save. A starter can refuse too, in its own words. Only one coder works on a
+project's code at a time, because the project has one app repository. A
+designer refuses a concept with no theme, or a call with nothing saying what to
+design. `execute` returns at once with the run ids, the screens that can
 present the result and any advice from the plan; the run's report arrives later
 as a message that begins with its run id.
 
 The run is recorded against the action and, when `execute` could tell, the plan
-step it does. That record is what lists the run among the coordinator's, lets
-the coordinator stop it, ties it to its step on the plan, and limits which
-project values it may save.
+step it does. That record lists the run among the coordinator's runs, lets the
+coordinator stop it, ties it to its plan step, and limits which project values
+it may save.
 
 ### Screens
 
 A screen holds the coordinator's call open until the person answers, with no
-time limit, and the person's answer is the call's result. This rests on a hook
+time limit, and the person's answer is the call's result. This uses a hook
 Builder adds to its vendored Interchange: a tool may check a call before it
 runs and park it on Interchange's question wait instead. The question waits in
 the run log, so the screen survives a reload and a hub restart.
@@ -287,7 +285,7 @@ answer to the run through Interchange's signal route as the person. A run's own
 token cannot call this route, so an agent can never answer for the person.
 
 Whatever is on screen, the person can type a sentence instead. That closes the
-screen and the call returns `{ reply }` with their words.
+screen, and the call returns `{ reply }` with their words.
 
 A screen whose answer is "accept this, or send it back with feedback" declares
 that once, as its definition's `decision`, and the interface draws every
@@ -298,10 +296,10 @@ what it would discard. The designer's mockup review sends a typed note and its
 pinned comments back as one output; the writer's document approval takes what
 the person types as their answer in their own words.
 
-`execute` also opens a screen on its own in one case. When the only thing
-holding a workflow action back is its plan step's wait for the person's
-approval, and exactly one installed screen gives that approval, `execute` shows
-that screen and starts the action once the person answers. If they write back
+In one case `execute` opens a screen unasked. When the only thing holding a
+workflow action back is its plan step's wait for the person's approval, and
+exactly one installed screen gives that approval, `execute` shows that screen
+and starts the action once the person answers. If they write back
 instead, nothing starts.
 
 ### Facts and values
@@ -324,14 +322,14 @@ A value is declared once, so its words and type never disagree, and any action
 may read it. The hub supplies the values an action reads: a screen gets them as
 props, and a run gets them as a labelled block in its assignment, so the
 coordinator never has to find or pass what the project already stores. A person
-saves a value by answering a screen, or by pressing a button on a screen a plugin
-shows on its own, which runs one of that plugin's tasks: the Publish tab clears
-`publish.keep` and `publish.holding`, and with them a `publish.release` the
-person says is gone. A run saves only the values its action
-lists under `writes`, with `report_values`, and the hub checks the name and the
-type. A value that names a style token, as the designer's fonts and colours do,
-lives in the filed design's `styles.css` once there is a design, and in the
-project's own store before that.
+saves a value by answering a screen, or by pressing a button on a screen a
+plugin shows on its own, which runs one of that plugin's tasks. For example,
+the Publish tab clears `publish.keep` and `publish.holding`, and with them a
+`publish.release` the person says is gone. A run saves only the values its
+action lists under `writes`, with `report_values`, and the hub checks the name
+and the type. A value that names a style token, as the designer's fonts and
+colours do, lives in the filed design's `styles.css` once there is a design,
+and in the project's own store before that.
 
 ### The plan
 
@@ -339,8 +337,8 @@ The plan is a list of steps saved on the project, each a plugin action with its
 input, and each optionally inside a group. The coordinator writes it with
 `plan`: from a ready-made plan, which `add` copies on as one group and which the
 project then follows; from steps it writes itself, which is the normal case for
-anything that is not a web app; or both. The plan is what the person follows
-along with, and it is still there after a long conversation is compacted or the
+anything that is not a web app; or both. The person follows the work on the
+plan, and it is still there after a long conversation is compacted or the
 coordinator is replaced.
 
 Each step carries its own gate: the approval it waits for (`approval`, naming
@@ -372,16 +370,24 @@ the plan cannot say a step is done when the records say otherwise:
   each missing fact and what makes it true;
 - anything else has not started.
 
-A step is finished once it is done, skipped or cancelled, and a group once nothing in it is left to do: every step is finished, apart from optional steps nobody started. A finished group reads done, or cancelled when the person cancelled any step in it; an unfinished one takes its state from its steps. These shapes are defined once in `@corbits-builder/schemas/plan` and these rules once in `@corbits-builder/plan`; the hub's plan read marks every step and group `finished`, and the coordinator, the plugins and the interface read that mark. The person declines and restores
-optional steps, sets "ask me first" and gives the go-ahead from the plan in the
-interface; each goes to the hub, which tells the coordinator in a note.
+A step is finished once it is done, skipped or cancelled. A group is finished
+once every step in it is finished, apart from optional steps nobody started. A
+finished group reads done, or cancelled when the person cancelled any step in
+it; an unfinished one takes its state from its steps. The shapes are defined
+once, in `@corbits-builder/schemas/plan`, and the rules once, in
+`@corbits-builder/plan`. The hub's plan read marks every step and group
+`finished`, and the coordinator, the plugins and the interface read that mark.
+
+From the plan in the interface, the person declines and restores optional
+steps, sets "ask me first" and gives the go-ahead. Each goes to the hub, which
+tells the coordinator in a note.
 
 ### How a specialist's finish is checked
 
-A specialist's reply is held until its work is actually done. A role that files
-documents waits for a filed document; an action that lists `done` checks waits
-for the hub to run them on the work as saved, the coder's `builds` check
-running the commands the project's `stack.checks` value lists. A held reply is
+A specialist's reply is held until its work is done. A role that files
+documents waits for a filed document. An action that lists `done` checks waits
+for the hub to run them on the work as saved; the coder's `builds` check runs
+the commands the project's `stack.checks` value lists. A held reply is
 answered in the same conversation with what is missing and the evidence of any
 failed check, and the agent carries on. After three held replies the run ends
 as not finished, with its last reply as the reason, and the coordinator hears
@@ -412,8 +418,8 @@ check runs once, keeps trying for a set time, or waits on the person, who can
 fix what it names and run it again, or skip it unless the check says
 `"skip": "never"`. A skip is recorded as theirs and never as a pass. Each
 record names what the check read at the version it read, so a pass stops
-counting as soon as any of it changes. The hub can also run a check again by
-itself after a saved change; a plugin's manifest says when
+counting as soon as any of it changes. The hub can also rerun a check on its
+own after a saved change; a plugin's manifest says when
 ([DEV.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/DEV.md#one-action)).
 
 ## Specialists and roles
@@ -454,8 +460,9 @@ The specialists installed today:
 - The publish plugin (`plugins/publish`) has no agent. Its Publish tab shows
   where the app is published, and three screens ask in the conversation: where
   to publish when more than one place is installed, the person's go-ahead
-  before each publish, and before the app is taken down. It declares the values every target shares (`publish.release`,
-  `publish.plan`, `publish.keep`, `publish.holding`, `publish.take-down`).
+  before each publish, and the go-ahead before the app is taken down. It
+  declares the values every target shares (`publish.release`, `publish.plan`,
+  `publish.keep`, `publish.holding`, `publish.take-down`).
 - The server plugin (`plugins/server`) publishes the app over SSH to a Debian
   or Ubuntu server the person rents, at the server's own address. Its screen
   gives them the key to hand their hosting provider and saves the server's
@@ -465,10 +472,10 @@ The specialists installed today:
   agent, which cannot publish.
 - The Cloudflare plugin (`plugins/cloudflare`) publishes the app to Cloudflare
   Workers at its own workers.dev address, either in the person's own
-  Cloudflare account through a token they save or in a temporary account: they
-  accept Cloudflare's terms for it and have an hour to keep the app. Its checks say
-  whether the app is made to run on Workers, whether the saved version is the
-  one published, and whether the person agreed to take it down. Its `remove`
+  Cloudflare account through a token they save, or in a temporary account: they
+  accept Cloudflare's terms for it and have an hour to keep the app. Its checks
+  say whether the app is made to run on Workers, whether the saved version is
+  the one published, and whether the person agreed to take it down. Its `remove`
   action takes the app down with the person's own key; it cannot reach an app
   in a temporary account, and says so.
 - The DigitalOcean plugin (`plugins/digitalocean`) makes a server for the app
@@ -477,16 +484,17 @@ The specialists installed today:
   size and place, each size with its monthly price, and sign in at
   DigitalOcean, where they pick the team that pays. Making the server
   (`create`), publishing to it (`publish`) and deleting it with everything on
-  it (`remove`) are three actions, each with its own agent. Its checks
-  say whether the app says how it runs in production, whether the saved version
-  is the one published, and whether the person agreed to take it down.
+  it (`remove`) are three actions, each with its own agent. Its checks say
+  whether the app says how it runs in production, whether the saved version is
+  the one published, and whether the person agreed to take it down.
 
 The ready-made plans installed today:
 
 - `build-web-app` (`plugins/build-web-app`): requirements the person approves,
-  a design they choose, a build plan, then the build. `plugins/build-web-app-express`
-  shares its handle; it makes one design instead of offering to compare looks,
-  and nothing in it waits on the person. The first is the default.
+  a design they choose, a build plan, then the build.
+  `plugins/build-web-app-express` shares its handle; it makes one design
+  instead of offering to compare looks, and nothing in it waits on the person.
+  The first is the default.
 - `add-feature` (`plugins/add-feature`): revised requirements and a build plan
   the person approves, then the change to an existing app.
 - `publish-to-server` (`plugins/server-publish`): checks the app says how it
@@ -512,9 +520,9 @@ The skill packs installed today, each for the coder or a pack it narrows:
 Every specialist run is triggered by mail, takes exactly one assignment and
 ends; only the coordinator keeps its agent and takes each later message as
 another turn. A later design pass or code change is a fresh run that starts
-from what the earlier one left. What lives with a run lives only as long as
-it: a person's "always allow" for package installs covers one build or one
-change, and the next asks again.
+from what the earlier one left. Anything tied to a run ends with it: a
+person's "always allow" for package installs covers one build or one change,
+and the next asks again.
 
 Only the coordinator talks to the person. Specialists put questions in their
 reply to it, and it settles them with a stated assumption unless the answer
@@ -522,18 +530,18 @@ changes what gets built, in which case it asks.
 
 ## Publishing
 
-Publishing puts the saved app where people can open it. Every target it publishes to
-is a plugin in the `publish` group, so the host names none. When the person
-presses Publish in the Publish tab, or asks in their own words, the coordinator
-finds the ready-made plans in the group, opens `publish choose` when more than one is
+Publishing puts the saved app where people can open it. Every target is a
+plugin in the `publish` group, so the host names none. When the person presses
+Publish in the Publish tab, or asks in their own words, the coordinator finds
+the ready-made plans in the group, opens `publish choose` when more than one is
 installed, and follows the chosen plan: the target's `ready` check, `publish
 confirm` for the go-ahead, then the target's `publish` action. That action
 pauses on its key screen while a key its agent's tools use is missing
-([DEV.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/DEV.md#the-folder-and-the-manifest)). The target's tools do the
-work in fixed steps and record `publish.release`. Its `live` check turns that
-record into the fact that ends the plan, `published:<target>`, which lapses when
-a newer version is saved. The Publish tab works out its state from these
-records alone.
+([DEV.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/DEV.md#the-folder-and-the-manifest)).
+The target's tools do the work in fixed steps and record `publish.release`. Its
+`live` check turns that record into the fact that ends the plan,
+`published:<target>`, which lapses when a newer version is saved. The Publish
+tab works out its state from these records alone.
 
 `publish choose` lists each plan by its package's `description`: what the
 person gets, what it costs and who bills. `publish confirm` shows, before the
@@ -546,15 +554,16 @@ the app gets a new address while the earlier one keeps the earlier version.
 
 The confirm saves the go-ahead as `publish.go-ahead`, `{ plan, at }`, dated by
 the hub. The `publish agreed` check, which cannot be skipped, returns
-`agreed:publish` from that answer until a release is recorded after it, `publish.plan` names another plan, or the take-down screen
-clears it. An answer's saved values cannot read the saved app's version, so the
-release recorded after the go-ahead is what says the publish it allowed went
-out. Each
-plan's guidance runs `publish agreed` before opening the confirm and carries on
-under it through an attempt that fails, is blocked or needs another step
-first. The check guides the coordinator and gates nothing: no target's `publish` action requires
-`agreed:publish`, since a go-ahead that cannot name the version the person
-agreed to is the coordinator's sign not to ask again, not a gate.
+`agreed:publish` from that answer until a release is recorded after it,
+`publish.plan` names another plan, or the take-down screen clears it. The
+values an answer saves cannot include the saved app's version, so the release
+recorded after the go-ahead is what shows that the publish it allowed went out.
+Each plan's guidance runs `publish agreed` before opening the confirm, and
+carries on under it through an attempt that fails, is blocked or needs another
+step first. The check guides the coordinator and gates nothing: no target's
+`publish` action requires `agreed:publish`. A go-ahead that cannot name the
+version the person agreed to tells the coordinator not to ask again; it is not
+a gate.
 
 Taking the app down works the same way. The person presses Take it down in the
 Publish tab, or asks in their own words, and the coordinator opens `publish
@@ -567,42 +576,46 @@ with the `at` of the release and the `since` of the holding the person was
 shown, and clears `publish.go-ahead`, so a later publish asks again; "Keep it"
 saves it as null, and so does the go-ahead to publish again on the confirm
 screen, so a later take-down asks again. The coordinator then runs the target's
-`removable` check and starts the plan's `takeDown` action, which the hub refuses until that
-check's fact holds. The take-down's agent holds only tools that take the app
-down and look, never one that publishes, and the publish agent holds none that
-takes it down. A republish, or a take-down that cleared what the person was
-shown, changes what the check read, so an old go-ahead never takes down a later
-release; a take-down that failed can be tried again on the same one.
+`removable` check and starts the plan's `takeDown` action, which the hub
+refuses until that check's fact holds. The take-down's agent holds only tools
+that take the app down and look, never one that publishes, and the publish
+agent holds none that takes it down. A republish, or a take-down that cleared
+what the person was shown, changes what the check read, so an old go-ahead
+never takes down a later release; a take-down that failed can be tried again
+on the same one.
 
-Cloudflare's account screen has a take-down mode. While the person's go-ahead
-to take down stands for Cloudflare, it asks only for a token for the account
-the app is in; for an app in a temporary account whose keep link is still
-recorded, it also says when Cloudflare removes the app by itself, or that it
-did. `cloudflare remove` pauses on that screen while no token is saved, unless
-`cloudflare.terms` is set, so the screen usually comes first. When it runs
-without a token it answers `needs_own_account`; an app Cloudflare already
+Cloudflare's account screen has a take-down mode. When the person's go-ahead
+to take down stands for Cloudflare, the screen asks only for a token for the
+account the app is in. For an app in a temporary account whose keep link is
+still recorded, it also says when Cloudflare removes the app on its own, or
+that it did. `cloudflare remove` pauses on that screen while no token is saved,
+unless `cloudflare.terms` is set, so the screen usually comes first. When it
+runs without a token it answers `needs_own_account`; an app Cloudflare already
 removed is cleared by the person from the Publish tab.
 
 Publishing has three tiers: core, archetype and target. The core is the publish
 plugin (`plugins/publish`), the publish contract (`packages/publish-contract`)
-and the shared code in `packages/plugin` (`run-hub.ts`, `tools.ts`). An archetype is a form of hosting,
-such as a machine reached over SSH or a serverless host. Code that an archetype's
-targets share goes in a package: `packages/ssh-publish` holds the SSH release
-(the scripts that ready a Debian or Ubuntu machine, release, report and take
-the app down, the tools' failure codes, and `sshReleaseTools`, the publish tools
-a target names in its own words), and each of its
-functions takes the target's handle and credential. A release is
-recorded once the server has switched to it, so an app that cannot be reached
-from outside is still recorded and can be taken down, and the tool answers
-`unreachable_from_outside`. The release script names each release from a digest
-of the app's files and production settings. When the server already runs that
-release and answers, it changes nothing and the release is recorded without a
-new build. Just before a release, the archetype writes a publish folder into
-the app (see `writesToFolder` below). Its `publish.sh` runs the same server scripts over
-the person's own SSH, so a copy of the app can publish itself. The
-archetype's guidance for the coder stays in the `publish-skills` packs, which
-say how to make an app ready for it. Each target is a specialist with its own
-plan, handle, facts, credential and words. `plugins/server` ("a server you
+and the shared code in `packages/plugin` (`run-hub.ts`, `tools.ts`). An
+archetype is a form of hosting, such as a machine reached over SSH or a
+serverless host. Code that an archetype's targets share goes in a package.
+`packages/ssh-publish` holds the SSH release: the scripts that ready a Debian
+or Ubuntu machine, release, report and take the app down, the tools' failure
+codes, and `sshReleaseTools`, the publish tools a target names in its own
+words. Each of its functions takes the target's handle and credential.
+
+A release is recorded once the server has switched to it. So an app that
+cannot be reached from outside is still recorded and can be taken down, and the
+tool answers `unreachable_from_outside`. The release script names each release
+from a digest of the app's files and production settings. When the server
+already runs that release and answers, it changes nothing and the release is
+recorded without a new build. Just before a release, the archetype writes a
+publish folder into the app (see `writesToFolder` below). Its `publish.sh` runs
+the same server scripts over the person's own SSH, so a copy of the app can
+publish itself. The archetype's guidance for the coder stays in the
+`publish-skills` packs, which say how to make an app ready for it.
+
+Each target is a specialist with its own plan, handle, facts, credential and
+words. `plugins/server` ("a server you
 rent yourself") and `plugins/digitalocean` ("a server Builder makes for you")
 are the two targets of the SSH archetype; `plugins/cloudflare` is a serverless
 one, and it too saves a publish folder before it builds, whose `publish.sh`
@@ -617,9 +630,10 @@ A new target implements this contract:
   cannot update.
 - Its tools are `fixedTools` that reach the hub through `runHub` and answer
   with fixed codes and a few typed fields, never the target's own output.
-- A target whose `publish` action declares `writesToFolder: publish/<handle>` gets
-  the publish folder (`server`, `digitalocean` and `cloudflare` all do); the folder sits two levels below
-  the app's root, which `publish.sh` relies on.
+- A target whose `publish` action declares `writesToFolder: publish/<handle>`
+  gets the publish folder (`server`, `digitalocean` and `cloudflare` all do).
+  The folder sits two levels below the app's root, which `publish.sh` relies
+  on.
 - Its account key is an http credential, which may declare `signIn` so the
   person signs in at the provider instead of pasting it. A machine key the hub
   makes for it is an ssh credential that says `provisioned: true` and has no
@@ -640,13 +654,14 @@ A new target implements this contract:
   was shown, so a go-ahead for an earlier release never takes down a later
   one, even while the machine it is on is still held. The person cannot skip
   the check: a skipped check's fact counts, and only their answer on the
-  take-down screen may make this one true. `recordedFor`
-  in `@corbits-builder/publish-contract` decides which release and holding a
+  take-down screen may make this one true. `recordedFor` in
+  `@corbits-builder/publish-contract` decides which release and holding a
   take-down covers, and `takeDownStands` whether the go-ahead still stands for
   them; the check, the screens, the target's own tools and the Publish tab all
-  read them through those. Each target's take-down tool checks it again for
-  itself through `takeDownAgreed` before it acts and answers `not_agreed`, so
-  "Keep it" pressed after the coordinator started the removal is seen.
+  read them through those. Before it acts, each target's take-down tool checks
+  the go-ahead again through `takeDownAgreed` and answers `not_agreed` if it no
+  longer stands, so "Keep it" pressed after the coordinator started the removal
+  is seen.
 
 The Publish tab is the publish plugin's own screen, `publish published`, which
 the room shows as a tab of the project view, with where publishing stands
@@ -664,22 +679,22 @@ A publish or a take-down is a chain of hand-offs (a press, the coordinator's
 turn, a screen, an answer, a check, a run, its report), and between links
 nothing may be at work and nothing asked. So a press shows the work under way
 until a publishing run starts after it or a turn of the coordinator ends after
-it, and the project is busy while anything is at work on it, and for 20 seconds
+it. The project is busy while anything is at work on it, and for 20 seconds
 after work last moved on: a run of any plugin on it ended, or the person asked.
 That window and the keep link's deadline are the only rules read from the
-clock, which is the hub's, and the screen says when the clock alone next
-changes it, so the room reads it again then. Once the window passes with
-nothing at work the tab reads what the records say.
+clock, which is the hub's. The screen says when the clock alone next changes
+it, so the room reads it again then. Once the window passes with nothing at
+work, the tab reads what the records say.
 
 The release is behind once the saved app is a newer version than the one it
-records and no publishing run has started since it went out: a newer version
-was saved, which is not a publish under way. A release recorded for its target
-makes its `live` check pass, so the plan reaches its end with no step left to
-the coordinator. A release to another target, or a take-down that clears it,
-drops the fact with no failed step, since an app published elsewhere or taken
-down on purpose has not failed. A check never run has read nothing, so the
-coordinator still runs the first publish's `live` step. The check re-runs by
-itself once it has a record
+records and no publishing run has started since it went out. Saving a newer
+version is not a publish under way. A release recorded for its target makes its
+`live` check pass, so the plan reaches its end with no step left to the
+coordinator. A release to another target, or a take-down that clears it, drops
+the fact with no failed step, since an app published elsewhere or taken down on
+purpose has not failed. A check never run has read nothing, so the coordinator
+still runs the first publish's `live` step. Once the check has a record, it
+re-runs on its own
 ([DEV.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/DEV.md#one-action)).
 
 While `publish.keep` is set, the way to keep the app shows over whichever state
@@ -702,12 +717,13 @@ removed it myself…" for an app the person removed where it went, such as by
 cancelling the server, which no take-down can reach. It asks a second time in
 the menu, then clears the release and the go-ahead to take down. Nor is it
 offered while a keep link is recorded and nothing is held, since no take-down
-can reach an app the person has not kept yet. The question it leads to is
-where they decide.
+can reach an app the person has not kept yet. The person decides on the
+question the button leads to.
 
 The hub makes and saves the key for a person's server (below). A Cloudflare
-token is saved to Interchange like any plugin key. A temporary Cloudflare account's
-token lives in the tool's memory for the one release that made the account.
+token is saved to Interchange like any plugin key. A temporary Cloudflare
+account's token lives in the tool's memory for the one release that made the
+account.
 The keep link is `publish.keep`, a private value: only someone who manages the
 project reads it, and no model does.
 
@@ -719,16 +735,17 @@ them, so no browser ever holds a private key. For each server it makes an
 Ed25519 pair and an unguessable label and stores them in `sb_server_key`, one
 row per project and credential name, with the private half sealed under the
 credential cipher and the issuer recorded: `person`, or `plugin:<handle>` for
-the plugin whose run asked. A live run of an action that provisions the credential may ask for the
-public half and label, ask the hub to bind the key to a server by its public IP
-address and the fingerprint of the host key it must present, and ask it to
-revoke the key its plugin made. The hub binds only after it has signed in with
-the key to that address, pinned to that host key. It then saves the key as the
-plugin's `ssh` credential in the project, the same rows a person's form would
-save, and drops its own copy of the private half, so the credential is the only
-place the key lives. A run never gets the private half. It never binds to a
-host name or, outside development, to a private address or a port other than
-22, and never replaces or revokes a key that a person or another plugin made.
+the plugin whose run asked. A live run of an action that provisions the
+credential may ask for the public half and label, ask the hub to bind the key
+to a server by its public IP address and the fingerprint of the host key it
+must present, and ask it to revoke the key its plugin made. The hub binds only
+after it has signed in with the key to that address, pinned to that host key.
+It then saves the key as the plugin's `ssh` credential in the project, the same
+rows a person's form would save, and drops its own copy of the private half, so
+the credential is the only place the key lives. A run never gets the private
+half. The hub never binds to a host name or, outside development, to a private
+address or a port other than 22, and never replaces or revokes a key that a
+person or another plugin made.
 
 A person connects their own server through the same module, on their session
 and only with the grants to save a provider and a credential in the project.
@@ -740,12 +757,12 @@ the person has not yet added at their provider is refused in words that say
 so. Their key replaces whatever key the project held under that name; the
 earlier one stays saved and working until the new one connects. The form opens
 on a read that never makes a key: the connected server and its key's public
-half, or else the key waiting to be connected. While a new key waits and the
-old server stays connected, the connected server and its public half are read
-from the credential, since the new key's row says nothing of it. A `provisioned` credential is never a
-person's, so their routes answer `server_key_unknown` for its name. A key
-revoked in Settings leaves its row behind as lost, and the person's next request
-for a key replaces it.
+half, or else the key waiting to be connected. When a new key waits and the
+old server is still connected, the connected server and its public half are
+read from the credential, since the new key's row says nothing of it. A
+`provisioned` credential is never a person's, so their routes answer
+`server_key_unknown` for its name. A key revoked in Settings leaves its row
+behind as lost, and the person's next request for a key replaces it.
 
 A rented server first presents a host key that the run made and handed to the
 provider in the server's user-data, where it stays readable on the machine.
@@ -787,7 +804,8 @@ whose credential's name is not the provider it names. A renewed token is pushed
 to every running run in the tenant or below it that was given the credential,
 since a specialist's run keeps the credentials it started with. A tool that
 opts in retries a 401 once that is done
-([DEV.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/DEV.md#the-folder-and-the-manifest)). When the provider refuses to renew a token, the credential is marked `error`,
+([DEV.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/DEV.md#the-folder-and-the-manifest)).
+When the provider refuses to renew a token, the credential is marked `error`,
 which the plugin's screen and Settings show as signed out. Disconnecting
 revokes the refresh token and then the access token at the provider's `revoke`
 address, each in its own form request with the access token as a bearer token,
@@ -830,8 +848,8 @@ found gone.
 The provisioning steps live in `plugins/digitalocean/src/provision.ts`, written
 against a small seam (`account`, `price`, `find`, `server`, `create`,
 `destroy`, `settle`) that DigitalOcean's API client implements over the shared
-`workflowHttpJson`. The client asks again only after a refused
-sign-in, so a create that timed out or failed is never sent twice. One call of
+`workflowHttpJson`. The client retries only after a refused sign-in, so a
+create that timed out or failed is never sent twice. One call of
 `digitalocean_create` keeps these promises:
 
 - No server is made unless the live account can make one, bills the team the
@@ -839,9 +857,10 @@ sign-in, so a create that timed out or failed is never sent twice. One call of
   either way is recorded as `digitalocean.quote`, which the screen shows when
   it opens again; a locked account's refusal quotes DigitalOcean's own words.
 - DigitalOcean reports a server of another team as not there, so
-  `digitalocean.server` records the team a server is made under. No tool takes a server as gone, or deletes, revokes or clears
-  anything, until the live sign-in reaches that team (`team_changed`, or
-  `team_unknown` when DigitalOcean does not say).
+  `digitalocean.server` records the team a server is made under. No tool takes
+  a server as gone, or deletes, revokes or clears anything, until the live
+  sign-in reaches that team (`team_changed`, or `team_unknown` when
+  DigitalOcean does not say).
 - A server is made only after `digitalocean.server` says a create is under way
   and `publish.holding` records what it costs, and only while no server has the
   hub's unguessable label as its name, looked for long enough to outlast
@@ -853,13 +872,14 @@ sign-in, so a create that timed out or failed is never sent twice. One call of
   DigitalOcean in the server's user-data, which also turns password sign-in
   off; the hub pins its first sign-in to that key's fingerprint. Builder's own
   key reaches the server through the account's SSH key list. Once the hub has
-  bound the key, `digitalocean.server` records it as bound, and then that entry in the SSH key list is
-  deleted. A failure there leaves only a public key behind, which the next call
-  that finds the server up, or the take-down, deletes.
+  bound the key, `digitalocean.server` records it as bound, and then that entry
+  in the SSH key list is deleted. A failure there leaves only a public key
+  behind, which the next call that finds the server up, or the take-down,
+  deletes.
 - Making, waiting and binding happen in one call, bounded to nine minutes,
-  inside the ten an agent run has. The slowest the calls after the wait can be
-  take five, so a server has until four minutes after the call started to take
-  the key; servers have taken it about two and a half minutes after their
+  inside the ten an agent run has. The calls after the wait can take up to
+  five, so a server has until four minutes after the call started to take the
+  key; servers have taken it about two and a half minutes after their
   create. A server that has not taken the key by then, or whose key the hub
   will no longer bind, is deleted in the same call. So is an unbound server
   with the label that an earlier, ended run left, since its host key ended with
@@ -872,15 +892,14 @@ sign-in, so a create that timed out or failed is never sent twice. One call of
   `publish.holding` cleared, or at once when DigitalOcean refused the create or
   the sign-in outright.
 - A bound server found gone is forgotten at once: `create` clears
-  `digitalocean.server`, the choice, the holding and
-  this target's release in one write, then revokes the key and answers
-  `server_gone`. It never makes a server in its place. The next step is the
-  "Publish to DigitalOcean" screen, where the person chooses a server and
-  agrees to its price, then `create` and `publish` on a new, empty
-  server, all under the same go-ahead to publish. A bound server at another
-  address than the one bound answers `address_differs`, and nothing publishes
-  to or deletes it. A server found up with no holding recorded gets its
-  holding back.
+  `digitalocean.server`, the choice, the holding and this target's release in
+  one write, then revokes the key and answers `server_gone`. It never makes a
+  server in its place. The next step is the "Publish to DigitalOcean" screen,
+  where the person chooses a server and agrees to its price, then `create` and
+  `publish` on a new, empty server, all under the same go-ahead to publish. A
+  bound server at another address than the one bound answers
+  `address_differs`, and nothing publishes to or deletes it. A server found up
+  with no holding recorded gets its holding back.
 
 The take-down acts only on the person's go-ahead for what is recorded now,
 which its tool checks itself as well as through the `removable` check, which
@@ -889,8 +908,8 @@ Otherwise it looks for the server by its recorded id and by the label, deletes
 each one it finds, waits until DigitalOcean no longer knows it, then revokes
 the hub's key and clears, in one write and in this order, `publish.release`
 when it is this target's, `publish.holding`, `digitalocean.server` and
-`digitalocean.choice`. A take-down stopped part way
-is finished by the next one, and a new server needs a new answer. When
+`digitalocean.choice`. A take-down stopped part way is finished by the next
+one, and a new server needs a new answer. When
 DigitalOcean refuses the sign-in, it clears nothing and names the server, so
 the person can delete it there themselves. Looking never makes a key: only
 `create` asks the hub for one. The risk left by the host key travelling in
@@ -963,8 +982,9 @@ saved as the project's `stack.*` values. A project whose main holds no app,
 such as an imported one, shows its last filed app instead.
 
 A workflow action may also declare `writesToFolder`, one folder of the app's
-code it can write files to. Its live run saves files by posting them to the hub's `app/folder` route, and the hub commits them
-to main under that folder as itself and answers main's version. Files main
+code it can write files to. Its live run saves files by posting them to the
+hub's `app/folder` route, and the hub commits them to main under that folder
+as itself and answers main's version. Files main
 already holds make no commit. The write adds and replaces files and deletes
 none. The hub refuses when the run's action can write to no folder, when the app
 repository holds no app, and while a run that writes code is working, because
@@ -986,9 +1006,9 @@ The designer and coder run on sidecars that offer a POSIX runtime. Their shell,
 file and browser tools run inside a sandbox with a file policy (the workspace
 is writable; filed inputs, skill packs and the design are read-only) and a
 network policy (any public website unless the person limits it to the npm
-registry). Browser tools reach only the app running in the same
-sandbox. The sandbox reads the system's own folders, the workspace and Bun; an
-operator lists any other toolchain's folders in `SANDBOX_TOOLCHAIN_PATHS`.
+registry). Browser tools reach only the app running in the same sandbox. The
+sandbox reads the system's own folders, the workspace and Bun; an operator
+lists any other toolchain's folders in `SANDBOX_TOOLCHAIN_PATHS`.
 
 ## Models and profiles
 
@@ -1011,8 +1031,7 @@ role runs on it:
 A profile can move a setting to another tier without changing its model and
 effort bindings. The xAI profiles put the writer on Low and the coordinator,
 reviewer, designer and app builder on Medium. These assignments are frozen with
-the project's profile, so existing projects keep the assignments they started
-with.
+the project's profile, so a project keeps the ones it started with.
 
 Every provider ships a ready-made profile, and a person can make their own. A
 person chooses only a profile, never a model per role. A project resolves its
@@ -1062,7 +1081,7 @@ that other clients can make too.
 Plugin screens are compiled into the interface when it is built: it bundles
 each plugin's manifest, its actions' definitions, views and shipped data, and
 nothing else from the folder, since the rest is the hub's and may not run in a
-browser. A new plugin folder therefore needs the interface rebuilt.
+browser. So a new plugin folder needs the interface rebuilt.
 
 ## Design decisions
 

@@ -1,11 +1,11 @@
 # Local development
 
-Setup is in
-[CONTRIBUTING.md](https://github.com/corbitsdev/corbits-builder/blob/main/CONTRIBUTING.md#setup);
-running with Docker Compose is in
+For setup, see
+[CONTRIBUTING.md](https://github.com/corbitsdev/corbits-builder/blob/main/CONTRIBUTING.md#setup).
+To run Builder with Docker Compose, see
 [SELF_HOST.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/SELF_HOST.md).
-How a request becomes work is in
-[ARCHITECTURE.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/ARCHITECTURE.md#how-a-request-becomes-work).
+[ARCHITECTURE.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/ARCHITECTURE.md#how-a-request-becomes-work)
+explains how a request becomes work.
 
 ## Architecture in brief
 
@@ -27,11 +27,12 @@ How a request becomes work is in
 | `scripts/`                  | Dev and verification scripts: pin and vendor checks, the commit check, the Google sign-in emulator, React UI API generation and the repository import (`bun run import:repo`, which writes a directory as a project file the import reads).                                                    |
 | `deploy/`                   | The Dockerfile and Compose files ([SELF_HOST.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/SELF_HOST.md)).                                                                                                                                                                  |
 
-Each role runs on the model setting its plugin declares, and the person's
-profile maps that setting's tier to a model, so any connected provider can run
-any role. The project's conventions are in
-[AGENTS.md](https://github.com/corbitsdev/corbits-builder/blob/main/AGENTS.md), and what Interchange, Corbits packages and Builder each own in
-[IMPLEMENTATION.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/IMPLEMENTATION.md#who-owns-what).
+Each role runs on the model setting its plugin declares. The person's profile
+maps that setting's tier to a model, so any connected provider can run any role.
+The project's conventions are in
+[AGENTS.md](https://github.com/corbitsdev/corbits-builder/blob/main/AGENTS.md).
+[IMPLEMENTATION.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/IMPLEMENTATION.md#who-owns-what)
+says what Interchange, Corbits packages and Builder each own.
 
 ## Model profile choice
 
@@ -46,16 +47,16 @@ There is no default profile. When a project's coordinator starts, it runs on:
 
 The resolved profile is fixed for the life of the project.
 
-Agents run in sidecar processes the hub starts on this machine; their state
+Agents run in sidecar processes that the hub starts on this machine. Their state
 lives under `HUB_DATA_DIR` (`data/hub`). Docker sidecars are optional
 ([SELF_HOST.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/SELF_HOST.md#sidecars-in-docker)).
 
 ## Adding a plugin
 
 A plugin is a folder under `plugins/` whose `package.json` has a `builder`
-block. The hub reads the folder once when it starts and refuses to start if a
-manifest or an action folder is wrong, naming the folder and the field. The
-interface compiles the plugins' screens in when it is built. Nothing else
+block. The hub reads the folder once, when it starts. If a manifest or an action
+folder is wrong, the hub refuses to start and names the folder and the field.
+The interface compiles the plugins' screens in when it is built. Nothing else
 registers a plugin, and no code outside its folder may name it.
 
 A plugin imports the plugin API (`@corbits-builder/plugin`, which holds
@@ -63,10 +64,10 @@ A plugin imports the plugin API (`@corbits-builder/plugin`, which holds
 UI kit (`@corbits-builder/plugin-ui`, which holds what its screens draw with),
 the shared schemas (`@corbits-builder/schemas`) and shared packages such as
 `@corbits-builder/app-checks`, `@corbits-builder/publish-contract` and
-`@corbits-builder/ssh-publish`. It never imports the hub, the web app, the plugin
-host or another plugin, and only the hub imports the plugin host. `bun run
-boundaries` checks this on every pull request. The reason is that a plugin can
-then be added, renamed or removed without touching anything else.
+`@corbits-builder/ssh-publish`. It never imports the hub, the web app, the
+plugin host or another plugin, and only the hub imports the plugin host. `bun
+run boundaries` checks this on every pull request. This way a plugin can be
+added, renamed or removed without touching anything else.
 
 The worker is the smallest real specialist: a manifest, a prompt and one
 action, with no code of its own beyond that action's definition. A new
@@ -123,50 +124,54 @@ The worker's `builder` block, from `plugins/worker/package.json` with its
 }
 ```
 
-`handle`, `groups`, `when` and `unless` are what `discover` matches and what
-the coordinator reads to choose. `when` says when this is the right move and
-`unless` when to leave it alone even though it looks close; both matter, since
-the coordinator chooses between plugins from these lines alone. `examples`
-lists how a person would ask for it, in their words. `triggers` lists words
-that, when a person's message uses them, make the hub add a note pointing the
-coordinator at this plugin's screen; it is read only when the hub runs with
-`PLUGIN_HINT=triggers`.
+`discover` matches on `handle`, `groups`, `when` and `unless`, and the
+coordinator reads them to choose. `when` says when this plugin is the right
+move. `unless` says when to leave it alone even though it looks close. The
+coordinator chooses between plugins from these lines alone, so both matter.
+`examples` lists how a person would ask for it, in their own words. `triggers`
+lists words that make the hub add a note pointing the coordinator at this
+plugin's screen when a person's message uses them. The hub reads `triggers` only
+when it runs with `PLUGIN_HINT=triggers`.
 
-`reads` and `writes` name project values, and each must be a value some
+`reads` and `writes` name project values. Each must be a value that some
 installed plugin declares under its own `values`, or the hub refuses to start.
-The worker declares none: it reads `brand.guidelines`, which the writer
+The worker declares none. It reads `brand.guidelines`, which the writer
 declares, and `stack.language`, which the coder declares, so a copy of its
-manifest needs both of those plugins installed. A plugin that brings its own
-value declares it by a dotted name, such as `brand.guidelines`, with `about`
-(what it holds, in one line) and `type` (`text`, `json`, `link`, `file`, or a
-list of them). A text value may add `pattern`, a regular expression it must
-match, and `style`, the design token it lives in once the project has a filed
-design; a run cannot write a value that has a `style`. A value that says
-`"private": true`, such as a link that works like a password, is read only by
-someone who manages the project, by a screen's view, and by a plugin's own
-tools through the run's values; for anyone else the values route answers null.
-No model reads it: `discover` and an assignment name it by its `about` alone,
-and `report_values` cannot save it. Only someone who manages the project, or a
-plugin's own tool, saves it. A screen may read it but may not list it under
-`writes`, because an answer reaches the coordinator, and no check may prove
+manifest needs both of those plugins installed.
+
+A plugin that brings its own value declares it by a dotted name, such as
+`brand.guidelines`, with `about` (what it holds, in one line) and `type`
+(`text`, `json`, `link`, `file`, or a list of them). A text value may add
+`pattern`, a regular expression it must match, and `style`, the design token it
+lives in once the project has a filed design. A run cannot write a value that
+has a `style`.
+
+A value that says `"private": true`, such as a link that works like a password,
+is read only by someone who manages the project, by a screen's view, and by a
+plugin's own tools through the run's values. For anyone else the values route
+answers null. No model reads it: `discover` and an assignment name it by its
+`about` alone, and `report_values` cannot save it. Only someone who manages the
+project, or a plugin's own tool, saves it. A screen may read it but may not list
+it under `writes`, because an answer reaches the coordinator. No check may prove
 what it holds, because evidence reaches models.
 
-`credentials` declares the keys a plugin's tools use, each under the handle its
-tools resolve it by, with `about` (what the person reads) and `screen` (the
+`credentials` declares the keys a plugin's tools use. Each goes under the handle
+its tools resolve it by, with `about` (what the person reads) and `screen` (the
 plugin's screen with the form that saves it). How a credential is sent sets its
 kind. An http credential adds `origin`, the https origin it may be sent to, and
-`sends`: `"bearer"` or `{ "header": "...", "prefix": "..." }`. An ssh
-credential says `"sends": "ssh"` and has no origin. Its screen draws
-`ServerKeyForm` from `@corbits-builder/plugin-ui/server-key-form`. The hub makes
-the key and keeps its private half; the person gives the public half to their
-hosting provider and types the server's address, through
-`/api/tenants/:tenantId/server-keys/:name/{key,bind}`
-([how the hub makes and saves it](https://github.com/corbitsdev/corbits-builder/blob/main/docs/ARCHITECTURE.md#hub-made-server-keys)).
-Interchange's ssh provider then runs commands on that server only. While the
-key is missing, starting an action whose agent's tools use
-it opens that screen first, unless the value `notNeededWhile` names is set, as
-for a plugin that can also work without a key: its tools find the key unbound
-and work that way. `plugins/cloudflare` does both:
+`sends`: `"bearer"` or `{ "header": "...", "prefix": "..." }`. An ssh credential
+says `"sends": "ssh"` and has no origin. Its screen draws `ServerKeyForm` from
+`@corbits-builder/plugin-ui/server-key-form`. The hub makes the key and keeps
+its private half. The person gives the public half to their hosting provider and
+types the server's address, through
+`/api/tenants/:tenantId/server-keys/:name/{key,bind}` ([how the hub makes and
+saves
+it](https://github.com/corbitsdev/corbits-builder/blob/main/docs/ARCHITECTURE.md#hub-made-server-keys)).
+Interchange's ssh provider then runs commands on that server only. While the key
+is missing, starting an action whose agent's tools use it opens that screen
+first. The exception is when the value that `notNeededWhile` names is set, for a
+plugin that can also work without a key: its tools find the key unbound and work
+that way. `plugins/cloudflare` does both:
 
 ```json
 "credentials": {
@@ -182,66 +187,68 @@ and work that way. `plugins/cloudflare` does both:
 
 A bearer credential may add `signIn`, so the person can sign in at the provider
 instead of pasting a key. Its `authorize`, `token` and, when the provider has
-one, `revoke` are the provider's addresses, `scopes` is what is asked for, and
+one, `revoke` are the provider's addresses. `scopes` is what is asked for, and
 `client: { "register": ... }` is where the hub registers once for a client id.
 Each address is https with no user, query or fragment. The optional `account`
 says where the provider's token answer names who signed in, as dot-separated
 keys: `{ "name": "info.team_name", "id": "info.team_uuid" }` for an answer with
 `info: { team_name, team_uuid }`. The hub stores those two as text beside the
-token, so the person sees which account is connected; never point `name` at an
-email. The screen may still take a pasted key: it draws `SignInForm` from
+token, so the person sees which account is connected. Never point `name` at an
+email.
+
+The screen may still take a pasted key: it draws `SignInForm` from
 `@corbits-builder/plugin-ui/sign-in-form` beside `CredentialForm`, passing the
 credential's name, its declaration and the project's tenant. Its button opens
 the provider's page in a new tab, waits for the hub to save the sign-in, then
-calls `onSaved`. Once a sign-in is saved the form shows the account, with
-"Sign in again" and "Disconnect", and an optional `warning` line above
-Disconnect, such as what still costs money there. A sign-in is saved in the
-project only. The hub's `HUB_PUBLIC_URL` must be where the person's browser
-reaches the hub, because the provider sends them back there.
+calls `onSaved`. Once a sign-in is saved, the form shows the account with "Sign
+in again" and "Disconnect". An optional `warning` line above Disconnect can say,
+for example, what still costs money there. A sign-in is saved in the project
+only. The hub's `HUB_PUBLIC_URL` must be where the person's browser reaches the
+hub, because the provider sends them back there.
 
-A tool calling with a signed-in credential passes `signedIn: {}` to
+A tool that calls with a signed-in credential passes `signedIn: {}` to
 `workflowHttpJson`. A 401 is then retried after about 2, 5 and 10 seconds, in
-case the token was renewed just as the tool called, and then thrown as
-`CredentialRefused` (its `refusalCode` is `try_again`); the tool answers it
-with one of its own fixed codes. Without `signedIn`, a 401 is thrown at once,
-as for a refused pasted key. `workflowHttpJson` also takes `method` (GET, POST,
-PUT or DELETE), never follows a redirect, answers `undefined` for a 2xx with no
-body, and puts a provider's own `message` for a refusal on the error's `words`,
-as one short printable line kept out of its `message`, so a provider client
-needs no fetch of its own.
+case the token was renewed just as the tool called. After that it is thrown as
+`CredentialRefused` (its `refusalCode` is `try_again`), and the tool answers it
+with one of its own fixed codes. Without `signedIn`, a 401 is thrown at once, as
+for a refused pasted key. `workflowHttpJson` also takes `method` (GET, POST, PUT
+or DELETE) and never follows a redirect. It answers `undefined` for a 2xx with
+no body. For a refusal, it puts the provider's own `message` on the error's
+`words` as one short printable line, kept out of its `message`. A provider
+client therefore needs no fetch of its own.
 
-An ssh credential that says `"provisioned": true` instead of `screen` is made by
-the hub for the plugin's own actions; no person types it. An action that lists
+The hub makes an ssh credential that says `"provisioned": true` instead of
+`screen`, for the plugin's own actions; no person types it. An action that lists
 it in `provisions` starts without it. Any other action of the plugin whose
 agent's tools use it is refused while it is missing, in words that name the
 actions that provision it, and no form opens. Every name in `provisions` must be
 a provisioned credential of the same plugin, and every provisioned credential
 needs an action that provisions it. Plugins that declare the same credential
 must agree on how it is sent and how it is obtained. Only the credentials an
-agent's tools module declares hold back the actions that start that agent; the
+agent's tools module declares hold back the actions that start that agent. The
 hub reads them from the module when the catalog loads, and stops if a tools
 module uses a credential its plugin does not declare. The fixture
 `apps/hub/src/plugins/fixtures/hoster` declares one of each, with an agent that
 binds only the provisioned key.
 
-The role is the worker's agent as the hub runs it. `model` names a model
-setting and `limits` an output budget, each declared here or by the hub; a
-plugin that shares a setting with another declares it alike, so neither
+The role is the worker's agent as the hub runs it. `model` names a model setting
+and `limits` names an output budget, each declared here or by the hub. A plugin
+that shares a setting with another plugin declares it the same way, so neither
 depends on the other being installed. `tools` picks from the hub's
-`read_artifact`, `write_artifact` and `web`. `preferences` are the person's
-preferences its assignment carries, by their ids in
-`apps/hub/src/config/preferences.ts`.
+`read_artifact`, `write_artifact` and `web`. `preferences` lists, by their ids
+in `apps/hub/src/config/preferences.ts`, the person's preferences that go into
+its assignment.
 
-`agents` asks the host to build an agent from `prompt.md` and the role alone.
-An action that starts it with `start: { agent: "worker" }` gets the host's
-default starter, whose assignment is the instruction, each other input field
+`agents` asks the host to build an agent from `prompt.md` and the role alone. An
+action that starts it with `start: { agent: "worker" }` gets the host's default
+starter. That starter's assignment holds the instruction, each other input field
 on its own line, what is filed in the project, the kind to file under for each
 `filed:` fact the action returns, and the skill packs that apply. A specialist
-that needs its own agent code declares `packages` (each a module whose default
-export is the workflow and whose named exports are its directors) and
-`starters` (each a module whose default export is a `defineStarter`), and its
-actions start them with `start: { workflow }`; the writer is the example to
-copy.
+that needs its own agent code declares `packages` and `starters`. Each package
+is a module whose default export is the workflow and whose named exports are its
+directors. Each starter is a module whose default export is a `defineStarter`.
+The specialist's actions start them with `start: { workflow }`. The writer is
+the example to copy.
 
 The manifest also needs the usual package fields and a dependency on the
 contract, as the worker's has: `"@corbits-builder/plugin": "workspace:*"`,
@@ -293,38 +300,47 @@ export default defineWorkflow({
 });
 ```
 
-Every field must be described: the type requires it. The descriptions are the
+The type requires a description for every field. The descriptions are the
 action's guidance in `discover` and the words of every refusal, so write them
 for a model that knows nothing but what they say. `Instruction` refuses an
-instruction shorter than forty characters, which turns a placeholder into a
-refusal the coordinator can act on.
+instruction shorter than forty characters, so the coordinator gets a refusal
+it can act on instead of a placeholder.
 
-The manifest entry says what the folder cannot. `requires` lists alternatives,
-each the facts that together let the action start; `returns` the facts its
-finished work makes true; `reads` and `writes` the project values the run is
-given and may save; `provisions` the provisioned credentials of the same plugin
-its run starts without and may have the hub make, prove or revoke (above);
-`writesToFolder` one folder of the app's code its run may save files into with
-`saveFolder` (below);
-`presents` the screens of the same plugin that show what it made; `done` the checks of the same plugin that must pass before its reply goes
-out. A fact the action needs or makes must be one the hub works out, one a
-check returns, or a template on an input field such as `filed:{kind}`; the
-catalog refuses any other.
+The manifest entry says what the folder cannot:
+
+- `requires` lists alternatives, each a set of facts that together let the
+  action start.
+- `returns` lists the facts its finished work makes true.
+- `reads` and `writes` name the project values the run is given and may save.
+- `provisions` names the provisioned credentials of the same plugin that its run
+  starts without and may have the hub make, prove or revoke (above).
+- `writesToFolder` names one folder of the app's code that its run may save
+  files into with `saveFolder` (below).
+- `presents` names the screens of the same plugin that show what it made.
+- `done` names the checks of the same plugin that must pass before its reply
+  goes out.
+
+A fact the action needs or makes must be one the hub works out, one a check
+returns, or a template on an input field such as `filed:{kind}`. The catalog
+refuses any other.
 
 A check's entry may also say `rerun`: when the hub runs it again on its own
-after a saved change made its latest record stale. With `"never"`, the
-default, it runs only when someone asks. `"change"` re-runs it whenever
-anything it read changed, as a `ready` check does, so a coder's fix is checked
-without anyone asking. `"value"` is for a check whose fact follows a project
-value: it re-runs whenever a value it read is saved or cleared, never for a
-change to the app or a document alone, and the re-run only asks whether the
-fact holds now. A pass is recorded and the coordinator is told; a failure
-leaves no record and no note, because the stale record already says the fact
-does not hold. So a publish target's `live` check passes on its own once its
-tool records a release, and a release to another target, a take-down that
-clears it, or an edit to the app drops its fact without a failed step. A run
-that the person or the coordinator asks for records its failure as always, and
-so does a `"change"` check that fails after a change, since that failure is
+after a saved change made its latest record stale.
+
+- `"never"`, the default: it runs only when someone asks.
+- `"change"`: it re-runs whenever anything it read changed, as a `ready` check
+  does, so a coder's fix is checked without anyone asking.
+- `"value"`: for a check whose fact follows a project value. It re-runs whenever
+  a value it read is saved or cleared, never for a change to the app or a
+  document alone, and the re-run only asks whether the fact holds now. A pass is
+  recorded and the coordinator is told. A failure leaves no record and no note,
+  because the stale record already says the fact does not hold. So a publish
+  target's `live` check passes on its own once its tool records a release. A
+  release to another target, a take-down that clears it, or an edit to the app
+  drops its fact without a failed step.
+
+A run that the person or the coordinator asks for records its failure as always.
+So does a `"change"` check that fails after a change, since that failure is
 news. Only a check with a record re-runs: one never run has read nothing.
 
 ### A screen
@@ -388,34 +404,37 @@ export default defineScreen({
 });
 ```
 
-`prefers` sets a preference for the project from the answer, and the hub does
-it when the answer arrives. A screen may also declare `writes`, the project
-values its answer saves, each a function of the answer that returns the value
-(any JSON for a `json` value, text for a `text` one, `null` to clear it, or
-`undefined` to leave it as it is); `approves`, the documents it approves at the version
-shown; `validate`, the fields of a well-typed input it still cannot show;
-`data`, the schema of a `data.json` it ships; and `places`, where in the room
-it shows. Its manifest entry may say what it `requires`, the values it `reads`,
-the facts its answer `returns`, and what the interface itself supplies it under
-`host`.
+`prefers` sets a preference for the project from the answer, and the hub sets it
+when the answer arrives. A screen may also declare:
+
+- `writes`: the project values its answer saves, each a function of the answer
+  that returns the value (any JSON for a `json` value, text for a `text` one,
+  `null` to clear it, or `undefined` to leave it as it is).
+- `approves`: the documents it approves at the version shown.
+- `validate`: the fields of a well-typed input it still cannot show.
+- `data`: the schema of a `data.json` it ships.
+- `places`: where in the room it shows.
+
+Its manifest entry may say what it `requires`, the values it `reads`, the facts
+its answer `returns`, and what the interface itself supplies it under `host`.
 
 `places` lists each place the screen fills, each with what it needs there, and
 the room draws exactly those. A definition without a `places` field shows as a
-card in the prompt box, as `hand-over` does; the hub refuses `places: {}`, and
-a screen that asks a question always has a `prompt-box`. The places share only
-the draft and the prepared input:
+card in the prompt box, as `hand-over` does. The hub refuses `places: {}`, and a
+screen that asks a question always has a `prompt-box`. The places share only the
+draft and the prepared input:
 
 - `main-pane`: the view over the room's main pane, opened from the prompt box
   for a question, or from its entry for a screen shown on its own.
-- `prompt-box`: `size: "md"` draws the view as a card in the box; `size: "sm"`
-  draws only its decision's controls, so it needs a `main-pane` for the view
-  and is refused on a screen with a `state`, which asks no question.
-  `reply` is what the box asks while the screen waits. `decision`, when
-  the answer is to accept or send back, names accept and, optionally,
-  `sendBack`, and declares `offer`: a pure function from the input, what was
-  prepared, the resources the host supplies and the draft to what accepting
-  and sending back answer, or why it cannot be accepted yet. The host works it
-  out and draws the controls without the view.
+- `prompt-box`: `size: "md"` draws the view as a card in the box. `size: "sm"`
+  draws only its decision's controls, so it needs a `main-pane` for the view,
+  and it is refused on a screen with a `state`, which asks no question. `reply`
+  is what the box asks while the screen waits. `decision`, when the answer is to
+  accept or send back, names accept and, optionally, `sendBack`. It declares
+  `offer`: a pure function from the input, what was prepared, the resources the
+  host supplies and the draft, to what accepting and sending back answer, or why
+  it cannot be accepted yet. The host works it out and draws the controls
+  without the view.
 - `top-right`: an action at the top right of the room. It declares `status`,
   which says from the screen's state where it stands, and opens the screen's
   main pane. It needs a `state` and a `main-pane`.
@@ -423,29 +442,28 @@ the draft and the prepared input:
 The designer's review fills `main-pane` and `prompt-box` at `sm`, so the
 mockup covers the page and Approve stands in the box.
 
-A screen may instead show on its own, with no question: its definition's
-`state` runs in the hub each time a person reads the plan and returns what the
-view draws, or `undefined` while it should not show. Its `main-pane` is a tab
-of the project view; without a `places` field it is a card in the prompt box. `state`
-reads the project as
-`ProjectRead`: its values (a private one only for someone who may manage the
-project), facts, plan steps and the ready-made plans on the plan, the hub's
-time, the saved app's version, whether the coordinator is mid-turn, the
-coordinator's runs, the screens of open questions, and the ready-made plans a
-group lists. `changesAt` says when the clock alone next changes the state, and
-the room reads it again then. The browser never saves the state. A
-`top-right` entry's `status`, also run in the hub, says from its state where it
-stands in a word or two, which the room shows at that place and opens the tab
-from. The view runs
-its plugin's actions through `act`; a task (`defineTask`) runs in the hub on
-that press, saves the values it `writes`, and may tell the coordinator a note.
+A screen may instead show on its own, with no question. Its definition's `state`
+runs in the hub each time a person reads the plan. It returns what the view
+draws, or `undefined` while the screen should not show. Its `main-pane` is a tab
+of the project view; without a `places` field it is a card in the prompt box.
+`state` reads the project as `ProjectRead`: its values (a private one only for
+someone who may manage the project), facts, plan steps and the ready-made plans
+on the plan, the hub's time, the saved app's version, whether the coordinator is
+mid-turn, the coordinator's runs, the screens of open questions, and the
+ready-made plans a group lists. `changesAt` says when the clock alone next
+changes the state, and the room reads it again then. The browser never saves the
+state. A `top-right` entry's `status` also runs in the hub. It says from the
+state where the screen stands, in a word or two, and the room shows that at its
+place and opens the tab from it. The view runs its plugin's actions through
+`act`. A task (`defineTask`) runs in the hub on that press, saves the values it
+`writes`, and may send the coordinator a note.
 
-A screen that asks a question may be prepared in the hub the same way: its
+A screen that asks a question may be prepared in the hub the same way. Its
 definition's `fromProject(input, project)` reads the project as `state` does,
 each time a person reads the plan, and returns what the view draws for that
 question. The browser never saves it, and the screen is prepared nowhere else.
 
-The view is a React component that gets everything as props, typed by
+The view is a React component. It gets everything as props, typed by
 `ScreenViewProps` from `@corbits-builder/plugin-ui/screen`, and never touches
 the run or the network. `plugins/project/src/hand-over/view.tsx` draws with the
 shared card and actions row so it reads like every other screen:
@@ -532,7 +550,7 @@ export default HandOver;
 ```
 
 A plugin with a view depends on `@corbits-builder/plugin-ui`,
-`@corbits/react-ui` and `react` as the project plugin's manifest does.
+`@corbits/react-ui` and `react`, as the project plugin's manifest does.
 
 ### Tests and running it
 
@@ -566,11 +584,11 @@ Its whole plugin is a manifest and a folder of markdown files, as
 ```
 
 The host lays each pack's files read-only into the agent's workspace under
-`.inputs/skills/`, and the assignment lists one line for each pack, its `when`,
-so the agent reads only the packs that apply. `extends` names the specialist,
-or a pack this one narrows, as `react-router-skills` extends `web-app-skills`;
-a narrowing pack sits inside the one it narrows. `actions` limits a pack to
-some of the specialist's actions. The coordinator never sees packs.
+`.inputs/skills/`. The assignment lists one line for each pack, its `when`, so
+the agent reads only the packs that apply. `extends` names the specialist, or a
+pack this one narrows, as `react-router-skills` extends `web-app-skills`. A
+narrowing pack sits inside the one it narrows. `actions` limits a pack to some
+of the specialist's actions. The coordinator never sees packs.
 
 ### A starter for the coder
 
@@ -591,40 +609,45 @@ offers each by name. The `bare` starter:
 }
 ```
 
-`folder` holds the files written as the project's first code; give it an
+`folder` holds the files written as the project's first code. Give it an
 `AGENTS.md` that tells the coder where each kind of code goes, and a
 `CHECKS.txt` that lists the commands proving the code, one per line, as both
 starters do. Every coder's reply waits until `check-stack` passes, and
-`check-stack` fails when `CHECKS.txt` is missing or empty. `setup` prepares a fresh workspace and `setupFailed` says what an
-agent can do when it fails. `checks` are the commands that prove the code; they
-are saved as the project's `stack.checks` and run by the coder's `builds` check
-before a build or change counts as finished. `run`, when the program serves
-something to open in the browser, says how it starts and on which port
-variable, as the `web-app` starter's does. `production`, when the program can
-be published, gives the commands that install, build and start it where people
-use it, the port variable it answers on, and the folders (from the app's root)
-that hold what people entered and must survive each release. It is saved as
-the project's `stack.production`. A publishing tool that needs built output
-instead of source, because there is no server to build on, asks the hub for
-it. `GET /api/tenants/:tenantId/projects/:projectId/app/build-archive?path=client/dist`
+`check-stack` fails when `CHECKS.txt` is missing or empty.
+
+`setup` prepares a fresh workspace, and `setupFailed` says what an agent can do
+when setup fails. `checks` are the commands that prove the code. They are saved
+as the project's `stack.checks`, and the coder's `builds` check runs them before
+a build or change counts as finished. `run`, when the program serves something
+to open in the browser, says how it starts and on which port variable, as the
+`web-app` starter's does. `production`, when the program can be published, gives
+the commands that install, build and start it where people use it, the port
+variable it answers on, and the folders (from the app's root) that hold what
+people entered and must survive each release. It is saved as the project's
+`stack.production`.
+
+A publishing tool that needs built output instead of source, because there is no
+server to build on, asks the hub for it. `GET
+/api/tenants/:tenantId/projects/:projectId/app/build-archive?path=client/dist`
 (`build` of `runHub` in `@corbits-builder/plugin/run-hub`) runs the project's
-own `install` and then `build` against the saved app in the checks' sandbox,
-and answers with a zip of only the named paths and the version built in
+own `install` and then `build` against the saved app in the checks' sandbox. It
+answers with a zip of only the named paths, and the version built in
 `x-builder-app-version`. The caller names no command and sees none of the
-build's output, only a fixed code when it fails. The build gives up after
-five minutes. No two plugins may declare a
-starter of the same name.
+build's output, only a fixed code when it fails. The build gives up after five
+minutes.
+
+No two plugins may declare a starter of the same name.
 
 ### A target to publish to
 
 A target the app can be published to is a specialist in the `publish` group with
-a ready-made plan that ends on `published:<handle>`, as `plugins/server` with
-`plugins/server-publish` and `plugins/cloudflare` with
-`plugins/cloudflare-publish` are.
+a ready-made plan that ends on `published:<handle>`. Two examples are
+`plugins/server` with `plugins/server-publish`, and `plugins/cloudflare` with
+`plugins/cloudflare-publish`.
 
 Its agent's tools are `fixedTools` from `@corbits-builder/plugin/tools`. Each
 takes no input and answers `{ ok: true, ... }` or one of the plugin's fixed
-codes with a few typed fields, never the target's own output; anything a tool
+codes with a few typed fields, never the target's own output. Anything a tool
 throws becomes `builder_unavailable`. A tool reaches the hub through `runHub`
 from `@corbits-builder/plugin/run-hub`, with the run's own credential, for the
 values its action reads, `record` for the values it writes (null clears one),
@@ -632,41 +655,41 @@ the saved app's source, and its production build. The tool records
 `publish.release`, and `publish.keep` for an app the person must still keep.
 
 An action that declares `"writesToFolder": "<folder>"`, a path from the app's
-root, can write files to that folder: its run may save files into it in the saved app with
-`saveFolder({ path: text })`. Paths
-are inside the folder, and one call takes up to 1 MiB. The hub adds and replaces
-files and deletes none, and writes nothing when main already holds them. It
-answers `{ version }`, the saved app's version that holds the files, or
-`{ refused }`:
+root, can write files to that folder in the saved app: its run calls
+`saveFolder({ path: text })`. Paths are inside the folder, and one call takes up
+to 1 MiB. The hub adds and replaces files and deletes none, and writes nothing
+when main already holds them. It answers `{ version }`, the saved app's version
+that holds the files, or `{ refused }`:
 
 - `folder_not_writable`: the run's action can write to no folder.
 - `app_not_filed`: the app repository holds no app.
 - `app_being_written`: a coder is at work.
 
 `savedNewVersion` from `@corbits-builder/publish-contract/folder` saves a
-target's folder and answers the new version it made, if any; a save
-the hub refuses or cannot answer never fails the publish. `settingsFile` there writes the folder's
-`settings`. The SSH release and `plugins/cloudflare` both use them.
+target's folder and answers the new version it made, if any. A save the hub
+refuses or cannot answer never fails the publish. `settingsFile`, from the same
+module, writes the folder's `settings`. The SSH release and `plugins/cloudflare`
+both use them.
 
-A run of an action that lists a credential in `provisions` has the hub make
-that server key, through these `runHub` calls to
+When an action lists a credential in `provisions`, its run has the hub make that
+server key, through these `runHub` calls to
 `/api/tenants/:tenantId/projects/:projectId/run-credentials/:name/{key,bind,revoke}`.
-Only a live run of such an action may make them.
+Only a live run of such an action may make these calls.
 
 - `serverKey(name)` answers `{ publicKey, label, state, address? }`. The first
   call makes the pair and a label (`builder-` and 12 random letters and digits)
-  to name the server by where it is rented; later calls answer the same.
-  `state` is `issued`, `bound` once the key signed in, or `lost` when the
-  credential was revoked since.
-- `heldServerKey(name)`, a GET of `key`, answers the same without making one,
-  or `undefined` while none was asked for (`server_key_not_issued`).
+  to name the server by where it is rented; later calls answer the same. `state`
+  is `issued`, `bound` once the key signed in, or `lost` when the credential was
+  revoked since.
+- `heldServerKey(name)`, a GET of `key`, answers the same without making one, or
+  `undefined` while none was asked for (`server_key_not_issued`).
 - `bindServerKey(name, { host, hostKey })` takes the server's public IP address
   and the SHA256 fingerprint of the host key it must present. A refusal of
-  `server_unreachable`, `server_refused_key` or `server_host_key_mismatch`
-  may clear once the server is up, so the tool tries again within its own
-  window (`waitingWithin`). The call itself waits up to 45 s, longer than the
-  hub's 20 s sign-in. With `SIDECAR_SSH_ALLOW_PRIVATE_ADDRESSES` on, a
-  private address and a `port` are taken, for a server on this machine.
+  `server_unreachable`, `server_refused_key` or `server_host_key_mismatch` may
+  clear once the server is up, so the tool tries again within its own window
+  (`waitingWithin`). The call itself waits up to 45 s, longer than the hub's 20
+  s sign-in. With `SIDECAR_SSH_ALLOW_PRIVATE_ADDRESSES` on, it also takes a
+  private address and a `port`, for a server on this machine.
 - `revokeServerKey(name)` forgets the key the plugin made and revokes the
   credential it became.
 
@@ -686,81 +709,82 @@ export default defineCheck({
 ```
 
 `publishedCheck` compares the recorded release with the saved app's version and
-contacts nothing, so it says what was published, not that the target still
+contacts nothing. So it says what was published, not that the target still
 serves it. Its manifest entry says `"rerun": "value"`, so recording a release
 ends the publish plan.
 
 Taking the app down needs three more pieces:
 
-- A `removable` check, `"rerun": "value"` and `"skip": "never"`, returning
-  `removable:<handle>`, whose run is `removableCheck` from
+- A `removable` check, with `"rerun": "value"` and `"skip": "never"`, returning
+  `removable:<handle>`. Its run is `removableCheck` from
   `@corbits-builder/publish-contract`, called with `TARGET` and the two
-  sentences it fails with, `notAsked` and `earlier`. The answer on the
-  `publish take-down` screen is `{ target, release?, holding? }`, with the
-  `at` and the `since` the person was shown, and the check passes only while
-  that answer names this target and the release and holding recorded for it now
-  are the ones shown. `"skip": "never"` keeps the person from skipping it, since a
-  skipped check's fact counts.
+  sentences it fails with, `notAsked` and `earlier`. The answer on the `publish
+  take-down` screen is `{ target, release?, holding? }`, with the `at` and the
+  `since` the person was shown. The check passes only while that answer names
+  this target and the release and holding recorded for it now are the ones
+  shown. `"skip": "never"` keeps the person from skipping it, since a skipped
+  check's fact counts.
 - A `remove` workflow action that `requires: [["removable:<handle>"]]`, reads
   and writes the values its tools do, and starts its own agent, such as
-  `server-remove`, with its own prompt and a tools module
+  `server-remove`. That agent has its own prompt and a tools module
   (`src/remove-tools.ts`) that holds only the tools that take the app down and
-  look. Agents of one plugin may share its role, but only a plugin whose
-  starter uses `startAlone` gets one run at a time that way; on the
-  hand-connected server, the release script's lock answers `busy` instead, so
-  two runs never work on the server at once. Its definition gives every input
-  field a default, since a take-down starts on no input, and its
-  `says.removes` holds what the person reads before they agree: `what` goes,
-  and whether what people `entered` in the app is destroyed or kept. Its tool
-  clears `publish.release` only when the release is this target's, and
-  `publish.holding` only once the provider confirms what it held is gone.
-- `"takeDown": { "plugin": "<handle>", "action": "remove" }` in the plan, and
-  a paragraph in its guidance: open `publish take-down` with the plan's
-  handle, then run `<handle> removable`, then start `<handle> remove`.
+  look. Agents of one plugin may share its role, but only a plugin whose starter
+  uses `startAlone` gets one run at a time that way. On the hand-connected
+  server, the release script's lock answers `busy` instead, so two runs never
+  work on the server at once. The action's definition gives every input field a
+  default, since a take-down starts on no input. Its `says.removes` holds what
+  the person reads before they agree: `what` goes, and whether what people
+  `entered` in the app is destroyed or kept. Its tool clears `publish.release`
+  only when the release is this target's, and `publish.holding` only once the
+  provider confirms what it held is gone.
+- `"takeDown": { "plugin": "<handle>", "action": "remove" }` in the plan, and a
+  paragraph in its guidance: open `publish take-down` with the plan's handle,
+  then run `<handle> removable`, then start `<handle> remove`.
 
 The person's go-ahead to publish is the publish plugin's, not the target's.
-`publish confirm` saves `publish.go-ahead` (`{ plan, at }`, dated by the hub),
-and `publish agreed`, the publish plugin's own check, makes `agreed:publish` hold from that answer until a release is recorded after it,
-the person chooses another plan, or they agree to a take-down, which clears it.
-An answer's saved values cannot read the saved app's version, so the release
-recorded after the go-ahead is what says the publish it allowed went out. The plan's guidance runs
-`publish agreed` before opening the confirm, and carries on under it through an
-attempt that fails, is blocked or needs another step first; no publish action
-requires it.
+`publish confirm` saves `publish.go-ahead` (`{ plan, at }`, dated by the hub).
+`publish agreed`, the publish plugin's own check, makes `agreed:publish` hold
+from that answer until a release is recorded after it, the person chooses
+another plan, or they agree to a take-down, which clears it. An answer's saved
+values cannot read the saved app's version, so the release recorded after the
+go-ahead is what shows that the publish it allowed went out. The plan's guidance
+runs `publish agreed` before opening the confirm, and carries on under it
+through an attempt that fails, is blocked or needs another step first. No
+publish action requires it.
 
 The publish agent's own tools never take the app down.
 
 A target that publishes to a Debian or Ubuntu machine over SSH builds on
 `@corbits-builder/ssh-publish`, as `plugins/server` does. Its publish tools are
-`sshReleaseTools`, named and described in its own words, and its remove tools
-call `unpublish` and `status`, each with its own target handle and with
-`sshReleaseDeps` over its own `ssh` credential; its `ready` check runs
-`productionReady` from `@corbits-builder/publish-contract`. A release saves
-the publish folder where its action's `writesToFolder` says (above). Every target's take-down tool checks the person's go-ahead
-for itself with `takeDownAgreed` from `@corbits-builder/publish-contract` and
-answers `not_agreed` without it, as `unpublish` does.
+`sshReleaseTools`, named and described in its own words. Its remove tools call
+`unpublish` and `status`, each with its own target handle and with
+`sshReleaseDeps` over its own `ssh` credential. Its `ready` check runs
+`productionReady` from `@corbits-builder/publish-contract`. A release saves the
+publish folder where its action's `writesToFolder` says (above). Every target's
+take-down tool checks the person's go-ahead for itself with `takeDownAgreed`
+from `@corbits-builder/publish-contract`, and answers `not_agreed` without it,
+as `unpublish` does.
 
-To add a target that rents the machine for the person, instead of publishing
-to one they connected, copy `plugins/digitalocean` with
+To add a target that rents the machine for the person, instead of publishing to
+one they connected, copy `plugins/digitalocean` with
 `plugins/digitalocean-publish`. Its account key declares `signIn`. Its server
 key is `provisioned`, listed in `provisions` by its `create` and `remove`
-actions. Its `create` tool records `publish.holding` before it asks the
-provider for a server, and binds the hub's key with `serverKey` and
-`bindServerKey`; its take-down and status tools only read the key, with
-`heldServerKey`. Its `remove` action deletes the server, so its `says.removes`
-says that what people entered goes with it. Its three agents, one each to
-make, publish to and delete the server, share one role and start through the
-plugin's starter (`src/start.ts`), which uses `startAlone`, so one run at a
-time works on the server. The provisioning steps in `src/provision.ts` reach
-the provider only through the seam in `src/vendor.ts`, which the plugin's tests
-fake; a second renting target would need that seam moved to a shared package.
-Its tests run against a fake that answers as DigitalOcean's API was recorded to
-answer, never the real one.
+actions. Its `create` tool records `publish.holding` before it asks the provider
+for a server, and binds the hub's key with `serverKey` and `bindServerKey`. Its
+take-down and status tools only read the key, with `heldServerKey`. Its `remove`
+action deletes the server, so its `says.removes` says that what people entered
+goes with it. Its three agents, which make, publish to and delete the server,
+share one role. They start through the plugin's starter (`src/start.ts`), which
+uses `startAlone`, so one run at a time works on the server. The provisioning
+steps in `src/provision.ts` reach the provider only through the seam in
+`src/vendor.ts`, which the plugin's tests fake. A second renting target would
+need that seam moved to a shared package. Its tests run against a fake that
+answers as DigitalOcean's API was recorded to answer, never the real one.
 
 ### A ready-made plan
 
 A ready-made plan is a manifest and a guidance file. Its steps name other
-plugins' actions in order; taking it up copies them onto the project's plan as
+plugins' actions in order. Taking it up copies them onto the project's plan as
 one group with their gates. `plugins/build-web-app-express/package.json`:
 
 ```json
@@ -793,40 +817,47 @@ one group with their gates. `plugins/build-web-app-express/package.json`:
 }
 ```
 
-A step's `requires` is advice, `optional` lets the person decline it, and
+A step's `requires` is advice, and `optional` lets the person decline it.
 `approval` (`{ "of": ["build_plan", "design"], "when": "optional" }` in
-`plugins/build-web-app`) is the one way a step waits for the person; see
-[the plan](https://github.com/corbitsdev/corbits-builder/blob/main/docs/ARCHITECTURE.md#the-plan).
+`plugins/build-web-app`) is the one way a step waits for the person; see [the
+plan](https://github.com/corbitsdev/corbits-builder/blob/main/docs/ARCHITECTURE.md#the-plan).
 `ends` names the fact that ends the plan, after which the project stops
-following it. A plan that publishes may say `takeDown: { "plugin": ...,
-"action": ... }`, the workflow action that takes down what it published. That
-action takes no input of its own, and what the person is told it takes down
-comes from its `definition.ts` (`says.removes`). Such a plan's `description`
-is the one line `publish choose` lists it by (what the person gets, what it
-costs and who bills), and its `firstRun` is what `publish confirm` shows
-before the app first goes out by it: where it goes and the one thing to know
-first, such as an address that is not secure (https) yet. Neither is shown
-again for changes. A plan that publishes names `"steps": "./steps.ts"`, a module
-whose default export is `publishSteps(...)` from `@corbits-builder/publish-contract`,
-so each keeps the order every publish plan shares: the target's ready check,
-the go-ahead on `publish confirm`, any steps that make something, the publish,
-then `live`. The catalog refuses a step that names an
-action no installed plugin with that handle has, a `takeDown` that is not a
-workflow action of every installed plugin with that handle or that does not
-start on no input, a step whose `requires` names a fact only a
-screen's answer makes true, and a step the person may not decline that needs a
-fact only declinable steps in the same plan make. This plan shares its handle
-with `plugins/build-web-app`, which says `"default": true`; a project uses the
-one its `plugins.build-web-app` value selects.
+following it.
+
+A plan that publishes may say `takeDown: { "plugin": ..., "action": ... }`, the
+workflow action that takes down what it published. That action takes no input of
+its own, and what the person is told it takes down comes from its
+`definition.ts` (`says.removes`). Such a plan's `description` is the one line
+`publish choose` lists it by (what the person gets, what it costs and who
+bills). Its `firstRun` is what `publish confirm` shows before the app first goes
+out through that plan: where it goes and the one thing to know first, such as an
+address that is not secure (https) yet. Neither is shown again for changes. A
+plan that publishes names `"steps": "./steps.ts"`, a module whose default export
+is `publishSteps(...)` from `@corbits-builder/publish-contract`, so each plan
+keeps the order every publish plan shares: the target's ready check, the
+go-ahead on `publish confirm`, any steps that make something, the publish, then
+`live`.
+
+The catalog refuses:
+
+- a step that names an action no installed plugin with that handle has;
+- a `takeDown` that is not a workflow action of every installed plugin with that
+  handle, or that does not start on no input;
+- a step whose `requires` names a fact only a screen's answer makes true;
+- a step the person may not decline that needs a fact only declinable steps in
+  the same plan make.
+
+This plan shares its handle with `plugins/build-web-app`, which says `"default":
+true`. A project uses the one its `plugins.build-web-app` value selects.
 
 ### A designer theme
 
-A theme is a folder under `plugins/designer/themes/`, named for its id, with a
-`DESIGN.md` of the theme's foundations and a `designs/` folder holding its
-`styles.css`, which seeds a design workspace, and an `index.html` sample to
-preview it. Copy an existing theme's folder and keep its stylesheet's token
+A theme is a folder under `plugins/designer/themes/`, named for its id. It holds
+a `DESIGN.md` of the theme's foundations and a `designs/` folder. That folder
+holds `styles.css`, which seeds a design workspace, and an `index.html` sample
+to preview it. Copy an existing theme's folder and keep its stylesheet's token
 names, which the starter's `DESIGN.md` and the coder rely on. Then add a look
-to `design.looks` in `plugins/designer/package.json` that starts from it:
+that starts from it to `design.looks` in `plugins/designer/package.json`:
 
 ```json
 {
@@ -869,9 +900,10 @@ bun --env-file=.env.hub --conditions=intx-src test test/e2e/project-values.test.
 ```
 
 Tests are load-bearing only: invariants and end-to-end behaviour through the
-real API ([CONTRIBUTING.md](https://github.com/corbitsdev/corbits-builder/blob/main/CONTRIBUTING.md#rules-worth-knowing),
-[test/AGENTS.md](https://github.com/corbitsdev/corbits-builder/blob/main/test/AGENTS.md),
-which says how the end-to-end tests are built and how to add one).
+real API
+([CONTRIBUTING.md](https://github.com/corbitsdev/corbits-builder/blob/main/CONTRIBUTING.md#rules-worth-knowing)).
+[test/AGENTS.md](https://github.com/corbitsdev/corbits-builder/blob/main/test/AGENTS.md)
+says how the end-to-end tests are built and how to add one.
 
 The Settings browser tests build the web app and use the real hub with an
 isolated test database. Install Chromium once, then run them with the same
@@ -908,35 +940,35 @@ installation instead.
 
 ## Environment variables
 
-Each process reads its environment once, at its entry point, through one
-ArkType schema in its `environment.ts`: the hub's in
-`apps/hub/src/environment.ts` (the server, `db:migrate` and `auth:bootstrap`),
-the UI dev server's in `apps/web/environment.ts`, the Google emulator's in
+Each process reads its environment once, at its entry point, through one ArkType
+schema in its `environment.ts`. The hub's is `apps/hub/src/environment.ts` (the
+server, `db:migrate` and `auth:bootstrap`), the UI dev server's is
+`apps/web/environment.ts`, and the Google emulator's is
 `scripts/environment.ts`. A process that finds anything wrong stops and lists
-every variable to fix, never their values. A new variable goes in its schema
-and in `.env.hub.example` or `.env.web.example`, as a set line when required
-and otherwise commented or set to a value that works locally;
-`bun run environment:verify` fails until they agree.
-`bun run lint` refuses any other `.env` read.
+every variable to fix, never their values. A new variable goes in its schema and
+in `.env.hub.example` or `.env.web.example`: as a set line when it is required,
+and otherwise commented or set to a value that works locally. `bun run
+environment:verify` fails until they agree. `bun run lint` refuses any other
+`.env` read.
 
 ## Migrations
 
 A change to the hub's schema ships as one migration. Edit
 `apps/hub/src/db/schema.ts`, then run `bun run db:generate`. The migrator skips
 any migration whose journal `when` is not later than the newest one a database
-has applied, and `apps/hub/src/db/migrate.test.ts` fails when the journal is
-out of order, so a branch that started before another migration merged must
+has applied, and `apps/hub/src/db/migrate.test.ts` fails when the journal is out
+of order. So a branch that started before another migration merged must
 regenerate its own with a later `when`. Never move a `when` that has merged:
 databases keep the value they applied.
 
 ## Seeding dummy projects
 
-`bun run dev:seed` populates a workspace tenant (defaulting to the first
-workspace tenant in Postgres, or creating a local development workspace if the
-database is empty) with up to three realistic dummy projects, each with the
+`bun run dev:seed` fills a workspace tenant with up to three realistic dummy
+projects. By default it uses the first workspace tenant in Postgres, or makes a
+local development workspace if the database is empty. Each project has its
 documents, design and code filed up to a chosen point (`idea`, `brief`,
-`planning`, `design_options`, `designed`, `ready_to_build`, `shipped`), and
-gives a workspace with no saved reviewers three demo reviewers:
+`planning`, `design_options`, `designed`, `ready_to_build`, `shipped`). A
+workspace with no saved reviewers also gets three demo reviewers:
 
 ```sh
 bun run dev:seed                                                      # all 3 fixtures at their default points
@@ -951,21 +983,23 @@ bun run dev:seed -- --stage=ready_to_build --tenant=<workspaceTenantId>
 - Product names and user-visible wording: `apps/hub/src/config/` and
   `apps/web/src/config.ts`; what a person reads of a plugin's action, in that
   action's `definition.ts`. The default name is **Builder**.
-- Providers, models and profiles: `apps/hub/src/config/models.ts`; each
-  model's limits: `apps/hub/src/inference/model-limits.ts`. Each role and the
-  model setting it runs on: its plugin's `package.json`, and the coordinator's
-  in `apps/hub/src/workflows/coordinator-role.ts`.
+- Providers, models and profiles: `apps/hub/src/config/models.ts`; each model's
+  limits: `apps/hub/src/inference/model-limits.ts`. Each role and the model
+  setting it runs on: its plugin's `package.json`, and the coordinator's in
+  `apps/hub/src/workflows/coordinator-role.ts`.
 - The plugin contract: `packages/plugin/src/index.ts`. The coordinator's tools:
-  `apps/hub/src/plugins/tools.ts` over `packages/plugin-host/src/coordinator.ts`,
-  with their wording in `packages/plugin-host/src/text.ts`.
+  `apps/hub/src/plugins/tools.ts` over
+  `packages/plugin-host/src/coordinator.ts`, with their wording in
+  `packages/plugin-host/src/text.ts`.
 - Database schema and migrations: `apps/hub/src/db/`.
 - Hub routes: mounted in `apps/hub/src/app.ts`; each project's routes in
-  `apps/hub/src/projects/routes.ts` and `apps/hub/src/artifacts/routes.ts`,
-  its checks' in `apps/hub/src/plugins/checks.ts`.
+  `apps/hub/src/projects/routes.ts` and `apps/hub/src/artifacts/routes.ts`, its
+  checks' in `apps/hub/src/plugins/checks.ts`.
 - Starting and placing sidecars: `apps/hub/src/provisioning/`,
   `apps/hub/src/sidecar/`.
 - The coordinator's prompt: `workflows/coordinator/src/prompt.ts`. A
   specialist's prompt and agent: its plugin folder.
 - How the interface draws a plugin's screen:
   `apps/web/src/pages/workspace/screens/screens.ts` and `screen-question.tsx`.
-- Interchange docs: [Interchange's](https://github.com/faremeter/interchange) `docs/` folder at the commit in `vendor/VENDORED_REVISION`.
+- Interchange docs: [Interchange's](https://github.com/faremeter/interchange)
+  `docs/` folder at the commit in `vendor/VENDORED_REVISION`.

@@ -43,17 +43,17 @@ provider of their choice.
   through documents or a design it does not need.
 - The thinking is kept. Requirements, plans and any other document are files
   the person can read, compare across versions, download and change.
-- They see it as it is built. A web app runs live in the project from the
-  coder's first change.
-- It is theirs. Documents, the design and the code download at any time. A
+- The person sees it as it is built. A web app runs live in the project from
+  the coder's first change.
+- It is theirs. The documents, the design and the code download at any time. A
   whole project exports to one file and imports again.
 - No lock-in to one model vendor. Every role runs on any supported provider.
 
 ## How the work goes
 
 The person types what they want, and may attach files. The coordinator asks
-what it needs to know, matching depth to what they brought, and lays out a plan
-beside the conversation: the steps it intends, each marked done, running,
+what it needs to know, as much as what they brought calls for, and lays out a
+plan beside the conversation: the steps it intends, each marked done, running,
 waiting, needing them, failed or skipped as the work goes on. The plan is
 worked out from what has actually happened, so it never says a step is done
 when it is not.
@@ -102,8 +102,8 @@ sentence instead, and that is their answer.
   handed over, each step starts as the one before it files its work, and the
   coordinator tells the person what was filed instead of asking. A step a plan
   marks as required still waits for the person's own approval.
-- Unless the person turns it off, each package the coder wants to add that no
-  approved build plan names asks first.
+- Unless the person turns it off, Builder asks the person before the coder
+  adds a package that no approved build plan names.
 
 ## Questions
 
@@ -139,8 +139,8 @@ their own. A project keeps the profile it started with.
   bot or a library is built and checked, but there is no way to try it inside
   Builder.
 - Publishing anywhere but a server the person rents, a server Builder makes
-  for them at DigitalOcean, or Cloudflare Workers, and publishing at a domain
-  of the person's own. Builder publishes to each of the three at an address
-  that place gives the app.
+  for them at DigitalOcean, or Cloudflare Workers. On each of the three the app
+  gets an address from that place.
+- Publishing at a domain of the person's own.
 - Talking to a specialist directly; everything goes through the coordinator.
 - Spend tracking and reviews of the built app.

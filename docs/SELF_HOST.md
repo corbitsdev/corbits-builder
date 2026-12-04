@@ -1,7 +1,7 @@
 # Self-host
 
-Running Builder with Docker Compose. Local development with `bun run dev` is
-in [DEV.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/DEV.md).
+How to run Builder with Docker Compose. Local development with `bun run dev`
+is in [DEV.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/DEV.md).
 You need Docker with Compose and an API key or subscription login for at least
 one [model provider](#models).
 
@@ -22,7 +22,7 @@ release. Every command below runs from this folder.
 
 ## Configure
 
-Give each secret `.env.hub` marks its own random value, for example from
+Give each secret that `.env.hub` marks its own random value, for example from
 `openssl rand -hex 32`; Builder refuses to start without them. Losing or
 changing the encryption keys makes stored provider keys unreadable. Every other
 setting is optional and described in
@@ -34,26 +34,27 @@ Behind a proxy or on a public domain, set `BETTER_AUTH_BASE_URL` to the URL
 people open, and `HUB_PUBLIC_URL`, `HUB_API_ORIGIN` and `UI_PUBLIC_URL` when
 they differ from it. A plugin that signs in at a provider, such as a hosting
 account, registers Builder there with `HUB_PUBLIC_URL` followed by
-`/api/oauth/callback`, and the provider sends the person's browser back to that
+`/api/oauth/callback`. The provider sends the person's browser back to that
 address, so it must be where a signed-in person's browser reaches Builder. If
-it changes, those sign-ins have to be made again. If a port is taken, `PORT` moves Builder (default `8000`)
-and `DB_PORT` the database (default `5433`). The live preview serves each open
-project's app on a port of its own from `LIVE_APP_PORTS` (default `4100-4119`),
-which Compose publishes on loopback beside `PORT`; widen the range when more
-projects than that have their app open at once.
+it changes, those sign-ins have to be made again.
+
+If a port is taken, `PORT` moves Builder (default `8000`) and `DB_PORT` the
+database (default `5433`). The live preview serves each open project's app on
+a port of its own from `LIVE_APP_PORTS` (default `4100-4119`), which Compose
+publishes on loopback beside `PORT`. Widen the range when more projects than
+that have their app open at once.
 
 Builds run in a sandbox that reads only the system's own folders, the
-project's workspace and Bun. The coder builds whatever a project is, so a
-project in another language, such as Rust, or one that needs another
-toolchain, such as one from Homebrew, needs its folders listed in
-`SANDBOX_TOOLCHAIN_PATHS`,
-separated by `:`, for example `/opt/homebrew`. Builds and the hub's checks of
-them read those folders and never write them, and name their programs by full
-path. Builder refuses a folder that holds its data folder or sits inside it.
-None is listed by default.
+project's workspace and Bun. The coder builds any kind of project, so a project
+in another language, such as Rust, or one that needs another toolchain, such as
+one from Homebrew, needs that toolchain's folders listed in
+`SANDBOX_TOOLCHAIN_PATHS`, separated by `:`, for example `/opt/homebrew`.
+Builds and the hub's checks of them read those folders and never write them,
+and name their programs by full path. Builder refuses a folder that holds its
+data folder or sits inside it. None is listed by default.
 
-A saved SSH credential connects only to public addresses, and the hub reads a
-server's host key, before a credential is saved, only at a public address.
+A saved SSH credential connects only to public addresses. Before a credential
+is saved, the hub reads the server's host key, also only at a public address.
 Builder refuses loopback, private-network and link-local addresses, so a
 credential cannot point at the machine Builder runs on or its network. For
 servers on a private network, or a test server on this machine, set
@@ -110,8 +111,8 @@ docker compose --env-file .env.hub -f compose.yml down           # stop, keep th
 ```
 
 Open http://localhost:8000 (or your `PORT`), create an account, then add a
-provider under **Settings → Providers**, or set a provider key in `.env.hub` before
-starting. With one provider, projects run on its profile; with several, each
+provider under **Settings → Providers**, or set a provider key in `.env.hub`
+before starting. With one provider, projects run on its profile; with several, each
 person picks one under **Settings → Profiles**
 ([how the choice works](https://github.com/corbitsdev/corbits-builder/blob/main/docs/DEV.md#model-profile-choice)).
 To update, or to switch channel after changing `BUILDER_VERSION`, pull the
@@ -186,10 +187,11 @@ docker compose --env-file .env.hub -f compose.yml -f compose.docker-sidecars.yml
 ```
 
 - Compose pulls the sidecar image for your `BUILDER_VERSION` before the hub
-  starts, and `docker compose pull` refreshes it with the hub. From source, `bun run docker:sidecar` builds
-  `corbits-builder-sidecar:local`; set `SIDECAR_IMAGE` to it in `.env.hub`.
-- `deploy/compose.docker-sidecars.yml` mounts `/var/run/docker.sock` into the hub and
-  adds the socket's group (`DOCKER_SOCKET_GID`: `0` on Docker Desktop, the
+  starts, and `docker compose pull` refreshes it with the hub. From source,
+  `bun run docker:sidecar` builds `corbits-builder-sidecar:local`; set
+  `SIDECAR_IMAGE` to it in `.env.hub`.
+- `deploy/compose.docker-sidecars.yml` mounts `/var/run/docker.sock` into the
+  hub and adds the socket's group (`DOCKER_SOCKET_GID`: `0` on Docker Desktop, the
   host's `docker` group id on Linux). Access to that socket is root on the
   host.
 - Sidecar containers are not on the Compose network. They reach the hub

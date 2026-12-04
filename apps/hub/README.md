@@ -1,20 +1,20 @@
 # Hub
 
-The Builder server. It composes native Interchange with Builder's tenancy,
-sign-in, projects, versioned documents and approvals on Postgres, runs the
+The Builder server. It combines native Interchange with Builder's tenancy,
+sign-in, projects, versioned documents and approvals on Postgres. It runs the
 coordinator and the plugins' workflows, and serves the built interface on the
 same origin.
 
 ## Where it fits
 
-The hub runs Interchange in-process. It reads every plugin under
-[`plugins/`][plugins] when it starts, through `@corbits-builder/plugin-host`,
-and builds the coordinator in [`workflows/coordinator`][workflows] and each
-plugin's workflows and agents into deployable workflow packages with
-hub-supplied tools. It names no plugin in its code, and it shares types with
-the client through [`packages/schemas`][schemas]. The [client][client] and the
-[interface][web] reach it only over HTTP. Scripts and tests
-use a few of its package exports.
+The hub runs Interchange in-process. When it starts, it reads every plugin
+under [`plugins/`][plugins] through `@corbits-builder/plugin-host`. It builds
+the coordinator in [`workflows/coordinator`][workflows], and each plugin's
+workflows and agents, into deployable workflow packages with tools the hub
+supplies. Its code names no plugin, and it shares types with the client
+through [`packages/schemas`][schemas]. The [client][client] and the
+[interface][web] reach it only over HTTP. Scripts and tests use a few of its
+package exports.
 
 ## Layout
 
