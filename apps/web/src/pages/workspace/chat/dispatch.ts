@@ -209,6 +209,8 @@ export function dispatchesOf(
   const notStarted = new Set(
     list(started?.["notStarted"]).map((item) => item?.["concept"]),
   );
+  // A call answered with no run, such as a screen the person answered in its place, started nothing.
+  if (result !== undefined && runs.length === 0) return [];
   if (concepts.length === 0) {
     const runId = str(runs[0]?.["runId"]);
     return [
