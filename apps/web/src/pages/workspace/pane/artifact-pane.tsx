@@ -24,7 +24,6 @@ import {
 } from "../design/design-concept.ts";
 import type { UserManual } from "@corbits-builder/schemas/artifact";
 import type { PreviewDevice } from "../design/device-preview.tsx";
-import type { PassageQuote } from "../documents/passage-quote.ts";
 import type { ProjectComments } from "../documents/document-page.model.ts";
 import {
   readStoredPreference,
@@ -48,6 +47,69 @@ const manualIds = panelTabIds(TAB_PREFIX, MANUAL_TAB);
 const isSideOnly = (id: string) => id === LIVE_TAB || id === MANUAL_TAB;
 const isSideTab = (id: string) =>
   isSideOnly(id) || conceptOfTab(id) !== undefined;
+
+const liveIds = panelTabIds(TAB_PREFIX, LIVE_TAB);
+
+// A pane whose page fills it edge to edge: the app, a mockup, or a spreadsheet.
+const FILL_PANE = styles.fill;
+
+/** The parts of the pane that read the hub for themselves, which whoever draws the pane fills. */
+export type ArtifactPaneSlots = DeliverableSlots & {
+  /** Once there is an app, filed or being built, or a build plan for one, a tab for it. */
+  liveApp?: ReactElement | null;
+  /** One concept's mockup, at the device the pane keeps for the concepts. */
+  conceptMockup: (
+    concept: DesignConcept,
+    frame: {
+      device: PreviewDevice;
+      onDevice: (device: PreviewDevice) => void;
+    },
+  ) => ReactNode;
+  /** A plugin's own screen, in its tab. */
+  pluginPane: (pane: PluginTab["pane"]) => ReactNode;
+};
+
+/** What the pane shows and what the person can do in it. */
+export type ArtifactPaneContent = {
+  /** Names the browser's memory of the tab the person was on; without it the pane remembers nothing. */
+  projectId?: string | undefined;
+  /** Names the files the panes download and share. */
+  projectTitle: string;
+  /** The app's user manual with its pictures, in its own tab once the coder has written it. */
+  manual?: UserManual | null;
+  /** The design concepts the person compares, a tab each, until one is picked. */
+  concepts: readonly DesignConcept[];
+  /** The tab the room asks for, from the conversation or the sidebar; a new object asks again. */
+  openTab?: { value: string } | null;
+  /** Hears which tab the pane shows, so the room can mark it. */
+  onShownChange?: (tab: string | null) => void;
+  /** The filed documents, a pane each. */
+  documents: readonly PaneDocument[];
+  /** The document the pane reads, by its id. */
+  selectedId: string | null;
+  /** How the read of that document stands. */
+  state: DeliverableState | undefined;
+  onSelect: (id: string) => void;
+  /** The person has the document open, so its current version is no longer unread. */
+  onSeen: (id: string) => void;
+  onRetry?: (() => void) | undefined;
+  onReadVersion?: (version: number) => Promise<ReadVersion>;
+  /** The person's comment drafts on the project's written documents. */
+  comments?: ProjectComments | undefined;
+  /** The person's pick of a filed approach, and how to make it; choosing is absent on an archived project. */
+  approachChoice?: ApproachChoice;
+  /** Approves a document at the version read, by its tab; absent on an archived project. */
+  onApprove?: ((id: string, version: number) => Promise<void>) | undefined;
+  plugins?: readonly PluginTab[] | undefined;
+};
+
+export type ArtifactPaneProps = ArtifactPaneContent &
+  ArtifactPaneSlots & {
+    /** The pane itself, for whoever moves focus to it. */
+    paneRef?: Ref<HTMLElement>;
+    /** The pane is in view; a closed one waits hidden, so nothing in it is being read. */
+    open: boolean;
+  };
 
 /** The tab that is open: a side tab while what it shows is there, else the chosen document. */
 function selectTab(input: {
@@ -122,9 +184,6 @@ export function availableTab(
   const document = id === MOCKUP_TAB ? "design" : id;
   return have.documents.some((item) => item.id === document) ? id : null;
 }
-const liveIds = panelTabIds(TAB_PREFIX, LIVE_TAB);
-// A pane whose page fills it edge to edge: the app, a mockup, or a spreadsheet.
-const FILL_PANE = styles.fill;
 
 /** The app's manual as a written page: no versions to pick, its pictures where it places them. */
 function manualPage(manual: UserManual): WrittenDocumentViewProps {
@@ -138,67 +197,6 @@ function manualPage(manual: UserManual): WrittenDocumentViewProps {
     },
   };
 }
-
-/** The parts of the pane that read the hub for themselves, which whoever draws the pane fills. */
-export type ArtifactPaneSlots = DeliverableSlots & {
-  /** Once there is an app, filed or being built, or a build plan for one, a tab for it. */
-  liveApp?: ReactElement | null;
-  /** One concept's mockup, at the device the pane keeps for the concepts. */
-  conceptMockup: (
-    concept: DesignConcept,
-    frame: {
-      device: PreviewDevice;
-      onDevice: (device: PreviewDevice) => void;
-    },
-  ) => ReactNode;
-  /** A plugin's own screen, in its tab. */
-  pluginPane: (pane: PluginTab["pane"]) => ReactNode;
-};
-
-/** What the pane shows and what the person can do in it. */
-export type ArtifactPaneContent = {
-  /** Names the browser's memory of the tab the person was on; without it the pane remembers nothing. */
-  projectId?: string | undefined;
-  /** Names the files the panes download and share. */
-  projectTitle: string;
-  /** The app's user manual with its pictures, in its own tab once the coder has written it. */
-  manual?: UserManual | null;
-  /** The design concepts the person compares, a tab each, until one is picked. */
-  concepts: readonly DesignConcept[];
-  /** The tab the room asks for, from the conversation or the sidebar; a new object asks again. */
-  openTab?: { value: string } | null;
-  /** Hears which tab the pane shows, so the room can mark it. */
-  onShownChange?: (tab: string | null) => void;
-  /** The filed documents, a pane each. */
-  documents: readonly PaneDocument[];
-  /** The document the pane reads, by its id. */
-  selectedId: string | null;
-  /** How the read of that document stands. */
-  state: DeliverableState | undefined;
-  onSelect: (id: string) => void;
-  /** The person has the document open, so its current version is no longer unread. */
-  onSeen: (id: string) => void;
-  onRetry?: (() => void) | undefined;
-  onReadVersion?: (version: number) => Promise<ReadVersion>;
-  /** Puts a package reviewer's feedback into the message. */
-  onAddToPrompt?: (passage: PassageQuote) => void;
-  /** The person's comment drafts on the project's written documents. */
-  comments?: ProjectComments | undefined;
-  onDeliverMessage?: ((message: string) => Promise<boolean | void>) | undefined;
-  /** The person's pick of a filed approach, and how to make it; choosing is absent on an archived project. */
-  approachChoice?: ApproachChoice;
-  /** Approves a document at the version read, by its tab; absent on an archived project. */
-  onApprove?: ((id: string, version: number) => Promise<void>) | undefined;
-  plugins?: readonly PluginTab[] | undefined;
-};
-
-export type ArtifactPaneProps = ArtifactPaneContent &
-  ArtifactPaneSlots & {
-    /** The pane itself, for whoever moves focus to it. */
-    paneRef?: Ref<HTMLElement>;
-    /** The pane is in view; a closed one waits hidden, so nothing in it is being read. */
-    open: boolean;
-  };
 
 /**
  * The project view: one pane per file the project sidebar lists, the chosen one shown. Panes stay
@@ -223,12 +221,9 @@ export function ArtifactPane({
   open,
   onRetry,
   onReadVersion,
-  onAddToPrompt,
   comments,
-  onDeliverMessage,
   approachChoice,
   onApprove,
-  approvalRounds,
   tweakPanel,
   plugins = [],
   writtenDocument,
@@ -303,9 +298,6 @@ export function ArtifactPane({
   useEffect(() => {
     if (documentToOpen !== null) onSelect(documentToOpen);
   }, [documentToOpen]);
-  const [requestedVersions, setRequestedVersions] = useState<
-    Record<string, { version: number; seq: number }>
-  >({});
   const choose = (id: string) => {
     if (plugins.some((tab) => tab.value === id)) return setPluginTab(id);
     setPluginTab(null);
@@ -322,20 +314,6 @@ export function ArtifactPane({
   useEffect(() => {
     if (openTab !== null) choose(openTab.value);
   }, [openTab]);
-  const openSourceDocument = (kind: string, version: number) => {
-    setRequestedVersions((current) => {
-      const previous = current[kind];
-      const nextSeq = previous === undefined ? 1 : previous.seq + 1;
-      return {
-        ...current,
-        [kind]: {
-          version,
-          seq: nextSeq,
-        },
-      };
-    });
-    choose(kind);
-  };
   const openId = plugins.some((tab) => tab.value === pluginTab)
     ? pluginTab
     : tabId;
@@ -405,14 +383,8 @@ export function ArtifactPane({
                     {...(current && onReadVersion !== undefined
                       ? { onReadVersion }
                       : {})}
-                    {...(current && onAddToPrompt !== undefined
-                      ? { onAddToPrompt }
-                      : {})}
                     {...(current && comments !== undefined
                       ? { comments: { ...comments, document: item.id } }
-                      : {})}
-                    {...(current && onDeliverMessage !== undefined
-                      ? { onDeliverMessage }
                       : {})}
                     {...(current && approachChoice !== undefined
                       ? { approachChoice }
@@ -429,13 +401,8 @@ export function ArtifactPane({
                         : undefined
                     }
                     {...(current
-                      ? {
-                          onViewVersion: () => choose(view.value),
-                          requestedVersion: requestedVersions[item.id],
-                          onOpenSource: openSourceDocument,
-                        }
+                      ? { onViewVersion: () => choose(view.value) }
                       : {})}
-                    approvalRounds={approvalRounds}
                     tweakPanel={tweakPanel}
                     writtenDocument={writtenDocument}
                   />

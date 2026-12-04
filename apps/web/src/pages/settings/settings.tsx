@@ -1,6 +1,5 @@
 import { ProvidersSection } from "./providers.jsx";
 import { Profiles } from "./profiles.jsx";
-import { WorkspaceApprovals } from "./workspace-approvals.tsx";
 import { WorkingPreferences } from "./working-preferences.tsx";
 import { PluginSettings } from "./plugin-settings.tsx";
 import { Collaborators } from "./collaborators.jsx";
@@ -21,12 +20,7 @@ export function Settings(props: SettingsProps) {
       profiles={<Profiles />}
       collaborators={<Collaborators user={props.user ?? null} />}
       secrets={<Secrets />}
-      workingPreferences={
-        <WorkingPreferences
-          {...workingPreferences}
-          reviewers={<WorkspaceApprovals />}
-        />
-      }
+      workingPreferences={<WorkingPreferences {...workingPreferences} />}
       plugins={<PluginSettings focus={workingPreferences.focusPreference} />}
     />
   );

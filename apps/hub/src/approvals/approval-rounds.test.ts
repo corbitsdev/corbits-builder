@@ -5,11 +5,11 @@ import { unzip } from "@corbits/zip";
 import type { TenantEnv } from "@intx/hub-api";
 import {
   createApprovalRoundService,
-  mountApprovalRoundRoutes,
   type ApprovalRoundStore,
   type StoredApprovalRound,
   type StoredPackageVersion,
 } from "./approval-rounds.ts";
+import { mountApprovalRoundRoutes } from "./approval-round-routes.ts";
 import { makePackageFixture, PDF_BYTES, PPTX_BYTES } from "./test-fixture.ts";
 import type { WorkspaceReviewer } from "@corbits-builder/schemas/approval-round";
 import { ProjectError } from "../projects/errors.ts";
@@ -97,7 +97,7 @@ function createFakeStore(options?: {
     async listWorkspaceReviewers() {
       return [...workspaceReviewers];
     },
-    async saveWorkspaceReviewers(_tenantId, entries) {
+    async saveWorkspaceReviewers(_actor, _projectId, entries) {
       for (const item of entries) {
         const idx = workspaceReviewers.findIndex(
           (entry) => entry.name.toLowerCase() === item.name.toLowerCase(),
@@ -151,7 +151,13 @@ function createTestApp(
     }
     throw err;
   });
-  mountApprovalRoundRoutes(app, service, nativeFetch);
+  // Admission is the plan service's; these cases start rounds for a plugin that is on.
+  mountApprovalRoundRoutes(
+    app,
+    service,
+    { admit: async () => {}, canStart: async () => true },
+    nativeFetch,
+  );
   return app;
 }
 
@@ -791,7 +797,7 @@ describe("approval package zip and approval rounds", () => {
     expect(resDana.status).toBe(200);
     expect(resMarcus.status).toBe(200);
 
-    const listed = await service.list(OWNER, "proj_1");
+    const listed = await service.list(OWNER, "proj_1", async () => true);
     const round = listed.rounds[0]!;
     expect(
       round.reviewers.find((r) => r.id === dana!.id)?.decision?.outcome,

@@ -1,8 +1,3 @@
-/**
- * What the working preferences section does: reads the person's working preferences from the
- * hub's registry, where the hub keeps them and delivers them to every role they apply to, and saves
- * each change as it is made.
- */
 import { wording } from "../../config.ts";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
@@ -26,7 +21,7 @@ function message(cause: unknown): string {
 export function useWorkingPreferences({
   focusPreference,
   focusSeq = 0,
-}: WorkingPreferencesProps): Omit<WorkingPreferencesViewProps, "reviewers"> {
+}: WorkingPreferencesProps): WorkingPreferencesViewProps {
   const queryClient = useQueryClient();
   const preferences = useQuery(preferencesQuery);
   const registry = preferences.data?.registry;

@@ -46,7 +46,7 @@ const PLAN: readonly PlanStepRead[] = [
   step("brief", "Write the brief", "done"),
   step("design", "Design the look", "needs_you"),
   step("build-plan", "Write the build plan", "not_started"),
-  step("sign-off", "Get stakeholder sign-off on the build plan", "not_started"),
+  step("sign-off", "Get stakeholder approval on the build plan", "not_started"),
   step("build", "Build the app", "not_started"),
   step("checks", "Check the app works", "cancelled"),
   step(
@@ -158,7 +158,7 @@ export const StepSkipped: Story = {
   play: async ({ canvas }) => {
     await expect(
       await canvas.findByText(
-        pluginOffText.skippedStep("Get stakeholder sign-off on the build plan"),
+        pluginOffText.skippedStep("Get stakeholder approval on the build plan"),
       ),
     ).toBeVisible();
   },

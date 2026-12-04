@@ -553,7 +553,7 @@ test("execute on build-web-app is turned to plan add, which puts the plan's step
   expect(added.isError).toBeUndefined();
   expect(idea.state.following).toEqual(["build-web-app"]);
   expect(idea.state.plan).toHaveLength(1);
-  expect(stepsOf(idea.state.plan[0])).toHaveLength(6);
+  expect(stepsOf(idea.state.plan[0])).toHaveLength(7);
   expect(added.content).toContain(
     "The project is now following the build-web-app plan.",
   );
@@ -565,6 +565,7 @@ test("execute on build-web-app is turned to plan add, which puts the plan's step
       "  designer looks (optional, the person may decline it): can start now",
       "  designer mockup: can start now",
       '  writer write-build-plan: needs the person\'s go-ahead, which the step "Write the build plan" asks for: the person chose a design from the design options; the step "Write the build plan" suggests first: a design option is filed',
+      "  stakeholder-approvals sign-off (optional, the person may decline it): can start now",
       '  coder build: needs the person\'s go-ahead, which the step "Build the app" asks for: the person approved a version of the build plan, or leaves approvals to you and the person chose a design from the design options',
       '  writer write: can start now; the step "Write the user manual" suggests first: the project has code, built or imported',
     ].join("\n"),

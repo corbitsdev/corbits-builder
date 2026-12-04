@@ -8,7 +8,14 @@ import {
   isWorkflowAction,
   type Catalog,
 } from "./catalog.ts";
-import { ended, gateOf, makersIn, readiness, type Run } from "./coordinator.ts";
+import {
+  ended,
+  gateOf,
+  makersIn,
+  readiness,
+  type Run,
+  type StepStanding,
+} from "./coordinator.ts";
 import {
   awaitsGoAhead,
   groupEndState,
@@ -102,6 +109,7 @@ type ResolvedStep = {
   record: PlanCheck | undefined;
   own: readonly (readonly Fact[])[];
   goAhead: readonly Fact[];
+  waitsFor: readonly string[];
   asked: boolean;
 };
 
@@ -197,6 +205,7 @@ function resolveStep(
   catalog: Catalog,
   records: PlanRecords,
   step: StoredPlanChild,
+  standing: StepStanding,
 ): ResolvedStep {
   const action = catalog.action(step.plugin, step.action);
   if (!action)
@@ -213,8 +222,15 @@ function resolveStep(
   );
   const outcome = classifyStepRun(started, missing.length);
   const record = findCheckRecord(action, step, records.checks);
-  const { own, steps: gates } = readiness(action, records, [step], step.input);
+  const { own, steps: gates } = readiness(
+    action,
+    records,
+    [step],
+    standing,
+    step.input,
+  );
   const goAhead = gates.flatMap((gate) => gate.goAhead);
+  const waitsFor = gates.flatMap((gate) => gate.waitsFor);
   const asked = records.questions.some(
     (each) => each.plugin === step.plugin && each.action === step.action,
   );
@@ -227,6 +243,7 @@ function resolveStep(
     record,
     own,
     goAhead,
+    waitsFor,
     asked,
   };
 }
@@ -235,8 +252,10 @@ function baseStepState(
   resolved: ResolvedStep,
   records: PlanRecords,
 ): PlanStepStateName {
-  const { step, action, outcome, record, own, goAhead, asked } = resolved;
-  const ready = own.length === 0 && goAhead.length === 0;
+  const { step, action, outcome, record, own, goAhead, waitsFor, asked } =
+    resolved;
+  const ready =
+    own.length === 0 && goAhead.length === 0 && waitsFor.length === 0;
   if (step.cancelled) return "cancelled";
   if (step.declined) return "skipped";
   if (step.answered) return "done";
@@ -307,8 +326,17 @@ function buildStepView(
   resolved: ResolvedStep,
   awaited: ReadonlySet<Fact>,
 ): PlanViewChild {
-  const { step, action, missing, makes, outcome, record, own, goAhead } =
-    resolved;
+  const {
+    step,
+    action,
+    missing,
+    makes,
+    outcome,
+    record,
+    own,
+    goAhead,
+    waitsFor,
+  } = resolved;
   const state = deriveStepState(resolved, records, awaited);
   let summary: string | undefined;
   let endedAt: string | undefined;
@@ -347,6 +375,7 @@ function buildStepView(
   if (step.optional) view.optional = step.optional;
   if (step.approval) view.approval = step.approval;
   if (step.requires) view.requires = step.requires;
+  if (step.after) view.after = step.after;
   if (step.declined) view.declined = step.declined;
   if (step.answered) view.answered = step.answered;
   if (makes.length > 0) view.makes = [...makes];
@@ -364,6 +393,7 @@ function buildStepView(
     view.needs = [
       ...missingTexts(own, makers, catalog.factText),
       ...missingTexts([goAhead], makers, catalog.factText),
+      ...waitsFor.map((title) => `waits for: ${title}`),
     ];
   }
   return view;
@@ -412,17 +442,19 @@ export function planState(
   records: PlanRecords,
 ): PlanViewStep[] {
   const makers = makersIn(catalog);
+  // Filled in plan order, so a step that waits on an earlier one sees whether it is finished.
+  const standing = new Map<string, { title: string; finished: boolean }>();
+  const resolve = (step: StoredPlanChild) => {
+    const resolved = resolveStep(catalog, records, step, standing);
+    const finished = isFinished(baseStepState(resolved, records));
+    standing.set(step.id, { title: step.title, finished });
+    return resolved;
+  };
   const resolvedEntries: ResolvedEntry[] = steps.map((step) => {
     if ("steps" in step) {
-      return {
-        kind: "group",
-        group: step,
-        children: step.steps.map((child) =>
-          resolveStep(catalog, records, child),
-        ),
-      };
+      return { kind: "group", group: step, children: step.steps.map(resolve) };
     }
-    return { kind: "step", step: resolveStep(catalog, records, step) };
+    return { kind: "step", step: resolve(step) };
   });
   const allResolved = resolvedEntries.flatMap((entry) => {
     if (entry.kind === "group") return entry.children;

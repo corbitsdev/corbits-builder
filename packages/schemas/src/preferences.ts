@@ -11,9 +11,7 @@ export const Preferences = type({ "[string]": name }).narrow(
 );
 export type Preferences = typeof Preferences.infer;
 
-export const PreferenceGroup = type(
-  "'conversation' | 'reviews' | 'building' | 'approvals'",
-);
+export const PreferenceGroup = type("'conversation' | 'reviews' | 'building'");
 export type PreferenceGroup = typeof PreferenceGroup.infer;
 
 const PreferenceDefinition = type({

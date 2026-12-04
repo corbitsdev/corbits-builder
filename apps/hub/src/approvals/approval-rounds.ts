@@ -1,12 +1,8 @@
 import { type } from "arktype";
-import type { Hono } from "hono";
-import { describeRoute, resolver } from "hono-openapi";
-import { contentDispositionHeader } from "@corbits/artifacts";
 import { zip } from "@corbits/zip";
-import type { TenantEnv } from "@intx/hub-api";
 import {
   ApprovalRound,
-  ApprovalRoundList,
+  type ApprovalRoundList,
   RecordReviewerDecision,
   ReviewerDecision,
   StartApprovalRound,
@@ -20,9 +16,6 @@ import {
 } from "@corbits-builder/schemas/approval-round";
 import { incorporatedFeedbackMessage } from "../config/approval-rounds.ts";
 import type { Actor } from "../lib/actor.ts";
-import { body, security } from "../http/route-parts.ts";
-import { mailRunAsCaller } from "../mail/caller-mail.ts";
-import { actorOf } from "../projects/authorization.ts";
 import { ProjectError } from "../projects/errors.ts";
 import {
   assembleApprovalPackage,
@@ -36,6 +29,11 @@ const EXPIRY_MS: Readonly<Record<ExpiryPreset, number>> = {
   "7d": 7 * 24 * 60 * 60 * 1000,
   "30d": 30 * 24 * 60 * 60 * 1000,
 };
+
+const LINE_BREAK = /\r?\n/;
+const MAX_NOTE_BULLETS = 100;
+const NUMBERED_BULLET = /^\d+[.)]\s+/;
+const UNORDERED_BULLET = /^[-*•+]\s+/;
 
 export const StoredReviewer = type({
   id: "string",
@@ -106,8 +104,10 @@ export type ApprovalRoundStore = {
     ) => Promise<T>,
   ): Promise<T>;
   listWorkspaceReviewers?(tenantId: string): Promise<WorkspaceReviewer[]>;
+  // Saved as the person who shared, through the workspace's settings.
   saveWorkspaceReviewers?(
-    tenantId: string,
+    actor: Actor,
+    projectId: string,
     reviewers: readonly ReviewerInput[],
   ): Promise<WorkspaceReviewer[]>;
   activeCoordinatorRunId?(projectId: string): Promise<string | undefined>;
@@ -147,21 +147,22 @@ function deriveReviewerView(
   reviewer: StoredReviewer,
   expired: boolean,
 ): ApprovalReviewer {
-  return {
+  const view: ApprovalReviewer = {
     id: reviewer.id,
     name: reviewer.name,
     persona: reviewer.persona,
-    ...(reviewer.email === undefined ? {} : { email: reviewer.email }),
-    ...(reviewer.goal === undefined ? {} : { goal: reviewer.goal }),
     state: deriveReviewerState(reviewer, expired),
-    ...(reviewer.decision === undefined ? {} : { decision: reviewer.decision }),
   };
+  if (reviewer.email !== undefined) view.email = reviewer.email;
+  if (reviewer.goal !== undefined) view.goal = reviewer.goal;
+  if (reviewer.decision !== undefined) view.decision = reviewer.decision;
+  return view;
 }
 
 function serializeRound(round: StoredApprovalRound, now: Date): ApprovalRound {
   const status = deriveRoundStatus(round, now);
   const expired = now.getTime() >= round.expiresAt.getTime();
-  return ApprovalRound.assert({
+  const view: ApprovalRound = {
     roundId: round.roundId,
     projectId: round.projectId,
     artifactId: round.artifactId,
@@ -171,27 +172,27 @@ function serializeRound(round: StoredApprovalRound, now: Date): ApprovalRound {
     status,
     createdAt: round.createdAt.toISOString(),
     expiresAt: round.expiresAt.toISOString(),
-    ...(round.settledAt === null
-      ? {}
-      : { settledAt: round.settledAt.toISOString() }),
     reviewers: round.reviewers.map((reviewer) =>
       deriveReviewerView(reviewer, expired),
     ),
     triage: round.triage,
-  });
+  };
+  if (round.settledAt !== null) view.settledAt = round.settledAt.toISOString();
+  return ApprovalRound.assert(view);
 }
 
 function splitNoteBullets(rawText: string): string[] {
-  return rawText
-    .split(/\r?\n/)
-    .map((line) =>
-      line
-        .replace(/^[-*•+]\s+/, "")
-        .replace(/^\d+[.)]\s+/, "")
-        .trim(),
-    )
-    .filter((line) => line !== "" && !line.startsWith("#"))
-    .slice(0, 100);
+  const bullets: string[] = [];
+  for (const line of rawText.split(LINE_BREAK)) {
+    const text = line
+      .replace(UNORDERED_BULLET, "")
+      .replace(NUMBERED_BULLET, "")
+      .trim();
+    if (text === "" || text.startsWith("#")) continue;
+    bullets.push(text);
+    if (bullets.length === MAX_NOTE_BULLETS) break;
+  }
+  return bullets;
 }
 
 function extractTriageItemsForDecision(
@@ -230,9 +231,89 @@ function extractTriageItemsForDecision(
   return items;
 }
 
+function updateReviewer(
+  reviewer: StoredReviewer,
+  input: RecordReviewerDecision,
+  now: Date,
+): StoredReviewer {
+  const updated: StoredReviewer = {
+    id: reviewer.id,
+    name: reviewer.name,
+    persona: reviewer.persona,
+  };
+  if (reviewer.email !== undefined) updated.email = reviewer.email;
+  if (reviewer.goal !== undefined) updated.goal = reviewer.goal;
+  if (reviewer.decision !== undefined) updated.decision = reviewer.decision;
+  if (input.name !== undefined && input.name.trim() !== "")
+    updated.name = input.name.trim();
+  if (input.persona !== undefined && input.persona.trim() !== "")
+    updated.persona = input.persona.trim();
+  if (input.goal !== undefined) {
+    delete updated.goal;
+    const goal = input.goal.trim();
+    if (goal !== "") updated.goal = goal;
+  }
+  if (input.outcome === undefined) return updated;
+  const decision: ReviewerDecision = {
+    outcome: input.outcome,
+    slideNotes: [],
+    decidedAt: now.toISOString(),
+  };
+  if (input.note !== undefined && input.note.trim() !== "")
+    decision.note = input.note.trim();
+  if (input.slideNotes !== undefined) decision.slideNotes = input.slideNotes;
+  updated.decision = decision;
+  return updated;
+}
+
+function updateTriage(
+  round: StoredApprovalRound,
+  reviewer: StoredReviewer,
+  input: RecordReviewerDecision,
+): TriageItem[] {
+  const retained: TriageItem[] = [];
+  for (const item of round.triage) {
+    if (item.reviewerId !== reviewer.id) {
+      retained.push(item);
+      continue;
+    }
+    if (input.outcome !== undefined && item.status === "pending") continue;
+    retained.push({
+      ...item,
+      reviewerName: reviewer.name,
+      persona: reviewer.persona,
+    });
+  }
+  if (input.outcome === undefined || reviewer.decision === undefined)
+    return retained;
+  const extracted = extractTriageItemsForDecision(
+    round.roundId,
+    reviewer,
+    reviewer.decision,
+  );
+  const added: TriageItem[] = [];
+  for (const item of extracted) {
+    if (
+      retained.some(
+        (existing) =>
+          existing.reviewerId === item.reviewerId &&
+          existing.slide === item.slide &&
+          existing.text === item.text,
+      )
+    )
+      continue;
+    added.push(item);
+  }
+  return [...retained, ...added];
+}
+
 export function createApprovalRoundService(store: ApprovalRoundStore) {
-  const currentNow = () => (store.now === undefined ? new Date() : store.now());
   const roundLocks = new Map<string, Promise<unknown>>();
+
+  function currentNow() {
+    if (store.now === undefined) return new Date();
+    return store.now();
+  }
 
   async function waitForLock(
     prev: Promise<unknown> | undefined,
@@ -253,10 +334,7 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
   ): Promise<T> {
     const key = `${tenantId}:${projectId}:${roundId}`;
     const prev = roundLocks.get(key);
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const queued = waitForLock(prev, gate);
     roundLocks.set(key, queued);
     if (prev !== undefined) await prev;
@@ -305,9 +383,11 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
     }
     const reviewerName = filter.reviewerName?.trim();
     if (reviewerName !== undefined && reviewerName !== "") {
+      let persona = "";
+      if (filter.persona !== undefined) persona = filter.persona.trim();
       return {
         name: reviewerName,
-        persona: filter.persona === undefined ? "" : filter.persona.trim(),
+        persona,
       };
     }
     return undefined;
@@ -331,24 +411,44 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
       return { filename, archive: await zip(entries) };
     },
 
-    async list(actor: Actor, projectId: string): Promise<ApprovalRoundList> {
+    // canStart is asked only once the person may read the project.
+    async list(
+      actor: Actor,
+      projectId: string,
+      canStart: () => Promise<boolean>,
+    ): Promise<ApprovalRoundList> {
       await store.authorize(actor, projectId, "read");
       const now = currentNow();
       const rows = await store.listRounds(actor.tenantId, projectId);
-      const workspaceReviewers =
-        store.listWorkspaceReviewers === undefined
-          ? undefined
-          : await store.listWorkspaceReviewers(actor.tenantId);
-      return {
+      const listed: ApprovalRoundList = {
         rounds: rows.map((row) => serializeRound(row, now)),
-        ...(workspaceReviewers === undefined ? {} : { workspaceReviewers }),
+        canStart: await canStart(),
       };
+      if (store.listWorkspaceReviewers !== undefined)
+        listed.workspaceReviewers = await store.listWorkspaceReviewers(
+          actor.tenantId,
+        );
+      return listed;
     },
 
+    async read(
+      actor: Actor,
+      projectId: string,
+      roundId: string,
+    ): Promise<ApprovalRound> {
+      await store.authorize(actor, projectId, "read");
+      const round = await store.readRound(actor.tenantId, projectId, roundId);
+      if (round === undefined)
+        throw new ProjectError(404, "approval_round_not_found", { roundId });
+      return serializeRound(round, currentNow());
+    },
+
+    // A start given its round's id opens that round once: retried, it returns the round it opened.
     async start(
       actor: Actor,
       projectId: string,
       raw: unknown,
+      openingId: string = crypto.randomUUID(),
     ): Promise<ApprovalRound> {
       const input = StartApprovalRound(raw);
       if (input instanceof type.errors) {
@@ -357,6 +457,12 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
         });
       }
       await store.authorize(actor, projectId, "manage", true);
+      const opened = await store.readRound(
+        actor.tenantId,
+        projectId,
+        openingId,
+      );
+      if (opened !== undefined) return serializeRound(opened, currentNow());
       const pkg = await store.readPackage(
         actor,
         projectId,
@@ -380,12 +486,25 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
         toSaveToWorkspace.length > 0 &&
         store.saveWorkspaceReviewers !== undefined
       ) {
-        await store.saveWorkspaceReviewers(actor.tenantId, toSaveToWorkspace);
+        await store.saveWorkspaceReviewers(actor, projectId, toSaveToWorkspace);
       }
       const now = currentNow();
       const expiresAt = new Date(now.getTime() + EXPIRY_MS[input.expiry]);
+      const reviewers: StoredReviewer[] = [];
+      for (const entry of input.reviewers) {
+        const reviewer: StoredReviewer = {
+          id: crypto.randomUUID(),
+          name: entry.name.trim(),
+          persona: entry.persona.trim(),
+        };
+        if (entry.email !== undefined) reviewer.email = entry.email.trim();
+        if (entry.goal !== undefined && entry.goal.trim() !== "") {
+          reviewer.goal = entry.goal.trim();
+        }
+        reviewers.push(reviewer);
+      }
       const round: StoredApprovalRound = {
-        roundId: crypto.randomUUID(),
+        roundId: openingId,
         tenantId: actor.tenantId,
         projectId,
         artifactId: pkg.artifactId,
@@ -396,17 +515,7 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
         createdAt: now,
         expiresAt,
         settledAt: null,
-        reviewers: input.reviewers.map((reviewer) => ({
-          id: crypto.randomUUID(),
-          name: reviewer.name.trim(),
-          persona: reviewer.persona.trim(),
-          ...(reviewer.email === undefined
-            ? {}
-            : { email: reviewer.email.trim() }),
-          ...(reviewer.goal === undefined || reviewer.goal.trim() === ""
-            ? {}
-            : { goal: reviewer.goal.trim() }),
-        })),
+        reviewers,
         triage: [],
       };
       await store.insertRound(round);
@@ -447,30 +556,12 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
           const index = round.reviewers.findIndex(
             (reviewer) => reviewer.id === reviewerId,
           );
-          if (index === -1) {
+          const target = round.reviewers[index];
+          if (target === undefined)
             throw new ProjectError(404, "approval_reviewer_not_found", {
               roundId,
               reviewerId,
             });
-          }
-          const target = round.reviewers[index]!;
-          const nextName =
-            input.name !== undefined && input.name.trim() !== ""
-              ? input.name.trim()
-              : target.name;
-          const nextPersona =
-            input.persona !== undefined && input.persona.trim() !== ""
-              ? input.persona.trim()
-              : target.persona;
-          let nextGoal: string | undefined = target.goal;
-          if (input.goal !== undefined) {
-            const trimmedGoal = input.goal.trim();
-            if (trimmedGoal === "") {
-              nextGoal = undefined;
-            } else {
-              nextGoal = trimmedGoal;
-            }
-          }
           if (
             input.outcome === undefined &&
             input.name === undefined &&
@@ -479,63 +570,13 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
           ) {
             throw new ProjectError(400, "invalid_reviewer_decision");
           }
-          const trimmedNote = input.note === undefined ? "" : input.note.trim();
-          const decision: ReviewerDecision | undefined =
-            input.outcome === undefined
-              ? target.decision
-              : {
-                  outcome: input.outcome,
-                  ...(trimmedNote === "" ? {} : { note: trimmedNote }),
-                  slideNotes:
-                    input.slideNotes === undefined ? [] : input.slideNotes,
-                  decidedAt: now.toISOString(),
-                };
-          const updatedReviewer: StoredReviewer = {
-            id: target.id,
-            name: nextName,
-            persona: nextPersona,
-            ...(target.email === undefined ? {} : { email: target.email }),
-            ...(nextGoal === undefined ? {} : { goal: nextGoal }),
-            ...(decision === undefined ? {} : { decision }),
-          };
+          const updatedReviewer = updateReviewer(target, input, now);
           const updatedReviewers = [...round.reviewers];
           updatedReviewers[index] = updatedReviewer;
-          const baseTriage =
-            input.outcome === undefined
-              ? round.triage
-              : round.triage.filter(
-                  (item) =>
-                    item.reviewerId !== reviewerId || item.status !== "pending",
-                );
-          const retainedTriage = baseTriage.map((item) =>
-            item.reviewerId === reviewerId
-              ? {
-                  ...item,
-                  reviewerName: nextName,
-                  persona: nextPersona,
-                }
-              : item,
-          );
-          const extractedTriage =
-            input.outcome === undefined || decision === undefined
-              ? []
-              : extractTriageItemsForDecision(
-                  round.roundId,
-                  updatedReviewer,
-                  decision,
-                ).filter(
-                  (item) =>
-                    !retainedTriage.some(
-                      (existing) =>
-                        existing.reviewerId === item.reviewerId &&
-                        existing.slide === item.slide &&
-                        existing.text === item.text,
-                    ),
-                );
           const updatedRound: StoredApprovalRound = {
             ...round,
             reviewers: updatedReviewers,
-            triage: [...retainedTriage, ...extractedTriage],
+            triage: updateTriage(round, updatedReviewer, input),
           };
           await save(updatedRound);
           return serializeRound(updatedRound, now);
@@ -557,7 +598,8 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
           issues: input.summary,
         });
       }
-      const trimmedReply = input.reply === undefined ? "" : input.reply.trim();
+      let trimmedReply = "";
+      if (input.reply !== undefined) trimmedReply = input.reply.trim();
       if (input.action === "reply" && trimmedReply === "") {
         throw new ProjectError(400, "invalid_triage_decision");
       }
@@ -575,13 +617,12 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
           const itemIndex = round.triage.findIndex(
             (item) => item.itemId === itemId,
           );
-          if (itemIndex === -1) {
+          const target = round.triage[itemIndex];
+          if (target === undefined)
             throw new ProjectError(404, "triage_item_not_found", {
               roundId,
               itemId,
             });
-          }
-          const target = round.triage[itemIndex]!;
           if (target.status === "incorporated") {
             throw new ProjectError(409, "triage_item_already_incorporated", {
               roundId,
@@ -597,11 +638,11 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
             reviewerId: target.reviewerId,
             reviewerName: target.reviewerName,
             persona: target.persona,
-            ...(target.slide === undefined ? {} : { slide: target.slide }),
             text: target.text,
             status: nextStatus,
-            ...(input.action === "reply" ? { reply: trimmedReply } : {}),
           };
+          if (target.slide !== undefined) updatedItem.slide = target.slide;
+          if (input.action === "reply") updatedItem.reply = trimmedReply;
           const updatedTriage = [...round.triage];
           updatedTriage[itemIndex] = updatedItem;
           const updatedRound: StoredApprovalRound = {
@@ -609,10 +650,10 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
             triage: updatedTriage,
           };
           if (input.action === "incorporate") {
-            const coordinatorRunId =
-              store.activeCoordinatorRunId === undefined
-                ? undefined
-                : await store.activeCoordinatorRunId(projectId);
+            let coordinatorRunId: string | undefined;
+            if (store.activeCoordinatorRunId !== undefined) {
+              coordinatorRunId = await store.activeCoordinatorRunId(projectId);
+            }
             if (coordinatorRunId === undefined) {
               throw new ProjectError(409, "coordinator_not_running");
             }
@@ -628,30 +669,29 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
               );
               const bundle = parseApprovalPackageBundle(pkg.content);
               audience = bundle.manifest.audience;
-            } catch (error) {
-              audience = error instanceof Error ? undefined : undefined;
+            } catch {
+              // Missing package context must not prevent incorporating its recorded feedback.
             }
             const reviewer = round.reviewers.find(
               (r) => r.id === target.reviewerId,
             );
             const decisionOutcome = reviewer?.decision?.outcome;
+            const feedback: Parameters<typeof incorporatedFeedbackMessage>[0] =
+              {
+                packageVersion: round.packageVersion,
+                reviewerName: target.reviewerName,
+                persona: target.persona,
+                text: target.text,
+              };
+            if (audience !== undefined) feedback.audience = audience;
+            if (decisionOutcome !== undefined)
+              feedback.decision = decisionOutcome;
+            if (target.slide !== undefined) feedback.slide = target.slide;
             await save(updatedRound);
             try {
               await mailRun(
                 coordinatorRunId,
-                incorporatedFeedbackMessage({
-                  packageVersion: round.packageVersion,
-                  ...(audience === undefined ? {} : { audience }),
-                  reviewerName: target.reviewerName,
-                  persona: target.persona,
-                  ...(decisionOutcome === undefined
-                    ? {}
-                    : { decision: decisionOutcome }),
-                  ...(target.slide === undefined
-                    ? {}
-                    : { slide: target.slide }),
-                  text: target.text,
-                }),
+                incorporatedFeedbackMessage(feedback),
               );
             } catch (error) {
               await save(round);
@@ -702,270 +742,4 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
       );
     },
   };
-}
-
-export function mountApprovalRoundRoutes(
-  app: Hono<TenantEnv>,
-  service: ApprovalRoundService,
-  nativeFetch?: (request: Request) => Promise<Response>,
-) {
-  app.get(
-    "/:projectId/packages/:version/zip",
-    describeRoute({
-      tags: ["Artifacts"],
-      operationId: "downloadApprovalPackageZip",
-      description:
-        "Packs a filed approval_package version into a deterministic zip archive containing deck.pptx, deck.pdf, README.md, manifest.json, and any grounded supporting documents.",
-      security,
-      parameters: [
-        {
-          name: "version",
-          in: "path",
-          required: true,
-          schema: { type: "integer", minimum: 1 },
-        },
-        {
-          name: "roundId",
-          in: "query",
-          required: false,
-          schema: { type: "string" },
-        },
-        {
-          name: "reviewerId",
-          in: "query",
-          required: false,
-          schema: { type: "string" },
-        },
-        {
-          name: "reviewerName",
-          in: "query",
-          required: false,
-          schema: { type: "string" },
-        },
-        {
-          name: "persona",
-          in: "query",
-          required: false,
-          schema: { type: "string" },
-        },
-      ],
-      responses: {
-        200: {
-          description: "The approval package zip archive",
-          content: {
-            "application/zip": { schema: { type: "string", format: "binary" } },
-          },
-        },
-        400: { description: "Invalid package version" },
-        404: { description: "Approval package version not found" },
-      },
-    }),
-    async (c) => {
-      const rawVersion = c.req.param("version");
-      const version = Number(rawVersion);
-      if (!Number.isInteger(version) || version < 1) {
-        throw new ProjectError(400, "invalid_package_version", {
-          version: rawVersion,
-        });
-      }
-      const roundId = c.req.query("roundId");
-      const reviewerId = c.req.query("reviewerId");
-      const reviewerName = c.req.query("reviewerName");
-      const persona = c.req.query("persona");
-      const { filename, archive } = await service.packageZip(
-        actorOf(c),
-        c.req.param("projectId"),
-        version,
-        {
-          ...(roundId === undefined ? {} : { roundId }),
-          ...(reviewerId === undefined ? {} : { reviewerId }),
-          ...(reviewerName === undefined ? {} : { reviewerName }),
-          ...(persona === undefined ? {} : { persona }),
-        },
-      );
-      return new Response(archive, {
-        headers: {
-          "content-type": "application/zip",
-          "content-disposition": contentDispositionHeader(
-            "attachment",
-            filename,
-          ),
-        },
-      });
-    },
-  );
-
-  app.get(
-    "/:projectId/approval-rounds",
-    describeRoute({
-      tags: ["Artifacts"],
-      operationId: "listApprovalRounds",
-      description:
-        "Lists the project's approval rounds, newest first, with each reviewer's current state and recorded decision.",
-      security,
-      responses: {
-        200: {
-          description: "The project's approval rounds",
-          content: {
-            "application/json": { schema: resolver(ApprovalRoundList) },
-          },
-        },
-      },
-    }),
-    async (c) => {
-      return c.json(await service.list(actorOf(c), c.req.param("projectId")));
-    },
-  );
-
-  app.post(
-    "/:projectId/approval-rounds",
-    describeRoute({
-      tags: ["Artifacts"],
-      operationId: "startApprovalRound",
-      description:
-        "Approves the exact approval_package version and SHA-256 as the calling person and opens a review round for the named reviewers.",
-      security,
-      requestBody: {
-        required: true,
-        content: {
-          "application/json": { schema: resolver(StartApprovalRound) },
-        },
-      },
-      responses: {
-        200: {
-          description: "The created approval round",
-          content: {
-            "application/json": { schema: resolver(ApprovalRound) },
-          },
-        },
-        400: { description: "Invalid approval round input" },
-        403: { description: "Caller is not a person who manages the project" },
-        404: { description: "Approval package version not found" },
-        409: { description: "Package has a newer version than the one shared" },
-      },
-    }),
-    async (c) => {
-      return c.json(
-        await service.start(
-          actorOf(c),
-          c.req.param("projectId"),
-          await body(c),
-        ),
-      );
-    },
-  );
-
-  app.post(
-    "/:projectId/approval-rounds/:roundId/reviewers/:reviewerId/decision",
-    describeRoute({
-      tags: ["Artifacts"],
-      operationId: "recordReviewerDecision",
-      description:
-        "Records or amends a reviewer's decision (approve, request_changes, or comment) with optional overall note and per-slide notes while the round is open.",
-      security,
-      requestBody: {
-        required: true,
-        content: {
-          "application/json": { schema: resolver(RecordReviewerDecision) },
-        },
-      },
-      responses: {
-        200: {
-          description: "The updated approval round",
-          content: {
-            "application/json": { schema: resolver(ApprovalRound) },
-          },
-        },
-        400: { description: "Invalid reviewer decision" },
-        403: { description: "Caller is not a person who manages the project" },
-        404: { description: "Round or reviewer not found" },
-        409: { description: "Round is already expired or settled" },
-      },
-    }),
-    async (c) => {
-      return c.json(
-        await service.recordDecision(
-          actorOf(c),
-          c.req.param("projectId"),
-          c.req.param("roundId"),
-          c.req.param("reviewerId"),
-          await body(c),
-        ),
-      );
-    },
-  );
-
-  app.post(
-    "/:projectId/approval-rounds/:roundId/settle",
-    describeRoute({
-      tags: ["Artifacts"],
-      operationId: "settleApprovalRound",
-      description:
-        "Marks the approval round settled once every reviewer has decided or the round has expired.",
-      security,
-      responses: {
-        200: {
-          description: "The settled approval round",
-          content: {
-            "application/json": { schema: resolver(ApprovalRound) },
-          },
-        },
-        403: { description: "Caller is not a person who manages the project" },
-        404: { description: "Round not found" },
-        409: { description: "Reviewers are still pending on an open round" },
-      },
-    }),
-    async (c) => {
-      return c.json(
-        await service.settle(
-          actorOf(c),
-          c.req.param("projectId"),
-          c.req.param("roundId"),
-        ),
-      );
-    },
-  );
-
-  app.post(
-    "/:projectId/approval-rounds/:roundId/triage/:itemId",
-    describeRoute({
-      tags: ["Artifacts"],
-      operationId: "triageReviewerFeedback",
-      description:
-        "Records the project owner's triage decision (incorporate, dismiss, or reply) on a reviewer feedback bullet. Only incorporating an item mails the coordinator as the owner with the quoted external feedback block.",
-      security,
-      requestBody: {
-        required: true,
-        content: {
-          "application/json": { schema: resolver(TriageDecisionInput) },
-        },
-      },
-      responses: {
-        200: {
-          description: "The updated approval round",
-          content: {
-            "application/json": { schema: resolver(ApprovalRound) },
-          },
-        },
-        400: { description: "Invalid triage decision" },
-        403: { description: "Caller is not a person who manages the project" },
-        404: { description: "Round or triage item not found" },
-        409: { description: "The project has no running coordinator" },
-      },
-    }),
-    async (c) => {
-      const current = actorOf(c);
-      return c.json(
-        await service.triageItem(
-          current,
-          c.req.param("projectId"),
-          c.req.param("roundId"),
-          c.req.param("itemId"),
-          await body(c),
-          (runId, content) =>
-            mailRunAsCaller(c, nativeFetch, current.tenantId, runId, content),
-        ),
-      );
-    },
-  );
 }

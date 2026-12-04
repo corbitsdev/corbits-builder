@@ -3,7 +3,7 @@
  * it once and keeps it; comparing reads the one before. Every document in the reading pane reads
  * its versions through this, whatever it is drawn as.
  */
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { ApproachesMeta } from "@corbits-builder/schemas/approaches";
 import { predecessorOf, type RetainedVersion } from "./document-versions.ts";
 
@@ -33,8 +33,6 @@ export type VersionReadingInput = {
   onReadVersion?: ((version: number) => Promise<ReadVersion>) | undefined;
   /** The person chose a version to read, which holds this document in the pane. */
   onViewVersion?: (() => void) | undefined;
-  /** A specific version asked for from elsewhere, such as a package's pinned source. */
-  requestedVersion?: { version: number; seq: number } | undefined;
 };
 
 export function useVersionReading({
@@ -43,7 +41,6 @@ export function useVersionReading({
   onToggleChanges,
   onReadVersion,
   onViewVersion,
-  requestedVersion,
 }: VersionReadingInput) {
   const [viewing, setViewing] = useState(document.version);
   const [cache, setCache] = useState<Record<number, ReadVersion>>({});
@@ -116,17 +113,6 @@ export function useVersionReading({
     void withVersion(version, () => setViewing(version));
   };
 
-  const appliedRequestSeq = useRef<number | null>(null);
-  useEffect(() => {
-    if (
-      requestedVersion !== undefined &&
-      requestedVersion.seq !== appliedRequestSeq.current
-    ) {
-      appliedRequestSeq.current = requestedVersion.seq;
-      selectVersion(requestedVersion.version);
-    }
-  }, [requestedVersion]);
-
   const comparePrevious = () => {
     if (predecessor === null) return;
     void withVersion(predecessor, () => {
@@ -155,7 +141,6 @@ export function useVersionReading({
     /** A version being read, before it is shown or compared. */
     pendingVersion,
     readError,
-    fetchVersion,
     selectVersion,
     comparePrevious,
     stopComparing,

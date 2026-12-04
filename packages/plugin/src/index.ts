@@ -635,6 +635,8 @@ export const ReadyPlanStepBuilder = type({
   requires: Facts,
   "optional?": "boolean",
   "approval?": PlanStepApproval,
+  // An earlier step of this plan, by its plugin and action, that must be finished before this one.
+  "after?": { "+": "reject", plugin: "string > 0", action: "string > 0" },
   "title?": "string > 0",
   "input?": "Record<string, unknown>",
 });
@@ -853,6 +855,10 @@ export type Screen<In, Out, Data, Prepared, Resources = unknown> = {
     output: Type<Out>["infer"],
     input: Type<In>["infer"],
   ) => readonly string[];
+  // Whether the answer finishes the screen's plan step; without it every answer does.
+  settles?: (output: Type<Out>["infer"]) => boolean;
+  // Whether the answer declines the screen's plan step, as the person declines one on the plan.
+  declines?: (output: Type<Out>["infer"]) => boolean;
   // The one screen the host opens, never the coordinator, for a plan step whose plugin is off; its
   // input is HeldBackInput.
   heldBack?: true;

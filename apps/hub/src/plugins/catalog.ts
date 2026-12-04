@@ -6,6 +6,7 @@ import {
   isWorkflowAction,
   loadCatalog,
   selectionName,
+  type Catalog,
   type Host,
 } from "@corbits-builder/plugin-host/catalog";
 import { readPluginFolder } from "@corbits-builder/plugin-host/folder";
@@ -50,6 +51,57 @@ export const PLUGINS = CATALOG.plugins;
 // The project values that select, of each handle several plugins share, the one a project uses.
 const SELECTIONS = CATALOG.choices.map(({ handle }) => selectionName(handle));
 
+// Every workflow package Builder installs and the name of the role its runs play: the hub's
+// coordinator and each package a plugin brings.
+export const WORKFLOW_PACKAGES: ReadonlyMap<string, string> = new Map([
+  [COORDINATOR.name, COORDINATOR.name],
+  ...[...CATALOG.packages].map(([name, { role }]) => [name, role] as const),
+]);
+export const SCREENS = CATALOG.screens;
+
+// The specialists that have screens, which the hub's plugin hint names.
+export const WITH_SCREENS = PLUGINS.filter(
+  (plugin) =>
+    isSpecialist(plugin) &&
+    SCREENS.some((screen) => screen.plugin === plugin.builder.handle),
+);
+
+// The ready-made plans a project is following, as the hub stores them: their handles.
+export const ProjectFollowing = type({
+  "+": "reject",
+  following: type("string > 0").array(),
+});
+
+// Each installed ready-made plan, by its handle, with the fact that ends it.
+export const READY_PLANS = new Map(
+  PLUGINS.filter(isReadyPlan).map(({ builder }) => [
+    builder.handle,
+    builder.ends,
+  ]),
+);
+
+// The catalog as the project sees it, with the plugins its selections name.
+export const catalogOf = async (
+  projectState: (actor: Actor, projectId: string) => Promise<ProjectState>,
+  actor: Actor,
+  projectId: string,
+) => {
+  const state = await projectState(actor, projectId);
+  return projectCatalog(async (names) =>
+    readProjectValues(names, state, CATALOG.values),
+  );
+};
+
+/** The ready-made plans a project follows that are not finished: none whose ending fact holds. */
+export const unfinishedPlans = (
+  handles: readonly string[],
+  facts: ReadonlySet<string>,
+) =>
+  handles.filter((handle) => {
+    const ends = READY_PLANS.get(handle);
+    return ends === undefined || !facts.has(ends);
+  });
+
 /**
  * The catalog as one project sees it, from its values read by name: of each handle several plugins
  * share, the one the person selected, else the default. Everything that acts on a project resolves
@@ -63,18 +115,6 @@ export async function projectCatalog(
   // The hub refuses a read of no names.
   return CATALOG.select(SELECTIONS.length === 0 ? {} : await read(SELECTIONS));
 }
-
-// The catalog as the project sees it, with the plugins its selections name.
-export const catalogOf = async (
-  projectState: (actor: Actor, projectId: string) => Promise<ProjectState>,
-  actor: Actor,
-  projectId: string,
-) => {
-  const state = await projectState(actor, projectId);
-  return projectCatalog(async (names) =>
-    readProjectValues(names, state, CATALOG.values),
-  );
-};
 
 /**
  * The calling specialist run and the installed action it was started for, as the project sees the
@@ -145,40 +185,9 @@ export function roleModel(role: Pick<Role, "model" | "limits">) {
   return { setting: role.model, tier: setting.tier, budget };
 }
 
-// Every workflow package Builder installs and the name of the role its runs play: the hub's
-// coordinator and each package a plugin brings.
-export const WORKFLOW_PACKAGES: ReadonlyMap<string, string> = new Map([
-  [COORDINATOR.name, COORDINATOR.name],
-  ...[...CATALOG.packages].map(([name, { role }]) => [name, role] as const),
-]);
-export const SCREENS = CATALOG.screens;
-// The specialists that have screens, which the hub's plugin hint names.
-export const WITH_SCREENS = PLUGINS.filter(
-  (plugin) =>
-    isSpecialist(plugin) &&
-    SCREENS.some((screen) => screen.plugin === plugin.builder.handle),
-);
-
-// The ready-made plans a project is following, as the hub stores them: their handles.
-export const ProjectFollowing = type({
-  "+": "reject",
-  following: type("string > 0").array(),
-});
-
-// Each installed ready-made plan, by its handle, with the fact that ends it.
-export const READY_PLANS = new Map(
-  PLUGINS.filter(isReadyPlan).map(({ builder }) => [
-    builder.handle,
-    builder.ends,
-  ]),
-);
-
-/** The ready-made plans a project follows that are not finished: none whose ending fact holds. */
-export const unfinishedPlans = (
-  handles: readonly string[],
-  facts: ReadonlySet<string>,
-) =>
-  handles.filter((handle) => {
-    const ends = READY_PLANS.get(handle);
-    return ends === undefined || !facts.has(ends);
-  });
+// The screens the host supplies reviews to; their plugin keeps the reviewers.
+export function reviewScreens(catalog: Pick<Catalog, "screens">) {
+  return catalog.screens.filter(({ builder }) =>
+    builder.host?.includes("reviews"),
+  );
+}

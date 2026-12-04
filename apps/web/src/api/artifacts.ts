@@ -54,9 +54,16 @@ export async function readArtifact(
   projectId: string,
   artifactId: string,
   version?: number,
+  signal?: AbortSignal,
 ) {
   const tenantId = await workspaceTenantId();
-  return productClient().artifact(tenantId, projectId, artifactId, version);
+  return productClient().artifact(
+    tenantId,
+    projectId,
+    artifactId,
+    version,
+    signal,
+  );
 }
 
 async function nullWhenMissing<T>(read: Promise<T>): Promise<T | null> {

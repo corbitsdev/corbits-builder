@@ -957,40 +957,6 @@ export const wording = {
     /** The pane bar's control that shows what a design concept is going for. */
     conceptDirection: "What this design mockup is going for",
   },
-  /** The approval package viewer: slides, PDF preview, and pinned source manifest. */
-  approvalPackage: {
-    label: "Approval package",
-    viewLabel: "Approval package view",
-    tabs: {
-      slides: "Slides",
-      pdf: "PDF",
-      sources: "Sources",
-    },
-    slideCount: (index: number, total: number) =>
-      `Slide ${String(index)} of ${String(total)}`,
-    pageCount: (index: number, total: number) =>
-      `Page ${String(index)} of ${String(total)}`,
-    loadingSlides: "Loading slides…",
-    slidesUnavailable:
-      "The slides could not load. Reload the page to try again.",
-    downloadPdf: "Download PDF",
-    openPdf: "Open PDF",
-    pdfTitle: "Approval package PDF preview",
-    pdfUnreadable: "The PDF in this package could not be read.",
-    manifest: {
-      audience: "Audience",
-      decisionNeeded: "Decision needed",
-      tone: "Tone",
-      length: "Length",
-      sources: "Pinned source documents",
-      sourceKind: "Document",
-      sourceTitle: "Title",
-      sourceVersion: "Version",
-      sourceHash: "SHA-256",
-      documents: "Supporting documents",
-    },
-    unreadable: "This approval package could not be read.",
-  },
   /** The approaches document's comparison, above its prose. */
   approaches: {
     label: "Approaches side by side",
@@ -1564,29 +1530,10 @@ export const wording = {
           title: "Building the app",
           lead: "Applies from the next build",
         },
-        approvals: {
-          title: "Stakeholder approvals",
-          tag: "Experimental",
-          lead: "Share approval packages with reviewers",
-        },
       } satisfies Record<
         PreferenceGroup,
         { title: string; lead: string; tag?: string }
       >,
-    },
-    approvals: {
-      reviewers: "Saved reviewers",
-      reviewersHint: "Pick them in one click when you share.",
-      emptyReviewers: "None yet. Pick them in one click when you share.",
-      dialogTitle: "Add reviewer",
-      dialogDescription:
-        "Saved reviewers can be picked in one click when you share an approval package in any project.",
-      reviewerName: "Reviewer name",
-      reviewerPersona: "Persona",
-      reviewerEmail: "Email (optional)",
-      reviewerGoal: "Goal or decision focus (optional)",
-      addReviewer: "Add reviewer",
-      removeReviewer: "Remove",
     },
     plugins: {
       loading: "Reading plugin settings…",
@@ -1621,151 +1568,6 @@ export const wording = {
       refused: INVITATION_REFUSALS,
       failed: "That did not go through. Try again.",
     },
-  },
-  approvalRound: {
-    heading: "Share for sign-off",
-    lead: "Add each person reviewing this package to download their personalised .zip (slide deck, PDF, README and pinned source documents) and track their sign-off or feedback.",
-    shareButton: "Add new reviewer",
-    shareSubmitButton: "Add reviewer",
-    shareFormLegend: "Add new reviewer",
-    cancelShare: "Cancel",
-    dialogTitle: "Add new reviewer",
-    dialogDescription:
-      "Add a reviewer to tailor their approval package and track feedback.",
-    expiryLabel: "Expires in",
-    expiry: {
-      "24h": "24 hours",
-      "7d": "7 days",
-      "30d": "30 days",
-    },
-    reviewerRowLabel: (index: number) => `Reviewer ${String(index)}`,
-    reviewerName: "Reviewer name",
-    reviewerNamePlaceholder: "Reviewer name",
-    reviewerPersona: "Persona",
-    reviewerPersonaPlaceholder: "Pick a role or persona…",
-    reviewerPersonas: [
-      "Project owner",
-      "Budget approver",
-      "Technical approver",
-      "Audience member",
-      "Builder operator",
-      "Delivery recipient",
-      "CEO",
-      "CTO",
-      "VP Product",
-      "Investor",
-      "Client",
-      "End user",
-    ],
-    otherPersona: "Other…",
-    customPersonaLabel: "Custom persona",
-    customPersonaPlaceholder: "Type custom role or persona…",
-    addCustomPersona: "Add",
-    workspaceReviewerLabel: "Pick from workspace",
-    workspaceReviewerPlaceholder: "Pick a saved reviewer…",
-    workspaceReviewerOption: (name: string, persona: string) =>
-      `${name} (${persona})`,
-    saveToWorkspaceLabel: (name: string) => {
-      if (name === "") return "Save to workspace?";
-      return `Save ${name} to workspace?`;
-    },
-    saveToWorkspaceNote: "Save reviewer for future projects",
-    saveToWorkspaceTooltip:
-      "Saves this reviewer to the workspace so you can pick them in any project without retyping their details.",
-    reviewerEmail: "Email (optional)",
-    reviewerEmailPlaceholder: "Optional",
-    reviewerGoal: "Goal or decision focus (optional)",
-    reviewerGoalPlaceholder:
-      "What decision or sign-off does this person focus on?",
-    defaultGoal: (persona: string) =>
-      `Review and sign off from the ${persona} perspective.`,
-    tableHeaders: {
-      reviewer: "Name",
-      role: "Role",
-      goal: "Focus",
-      status: "Status",
-    },
-    fieldLabels: {
-      saved: "Saved",
-      name: "Name",
-      role: "Role",
-      focus: "Focus",
-      email: "Email",
-      workspace: "Workspace",
-      expires: "Expires",
-      decision: "Decision",
-      feedback: "Feedback",
-    },
-    pendingOutcome: "Pending",
-    inlineFeedbackPlaceholder: "Add feedback note…",
-    saveField: "Save",
-    savingField: "Saving…",
-    reviewerDetailsSaved: (name: string) => `Saved details for ${name}.`,
-    tailorPrompt: (name: string, persona: string, goal: string) =>
-      `Generate a slide deck for ${name} (${persona}) focused on: ${goal}.`,
-    tailorRequested: (name: string) =>
-      `Asked the coordinator to tailor the package for ${name}.`,
-    generateSlideDeck: "Generate slide deck",
-    generatingSlideDeck: "Generating slide deck…",
-    viewSlideDeck: "View slide deck",
-    slideDeckDialogTitle: (name: string, role: string) => `${name} — ${role}`,
-    downloadDialogTitle: (name: string) => `Download package — ${name}`,
-    downloadSectionLead:
-      "All package files are selected by default. Uncheck any items you do not want to include for this reviewer.",
-    downloadAllButton: "Download all",
-    downloadSelectedCount: (count: number) =>
-      forCount(count, "Download 1 file", `Download ${String(count)} files`),
-    selectAllFiles: "Select all",
-    deselectAllFiles: "Deselect all",
-    packageItemPptx: "Slide deck (.pptx)",
-    packageItemPdf: "Printable handout (.pdf)",
-    packageItemSource: (kindLabel: string, title: string, version: number) =>
-      `${kindLabel} — ${title} (v${String(version)})`,
-    addReviewer: "Add reviewer",
-    removeReviewer: "Remove",
-    startingRound: "Adding…",
-    roundHeading: (version: number) => `Package v${String(version)} reviewers`,
-    roundStatus: {
-      open: "Open",
-      expired: "Expired",
-      settled: "Settled",
-    },
-    reviewerState: {
-      sent: "Sent",
-      decided: "Decided",
-      expired: "Expired",
-    },
-    downloadReviewerZip: (name: string) =>
-      `Download approval package for ${name}`,
-    downloadedZip: (name: string) =>
-      `Downloaded the approval package for ${name}.`,
-    downloadZipShort: "Download package",
-    downloadingZipShort: "Downloading…",
-    outcomeLabel: "Decision",
-    outcome: {
-      approve: "Approve",
-      request_changes: "Pending feedback",
-      comment: "Comment",
-    },
-    noteLabel: "Feedback notes",
-    settleRound: "Mark settled",
-    settlingRound: "Settling…",
-    loading: "Reading reviewers…",
-    empty:
-      "No reviewers added yet. Add the people reviewing this package to download a .zip for each person and record their sign-off.",
-    failed: "That sign-off action did not go through.",
-    slidePrefix: (slide: number) => `Slide ${String(slide)}`,
-    triageHeading: "Feedback to review",
-    triageStatus: {
-      pending: "Pending",
-      incorporated: "Added to prompt",
-      dismissed: "Dismissed",
-      replied: "Replied",
-    },
-    incorporate: "Add to prompt",
-    dismiss: "Dismiss",
-    reply: "Reply",
-    overallScope: "Overall",
   },
 } as const;
 

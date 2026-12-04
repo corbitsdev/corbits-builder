@@ -25,6 +25,11 @@ export type PaneDocument = {
   };
 };
 
+// Every material shares one kind, but each file is its own tab, so the pane names it by its artifact.
+const MATERIAL = "material";
+
+const MATERIAL_TAB = `${MATERIAL}:`;
+
 // Each document's panes: one per document, two for the design.
 export function documentViews(
   item: PaneDocument,
@@ -36,12 +41,6 @@ export function documentViews(
     { value: MOCKUP_TAB, label: wording.design.mockupTab, part: "mockup" },
   ];
 }
-
-// Every material shares one kind, but each file is its own tab, so the pane names it by its artifact.
-const MATERIAL = "material";
-const MATERIAL_TAB = `${MATERIAL}:`;
-
-const APPROVAL_PACKAGE = "approval_package";
 
 /** The filed artifacts as the pane names them, each material by its own file. */
 export function paneArtifacts(
@@ -64,19 +63,11 @@ export function filedArtifact(item: ProjectArtifact): ProjectArtifact {
     : item;
 }
 
-/**
- * The filed artifacts that are the pane's documents: a concept's option has a tab of its own, and
- * an approval package is one only while stakeholder approvals are on.
- */
+/** The filed artifacts that are the pane's documents: a concept's option has a tab of its own. */
 export function tabbedArtifacts(
   artifacts: readonly ProjectArtifact[],
-  approvals: "on" | "off",
 ): ProjectArtifact[] {
-  return artifacts.filter(
-    (item) =>
-      item.kind !== DESIGN_OPTION &&
-      (approvals === "on" || item.kind !== APPROVAL_PACKAGE),
-  );
+  return artifacts.filter((item) => item.kind !== DESIGN_OPTION);
 }
 
 /**

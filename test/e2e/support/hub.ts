@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
-import { createDB, type DB } from "@intx/db";
+import { createDB } from "@intx/db";
 import {
   createProductApiClient,
   type ProductApiClient,
@@ -23,7 +23,8 @@ export type TestHubHandle = Readonly<{
   cookie: string;
   // The hub's environment, for a script that writes to its database as the hub would.
   env: Readonly<Record<string, string>>;
-  db: DB["db"];
+  // The concrete type, so a test can file an artifact with @corbits/artifacts' createArtifact.
+  db: ReturnType<typeof createDB>["db"];
   // Stops the hub and starts it again on the same port, database and data folder.
   restart: () => Promise<void>;
   close: () => Promise<void>;

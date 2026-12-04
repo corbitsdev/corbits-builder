@@ -289,6 +289,14 @@ const STAGE_ORDER: Record<SeedStage, number> = {
   shipped: 6,
 };
 
+export interface ParsedSeedCliArgs {
+  help: boolean;
+  options: SeedDevelopmentProjectsOptions;
+}
+
+const VALID_FIXTURE_SELECTORS = new Set<string>([...SEED_FIXTURE_IDS, "all"]);
+const VALID_SEED_STAGES = new Set<string>(SEED_STAGES);
+
 function reachesStage(target: SeedStage, candidate: SeedStage): boolean {
   return STAGE_ORDER[target] >= STAGE_ORDER[candidate];
 }
@@ -712,11 +720,13 @@ export function createDatabaseSeedDeps(
         .insert(settingsTable)
         .values({
           tenantId: workspace.tenantId,
-          scopeKey: "workspace:reviewers",
+          scopeKey: "tenant",
           fields: {
             providerNames: { value: null, version: 0 },
             title: { value: null, version: 0 },
-            reviewers,
+            plugins: {
+              "stakeholder-approvals": { value: { reviewers }, version: 1 },
+            },
           },
         })
         .onConflictDoNothing();
@@ -997,14 +1007,6 @@ export function createDatabaseSeedDeps(
     },
   };
 }
-
-export interface ParsedSeedCliArgs {
-  help: boolean;
-  options: SeedDevelopmentProjectsOptions;
-}
-
-const VALID_FIXTURE_SELECTORS = new Set<string>([...SEED_FIXTURE_IDS, "all"]);
-const VALID_SEED_STAGES = new Set<string>(SEED_STAGES);
 
 export function seedUsageText(): string {
   return [

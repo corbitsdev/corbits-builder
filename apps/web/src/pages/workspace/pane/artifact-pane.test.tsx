@@ -9,8 +9,6 @@ import {
   type ArtifactPaneSlots,
 } from "./artifact-pane.tsx";
 import type { PaneDocument } from "./pane-documents.ts";
-import { APPROVAL_PACKAGE_MEDIA_TYPE } from "./approval-package.ts";
-import { ApprovalRoundsPanel } from "../approvals/approval-rounds.tsx";
 import {
   DeliverableBody,
   type DeliverableState,
@@ -46,9 +44,6 @@ const document: DeliverableState = {
 const parts: ArtifactPaneSlots = {
   conceptMockup: () => null,
   pluginPane: () => null,
-  approvalRounds: (rounds) => (
-    <ApprovalRoundsPanel projectId="project" flush {...rounds} />
-  ),
   tweakPanel: (panel) => (
     <TweakPanel {...panel} design={{ projectId: "project" }} />
   ),
@@ -189,66 +184,6 @@ describe("persistent artifact pane", () => {
         retryable: true,
       }),
     ).toContain("Retained content unavailable");
-  });
-  test("renders an approval_package deliverable", () => {
-    if (document.status !== "ready") throw new Error("invalid fixture");
-    const pkgDeliverable = filed(
-      "approval_package",
-      "Executive Sign-off Package",
-      1,
-    );
-    const bundleContent = JSON.stringify({
-      manifest: {
-        audience: "Board",
-        decisionNeeded: "Approve launch",
-        tone: "Concise",
-        length: "3 slides",
-        sources: [
-          {
-            artifactId: "11111111-1111-4111-8111-111111111111",
-            kind: "problem_brief",
-            title: "Problem brief",
-            version: 2,
-            sha256: "a".repeat(64),
-          },
-        ],
-      },
-      deck: {
-        theme: {
-          colors: {
-            primary: "#1e293b",
-            secondary: "#334155",
-            accent: "#2563eb",
-            background: "#ffffff",
-            text: "#0f172a",
-            muted: "#64748b",
-          },
-          fonts: { heading: "Inter", body: "Inter" },
-        },
-        slides: [
-          {
-            layout: "title",
-            title: "Launch Readiness",
-            subtitle: "Summary of approved scope",
-          },
-        ],
-      },
-      pptxBase64: Buffer.from("pptx").toString("base64"),
-      pdfBase64: Buffer.from("pdf").toString("base64"),
-    });
-    const html = render(pkgDeliverable, {
-      status: "ready",
-      document: {
-        ...document.document,
-        title: "Executive Sign-off Package",
-        mediaType: APPROVAL_PACKAGE_MEDIA_TYPE,
-        version: 1,
-        content: bundleContent,
-      },
-    });
-    expect(html).not.toContain(">Approval package<");
-    expect(html).not.toContain(">Executive Sign-off Package</h1>");
-    expect(html).toContain("Add new reviewer");
   });
 });
 

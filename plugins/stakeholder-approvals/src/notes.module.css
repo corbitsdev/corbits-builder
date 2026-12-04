@@ -1,0 +1,21 @@
+.note {
+  font-size: 0.8125rem;
+  color: var(--wb-muted-foreground);
+  margin: 0;
+}
+
+/* An empty status note stays mounted, so the words that later fill it are announced. */
+.note:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.fault {
+  margin: 0;
+  color: var(--wb-foreground);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}

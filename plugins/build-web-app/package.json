@@ -60,10 +60,21 @@
         }
       },
       {
+        "plugin": "stakeholder-approvals",
+        "action": "sign-off",
+        "title": "Get stakeholder approval",
+        "optional": true,
+        "requires": []
+      },
+      {
         "plugin": "coder",
         "action": "build",
         "title": "Build the app",
         "requires": [],
+        "after": {
+          "plugin": "stakeholder-approvals",
+          "action": "sign-off"
+        },
         "approval": {
           "of": [
             "build_plan",

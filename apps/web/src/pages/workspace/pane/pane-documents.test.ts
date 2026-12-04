@@ -42,19 +42,11 @@ describe("the pane's documents", () => {
     );
   });
 
-  test("an approval package is a document only while stakeholder approvals are on", () => {
-    const artifacts = [filed("problem_brief"), filed("approval_package")];
-    const kinds = (approvals: "on" | "off") =>
-      tabbedArtifacts(artifacts, approvals).map((item) => item.kind);
-    expect(kinds("on")).toEqual(["problem_brief", "approval_package"]);
-    expect(kinds("off")).toEqual(["problem_brief"]);
-  });
-
   test("a concept's option is never an ordinary document tab", () => {
-    const kinds = tabbedArtifacts(
-      [filed("design"), filed("design_option", "option-1")],
-      "on",
-    ).map((item) => item.kind);
+    const kinds = tabbedArtifacts([
+      filed("design"),
+      filed("design_option", "option-1"),
+    ]).map((item) => item.kind);
     expect(kinds).toEqual(["design"]);
   });
 });

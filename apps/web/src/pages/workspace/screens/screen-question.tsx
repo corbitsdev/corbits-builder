@@ -1,14 +1,9 @@
-/**
- * A question the coordinator asked as a plugin's screen. The plugin, not the agent, decides what is
- * drawn: its view gets the project's values it reads, the checked input and the draft. Its output
- * answers the question through the hub, which saves the values it writes and records what it approves.
- * What the person has chosen so far is kept across a reload as the question card keeps its answers.
- */
 import type {
   ChoosableConcept,
+  Reviews,
   ReviewedDesign,
   ScreenViewProps,
-  ShownDocument,
+  ProjectDocuments,
 } from "@corbits-builder/plugin-ui/screen";
 import { useQuestionOutcome } from "./question-outcome.tsx";
 import {
@@ -73,14 +68,16 @@ export type HostSupplies = {
   design: ReviewedDesign | null;
   /** The output of the latest question the coordinator asked with the same screen, if answered. */
   earlierAnswer: unknown;
-  /** The project's filed documents, and a way to open one over the room by its kind. */
-  documents: { list: readonly ShownDocument[]; open(kind: string): void };
+  /** The project's filed documents, a read of one, and a way to open one over the room by its kind. */
+  documents: ProjectDocuments & { open(kind: string): void };
   /** The filed design concepts the person has yet to choose between, in the order they were asked about. */
   designConcepts: readonly ChoosableConcept[];
   /** The room's prompt box, as a screen's decision sees it. Only the host reads it, never a view. */
   reply: ReplyBox;
   /** The project's and its workspace's tenants, where a credential is saved; null until both are read. */
   tenants: Tenants | null;
+  /** The open project's review rounds, bound to the person and the project. */
+  reviews: Reviews;
   /**
    * What the hub prepared for the screen of the question by this signal, for a screen that
    * prepares from the project; undefined until the hub has read it.
@@ -97,15 +94,95 @@ export type ViewResources = {
   /** The card a comment is written and kept in on the project's pages. */
   commentCard: ComponentType<CommentCardProps>;
   earlierAnswer: unknown;
-  documents: { list: readonly ShownDocument[] };
+  documents: ProjectDocuments;
   designConcepts: readonly ChoosableConcept[];
   tenants: Tenants;
+  reviews: Reviews;
 };
 
 /** The room's prompt box, as a screen's decision sees it. */
 export type ReplyBox = {
   /** The box holds more than whitespace. */
   drafted: boolean;
+};
+
+const SUPPLIED: ReadonlySet<string> = new Set<keyof ViewResources>([
+  "design",
+  "mockupFrame",
+  "commentCard",
+  "earlierAnswer",
+  "documents",
+  "designConcepts",
+  "tenants",
+  "reviews",
+]);
+
+/** What a decision says of itself, apart from its offer. */
+type Declared<Out> = Pick<
+  Decision<unknown, Out, unknown, unknown>,
+  "accept" | "sendBack"
+>;
+
+// Draft text may be unfinished; output validation still gates every submission.
+const isDraft = <Out,>(
+  saved: unknown,
+  errors: ArkErrors,
+): saved is Partial<Out> =>
+  typeof saved === "object" &&
+  saved !== null &&
+  !Array.isArray(saved) &&
+  errors.every(
+    (error) =>
+      (error.code === "required" && error.path.length === 1) ||
+      error.code === "pattern" ||
+      error.code === "minLength",
+  );
+
+/** What the person chose so far, read back through the screen's own output schema; undefined if it does not fit. */
+export const draftOf =
+  <Out,>(output: Type<Out>) =>
+  (saved: unknown): Partial<Type<Out>["infer"]> | undefined => {
+    const checked = output(saved);
+    if (!(checked instanceof type.errors)) return checked;
+    if (isDraft<Type<Out>["infer"]>(saved, checked)) return saved;
+    return undefined;
+  };
+
+export type ScreenHostProps = {
+  /** The question's signal, which keys what the person has chosen so far. */
+  signalName: string;
+  input: Record<string, unknown>;
+  output: Record<string, unknown> | undefined;
+  projectValues: ProjectValuesStore;
+  disabled: boolean;
+  onAnswer: (answer: QuestionAnswer) => Promise<boolean>;
+  host: HostSupplies;
+};
+
+export type ListedHostProps = {
+  state: unknown;
+  act: (
+    plugin: string,
+    action: string,
+    input: Record<string, unknown>,
+  ) => Promise<string | undefined>;
+  host: HostSupplies;
+};
+
+type Click =
+  | { is: "idle" }
+  | { is: "acting" }
+  | { is: "failed"; reason: string };
+
+export type ScreenQuestionProps = {
+  signalName: string;
+  host: ComponentType<ScreenHostProps> | undefined;
+  input: Record<string, unknown>;
+  projectValues: ProjectValuesStore | undefined;
+  answer: QuestionAnswer | undefined;
+  disabled: boolean;
+  onAnswer: ScreenHostProps["onAnswer"];
+  supplies: HostSupplies | undefined;
 };
 
 /**
@@ -151,22 +228,6 @@ function usePromptSendBack<Out>(
   usePromptSend(back.take, back.label);
   usePromptPlaceholder(back.placeholder);
 }
-
-const SUPPLIED: ReadonlySet<string> = new Set<keyof ViewResources>([
-  "design",
-  "mockupFrame",
-  "commentCard",
-  "earlierAnswer",
-  "documents",
-  "designConcepts",
-  "tenants",
-]);
-
-/** What a decision says of itself, apart from its offer. */
-type Declared<Out> = Pick<
-  Decision<unknown, Out, unknown, unknown>,
-  "accept" | "sendBack"
->;
 
 /** The pending items an offer would send back, in the decision's words; null while there are none. */
 export function pendingItems<Out>(
@@ -217,57 +278,23 @@ export function sentBack<Out>(
   return Object.assign({}, sendBack, { [note]: message });
 }
 
-// Draft text may be unfinished; output validation still gates every submission.
-const isDraft = <Out,>(
-  saved: unknown,
-  errors: ArkErrors,
-): saved is Partial<Out> =>
-  typeof saved === "object" &&
-  saved !== null &&
-  !Array.isArray(saved) &&
-  errors.every(
-    (error) =>
-      (error.code === "required" && error.path.length === 1) ||
-      error.code === "pattern" ||
-      error.code === "minLength",
-  );
-
-/** What the person chose so far, read back through the screen's own output schema; undefined if it does not fit. */
-export const draftOf =
-  <Out,>(output: Type<Out>) =>
-  (saved: unknown): Partial<Type<Out>["infer"]> | undefined => {
-    const checked = output(saved);
-    if (!(checked instanceof type.errors)) return checked;
-    return isDraft<Type<Out>["infer"]>(saved, checked) ? saved : undefined;
-  };
-
 /** What the host supplies a view; undefined until the tenants a credential is saved to are read. */
-const resourcesOf = (
+function resourcesOf(
   host: HostSupplies,
   earlierAnswer: unknown,
-): ViewResources | undefined =>
-  host.tenants === null
-    ? undefined
-    : {
-        design: host.design,
-        mockupFrame: MockupFrame,
-        commentCard: CommentCard,
-        earlierAnswer,
-        documents: { list: host.documents.list },
-        designConcepts: host.designConcepts,
-        tenants: host.tenants,
-      };
-
-export type ScreenHostProps = {
-  /** The question's signal, which keys what the person has chosen so far. */
-  signalName: string;
-  input: Record<string, unknown>;
-  output: Record<string, unknown> | undefined;
-  projectValues: ProjectValuesStore;
-  disabled: boolean;
-  onAnswer: (answer: QuestionAnswer) => Promise<boolean>;
-  host: HostSupplies;
-};
+): ViewResources | undefined {
+  if (host.tenants === null) return undefined;
+  return {
+    design: host.design,
+    mockupFrame: MockupFrame,
+    commentCard: CommentCard,
+    earlierAnswer,
+    documents: { list: host.documents.list, read: host.documents.read },
+    designConcepts: host.designConcepts,
+    tenants: host.tenants,
+    reviews: host.reviews,
+  };
+}
 
 /** One plugin's screen action, by its name such as "designer pick-fonts", typed end to end, behind props every screen shares. */
 export function screenHost<In, Out, Data, Prepared>(
@@ -496,16 +523,6 @@ export function screenHost<In, Out, Data, Prepared>(
   };
 }
 
-export type ListedHostProps = {
-  state: unknown;
-  act: (
-    plugin: string,
-    action: string,
-    input: Record<string, unknown>,
-  ) => Promise<string | undefined>;
-  host: HostSupplies;
-};
-
 /**
  * Placeholder rows at a screen card's inset, so the box opens near the card's size before the view
  * loads. The heading is a row too, because some screens word it from the data being loaded.
@@ -524,11 +541,6 @@ function ScreenLoading() {
     </div>
   );
 }
-
-type Click =
-  | { is: "idle" }
-  | { is: "acting" }
-  | { is: "failed"; reason: string };
 
 export function listedHost(
   name: string,
@@ -576,17 +588,6 @@ export function listedHost(
     );
   };
 }
-
-export type ScreenQuestionProps = {
-  signalName: string;
-  host: ComponentType<ScreenHostProps> | undefined;
-  input: Record<string, unknown>;
-  projectValues: ProjectValuesStore | undefined;
-  answer: QuestionAnswer | undefined;
-  disabled: boolean;
-  onAnswer: ScreenHostProps["onAnswer"];
-  supplies: HostSupplies | undefined;
-};
 
 /** The screen, or a plain notice when it has no view or no project to read. */
 export function ScreenQuestion({

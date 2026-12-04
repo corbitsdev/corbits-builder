@@ -16,6 +16,7 @@ import { DocumentDecision } from "../approvals/document-decision.tsx";
 import {
   awaitingCommit,
   awaitingReply,
+  type CallResult,
   emptyLiveRun,
   foldLiveRun,
   liveTurnStreaming,
@@ -25,6 +26,7 @@ import {
 } from "./live-run.ts";
 import { Activity, MessageParts, type PartTool } from "@corbits/react-ui";
 import { RoomThread } from "./transcript.tsx";
+import { withLiveTurn } from "./visible-chat.ts";
 import { WorkUnitStepView } from "./work-unit-step.view.tsx";
 import { workUnitStanding } from "./work-unit-step.model.ts";
 import type { WorkUnit } from "./work-unit.ts";
@@ -230,6 +232,60 @@ describe("conversation transcript", () => {
     expect(html).toContain('data-slot="thread-list"');
     expect(list).toContain('data-item-id="work:call-writer"');
     expect(list).toContain(wording.dispatch.inProgress(1));
+  });
+
+  test("a hand-off the hub paused on the person's screen shows no row until it starts a run", () => {
+    const signOff = {
+      at: 3,
+      signalName: "sign-off",
+      asked: { plugin: "stakeholder-approvals", action: "sign-off", input: {} },
+      status: "open" as const,
+    };
+    // The stream marks a call done once its arguments end, before the hub answers it.
+    const live = pendingLiveTurn(
+      [
+        { type: "message.run.started" },
+        { type: "inference.start" },
+        {
+          type: "inference.tool_call.end",
+          data: {
+            callId: "call-build",
+            name: "execute",
+            arguments: {
+              plugin: "coder",
+              action: "build",
+              input: { instruction: "Build." },
+            },
+          },
+        },
+        { type: "inference.done" },
+      ].reduce((run, event) => foldLiveRun(run, event, null).run, emptyLiveRun),
+      [],
+    );
+    const drawn = (results: ReadonlyMap<string, CallResult>) =>
+      renderToStaticMarkup(
+        <RoomThread
+          standing={standing}
+          questions={[signOff]}
+          results={results}
+          turns={withLiveTurn(
+            [{ role: "person", text: "Build it", at: 1 }],
+            live,
+            true,
+          )}
+        />,
+      );
+    expect(drawn(new Map())).not.toContain("work:call-build");
+    expect(
+      drawn(
+        new Map([
+          [
+            "call-build",
+            { isError: false, content: { runs: [{ runId: "run-build" }] } },
+          ],
+        ]),
+      ),
+    ).toContain('data-item-id="work:call-build"');
   });
 
   test("turns render through MessageParts and keep the conversation log name", () => {

@@ -6,8 +6,6 @@ import {
   type PreferenceRow,
   type WorkingPreferencesViewProps,
 } from "./working-preferences.view.tsx";
-import { WorkspaceApprovalsView } from "./workspace-approvals.view.tsx";
-import workspaceApprovals from "./workspace-approvals.stories.tsx";
 
 // Holds what the section asks its host to keep: each preference's choice.
 function Section(args: WorkingPreferencesViewProps) {
@@ -104,36 +102,15 @@ const internet: PreferenceRow = {
   choice: "yes",
 };
 
-const approvals: PreferenceRow = {
-  ...row,
-  id: "experimental_approvals",
-  label: "Approval packages",
-  group: "approvals",
-  hint: "Whether projects share approval packages with reviewers.",
-  options: [
-    { id: "no", label: "Not used" },
-    { id: "yes", label: "Share with reviewers" },
-  ],
-  choice: "no",
-};
-
 const meta = {
   title: "Screens/Settings/WorkingPreferences",
   component: WorkingPreferencesView,
   args: {
-    preferences: [
-      questions,
-      replies,
-      documents,
-      designConcepts,
-      internet,
-      approvals,
-    ],
+    preferences: [questions, replies, documents, designConcepts, internet],
     onChoose: fn(),
     fault: null,
     focusPreference: null,
     focusSeq: 0,
-    reviewers: <WorkspaceApprovalsView {...workspaceApprovals.args} />,
   },
   render: (args) => <Section {...args} />,
 } satisfies Meta<typeof WorkingPreferencesView>;
@@ -156,12 +133,12 @@ export const Saving: Story = {
     preferences: [
       { ...questions, save: "saving" },
       { ...replies, save: "failed" },
-      { ...approvals, choice: "yes", save: "saved" },
+      { ...internet, choice: "no", save: "saved" },
     ],
   },
 };
 
 /** Sent here for one preference: it is scrolled to, focused and marked for a moment. */
 export const SentToPreference: Story = {
-  args: { focusPreference: "experimental_approvals" },
+  args: { focusPreference: "internet_while_building" },
 };

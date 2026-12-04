@@ -80,6 +80,7 @@ import {
   SpecialistUpdatesView,
 } from "./specialist-updates.view.tsx";
 import {
+  heldOnPerson,
   partsDispatches,
   type Dispatch,
   type PlacedDispatch,
@@ -190,12 +191,12 @@ function threadItems(
 ): { items: ThreadItem[]; specialists: Map<string, WorkUnit[]> } {
   const handoffs = turns.flatMap((turn) =>
     turn.role === "assistant"
-      ? partsDispatches(visibleTurnParts(turn), results).map(
-          (dispatch): PlacedDispatch => ({
+      ? partsDispatches(visibleTurnParts(turn), results)
+          .filter((dispatch) => !heldOnPerson(dispatch, questions))
+          .map((dispatch): PlacedDispatch => ({
             at: turn.at < 0 ? Number.POSITIVE_INFINITY : turn.at,
             dispatch,
-          }),
-        )
+          }))
       : [],
   );
   const handed = new Set(handoffs.map(({ dispatch }) => dispatch.key));
@@ -234,11 +235,13 @@ function threadItems(
         at: unit.at,
         unit,
       })),
-    ...questions.map((question): Placed => ({
-      kind: "questions",
-      at: question.at,
-      question,
-    })),
+    ...questions
+      .filter((question) => question.status !== "open")
+      .map((question): Placed => ({
+        kind: "questions",
+        at: question.at,
+        question,
+      })),
   ].sort((left, right) => left.at - right.at);
   const items: ThreadItem[] = [];
   let next = 0;
@@ -642,7 +645,7 @@ export function RoomThread({
     updates,
     approvals.filter((approval) => approval.outcome !== undefined),
     runs,
-    questions.filter((question) => question.status !== "open"),
+    questions,
     results,
   );
   const { specialists } = thread;

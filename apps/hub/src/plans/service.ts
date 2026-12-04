@@ -3,6 +3,7 @@ import type { DB, DBExecutor } from "@intx/db";
 import { isLiveWorkflowRunStatus, principal } from "@intx/db/schema";
 import {
   actionSteps,
+  answeredStep,
   canDrop,
   cancelSteps,
   giveGoAhead,
@@ -198,6 +199,16 @@ export function createPlanService(
         const repeated = ids.find((id, at) => ids.indexOf(id) !== at);
         if (repeated !== undefined)
           throw new ProjectError(400, "repeated_plan_step", { id: repeated });
+        const actions = actionSteps(saved);
+        const misplaced = actions.find(
+          ({ after }, at) =>
+            after !== undefined &&
+            !actions.slice(0, at).some(({ id }) => id === after),
+        );
+        if (misplaced)
+          throw new ProjectError(400, "plan_step_after_not_earlier", {
+            id: misplaced.id,
+          });
         // The person's no and their ask to be consulted are remembered on the plan, so only they can
         // take such a step out of it.
         const dropped = [...before.values()].find(
@@ -359,6 +370,25 @@ export function createPlanService(
           return;
         plan.updatedAt = at;
         await writePlan(tx, projectId, plan);
+      });
+    },
+
+    // The person's answer to a screen declines the step it belongs to, as declining it on the plan
+    // does; a screen opened outside any step declines nothing.
+    async declineAnsweredStep(
+      actor: Actor,
+      projectId: string,
+      screen: { plugin: string; action: string },
+      mailRun: (runId: string, content: string) => Promise<void>,
+    ) {
+      const step = answeredStep(
+        (await this.projectPlan(actor, projectId)).steps,
+        screen,
+      );
+      if (step === undefined) return;
+      await this.declinePlanStep(actor, projectId, step.id, {
+        declined: true,
+        mailRun,
       });
     },
 

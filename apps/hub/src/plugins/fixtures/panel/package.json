@@ -57,7 +57,10 @@
           "panel_ready"
         ],
         "rerun": "value"
-      }
+      },
+      "sign": {},
+      "note": {},
+      "pass": {}
     },
     "facts": {
       "panel_ready": "the panel is ready to review"

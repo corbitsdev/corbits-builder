@@ -134,15 +134,22 @@ export function setAskFirst(step: StoredPlanChild, askFirst: boolean) {
   if (askFirst) delete step.goAhead;
 }
 
+/** The first open step for this screen: the step its answer belongs to. */
+export const answeredStep = (
+  steps: readonly StoredPlanStep[],
+  screen: { plugin: string; action: string },
+) =>
+  stepsForAction(steps, screen).find(
+    (each) => !each.answered && !each.declined && !each.cancelled,
+  );
+
 /** Marks answered the first open step for this screen, and returns it. */
 export function markAnswered(
   steps: readonly StoredPlanStep[],
   screen: { plugin: string; action: string },
   mark: PlanMark,
 ) {
-  const step = stepsForAction(steps, screen).find(
-    (each) => !each.answered && !each.declined && !each.cancelled,
-  );
+  const step = answeredStep(steps, screen);
   if (step) step.answered = mark;
   return step;
 }
@@ -246,6 +253,7 @@ export function toStoredStep(
   if (settings.optional) stored.optional = settings.optional;
   if (settings.approval) stored.approval = settings.approval;
   if (settings.requires) stored.requires = settings.requires;
+  if (settings.after) stored.after = settings.after;
   if (kept?.goAhead) stored.goAhead = kept.goAhead;
   if (kept?.cancelled) stored.cancelled = kept.cancelled;
   if (kept?.declined && stored.optional) stored.declined = kept.declined;

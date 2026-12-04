@@ -1,4 +1,3 @@
-import { type } from "arktype";
 import { and, desc, eq } from "drizzle-orm";
 import { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import {
@@ -10,21 +9,28 @@ import {
 } from "@corbits/artifacts";
 import type { DB } from "@intx/db";
 import { principal, tenant } from "@intx/db/schema";
+import type { PluginSettingsValue } from "@corbits-builder/schemas/plugin-settings";
 import {
   ExpiryPreset,
   TriageItem,
-  type WorkspaceReviewer,
+  WORKSPACE_REVIEWERS_SETTING,
+  WorkspaceReviewer,
 } from "@corbits-builder/schemas/approval-round";
-import type { SettingsFields } from "@corbits-builder/schemas/settings";
 import {
   approvalRound,
   artifactImportApproval,
   project,
-  settingsRecord,
 } from "../db/schema.ts";
 import { activeCoordinator } from "../auth/coordinator-registry.ts";
+import { CATALOG, reviewScreens } from "../plugins/catalog.ts";
 import { authorizeProject } from "../projects/authorization.ts";
 import { ProjectError } from "../projects/errors.ts";
+import {
+  loadSettingsAt,
+  savedPlugin,
+  settingsScopeKey,
+} from "../settings/policy.ts";
+import type { createSettingsService } from "../settings/service.ts";
 import {
   APPROVAL_PACKAGE_KIND,
   EXCLUDED_PACKAGE_SOURCE_KINDS,
@@ -37,26 +43,19 @@ import {
   type StoredApprovalRound,
 } from "./approval-rounds.ts";
 
-const WORKSPACE_REVIEWERS_SCOPE_KEY = "workspace:reviewers";
-
 const StoredReviewers = StoredReviewer.array();
 const StoredTriageItems = TriageItem.array();
+const WorkspaceReviewers = WorkspaceReviewer.array();
 
-const StoredWorkspaceReviewers = type({ reviewers: "unknown[]" });
-const StoredWorkspaceReviewer = type({
-  id: "string",
-  name: "string",
-  persona: "string",
-  "email?": "unknown",
-  "goal?": "unknown",
-});
+// The plugin whose screens take reviews keeps the reviewers; with none installed, there are none.
+const reviewersOwner = () => reviewScreens(CATALOG)[0]?.plugin;
 
 function setOptionalText(
   reviewer: WorkspaceReviewer,
   field: "email" | "goal",
-  value: unknown,
+  value: string | undefined,
 ): void {
-  if (typeof value !== "string") return;
+  if (value === undefined) return;
   const text = value.trim();
   if (text !== "") reviewer[field] = text;
 }
@@ -99,6 +98,7 @@ function pickRoundChanges(round: StoredApprovalRound) {
 
 export function createPgApprovalRoundStore(
   rawDB: DB["db"],
+  settings: Pick<ReturnType<typeof createSettingsService>, "save">,
 ): ApprovalRoundStore {
   if (!(rawDB instanceof PostgresJsDatabase)) {
     throw new Error("Approval rounds require postgres-js");
@@ -116,37 +116,11 @@ export function createPgApprovalRoundStore(
     return row.parentId;
   }
 
-  async function readWorkspaceReviewersForRoot(
-    rootTenantId: string,
-  ): Promise<WorkspaceReviewer[]> {
-    const [row] = await rawDB
-      .select({ fields: settingsRecord.fields })
-      .from(settingsRecord)
-      .where(
-        and(
-          eq(settingsRecord.tenantId, rootTenantId),
-          eq(settingsRecord.scopeKey, WORKSPACE_REVIEWERS_SCOPE_KEY),
-        ),
-      );
-    if (row === undefined) return [];
-    const stored = StoredWorkspaceReviewers(row.fields);
-    // Every writer stores the shape read here, so a row that does not parse is a bug to surface, not "no reviewers".
-    if (stored instanceof type.errors)
-      throw new Error("Workspace reviewers setting is not readable");
-    const reviewers: WorkspaceReviewer[] = [];
-    for (const entry of stored.reviewers) {
-      const parsed = StoredWorkspaceReviewer(entry);
-      if (parsed instanceof type.errors) continue;
-      const reviewer: WorkspaceReviewer = {
-        id: parsed.id,
-        name: parsed.name,
-        persona: parsed.persona,
-      };
-      setOptionalText(reviewer, "email", parsed.email);
-      setOptionalText(reviewer, "goal", parsed.goal);
-      reviewers.push(reviewer);
-    }
-    return reviewers;
+  // The reviewers saved in the owner plugin's workspace settings; a value they no longer fit is a bug.
+  function reviewersIn(value: PluginSettingsValue | null): WorkspaceReviewer[] {
+    if (value === null || !Object.hasOwn(value, WORKSPACE_REVIEWERS_SETTING))
+      return [];
+    return WorkspaceReviewers.assert(value[WORKSPACE_REVIEWERS_SETTING]);
   }
 
   return {
@@ -304,13 +278,30 @@ export function createPgApprovalRoundStore(
     },
 
     async listWorkspaceReviewers(tenantId) {
-      const rootTenantId = await resolveWorkspaceTenantId(tenantId);
-      return readWorkspaceReviewersForRoot(rootTenantId);
+      const owner = reviewersOwner();
+      if (owner === undefined) return [];
+      const workspaceId = await resolveWorkspaceTenantId(tenantId);
+      const { plugins } = await loadSettingsAt(
+        rawDB,
+        workspaceId,
+        settingsScopeKey(),
+      );
+      return reviewersIn(savedPlugin(plugins, owner).value);
     },
 
-    async saveWorkspaceReviewers(tenantId, additions) {
-      const rootTenantId = await resolveWorkspaceTenantId(tenantId);
-      const reviewers = await readWorkspaceReviewersForRoot(rootTenantId);
+    // Saved as the person who shares, who may because they manage the project, as before reviewers moved here.
+    async saveWorkspaceReviewers(actor, projectId, additions) {
+      const owner = reviewersOwner();
+      if (owner === undefined)
+        throw new ProjectError(409, "workspace_reviewers_unavailable");
+      const workspaceId = await resolveWorkspaceTenantId(actor.tenantId);
+      const { plugins } = await loadSettingsAt(
+        rawDB,
+        workspaceId,
+        settingsScopeKey(),
+      );
+      const saved = savedPlugin(plugins, owner);
+      const reviewers = reviewersIn(saved.value);
       for (const item of additions) {
         const name = item.name.trim();
         const persona = item.persona.trim();
@@ -329,24 +320,27 @@ export function createPgApprovalRoundStore(
         setOptionalText(reviewer, "email", item.email);
         setOptionalText(reviewer, "goal", item.goal);
       }
-      // The reviewers share the settings table, whose column type lists only a settings record's fields.
-      const fields = {
-        providerNames: { value: null, version: 0 },
-        title: { value: null, version: 0 },
-        reviewers,
-      } as unknown as SettingsFields;
-      await rawDB
-        .insert(settingsRecord)
-        .values({
-          tenantId: rootTenantId,
-          scopeKey: WORKSPACE_REVIEWERS_SCOPE_KEY,
-          projectId: null,
-          fields,
-        })
-        .onConflictDoUpdate({
-          target: [settingsRecord.tenantId, settingsRecord.scopeKey],
-          set: { fields },
-        });
+      let value: PluginSettingsValue = {};
+      if (saved.value !== null) value = structuredClone(saved.value);
+      value[WORKSPACE_REVIEWERS_SETTING] = reviewers;
+      const { conflicts } = await settings.save(
+        { tenantId: workspaceId, principalId: actor.principalId },
+        undefined,
+        {
+          command: "save_settings",
+          idempotencyKey: crypto.randomUUID(),
+          fields: {
+            plugins: { [owner]: { value, baseVersion: saved.version } },
+          },
+        },
+        {
+          allowed: async () => {
+            await authorizeProject(rawDB, actor, projectId, "manage");
+          },
+        },
+      );
+      if (conflicts.length > 0)
+        throw new ProjectError(409, "workspace_reviewers_changed");
       return reviewers;
     },
   };

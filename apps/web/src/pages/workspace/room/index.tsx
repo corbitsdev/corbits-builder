@@ -5,7 +5,6 @@ import { QuestionOutcomes } from "../screens/question-outcome.tsx";
  */
 import { EnableAiDialog } from "../../model-setup.tsx";
 import { ProjectMenu } from "../../project-menu.tsx";
-import { ApprovalRoundsPanel } from "../approvals/approval-rounds.tsx";
 import { ConceptMockup } from "../design/design-concepts.tsx";
 import { LiveApp } from "../app/live-app.tsx";
 import { TweakPanel } from "../design/mockup-tweaks.tsx";
@@ -88,9 +87,6 @@ function ReadyRoom(props: ReadyRoomProps) {
           liveApp: liveApp === null ? null : <LiveApp {...liveApp} />,
           conceptMockup: (concept, frame) => (
             <ConceptMockup projectId={projectId} concept={concept} {...frame} />
-          ),
-          approvalRounds: (rounds) => (
-            <ApprovalRoundsPanel projectId={projectId} flush {...rounds} />
           ),
           tweakPanel: (panel) => (
             <TweakPanel {...panel} design={{ projectId }} />

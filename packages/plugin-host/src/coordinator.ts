@@ -67,6 +67,7 @@ import {
   type PlanChildWrite,
   type PlanGroupWrite,
   type PlanStepWrite,
+  type PlanViewChild,
   type PlanViewStep,
 } from "@corbits-builder/schemas/plan";
 import { fields } from "./search/fields.ts";
@@ -368,7 +369,25 @@ export const INPUT_SCHEMAS = {
 };
 
 /** What gates a plan step: the approval it waits for and the facts it suggests having first. */
-type Gate = { requires?: readonly Fact[]; approval?: PlanStepApproval };
+type Gate = {
+  requires?: readonly Fact[];
+  approval?: PlanStepApproval;
+  after?: string;
+};
+// Each plan step by id, with its title and whether it is finished, for steps that wait on it.
+export type StepStanding = ReadonlyMap<
+  string,
+  { title: string; finished: boolean }
+>;
+
+/** Each action step of a plan by id, with its title and whether it is finished. */
+export const standingOf = (steps: readonly PlanViewStep[]): StepStanding =>
+  new Map(
+    actionSteps(steps).map(({ id, title, finished }) => [
+      id,
+      { title, finished },
+    ]),
+  );
 
 type PlannedStep = {
   title: string;
@@ -423,7 +442,7 @@ const stepsOf = (
     return {
       name,
       readiness: readinessText(
-        readiness(action, state, [step]),
+        readiness(action, state, [step], standingOf(state.plan.steps)),
         catalog.factText,
       ),
     };
@@ -608,11 +627,12 @@ export function gateOf(
 }
 
 // Where an action stands: what it lacks of its own requirements, for the input when there is one,
-// and what the gate of each plan step it would do asks of it.
+// what the gate of each plan step it would do asks of it, and the earlier steps that step waits for.
 export function readiness(
   action: Action,
   state: Pick<ProjectState, "facts" | "personFacts" | "asksApprovals">,
   steps: readonly ({ title: string } & Gate)[],
+  standing: StepStanding,
   input?: unknown,
 ): Readiness {
   const requires = (action.builder.requires ?? []).map((alternative) =>
@@ -622,8 +642,11 @@ export function readiness(
     own: unmet(requires, state.facts),
     steps: steps.flatMap((step) => {
       const { goAhead, advice } = gateOf(step, state);
-      if (goAhead.length === 0 && advice.length === 0) return [];
-      return [{ step: step.title, goAhead, advice }];
+      const waitsFor = [...standing]
+        .filter(([id, { finished }]) => id === step.after && !finished)
+        .map(([, { title }]) => title);
+      if (goAhead.length + advice.length + waitsFor.length === 0) return [];
+      return [{ step: step.title, goAhead, waitsFor, advice }];
     }),
   };
 }
@@ -652,7 +675,12 @@ const gatingSteps = (action: Action, steps: readonly PlanViewStep[]) =>
 // Whether an action could start, or a screen open, in the project now; for a check that can run,
 // its latest result.
 function now(catalog: Catalog, action: Action, state: ProjectState) {
-  const ready = readiness(action, state, gatingSteps(action, state.plan.steps));
+  const ready = readiness(
+    action,
+    state,
+    gatingSteps(action, state.plan.steps),
+    standingOf(state.plan.steps),
+  );
   if (isCheckAction(action) && isReady(ready))
     return checkStandingText(
       state.checks.find(
@@ -814,6 +842,7 @@ export async function screenRefusal(
     screen,
     { facts, personFacts, asksApprovals },
     [],
+    new Map(),
     input,
   );
   return requirementRefusal(catalog, screen, ready);
@@ -1025,6 +1054,7 @@ async function executing(
       checked: unknown;
       stepId: string | undefined;
       ready: Readiness;
+      waits: PlanViewChild[];
     }
 > {
   const asked = Execute(raw);
@@ -1069,8 +1099,17 @@ async function executing(
   // step it would do holds it with its gate, so another step for the same work cannot slip past one.
   let stepId = doing.find(({ id }) => id === asked.step)?.id;
   if (stepId === undefined && open.length === 1) stepId = open[0]?.id;
-  const ready = readiness(action, state, open, checked.input);
-  return { plugin, action, checked: checked.input, stepId, ready };
+  const ready = readiness(
+    action,
+    state,
+    open,
+    standingOf(plan.steps),
+    checked.input,
+  );
+  const waits = actionSteps(plan.steps).filter(
+    ({ id, finished }) => !finished && open.some(({ after }) => after === id),
+  );
+  return { plugin, action, checked: checked.input, stepId, ready, waits };
 }
 
 function pauseOnScreen(
@@ -1079,6 +1118,54 @@ function pauseOnScreen(
   resume: ExecutePause["resume"],
 ): ExecutePause {
   return { plugin: screen.plugin, action: screen.action, input, resume };
+}
+
+// The held-back screen asks the person to skip a plan step whose plugin is off, or to say what they
+// want instead.
+async function heldBackPause(
+  catalog: Catalog,
+  project: Project,
+  held: { step: string; plugin: string },
+) {
+  const screen = catalog.screens.find(({ heldBack }) => heldBack);
+  const settings = catalog.pluginSettings.get(held.plugin);
+  if (screen === undefined || settings === undefined) return undefined;
+  const input: HeldBackInput = {
+    step: held.step,
+    plugin: held.plugin,
+    title: settings.title,
+  };
+  return (
+    (await screenRefusal(catalog, project, screen, input)) ??
+    pauseOnScreen(screen, input, "result")
+  );
+}
+
+// An action held only by its wait on one earlier plan step opens what executing that step would:
+// its screen with the step's input, or the held-back screen when its plugin is off. When that
+// cannot open now, execute refuses as it would.
+async function waitedScreen(
+  catalog: Catalog,
+  project: Project,
+  waits: readonly PlanViewChild[],
+) {
+  const [step] = waits;
+  if (waits.length !== 1 || step === undefined) return undefined;
+  const call = await executing(catalog, project, {
+    plugin: step.plugin,
+    action: step.action,
+    input: step.input,
+    step: step.id,
+  });
+  let pause: ExecutePause | string | undefined;
+  if ("heldBack" in call)
+    pause = await heldBackPause(catalog, project, call.heldBack);
+  if ("screen" in call)
+    pause =
+      (await screenRefusal(catalog, project, call.screen, call.input)) ??
+      pauseOnScreen(call.screen, call.input, "result");
+  if (typeof pause === "string") return undefined;
+  return pause;
 }
 
 // Whether a ready-made plan names action as its takeDown. A takeDown action provisions its plugin's
@@ -1116,7 +1203,8 @@ function inputForFacts(
  * missing a key its plugin's runs make is refused, because no form can give it. A workflow
  * action held only by its plan step's wait on the person's approval
  * opens the one screen that gives that approval, and starts once they answer it. When several
- * screens could give it, or its input cannot be told, execute refuses as it would.
+ * screens could give it, or its input cannot be told, execute refuses as it would. One held only
+ * by its wait on an earlier screen step opens that step's screen.
  */
 export async function executePause(
   catalog: Catalog,
@@ -1124,21 +1212,7 @@ export async function executePause(
   raw: unknown,
 ): Promise<ExecutePause | string | undefined> {
   const call = await executing(catalog, project, raw);
-  if ("heldBack" in call) {
-    // The held-back screen asks the person to skip the step or say what they want instead.
-    const screen = catalog.screens.find(({ heldBack }) => heldBack);
-    const settings = catalog.pluginSettings.get(call.heldBack.plugin);
-    if (screen === undefined || settings === undefined) return undefined;
-    const input: HeldBackInput = {
-      step: call.heldBack.step,
-      plugin: call.heldBack.plugin,
-      title: settings.title,
-    };
-    return (
-      (await screenRefusal(catalog, project, screen, input)) ??
-      pauseOnScreen(screen, input, "result")
-    );
-  }
+  if ("heldBack" in call) return heldBackPause(catalog, project, call.heldBack);
   if ("refused" in call) return undefined;
   if ("screen" in call) {
     const { screen, input } = call;
@@ -1213,7 +1287,7 @@ export async function executePause(
     );
   }
   const awaited = ready.steps.flatMap(({ goAhead }) => goAhead);
-  if (awaited.length === 0) return undefined;
+  if (awaited.length === 0) return waitedScreen(catalog, project, call.waits);
   const approving = catalog.screens.filter((screen) =>
     awaited.every((fact) =>
       (screen.builder.returns ?? []).some((made) => makes(made, fact)),
@@ -1451,6 +1525,12 @@ function readyPlanStep({
   builder,
   description,
 }: ReadyPlanPlugin): PlanGroupWrite {
+  // A step another waits for gets its id here, so the stored plan can name it.
+  const key = ({ plugin, action }: { plugin: string; action: string }) =>
+    `${plugin} ${action}`;
+  const waited = new Map<string, string>();
+  for (const { after } of builder.steps)
+    if (after) waited.set(key(after), crypto.randomUUID().slice(0, 12));
   const children = builder.steps.map((step) => {
     const child = childOf({
       title: step.title ?? `${step.plugin} ${step.action}`,
@@ -1461,6 +1541,10 @@ function readyPlanStep({
     });
     if (step.approval) child.approval = step.approval;
     if (step.requires.length > 0) child.requires = step.requires;
+    const id = waited.get(key(step));
+    if (id) child.id = id;
+    const after = step.after && waited.get(key(step.after));
+    if (after) child.after = after;
     return child;
   });
   return { title: description, plan: builder.handle, steps: children };

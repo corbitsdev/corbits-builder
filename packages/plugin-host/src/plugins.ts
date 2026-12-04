@@ -98,6 +98,10 @@ export type ScreenAction = ActionBase & {
         preferences: Record<string, string>;
         approves: readonly Shown[];
         cancels: readonly string[];
+        // Whether the answer finishes the screen's plan step.
+        settles: boolean;
+        // Whether the answer declines the screen's plan step.
+        declines: boolean;
       }
     | Refused;
   // The facts an answer to this input may make true.

@@ -37,6 +37,7 @@ export type ScreenFiles = {
 };
 
 type Installed = {
+  package: string;
   host: ComponentType<ScreenHostProps>;
   listed: ComponentType<ListedHostProps>;
   placement: ScreenPlacement<unknown, unknown, unknown, unknown>;
@@ -60,6 +61,29 @@ export const selectionNames = () =>
   [...packages]
     .filter(([, sharing]) => sharing.length > 1)
     .map(([handle]) => selectionName(handle));
+
+/**
+ * Finds the screen a question names for a project with these values: the package its selection
+ * names among those sharing the handle, else the default one, else the only one. Undefined when
+ * this interface has no screen for it.
+ */
+export const screensFor =
+  (values: Readonly<Record<string, unknown>>) =>
+  ({ plugin, action }: { plugin: string; action?: string }) => {
+    if (action === undefined) return undefined;
+    const chosen = chosenPackage(values, plugin);
+    if (chosen === undefined) return undefined;
+    return installed.get(key(chosen, action));
+  };
+
+export type ScreenLookup = ReturnType<typeof screensFor>;
+
+type PluginScreensRoom = {
+  screens: readonly ShownScreen[];
+  screenOf: ScreenLookup;
+  supplies: HostSupplies;
+  act: ListedHostProps["act"];
+};
 
 /** Makes every screen action in the given files drawable. */
 export function installScreens({
@@ -117,7 +141,12 @@ export function installScreens({
           return [
             [
               name,
-              { host, listed, placement: placeScreen(name, screen) },
+              {
+                package: packageName,
+                host,
+                listed,
+                placement: placeScreen(name, screen),
+              },
             ] as const,
           ];
         });
@@ -127,25 +156,21 @@ export function installScreens({
   packages = sharing;
 }
 
-/**
- * Finds the screen a question names for a project with these values: the package its selection
- * names among those sharing the handle, else the default one, else the only one. Undefined when
- * this interface has no screen for it.
- */
-export const screensFor =
-  (values: Readonly<Record<string, unknown>>) =>
-  ({ plugin, action }: { plugin: string; action?: string }) => {
-    if (action === undefined) return undefined;
-    const sharing = packages.get(plugin);
-    if (sharing === undefined) return undefined;
-    const chosen =
-      sharing.find(({ name }) => name === values[selectionName(plugin)]) ??
-      sharing.find(({ isDefault }) => isDefault) ??
-      (sharing.length === 1 ? sharing[0] : undefined);
-    return chosen && installed.get(key(chosen.name, action));
-  };
-
-export type ScreenLookup = ReturnType<typeof screensFor>;
+// The package of a handle a project uses: the one its selection names, else the default, else the
+// only one.
+function chosenPackage(
+  values: Readonly<Record<string, unknown>>,
+  handle: string,
+) {
+  const sharing = packages.get(handle);
+  if (sharing === undefined) return undefined;
+  const chosen =
+    sharing.find(({ name }) => name === values[selectionName(handle)]) ??
+    sharing.find(({ isDefault }) => isDefault);
+  if (chosen !== undefined) return chosen.name;
+  if (sharing.length === 1) return sharing[0]?.name;
+  return undefined;
+}
 
 /** Whether a call's plugin and action name a screen of any package with that handle. */
 export function namesScreen(input: unknown) {
@@ -157,13 +182,6 @@ export function namesScreen(input: unknown) {
   if (sharing === undefined) return false;
   return sharing.some(({ name }) => installed.has(key(name, action)));
 }
-
-type PluginScreensRoom = {
-  screens: readonly ShownScreen[];
-  screenOf: ScreenLookup;
-  supplies: HostSupplies;
-  act: ListedHostProps["act"];
-};
 
 /** The project view's plugin tabs, and when the clock alone next changes any shown screen. */
 export function pluginTabs(room: PluginScreensRoom) {
@@ -186,7 +204,11 @@ export function pluginTabs(room: PluginScreensRoom) {
         kind: "plugin",
         name: `${screen.plugin} ${screen.action}`,
         Listed,
-        listed: { state: screen.state, act: room.act, host: room.supplies },
+        listed: {
+          state: screen.state,
+          act: room.act,
+          host: room.supplies,
+        },
       },
       entries: screen.entries,
     });

@@ -2,11 +2,6 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { fn } from "storybook/test";
 import { wording } from "../../../config.ts";
-import { APPROVAL_PACKAGE_MEDIA_TYPE } from "./approval-package.ts";
-import approvalRounds, {
-  InDocumentTab as roundsInTab,
-} from "../approvals/approval-rounds.stories.tsx";
-import { ApprovalRoundsView } from "../approvals/approval-rounds.view.tsx";
 import { ArtifactPane, type ArtifactPaneProps } from "./artifact-pane.tsx";
 import type { PaneDocument } from "./pane-documents.ts";
 import type { DeliverableState } from "./deliverable-block.tsx";
@@ -39,13 +34,6 @@ const requirements: PaneDocument = {
 const plan: PaneDocument = {
   id: "build_plan",
   title: "Build plan",
-  status: wording.documentStatus.drafted(1),
-  unread: false,
-};
-
-const approvalPackage: PaneDocument = {
-  id: "approval_package",
-  title: "Approval package",
   status: wording.documentStatus.drafted(1),
   unread: false,
 };
@@ -120,18 +108,8 @@ const meta = {
     onSeen: fn(),
     open: true,
     onRetry: fn(),
-    onAddToPrompt: fn(),
     conceptMockup: (_concept, frame) => (
       <ConceptMockupView {...designConcept.args} {...frame} />
-    ),
-    // The bar's Add new reviewer opens the rounds' own form.
-    approvalRounds: ({ shareOpen, onShareOpenChange }) => (
-      <ApprovalRoundsView
-        {...approvalRounds.args}
-        {...roundsInTab.args}
-        addingReviewer={shareOpen}
-        onAddingReviewerChange={onShareOpenChange}
-      />
     ),
     tweakPanel: (panel) => (
       <TweakPanelView {...panel} onSave={onSave} saving={false} />
@@ -196,25 +174,5 @@ export const AppAndManual: Story = {
     manual: SAMPLE_MANUAL,
     documents: [brief, plan],
     liveApp: <LiveAppView {...liveApp.args} />,
-  },
-};
-
-/** An approval package shows its rounds: who was asked to sign off and what each decided. */
-export const ApprovalPackage: Story = {
-  args: {
-    documents: [brief, approvalPackage],
-    selectedId: approvalPackage.id,
-    state: {
-      status: "ready",
-      document: {
-        ...briefDocument,
-        title: approvalPackage.title,
-        mediaType: APPROVAL_PACKAGE_MEDIA_TYPE,
-        content: "{}",
-        version: 1,
-        before: null,
-        versions: [],
-      },
-    },
   },
 };

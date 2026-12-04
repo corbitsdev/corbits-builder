@@ -335,6 +335,7 @@ const designing = (seconds: number) => [
   row("looks", "Choose how many looks", "done"),
   row("design", "Design the look", "running", {}, ran(seconds)),
   row("build_plan", "Write the build plan", "to_do"),
+  row("sign_off", "Get stakeholder approval", "to_do", { declined: false }),
   row("build", "Build the app", "to_do"),
 ];
 

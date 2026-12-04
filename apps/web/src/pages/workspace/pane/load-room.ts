@@ -1,10 +1,3 @@
-/**
- * The project room's one read.
- *
- * Conversation and documents land in the shared query cache together. A newer
- * read wins. A document that already loaded is not fetched again, and a failed
- * sync returns the snapshot already in the client instead of an empty room.
- */
 import { wording } from "../../../config.ts";
 import type { QueryClient } from "@tanstack/react-query";
 import type { ProjectArtifact } from "@corbits-builder/client";
@@ -24,7 +17,6 @@ import {
 } from "../../../api/conversation.ts";
 import { keys } from "../../../queries/keys.ts";
 import { documentReadFailure } from "./document-read.ts";
-import { APPROVAL_PACKAGE_MEDIA_TYPE } from "./approval-package.ts";
 import { DESIGN_MEDIA_TYPE } from "../design/design-bundle.ts";
 import { filedArtifact } from "./pane-documents.ts";
 import { humanFault } from "../../../human-fault.ts";
@@ -49,6 +41,24 @@ export type RoomSnapshot = {
   documents: Record<string, DeliverableState>;
 };
 
+const DESIGN_KINDS = new Set(["design", "design_option"]);
+
+const MATERIAL_KIND = "material";
+
+const settled = new Map<string, DeliverableState>();
+
+const generation = new Map<string, number>();
+
+const refetchKeys = new Set<string>();
+
+const listeners = new Map<
+  string,
+  Set<{
+    resolve: (snapshot: RoomSnapshot) => void;
+    reject: (cause: unknown) => void;
+  }>
+>();
+
 export function roomDocumentKey(
   projectId: string,
   artifact: ProjectArtifact,
@@ -66,25 +76,12 @@ export function roomDocumentKey(
 export const paneDocumentKey = (projectId: string, item: ProjectArtifact) =>
   roomDocumentKey(projectId, filedArtifact(item));
 
-const DESIGN_KINDS = new Set(["design", "design_option"]);
-const MATERIAL_KIND = "material";
-
 // A material holds text as itself and any other file as a data: URL.
 function materialMediaType(content: string): string {
   return content.startsWith("data:")
     ? content.slice(5, content.indexOf(";"))
     : "text/plain";
 }
-const settled = new Map<string, DeliverableState>();
-const generation = new Map<string, number>();
-const refetchKeys = new Set<string>();
-const listeners = new Map<
-  string,
-  Set<{
-    resolve: (snapshot: RoomSnapshot) => void;
-    reject: (cause: unknown) => void;
-  }>
->();
 
 function currentSnapshot(
   client: QueryClient,
@@ -108,7 +105,8 @@ export function roomSnapshotReady(
 
 function deliverableMediaType(kind: string, content: string): string {
   if (DESIGN_KINDS.has(kind)) return DESIGN_MEDIA_TYPE;
-  if (kind === "approval_package") return APPROVAL_PACKAGE_MEDIA_TYPE;
+  // Read as markdown, a package would open as a written page, which no plugin screen replaces.
+  if (kind === "approval_package") return "application/json";
   if (kind === MATERIAL_KIND) return materialMediaType(content);
   return "text/markdown";
 }

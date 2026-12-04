@@ -44,11 +44,16 @@ export const WorkspaceReviewer = type({
 });
 export type WorkspaceReviewer = typeof WorkspaceReviewer.infer;
 
+// The most reviewers one round takes.
+export const MAX_ROUND_REVIEWERS = 20;
+
 export const StartApprovalRound = type({
   "+": "reject",
   packageVersion: "number.integer > 0",
   expiry: ExpiryPreset,
-  reviewers: ReviewerInput.array().atLeastLength(1).atMostLength(20),
+  reviewers: ReviewerInput.array()
+    .atLeastLength(1)
+    .atMostLength(MAX_ROUND_REVIEWERS),
 });
 export type StartApprovalRound = typeof StartApprovalRound.infer;
 
@@ -116,6 +121,9 @@ export const TriageDecisionInput = type({
 });
 export type TriageDecisionInput = typeof TriageDecisionInput.infer;
 
+// The review plugin's setting that holds the workspace's reviewers, each new round's defaults.
+export const WORKSPACE_REVIEWERS_SETTING = "reviewers";
+
 export const ApprovalRound = type({
   "+": "reject",
   roundId: "string > 0",
@@ -137,6 +145,8 @@ export type ApprovalRound = typeof ApprovalRound.infer;
 export const ApprovalRoundList = type({
   "+": "reject",
   rounds: ApprovalRound.array(),
+  // The plugin that runs rounds is on, so the person may start a new one.
+  canStart: "boolean",
   "workspaceReviewers?": WorkspaceReviewer.array(),
 });
 export type ApprovalRoundList = typeof ApprovalRoundList.infer;

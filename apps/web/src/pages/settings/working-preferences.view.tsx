@@ -1,10 +1,6 @@
-/**
- * The working preferences as they look: a group under each heading, a row per preference with what
- * its choice means, chosen with segments or, where the choices have an order, a scale.
- */
 import { wording } from "../../config.ts";
 import type { PreferenceGroup } from "@corbits-builder/schemas/preferences";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { Banner, QuietState } from "../../components.jsx";
 import { SettingsRow } from "./settings-row.tsx";
 import { SettingsGroup } from "./settings-section.tsx";
@@ -38,8 +34,6 @@ export type WorkingPreferencesViewProps = {
   focusPreference: string | null;
   /** Goes up each time they are sent, so being sent to the same preference jumps again. */
   focusSeq: number;
-  /** The saved reviewers, closing the stakeholder approvals group. */
-  reviewers: ReactNode;
 };
 
 const SAVE_TONES = {
@@ -60,7 +54,6 @@ export function WorkingPreferencesView({
   fault,
   focusPreference,
   focusSeq,
-  reviewers,
 }: WorkingPreferencesViewProps) {
   const [highlightedId, setHighlightedId] = useState<string | null>(
     focusPreference,
@@ -172,7 +165,6 @@ export function WorkingPreferencesView({
                 </SettingsRow>
               );
             })}
-            {group === "approvals" ? reviewers : null}
           </SettingsGroup>
         );
       })}

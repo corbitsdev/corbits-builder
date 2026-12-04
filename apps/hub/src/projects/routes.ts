@@ -1,10 +1,9 @@
 import { rm } from "node:fs/promises";
 import { type } from "arktype";
 import { createPgApprovalRoundStore } from "../approvals/approval-round-store.ts";
-import {
-  createApprovalRoundService,
-  mountApprovalRoundRoutes,
-} from "../approvals/approval-rounds.ts";
+import { createApprovalRoundService } from "../approvals/approval-rounds.ts";
+import { mountApprovalRoundRoutes } from "../approvals/approval-round-routes.ts";
+import { createReviewStarts } from "../approvals/review-commands.ts";
 import { mountArtifactRoutes } from "../artifacts/routes.ts";
 import { keptWorkspacePath } from "../builds/project-workspace.ts";
 import { mountDesignThemeRoutes } from "../artifacts/design-themes.ts";
@@ -761,6 +760,9 @@ export function createProjectRoutes(
     },
   );
   const settings = createSettingsService(db);
+  const approvalRounds = createApprovalRoundService(
+    createPgApprovalRoundStore(db, settings),
+  );
   const answer = createAnswer({
     service: artifacts,
     plans,
@@ -774,10 +776,12 @@ export function createProjectRoutes(
     checks,
     appBuilds,
   });
-  const approvalRounds = createApprovalRoundService(
-    createPgApprovalRoundStore(db),
+  mountApprovalRoundRoutes(
+    app,
+    approvalRounds,
+    createReviewStarts(artifacts.projectState, plans),
+    nativeFetch,
   );
-  mountApprovalRoundRoutes(app, approvalRounds, nativeFetch);
   mountAnswerRoutes(app, answer);
   mountPlanRoutes(app, plans, artifacts, values, nativeFetch, checks);
   mountValueRoutes(app, values, artifacts, nativeFetch);

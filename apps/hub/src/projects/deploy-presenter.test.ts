@@ -1,11 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import {
-  experimentalApprovals,
-  preferenceGuidance,
-  preferenceRegistry,
-} from "../config/preferences.ts";
-import { COORDINATOR } from "../workflows/coordinator-role.ts";
 
 // The presenter is a declared agent, built from the one entry every declared agent shares.
 const AGENT_ENTRY = "../workflows/agent-package.ts";
@@ -59,30 +53,4 @@ test("presenter workflow entry binds Medium tier inference and approval_package 
   expect(entry.default.sidecarPlacement.capabilities).toEqual([
     { capability: "runtime:posix", effect: "require" },
   ]);
-});
-
-test("experimental_approvals preference includes coordinator guidance when enabled and omits it when disabled", () => {
-  const registryIds = preferenceRegistry().preferences.map((entry) => entry.id);
-  expect(registryIds).toContain("experimental_approvals");
-  expect(registryIds).not.toContain("experimental_slide_decks");
-  expect(experimentalApprovals(null)).toBe(false);
-  expect(experimentalApprovals({ experimental_approvals: "yes" })).toBe(true);
-  expect(experimentalApprovals({ experimental_approvals: "no" })).toBe(false);
-
-  const enabledGuidance = preferenceGuidance(
-    { experimental_approvals: "yes" },
-    COORDINATOR,
-  ).join("\n");
-  expect(enabledGuidance).toContain("files the next approval_package");
-  expect(enabledGuidance).toContain("approval_package");
-  expect(enabledGuidance).toContain("reviewer feedback (external");
-
-  const disabledGuidance = preferenceGuidance(
-    { experimental_approvals: "no" },
-    COORDINATOR,
-  ).join("\n");
-  expect(disabledGuidance).not.toContain("files the next approval_package");
-  expect(disabledGuidance).not.toContain("approval_package");
-  expect(disabledGuidance).not.toContain("reviewer feedback");
-  expect(disabledGuidance).not.toContain("Approvals:");
 });
