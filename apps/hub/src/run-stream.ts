@@ -1,10 +1,3 @@
-// Live SSE stream of a workflow run's InferenceEvent frames from
-// `sidecarRouter.subscribeAgent`. Mail the router delivers for the run's address and the loss of its sidecar route
-// ride along as `mail` and `status` frames, carrying no mail content. The stream does not replay
-// calls made before it opened, so the calls a run made so far are read from its saved conversation,
-// and those of the message it is on, which it saves only once that message is done, from what the
-// hub has seen of its events.
-
 import { type } from "arktype";
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
@@ -118,6 +111,7 @@ export function createWorkflowRunStreamRoutes(deps: {
           (raw) => {
             const mail = MailDelivered(raw);
             if (!(mail instanceof type.errors)) {
+              // The page only reloads on mail and route-loss frames, so they carry no mail content.
               write("mail", {
                 id: mail.data.id,
                 direction: mail.data.direction,
@@ -157,6 +151,7 @@ export function createWorkflowRunStreamRoutes(deps: {
     },
   );
 
+  // Read past calls from saved turns and unsaved activity because the stream only forwards live events.
   app.get(
     "/workflows/runs/:runId/steps",
     deps.requireGrant(idResource("workflow-run", "runId"), "read"),
