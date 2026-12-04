@@ -69,18 +69,13 @@ const log = getLogger(["corbits-builder", "hub", "checks"]);
 const READ_CHARS = 256 * 1024;
 // The key a record names the app's version under whenever its check read any of the app.
 const SEEN_AT = "commit";
+// The triggeredBy of a check run the hub starts on its own.
+const BY_HUB = "hub";
 
 type Artifacts = ReturnType<typeof createArtifactService>;
 type Versions = Record<string, string | number | boolean | null>;
 export type Row = typeof checkRun.$inferSelect;
-
-const sha256 = (value: unknown) =>
-  new Bun.CryptoHasher("sha256").update(JSON.stringify(value)).digest("hex");
-
-const installedCheck = (catalog: Catalog, plugin: string, action: string) =>
-  catalog.actions
-    .filter(isCheckAction)
-    .find((check) => check.plugin === plugin && check.action === action);
+type Now = (key: string) => string | number | boolean | null;
 
 /** What the hub has stored of a project that its checks read, with the latest record of each check. */
 export type Stored = {
@@ -96,6 +91,20 @@ export type Stored = {
     openNetwork: boolean,
   ): Promise<CommandRun>;
 };
+
+// How a run ended. unrecorded is what the run read when it left no record, as a failed hub re-run
+// on a value does.
+type Settled = { unrecorded?: Versions };
+
+export type Checks = ReturnType<typeof createChecks>;
+
+const sha256 = (value: unknown) =>
+  new Bun.CryptoHasher("sha256").update(JSON.stringify(value)).digest("hex");
+
+const installedCheck = (catalog: Catalog, plugin: string, action: string) =>
+  catalog.actions
+    .filter(isCheckAction)
+    .find((check) => check.plugin === plugin && check.action === action);
 
 /**
  * The project as saved, read the way a check reads it, and now(key) for what each thing a check
@@ -219,7 +228,6 @@ export function savedProject({
   });
   return { now, view, records, due, facts, appVersion };
 }
-type Now = (key: string) => string | number | boolean | null;
 
 // The reads of a record that no longer match what the project has saved. This is the only rule for
 // whether a record is stale, and both a check's facts and its re-run use it. The version the app
@@ -238,24 +246,17 @@ const valueReads = (versions: Versions): Versions =>
     Object.entries(versions).filter(([key]) => key.startsWith("value:")),
   );
 
-// How a run ended. unrecorded is what the run read when it left no record, as a failed hub re-run
-// on a value does.
-type Settled = { unrecorded?: Versions };
-
 // Whether the hub re-runs a check on its own, given which of its latest record's reads went stale.
 // A check that re-runs on a value looks only at the project values it read. When a saved app or
 // document it read changes, its record stays stale until something else runs it.
-const rerunsOn = (
+function rerunsOn(
   rerun: CheckAction["builder"]["rerun"],
   stale: readonly string[],
-) => {
+) {
   if (rerun === "change") return stale.length > 0;
   if (rerun === "value") return stale.some((key) => key.startsWith("value:"));
   return false;
-};
-
-// The triggeredBy of a check run the hub starts on its own.
-const BY_HUB = "hub";
+}
 
 /**
  * The record one run of a check adds and the note the coordinator may be sent about it. When the
@@ -550,6 +551,16 @@ export function createChecks(deps: {
   // values changes. The map lives only in memory, so a hub restart costs at most one more re-run.
   const failedOn = new Map<string, Versions>();
 
+  const settle = async (id: string, settled: Promise<Settled>) => {
+    try {
+      const { unrecorded } = await settled;
+      if (unrecorded) failedOn.set(id, valueReads(unrecorded));
+      else failedOn.delete(id);
+    } finally {
+      rerunning.delete(id);
+    }
+  };
+
   // Re-runs, once each, the project's checks whose latest record went stale in a way they re-run
   // on. A re-run writes its record straight to the table, never through a saving route, so the
   // record does not count as a change itself. A re-run reads the project as the person who saved
@@ -569,14 +580,7 @@ export function createChecks(deps: {
           record.input,
           { triggeredBy: BY_HUB, waited: false, origin },
         );
-        const settling = settled
-          // oxlint-disable-next-line promise/prefer-await-to-then
-          .then(({ unrecorded }) => {
-            if (unrecorded) failedOn.set(id, valueReads(unrecorded));
-            else failedOn.delete(id);
-          })
-          // oxlint-disable-next-line promise/prefer-await-to-then
-          .finally(() => rerunning.delete(id));
+        const settling = settle(id, settled);
         if ("ran" in answer) await settling;
       } catch (error) {
         rerunning.delete(id);
@@ -716,7 +720,6 @@ export function createChecks(deps: {
     },
   };
 }
-export type Checks = ReturnType<typeof createChecks>;
 
 // A check's checked input as stored: its fields, or none.
 const inputRecord = (input: unknown): Record<string, unknown> =>
