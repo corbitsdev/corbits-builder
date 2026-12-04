@@ -6,6 +6,7 @@ import {
   open,
   readFile,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -278,6 +279,45 @@ test("file_package refuses until check_deck passes on the current deck, then fil
     expect(
       Buffer.from(bundle.pdfBase64, "base64").subarray(0, 5).toString("utf8"),
     ).toBe("%PDF-");
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test("check_deck reports invalid JSON as such and throws other failures", async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "sb-check-deck-errors-"));
+  const [packageTools] = tools({ role: "presenter" });
+  if (packageTools === undefined) throw new Error("package_tools_missing");
+  const runner = packageTools({ toolCwd: workspace } as never);
+  const checkDeck = () =>
+    runner.run(
+      { id: "c", name: "check_deck", arguments: {} },
+      new AbortController().signal,
+    );
+
+  try {
+    await mkdir(join(workspace, ".builder"));
+    await writeFile(join(workspace, DECK_PPTX), "pptx");
+    await writeFile(join(workspace, DECK_PDF), "pdf");
+
+    await writeFile(join(workspace, DECK_JSON), "{");
+    const invalidJson = await checkDeck();
+    expect(invalidJson.isError).toBe(true);
+    expect(invalidJson.content).toStartWith(
+      "deck_check_failed: invalid JSON in .builder/deck.json",
+    );
+
+    await symlink("loop.png", join(workspace, "loop.png"));
+    await writeFile(
+      join(workspace, DECK_JSON),
+      JSON.stringify({
+        theme: passingDeck.theme,
+        slides: [
+          { layout: "image", title: "Loop", image: { path: "loop.png" } },
+        ],
+      }),
+    );
+    await expect(checkDeck()).rejects.toThrow("ELOOP");
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }

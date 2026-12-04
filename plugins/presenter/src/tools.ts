@@ -328,24 +328,15 @@ async function runCheckDeck(workspace: string, callId: string) {
       isError: true,
     };
   }
-  let checked: Awaited<ReturnType<typeof checkDeckInWorkspace>>;
-  try {
-    const deckInput = JsonText(deck.text);
-    if (deckInput instanceof type.errors) {
-      return {
-        callId,
-        content: `deck_check_failed: invalid JSON in ${DECK_JSON} (${deckInput.summary})`,
-        isError: true,
-      };
-    }
-    checked = await checkDeckInWorkspace(workspace, deckInput);
-  } catch (error) {
+  const deckInput = JsonText(deck.text);
+  if (deckInput instanceof type.errors) {
     return {
       callId,
-      content: `deck_check_failed: invalid JSON in ${DECK_JSON} (${String(error)})`,
+      content: `deck_check_failed: invalid JSON in ${DECK_JSON} (${deckInput.summary})`,
       isError: true,
     };
   }
+  const checked = await checkDeckInWorkspace(workspace, deckInput);
   let checklist = `check passed: verified ${DECK_JSON}, ${DECK_PPTX} and ${DECK_PDF}.`;
   if (!checked.passed) {
     checklist = checked.issues
