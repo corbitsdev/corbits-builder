@@ -326,7 +326,11 @@ export function usePromptBox(
       kind: "plugin",
       name: `${shown.plugin} ${shown.action}`,
       Listed,
-      listed: { state: shown.state, act: room.act, host: room.supplies },
+      listed: {
+        state: shown.state,
+        act: room.act,
+        host: room.supplies,
+      },
     };
   }
   const spaceScreen = screenInSpace();

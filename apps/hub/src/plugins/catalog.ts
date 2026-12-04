@@ -6,6 +6,7 @@ import {
   isWorkflowAction,
   loadCatalog,
   selectionName,
+  type Catalog,
   type Host,
 } from "@corbits-builder/plugin-host/catalog";
 import { readPluginFolder } from "@corbits-builder/plugin-host/folder";
@@ -182,4 +183,11 @@ export function roleModel(role: Pick<Role, "model" | "limits">) {
   const budget = CATALOG.budgets.get(role.limits);
   if (!budget) throw new Error(`model_budget_unknown:${role.limits}`);
   return { setting: role.model, tier: setting.tier, budget };
+}
+
+// The screens the host supplies reviews to; their plugin keeps the reviewers.
+export function reviewScreens(catalog: Pick<Catalog, "screens">) {
+  return catalog.screens.filter(({ builder }) =>
+    builder.host?.includes("reviews"),
+  );
 }

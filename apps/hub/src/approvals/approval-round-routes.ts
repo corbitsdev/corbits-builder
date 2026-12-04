@@ -17,10 +17,12 @@ import type {
   ApprovalRoundService,
   PackageZipReviewerFilter,
 } from "./approval-rounds.ts";
+import type { ReviewStarts } from "./review-commands.ts";
 
 export function mountApprovalRoundRoutes(
   app: Hono<TenantEnv>,
   service: ApprovalRoundService,
+  starts: ReviewStarts,
   nativeFetch?: (request: Request) => Promise<Response>,
 ) {
   app.get(
@@ -127,7 +129,11 @@ export function mountApprovalRoundRoutes(
       },
     }),
     async (c) => {
-      const rounds = await service.list(actorOf(c), c.req.param("projectId"));
+      const current = actorOf(c);
+      const projectId = c.req.param("projectId");
+      const rounds = await service.list(current, projectId, () =>
+        starts.canStart(current, projectId),
+      );
       return c.json(rounds);
     },
   );
@@ -161,12 +167,10 @@ export function mountApprovalRoundRoutes(
     }),
     async (c) => {
       const current = actorOf(c);
+      const projectId = c.req.param("projectId");
       const input = await body(c);
-      const round = await service.start(
-        current,
-        c.req.param("projectId"),
-        input,
-      );
+      await starts.admit(current, projectId, input);
+      const round = await service.start(current, projectId, input);
       return c.json(round);
     },
   );

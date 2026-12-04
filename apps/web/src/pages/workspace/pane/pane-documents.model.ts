@@ -5,7 +5,6 @@ import type { ProjectArtifact } from "@corbits-builder/client";
 import { wording } from "../../../config.ts";
 import { approveDocument } from "../../../api/artifacts.ts";
 import { humanFault, humanFaultWithCode } from "../../../human-fault.ts";
-import { usePreference } from "../../../queries/preferences.ts";
 import type { DeliverableState } from "./deliverable-block.tsx";
 import { conceptTab, DESIGN_OPTION } from "../design/design-concept.ts";
 import { documentsForPane } from "./document-read.ts";
@@ -52,8 +51,6 @@ export function usePaneDocuments({
   const shownDocuments = artifacts.map((item) =>
     shownDocument(item, documents[paneDocumentKey(projectId, item)]),
   );
-  const stakeholderApprovals =
-    usePreference("experimental_approvals") === "yes" ? "on" : "off";
   const seen = useSeenVersions();
   const [documentChoice, setDocumentChoice] = useState<DocumentChoice | null>(
     null,
@@ -97,7 +94,7 @@ export function usePaneDocuments({
     }
   };
   const paneDeliverables = documentsForPane(
-    tabbedArtifacts(artifacts, stakeholderApprovals),
+    tabbedArtifacts(artifacts),
     documentState,
   );
   const markDocumentSeen = (id: string) => {

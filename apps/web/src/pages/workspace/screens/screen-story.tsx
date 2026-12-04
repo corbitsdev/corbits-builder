@@ -21,6 +21,7 @@ import {
 } from "@corbits-builder/plugin";
 import type { ReadyPlanOffer } from "@corbits-builder/schemas/project";
 import type { QuestionAnswer } from "@corbits-builder/schemas/conversation";
+import type { ApprovalRound } from "@corbits-builder/schemas/approval-round";
 import { ClosedQuestions } from "./questions-card.tsx";
 import { sampleDesign } from "../design/sample-design.ts";
 import {
@@ -40,6 +41,51 @@ export type ScreenState =
   | "replied"
   | "closed"
   | "missing";
+
+// A package out with two reviewers: one asked for changes, one has not answered.
+const STORY_ROUND: ApprovalRound = {
+  roundId: "round-1",
+  projectId: "project-1",
+  artifactId: "artifact-package",
+  packageVersion: 1,
+  packageSha256: "a".repeat(64),
+  expiry: "7d",
+  status: "open",
+  createdAt: "2026-11-17T09:00:00.000Z",
+  expiresAt: "2026-11-24T09:00:00.000Z",
+  reviewers: [
+    {
+      id: "reviewer-priya",
+      name: "Priya Nair",
+      persona: "Budget approver",
+      state: "decided",
+      decision: {
+        outcome: "request_changes",
+        note: "The Saturday staffing numbers need a source.",
+        slideNotes: [],
+        decidedAt: "2026-11-18T10:00:00.000Z",
+      },
+    },
+    {
+      id: "reviewer-sam",
+      name: "Sam Ortiz",
+      persona: "Project owner",
+      state: "sent",
+    },
+  ],
+  triage: [
+    {
+      itemId: "finding-1",
+      roundId: "round-1",
+      reviewerId: "reviewer-priya",
+      reviewerName: "Priya Nair",
+      persona: "Budget approver",
+      text: "Say where the Saturday staffing numbers come from.",
+      slide: 4,
+      status: "pending",
+    },
+  ],
+};
 
 export const storySupplies: HostSupplies = {
   design: {
@@ -63,6 +109,7 @@ export const storySupplies: HostSupplies = {
         ].join("\n"),
       },
     ],
+    read: () => Promise.reject(new Error("No document is read in this story.")),
     open: () => undefined,
   },
   designConcepts: [
@@ -83,6 +130,21 @@ export const storySupplies: HostSupplies = {
   ],
   reply: { drafted: false },
   tenants: { project: "tenant-project", workspace: "tenant-workspace" },
+  reviews: {
+    list: () =>
+      Promise.resolve({
+        rounds: [STORY_ROUND],
+        canStart: true,
+        workspaceReviewers: [
+          { id: "saved-jordan", name: "Jordan Lee", persona: "CTO" },
+        ],
+      }),
+    start: () => Promise.resolve(STORY_ROUND),
+    decide: () => Promise.resolve(STORY_ROUND),
+    settle: () => Promise.resolve(STORY_ROUND),
+    triage: () => Promise.resolve(STORY_ROUND),
+    packageZip: () => Promise.resolve(new File([], "approval-package.zip")),
+  },
   asked: () => undefined,
 };
 

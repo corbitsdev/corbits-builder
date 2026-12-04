@@ -983,7 +983,13 @@ function installScreen(
     throw new Error(
       `${name}'s screen approves, but its manifest returns no facts`,
     );
-  for (const part of ["state", "changesAt", "fromProject"] as const)
+  for (const part of [
+    "state",
+    "changesAt",
+    "fromProject",
+    "settles",
+    "declines",
+  ] as const)
     if (screen[part] !== undefined && typeof screen[part] !== "function")
       throw new Error(`${name}'s definition ${part} must be a function`);
   if (screen.changesAt !== undefined && screen.state === undefined)
@@ -1028,6 +1034,8 @@ function installScreen(
         ),
         approves: screen.approves?.(validated.output) ?? [],
         cancels,
+        settles: screen.settles?.(validated.output) ?? true,
+        declines: screen.declines?.(validated.output) ?? false,
       };
     },
     returns: (input) => resolveFacts(returns, input),
@@ -1536,6 +1544,19 @@ function checkReadyPlanSteps(plugins: readonly Plugin[]) {
           `${builder.handle}'s step ${step.plugin} ${step.action} requires ${gate}, which only the person's answer makes true; say it with approval instead`,
         );
     }
+    builder.steps.forEach(({ plugin, action, after }, at) => {
+      const earlier = builder.steps.slice(0, at);
+      if (
+        after &&
+        !earlier.some(
+          (each) =>
+            each.plugin === after.plugin && each.action === after.action,
+        )
+      )
+        throw new Error(
+          `${builder.handle}'s step ${plugin} ${action} waits for ${after.plugin} ${after.action}, which is not an earlier step of the plan`,
+        );
+    });
     const making = builder.steps.map((step) => {
       const returns =
         actionsByKey.get(actionKey(step.plugin, step.action))?.builder

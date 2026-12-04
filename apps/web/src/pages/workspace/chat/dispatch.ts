@@ -5,6 +5,7 @@ import {
   type FailedRun,
   type InFlightRun,
 } from "@corbits-builder/schemas/artifact";
+import type { ConversationQuestion } from "@corbits-builder/schemas/conversation";
 import type { Wait } from "../../../api/types.ts";
 import { wording } from "../../../config.ts";
 import type { CallResult } from "./live-run.ts";
@@ -249,6 +250,18 @@ export function partsDispatches(
       : [],
   );
 }
+
+/**
+ * The hub holds the coordinator's call on the person's open question, so a hand-off whose call has
+ * named no run has started nothing yet. The stream marks a call done once its arguments end, before
+ * the hub answers it, so only the run the answer names says it started.
+ */
+export const heldOnPerson = (
+  dispatch: Dispatch,
+  questions: readonly ConversationQuestion[],
+) =>
+  dispatch.runId === undefined &&
+  questions.some((question) => question.status === "open");
 
 /** The artifact a hand-off files, by kind. */
 export function targetKind(dispatch: Dispatch): string | undefined {

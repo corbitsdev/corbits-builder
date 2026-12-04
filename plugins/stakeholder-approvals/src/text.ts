@@ -1,0 +1,59 @@
+/** What the review steps say, in one place so each part of them words a reviewer the same way. */
+export const text = {
+  package: {
+    slideCount: (index: number, total: number) =>
+      `Slide ${String(index)} of ${String(total)}`,
+    position: (index: number, total: number) =>
+      `${String(index)} / ${String(total)}`,
+    slides: "Slides",
+    previous: "Previous",
+    next: "Next",
+    loadingSlides: "Loading slides…",
+    slidesUnavailable:
+      "The slides could not load. Reload the page to try again.",
+    unreadable: "This approval package could not be read.",
+  },
+  signOff: {
+    topic: "Stakeholder approval",
+    heading: "The approval packages are ready",
+    ready: (name: string) => `${name}'s approval package is ready`,
+    pickHeading: "Who should approve this?",
+    nameSomeone: "Or add someone else…",
+    answered: "Stakeholder approval",
+    choices: { approve: "Approved", feedback: "Request changes", skip: "Skip" },
+    decisionLabel: (name: string) => `What ${name} said`,
+    notesLabel: (name: string) => `${name} notes`,
+    notesPlaceholder: "What should change?",
+    download: "Download approval package",
+    downloadLabel: (name: string) => `Download approval package for ${name}`,
+    viewDeck: "View slides",
+    hideDeck: "Hide slides",
+    viewDeckLabel: (name: string) => `View slides for ${name}`,
+    hideDeckLabel: (name: string) => `Hide slides for ${name}`,
+    deckLabel: (name: string) => `Slides for ${name}`,
+    describeChanges: "Or describe the changes you want…",
+    readingDecks: "Reading slides…",
+    noDeck: "No slides are filed.",
+    decksFailed: "The slides could not be read.",
+    proceed: "Proceed to build",
+    sendChanges: "Send changes",
+    skip: "Skip",
+    skipSignOff: "Skip approval",
+    generate: "Generate approval packages",
+    start: "Continue to approval",
+    skipped: "Skipped approval",
+    picked: (names: readonly string[]) => `Picked ${names.join(", ")}`,
+    startFailed: "The approval could not be started.",
+    recordFailed: "The answers could not be saved.",
+    downloadFailed: "The package could not be downloaded.",
+    said: (name: string, choice: "approve" | "feedback" | "skip") => {
+      if (choice === "approve") return `${name} approved`;
+      if (choice === "feedback") return `Changes requested for ${name}`;
+      return `${name} skipped`;
+    },
+  },
+  round: {
+    loading: "Reading reviewers…",
+    readFailed: "The reviewers could not be read.",
+  },
+} as const;

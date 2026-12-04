@@ -21,7 +21,7 @@ function message(cause: unknown): string {
 export function useWorkingPreferences({
   focusPreference,
   focusSeq = 0,
-}: WorkingPreferencesProps): Omit<WorkingPreferencesViewProps, "reviewers"> {
+}: WorkingPreferencesProps): WorkingPreferencesViewProps {
   const queryClient = useQueryClient();
   const preferences = useQuery(preferencesQuery);
   const registry = preferences.data?.registry;

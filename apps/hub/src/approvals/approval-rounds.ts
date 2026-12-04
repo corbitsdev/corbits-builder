@@ -104,8 +104,10 @@ export type ApprovalRoundStore = {
     ) => Promise<T>,
   ): Promise<T>;
   listWorkspaceReviewers?(tenantId: string): Promise<WorkspaceReviewer[]>;
+  // Saved as the person who shared, through the workspace's settings.
   saveWorkspaceReviewers?(
-    tenantId: string,
+    actor: Actor,
+    projectId: string,
     reviewers: readonly ReviewerInput[],
   ): Promise<WorkspaceReviewer[]>;
   activeCoordinatorRunId?(projectId: string): Promise<string | undefined>;
@@ -409,24 +411,44 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
       return { filename, archive: await zip(entries) };
     },
 
-    async list(actor: Actor, projectId: string): Promise<ApprovalRoundList> {
+    // canStart is asked only once the person may read the project.
+    async list(
+      actor: Actor,
+      projectId: string,
+      canStart: () => Promise<boolean>,
+    ): Promise<ApprovalRoundList> {
       await store.authorize(actor, projectId, "read");
       const now = currentNow();
       const rows = await store.listRounds(actor.tenantId, projectId);
       const listed: ApprovalRoundList = {
         rounds: rows.map((row) => serializeRound(row, now)),
+        canStart: await canStart(),
       };
-      if (store.listWorkspaceReviewers !== undefined) {
-        const reviewers = await store.listWorkspaceReviewers(actor.tenantId);
-        if (reviewers !== undefined) listed.workspaceReviewers = reviewers;
-      }
+      if (store.listWorkspaceReviewers !== undefined)
+        listed.workspaceReviewers = await store.listWorkspaceReviewers(
+          actor.tenantId,
+        );
       return listed;
     },
 
+    async read(
+      actor: Actor,
+      projectId: string,
+      roundId: string,
+    ): Promise<ApprovalRound> {
+      await store.authorize(actor, projectId, "read");
+      const round = await store.readRound(actor.tenantId, projectId, roundId);
+      if (round === undefined)
+        throw new ProjectError(404, "approval_round_not_found", { roundId });
+      return serializeRound(round, currentNow());
+    },
+
+    // A start given its round's id opens that round once: retried, it returns the round it opened.
     async start(
       actor: Actor,
       projectId: string,
       raw: unknown,
+      openingId: string = crypto.randomUUID(),
     ): Promise<ApprovalRound> {
       const input = StartApprovalRound(raw);
       if (input instanceof type.errors) {
@@ -435,6 +457,12 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
         });
       }
       await store.authorize(actor, projectId, "manage", true);
+      const opened = await store.readRound(
+        actor.tenantId,
+        projectId,
+        openingId,
+      );
+      if (opened !== undefined) return serializeRound(opened, currentNow());
       const pkg = await store.readPackage(
         actor,
         projectId,
@@ -458,11 +486,10 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
         toSaveToWorkspace.length > 0 &&
         store.saveWorkspaceReviewers !== undefined
       ) {
-        await store.saveWorkspaceReviewers(actor.tenantId, toSaveToWorkspace);
+        await store.saveWorkspaceReviewers(actor, projectId, toSaveToWorkspace);
       }
       const now = currentNow();
       const expiresAt = new Date(now.getTime() + EXPIRY_MS[input.expiry]);
-      const roundId = crypto.randomUUID();
       const reviewers: StoredReviewer[] = [];
       for (const entry of input.reviewers) {
         const reviewer: StoredReviewer = {
@@ -477,7 +504,7 @@ export function createApprovalRoundService(store: ApprovalRoundStore) {
         reviewers.push(reviewer);
       }
       const round: StoredApprovalRound = {
-        roundId,
+        roundId: openingId,
         tenantId: actor.tenantId,
         projectId,
         artifactId: pkg.artifactId,

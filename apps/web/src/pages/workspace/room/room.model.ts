@@ -44,10 +44,6 @@ import {
   useSettleReloads,
 } from "./room-reload.model.ts";
 import { documentTab } from "../pane/pane-documents.ts";
-import {
-  formatPassageQuote,
-  type PassageQuote,
-} from "../documents/passage-quote.ts";
 import { suggestedReplies } from "../chat/suggested-replies.ts";
 import { sentItemId, withLiveTurn } from "../chat/visible-chat.ts";
 import { workUnitStanding } from "../chat/work-unit-step.model.ts";
@@ -201,8 +197,6 @@ export function useRoom({
       ? suggestedReplies(lastShown.text)
       : [];
   const sentId = sentItemId(turns, composer.sent.length > 0);
-  const addToPrompt = (passage: PassageQuote) =>
-    composer.add(formatPassageQuote(passage));
   const openProject = (tab: string) => {
     setPaneTab({ value: tab });
     setProjectOpen(true);
@@ -490,9 +484,7 @@ export function useRoom({
         ...(archived
           ? {}
           : {
-              onAddToPrompt: addToPrompt,
               comments: commentDrafts.comments,
-              onDeliverMessage: (message: string) => deliver(message),
               onApprove: approveRead,
             }),
         plugins: pluginScreens.tabs,

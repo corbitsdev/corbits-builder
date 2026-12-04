@@ -53,6 +53,8 @@ const PlanStepBody = type({
   "approval?": PlanStepApproval,
   // What the step suggests having first; passed on as advice when it starts without it.
   "requires?": type("string > 0").array(),
+  // The id of an earlier step in the same plan that must be finished before this one starts.
+  "after?": PlanStepId,
   // Stays set until the person restores the step.
   "declined?": PlanMark,
   // Answering a screen step's screen is what doing that step means.

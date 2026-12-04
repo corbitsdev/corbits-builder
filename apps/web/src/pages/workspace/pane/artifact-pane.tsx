@@ -24,7 +24,6 @@ import {
 } from "../design/design-concept.ts";
 import type { UserManual } from "@corbits-builder/schemas/artifact";
 import type { PreviewDevice } from "../design/device-preview.tsx";
-import type { PassageQuote } from "../documents/passage-quote.ts";
 import type { ProjectComments } from "../documents/document-page.model.ts";
 import {
   readStoredPreference,
@@ -95,11 +94,8 @@ export type ArtifactPaneContent = {
   onSeen: (id: string) => void;
   onRetry?: (() => void) | undefined;
   onReadVersion?: (version: number) => Promise<ReadVersion>;
-  /** Puts a package reviewer's feedback into the message. */
-  onAddToPrompt?: (passage: PassageQuote) => void;
   /** The person's comment drafts on the project's written documents. */
   comments?: ProjectComments | undefined;
-  onDeliverMessage?: ((message: string) => Promise<boolean | void>) | undefined;
   /** The person's pick of a filed approach, and how to make it; choosing is absent on an archived project. */
   approachChoice?: ApproachChoice;
   /** Approves a document at the version read, by its tab; absent on an archived project. */
@@ -225,12 +221,9 @@ export function ArtifactPane({
   open,
   onRetry,
   onReadVersion,
-  onAddToPrompt,
   comments,
-  onDeliverMessage,
   approachChoice,
   onApprove,
-  approvalRounds,
   tweakPanel,
   plugins = [],
   writtenDocument,
@@ -305,9 +298,6 @@ export function ArtifactPane({
   useEffect(() => {
     if (documentToOpen !== null) onSelect(documentToOpen);
   }, [documentToOpen]);
-  const [requestedVersions, setRequestedVersions] = useState<
-    Record<string, { version: number; seq: number }>
-  >({});
   const choose = (id: string) => {
     if (plugins.some((tab) => tab.value === id)) return setPluginTab(id);
     setPluginTab(null);
@@ -324,20 +314,6 @@ export function ArtifactPane({
   useEffect(() => {
     if (openTab !== null) choose(openTab.value);
   }, [openTab]);
-  const openSourceDocument = (kind: string, version: number) => {
-    setRequestedVersions((current) => {
-      const previous = current[kind];
-      const nextSeq = previous === undefined ? 1 : previous.seq + 1;
-      return {
-        ...current,
-        [kind]: {
-          version,
-          seq: nextSeq,
-        },
-      };
-    });
-    choose(kind);
-  };
   const openId = plugins.some((tab) => tab.value === pluginTab)
     ? pluginTab
     : tabId;
@@ -407,14 +383,8 @@ export function ArtifactPane({
                     {...(current && onReadVersion !== undefined
                       ? { onReadVersion }
                       : {})}
-                    {...(current && onAddToPrompt !== undefined
-                      ? { onAddToPrompt }
-                      : {})}
                     {...(current && comments !== undefined
                       ? { comments: { ...comments, document: item.id } }
-                      : {})}
-                    {...(current && onDeliverMessage !== undefined
-                      ? { onDeliverMessage }
                       : {})}
                     {...(current && approachChoice !== undefined
                       ? { approachChoice }
@@ -431,13 +401,8 @@ export function ArtifactPane({
                         : undefined
                     }
                     {...(current
-                      ? {
-                          onViewVersion: () => choose(view.value),
-                          requestedVersion: requestedVersions[item.id],
-                          onOpenSource: openSourceDocument,
-                        }
+                      ? { onViewVersion: () => choose(view.value) }
                       : {})}
-                    approvalRounds={approvalRounds}
                     tweakPanel={tweakPanel}
                     writtenDocument={writtenDocument}
                   />

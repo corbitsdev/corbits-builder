@@ -159,7 +159,13 @@ export const projectValuesText = (
 
 // What the plan step an action does asks of it that the project lacks: the person's go-ahead, which
 // holds the step back, and the rest, which is advice.
-export type StepGate = { step: string; goAhead: Fact[]; advice: Fact[] };
+// waitsFor names the earlier plan steps, by title, that must finish first; it holds the step back too.
+export type StepGate = {
+  step: string;
+  goAhead: Fact[];
+  waitsFor: string[];
+  advice: Fact[];
+};
 
 export type Readiness = {
   // For each of the action's own alternatives, what it still lacks; empty when one holds.
@@ -170,7 +176,10 @@ export type Readiness = {
 
 /** Whether nothing holds an action back: what it needs of its own and the person's go-ahead. */
 export const isReady = ({ own, steps }: Readiness) =>
-  own.length === 0 && steps.every(({ goAhead }) => goAhead.length === 0);
+  own.length === 0 &&
+  steps.every(
+    ({ goAhead, waitsFor }) => goAhead.length === 0 && waitsFor.length === 0,
+  );
 
 /** What the plan steps suggest doing before an action that started anyway, and why; empty for nothing. */
 export const stepAdvice = (
@@ -548,6 +557,8 @@ export function readinessText(
       parts.push(
         `needs the person's go-ahead, which the step "${step}" asks for: ${facts(goAhead)}`,
       );
+  for (const { waitsFor } of readiness.steps)
+    if (waitsFor.length > 0) parts.push(`waits for: ${waitsFor.join(" and ")}`);
   for (const { step, advice } of readiness.steps)
     if (advice.length > 0)
       parts.push(`the step "${step}" suggests first: ${facts(advice)}`);
@@ -582,6 +593,15 @@ export function unmetRequirement(
       ...goAhead.map(
         (fact) => `  - ${missingText([fact], makers(fact), factText)}`,
       ),
+    );
+  }
+  for (const { step, waitsFor } of steps.filter(
+    ({ waitsFor }) => waitsFor.length > 0,
+  )) {
+    if (lines.length > 2) lines.push("");
+    lines.push(
+      `The plan step "${step}" waits for these plan steps to finish first:`,
+      ...waitsFor.map((title) => `  - ${title}`),
     );
   }
   lines.push(

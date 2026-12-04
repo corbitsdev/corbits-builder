@@ -1,8 +1,6 @@
 import { wording } from "../../../config.ts";
 import { Fragment, useState, type ReactNode } from "react";
 import { CsvTable, ShimmerText } from "@corbits/react-ui";
-import { APPROVAL_PACKAGE_MEDIA_TYPE } from "./approval-package.ts";
-import { ApprovalPackagePreview } from "./approval-package-preview.tsx";
 import { DESIGN_MEDIA_TYPE, parseBundle } from "../design/design-bundle.ts";
 import {
   DesignPreviewView,
@@ -15,7 +13,6 @@ import {
   type PreviewDevice,
 } from "../design/device-preview.tsx";
 import type { RetainedVersion } from "../documents/document-versions.ts";
-import type { PassageQuote } from "../documents/passage-quote.ts";
 import { versionGroup } from "../documents/version-menu.tsx";
 import {
   useVersionReading,
@@ -62,25 +59,8 @@ export const fillsPane = (
   (writtenPage(state.document, designPart) !== null ||
     mediaKind(state.document.mediaType, state.document.title) === "sheet");
 
-/** What an approval package's tab hands the approval rounds drawn in it. */
-export type PackageRounds = {
-  /** The package version being read. */
-  packageVersion: number;
-  packageContent: string;
-  packageVersions: readonly number[];
-  onReadPackageVersion: (version: number) => Promise<string>;
-  /** The bar's Add new reviewer is on. */
-  shareOpen: boolean;
-  onShareOpenChange: (open: boolean) => void;
-  onOpenSource?: ((kind: string, version: number) => void) | undefined;
-  onAddToPrompt?: ((passage: PassageQuote) => void) | undefined;
-  onDeliverMessage?: ((message: string) => Promise<boolean | void>) | undefined;
-};
-
 /** The parts of a document that read the hub for themselves, which whoever draws it fills. */
 export type DeliverableSlots = {
-  /** An approval package's rounds: who was asked to sign off and what each decided. */
-  approvalRounds: (rounds: PackageRounds) => ReactNode;
   /** The look panel a design mockup's bar opens over it. */
   tweakPanel: (panel: TweakPanelProps) => ReactNode;
   /** A written document's printed page, which reads the versions it is asked for. */
@@ -90,19 +70,9 @@ export type DeliverableSlots = {
 function mediaKind(
   mediaType: string,
   title: string,
-):
-  | "html"
-  | "design"
-  | "approval_package"
-  | "json"
-  | "prose"
-  | "sheet"
-  | "text"
-  | "image"
-  | "file" {
+): "html" | "design" | "json" | "prose" | "sheet" | "text" | "image" | "file" {
   if (mediaType === "text/html") return "html";
   if (mediaType === DESIGN_MEDIA_TYPE) return "design";
-  if (mediaType === APPROVAL_PACKAGE_MEDIA_TYPE) return "approval_package";
   if (mediaType === "application/json") return "json";
   if (mediaType === "text/markdown") return "prose";
   // A material is titled with its file name; a CSV that is not UTF-8 is a data: URL, so it stays a file.
@@ -159,14 +129,9 @@ export function DeliverableBody({
   onToggleChanges,
   onRetry,
   onReadVersion,
-  onAddToPrompt,
-  onDeliverMessage,
   onViewVersion,
   approachChoice,
   approval,
-  requestedVersion,
-  onOpenSource,
-  approvalRounds,
   tweakPanel,
   writtenDocument,
   comments,
@@ -183,16 +148,10 @@ export function DeliverableBody({
   onToggleChanges: () => void;
   onRetry?: (() => void) | undefined;
   onReadVersion?: (version: number) => Promise<ReadVersion>;
-  onAddToPrompt?: (passage: PassageQuote) => void;
-  onDeliverMessage?: ((message: string) => Promise<boolean | void>) | undefined;
   /** The person chose a version to read, which holds this document in the pane. */
   onViewVersion?: () => void;
   /** The person's pick of a filed approach, and how to make it. */
   approachChoice?: ApproachChoice;
-  /** A specific version requested when jumping from a pinned source document. */
-  requestedVersion?: { version: number; seq: number } | undefined;
-  /** Opens a pinned source document tab at its pinned version. */
-  onOpenSource?: ((kind: string, version: number) => void) | undefined;
 }) {
   if (state === undefined) return <InlineNote>Nothing to read yet.</InlineNote>;
   if (state.status === "loading") {
@@ -226,7 +185,6 @@ export function DeliverableBody({
               return { ...read, content: page.text(read.content, version) };
             }),
           onViewVersion,
-          requestedVersion,
           approachChoice,
           comments,
         })}
@@ -241,13 +199,8 @@ export function DeliverableBody({
       changesOpen={changesOpen}
       onToggleChanges={onToggleChanges}
       {...(onReadVersion === undefined ? {} : { onReadVersion })}
-      {...(onAddToPrompt === undefined ? {} : { onAddToPrompt })}
-      {...(onDeliverMessage === undefined ? {} : { onDeliverMessage })}
       {...(onViewVersion === undefined ? {} : { onViewVersion })}
       approval={approval}
-      {...(requestedVersion === undefined ? {} : { requestedVersion })}
-      {...(onOpenSource === undefined ? {} : { onOpenSource })}
-      approvalRounds={approvalRounds}
       tweakPanel={tweakPanel}
     />
   );
@@ -260,13 +213,8 @@ function ReadyDocument({
   changesOpen,
   onToggleChanges,
   onReadVersion,
-  onAddToPrompt,
-  onDeliverMessage,
   onViewVersion,
   approval,
-  requestedVersion,
-  onOpenSource,
-  approvalRounds,
   tweakPanel,
 }: Omit<DeliverableSlots, "writtenDocument"> & {
   document: LoadedDeliverable;
@@ -276,11 +224,7 @@ function ReadyDocument({
   changesOpen: boolean;
   onToggleChanges: () => void;
   onReadVersion?: (version: number) => Promise<ReadVersion>;
-  onAddToPrompt?: (passage: PassageQuote) => void;
-  onDeliverMessage?: ((message: string) => Promise<boolean | void>) | undefined;
   onViewVersion?: () => void;
-  requestedVersion?: { version: number; seq: number } | undefined;
-  onOpenSource?: ((kind: string, version: number) => void) | undefined;
 }) {
   const {
     viewing,
@@ -290,7 +234,6 @@ function ReadyDocument({
     predecessor,
     pendingVersion,
     readError,
-    fetchVersion,
     selectVersion,
     comparePrevious,
     stopComparing,
@@ -300,10 +243,8 @@ function ReadyDocument({
     onToggleChanges,
     onReadVersion,
     onViewVersion,
-    requestedVersion,
   });
   const [device, setDevice] = useState<PreviewDevice>("desktop");
-  const [shareOpen, setShareOpen] = useState(false);
   const viewed = document.versions.find((item) => item.version === viewing);
   const mediaType = viewed?.mediaType ?? document.mediaType;
   const title = viewed?.title ?? document.title;
@@ -347,9 +288,6 @@ function ReadyDocument({
           note: wording.paneFile.downloaded(title, viewing),
         }),
       };
-    if (kind === "approval_package") {
-      return null;
-    }
     if (kind === "sheet" && afterText !== null)
       return shownFile(
         csvFile(stem, afterText),
@@ -360,22 +298,9 @@ function ReadyDocument({
     return null;
   };
   const files = useFileGroup(sourceFile());
-  const approvalGroup =
-    kind === "approval_package"
-      ? [
-          {
-            id: "add-reviewers",
-            label: wording.approvalRound.shareButton,
-            text: wording.approvalRound.shareButton,
-            active: shareOpen,
-            onSelect: () => setShareOpen((current) => !current),
-          },
-        ]
-      : [];
   const approveGroup = useApproveGroup(approval, viewing, document.version);
   const barGroups = [
     approveGroup,
-    approvalGroup,
     versionGroup({
       versions: document.versions,
       viewing,
@@ -383,7 +308,6 @@ function ReadyDocument({
       canCompare:
         predecessor !== null &&
         !comparing &&
-        kind !== "approval_package" &&
         kind !== "image" &&
         kind !== "file",
       onView: selectVersion,
@@ -420,14 +344,6 @@ function ReadyDocument({
           tweakPanel={tweakPanel}
         />
       );
-    if (kind === "approval_package")
-      return (
-        <ApprovalPackagePreview
-          content={afterText}
-          stem={stem}
-          {...(onOpenSource === undefined ? {} : { onOpenSource })}
-        />
-      );
     if (kind === "sheet")
       return <CsvTable text={afterText} caption={title} interactive />;
     if (kind === "json" || kind === "text")
@@ -462,9 +378,6 @@ function ReadyDocument({
     if (fill) {
       return <div className={styles.notes}>{notes}</div>;
     }
-    if (kind === "approval_package") {
-      return notes;
-    }
     return (
       <>
         <header className={styles.header} data-slot="document-header">
@@ -485,26 +398,8 @@ function ReadyDocument({
         data-slot="document-reading"
         data-fill={fill ? "" : undefined}
       >
-        {kind === "approval_package" ? (
-          afterText === null ? null : (
-            approvalRounds({
-              packageVersion: viewing,
-              packageContent: afterText,
-              packageVersions: document.versions.map((item) => item.version),
-              onReadPackageVersion: fetchVersion,
-              shareOpen,
-              onShareOpenChange: setShareOpen,
-              onOpenSource,
-              onAddToPrompt,
-              onDeliverMessage,
-            })
-          )
-        ) : (
-          <>
-            {readingView()}
-            {comparison}
-          </>
-        )}
+        {readingView()}
+        {comparison}
       </div>
       {visual ? null : (
         <PaneBar label={wording.documentBar} groups={barGroups} floating />

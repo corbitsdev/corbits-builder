@@ -1,8 +1,9 @@
 import type {
   ChoosableConcept,
+  Reviews,
   ReviewedDesign,
   ScreenViewProps,
-  ShownDocument,
+  ProjectDocuments,
 } from "@corbits-builder/plugin-ui/screen";
 import { useQuestionOutcome } from "./question-outcome.tsx";
 import {
@@ -67,14 +68,16 @@ export type HostSupplies = {
   design: ReviewedDesign | null;
   /** The output of the latest question the coordinator asked with the same screen, if answered. */
   earlierAnswer: unknown;
-  /** The project's filed documents, and a way to open one over the room by its kind. */
-  documents: { list: readonly ShownDocument[]; open(kind: string): void };
+  /** The project's filed documents, a read of one, and a way to open one over the room by its kind. */
+  documents: ProjectDocuments & { open(kind: string): void };
   /** The filed design concepts the person has yet to choose between, in the order they were asked about. */
   designConcepts: readonly ChoosableConcept[];
   /** The room's prompt box, as a screen's decision sees it. Only the host reads it, never a view. */
   reply: ReplyBox;
   /** The project's and its workspace's tenants, where a credential is saved; null until both are read. */
   tenants: Tenants | null;
+  /** The open project's review rounds, bound to the person and the project. */
+  reviews: Reviews;
   /**
    * What the hub prepared for the screen of the question by this signal, for a screen that
    * prepares from the project; undefined until the hub has read it.
@@ -91,9 +94,10 @@ export type ViewResources = {
   /** The card a comment is written and kept in on the project's pages. */
   commentCard: ComponentType<CommentCardProps>;
   earlierAnswer: unknown;
-  documents: { list: readonly ShownDocument[] };
+  documents: ProjectDocuments;
   designConcepts: readonly ChoosableConcept[];
   tenants: Tenants;
+  reviews: Reviews;
 };
 
 /** The room's prompt box, as a screen's decision sees it. */
@@ -110,6 +114,7 @@ const SUPPLIED: ReadonlySet<string> = new Set<keyof ViewResources>([
   "documents",
   "designConcepts",
   "tenants",
+  "reviews",
 ]);
 
 /** What a decision says of itself, apart from its offer. */
@@ -139,25 +144,9 @@ export const draftOf =
   (saved: unknown): Partial<Type<Out>["infer"]> | undefined => {
     const checked = output(saved);
     if (!(checked instanceof type.errors)) return checked;
-    return isDraft<Type<Out>["infer"]>(saved, checked) ? saved : undefined;
+    if (isDraft<Type<Out>["infer"]>(saved, checked)) return saved;
+    return undefined;
   };
-
-/** What the host supplies a view; undefined until the tenants a credential is saved to are read. */
-const resourcesOf = (
-  host: HostSupplies,
-  earlierAnswer: unknown,
-): ViewResources | undefined =>
-  host.tenants === null
-    ? undefined
-    : {
-        design: host.design,
-        mockupFrame: MockupFrame,
-        commentCard: CommentCard,
-        earlierAnswer,
-        documents: { list: host.documents.list },
-        designConcepts: host.designConcepts,
-        tenants: host.tenants,
-      };
 
 export type ScreenHostProps = {
   /** The question's signal, which keys what the person has chosen so far. */
@@ -287,6 +276,24 @@ export function sentBack<Out>(
 ): Out {
   if (message === undefined) return sendBack;
   return Object.assign({}, sendBack, { [note]: message });
+}
+
+/** What the host supplies a view; undefined until the tenants a credential is saved to are read. */
+function resourcesOf(
+  host: HostSupplies,
+  earlierAnswer: unknown,
+): ViewResources | undefined {
+  if (host.tenants === null) return undefined;
+  return {
+    design: host.design,
+    mockupFrame: MockupFrame,
+    commentCard: CommentCard,
+    earlierAnswer,
+    documents: { list: host.documents.list, read: host.documents.read },
+    designConcepts: host.designConcepts,
+    tenants: host.tenants,
+    reviews: host.reviews,
+  };
 }
 
 /** One plugin's screen action, by its name such as "designer pick-fonts", typed end to end, behind props every screen shares. */

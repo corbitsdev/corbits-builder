@@ -1,0 +1,236 @@
+/* The card takes the question card's look: what it is about over the question as its heading, then
+   each answer a tile led by its checkbox, or its radio where only one may be picked. */
+
+/* The heading below says what the card asks, so the frame's own is left off. The attribute matches
+   the box's own rules for the frame, which this loads after, so the top inset is the question
+   card's. */
+.card[data-gate-kind] {
+  padding-top: var(--space-3);
+}
+
+.card > h3 {
+  display: none;
+}
+
+.card[data-gate-kind] > h3 + div {
+  margin-top: 0;
+}
+
+.ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.topic {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1rem;
+  color: var(--wb-muted-foreground);
+}
+
+.question {
+  margin: 0 0 var(--space-1);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+  letter-spacing: -0.005em;
+  color: var(--wb-foreground);
+  text-wrap: pretty;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.signOff {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.reviewer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.name {
+  font-weight: 500;
+}
+
+.persona {
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  color: var(--wb-muted-foreground);
+}
+
+.tools {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-1);
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Each answer is a tile of its own; a picked one takes the action blue on its edge and a wash of
+   it inside. */
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: 10px var(--space-3);
+  border: 1px solid var(--wb-border);
+  border-radius: 10px;
+  background: var(--wb-card);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: var(--wb-foreground);
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+.choice:hover {
+  border-color: var(--wb-border-strong);
+  background: color-mix(in oklab, var(--wb-foreground) 2%, var(--wb-card));
+}
+
+.choice:has(input:checked) {
+  border-color: color-mix(in oklab, var(--wb-action) 60%, var(--wb-border));
+  background: color-mix(in oklab, var(--wb-action) 6%, var(--wb-card));
+}
+
+.choice:has(input:checked) .choiceLabel {
+  font-weight: 500;
+}
+
+/* The checkbox or radio shows focus on its whole tile. */
+.choice:has(input:focus-visible) {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: 1px;
+}
+
+/* Drawn to the label's first line: a box that fills with the action blue and takes a white tick,
+   or a ring whose centre the blue closes in on. */
+.mark {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+
+.mark input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid var(--wb-border-strong);
+  background: var(--wb-background);
+  appearance: none;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    border-width 120ms ease;
+}
+
+.mark input[type="checkbox"] {
+  border-radius: 4px;
+}
+
+.mark input[type="radio"] {
+  border-radius: 50%;
+}
+
+.mark input:focus-visible {
+  outline: none;
+}
+
+.mark input[type="checkbox"]:checked {
+  border-color: var(--wb-action);
+  background: var(--wb-action);
+}
+
+.mark input[type="radio"]:checked {
+  border: 5px solid var(--wb-action);
+}
+
+/* The plugin has no icon set, so the tick is two borders of a turned box. */
+.tick {
+  position: absolute;
+  top: 3px;
+  left: 5.5px;
+  width: 5px;
+  height: 8px;
+  border: solid var(--wb-action-foreground);
+  border-width: 0 2px 2px 0;
+  pointer-events: none;
+  rotate: 45deg;
+  scale: 0;
+  transition: scale 120ms ease;
+}
+
+.mark input:checked + .tick {
+  scale: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .choice,
+  .mark input,
+  .tick {
+    transition: none;
+  }
+}
+
+.choiceText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.choiceLabel {
+  overflow-wrap: anywhere;
+}
+
+.choiceDescription {
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  color: var(--wb-muted-foreground);
+}

@@ -30,8 +30,6 @@ const MATERIAL = "material";
 
 const MATERIAL_TAB = `${MATERIAL}:`;
 
-const APPROVAL_PACKAGE = "approval_package";
-
 // Each document's panes: one per document, two for the design.
 export function documentViews(
   item: PaneDocument,
@@ -65,19 +63,11 @@ export function filedArtifact(item: ProjectArtifact): ProjectArtifact {
     : item;
 }
 
-/**
- * The filed artifacts that are the pane's documents: a concept's option has a tab of its own, and
- * an approval package is one only while stakeholder approvals are on.
- */
+/** The filed artifacts that are the pane's documents: a concept's option has a tab of its own. */
 export function tabbedArtifacts(
   artifacts: readonly ProjectArtifact[],
-  approvals: "on" | "off",
 ): ProjectArtifact[] {
-  return artifacts.filter(
-    (item) =>
-      item.kind !== DESIGN_OPTION &&
-      (approvals === "on" || item.kind !== APPROVAL_PACKAGE),
-  );
+  return artifacts.filter((item) => item.kind !== DESIGN_OPTION);
 }
 
 /**

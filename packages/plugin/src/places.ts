@@ -77,6 +77,7 @@ type PlacedScreen<In, Out, Prepared, Resources> = {
     Resources
   >;
   state?: (...args: never[]) => Prepared | undefined;
+  shows?: string;
   input: Type<In>;
   output: Type<Out>;
   describe: { says?: object };

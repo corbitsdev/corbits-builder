@@ -34,7 +34,7 @@ export type AnswerOptions = {
   >;
   plans: Pick<
     ReturnType<typeof createPlanService>,
-    "answerPlanStep" | "cancelPlanSteps"
+    "answerPlanStep" | "declineAnsweredStep" | "cancelPlanSteps"
   >;
   values: Pick<ReturnType<typeof createValueService>, "saveStoredValues">;
   nativeFetch?: ((request: Request) => Promise<Response>) | undefined;
@@ -77,8 +77,8 @@ export function createAnswer({
   };
   // The one way the person answers the coordinator's open question, from the answers route or an
   // approval that covers what the question asked: a screen's output saves the values it writes,
-  // records what it approves, sets the preferences it names, marks the plan step it does and cancels
-  // the plan steps it names before the answer reaches the run.
+  // records what it approves, sets the preferences it names, marks or declines the plan step it does
+  // and cancels the plan steps it names before the answer reaches the run.
   const answer = async (
     c: Context<TenantEnv>,
     projectId: string,
@@ -150,8 +150,25 @@ export function createAnswer({
         step = "saving preferences";
         if (Object.keys(answered.preferences).length > 0)
           await prefer(c, projectId, answered.preferences);
+        step = "declining the plan step";
+        if (answered.declines)
+          await plans.declineAnsweredStep(
+            current,
+            projectId,
+            screen,
+            (coordinator, content) =>
+              mailRunAsCaller(
+                c,
+                nativeFetch,
+                current.tenantId,
+                coordinator,
+                content,
+              ),
+          );
         step = "marking the plan step";
-        await plans.answerPlanStep(current, projectId, screen);
+        // A declined step is already closed, so settling would mark the next open one.
+        if (answered.settles && !answered.declines)
+          await plans.answerPlanStep(current, projectId, screen);
         step = "cancelling plan steps";
         if (answered.cancels.length > 0)
           await plans.cancelPlanSteps(

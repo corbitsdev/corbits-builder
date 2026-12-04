@@ -1,41 +1,85 @@
-.slides {
+/* One short row that scrolls sideways, so the choices under it stay in view. */
+.thumbs {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-}
-
-.slide {
-  display: flex;
-  flex-direction: column;
   gap: var(--space-2);
+  min-width: 0;
+  padding: 3px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
 }
 
-.slideMeta {
+.thumb {
+  flex: none;
+  width: 9rem;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--wb-border-strong);
+  border-radius: 6px;
+  background: none;
+  cursor: zoom-in;
+  transition: border-color 120ms ease;
+}
+
+.thumb:hover {
+  border-color: var(--wb-primary);
+}
+
+.thumb:focus-visible {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: 1px;
+}
+
+/* The slide lays out wide enough to fit 16:9, then shrinks whole to the 9rem frame. */
+.thumbScale {
+  display: block;
+  width: 960px;
+  zoom: 0.15;
+  text-align: start;
+  pointer-events: none;
+}
+
+.thumbScale .stage {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* The attribute outweighs the kit's width utilities, so the slide gets room to read. */
+.dialog[data-slot="dialog-content"] {
+  width: min(calc(100vw - 2rem), 60rem);
+  max-height: min(92dvh, 48rem);
+}
+
+.pager {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: 0 var(--space-1);
 }
 
-.slideIndex {
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+.count {
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
   color: var(--wb-muted-foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb {
+    transition: none;
+  }
 }
 
 .stage {
   position: relative;
   width: 100%;
+  /* 16:9 at least: with overflow visible, a slide with more on it grows rather than being cut. */
   aspect-ratio: 16 / 9;
   container-type: inline-size;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  overflow: hidden;
   border: 1px solid var(--wb-border-strong);
   border-radius: var(--radius-panel);
   background: var(--slide-bg, #ffffff);
@@ -43,13 +87,6 @@
   box-shadow:
     0 12px 28px -8px rgba(15, 23, 42, 0.2),
     0 4px 10px -4px rgba(15, 23, 42, 0.1);
-}
-
-@media (max-width: 640px) {
-  .stage {
-    aspect-ratio: auto;
-    min-height: 18rem;
-  }
 }
 
 .accentBar {
@@ -67,7 +104,6 @@
   padding: clamp(1rem, 2.8cqw, 2.25rem) clamp(1.25rem, 3.4cqw, 2.75rem)
     clamp(0.5rem, 1.2cqw, 1rem);
   min-height: 0;
-  overflow-y: auto;
 }
 
 .stage[data-slide-layout="title"] .canvas {
@@ -193,20 +229,4 @@
   font-weight: 600;
   letter-spacing: 0.04em;
   opacity: 0.8;
-}
-
-.pdfPages {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  padding: var(--space-5);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-panel);
-  background: color-mix(in srgb, var(--wb-muted) 65%, var(--wb-background));
-}
-
-.pdfPage {
-  margin: 0 auto;
-  width: 100%;
-  max-width: 56rem;
 }

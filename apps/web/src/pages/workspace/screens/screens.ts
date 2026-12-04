@@ -37,6 +37,7 @@ export type ScreenFiles = {
 };
 
 type Installed = {
+  package: string;
   host: ComponentType<ScreenHostProps>;
   listed: ComponentType<ListedHostProps>;
   placement: ScreenPlacement<unknown, unknown, unknown, unknown>;
@@ -70,13 +71,9 @@ export const screensFor =
   (values: Readonly<Record<string, unknown>>) =>
   ({ plugin, action }: { plugin: string; action?: string }) => {
     if (action === undefined) return undefined;
-    const sharing = packages.get(plugin);
-    if (sharing === undefined) return undefined;
-    const chosen =
-      sharing.find(({ name }) => name === values[selectionName(plugin)]) ??
-      sharing.find(({ isDefault }) => isDefault) ??
-      (sharing.length === 1 ? sharing[0] : undefined);
-    return chosen && installed.get(key(chosen.name, action));
+    const chosen = chosenPackage(values, plugin);
+    if (chosen === undefined) return undefined;
+    return installed.get(key(chosen, action));
   };
 
 export type ScreenLookup = ReturnType<typeof screensFor>;
@@ -144,7 +141,12 @@ export function installScreens({
           return [
             [
               name,
-              { host, listed, placement: placeScreen(name, screen) },
+              {
+                package: packageName,
+                host,
+                listed,
+                placement: placeScreen(name, screen),
+              },
             ] as const,
           ];
         });
@@ -152,6 +154,22 @@ export function installScreens({
     ),
   );
   packages = sharing;
+}
+
+// The package of a handle a project uses: the one its selection names, else the default, else the
+// only one.
+function chosenPackage(
+  values: Readonly<Record<string, unknown>>,
+  handle: string,
+) {
+  const sharing = packages.get(handle);
+  if (sharing === undefined) return undefined;
+  const chosen =
+    sharing.find(({ name }) => name === values[selectionName(handle)]) ??
+    sharing.find(({ isDefault }) => isDefault);
+  if (chosen !== undefined) return chosen.name;
+  if (sharing.length === 1) return sharing[0]?.name;
+  return undefined;
 }
 
 /** Whether a call's plugin and action name a screen of any package with that handle. */
@@ -186,7 +204,11 @@ export function pluginTabs(room: PluginScreensRoom) {
         kind: "plugin",
         name: `${screen.plugin} ${screen.action}`,
         Listed,
-        listed: { state: screen.state, act: room.act, host: room.supplies },
+        listed: {
+          state: screen.state,
+          act: room.act,
+          host: room.supplies,
+        },
       },
       entries: screen.entries,
     });

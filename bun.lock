@@ -497,6 +497,24 @@
       "name": "@corbits-builder/serverless-skills",
       "version": "0.1.0-rc.3",
     },
+    "plugins/stakeholder-approvals": {
+      "name": "@corbits-builder/stakeholder-approvals",
+      "version": "0.1.0",
+      "dependencies": {
+        "@corbits-builder/plugin": "workspace:*",
+        "@corbits-builder/plugin-ui": "workspace:*",
+        "@corbits-builder/schemas": "workspace:*",
+        "@corbits/react-ui": "0.5.1",
+        "@corbits/slidedeck": "workspace:*",
+        "arktype": "catalog:",
+        "react": "19.3.0",
+      },
+      "devDependencies": {
+        "@types/react": "19.3.0",
+        "@types/react-dom": "19.3.0",
+        "react-dom": "19.3.0",
+      },
+    },
     "plugins/sveltekit-skills": {
       "name": "@corbits-builder/sveltekit-skills",
       "version": "0.1.0-rc.3",
@@ -1090,6 +1108,8 @@
     "@corbits-builder/serverless-skills": ["@corbits-builder/serverless-skills@workspace:plugins/serverless-skills"],
 
     "@corbits-builder/ssh-publish": ["@corbits-builder/ssh-publish@workspace:packages/ssh-publish"],
+
+    "@corbits-builder/stakeholder-approvals": ["@corbits-builder/stakeholder-approvals@workspace:plugins/stakeholder-approvals"],
 
     "@corbits-builder/sveltekit-skills": ["@corbits-builder/sveltekit-skills@workspace:plugins/sveltekit-skills"],
 

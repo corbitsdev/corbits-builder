@@ -1,8 +1,14 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { rm } from "node:fs/promises";
 import { findOrVersionArtifact, type ArtifactDb } from "@corbits/artifacts";
 import { sql } from "drizzle-orm";
 import { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import { startInProcessHub } from "./support/in-process-hub.ts";
+import { PlanView } from "@corbits-builder/schemas/plan";
+import { PANEL_FOLDER } from "./support/panel-plugin.ts";
+
+const { startInProcessHub } = await import("./support/in-process-hub.ts");
+const { execute, ok, openProject, results, say, turn, user } =
+  await import("./support/scripted-project.ts");
 
 let hub: Awaited<ReturnType<typeof startInProcessHub>>;
 
@@ -10,7 +16,10 @@ beforeAll(async () => {
   hub = await startInProcessHub();
 }, 120_000);
 
-afterAll(() => hub?.close());
+afterAll(async () => {
+  await hub?.close();
+  await rm(PANEL_FOLDER, { recursive: true, force: true });
+});
 
 async function seedReviewPlan() {
   const { projectId, person, path } = await hub.seedProject("Plan");
@@ -277,3 +286,197 @@ test("a filing step waits in needs_you until approved, keeps pre-approval rewrit
   });
   expect((await listArtifacts()).awaitingApproval).toEqual([]);
 });
+
+test("a screen's answer finishes its step only when the screen says it settles it, and always when the screen says nothing", async () => {
+  const step = (id: string) => ({
+    id,
+    title: `Ask ${id}`,
+    plugin: "panel",
+    action: id,
+    input: {},
+    askFirst: false,
+  });
+  const project = await openProject({
+    start: { idea: "Have my panel sign off the draft.", title: "Sign-off" },
+    runs: {
+      coordinator: {
+        role: "coordinator",
+        turns: [
+          turn(user("panel"), say("Tell me when to start.")),
+          turn(user("feedback"), execute("c_feedback", "panel", "sign", {})),
+          turn(
+            results(ok("c_feedback", "execute")),
+            say("Noted the feedback."),
+          ),
+          turn(user("approve"), execute("c_approve", "panel", "sign", {})),
+          turn(results(ok("c_approve", "execute")), say("Signed off.")),
+          turn(user("note"), execute("c_note", "panel", "note", {})),
+          turn(results(ok("c_note", "execute")), say("Took the note.")),
+        ],
+      },
+    },
+  });
+  try {
+    const { path } = project;
+    await project.heard("Tell me when to start.");
+    await project.call("PUT", `${path}/plan`, {
+      steps: [step("sign"), step("note")],
+    });
+    const stateOf = async (id: string) =>
+      PlanView.assert(
+        (await project.call("GET", `${path}/plan`)).body,
+      ).steps.find((each) => each.id === id)?.state;
+    const answer = async (
+      said: string,
+      heard: string,
+      output: Record<string, string>,
+    ) => {
+      await project.say(said);
+      const asked = await project.question();
+      expect((await project.answer(asked.signalName, { output })).status).toBe(
+        200,
+      );
+      await project.heard(heard);
+    };
+
+    await answer("feedback", "Noted the feedback.", { verdict: "feedback" });
+    expect(await stateOf("sign")).not.toBe("done");
+    await answer("approve", "Signed off.", { verdict: "approve" });
+    expect(await stateOf("sign")).toBe("done");
+    await answer("note", "Took the note.", { note: "Read it slowly." });
+    expect(await stateOf("note")).toBe("done");
+    await project.finish();
+  } finally {
+    await project.close();
+  }
+}, 600_000);
+
+test("a screen's answer that declines its optional step leaves it skipped and restorable, and releases the step after it", async () => {
+  const project = await openProject({
+    start: { idea: "Let my panel sign off the draft.", title: "Skip" },
+    runs: {
+      coordinator: {
+        role: "coordinator",
+        turns: [
+          turn(user("panel"), say("Tell me when to start.")),
+          turn(user("skip"), execute("c_skip", "panel", "sign", {})),
+          turn(results(ok("c_skip", "execute")), say("Skipped the sign-off.")),
+          turn(user("declined the plan step"), say("Left it out.")),
+          turn(user("restored the plan step"), say("Put it back.")),
+        ],
+      },
+    },
+  });
+  try {
+    const { path } = project;
+    await project.heard("Tell me when to start.");
+    await project.call("PUT", `${path}/plan`, {
+      steps: [
+        {
+          id: "sign",
+          title: "Ask sign",
+          plugin: "panel",
+          action: "sign",
+          input: {},
+          askFirst: false,
+          optional: true,
+        },
+        {
+          id: "note",
+          title: "Ask note",
+          plugin: "panel",
+          action: "note",
+          input: {},
+          askFirst: false,
+          after: "sign",
+        },
+      ],
+    });
+    const stateOf = async (id: string) =>
+      PlanView.assert(
+        (await project.call("GET", `${path}/plan`)).body,
+      ).steps.find((each) => each.id === id)?.state;
+    expect(await stateOf("note")).toBe("waiting");
+
+    await project.say("skip");
+    const asked = await project.question();
+    expect(
+      (
+        await project.answer(asked.signalName, {
+          output: { verdict: "skip" },
+        })
+      ).status,
+    ).toBe(200);
+    await project.heard("Skipped the sign-off.");
+    await project.heard("Left it out.");
+    expect(await stateOf("sign")).toBe("skipped");
+    expect(await stateOf("note")).not.toBe("waiting");
+
+    expect(
+      (await project.call("POST", `${path}/plan/steps/sign/undecline`)).status,
+    ).toBe(200);
+    await project.heard("Put it back.");
+    expect(await stateOf("sign")).not.toBe("skipped");
+    expect(await stateOf("note")).toBe("waiting");
+    await project.finish();
+  } finally {
+    await project.close();
+  }
+}, 600_000);
+
+test("a screen's answer that declines its step, from a screen that says nothing about settling, skips only that step", async () => {
+  const step = (id: string) => ({
+    id,
+    title: `Ask ${id}`,
+    plugin: "panel",
+    action: "pass",
+    input: {},
+    askFirst: false,
+    optional: true,
+  });
+  const project = await openProject({
+    start: { idea: "Let my panel pass on the draft.", title: "Pass" },
+    runs: {
+      coordinator: {
+        role: "coordinator",
+        turns: [
+          turn(user("panel"), say("Tell me when to start.")),
+          turn(user("pass"), execute("c_pass", "panel", "pass", {})),
+          turn(results(ok("c_pass", "execute")), say("Passed on it.")),
+          turn(user("declined the plan step"), say("Left it out.")),
+        ],
+      },
+    },
+  });
+  try {
+    const { path } = project;
+    await project.heard("Tell me when to start.");
+    await project.call("PUT", `${path}/plan`, {
+      steps: [step("first"), step("second")],
+    });
+    const states = async () =>
+      PlanView.assert(
+        (await project.call("GET", `${path}/plan`)).body,
+      ).steps.map(({ id, state }) => `${id}: ${state}`);
+    expect(await states()).toEqual([
+      "first: not_started",
+      "second: not_started",
+    ]);
+
+    await project.say("pass");
+    const asked = await project.question();
+    expect(
+      (
+        await project.answer(asked.signalName, {
+          output: { verdict: "pass" },
+        })
+      ).status,
+    ).toBe(200);
+    await project.heard("Passed on it.");
+    await project.heard("Left it out.");
+    expect(await states()).toEqual(["first: skipped", "second: not_started"]);
+    await project.finish();
+  } finally {
+    await project.close();
+  }
+}, 600_000);

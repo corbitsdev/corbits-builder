@@ -1,0 +1,46 @@
+{
+  "name": "@corbits-builder/stakeholder-approvals",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Gets stakeholder approval on a filed approval package in a review round.",
+  "license": "SEE LICENSE IN ../../LICENSE.md",
+  "type": "module",
+  "dependencies": {
+    "@corbits-builder/plugin": "workspace:*",
+    "@corbits-builder/plugin-ui": "workspace:*",
+    "@corbits-builder/schemas": "workspace:*",
+    "@corbits/react-ui": "0.5.1",
+    "@corbits/slidedeck": "workspace:*",
+    "arktype": "catalog:",
+    "react": "19.3.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "builder": {
+    "handle": "stakeholder-approvals",
+    "runs": "specialist",
+    "groups": [
+      "approval",
+      "share"
+    ],
+    "when": "The person wants an approval package shared with stakeholders for their sign-off.",
+    "unless": "They want the presentation or package itself made or changed; that is the presenter. Or they need no one else's approval.",
+    "pluginSettings": "./src/settings.ts",
+    "actions": {
+      "sign-off": {
+        "host": [
+          "documents",
+          "reviews"
+        ]
+      }
+    },
+    "examples": [
+      "send the package to our CFO for sign-off",
+      "share this with the investors",
+      "record what the CTO said about the package"
+    ]
+  }
+}

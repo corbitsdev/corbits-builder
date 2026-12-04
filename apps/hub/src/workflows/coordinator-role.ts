@@ -18,7 +18,6 @@ export const COORDINATOR: Pick<
     "nitpicky",
     "agent_decides_approvals",
     "ask_open_questions",
-    "experimental_approvals",
   ],
 };
 

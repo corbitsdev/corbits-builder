@@ -17,7 +17,6 @@ import {
 } from "../../../api/conversation.ts";
 import { keys } from "../../../queries/keys.ts";
 import { documentReadFailure } from "./document-read.ts";
-import { APPROVAL_PACKAGE_MEDIA_TYPE } from "./approval-package.ts";
 import { DESIGN_MEDIA_TYPE } from "../design/design-bundle.ts";
 import { filedArtifact } from "./pane-documents.ts";
 import { humanFault } from "../../../human-fault.ts";
@@ -106,7 +105,8 @@ export function roomSnapshotReady(
 
 function deliverableMediaType(kind: string, content: string): string {
   if (DESIGN_KINDS.has(kind)) return DESIGN_MEDIA_TYPE;
-  if (kind === "approval_package") return APPROVAL_PACKAGE_MEDIA_TYPE;
+  // Read as markdown, a package would open as a written page, which no plugin screen replaces.
+  if (kind === "approval_package") return "application/json";
   if (kind === MATERIAL_KIND) return materialMediaType(content);
   return "text/markdown";
 }

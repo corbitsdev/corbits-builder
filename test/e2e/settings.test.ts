@@ -10,6 +10,7 @@ import {
   type LaunchOptions,
   type Page,
 } from "@playwright/test";
+import { ApprovalRoundList } from "@corbits-builder/schemas/approval-round";
 import { PreferenceRegistry } from "@corbits-builder/schemas/preferences";
 import {
   SettingsReceipt,
@@ -453,54 +454,42 @@ test("a failed save restores each preference and a later retry can save", async 
   }
 }, 90_000);
 
-test("reviewers can be added with built-in and custom roles, reopened and removed", async () => {
+test("reviewers saved in Settings survive a reload and are the share form's saved reviewers in every project", async () => {
   const page = await browser.newPage();
   try {
     await openSettings(page);
-    for (const { custom, name } of [
-      { custom: false, name: "Built-in reviewer" },
-      { custom: true, name: "Custom reviewer" },
-    ]) {
-      await page
-        .getByRole("button", { name: "Add reviewer", exact: true })
-        .click();
-      const dialog = page.getByRole("dialog");
-      await browserExpect(
-        dialog.getByRole("button", { name: "Add reviewer", exact: true }),
-      ).toBeDisabled();
-      await dialog
-        .getByRole("textbox", { name: "Reviewer name", exact: true })
-        .fill(name);
-      if (custom) {
-        await dialog.getByRole("combobox").selectOption("__other__");
-        await dialog
-          .getByRole("textbox", { name: /persona|role/i })
-          .fill("Finance lead");
-      }
-      await dialog
-        .getByRole("textbox", {
-          name: "Goal or decision focus (optional)",
-          exact: true,
-        })
-        .fill("Budget fit");
-      await dialog
-        .getByRole("textbox", { name: "Email (optional)", exact: true })
-        .fill("reviewer@example.invalid");
-      await dialog
-        .getByRole("button", { name: "Add reviewer", exact: true })
-        .click();
-      await browserExpect(dialog).not.toBeVisible();
-      await page.reload();
-      const row = page
-        .locator('[data-slot="settings-row"]')
-        .filter({ has: page.getByText(name, { exact: true }) });
-      await browserExpect(row).toContainText("Budget fit");
-      await browserExpect(row).toContainText("reviewer@example.invalid");
-      if (custom) await browserExpect(row).toContainText("Finance lead");
-      await row.getByRole("button", { name: "Remove", exact: true }).click();
-      await page.reload();
-      await browserExpect(page.getByText(name, { exact: true })).toHaveCount(0);
-    }
+    const group = page.locator('[data-slot="settings-group"]', {
+      has: page.getByRole("heading", {
+        name: "Stakeholder approvals",
+        exact: true,
+      }),
+    });
+    await group
+      .getByRole("button", { name: "Add to Saved reviewers", exact: true })
+      .click();
+    await page.keyboard.type("Priya Nair");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("Budget approver");
+    await page.keyboard.press("Tab");
+    await page.reload();
+    await browserExpect(
+      group.getByRole("textbox", { name: "Name", exact: true }),
+    ).toHaveValue("Priya Nair");
+
+    const { path: projectPath } = await hub.seedProject(
+      "Shared reviewers",
+      workspaceId,
+    );
+    const listed = ApprovalRoundList.assert(
+      await hub.json(hub.call("GET", `${projectPath}/approval-rounds`)),
+    );
+    expect(listed.workspaceReviewers).toEqual([
+      {
+        id: expect.any(String),
+        name: "Priya Nair",
+        persona: "Budget approver",
+      },
+    ]);
   } finally {
     await page.close();
   }
@@ -608,10 +597,10 @@ test.each(["preferences", "me"])(
         page.getByRole("button", { name: "Sign out", exact: true }),
       ).toHaveCount(0);
       await browserExpect(
-        page.locator("#preference-row-experimental_approvals"),
+        page.locator("#preference-row-technical"),
       ).toHaveCount(0);
       release.resolve();
-      await choose(page, "experimental_approvals", "no");
+      await choose(page, "technical", "yes");
     } finally {
       release.resolve();
       await context.close();

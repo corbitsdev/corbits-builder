@@ -23,7 +23,6 @@ function filed(id: string, title: string): PaneDocument {
 const parts: ArtifactPaneSlots = {
   conceptMockup: () => null,
   pluginPane: () => null,
-  approvalRounds: () => null,
   tweakPanel: () => null,
   writtenDocument: (page) => <WrittenDocument {...page} />,
 };
