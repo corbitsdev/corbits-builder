@@ -19,20 +19,21 @@ import type { WorkspaceInputs } from "@corbits-builder/plugin";
 import { accessRefusal } from "@corbits-builder/plugin/http-json";
 import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
 import {
+  DONE_CHECKS_TOOL,
+  DoneChecksCall,
+} from "@corbits-builder/schemas/check-detail";
+import {
   PACKAGE_INSTALL_TOOL,
   PLANNED_INSTALL_TOOL,
   WorkspacePath,
 } from "@corbits-builder/schemas/package-install";
 import { checkDesignDefinition } from "../config/design.ts";
+import { createSerialQueue } from "../lib/serial-queue.ts";
 import { errorCode, requestErrorMetadata } from "../request-error.ts";
 import { savedResultTools } from "../workflows/saved-result-tools.ts";
 import { EDIT, readApprovedPackages } from "./app-repository.ts";
 import { browserTools } from "./browser.ts";
 import type { BrowserCatalog } from "./browser-catalog.ts";
-import {
-  DONE_CHECKS_TOOL,
-  DoneChecksCall,
-} from "@corbits-builder/schemas/check-detail";
 import {
   APP_STATUS_TOOL,
   AppStatusInput,
@@ -64,11 +65,7 @@ import {
 } from "./workspace-paths.ts";
 
 const ApprovalMode = type.or("'ask'", "'allow'");
-
-export interface CodingSidecarEnv extends BaseEnv {
-  toolCwd: string;
-  capabilities: RuntimeCapabilities;
-}
+const PathArguments = type({ path: "string" });
 
 const log = getLogger(["corbits-builder", "hub", "sidecar-coding-tools"]);
 
@@ -100,6 +97,19 @@ const doneChecksDefinition = {
 
 const READY_MS = 60_000;
 const READY_POLL_MS = 250;
+
+export const BrowserTools = type({
+  "+": "reject",
+  definitions: type({ name: "string", "approval?": "'ask'" }).array(),
+  tools: ToolDefinition.array(),
+});
+
+export interface CodingSidecarEnv extends BaseEnv {
+  toolCwd: string;
+  capabilities: RuntimeCapabilities;
+}
+
+export type BrowserTools = typeof BrowserTools.infer;
 
 function runsInBackground(command: string): boolean {
   return BACKGROUND.test(command.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "''"));
@@ -162,13 +172,6 @@ function resolveNextRun(
     page: false,
   };
 }
-
-export const BrowserTools = type({
-  "+": "reject",
-  definitions: type({ name: "string", "approval?": "'ask'" }).array(),
-  tools: ToolDefinition.array(),
-});
-export type BrowserTools = typeof BrowserTools.infer;
 
 function buildToolDefinitions(policy: {
   approval: "ask" | "allow";
@@ -524,6 +527,22 @@ export function createSidecarCodingTools(policy: {
       const native = createCodingTools(codingOptions).factory(env);
 
       const typeProbes = createTypeProbeBatcher();
+      // A screen sync writes back the mockup it read, so it must not overlap another design write.
+      const designFiles = createSerialQueue();
+      const runNative = async (call: ToolCall, signal: AbortSignal) => {
+        if (!WRITES.has(call.name) || !PathArguments.allows(call.arguments)) {
+          return native.run(call, signal);
+        }
+        const workspace = await realpath(env.toolCwd);
+        if (!touchesDesigns(workspace, call.arguments.path)) {
+          return native.run(call, signal);
+        }
+        return designFiles.enqueue(async () => {
+          const output = await native.run(call, signal);
+          if (!output.isError) await syncDesignScreensOnDisk(workspace);
+          return output;
+        });
+      };
       const finishProbeBatch = async (
         batch: string[] | undefined,
         callId: string,
@@ -574,7 +593,9 @@ export function createSidecarCodingTools(policy: {
           await session.open(signal);
           const submission = session.designSubmission();
           if (!submission) throw new Error("design_submission_missing");
-          await syncDesignScreensOnDisk(await realpath(env.toolCwd));
+          await designFiles.enqueue(async () =>
+            syncDesignScreensOnDisk(await realpath(env.toolCwd)),
+          );
           return submission.run(call, signal);
         }
         if (!offered(call.name)) {
@@ -585,7 +606,7 @@ export function createSidecarCodingTools(policy: {
           };
         }
 
-        const output = await native.run(call, signal);
+        const output = await runNative(call, signal);
         let ran = output;
         if (call.name === "read_file" && typeof output.content === "string") {
           ran = { ...output, content: withoutSplicedScreens(output.content) };
@@ -624,14 +645,10 @@ export function createSidecarCodingTools(policy: {
         const path = call.arguments["path"];
         const executor = await session.currentExecutor();
         if (WRITES.has(call.name) && typeof path === "string") {
-          const workspace = await realpath(env.toolCwd);
           if (policy.packageInstall) {
             notes.push(await installImports(call, path, signal));
           }
           notes.push(await finishProbeBatch(leaveProbe(path), call.id, signal));
-          if (touchesDesigns(workspace, path)) {
-            await syncDesignScreensOnDisk(workspace);
-          }
         }
         if (INSTALLS.has(call.name) && toolSucceeded(result)) {
           await session.markSetupReady();
