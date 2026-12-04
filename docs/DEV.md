@@ -643,6 +643,11 @@ answers `{ version }`, the saved app's version that holds the files, or
 - `app_not_filed`: the app repository holds no app.
 - `app_being_written`: a coder is at work.
 
+`savedNewVersion` from `@corbits-builder/publish-contract/folder` saves a
+target's folder and says whether the publish must read the app again; a save
+the hub refuses or cannot answer never fails the publish. `settingsFile` there writes the folder's
+`settings`. The SSH release and `plugins/cloudflare` both use them.
+
 A run of an action that lists a credential in `provisions` has the hub make
 that server key, through these `runHub` calls to
 `/api/tenants/:tenantId/projects/:projectId/run-credentials/:name/{key,bind,revoke}`.

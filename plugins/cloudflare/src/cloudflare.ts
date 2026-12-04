@@ -15,6 +15,7 @@ import {
   TAKE_DOWN_VALUES,
   takeDownAgreed,
 } from "@corbits-builder/publish-contract";
+import { savedNewVersion } from "@corbits-builder/publish-contract/folder";
 import {
   accountSubdomain,
   CloudflareRefused,
@@ -37,6 +38,7 @@ import {
 } from "./api.ts";
 import {
   builtApp,
+  publishFolder,
   savedApp,
   type BuiltApp,
   type SavedApp,
@@ -619,7 +621,11 @@ async function finish(
   return { ok: true, url, ...keep };
 }
 
-/** Publishes the saved app to Cloudflare, records it, and waits for its address to answer. */
+/**
+ * Publishes the saved app to Cloudflare, records it, and waits for its address to answer. Before it
+ * builds, saves the publish folder where the action's `maintainsFolder` says, so a copy of the app
+ * can publish itself.
+ */
 async function releaseApp(deps: Deps): Promise<Outcome> {
   const values = await deps.hub.values([
     "stack.production",
@@ -627,10 +633,20 @@ async function releaseApp(deps: Deps): Promise<Outcome> {
     SITE,
     TERMS,
   ]);
-  const saved = await savedApp(deps.hub, values);
-  if (isOutcome(saved)) return saved;
+  const read = await savedApp(deps.hub, values);
+  if (isOutcome(read)) return read;
   const chosen = await chosenAccount(deps, values);
   if (isOutcome(chosen)) return chosen;
+  // Once a publish is going somewhere, its folder goes into the app, and the app is read again when
+  // that made a new version, so what is built and recorded holds the folder.
+  const saved = (await savedNewVersion(
+    deps.hub,
+    publishFolder(read),
+    read.version,
+  ))
+    ? await savedApp(deps.hub, values)
+    : read;
+  if (isOutcome(saved)) return saved;
   const built = await builtApp(deps.hub, saved);
   if (isOutcome(built)) return built;
   const beyond = beyondLimits(chosen.account, built);

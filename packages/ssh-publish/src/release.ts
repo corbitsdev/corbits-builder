@@ -4,11 +4,7 @@ import {
   type SshCredentialFailure,
   type SshMediatedCredential,
 } from "@intx/types";
-import {
-  BuilderUnavailable,
-  type AppFiles,
-  type RunHub,
-} from "@corbits-builder/plugin/run-hub";
+import type { RunHub } from "@corbits-builder/plugin/run-hub";
 import {
   failed,
   type Outcome as PluginOutcome,
@@ -20,6 +16,10 @@ import {
   TAKE_DOWN_VALUES,
   takeDownAgreed,
 } from "@corbits-builder/publish-contract";
+import {
+  savedNewVersion,
+  settingsFile,
+} from "@corbits-builder/publish-contract/folder";
 import { folderFiles, serverScript } from "./scripts.ts" with { type: "macro" };
 import type { ScriptName } from "./scripts.ts";
 import { appTar, type Production } from "./release-archive.ts";
@@ -449,7 +449,6 @@ export function publishFolder(
   runs: Production,
 ): Record<string, string> {
   const bracketed = host.includes(":") ? `[${host}]` : host;
-  // publish.sh reads a value literally to the end of its line, so none is quoted.
   const settings: [name: string, value: string, about: string][] = [
     [
       "PUBLISH_APP",
@@ -479,16 +478,11 @@ export function publishFolder(
       "The folders, space separated, where the app keeps what people enter. They stay on the\nserver from one release to the next.",
     ],
   ];
-  const comment = (words: string) => words.replace(/^/gm, "# ");
   return {
-    settings: `${[
-      comment(
-        "What publish.sh needs, as Builder last published the app. Builder writes this file when it\npublishes, so put a setting of your own, such as another server, in .env beside it; .env wins.",
-      ),
-      ...settings.map(
-        ([name, value, about]) => `${comment(about)}\n${name}=${value}`,
-      ),
-    ].join("\n\n")}\n`,
+    settings: settingsFile(
+      "What publish.sh needs, as Builder last published the app. Builder writes this file when it\npublishes, so put a setting of your own, such as another server, in .env beside it; .env wins.",
+      settings,
+    ),
     "bun.pins": [
       `BUN_VERSION=${BUN.version}`,
       `BUN_ARCHES=${Object.keys(BUN.builds).join(" ")}`,
@@ -499,25 +493,6 @@ export function publishFolder(
     ].join("\n"),
     ...folderFiles(),
   };
-}
-
-// The app to publish, with its publish folder. When saving the folder made a new version, the app
-// is read again, so the files published and the version recorded come from one read. Saving never
-// fails a release: when the hub refuses, as it does for an action that maintains no folder, or cannot
-// answer, the app is published as saved.
-async function withFolder(
-  hub: RunHub,
-  app: AppFiles,
-  folder: Record<string, string>,
-): Promise<AppFiles> {
-  try {
-    const saved = await hub.saveFolder(folder);
-    if ("refused" in saved || saved.version === app.version) return app;
-    return (await hub.source()) ?? app;
-  } catch (error) {
-    if (error instanceof BuilderUnavailable) return app;
-    throw error;
-  }
 }
 
 /**
@@ -544,11 +519,14 @@ export async function release(target: string, deps: Deps): Promise<Outcome> {
   const left = deadline - performance.now() - OUTSIDE_MS;
   const buildMs = left - SWITCH_MS;
   if (buildMs < MIN_BUILD_MS) return failed("server_timeout");
-  const published = await withFolder(
+  // The files published and the version recorded come from one read of the app.
+  const published = (await savedNewVersion(
     deps.hub,
-    app,
     publishFolder(projectId, server.address, runs),
-  );
+    app.version,
+  ))
+    ? ((await deps.hub.source()) ?? app)
+    : app;
   const at = deps.now();
   const report = await runScript(
     deps,

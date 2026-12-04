@@ -11,7 +11,8 @@ From anywhere, run `publish.sh` in this folder:
     sh publish.sh
 
 It needs `ssh`, `tar`, `curl` and `unzip` on your computer, and signs in to the server as root with
-your own SSH key.
+your own SSH key. A server Builder rented for you has Builder's key on it, not yours, so first add
+your key to it in your provider's console.
 
 The first time, it readies the server with a user for the app, its folders, the Bun runtime and a
 service that starts the app when the server starts. Bun is fetched to your computer and checked
@@ -19,7 +20,8 @@ against the build pinned in `bun.pins`. Then it installs, builds and starts the 
 at the server's address on port 80. Running it again when nothing changed does nothing.
 
 `sh publish.sh status` says whether the app runs there, and `sh publish.sh unpublish` takes it
-down.
+down. Taking it down does not delete the server, so a server Builder rented for you costs money
+until you delete it at your provider.
 
 ## Settings
 

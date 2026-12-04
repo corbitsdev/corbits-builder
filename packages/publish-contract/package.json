@@ -6,7 +6,8 @@
   "license": "SEE LICENSE IN ../../LICENSE.md",
   "type": "module",
   "exports": {
-    ".": "./src/publish.ts"
+    ".": "./src/publish.ts",
+    "./folder": "./src/folder.ts"
   },
   "dependencies": {
     "@corbits-builder/plugin": "workspace:*",

@@ -492,6 +492,10 @@ code has a `publish/server` folder, which Builder writes when it publishes.
 From the app's folder, `sh publish/server/publish.sh` publishes it
 to the same server over your own SSH key, without Builder; put another server
 in `publish/server/.env`. The folder's `README.md` says what each answer means.
+An app published to a DigitalOcean server has a `publish/digitalocean` folder
+that works the same way, once you add your own SSH key to that server in
+DigitalOcean. An app published to Cloudflare has a `publish/cloudflare` folder:
+sign in with `npx wrangler login`, then run `sh publish/cloudflare/publish.sh`.
 
 To bring a project back, choose **Import project** on the new-project page and
 pick the `project.json` file from an export. If the file marks documents as

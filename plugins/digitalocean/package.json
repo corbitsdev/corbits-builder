@@ -185,6 +185,7 @@
         "writes": [
           "publish.release"
         ],
+        "maintainsFolder": "publish/digitalocean",
         "returns": [],
         "start": {
           "workflow": "digitalocean"

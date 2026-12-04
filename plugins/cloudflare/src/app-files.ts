@@ -1,7 +1,11 @@
 import { type } from "arktype";
-import { declaredProduction } from "@corbits-builder/plugin";
+import {
+  declaredProduction,
+  type AppProduction,
+} from "@corbits-builder/plugin";
 import type { RunHub } from "@corbits-builder/plugin/run-hub";
 import { failed } from "@corbits-builder/plugin/tools";
+import { settingsFile } from "@corbits-builder/publish-contract/folder";
 import type { AppBuildRefusal } from "@corbits-builder/schemas/app-files";
 import type { AssetFile } from "./api.ts";
 import type { Code, Outcome } from "./codes.ts";
@@ -10,6 +14,7 @@ import {
   readWorkersConfig,
   type WorkersConfig,
 } from "./config.ts";
+import { folderFiles } from "./folder.ts" with { type: "macro" };
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   html: "text/html",
@@ -61,6 +66,7 @@ export type Migration = { name: string; sql: string };
 /** The saved app as a publish to Workers reads it. */
 export type SavedApp = {
   version: string;
+  production: AppProduction;
   config: WorkersConfig;
   // The database's migration files, in the order they apply.
   migrations: readonly Migration[];
@@ -95,7 +101,45 @@ export async function savedApp(
       migrations.push({ name, sql: new TextDecoder().decode(bytes) });
     }
   migrations.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  return { version: source.version, config, migrations };
+  return { version: source.version, production, config, migrations };
+}
+
+/**
+ * The publish folder a release saves into the app, by path: the settings as Builder publishes the
+ * app, and the files every app shares. With them, publish.sh publishes the app as a release does.
+ */
+export function publishFolder({
+  production,
+  config,
+}: SavedApp): Record<string, string> {
+  return {
+    settings: settingsFile(
+      "What publish.sh needs, as Builder last published the app. Builder writes this file when it\npublishes.",
+      [
+        [
+          "PUBLISH_INSTALL",
+          production.install,
+          "How the app installs, run in its folder.",
+        ],
+        [
+          "PUBLISH_BUILD",
+          production.build,
+          "How the app builds, after it installs.",
+        ],
+        [
+          "PUBLISH_ASSETS",
+          config.assets?.directory ?? "",
+          "The folder of built files Cloudflare serves as they are, or nothing when there is none.",
+        ],
+        [
+          "PUBLISH_DATABASE",
+          config.database ? (config.database.name ?? config.name) : "",
+          "The name of the app's database in the Cloudflare account, which wrangler.jsonc must give as\ndatabase_name. Nothing when the app has no database.",
+        ],
+      ],
+    ),
+    ...folderFiles(),
+  };
 }
 
 const BUILD_CODES: Readonly<

@@ -21,6 +21,8 @@ const SECRETS = [
 ];
 
 const VERSION = "0123456789abcdef0123456789abcdef01234567";
+// The saved app's version once a release saved its publish folder into it.
+const SAVED_VERSION = "89abcdef0123456789abcdef0123456789abcdef";
 const START = new Date("2026-11-18T10:00:00.000Z");
 const PRODUCTION = {
   install: "bun install --frozen-lockfile",
@@ -313,6 +315,9 @@ function hub(options: {
   refuse?: AppBuildRefusal;
   // Which attempts to save values, counted from 0, the hub fails.
   failSaves?: number[];
+  // Whether saving the publish folder makes a new version or is refused. Without either, the app
+  // holds the folder already, so saving it makes no new version.
+  folder?: "new" | "refused";
 }) {
   const values: Record<string, unknown> = {
     "stack.production": PRODUCTION,
@@ -320,10 +325,13 @@ function hub(options: {
   };
   const recorded: Record<string, unknown>[] = [];
   const built: string[][] = [];
+  const folders: Record<string, string>[] = [];
+  let version = VERSION;
   let attempts = 0;
   return {
     recorded,
     built,
+    folders,
     values,
     hub: {
       projectId: async () => "project-1",
@@ -333,14 +341,14 @@ function hub(options: {
         options.source === undefined && "source" in options
           ? undefined
           : {
-              version: VERSION,
+              version,
               files: filesOf(options.source ?? SOURCE),
             },
       build: async (paths: readonly string[]) => {
         built.push([...paths]);
         if (options.refuse) return { refused: options.refuse };
         return {
-          version: options.builtVersion ?? VERSION,
+          version: options.builtVersion ?? version,
           files: filesOf(options.built ?? BUILT),
         };
       },
@@ -362,8 +370,12 @@ function hub(options: {
       revokeServerKey: async () => {
         throw new Error("Cloudflare never asks the hub for a server key");
       },
-      saveFolder: async () => {
-        throw new Error("Cloudflare maintains no folder in the app");
+      saveFolder: async (folder: Readonly<Record<string, string>>) => {
+        folders.push({ ...folder });
+        if (options.folder === "refused")
+          return { refused: "folder_not_maintained" as const };
+        if (options.folder === "new") version = SAVED_VERSION;
+        return { version };
       },
     },
   };
@@ -566,6 +578,25 @@ test("with the person's key, every call goes through the key's fetch but the upl
     "publish.keep": null,
     "cloudflare.terms": null,
   });
+});
+
+test("a release saves the publish folder into the app, then builds and records the version that holds it, and a refused save still publishes", async () => {
+  for (const [folder, version] of [
+    ["new", SAVED_VERSION],
+    ["refused", VERSION],
+  ] as const) {
+    const project = hub({ folder });
+    const cf = cloudflare({ accounts: ["acc-own"] });
+    const { outcome } = await run(release, { cf, project, keyed: true });
+    expect(outcome).toEqual({
+      ok: true,
+      url: "https://app.person.workers.dev/",
+    });
+    expect(project.folders.map(Object.keys)).toEqual([
+      ["settings", "README.md", "publish.sh"],
+    ]);
+    expect(project.values["publish.release"]).toMatchObject({ version });
+  }
 });
 
 test("a second release updates the same worker and database and applies only the new migrations", async () => {

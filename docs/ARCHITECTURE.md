@@ -605,7 +605,8 @@ say how to make an app ready for it. Each target is a specialist with its own
 plan, handle, facts, credential and words. `plugins/server` ("a server you
 rent yourself") and `plugins/digitalocean` ("a server Builder makes for you")
 are the two targets of the SSH archetype; `plugins/cloudflare` is a serverless
-one.
+one, and it too saves a publish folder before it builds, whose `publish.sh`
+publishes the app with Cloudflare's own `wrangler`.
 
 A new target implements this contract:
 
@@ -616,8 +617,8 @@ A new target implements this contract:
   cannot update.
 - Its tools are `fixedTools` that reach the hub through `runHub` and answer
   with fixed codes and a few typed fields, never the target's own output.
-- An SSH target whose `publish` action declares `maintainsFolder: publish/<handle>` gets
-  the publish folder (today `server` alone); the folder sits two levels below
+- A target whose `publish` action declares `maintainsFolder: publish/<handle>` gets
+  the publish folder (`server`, `digitalocean` and `cloudflare` all do); the folder sits two levels below
   the app's root, which `publish.sh` relies on.
 - Its account key is an http credential, which may declare `signIn` so the
   person signs in at the provider instead of pasting it. A machine key the hub
