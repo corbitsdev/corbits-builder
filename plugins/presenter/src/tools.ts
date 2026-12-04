@@ -330,9 +330,7 @@ async function runCheckDeck(workspace: string, callId: string) {
   }
   let checked: Awaited<ReturnType<typeof checkDeckInWorkspace>>;
   try {
-    const deckInput = JsonText(
-      await readFile(join(workspace, DECK_JSON), "utf8"),
-    );
+    const deckInput = JsonText(deck.text);
     if (deckInput instanceof type.errors) {
       return {
         callId,

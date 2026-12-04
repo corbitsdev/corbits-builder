@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import {
+  mkdir,
+  mkdtemp,
+  open,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type } from "arktype";
@@ -9,6 +17,7 @@ import tools, {
   DECK_CHECK,
   DECK_JSON,
   DECK_PDF,
+  DECK_PPTX,
   writePackageAssignment,
 } from "./tools.ts";
 
@@ -266,6 +275,45 @@ test("file_package refuses until check_deck passes on the current deck, then fil
     expect(
       Buffer.from(bundle.pdfBase64, "base64").subarray(0, 5).toString("utf8"),
     ).toBe("%PDF-");
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test("check_deck validates the deck.json bytes it hashes", async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "sb-check-deck-snapshot-"));
+  const [packageTools] = tools({ role: "presenter" });
+  if (packageTools === undefined) throw new Error("package_tools_missing");
+  const runner = packageTools({ toolCwd: workspace } as never);
+  const deckText = JSON.stringify(passingDeck);
+
+  try {
+    await mkdir(join(workspace, ".builder"));
+    await writeFile(join(workspace, DECK_JSON), deckText);
+    await writeFile(join(workspace, DECK_PPTX), "pptx");
+    // check_deck reads deck.pdf after deck.json and before it validates, so a FIFO there holds the
+    // tool in between: opening it to write waits until the tool opens it to read.
+    expect(Bun.spawnSync(["mkfifo", join(workspace, DECK_PDF)]).exitCode).toBe(
+      0,
+    );
+    const checking = runner.run(
+      { id: "c", name: "check_deck", arguments: {} },
+      new AbortController().signal,
+    );
+    const pdf = await open(join(workspace, DECK_PDF), "w");
+    await writeFile(join(workspace, DECK_JSON), JSON.stringify({ slides: [] }));
+    await pdf.writeFile("pdf");
+    await pdf.close();
+
+    const checked = await checking;
+    expect(checked.content).toStartWith("check passed:");
+    const record = JSON.parse(
+      await readFile(join(workspace, DECK_CHECK), "utf8"),
+    );
+    expect(record).toMatchObject({
+      passed: true,
+      sha256: createHash("sha256").update(deckText).digest("hex"),
+    });
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }
