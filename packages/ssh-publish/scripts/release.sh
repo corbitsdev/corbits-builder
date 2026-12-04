@@ -1,25 +1,24 @@
-# Publishes one release of the app from the tar archive on standard input. It unpacks the archive,
-# links its data folders to the data kept between releases, and installs and builds it as the app's
-# user. Then it stops the app, copies the data, points current at the new release and starts it. If
-# the app does not answer, it points current back at the previous release, restores the data and
-# starts that release.
-# Arguments: the project id, the release id, the seconds the install and the build may take
-# together, the install, build and start commands, the port variable, then each data folder.
+# Publishes one release of the app from the tar archive on standard input. It unpacks the archive and
+# names the release for its content and settings; when the app runs that release already and
+# answers, it changes nothing. Otherwise it links the data folders to the data kept between
+# releases, and installs and builds it as the app's user. Then it stops the app, copies the data,
+# points current at the new release and starts it. If the app does not answer, it points current
+# back at the previous release, restores the data and starts that release.
+# Arguments: the project id, the seconds the install and the build may take together, the install,
+# build and start commands, the port variable, then each data folder.
 PROJECT=${1-}
-RELEASE=${2-}
-BUILD_SECONDS=${3-}
-INSTALL=${4-}
-BUILD=${5-}
-START=${6-}
-PORT_VARIABLE=${7-}
+BUILD_SECONDS=${2-}
+INSTALL=${3-}
+BUILD=${4-}
+START=${5-}
+PORT_VARIABLE=${6-}
 need "$PROJECT" "$PROJECT_SHAPE"
-need "$RELEASE" '[0-9]{17}-[A-Za-z0-9]{1,40}'
 need "$BUILD_SECONDS" '[1-9][0-9]{0,4}'
 need_command "$INSTALL"
 need_command "$BUILD"
 need_command "$START"
 need "$PORT_VARIABLE" '[A-Z][A-Z0-9_]*'
-shift 7
+shift 6
 for data in "$@"; do
   need "$data" '[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*'
   case /$data/ in */./* | */../*) finish invalid_parameter ;; esac
@@ -35,11 +34,12 @@ case $(holder "$PROJECT") in
 esac
 { [ -f "$UNIT_FILE" ] && [ -x "$BUN" ] && [ -d "$ROOT/data" ]; } || unexpected
 
-RELEASE_DIR=$ROOT/releases/$RELEASE
+# The release is unpacked here until it has its name. One cut off before that is cleared now, or
+# pruned as a release that never went live.
+RELEASE_DIR=$ROOT/releases/staging
 APP=$RELEASE_DIR/app
-LOG=$ROOT/logs/$RELEASE.log
-# Never reuse a release id: an existing release may be the one running.
-if [ -e "$RELEASE_DIR" ] || [ -L "$RELEASE_DIR" ]; then unexpected; fi
+LOG=$ROOT/logs/staging.log
+rm -rf "$RELEASE_DIR"
 : >"$LOG"
 
 # Each step before the app stops prints that it is starting. If the tool call was cancelled or cut
@@ -96,6 +96,30 @@ as_app 'cd "$1" && exec tar -x -f - --no-same-owner --no-same-permissions' \
   say step unpack
   discard unexpected
 }
+
+# The release is named for when it went out and a digest of its settings and of each file's path and
+# content, so a release with the same name runs this app as it is now. The digest is taken as the
+# app's user, who owns the files, so a link in the archive reads nothing that user cannot read.
+files=$(runuser -u "$APP_USER" -- env -i PATH=/usr/bin:/bin /bin/sh -c \
+  'cd "$1" && find . -type f -exec sha256sum {} + | LC_ALL=C sort' sh "$APP" 9>&-)
+digest=$(printf '%s\n' "$INSTALL" "$BUILD" "$START" "$PORT_VARIABLE" "$@" "$files" |
+  sha256sum | cut -c 1-16)
+live=$(current_release)
+if [ "${live#*-}" = "$digest" ] && systemctl is-active --quiet "$UNIT" && answers; then
+  rm -rf "$RELEASE_DIR" "$LOG"
+  say release "$live"
+  say unchanged yes
+  finish ok
+fi
+RELEASE=$(date -u +%Y%m%d%H%M%S%3N)-$digest
+# Never reuse a release name: an existing release may be the one running.
+if [ -e "$ROOT/releases/$RELEASE" ] || [ -L "$ROOT/releases/$RELEASE" ]; then discard unexpected; fi
+mv -T "$RELEASE_DIR" "$ROOT/releases/$RELEASE"
+mv -T "$LOG" "$ROOT/logs/$RELEASE.log"
+RELEASE_DIR=$ROOT/releases/$RELEASE
+APP=$RELEASE_DIR/app
+LOG=$ROOT/logs/$RELEASE.log
+say release "$RELEASE"
 
 # What people entered lives under data, outside every release: each data folder of the app is a link
 # into data. If the archive has a data folder that data lacks, the archive's copy seeds it. data
@@ -195,7 +219,7 @@ fi
 # Keep the newest three releases and data copies, so an earlier one can be brought back, and the
 # newest ten logs. Names begin with the time, so the shell's sort order is the order of release.
 STAGE=prune
-current=$(basename "$(readlink "$ROOT/current")")
+current=$(current_release)
 prune() {
   folder=$1 keep=$2
   set -- "$folder"/*

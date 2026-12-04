@@ -362,6 +362,9 @@ function hub(options: {
       revokeServerKey: async () => {
         throw new Error("Cloudflare never asks the hub for a server key");
       },
+      saveFolder: async () => {
+        throw new Error("Cloudflare maintains no folder in the app");
+      },
     },
   };
 }

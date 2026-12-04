@@ -128,6 +128,7 @@ import {
 } from "../projects/errors.ts";
 import {
   AppRepositoryError,
+  saveAppFolder,
   readAppRepository,
 } from "../projects/app-repository.ts";
 import {
@@ -2027,6 +2028,30 @@ export function createArtifactService(
       if (!(await callingRun(actor, projectId)))
         await requireProject(actor, projectId, "manage");
       return savedApp(actor, projectId);
+    },
+
+    // Saves the calling run's files into the folder its action maintains in the saved app. A code-writing run that is working pushes
+    // only on top of the main it started from, so nothing is written under it.
+    async saveAppFolder(
+      actor: Actor,
+      projectId: string,
+      folder: string,
+      files: Readonly<Record<string, string>>,
+    ) {
+      await requireProject(actor, projectId, "read");
+      if ((await roleRuns(actor, writesCode, false)).length > 0)
+        throw new ProjectError(409, "app_being_written");
+      const version = await inAppRepository(
+        projectId,
+        saveAppFolder(rawDB, repoStore, {
+          tenantId: actor.tenantId,
+          projectId,
+          folder,
+          files,
+        }),
+      );
+      if (version === undefined) throw new ProjectError(404, "app_not_filed");
+      return { version };
     },
 
     async acceptance(

@@ -46,6 +46,31 @@ export const AppBuildRefusal = type.enumerated(
 );
 export type AppBuildRefusal = typeof AppBuildRefusal.infer;
 
+// The files a run saves into the folder its action maintains: each file's text by its path inside
+// that folder.
+export const AppFolderSave = type({
+  "+": "reject",
+  files: type({ "[string]": "string" }).narrow((files, ctx) => {
+    const paths = Object.keys(files);
+    return (
+      (paths.length > 0 && paths.every((path) => AppBuildPath.allows(path))) ||
+      ctx.mustBe("files, each by a plain path inside the folder")
+    );
+  }),
+});
+
+// The saved app's version once the files are saved, as the saved app's archive names it.
+export const AppFolderSaved = type({ version: "string" });
+
+// Why the hub refuses to save a run's files into its folder: the run's action maintains none, there is no saved app,
+// or a code-writing run is working and could not push over a commit made under it.
+export const AppFolderRefusal = type.enumerated(
+  "folder_not_maintained",
+  "app_not_filed",
+  "app_being_written",
+);
+export type AppFolderRefusal = typeof AppFolderRefusal.infer;
+
 // A warmed designer or coder workspace holds the filed documents it works from here.
 export const INPUTS_DIRECTORY = ".inputs";
 export const SCRATCH_DIRECTORY = ".scratch";

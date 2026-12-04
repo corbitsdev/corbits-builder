@@ -97,6 +97,7 @@
         "writes": [
           "publish.release"
         ],
+        "maintainsFolder": "publish/server",
         "returns": [],
         "start": {
           "agent": "server"

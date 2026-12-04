@@ -70,6 +70,11 @@ holder() {
   fi
 }
 
+# The name of the release current points at, or nothing.
+current_release() {
+  if [ -L "$ROOT/current" ]; then basename "$(readlink "$ROOT/current")"; fi
+}
+
 # Whether the app gives any HTTP response on port 80 of this machine.
 answers() {
   [ -x "$BUN" ] || return 1

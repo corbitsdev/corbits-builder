@@ -4,9 +4,13 @@ import { bodyLimit } from "hono/body-limit";
 import { contentDispositionHeader } from "@corbits/artifacts";
 import { PER_MESSAGE_TOTAL_LIMIT_BYTES } from "@intx/types";
 import { describeRoute, resolver } from "hono-openapi";
+import { getLogger } from "@intx/log";
 import {
   APP_VERSION_HEADER,
   AppBuildRefusal,
+  AppFolderSave,
+  AppFolderSaved,
+  AppFolderRefusal,
 } from "@corbits-builder/schemas/app-files";
 import type { TenantEnv } from "@intx/hub-api";
 import {
@@ -46,7 +50,7 @@ import {
   ProjectExport,
 } from "@corbits-builder/schemas/project";
 import { actorOf } from "../projects/authorization.ts";
-import { ProjectError } from "../projects/errors.ts";
+import { logRefusals, ProjectError } from "../projects/errors.ts";
 import { body, security } from "../http/route-parts.ts";
 import { mailRunAsCaller } from "../mail/caller-mail.ts";
 import { documentApprovedNote } from "../config/answers.ts";
@@ -54,6 +58,7 @@ import { askedQuestions } from "../plugins/question.ts";
 import type { Checks } from "../plugins/checks.ts";
 import {
   CATALOG,
+  callingAction,
   catalogOf,
   isWorkflowAction,
   ProjectFollowing,
@@ -65,8 +70,18 @@ import { APP_BUILD_TIMEOUT_MS, type AppBuilds } from "./app-build.ts";
 import { projectValueWrites } from "../values/project-values.ts";
 import type { Answer } from "../answers/answer.ts";
 
+const log = getLogger(["corbits-builder", "app-folder"]);
+
 // The body of a build's refusal: one of its codes, with the details the code names.
 const AppBuildRefusalBody = type({ code: AppBuildRefusal, "+": "ignore" });
+// The body of a refusal to save a run's files into its folder, which the run acts on.
+const folderRefusal = {
+  content: {
+    "application/json": {
+      schema: resolver(type({ code: AppFolderRefusal, "+": "ignore" })),
+    },
+  },
+};
 
 // The fact a document's approval makes true, followed by its kind.
 const APPROVED = "approved:";
@@ -1085,6 +1100,81 @@ export function mountArtifactRoutes(
           ),
         },
       });
+    },
+  );
+  app.post(
+    "/:projectId/app/folder",
+    bodyLimit({
+      maxSize: 1024 * 1024,
+      onError: (c) => c.json({ code: "app_folder_too_large" }, 413),
+    }),
+    describeRoute({
+      tags: ["Artifacts"],
+      operationId: "saveAppFolder",
+      description:
+        "A live specialist run whose plugin action declares `maintainsFolder` saves files into that one folder of the saved app, by their paths inside it, as a new version of the app repository's main. Files main holds already are not written again, so sending the same folder twice adds no version. Other paths of the app are never changed.",
+      security,
+      requestBody: {
+        required: true,
+        content: { "application/json": { schema: resolver(AppFolderSave) } },
+      },
+      responses: {
+        200: {
+          description:
+            "The saved app's version that holds the folder, as the saved app's archive names it",
+          content: { "application/json": { schema: resolver(AppFolderSaved) } },
+        },
+        400: {
+          description: "A path that is not a plain path inside the folder",
+        },
+        403: {
+          description:
+            "`folder_not_maintained`: the run's action maintains no folder, or a caller that is not a live run started for an installed action",
+          ...folderRefusal,
+        },
+        404: {
+          description: "`app_not_filed`: the app repository holds no app yet",
+          ...folderRefusal,
+        },
+        409: {
+          description:
+            "`app_being_written`: a run that writes the project's code is working",
+          ...folderRefusal,
+        },
+        413: { description: "`app_folder_too_large`: over 1 MiB" },
+      },
+    }),
+    async (c) => {
+      const actor = actorOf(c);
+      const projectId = c.req.param("projectId");
+      const asked: Record<string, string> = { projectId };
+      return c.json(
+        await logRefusals(
+          log,
+          "A run's folder was not saved: {code}",
+          asked,
+          async () => {
+            const input = AppFolderSave(await body(c));
+            if (input instanceof type.errors)
+              throw new ProjectError(400, "invalid_app_folder", {
+                issues: input,
+              });
+            const { run, action } = await callingAction(
+              service,
+              actor,
+              projectId,
+              true,
+            );
+            Object.assign(asked, { plugin: run.plugin, action: run.action });
+            const folder = action?.builder.maintainsFolder;
+            if (folder === undefined)
+              throw new ProjectError(403, "folder_not_maintained", {
+                hint: `${run.plugin} ${run.action} maintains no folder of the app, so this run saves none.`,
+              });
+            return service.saveAppFolder(actor, projectId, folder, input.files);
+          },
+        ),
+      );
     },
   );
   if (appBuilds)

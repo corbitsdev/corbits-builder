@@ -594,9 +594,12 @@ a target names in its own words), and each of its
 functions takes the target's handle and credential. A release is
 recorded once the server has switched to it, so an app that cannot be reached
 from outside is still recorded and can be taken down, and the tool answers
-`unreachable_from_outside`. A server that already runs the saved version with
-the same production settings, with no release recorded, has it recorded without
-a new build. The
+`unreachable_from_outside`. The release script names each release from a digest
+of the app's files and production settings. When the server already runs that
+release and answers, it changes nothing and the release is recorded without a
+new build. Just before a release, the archetype writes a publish folder into
+the app (see `maintainsFolder` below). Its `publish.sh` runs the same server scripts over
+the person's own SSH, so a copy of the app can publish itself. The
 archetype's guidance for the coder stays in the `publish-skills` packs, which
 say how to make an app ready for it. Each target is a specialist with its own
 plan, handle, facts, credential and words. `plugins/server` ("a server you
@@ -613,6 +616,9 @@ A new target implements this contract:
   cannot update.
 - Its tools are `fixedTools` that reach the hub through `runHub` and answer
   with fixed codes and a few typed fields, never the target's own output.
+- An SSH target whose `publish` action declares `maintainsFolder: publish/<handle>` gets
+  the publish folder (today `server` alone); the folder sits two levels below
+  the app's root, which `publish.sh` relies on.
 - Its account key is an http credential, which may declare `signIn` so the
   person signs in at the provider instead of pasting it. A machine key the hub
   makes for it is an ssh credential that says `provisioned: true` and has no
@@ -954,6 +960,14 @@ lands. A first build that names a starter has the starter's files written onto
 main before the coder clones it, with the starter's checks and run command
 saved as the project's `stack.*` values. A project whose main holds no app,
 such as an imported one, shows its last filed app instead.
+
+A workflow action may also declare `maintainsFolder`, one folder of the app's
+code it maintains. Its live run saves files by posting them to the hub's `app/folder` route, and the hub commits them
+to main under that folder as itself and answers main's version. Files main
+already holds make no commit. The write adds and replaces files and deletes
+none. The hub refuses when the run's action maintains no folder, when the app
+repository holds no app, and while a run that writes code is working, because
+that run can push only on top of the main it started from.
 
 The live preview runs the project's program in its own sandboxed process per
 project, when the project's `stack.run` value says how it starts; a project

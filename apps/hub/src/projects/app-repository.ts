@@ -349,6 +349,48 @@ export async function readAppRepository(
   }
 }
 
+/**
+ * Writes files into one folder of the app on the project's main as the hub, and answers main's
+ * commit after. Files main holds already are not written again, so saving the same folder twice
+ * adds no version. Undefined while main holds no app.
+ */
+export async function saveAppFolder(
+  db: DB["db"],
+  repoStore: RepoStore,
+  args: {
+    tenantId: string;
+    projectId: string;
+    folder: string;
+    files: Readonly<Record<string, string>>;
+  },
+) {
+  const asset = await findAppAsset(db, args.tenantId, args.projectId);
+  if (!asset) return undefined;
+  const repoId = { kind: "app", id: asset.id } as const;
+  const main = await appRepositoryMain(repoStore.getRepoDir(repoId));
+  const app = await main.read();
+  if (!app) return undefined;
+  const files = Object.fromEntries(
+    Object.entries(args.files).map(([path, text]) => [
+      `${args.folder}/${path}`,
+      text,
+    ]),
+  );
+  if (
+    Object.entries(files).every(
+      ([path, text]) => app.bundle.files[path] === text,
+    )
+  )
+    return main.commit;
+  const written = await repoStore.writeTree(
+    { kind: "hub" },
+    repoId,
+    DEFAULT_ASSET_REF,
+    { files, message: `Update ${args.folder}` },
+  );
+  return written.commitSha;
+}
+
 // Only a live coder run of the project reaches these routes; its run token is authenticated by the
 // agent-token bridge, which sets the run's workflow principal and the project's tenant.
 export function createAppRepositoryRoutes(
