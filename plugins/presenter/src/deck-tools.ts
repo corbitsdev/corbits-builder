@@ -89,24 +89,16 @@ export async function writeDeckToWorkspace(
   };
 }
 
-export async function checkDeckInWorkspace(workspace: string) {
-  const raw = await readFile(join(workspace, DECK_JSON), "utf8");
-  const parsed: unknown = JSON.parse(raw);
-  const validated = validateDeck(parsed);
-  if (!validated.ok) {
-    return {
-      passed: false,
-      issues: validated.issues,
-    };
-  }
+export async function checkDeckInWorkspace(
+  workspace: string,
+  deckInput: unknown,
+) {
+  const validated = validateDeck(deckInput);
+  if (!validated.ok) return { passed: false, issues: validated.issues };
   const resolvedAssets = await resolveWorkspaceAssets(
     workspace,
     validated.deck,
   );
   const issues = checkDeck(validated.deck, resolvedAssets);
-  const passed = issues.length === 0;
-  return {
-    passed,
-    issues,
-  };
+  return { passed: issues.length === 0, issues };
 }

@@ -51,6 +51,9 @@ export const PackageAssignmentFile = type({
   sources: PackageSourcePin.array().atLeastLength(1),
 });
 export type PackageAssignmentFile = typeof PackageAssignmentFile.infer;
+const PackageAssignmentJson = type("string.json.parse").to(
+  PackageAssignmentFile,
+);
 
 const DeckCheckRecord = type({
   "+": "ignore",
@@ -61,6 +64,9 @@ const DeckCheckRecord = type({
   "checklist?": "string",
 });
 type DeckCheckState = typeof DeckCheckRecord.infer;
+const DeckCheckJson = type("string.json.parse").to(DeckCheckRecord);
+
+const JsonText = type("string.json.parse");
 
 const FilePackageArgs = type({
   "+": "ignore",
@@ -207,21 +213,14 @@ async function verifyDeckCheckPassed(
   const diskText = await readTextIfPresent(join(workspace, DECK_CHECK));
   let diskRecord: DeckCheckState | undefined;
   if (diskText !== undefined) {
-    try {
-      const parsed = DeckCheckRecord(JSON.parse(diskText));
-      if (parsed instanceof type.errors) {
-        return {
-          ok: false,
-          message: `deck_check_failed: invalid ${DECK_CHECK} (${parsed.summary})`,
-        };
-      }
-      diskRecord = parsed;
-    } catch (error) {
+    const parsed = DeckCheckJson(diskText);
+    if (parsed instanceof type.errors) {
       return {
         ok: false,
-        message: `deck_check_failed: invalid ${DECK_CHECK} (${error instanceof Error ? error.message : String(error)})`,
+        message: `deck_check_failed: invalid ${DECK_CHECK} (${parsed.summary})`,
       };
     }
+    diskRecord = parsed;
   }
   const record = diskRecord ?? inMemory;
   if (!record) {
@@ -271,16 +270,7 @@ async function resolveAssignment(
 > {
   const diskText = await readTextIfPresent(join(workspace, PACKAGE_ASSIGNMENT));
   if (diskText !== undefined) {
-    let diskParsed: unknown;
-    try {
-      diskParsed = JSON.parse(diskText);
-    } catch (error) {
-      return {
-        ok: false,
-        message: `invalid_package_assignment: ${error instanceof Error ? error.message : String(error)}`,
-      };
-    }
-    const sealed = PackageAssignmentFile(diskParsed);
+    const sealed = PackageAssignmentJson(diskText);
     if (sealed instanceof type.errors) {
       return {
         ok: false,
@@ -376,11 +366,21 @@ async function runCheckDeck(workspace: string, callId: string) {
   const pdfSha256 = sha256Hex(pdfBytes);
   let checked: Awaited<ReturnType<typeof checkDeckInWorkspace>>;
   try {
-    checked = await checkDeckInWorkspace(workspace);
+    const deckInput = JsonText(
+      await readFile(join(workspace, DECK_JSON), "utf8"),
+    );
+    if (deckInput instanceof type.errors) {
+      return {
+        callId,
+        content: `deck_check_failed: invalid JSON in ${DECK_JSON} (${deckInput.summary})`,
+        isError: true,
+      };
+    }
+    checked = await checkDeckInWorkspace(workspace, deckInput);
   } catch (error) {
     return {
       callId,
-      content: `deck_check_failed: invalid JSON in ${DECK_JSON} (${error instanceof Error ? error.message : String(error)})`,
+      content: `deck_check_failed: invalid JSON in ${DECK_JSON} (${String(error)})`,
       isError: true,
     };
   }
@@ -520,17 +520,15 @@ function createPackageTools(role: string) {
             isError: true,
           };
         }
-        let parsedDeck: unknown;
-        try {
-          parsedDeck = JSON.parse(deckText);
-        } catch (error) {
+        const deckInput = JsonText(deckText);
+        if (deckInput instanceof type.errors) {
           return {
             callId: call.id,
-            content: `deck_check_failed: invalid JSON in ${DECK_JSON} (${error instanceof Error ? error.message : String(error)})`,
+            content: `deck_check_failed: invalid JSON in ${DECK_JSON} (${deckInput.summary})`,
             isError: true,
           };
         }
-        const validated = validateDeck(parsedDeck);
+        const validated = validateDeck(deckInput);
         if (!validated.ok) {
           return {
             callId: call.id,
