@@ -3808,6 +3808,10 @@ export function createSidecarRouter(
         // info; the other codes are faults and log at error.
         if (result.code === MAIL_ADMISSION_DENIED_CODE) {
           logger.info`Refusing mail to run ${runId} at ${recipient} from sender ${authenticatedSender} (principal ${senderPrincipal?.principalId ?? "unresolved"}): sender not admitted: ${result.message}`;
+        } else if (result.code === "workflow_run_terminal") {
+          // Builder: a run that mails its result and ends is answered by its
+          // correspondent after it has ended, so this is expected too.
+          logger.info`Refusing mail to run ${runId} at ${recipient} from sender ${authenticatedSender}: ${result.message}`;
         } else {
           logger.error`Refusing mail-triggered run ${runId} for ${recipient} from sender ${authenticatedSender} (principal ${senderPrincipal?.principalId ?? "unresolved"}): grant materialization rejected (${result.code}): ${result.message}`;
         }
