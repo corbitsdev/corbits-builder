@@ -51,6 +51,8 @@ import {
   stepProtectedText,
 } from "../config/answers.ts";
 
+const NO_QUESTIONS: readonly ScreenQuestion["asked"][] = [];
+
 // What the plan service reads and stops of the project's documents and runs.
 type PlanArtifacts = {
   list(
@@ -70,8 +72,6 @@ type PlanArtifacts = {
     stoppedBy: "person",
   ): Promise<unknown>;
 };
-
-const NO_QUESTIONS: readonly ScreenQuestion["asked"][] = [];
 
 const newPlanStepId = () => crypto.randomUUID().slice(0, 12);
 
@@ -95,7 +95,7 @@ const writePlan = (tx: DBExecutor, projectId: string, plan: StoredPlan) =>
 export function createPlanService(
   rawDB: DB["db"],
   artifacts: PlanArtifacts,
-  checks?: Checks,
+  checks?: Pick<Checks, "latest">,
 ) {
   return {
     // The plan's steps as stored; where each stands is worked out when it is read.
