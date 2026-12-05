@@ -25,7 +25,9 @@ type FileDesign = (
   signal: AbortSignal,
 ) => Promise<Filed>;
 type Submitted = { passed: true; checklist: string; filed: Filed };
-type Result = Submitted | { passed: false; checklist: string };
+type Result =
+  | Submitted
+  | { passed: false; checklist: string; retryable?: true };
 export type DesignSubmission = ReturnType<typeof createDesignSubmission>;
 
 export const CHECK_DESIGN_TOOL = checkDesignDefinition.name;
@@ -94,12 +96,25 @@ export function createDesignSubmission(
       };
     }
     signal.throwIfAborted();
+    let submission: PreparedDesignSubmission;
     try {
-      const submission = prepareDesignSubmission(files);
-      if (checked.exitCode !== 0)
-        return { passed: false, checklist: checklist(checked.output) };
+      submission = prepareDesignSubmission(files);
+    } catch (error) {
+      signal.throwIfAborted();
+      return {
+        passed: false,
+        checklist: checklist(checked.output, { issue: messageOf(error) }),
+      };
+    }
+    if (checked.exitCode !== 0)
+      return { passed: false, checklist: checklist(checked.output) };
+    try {
       if (!Bun.deepEquals(await readDesignFiles(workspace), files, true))
-        return { passed: false, checklist: designChangedDuringCheck };
+        return {
+          passed: false,
+          retryable: true,
+          checklist: designChangedDuringCheck,
+        };
       signal.throwIfAborted();
       const filed = await file(submission, signal);
       const result: Submitted = {
@@ -113,6 +128,7 @@ export function createDesignSubmission(
       signal.throwIfAborted();
       return {
         passed: false,
+        retryable: true,
         checklist: checklist(checked.output, { issue: messageOf(error) }),
       };
     }
@@ -140,6 +156,14 @@ export function createDesignSubmission(
       };
       if (result.passed && result.filed.designChosen)
         detail.designChosen = true;
+      if (!result.passed && !result.retryable) {
+        return {
+          callId: call.id,
+          content: result.checklist,
+          isError: true,
+          detail,
+        };
+      }
       return { callId: call.id, content: result.checklist, detail };
     },
     dispose() {

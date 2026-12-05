@@ -1,12 +1,10 @@
-/**
- * What the Add provider dialog does: pick an API-key provider, paste its key, test it with one
- * real model-list call, and save only a key that passes. A custom endpoint is added from the same
- * dialog. Keys live in form state until they are handed over.
- */
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import type { ModelProvider } from "@corbits-builder/schemas/models";
+import type {
+  ModelCatalog,
+  ModelProvider,
+} from "@corbits-builder/schemas/models";
 import { wording } from "../../config.ts";
 import { keys } from "../../queries/keys.ts";
 import { productClient } from "../../api/transport.ts";
@@ -17,12 +15,16 @@ import type {
   AddProviderStep,
 } from "./add-provider-dialog.view.tsx";
 import { useCustomProviderDraft } from "./custom-providers.model.ts";
-import { message, NO_PROVIDERS, useModelCatalog } from "../model-catalog.ts";
+import {
+  apiKeyAndCustomTiles,
+  CUSTOM_ENDPOINT_TILE_ID,
+  message,
+  providersByKind,
+  useModelCatalog,
+} from "../model-catalog.ts";
 
 const copy = wording.providers;
-
-// The picker's tile for a person's own endpoint; no catalog provider has this id.
-const CUSTOM_ENDPOINT = "custom-endpoint";
+const NO_CUSTOM_APIS: ModelCatalog["customApis"] = [];
 
 export type AddProviderDialogProps = {
   open: boolean;
@@ -39,37 +41,26 @@ export function useAddProviderDialog({
 }: AddProviderDialogProps): AddProviderDialogViewProps {
   const catalog = useModelCatalog();
   const queryClient = useQueryClient();
-  const providers = (catalog.data?.providers ?? NO_PROVIDERS).filter(
-    (provider) => provider.kind === "api_key",
-  );
-  const customApis = catalog.data?.customApis;
-  const apis = customApis !== undefined ? customApis : [];
+  const providers = providersByKind(catalog.data?.providers, "api_key");
+  const apis = catalog.data?.customApis ?? NO_CUSTOM_APIS;
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [secret, setSecret] = useState("");
   const customDraft = useCustomProviderDraft(apis);
   const [busy, setBusy] = useState(false);
-  const custom = providerId === undefined && chosenId === CUSTOM_ENDPOINT;
+  const custom = (providerId ?? chosenId) === CUSTOM_ENDPOINT_TILE_ID;
   const chosen: ModelProvider | undefined =
     providers.find((provider) => provider.id === (providerId ?? chosenId)) ??
     providers[0];
   const keyReady = chosen !== undefined && secret.trim().length > 0;
-  const ready = custom ? customDraft.ready : keyReady;
-  const picker = [
-    ...providers,
-    ...(providerId === undefined && apis.length > 0
-      ? [
-          {
-            id: CUSTOM_ENDPOINT,
-            label: copy.custom.tile,
-            hint: copy.custom.tileHint,
-          },
-        ]
-      : []),
-  ];
+  let ready = keyReady;
+  if (custom) ready = customDraft.ready;
+  let picker: { id: string; label: string; hint: string }[] = [...providers];
+  if (providerId === undefined) picker = apiKeyAndCustomTiles(catalog.data);
 
   const close = (next: boolean) => {
     if (busy) return;
     if (!next) {
+      setChosenId(null);
       setSecret("");
       customDraft.reset();
     }
@@ -77,6 +68,7 @@ export function useAddProviderDialog({
   };
 
   const saved = async (label: string) => {
+    setChosenId(null);
     setSecret("");
     customDraft.reset();
     toast.success(copy.saved(label));
@@ -120,26 +112,38 @@ export function useAddProviderDialog({
   };
 
   let step: AddProviderStep;
-  if (custom)
+  if (custom) {
     step = {
       kind: "endpoint",
       form: customDraft.form,
-      onBack: () => setChosenId(null),
+      onBack: () => {
+        if (providerId === CUSTOM_ENDPOINT_TILE_ID) {
+          close(false);
+          return;
+        }
+        setChosenId(null);
+      },
     };
-  else if (providerId)
-    step = { kind: "key", provider: chosen ? chosen.label : null };
-  else
+  } else if (providerId) {
+    let providerLabel: string | null = null;
+    if (chosen !== undefined) providerLabel = chosen.label;
+    step = { kind: "key", provider: providerLabel };
+  } else {
     step = {
       kind: "pick",
       choices: picker,
       chosenId: chosen?.id,
       onChoose: setChosenId,
     };
+  }
+
+  let fault: string | null = null;
+  if (catalog.error) fault = message(catalog.error);
 
   return {
     open,
     onOpenChange: close,
-    fault: catalog.error ? message(catalog.error) : null,
+    fault,
     step,
     apiKey: secret,
     onApiKeyChange: setSecret,

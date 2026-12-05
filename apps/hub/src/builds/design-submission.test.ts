@@ -31,6 +31,7 @@ test("a workspace without a .builder folder still runs check-app and names the f
       { id: "check", name: "check_design", arguments: {} },
       new AbortController().signal,
     );
+    expect(result.isError).toBe(true);
     expect(result.detail).toEqual({ checkPassed: false, filed: false });
     expect(result.content).toBe(
       "check failed: 1 problem\n✗ .builder/designs has no index.html\n✗ invalid_design: .builder needs DESIGN.md, designs/index.html and designs/styles.css",
@@ -85,6 +86,7 @@ test("one check lists check-app's problems and an invalid DESIGN.md together", a
       checkCall,
       new AbortController().signal,
     );
+    expect(result.isError).toBe(true);
     expect(result.detail).toEqual({ checkPassed: false, filed: false });
     expect(result.content).toBe(
       "check failed: 1 problem\n✗ /#/home overflows at 390 px\n✗ invalid_design: DESIGN.md still has 1 template placeholder(s): <App name>",
@@ -132,6 +134,7 @@ test("check-app that cannot start still reports an invalid DESIGN.md", async () 
       checkCall,
       new AbortController().signal,
     );
+    expect(result.isError).toBe(true);
     expect(result.detail).toEqual({ checkPassed: false, filed: false });
     expect(result.content).toBe(
       "check-app did not run: spawn check-app ENOENT\n✗ invalid_design: DESIGN.md still has 1 template placeholder(s): <App name>",
@@ -158,6 +161,7 @@ test("a failed submission retries, while unchanged files reuse the receipt", asy
     );
     const signal = new AbortController().signal;
     const unfiled = await submission.run(checkCall, signal);
+    expect(unfiled.isError).toBeUndefined();
     expect(unfiled.detail).toEqual({ checkPassed: false, filed: false });
     expect(unfiled.content).toBe(
       "check failed: temporary filing failure\n✓ /#/home at 390 px\n✗ temporary filing failure",
@@ -205,6 +209,7 @@ test("a file changed during checking is not filed, including files outside desig
     );
     const signal = new AbortController().signal;
     const stale = await submission.run(checkCall, signal);
+    expect(stale.isError).toBeUndefined();
     expect(stale.detail).toEqual({ checkPassed: false, filed: false });
     expect(stale.content).toContain("changed during checking");
     expect(posts).toBe(0);
@@ -355,6 +360,7 @@ test("check_design validates DESIGN.md and .dark in styles.css and auto-files th
       { id: "check", name: CHECK_DESIGN_TOOL, arguments: {} },
       signal,
     );
+    expect(placeholderCheck.isError).toBe(true);
     expect(placeholderCheck.detail).toMatchObject({ checkPassed: false });
     expect(placeholderCheck.content).toContain(
       "check failed: invalid_design: DESIGN.md still has",
@@ -393,6 +399,7 @@ test("check_design validates DESIGN.md and .dark in styles.css and auto-files th
       { id: "check", name: CHECK_DESIGN_TOOL, arguments: {} },
       signal,
     );
+    expect(passedCheck.isError).toBeUndefined();
     expect(passedCheck.detail).toMatchObject({ checkPassed: true });
     expect(passedCheck.content).toContain("check passed:");
     expect(passedCheck.content).toContain("Filed design_option:");

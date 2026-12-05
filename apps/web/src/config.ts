@@ -1569,7 +1569,15 @@ export const wording = {
       if (roles.length === 0) return "No role uses this tier.";
       return `Used by ${roles.join(", ")}.`;
     },
-    binding: (model: string, provider: string | null, effort: string) => {
+    binding: (
+      model: string,
+      provider: string | null,
+      effort: string | null,
+    ) => {
+      if (effort === null) {
+        if (!provider) return model;
+        return `${model} on ${provider}`;
+      }
       if (!provider) return `${model}, ${effort.toLowerCase()} effort`;
       return `${model} on ${provider}, ${effort.toLowerCase()} effort`;
     },
@@ -1583,6 +1591,8 @@ export const wording = {
     pick: "Model profile",
     replaceDefault: (name: string) =>
       `Do you want to make this your new default profile? It will replace ${name}.`,
+    removedElsewhere:
+      "This profile was deleted elsewhere. Close the editor or create a new profile.",
   },
   settings: {
     title: "Settings",

@@ -1,7 +1,3 @@
-/**
- * The Profiles section as it looks: the list of profiles, what the one being looked at runs on
- * each tier, and the dialog that makes or changes a profile of the person's own.
- */
 import { wording } from "../../config.ts";
 import { Input, Section, Switch } from "@corbits/react-ui";
 import {
@@ -40,7 +36,8 @@ export type TierBinding = {
   model: string;
   /** Null where only one provider exists, so naming it says nothing. */
   provider: string | null;
-  effort: string;
+  /** Null when the bound model accepts no effort levels. */
+  effort: string | null;
 };
 
 export type ProfileRow = {
@@ -68,6 +65,8 @@ export type EditorTier = {
   /** The chosen provider's models; null until a provider is chosen. */
   models: readonly { id: string; label: string }[] | null;
   effort: string | undefined;
+  /** Supported efforts for the selected model; empty hides the effort picker. */
+  efforts: readonly { id: string; label: string }[];
 };
 
 export type ProfileEditorProps = {
@@ -83,12 +82,13 @@ export type ProfileEditorProps = {
   onProviderChange: (tier: Tier, provider: string) => void;
   onModelChange: (tier: Tier, model: string) => void;
   onEffortChange: (tier: Tier, effort: string) => void;
-  efforts: readonly { id: string; label: string }[];
   /** Label of the current default, when a new profile can replace it. */
   replacing: string | null;
   makeDefault: boolean;
   onMakeDefaultChange: (makeDefault: boolean) => void;
   saving: boolean;
+  /** Why saving this profile failed; shown inside the open dialog. */
+  error: string | null;
   /** Every tier is filled in on a connected provider and the profile has a name. */
   canSave: boolean;
   onSave: () => void;
@@ -221,11 +221,11 @@ function ProfileEditor({
   onProviderChange,
   onModelChange,
   onEffortChange,
-  efforts,
   replacing,
   makeDefault,
   onMakeDefaultChange,
   saving,
+  error,
   canSave,
   onSave,
   onCancel,
@@ -243,12 +243,14 @@ function ProfileEditor({
           <DialogDescription>{copy.editorLead}</DialogDescription>
         </DialogHeader>
         <form
+          className={styles.dialogForm}
           onSubmit={(event) => {
             event.preventDefault();
             onSave();
           }}
         >
           <ProviderFormBody>
+            {error !== null && <Banner tone="error" title={error} />}
             {mode === "new" ? (
               <Field>
                 <DialogFieldLabel htmlFor="profile-start">
@@ -323,22 +325,24 @@ function ProfileEditor({
                     </option>
                   ))}
                 </QuietSelect>
-                <QuietSelect
-                  aria-label={copy.effort(copy.tier(tier.label))}
-                  value={tier.effort ?? CHOOSE}
-                  onChange={(event) =>
-                    onEffortChange(tier.id, event.target.value)
-                  }
-                >
-                  <option value={CHOOSE} disabled>
-                    {copy.choose}
-                  </option>
-                  {efforts.map((effort) => (
-                    <option key={effort.id} value={effort.id}>
-                      {copy.effortOption(effort.label)}
+                {tier.efforts.length > 0 && (
+                  <QuietSelect
+                    aria-label={copy.effort(copy.tier(tier.label))}
+                    value={tier.effort ?? CHOOSE}
+                    onChange={(event) =>
+                      onEffortChange(tier.id, event.target.value)
+                    }
+                  >
+                    <option value={CHOOSE} disabled>
+                      {copy.choose}
                     </option>
-                  ))}
-                </QuietSelect>
+                    {tier.efforts.map((effort) => (
+                      <option key={effort.id} value={effort.id}>
+                        {copy.effortOption(effort.label)}
+                      </option>
+                    ))}
+                  </QuietSelect>
+                )}
               </fieldset>
             ))}
             {replacing ? (

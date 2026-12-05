@@ -1,5 +1,4 @@
-import { existsSync } from "node:fs";
-import { mkdir, realpath, writeFile } from "node:fs/promises";
+import { mkdir, readdir, realpath, writeFile } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { defineTool, type BaseEnv } from "@intx/agent/authoring";
 import { createPosixTools, TOOL_NAMES } from "@intx/tools-posix";
@@ -7,20 +6,32 @@ import { createBlobReader } from "@intx/types/runtime";
 import { HUB_CREDENTIAL_HANDLE } from "@intx/types/credential-delivery";
 import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
 import { INPUTS_DIRECTORY } from "@corbits-builder/schemas/app-files";
-import { HubArtifactList } from "../artifacts/tools.ts";
-import { sourceDocument } from "./source-document.ts";
-import { workflowHttpJson } from "@corbits-builder/plugin/http-json";
-import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
-import { projectScopeFailure } from "./project-scope.ts";
-import { savedResultPath } from "./saved-result-tools.ts";
 import {
   ArtifactContent,
   MATERIAL_KIND,
   isDocumentKind,
   type ArtifactListItem,
 } from "@corbits-builder/schemas/artifact";
+import { workflowHttpJson } from "@corbits-builder/plugin/http-json";
+import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
+import { HubArtifactList } from "../artifacts/tools.ts";
+import { projectScopeFailure } from "./project-scope.ts";
+import { savedResultPath } from "./saved-result-tools.ts";
+import { sourceDocument } from "./source-document.ts";
+
+const MAX_LISTED_FILES = 20;
+const PATH_FAILURE = `read_file here reads a file inside ${INPUTS_DIRECTORY} or a tool-output:///... URI; that path is neither.`;
 
 type InputDocument = Pick<ArtifactListItem, "artifactId" | "kind" | "title">;
+
+interface InputFileEnv extends BaseEnv {
+  capabilities: RuntimeCapabilities;
+}
+
+type InputPathResult =
+  | { kind: "ok"; path: string }
+  | { kind: "outside" }
+  | { kind: "missing"; available: string[] };
 
 export function inputFileName(document: InputDocument): string {
   if (document.kind !== MATERIAL_KIND) return document.kind + ".md";
@@ -28,28 +39,68 @@ export function inputFileName(document: InputDocument): string {
   return title + "-" + document.artifactId + ".md";
 }
 
-const PATH_FAILURE = `read_file here reads a file inside ${INPUTS_DIRECTORY} or a tool-output:///... URI; that path is neither.`;
+function isInside(root: string, target: string): boolean {
+  const location = relative(root, target);
+  if (location === ".." || location.startsWith(".." + sep)) return false;
+  if (isAbsolute(location)) return false;
+  return true;
+}
 
-// The real path of a file inside the inputs folder, or undefined when it is missing or a link
-// leads out of the folder.
-async function inputPath(
+function resolveInputTarget(
+  workdir: string,
+  inputs: string,
+  raw: string,
+): string {
+  if (raw.startsWith(INPUTS_DIRECTORY + "/")) return resolve(workdir, raw);
+  return resolve(inputs, raw);
+}
+
+function isNotFoundError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return "code" in error && error.code === "ENOENT";
+}
+
+function missingFileMessage(raw: string, available: readonly string[]): string {
+  if (available.length === 0) {
+    return `No such file in ${INPUTS_DIRECTORY}: ${raw}. ${INPUTS_DIRECTORY} is empty.`;
+  }
+  const shown = available.slice(0, MAX_LISTED_FILES);
+  const extra = available.length - shown.length;
+  if (extra > 0) {
+    return `No such file in ${INPUTS_DIRECTORY}: ${raw}. Available files: ${shown.join(", ")} (${extra} more).`;
+  }
+  return `No such file in ${INPUTS_DIRECTORY}: ${raw}. Available files: ${shown.join(", ")}.`;
+}
+
+async function resolveInputFile(
   inputs: string,
   requested: string,
-): Promise<string | undefined> {
-  if (!existsSync(requested)) return undefined;
-  const path = await realpath(requested);
-  const location = relative(await realpath(inputs), path);
-  if (
-    location === ".." ||
-    location.startsWith(".." + sep) ||
-    isAbsolute(location)
-  )
-    return undefined;
-  return path;
+): Promise<InputPathResult> {
+  if (!isInside(inputs, requested)) return { kind: "outside" };
+  let realTarget: string;
+  try {
+    realTarget = await realpath(requested);
+  } catch (error) {
+    // Non-ENOENT errors (ENOTDIR, ELOOP, ENAMETOOLONG) must never leak host paths.
+    if (!isNotFoundError(error)) return { kind: "outside" };
+    let entries: string[];
+    try {
+      entries = await readdir(inputs);
+    } catch {
+      return { kind: "missing", available: [] };
+    }
+    return { kind: "missing", available: entries.sort() };
+  }
+  let realInputs: string;
+  try {
+    realInputs = await realpath(inputs);
+  } catch {
+    return { kind: "outside" };
+  }
+  if (!isInside(realInputs, realTarget)) return { kind: "outside" };
+  return { kind: "ok", path: realTarget };
 }
-interface InputFileEnv extends BaseEnv {
-  capabilities: RuntimeCapabilities;
-}
+
 async function filedDocuments(
   env: InputFileEnv,
   role: string,
@@ -102,6 +153,7 @@ async function filedDocuments(
       }),
   );
 }
+
 export function createInputFileTools(
   role: string,
   fetchDocuments: (
@@ -177,13 +229,17 @@ export function createInputFileTools(
           if (saved) return at(saved);
           // The search tool answers with names inside the inputs folder; the task names paths from
           // the working folder.
-          const path = await inputPath(
-            inputs,
-            raw.startsWith(INPUTS_DIRECTORY + "/")
-              ? resolve(env.workdir, raw)
-              : resolve(inputs, raw),
-          );
-          return path === undefined ? refused : at(path);
+          const target = resolveInputTarget(env.workdir, inputs, raw);
+          const resolved = await resolveInputFile(inputs, target);
+          if (resolved.kind === "outside") return refused;
+          if (resolved.kind === "missing") {
+            return {
+              callId: call.id,
+              content: missingFileMessage(raw, resolved.available),
+              isError: true,
+            };
+          }
+          return at(resolved.path);
         },
       };
     },

@@ -42,6 +42,7 @@ import {
   MODEL_CHOICE_REFUSALS,
   PROFILES,
   TIERS,
+  bindingLimits,
   providerOfRow,
   resolveModelChoice,
   shippedOfRow,
@@ -379,7 +380,11 @@ export function createSettingsRoutes(
             label: entry.label,
             hint: entry.hint,
             baseURL: entry.baseURL,
-            models: [...entry.models],
+            models: entry.models.map((model) => {
+              const limits = bindingLimits(directory, entry.id, model.id);
+              if (limits === undefined) return { ...model };
+              return { ...model, efforts: [...limits.efforts] };
+            }),
             connections: connections
               .filter((connection) => connection.entry === entry.id)
               .map(({ entry: _entry, ...connection }, index) => ({

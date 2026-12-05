@@ -106,7 +106,7 @@ function render(models = catalog()) {
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   client.setQueryData(keys.modelCatalog, models);
-  client.setQueryData(keys.modelChoice, null);
+  client.setQueryData(keys.modelChoiceField, { value: null, version: 0 });
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <Offered />
