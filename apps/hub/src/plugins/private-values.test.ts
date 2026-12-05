@@ -36,7 +36,6 @@ function project(stored: Record<string, unknown>) {
     values: async (names: readonly string[]) =>
       Object.fromEntries(names.map((name) => [name, stored[name] ?? null])),
     hasCredential: async () => false,
-    pluginSettings: async () => ({}),
     workStanding: async () => ({ admitted: true }),
     start: async (_action: unknown, _input: unknown, values: string) => {
       assignments.push(values);

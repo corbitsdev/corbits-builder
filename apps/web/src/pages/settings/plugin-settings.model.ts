@@ -4,6 +4,7 @@ import { type } from "arktype";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ProductApiError } from "@corbits-builder/client";
 import {
+  JsonObject,
   PLUGIN_ENABLED,
   PluginSettingIssue,
   ownValue,
@@ -12,7 +13,6 @@ import {
   type PluginSettingsList,
   type PluginSettingsValue,
 } from "@corbits-builder/schemas/plugin-settings";
-import type { SettingsReceipt } from "@corbits-builder/schemas/settings";
 import { wording } from "../../config.ts";
 import { productClient, refusalBody } from "../../api/transport.ts";
 import { workspaceTenantId } from "../../api/auth.ts";
@@ -43,10 +43,11 @@ const REASONS: Record<PluginSettingIssue["kind"], string> = {
   invalid: copy.notAccepted,
 };
 
+const CellPath = type(["number", "string"]);
+
 type Entry = PluginSettingsList["plugins"][number];
 type Saved = Entry["saved"];
 type ListControl = Extract<PluginSettingControl, { kind: "list" }>;
-type JsonObject = { [key: string]: Json };
 /** A change the hub does not have yet; an incomplete one waits for its list's required text. */
 type Edit = { value: Json; complete: boolean };
 type Edits = ReadonlyMap<string, ReadonlyMap<string, Edit>>;
@@ -54,6 +55,10 @@ type Edits = ReadonlyMap<string, ReadonlyMap<string, Edit>>;
 type Refusal = { setting: string | null; cells: ReadonlyMap<string, string> };
 /** What a list's boxes show: the boxes the hub refused, and whether empty required boxes block the save. */
 type CellProblems = { refused: ReadonlyMap<string, string>; waits: boolean };
+type SaveRecord = {
+  save: PluginSave;
+  refused?: { key: string; refusal: Refusal };
+};
 
 const NOTHING_REFUSED: Refusal = { setting: null, cells: new Map() };
 
@@ -64,7 +69,7 @@ export function usePluginSettings(): PluginSettingsViewProps {
   // Saves read the newest changes from here; drawing reads the copy in state.
   const editsRef = useRef(new Map<string, Map<string, Edit>>());
   const [edits, setEdits] = useState<Edits>(new Map());
-  const [saves, setSaves] = useState<ReadonlyMap<string, PluginSave>>(
+  const [saves, setSaves] = useState<ReadonlyMap<string, SaveRecord>>(
     new Map(),
   );
   const queues = useRef(new Map<string, Promise<void>>());
@@ -76,19 +81,15 @@ export function usePluginSettings(): PluginSettingsViewProps {
     setEdits(copied);
   };
   const editsOf = (plugin: string) => {
-    const held = editsRef.current.get(plugin);
-    if (held !== undefined) return held;
-    const fresh = new Map<string, Edit>();
-    editsRef.current.set(plugin, fresh);
-    return fresh;
+    let held = editsRef.current.get(plugin);
+    if (held === undefined) {
+      held = new Map<string, Edit>();
+      editsRef.current.set(plugin, held);
+    }
+    return held;
   };
-  const setSave = (plugin: string, save: PluginSave | null) =>
-    setSaves((current) => {
-      const next = new Map(current);
-      if (save === null) next.delete(plugin);
-      else next.set(plugin, save);
-      return next;
-    });
+  const setSave = (plugin: string, record: SaveRecord) =>
+    setSaves((current) => new Map(current).set(plugin, record));
   const entryOf = (plugin: string) =>
     queryClient
       .getQueryData(pluginSettingsQuery.queryKey)
@@ -110,10 +111,7 @@ export function usePluginSettings(): PluginSettingsViewProps {
           if (entry.plugin !== plugin || saved.version < entry.saved.version)
             return entry;
           return {
-            plugin: entry.plugin,
-            label: entry.label,
-            enabled: entry.enabled,
-            fields: entry.fields,
+            ...entry,
             saved,
             invalid: entry.invalid.filter((key) => !cleared.has(key)),
           };
@@ -134,12 +132,11 @@ export function usePluginSettings(): PluginSettingsViewProps {
     const entry = entryOf(plugin);
     const sent = [...editsOf(plugin)].filter(([, edit]) => edit.complete);
     if (entry === undefined || sent.length === 0) return;
-    const value: PluginSettingsValue = {};
-    if (entry.saved.value !== null)
-      for (const [key, saved] of Object.entries(entry.saved.value))
-        value[key] = saved;
-    for (const [key, edit] of sent) value[key] = edit.value;
-    setSave(plugin, { state: "saving" });
+    const value: PluginSettingsValue = {
+      ...entry.saved.value,
+      ...Object.fromEntries(sent.map(([key, edit]) => [key, edit.value])),
+    };
+    setSave(plugin, { save: "saving" });
     try {
       const tenantId = await workspaceTenantId();
       const receipt = await productClient().saveSettings(tenantId, undefined, {
@@ -149,37 +146,70 @@ export function usePluginSettings(): PluginSettingsViewProps {
           plugins: { [plugin]: { value, baseVersion: entry.saved.version } },
         },
       });
-      const conflict = conflictOf(receipt, plugin);
-      if (conflict !== null) {
-        await adopt(plugin, conflict, new Set());
+      const conflict = receipt.conflicts.find(
+        (item) => item.field === "plugins" && item.plugin === plugin,
+      );
+      if (conflict?.field === "plugins") {
+        await adopt(
+          plugin,
+          { value: conflict.currentValue, version: conflict.currentVersion },
+          new Set(),
+        );
         dropSent(plugin, sent);
-        setSave(plugin, { state: "failed", rejected: null });
+        setSave(plugin, { save: "failed" });
         toast.error(wording.message.stepFailed);
         return;
       }
-      await adopt(
-        plugin,
-        savedIn(receipt, plugin, entry.saved),
-        changedKeys(entry.saved, sent),
+      const saved =
+        (receipt.record.fields.plugins &&
+          ownValue(receipt.record.fields.plugins, plugin)) ??
+        entry.saved;
+      // The hub checked each key whose value changed, so none of them holds a value that does not fit.
+      const cleared = new Set(
+        sent
+          .filter(
+            ([key, edit]) =>
+              JSON.stringify(entry.saved.value?.[key]) !==
+              JSON.stringify(edit.value),
+          )
+          .map(([key]) => key),
       );
+      await adopt(plugin, saved, cleared);
       dropSent(plugin, sent);
-      setSave(plugin, { state: "saved" });
+      setSave(plugin, { save: "saved" });
     } catch (cause) {
-      const rejected = await rejectedSetting(cause);
-      setSave(plugin, { state: "failed", rejected });
-      if (rejected !== null) return;
+      let rejected: typeof RejectedSetting.infer | null = null;
+      if (cause instanceof ProductApiError) {
+        const parsed = RejectedSetting(await refusalBody(cause));
+        if (!(parsed instanceof type.errors)) rejected = parsed;
+      }
+      if (rejected !== null) {
+        setSave(plugin, {
+          save: "failed",
+          refused: {
+            key: rejected.key,
+            refusal: refusal(rejected.problems),
+          },
+        });
+        return;
+      }
+      setSave(plugin, { save: "failed" });
       dropSent(plugin, sent);
       toast.error(humanFault(cause, wording.message.stepFailed));
     }
   };
 
+  const runQueuedSave = async (
+    before: Promise<void>,
+    plugin: string,
+  ): Promise<void> => {
+    await before;
+    await saveToHub(plugin);
+  };
+
   const enqueue = (plugin: string) => {
     const before = queues.current.get(plugin) ?? Promise.resolve();
-    async function saveAfterEarlierSaves() {
-      await before;
-      await saveToHub(plugin);
-    }
-    queues.current.set(plugin, saveAfterEarlierSaves());
+    queues.current.set(plugin, runQueuedSave(before, plugin));
   };
 
   const change = (plugin: string, key: string, edit: Edit) => {
@@ -188,21 +218,14 @@ export function usePluginSettings(): PluginSettingsViewProps {
     if (edit.complete) enqueue(plugin);
   };
 
-  // A declared setting's value as the newest change leaves it, for an edit to build on.
-  const valueOf = (plugin: string, key: string) => {
+  const listOf = (plugin: string, key: string) => {
     const entry = entryOf(plugin);
     const field = entry?.fields.find((declared) => declared.key === key);
-    if (entry === undefined || field === undefined) return null;
+    if (entry === undefined || field?.control.kind !== "list") return null;
     return {
       control: field.control,
-      value: current(editsRef.current, entry, key, field.default),
+      rows: objects(current(editsRef.current, entry, key, field.default)),
     };
-  };
-
-  const listOf = (plugin: string, key: string) => {
-    const declared = valueOf(plugin, key);
-    if (declared?.control.kind !== "list") return null;
-    return { control: declared.control, rows: objects(declared.value) };
   };
 
   const changeList = (
@@ -213,12 +236,11 @@ export function usePluginSettings(): PluginSettingsViewProps {
   ) => change(plugin, key, { value: rows, complete: filled(control, rows) });
 
   const group = (entry: Entry): PluginGroup => {
-    const save = saves.get(entry.plugin) ?? null;
+    const record = saves.get(entry.plugin);
     const held = edits.get(entry.plugin);
     const refusedOf = (key: string): Refusal => {
-      if (save?.state !== "failed" || save.rejected?.key !== key)
-        return NOTHING_REFUSED;
-      return refusal(save.rejected.problems);
+      if (record?.refused?.key === key) return record.refused.refusal;
+      return NOTHING_REFUSED;
     };
     const problemOf = (key: string, invalid: string): string | null => {
       const refused = refusedOf(key);
@@ -226,32 +248,42 @@ export function usePluginSettings(): PluginSettingsViewProps {
       if (entry.invalid.includes(key) && !held?.has(key)) return invalid;
       return null;
     };
-    const field = (declared: Entry["fields"][number]): PluginField => {
-      let invalid: string = copy.invalid;
-      if (declared.control.kind === "list") invalid = copy.invalidList;
-      return {
-        key: declared.key,
-        label: declared.label,
-        description: declared.description,
-        control: controlOf(
-          declared.control,
-          current(edits, entry, declared.key, declared.default),
-          {
-            refused: refusedOf(declared.key).cells,
-            waits: held?.get(declared.key)?.complete === false,
-          },
-        ),
-        problem: problemOf(declared.key, invalid),
-      };
-    };
     return {
       plugin: entry.plugin,
       label: entry.label,
       enabled: current(edits, entry, PLUGIN_ENABLED, entry.enabled) === true,
       enabledProblem: problemOf(PLUGIN_ENABLED, copy.invalid),
-      save,
-      incomplete: waiting(held),
-      fields: entry.fields.map(field),
+      save: record?.save ?? null,
+      incomplete:
+        held !== undefined && [...held.values()].some((edit) => !edit.complete),
+      fields: entry.fields.map((declared): PluginField => {
+        const value = current(edits, entry, declared.key, declared.default);
+        const problems: CellProblems = {
+          refused: refusedOf(declared.key).cells,
+          waits: held?.get(declared.key)?.complete === false,
+        };
+        const declaredControl = declared.control;
+        let control: PluginFieldControl;
+        if (declaredControl.kind === "toggle") {
+          control = { kind: "toggle", on: value === true };
+        } else {
+          control = {
+            kind: "list",
+            rows: objects(value).map((row, index) =>
+              listRow(declaredControl, row, index, problems),
+            ),
+          };
+        }
+        let invalid: string = copy.invalid;
+        if (declared.control.kind === "list") invalid = copy.invalidList;
+        return {
+          key: declared.key,
+          label: declared.label,
+          description: declared.description,
+          control,
+          problem: problemOf(declared.key, invalid),
+        };
+      }),
     };
   };
 
@@ -266,21 +298,15 @@ export function usePluginSettings(): PluginSettingsViewProps {
     onRetryRead: () => void query.refetch(),
     onToggle: (plugin, key, on) =>
       change(plugin, key, { value: on, complete: true }),
-    onText: (plugin, key, text) => {
-      const trimmed = text.trim();
-      if (valueOf(plugin, key)?.value === trimmed) return;
-      change(plugin, key, { value: trimmed, complete: true });
-    },
     onRowText: (plugin, key, row, property, text) => {
       const list = listOf(plugin, key);
       if (list === null) return;
       const trimmed = text.trim();
       const next = list.rows.map((item, index) => {
         if (rowId(list.control, item, index) !== row) return item;
-        const edited: JsonObject = {};
-        for (const [name, value] of Object.entries(item))
-          if (name !== property) edited[name] = value;
-        if (trimmed !== "") edited[property] = trimmed;
+        const edited: JsonObject = { ...item };
+        if (trimmed === "") delete edited[property];
+        else edited[property] = trimmed;
         return edited;
       });
       if (JSON.stringify(next) === JSON.stringify(list.rows)) return;
@@ -316,24 +342,7 @@ function current(held: Edits, entry: Entry, key: string, fallback: Json): Json {
   if (edit !== undefined) return edit.value;
   const saved = entry.saved.value;
   if (saved === null) return fallback;
-  const value = ownValue(saved, key);
-  if (value === undefined) return fallback;
-  return value;
-}
-
-function controlOf(
-  control: PluginSettingControl,
-  value: Json,
-  problems: CellProblems,
-): PluginFieldControl {
-  if (control.kind === "toggle") return { kind: "toggle", on: value === true };
-  if (control.kind === "text") return { kind: "text", text: textOf(value) };
-  return {
-    kind: "list",
-    rows: objects(value).map((row, index) =>
-      listRow(control, row, index, problems),
-    ),
-  };
+  return ownValue(saved, key) ?? fallback;
 }
 
 function listRow(
@@ -351,7 +360,7 @@ function listRow(
     if (property === control.identity) continue;
     const optional = shown.optional === true;
     const text = textOf(row[property]);
-    let problem = problems.refused.get(cellKey(index, property)) ?? null;
+    let problem = problems.refused.get(`${String(index)}.${property}`) ?? null;
     if (problems.waits && started && !optional && text === "")
       problem = copy.required;
     cells.push({ property, label: shown.label, optional, text, problem });
@@ -359,22 +368,13 @@ function listRow(
   return { id: rowId(control, row, index), cells };
 }
 
-function cellKey(index: number, property: string): string {
-  return `${String(index)}.${property}`;
-}
-
 /** Splits the hub's problems into the list boxes they name by row and property, and the rest. */
 function refusal(problems: readonly PluginSettingIssue[]): Refusal {
   const cells = new Map<string, string>();
   let setting: string | null = null;
   for (const { path, kind } of problems) {
-    const [row, property] = path;
-    if (
-      path.length === 2 &&
-      typeof row === "number" &&
-      typeof property === "string"
-    )
-      cells.set(cellKey(row, property), REASONS[kind]);
+    if (CellPath.allows(path))
+      cells.set(`${String(path[0])}.${path[1]}`, REASONS[kind]);
     else setting = REASONS[kind];
   }
   return { setting, cells };
@@ -401,13 +401,6 @@ function filled(control: ListControl, rows: JsonObject[]): boolean {
   );
 }
 
-/** Whether a plugin holds a list change that waits for its required text. */
-function waiting(held: ReadonlyMap<string, Edit> | undefined): boolean {
-  if (held === undefined) return false;
-  for (const edit of held.values()) if (!edit.complete) return true;
-  return false;
-}
-
 function textOf(value: Json | undefined): string {
   if (typeof value === "string") return value;
   return "";
@@ -415,44 +408,5 @@ function textOf(value: Json | undefined): string {
 
 function objects(value: Json): JsonObject[] {
   if (!Array.isArray(value)) return [];
-  return value.filter(
-    (item): item is JsonObject =>
-      typeof item === "object" && item !== null && !Array.isArray(item),
-  );
-}
-
-function conflictOf(receipt: SettingsReceipt, plugin: string): Saved | null {
-  for (const conflict of receipt.conflicts)
-    if (conflict.field === "plugins" && conflict.plugin === plugin)
-      return { value: conflict.currentValue, version: conflict.currentVersion };
-  return null;
-}
-
-function savedIn(
-  receipt: SettingsReceipt,
-  plugin: string,
-  before: Saved,
-): Saved {
-  const saved = receipt.record.fields.plugins;
-  if (saved === undefined) return before;
-  return ownValue(saved, plugin) ?? before;
-}
-
-// The hub checked each key whose value changed, so none of them holds a value that does not fit.
-function changedKeys(
-  before: Saved,
-  sent: readonly [string, Edit][],
-): Set<string> {
-  const changed = new Set<string>();
-  for (const [key, edit] of sent)
-    if (JSON.stringify(before.value?.[key]) !== JSON.stringify(edit.value))
-      changed.add(key);
-  return changed;
-}
-
-async function rejectedSetting(cause: unknown) {
-  if (!(cause instanceof ProductApiError)) return null;
-  const refusal = RejectedSetting(await refusalBody(cause));
-  if (refusal instanceof type.errors) return null;
-  return { key: refusal.key, problems: refusal.problems };
+  return value.filter(JsonObject.allows);
 }

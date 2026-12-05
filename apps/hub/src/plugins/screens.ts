@@ -18,6 +18,10 @@ import type {
   AskedScreen,
   ShownScreen,
 } from "@corbits-builder/schemas/project";
+import {
+  ownValue,
+  type ResolvedPluginSettings,
+} from "@corbits-builder/schemas/plugin-settings";
 import { readyPlanGroups } from "@corbits-builder/plan";
 import type { PlanView } from "@corbits-builder/schemas/plan";
 import {
@@ -71,13 +75,32 @@ export type ReadProject = {
   asking: ProjectRead["asking"];
   // Whether the reader may manage the project, which a private value needs.
   manages: boolean;
+  // Each plugin's resolved settings from workspace Settings.
+  pluginSettings?: ResolvedPluginSettings | undefined;
 };
 
-export function projectRead(catalog: Catalog, read: ReadProject): ProjectRead {
+const settingOf = (
+  pluginSettings: ResolvedPluginSettings | undefined,
+  plugin: string | undefined,
+) => {
+  const values =
+    pluginSettings !== undefined && plugin !== undefined
+      ? ownValue(pluginSettings, plugin)?.values
+      : undefined;
+  return (key: string): unknown =>
+    values === undefined ? undefined : ownValue(values, key);
+};
+
+export function projectRead(
+  catalog: Catalog,
+  read: ReadProject,
+  plugin?: string,
+): ProjectRead {
   const offers = readyPlanOffers(catalog);
   return {
     value: (name) =>
       readProjectValues([name], read.state, catalog.values, read.manages)[name],
+    setting: settingOf(read.pluginSettings, plugin),
     facts: read.facts,
     plan: read.steps.flatMap((step) =>
       "steps" in step
@@ -102,11 +125,22 @@ export function projectRead(catalog: Catalog, read: ReadProject): ProjectRead {
 // barely moved.
 const SOONEST_REREAD_MS = 1000;
 
+function projectForPlugin(
+  project: ProjectRead,
+  pluginSettings: ResolvedPluginSettings | undefined,
+  plugin: string,
+): ProjectRead {
+  if (pluginSettings === undefined) return project;
+  return { ...project, setting: settingOf(pluginSettings, plugin) };
+}
+
 export const shownScreens = (
   catalog: Catalog,
   project: ProjectRead,
+  pluginSettings?: ResolvedPluginSettings,
 ): ShownScreen[] =>
   catalog.shown.flatMap(({ plugin, action, state, changesAt, entries }) => {
+    const scoped = projectForPlugin(project, pluginSettings, plugin);
     // One plugin's failing screen must not cost the person the plan and every other screen, and
     // a failing part of a screen costs only that part.
     const tried = <T>(part: string, run: () => T): T | undefined => {
@@ -117,7 +151,7 @@ export const shownScreens = (
         return undefined;
       }
     };
-    const drawn = tried("state", () => state(project));
+    const drawn = tried("state", () => state(scoped));
     if (drawn === undefined) return [];
     const shown: ShownScreen = {
       plugin,
@@ -128,7 +162,7 @@ export const shownScreens = (
         return stands === undefined ? [] : [{ place, status: stands }];
       }),
     };
-    const changes = tried("changesAt", () => changesAt?.(project));
+    const changes = tried("changesAt", () => changesAt?.(scoped));
     if (changes !== undefined && Number.isFinite(changes))
       shown.changesIn = Math.max(SOONEST_REREAD_MS, changes - project.now);
     return [shown];
@@ -142,6 +176,7 @@ export function askedScreens(
   catalog: Catalog,
   project: ProjectRead,
   questions: readonly ConversationQuestion[],
+  pluginSettings?: ResolvedPluginSettings,
 ): AskedScreen[] {
   return questions.flatMap((question) => {
     if (question.status === "closed" || !showsScreen(question)) return [];
@@ -150,8 +185,9 @@ export function askedScreens(
       (each) => each.plugin === plugin && each.action === action,
     );
     if (screen?.fromProject === undefined) return [];
+    const scoped = projectForPlugin(project, pluginSettings, plugin);
     try {
-      const data = screen.fromProject(input, project);
+      const data = screen.fromProject(input, scoped);
       return [{ signalName: question.signalName, data }];
     } catch (error) {
       log.error("A question's screen could not be prepared", {

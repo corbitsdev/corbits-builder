@@ -234,11 +234,6 @@ const ROUTE_POLICY: readonly RoutePolicy[] = [
   },
   {
     scope: "project",
-    path: "/plugin-settings",
-    methods: { coordinator: ["GET"] },
-  },
-  {
-    scope: "project",
     path: "/work-admission",
     methods: { coordinator: ["POST"] },
   },

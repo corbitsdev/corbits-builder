@@ -1,4 +1,12 @@
 import { defineScreen } from "@corbits-builder/plugin";
+import {
+  latestRound,
+  parseRounds,
+  parseWorkspaceReviewers,
+  ROUNDS_VALUE,
+  roundsToJson,
+  WORKSPACE_REVIEWERS_SETTING,
+} from "../rounds.ts";
 import { text } from "../text.ts";
 import { Input, Output } from "./schema.ts";
 
@@ -20,7 +28,32 @@ export default defineScreen({
   },
   input: Input,
   output: Output,
-  fromProject: ({ reviewers }) => ({ reviewers }),
+  validate: (input, _data, values) => {
+    if (input.reviewers !== undefined) return [];
+    if (latestRound(parseRounds(values[ROUNDS_VALUE]))?.status !== "settled")
+      return [];
+    return [
+      {
+        field: "reviewers",
+        problem: "Stakeholder sign-off is already settled.",
+        otherwise:
+          "Do not open sign-off again; start the waited step instead, or name reviewers if the person asked for a new round.",
+      },
+    ];
+  },
+  fromProject: ({ reviewers }, project) => ({
+    reviewers,
+    rounds: parseRounds(project.value(ROUNDS_VALUE)),
+    workspaceReviewers: parseWorkspaceReviewers(
+      project.setting(WORKSPACE_REVIEWERS_SETTING),
+    ),
+  }),
+  writes: {
+    [ROUNDS_VALUE]: (output) =>
+      "rounds" in output && output.rounds !== undefined
+        ? roundsToJson(output.rounds)
+        : undefined,
+  },
   // A skip declines the step instead, and picked reviewers or Feedback leave it open.
   settles: (output) =>
     "roundId" in output &&

@@ -21,7 +21,6 @@ import { mailRunAsCaller } from "../mail/caller-mail.ts";
 import { askedQuestions } from "../plugins/question.ts";
 import type { Checks } from "../plugins/checks.ts";
 import {
-  ResolvedPluginSettings,
   WorkAdmission,
   WorkStanding,
 } from "@corbits-builder/schemas/plugin-settings";
@@ -154,21 +153,35 @@ export function mountPlanRoutes(
     catalog: Catalog,
     state: ProjectState,
     read: Awaited<ReturnType<typeof readPlan>>["read"],
+    plugin?: string,
   ) => {
-    const [manages, coordinator, runs] = await Promise.all([
+    const needsSettings =
+      plugin !== undefined
+        ? catalog.pluginSettings.has(plugin)
+        : catalog.pluginSettings.size > 0;
+    const [manages, coordinator, runs, pluginSettings] = await Promise.all([
       artifacts.managesProject(current, projectId),
       artifacts.coordinatorTurn(current, projectId),
       artifacts.runs(current, projectId),
+      needsSettings ? service.pluginSettings(current, projectId) : undefined,
     ]);
-    return projectRead(catalog, {
-      state,
-      ...read,
-      asking: read.asking.map(({ plugin, action }) => ({ plugin, action })),
-      now: Date.now(),
-      manages,
-      coordinator,
-      runs,
-    });
+    return {
+      project: projectRead(
+        catalog,
+        {
+          state,
+          ...read,
+          asking: read.asking.map(({ plugin, action }) => ({ plugin, action })),
+          now: Date.now(),
+          manages,
+          coordinator,
+          runs,
+          pluginSettings,
+        },
+        plugin,
+      ),
+      pluginSettings,
+    };
   };
   app.get(
     "/:projectId/plan",
@@ -201,7 +214,7 @@ export function mountPlanRoutes(
           screens: [],
           asked: [],
         });
-      const project = await readProject(
+      const { project, pluginSettings } = await readProject(
         current,
         projectId,
         catalog,
@@ -211,8 +224,8 @@ export function mountPlanRoutes(
       return c.json({
         steps: read.steps,
         updatedAt: plan.updatedAt,
-        screens: shownScreens(catalog, project),
-        asked: askedScreens(catalog, project, asked),
+        screens: shownScreens(catalog, project, pluginSettings),
+        asked: askedScreens(catalog, project, asked, pluginSettings),
       });
     },
   );
@@ -266,28 +279,6 @@ export function mountPlanRoutes(
         plugins,
       });
     },
-  );
-  app.get(
-    "/:projectId/plugin-settings",
-    describeRoute({
-      tags: ["Artifacts"],
-      operationId: "readProjectPluginSettings",
-      description:
-        "Each plugin's on or off and settings for the project's work, from its workspace's Settings.",
-      security,
-      responses: {
-        200: {
-          description: "Each plugin's resolved settings",
-          content: {
-            "application/json": { schema: resolver(ResolvedPluginSettings) },
-          },
-        },
-      },
-    }),
-    async (c) =>
-      c.json(
-        await service.pluginSettings(actorOf(c), c.req.param("projectId")),
-      ),
   );
   app.post(
     "/:projectId/work-admission",
@@ -385,6 +376,7 @@ export function mountPlanRoutes(
         projectId,
         { plugin, action: name },
         catalog,
+        { includeAsk: false },
       );
       if (!standing.admitted)
         throw new ProjectError(409, "plugin_turned_off", {
@@ -440,13 +432,21 @@ export function mountPlanRoutes(
         );
         return c.json(ran);
       }
+      const { project } = await readProject(
+        current,
+        projectId,
+        catalog,
+        state,
+        read,
+        action.plugin,
+      );
       await runTask(
         c,
         projectId,
         catalog,
         {
           task: action,
-          read: await readProject(current, projectId, catalog, state, read),
+          read: project,
           input: checked.input,
           teller: async () => {
             const tell = await service.coordinatorTeller(projectId, mailRun);

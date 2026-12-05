@@ -1,14 +1,15 @@
 import type {
   ChoosableConcept,
   Credentials,
-  Reviews,
   ReviewedDesign,
   ScreenViewProps,
   ProjectDocuments,
 } from "@corbits-builder/plugin-ui/screen";
 import { useQuestionOutcome } from "./question-outcome.tsx";
 import {
+  Suspense,
   createContext,
+  use,
   useContext,
   useEffect,
   useRef,
@@ -56,11 +57,11 @@ export const ActionOnly = createContext(false);
 const text = wording.questions;
 
 // The project's facts, which gate options such as paid fonts. None reach the interface yet.
-export const projectFacts: readonly string[] = [];
+const projectFacts: readonly string[] = [];
 
 /** Reads the open project's values by name. */
 export type ProjectValuesStore = {
-  read(keys: readonly string[], signal: AbortSignal): Promise<ProjectValues>;
+  read(keys: readonly string[], signal?: AbortSignal): Promise<ProjectValues>;
 };
 
 /** What the room works out and supplies a screen's view, by the names a manifest lists under host. */
@@ -78,13 +79,17 @@ export type HostSupplies = {
   /** Saves and reads a plugin's credentials in the project and its workspace; null until both are
    * read. */
   credentials: Credentials | null;
-  /** The open project's review rounds, bound to the person and the project. */
-  reviews: Reviews;
   /**
    * What the hub prepared for the screen of the question by this signal, for a screen that
    * prepares from the project; undefined until the hub has read it.
    */
   asked: (signalName: string) => unknown;
+  /** Runs a named action of a plugin on the open project, returning a fault message on refusal. */
+  act?: (
+    plugin: string,
+    action: string,
+    input: Record<string, unknown>,
+  ) => Promise<string | undefined>;
 };
 
 export type ViewResources = {
@@ -97,11 +102,10 @@ export type ViewResources = {
   documents: ProjectDocuments;
   designConcepts: readonly ChoosableConcept[];
   credentials: Credentials;
-  reviews: Reviews;
 };
 
 /** The room's prompt box, as a screen's decision sees it. */
-export type ReplyBox = {
+type ReplyBox = {
   /** The box holds more than whitespace. */
   drafted: boolean;
 };
@@ -114,7 +118,6 @@ const SUPPLIED: ReadonlySet<string> = new Set<keyof ViewResources>([
   "documents",
   "designConcepts",
   "credentials",
-  "reviews",
 ]);
 
 /** What a decision says of itself, apart from its offer. */
@@ -123,14 +126,14 @@ type Declared<Out> = Pick<
   "accept" | "sendBack"
 >;
 
+const DraftRecord = type("Record<string, unknown>");
+
 // Draft text may be unfinished; output validation still gates every submission.
 const isDraft = <Out,>(
   saved: unknown,
   errors: ArkErrors,
 ): saved is Partial<Out> =>
-  typeof saved === "object" &&
-  saved !== null &&
-  !Array.isArray(saved) &&
+  DraftRecord.allows(saved) &&
   errors.every(
     (error) =>
       (error.code === "required" && error.path.length === 1) ||
@@ -173,6 +176,36 @@ type Click =
   | { is: "idle" }
   | { is: "acting" }
   | { is: "failed"; reason: string };
+
+function useScreenAction(
+  plugin: string | undefined,
+  act: ListedHostProps["act"] | undefined,
+  disabled = false,
+) {
+  const [click, setClick] = useState<Click>({ is: "idle" });
+  let run:
+    | ((action: string, input?: Record<string, unknown>) => Promise<void>)
+    | undefined;
+  if (!disabled && plugin !== undefined && act !== undefined) {
+    run = async (action: string, input: Record<string, unknown> = {}) => {
+      setClick({ is: "acting" });
+      const reason = await act(plugin, action, input);
+      if (reason === undefined) {
+        setClick({ is: "idle" });
+        return;
+      }
+      setClick({ is: "failed", reason });
+    };
+  }
+  let fault: string | undefined;
+  if (click.is === "failed") fault = click.reason;
+  return {
+    acting: click.is === "acting",
+    fault,
+    reset: () => setClick({ is: "idle" }),
+    run,
+  };
+}
 
 export type ScreenQuestionProps = {
   signalName: string;
@@ -230,7 +263,7 @@ function usePromptSendBack<Out>(
 }
 
 /** The pending items an offer would send back, in the decision's words; null while there are none. */
-export function pendingItems<Out>(
+function pendingItems<Out>(
   decision: Declared<Out>,
   sendBack: Out | undefined,
 ): string | null {
@@ -289,11 +322,98 @@ function resourcesOf(
     mockupFrame: MockupFrame,
     commentCard: CommentCard,
     earlierAnswer,
-    documents: { list: host.documents.list, read: host.documents.read },
+    documents: {
+      list: host.documents.list,
+      read: host.documents.read,
+      packageZip: host.documents.packageZip,
+    },
     designConcepts: host.designConcepts,
     credentials: host.credentials,
-    reviews: host.reviews,
   };
+}
+
+type ScreenProject = {
+  shown: ProjectValues | undefined;
+  unreadable: boolean;
+};
+
+const EMPTY_PROJECT: ProjectValues = {};
+const projectReadCache = new WeakMap<
+  ProjectValuesStore["read"],
+  Map<string, Promise<ScreenProject>>
+>();
+
+async function readScreenProject(
+  handle: string,
+  reads: readonly string[],
+  read: ProjectValuesStore["read"],
+): Promise<ScreenProject> {
+  try {
+    return { shown: await read(reads), unreadable: false };
+  } catch (cause) {
+    console.warn(`${handle} could not read the project's values.`, cause);
+    return { shown: undefined, unreadable: true };
+  }
+}
+
+function projectReadKey(
+  handle: string,
+  signalName: string,
+  reads: readonly string[],
+): string {
+  return `${handle}\0${signalName}\0${reads.join("\0")}`;
+}
+
+function cachedProjectRead(
+  handle: string,
+  signalName: string,
+  reads: readonly string[],
+  read: ProjectValuesStore["read"],
+): Promise<ScreenProject> {
+  let byKey = projectReadCache.get(read);
+  if (byKey === undefined) {
+    byKey = new Map();
+    projectReadCache.set(read, byKey);
+  }
+  const readsKey = projectReadKey(handle, signalName, reads);
+  let pending = byKey.get(readsKey);
+  if (pending === undefined) {
+    pending = readScreenProject(handle, reads, read);
+    byKey.set(readsKey, pending);
+  }
+  return pending;
+}
+
+function evictProjectRead(
+  handle: string,
+  signalName: string,
+  reads: readonly string[],
+  read: ProjectValuesStore["read"],
+): void {
+  projectReadCache.get(read)?.delete(projectReadKey(handle, signalName, reads));
+}
+
+function useScreenProject(
+  handle: string,
+  signalName: string,
+  reads: readonly string[],
+  projectValues: ProjectValuesStore,
+  settled: boolean,
+): ScreenProject {
+  // The hub refuses a read of no names, and a screen that reads none needs no read.
+  // Once answered, the project already holds the answer, so the settled screen draws from it alone.
+  const skip = settled || reads.length === 0;
+  const result = skip
+    ? { shown: EMPTY_PROJECT, unreadable: false }
+    : use(cachedProjectRead(handle, signalName, reads, projectValues.read));
+  // Evict a failed read on unmount so a transient network error does not stay cached for the tab's lifetime.
+  useEffect(() => {
+    if (skip || !result.unreadable) return;
+    return () => {
+      evictProjectRead(handle, signalName, reads, projectValues.read);
+    };
+  }, [skip, result.unreadable, handle, signalName, reads, projectValues.read]);
+  return result;
 }
 
 /** One plugin's screen action, by its name such as "designer pick-fonts", typed end to end, behind props every screen shares. */
@@ -312,6 +432,7 @@ export function screenHost<In, Out, Data, Prepared>(
     >;
     data: Type<Data>["infer"];
   },
+  pluginHandle?: string,
 ): ComponentType<ScreenHostProps> {
   const { screen, view: View, data } = plugin;
   const readDraft = draftOf(screen.output);
@@ -333,7 +454,7 @@ export function screenHost<In, Out, Data, Prepared>(
       `${handle} asks for ${unknown}, which this interface does not supply.`,
     );
 
-  return function ScreenHost({
+  function ScreenHostContent({
     signalName,
     input,
     output,
@@ -341,22 +462,30 @@ export function screenHost<In, Out, Data, Prepared>(
     disabled,
     onAnswer,
     host,
-  }) {
+  }: ScreenHostProps) {
     const outcome = useQuestionOutcome(signalName);
     const slot = useContext(ActionsSlot);
     const action = useContext(PromptAction);
     const actionOnly = useContext(ActionOnly);
-    const [project, setProject] = useState<ProjectValues>();
-    const [unreadable, setUnreadable] = useState(false);
     const answering = useAnswer(
       `unsent:screen:${signalName}`,
       readDraft,
       onAnswer,
     );
     const settled = output !== undefined;
-    const busy = answering.sending || outcome?.kind === "sending" || disabled;
-    // Once answered, the project already holds the answer, so the settled screen draws from it alone.
-    const shown: ProjectValues | undefined = settled ? {} : project;
+    const { shown, unreadable } = useScreenProject(
+      handle,
+      signalName,
+      reads,
+      projectValues,
+      settled,
+    );
+    const screenAction = useScreenAction(pluginHandle, host.act, settled);
+    const busy =
+      answering.sending ||
+      outcome?.kind === "sending" ||
+      screenAction.acting ||
+      disabled;
     // `validate` says whether the screen can be asked of the project as it stands. An answered one
     // is no longer asked, and its project has moved on: after a take-down nothing is published.
     const { validate: _asks, ...unasked } = screen;
@@ -383,27 +512,6 @@ export function screenHost<In, Out, Data, Prepared>(
     };
     usePromptSendBack(settled, decision, offer, answerWith);
 
-    useEffect(() => {
-      if (settled) return;
-      const abort = new AbortController();
-      const load = async () => {
-        try {
-          // The hub refuses a read of no names, and a screen that reads none needs no read.
-          setProject(
-            reads.length === 0
-              ? {}
-              : await projectValues.read(reads, abort.signal),
-          );
-        } catch (cause) {
-          if (abort.signal.aborted) return;
-          console.warn(`${handle} could not read the project's values.`, cause);
-          setUnreadable(true);
-        }
-      };
-      void load();
-      return () => abort.abort();
-    }, [projectValues, settled]);
-
     if (unreadable) return <InlineNote>{text.screenUnavailable}</InlineNote>;
     if (shown === undefined || checked === undefined || resources === undefined)
       return <ScreenLoading />;
@@ -419,8 +527,12 @@ export function screenHost<In, Out, Data, Prepared>(
       );
 
     const submit = async (chosen: Type<Out>["infer"]) => {
+      screenAction.reset();
       await answerWith(chosen);
     };
+    const answerFault =
+      outcome !== undefined && "fault" in outcome ? outcome.fault : undefined;
+    const fault = screenAction.fault ?? answerFault;
     const view = (
       <View
         prepared={{
@@ -446,11 +558,8 @@ export function screenHost<In, Out, Data, Prepared>(
         submitting={busy}
         answer={answered?.output}
         place="card"
-        fault={
-          outcome !== undefined && "fault" in outcome
-            ? outcome.fault
-            : undefined
-        }
+        fault={fault}
+        act={screenAction.run}
         openDocument={
           supplied.includes("documents") ? host.documents.open : undefined
         }
@@ -490,10 +599,7 @@ export function screenHost<In, Out, Data, Prepared>(
                     void answering.send({ reply: text.cancelReply }),
                 }
               : null,
-          fault:
-            outcome !== undefined && "fault" in outcome ? (
-              <Fault>{outcome.fault}</Fault>
-            ) : null,
+          fault: fault === undefined ? null : <Fault>{fault}</Fault>,
           back: null,
         }}
       >
@@ -522,6 +628,14 @@ export function screenHost<In, Out, Data, Prepared>(
           </PromptAction>
         </ActionsSlot>
       </ScreenRow>
+    );
+  }
+
+  return function ScreenHost(props) {
+    return (
+      <Suspense fallback={<ScreenLoading />}>
+        <ScreenHostContent {...props} />
+      </Suspense>
     );
   };
 }
@@ -553,17 +667,10 @@ export function listedHost(
   >,
 ): ComponentType<ListedHostProps> {
   return function ListedHost({ state, act, host }) {
-    const [click, setClick] = useState<Click>({ is: "idle" });
+    const screenAction = useScreenAction(plugin, act);
     const [draft, setDraft] = useState({});
     const resources = resourcesOf(host, undefined);
     if (resources === undefined) return <ScreenLoading />;
-    const run = async (action: string, input: Record<string, unknown> = {}) => {
-      setClick({ is: "acting" });
-      const reason = await act(plugin, action, input);
-      setClick(
-        reason === undefined ? { is: "idle" } : { is: "failed", reason },
-      );
-    };
     return (
       <View
         prepared={{
@@ -582,11 +689,11 @@ export function listedHost(
         submit={async () => {
           throw new Error(`${name} answers no question.`);
         }}
-        submitting={click.is === "acting"}
+        submitting={screenAction.acting}
         answer={undefined}
         place="card"
-        fault={click.is === "failed" ? click.reason : undefined}
-        act={run}
+        fault={screenAction.fault}
+        act={screenAction.run}
       />
     );
   };

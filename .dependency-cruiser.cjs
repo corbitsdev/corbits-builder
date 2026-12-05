@@ -160,7 +160,7 @@ module.exports = {
       comment:
         "Approval-package validation and assembly takes everything it reads as arguments, so it can move into a plugin: in the hub it reaches only wording, JSON parsing and the error it throws, and it reaches no route, database or artifact storage.",
       severity: "error",
-      from: { path: "^apps/hub/src/approvals/approval-package\\.ts$" },
+      from: { path: "^apps/hub/src/artifacts/approval-package\\.ts$" },
       to: {
         path: [
           "^apps/hub/src/",
@@ -255,6 +255,101 @@ module.exports = {
         path: "^(apps|packages|plugins|workflows)/",
         pathNot: "^packages/(plugin|plan|schemas|zip)/",
       },
+    },
+    {
+      name: "plugin-ui-core-schemas-only",
+      comment:
+        "The plugin UI kit holds generic screen building blocks, so it may only import core host schemas and never plugin-domain schemas.",
+      severity: "error",
+      from: { path: "^packages/plugin-ui/" },
+      to: {
+        path: "^packages/schemas/src/",
+        pathNot:
+          "^packages/schemas/src/(artifact|plan|plugin-settings|preferences|project|questions|settings)\\.ts$",
+      },
+    },
+    {
+      name: "plugin-ui-above-plugin-and-core-schemas-only",
+      comment:
+        "The plugin UI kit stands only on itself, the plugin SDK, and shared schemas.",
+      severity: "error",
+      from: { path: "^packages/plugin-ui/" },
+      to: {
+        path: "^(apps|packages|plugins|workflows)/",
+        pathNot: "^packages/(plugin-ui|plugin|schemas)/",
+      },
+    },
+    {
+      name: "client-core-schemas-only",
+      comment:
+        "The hub client speaks only core host schemas and never plugin-domain schemas.",
+      severity: "error",
+      from: { path: "^packages/client/" },
+      to: {
+        path: "^packages/schemas/src/",
+        pathNot:
+          "^packages/schemas/src/(activity|artifact|conversation|invitation|models|plan|plugin-settings|preferences|project|project-status|questions|settings)\\.ts$",
+      },
+    },
+    {
+      name: "packages-client-no-ui-or-server",
+      comment:
+        "The hub client is a transport layer and never depends on apps, plugins, workflows, UI kits, or server-only packages.",
+      severity: "error",
+      from: { path: "^packages/client/" },
+      to: {
+        path: [
+          "^(apps|plugins|workflows)/",
+          "^packages/(plugin-host|plugin-ui|environment|agent-director|agent-compaction)/",
+        ],
+      },
+    },
+    {
+      name: "web-screens-core-schemas-only",
+      comment:
+        "The workspace screens host is generic and may only import core host schemas.",
+      severity: "error",
+      from: {
+        path: "^apps/web/src/pages/workspace/screens/",
+        pathNot: TESTS_AND_STORIES,
+      },
+      to: {
+        path: "^packages/schemas/src/",
+        pathNot:
+          "^packages/schemas/src/(artifact|conversation|plan|plugin-settings|preferences|project|questions|settings)\\.ts$",
+      },
+    },
+    {
+      name: "hub-top-level-folders-allowlisted",
+      comment:
+        "Top-level folders under apps/hub/src/ are allowlisted so plugins do not add new domain backend directories to the hub.",
+      severity: "error",
+      from: {
+        path: "^apps/hub/src/[^/]+/",
+        pathNot:
+          "^apps/hub/src/(answers|artifacts|audit|auth|builds|config|credentials|db|http|inference|invitations|lib|live-app|mail|middleware|plans|plugins|projects|provisioning|settings|sidecar|skills|telemetry|values|workflows)/",
+      },
+      to: {},
+    },
+    {
+      name: "hub-plugins-loader-stays-domain-free",
+      comment:
+        "The hub's plugin loader stays free of domain-specific backend modules.",
+      severity: "error",
+      from: { path: "^apps/hub/src/plugins/", pathNot: "\\.test\\.ts$" },
+      to: { path: "^apps/hub/src/(live-app|invitations|provisioning)/" },
+    },
+    {
+      name: "no-orphan-schemas",
+      comment:
+        "Every schema module under packages/schemas/src/ must be imported somewhere so dead plugin-domain schemas do not linger.",
+      severity: "error",
+      from: {
+        path: "^packages/schemas/src/",
+        pathNot: "\\.test\\.ts$|index\\.ts$",
+        orphan: true,
+      },
+      to: {},
     },
     {
       name: "browser-files-stay-off-node",

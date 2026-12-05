@@ -1,7 +1,8 @@
 import { ProvidersSection } from "./providers.jsx";
 import { Profiles } from "./profiles.jsx";
 import { WorkingPreferences } from "./working-preferences.tsx";
-import { PluginSettings } from "./plugin-settings.tsx";
+import { usePluginSettings } from "./plugin-settings.model.ts";
+import { PluginSettingsView } from "./plugin-settings.view.tsx";
 import { Collaborators } from "./collaborators.jsx";
 import { useSecretsSection } from "./secrets.model.ts";
 import { SecretsSectionView } from "./secrets.view.tsx";
@@ -21,12 +22,16 @@ export function Settings(props: SettingsProps) {
       collaborators={<Collaborators user={props.user ?? null} />}
       secrets={<Secrets />}
       workingPreferences={<WorkingPreferences {...workingPreferences} />}
-      plugins={<PluginSettings focus={workingPreferences.focusPreference} />}
+      plugins={<PluginSettings />}
     />
   );
 }
 
-// Its own component, so the secrets are read only while their tab is open.
+// Its own component, so each section reads the hub only while its tab is open.
 function Secrets() {
   return <SecretsSectionView {...useSecretsSection()} />;
+}
+
+function PluginSettings() {
+  return <PluginSettingsView {...usePluginSettings()} />;
 }

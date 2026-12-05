@@ -56,8 +56,9 @@ export async function admitWork(
   work: WorkAdmission,
   catalog: Catalog,
 ): Promise<WorkStanding> {
+  if (!CATALOG.pluginSettings.has(work.plugin)) return { admitted: true };
   const settings = await projectPluginSettings(tx, projectId);
-  if (!isTurnedOff(settings, work.plugin)) return { admitted: true };
+  if (!isTurnedOff(settings, work.plugin)) return { admitted: true, settings };
   const title = catalog.pluginSettings.get(work.plugin)?.title ?? work.plugin;
   const hint = pluginTurnedOff(`${work.plugin} ${work.action}`, title);
   return { admitted: false, hint };

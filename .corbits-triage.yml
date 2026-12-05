@@ -45,7 +45,7 @@ rules:
     evidence:
       - maintainer-stated
   - check: sensitive-paths
-    text: Route vendor, migration, auth and secret changes to a person; label CI and lockfile changes.
+    text: Route vendor, migration, auth, secret and plugin host-surface changes to a person; label CI and lockfile changes.
     groups:
       vendor: { level: high, paths: ["vendor/**", "patches/**"] }
       schema: { level: high, paths: ["**/migrations/**", "**/*.sql"] }
@@ -54,9 +54,24 @@ rules:
           level: high,
           paths: ["**/auth/**", "**/auth.ts", "**/auth-*.ts", "**/secrets/**"],
         }
+      host-surface:
+        {
+          level: high,
+          paths:
+            [
+              "apps/web/src/pages/workspace/screens/screen-question.tsx",
+              "apps/hub/src/plugins/catalog.ts",
+              "apps/hub/src/app.ts",
+            ],
+        }
       ci: { level: medium, paths: [".github/**", "**/Dockerfile", "deploy/**"] }
       locks: { level: medium, paths: ["**/bun.lock"] }
-    reason: Vendored Interchange changes are deliberate and recorded; schema and auth changes are hard to undo.
+    reason: >-
+      Vendored Interchange changes are deliberate and recorded; schema and auth changes are hard to undo.
+      Flag PRs that grow the plugin host surface with bespoke per-plugin HostSupplies keys in
+      apps/web/src/pages/workspace/screens/screen-question.tsx, new plugin-specific top-level
+      directories under apps/hub/src/, or host?.includes(...) catalog proxies in
+      apps/hub/src/plugins/catalog.ts.
     evidence:
       - maintainer-stated
   - check: hidden-content

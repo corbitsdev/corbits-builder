@@ -58,13 +58,6 @@ import type {
   ProjectValues,
 } from "@corbits-builder/schemas/artifact";
 import type {
-  ApprovalRound,
-  ApprovalRoundList,
-  RecordReviewerDecision,
-  StartApprovalRound,
-  TriageDecisionInput,
-} from "@corbits-builder/schemas/approval-round";
-import type {
   ProjectActivity,
   RunSteps,
 } from "@corbits-builder/schemas/activity";
@@ -107,8 +100,6 @@ export type NativeApproval = {
 export type ApprovalScope = "once" | "always";
 
 export type PackageZipReviewerQuery = {
-  roundId?: string;
-  reviewerId?: string;
   name?: string;
   persona?: string;
 };
@@ -702,44 +693,6 @@ export type ProductApiClient = Readonly<{
     signalOrReviewer?: AbortSignal | PackageZipReviewerQuery,
     signal?: AbortSignal,
   ): Promise<{ filename: string; archive: Blob }>;
-  /** Every approval round of the project, newest first. */
-  approvalRounds(
-    tenantId: string,
-    projectId: string,
-    signal?: AbortSignal,
-  ): Promise<ApprovalRoundList>;
-  /** Approves the package version as the calling person and opens a review round. */
-  startApprovalRound(
-    tenantId: string,
-    projectId: string,
-    input: StartApprovalRound,
-    signal?: AbortSignal,
-  ): Promise<ApprovalRound>;
-  /** Records or amends one reviewer's decision on an open approval round. */
-  recordReviewerDecision(
-    tenantId: string,
-    projectId: string,
-    roundId: string,
-    reviewerId: string,
-    input: RecordReviewerDecision,
-    signal?: AbortSignal,
-  ): Promise<ApprovalRound>;
-  /** Marks the round settled once every reviewer decided or the round expired. */
-  settleApprovalRound(
-    tenantId: string,
-    projectId: string,
-    roundId: string,
-    signal?: AbortSignal,
-  ): Promise<ApprovalRound>;
-  /** Records the owner's triage decision on a reviewer feedback bullet, mailing the coordinator when incorporated. */
-  triageReviewerFeedback(
-    tenantId: string,
-    projectId: string,
-    roundId: string,
-    itemId: string,
-    input: TriageDecisionInput,
-    signal?: AbortSignal,
-  ): Promise<ApprovalRound>;
 }>;
 
 export type ClientDeps = {

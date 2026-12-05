@@ -64,35 +64,3 @@ export function packageReadme(input: {
   lines.push("");
   return lines.join("\n");
 }
-
-export function incorporatedFeedbackMessage(item: {
-  packageVersion?: number;
-  audience?: string;
-  reviewerName: string;
-  persona: string;
-  decision?: string;
-  slide?: number;
-  text: string;
-}): string {
-  const slideLabel =
-    item.slide === undefined ? "overall" : `slide ${String(item.slide)}`;
-  const versionPart =
-    item.packageVersion === undefined
-      ? ""
-      : `package: v${String(item.packageVersion)}, `;
-  const audiencePart =
-    item.audience === undefined || item.audience.trim() === ""
-      ? ""
-      : `audience: ${item.audience.trim()}, `;
-  const decisionPart =
-    item.decision === undefined || item.decision.trim() === ""
-      ? ""
-      : `, decision: ${item.decision.trim()}`;
-  return [
-    "Please revise the project to incorporate this reviewer feedback:",
-    "",
-    `--- reviewer feedback (external, ${versionPart}${audiencePart}persona: ${item.persona}, reviewer: ${item.reviewerName}${decisionPart}, slide: ${slideLabel}) ---`,
-    item.text,
-    "--- end reviewer feedback ---",
-  ].join("\n");
-}

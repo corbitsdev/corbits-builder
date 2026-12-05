@@ -4,7 +4,6 @@ import {
   type Block,
   type Deck,
   type FreeElement,
-  type FreeRun,
   type ListItem,
   type RichText,
   type Slide,
@@ -31,153 +30,85 @@ import { Note } from "./notes.tsx";
 import styles from "./slides.module.css";
 import { text } from "./text.ts";
 
-type SlidePalette = {
-  isDark: boolean;
-  background: string;
-  text: string;
-  heading: string;
-  subtitle: string;
-  accentBar: string;
-  columnHeading: string;
-  columnBg: string;
-  columnBorder: string;
-};
-
-type Emphasis = {
-  bold: boolean;
-  italic: boolean;
-  underline: boolean;
-  strike: boolean;
-};
-
 type StageStyle = CSSProperties & Record<`--${string}`, string>;
 
-function normalizeHex(color: string): string {
-  if (color.startsWith("#")) return color;
-  return `#${color}`;
+type RunStyle = {
+  text: string;
+  bold?: boolean;
+  weight?: number;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+};
+
+const hex = (color: string) => (color.startsWith("#") ? color : `#${color}`);
+
+function luminance(color: string): number {
+  const raw = color.slice(1);
+  const channel = (at: number) => {
+    const s = Number.parseInt(raw.slice(at, at + 2), 16) / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
 }
 
-function channelLuminance(channel: number): number {
-  const srgb = channel / 255;
-  if (srgb <= 0.03928) return srgb / 12.92;
-  return ((srgb + 0.055) / 1.055) ** 2.4;
-}
-
-function relativeLuminance(hex: string): number {
-  const raw = hex.slice(1);
-  return (
-    0.2126 * channelLuminance(Number.parseInt(raw.slice(0, 2), 16)) +
-    0.7152 * channelLuminance(Number.parseInt(raw.slice(2, 4), 16)) +
-    0.0722 * channelLuminance(Number.parseInt(raw.slice(4, 6), 16))
-  );
-}
-
-function lightOnDark(color: string, minLum: number, fallback: string) {
-  if (relativeLuminance(color) >= minLum) return color;
-  return fallback;
-}
-
-function darkOnLight(color: string, maxLum: number, fallback: string) {
-  if (relativeLuminance(color) <= maxLum) return color;
-  return fallback;
-}
+const clampLight = (color: string, min: number, fallback: string) =>
+  luminance(color) >= min ? color : fallback;
+const clampDark = (color: string, max: number, fallback: string) =>
+  luminance(color) <= max ? color : fallback;
 
 // Dark-background decks can still declare dark brand tokens for primary/secondary;
 // clamping by relative luminance keeps headings and subtitles legible on the stage.
-function slidePalette(theme: Theme): SlidePalette {
-  const background = normalizeHex(theme.colors.background);
-  const primary = normalizeHex(theme.colors.primary);
-  const secondary = normalizeHex(theme.colors.secondary);
-  const accent = normalizeHex(theme.colors.accent);
-  const rawText = normalizeHex(theme.colors.text);
-  if (relativeLuminance(background) < 0.25) {
-    const brightPrimary = lightOnDark(primary, 0.35, "#38bdf8");
+function stageStyle(theme: Theme): StageStyle {
+  const bg = hex(theme.colors.background);
+  const primary = hex(theme.colors.primary);
+  const secondary = hex(theme.colors.secondary);
+  const accent = hex(theme.colors.accent);
+  const rawText = hex(theme.colors.text);
+  if (luminance(bg) < 0.25) {
+    const brightPrimary = clampLight(primary, 0.35, "#38bdf8");
     return {
-      isDark: true,
-      background,
-      text: lightOnDark(rawText, 0.55, "#f8fafc"),
-      heading: lightOnDark(primary, 0.55, "#f8fafc"),
-      subtitle: lightOnDark(secondary, 0.5, "#cbd5e1"),
-      accentBar: lightOnDark(accent, 0.25, brightPrimary),
-      columnHeading: lightOnDark(accent, 0.35, brightPrimary),
-      columnBg: "rgba(255, 255, 255, 0.055)",
-      columnBorder: "rgba(255, 255, 255, 0.14)",
+      fontFamily: theme.fonts.body,
+      "--slide-bg": bg,
+      "--slide-fg": clampLight(rawText, 0.55, "#f8fafc"),
+      "--slide-heading": clampLight(primary, 0.55, "#f8fafc"),
+      "--slide-heading-font": theme.fonts.heading,
+      "--slide-subtitle": clampLight(secondary, 0.5, "#cbd5e1"),
+      "--slide-accent": clampLight(accent, 0.25, brightPrimary),
+      "--slide-column-heading": clampLight(accent, 0.35, brightPrimary),
+      "--slide-column-bg": "rgba(255, 255, 255, 0.055)",
+      "--slide-column-border": "rgba(255, 255, 255, 0.14)",
     };
   }
   return {
-    isDark: false,
-    background,
-    text: darkOnLight(rawText, 0.35, "#0f172a"),
-    heading: darkOnLight(primary, 0.45, "#0f172a"),
-    subtitle: darkOnLight(secondary, 0.45, "#475569"),
-    accentBar: primary,
-    columnHeading: darkOnLight(primary, 0.45, "#0284c7"),
-    columnBg: "rgba(15, 23, 42, 0.035)",
-    columnBorder: "rgba(15, 23, 42, 0.1)",
-  };
-}
-
-function readDeck(value: Record<string, unknown>): Deck | null {
-  const validated = validateDeck(value);
-  if (!validated.ok) return null;
-  return validated.deck;
-}
-
-function stageStyle(theme: Theme, palette: SlidePalette): StageStyle {
-  return {
-    backgroundColor: palette.background,
-    color: palette.text,
     fontFamily: theme.fonts.body,
-    "--slide-bg": palette.background,
-    "--slide-fg": palette.text,
-    "--slide-heading": palette.heading,
-    "--slide-subtitle": palette.subtitle,
-    "--slide-accent": palette.accentBar,
-    "--slide-column-bg": palette.columnBg,
-    "--slide-column-border": palette.columnBorder,
+    "--slide-bg": bg,
+    "--slide-fg": clampDark(rawText, 0.35, "#0f172a"),
+    "--slide-heading": clampDark(primary, 0.45, "#0f172a"),
+    "--slide-heading-font": theme.fonts.heading,
+    "--slide-subtitle": clampDark(secondary, 0.45, "#475569"),
+    "--slide-accent": primary,
+    "--slide-column-heading": clampDark(primary, 0.45, "#0284c7"),
+    "--slide-column-bg": "rgba(15, 23, 42, 0.035)",
+    "--slide-column-border": "rgba(15, 23, 42, 0.1)",
   };
 }
 
-function emphasized(words: string, emphasis: Emphasis, key: number) {
-  let node: ReactNode = words;
-  if (emphasis.bold) node = <strong>{node}</strong>;
-  if (emphasis.italic) node = <em>{node}</em>;
-  if (emphasis.underline) node = <u>{node}</u>;
-  if (emphasis.strike) node = <s>{node}</s>;
-  return <span key={key}>{node}</span>;
+function renderRuns(runs: readonly (string | RunStyle)[]): ReactNode {
+  return runs.map((run, index) => {
+    if (typeof run === "string") return run;
+    let node: ReactNode = run.text;
+    if (run.bold === true || (run.weight !== undefined && run.weight >= 600))
+      node = <strong>{node}</strong>;
+    if (run.italic === true) node = <em>{node}</em>;
+    if (run.underline === true) node = <u>{node}</u>;
+    if (run.strike === true) node = <s>{node}</s>;
+    return <span key={index}>{node}</span>;
+  });
 }
 
 function richText(value: RichText): ReactNode {
-  if (typeof value === "string") return value;
-  return value.map((run, index) => {
-    if (typeof run === "string") return run;
-    return emphasized(
-      run.text,
-      {
-        bold: run.bold === true,
-        italic: run.italic === true,
-        underline: run.underline === true,
-        strike: run.strike === true,
-      },
-      index,
-    );
-  });
-}
-
-function freeRuns(runs: readonly (string | FreeRun)[]): ReactNode {
-  return runs.map((run, index) => {
-    if (typeof run === "string") return run;
-    return emphasized(
-      run.text,
-      {
-        bold: run.weight !== undefined && run.weight >= 600,
-        italic: run.italic === true,
-        underline: run.underline === true,
-        strike: run.strike === true,
-      },
-      index,
-    );
-  });
+  return typeof value === "string" ? value : renderRuns(value);
 }
 
 function List({
@@ -197,24 +128,22 @@ function List({
       </li>
     );
   });
-  if (ordered) return <ol>{rendered}</ol>;
-  return <ul>{rendered}</ul>;
-}
-
-function SlideBlock({ block }: { block: Block }) {
-  if (block.type === "paragraph") return <p>{richText(block.text)}</p>;
-  if (block.type === "list")
-    return <List items={block.items} ordered={block.ordered} />;
-  return null;
+  return ordered ? <ol>{rendered}</ol> : <ul>{rendered}</ul>;
 }
 
 function SlideBlocks({ blocks }: { blocks: readonly Block[] }) {
   if (blocks.length === 0) return null;
   return (
     <div className={styles.body}>
-      {blocks.map((block, index) => (
-        <SlideBlock key={index} block={block} />
-      ))}
+      {blocks.map((block, index) => {
+        if (block.type === "paragraph")
+          return <p key={index}>{richText(block.text)}</p>;
+        if (block.type === "list")
+          return (
+            <List key={index} items={block.items} ordered={block.ordered} />
+          );
+        return null;
+      })}
     </div>
   );
 }
@@ -222,18 +151,14 @@ function SlideBlocks({ blocks }: { blocks: readonly Block[] }) {
 function SlideColumn({
   heading,
   blocks,
-  headingColor,
 }: {
   heading?: string;
   blocks: readonly Block[];
-  headingColor: string;
 }) {
   return (
     <div className={styles.column}>
       {heading !== undefined && (
-        <h4 className={styles.columnHeading} style={{ color: headingColor }}>
-          {heading}
-        </h4>
+        <h4 className={styles.columnHeading}>{heading}</h4>
       )}
       <SlideBlocks blocks={blocks} />
     </div>
@@ -247,43 +172,30 @@ function FreeText({ elements }: { elements: readonly FreeElement[] }) {
     for (const [index, paragraph] of element.paragraphs.entries())
       paragraphs.push(
         <p key={`${path.join(".")}-${String(index)}`}>
-          {freeRuns(paragraph.runs)}
+          {renderRuns(paragraph.runs)}
         </p>,
       );
   }
-  if (paragraphs.length === 0) return null;
-  return <div className={styles.body}>{paragraphs}</div>;
+  return paragraphs.length === 0 ? null : (
+    <div className={styles.body}>{paragraphs}</div>
+  );
 }
 
-function SlideContent({
-  slide,
-  headingColor,
-}: {
-  slide: Slide;
-  headingColor: string;
-}) {
+function SlideContent({ slide }: { slide: Slide }) {
   if (slide.layout === "content" || slide.layout === "blank")
     return <SlideBlocks blocks={slide.body} />;
   if (slide.layout === "two-column")
     return (
       <div className={styles.columns}>
-        <SlideColumn blocks={slide.left} headingColor={headingColor} />
-        <SlideColumn blocks={slide.right} headingColor={headingColor} />
+        <SlideColumn blocks={slide.left} />
+        <SlideColumn blocks={slide.right} />
       </div>
     );
   if (slide.layout === "comparison")
     return (
       <div className={styles.columns}>
-        <SlideColumn
-          heading={slide.left.heading}
-          blocks={slide.left.body}
-          headingColor={headingColor}
-        />
-        <SlideColumn
-          heading={slide.right.heading}
-          blocks={slide.right.body}
-          headingColor={headingColor}
-        />
+        <SlideColumn heading={slide.left.heading} blocks={slide.left.body} />
+        <SlideColumn heading={slide.right.heading} blocks={slide.right.body} />
       </div>
     );
   if (slide.layout === "free") return <FreeText elements={slide.elements} />;
@@ -299,69 +211,32 @@ function SlideCanvas({
   theme: Theme;
   footer: string;
 }) {
-  const palette = slidePalette(theme);
-  let title: string | undefined;
-  if ("title" in slide) title = slide.title;
-  let subtitle: string | undefined;
-  if ("subtitle" in slide) subtitle = slide.subtitle;
-  let caption: string | undefined;
-  if (slide.layout === "image") caption = slide.caption;
-  let tone = "light";
-  if (palette.isDark) tone = "dark";
+  const title = "title" in slide ? slide.title : undefined;
+  const subtitle = "subtitle" in slide ? slide.subtitle : undefined;
+  const caption = slide.layout === "image" ? slide.caption : undefined;
   return (
     <div
       className={styles.stage}
-      style={stageStyle(theme, palette)}
+      style={stageStyle(theme)}
       data-slide-layout={slide.layout}
-      data-slide-tone={tone}
     >
-      <div
-        className={styles.accentBar}
-        style={{ backgroundColor: palette.accentBar }}
-        aria-hidden="true"
-      />
+      <div className={styles.accentBar} aria-hidden="true" />
       <div className={styles.canvas}>
         {(title !== undefined || subtitle !== undefined) && (
           <header className={styles.heading}>
             {slide.layout === "title" && (
-              <span
-                className={styles.kicker}
-                style={{ backgroundColor: palette.accentBar }}
-                aria-hidden="true"
-              />
+              <span className={styles.kicker} aria-hidden="true" />
             )}
-            {title !== undefined && (
-              <h3
-                className={styles.title}
-                style={{
-                  color: palette.heading,
-                  fontFamily: theme.fonts.heading,
-                }}
-              >
-                {title}
-              </h3>
-            )}
+            {title !== undefined && <h3 className={styles.title}>{title}</h3>}
             {subtitle !== undefined && (
-              <p
-                className={styles.subtitle}
-                style={{ color: palette.subtitle }}
-              >
-                {subtitle}
-              </p>
+              <p className={styles.subtitle}>{subtitle}</p>
             )}
           </header>
         )}
-        <SlideContent slide={slide} headingColor={palette.columnHeading} />
-        {caption !== undefined && (
-          <p className={styles.caption} style={{ color: palette.subtitle }}>
-            {caption}
-          </p>
-        )}
+        <SlideContent slide={slide} />
+        {caption !== undefined && <p className={styles.caption}>{caption}</p>}
       </div>
-      <footer
-        className={styles.stageFooter}
-        style={{ color: palette.subtitle }}
-      >
+      <footer className={styles.stageFooter}>
         <span>{footer}</span>
       </footer>
     </div>
@@ -379,8 +254,7 @@ function SlideDialog({
   onShow: (index: number | null) => void;
 }) {
   const total = deck.slides.length;
-  let slide: Slide | undefined;
-  if (shown !== null) slide = deck.slides[shown];
+  const slide = shown !== null ? deck.slides[shown] : undefined;
   const step = (by: number) => {
     if (shown === null) return;
     const next = shown + by;
@@ -451,12 +325,16 @@ function SlideDialog({
 
 /** How many slides a package's deck has, or undefined when the deck cannot be read. */
 export function slideTotal(deck: Record<string, unknown>): number | undefined {
-  return readDeck(deck)?.slides.length;
+  const validated = validateDeck(deck);
+  return validated.ok ? validated.deck.slides.length : undefined;
 }
 
 /** Every slide of the package as a row of whole thumbnails; the one picked opens large in a dialog. */
 export function DeckSlides({ deck }: { deck: Record<string, unknown> }) {
-  const readable = useMemo(() => readDeck(deck), [deck]);
+  const readable = useMemo(() => {
+    const validated = validateDeck(deck);
+    return validated.ok ? validated.deck : null;
+  }, [deck]);
   const [shown, setShown] = useState<number | null>(null);
   if (readable === null) return <Note>{text.package.unreadable}</Note>;
   const total = readable.slides.length;

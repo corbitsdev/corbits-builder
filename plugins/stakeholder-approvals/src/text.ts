@@ -50,7 +50,6 @@ export const text = {
     skipped: "Skipped approval",
     picked: (names: readonly string[]) => `Picked ${names.join(", ")}`,
     startFailed: "The approval could not be started.",
-    recordFailed: "The answers could not be saved.",
     downloadFailed: "The package could not be downloaded.",
     said: (name: string, choice: "approve" | "feedback" | "skip") => {
       if (choice === "approve") return `${name} approved`;
@@ -60,6 +59,5 @@ export const text = {
   },
   round: {
     loading: "Reading reviewers…",
-    readFailed: "The reviewers could not be read.",
   },
 } as const;

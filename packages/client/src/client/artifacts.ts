@@ -40,11 +40,6 @@ export function buildArtifactsMethods(
   | "attachMaterials"
   | "removeMaterial"
   | "downloadPackageZip"
-  | "approvalRounds"
-  | "startApprovalRound"
-  | "recordReviewerDecision"
-  | "settleApprovalRound"
-  | "triageReviewerFeedback"
 > {
   const { request, baseUrl, headers, fetchRequest, options } = deps;
   async function download(
@@ -285,12 +280,6 @@ export function buildArtifactsMethods(
       const reviewer = isSignal ? undefined : signalOrReviewer;
       const signal = isSignal ? signalOrReviewer : maybeSignal;
       const params = new URLSearchParams();
-      if (reviewer?.roundId !== undefined && reviewer.roundId !== "") {
-        params.set("roundId", reviewer.roundId);
-      }
-      if (reviewer?.reviewerId !== undefined && reviewer.reviewerId !== "") {
-        params.set("reviewerId", reviewer.reviewerId);
-      }
       if (reviewer?.name !== undefined && reviewer.name !== "") {
         params.set("reviewerName", reviewer.name);
       }
@@ -312,54 +301,6 @@ export function buildArtifactsMethods(
         `${projectPath(tenantId, projectId)}/packages/${encodeURIComponent(String(version))}/zip${query}`,
         fallback,
         signal,
-      );
-    },
-    approvalRounds(tenantId, projectId, signal) {
-      return request(
-        `${projectPath(tenantId, projectId)}/approval-rounds`,
-        signal,
-      );
-    },
-    startApprovalRound(tenantId, projectId, input, signal) {
-      return request(
-        `${projectPath(tenantId, projectId)}/approval-rounds`,
-        signal,
-        input,
-      );
-    },
-    recordReviewerDecision(
-      tenantId,
-      projectId,
-      roundId,
-      reviewerId,
-      input,
-      signal,
-    ) {
-      return request(
-        `${projectPath(tenantId, projectId)}/approval-rounds/${encodeURIComponent(roundId)}/reviewers/${encodeURIComponent(reviewerId)}/decision`,
-        signal,
-        input,
-      );
-    },
-    settleApprovalRound(tenantId, projectId, roundId, signal) {
-      return request(
-        `${projectPath(tenantId, projectId)}/approval-rounds/${encodeURIComponent(roundId)}/settle`,
-        signal,
-        {},
-      );
-    },
-    triageReviewerFeedback(
-      tenantId,
-      projectId,
-      roundId,
-      itemId,
-      input,
-      signal,
-    ) {
-      return request(
-        `${projectPath(tenantId, projectId)}/approval-rounds/${encodeURIComponent(roundId)}/triage/${encodeURIComponent(itemId)}`,
-        signal,
-        input,
       );
     },
   };

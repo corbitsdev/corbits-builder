@@ -1,8 +1,5 @@
 import { ApprovalPackageBundle } from "@corbits-builder/schemas/artifact";
-import type {
-  ReviewerInput,
-  WorkspaceReviewer,
-} from "@corbits-builder/schemas/approval-round";
+import type { ReviewerInput, WorkspaceReviewer } from "./rounds.ts";
 import { type } from "arktype";
 
 const FiledBundle = type("string.json.parse").to(ApprovalPackageBundle);
@@ -24,8 +21,8 @@ function personaToken(value: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
-/** Whether a package's deck was tailored to this reviewer, by their persona or their name. */
-export function doesBundleMatchReviewer(
+// Whether a package's deck was tailored to this reviewer, by their persona or their name.
+function doesBundleMatchReviewer(
   bundle: ApprovalPackageBundle,
   reviewer: { name: string; persona: string },
 ): boolean {
@@ -70,6 +67,11 @@ export function reviewerKey(reviewer: {
   return `${reviewer.name.trim().toLowerCase()}\u0000${personaToken(reviewer.persona)}`;
 }
 
+const AUDIENCE_PATTERNS = [
+  /^(.+?)\s*\(([^()]+)\)$/,
+  /^(.+?)(?:,\s*|\s+[-–—]\s+)(.+)$/,
+];
+
 function parseAudience(audience: string): {
   name: string;
   persona: string;
@@ -77,34 +79,16 @@ function parseAudience(audience: string): {
 } | null {
   const trimmed = audience.trim();
   if (trimmed === "") return null;
-  const paren = /^(.+?)\s*\(([^()]+)\)$/.exec(trimmed);
-  if (paren !== null) {
-    const name = paren[1]?.trim();
-    const persona = paren[2]?.trim();
-    if (
-      name !== undefined &&
-      name !== "" &&
-      persona !== undefined &&
-      persona !== ""
-    )
-      return { name, persona, named: true };
-  }
-  const split = /^(.+?)(?:,\s*|\s+[-–—]\s+)(.+)$/.exec(trimmed);
-  if (split !== null) {
-    const name = split[1]?.trim();
-    const persona = split[2]?.trim();
-    if (
-      name !== undefined &&
-      name !== "" &&
-      persona !== undefined &&
-      persona !== ""
-    )
-      return { name, persona, named: true };
+  for (const pattern of AUDIENCE_PATTERNS) {
+    const match = pattern.exec(trimmed);
+    const name = match?.[1]?.trim();
+    const persona = match?.[2]?.trim();
+    if (name && persona) return { name, persona, named: true };
   }
   return { name: trimmed, persona: trimmed, named: false };
 }
 
-function savedAsInput(reviewer: WorkspaceReviewer): ReviewerInput {
+export function savedAsInput(reviewer: WorkspaceReviewer): ReviewerInput {
   const input: ReviewerInput = {
     name: reviewer.name,
     persona: reviewer.persona,

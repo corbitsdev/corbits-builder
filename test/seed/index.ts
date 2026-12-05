@@ -2,12 +2,6 @@ import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import type { ApproachesMeta } from "@corbits-builder/schemas/approaches";
-import type {
-  ExpiryPreset,
-  ReviewerDecision,
-  TriageItemStatus,
-  WorkspaceReviewer,
-} from "@corbits-builder/schemas/approval-round";
 import {
   ApprovalPackageBundle,
   type AppBundle,
@@ -45,7 +39,21 @@ export type SeedFixtureId = (typeof SEED_FIXTURE_IDS)[number];
 
 export type SeedFixtureSelector = SeedFixtureId | "all";
 
-export const SEED_WORKSPACE_REVIEWERS: readonly WorkspaceReviewer[] = [
+export type SeedWorkspaceReviewer = Readonly<{
+  id: string;
+  name: string;
+  persona: string;
+  email?: string;
+  goal?: string;
+}>;
+
+export type SeedReviewerDecision = Readonly<{
+  outcome: "approve" | "request_changes";
+  note?: string;
+  decidedAt: string;
+}>;
+
+export const SEED_WORKSPACE_REVIEWERS: readonly SeedWorkspaceReviewer[] = [
   {
     id: "ws-rev-dana-chen",
     name: "Dana Chen",
@@ -91,24 +99,20 @@ export type SeedApprovalReviewerMetadata = Readonly<{
   persona: string;
   email?: string;
   goal?: string;
-  decision?: ReviewerDecision;
-}>;
-
-export type SeedApprovalTriageMetadata = Readonly<{
-  itemId: string;
-  reviewerId: string;
-  reviewerName: string;
-  persona: string;
-  slide?: number;
-  text: string;
-  status: TriageItemStatus;
-  reply?: string;
+  decision?: SeedReviewerDecision;
 }>;
 
 export type SeedApprovalRoundMetadata = Readonly<{
-  expiry: ExpiryPreset;
   reviewers: readonly SeedApprovalReviewerMetadata[];
-  triage: readonly SeedApprovalTriageMetadata[];
+}>;
+
+export type SeedApprovalRound = Readonly<{
+  id: string;
+  packageVersion: number;
+  status: "open" | "settled" | "changes_requested";
+  createdAt: string;
+  settledAt?: string;
+  reviewers: readonly SeedApprovalReviewerMetadata[];
 }>;
 
 export type SeedProjectMetadata = Readonly<{

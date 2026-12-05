@@ -71,7 +71,6 @@ const holding = (saved: readonly string[]) =>
     values: async (names: readonly string[]) =>
       Object.fromEntries(names.map((name) => [name, null])),
     hasCredential: async (name: string) => saved.includes(name),
-    pluginSettings: async () => ({}),
     workStanding: async () => ({ admitted: true }),
   }) as unknown as Project;
 

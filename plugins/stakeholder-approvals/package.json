@@ -25,20 +25,33 @@
     "runs": "specialist",
     "groups": [
       "approval",
+      "feedback",
+      "review",
       "share"
     ],
-    "when": "The person wants an approval package shared with stakeholders for their sign-off.",
+    "when": "The person wants another person (a teammate, executive, client, or reviewer) to look over the plan or project, give feedback, or sign off before moving forward.",
     "unless": "They want the presentation or package itself made or changed; that is the presenter. Or they need no one else's approval.",
     "pluginSettings": "./src/settings.ts",
-    "actions": {
-      "sign-off": {
-        "host": [
-          "documents",
-          "reviews"
-        ]
+    "values": {
+      "stakeholder-approvals.rounds": {
+        "about": "The project's stakeholder approval rounds, each with its package version, reviewers, status (open, settled, or changes_requested) and recorded decisions.",
+        "type": "json"
       }
     },
+    "actions": {
+      "sign-off": {
+        "reads": [
+          "stakeholder-approvals.rounds"
+        ],
+        "host": [
+          "documents"
+        ]
+      },
+      "start-round": {}
+    },
     "examples": [
+      "I want Danny to take a look and make sure",
+      "I want feedback from Brian on this",
       "send the package to our CFO for sign-off",
       "share this with the investors",
       "record what the CTO said about the package"

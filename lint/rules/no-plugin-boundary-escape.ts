@@ -72,6 +72,10 @@ const rule: Rule = {
   create: (context) => {
     const location = pluginRootFor(context.filename, context.cwd);
     return onImportSpecifier((node, specifier) => {
+      if (specifier.startsWith("@plugins/")) {
+        context.report({ node, message: OTHER_PLUGIN_MESSAGE });
+        return;
+      }
       if (specifier.startsWith("@corbits-builder/")) {
         const pkg = specifier.split("/").slice(0, 2).join("/");
         if (HOST_PACKAGES.has(pkg)) {

@@ -9,11 +9,12 @@ const isPlainObject = (value: object) => {
 };
 
 // A JSON value, the only kind of value a plugin setting holds, so it saves and reads back unchanged.
-export const { Json } = scope({
+export const { Json, JsonObject } = scope({
   JsonObject: [{ "[string]": "Json" }, ":", isPlainObject],
   Json: "string | number | boolean | null | Json[] | JsonObject",
 }).export();
 export type Json = typeof Json.infer;
+export type JsonObject = typeof JsonObject.infer;
 
 // The name of a plugin setting; enabled is the one every plugin has, and declares no field for.
 export const PluginSettingKey = type(/^[a-z][A-Za-z0-9]*$/);
@@ -21,7 +22,6 @@ export const PluginSettingKey = type(/^[a-z][A-Za-z0-9]*$/);
 // How a person edits a setting; a list's identity is an id the interface fills and never shows.
 export const PluginSettingControl = type.or(
   { "+": "reject", kind: "'toggle'" },
-  { "+": "reject", kind: "'text'" },
   {
     "+": "reject",
     kind: "'list'",
@@ -98,7 +98,7 @@ export type WorkAdmission = typeof WorkAdmission.infer;
 // Whether that work may start. A refusal says why, and ask names the open plan step the person is
 // asked to skip or to replace with what they type.
 export const WorkStanding = type.or(
-  { "+": "reject", admitted: "true" },
+  { "+": "reject", admitted: "true", "settings?": ResolvedPluginSettings },
   {
     "+": "reject",
     admitted: "false",

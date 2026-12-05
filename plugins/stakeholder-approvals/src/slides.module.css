@@ -211,6 +211,7 @@
   height: 4px;
   border-radius: 999px;
   margin-bottom: var(--space-1);
+  background: var(--slide-accent, var(--wb-primary));
 }
 
 .heading {
@@ -221,6 +222,7 @@
 
 .title {
   margin: 0;
+  font-family: var(--slide-heading-font, inherit);
   font-size: clamp(1.25rem, 2.2vw, 1.65rem);
   font-weight: 700;
   line-height: 1.2;
@@ -307,6 +309,7 @@
   font-size: clamp(0.95rem, 1.35vw, 1.1rem);
   font-weight: 600;
   letter-spacing: -0.01em;
+  color: var(--slide-column-heading, inherit);
 }
 
 .caption {
@@ -323,5 +326,6 @@
   font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.04em;
+  color: var(--slide-subtitle, inherit);
   opacity: 0.8;
 }

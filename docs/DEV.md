@@ -73,6 +73,23 @@ The worker is the smallest real specialist: a manifest, a prompt and one
 action, with no code of its own beyond that action's definition. A new
 specialist is built the same way.
 
+### Before you write a plugin
+
+Apply the delete-the-folder test before you add any code outside `plugins/`: if
+you remove `plugins/<name>`, the rest of the repository must still compile and
+pass tests, with no orphaned hub routes, database tables, client RPCs or `host`
+supplies left behind.
+
+- Store plugin state in declared project `values`, not new hub tables or routes.
+- Mutate project state through screen `writes`, run `report_values`, or a
+  `defineTask` action invoked through `act`, not custom hub endpoints.
+- Build screens from the generic blocks in `@corbits-builder/plugin-ui` and the
+  existing `host` supplies. Do not add per-plugin keys to `HostSupplies` in
+  `apps/web/src/pages/workspace/screens/screen-question.tsx` or
+  `host?.includes(...)` branches in `apps/hub/src/plugins/catalog.ts`.
+- Keep plugin-domain schemas inside the plugin folder rather than adding them
+  to `@corbits-builder/schemas`.
+
 ### The folder and the manifest
 
 ```
@@ -256,6 +273,14 @@ contract, as the worker's has: `"@corbits-builder/plugin": "workspace:*"`,
 `"@corbits-builder/schemas": "workspace:*"` and `"arktype": "catalog:"`. Run
 `bun install` after adding the folder, since `plugins/*` is a workspace.
 
+To let a workspace turn a specialist on or off in Settings without writing a
+settings module, add `"toggleable": true` to its `builder` block. A specialist
+that also needs workspace-level settings declares `"pluginSettings":
+"./src/settings.ts"`, a module whose default export is `defineSettings(...)`
+from `@corbits-builder/plugin` (its title, default `enabled` flag, optional
+coordinator guidance, and typed fields with defaults and controls). Screens and
+tasks read a resolved setting through `project.setting(key)` on `ProjectRead`.
+
 ### One action
 
 An action is the folder `src/<action>/`. Its `definition.ts` holds the input
@@ -431,6 +456,12 @@ when the answer arrives. A screen may also declare:
   that returns the value (any JSON for a `json` value, text for a `text` one,
   `null` to clear it, or `undefined` to leave it as it is).
 - `approves`: the documents it approves at the version shown.
+- `settles`: whether the answer finishes the screen's plan step; without it,
+  every answer does.
+- `declines`: whether the answer declines the screen's plan step, the same as
+  declining it on the plan.
+- `heldBack: true`: marks the one installed screen the host opens (never the
+  coordinator) when a plan step's plugin is turned off in Settings.
 - `validate`: the fields of a well-typed input it still cannot show.
 - `data`: the schema of a `data.json` it ships.
 - `places`: where in the room it shows.
@@ -467,16 +498,18 @@ runs in the hub each time a person reads the plan. It returns what the view
 draws, or `undefined` while the screen should not show. Its `main-pane` is a tab
 of the project view; without a `places` field it is a card in the prompt box.
 `state` reads the project as `ProjectRead`: its values (a private one only for
-someone who may manage the project), facts, plan steps and the ready-made plans
-on the plan, the hub's time, the saved app's version, whether the coordinator is
-mid-turn, the coordinator's runs, the screens of open questions, and the
-ready-made plans a group lists. `changesAt` says when the clock alone next
-changes the state, and the room reads it again then. The browser never saves the
-state. A `top-right` entry's `status` also runs in the hub. It says from the
-state where the screen stands, in a word or two, and the room shows that at its
-place and opens the tab from it. The view runs its plugin's actions through
-`act`. A task (`defineTask`) runs in the hub on that press, saves the values it
-`writes`, and may send the coordinator a note.
+someone who may manage the project), workspace settings through `setting(key)`,
+facts, plan steps and the ready-made plans on the plan, the hub's time, the
+saved app's version, whether the coordinator is mid-turn, the coordinator's
+runs, the screens of open questions, and the ready-made plans a group lists.
+`changesAt` says when the clock alone next changes the state, and the room
+reads it again then. The browser never saves the state. A `top-right` entry's
+`status` also runs in the hub. It says from the state where the screen stands,
+in a word or two, and the room shows that at its place and opens the tab from
+it. Both standalone screens and open question screens (through `ScreenHost`)
+receive `act(action, input)` as a prop so a view can run its plugin's
+`defineTask` actions in the hub mid-screen, updating declared project `values`
+(and optionally sending the coordinator a note) without closing the question.
 
 A screen that asks a question may be prepared in the hub the same way. Its
 definition's `fromProject(input, project)` reads the project as `state` does,
@@ -822,8 +855,10 @@ one group with their gates. `plugins/build-web-app-express/package.json`:
 ```
 
 A step's `requires` is advice, and `optional` lets the person decline it.
-`approval` (`{ "of": ["build_plan", "design"], "when": "optional" }` in
-`plugins/build-web-app`) is the one way a step waits for the person; see [the
+`after` (`{ "plugin": "...", "action": "..." }`) names an earlier step of the
+same plan that must finish before this step runs. `approval` (`{ "of":
+["build_plan", "design"], "when": "optional" }` in `plugins/build-web-app`) is
+the one way a step waits for the person; see [the
 plan](https://github.com/corbitsdev/corbits-builder/blob/main/docs/ARCHITECTURE.md#the-plan).
 `ends` names the fact that ends the plan, after which the project stops
 following it.

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import type { ProjectArtifact } from "@corbits-builder/client";
 import {
@@ -6,22 +6,16 @@ import {
   type ConversationQuestion,
   type ScreenQuestion,
 } from "@corbits-builder/schemas/conversation";
-import type { ApprovalRound } from "@corbits-builder/schemas/approval-round";
 import { wording } from "../../../config.ts";
 import {
   downloadApprovalPackageZip,
-  listApprovalRounds,
   readArtifact,
   readProjectValues,
-  recordReviewerDecision,
   runPluginAction,
-  settleApprovalRound,
-  startApprovalRound,
-  triageReviewerFeedback,
 } from "../../../api/artifacts.ts";
 import { workspaceTenantId } from "../../../api/auth.ts";
 import { screenCredentials } from "../../../api/credentials.ts";
-import { humanFault, responseCode } from "../../../human-fault.ts";
+import { humanFault } from "../../../human-fault.ts";
 import { queryClient } from "../../../queries/client.ts";
 import { keys } from "../../../queries/keys.ts";
 import type { DeliverableState } from "../pane/deliverable-block.tsx";
@@ -30,68 +24,16 @@ import { DESIGN_OPTION, reviewApproval } from "../design/design-concept.ts";
 import { designConcepts } from "../design/design-concepts.model.ts";
 import type { Dispatch } from "../chat/dispatch.ts";
 import type { RoomSnapshot } from "../pane/load-room.ts";
-import {
-  ReviewFault,
-  type ChoosableConcept,
-  type ReviewedDesign,
-  type Reviews,
-  type ShownDocument,
+import type {
+  ChoosableConcept,
+  ReviewedDesign,
+  ShownDocument,
 } from "@corbits-builder/plugin-ui/screen";
 import type {
   HostSupplies,
   ListedHostProps,
 } from "../screens/screen-question.tsx";
 import { pluginTabs, screensFor, selectionNames } from "../screens/screens.ts";
-
-/** A review call's refusal in the person's words, with the hub's code a screen may act on. */
-async function reviewed<T>(call: Promise<T>): Promise<T> {
-  try {
-    return await call;
-  } catch (cause) {
-    throw new ReviewFault(
-      humanFault(cause, wording.questions.answerFault.refused),
-      await responseCode(cause),
-    );
-  }
-}
-
-/**
- * The project's review rounds through the hub's review routes, as the signed-in person. Each change
- * calls changed, so every screen showing rounds reads them again.
- */
-function projectReviews(projectId: string, changed: () => void): Reviews {
-  const reread = () =>
-    void queryClient.invalidateQueries({
-      queryKey: keys.projectRoom.of(projectId),
-    });
-  const after = async (written: Promise<ApprovalRound>) => {
-    const round = await reviewed(written);
-    changed();
-    return round;
-  };
-  return {
-    list: (signal) => reviewed(listApprovalRounds(projectId, signal)),
-    // Starting a round approves the package, which the room then reads.
-    start: async (input) => {
-      const round = await after(startApprovalRound(projectId, input));
-      reread();
-      return round;
-    },
-    decide: (roundId, reviewerId, input) =>
-      after(recordReviewerDecision(projectId, roundId, reviewerId, input)),
-    settle: (roundId) => after(settleApprovalRound(projectId, roundId)),
-    // Incorporated feedback reaches the coordinator, whose reply the room then reads.
-    triage: async (roundId, itemId, input) => {
-      const round = await after(
-        triageReviewerFeedback(projectId, roundId, itemId, input),
-      );
-      if (input.action === "incorporate") reread();
-      return round;
-    },
-    packageZip: (version, reviewer) =>
-      reviewed(downloadApprovalPackageZip(projectId, version, reviewer)),
-  };
-}
 
 export function useScreenSupplies({
   projectId,
@@ -154,23 +96,50 @@ export function useScreenSupplies({
     () => screensFor(selection.data ?? {}),
     [selection.data],
   );
-  // New reviews after a change here, or after an answer in the room, such as one that opened a round.
-  const [reviewsChanged, setReviewsChanged] = useState(0);
-  const answered = questions.filter(
-    (question) => question.status === "answered",
-  ).length;
-  const reviews = useMemo(
-    () =>
-      projectReviews(projectId, () => setReviewsChanged((count) => count + 1)),
-    [projectId, answered, reviewsChanged],
-  );
   // Kept stable, so an open screen reads the project's values once rather than on every render.
   const projectValues = useMemo(
     () => ({
-      read: (keys: readonly string[], signal: AbortSignal) =>
+      read: (keys: readonly string[], signal?: AbortSignal) =>
         readProjectValues(projectId, keys, signal),
     }),
     [projectId],
+  );
+  const shownDocumentsRef = useRef(shownDocuments);
+  shownDocumentsRef.current = shownDocuments;
+  // Kept stable across keystrokes, so screens caching reads by documents.read do not re-fetch on render.
+  const readDocument = useMemo(
+    (): HostSupplies["documents"]["read"] => async (kind, version, signal) => {
+      const shown = shownDocumentsRef.current.find(
+        (item) => item.kind === kind,
+      );
+      if (shown === undefined) throw new Error(`No ${kind} is filed.`);
+      const filed = await readArtifact(
+        projectId,
+        shown.artifactId,
+        version,
+        signal,
+      );
+      return filed.content;
+    },
+    [projectId],
+  );
+  const packageZip = useMemo(
+    (): HostSupplies["documents"]["packageZip"] => (version, options) =>
+      downloadApprovalPackageZip(projectId, version, options),
+    [projectId],
+  );
+  const documents = useMemo(
+    (): HostSupplies["documents"] => ({
+      list: shownDocuments,
+      read: readDocument,
+      packageZip,
+      open: (id) => {
+        if (screenQuestion !== undefined)
+          setOpenedFromScreen({ signal: screenQuestion.signalName, id });
+        openDocument(id);
+      },
+    }),
+    [shownDocuments, readDocument, packageZip, screenQuestion, openDocument],
   );
   // A document opened from the screen waiting in the box, so the plan can say it waits on the
   // person while that screen stays unanswered.
@@ -254,6 +223,22 @@ export function useScreenSupplies({
         },
       ];
     });
+  const actFromScreen: ListedHostProps["act"] = async (
+    plugin,
+    action,
+    input,
+  ) => {
+    try {
+      await runPluginAction(projectId, plugin, action, input);
+    } catch (cause) {
+      return humanFault(cause, wording.questions.answerFault.refused);
+    }
+    reload();
+    void queryClient.invalidateQueries({
+      queryKey: keys.projectRoom.of(projectId),
+    });
+    return undefined;
+  };
   const supplies: HostSupplies = {
     design: reviewedDesign(),
     designConcepts: choosableConcepts(),
@@ -273,43 +258,12 @@ export function useScreenSupplies({
                 : [],
             )
             .at(-1),
-    documents: {
-      list: shownDocuments,
-      read: async (kind, version, signal) => {
-        const shown = shownDocuments.find((item) => item.kind === kind);
-        if (shown === undefined) throw new Error(`No ${kind} is filed.`);
-        const filed = await readArtifact(
-          projectId,
-          shown.artifactId,
-          version,
-          signal,
-        );
-        return filed.content;
-      },
-      open: (id) => {
-        if (screenQuestion !== undefined)
-          setOpenedFromScreen({ signal: screenQuestion.signalName, id });
-        openDocument(id);
-      },
-    },
+    documents,
     reply: { drafted },
     credentials,
-    reviews,
     asked: (signalName) =>
       snapshot.plan.asked.find((each) => each.signalName === signalName)?.data,
-  };
-  const actFromScreen: ListedHostProps["act"] = async (
-    plugin,
-    action,
-    input,
-  ) => {
-    try {
-      await runPluginAction(projectId, plugin, action, input);
-    } catch (cause) {
-      return humanFault(cause, wording.questions.answerFault.refused);
-    }
-    reload();
-    return undefined;
+    act: actFromScreen,
   };
   const pluginScreens = pluginTabs({
     screens: archived ? [] : snapshot.plan.screens,

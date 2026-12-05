@@ -32,6 +32,7 @@ test-results/
 .DS_Store
 .claude/
 .amp/
+.worktrees/
 
 # Generated from each CSS module by `bun run --cwd apps/web css-types`
 *.module.css.d.ts

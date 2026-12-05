@@ -15,7 +15,8 @@ import type {
  */
 import {
   useContext,
-  useLayoutEffect,
+  useMemo,
+  useRef,
   useState,
   type ComponentType,
 } from "react";
@@ -30,7 +31,6 @@ import {
 } from "@corbits-builder/plugin";
 import type { ReadyPlanOffer } from "@corbits-builder/schemas/project";
 import type { QuestionAnswer } from "@corbits-builder/schemas/conversation";
-import type { ApprovalRound } from "@corbits-builder/schemas/approval-round";
 import { ActionsSlot } from "@corbits-builder/plugin-ui/screen-actions";
 import { ClosedQuestions } from "./questions-card.tsx";
 import { ScreenInBox } from "./screen-in-box.testing.tsx";
@@ -53,51 +53,6 @@ export type ScreenState =
   | "closed"
   | "missing";
 
-// A package out with two reviewers: one asked for changes, one has not answered.
-const STORY_ROUND: ApprovalRound = {
-  roundId: "round-1",
-  projectId: "project-1",
-  artifactId: "artifact-package",
-  packageVersion: 1,
-  packageSha256: "a".repeat(64),
-  expiry: "7d",
-  status: "open",
-  createdAt: "2026-11-17T09:00:00.000Z",
-  expiresAt: "2026-11-24T09:00:00.000Z",
-  reviewers: [
-    {
-      id: "reviewer-priya",
-      name: "Priya Nair",
-      persona: "Budget approver",
-      state: "decided",
-      decision: {
-        outcome: "request_changes",
-        note: "The Saturday staffing numbers need a source.",
-        slideNotes: [],
-        decidedAt: "2026-11-18T10:00:00.000Z",
-      },
-    },
-    {
-      id: "reviewer-sam",
-      name: "Sam Ortiz",
-      persona: "Project owner",
-      state: "sent",
-    },
-  ],
-  triage: [
-    {
-      itemId: "finding-1",
-      roundId: "round-1",
-      reviewerId: "reviewer-priya",
-      reviewerName: "Priya Nair",
-      persona: "Budget approver",
-      text: "Say where the Saturday staffing numbers come from.",
-      slide: 4,
-      status: "pending",
-    },
-  ],
-};
-
 // The states a question still waits in, which the room draws in the prompt box.
 const WAITING: ReadonlySet<ScreenState> = new Set([
   "open",
@@ -119,7 +74,6 @@ const storyCredentials: Credentials = {
   },
   serverKey: { held: refused, issue: refused, connect: refused },
 };
-
 export const storySupplies: HostSupplies = {
   design: {
     files: sampleDesign,
@@ -143,6 +97,7 @@ export const storySupplies: HostSupplies = {
       },
     ],
     read: () => Promise.reject(new Error("No document is read in this story.")),
+    packageZip: () => Promise.resolve(new File([], "approval-package.zip")),
     open: () => undefined,
   },
   designConcepts: [
@@ -163,31 +118,18 @@ export const storySupplies: HostSupplies = {
   ],
   reply: { drafted: false },
   credentials: storyCredentials,
-  reviews: {
-    list: () =>
-      Promise.resolve({
-        rounds: [STORY_ROUND],
-        canStart: true,
-        workspaceReviewers: [
-          { id: "saved-jordan", name: "Jordan Lee", persona: "CTO" },
-        ],
-      }),
-    start: () => Promise.resolve(STORY_ROUND),
-    decide: () => Promise.resolve(STORY_ROUND),
-    settle: () => Promise.resolve(STORY_ROUND),
-    triage: () => Promise.resolve(STORY_ROUND),
-    packageZip: () => Promise.resolve(new File([], "approval-package.zip")),
-  },
   asked: () => undefined,
 };
 
-// The project as the hub reads it for a screen, from the story's values, plan and ready-made plans.
+// The project as the hub reads it for a screen, from the story's values, settings, plan and ready-made plans.
 const storyRead = (
   values: ProjectValues,
+  settings: Readonly<Record<string, unknown>>,
   plan: readonly PlanStepRead[],
   plans: (group: string) => readonly ReadyPlanOffer[],
 ): ProjectRead => ({
   value: (name) => values[name] ?? null,
+  setting: (key) => settings[key],
   facts: new Set(),
   plan,
   planned: [],
@@ -234,6 +176,7 @@ export function ScreenStory({
   state,
   input,
   project,
+  settings = {},
   draft,
   output,
   plan = [],
@@ -247,6 +190,8 @@ export function ScreenStory({
   state: ScreenState;
   input: Record<string, unknown>;
   project: ProjectValues;
+  /** Plugin settings values read via project.setting(key). */
+  settings?: Readonly<Record<string, unknown>>;
   /** What the person has chosen, kept in the states after they chose. */
   draft?: Record<string, unknown>;
   /** What they chose, in the "answered" state. */
@@ -267,21 +212,28 @@ export function ScreenStory({
   const signalName = `story-${state}`;
   // A room story already hosts the screen, in the box or beside it, and gives it its row.
   const hosted = useContext(ActionsSlot) !== null;
-  const [ready, setReady] = useState(false);
-  useLayoutEffect(() => {
+  const projectValues = useMemo(
+    () => ({
+      read: () =>
+        loading ? new Promise<never>(() => {}) : Promise.resolve(project),
+    }),
+    [loading, project],
+  );
+  const seeded = useRef<string | null>(null);
+  const seedKey = `${signalName}:${state}:${JSON.stringify(draft)}`;
+  if (seeded.current !== seedKey) {
+    seeded.current = seedKey;
     const key = `unsent:screen:${signalName}`;
     const kept =
       state === "chosen" || state === "sending" || state === "refused";
     if (draft === undefined || !kept) sessionStorage.removeItem(key);
     else sessionStorage.setItem(key, JSON.stringify(draft));
-    setReady(true);
-  }, [signalName, draft, state]);
+  }
   // An answer the hub took settles the question, as the room does.
   const [outcomes, setOutcomes] = useState<ReadonlyMap<string, AnswerOutcome>>(
     new Map(),
   );
   const [given, setGiven] = useState<QuestionAnswer>();
-  if (!ready) return null;
   if (state === "closed")
     return <ClosedQuestions asks={[screen.label(input)]} />;
   const answers: Partial<Record<ScreenState, QuestionAnswer>> = {
@@ -293,10 +245,7 @@ export function ScreenStory({
       signalName={signalName}
       host={state === "missing" ? undefined : screen.host}
       input={input}
-      projectValues={{
-        read: () =>
-          loading ? new Promise<never>(() => {}) : Promise.resolve(project),
-      }}
+      projectValues={projectValues}
       answer={given ?? answers[state]}
       disabled={state === "sending"}
       // Refused stories fail every send, so the fault shows once something is sent.
@@ -324,7 +273,7 @@ export function ScreenStory({
         asked: () =>
           loading
             ? undefined
-            : screen.asked(input, storyRead(project, plan, plans)),
+            : screen.asked(input, storyRead(project, settings, plan, plans)),
       }}
     />
   );

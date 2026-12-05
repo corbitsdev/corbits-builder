@@ -16,7 +16,6 @@ const BOOLEAN = type("boolean");
 // A setting's line for agents: fixed text, or made from its checked value.
 const Guidance = type("string > 0").or(type.instanceOf(Function));
 const GuidanceText = type("string > 0 | undefined");
-const TEXT = type("string");
 // ArkType's email keyword, so a refused email is told apart from other patterns by its rule.
 const EMAIL = type("string.email");
 
@@ -198,10 +197,6 @@ function fieldProblem(field: Field) {
     if (field.schema.extends(BOOLEAN) && BOOLEAN.extends(field.schema))
       return undefined;
     return "is a toggle, so its schema must be true or false";
-  }
-  if (control.kind === "text") {
-    if (field.schema.extends(TEXT)) return undefined;
-    return "is a text, so its schema must be a string";
   }
   const names = Object.keys(control.properties);
   if (names.length === 0) return "is a list with no properties to edit";

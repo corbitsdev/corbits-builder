@@ -1,32 +1,31 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import type { ComponentProps } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
-import approvalSettings from "@plugins/stakeholder-approvals/src/settings.ts";
 import SignOffView from "@plugins/stakeholder-approvals/src/sign-off/view.tsx";
-import { PluginSettingsView } from "../../settings/plugin-settings.view.tsx";
 import {
   BRIAN,
   BRIAN_APPROVED,
   BRIAN_NOTES,
-  DECIDED_SUPPLIES,
+  DECIDED_ROUND,
   FIRST_SUPPLIES,
   LONG_NAME,
-  LONG_SUPPLIES,
+  LONG_ROUND,
   MANY_SLIDE_SUPPLIES,
+  ONE_ROUND,
   THREE_SLIDE_SUPPLIES,
-  ONE_SUPPLIES,
   PRIYA,
   PRIYA_FEEDBACK,
-  PICK_SUPPLIES,
-  RECORDED_SUPPLIES,
+  RECORDED_ROUND,
+  ROUND,
   SIGN_OFF_SUPPLIES,
+  TAILORED_ROUND,
   TAILORED_SUPPLIES,
+  WORKSPACE_SETTINGS,
+  projectWithRounds,
   signOffScreen,
 } from "./approvals.testing.ts";
 import { ScreenInBox } from "./screen-in-box.testing.tsx";
 import { ScreenStory } from "./screen-story.tsx";
-
-const REVIEWERS_FIELD = approvalSettings.fields.reviewers;
 
 // The sign-off view is drawn on its own where a story reads what it submits.
 const recordedSubmit = fn<ComponentProps<typeof SignOffView>["submit"]>(() =>
@@ -34,50 +33,13 @@ const recordedSubmit = fn<ComponentProps<typeof SignOffView>["submit"]>(() =>
 );
 
 // The package each download asks the hub for.
-const packageZip = fn<(typeof SIGN_OFF_SUPPLIES.reviews)["packageZip"]>(() =>
+const packageZip = fn<(typeof SIGN_OFF_SUPPLIES.documents)["packageZip"]>(() =>
   Promise.resolve(new File([], "approval-package.zip")),
 );
 
 const DOWNLOAD_SUPPLIES = Object.assign({}, TAILORED_SUPPLIES, {
-  reviews: Object.assign({}, TAILORED_SUPPLIES.reviews, { packageZip }),
+  documents: Object.assign({}, TAILORED_SUPPLIES.documents, { packageZip }),
 });
-
-// A saved reviewer as the Settings list draws them.
-function reviewerRow(id: string, name: string, persona: string) {
-  return {
-    id,
-    cells: [
-      {
-        property: "name",
-        label: "Name",
-        optional: false,
-        text: name,
-        problem: null,
-      },
-      {
-        property: "persona",
-        label: "Persona",
-        optional: false,
-        text: persona,
-        problem: null,
-      },
-      {
-        property: "email",
-        label: "Email",
-        optional: true,
-        text: "",
-        problem: null,
-      },
-      {
-        property: "goal",
-        label: "Goal",
-        optional: true,
-        text: "",
-        problem: null,
-      },
-    ],
-  };
-}
 
 const meta = {
   title: "Screens/Approvals",
@@ -86,7 +48,8 @@ const meta = {
     screen: signOffScreen,
     state: "open",
     input: {},
-    project: {},
+    project: projectWithRounds([ROUND]),
+    settings: WORKSPACE_SETTINGS,
     supplies: SIGN_OFF_SUPPLIES,
   },
 } satisfies Meta<typeof ScreenStory>;
@@ -96,7 +59,7 @@ type Story = StoryObj<typeof meta>;
 
 /** Card A before any package is filed: no reviewer is on, so the main action skips. */
 export const PickNone: Story = {
-  args: { supplies: FIRST_SUPPLIES },
+  args: { project: {}, supplies: FIRST_SUPPLIES },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
@@ -105,28 +68,14 @@ export const PickNone: Story = {
   },
 };
 
-/** Card A with Brian on: the main action generates the approval packages. */
-export const PickOne: Story = {
-  args: { supplies: FIRST_SUPPLIES },
+/** Card A with saved reviewers toggled on: the main action generates the approval packages. */
+export const PickReviewers: Story = {
+  args: { project: {}, supplies: FIRST_SUPPLIES },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const brian = await canvas.findByRole("checkbox", { name: /^Brian Fox/ });
     await userEvent.click(brian);
     await expect(brian).toBeChecked();
-    await expect(
-      await canvas.findByRole("button", { name: "Generate approval packages" }),
-    ).toBeVisible();
-  },
-};
-
-/** Card A with both saved reviewers on. */
-export const PickTwo: Story = {
-  args: { supplies: FIRST_SUPPLIES },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(
-      await canvas.findByRole("checkbox", { name: /^Brian Fox/ }),
-    );
     await userEvent.click(
       await canvas.findByRole("checkbox", { name: /^Priya Nair/ }),
     );
@@ -138,7 +87,7 @@ export const PickTwo: Story = {
 
 /** Card A once a package is filed: the main action starts sign-off, which opens card B. */
 export const PickFiled: Story = {
-  args: { supplies: PICK_SUPPLIES },
+  args: { project: {}, supplies: SIGN_OFF_SUPPLIES },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
@@ -152,7 +101,7 @@ export const PickFiled: Story = {
 
 /** Card B with one reviewer says that reviewer's package is ready. */
 export const ResponsesOne: Story = {
-  args: { supplies: ONE_SUPPLIES },
+  args: { project: projectWithRounds([ONE_ROUND]) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     // The box's panel fades in, so the heading is visible once its opening has run.
@@ -166,7 +115,7 @@ export const ResponsesOne: Story = {
   },
 };
 
-/** Card B with two reviewers says their packages are ready. */
+/** Card B with two reviewers says the approval packages are ready. */
 export const ResponsesTwo: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -230,12 +179,6 @@ export const ResponsesEveryoneChosen: Story = {
     await expect(
       canvas.getByRole("button", { name: "Proceed to build" }),
     ).toBeEnabled();
-    await userEvent.click(
-      priya.getByRole("radio", { name: "Request changes" }),
-    );
-    await expect(
-      canvas.getByRole("button", { name: "Send changes" }),
-    ).toBeEnabled();
   },
 };
 
@@ -263,7 +206,7 @@ export const ResponsesDeck: Story = {
 
 /** A long name and role end in an ellipsis; the decision beside them keeps its full width. */
 export const ResponsesLongName: Story = {
-  args: { supplies: LONG_SUPPLIES },
+  args: { project: projectWithRounds([LONG_ROUND]) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const said = await canvas.findByRole("radiogroup", {
@@ -277,7 +220,6 @@ export const ResponsesLongName: Story = {
     await expect(canvas.getByTitle(LONG_NAME)).toBeVisible();
   },
 };
-
 /** A thumbnail opens its slide large over the page; Previous and Next step through the deck. */
 export const ResponsesSlideLarge: Story = {
   play: async ({ canvasElement }) => {
@@ -303,7 +245,10 @@ export const ResponsesSlideLarge: Story = {
 
 /** A long deck stays one line of thumbnails that scrolls sideways; the toggle says how many. */
 export const ResponsesManySlides: Story = {
-  args: { supplies: MANY_SLIDE_SUPPLIES },
+  args: {
+    project: projectWithRounds([ONE_ROUND]),
+    supplies: MANY_SLIDE_SUPPLIES,
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const toggle = await canvas.findByRole("button", {
@@ -338,7 +283,10 @@ async function openViewer(canvasElement: HTMLElement, slide: number) {
 
 /** The viewer on the first slide: there is nothing before it. */
 export const ViewerFirst: Story = {
-  args: { supplies: THREE_SLIDE_SUPPLIES },
+  args: {
+    project: projectWithRounds([ONE_ROUND]),
+    supplies: THREE_SLIDE_SUPPLIES,
+  },
   play: async ({ canvasElement }) => {
     const dialog = await openViewer(canvasElement, 1);
     await expect(
@@ -350,7 +298,10 @@ export const ViewerFirst: Story = {
 
 /** The viewer on a middle slide steps either way, by button or arrow key. */
 export const ViewerMiddle: Story = {
-  args: { supplies: THREE_SLIDE_SUPPLIES },
+  args: {
+    project: projectWithRounds([ONE_ROUND]),
+    supplies: THREE_SLIDE_SUPPLIES,
+  },
   play: async ({ canvasElement }) => {
     const dialog = await openViewer(canvasElement, 2);
     await userEvent.keyboard("{ArrowRight}");
@@ -370,7 +321,10 @@ export const ViewerMiddle: Story = {
 
 /** The viewer on the last slide: there is nothing after it. */
 export const ViewerLast: Story = {
-  args: { supplies: THREE_SLIDE_SUPPLIES },
+  args: {
+    project: projectWithRounds([ONE_ROUND]),
+    supplies: THREE_SLIDE_SUPPLIES,
+  },
   play: async ({ canvasElement }) => {
     const dialog = await openViewer(canvasElement, 3);
     await expect(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
@@ -385,7 +339,10 @@ export const ViewerLast: Story = {
  * each reviewer downloads their own package, the one their slides show.
  */
 export const ResponsesDownload: Story = {
-  args: { supplies: DOWNLOAD_SUPPLIES },
+  args: {
+    project: projectWithRounds([TAILORED_ROUND]),
+    supplies: DOWNLOAD_SUPPLIES,
+  },
   beforeEach: () => {
     packageZip.mockClear();
   },
@@ -403,7 +360,7 @@ export const ResponsesDownload: Story = {
     await waitFor(() =>
       expect(packageZip).toHaveBeenLastCalledWith(
         1,
-        expect.objectContaining({ reviewerId: "reviewer-brian" }),
+        expect.objectContaining({ name: BRIAN.name, persona: BRIAN.persona }),
       ),
     );
     await userEvent.click(
@@ -414,7 +371,7 @@ export const ResponsesDownload: Story = {
     await waitFor(() =>
       expect(packageZip).toHaveBeenLastCalledWith(
         2,
-        expect.objectContaining({ reviewerId: "reviewer-priya" }),
+        expect.objectContaining({ name: PRIYA.name, persona: PRIYA.persona }),
       ),
     );
   },
@@ -434,12 +391,15 @@ export const ResponsesRecorded: Story = {
       <SignOffView
         prepared={{
           input: {},
-          data: { reviewers: undefined },
+          data: {
+            reviewers: undefined,
+            rounds: [RECORDED_ROUND],
+            workspaceReviewers: [],
+          },
           project: {},
           facts: [],
           resources: {
-            documents: RECORDED_SUPPLIES.documents,
-            reviews: RECORDED_SUPPLIES.reviews,
+            documents: SIGN_OFF_SUPPLIES.documents,
           },
         }}
         draft={{}}
@@ -469,32 +429,34 @@ export const ResponsesRecorded: Story = {
     await userEvent.click(priya.getByRole("radio", { name: "Approved" }));
     await userEvent.click(canvas.getByRole("button", { name: "Send changes" }));
     await waitFor(() =>
-      expect(recordedSubmit).toHaveBeenCalledWith({
-        roundId: "round-1",
-        packageVersion: 1,
-        reviewers: [
-          {
-            reviewerId: "reviewer-brian",
-            name: BRIAN.name,
-            persona: BRIAN.persona,
-            choice: "feedback",
-            notes: BRIAN_NOTES,
-          },
-          {
-            reviewerId: "reviewer-priya",
-            name: PRIYA.name,
-            persona: PRIYA.persona,
-            choice: "approve",
-          },
-        ],
-      }),
+      expect(recordedSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          roundId: "round-1",
+          packageVersion: 1,
+          reviewers: [
+            {
+              reviewerId: "reviewer-brian",
+              name: BRIAN.name,
+              persona: BRIAN.persona,
+              choice: "feedback",
+              notes: BRIAN_NOTES,
+            },
+            {
+              reviewerId: "reviewer-priya",
+              name: PRIYA.name,
+              persona: PRIYA.persona,
+              choice: "approve",
+            },
+          ],
+        }),
+      ),
     );
   },
 };
 
 /** Every reviewer is recorded but the answer was never sent: card B stays, so the person can send it. */
 export const ResponsesAllRecorded: Story = {
-  args: { supplies: DECIDED_SUPPLIES },
+  args: { project: projectWithRounds([DECIDED_ROUND]) },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     // The box's panel fades in, so the heading is visible once its opening has run.
@@ -511,7 +473,6 @@ export const ResponsesAllRecorded: Story = {
     ).toBeEnabled();
   },
 };
-
 /** The answers are recorded on the round. */
 export const Answered: Story = {
   args: {
@@ -527,44 +488,4 @@ export const Answered: Story = {
 /** The person skipped sign-off, which cancels its plan step. */
 export const Skipped: Story = {
   args: { state: "answered", output: { chose: "skip", step: "sign-off" } },
-};
-
-/** The workspace's saved reviewers in Settings, which every new round starts with. */
-export const SavedReviewers: Story = {
-  render: () => (
-    <PluginSettingsView
-      plugins={[
-        {
-          plugin: "stakeholder-approvals",
-          label: approvalSettings.title,
-          enabled: true,
-          enabledProblem: null,
-          save: null,
-          incomplete: false,
-          fields: [
-            {
-              key: "reviewers",
-              label: REVIEWERS_FIELD.label,
-              description: REVIEWERS_FIELD.description,
-              problem: null,
-              control: {
-                kind: "list",
-                rows: [
-                  reviewerRow(BRIAN.id, BRIAN.name, BRIAN.persona),
-                  reviewerRow(PRIYA.id, PRIYA.name, PRIYA.persona),
-                ],
-              },
-            },
-          ],
-        },
-      ]}
-      fault={null}
-      onRetryRead={fn()}
-      onToggle={fn()}
-      onText={fn()}
-      onRowText={fn()}
-      onAddRow={fn(() => "ws-rev-new")}
-      onRemoveRow={fn()}
-    />
-  ),
 };

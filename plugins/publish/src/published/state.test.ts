@@ -12,6 +12,7 @@ function project(input: {
 }): ProjectRead {
   return {
     value: (name) => input.values?.[name] ?? null,
+    setting: () => undefined,
     facts: new Set(input.facts ?? []),
     plan: [],
     planned: [],
