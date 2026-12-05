@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import { CheckRecord } from "./artifact.ts";
+import { CheckRecord, DocumentKind } from "./artifact.ts";
 import { AskedScreen, ShownScreen, text } from "./project.ts";
 import { ResolvedPluginSettings } from "./plugin-settings.ts";
 
@@ -36,6 +36,21 @@ export const PlanStepApproval = type({
   when: "'required' | 'optional'",
 });
 export type PlanStepApproval = typeof PlanStepApproval.infer;
+
+// Only document kinds and "design" have approval facts; bundle and material kinds would deadlock a step.
+// Use a plain RE2-safe slug regex so JSON Schema stays free of negative lookaheads and const/anyOf.
+const ApprovalKind = type(/^[a-z][a-z0-9_]{0,63}$/)
+  .narrow((kind) => kind === "design" || DocumentKind.allows(kind))
+  .describe(
+    'a document kind (lowercase slug like build_plan, not app or material) or "design"',
+  );
+
+export const PlanStepApprovalWrite = type({
+  "+": "reject",
+  of: ApprovalKind.array().atLeastLength(1),
+  when: "'required' | 'optional'",
+});
+export type PlanStepApprovalWrite = typeof PlanStepApprovalWrite.infer;
 
 // ---- Action steps ----
 

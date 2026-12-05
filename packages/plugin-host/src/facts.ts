@@ -111,7 +111,7 @@ export function approvalFact(what: string) {
   return `approved:${what}`;
 }
 
-/** The facts a ready-made plan step's approval asks for, one for each document it names. */
+/** The facts a ready-made plan step's approval asks for, one for each unique document it names. */
 export const approvalFacts = (
   approval: { of: readonly string[] } | undefined,
-) => (approval?.of ?? []).map(approvalFact);
+) => [...new Set((approval?.of ?? []).map(approvalFact))];

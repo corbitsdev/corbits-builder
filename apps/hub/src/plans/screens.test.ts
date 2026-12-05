@@ -12,8 +12,10 @@ import {
 import type { ProjectRun } from "@corbits-builder/schemas/artifact";
 import {
   DiscoverContext,
+  PlanView,
   type PlanChildWrite,
   type PlanViewChild,
+  type StoredPlan,
   type StoredPlanStep,
 } from "@corbits-builder/schemas/plan";
 import { type } from "arktype";
@@ -524,4 +526,158 @@ test("a task that returns a note tells it once", async () => {
   expect((await runNote(telling)).told).toEqual([
     "Look into: the contact form",
   ]);
+});
+
+test("legacy stored approval.of values read without 500 and survive unchanged on PUT /plan while new invalid kinds are rejected", async () => {
+  const legacy: StoredPlanStep = {
+    id: "legacy",
+    title: "Build the app",
+    plugin: "coder",
+    action: "build",
+    input: {},
+    askFirst: false,
+    approval: { of: ["app", "product-requirements"], when: "required" },
+  };
+  let storedPlan: StoredPlan = {
+    steps: [legacy],
+    updatedAt: "2026-11-20T10:00:00.000Z",
+  };
+  const whereResult = () => {
+    const rows = [
+      {
+        status: "active",
+        id: "principal-1",
+        kind: "user",
+        plan: storedPlan,
+      },
+    ];
+    return Object.assign(Promise.resolve(rows), {
+      for: async () => rows,
+    });
+  };
+  const fakeDb = {
+    select: () => ({ from: () => ({ where: whereResult }) }),
+    update: () => ({
+      set: (values: { plan: StoredPlan }) => ({
+        where: async () => {
+          storedPlan = values.plan;
+        },
+      }),
+    }),
+    query: {
+      principalRole: { findMany: async () => [] },
+      grant: {
+        findMany: async () => [
+          {
+            id: "grant-1",
+            resource: "*",
+            action: "*",
+            effect: "allow",
+            origin: "system",
+            conditions: null,
+            expiresAt: null,
+            roleId: null,
+            principalId: "principal-1",
+          },
+        ],
+      },
+    },
+    transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(fakeDb),
+  } as unknown as DB["db"];
+
+  const app = new Hono<TenantEnv>();
+  app.onError((error, c) => {
+    if (error instanceof ProjectError)
+      return c.json({ code: error.code }, error.status);
+    throw error;
+  });
+  app.use("*", signedIn);
+  const artifacts = {
+    projectState: async () => empty,
+    stepRuns: async () => [],
+    runs: async () => [],
+    stopRun: async () => {},
+    coordinatorTurn: async () => ({ working: false, since: undefined }),
+    managesProject: async () => true,
+    projectFollowing: async () => [],
+    saveStyleTokens: async () => {
+      throw new Error("this test saves no design token");
+    },
+  } satisfies Parameters<typeof createPlanService>[1] &
+    Parameters<typeof mountPlanRoutes>[2];
+  const checks = {
+    latest: async () => ({
+      records: [],
+      appVersion: undefined,
+      listed: { artifacts: [], preferences: {} },
+      facts: new Set<string>(),
+    }),
+    run: async () => {
+      throw new Error("this test runs no check");
+    },
+  } satisfies Pick<Checks, "latest" | "run">;
+  const service = createPlanService(fakeDb, artifacts, checks);
+  mountPlanRoutes(
+    app,
+    { ...service, pluginSettings: async () => ({}) },
+    artifacts,
+    { saveStoredValues: async () => {} },
+    async () => Response.json({ runId: null, events: [], questions: [] }),
+    checks,
+  );
+
+  // GET /plan must not throw 500 on hyphenated legacy approval.of ("product-requirements").
+  const getResponse = await app.request("/project-1/plan");
+  expect(getResponse.status).toBe(200);
+  const view = PlanView.assert(await getResponse.json());
+  expect(view.steps).toHaveLength(1);
+  const first = view.steps[0];
+  if (!first || "steps" in first) throw new Error("expected a plan child step");
+  expect(first.state).toBe("waiting");
+  expect(first.needs?.join(" ")).toContain("product-requirements");
+
+  // PUT /plan carrying over the unchanged legacy step while adding a valid step must succeed.
+  const put = (steps: unknown[]) =>
+    app.request("/project-1/plan", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ steps }),
+    });
+  const added = await put([
+    legacy,
+    {
+      title: "Build again",
+      plugin: "coder",
+      action: "build",
+      input: {},
+      askFirst: false,
+      approval: { of: ["product_requirements"], when: "required" },
+    },
+  ]);
+  expect(added.status).toBe(200);
+  expect(storedPlan.steps).toHaveLength(2);
+
+  // New steps with invalid approval.of must still be rejected with 400 invalid_plan.
+  for (const invalid of ["app", "product-requirements"]) {
+    const response = await put([
+      legacy,
+      {
+        title: "Bad approval",
+        plugin: "coder",
+        action: "build",
+        input: {},
+        askFirst: false,
+        approval: { of: [invalid], when: "required" },
+      },
+    ]);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ code: "invalid_plan" });
+  }
+
+  // Modifying an existing step's legacy approval to another invalid kind must also be rejected.
+  const modified = await put([
+    { ...legacy, approval: { of: ["product-requirements"], when: "required" } },
+  ]);
+  expect(modified.status).toBe(400);
+  expect(await modified.json()).toEqual({ code: "invalid_plan" });
 });

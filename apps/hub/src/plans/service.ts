@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import { type } from "arktype";
 import { eq } from "drizzle-orm";
 import type { DB, DBExecutor } from "@intx/db";
 import { isLiveWorkflowRunStatus, principal } from "@intx/db/schema";
@@ -20,12 +22,14 @@ import type {
   WorkStanding,
 } from "@corbits-builder/schemas/plugin-settings";
 import { admitWork, projectPluginSettings } from "../plugins/availability.ts";
-import type {
-  PlanChildWrite,
-  PlanStepWrite,
-  StoredPlan,
-  StoredPlanGroup,
-  StoredPlanStep,
+import {
+  PlanStepApprovalWrite,
+  type PlanChildWrite,
+  type PlanStepWrite,
+  type StoredPlan,
+  type StoredPlanChild,
+  type StoredPlanGroup,
+  type StoredPlanStep,
 } from "@corbits-builder/schemas/plan";
 import type { ProjectRun } from "@corbits-builder/schemas/artifact";
 import type { ScreenQuestion } from "@corbits-builder/schemas/conversation";
@@ -75,6 +79,24 @@ type PlanArtifacts = {
 };
 
 const newPlanStepId = () => crypto.randomUUID().slice(0, 12);
+
+// Existing steps keep legacy approval.of values unchanged on rewrite; new or edited approvals must be valid.
+function assertStepApprovalWrite(
+  step: StoredPlanChild,
+  previous: StoredPlanChild | undefined,
+) {
+  if (step.approval === undefined) return;
+  if (
+    previous !== undefined &&
+    previous.plugin === step.plugin &&
+    previous.action === step.action &&
+    isDeepStrictEqual(previous.approval, step.approval)
+  )
+    return;
+  const checked = PlanStepApprovalWrite(step.approval);
+  if (checked instanceof type.errors)
+    throw new ProjectError(400, "invalid_plan", { issues: checked });
+}
 
 // The plan as stored, with its project row locked until the transaction ends so that no other write
 // lands between this read and the write made from it. A project with no plan saved yet has an empty
@@ -182,8 +204,13 @@ export function createPlanService(
         );
         const stored = (step: PlanChildWrite) => {
           const id = step.id ?? newPlanStepId();
-          if (caller?.kind === "user") return toStoredStep(step, id, step);
-          return toStoredStep(step, id, before.get(id));
+          let previous: StoredPlanChild | undefined;
+          if (step.id !== undefined) previous = before.get(step.id);
+          let next: StoredPlanChild;
+          if (caller?.kind === "user") next = toStoredStep(step, id, step);
+          else next = toStoredStep(step, id, previous);
+          assertStepApprovalWrite(next, previous);
+          return next;
         };
         const saved = steps.map((step): StoredPlanStep => {
           if (!("steps" in step)) return stored(step);
