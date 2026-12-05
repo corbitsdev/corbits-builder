@@ -56,7 +56,8 @@ const cityOf = (slug: string) =>
 
 export const text = {
   title: "Publish to DigitalOcean",
-  // What to do leads. What it costs follows at the same strength, as it is not to be missed.
+  // What to do is the card's hint. What it costs stays in the body at full strength, as it is
+  // not to be missed.
   lead: "Pick a size and a region, then sign in and choose the team that pays",
   bills:
     "Builder sets up a server for your app in your DigitalOcean account. DigitalOcean bills you for it each month until you take the app down.",

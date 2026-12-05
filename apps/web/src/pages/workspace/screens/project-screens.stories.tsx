@@ -166,7 +166,10 @@ export const PluginOff: Story = { args: pluginOff("sign-off", "open") };
 export const PluginOffStepGone: Story = {
   args: pluginOff("removed", "open"),
   play: async ({ canvas }) => {
-    await expect(await canvas.findByText(pluginOffText.gone)).toBeVisible();
+    // The box's panel fades in, so the line is visible once its opening has run.
+    await waitFor(() =>
+      expect(canvas.getByText(pluginOffText.gone)).toBeVisible(),
+    );
     await expect(
       canvas.queryByRole("button", { name: pluginOffText.skip }),
     ).toBeNull();

@@ -64,8 +64,9 @@ export function Setup({
   return (
     <ScreenCard
       title={input.title}
+      hint={finished ? undefined : text.tickEach}
       actions={
-        <ScreenActions note={finished ? undefined : text.tickEach}>
+        <ScreenActions>
           <Button
             type="button"
             size="sm"

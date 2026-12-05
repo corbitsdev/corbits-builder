@@ -16,7 +16,6 @@ import {
   ScreenCard,
   ScreenGroup,
   ScreenHelp,
-  ScreenLead,
   ScreenSettled,
 } from "@corbits-builder/plugin-ui/screen-card";
 import { SignInForm } from "@corbits-builder/plugin-ui/sign-in-form";
@@ -63,8 +62,7 @@ export function AccountScreen({
   const { credentials } = resources;
   if (data.mode === "signIn")
     return (
-      <ScreenCard title={text.title}>
-        <ScreenLead>{text.signedOut}</ScreenLead>
+      <ScreenCard title={text.title} hint={text.signedOut}>
         <SignInForm
           name={CREDENTIAL}
           declaration={declaration}
@@ -95,13 +93,9 @@ export function AccountScreen({
     });
   };
   return (
-    <ScreenCard title={text.title}>
-      {/* What Builder does there and what it costs is what the person reads to decide, so both are
-          set as the card's body text. */}
-      <ScreenGroup>
-        <p>{text.lead}</p>
-        <p>{text.bills}</p>
-      </ScreenGroup>
+    <ScreenCard title={text.title} hint={text.lead}>
+      {/* What it costs is what the person reads to decide, so it stays the body's text. */}
+      <p>{text.bills}</p>
       <ScreenGroup>
         <h3 className={styles.heading}>{text.size}</h3>
         <ChoiceRows
