@@ -227,16 +227,18 @@ export function createPlanService(
         if (repeated !== undefined)
           throw new ProjectError(400, "repeated_plan_step", { id: repeated });
         const actions = actionSteps(saved);
-        const actionIds = new Set(actions.map(({ id }) => id));
-        // Clear inherited after pointers whose target step was removed in this save.
-        for (const step of actions) {
-          if (
-            step.after !== undefined &&
-            before.get(step.id)?.after === step.after &&
-            before.has(step.after) &&
-            !actionIds.has(step.after)
-          ) {
-            delete step.after;
+        if (caller?.kind !== "user") {
+          const actionIds = new Set(actions.map(({ id }) => id));
+          // Clear inherited after pointers whose target step was removed in this save.
+          for (const step of actions) {
+            if (
+              step.after !== undefined &&
+              before.get(step.id)?.after === step.after &&
+              before.has(step.after) &&
+              !actionIds.has(step.after)
+            ) {
+              delete step.after;
+            }
           }
         }
         const misplaced = actions.find(
