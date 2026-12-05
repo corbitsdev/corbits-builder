@@ -62,7 +62,7 @@
   min-width: 0;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-sm, 0.25rem);
+  border-radius: var(--radius-control);
   background: none;
   color: inherit;
   font: inherit;
@@ -104,7 +104,7 @@
   top: 100%;
   left: 0;
   right: 0;
-  padding-top: 2px;
+  padding-top: var(--space-1);
 }
 
 .row[data-problem] {
@@ -122,7 +122,7 @@
   }
 
   .row + .row {
-    border-top: 1px solid var(--wb-border);
+    border-top: 1px solid var(--wb-divider);
   }
 
   .cells {
@@ -145,9 +145,10 @@
 
   .textLabel {
     display: block;
-    color: var(--muted-foreground);
-    font-size: 12px;
-    font-weight: 600;
+    font-size: var(--wb-text-control);
+    font-weight: 500;
+    line-height: var(--wb-text-control--line-height);
+    color: var(--wb-muted-foreground);
   }
 
   .problem {

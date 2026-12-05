@@ -52,8 +52,17 @@
   scrollbar-color: var(--wb-scrollbar) transparent;
   --wb-muted: var(--muted);
   --wb-muted-foreground: var(--muted-foreground);
+  /* The thread's one message size, and the bubble the person's turns are drawn in. Notices,
+     reports and settled answers share them, so the thread reads at one size and one shape. */
+  --wb-message-size: 0.9375rem;
+  --wb-message-leading: 1.7;
+  --wb-bubble-padding: var(--space-2) var(--space-3);
+  --wb-bubble-radius: 8px;
+  --wb-bubble-fill: var(--muted);
   --wb-border: var(--border);
   --wb-border-strong: var(--border-strong);
+  /* A rule between rows inside a surface, quieter than the surface's own edge. Dark below. */
+  --wb-divider: oklch(94.5% 0.005 17);
   /* The edge of a control someone types in or presses, darker than the hairline and lighter than
      the library's field edge: enough to find the field without outlining it in ink. Dark below. */
   --wb-border-control: oklch(78% 0.008 17);
@@ -157,12 +166,16 @@ body {
 :root.dark {
   --background: oklch(17% 0.004 17);
   --foreground: oklch(93% 0.006 17);
-  /* The same 7:1 against the page as light's muted words. */
-  --muted-foreground: oklch(70% 0.008 17);
+  /* The same step as light's muted words: 5.0:1 on the page and at least 4.5:1 on a card or a
+     dialog, quiet beside the ink. */
+  --muted-foreground: oklch(61% 0.008 17);
+  --wb-muted-on-fill: oklch(62.5% 0.008 17);
+  --wb-note-foreground: oklch(53% 0.008 17);
   --muted: oklch(22% 0.005 17);
   --border: oklch(26% 0.006 17);
   --border-strong: oklch(31% 0.008 17);
   --wb-border-control: oklch(37% 0.01 17);
+  --wb-divider: oklch(22% 0.006 17);
   /* A library card sits one small step off the page, and a menu one more. */
   --card: oklch(20% 0.004 17);
   --popover: oklch(21% 0.005 17);
@@ -199,6 +212,14 @@ body {
    modes and stay. */
 :root:not(.dark) {
   --muted: oklch(95% 0.004 17);
+  /* Muted words are the lightest that still read: 4.8:1 on the page and 4.5:1 on the canvas tint,
+     well apart from the ink. */
+  --muted-foreground: oklch(55.5% 0.008 17);
+  /* Muted words on the muted fill, such as a tag, one step darker so they keep 4.5:1 there. */
+  --wb-muted-on-fill: oklch(53% 0.008 17);
+  /* A note in the thread is at the messages' size, so its colour alone sets it back: fainter than
+     muted words, about 3.6:1 on the page. Not for small text. Dark above. */
+  --wb-note-foreground: oklch(62% 0.008 17);
   --border: oklch(91.4% 0.006 17);
   --border-strong: oklch(84% 0.013 17);
   --card: oklch(96.6% 0.0025 17);
@@ -309,23 +330,27 @@ form:has(> div > textarea) textarea:focus-visible {
   outline: none;
 }
 
-h1 {
-  font-size: 1.75rem;
-  font-weight: 400;
-  letter-spacing: -0.01em;
-  margin: 0;
-}
-h2 {
-  font-size: 1.375rem;
-  font-weight: 400;
-  margin: 0;
-}
-/* A 1.375 / 1.0 step: adjacent levels need to be tellable apart without
-   measuring them, which is what a flat hierarchy fails at. */
-h3 {
-  font-size: 1rem;
-  font-weight: 500;
-  margin: 0;
+/* In the base layer, so a library heading's own size and weight, such as a dialog title's, win
+   over these defaults. */
+@layer base {
+  h1 {
+    font-size: 1.75rem;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+    margin: 0;
+  }
+  h2 {
+    font-size: 1.375rem;
+    font-weight: 400;
+    margin: 0;
+  }
+  /* A 1.375 / 1.0 step: adjacent levels need to be tellable apart without
+     measuring them, which is what a flat hierarchy fails at. */
+  h3 {
+    font-size: 1rem;
+    font-weight: 500;
+    margin: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

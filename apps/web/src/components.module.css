@@ -7,6 +7,17 @@
   color: var(--wb-muted-foreground);
 }
 
+/* The library draws every non-danger dot in its emphasis colour, which here is the ink; a warning
+   or a success dot takes its status colour instead. */
+.quietState[data-tone="warning"] {
+  --primary-emphasis: var(--warn);
+}
+
+.quietState[data-tone="success"],
+.quietState[data-tone="okay"] {
+  --primary-emphasis: var(--wb-okay);
+}
+
 /* Without the dot, the words carry the tone. */
 .quietState[data-words][data-tone="success"],
 .quietState[data-words][data-tone="okay"] {

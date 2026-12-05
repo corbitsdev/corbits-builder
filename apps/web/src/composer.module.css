@@ -62,7 +62,7 @@
   min-height: 0;
   max-height: 50vh;
   overflow: hidden auto;
-  border-bottom: 1px solid var(--wb-border);
+  border-bottom: 1px solid var(--wb-divider);
   border-radius: calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px) 0 0;
   transition:
     opacity var(--duration-standard) var(--ease-out),
@@ -117,7 +117,7 @@
   line-height: 20px;
 }
 
-.panel [data-gate-kind] > h3 + div {
+.panel [data-gate-kind] > :is(h3, h3 + p) + div {
   margin-top: var(--space-3);
 }
 
