@@ -31,11 +31,15 @@ import type {
   SandboxToolchains,
 } from "@corbits-builder/schemas/installed-workflows";
 
-type SandboxPolicy = ReturnType<typeof SandboxRuntimeConfigSchema.parse>;
+type PythonProbeResult =
+  | { kind: "found"; runtime: PythonRuntime }
+  | { kind: "none" }
+  | { kind: "transient" };
 type PythonRuntime = {
   executable: string;
   readPaths: readonly string[];
 };
+type SandboxPolicy = ReturnType<typeof SandboxRuntimeConfigSchema.parse>;
 
 const COMMAND_NAME = /^[A-Za-z0-9._-]+$/;
 // File tools reuse one sandboxed child because they never leave background processes behind.
@@ -71,6 +75,17 @@ const PythonRuntimeInfo = type({
 });
 // Read-only file tools can run concurrently without conflicting with each other.
 const READ_TOOLS = new Set(["read_file", "grep", "search_files"]);
+// Allowlist only standard system, Xcode/CLT, framework, and Homebrew Python roots so probe output cannot expose broad host trees.
+const SAFE_MACOS_PYTHON_ROOTS = [
+  /^\/Applications\/Xcode[^/]*\.app\/Contents\/Developer\//,
+  /^\/Library\/Developer\/CommandLineTools\//,
+  /^\/Library\/Frameworks\/Python\.framework\//,
+  /^\/System\/Library\/Frameworks\/Python\.framework\//,
+  /^\/opt\/homebrew\/Cellar\/python[^/]*\//,
+  /^\/opt\/homebrew\/opt\/python[^/]*\//,
+  /^\/usr\/local\/Cellar\/python[^/]*\//,
+  /^\/usr\/local\/opt\/python[^/]*\//,
+] as const;
 
 const log = getLogger(["corbits-builder", "hub", "posix-sandbox"]);
 
@@ -521,46 +536,57 @@ const contains = (parent: string, path: string) => {
   return tail === "" || (tail !== ".." && !tail.startsWith(`..${sep}`));
 };
 
-let macOsPython: PythonRuntime | undefined;
-let macOsPythonPending: Promise<PythonRuntime | undefined> | undefined;
+// undefined = not probed yet; null = probed and no safe Python runtime found.
+let macOsPython: PythonRuntime | null | undefined;
+let macOsPythonPending: Promise<PythonRuntime | null> | undefined;
 
 function isSafeRuntimePath(path: string): boolean {
-  if (!path.startsWith("/") || path === "/") return false;
-  const blocked = [homedir(), tmpdir(), "/Users", "/private"];
-  for (const dir of blocked) {
-    if (contains(path, dir) || contains(dir, path)) return false;
-  }
-  return true;
+  return SAFE_MACOS_PYTHON_ROOTS.some((root) => root.test(path));
 }
 
-async function runPythonProbe(candidate: string): Promise<string | undefined> {
+async function isSafePythonCandidate(candidate: string): Promise<boolean> {
+  if (candidate === "/usr/bin/python3") return true;
+  try {
+    return isSafeRuntimePath(await realpath(candidate));
+  } catch {
+    return false;
+  }
+}
+
+async function runPythonProbe(candidate: string): Promise<PythonProbeResult> {
+  if (!(await isSafePythonCandidate(candidate))) return { kind: "none" };
   let child: Bun.Subprocess<"ignore", "pipe", "ignore">;
   try {
-    // -I ignores PYTHONPATH, PYTHONHOME, cwd, and user site hooks so the probe cannot be hijacked.
-    child = Bun.spawn([candidate, "-I", "-c", PYTHON_PROBE_SCRIPT], {
+    // -I ignores PYTHONPATH, PYTHONHOME, cwd, and user site hooks; -S skips global sitecustomize/.pth.
+    child = Bun.spawn([candidate, "-I", "-S", "-c", PYTHON_PROBE_SCRIPT], {
       cwd: "/",
       env: PYTHON_PROBE_ENV,
       stdin: "ignore",
       stdout: "pipe",
       stderr: "ignore",
     });
-  } catch {
-    return undefined;
+  } catch (error) {
+    if (hasCode(error) && error.code === "ENOENT") return { kind: "none" };
+    return { kind: "transient" };
   }
-  const timer = setTimeout(
-    () => child.kill("SIGKILL"),
-    PYTHON_PROBE_TIMEOUT_MS,
-  );
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    child.kill("SIGKILL");
+  }, PYTHON_PROBE_TIMEOUT_MS);
   try {
     const [stdout, exitCode] = await Promise.all([
       new Response(child.stdout).text(),
       child.exited,
     ]);
-    if (exitCode !== 0) return undefined;
-    return stdout.trim();
+    if (timedOut) return { kind: "transient" };
+    if (exitCode !== 0) return { kind: "none" };
+    const runtime = await parsePythonRuntime(stdout.trim());
+    if (runtime === undefined) return { kind: "none" };
+    return { kind: "found", runtime };
   } catch {
     child.kill("SIGKILL");
-    return undefined;
+    return { kind: "transient" };
   } finally {
     clearTimeout(timer);
   }
@@ -592,25 +618,30 @@ async function parsePythonRuntime(
   return { executable, readPaths };
 }
 
-async function probeMacOsPython(): Promise<PythonRuntime | undefined> {
+async function probeMacOsPython(): Promise<PythonProbeResult> {
+  let sawTransient = false;
   for (const candidate of MACOS_PYTHON_CANDIDATES) {
-    const stdout = await runPythonProbe(candidate);
-    if (stdout === undefined) continue;
-    const resolved = await parsePythonRuntime(stdout);
-    if (resolved !== undefined) return resolved;
+    const result = await runPythonProbe(candidate);
+    if (result.kind === "found") return result;
+    if (result.kind === "transient") sawTransient = true;
   }
-  return undefined;
+  if (sawTransient) return { kind: "transient" };
+  return { kind: "none" };
 }
 
-function cachedMacOsPython(): Promise<PythonRuntime | undefined> {
-  if (process.platform !== "darwin") return Promise.resolve(undefined);
+function cachedMacOsPython(): Promise<PythonRuntime | null> {
+  if (process.platform !== "darwin") return Promise.resolve(null);
   if (macOsPython !== undefined) return Promise.resolve(macOsPython);
   if (macOsPythonPending === undefined) {
     macOsPythonPending = (async () => {
       try {
-        const resolved = await probeMacOsPython();
-        if (resolved !== undefined) macOsPython = resolved;
-        return resolved;
+        const result = await probeMacOsPython();
+        if (result.kind === "found") {
+          macOsPython = result.runtime;
+          return result.runtime;
+        }
+        if (result.kind === "none") macOsPython = null;
+        return null;
       } finally {
         macOsPythonPending = undefined;
       }
@@ -624,7 +655,7 @@ async function installMacOsPythonShim(
   forbidden: readonly string[],
 ): Promise<readonly string[]> {
   const python = await cachedMacOsPython();
-  if (python === undefined) return [];
+  if (python === null) return [];
   const overlaps = python.readPaths.some((path) =>
     forbidden.some((own) => contains(path, own) || contains(own, path)),
   );

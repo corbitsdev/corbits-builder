@@ -808,7 +808,41 @@ test("DENIED_RESOLVED_ADDRESSES blocks LAN, CGNAT, cloud metadata, loopback, and
   }
 });
 
-sandboxTest(
+function hostHasPython3(): boolean {
+  let candidates: readonly string[];
+  if (process.platform === "darwin") {
+    candidates = [
+      "/usr/bin/python3",
+      "/opt/homebrew/bin/python3",
+      "/usr/local/bin/python3",
+    ];
+  } else {
+    const path = Bun.which("python3");
+    if (path === null) return false;
+    candidates = [path];
+  }
+  for (const candidate of candidates) {
+    try {
+      const probe = Bun.spawnSync([candidate, "-I", "-S", "-c", "pass"], {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+      });
+      if (probe.exitCode === 0) return true;
+    } catch {
+      // Missing candidate; try the next one.
+    }
+  }
+  return false;
+}
+
+const pythonSandboxTest = test.skipIf(
+  !SandboxManager.isSupportedPlatform() ||
+    SandboxManager.checkDependencies({ command: rgPath }).errors.length > 0 ||
+    !hostHasPython3(),
+);
+
+pythonSandboxTest(
   "python3 runs read-only inside the sandbox while git and host paths stay blocked",
   async () => {
     const root = await realpath(
@@ -868,10 +902,18 @@ sandboxTest(
         throw new Error("expected string output");
       expect(isolation.content).not.toContain("host-secret-sentinel");
       expect(JSON.parse(isolation.content.trim())).toEqual({
-        read_home: expect.stringMatching(/Error$/),
-        read_outside: expect.stringMatching(/Error$/),
-        write_outside: expect.stringMatching(/Error$/),
-        write_prefix: expect.stringMatching(/Error$/),
+        read_home: expect.stringMatching(
+          /(PermissionError|FileNotFoundError|OSError)$/,
+        ),
+        read_outside: expect.stringMatching(
+          /(PermissionError|FileNotFoundError|OSError)$/,
+        ),
+        write_outside: expect.stringMatching(
+          /(PermissionError|FileNotFoundError|OSError)$/,
+        ),
+        write_prefix: expect.stringMatching(
+          /(PermissionError|FileNotFoundError|OSError)$/,
+        ),
       });
       expect(await Bun.file(outsideWrite).exists()).toBe(false);
 
