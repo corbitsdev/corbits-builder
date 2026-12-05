@@ -6,6 +6,10 @@ import styles from "./typed-yes.module.css";
 
 const text = wording.approval.typedYes;
 
+function secondsLeft(endsAt: number): number {
+  return Math.max(0, Math.ceil((endsAt - Date.now()) / 1_000));
+}
+
 /** The countdown on the card it will approve, with its undo. */
 export function TypedYesCountdown({
   held,
@@ -14,12 +18,11 @@ export function TypedYesCountdown({
   held: TypedYes;
   onUndo: () => void;
 }) {
-  const left = () => Math.max(0, Math.ceil((held.endsAt - Date.now()) / 1_000));
-  const [seconds, setSeconds] = useState(left);
+  const [seconds, setSeconds] = useState(() => secondsLeft(held.endsAt));
   useEffect(() => {
-    const tick = setInterval(() => setSeconds(left()), 250);
+    const tick = setInterval(() => setSeconds(secondsLeft(held.endsAt)), 250);
     return () => clearInterval(tick);
-  }, [held]);
+  }, [held.endsAt]);
   return (
     <div className={styles.countdown} role="status">
       <span className={styles.count}>{text.countdown(seconds)}</span>

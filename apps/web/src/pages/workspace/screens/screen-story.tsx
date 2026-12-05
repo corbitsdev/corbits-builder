@@ -16,11 +16,11 @@ import type {
 import {
   useContext,
   useMemo,
-  useRef,
   useState,
   type ComponentType,
+  type ReactNode,
 } from "react";
-import { type Type } from "arktype";
+import type { Type } from "arktype";
 import {
   ScreenActionBuilder,
   screenPlacement,
@@ -171,6 +171,28 @@ export function storyScreen<In, Out, Data, Prepared>(
   };
 }
 
+function SeededDraft({
+  signalName,
+  state,
+  draft,
+  children,
+}: {
+  signalName: string;
+  state: ScreenState;
+  draft: unknown;
+  children: ReactNode;
+}) {
+  useState(() => {
+    const key = `unsent:screen:${signalName}`;
+    const kept =
+      state === "chosen" || state === "sending" || state === "refused";
+    if (draft === undefined || !kept) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, JSON.stringify(draft));
+    return null;
+  });
+  return children;
+}
+
 export function ScreenStory({
   screen,
   state,
@@ -219,16 +241,7 @@ export function ScreenStory({
     }),
     [loading, project],
   );
-  const seeded = useRef<string | null>(null);
   const seedKey = `${signalName}:${state}:${JSON.stringify(draft)}`;
-  if (seeded.current !== seedKey) {
-    seeded.current = seedKey;
-    const key = `unsent:screen:${signalName}`;
-    const kept =
-      state === "chosen" || state === "sending" || state === "refused";
-    if (draft === undefined || !kept) sessionStorage.removeItem(key);
-    else sessionStorage.setItem(key, JSON.stringify(draft));
-  }
   // An answer the hub took settles the question, as the room does.
   const [outcomes, setOutcomes] = useState<ReadonlyMap<string, AnswerOutcome>>(
     new Map(),
@@ -241,41 +254,48 @@ export function ScreenStory({
     replied: { reply: "Make the headings bolder instead." },
   };
   const question = (
-    <ScreenQuestion
+    <SeededDraft
+      key={seedKey}
       signalName={signalName}
-      host={state === "missing" ? undefined : screen.host}
-      input={input}
-      projectValues={projectValues}
-      answer={given ?? answers[state]}
-      disabled={state === "sending"}
-      // Refused stories fail every send, so the fault shows once something is sent.
-      onAnswer={(answer) => {
-        if (state === "refused") {
-          setOutcomes(
-            new Map([
-              [
-                signalName,
-                {
-                  kind: "refused",
-                  fault: wording.questions.answerFault.refused,
-                },
-              ],
-            ]),
-          );
-          return Promise.resolve(false);
-        }
-        setOutcomes(new Map([[signalName, { kind: "accepted", answer }]]));
-        setGiven(answer);
-        return Promise.resolve(true);
-      }}
-      supplies={{
-        ...supplies,
-        asked: () =>
-          loading
-            ? undefined
-            : screen.asked(input, storyRead(project, settings, plan, plans)),
-      }}
-    />
+      state={state}
+      draft={draft}
+    >
+      <ScreenQuestion
+        signalName={signalName}
+        host={state === "missing" ? undefined : screen.host}
+        input={input}
+        projectValues={projectValues}
+        answer={given ?? answers[state]}
+        disabled={state === "sending"}
+        // Refused stories fail every send, so the fault shows once something is sent.
+        onAnswer={(answer) => {
+          if (state === "refused") {
+            setOutcomes(
+              new Map([
+                [
+                  signalName,
+                  {
+                    kind: "refused",
+                    fault: wording.questions.answerFault.refused,
+                  },
+                ],
+              ]),
+            );
+            return Promise.resolve(false);
+          }
+          setOutcomes(new Map([[signalName, { kind: "accepted", answer }]]));
+          setGiven(answer);
+          return Promise.resolve(true);
+        }}
+        supplies={{
+          ...supplies,
+          asked: () =>
+            loading
+              ? undefined
+              : screen.asked(input, storyRead(project, settings, plan, plans)),
+        }}
+      />
+    </SeededDraft>
   );
   if (inSpace)
     return <QuestionOutcomes value={outcomes}>{question}</QuestionOutcomes>;

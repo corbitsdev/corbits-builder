@@ -162,8 +162,14 @@ export function ScreenActions({
   const slot = useContext(ActionsSlot);
   const place = (buttons: ReactNode) =>
     slot === null ? buttons : slot(buttons);
-  const [asking, setAsking] = useState<Asking>("closed");
   const pending = decision !== null && isPending(decision);
+  const [asking, setAsking] = useState<Asking>("closed");
+  const [wasPending, setWasPending] = useState(pending);
+  // Once nothing is pending there is nothing to lose, so reset confirmation state cleanly.
+  if (wasPending !== pending) {
+    setWasPending(pending);
+    if (!pending && asking !== "closed") setAsking("closed");
+  }
   const press = (what: "accept" | "confirm" | "keep") => {
     const next = pressed(what, pending);
     setAsking(next.asking);
@@ -178,11 +184,7 @@ export function ScreenActions({
     if (asking === "open") keep.current?.focus();
     if (asking === "kept") accept.current?.focus();
   }, [asking]);
-  useEffect(() => {
-    if (!pending) setAsking("closed");
-  }, [pending]);
-  // Once nothing is pending there is nothing to lose, so the confirmation gives way to accept.
-  if (decision !== null && pending && asking === "open") {
+  if (decision !== null && asking === "open") {
     const question =
       decision.pending === null
         ? decisionText.unsent(decision.accept)

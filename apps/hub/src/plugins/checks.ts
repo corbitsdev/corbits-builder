@@ -1,4 +1,4 @@
-import { type SandboxToolchains } from "@corbits-builder/schemas/installed-workflows";
+import type { SandboxToolchains } from "@corbits-builder/schemas/installed-workflows";
 import { type } from "arktype";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import type { Context, Hono } from "hono";

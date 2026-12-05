@@ -32,6 +32,7 @@ export function DevicePreview({
   overlay,
   popover,
   popoverRef,
+  onFold,
   fill = false,
 }: {
   html?: string;
@@ -52,6 +53,8 @@ export function DevicePreview({
   /** A panel a bar action opens, anchored to the bar so it moves with it. */
   popover?: ReactNode;
   popoverRef?: Ref<HTMLDivElement> | undefined;
+  /** Runs when the floating bar is folded away. */
+  onFold?: (() => void) | undefined;
   /** Fills its container edge to edge, without the bezel's border, as a pane's whole page. */
   fill?: boolean;
 }) {
@@ -87,6 +90,7 @@ export function DevicePreview({
       <PaneBar
         label={wording.preview.actions}
         floating
+        onFold={onFold}
         popover={popover}
         popoverRef={popoverRef}
         groups={[

@@ -425,7 +425,7 @@ sandboxTest(
 // A real sandbox whose workspace holds files, with programs allowed to keep running in it.
 async function withRunner(
   files: Record<string, string>,
-  use: (
+  run: (
     executor: Awaited<ReturnType<typeof createPosixBuildExecutor>>,
     workspace: string,
   ) => Promise<void>,
@@ -445,7 +445,7 @@ async function withRunner(
       await buildPackageLayout(),
       { app: true },
     );
-    await use(executor, workspace);
+    await run(executor, workspace);
   } finally {
     await executor?.dispose();
     await rm(root, { recursive: true, force: true });

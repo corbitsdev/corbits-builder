@@ -1,3 +1,4 @@
+import { type } from "arktype";
 import { schema, type DB } from "@intx/db";
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -114,13 +115,10 @@ const withoutSetAuthToken: BetterAuthPlugin = {
   },
 };
 
+const DeviceTokenBody = type({ access_token: "string" });
+
 function isDeviceToken(body: unknown): body is { access_token: string } {
-  return (
-    typeof body === "object" &&
-    body !== null &&
-    "access_token" in body &&
-    typeof body.access_token === "string"
-  );
+  return DeviceTokenBody.allows(body);
 }
 
 export async function isDeviceSession(

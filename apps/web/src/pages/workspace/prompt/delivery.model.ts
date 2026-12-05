@@ -4,7 +4,7 @@
  * held against it; otherwise they are mail to the coordinator. Picking an approach goes the same
  * way, and so does the cursor's return to the box once a decline lets it take words again.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   ConversationQuestion,
   GivenQuestionAnswer,
@@ -116,15 +116,16 @@ export function useDelivery({
     void deliver(composer.text, true);
   };
   // The composer is disabled while the decline saves, so the cursor goes there once it can take it.
-  const [changesAsked, setChangesAsked] = useState(false);
+  const [focusRequest, setFocusRequest] = useState(0);
+  const handledFocus = useRef(0);
   const requestChanges = () => {
-    setChangesAsked(true);
+    setFocusRequest((count) => count + 1);
   };
   useEffect(() => {
-    if (!changesAsked || composerDisabled) return;
-    setChangesAsked(false);
+    if (focusRequest === handledFocus.current || composerDisabled) return;
+    handledFocus.current = focusRequest;
     composer.inputRef.current?.focus();
-  }, [changesAsked, composerDisabled]);
+  }, [focusRequest, composerDisabled, composer.inputRef]);
 
   return {
     /** Sends the words where they go now; resolves whether they went. */

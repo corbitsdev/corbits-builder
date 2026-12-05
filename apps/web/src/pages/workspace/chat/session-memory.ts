@@ -7,6 +7,7 @@ import { useEffect, useRef } from "react";
  */
 export function useSessionMemory<T>(empty: T, grow: (known: T) => T): T {
   const kept = useRef(empty);
+  // oxlint-disable-next-line react/refs -- intentional commit-gated accumulator
   const value = grow(kept.current);
   useEffect(() => {
     kept.current = value;

@@ -32,7 +32,7 @@ function useNearView(
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [ref]);
 }
 
 export type ProjectCoverViewProps = {

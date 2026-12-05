@@ -121,11 +121,13 @@ test("a dictation started while another waits for its microphone closes the firs
       createElement(Dictated, {
         value: "",
         onValueChange: () => {},
+        // oxlint-disable-next-line react/no-children-prop -- createElement's 3rd arg does not type render-prop functions
         children: box,
       }),
       createElement(Dictated, {
         value: "",
         onValueChange: () => {},
+        // oxlint-disable-next-line react/no-children-prop -- createElement's 3rd arg does not type render-prop functions
         children: box,
       }),
     ),

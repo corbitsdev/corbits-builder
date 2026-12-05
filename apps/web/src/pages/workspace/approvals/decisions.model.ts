@@ -4,7 +4,7 @@
  * approval. A decision made here shows at once; a decline can carry the person's words as its
  * reason.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import {
   queryOptions,
   skipToken,
@@ -76,20 +76,24 @@ export function useDecisions({
     openDecisionsQuery(projectId, status === "active"),
   );
   // Once per outage: each failed poll is a new error, and a dismissed toast stays dismissed.
-  useEffect(() => {
-    if (!decisions.isError) return;
+  const reportDecisionsError = useEffectEvent(() => {
     toast.error(humanFault(decisions.error, wording.approval.notRead), {
       id: "waits-read",
     });
+  });
+  useEffect(() => {
+    if (decisions.isError) reportDecisionsError();
   }, [decisions.isError]);
   // Undefined until read: an unread list is not one with nothing open.
   const waits = decisions.data;
   const activity = useProjectActivity(projectId);
-  useEffect(() => {
-    if (!activity.isError) return;
+  const reportActivityError = useEffectEvent(() => {
     toast.error(humanFault(activity.error, wording.activity.notRead), {
       id: "activity-read",
     });
+  });
+  useEffect(() => {
+    if (activity.isError) reportActivityError();
   }, [activity.isError]);
   // The runs held on an approval, from the polled run states: a coder's package request raises no
   // room event, so the room alone would not say the person's turn came until something else moved.

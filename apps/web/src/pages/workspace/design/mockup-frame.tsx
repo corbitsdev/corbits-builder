@@ -4,7 +4,16 @@
  * checked first. The screen tells it when a click should tag a place, and which pins to draw.
  * Given a bar, it is the design pane's own preview: the page filled, its floating bar beside it.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Layers, PanelsTopLeft } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { wording } from "../../../config.ts";
 import {
   FrameScreens,
   FrameShown,
@@ -18,7 +27,7 @@ import {
   type DesignFiles,
   type MockupScreen,
 } from "./design-bundle.ts";
-import { screenActions } from "./design-preview.view.tsx";
+import { screenActionsOf, ScreenMenu } from "./design-preview.view.tsx";
 import { DevicePreview, type PreviewDevice } from "./device-preview.tsx";
 import { GuiFrame } from "./gui-frame.tsx";
 import type { PaneBarAction } from "../pane-bar.tsx";
@@ -60,22 +69,38 @@ export function MockupFrame({
   bar,
 }: MockupFrameProps) {
   const frame = useRef<HTMLIFrameElement>(null);
-  const screen = useRef<MockupScreen>({ page: INDEX_PAGE, hash: "" });
-  const [visit, setVisit] = useState(screen.current);
+  const [route, setRoute] = useState<MockupScreen>({
+    page: INDEX_PAGE,
+    hash: "",
+  });
+  const [visit, setVisit] = useState<MockupScreen>({
+    page: INDEX_PAGE,
+    hash: "",
+  });
+  const [prevFiles, setPrevFiles] = useState(files);
+  if (prevFiles !== files) {
+    setPrevFiles(files);
+    setVisit(route);
+  }
   // Kept for the bar's screen menu; the screen's own handlers hear the same.
   const [screens, setScreens] = useState<FrameScreens>([]);
   const [shown, setShown] = useState<FrameShown | null>(null);
   // Read by the listener, so a new handler from the view does not resubscribe it.
   const latest = useRef({ tagging, pins, onScreens, onShown, onTag, onPin });
-  latest.current = { tagging, pins, onScreens, onShown, onTag, onPin };
-  const tell = (message: object) =>
-    frame.current?.contentWindow?.postMessage(message, "*");
+  useEffect(() => {
+    latest.current = { tagging, pins, onScreens, onShown, onTag, onPin };
+  }, [tagging, pins, onScreens, onShown, onTag, onPin]);
+  const tell = useCallback(
+    (message: object) =>
+      frame.current?.contentWindow?.postMessage(message, "*"),
+    [],
+  );
   useEffect(() => {
     tell({ designTagging: tagging });
-  }, [tagging]);
+  }, [tagging, tell]);
   useEffect(() => {
     tell({ designPins: pins });
-  }, [pins]);
+  }, [pins, tell]);
   useEffect(() => {
     const hear = (event: MessageEvent) => {
       const source = frame.current?.contentWindow;
@@ -115,29 +140,68 @@ export function MockupFrame({
       heard.onShown(reached);
       const page = "designPage" in data ? data.designPage : undefined;
       if (typeof page !== "string") {
-        screen.current = { page: screen.current.page, hash };
+        setRoute((prev) => {
+          if (prev.hash === hash) return prev;
+          return { page: prev.page, hash };
+        });
         return;
       }
-      screen.current = { page, hash };
-      setVisit(screen.current);
+      const next = { page, hash };
+      setRoute(next);
+      setVisit(next);
     };
     window.addEventListener("message", hear);
     return () => window.removeEventListener("message", hear);
   }, []);
   // Rebuilt on the screen the person reached when the files change or a link opens another page.
-  const html = useMemo(() => screenPage(files, screen.current), [files, visit]);
+  const html = useMemo(() => screenPage(files, visit), [files, visit]);
+  const goto = useCallback(
+    (hash: string) => tell({ designGoto: hash }),
+    [tell],
+  );
+  // Portaled outside the pane, so the grid reads the pane's width when it opens to wrap within it.
+  const fitPane = useCallback((grid: HTMLDivElement | null) => {
+    const pane = frame.current?.closest('[data-slot="device-preview"]');
+    if (grid !== null && pane)
+      grid.style.maxWidth = `min(${String(pane.clientWidth)}px, var(--radix-dropdown-menu-content-available-width, 100vw) - 0.75rem)`;
+  }, []);
+  const screenActions = screenActionsOf(screens, shown);
+  const listed: PaneBarAction[] = [];
+  if (screenActions.showMenu) {
+    listed.push({
+      id: "screen",
+      label: wording.preview.screen,
+      icon: <PanelsTopLeft size={16} aria-hidden="true" />,
+      menu: (
+        <ScreenMenu
+          screens={screens}
+          shown={shown}
+          goto={goto}
+          fitPane={fitPane}
+        />
+      ),
+    });
+  }
+  if (screenActions.states !== null) {
+    listed.push({
+      id: "states",
+      label: screenActions.states.label,
+      icon: <Layers size={16} aria-hidden="true" />,
+      row: screenActions.states.items.map((item) => ({
+        id: item.id,
+        label: item.label,
+        text: item.text,
+        active: item.active,
+        onSelect: () => goto(item.hash),
+      })),
+    });
+  }
   if (bar === undefined)
     return (
       <div className={styles.frame} data-device={device}>
         <GuiFrame html={html} scripts fill frameRef={frame} />
       </div>
     );
-  const listed = screenActions(
-    screens,
-    shown,
-    (hash) => tell({ designGoto: hash }),
-    () => frame.current?.closest('[data-slot="device-preview"]'),
-  );
   return (
     <DevicePreview
       html={html}

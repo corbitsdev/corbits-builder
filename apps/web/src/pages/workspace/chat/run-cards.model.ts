@@ -123,7 +123,7 @@ export function useRunCards({
             queryKey: keys.runSteps(runTenantId, left),
           });
     wasAtWork.current = now;
-  }, [atWork, runTenantId]);
+  }, [atWork, runTenantId, queryClient]);
   const dispatchRoom: DispatchRoom = {
     artifacts: snapshot.artifacts,
     inFlight,

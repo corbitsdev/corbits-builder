@@ -77,6 +77,21 @@ function Choose({
   const picked = host.designConcepts.find(
     (concept) => concept.label === draft.concept,
   );
+  const choose = (concept: Concept, option: string, details?: string) =>
+    submit({
+      concept: concept.label,
+      option,
+      version: concept.version,
+      comments: [
+        ...comments.map((comment) => ({
+          concept: comment.concept,
+          text: comment.text.trim(),
+        })),
+        ...(details === undefined
+          ? []
+          : [{ concept: concept.label, text: details }]),
+      ],
+    });
   usePromptPlaceholder(
     picked === undefined ? undefined : text.addDetails(picked.label),
   );
@@ -101,22 +116,6 @@ function Choose({
   // The bar also says why a pick failed to send, even with the forward action in the box.
   const row = useContext(ScreenRow);
   const failed = row !== null && row.fault !== null && row.fault !== undefined;
-
-  const choose = (concept: Concept, option: string, details?: string) =>
-    submit({
-      concept: concept.label,
-      option,
-      version: concept.version,
-      comments: [
-        ...comments.map((comment) => ({
-          concept: comment.concept,
-          text: comment.text.trim(),
-        })),
-        ...(details === undefined
-          ? []
-          : [{ concept: concept.label, text: details }]),
-      ],
-    });
   const comment = (concept: string, words: string) => {
     const others = comments.filter((item) => item.concept !== concept);
     setDraft({

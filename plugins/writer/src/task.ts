@@ -1,5 +1,5 @@
 import { SourceRef } from "@corbits-builder/schemas";
-import { type Filed } from "@corbits-builder/plugin";
+import type { Filed } from "@corbits-builder/plugin";
 import type { WriterDocumentKind } from "@corbits-builder/schemas/artifact";
 import { writerTaskMessage } from "./contract.ts";
 

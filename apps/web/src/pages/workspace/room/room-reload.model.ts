@@ -5,7 +5,7 @@
  * keeps its identity for the room's life, so every other part of the room can take it and name it
  * in its effects.
  */
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { loadProjectRoom } from "../pane/load-room.ts";
 import { createRoomReloader } from "./room-reload.ts";
@@ -69,10 +69,11 @@ export function useBindPoll(
   reload: () => void,
   startCoordinator: () => Promise<void>,
 ) {
+  const start = useEffectEvent(startCoordinator);
   useEffect(() => {
     if (!awaitingBind) return;
     const timer = setInterval(() => reload(), BIND_POLL_MS);
-    const fallback = setTimeout(() => void startCoordinator(), BIND_WAIT_MS);
+    const fallback = setTimeout(() => void start(), BIND_WAIT_MS);
     return () => {
       clearInterval(timer);
       clearTimeout(fallback);

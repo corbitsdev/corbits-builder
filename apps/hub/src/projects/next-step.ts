@@ -1,3 +1,4 @@
+import { type } from "arktype";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { Hono } from "hono";
@@ -34,6 +35,7 @@ import { workflowRoleSql } from "../workflows/spawn-role.ts";
 import { COORDINATOR } from "../workflows/coordinator-role.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 
+const ErrorMessageBody = type({ message: "string > 0" });
 const LIVE = [...liveWorkflowRunStatuses];
 const log = getLogger(["corbits-builder", "hub", "next-step"]);
 // The web client polls run states every few seconds, so a run whose state cannot be read is logged
@@ -160,12 +162,8 @@ export function createProjectNextStep(
 
   async function failureReason(run: ProjectRun) {
     const event = await failureEvent(run);
-    const error = event?.body["error"];
-    const message =
-      typeof error === "object" && error !== null && "message" in error
-        ? error.message
-        : undefined;
-    if (typeof message === "string" && message !== "") return message;
+    const parsed = ErrorMessageBody(event?.body["error"]);
+    if (!(parsed instanceof type.errors)) return parsed.message;
     return run.failureMessage ?? undefined;
   }
 

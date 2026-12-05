@@ -1,5 +1,5 @@
 import { wording } from "../../../config.ts";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { CsvTable, ShimmerText } from "@corbits/react-ui";
 import { DESIGN_MEDIA_TYPE, parseBundle } from "../design/design-bundle.ts";
 import {
@@ -273,8 +273,10 @@ function ReadyDocument({
       : fileName.document,
     `v${String(viewing)}`,
   );
-  const design =
-    kind === "design" && afterText !== null ? parseBundle(afterText) : null;
+  const design = useMemo(() => {
+    if (kind === "design" && afterText !== null) return parseBundle(afterText);
+    return null;
+  }, [kind, afterText]);
   const named = { name: title, version: viewing };
   const sourceFile = (): PaneFile | null => {
     if (design !== null && designPart === "mockup")
@@ -336,7 +338,7 @@ function ReadyDocument({
     if (kind === "design")
       return (
         <DesignPreviewView
-          files={parseBundle(afterText)}
+          files={design}
           part={designPart}
           device={device}
           onDevice={setDevice}

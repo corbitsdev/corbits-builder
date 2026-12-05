@@ -2,7 +2,7 @@ import type { Context } from "hono";
 import type { TenantEnv } from "@intx/hub-api";
 import type { GivenQuestionAnswer } from "@intx/types/signals";
 import { ProjectError } from "../projects/errors.ts";
-import { readJson } from "../lib/json.ts";
+import { readJson, upstreamErrorCode } from "../lib/json.ts";
 
 /** The person's own credentials from their request, for a request the hub makes on their behalf. */
 export function callerHeaders(c: Context<TenantEnv>) {
@@ -35,19 +35,13 @@ async function postAsCaller(
   );
   if (response.ok) return;
   const payload: unknown = await readJson(response);
-  const upstream =
-    payload !== null && typeof payload === "object" && "error" in payload
-      ? payload.error
-      : null;
   const status =
     ([400, 403, 404, 409] as const).find(
       (known) => known === response.status,
     ) ?? 503;
   throw new ProjectError(
     status,
-    upstream !== null && typeof upstream === "object" && "code" in upstream
-      ? String(upstream.code)
-      : `${failure}_${response.status}`,
+    upstreamErrorCode(payload) ?? `${failure}_${response.status}`,
   );
 }
 

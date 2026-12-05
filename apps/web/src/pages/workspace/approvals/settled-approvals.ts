@@ -46,32 +46,35 @@ export function useSettledApprovals(
   settle: (approval: OpenApproval, outcome: ApprovalOutcome) => void;
 } {
   const queryClient = useQueryClient();
-  const queryKey = keys.decidedApprovals.of(projectId);
   const decided = useQuery({
-    queryKey,
+    queryKey: keys.decidedApprovals.of(projectId),
     queryFn: ({ signal }) => readDecidedApprovals(projectId, signal),
     refetchOnWindowFocus: false,
   });
-  const [decidedHere, setDecidedHere] = useState<
-    ReadonlyMap<string, DocumentApproval>
-  >(new Map());
-  useEffect(() => {
-    setDecidedHere(new Map());
-  }, [projectId]);
+  const [decidedState, setDecidedState] = useState<{
+    projectId: string;
+    map: ReadonlyMap<string, DocumentApproval>;
+  }>(() => ({ projectId, map: new Map() }));
+  const decidedHere =
+    decidedState.projectId === projectId
+      ? decidedState.map
+      : new Map<string, DocumentApproval>();
 
   // An ask that leaves the pending list was decided, here or elsewhere.
   const openKey = open?.map((approval) => approval.approvalId).join("\n");
   useEffect(() => {
     if (openKey === undefined) return;
-    void queryClient.invalidateQueries({ queryKey });
-  }, [projectId, openKey]);
+    void queryClient.invalidateQueries({
+      queryKey: keys.decidedApprovals.of(projectId),
+    });
+  }, [queryClient, projectId, openKey]);
 
   useEffect(() => {
     if (decided.error !== null)
       toast.error(humanFault(decided.error, wording.approval.decidedNotRead), {
         id: `approvals-read:${projectId}`,
       });
-  }, [decided.error]);
+  }, [decided.error, projectId]);
 
   const records = decided.data?.approvals ?? [];
   const settled = [
@@ -87,10 +90,19 @@ export function useSettledApprovals(
   return {
     settled,
     settle: ({ tenantId: _tenantId, ...card }, outcome) => {
-      setDecidedHere((current) =>
-        new Map(current).set(card.approvalId, { ...card, outcome }),
-      );
-      void queryClient.invalidateQueries({ queryKey });
+      setDecidedState((current) => {
+        const base =
+          current.projectId === projectId
+            ? current.map
+            : new Map<string, DocumentApproval>();
+        return {
+          projectId,
+          map: new Map(base).set(card.approvalId, { ...card, outcome }),
+        };
+      });
+      void queryClient.invalidateQueries({
+        queryKey: keys.decidedApprovals.of(projectId),
+      });
     },
   };
 }

@@ -34,15 +34,27 @@ function submission(
   ) => Promise<boolean>,
 ) {
   let captured: ReturnType<typeof useAnswer<string>> | undefined;
-  function Probe() {
-    captured = useAnswer(
-      "test:submission",
-      (value) => (typeof value === "string" ? value : undefined),
-      send,
+  function Probe({
+    onCapture,
+  }: {
+    onCapture: (value: ReturnType<typeof useAnswer<string>>) => void;
+  }) {
+    onCapture(
+      useAnswer(
+        "test:submission",
+        (value) => (typeof value === "string" ? value : undefined),
+        send,
+      ),
     );
     return null;
   }
-  renderToStaticMarkup(<Probe />);
+  renderToStaticMarkup(
+    <Probe
+      onCapture={(value) => {
+        captured = value;
+      }}
+    />,
+  );
   if (captured === undefined) throw new Error("Submission hook did not render");
   return captured;
 }
@@ -75,29 +87,41 @@ test("the model classifies real hub responses, logs context once and releases se
   let answer: ReturnType<typeof useQuestions>["answer"] | undefined;
   let failRefresh = false;
   const sending: boolean[] = [];
-  function Probe() {
-    answer = useQuestions({
-      projectId: "project",
-      runId: "run",
-      archived: false,
-      loaded: [
-        {
-          signalName: "signal",
-          at: 1,
-          status: "open",
-          asked: { plugin: "designer", action: "pick-colours", input: {} },
+  function Probe({
+    onCapture,
+  }: {
+    onCapture: (value: ReturnType<typeof useQuestions>["answer"]) => void;
+  }) {
+    onCapture(
+      useQuestions({
+        projectId: "project",
+        runId: "run",
+        archived: false,
+        loaded: [
+          {
+            signalName: "signal",
+            at: 1,
+            status: "open",
+            asked: { plugin: "designer", action: "pick-colours", input: {} },
+          },
+        ],
+        reload: () => {
+          if (failRefresh) throw new Error("Refresh failed");
         },
-      ],
-      reload: () => {
-        if (failRefresh) throw new Error("Refresh failed");
-      },
-      onChanged: () => undefined,
-      setSending: (value) => sending.push(value),
-    }).answer;
+        onChanged: () => undefined,
+        setSending: (value) => sending.push(value),
+      }).answer,
+    );
     return null;
   }
   try {
-    renderToStaticMarkup(<Probe />);
+    renderToStaticMarkup(
+      <Probe
+        onCapture={(value) => {
+          answer = value;
+        }}
+      />,
+    );
     if (answer === undefined) throw new Error("Questions hook did not render");
     for (const scenario of [
       { status: 400, code: "answer_refused", outcome: "refused" },

@@ -106,9 +106,11 @@ function useDictation(value: string, onValueChange: (value: string) => void) {
   const [live, setLive] = useState(false);
   const session = useRef<Session | null>(null);
   const current = useRef(value);
-  current.current = value;
   const change = useRef(onValueChange);
-  change.current = onValueChange;
+  useEffect(() => {
+    current.current = value;
+    change.current = onValueChange;
+  }, [value, onValueChange]);
 
   // Only where the microphone can be read beside the speech API, since
   // without a level there is no waveform and no silence rule.

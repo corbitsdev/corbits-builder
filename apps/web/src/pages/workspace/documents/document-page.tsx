@@ -279,6 +279,8 @@ export function DocumentPage({
   const jumping = useRef<number | null>(null);
   const [places, setPlaces] = useState<readonly PassagePlace[]>([]);
   const [roomy, setRoomy] = useState(true);
+  const narrow = margin !== undefined && !roomy;
+  const inMargin = margin !== undefined && !narrow;
   const ranges = useRef(new Map<string, Range>());
   // The passage the pointer is on, on the page or by its margin item: each shows the other.
   const [pointed, setPointed] = useState<string | null>(null);
@@ -289,20 +291,25 @@ export function DocumentPage({
   const [card, setCard] = useState<{ id: string; line: DOMRect } | null>(null);
   const writtenId = places.find((place) => place.state === "selected")?.id;
   const cardPlace = places.find((place) => place.id === card?.id);
+  if (card !== null && (!narrow || cardPlace === undefined)) {
+    setCard(null);
+  }
+  let openCard: PassagePlace | undefined;
+  if (narrow && card !== null && cardPlace !== undefined) {
+    openCard = cardPlace;
+  }
   /**
    * A card opened from its passage closes on a press or focus elsewhere, except one being written:
    * its field decides, putting away a comment with nothing written and keeping one with words.
    */
   const putAway = (was: typeof card) => (was?.id === writtenId ? was : null);
-  const { rootRef: cardRef, triggerRef: cardTrigger } = useDismissablePopover<
-    HTMLDivElement,
-    HTMLButtonElement
-  >({
-    open: card !== null,
-    onOpenChange: (open) => {
-      if (!open) setCard(putAway);
-    },
-  });
+  const { rootRef: cardRef, triggerRef: cardTriggerRef } =
+    useDismissablePopover<HTMLDivElement, HTMLButtonElement>({
+      open: openCard !== undefined,
+      onOpenChange: (open) => {
+        if (!open) setCard(putAway);
+      },
+    });
 
   const follow = useCallback(() => {
     const view = scroller.current;
@@ -353,12 +360,23 @@ export function DocumentPage({
     }, JUMP_SETTLE_MS);
   };
 
-  const passageKey = passages
-    .map(
-      (passage) =>
-        `${passage.id}:${passage.state ?? ""}:${String(passage.occurrence)}:${passage.quote}`,
-    )
-    .join("\n");
+  const passageKey = JSON.stringify(
+    passages.map(({ id, quote, occurrence, state }) => [
+      id,
+      quote,
+      occurrence,
+      state ?? null,
+    ]),
+  );
+  const [trackedPassages, setTrackedPassages] = useState<{
+    key: string;
+    items: readonly MarginPassage[];
+  }>(() => ({ key: passageKey, items: passages }));
+  if (trackedPassages.key !== passageKey) {
+    setTrackedPassages({ key: passageKey, items: passages });
+  }
+  const activePassages = trackedPassages.items;
+
   const measure = useCallback(() => {
     const paper = sheet.current;
     const column = marginColumn.current;
@@ -385,7 +403,7 @@ export function DocumentPage({
     // A passage's run is counted in the document's text alone, as it was selected, not the title.
     const text = paper.querySelector<HTMLElement>('[data-slot="prose"]');
     const find = text === null ? () => null : passageFinder(text);
-    const found = passages
+    const found = activePassages
       .flatMap((passage) => {
         const range = find(passage);
         if (range === null) return [];
@@ -400,7 +418,7 @@ export function DocumentPage({
         ];
       })
       .sort((a, b) => a.place.top - b.place.top);
-    const missing = passages
+    const missing = activePassages
       .filter((passage) => !found.some((hit) => hit.place.id === passage.id))
       .map((passage) => ({ ...passage, top: 0, section: null, found: false }));
     paint(
@@ -471,7 +489,7 @@ export function DocumentPage({
       column === null || column.clientWidth - MARGIN_INSET_TIGHT >= CARD_MIN,
     );
     follow();
-  }, [passageKey, follow]);
+  }, [activePassages, follow]);
 
   useLayoutEffect(() => {
     measure();
@@ -525,7 +543,7 @@ export function DocumentPage({
   // A card opened from its passage sits under the line, or above it when the view ends first.
   useLayoutEffect(() => {
     const box = cardRef.current;
-    if (card === null || box === null) return;
+    if (!narrow || card === null || box === null) return;
     const below = card.line.bottom + MARGIN_GAP;
     const fitsBelow =
       below + box.offsetHeight <= window.innerHeight - MARGIN_GAP;
@@ -534,12 +552,12 @@ export function DocumentPage({
     box.style.left = `${String(Math.max(MARGIN_GAP, Math.min(card.line.left, window.innerWidth - box.offsetWidth - MARGIN_GAP)))}px`;
     // Opened from the keyboard, the card takes focus so Escape can hand it back, and appears at
     // once: a key press is answered without a flourish.
-    if (cardTrigger.current === null) delete box.dataset.keys;
+    if (cardTriggerRef.current === null) delete box.dataset.keys;
     else {
       box.dataset.keys = "";
       box.focus({ preventScroll: true });
     }
-  }, [card, cardRef, cardTrigger]);
+  }, [narrow, card, cardRef, cardTriggerRef]);
 
   // A handle drags its end of the passage to the text under the pointer, measured from the line it
   // took hold of, so the words move with the finger rather than with the knob above or below them.
@@ -597,18 +615,11 @@ export function DocumentPage({
     window.addEventListener("pointercancel", stop, { signal });
   };
 
-  const narrow = margin !== undefined && !roomy;
-  const inMargin = margin !== undefined && !narrow;
-
   // Without room beside the page, a passage just selected to write about opens its card from its
   // line at once, since there is no margin for it to appear in. Each opens once, so closing it
   // leaves it closed until its underline is pressed.
   const opened = useRef<string | null>(null);
   useLayoutEffect(() => {
-    // A card whose passage is gone, such as one just saved under a new name, closes with it.
-    setCard((was) =>
-      was === null || places.some((place) => place.id === was.id) ? was : null,
-    );
     const writing = places.find((place) => place.state === "selected");
     if (!narrow || writing === undefined) {
       opened.current = writing?.id ?? null;
@@ -618,9 +629,9 @@ export function DocumentPage({
     opened.current = writing.id;
     const line = ranges.current.get(writing.id)?.getClientRects()[0];
     if (line === undefined) return;
-    cardTrigger.current = null;
+    cardTriggerRef.current = null;
     setCard({ id: writing.id, line });
-  }, [places, narrow, cardTrigger]);
+  }, [places, narrow, cardTriggerRef]);
 
   // Items too close to fit level with their passages stack below one another, in page order.
   // Every height is read before any top is written, so placing them costs one layout. An item
@@ -673,7 +684,7 @@ export function DocumentPage({
     event.stopPropagation();
     if (hit.place.state !== "selected") onPassagePress?.(hit.place.id);
     if (!narrow) return;
-    cardTrigger.current = null;
+    cardTriggerRef.current = null;
     setCard({ id: hit.place.id, line: hit.line });
   };
 
@@ -691,7 +702,7 @@ export function DocumentPage({
     const line =
       ranges.current.get(place.id)?.getClientRects()[0] ??
       button.getBoundingClientRect();
-    cardTrigger.current = button;
+    cardTriggerRef.current = button;
     setCard({ id: place.id, line });
   };
 
@@ -847,10 +858,11 @@ export function DocumentPage({
               ))}
         </div>
       </div>
-      {cardPlace === undefined || margin === undefined
+      {openCard === undefined || margin === undefined
         ? null
         : createPortal(
             <div
+              key={openCard.id}
               ref={cardRef}
               className={styles.card}
               style={
@@ -859,9 +871,9 @@ export function DocumentPage({
               id={cardId}
               data-slot="document-margin-card"
               role="dialog"
-              aria-label={words.passageNote(cardPlace.quote)}
+              aria-label={words.passageNote(openCard.quote)}
               tabIndex={-1}
-              onPointerEnter={() => setPointed(cardPlace.id)}
+              onPointerEnter={() => setPointed(openCard.id)}
               onPointerLeave={() => setPointed(null)}
               onBlur={(event) => {
                 if (
@@ -871,7 +883,7 @@ export function DocumentPage({
                   setCard(putAway);
               }}
             >
-              {margin(cardPlace, pointed === cardPlace.id)}
+              {margin(openCard, pointed === openCard.id)}
             </div>,
             document.body,
           )}

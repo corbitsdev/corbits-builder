@@ -1,3 +1,5 @@
+import { isRecord as record } from "./lib/json.ts";
+
 export type BootstrapOptions = {
   baseURL: string;
   email: string;
@@ -18,10 +20,6 @@ type PrincipalSummary = {
   tenantSlug: string;
   status: string;
 };
-
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function endpoint(baseURL: string, path: string): URL {
   const base = new URL(baseURL);

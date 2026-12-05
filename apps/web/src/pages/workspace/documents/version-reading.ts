@@ -3,7 +3,7 @@
  * it once and keeps it; comparing reads the one before. Every document in the reading pane reads
  * its versions through this, whatever it is drawn as.
  */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ApproachesMeta } from "@corbits-builder/schemas/approaches";
 import { wording } from "../../../config.ts";
 import { predecessorOf, type RetainedVersion } from "./document-versions.ts";
@@ -49,10 +49,12 @@ export function useVersionReading({
   const [pendingVersion, setPendingVersion] = useState<number | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const readRef = useRef(onReadVersion);
-  readRef.current = onReadVersion;
   // Read after the await: the person may have opened or closed the comparison meanwhile.
   const changesRef = useRef(changesOpen);
-  changesRef.current = changesOpen;
+  useEffect(() => {
+    readRef.current = onReadVersion;
+    changesRef.current = changesOpen;
+  }, [onReadVersion, changesOpen]);
   // Only the latest version asked for is used; a slower read of an earlier pick is dropped.
   const latestAsk = useRef(0);
 
@@ -84,14 +86,14 @@ export function useVersionReading({
   };
 
   // Reads a version the room has not loaded, then acts on it; a failed read is the document's error line.
-  const withVersion = async (version: number, use: () => void) => {
+  const withVersion = async (version: number, apply: () => void) => {
     latestAsk.current += 1;
     const ask = latestAsk.current;
     setPendingVersion(version);
     setReadError(null);
     try {
       await fetchVersion(version);
-      if (ask === latestAsk.current) use();
+      if (ask === latestAsk.current) apply();
     } catch (cause) {
       if (ask === latestAsk.current)
         setReadError(cause instanceof Error ? cause.message : String(cause));

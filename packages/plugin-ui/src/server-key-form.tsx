@@ -4,7 +4,14 @@
  * server's address, and asks the hub to connect. The hub proves the key signs in to that server
  * before saving it, so "connected" is true when shown. No private key reaches the browser.
  */
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { Check, Copy } from "lucide-react";
 import { Button, Input, Textarea } from "@corbits/react-ui";
 import type { SshCredentialDeclaration } from "@corbits-builder/plugin";
@@ -262,29 +269,29 @@ export function ServerKeyForm({
     };
   }, []);
 
-  const issue = (ask: ServerKeyIssue) => {
-    setPublicKey(undefined);
-    setFault(undefined);
-    // oxlint-disable-next-line promise/prefer-await-to-then
-    serverKey.issue(name, ask).then(
-      (issued) => {
+  const issue = useCallback(
+    async (ask: ServerKeyIssue) => {
+      setPublicKey(undefined);
+      setFault(undefined);
+      try {
+        const issued = await serverKey.issue(name, ask);
         if (!current.current) return;
         setSaved(null);
         setPublicKey(issued.publicKey);
-      },
-      (cause: unknown) => {
+      } catch (cause: unknown) {
         if (!(cause instanceof Error)) throw cause;
         if (current.current) setFault(text.keyFailed);
-      },
-    );
-  };
+      }
+    },
+    [serverKey, name],
+  );
 
   // Opens on the connected server. Otherwise it shows the key to connect one with, and asks for a
   // new key only when none is waiting.
   useEffect(() => {
-    // oxlint-disable-next-line promise/prefer-await-to-then
-    serverKey.held(name).then(
-      (held) => {
+    const load = async () => {
+      try {
+        const held = await serverKey.held(name);
         if (!current.current) return;
         if (held?.state === "bound")
           setSaved({ address: held.address!, publicKey: held.publicKey });
@@ -293,19 +300,19 @@ export function ServerKeyForm({
           setPublicKey(held.publicKey);
         } else {
           setSaved(null);
-          issue({});
+          void issue({});
         }
-      },
-      (cause: unknown) => {
+      } catch (cause: unknown) {
         if (!(cause instanceof Error)) throw cause;
         if (!current.current) return;
         // If the read fails, the form can only offer to connect a new server.
         setSaved(null);
-        issue({});
+        void issue({});
         setFault(text.readFailed);
-      },
-    );
-  }, [serverKey, name]);
+      }
+    };
+    void load();
+  }, [serverKey, name, issue]);
 
   const connect = async () => {
     if (saving || publicKey === undefined) return;
@@ -335,7 +342,7 @@ export function ServerKeyForm({
             step: "saved",
             saved,
             onUse: onSaved,
-            onAnother: () => issue({}),
+            onAnother: () => void issue({}),
           }
         : {
             step: "new",
@@ -343,7 +350,7 @@ export function ServerKeyForm({
             address,
             onAddress: setAddress,
             onConnect: () => void connect(),
-            onNewKey: () => issue({ fresh: true }),
+            onNewKey: () => void issue({ fresh: true }),
             saving,
           };
   return (
