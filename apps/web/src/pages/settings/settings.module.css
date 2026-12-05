@@ -1,5 +1,6 @@
 .page {
-  container-type: inline-size;
+  /* Named, so a row's segments become a list on a phone, where they do not fit on one line. */
+  container: choices / inline-size;
   max-width: 768px;
   width: 100%;
   min-width: 0;

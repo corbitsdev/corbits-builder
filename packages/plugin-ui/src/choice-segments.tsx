@@ -129,13 +129,15 @@ export function ChoiceSegments(
 }
 
 /**
- * Segments in a card wide enough for them, a list in a narrower one, because segments never wrap.
- * The list opens on unset, a line that cannot be chosen, while nothing is chosen.
+ * Segments where there is room for them, a list where there is not, because segments never wrap.
+ * The room is that of the nearest container named choices: a card's body, or a page that takes the
+ * name. The list opens on unset, a line that cannot be chosen, while nothing is chosen. A set that
+ * always has a choice leaves it out.
  */
 export function ChoiceSegmentsOrList(
   props: Omit<ChoiceProps<Choice>, "choice"> & {
     choice: string | null;
-    unset: string;
+    unset?: string | undefined;
   },
 ) {
   const { unset, ...segments } = props;
@@ -152,9 +154,11 @@ export function ChoiceSegmentsOrList(
           disabled={disabled}
           onChange={(event) => onChoose(event.target.value)}
         >
-          <option value="" disabled>
-            {unset}
-          </option>
+          {unset === undefined ? null : (
+            <option value="" disabled>
+              {unset}
+            </option>
+          )}
           {options.map((option) => (
             <option key={option.id} value={option.id}>
               {option.label}

@@ -44,7 +44,8 @@
   font-weight: 600;
 }
 
-/* Segments or a list: the card's body is the container, so the swap follows the card's width. */
+/* Segments or a list: the swap follows the width of the nearest container named choices, such as
+   a card's body. */
 .wide {
   flex: none;
 }
@@ -53,7 +54,7 @@
   display: none;
 }
 
-@container screen-body (max-width: 21rem) {
+@container choices (max-width: 21rem) {
   .wide {
     display: none;
   }

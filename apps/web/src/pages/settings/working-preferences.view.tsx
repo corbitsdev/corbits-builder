@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Banner, QuietState } from "../../components.jsx";
 import { SettingsRow } from "./settings-row.tsx";
 import { SettingsGroup } from "./settings-section.tsx";
-import { ChoiceSegments } from "@corbits-builder/plugin-ui/choice-segments";
+import { ChoiceSegmentsOrList } from "@corbits-builder/plugin-ui/choice-segments";
 import { ChoiceScale } from "./preference-choice.tsx";
 
 export type PreferenceRow = {
@@ -160,7 +160,7 @@ export function WorkingPreferencesView({
                   {preference.ends ? (
                     <ChoiceScale {...control} ends={preference.ends} />
                   ) : (
-                    <ChoiceSegments {...control} />
+                    <ChoiceSegmentsOrList {...control} />
                   )}
                 </SettingsRow>
               );

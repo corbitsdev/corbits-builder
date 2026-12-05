@@ -60,7 +60,7 @@
   --ring-reach: 5px;
 
   /* Named, so a part of the body can ask how wide the card is, whatever the window. */
-  container: screen-body / inline-size;
+  container: choices / inline-size;
   /* The body's parts stand a group's distance apart, as form.module.css sets out. */
   display: flex;
   flex-direction: column;
