@@ -38,6 +38,11 @@
   margin: 0;
 }
 
+/* Segments keep their own width in a group rather than stretching across it. */
+.group > [data-slot="choice-segments"] {
+  align-self: flex-start;
+}
+
 /* Helper text: how-to, caveats and background, under what it helps with. Every form's hints and
    every screen's help take it. */
 .hint {

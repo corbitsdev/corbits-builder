@@ -5,19 +5,22 @@
  * what was answered.
  */
 import { useEffect, useRef, type ReactNode } from "react";
-import { Check, CircleHelp, CirclePause } from "lucide-react";
+import { CircleHelp, CirclePause } from "lucide-react";
 import { GateBlock } from "@corbits/react-ui";
 import form from "./form.module.css";
 import styles from "./screen-card.module.css";
 
 export function ScreenCard({
   title,
+  hint,
   actions,
   className,
   children,
 }: {
   /** The ask, as the card's heading. */
   title: string;
+  /** One quiet line under the title on how to use the card; it holds still while the body scrolls. */
+  hint?: string | undefined;
   /** The card's `ScreenActions`; a view whose keys must reach its actions puts them in its body. */
   actions?: ReactNode;
   /** For a view that places something of its own against the card's frame. */
@@ -29,7 +32,11 @@ export function ScreenCard({
       className={
         className === undefined ? styles.card : `${styles.card} ${className}`
       }
-      gate={{ kind: "form", title }}
+      gate={
+        hint === undefined
+          ? { kind: "form", title }
+          : { kind: "form", title, prompt: hint }
+      }
       footer={actions}
     >
       <div className={styles.body}>{children}</div>
@@ -146,12 +153,10 @@ export function SettledFrame({
       className={styles.settled}
       aria-label={title}
       data-slot="question-settled"
+      data-ended={ended}
     >
       {untitled ? null : (
         <p className={styles.settledTitle}>
-          {ended === "answered" ? (
-            <Check className={styles.settledMark} data-ok="" aria-hidden />
-          ) : null}
           {ended === "closed" ? (
             <CirclePause className={styles.settledMark} aria-hidden />
           ) : null}

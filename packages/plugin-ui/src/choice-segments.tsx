@@ -3,6 +3,7 @@
  * too long for that as rows; and the radio group other choice controls are built on.
  */
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { Select } from "@corbits/react-ui";
 import styles from "./choice-segments.module.css";
 
 export type Choice = { readonly id: string; readonly label: string };
@@ -113,12 +114,55 @@ const SEGMENTS = {
   option: styles.segment,
 };
 
-/** A few unordered choices side by side; the default way to choose. */
-export function ChoiceSegments(props: ChoiceProps<Choice>) {
+/**
+ * A few unordered choices side by side; the default way to choose. Nothing is chosen while choice
+ * is null, so a decision the person must make is not made for them.
+ */
+export function ChoiceSegments(
+  props: Omit<ChoiceProps<Choice>, "choice"> & { choice: string | null },
+) {
   return (
     <RadioGroup {...props} look={SEGMENTS}>
       {(option) => <BoldWidth>{option.label}</BoldWidth>}
     </RadioGroup>
+  );
+}
+
+/**
+ * Segments in a card wide enough for them, a list in a narrower one, because segments never wrap.
+ * The list opens on unset, a line that cannot be chosen, while nothing is chosen.
+ */
+export function ChoiceSegmentsOrList(
+  props: Omit<ChoiceProps<Choice>, "choice"> & {
+    choice: string | null;
+    unset: string;
+  },
+) {
+  const { unset, ...segments } = props;
+  const { label, options, choice, onChoose, disabled } = segments;
+  return (
+    <>
+      <span className={styles.wide}>
+        <ChoiceSegments {...segments} />
+      </span>
+      <span className={styles.narrow}>
+        <Select
+          aria-label={label}
+          value={choice ?? ""}
+          disabled={disabled}
+          onChange={(event) => onChoose(event.target.value)}
+        >
+          <option value="" disabled>
+            {unset}
+          </option>
+          {options.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.label}
+            </option>
+          ))}
+        </Select>
+      </span>
+    </>
   );
 }
 
