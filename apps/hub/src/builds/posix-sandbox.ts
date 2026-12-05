@@ -31,6 +31,14 @@ import type {
   SandboxToolchains,
 } from "@corbits-builder/schemas/installed-workflows";
 
+type PythonProbeResult =
+  | { kind: "found"; runtime: PythonRuntime }
+  | { kind: "none" }
+  | { kind: "transient" };
+type PythonRuntime = {
+  executable: string;
+  readPaths: readonly string[];
+};
 type SandboxPolicy = ReturnType<typeof SandboxRuntimeConfigSchema.parse>;
 
 const COMMAND_NAME = /^[A-Za-z0-9._-]+$/;
@@ -42,6 +50,12 @@ const FILE_TOOLS = new Set([
   "grep",
   "search_files",
 ]);
+// macOS /usr/bin/python3 is an xcrun shim that reads /var/select/developer_dir (denied inside Seatbelt).
+const MACOS_PYTHON_CANDIDATES = [
+  "/usr/bin/python3",
+  "/opt/homebrew/bin/python3",
+  "/usr/local/bin/python3",
+] as const;
 const MAX_PROGRESS_LINE = 200;
 // Caps an unfinished log line without a newline so progress bars cannot grow memory without bound.
 const MAX_UNBOUNDED_LINE_BYTES = 64 * 1024;
@@ -51,8 +65,27 @@ const PROGRESS_ENV = "SB_PROGRESS";
 const PROGRESS_MIN_INTERVAL_MS = 1_000;
 // Marks stderr lines that the sandbox relays as progress instead of keeping them as errors.
 const PROGRESS_PREFIX = "progress: ";
+const PYTHON_PROBE_ENV = { PATH: "/usr/bin:/bin" } as const;
+const PYTHON_PROBE_SCRIPT =
+  'import json, os, sys; print(json.dumps({"executable": os.path.realpath(sys.executable), "basePrefix": os.path.realpath(sys.base_prefix)}))';
+const PYTHON_PROBE_TIMEOUT_MS = 3_000;
+const PythonRuntimeInfo = type({
+  executable: "string > 0",
+  basePrefix: "string > 0",
+});
 // Read-only file tools can run concurrently without conflicting with each other.
 const READ_TOOLS = new Set(["read_file", "grep", "search_files"]);
+// Allowlist only standard system, Xcode/CLT, framework, and Homebrew Python roots so probe output cannot expose broad host trees.
+const SAFE_MACOS_PYTHON_ROOTS = [
+  /^\/Applications\/Xcode[^/]*\.app\/Contents\/Developer\//,
+  /^\/Library\/Developer\/CommandLineTools\//,
+  /^\/Library\/Frameworks\/Python\.framework\//,
+  /^\/System\/Library\/Frameworks\/Python\.framework\//,
+  /^\/opt\/homebrew\/Cellar\/python[^/]*\//,
+  /^\/opt\/homebrew\/opt\/python[^/]*\//,
+  /^\/usr\/local\/Cellar\/python[^/]*\//,
+  /^\/usr\/local\/opt\/python[^/]*\//,
+] as const;
 
 const log = getLogger(["corbits-builder", "hub", "posix-sandbox"]);
 
@@ -503,6 +536,139 @@ const contains = (parent: string, path: string) => {
   return tail === "" || (tail !== ".." && !tail.startsWith(`..${sep}`));
 };
 
+// undefined = not probed yet; null = probed and no safe Python runtime found.
+let macOsPython: PythonRuntime | null | undefined;
+let macOsPythonPending: Promise<PythonRuntime | null> | undefined;
+
+function isSafeRuntimePath(path: string): boolean {
+  return SAFE_MACOS_PYTHON_ROOTS.some((root) => root.test(path));
+}
+
+async function isSafePythonCandidate(candidate: string): Promise<boolean> {
+  if (candidate === "/usr/bin/python3") return true;
+  try {
+    return isSafeRuntimePath(await realpath(candidate));
+  } catch {
+    return false;
+  }
+}
+
+async function runPythonProbe(candidate: string): Promise<PythonProbeResult> {
+  if (!(await isSafePythonCandidate(candidate))) return { kind: "none" };
+  let child: Bun.Subprocess<"ignore", "pipe", "ignore">;
+  try {
+    // -I ignores PYTHONPATH, PYTHONHOME, cwd, and user site hooks; -S skips global sitecustomize/.pth.
+    child = Bun.spawn([candidate, "-I", "-S", "-c", PYTHON_PROBE_SCRIPT], {
+      cwd: "/",
+      env: PYTHON_PROBE_ENV,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+  } catch (error) {
+    if (hasCode(error) && error.code === "ENOENT") return { kind: "none" };
+    return { kind: "transient" };
+  }
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    child.kill("SIGKILL");
+  }, PYTHON_PROBE_TIMEOUT_MS);
+  try {
+    const [stdout, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      child.exited,
+    ]);
+    if (timedOut) return { kind: "transient" };
+    if (exitCode !== 0) return { kind: "none" };
+    const runtime = await parsePythonRuntime(stdout.trim());
+    if (runtime === undefined) return { kind: "none" };
+    return { kind: "found", runtime };
+  } catch {
+    child.kill("SIGKILL");
+    return { kind: "transient" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function parsePythonRuntime(
+  stdout: string,
+): Promise<PythonRuntime | undefined> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return undefined;
+  }
+  const info = PythonRuntimeInfo(parsed);
+  if (info instanceof type.errors) return undefined;
+  let executable: string;
+  let basePrefix: string;
+  try {
+    executable = await realpath(info.executable);
+    basePrefix = await realpath(info.basePrefix);
+  } catch {
+    return undefined;
+  }
+  if (!isSafeRuntimePath(executable) || !isSafeRuntimePath(basePrefix))
+    return undefined;
+  const readPaths = [basePrefix];
+  if (!contains(basePrefix, executable)) readPaths.push(executable);
+  return { executable, readPaths };
+}
+
+async function probeMacOsPython(): Promise<PythonProbeResult> {
+  let sawTransient = false;
+  for (const candidate of MACOS_PYTHON_CANDIDATES) {
+    const result = await runPythonProbe(candidate);
+    if (result.kind === "found") return result;
+    if (result.kind === "transient") sawTransient = true;
+  }
+  if (sawTransient) return { kind: "transient" };
+  return { kind: "none" };
+}
+
+function cachedMacOsPython(): Promise<PythonRuntime | null> {
+  if (process.platform !== "darwin") return Promise.resolve(null);
+  if (macOsPython !== undefined) return Promise.resolve(macOsPython);
+  if (macOsPythonPending === undefined) {
+    macOsPythonPending = (async () => {
+      try {
+        const result = await probeMacOsPython();
+        if (result.kind === "found") {
+          macOsPython = result.runtime;
+          return result.runtime;
+        }
+        if (result.kind === "none") macOsPython = null;
+        return null;
+      } finally {
+        macOsPythonPending = undefined;
+      }
+    })();
+  }
+  return macOsPythonPending;
+}
+
+async function installMacOsPythonShim(
+  shimDirectory: string,
+  forbidden: readonly string[],
+): Promise<readonly string[]> {
+  const python = await cachedMacOsPython();
+  if (python === null) return [];
+  const overlaps = python.readPaths.some((path) =>
+    forbidden.some((own) => contains(path, own) || contains(own, path)),
+  );
+  if (overlaps) return [];
+  const pythonShim = join(shimDirectory, "python3");
+  await writeFile(
+    pythonShim,
+    `#!/bin/sh\nexec ${quote(python.executable)} "$@"\n`,
+  );
+  await chmod(pythonShim, 0o755);
+  return python.readPaths;
+}
+
 export async function toolchainReadPaths(
   toolchains: SandboxToolchains,
   writable: readonly string[],
@@ -825,6 +991,13 @@ async function createSandboxExecutor(
     const toolchains = options.toolchains
       ? await toolchainReadPaths(options.toolchains, writable)
       : [];
+    const pythonReadPaths = await installMacOsPythonShim(shimDirectory, [
+      ...writable,
+      ...protectedPaths,
+      shimDirectory,
+      COMMAND_CACHE,
+      ...(options.toolchains?.dataDir ? [options.toolchains.dataDir] : []),
+    ]);
     let allowedDomains: string[] = [];
     if (!options.openNetwork && options.allowedDomains) {
       allowedDomains = [...options.allowedDomains];
@@ -845,6 +1018,7 @@ async function createSandboxExecutor(
           shimDirectory,
           ...layout.dependencyRoots,
           ...toolchains,
+          ...pythonReadPaths,
           home,
           ...(options.browsers ? [options.browsers] : []),
           ...(sockets ? [sockets] : []),

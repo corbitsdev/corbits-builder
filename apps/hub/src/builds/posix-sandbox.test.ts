@@ -26,6 +26,7 @@ import {
   DENIED_RESOLVED_ADDRESSES,
   installCommands,
   publicHostName,
+  quote,
   toolchainReadPaths,
 } from "./posix-sandbox.ts";
 
@@ -806,3 +807,126 @@ test("DENIED_RESOLVED_ADDRESSES blocks LAN, CGNAT, cloud metadata, loopback, and
     expect(DENIED_RESOLVED_ADDRESSES).toContain(cidr);
   }
 });
+
+function hostHasPython3(): boolean {
+  let candidates: readonly string[];
+  if (process.platform === "darwin") {
+    candidates = [
+      "/usr/bin/python3",
+      "/opt/homebrew/bin/python3",
+      "/usr/local/bin/python3",
+    ];
+  } else {
+    const path = Bun.which("python3");
+    if (path === null) return false;
+    candidates = [path];
+  }
+  for (const candidate of candidates) {
+    try {
+      const probe = Bun.spawnSync([candidate, "-I", "-S", "-c", "pass"], {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+      });
+      if (probe.exitCode === 0) return true;
+    } catch {
+      // Missing candidate; try the next one.
+    }
+  }
+  return false;
+}
+
+const pythonSandboxTest = test.skipIf(
+  !SandboxManager.isSupportedPlatform() ||
+    SandboxManager.checkDependencies({ command: rgPath }).errors.length > 0 ||
+    !hostHasPython3(),
+);
+
+pythonSandboxTest(
+  "python3 runs read-only inside the sandbox while git and host paths stay blocked",
+  async () => {
+    const root = await realpath(
+      await mkdtemp(join(tmpdir(), "builder-python-sandbox-")),
+    );
+    let executor:
+      | Awaited<ReturnType<typeof createPosixBuildExecutor>>
+      | undefined;
+    try {
+      const workspace = join(root, "workspace");
+      const outside = join(root, "host-secret.txt");
+      const outsideWrite = join(root, "escaped.txt");
+      await mkdir(workspace);
+      await writeFile(outside, "host-secret-sentinel");
+      executor = await createPosixBuildExecutor(
+        workspace,
+        { commandTimeoutMs: 10_000, maxToolResultBytes: 10_000 },
+        await buildPackageLayout(),
+      );
+      const shell = (command: string) =>
+        executor!.run(
+          {
+            id: crypto.randomUUID(),
+            name: "run_shell",
+            arguments: { command },
+          },
+          new AbortController().signal,
+        );
+
+      const ok = await shell(
+        `python3 -c "import json, sys; print(json.dumps({'ok': True}))"`,
+      );
+      expect(ok.isError).not.toBe(true);
+      expect(ok.content).toContain('{"ok": true}');
+
+      const probeScript = [
+        "import json, os, sys",
+        `checks = {`,
+        `  'read_home': lambda: os.listdir(${JSON.stringify(homedir())}),`,
+        `  'read_outside': lambda: open(${JSON.stringify(outside)}).read(),`,
+        `  'write_outside': lambda: open(${JSON.stringify(outsideWrite)}, 'w').write('x'),`,
+        `  'write_prefix': lambda: open(os.path.join(sys.base_prefix, 'pwned'), 'w').write('x'),`,
+        `}`,
+        "out = {}",
+        "for k, fn in checks.items():",
+        "  try:",
+        "    fn()",
+        "    out[k] = 'ok'",
+        "  except Exception as e:",
+        "    out[k] = type(e).__name__",
+        "print(json.dumps(out))",
+      ].join("\n");
+      const isolation = await shell(`python3 -c ${quote(probeScript)}`);
+      expect(isolation.isError).not.toBe(true);
+      expect(typeof isolation.content).toBe("string");
+      if (typeof isolation.content !== "string")
+        throw new Error("expected string output");
+      expect(isolation.content).not.toContain("host-secret-sentinel");
+      expect(JSON.parse(isolation.content.trim())).toEqual({
+        read_home: expect.stringMatching(
+          /(PermissionError|FileNotFoundError|OSError)$/,
+        ),
+        read_outside: expect.stringMatching(
+          /(PermissionError|FileNotFoundError|OSError)$/,
+        ),
+        write_outside: expect.stringMatching(
+          /(PermissionError|FileNotFoundError|OSError)$/,
+        ),
+        write_prefix: expect.stringMatching(
+          /(PermissionError|FileNotFoundError|OSError)$/,
+        ),
+      });
+      expect(await Bun.file(outsideWrite).exists()).toBe(false);
+
+      if (process.platform === "darwin") {
+        // git --version succeeds on unrestricted git even outside a repo, so failure proves sandbox denial.
+        const git = await shell("git --version");
+        expect(git.content).toContain("exit code");
+        expect(git.content).not.toContain("git version ");
+      }
+    } finally {
+      await executor?.dispose();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);
