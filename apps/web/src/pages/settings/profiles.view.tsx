@@ -87,6 +87,8 @@ export type ProfileEditorProps = {
   makeDefault: boolean;
   onMakeDefaultChange: (makeDefault: boolean) => void;
   saving: boolean;
+  /** Why saving this profile failed; shown inside the open dialog. */
+  error: string | null;
   /** Every tier is filled in on a connected provider and the profile has a name. */
   canSave: boolean;
   onSave: () => void;
@@ -223,6 +225,7 @@ function ProfileEditor({
   makeDefault,
   onMakeDefaultChange,
   saving,
+  error,
   canSave,
   onSave,
   onCancel,
@@ -240,12 +243,14 @@ function ProfileEditor({
           <DialogDescription>{copy.editorLead}</DialogDescription>
         </DialogHeader>
         <form
+          className={styles.dialogForm}
           onSubmit={(event) => {
             event.preventDefault();
             onSave();
           }}
         >
           <ProviderFormBody>
+            {error !== null && <Banner tone="error" title={error} />}
             {mode === "new" ? (
               <Field>
                 <DialogFieldLabel htmlFor="profile-start">

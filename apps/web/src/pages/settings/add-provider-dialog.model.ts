@@ -60,6 +60,7 @@ export function useAddProviderDialog({
   const close = (next: boolean) => {
     if (busy) return;
     if (!next) {
+      setChosenId(null);
       setSecret("");
       customDraft.reset();
     }
@@ -67,6 +68,7 @@ export function useAddProviderDialog({
   };
 
   const saved = async (label: string) => {
+    setChosenId(null);
     setSecret("");
     customDraft.reset();
     toast.success(copy.saved(label));

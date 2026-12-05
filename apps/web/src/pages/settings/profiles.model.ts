@@ -61,9 +61,14 @@ export function connected(catalog: ModelCatalog, provider: string): boolean {
 }
 
 export function available(catalog: ModelCatalog, tiers: Tiers): boolean {
-  return Object.values(tiers).every((binding) =>
-    connected(catalog, binding.provider),
-  );
+  return Object.values(tiers).every((binding) => {
+    if (!connected(catalog, binding.provider)) return false;
+    const provider = catalog.providers.find(
+      (entry) => entry.id === binding.provider,
+    );
+    if (provider === undefined) return false;
+    return provider.models.some((model) => model.id === binding.model);
+  });
 }
 
 export function editorProviders(catalog: ModelCatalog, current?: string) {
@@ -412,9 +417,13 @@ export function useProfiles(): ProfilesViewProps {
       makeDefault,
       onMakeDefaultChange: (on) => setEditor({ ...open, makeDefault: on }),
       saving: busy,
+      error: saveError,
       canSave: ready,
       onSave: () => void saveProfile(),
-      onCancel: () => setEditor(null),
+      onCancel: () => {
+        setSaveError(null);
+        setEditor(null);
+      },
     };
   };
 
@@ -438,16 +447,19 @@ export function useProfiles(): ProfilesViewProps {
         tiers: tierBindings(data, profile.tiers),
       })),
       notice,
-      onNew: () =>
+      onNew: () => {
+        setSaveError(null);
         setEditor({
           editing: { mode: "new" },
           draft: { label: "", tiers: {} },
           makeDefault: false,
           baseVersion: field.version,
-        }),
+        });
+      },
       onEdit: (profileId) => {
         const profile = custom.find((entry) => entry.id === profileId);
         if (profile === undefined) return;
+        setSaveError(null);
         setEditor({
           editing: { mode: "edit", profile },
           draft: { label: profile.label, tiers: profile.tiers },

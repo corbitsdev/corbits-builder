@@ -141,6 +141,7 @@ const editor: ProfileEditorProps = {
   makeDefault: false,
   onMakeDefaultChange: fn(),
   saving: false,
+  error: null,
   canSave: false,
   onSave: fn(),
   onCancel: fn(),

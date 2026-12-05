@@ -1,3 +1,9 @@
+.dialogForm {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .role {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

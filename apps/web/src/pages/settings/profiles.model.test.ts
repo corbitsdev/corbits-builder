@@ -81,6 +81,7 @@ test("suppresses effort in tierBindings when a custom model accepts no efforts, 
   const models = catalog([ollama]);
   expect(connected(models, "ollama")).toBe(true);
   expect(available(models, tiers("qwen3", "ollama"))).toBe(true);
+  expect(available(models, tiers("deleted-model", "ollama"))).toBe(false);
   expect(tierBindings(models, tiers("qwen3", "ollama"))).toEqual([
     {
       id: "low",
