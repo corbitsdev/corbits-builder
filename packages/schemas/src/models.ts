@@ -27,19 +27,24 @@ export type ProviderTestResult = typeof ProviderTestResult.infer;
 
 const tokens = type("number.integer > 0").atMost(100_000_000);
 
-// A model a person serves from their own endpoint, with the window and output cap every role runs it with.
-export const CustomModel = type({
+const customModelFields = {
   "+": "reject",
   id: name,
   // The name a person gave it; without one it is shown by its id.
   "label?": name,
   contextWindow: tokens,
   maxOutputTokens: tokens,
-}).narrow(
-  (model, ctx) =>
-    model.maxOutputTokens < model.contextWindow ||
-    ctx.mustBe("an output cap below the context window"),
-);
+} as const;
+
+const belowContextWindow = (
+  model: { contextWindow: number; maxOutputTokens: number },
+  ctx: { mustBe(expected: string): false },
+) =>
+  model.maxOutputTokens < model.contextWindow ||
+  ctx.mustBe("an output cap below the context window");
+
+// A model a person serves from their own endpoint, with the window and output cap every role runs it with.
+export const CustomModel = type(customModelFields).narrow(belowContextWindow);
 export type CustomModel = typeof CustomModel.infer;
 
 // The subscriptions a person signs in to through the hub instead of pasting a key.
@@ -92,6 +97,22 @@ export type CustomProviderUpdate = typeof CustomProviderUpdate.infer;
 export const CustomProviderReceipt = type({ "+": "reject", id: name });
 export type CustomProviderReceipt = typeof CustomProviderReceipt.infer;
 
+export const Effort = type("'low' | 'medium' | 'high' | 'max'");
+export type Effort = typeof Effort.infer;
+export const Tier = type("'low' | 'medium' | 'high' | 'max'");
+export type Tier = typeof Tier.infer;
+
+const CatalogShippedModel = type({
+  "+": "reject",
+  id: name,
+  label: name,
+  "efforts?": Effort.array(),
+});
+const CatalogCustomModel = type({
+  ...customModelFields,
+  "efforts?": Effort.array(),
+}).narrow(belowContextWindow);
+
 export const ModelProvider = type({
   "+": "reject",
   id: name,
@@ -100,9 +121,7 @@ export const ModelProvider = type({
   label: name,
   hint: name,
   baseURL: "string",
-  models: type({ "+": "reject", id: name, label: name })
-    .or(CustomModel)
-    .array(),
+  models: CatalogShippedModel.or(CatalogCustomModel).array(),
   connections: type({
     "+": "reject",
     id: name,
@@ -118,10 +137,6 @@ export const ModelProvider = type({
 });
 export type ModelProvider = typeof ModelProvider.infer;
 
-export const Effort = type("'low' | 'medium' | 'high' | 'max'");
-export type Effort = typeof Effort.infer;
-export const Tier = type("'low' | 'medium' | 'high' | 'max'");
-export type Tier = typeof Tier.infer;
 export const RoleBinding = type({
   "+": "reject",
   provider: name,
@@ -170,47 +185,24 @@ const LEGACY_SETTINGS = [
   "builder",
   "reviewer",
 ] as const;
-type LegacyRoles = Partial<
-  Record<(typeof LEGACY_SETTINGS)[number], RoleBinding>
->;
-const legacyTiers = (roles: LegacyRoles) => ({
-  low: roles.reviewer,
-  medium: roles.coordinator,
-  high: roles.builder,
-  max: roles.builder,
+const legacyTiers = (roles: Record<string, unknown>) => ({
+  low: roles["reviewer"],
+  medium: roles["coordinator"],
+  high: roles["builder"],
+  max: roles["builder"],
 });
 
-// A choice stored before profiles had tiers carries per-role `overrides`. A shipped id with a
-// provider (`anthropic_high`) names that provider's default profile now, and a project's frozen overrides,
-// which bound every role, become its profile's tiers by the tier each role is pinned to.
-function migrated(raw: Record<string, unknown>): unknown {
-  if (!("overrides" in raw)) return raw;
-  const { profile, overrides, custom } = raw as {
-    profile: string;
-    overrides: LegacyRoles;
-    custom?: { id: string; label: string; roles: LegacyRoles }[];
-  };
-  const made = (custom ?? []).map(({ id, label, roles }) => ({
-    id,
-    label,
-    tiers: legacyTiers(roles),
-  }));
-  const shipped = /^(?:([a-z][a-z0-9]*)_)?(?:low|medium|high|max)$/.exec(
-    profile,
-  );
-  const id =
-    shipped?.[1] && !made.some((entry) => entry.id === profile)
-      ? `${shipped[1]}_default`
-      : profile;
-  if (LEGACY_SETTINGS.every((setting) => overrides[setting])) {
-    const label = made.find((entry) => entry.id === id)?.label ?? id;
-    return {
-      profile: id,
-      custom: [{ id, label, tiers: legacyTiers(overrides) }],
-    };
-  }
-  return { profile: id, ...(made.length ? { custom: made } : {}) };
-}
+const LegacyRoleRecord = type("Record<string, unknown>");
+const LegacyChoice = type({
+  profile: "string",
+  overrides: LegacyRoleRecord,
+  "custom?": type({
+    id: "string",
+    label: "string",
+    roles: LegacyRoleRecord,
+  }).array(),
+});
+const SHIPPED_LEGACY_ID = /^(?:([a-z][a-z0-9]*)_)?(?:low|medium|high|max)$/;
 
 export const StoredModelChoice = type("Record<string, unknown>").pipe(
   migrated,
@@ -257,3 +249,37 @@ export type Timeouts = {
 
 /** Prefix of the protocol_mismatch message raised when a runaway repetition stream is cut. */
 export const REPETITION_ABORT = "repetition_abort";
+
+// A choice stored before profiles had tiers carries per-role `overrides`. A shipped id with a
+// provider (`anthropic_high`) names that provider's default profile now, and a project's frozen overrides,
+// which bound every role, become its profile's tiers by the tier each role is pinned to.
+function migrated(raw: Record<string, unknown>): unknown {
+  if (!("overrides" in raw)) return raw;
+  const legacy = LegacyChoice(raw);
+  if (legacy instanceof type.errors) return raw;
+  const { profile, overrides, custom } = legacy;
+  const made: {
+    id: string;
+    label: string;
+    tiers: ReturnType<typeof legacyTiers>;
+  }[] = [];
+  if (custom !== undefined) {
+    for (const { id, label, roles } of custom) {
+      made.push({ id, label, tiers: legacyTiers(roles) });
+    }
+  }
+  const shipped = SHIPPED_LEGACY_ID.exec(profile);
+  let id = profile;
+  if (shipped?.[1] && !made.some((entry) => entry.id === profile)) {
+    id = `${shipped[1]}_default`;
+  }
+  if (LEGACY_SETTINGS.every((setting) => overrides[setting])) {
+    const label = made.find((entry) => entry.id === id)?.label ?? id;
+    return {
+      profile: id,
+      custom: [{ id, label, tiers: legacyTiers(overrides) }],
+    };
+  }
+  if (made.length > 0) return { profile: id, custom: made };
+  return { profile: id };
+}

@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { StoredModelChoice } from "@corbits-builder/schemas/models";
+import { type } from "arktype";
+import {
+  ModelProvider,
+  StoredModelChoice,
+} from "@corbits-builder/schemas/models";
 import {
   MODEL_PROVIDERS,
   frozenModelChoice,
@@ -135,4 +139,31 @@ test("a saved profile keeps role overrides while older projects retain their ass
   expect(tierBinding(MODEL_PROVIDERS, saved, writer)).toEqual(
     profile.tiers.low,
   );
+});
+
+test("StoredModelChoice tolerates partial legacy overrides and ModelProvider preserves custom output-cap constraint", () => {
+  const migrated = StoredModelChoice.assert({
+    profile: "anthropic_high",
+    overrides: { builder: { broken: true } },
+  });
+  expect(migrated).toEqual({ profile: "anthropic_default" });
+
+  const invalidProvider = ModelProvider({
+    id: "ollama",
+    plugin: "openai-compatible",
+    kind: "custom",
+    label: "Ollama",
+    hint: "OpenAI Chat Completions",
+    baseURL: "http://127.0.0.1:11434/v1",
+    models: [
+      {
+        id: "qwen3",
+        contextWindow: 4096,
+        maxOutputTokens: 4096,
+        efforts: [],
+      },
+    ],
+    connections: [],
+  });
+  expect(invalidProvider instanceof type.errors).toBe(true);
 });

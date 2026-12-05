@@ -8,7 +8,7 @@ import {
   type ModelDirectory,
   type Timeouts,
 } from "../config/models.ts";
-import { budgetOn } from "../inference/model-limits.ts";
+import { budgetOn, type ModelLimits } from "../inference/model-limits.ts";
 
 // A provider that sets no limits of its own runs on Interchange's.
 const INTERCHANGE_DEFAULTS: Timeouts = {};
@@ -34,6 +34,16 @@ export const RoleInference = type({
 });
 export type RoleInference = typeof RoleInference.infer;
 
+/** The reasoning effort sent on the wire for a model's limits, or undefined when stripped. */
+export function sentEffort(
+  limits: ModelLimits | undefined,
+  effort: Effort,
+): Effort | undefined {
+  if (limits === undefined) return undefined;
+  if (!limits.efforts.includes(effort)) return undefined;
+  return effort;
+}
+
 /**
  * The model source, its window and the per-call parameters one role's package runs with, by the
  * output budget the role runs with. Resolved on the hub, where a workspace's custom models are known.
@@ -57,7 +67,8 @@ export function resolveRoleInference(
   const parameters: RoleInference["parameters"] = {
     maxTokens: budget.maxOutputTokens,
   };
-  if (limits.efforts.includes(bound.effort)) parameters.effort = bound.effort;
+  const effort = sentEffort(limits, bound.effort);
+  if (effort !== undefined) parameters.effort = effort;
   if (budget.temperature !== undefined)
     parameters.temperature = budget.temperature;
   return {

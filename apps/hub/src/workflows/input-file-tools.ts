@@ -1,5 +1,4 @@
-import { existsSync } from "node:fs";
-import { mkdir, realpath, writeFile } from "node:fs/promises";
+import { mkdir, readdir, realpath, writeFile } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { defineTool, type BaseEnv } from "@intx/agent/authoring";
 import { createPosixTools, TOOL_NAMES } from "@intx/tools-posix";
@@ -20,6 +19,7 @@ import { projectScopeFailure } from "./project-scope.ts";
 import { savedResultPath } from "./saved-result-tools.ts";
 import { sourceDocument } from "./source-document.ts";
 
+const MAX_LISTED_FILES = 20;
 const PATH_FAILURE = `read_file here reads a file inside ${INPUTS_DIRECTORY} or a tool-output:///... URI; that path is neither.`;
 
 type InputDocument = Pick<ArtifactListItem, "artifactId" | "kind" | "title">;
@@ -27,6 +27,11 @@ type InputDocument = Pick<ArtifactListItem, "artifactId" | "kind" | "title">;
 interface InputFileEnv extends BaseEnv {
   capabilities: RuntimeCapabilities;
 }
+
+type InputPathResult =
+  | { kind: "ok"; path: string }
+  | { kind: "outside" }
+  | { kind: "missing"; available: string[] };
 
 export function inputFileName(document: InputDocument): string {
   if (document.kind !== MATERIAL_KIND) return document.kind + ".md";
@@ -50,14 +55,39 @@ function resolveInputTarget(
   return resolve(inputs, raw);
 }
 
-async function inputPath(
+function isNotFoundError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return "code" in error && error.code === "ENOENT";
+}
+
+function missingFileMessage(raw: string, available: readonly string[]): string {
+  if (available.length === 0) {
+    return `No such file in ${INPUTS_DIRECTORY}: ${raw}. ${INPUTS_DIRECTORY} is empty.`;
+  }
+  const shown = available.slice(0, MAX_LISTED_FILES);
+  const extra = available.length - shown.length;
+  if (extra > 0) {
+    return `No such file in ${INPUTS_DIRECTORY}: ${raw}. Available files: ${shown.join(", ")} (${extra} more).`;
+  }
+  return `No such file in ${INPUTS_DIRECTORY}: ${raw}. Available files: ${shown.join(", ")}.`;
+}
+
+async function resolveInputFile(
   inputs: string,
   requested: string,
-): Promise<string | undefined> {
-  if (!existsSync(requested)) return undefined;
-  const path = await realpath(requested);
-  if (!isInside(await realpath(inputs), path)) return undefined;
-  return path;
+): Promise<InputPathResult> {
+  if (!isInside(inputs, requested)) return { kind: "outside" };
+  let realTarget: string;
+  try {
+    realTarget = await realpath(requested);
+  } catch (error) {
+    // Non-ENOENT errors (ENOTDIR, ELOOP, ENAMETOOLONG) must never leak host paths.
+    if (!isNotFoundError(error)) return { kind: "outside" };
+    const entries = await readdir(inputs);
+    return { kind: "missing", available: entries.sort() };
+  }
+  if (!isInside(await realpath(inputs), realTarget)) return { kind: "outside" };
+  return { kind: "ok", path: realTarget };
 }
 
 async function filedDocuments(
@@ -189,9 +219,16 @@ export function createInputFileTools(
           // The search tool answers with names inside the inputs folder; the task names paths from
           // the working folder.
           const target = resolveInputTarget(env.workdir, inputs, raw);
-          const path = await inputPath(inputs, target);
-          if (path === undefined) return refused;
-          return at(path);
+          const resolved = await resolveInputFile(inputs, target);
+          if (resolved.kind === "outside") return refused;
+          if (resolved.kind === "missing") {
+            return {
+              callId: call.id,
+              content: missingFileMessage(raw, resolved.available),
+              isError: true,
+            };
+          }
+          return at(resolved.path);
         },
       };
     },

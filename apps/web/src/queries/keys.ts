@@ -77,8 +77,8 @@ export const keys = {
   secrets: ["secrets"] as const,
   /** One subscription login the hub is waiting on. */
   modelLogin: (loginId: string) => ["modelLogin", loginId] as const,
-  /** The person's own model choice. */
-  modelChoice: ["modelChoice"] as const,
+  /** The person's versioned model choice field ({ value, version }). */
+  modelChoiceField: ["modelChoice", "field"] as const,
   /** The person's own working preferences. */
   preferences: ["preferences"] as const,
   /** The workspace's roles, open invitations, and the caller's own membership. */

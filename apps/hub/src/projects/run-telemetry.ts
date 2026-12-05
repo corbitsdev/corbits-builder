@@ -2,15 +2,16 @@ import { type } from "arktype";
 import { eq } from "drizzle-orm";
 import type { DB } from "@intx/db";
 import { workflowRun, workflowRunLaunchSpec } from "@intx/db/schema";
+import { getLogger } from "@intx/log";
+import { bindingLimits, tierBinding } from "../config/models.ts";
 import { project } from "../db/schema.ts";
-import { workflowRoleSql } from "../workflows/spawn-role.ts";
-import { tierBinding } from "../config/models.ts";
 import { roleModel, runRole } from "../plugins/catalog.ts";
+import { requestErrorMetadata } from "../request-error.ts";
 import { modelDirectory } from "../settings/custom-providers.ts";
 import { loadSettings } from "../settings/policy.ts";
 import type { RunContext } from "../telemetry/run-spans.ts";
-import { getLogger } from "@intx/log";
-import { requestErrorMetadata } from "../request-error.ts";
+import { sentEffort } from "../workflows/role-inference.ts";
+import { workflowRoleSql } from "../workflows/spawn-role.ts";
 
 const FrozenPackage = type({
   closure: {
@@ -20,13 +21,13 @@ const FrozenPackage = type({
   },
 });
 
+const log = getLogger(["corbits-builder", "telemetry"]);
+
 export function runPackageVersion(bundle: unknown): string | undefined {
   const frozen = FrozenPackage(bundle);
   if (frozen instanceof type.errors) return undefined;
   return frozen.closure.topLevel[0]?.version;
 }
-
-const log = getLogger(["corbits-builder", "telemetry"]);
 
 export async function runTelemetry(
   db: DB["db"],
@@ -58,12 +59,17 @@ export async function runTelemetry(
   try {
     const { models } = await loadSettings(db, run.tenantId, run.projectId);
     if (models.value !== null) {
-      metadata.profile = models.value.profile;
-      metadata.effort = tierBinding(
-        await modelDirectory(db, run.tenantId),
+      const directory = await modelDirectory(db, run.tenantId);
+      const binding = tierBinding(
+        directory,
         models.value,
         roleModel(runRole(run.role)),
-      ).effort;
+      );
+      metadata.profile = models.value.profile;
+      metadata.effort = sentEffort(
+        bindingLimits(directory, binding.provider, binding.model),
+        binding.effort,
+      );
     }
   } catch (error) {
     log.warn("Run effort could not be read", requestErrorMetadata(error));

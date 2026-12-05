@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type {
@@ -6,10 +6,19 @@ import type {
   ModelChoice,
   Tiers,
 } from "@corbits-builder/schemas/models";
+import * as auth from "../../api/auth.ts";
+import * as transport from "../../api/transport.ts";
 import { wording } from "../../config.ts";
 import { keys } from "../../queries/keys.ts";
 import { Profiles } from "./profiles.tsx";
-import { available, editorProviders } from "./profiles.model.ts";
+import { available, editorProviders, useProfiles } from "./profiles.model.ts";
+import type { ProfilesViewProps } from "./profiles.view.tsx";
+
+const spies: { mockRestore(): void }[] = [];
+
+afterEach(() => {
+  while (spies.length > 0) spies.pop()?.mockRestore();
+});
 
 function tiers(provider: string): Tiers {
   const binding = { provider, model: "m", effort: "medium" as const };
@@ -104,7 +113,7 @@ function renderProfiles(choice: ModelChoice | null, models = catalog()) {
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   client.setQueryData(keys.modelCatalog, models);
-  client.setQueryData(keys.modelChoice, { value: choice, version: 1 });
+  client.setQueryData(keys.modelChoiceField, { value: choice, version: 1 });
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <Profiles />
@@ -158,5 +167,140 @@ describe("Profiles", () => {
     ]);
     expect(available(models, tiers("anthropic"))).toBe(true);
     expect(available(models, tiers("xai"))).toBe(false);
+  });
+
+  test("omits synthetic effort in profile details when a custom model accepts no efforts", () => {
+    const models = catalog();
+    models.providers.push({
+      id: "ollama",
+      plugin: "openai-compatible",
+      kind: "custom",
+      label: "Ollama",
+      hint: "OpenAI Chat Completions",
+      baseURL: "http://127.0.0.1:11434/v1",
+      models: [
+        {
+          id: "qwen3",
+          label: "Qwen 3",
+          contextWindow: 32768,
+          maxOutputTokens: 4096,
+          efforts: [],
+        },
+      ],
+      connections: [
+        {
+          id: "c3",
+          name: "Ollama",
+          credentialSet: false,
+          keyless: true,
+        },
+      ],
+    });
+    const binding = {
+      provider: "ollama",
+      model: "qwen3",
+      effort: "medium" as const,
+    };
+    const html = renderProfiles(
+      {
+        profile: "custom_local",
+        custom: [
+          {
+            id: "custom_local",
+            label: "Local",
+            tiers: {
+              low: binding,
+              medium: binding,
+              high: binding,
+              max: binding,
+            },
+          },
+        ],
+      },
+      models,
+    );
+    expect(html).toContain("Qwen 3 on Ollama");
+    expect(html).not.toContain("medium effort");
+  });
+
+  test("refreshes cached version on save conflict and drops receipt if tenant changed", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    client.setQueryData(keys.modelCatalog, catalog());
+    client.setQueryData(keys.modelChoiceField, {
+      value: { profile: "anthropic_default" },
+      version: 1,
+    });
+    let view: ProfilesViewProps | undefined;
+    function Probe() {
+      view = useProfiles();
+      return null;
+    }
+    renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <Probe />
+      </QueryClientProvider>,
+    );
+    let currentTenant = "tenant_a";
+    let resolveSave:
+      | ((value: {
+          record: {
+            fields: { models: { value: ModelChoice | null; version: number } };
+          };
+          conflicts: { field: string }[];
+        }) => void)
+      | undefined;
+    spies.push(
+      spyOn(auth, "workspaceTenantId").mockImplementation(
+        async () => currentTenant,
+      ),
+      spyOn(transport, "productClient").mockImplementation(
+        () =>
+          ({
+            savePersonalSettings: () =>
+              new Promise((resolve) => {
+                resolveSave = resolve;
+              }),
+          }) as unknown as ReturnType<typeof transport.productClient>,
+      ),
+    );
+
+    // 1. Save conflict refreshes cached version so retry can succeed.
+    view!.list!.onUse("openai_default");
+    await Promise.resolve();
+    await Promise.resolve();
+    resolveSave!({
+      record: {
+        fields: {
+          models: { value: { profile: "anthropic_default" }, version: 2 },
+        },
+      },
+      conflicts: [{ field: "models" }],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(client.getQueryData(keys.modelChoiceField)).toEqual({
+      value: { profile: "anthropic_default" },
+      version: 2,
+    });
+
+    // 2. Tenant switch mid-flight drops the stale receipt without overwriting cache.
+    view!.list!.onUse("openai_default");
+    await Promise.resolve();
+    await Promise.resolve();
+    currentTenant = "tenant_b";
+    resolveSave!({
+      record: {
+        fields: {
+          models: { value: { profile: "openai_default" }, version: 3 },
+        },
+      },
+      conflicts: [],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(client.getQueryData(keys.modelChoiceField)).toEqual({
+      value: { profile: "anthropic_default" },
+      version: 2,
+    });
   });
 });

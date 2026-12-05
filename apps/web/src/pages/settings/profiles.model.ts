@@ -15,7 +15,11 @@ import { keys } from "../../queries/keys.ts";
 import { useModelChoiceField } from "../../queries/model-choice.ts";
 import { productClient } from "../../api/transport.ts";
 import { workspaceTenantId } from "../../api/auth.ts";
-import { message, useModelCatalog } from "../model-catalog.ts";
+import {
+  isConnectionReady,
+  message,
+  useModelCatalog,
+} from "../model-catalog.ts";
 import type {
   EditorTier,
   ProfileEditorProps,
@@ -24,6 +28,7 @@ import type {
 } from "./profiles.view.tsx";
 
 const copy = wording.profiles;
+const DEFAULT_STRIPPED_EFFORT: Effort = "medium";
 const NO_CUSTOM_PROFILES: CustomProfile[] = [];
 
 type Draft = {
@@ -33,7 +38,13 @@ type Draft = {
 
 type Editing = { mode: "new" } | { mode: "edit"; profile: CustomProfile };
 
-type Editor = { editing: Editing; draft: Draft; makeDefault: boolean };
+type Editor = {
+  editing: Editing;
+  draft: Draft;
+  makeDefault: boolean;
+  // Captured when opening so a background refetch cannot overwrite another tab's edit.
+  baseVersion: number;
+};
 
 type Profile = {
   id: string;
@@ -46,12 +57,7 @@ type Profile = {
 export function connected(catalog: ModelCatalog, provider: string): boolean {
   const entry = catalog.providers.find((item) => item.id === provider);
   if (entry === undefined) return false;
-  return entry.connections.some(
-    (connection) =>
-      connection.status === "connected" ||
-      // A custom endpoint is never probed on read, so its key being set is what is known.
-      (connection.status === undefined && connection.credentialSet),
-  );
+  return entry.connections.some((connection) => isConnectionReady(connection));
 }
 
 export function available(catalog: ModelCatalog, tiers: Tiers): boolean {
@@ -66,13 +72,63 @@ export function editorProviders(catalog: ModelCatalog, current?: string) {
   );
 }
 
-function complete(draft: Draft, tiers: readonly Tier[]): Tiers | null {
+function modelEfforts(
+  catalog: ModelCatalog,
+  providerId: string | undefined,
+  modelId: string | undefined,
+): readonly Effort[] {
+  if (providerId === undefined || modelId === undefined) {
+    return catalog.efforts.map((entry) => entry.id);
+  }
+  const provider = catalog.providers.find((entry) => entry.id === providerId);
+  const model = provider?.models.find((entry) => entry.id === modelId);
+  if (model?.efforts !== undefined) return model.efforts;
+  return catalog.efforts.map((entry) => entry.id);
+}
+
+function fitEffort(
+  catalog: ModelCatalog,
+  provider: string | undefined,
+  model: string | undefined,
+  current: Effort | undefined,
+): Effort | undefined {
+  const supported = modelEfforts(catalog, provider, model);
+  if (supported.length === 0) return undefined;
+  if (current !== undefined && supported.includes(current)) return current;
+  return supported[0];
+}
+
+function nextActiveProfileId(
+  mode: Editing["mode"],
+  activeId: string | undefined,
+  savedProfileId: string | undefined,
+  profileId: string,
+  makeDefault: boolean,
+): string | undefined {
+  if (mode === "edit") return savedProfileId;
+  if (activeId === undefined) return profileId;
+  if (makeDefault) return profileId;
+  return activeId;
+}
+
+function completeProfile(
+  catalog: ModelCatalog,
+  draft: Draft,
+  tiers: readonly Tier[],
+): Tiers | null {
   const done: Partial<Record<Tier, RoleBinding>> = {};
   for (const tier of tiers) {
     const binding = draft.tiers[tier];
     if (binding === undefined) return null;
-    const { provider, model, effort } = binding;
-    if (!provider || !model || !effort) return null;
+    const { provider, model } = binding;
+    if (!provider || !model) return null;
+    const supported = modelEfforts(catalog, provider, model);
+    let effort = binding.effort;
+    if (supported.length === 0) {
+      effort = DEFAULT_STRIPPED_EFFORT;
+    } else if (effort === undefined || !supported.includes(effort)) {
+      return null;
+    }
     done[tier] = { provider, model, effort };
   }
   const parsed = Tiers(done);
@@ -90,6 +146,14 @@ function buildChoice(
   return next;
 }
 
+async function isSameWorkspaceTenant(tenantId: string): Promise<boolean> {
+  try {
+    return (await workspaceTenantId()) === tenantId;
+  } catch {
+    return false;
+  }
+}
+
 export function tierBindings(
   catalog: ModelCatalog,
   tiers: Tiers,
@@ -100,7 +164,14 @@ export function tierBindings(
       (entry) => entry.id === binding.provider,
     );
     const model = provider?.models.find((entry) => entry.id === binding.model);
-    const effort = catalog.efforts.find((entry) => entry.id === binding.effort);
+    const supported = modelEfforts(catalog, binding.provider, binding.model);
+    let effortLabel: string | null = null;
+    if (supported.length > 0) {
+      const effort = catalog.efforts.find(
+        (entry) => entry.id === binding.effort,
+      );
+      effortLabel = effort?.label ?? binding.effort;
+    }
     const roles = catalog.roles.filter((role) => role.tier === tier.id);
     let providerLabel: string | null = null;
     if (catalog.providers.length > 1) {
@@ -112,7 +183,7 @@ export function tierBindings(
       roles: roles.map((role) => role.label),
       model: model?.label ?? binding.model,
       provider: providerLabel,
-      effort: effort?.label ?? binding.effort,
+      effort: effortLabel,
     };
   });
 }
@@ -130,6 +201,10 @@ function editorTiers(catalog: ModelCatalog, draft: Draft): EditorTier[] {
         label: model.label ?? model.id,
       }));
     }
+    const supported = modelEfforts(catalog, binding?.provider, binding?.model);
+    const efforts = catalog.efforts.filter((entry) =>
+      supported.includes(entry.id),
+    );
     return {
       id: tier.id,
       label: tier.label,
@@ -142,10 +217,12 @@ function editorTiers(catalog: ModelCatalog, draft: Draft): EditorTier[] {
       model: binding?.model,
       models,
       effort: binding?.effort,
+      efforts,
     };
   });
 }
 
+// A new project keeps the bindings it started with, so changing profiles here never alters a running project.
 export function useProfiles(): ProfilesViewProps {
   const catalog = useModelCatalog();
   const choiceQuery = useModelChoiceField();
@@ -171,27 +248,36 @@ export function useProfiles(): ProfilesViewProps {
     };
   }
 
-  const save = async (nextChoice: ModelChoice) => {
+  const save = async (
+    nextChoice: ModelChoice,
+    baseVersion = field.version,
+  ): Promise<{ ok: true } | { ok: false; version?: number }> => {
     try {
-      const receipt = await productClient().savePersonalSettings(
-        await workspaceTenantId(),
-        {
-          command: "save_settings",
-          idempotencyKey: crypto.randomUUID(),
-          fields: { models: { value: nextChoice, baseVersion: field.version } },
-        },
-      );
+      const tenantId = await workspaceTenantId();
+      const receipt = await productClient().savePersonalSettings(tenantId, {
+        command: "save_settings",
+        idempotencyKey: crypto.randomUUID(),
+        fields: { models: { value: nextChoice, baseVersion } },
+      });
       const savedField = receipt.record.fields.models ?? field;
-      queryClient.setQueryData(keys.modelChoice, savedField);
+      if (
+        (await isSameWorkspaceTenant(tenantId)) &&
+        queryClient.getQueryData(keys.modelChoiceField) !== undefined
+      ) {
+        await queryClient.cancelQueries({ queryKey: keys.modelChoiceField });
+        queryClient.setQueryData(keys.modelChoiceField, savedField);
+      }
       if (receipt.conflicts.length > 0) {
         setSaveError(wording.message.stepFailed);
-        return false;
+        const version = receipt.record.fields.models?.version;
+        if (version !== undefined) return { ok: false, version };
+        return { ok: false };
       }
       setSaveError(null);
-      return true;
+      return { ok: true };
     } catch (cause) {
       setSaveError(message(cause));
-      return false;
+      return { ok: false };
     }
   };
 
@@ -211,11 +297,12 @@ export function useProfiles(): ProfilesViewProps {
     );
 
   const editorProps = (open: Editor): ProfileEditorProps => {
-    const { editing, draft, makeDefault } = open;
+    const { editing, draft, makeDefault, baseVersion } = open;
     const setDraft = (next: Draft) => setEditor({ ...open, draft: next });
     const setTier = (tier: Tier, binding: Partial<RoleBinding>) =>
       setDraft({ ...draft, tiers: { ...draft.tiers, [tier]: binding } });
-    const filled = complete(
+    const filled = completeProfile(
+      data,
       draft,
       data.tiers.map((tier) => tier.id),
     );
@@ -246,15 +333,25 @@ export function useProfiles(): ProfilesViewProps {
       } else {
         list = [...custom, profile];
       }
-      let profileId = field.value?.profile;
-      if (replacing !== null && makeDefault) {
-        profileId = profile.id;
-      } else if (editing.mode === "new") {
-        profileId = active?.id ?? field.value?.profile;
-      }
+      const profileId = nextActiveProfileId(
+        editing.mode,
+        active?.id,
+        field.value?.profile,
+        profile.id,
+        makeDefault,
+      );
       setBusy(true);
       try {
-        if (await save(buildChoice(profileId, list))) setEditor(null);
+        const outcome = await save(buildChoice(profileId, list), baseVersion);
+        if (outcome.ok) {
+          setEditor(null);
+        } else if (outcome.version !== undefined) {
+          const nextVersion = outcome.version;
+          setEditor((current) => {
+            if (current === null) return null;
+            return { ...current, baseVersion: nextVersion };
+          });
+        }
       } finally {
         setBusy(false);
       }
@@ -282,20 +379,35 @@ export function useProfiles(): ProfilesViewProps {
       onProviderChange: (tier, provider) => {
         const model = data.providers.find((entry) => entry.id === provider)
           ?.models[0]?.id;
-        const effort = draft.tiers[tier]?.effort;
+        const effort = fitEffort(
+          data,
+          provider,
+          model,
+          draft.tiers[tier]?.effort,
+        );
         const next: Partial<RoleBinding> = { provider };
         if (effort !== undefined) next.effort = effort;
         if (model !== undefined) next.model = model;
         setTier(tier, next);
       },
-      onModelChange: (tier, model) =>
-        setTier(tier, { ...draft.tiers[tier], model }),
+      onModelChange: (tier, model) => {
+        const current = draft.tiers[tier];
+        const effort = fitEffort(
+          data,
+          current?.provider,
+          model,
+          current?.effort,
+        );
+        const next: Partial<RoleBinding> = { ...current, model };
+        if (effort === undefined) delete next.effort;
+        else next.effort = effort;
+        setTier(tier, next);
+      },
       onEffortChange: (tier, effort) => {
         const parsed = Effort(effort);
         if (parsed instanceof type.errors) return;
         setTier(tier, { ...draft.tiers[tier], effort: parsed });
       },
-      efforts: data.efforts,
       replacing,
       makeDefault,
       onMakeDefaultChange: (on) => setEditor({ ...open, makeDefault: on }),
@@ -331,6 +443,7 @@ export function useProfiles(): ProfilesViewProps {
           editing: { mode: "new" },
           draft: { label: "", tiers: {} },
           makeDefault: false,
+          baseVersion: field.version,
         }),
       onEdit: (profileId) => {
         const profile = custom.find((entry) => entry.id === profileId);
@@ -339,6 +452,7 @@ export function useProfiles(): ProfilesViewProps {
           editing: { mode: "edit", profile },
           draft: { label: profile.label, tiers: profile.tiers },
           makeDefault: false,
+          baseVersion: field.version,
         });
       },
       onDelete: (profileId) => {

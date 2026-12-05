@@ -9,13 +9,15 @@ export type ModelChoiceField = {
   version: number;
 };
 
-export const EMPTY_MODEL_CHOICE_FIELD: ModelChoiceField = {
+const EMPTY_MODEL_CHOICE_FIELD: ModelChoiceField = {
   value: null,
   version: 0,
 };
 
-export const modelChoiceQuery = queryOptions({
-  queryKey: keys.modelChoice,
+// Versioned settings are not persisted to IndexedDB so stale versions are never restored.
+const modelChoiceFieldQuery = queryOptions({
+  queryKey: keys.modelChoiceField,
+  meta: { persist: false },
   queryFn: async (): Promise<ModelChoiceField> => {
     const tenantId = await workspaceTenantId();
     const record = await productClient().personalSettings(tenantId);
@@ -26,5 +28,5 @@ export const modelChoiceQuery = queryOptions({
 });
 
 export function useModelChoiceField() {
-  return useQuery(modelChoiceQuery);
+  return useQuery(modelChoiceFieldQuery);
 }

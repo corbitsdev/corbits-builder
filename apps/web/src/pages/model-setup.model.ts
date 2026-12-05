@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { AddProviderDialogProps } from "./settings/add-provider-dialog.model.ts";
 import {
-  providersByKind,
+  apiKeyAndCustomTiles,
+  isConnectionReady,
   useModelCatalog,
   useSubscriptionLogins,
 } from "./model-catalog.ts";
@@ -39,20 +40,22 @@ export function clearModelSetupDeferral(): void {
   try {
     sessionStorage.removeItem(MODEL_SETUP_LATER_KEY);
   } catch (error) {
+    // Unavailable storage never held the deferral either.
     console.warn("Browser storage is unavailable.", error);
   }
 }
 
 export function needsModelSetup(
   providers: readonly {
-    connections: readonly { credentialSet: boolean; status?: string }[];
+    connections: readonly {
+      credentialSet: boolean;
+      status?: string;
+      keyless?: boolean;
+    }[];
   }[],
 ): boolean {
   return !providers.some((provider) =>
-    provider.connections.some(
-      (connection) =>
-        connection.credentialSet && connection.status !== "unavailable",
-    ),
+    provider.connections.some((connection) => isConnectionReady(connection)),
   );
 }
 
@@ -70,7 +73,7 @@ function useProviderTiles(onConnected: () => void): {
   if (catalog.data !== undefined) {
     tiles = {
       logins,
-      apiKeys: providersByKind(catalog.data.providers, "api_key"),
+      apiKeys: apiKeyAndCustomTiles(catalog.data),
     };
   }
   return {

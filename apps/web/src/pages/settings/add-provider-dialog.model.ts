@@ -16,6 +16,7 @@ import type {
 } from "./add-provider-dialog.view.tsx";
 import { useCustomProviderDraft } from "./custom-providers.model.ts";
 import {
+  apiKeyAndCustomTiles,
   CUSTOM_ENDPOINT_TILE_ID,
   message,
   providersByKind,
@@ -46,22 +47,15 @@ export function useAddProviderDialog({
   const [secret, setSecret] = useState("");
   const customDraft = useCustomProviderDraft(apis);
   const [busy, setBusy] = useState(false);
-  const custom =
-    providerId === undefined && chosenId === CUSTOM_ENDPOINT_TILE_ID;
+  const custom = (providerId ?? chosenId) === CUSTOM_ENDPOINT_TILE_ID;
   const chosen: ModelProvider | undefined =
     providers.find((provider) => provider.id === (providerId ?? chosenId)) ??
     providers[0];
   const keyReady = chosen !== undefined && secret.trim().length > 0;
   let ready = keyReady;
   if (custom) ready = customDraft.ready;
-  const picker: { id: string; label: string; hint: string }[] = [...providers];
-  if (providerId === undefined && apis.length > 0) {
-    picker.push({
-      id: CUSTOM_ENDPOINT_TILE_ID,
-      label: copy.custom.tile,
-      hint: copy.custom.tileHint,
-    });
-  }
+  let picker: { id: string; label: string; hint: string }[] = [...providers];
+  if (providerId === undefined) picker = apiKeyAndCustomTiles(catalog.data);
 
   const close = (next: boolean) => {
     if (busy) return;
@@ -120,7 +114,13 @@ export function useAddProviderDialog({
     step = {
       kind: "endpoint",
       form: customDraft.form,
-      onBack: () => setChosenId(null),
+      onBack: () => {
+        if (providerId === CUSTOM_ENDPOINT_TILE_ID) {
+          close(false);
+          return;
+        }
+        setChosenId(null);
+      },
     };
   } else if (providerId) {
     let providerLabel: string | null = null;

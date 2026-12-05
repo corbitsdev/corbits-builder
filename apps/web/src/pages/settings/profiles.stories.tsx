@@ -104,6 +104,11 @@ const models = [
   { id: "small", label: "Small" },
   { id: "large", label: "Large" },
 ];
+const efforts = [
+  { id: "low", label: "Low" },
+  { id: "medium", label: "Medium" },
+  { id: "high", label: "High" },
+];
 const blankTiers: EditorTier[] = claude.tiers.map(({ id, label }) => ({
   id,
   label,
@@ -112,6 +117,7 @@ const blankTiers: EditorTier[] = claude.tiers.map(({ id, label }) => ({
   model: "",
   models: null,
   effort: "",
+  efforts,
 }));
 const filledTiers: EditorTier[] = blankTiers.map((tier) => ({
   ...tier,
@@ -131,11 +137,6 @@ const editor: ProfileEditorProps = {
   onProviderChange: fn(),
   onModelChange: fn(),
   onEffortChange: fn(),
-  efforts: [
-    { id: "low", label: "Low" },
-    { id: "medium", label: "Medium" },
-    { id: "high", label: "High" },
-  ],
   replacing: "Claude",
   makeDefault: false,
   onMakeDefaultChange: fn(),

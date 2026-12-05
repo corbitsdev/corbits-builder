@@ -50,17 +50,31 @@ test("writer inputs are placed once, confined to their folder, and saved results
     );
     expect(fetches).toBe(1);
     await writeFile(join(workdir, "outside.txt"), "SECRET");
-    const refused = await read("outside.txt");
+    const refused = await read("../outside.txt");
     expect(refused.isError).toBe(true);
     expect(refused.content).toContain(INPUTS_DIRECTORY);
     expect(refused.content).not.toContain("SECRET");
     expect(refused.content).not.toContain(workdir);
-    expect((await read("missing.md")).content).toBe(refused.content);
+    const missing = await read("missing.md");
+    expect(missing.isError).toBe(true);
+    expect(missing.content).toContain("No such file");
+    expect(missing.content).toContain("problem_brief.md");
+    expect(missing.content).not.toBe(refused.content);
+    const missingPrefixed = await read(INPUTS_DIRECTORY + "/missing.md");
+    expect(missingPrefixed.isError).toBe(true);
+    expect(missingPrefixed.content).toContain("No such file");
+    expect(missingPrefixed.content).toContain("problem_brief.md");
     await symlink(
       join(workdir, "outside.txt"),
       join(workdir, INPUTS_DIRECTORY, "link.md"),
     );
-    expect((await read(INPUTS_DIRECTORY + "/link.md")).isError).toBe(true);
+    const escaped = await read(INPUTS_DIRECTORY + "/link.md");
+    expect(escaped.isError).toBe(true);
+    expect(escaped.content).toBe(refused.content);
+    const notDir = await read(INPUTS_DIRECTORY + "/problem_brief.md/child");
+    expect(notDir.isError).toBe(true);
+    expect(notDir.content).toBe(refused.content);
+    expect(notDir.content).not.toContain(workdir);
     expect((await read("tool-output:///abc")).content).toContain("blob abc");
     expect((await read("tool-output://abc")).content).toContain("blob abc");
   } finally {

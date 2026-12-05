@@ -140,6 +140,14 @@ export function createDesignSubmission(
       };
       if (result.passed && result.filed.designChosen)
         detail.designChosen = true;
+      if (!result.passed) {
+        return {
+          callId: call.id,
+          content: result.checklist,
+          isError: true,
+          detail,
+        };
+      }
       return { callId: call.id, content: result.checklist, detail };
     },
     dispose() {
