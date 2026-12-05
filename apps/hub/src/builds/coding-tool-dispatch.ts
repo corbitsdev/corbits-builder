@@ -86,6 +86,7 @@ const DESIGNER_TOOLS = new Set([
 ]);
 const INSTALLS = new Set([PACKAGE_INSTALL_TOOL, PLANNED_INSTALL_TOOL]);
 const REPORTING = new Set([...WRITES, ...INSTALLS]);
+const MUTATING = new Set([...WRITES, ...INSTALLS, "run_shell"]);
 const VERSIONED = new Set([
   ...WRITES,
   "run_shell",
@@ -577,6 +578,17 @@ export function createSidecarCodingTools(policy: {
       const typeProbes = createTypeProbeBatcher();
       // A screen sync writes back the mockup it read, so it must not overlap another design write.
       const designFiles = createSerialQueue();
+      // Tracks writes started in the same parallel tool batch so checks always run after them.
+      const inFlightWrites = new Set<Promise<void>>();
+      const waitForInFlightWrites = async (signal: AbortSignal) => {
+        // Yield a macrotask so sibling write calls finishing beforeTool hooks register before we wait.
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        while (inFlightWrites.size > 0) {
+          signal.throwIfAborted();
+          await Promise.all(inFlightWrites);
+        }
+        signal.throwIfAborted();
+      };
       const runNative = async (call: ToolCall, signal: AbortSignal) => {
         if (!WRITES.has(call.name) || !PathArguments.allows(call.arguments)) {
           return native.run(call, signal);
@@ -627,6 +639,7 @@ export function createSidecarCodingTools(policy: {
 
         if (browserNames.has(call.name)) return runBrowser(call, signal);
         if (!design && call.name === DONE_CHECKS_TOOL) {
+          await waitForInFlightWrites(signal);
           const detail = await session.runDoneChecks(
             DoneChecksCall.assert(call.arguments),
             signal,
@@ -638,13 +651,14 @@ export function createSidecarCodingTools(policy: {
           };
         }
         if (design && call.name === CHECK_DESIGN_TOOL) {
+          await waitForInFlightWrites(signal);
           await session.open(signal);
           const submission = session.designSubmission();
           if (!submission) throw new Error("design_submission_missing");
-          await designFiles.enqueue(async () =>
-            syncDesignScreensOnDisk(await realpath(env.toolCwd)),
-          );
-          return submission.run(call, signal);
+          return designFiles.enqueue(async () => {
+            await syncDesignScreensOnDisk(await realpath(env.toolCwd));
+            return submission.run(call, signal);
+          });
         }
         if (!offered(call.name)) {
           return {
@@ -727,6 +741,16 @@ export function createSidecarCodingTools(policy: {
           ...extraDefinitions,
         ],
         run: async (call, signal) => {
+          const mutatesWorkspace = MUTATING.has(call.name);
+          let finishWrite: (() => void) | undefined;
+          if (mutatesWorkspace) {
+            const pending = Promise.withResolvers<void>();
+            inFlightWrites.add(pending.promise);
+            finishWrite = () => {
+              inFlightWrites.delete(pending.promise);
+              pending.resolve();
+            };
+          }
           const isWrite = !design && WRITES.has(call.name);
           if (isWrite) typeProbes.enter();
           let probeLeft = false;
@@ -750,6 +774,7 @@ export function createSidecarCodingTools(policy: {
               detail,
             };
           } finally {
+            finishWrite?.();
             if (isWrite && !probeLeft) {
               probeLeft = true;
               typeProbes.abort();

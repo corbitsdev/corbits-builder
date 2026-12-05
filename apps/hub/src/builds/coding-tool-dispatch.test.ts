@@ -504,3 +504,107 @@ test("run_shell refuses real background operators and commands even beside hered
   }
   expect(ran).toEqual([]);
 });
+
+test("check_design waits for a parallel write_file in the same batch before checking", async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "builder-check-race-"));
+  const builderDir = join(workspace, ".builder");
+  await mkdir(join(builderDir, "designs"), { recursive: true });
+  await writeFile(join(builderDir, "DESIGN.md"), "# starter <placeholder>");
+
+  const writeStarted = Promise.withResolvers<void>();
+  const releaseWrite = Promise.withResolvers<void>();
+  const events: string[] = [];
+
+  const executor: lifecycle.BuildExecutor = {
+    version: "test",
+    run: async (call: ToolCall) => {
+      events.push("write:start");
+      writeStarted.resolve();
+      await releaseWrite.promise;
+      const path = String(call.arguments["path"]);
+      await writeFile(join(workspace, path), String(call.arguments["content"]));
+      events.push("write:end");
+      return { callId: call.id, content: `wrote ${path}` };
+    },
+    command: async () => ({ exitCode: 0, output: "" }),
+    reports: () => [],
+    app: async () => {
+      throw new Error("no app");
+    },
+    browser: async () => {
+      throw new Error("no browser");
+    },
+    appState: () => undefined,
+    restartApp: () => undefined,
+    dispose: async () => undefined,
+  };
+  let seenDoc = "";
+  const session = spyOn(lifecycle, "createWorkspaceSession").mockReturnValue({
+    open: async () => executor,
+    currentExecutor: () => Promise.resolve(executor),
+    repository: () => undefined,
+    declaredRun: () => undefined,
+    readOnlyPaths: () => [],
+    designSubmission: () => ({
+      run: async (call: ToolCall) => {
+        events.push("check:start");
+        seenDoc = await readFile(join(builderDir, "DESIGN.md"), "utf8");
+        return { callId: call.id, content: "check passed" };
+      },
+      dispose: () => undefined,
+    }),
+    consumeSetupFailure: () => undefined,
+    markSetupReady: async () => undefined,
+    fileWorkspace: async () => 0,
+    runDoneChecks: async () => {
+      throw new Error("no done checks");
+    },
+    closeResources: async () => undefined,
+    disposeSandbox: async () => undefined,
+  });
+
+  try {
+    const tools = createSidecarCodingTools({
+      role: "designer",
+      approval: "allow",
+      workspace: { kind: "design", commands: {}, commandModules: {} },
+    })(await toolEnv(workspace, createRuntimeCapabilities({})));
+
+    // Start check_design first and delay write_file by microtasks (matching beforeTool authz) so
+    // the macrotask yield in waitForInFlightWrites is actually exercised.
+    const batch = Promise.all([
+      tools.run(
+        { id: "c1", name: "check_design", arguments: {} },
+        new AbortController().signal,
+      ),
+      (async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        return tools.run(
+          {
+            id: "w1",
+            name: "write_file",
+            arguments: {
+              path: ".builder/DESIGN.md",
+              content: "# Final design",
+            },
+          },
+          new AbortController().signal,
+        );
+      })(),
+    ]);
+
+    await writeStarted.promise;
+    await Bun.sleep(20);
+    expect(events).toEqual(["write:start"]);
+    releaseWrite.resolve();
+    const [checkResult] = await batch;
+
+    expect(checkResult.content).toBe("check passed");
+    expect(events).toEqual(["write:start", "write:end", "check:start"]);
+    expect(seenDoc).toBe("# Final design");
+  } finally {
+    session.mockRestore();
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
