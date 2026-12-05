@@ -104,9 +104,10 @@ function renderProfiles(choice: ModelChoice | null, models = catalog()) {
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   client.setQueryData(keys.modelCatalog, models);
+  client.setQueryData(keys.modelChoice, { value: choice, version: 1 });
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
-      <Profiles initialField={{ value: choice, version: 1 }} />
+      <Profiles />
     </QueryClientProvider>,
   );
 }

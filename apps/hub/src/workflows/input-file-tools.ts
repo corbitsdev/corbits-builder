@@ -7,20 +7,26 @@ import { createBlobReader } from "@intx/types/runtime";
 import { HUB_CREDENTIAL_HANDLE } from "@intx/types/credential-delivery";
 import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
 import { INPUTS_DIRECTORY } from "@corbits-builder/schemas/app-files";
-import { HubArtifactList } from "../artifacts/tools.ts";
-import { sourceDocument } from "./source-document.ts";
-import { workflowHttpJson } from "@corbits-builder/plugin/http-json";
-import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
-import { projectScopeFailure } from "./project-scope.ts";
-import { savedResultPath } from "./saved-result-tools.ts";
 import {
   ArtifactContent,
   MATERIAL_KIND,
   isDocumentKind,
   type ArtifactListItem,
 } from "@corbits-builder/schemas/artifact";
+import { workflowHttpJson } from "@corbits-builder/plugin/http-json";
+import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
+import { HubArtifactList } from "../artifacts/tools.ts";
+import { projectScopeFailure } from "./project-scope.ts";
+import { savedResultPath } from "./saved-result-tools.ts";
+import { sourceDocument } from "./source-document.ts";
+
+const PATH_FAILURE = `read_file here reads a file inside ${INPUTS_DIRECTORY} or a tool-output:///... URI; that path is neither.`;
 
 type InputDocument = Pick<ArtifactListItem, "artifactId" | "kind" | "title">;
+
+interface InputFileEnv extends BaseEnv {
+  capabilities: RuntimeCapabilities;
+}
 
 export function inputFileName(document: InputDocument): string {
   if (document.kind !== MATERIAL_KIND) return document.kind + ".md";
@@ -28,28 +34,32 @@ export function inputFileName(document: InputDocument): string {
   return title + "-" + document.artifactId + ".md";
 }
 
-const PATH_FAILURE = `read_file here reads a file inside ${INPUTS_DIRECTORY} or a tool-output:///... URI; that path is neither.`;
+function isInside(root: string, target: string): boolean {
+  const location = relative(root, target);
+  if (location === ".." || location.startsWith(".." + sep)) return false;
+  if (isAbsolute(location)) return false;
+  return true;
+}
 
-// The real path of a file inside the inputs folder, or undefined when it is missing or a link
-// leads out of the folder.
+function resolveInputTarget(
+  workdir: string,
+  inputs: string,
+  raw: string,
+): string {
+  if (raw.startsWith(INPUTS_DIRECTORY + "/")) return resolve(workdir, raw);
+  return resolve(inputs, raw);
+}
+
 async function inputPath(
   inputs: string,
   requested: string,
 ): Promise<string | undefined> {
   if (!existsSync(requested)) return undefined;
   const path = await realpath(requested);
-  const location = relative(await realpath(inputs), path);
-  if (
-    location === ".." ||
-    location.startsWith(".." + sep) ||
-    isAbsolute(location)
-  )
-    return undefined;
+  if (!isInside(await realpath(inputs), path)) return undefined;
   return path;
 }
-interface InputFileEnv extends BaseEnv {
-  capabilities: RuntimeCapabilities;
-}
+
 async function filedDocuments(
   env: InputFileEnv,
   role: string,
@@ -102,6 +112,7 @@ async function filedDocuments(
       }),
   );
 }
+
 export function createInputFileTools(
   role: string,
   fetchDocuments: (
@@ -177,13 +188,10 @@ export function createInputFileTools(
           if (saved) return at(saved);
           // The search tool answers with names inside the inputs folder; the task names paths from
           // the working folder.
-          const path = await inputPath(
-            inputs,
-            raw.startsWith(INPUTS_DIRECTORY + "/")
-              ? resolve(env.workdir, raw)
-              : resolve(inputs, raw),
-          );
-          return path === undefined ? refused : at(path);
+          const target = resolveInputTarget(env.workdir, inputs, raw);
+          const path = await inputPath(inputs, target);
+          if (path === undefined) return refused;
+          return at(path);
         },
       };
     },

@@ -1,11 +1,10 @@
-/**
- * Connecting a model provider when no model credential reaches this workspace
- * (its own or the server's): a subscription login signs in through the hub,
- * and an API-key provider opens the Add provider dialog Settings uses.
- */
 import { useState } from "react";
 import type { AddProviderDialogProps } from "./settings/add-provider-dialog.model.ts";
-import { useModelCatalog, useSubscriptionLogins } from "./model-catalog.ts";
+import {
+  providersByKind,
+  useModelCatalog,
+  useSubscriptionLogins,
+} from "./model-catalog.ts";
 import type {
   EnableAiDialogViewProps,
   ModelSetupViewProps,
@@ -13,6 +12,16 @@ import type {
 } from "./model-setup.view.tsx";
 
 export const MODEL_SETUP_LATER_KEY = "sb.model-setup.later";
+
+export type EnableAiDialogProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+};
+
+export type ModelSetupProps = {
+  onConnected: () => void;
+  onLater: () => void;
+};
 
 export function modelSetupDeferred(): boolean {
   try {
@@ -26,17 +35,14 @@ export function modelSetupDeferred(): boolean {
   }
 }
 
-/** Asks again: a newly opened workspace has its own keys to connect. */
 export function clearModelSetupDeferral(): void {
   try {
     sessionStorage.removeItem(MODEL_SETUP_LATER_KEY);
   } catch (error) {
-    // Unavailable storage never held the deferral either.
     console.warn("Browser storage is unavailable.", error);
   }
 }
 
-/** No connection, the workspace's or one it inherits, holds a usable key. An empty read is this case. */
 export function needsModelSetup(
   providers: readonly {
     connections: readonly { credentialSet: boolean; status?: string }[];
@@ -52,26 +58,25 @@ export function needsModelSetup(
 
 function useProviderTiles(onConnected: () => void): {
   providers: ProviderTilesProps;
-  /** What the Add provider dialog needs, opened for the API-key provider whose tile was picked. */
   providerDialog: AddProviderDialogProps;
 } {
   const catalog = useModelCatalog();
   const { logins, signingIn, signIn } = useSubscriptionLogins(onConnected);
   const [keyOpen, setKeyOpen] = useState(false);
   const [keyProviderId, setKeyProviderId] = useState<string>();
+  let fault: string | null = null;
+  if (catalog.error) fault = catalog.error.message;
+  let tiles: ProviderTilesProps["tiles"] = null;
+  if (catalog.data !== undefined) {
+    tiles = {
+      logins,
+      apiKeys: providersByKind(catalog.data.providers, "api_key"),
+    };
+  }
   return {
     providers: {
-      fault: catalog.error ? catalog.error.message : null,
-      // No tiles until the catalog says which providers exist; a failed refetch keeps the last read.
-      tiles:
-        catalog.data === undefined
-          ? null
-          : {
-              logins,
-              apiKeys: catalog.data.providers.filter(
-                (provider) => provider.kind === "api_key",
-              ),
-            },
+      fault,
+      tiles,
       signingIn,
       onSignIn: (id) => void signIn(id),
       onAddKey: (id) => {
@@ -88,11 +93,6 @@ function useProviderTiles(onConnected: () => void): {
   };
 }
 
-export type ModelSetupProps = {
-  onConnected: () => void;
-  onLater: () => void;
-};
-
 export function useModelSetup({ onConnected, onLater }: ModelSetupProps): {
   view: ModelSetupViewProps;
   providerDialog: AddProviderDialogProps;
@@ -108,7 +108,6 @@ export function useModelSetup({ onConnected, onLater }: ModelSetupProps): {
         try {
           sessionStorage.setItem(MODEL_SETUP_LATER_KEY, "1");
         } catch (error) {
-          // Continuing still leaves this screen for the rest of the mount.
           console.warn(
             "Browser storage refused the deferral; model setup asks again next visit.",
             error,
@@ -121,15 +120,6 @@ export function useModelSetup({ onConnected, onLater }: ModelSetupProps): {
   };
 }
 
-export type EnableAiDialogProps = {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-};
-
-/**
- * A connection refreshes the shared model catalog, which is what the project watches to start its
- * coordinator.
- */
 export function useEnableAiDialog({
   open,
   onOpenChange,
