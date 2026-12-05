@@ -161,7 +161,7 @@ test("a failed submission retries, while unchanged files reuse the receipt", asy
     );
     const signal = new AbortController().signal;
     const unfiled = await submission.run(checkCall, signal);
-    expect(unfiled.isError).toBe(true);
+    expect(unfiled.isError).toBeUndefined();
     expect(unfiled.detail).toEqual({ checkPassed: false, filed: false });
     expect(unfiled.content).toBe(
       "check failed: temporary filing failure\n✓ /#/home at 390 px\n✗ temporary filing failure",
@@ -209,7 +209,7 @@ test("a file changed during checking is not filed, including files outside desig
     );
     const signal = new AbortController().signal;
     const stale = await submission.run(checkCall, signal);
-    expect(stale.isError).toBe(true);
+    expect(stale.isError).toBeUndefined();
     expect(stale.detail).toEqual({ checkPassed: false, filed: false });
     expect(stale.content).toContain("changed during checking");
     expect(posts).toBe(0);

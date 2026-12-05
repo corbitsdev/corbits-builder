@@ -1591,6 +1591,8 @@ export const wording = {
     pick: "Model profile",
     replaceDefault: (name: string) =>
       `Do you want to make this your new default profile? It will replace ${name}.`,
+    removedElsewhere:
+      "This profile was deleted elsewhere. Close the editor or create a new profile.",
   },
   settings: {
     title: "Settings",

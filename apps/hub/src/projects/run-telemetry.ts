@@ -66,6 +66,7 @@ export async function runTelemetry(
         roleModel(runRole(run.role)),
       );
       metadata.profile = models.value.profile;
+      // Record the bound effort after hub strip so telemetry matches what the hub forwards.
       metadata.effort = sentEffort(
         bindingLimits(directory, binding.provider, binding.model),
         binding.effort,

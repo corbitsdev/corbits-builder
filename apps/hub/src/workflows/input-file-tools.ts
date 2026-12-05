@@ -83,10 +83,21 @@ async function resolveInputFile(
   } catch (error) {
     // Non-ENOENT errors (ENOTDIR, ELOOP, ENAMETOOLONG) must never leak host paths.
     if (!isNotFoundError(error)) return { kind: "outside" };
-    const entries = await readdir(inputs);
+    let entries: string[];
+    try {
+      entries = await readdir(inputs);
+    } catch {
+      return { kind: "missing", available: [] };
+    }
     return { kind: "missing", available: entries.sort() };
   }
-  if (!isInside(await realpath(inputs), realTarget)) return { kind: "outside" };
+  let realInputs: string;
+  try {
+    realInputs = await realpath(inputs);
+  } catch {
+    return { kind: "outside" };
+  }
+  if (!isInside(realInputs, realTarget)) return { kind: "outside" };
   return { kind: "ok", path: realTarget };
 }
 

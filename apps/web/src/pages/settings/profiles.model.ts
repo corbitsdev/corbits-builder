@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type } from "arktype";
 import {
@@ -12,7 +12,10 @@ import {
 } from "@corbits-builder/schemas/models";
 import { wording } from "../../config.ts";
 import { keys } from "../../queries/keys.ts";
-import { useModelChoiceField } from "../../queries/model-choice.ts";
+import {
+  useModelChoiceField,
+  type ModelChoiceField,
+} from "../../queries/model-choice.ts";
 import { productClient } from "../../api/transport.ts";
 import { workspaceTenantId } from "../../api/auth.ts";
 import {
@@ -235,11 +238,14 @@ export function useProfiles(): ProfilesViewProps {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [busy, setBusy] = useState(false);
+  const savingRef = useRef(false);
 
   const data = catalog.data;
   const field = choiceQuery.data;
-  let choiceFault = saveError;
-  if (choiceFault === null && choiceQuery.error) {
+  let choiceFault: string | null = null;
+  if (editor === null && saveError !== null) {
+    choiceFault = saveError;
+  } else if (choiceQuery.error) {
     choiceFault = message(choiceQuery.error);
   }
   if (!data || !field) {
@@ -257,6 +263,9 @@ export function useProfiles(): ProfilesViewProps {
     nextChoice: ModelChoice,
     baseVersion = field.version,
   ): Promise<{ ok: true } | { ok: false; version?: number }> => {
+    if (savingRef.current) return { ok: false };
+    savingRef.current = true;
+    setBusy(true);
     try {
       const tenantId = await workspaceTenantId();
       const receipt = await productClient().savePersonalSettings(tenantId, {
@@ -264,28 +273,34 @@ export function useProfiles(): ProfilesViewProps {
         idempotencyKey: crypto.randomUUID(),
         fields: { models: { value: nextChoice, baseVersion } },
       });
-      const returnedField = receipt.record.fields.models;
-      let savedField = field;
-      if (returnedField !== undefined) {
-        savedField = returnedField;
-      } else if (receipt.conflicts.length === 0) {
-        savedField = { value: nextChoice, version: baseVersion + 1 };
-      }
+      const savedField = receipt.record.fields.models;
       if (
+        savedField !== undefined &&
         (await isSameWorkspaceTenant(tenantId)) &&
         queryClient.getQueryData(keys.modelChoiceField) !== undefined
       ) {
         await queryClient.cancelQueries({ queryKey: keys.modelChoiceField });
-        queryClient.setQueryData(keys.modelChoiceField, savedField);
-        if (returnedField === undefined && receipt.conflicts.length === 0) {
-          void queryClient.invalidateQueries({
-            queryKey: keys.modelChoiceField,
-          });
+        if (
+          (await isSameWorkspaceTenant(tenantId)) &&
+          queryClient.getQueryData(keys.modelChoiceField) !== undefined
+        ) {
+          queryClient.setQueryData<ModelChoiceField>(
+            keys.modelChoiceField,
+            (current) => {
+              if (
+                current !== undefined &&
+                current.version > savedField.version
+              ) {
+                return current;
+              }
+              return savedField;
+            },
+          );
         }
       }
       if (receipt.conflicts.length > 0) {
         setSaveError(wording.message.stepFailed);
-        const version = receipt.record.fields.models?.version;
+        const version = savedField?.version;
         if (version !== undefined) return { ok: false, version };
         return { ok: false };
       }
@@ -294,6 +309,9 @@ export function useProfiles(): ProfilesViewProps {
     } catch (cause) {
       setSaveError(message(cause));
       return { ok: false };
+    } finally {
+      savingRef.current = false;
+      setBusy(false);
     }
   };
 
@@ -342,6 +360,10 @@ export function useProfiles(): ProfilesViewProps {
       };
       let list: CustomProfile[];
       if (editing.mode === "edit") {
+        if (!custom.some((entry) => entry.id === profile.id)) {
+          setSaveError(copy.removedElsewhere);
+          return;
+        }
         list = custom.map((entry) => {
           if (entry.id === profile.id) return profile;
           return entry;
@@ -356,20 +378,15 @@ export function useProfiles(): ProfilesViewProps {
         profile.id,
         makeDefault,
       );
-      setBusy(true);
-      try {
-        const outcome = await save(buildChoice(profileId, list), baseVersion);
-        if (outcome.ok) {
-          setEditor(null);
-        } else if (outcome.version !== undefined) {
-          const nextVersion = outcome.version;
-          setEditor((current) => {
-            if (current === null) return null;
-            return { ...current, baseVersion: nextVersion };
-          });
-        }
-      } finally {
-        setBusy(false);
+      const outcome = await save(buildChoice(profileId, list), baseVersion);
+      if (outcome.ok) {
+        setEditor(null);
+      } else if (outcome.version !== undefined) {
+        const nextVersion = outcome.version;
+        setEditor((current) => {
+          if (current === null) return null;
+          return { ...current, baseVersion: nextVersion };
+        });
       }
     };
 
@@ -481,7 +498,7 @@ export function useProfiles(): ProfilesViewProps {
             false;
           let model: string | undefined = binding.model;
           if (provider !== undefined && !hasModel) {
-            model = provider.models[0]?.id;
+            model = undefined;
           }
           const effort = fitEffort(
             data,
@@ -490,7 +507,7 @@ export function useProfiles(): ProfilesViewProps {
             binding.effort,
           );
           const entry: Partial<RoleBinding> = { provider: binding.provider };
-          if (model) entry.model = model;
+          if (model !== undefined) entry.model = model;
           if (effort !== undefined) entry.effort = effort;
           tiers[tier.id] = entry;
         }
@@ -503,12 +520,16 @@ export function useProfiles(): ProfilesViewProps {
         });
       },
       onDelete: (profileId) => {
+        if (busy) return;
         const rest = custom.filter((entry) => entry.id !== profileId);
         let nextProfile = active?.id;
         if (profileId === active?.id) nextProfile = undefined;
         void save(buildChoice(nextProfile, rest));
       },
-      onUse: (profileId) => void save(buildChoice(profileId, custom)),
+      onUse: (profileId) => {
+        if (busy) return;
+        void save(buildChoice(profileId, custom));
+      },
     },
     editor: openEditor,
   };

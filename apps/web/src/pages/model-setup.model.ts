@@ -55,7 +55,11 @@ export function needsModelSetup(
   }[],
 ): boolean {
   return !providers.some((provider) =>
-    provider.connections.some((connection) => isConnectionReady(connection)),
+    provider.connections.some(
+      (connection) =>
+        isConnectionReady(connection) ||
+        (connection.credentialSet && connection.status !== "unavailable"),
+    ),
   );
 }
 

@@ -30,6 +30,20 @@ test("counts connected keyless custom providers as connected in needsModelSetup"
       },
     ]),
   ).toBe(true);
+  expect(
+    needsModelSetup([
+      {
+        connections: [{ credentialSet: true, status: "refused" }],
+      },
+    ]),
+  ).toBe(false);
+  expect(
+    needsModelSetup([
+      {
+        connections: [{ credentialSet: true, status: "unconfigured" }],
+      },
+    ]),
+  ).toBe(false);
 });
 
 test("includes custom endpoint tile in onboarding api key tiles when custom APIs exist", () => {

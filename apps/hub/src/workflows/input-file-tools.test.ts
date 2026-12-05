@@ -77,6 +77,11 @@ test("writer inputs are placed once, confined to their folder, and saved results
     expect(notDir.content).not.toContain(workdir);
     expect((await read("tool-output:///abc")).content).toContain("blob abc");
     expect((await read("tool-output://abc")).content).toContain("blob abc");
+    await rm(join(workdir, INPUTS_DIRECTORY), { recursive: true });
+    const removedDir = await read("missing.md");
+    expect(removedDir.isError).toBe(true);
+    expect(removedDir.content).toContain("is empty");
+    expect(removedDir.content).not.toContain(workdir);
   } finally {
     await rm(workdir, { recursive: true });
   }
