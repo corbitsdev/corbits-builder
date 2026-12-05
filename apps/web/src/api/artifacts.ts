@@ -250,6 +250,14 @@ export async function attachMaterials(
   return productClient().attachMaterials(tenantId, projectId, files, message);
 }
 
+export async function packageZipUrl(
+  projectId: string,
+  version: number,
+): Promise<string> {
+  const tenantId = await workspaceTenantId();
+  return productClient().packageZipUrl(tenantId, projectId, version);
+}
+
 export async function downloadPackageZip(
   projectId: string,
   version: number,

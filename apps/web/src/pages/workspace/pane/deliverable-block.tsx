@@ -1,6 +1,7 @@
 import { wording } from "../../../config.ts";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
-import { CsvTable, ShimmerText } from "@corbits/react-ui";
+import { Download } from "lucide-react";
+import { Button, CsvTable, ShimmerText } from "@corbits/react-ui";
 import { DESIGN_MEDIA_TYPE, parseBundle } from "../design/design-bundle.ts";
 import {
   DesignPreviewView,
@@ -354,11 +355,14 @@ function ReadyDocument({
     if (kind === "image")
       return <img className={styles.image} src={afterText} alt={title} />;
     return (
-      <p>
-        <a href={afterText} download={title}>
-          {wording.attach.open(title)}
-        </a>
-      </p>
+      <div className={styles.download}>
+        <Button asChild>
+          <a href={afterText} download={title}>
+            <Download size={16} aria-hidden="true" />
+            {wording.attach.open(title)}
+          </a>
+        </Button>
+      </div>
     );
   };
   const notes = (

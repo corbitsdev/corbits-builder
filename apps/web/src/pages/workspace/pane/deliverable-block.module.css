@@ -68,6 +68,10 @@
   height: auto;
 }
 
+.download {
+  padding: var(--space-4) var(--space-6);
+}
+
 /* A page that fills the pane keeps its notes floating over its top edge. */
 .notes {
   position: absolute;

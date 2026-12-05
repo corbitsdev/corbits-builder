@@ -6,6 +6,7 @@ import type { PlanView } from "@corbits-builder/schemas/plan";
 import type { ConversationQuestion } from "@corbits-builder/schemas/conversation";
 import {
   listProjectArtifacts,
+  packageZipUrl,
   readArtifact,
   readProjectPlan,
 } from "../../../api/artifacts.ts";
@@ -105,8 +106,7 @@ export function roomSnapshotReady(
 
 function deliverableMediaType(kind: string, content: string): string {
   if (DESIGN_KINDS.has(kind)) return DESIGN_MEDIA_TYPE;
-  // Read as markdown, a package would open as a written page, which no plugin screen replaces.
-  if (kind === "approval_package") return "application/json";
+  if (kind === "approval_package") return "application/zip";
   if (kind === MATERIAL_KIND) return materialMediaType(content);
   return "text/markdown";
 }
@@ -120,9 +120,10 @@ async function loadDeliverable(
     source.artifactId,
     source.version,
   );
+  const isPackage = source.kind === "approval_package";
   let before: LoadedDeliverable["before"] = null;
   let historyError: string | undefined;
-  if (source.version > 1) {
+  if (!isPackage && source.version > 1) {
     try {
       const previous = await readArtifact(
         projectId,
@@ -142,10 +143,12 @@ async function loadDeliverable(
     }
   }
   const mediaType = deliverableMediaType(source.kind, current.content);
+  let content = current.content;
+  if (isPackage) content = await packageZipUrl(projectId, source.version);
   return {
     title: current.title,
     mediaType,
-    content: current.content,
+    content,
     filedAt: current.filedAt,
     ...(current.approaches === undefined
       ? {}

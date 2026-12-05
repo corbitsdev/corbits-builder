@@ -685,6 +685,8 @@ export type ProductApiClient = Readonly<{
     artifactId: string,
     signal?: AbortSignal,
   ): Promise<MaterialRemovedReceipt>;
+  /** URL for a filed approval_package version's deterministic zip archive. */
+  packageZipUrl(tenantId: string, projectId: string, version: number): string;
   /** A filed approval_package version as a deterministic zip of its deck, PDF, README, manifest and documents. */
   downloadPackageZip(
     tenantId: string,

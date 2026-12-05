@@ -237,3 +237,26 @@ describe("remembered tab", () => {
     ).toEqual({ selectedId: "build_plan", documentToOpen: null });
   });
 });
+
+test("renders an application/zip approval package as a download link instead of raw JSON", () => {
+  const zipUrl = "/api/tenants/t1/projects/p1/packages/2/zip";
+  const html = render(filed("approval_package", "Approval package", 2), {
+    status: "ready",
+    document: {
+      title: "Approval package",
+      mediaType: "application/zip",
+      content: zipUrl,
+      filedAt: "2026-10-30T12:00:00.000Z",
+      version: 2,
+      sha256: "b".repeat(64),
+      before: null,
+      versions: [
+        { version: 1, title: "Approval package", mediaType: "application/zip" },
+        { version: 2, title: "Approval package", mediaType: "application/zip" },
+      ],
+    },
+  });
+  expect(html).toContain(`href="${zipUrl}"`);
+  expect(html).toContain(wording.attach.open("Approval package"));
+  expect(html).not.toContain("<pre");
+});
