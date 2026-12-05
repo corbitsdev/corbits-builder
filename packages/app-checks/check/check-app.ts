@@ -6,7 +6,8 @@ import {
   DEAD_CONTROLS_SCRIPT,
   failedScript,
   MAX_MOCKUP_SCRIPT_CHARS,
-  PAGE_FACTS_SCRIPT,
+  type PageFacts,
+  pageFactsScript,
   uncoveredRequirements,
 } from "./steps.ts";
 
@@ -103,7 +104,7 @@ const RULES = [
   },
   {
     kind: "dead controls",
-    rule: "every link reaches a screen and state that exist, and every button opens, closes, toasts, toggles or links",
+    rule: "every link reaches a screen and state that exist, and every dialog or toast target exists",
     app: false,
   },
   {
@@ -115,127 +116,6 @@ const RULES = [
 const SHOWN_PER_RULE = 10;
 
 type Problem = { page?: string; width?: number; kind: string; detail: string };
-
-// Layout problems a person sees at a glance and a text-only model cannot, measured from the live
-// page. A mockup and app once passed every crash check with the main navigation below the
-// content, stage selects spilling out of their cards and the logo cut off the left edge.
-interface LayoutProblem {
-  kind: string;
-  detail: string;
-}
-
-// Evaluated in the page; returns LayoutProblem[].
-const LAYOUT_SCRIPT = `(() => {
-  const LIMIT = 5;
-  const problems = [];
-  const counts = {};
-  const add = (kind, detail) => {
-    counts[kind] = (counts[kind] || 0) + 1;
-    if (counts[kind] <= LIMIT) problems.push({ kind, detail });
-  };
-  const name = (el) => {
-    const id = el.getAttribute("data-testid");
-    const text = (el.innerText || el.value || el.getAttribute("aria-label") || "").trim().replace(/\\s+/g, " ").slice(0, 40);
-    return el.tagName.toLowerCase() + (id ? "[" + id + "]" : "") + (text ? ' "' + text + '"' : "");
-  };
-  const visible = (el) => {
-    const s = getComputedStyle(el);
-    const r = el.getBoundingClientRect();
-    return s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0 && r.width > 0 && r.height > 0;
-  };
-  const ownText = (el) =>
-    [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim().length > 1);
-  // Off-canvas drawers, menus, marquees and skip links are positioned or moved on purpose; content
-  // inside a sideways-scrolling box may run past the screen edge.
-  const tucked = (el, scrolling) => {
-    for (let a = el; a && a !== document.body; a = a.parentElement) {
-      const s = getComputedStyle(a);
-      if (["fixed", "absolute", "sticky"].includes(s.position) || s.transform !== "none") return true;
-      if (scrolling && a !== el && s.overflowX !== "visible") return true;
-    }
-    return false;
-  };
-  const all = [...document.body.querySelectorAll("*")].filter(visible);
-  const texts = all.filter(ownText).filter((el) => !tucked(el, false)).slice(0, 400);
-
-  for (const el of texts) {
-    const r = el.getBoundingClientRect();
-    if ((r.right <= 0 || r.left >= innerWidth - 1 || r.left < -2 || r.right > innerWidth + 2) && !tucked(el, true))
-      add("off screen", name(el) + " runs past the edge of the screen");
-  }
-
-  for (let i = 0; i < texts.length; i++) {
-    // Line boxes, so two inline runs wrapping across the same lines do not count.
-    const as = [...texts[i].getClientRects()];
-    for (let j = i + 1; j < texts.length; j++) {
-      if (texts[i].contains(texts[j]) || texts[j].contains(texts[i])) continue;
-      const hit = [...texts[j].getClientRects()].some((b) => as.some((a) => {
-        const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-        const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-        return w > 0 && h > 0 && w * h > 0.25 * Math.min(a.width * a.height, b.width * b.height);
-      }));
-      if (hit) add("overlap", name(texts[i]) + " overlaps " + name(texts[j]));
-    }
-  }
-
-  const boxed = (el) => {
-    const s = getComputedStyle(el);
-    return (s.backgroundColor !== "rgba(0, 0, 0, 0)" && s.backgroundColor !== "transparent") || parseFloat(s.borderTopWidth) > 0 || parseFloat(s.borderLeftWidth) > 0;
-  };
-  const controls = all.filter((el) => el.matches("button, input, select, textarea, [role=button], [role=combobox]") && !tucked(el, false));
-  for (const el of controls) {
-    let box = el.parentElement;
-    while (box && box !== document.body && !boxed(box)) box = box.parentElement;
-    if (!box || box === document.body || getComputedStyle(box).overflow !== "visible") continue;
-    const r = el.getBoundingClientRect();
-    const c = box.getBoundingClientRect();
-    if (r.left < c.left - 2 || r.right > c.right + 2 || r.bottom > c.bottom + 2)
-      add("spills out", name(el) + " extends outside " + name(box));
-  }
-
-  const navs = [...document.querySelectorAll("nav, [role=navigation]")].filter(visible);
-  const main = navs.sort((x, y) => y.querySelectorAll("a").length - x.querySelectorAll("a").length)[0];
-
-  // A link counts as shown when a click at its centre lands on it, so a box that clips it or a
-  // layer over it hides it. Links off the screen, such as in a closed drawer, are left out.
-  const links = main ? [...main.querySelectorAll("a")].filter(visible) : [];
-  const onScreen = links.filter((a) => {
-    const r = a.getBoundingClientRect();
-    const x = r.left + r.width / 2;
-    const y = r.top + r.height / 2;
-    return x >= 0 && x < innerWidth && y >= 0 && y < innerHeight;
-  });
-  const shown = onScreen.filter((a) =>
-    [...a.getClientRects()].some((r) => a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))),
-  );
-  if (onScreen.length >= 2 && shown.length < 2) {
-    // backdrop-filter, filter, transform and the like make an ancestor the box a fixed element is
-    // placed in, so a fixed sidebar inside the header is sized to the header.
-    let why = "";
-    if (getComputedStyle(main).position === "fixed")
-      for (let a = main.parentElement; a && a !== document.documentElement; a = a.parentElement) {
-        const s = getComputedStyle(a);
-        const traps = ["backdropFilter", "filter", "transform", "perspective", "contain", "willChange"]
-          .filter((p) => s[p] && !["none", "auto", "normal"].includes(s[p]))
-          .map((p) => p.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase()) + ": " + s[p]);
-        if (traps.length) {
-          why = "; it is position: fixed inside " + a.tagName.toLowerCase() + (a.className ? "." + String(a.className).trim().split(/ +/).join(".") : "") + ", whose " + traps.join(", ") + " makes that element the box it is placed and sized in, so keep those off the navigation's ancestors";
-          break;
-        }
-      }
-    add("navigation", name(main) + " shows " + shown.length + " of its " + onScreen.length + " links on screen; it is " + Math.round(main.getBoundingClientRect().height) + "px tall" + why);
-  }
-
-  if (innerWidth >= 1024) {
-    const heading = [...document.querySelectorAll("main h1, h1")].find(visible);
-    if (heading && main && getComputedStyle(main).position !== "fixed") {
-      const n = main.getBoundingClientRect();
-      const h = heading.getBoundingClientRect();
-      if (n.top > h.bottom) add("navigation", name(main) + " starts below the page heading " + name(heading));
-    }
-  }
-  return problems;
-})()`;
 type Cdp<T> = MessageEvent<T>;
 
 const WIDTHS = [
@@ -715,23 +595,11 @@ async function checkPages(chromePath: string): Promise<void> {
       await view.navigate("about:blank");
       await view.navigate(origin + path);
       await settle();
-      const facts = await view.evaluate<{
-        text: number;
-        overflow: boolean;
-        links: string[];
-        svgOverflow: boolean;
-        clippedMobile: boolean;
-        scriptChars: number;
-      }>(PAGE_FACTS_SCRIPT);
-      if (facts.text === 0) report("blank", "the page shows no text");
-      if (facts.overflow) report("scroll", "content is wider than the screen");
-      if (facts.svgOverflow)
-        report("svg overflow", "an SVG extends past its container bounds");
-      if (facts.clippedMobile)
-        report(
-          "clipped mobile",
-          "a visible control or heading extends past the phone viewport",
-        );
+      const facts = await view.evaluate<PageFacts>(pageFactsScript());
+      for (const found of facts.findings) {
+        if (found.kind === "overlap") notes.push({ page, width, ...found });
+        else report(found.kind, found.detail);
+      }
       const docPath = new URL(origin + path).pathname;
       if (
         staticRoot &&
@@ -747,9 +615,6 @@ async function checkPages(chromePath: string): Promise<void> {
             `mockup script content is ${totalScriptChars} characters (limit ${MAX_MOCKUP_SCRIPT_CHARS}); keep mockups static HTML and CSS and rely on the starter script`,
           );
       }
-      for (const found of await view.evaluate<LayoutProblem[]>(LAYOUT_SCRIPT))
-        if (found.kind === "overlap") notes.push({ page, width, ...found });
-        else report(found.kind, found.detail);
       queue.push(...facts.links.filter((link) => !visited.includes(link)));
       if (staticRoot && visited.length === 1 && w === WIDTHS[0][0])
         for (const detail of await view.evaluate<string[]>(
