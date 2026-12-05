@@ -901,6 +901,8 @@ a {
   padding-left: 36px;
 }
 .table-scroll {
+  /* Keep .visually-hidden labels inside the scroll box on phone widths. */
+  position: relative;
   overflow-x: auto;
   margin-inline: -20px;
 }

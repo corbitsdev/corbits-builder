@@ -5,9 +5,11 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import {
   DEAD_CONTROLS_SCRIPT,
   failedScript,
+  findHiddenMobileTables,
   MAX_MOCKUP_SCRIPT_CHARS,
+  PAGE_FACTS_SCRIPT,
   type PageFacts,
-  pageFactsScript,
+  type TableSnapshot,
   uncoveredRequirements,
 } from "./steps.ts";
 
@@ -97,6 +99,11 @@ const RULES = [
   {
     kind: "clipped mobile",
     rule: "controls and headings fit inside the 390px phone screen",
+  },
+  {
+    kind: "hidden mobile",
+    rule: "desktop tables stay visible or have a mobile replacement on 390px screens",
+    app: false,
   },
   {
     kind: "navigation",
@@ -588,6 +595,7 @@ async function checkPages(chromePath: string): Promise<void> {
       `${staticRoot ? "checking the mockup" : "checking the app"}: page ${String(visited.length)}, ${String(ahead)} more to open`,
     );
     page = path;
+    let desktopTables: TableSnapshot[] = [];
     for (const [w, h] of WIDTHS) {
       width = w;
       await view.resize(w, h);
@@ -595,10 +603,24 @@ async function checkPages(chromePath: string): Promise<void> {
       await view.navigate("about:blank");
       await view.navigate(origin + path);
       await settle();
-      const facts = await view.evaluate<PageFacts>(pageFactsScript());
+      const facts = await view.evaluate<PageFacts>(PAGE_FACTS_SCRIPT);
       for (const found of facts.findings) {
         if (found.kind === "overlap") notes.push({ page, width, ...found });
         else report(found.kind, found.detail);
+      }
+      if (staticRoot && w === WIDTHS[0][0]) {
+        desktopTables = facts.tables;
+      } else if (staticRoot && desktopTables.length > 0) {
+        for (const table of findHiddenMobileTables(
+          desktopTables,
+          facts.visibleText,
+          facts.visibleTableIndices,
+        )) {
+          report(
+            "hidden mobile",
+            `${table.label} is visible at ${WIDTHS[0][0]}px but hidden at ${w}px without a visible mobile replacement`,
+          );
+        }
       }
       const docPath = new URL(origin + path).pathname;
       if (

@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { MAX_MOCKUP_SCRIPT_CHARS, uncoveredRequirements } from "./steps.ts";
+import {
+  findHiddenMobileTables,
+  MAX_MOCKUP_SCRIPT_CHARS,
+  uncoveredRequirements,
+} from "./steps.ts";
 
 const REQUIREMENTS = [
   "# Requirements",
@@ -28,6 +32,44 @@ test("a design that names every interface requirement passes", () => {
 
 test("a design made without a requirements document passes", () => {
   expect(uncoveredRequirements(undefined, design("None"))).toEqual([]);
+});
+
+test("findHiddenMobileTables skips still-visible tables, requires two cells per row, and keeps columns past three", () => {
+  const multiCol = [
+    {
+      index: 0,
+      label: "table.orders",
+      rows: [
+        ["#101", "acme corp", "shipped", "us-west-2"],
+        ["#102", "globex inc", "shipped", "eu-central-1"],
+      ],
+    },
+    {
+      index: 1,
+      label: "table.handoffs",
+      rows: [
+        ["shift a", "on-call lead"],
+        ["shift b", "backup lead"],
+      ],
+    },
+  ];
+  expect(
+    findHiddenMobileTables(multiCol, "filter: shipped pending", [0]).map(
+      (t) => t.label,
+    ),
+  ).toEqual(["table.handoffs"]);
+  expect(
+    findHiddenMobileTables(
+      [multiCol[0]!],
+      "acme corp us-west-2 globex inc eu-central-1",
+    ),
+  ).toEqual([]);
+  expect(
+    findHiddenMobileTables(
+      [{ index: 0, label: "table.single", rows: [["summary item"]] }],
+      "summary item",
+    ),
+  ).toEqual([]);
 });
 
 test("check-app skips bun run build when CHECK_APP_SKIP_BUILD=1", async () => {
@@ -253,6 +295,123 @@ test.skipIf(!HEADLESS_CHROME)(
       expect(orphanScreen.stdout).toContain("✗ every link reaches a screen");
       expect(orphanScreen.stdout).toContain("orphan");
       expect(orphanScreen.stdout).toContain("#/orphan");
+
+      const [
+        wideElement,
+        wideTable,
+        clippedSelect,
+        clippedInput,
+        fittingSelect,
+        filledInputAndTextarea,
+        scriptedButton,
+        hiddenTable,
+        replacedTable,
+      ] = await Promise.all([
+        runFixture(
+          "wide-element",
+          mockupHtml(
+            '<section data-screen="home"><h1>Wide</h1><div class="wide-banner" style="width:520px">Oversized table row</div></section>',
+          ),
+        ),
+        runFixture(
+          "wide-table",
+          mockupHtml(
+            '<section data-screen="home"><h1>Wide table</h1><table class="wide-table" style="min-width:520px"><tbody><tr><td>Acme Corp</td><td>Active</td><td>Region West</td></tr></tbody></table></section>',
+          ),
+        ),
+        runFixture(
+          "clipped-select",
+          mockupHtml(
+            '<section data-screen="home"><h1>Filters</h1><select class="filter-status" style="width:82px;padding:6px 10px;font-size:16px"><option selected>All statuses</option><option>Active</option></select></section>',
+          ),
+        ),
+        runFixture(
+          "clipped-input",
+          mockupHtml(
+            '<section data-screen="home"><h1>Search</h1><input type="text" placeholder="Search by title, service, owner, summary" style="width:110px;padding:6px 8px;font-size:16px"></section>',
+          ),
+        ),
+        runFixture(
+          "fitting-select",
+          mockupHtml(
+            '<section data-screen="home"><h1>Filters</h1><select class="filter-status" style="width:200px;padding:6px 10px;font-size:16px"><option selected>All statuses</option><option>Active</option></select></section>',
+          ),
+        ),
+        runFixture(
+          "filled-input-textarea",
+          mockupHtml(
+            '<section data-screen="home"><h1>Form</h1><input type="text" value="Ok" placeholder="Very long placeholder that would overflow a narrow field" style="width:120px;padding:6px 8px"><textarea placeholder="Very long wrapping placeholder text inside a narrow textarea box" style="width:120px;padding:6px 8px"></textarea></section>',
+          ),
+        ),
+        runFixture(
+          "scripted-button",
+          mockupHtml(
+            '<section data-screen="home"><h1>Counter</h1><button id="inc" type="button">Count</button></section>',
+          ),
+        ),
+        runFixture(
+          "hidden-table",
+          mockupHtml(
+            '<section data-screen="home"><h1>Orders</h1><div class="table-scroll"><table class="orders-table"><thead><tr><th>Client</th><th>Total</th></tr></thead><tbody><tr><td>Acme Corp</td><td>$1,200</td></tr><tr><td>Globex Inc</td><td>$940</td></tr></tbody></table></div></section>',
+            "<style>@media (max-width: 640px) { .table-scroll { display: none; } }</style>",
+          ),
+        ),
+        runFixture(
+          "replaced-table",
+          mockupHtml(
+            '<section data-screen="home"><h1>Orders</h1><div class="table-scroll"><table class="orders-table"><thead><tr><th>Client</th><th>Total</th></tr></thead><tbody><tr><td>Acme<br>Corp</td><td>$1,200</td></tr><tr><td>Globex Inc</td><td>$940</td></tr></tbody></table></div><div class="mobile-cards"><article><h3>Acme<br>Corp</h3><p>$1,200</p></article><article><h3>Globex Inc</h3><p>$940</p></article></div></section>',
+            "<style>.mobile-cards { display: none; } @media (max-width: 640px) { .table-scroll { display: none; } .mobile-cards { display: block; } }</style>",
+          ),
+        ),
+      ]);
+
+      expect(wideElement.code).toBe(1);
+      expect(wideElement.stdout).toContain("✗ no page scrolls sideways");
+      expect(wideElement.stdout).toContain("div.wide-banner");
+      expect(wideElement.stdout).toContain("520px");
+
+      expect(wideTable.code).toBe(1);
+      expect(wideTable.stdout).toContain("✗ no page scrolls sideways");
+      expect(wideTable.stdout).toContain("table.wide-table");
+
+      expect(clippedSelect.code).toBe(1);
+      expect(clippedSelect.stdout).toContain(
+        "✗ controls and headings fit inside the 390px phone screen",
+      );
+      expect(clippedSelect.stdout).toContain("select.filter-status");
+      expect(clippedSelect.stdout).toContain("All statuses");
+
+      expect(clippedInput.code).toBe(1);
+      expect(clippedInput.stdout).toContain(
+        "✗ controls and headings fit inside the 390px phone screen",
+      );
+      expect(clippedInput.stdout).toContain(
+        "Search by title, service, owner, summary",
+      );
+
+      expect(fittingSelect.code).toBe(0);
+      expect(fittingSelect.stdout).toContain(
+        "✓ controls and headings fit inside the 390px phone screen",
+      );
+
+      expect(filledInputAndTextarea.code).toBe(0);
+      expect(filledInputAndTextarea.stdout).toContain(
+        "✓ controls and headings fit inside the 390px phone screen",
+      );
+
+      expect(scriptedButton.code).toBe(0);
+      expect(scriptedButton.stdout).toContain("✓ every link reaches a screen");
+
+      expect(hiddenTable.code).toBe(1);
+      expect(hiddenTable.stdout).toContain(
+        "✗ desktop tables stay visible or have a mobile replacement on 390px screens",
+      );
+      expect(hiddenTable.stdout).toContain("table.orders-table");
+
+      expect(replacedTable.code).toBe(0);
+      expect(replacedTable.stdout).toContain(
+        "✓ desktop tables stay visible or have a mobile replacement on 390px screens",
+      );
     } finally {
       await rm(workspace, { recursive: true, force: true });
     }

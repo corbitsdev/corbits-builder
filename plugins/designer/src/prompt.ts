@@ -34,7 +34,7 @@ Design a real product, the way a senior designer hands one to an engineer. That 
 ## Done
 The design is done when:
 - every screen it needs is a designs/screens/<name>.html file with its data-screen, its populated state, and the empty, loading and error states that screen can meet, reached by a #/name link from the navigation or from where it belongs on another screen;
-- every link goes to a screen or state that exists, and every button does something: opens or closes a dialog (data-open, data-close), shows a toast (data-toast), toggles (aria-pressed, role="tab") or is a link;
+- every link goes to a screen or state that exists, and every dialog (data-open) or toast (data-toast) target exists;
 - when .inputs/requirements.md lists interface requirements (IR-n), each is a screen or a data source in the design, and DESIGN.md names it: on its screen's Requirements line, or in the Data section for services and device features.
 Set the :root and .dark tokens in designs/styles.css, update the shell and navigation links in designs/index.html, and write each screen in designs/screens/<name>.html, in the order the requirements list them when there are requirements, before writing DESIGN.md.
 

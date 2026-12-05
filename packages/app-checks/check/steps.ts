@@ -25,19 +25,36 @@ export const DEAD_CONTROLS_SCRIPT = `(() => {
   return [...new Set(dead)];
 })()`;
 
-export interface PageFinding {
+interface PageFinding {
   kind: string;
   detail: string;
+}
+
+export interface TableSnapshot {
+  index: number;
+  label: string;
+  rows: string[][];
 }
 
 export interface PageFacts {
   findings: PageFinding[];
   links: string[];
   scriptChars: number;
+  tables: TableSnapshot[];
+  visibleTableIndices: number[];
+  visibleText: string;
+}
+
+interface BrowserCanvasContext {
+  font: string;
+  letterSpacing: string;
+  measureText(text: string): { width: number };
 }
 
 interface BrowserNode {
+  childNodes?: Iterable<BrowserNode>;
   nodeType: number;
+  tagName?: string;
   textContent: string | null;
 }
 
@@ -51,6 +68,7 @@ interface BrowserRect {
 }
 
 interface BrowserStyle {
+  appearance: string;
   backdropFilter: string;
   backgroundColor: string;
   borderLeftWidth: string;
@@ -58,10 +76,16 @@ interface BrowserStyle {
   contain: string;
   display: string;
   filter: string;
+  fontFamily: string;
+  fontSize: string;
+  fontWeight: string;
+  letterSpacing: string;
   opacity: string;
   overflow: string;
   overflowX: string;
   overflowY: string;
+  paddingLeft: string;
+  paddingRight: string;
   perspective: string;
   position: string;
   textOverflow: string;
@@ -70,20 +94,24 @@ interface BrowserStyle {
   willChange: string;
 }
 
-interface BrowserElement {
+interface BrowserElement extends BrowserNode {
   childNodes: Iterable<BrowserNode>;
   className: string | { baseVal: string };
   clientHeight: number;
   clientWidth: number;
   href?: string | { baseVal: string };
   innerText: string;
+  multiple?: boolean;
+  options?: ArrayLike<{ label: string }>;
   parentElement: BrowserElement | null;
+  placeholder?: string;
   scrollHeight: number;
   scrollWidth: number;
+  selectedIndex?: number;
+  size?: number;
   tagName: string;
   textContent: string | null;
   type?: string;
-  value?: string;
   closest(selector: string): BrowserElement | null;
   contains(other: BrowserElement | null): boolean;
   getAttribute(name: string): string | null;
@@ -96,18 +124,21 @@ interface BrowserElement {
 interface BrowserDocument {
   body: BrowserElement;
   documentElement: BrowserElement;
+  createElement(tag: "canvas"): {
+    getContext(kind: "2d"): BrowserCanvasContext | null;
+  };
   elementFromPoint(x: number, y: number): BrowserElement | null;
   querySelectorAll(selector: string): Iterable<BrowserElement>;
 }
 
 // Evaluated inside headless Chrome via toString() so the browser check stays typechecked and readable.
-function collectPageFacts(
+const collectPageFacts = (
   doc: BrowserDocument,
   win: { innerWidth: number; innerHeight: number },
   loc: { href: string; origin: string },
   getStyle: (el: BrowserElement) => BrowserStyle,
   mobileMaxWidth: number,
-): PageFacts {
+): PageFacts => {
   const limit = 5;
   const findings: PageFinding[] = [];
   const counts: Record<string, number> = {};
@@ -118,11 +149,23 @@ function collectPageFacts(
   };
 
   const describeEl = (el: BrowserElement): string => {
+    const tag = el.tagName.toLowerCase();
     const id = el.getAttribute("data-testid");
-    const raw = el.innerText || el.value || el.getAttribute("aria-label") || "";
+    // Never read form values so password or secret inputs stay out of reports.
+    let raw = "";
+    if (tag === "input" || tag === "textarea") {
+      raw = el.placeholder || el.getAttribute("aria-label") || "";
+    } else {
+      raw = el.innerText || el.getAttribute("aria-label") || "";
+    }
     const text = raw.trim().replace(/\s+/g, " ").slice(0, 40);
-    let label = el.tagName.toLowerCase();
-    if (id) label += `[${id}]`;
+    let label = tag;
+    if (id) {
+      label += `[${id}]`;
+    } else if (typeof el.className === "string" && el.className.trim()) {
+      const classes = el.className.trim().split(/\s+/).slice(0, 2).join(".");
+      label += `.${classes}`;
+    }
     if (text) label += ` "${text}"`;
     return label;
   };
@@ -167,6 +210,17 @@ function collectPageFacts(
           node.getBoundingClientRect().right <= win.innerWidth + 2)
       )
         return true;
+    }
+    return false;
+  };
+
+  const hasFixedAncestor = (el: BrowserElement): boolean => {
+    for (
+      let node: BrowserElement | null = el;
+      node && node !== doc.documentElement;
+      node = node.parentElement
+    ) {
+      if (getStyle(node).position === "fixed") return true;
     }
     return false;
   };
@@ -228,6 +282,91 @@ function collectPageFacts(
     return false;
   };
 
+  const collectVisibleText = (): string => {
+    const ignored = new Set([
+      "NOSCRIPT",
+      "OPTGROUP",
+      "OPTION",
+      "SCRIPT",
+      "SELECT",
+      "STYLE",
+    ]);
+    const isElementNode = (node: BrowserNode): node is BrowserElement =>
+      node.nodeType === 1 && typeof node.tagName === "string";
+    const walk = (el: BrowserElement): string => {
+      if (el.tagName === "BR") return " ";
+      if (ignored.has(el.tagName) || isHidden(el)) return "";
+      const style = getStyle(el);
+      if (style.display !== "contents") {
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return "";
+      }
+      const inline = style.display.startsWith("inline");
+      let out = "";
+      for (const child of el.childNodes) {
+        if (child.nodeType === 3) {
+          if (child.textContent) out += child.textContent;
+        } else if (isElementNode(child)) {
+          out += walk(child);
+        }
+      }
+      if (inline) return out;
+      return ` ${out} `;
+    };
+    return walk(doc.body).replace(/\s+/g, " ").trim().toLowerCase();
+  };
+
+  const checkScrollOverflow = (visibleAll: BrowserElement[]) => {
+    const docWidth = doc.documentElement.scrollWidth;
+    if (docWidth <= win.innerWidth + 1) return;
+    const wide: { el: BrowserElement; right: number; width: number }[] = [];
+    for (const el of visibleAll) {
+      if (hasFixedAncestor(el) || hasScrollableX(el, true)) continue;
+      const rect = paintedRect(el, el.getBoundingClientRect());
+      if (!rect || rect.right <= win.innerWidth + 1) continue;
+      wide.push({ el, right: rect.right, width: rect.width });
+      if (wide.length >= 60) break;
+    }
+    wide.sort((a, b) => b.right - a.right || b.width - a.width);
+    const wrappers = new Set([
+      "article",
+      "body",
+      "footer",
+      "header",
+      "main",
+      "nav",
+      "section",
+    ]);
+    let specific = wide.filter((item) => {
+      if (wrappers.has(item.el.tagName.toLowerCase())) return false;
+      return !wide.some(
+        (other) =>
+          other.el !== item.el &&
+          !wrappers.has(other.el.tagName.toLowerCase()) &&
+          other.el.contains(item.el),
+      );
+    });
+    if (specific.length === 0) specific = wide;
+    const top = specific.slice(0, 3);
+    if (top.length === 0) {
+      add(
+        "scroll",
+        `content is ${docWidth}px wide in a ${win.innerWidth}px viewport`,
+      );
+      return;
+    }
+    const names = top
+      .map(
+        (item) =>
+          `${describeEl(item.el)} (width ${Math.round(item.width)}px, right ${Math.round(item.right)}px)`,
+      )
+      .join(", ");
+    add(
+      "scroll",
+      `content is ${docWidth}px wide in a ${win.innerWidth}px viewport; widest: ${names}`,
+    );
+  };
+
   const checkSvgOverflow = () => {
     const hasOverflow = [...doc.querySelectorAll("svg")].some((svg) => {
       if (svg.parentElement?.closest("svg") || isHidden(svg)) return false;
@@ -283,17 +422,85 @@ function collectPageFacts(
 
   const checkClippedMobile = () => {
     if (win.innerWidth > mobileMaxWidth) return;
-    const clipped = [
-      ...doc.querySelectorAll(
-        "button, h1, h2, h3, h4, h5, h6, [role=heading], select, input, textarea, [role=button], [role=combobox]",
-      ),
-    ].some((el) => {
+    const skippedTypes = new Set([
+      "button",
+      "checkbox",
+      "color",
+      "file",
+      "hidden",
+      "image",
+      "radio",
+      "range",
+      "reset",
+      "submit",
+    ]);
+    let measureCtx: BrowserCanvasContext | null | undefined;
+    const measureTextWidth = (text: string, style: BrowserStyle): number => {
+      if (measureCtx === undefined)
+        measureCtx = doc.createElement("canvas").getContext("2d");
+      if (!measureCtx) return 0;
+      measureCtx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      measureCtx.letterSpacing = "0px";
+      if (style.letterSpacing && style.letterSpacing !== "normal")
+        measureCtx.letterSpacing = style.letterSpacing;
+      return measureCtx.measureText(text).width;
+    };
+
+    const checkFormClip = (el: BrowserElement, tag: string) => {
+      const style = getStyle(el);
+      if (style.textOverflow === "ellipsis") return;
+      let label = "";
+      if (tag === "select") {
+        if (
+          el.options &&
+          el.selectedIndex !== undefined &&
+          el.selectedIndex >= 0
+        ) {
+          const option = el.options[el.selectedIndex];
+          if (option && option.label) label = option.label.trim();
+        }
+      } else {
+        const inputType = el.type?.toLowerCase();
+        if (inputType && skippedTypes.has(inputType)) return;
+        if (!el.matches(":placeholder-shown")) return;
+        if (el.placeholder) label = el.placeholder.trim();
+      }
+      if (!label) return;
+      const padLeft = Number.parseFloat(style.paddingLeft) || 0;
+      const padRight = Number.parseFloat(style.paddingRight) || 0;
+      // Single-row native selects reserve space for the dropdown indicator inside the content box.
+      let arrowReserve = 0;
+      if (
+        tag === "select" &&
+        !el.multiple &&
+        !(el.size && el.size > 1) &&
+        style.appearance !== "none"
+      )
+        arrowReserve = 18;
+      const usable = Math.max(
+        0,
+        el.clientWidth - padLeft - padRight - arrowReserve,
+      );
+      const textWidth = measureTextWidth(label, style);
+      if (textWidth > usable + 2) {
+        add(
+          "clipped mobile",
+          `${describeEl(el)} clips "${label}" (${Math.round(textWidth)}px text in ${Math.round(usable)}px box)`,
+        );
+      }
+    };
+
+    const targets = doc.querySelectorAll(
+      "button, h1, h2, h3, h4, h5, h6, [role=heading], select, input, textarea, [role=button], [role=combobox]",
+    );
+    for (const el of targets) {
       const rawRect = el.getBoundingClientRect();
-      if (rawRect.width <= 1 && rawRect.height <= 1) return false;
-      if (rawRect.width === 0 || rawRect.height === 0) return false;
-      if (isHidden(el) || hasScrollableX(el, true)) return false;
+      if (rawRect.width <= 1 && rawRect.height <= 1) continue;
+      if (rawRect.width === 0 || rawRect.height === 0) continue;
+      if (isHidden(el) || hasScrollableX(el, true)) continue;
       const rect = paintedRect(el, rawRect);
-      if (!rect) return false;
+      if (!rect) continue;
+      let offCanvas = false;
       for (
         let node: BrowserElement | null = el;
         node && node !== doc.documentElement;
@@ -311,27 +518,39 @@ function collectPageFacts(
             box.left >= win.innerWidth ||
             box.bottom <= 0 ||
             (style.position === "fixed" && box.top >= win.innerHeight)
-          )
-            return false;
+          ) {
+            offCanvas = true;
+            break;
+          }
         }
       }
-      if (rect.left < -2 || rect.right > win.innerWidth + 2) return true;
+      if (offCanvas) continue;
+      if (rect.left < -2 || rect.right > win.innerWidth + 2) {
+        add(
+          "clipped mobile",
+          `${describeEl(el)} extends past the phone viewport`,
+        );
+        continue;
+      }
       const tag = el.tagName.toLowerCase();
-      if (tag === "input" || tag === "textarea" || tag === "select")
-        return false;
+      if (tag === "textarea") continue;
+      if (tag === "input" || tag === "select") {
+        checkFormClip(el, tag);
+        continue;
+      }
       const style = getStyle(el);
-      return (
+      if (
         el.scrollWidth > el.clientWidth + 2 &&
         rect.left + el.scrollWidth > win.innerWidth + 2 &&
         style.textOverflow !== "ellipsis" &&
         style.overflowX === "visible"
-      );
-    });
-    if (clipped)
-      add(
-        "clipped mobile",
-        "a visible control or heading extends past the phone viewport",
-      );
+      ) {
+        add(
+          "clipped mobile",
+          `${describeEl(el)} overflows past the phone viewport`,
+        );
+      }
+    }
   };
 
   const checkTextLayout = (visibleAll: BrowserElement[]) => {
@@ -501,18 +720,58 @@ function collectPageFacts(
     }
   };
 
+  const collectTables = (): {
+    tables: TableSnapshot[];
+    visibleTableIndices: number[];
+  } => {
+    const snapshots: TableSnapshot[] = [];
+    const visibleTableIndices: number[] = [];
+    const tableEls = [...doc.querySelectorAll("table")];
+    for (let i = 0; i < tableEls.length; i++) {
+      const table = tableEls[i];
+      if (!table || !isVisible(table)) continue;
+      visibleTableIndices.push(i);
+      if (win.innerWidth <= mobileMaxWidth) continue;
+      let rowEls = [...table.querySelectorAll("tbody tr")];
+      if (rowEls.length === 0) {
+        rowEls = [...table.querySelectorAll("tr")].filter(
+          (row) => !row.closest("thead"),
+        );
+      }
+      const rows: string[][] = [];
+      for (const row of rowEls) {
+        if (!isVisible(row)) continue;
+        const cells: string[] = [];
+        for (const cell of row.querySelectorAll("td, th")) {
+          const text = cell.innerText.trim().replace(/\s+/g, " ").toLowerCase();
+          if (text.length >= 3 && !cells.includes(text)) {
+            cells.push(text);
+            if (cells.length >= 8) break;
+          }
+        }
+        if (cells.length > 0) {
+          rows.push(cells);
+          if (rows.length >= 5) break;
+        }
+      }
+      if (rows.length > 0)
+        snapshots.push({ index: i, label: describeEl(table), rows });
+    }
+    return { tables: snapshots, visibleTableIndices };
+  };
+
   if (doc.body.innerText.trim().length === 0)
     add("blank", "the page shows no text");
 
-  if (doc.documentElement.scrollWidth > win.innerWidth + 1)
-    add("scroll", "content is wider than the screen");
-
+  const visibleAll = [...doc.body.querySelectorAll("*")].filter(isVisible);
+  const visibleText = collectVisibleText();
+  checkScrollOverflow(visibleAll);
   checkSvgOverflow();
   checkClippedMobile();
-  const visibleAll = [...doc.body.querySelectorAll("*")].filter(isVisible);
   checkTextLayout(visibleAll);
   checkControlSpill(visibleAll);
   checkNavigation();
+  const { tables, visibleTableIndices } = collectTables();
 
   // Inline SVG <a href="..."> exposes href as SVGAnimatedString ({ baseVal }), not a string.
   const links = [...doc.querySelectorAll("a[href]")]
@@ -543,11 +802,38 @@ function collectPageFacts(
     0,
   );
 
-  return { findings, links, scriptChars };
-}
+  return {
+    findings,
+    links,
+    scriptChars,
+    tables,
+    visibleTableIndices,
+    visibleText,
+  };
+};
 
-export function pageFactsScript(): string {
-  return `(${collectPageFacts.toString()})(document, window, location, getComputedStyle, ${MOBILE_CLIP_MAX_WIDTH})`;
+export const PAGE_FACTS_SCRIPT = `(${collectPageFacts.toString()})(document, window, location, getComputedStyle, ${MOBILE_CLIP_MAX_WIDTH})`;
+
+export function findHiddenMobileTables(
+  desktopTables: TableSnapshot[],
+  mobileVisibleText: string,
+  visibleTableIndices: number[] = [],
+): TableSnapshot[] {
+  const stillVisible = new Set(visibleTableIndices);
+  const hidden: TableSnapshot[] = [];
+  for (const table of desktopTables) {
+    if (stillVisible.has(table.index)) continue;
+    let matchedRows = 0;
+    for (const row of table.rows) {
+      let matchedCells = 0;
+      for (const cell of row) {
+        if (mobileVisibleText.includes(cell)) matchedCells++;
+      }
+      if (matchedCells >= Math.min(2, row.length)) matchedRows++;
+    }
+    if (matchedRows < Math.min(2, table.rows.length)) hidden.push(table);
+  }
+  return hidden;
 }
 
 // A command's output when it failed, cut to the end where the failure is, or undefined when it
