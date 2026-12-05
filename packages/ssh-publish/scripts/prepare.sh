@@ -1,8 +1,8 @@
-# Sets up the server to run this project's app and skips what is already done: an unprivileged
-# user to run the app as, the folders for releases and data, the marker naming the project, the
-# Bun runtime and the systemd unit.
-# Arguments: the project id, the Bun version, and the SHA-256 of the Bun binary on standard
-# input, or "none" when the server has that version already.
+# Gets the server ready to run this project's app, and skips whatever is already done. It makes an
+# unprivileged user to run the app, the folders for releases and data, the marker that names the
+# project, the Bun runtime and the systemd unit.
+# Arguments: the project id, the Bun version and the SHA-256 of the Bun binary. The binary itself
+# comes on standard input. The SHA-256 is "none" when the server already has that version.
 PROJECT=${1-}
 BUN_VERSION=${2-}
 BUN_SHA256=${3-}
@@ -43,9 +43,9 @@ fi
 ln -sfn "bun-$BUN_VERSION" "$BUN_HOME/bun.new"
 mv -T "$BUN_HOME/bun.new" "$BUN_HOME/bun"
 
-# Each release has start and env files with its start command and port variable, so pointing
-# current back at an earlier release also restores how that release started.
-# The default KillMode stops every process the start command spawned, not only the first.
+# Each release has its own start and env files, which hold its start command and port variable.
+# So when current points back at an earlier release, that release starts the way it did before.
+# systemd's default KillMode stops every process the start command started, not only the first.
 STAGE=unit
 cat >"$UNIT_FILE.new" <<UNIT
 [Unit]

@@ -6,7 +6,10 @@ import { type } from "arktype";
 export const text = {
   title: "Connect your server",
   about:
-    "Rent a server with Ubuntu or Debian from any hosting provider, and give them the key below. Using a server you already have? Rebuild it with this key from your provider's control panel, which erases what's on it.",
+    "Rent a server with Ubuntu or Debian from any hosting provider, and give them the key below.",
+  // Erasing is not to be missed, so this stays at the words' own strength.
+  rebuild:
+    "Using a server you already have? Rebuild it with this key from your provider's control panel. Rebuilding erases everything on it.",
   settled: "Server connected",
 };
 

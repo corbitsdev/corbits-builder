@@ -109,6 +109,13 @@ function Clickable(args: FilesListProps) {
 const meta = {
   title: "Screens/Workspace/ProjectSidebar/Files",
   component: FilesList,
+  // The sidebar's stories list the same files.
+  excludeStories: [
+    "smallFiles",
+    "finishedFiles",
+    "largeFiles",
+    "longNamedFiles",
+  ],
   args: { files: smallFiles, shown: null, onOpen: fn() },
   render: (args) => (
     <div style={{ width: "var(--rail-width)" }}>
@@ -142,7 +149,8 @@ export const Small: Story = {
     const requirements = canvas.getByRole("treeitem", {
       name: "Requirements",
     });
-    await userEvent.click(requirements);
+    // A row opens from its visible line, not the item around it, which also holds a folder's files.
+    await userEvent.click(within(requirements).getByText("Requirements"));
     await expect(args.onOpen).toHaveBeenCalledWith("product_requirements");
     await expect(requirements).toHaveAttribute("aria-current", "page");
   },

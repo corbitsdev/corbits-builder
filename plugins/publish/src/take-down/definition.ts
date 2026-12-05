@@ -19,7 +19,8 @@ import { Input, Output } from "./schema.ts";
 // screen says only what is true of every target.
 export const text = {
   title: "Take your app down?",
-  address: "Its address:",
+  // The address stands alone on its line, so its link says what it is.
+  addressLabel: (url: string) => `Its address: ${url}`,
   held: (place: string) => `What Builder set up at ${place} goes too.`,
   costs: (place: string, costs: string) =>
     `${place} stops charging you ${costs}.`,

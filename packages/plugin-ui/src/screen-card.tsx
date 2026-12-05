@@ -5,18 +5,22 @@
  * what was answered.
  */
 import { useEffect, useRef, type ReactNode } from "react";
-import { Check, CircleHelp, CirclePause } from "lucide-react";
+import { CircleHelp, CirclePause } from "lucide-react";
 import { GateBlock } from "@corbits/react-ui";
+import form from "./form.module.css";
 import styles from "./screen-card.module.css";
 
 export function ScreenCard({
   title,
+  hint,
   actions,
   className,
   children,
 }: {
   /** The ask, as the card's heading. */
   title: string;
+  /** One quiet line under the title on how to use the card; it holds still while the body scrolls. */
+  hint?: string | undefined;
   /** The card's `ScreenActions`; a view whose keys must reach its actions puts them in its body. */
   actions?: ReactNode;
   /** For a view that places something of its own against the card's frame. */
@@ -28,11 +32,89 @@ export function ScreenCard({
       className={
         className === undefined ? styles.card : `${styles.card} ${className}`
       }
-      gate={{ kind: "form", title }}
+      gate={
+        hint === undefined
+          ? { kind: "form", title }
+          : { kind: "form", title, prompt: hint }
+      }
       footer={actions}
     >
       <div className={styles.body}>{children}</div>
     </GateBlock>
+  );
+}
+
+/**
+ * A short mark beside a label, such as "Recommended" or "Needs a deployment first": quiet, so it
+ * qualifies the label without competing with it. Status takes its soft tint.
+ */
+export function ScreenTag({
+  tone,
+  children,
+}: {
+  tone?: "ok";
+  children: ReactNode;
+}) {
+  return (
+    <span className={styles.tag} data-tone={tone} data-slot="screen-tag">
+      {children}
+    </span>
+  );
+}
+
+/**
+ * What the person must do or decide, at the card's body strength, with its quieter help close
+ * under it.
+ */
+export function ScreenLead({
+  help,
+  children,
+}: {
+  help?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className={form.lead} data-slot="screen-lead">
+      <p>{children}</p>
+      {help === undefined ? null : <ScreenHelp>{help}</ScreenHelp>}
+    </div>
+  );
+}
+
+/**
+ * A part of a card: a field with its label, help and fault, the buttons that act on it, or a few
+ * lines read together. Parts stand apart from each other; what is inside one stays close.
+ */
+export function ScreenGroup({
+  children,
+  ...rest
+}: {
+  children: ReactNode;
+  "data-slot"?: string;
+}) {
+  return (
+    <div className={form.group} {...rest}>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * How-to, caveats and background under what the person must do, quieter than it. A warning they
+ * must not miss stays in the card's own body text instead.
+ */
+export function ScreenHelp({
+  id,
+  children,
+}: {
+  /** For the field it helps with to name in aria-describedby. */
+  id?: string;
+  children: ReactNode;
+}) {
+  return (
+    <p id={id} className={form.hint} data-slot="screen-help">
+      {children}
+    </p>
   );
 }
 
@@ -71,12 +153,10 @@ export function SettledFrame({
       className={styles.settled}
       aria-label={title}
       data-slot="question-settled"
+      data-ended={ended}
     >
       {untitled ? null : (
         <p className={styles.settledTitle}>
-          {ended === "answered" ? (
-            <Check className={styles.settledMark} data-ok="" aria-hidden />
-          ) : null}
           {ended === "closed" ? (
             <CirclePause className={styles.settledMark} aria-hidden />
           ) : null}

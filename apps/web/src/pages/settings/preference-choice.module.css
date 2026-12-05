@@ -222,7 +222,7 @@
    library scopes `.dark` to any element, but has no such light scope. */
 .page:not(:global(.dark)) {
   --background: #ffffff;
-  --muted: #eceff1;
+  --muted: oklch(95% 0.004 17);
   --muted-foreground: #5c5555;
 }
 

@@ -198,7 +198,8 @@ email.
 
 The screen may still take a pasted key: it draws `SignInForm` from
 `@corbits-builder/plugin-ui/sign-in-form` beside `CredentialForm`, passing the
-credential's name, its declaration and the project's tenant. Its button opens
+credential's name, its declaration and the host's `credentials` supply, which
+the screen lists under `host`. Its button opens
 the provider's page in a new tab, waits for the hub to save the sign-in, then
 calls `onSaved`. Once a sign-in is saved, the form shows the account with "Sign
 in again" and "Disconnect". An optional `warning` line above Disconnect can say,
@@ -370,6 +371,25 @@ export const Output = type({ "+": "reject", decides: Decides });
 import { defineScreen } from "@corbits-builder/plugin";
 import { Input, Output } from "./schema.ts";
 
+type Decides = (typeof Output.infer)["decides"];
+
+export const text = {
+  title: "Ask before each step?",
+  handOver:
+    "Builder will carry out each step of the plan without stopping to ask for your approval. You can change anything afterwards, or turn this off at any time.",
+  handedOver:
+    "Builder is going ahead without asking you. Turn asking back on and it will stop for your approval before each step again.",
+  goAhead: "Go ahead without asking",
+  keepAsking: "Keep asking me",
+  askAgain: "Ask me again",
+  keepGoing: "Keep going without asking",
+  orWrite: "Or write below what you want instead.",
+  settled: (decides: Decides) =>
+    decides === "builder"
+      ? "No, go ahead without asking"
+      : "Yes, ask before each step",
+};
+
 export default defineScreen({
   input: Input,
   output: Output,
@@ -477,6 +497,7 @@ import {
   ScreenCard,
   ScreenSettled,
 } from "@corbits-builder/plugin-ui/screen-card";
+import { text } from "./definition.ts";
 import type { Input, Output } from "./schema.ts";
 import styles from "./view.module.css";
 
@@ -486,23 +507,6 @@ type Props = ScreenViewProps<
   typeof Output.infer,
   typeof Input.infer
 >;
-
-export const text = {
-  title: "Ask before each step?",
-  handOver:
-    "Builder will carry out each step of the plan without stopping to ask for your approval. You can change anything afterwards, or turn this off at any time.",
-  handedOver:
-    "Builder is going ahead without asking you. Turn asking back on and it will stop for your approval before each step again.",
-  goAhead: "Go ahead without asking",
-  keepAsking: "Keep asking me",
-  askAgain: "Ask me again",
-  keepGoing: "Keep going without asking",
-  orWrite: "Or write below what you want instead.",
-  settled: (decides: Decides) =>
-    decides === "builder"
-      ? "No, go ahead without asking"
-      : "Yes, ask before each step",
-};
 
 export function HandOver({ prepared: { input }, submit, answer }: Props) {
   if (answer !== undefined)

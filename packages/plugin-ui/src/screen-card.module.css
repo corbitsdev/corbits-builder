@@ -1,7 +1,11 @@
 .card {
+  display: flex;
+  flex-direction: column;
   max-width: var(--wb-question-width);
   min-width: 0;
+  min-height: 0;
   font-size: 0.875rem;
+  line-height: 1.25rem;
 }
 
 /* GateBlock's "Needs you · form" label: the heading says what the card asks. */
@@ -9,20 +13,123 @@
   display: none;
 }
 
+/* Only the body gives way to a short card; the title and the buttons keep their height. */
 .card > h3 {
+  flex-shrink: 0;
   margin-top: 0;
+}
+
+/* The hint is the helper line under the title, part of the head that holds still. */
+.card > h3 + p {
+  flex-shrink: 0;
+  margin-top: var(--space-1);
+  font-size: var(--wb-text-control);
+  line-height: var(--wb-text-control--line-height);
+  color: var(--wb-muted-foreground);
+}
+
+.card > :is(h3, h3 + p) + div {
+  margin-top: var(--space-3);
+}
+
+/* The buttons are a part of their own, so they stand as far from the body as its sections do. */
+.card > div + div {
+  flex-shrink: 0;
+  margin-top: var(--space-5);
+}
+
+/* When the host draws the buttons where Send stands, what stays here is a fault or a note about
+   them, which keeps to the body as the last line of its group. */
+.card > div + div:not(:has([data-slot="screen-buttons"])) {
+  margin-top: var(--space-2);
+}
+
+/* The body gives way when the card is given less height than it needs, so the title and the
+   buttons hold still and only the body scrolls. */
+.card > div:has(> .body) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 /* Long content scrolls here, so the card keeps its place in the conversation and the page never
    widens. The padding, taken back by the margin, keeps focus rings inside the scroller's clip. */
 .body {
+  --edge: 1.5rem;
+  /* How far a focus ring reaches past its control: the app's 2px outline at a 3px offset. */
+  --ring-reach: 5px;
+
+  /* Named, so a part of the body can ask how wide the card is, whatever the window. */
+  container: screen-body / inline-size;
+  /* The body's parts stand a group's distance apart, as form.module.css sets out. */
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
   min-width: 0;
+  min-height: 0;
   max-height: 28rem;
-  margin: -3px;
-  padding: 3px;
+  margin: calc(-1 * var(--ring-reach));
+  padding: var(--ring-reach);
+  /* Only the body's own parts scroll sideways, such as a row of slides; the body never does. */
+  overflow-x: clip;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Keeps a paragraph's last word from sitting on a line by itself. */
+  text-wrap: pretty;
   transition: opacity 150ms ease-out;
+}
+
+/* Content past an edge fades into the card, as the sidebar's lists do, so a line cut at the title
+   or at the foot reads as "scroll". Each fade follows the scroll: it shows only while there is
+   more past its edge, and a body that fits has none. */
+.body::before,
+.body::after {
+  content: "";
+  position: sticky;
+  z-index: 1;
+  display: block;
+  flex-shrink: 0;
+  height: var(--edge);
+  pointer-events: none;
+  opacity: 0;
+}
+
+/* The body scrolls rather than squeezing its parts. */
+.body > * {
+  flex-shrink: 0;
+}
+
+/* The fades take no room: their height and the body's gap are both taken back. */
+.body::before {
+  inset-block-start: calc(-1 * var(--ring-reach));
+  margin-block-end: calc(-1 * (var(--edge) + var(--space-5)));
+  background: linear-gradient(to bottom, var(--wb-card), transparent);
+}
+
+.body::after {
+  inset-block-end: calc(-1 * var(--ring-reach));
+  margin-block-start: calc(-1 * (var(--edge) + var(--space-5)));
+  background: linear-gradient(to top, var(--wb-card), transparent);
+}
+
+@supports (animation-timeline: scroll()) {
+  .body::before {
+    animation: edge-in linear both;
+    animation-timeline: scroll();
+    animation-range: 0 var(--edge);
+  }
+
+  .body::after {
+    animation: edge-in linear both reverse;
+    animation-timeline: scroll();
+    animation-range: calc(100% - var(--edge)) 100%;
+  }
+}
+
+@keyframes edge-in {
+  to {
+    opacity: 1;
+  }
 }
 
 /* While its answer is on its way the host makes the screen inert; the choices fade back while the
@@ -31,12 +138,40 @@
   opacity: 0.55;
 }
 
+.tag {
+  flex: none;
+  padding: 1px var(--space-2);
+  border-radius: 999px;
+  background: var(--wb-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1rem;
+  color: var(--wb-muted-on-fill);
+  white-space: nowrap;
+}
+
+.tag[data-tone="ok"] {
+  background: color-mix(in oklab, var(--wb-okay) 10%, transparent);
+  color: var(--wb-okay);
+}
+
 /* Done, not waiting on anyone: quieter than the open card, at its width and corners. */
 /* Settled, the answers flow with the conversation: no box around them, the type alone sets them
    apart, each question muted over its answer. */
 .settled {
   max-width: var(--wb-question-width);
   min-width: 0;
+}
+
+/* What the person answered is their turn in the conversation, so it is drawn as their messages
+   are: a filled bubble at the far side, as wide as its words. */
+.settled[data-ended="answered"] {
+  width: fit-content;
+  max-width: min(100%, 65ch);
+  margin-inline-start: auto;
+  padding: var(--wb-bubble-padding);
+  border-radius: var(--wb-bubble-radius);
+  background: var(--wb-bubble-fill);
 }
 
 /* The mark sits on the title's first line, so a title that wraps keeps it there. */
@@ -57,10 +192,6 @@
   color: var(--muted-foreground);
 }
 
-.settledMark[data-ok] {
-  color: var(--ok);
-}
-
 .settledBody {
   overflow-wrap: anywhere;
 }
@@ -73,21 +204,21 @@
   margin: 0;
 }
 
+/* Settled answers are set at the size of the messages around them, so the thread keeps one size
+   and only the muted question tells a decision from a message. */
 .answers {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
   margin: 0;
-  font-size: 0.8125rem;
-  line-height: 1.25rem;
+  font-size: var(--wb-message-size);
+  line-height: var(--wb-message-leading);
 }
 
-/* One line each, question then answer at the same size, so a decision reads as a note between
-   the messages rather than a heading over them. */
+/* An outcome that reads as one sentence, at the messages' size like the answers above. */
 .settledLine {
   margin: 0;
-  font-size: 0.8125rem;
-  line-height: 1.25rem;
+  font-size: var(--wb-message-size);
+  line-height: var(--wb-message-leading);
 }
 
 .answers > div {
@@ -96,8 +227,9 @@
   column-gap: var(--space-2);
 }
 
+/* The question is the quiet half, in the muted words that still read on the bubble's fill. */
 .answers dt {
-  color: var(--muted-foreground);
+  color: var(--wb-muted-on-fill);
 }
 
 .answers dd {

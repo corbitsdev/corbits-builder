@@ -8,38 +8,39 @@ import { Eye, EyeOff } from "lucide-react";
 import { Button, Input } from "@corbits/react-ui";
 import type { HttpCredentialDeclaration } from "@corbits-builder/plugin";
 import { ChoiceSegments } from "./choice-segments.tsx";
-import { saveApiKey } from "./credentials.ts";
+import type { Credentials } from "./screen.ts";
 import form from "./form.module.css";
+import { text as kit } from "./text.ts";
 import styles from "./credential-form.module.css";
+
+const text = kit.credentialForm;
 
 export type CredentialFormProps = {
   /** The credential's name as its plugin declares it. */
   name: string;
   declaration: HttpCredentialDeclaration;
-  tenants: { project: string; workspace: string };
+  /** The host's supply, which saves the key in the project or the workspace. */
+  credentials: Credentials;
+  /** What the person does, as the field's label: "Paste an API token from…". */
+  label: string;
+  /** How to get the key, under the field. */
+  help?: string | undefined;
   onSaved: () => void;
 };
 
 type Scope = "project" | "workspace";
 
-const text = {
-  scope: "Save for",
-  save: "Save",
-  saving: "Saving…",
-  show: "Show",
-  hide: "Hide",
-  refused: (code: string) => `Not saved (${code})`,
-};
-
 const SCOPES: readonly { id: Scope; label: string }[] = [
-  { id: "project", label: "This project" },
-  { id: "workspace", label: "Workspace" },
+  { id: "project", label: text.scopes.project },
+  { id: "workspace", label: text.scopes.workspace },
 ];
 
 export function CredentialForm({
   name,
   declaration,
-  tenants,
+  credentials,
+  label,
+  help,
   onSaved,
 }: CredentialFormProps) {
   const id = useId();
@@ -55,12 +56,7 @@ export function CredentialForm({
     setSaving(true);
     setFault(undefined);
     try {
-      await saveApiKey(
-        { owner: tenants[scope], workspace: tenants.workspace },
-        name,
-        declaration,
-        key,
-      );
+      await credentials.apiKey.save(scope, name, declaration, key);
       onSaved();
     } catch (cause) {
       if (!(cause instanceof Error)) throw cause;
@@ -78,14 +74,15 @@ export function CredentialForm({
       noValidate
       onSubmit={(event) => void submit(event)}
     >
-      <fieldset className={form.fields} disabled={saving}>
-        {/* The screen card's title already shows these words. */}
-        <label htmlFor={id} className="sr-only">
-          {declaration.about}
+      {/* One group: the key, how to get it, why saving it failed, and where to keep it. */}
+      <fieldset className={`${form.fields} ${form.group}`} disabled={saving}>
+        <label htmlFor={id} className={styles.lead}>
+          {label}
         </label>
         <div className={styles.secret}>
           <Input
             id={id}
+            aria-describedby={help === undefined ? undefined : `${id}-help`}
             type={shown ? "text" : "password"}
             value={key}
             // A key, not a sign-in: the browser must not fill a saved sign-in password here.
@@ -105,7 +102,18 @@ export function CredentialForm({
             {shown ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
           </Button>
         </div>
-        <div className={styles.scope}>
+        {help === undefined ? null : (
+          <p id={`${id}-help`} className={form.hint}>
+            {help}
+          </p>
+        )}
+        {fault === undefined ? null : (
+          <p className={form.fault} role="alert">
+            {fault}
+          </p>
+        )}
+        {/* Where the key is kept, and the button that keeps it there, read as one line. */}
+        <div className={styles.save}>
           <label htmlFor={`${id}-scope`} className={styles.label}>
             {text.scope}
           </label>
@@ -119,19 +127,15 @@ export function CredentialForm({
               if (picked) setScope(picked.id);
             }}
           />
+          <Button
+            type="submit"
+            className={styles.submit}
+            disabled={key.trim() === ""}
+          >
+            {saving ? text.saving : text.save}
+          </Button>
         </div>
       </fieldset>
-      {fault === undefined ? null : (
-        <p className={form.fault} role="alert">
-          {fault}
-        </p>
-      )}
-      <div className={form.actions}>
-        {/* Saving keeps its colour and says so; the fieldset above is what stops input. */}
-        <Button type="submit" disabled={key.trim() === ""}>
-          {saving ? text.saving : text.save}
-        </Button>
-      </div>
     </form>
   );
 }

@@ -117,7 +117,11 @@
    box at its foot. */
 .page {
   --close-size: 2.25rem;
-  --controls-right: calc(var(--space-4) + var(--close-size) + var(--space-2));
+  /* The close button stands in the frame's corner, where the tabs' status stands while the view is
+     shut, so opening the view moves the status only sideways, by the close button's width. */
+  --controls-right: calc(
+    var(--frame-edge) + var(--close-size) + var(--space-2)
+  );
 
   position: absolute;
   inset: 0;
@@ -161,8 +165,8 @@
    always where it was last time. */
 .close {
   position: absolute;
-  top: var(--space-4);
-  right: var(--space-4);
+  top: var(--frame-edge);
+  right: var(--frame-edge);
   z-index: 5;
   border: 1px solid var(--wb-border);
   border-radius: var(--radius-control);
@@ -186,7 +190,7 @@
 /* The tabs' status goes just left of the close button, level with it. */
 .pageControls {
   position: absolute;
-  top: var(--space-4);
+  top: var(--frame-edge);
   right: var(--controls-right);
   z-index: 5;
   display: flex;
@@ -199,7 +203,7 @@
    reads as part of it. With one there, the preview starts below the controls' row. */
 .page:has(> .pageControls) [data-slot="device-preview"][data-fill] {
   padding-block-start: calc(
-    var(--space-4) + var(--close-size) + var(--space-2)
+    var(--frame-edge) + var(--close-size) + var(--space-2)
   );
 }
 

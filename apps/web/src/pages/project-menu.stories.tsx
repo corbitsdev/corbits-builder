@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { wording } from "../config.ts";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { fn, screen } from "storybook/test";
 import { Button } from "../components.jsx";
 import {
   ExportDialogView,
@@ -121,5 +121,33 @@ export const ExportCheckFailed: Story = {
         ]}
       />
     ),
+  },
+};
+
+/** A shipped project's menu, opened: it offers to reopen the project. */
+export const ShippedMenu: Story = {
+  args: { shipped: true },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Bakery orders" }),
+    );
+    await screen.findByRole("menuitem", { name: wording.action.reopen });
+  },
+};
+
+/** Archive picked once: the menu asks again before the project is put away. */
+export const ConfirmArchive: Story = {
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Bakery orders" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", {
+        name: `${wording.action.archive}…`,
+      }),
+    );
+    await screen.findByRole("menuitem", {
+      name: wording.action.confirmArchive,
+    });
   },
 };

@@ -1,6 +1,20 @@
 import type { ModelLoginPlugin } from "@corbits-builder/schemas/models";
 import {
+  PersonServerKeyState,
+  PluginSignInStarted,
+  PluginSignInState,
+  serverLabel,
+} from "@corbits-builder/schemas/settings";
+import { credentialProvider } from "@corbits-builder/plugin";
+import {
+  CredentialResponse,
+  ProviderResponse,
+  paginatedSchema,
+} from "@intx/types";
+import {
+  ProductApiError,
   tenantPath,
+  type ApiKeySending,
   type ClientDeps,
   type ModelLoginState,
   type ProductApiClient,
@@ -51,6 +65,44 @@ const DEFAULT_BASE_URLS: Record<string, string> = {
 const pluginSignInsPath = (tenantId: string) =>
   `${tenantPath(tenantId)}/plugin-sign-ins`;
 
+/*
+ * A plugin's credentials, through Interchange's provider and credential routes and the hub's
+ * sign-in and server key routes. A key goes in; nothing that comes back holds a secret.
+ */
+
+const Providers = paginatedSchema(ProviderResponse);
+const Credentials = paginatedSchema(CredentialResponse);
+
+// The Interchange plugin that sends a server key.
+const SSH_PLUGIN = "ssh";
+
+const credentialPath = (tenantId: string, id: string) =>
+  `${tenantPath(tenantId)}/credentials/${encodeURIComponent(id)}`;
+
+const providerPath = (tenantId: string, id: string) =>
+  `${tenantPath(tenantId)}/providers/${encodeURIComponent(id)}`;
+
+const serverKeyPath = (tenantId: string, name: string, step: "key" | "bind") =>
+  `${tenantPath(tenantId)}/server-keys/${encodeURIComponent(name)}/${step}`;
+
+function secretOf(sends: ApiKeySending["sends"], key: string): string {
+  if (sends === "bearer") return key;
+  const material: { header: string; prefix?: string; value: string } = {
+    header: sends.header,
+    value: key,
+  };
+  if (sends.prefix !== undefined) material.prefix = sends.prefix;
+  return JSON.stringify(material);
+}
+
+// How Interchange sends a credential: the plugin and the address it is pinned to.
+type ProviderShape = { plugin: string; apiBaseUrl: string };
+
+const apiKeyProvider = ({ origin, sends }: ApiKeySending): ProviderShape => ({
+  plugin: sends === "bearer" ? "http" : "http-header",
+  apiBaseUrl: origin,
+});
+
 function uniqueSuffix(): string {
   return crypto.randomUUID().replaceAll("-", "").slice(0, 12);
 }
@@ -95,8 +147,111 @@ export function buildCredentialsMethods(
   | "modelLogin"
   | "finishModelLogin"
   | "disconnectPluginSignIn"
+  | "startPluginSignIn"
+  | "pluginSignIn"
+  | "cancelPluginSignIn"
+  | "heldCredentials"
+  | "heldCredential"
+  | "heldServers"
+  | "saveApiKey"
+  | "replaceCredential"
+  | "revokeCredential"
+  | "serverKey"
+  | "issueServerKey"
+  | "connectServerKey"
 > {
   const { request } = deps;
+  // Every row of a listing that comes in pages: the first page at `path`, then each one the page
+  // before names by its cursor.
+  async function allPages<Row>(
+    path: string,
+    pages: {
+      assert: (body: unknown) => { data: Row[]; nextCursor: string | null };
+    },
+    signal?: AbortSignal,
+  ): Promise<Row[]> {
+    const rows: Row[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = pages.assert(
+        await request(
+          cursor === null
+            ? path
+            : `${path}${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}`,
+          signal,
+        ),
+      );
+      rows.push(...page.data);
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+    return rows;
+  }
+  async function heldCredential(
+    tenantId: string,
+    name: string,
+    signal?: AbortSignal,
+  ) {
+    let resolved: unknown;
+    try {
+      resolved = await request(
+        `${tenantPath(tenantId)}/credentials/resolve/${encodeURIComponent(credentialProvider(name))}`,
+        signal,
+      );
+    } catch (cause) {
+      if (cause instanceof ProductApiError && cause.response.status === 404)
+        return undefined;
+      throw cause;
+    }
+    const held = CredentialResponse.assert(resolved);
+    // Resolution walks up the tenants.
+    return held.tenantId === tenantId ? held : undefined;
+  }
+  // Creates the credential's provider in `workspace`, or updates it to match `shape`, and returns
+  // its id.
+  async function syncProvider(
+    workspace: string,
+    name: string,
+    shape: ProviderShape,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    // The provider and the credential share a name.
+    const provider = credentialProvider(name);
+    const providers = `${tenantPath(workspace)}/providers`;
+    // The inherited listing is not paged. A provider with this name in this tenant shadows any
+    // above it.
+    const listed = Providers.assert(await request(providers, signal));
+    const existing = listed.data.find(
+      (row) => row.name === provider && row.tenantId === workspace,
+    );
+    if (!existing)
+      return ProviderResponse.assert(
+        await request(providers, signal, { name: provider, ...shape }),
+      ).id;
+    if (
+      existing.plugin !== shape.plugin ||
+      existing.apiBaseUrl !== shape.apiBaseUrl
+    )
+      await request(
+        providerPath(workspace, existing.id),
+        signal,
+        shape,
+        "PATCH",
+      );
+    return existing.id;
+  }
+  async function rotate(
+    owner: string,
+    id: string,
+    secret: string,
+    signal?: AbortSignal,
+  ) {
+    await request(
+      credentialPath(owner, id),
+      signal,
+      { secret, status: "active" },
+      "PATCH",
+    );
+  }
   // Reuse one native provider row per plugin so repeated additions do not multiply provider
   // definitions; names are tenant-unique, so the deterministic name is the reuse key.
   async function ensureNativeProvider(
@@ -197,6 +352,117 @@ export function buildCredentialsMethods(
       return request(`${pluginSignInsPath(tenantId)}/disconnect`, signal, {
         credential: name,
       });
+    },
+    async startPluginSignIn(tenantId, name, signal) {
+      return PluginSignInStarted.assert(
+        await request(pluginSignInsPath(tenantId), signal, {
+          credential: name,
+        }),
+      );
+    },
+    async pluginSignIn(tenantId, signInId, signal) {
+      return PluginSignInState.assert(
+        await request(
+          `${pluginSignInsPath(tenantId)}/${encodeURIComponent(signInId)}`,
+          signal,
+        ),
+      );
+    },
+    async cancelPluginSignIn(tenantId, signInId, signal) {
+      return PluginSignInState.assert(
+        await request(
+          `${pluginSignInsPath(tenantId)}/${encodeURIComponent(signInId)}/cancel`,
+          signal,
+          {},
+        ),
+      );
+    },
+    heldCredentials(tenantId, signal) {
+      return allPages(
+        `${tenantPath(tenantId)}/credentials`,
+        Credentials,
+        signal,
+      );
+    },
+    heldCredential,
+    async heldServers(tenantId, signal) {
+      const servers: Record<string, string> = {};
+      // The providers the tenant has itself, not inherited ones.
+      const own = await allPages(
+        `${tenantPath(tenantId)}/providers?inherited=false`,
+        Providers,
+        signal,
+      );
+      for (const row of own)
+        if (row.plugin === SSH_PLUGIN && row.apiBaseUrl)
+          servers[row.id] = serverLabel(row.apiBaseUrl);
+      return servers;
+    },
+    async saveApiKey(tenants, name, sending, key, signal) {
+      const providerId = await syncProvider(
+        tenants.workspace,
+        name,
+        apiKeyProvider(sending),
+        signal,
+      );
+      const secret = secretOf(sending.sends, key);
+      const held = await heldCredential(tenants.owner, name, signal);
+      if (held !== undefined) {
+        await rotate(tenants.owner, held.id, secret, signal);
+        return;
+      }
+      await request(`${tenantPath(tenants.owner)}/credentials`, signal, {
+        providerId,
+        name: credentialProvider(name),
+        type: "api_key",
+        secret,
+      });
+    },
+    async replaceCredential(tenants, credentialId, name, sending, key, signal) {
+      await syncProvider(
+        tenants.workspace,
+        name,
+        apiKeyProvider(sending),
+        signal,
+      );
+      await rotate(
+        tenants.owner,
+        credentialId,
+        secretOf(sending.sends, key),
+        signal,
+      );
+    },
+    async revokeCredential(tenantId, credentialId, signal) {
+      const { providerId } = CredentialResponse.assert(
+        await request(credentialPath(tenantId, credentialId), signal),
+      );
+      await request(
+        credentialPath(tenantId, credentialId),
+        signal,
+        null,
+        "DELETE",
+      );
+      const provider = ProviderResponse.assert(
+        await request(providerPath(tenantId, providerId), signal),
+      );
+      if (provider.plugin !== SSH_PLUGIN || provider.tenantId !== tenantId)
+        return;
+      await request(providerPath(tenantId, providerId), signal, null, "DELETE");
+    },
+    async serverKey(tenantId, name, signal) {
+      return PersonServerKeyState.assert(
+        await request(serverKeyPath(tenantId, name, "key"), signal),
+      );
+    },
+    async issueServerKey(tenantId, name, ask, signal) {
+      return PersonServerKeyState.assert(
+        await request(serverKeyPath(tenantId, name, "key"), signal, ask),
+      );
+    },
+    async connectServerKey(tenantId, name, server, signal) {
+      return PersonServerKeyState.assert(
+        await request(serverKeyPath(tenantId, name, "bind"), signal, server),
+      );
     },
     async addModelCredential(tenantId, input, signal) {
       const root = tenantPath(tenantId);

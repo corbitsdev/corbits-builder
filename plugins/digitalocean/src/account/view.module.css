@@ -1,34 +1,14 @@
-.choices {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-width: 0;
-}
-
-.about {
-  margin: 0;
-  font-size: 0.8125rem;
-  line-height: 1.5;
-  color: var(--wb-muted-foreground);
-}
-
-.choice {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
 .heading {
   margin: 0;
-  font-size: 0.875rem;
-  font-weight: 600;
+  font-size: var(--wb-text-control);
+  font-weight: 500;
+  line-height: var(--wb-text-control--line-height);
+  color: var(--wb-muted-foreground);
 }
 
-.hint {
-  margin: 0;
-  font-size: 0.8125rem;
-  color: var(--wb-muted-foreground);
+/* The select keeps the width of its longest city rather than the card's. */
+.region {
+  align-self: flex-start;
 }
 
 .fault {

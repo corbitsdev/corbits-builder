@@ -1,12 +1,10 @@
 .label {
   margin: 0;
   padding: 0;
+  font-size: var(--wb-text-control);
   font-weight: 500;
-}
-
-/* The address's label sits apart from the key above it. */
-.label:not(:first-child) {
-  margin-top: var(--space-2);
+  line-height: var(--wb-text-control--line-height);
+  color: var(--wb-muted-foreground);
 }
 
 /* The saved server's address, as the person typed it. */
@@ -16,16 +14,17 @@
   overflow-wrap: anywhere;
 }
 
-.publicKey {
+.keyHead {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--space-2);
   min-width: 0;
 }
 
 /* The key is one long line; it wraps anywhere rather than widening the screen. */
-.publicKey > textarea {
+.publicKey {
   font-family: var(--wb-font-mono);
   word-break: break-all;
   resize: none;

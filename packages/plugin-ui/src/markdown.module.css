@@ -1,8 +1,8 @@
 /* The document itself. Measure and rhythm are the whole job here: this is the
    one surface in the app a person reads rather than scans. */
 .prose {
-  font-size: 0.9375rem;
-  line-height: 1.7;
+  font-size: var(--wb-message-size);
+  line-height: var(--wb-message-leading);
 }
 
 /* Tracked changes: added in green, removed in red and struck through. */

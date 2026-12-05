@@ -4,7 +4,7 @@
 }
 
 .group + .group {
-  border-top: 1px solid var(--muted);
+  border-top: 1px solid var(--wb-divider);
   padding-top: var(--space-6);
 }
 

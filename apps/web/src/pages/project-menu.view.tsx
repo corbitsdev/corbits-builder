@@ -69,9 +69,13 @@ export function ProjectMenuView({
       >
         <MenuTrigger asChild>{trigger}</MenuTrigger>
         <MenuPanel side={side} align={align} sideOffset={sideOffset}>
-          <MenuItem onSelect={onRename}>Rename</MenuItem>
+          <MenuItem onSelect={onRename}>
+            {wording.renameProject.action}
+          </MenuItem>
           <MenuSeparator />
-          <MenuItem onSelect={onExport}>Export</MenuItem>
+          <MenuItem onSelect={onExport}>
+            {wording.exportProject.action}
+          </MenuItem>
           {archived ? null : (
             <MenuItem onSelect={onToggleShipped}>
               {shipped ? wording.action.reopen : wording.action.markShipped}
@@ -211,11 +215,11 @@ export function RenameDialogView({
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Rename</DialogTitle>
+          <DialogTitle>{wording.renameProject.action}</DialogTitle>
         </DialogHeader>
         <DialogBody>
           <Field>
-            <label htmlFor={nameId}>Name</label>
+            <label htmlFor={nameId}>{wording.renameProject.name}</label>
             <Input
               id={nameId}
               autoFocus
@@ -225,7 +229,7 @@ export function RenameDialogView({
               onKeyDown={(event) => {
                 if (event.key === "Enter") onSave();
               }}
-              aria-label="Project name"
+              aria-label={wording.renameProject.nameLabel}
             />
           </Field>
         </DialogBody>

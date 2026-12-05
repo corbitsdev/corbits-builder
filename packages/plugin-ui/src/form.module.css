@@ -1,23 +1,54 @@
-/* The look the kit's credential forms share; each form's own module holds only what differs. */
+/* The look the kit's forms and every card's body share; each form's own module holds only what
+   differs. One rhythm, set by gaps so no view drifts from it: a lead and its help are one thought
+   at 4px, the parts of a group (label, control, help, a fault, the buttons that act on it) sit 8px
+   apart, and groups stand 20px from each other. */
 .form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-5);
   min-width: 0;
 }
 
 .fields {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-5);
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
 
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.lead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.group > p,
+.lead > p {
+  margin: 0;
+}
+
+/* Segments keep their own width in a group rather than stretching across it. */
+.group > [data-slot="choice-segments"] {
+  align-self: flex-start;
+}
+
+/* Helper text: how-to, caveats and background, under what it helps with. Every form's hints and
+   every screen's help take it. */
 .hint {
   margin: 0;
+  font-size: var(--wb-text-control);
+  line-height: var(--wb-text-control--line-height);
   color: var(--wb-muted-foreground);
 }
 

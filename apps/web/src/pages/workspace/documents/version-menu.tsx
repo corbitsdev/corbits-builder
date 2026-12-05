@@ -42,7 +42,7 @@ export function versionGroup({
               <MenuItemLabel>
                 v{String(item.version)}
                 {item.version === viewing ? (
-                  <Check size={14} aria-label="Shown" />
+                  <Check size={14} aria-label={wording.shownMark} />
                 ) : null}
               </MenuItemLabel>
             </MenuItem>

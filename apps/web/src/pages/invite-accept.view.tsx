@@ -7,6 +7,8 @@ import type { Invitation } from "@corbits-builder/schemas/invitation";
 import { wording } from "../config.ts";
 import { Banner, Button, Mark, StateLabel } from "../components.jsx";
 
+const text = wording.invitation;
+
 export type InvitationAcceptViewProps = {
   /** The invitation as far as it is known: still being read, unreadable, read, or just accepted. */
   invitation:
@@ -46,13 +48,10 @@ export function InvitationAcceptView({
     return (
       <div>
         <Mark size={26} />
-        <h1>Welcome in</h1>
-        <p>
-          You are now a member of this workspace
-          {invitation.role !== null ? ` with the ${invitation.role} role` : ""}.
-        </p>
+        <h1>{text.welcome}</h1>
+        <p>{text.member(invitation.role)}</p>
         <Button variant="primary" onClick={onOpenProjects}>
-          Go to your projects
+          {text.openProjects}
         </Button>
       </div>
     );
@@ -62,9 +61,9 @@ export function InvitationAcceptView({
     return (
       <div>
         <Mark size={26} />
-        <h1>This invitation could not be read</h1>
+        <h1>{text.unreadable}</h1>
         <Banner tone="error" title={invitation.reason} />
-        <p>Ask the person who invited you for a fresh link.</p>
+        <p>{text.askAgain}</p>
       </div>
     );
   }
@@ -73,7 +72,7 @@ export function InvitationAcceptView({
     return (
       <div>
         <Mark size={26} />
-        <h1>Opening the invitation…</h1>
+        <h1>{text.opening}</h1>
       </div>
     );
   }
@@ -82,19 +81,11 @@ export function InvitationAcceptView({
 
   let answer: ReactNode;
   if (!pending)
-    answer = (
-      <p>
-        This invitation is {invitation.state}. Ask the person who invited you
-        for a new one.
-      </p>
-    );
+    answer = <p>{text.closed(text.state[invitation.state].toLowerCase())}</p>;
   else if (!signedIn)
     answer = (
-      <Banner tone="warning" title="Sign in first">
-        <p>
-          Accepting needs an account. Sign in or create one, then come back to
-          this link.
-        </p>
+      <Banner tone="warning" title={text.signInFirst}>
+        <p>{text.signInLead}</p>
         <Button variant="primary" onClick={onSignIn}>
           {wording.action.signIn}
         </Button>
@@ -103,46 +94,46 @@ export function InvitationAcceptView({
   else
     answer = (
       <Button variant="primary" disabled={accepting} onClick={onAccept}>
-        {accepting ? "Accepting…" : "Accept the invitation"}
+        {accepting ? text.accepting : text.accept}
       </Button>
     );
 
   return (
     <div>
       <Mark size={26} />
-      <h1>You're invited</h1>
+      <h1>{text.title}</h1>
       <div>
         <div>
           <div>
             <div>
-              <b>Invited by</b>
+              <b>{text.invitedBy}</b>
             </div>
             <span>{invitation.invitedBy}</span>
           </div>
           <div>
             <div>
-              <b>Workspace</b>
+              <b>{text.workspace}</b>
             </div>
             <span>{invitation.workspace}</span>
           </div>
           <div>
             <div>
-              <b>Role</b>
+              <b>{text.role}</b>
             </div>
             <span>{invitation.role}</span>
           </div>
           <div>
             <div>
-              <b>Email</b>
+              <b>{text.email}</b>
             </div>
             <span>{invitation.email}</span>
           </div>
           <div>
             <div>
-              <b>State</b>
+              <b>{text.stateLabel}</b>
             </div>
             <StateLabel tone={pending ? "info" : "warning"}>
-              {invitation.state}
+              {text.state[invitation.state]}
             </StateLabel>
           </div>
         </div>

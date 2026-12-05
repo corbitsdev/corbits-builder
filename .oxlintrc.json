@@ -155,10 +155,44 @@
       }
     },
     {
+      "files": ["packages/plugin-ui/src/**", "plugins/*/src/**/view.tsx"],
+      "rules": {
+        "eslint/no-restricted-globals": [
+          "error",
+          {
+            "name": "fetch",
+            "message": "A plugin's view and the plugin UI kit never reach the hub or the browser's storage themselves; the host supplies what they need, such as credentials."
+          },
+          {
+            "name": "XMLHttpRequest",
+            "message": "A plugin's view and the plugin UI kit never reach the hub or the browser's storage themselves; the host supplies what they need, such as credentials."
+          },
+          {
+            "name": "EventSource",
+            "message": "A plugin's view and the plugin UI kit never reach the hub or the browser's storage themselves; the host supplies what they need, such as credentials."
+          },
+          {
+            "name": "WebSocket",
+            "message": "A plugin's view and the plugin UI kit never reach the hub or the browser's storage themselves; the host supplies what they need, such as credentials."
+          },
+          {
+            "name": "localStorage",
+            "message": "A plugin's view and the plugin UI kit never reach the hub or the browser's storage themselves; the host supplies what they need, such as credentials."
+          },
+          {
+            "name": "sessionStorage",
+            "message": "A plugin's view and the plugin UI kit never reach the hub or the browser's storage themselves; the host supplies what they need, such as credentials."
+          }
+        ]
+      }
+    },
+    {
       "files": [
         "apps/web/src/shared-event-source.ts",
         "apps/web/**/*.test.ts",
-        "apps/web/**/*.test.tsx"
+        "apps/web/**/*.test.tsx",
+        "packages/plugin-ui/src/**/*.test.ts",
+        "packages/plugin-ui/src/**/*.test.tsx"
       ],
       "rules": {
         "eslint/no-restricted-globals": "off"

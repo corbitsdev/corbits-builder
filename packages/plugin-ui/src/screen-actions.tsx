@@ -18,6 +18,7 @@ import {
 } from "react";
 import { Button } from "@corbits/react-ui";
 import styles from "./screen-actions.module.css";
+import { text } from "./text.ts";
 
 export type ScreenRow = {
   /** Withdraws the question; null where the host offers its own way out, such as typing in the prompt box. */
@@ -125,13 +126,7 @@ export function usePromptSend(
   }, [set, offered, label]);
 }
 
-export const decisionText = {
-  anyway: (accept: string) => `${accept} anyway`,
-  discard: (accept: string, pending: string) =>
-    `${accept} and discard ${pending}?`,
-  unsent: (accept: string) => `${accept} without sending what you typed?`,
-  keep: "Keep reviewing",
-};
+export const decisionText = text.screenActions;
 
 /** Where the confirmation stands: closed, open, or closed again by keep reviewing. */
 export type Asking = "closed" | "open" | "kept";

@@ -151,6 +151,8 @@ function Clickable(args: PlanTimelineProps) {
 const meta = {
   title: "Screens/Workspace/ProjectSidebar/Plan",
   component: PlanTimeline,
+  // The sidebar's stories draw with the same rows and plans.
+  excludeStories: ["row", "ran", "planning", "building", "stopped"],
   args: {
     plan: planning,
     selected: null,

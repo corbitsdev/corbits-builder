@@ -94,6 +94,9 @@ const STAGE_ICON: Record<LibraryFilter, ReactNode> = {
   archived: <Archive />,
 };
 
+/** A stage an empty stage can point to: no project reaches another stage from Shipped. */
+type ShownNext = Exclude<LibraryFilter, "shipped">;
+
 /**
  * Where an empty stage points next: a new project, or the stage a project comes to it from (null
  * is All). Shipped points at the projects in Building, the ones that get shipped.
@@ -101,7 +104,7 @@ const STAGE_ICON: Record<LibraryFilter, ReactNode> = {
 function nextFromEmpty(
   filter: LibraryFilter,
   counts: Readonly<Record<LibraryFilter, number>>,
-): LibraryFilter | null | "new" {
+): ShownNext | null | "new" {
   switch (filter) {
     case "idea":
       return "new";
@@ -315,7 +318,7 @@ export function ProjectLibraryView({
       {wording.shell.newProject}
     </Button>
   );
-  const show = (next: LibraryFilter | null) => (
+  const show = (next: ShownNext | null) => (
     <Button
       variant="outline"
       className={styles.show}

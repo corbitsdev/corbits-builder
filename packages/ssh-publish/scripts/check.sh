@@ -1,9 +1,10 @@
-# Looks at the server without changing anything and says whether this project's app can go on it:
-# Debian 11 or later or Ubuntu 20 or later, with systemd, on a processor a Bun build is pinned for,
-# holding no other app, with port 80 free or the app's own, and room to build. When it can, it
-# reports the processor, whether the server has the runtime and whether it is prepared.
-# Arguments: the project id, the Bun version a prepared server runs, then each processor a Bun build
-# is pinned for.
+# Says whether this project's app can go on the server, without changing anything there.
+# The server must run Debian 11 or later or Ubuntu 20 or later, with systemd, on a processor that
+# has a pinned Bun build. It must hold no other app, port 80 must be free or used by this app, and
+# there must be room to build. If all of that is true, it reports the processor, whether the
+# server has the Bun runtime and whether it is prepared.
+# Arguments: the project id, the Bun version a prepared server runs, then each processor that has
+# a pinned Bun build.
 PROJECT=${1-}
 BUN_VERSION=${2-}
 need "$PROJECT" "$PROJECT_SHAPE"
@@ -11,7 +12,7 @@ need "$BUN_VERSION" "$VERSION_SHAPE"
 shift 2
 for pinned in "$@"; do need "$pinned" '[A-Za-z0-9_]{1,20}'; done
 
-# Below this a release's install and build are likely to fill the disk.
+# With less free space than this, an install and build will probably fill the disk.
 MIN_FREE_MB=1024
 
 STAGE=look
@@ -43,7 +44,7 @@ fi
 holds=$(holder "$PROJECT")
 [ "$holds" != other ] || finish other_app_present
 
-# A listening socket on port 80 (hex 0050), IPv4 or IPv6, that is not the app's own.
+# Is anything listening on port 80 (0050 in hex), on IPv4 or IPv6? The app itself does not count.
 listening=$(awk 'NR > 1 && $4 == "0A" { n = split($2, local, ":"); if (local[n] == "0050") print "yes" }' /proc/net/tcp /proc/net/tcp6 2>/dev/null | head -n 1)
 if [ -n "$listening" ] && ! systemctl is-active --quiet "$UNIT" 2>/dev/null; then
   finish port_80_taken

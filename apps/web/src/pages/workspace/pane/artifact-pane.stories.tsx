@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { fn, screen } from "storybook/test";
 import { wording } from "../../../config.ts";
 import { ArtifactPane, type ArtifactPaneProps } from "./artifact-pane.tsx";
 import type { PaneDocument } from "./pane-documents.ts";
@@ -174,5 +174,61 @@ export const AppAndManual: Story = {
     manual: SAMPLE_MANUAL,
     documents: [brief, plan],
     liveApp: <LiveAppView {...liveApp.args} />,
+  },
+};
+
+const orders: PaneDocument = {
+  id: "saturday_orders",
+  title: "saturday-orders.csv",
+  status: wording.documentStatus.drafted(1),
+  unread: false,
+};
+
+/** A CSV the person attached opens as a table that fills the pane, and downloads as CSV. */
+export const Sheet: Story = {
+  args: {
+    documents: [brief, orders],
+    selectedId: orders.id,
+    state: {
+      status: "ready",
+      document: {
+        ...briefDocument,
+        title: orders.title,
+        mediaType: "text/plain",
+        content:
+          "Order,Cake,Collect\n101,Lemon drizzle,Sat 09:00\n102,Sourdough x4,Sat 10:30\n103,Carrot cake,Sat 14:00",
+        version: 1,
+        before: null,
+        versions: [],
+      },
+    },
+  },
+};
+
+/** The version menu, opened on a page with an earlier version to compare against. */
+export const VersionMenu: Story = {
+  args: {
+    state: {
+      status: "ready",
+      document: {
+        ...briefDocument,
+        mediaType: "text/html",
+        content:
+          "<h1 style='font-family:system-ui'>Today's orders</h1><p style='font-family:system-ui'>66 orders, 9 for pickup before noon.</p>",
+        before: {
+          version: 1,
+          content: "<h1 style='font-family:system-ui'>Today's orders</h1>",
+          filedAt: "2026-10-30T11:00:00.000Z",
+        },
+      },
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: wording.versions.menu(2) }),
+    );
+    await screen.findByRole("menuitem", {
+      name: wording.versions.comparePrevious,
+    });
   },
 };

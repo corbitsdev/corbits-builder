@@ -2,43 +2,16 @@
  * Workbench light — the tokens recorded in planning/DESIGN.md, verbatim.
  *
  * The rules that carry meaning rather than taste: surfaces are separated by
- * borders rather than by elevation, orange is reserved for actions and
- * selection, and status is never carried by colour alone.
+ * borders rather than by elevation, orange is the brand's alone and marks no
+ * control, and status is never carried by colour alone.
  *
  * The palette and the radius scale are the design system's — every --wb-*
  * token here aliases one of its tokens rather than restating a value, which is
  * what lets the app go dark.
  *
- * The real typefaces ship with the bundle. The historical mockup pulled them
- * from Google Fonts, which section 10 names as a packaging flaw — a
- * self-contained bundle must not depend on the network. The latin subsets are
- * embedded instead: 56 KB for the actual design rather than a fallback stack.
+ * The interface is set in the system's own typefaces, so nothing is fetched or
+ * bundled for it and it reads like the rest of the person's desktop.
  */
-
-@font-face {
-  font-family: "Red Hat Display";
-  src: url("./fonts/red-hat-display.woff2") format("woff2");
-  /* One variable file covers the whole range the design uses. */
-  font-weight: 300 900;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Space Mono";
-  src: url("./fonts/space-mono-400.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Space Mono";
-  src: url("./fonts/space-mono-700.woff2") format("woff2");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
 
 :root {
   /* Aliases onto the design system's tokens rather than copies of their
@@ -79,27 +52,45 @@
   scrollbar-color: var(--wb-scrollbar) transparent;
   --wb-muted: var(--muted);
   --wb-muted-foreground: var(--muted-foreground);
+  /* The thread's one message size, and the bubble the person's turns are drawn in. Notices,
+     reports and settled answers share them, so the thread reads at one size and one shape. */
+  --wb-message-size: 0.9375rem;
+  --wb-message-leading: 1.7;
+  --wb-bubble-padding: var(--space-2) var(--space-3);
+  --wb-bubble-radius: 8px;
+  --wb-bubble-fill: var(--muted);
   --wb-border: var(--border);
   --wb-border-strong: var(--border-strong);
+  /* A rule between rows inside a surface, quieter than the surface's own edge. Dark below. */
+  --wb-divider: oklch(94.5% 0.005 17);
+  /* The edge of a control someone types in or presses, darker than the hairline and lighter than
+     the library's field edge: enough to find the field without outlining it in ink. Dark below. */
+  --wb-border-control: oklch(78% 0.008 17);
   /* The brand orange, read here on the root before `body` turns the library's primary blue. */
   --wb-primary: var(--primary);
   /* Focus is drawn in the action blue, the library's own included; orange is the brand's alone. */
   --wb-ring: var(--wb-action);
   --wb-okay: var(--ok);
   --wb-destructive: var(--destructive);
-  /* White on the destructive fill in both themes; the library's own turns black in dark, which
-     made the Stop square read as a hole. */
   --wb-destructive-foreground: #ffffff;
-  /* Sending, links, focus, selection and chosen options. Blue, so it never reads as the brand
-     orange or as a yes; dark below. */
-  --wb-action: #2370d6;
+  /* The one filled accent: sending, every button that moves the work forward, links, focus,
+     selection and chosen options. Blue, so it never reads as the brand orange. It is a third less
+     chroma than the library's, so the neutrals stay in charge, and keeps 4.5:1 for its label on it
+     and as words on the page. Dark below. */
+  --wb-action: oklch(52% 0.125 257);
   --wb-action-foreground: #ffffff;
-  /* Every yes or move-forward button: Yes, go ahead; Approve; Continue; Use Concept B. */
-  --wb-proceed: #2f7c40;
-  --wb-proceed-foreground: #ffffff;
   /* Moving across the screen, as the chat's edge does going full screen; the library has an
      ease-out for things that come and go, but none for travel. */
   --wb-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  /* The library's typefaces, and the defaults its base layer reads, replaced by the system's. */
+  --font-sans:
+    -apple-system-body, ui-sans-serif, -apple-system, system-ui, "Segoe UI",
+    Helvetica, sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono",
+    monospace;
+  --default-font-family: var(--font-sans);
+  --default-mono-font-family: var(--font-mono);
   --wb-font-ui: var(--font-sans);
   --wb-font-mono: var(--font-mono);
   /* Controls and supporting text (DESIGN.md), between the library's
@@ -151,28 +142,59 @@ body {
     var(--wb-foreground)
   );
   --primary-foreground: var(--wb-action-foreground);
+  /* The library's darker orange marks what is current, such as the open tab's underline, and its
+     orange tint fills what is chosen. Current reads in ink here and chosen in the picked tint, so
+     orange stays the logo's alone. */
+  --primary-emphasis: var(--wb-foreground);
+  --primary-tint: var(--wb-selected);
+  --primary-tint-foreground: var(--wb-foreground);
   --ring: var(--wb-ring);
-  /* What the person has picked, in every question and screen alike; stronger on dark, where a
-     faint tint of the blue disappears into the ground. */
+  /* What the person has picked, in every question and screen alike, as far off the page in dark
+     as in light. */
   --wb-selected: color-mix(in oklab, var(--wb-action) 16%, var(--background));
   /* Every question and screen in the conversation fills the message column, open or settled. */
   --wb-question-width: 100%;
 }
 
 :root.dark body {
-  --wb-selected: color-mix(in oklab, var(--wb-action) 30%, var(--background));
+  --wb-selected: color-mix(in oklab, var(--wb-action) 14%, var(--background));
 }
 
-/* Night: a Pure Black ground under the theme's own page colour, edged in
-   Canvas Cream, the brand's structure colour on dark. */
+/* Night keeps the day's surface rules rather than inverting them: a dark warm grey page, the one
+   fill, the hairline and a control's edge each the same small step off it as in light, and words
+   in a near white of the same hue. The library's black page and cream words go. */
 :root.dark {
-  --wb-frame: #000000;
-  --wb-action: #6aa0f0;
-  --wb-proceed: #5cb573;
-  /* White on these lighter fills is under 3:1 contrast, so the labels are black. */
-  --wb-action-foreground: #000000;
-  --wb-proceed-foreground: #000000;
-  --wb-pane-shadow: 0 0 0 1px color-mix(in srgb, #e4d5bc 12%, transparent);
+  --background: oklch(17% 0.004 17);
+  --foreground: oklch(93% 0.006 17);
+  /* The same step as light's muted words: 5.0:1 on the page and at least 4.5:1 on a card or a
+     dialog, quiet beside the ink. */
+  --muted-foreground: oklch(61% 0.008 17);
+  --wb-muted-on-fill: oklch(62.5% 0.008 17);
+  --wb-note-foreground: oklch(53% 0.008 17);
+  --muted: oklch(22% 0.005 17);
+  --border: oklch(26% 0.006 17);
+  --border-strong: oklch(31% 0.008 17);
+  --wb-border-control: oklch(37% 0.01 17);
+  --wb-divider: oklch(22% 0.006 17);
+  /* A library card sits one small step off the page, and a menu one more. */
+  --card: oklch(20% 0.004 17);
+  --popover: oklch(21% 0.005 17);
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --secondary-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+  --wb-frame: var(--muted);
+  --wb-action: oklch(72% 0.095 257);
+  --ok: oklch(72% 0.085 150);
+  --warn: oklch(76% 0.085 80);
+  --destructive: oklch(72% 0.1 28);
+  --success: color-mix(in oklab, var(--ok) 10%, var(--background));
+  --success-foreground: var(--ok);
+  /* White on these lighter fills is under 3:1 contrast, so the labels are the page's colour. */
+  --wb-action-foreground: var(--background);
+  --destructive-foreground: var(--background);
+  --wb-destructive-foreground: var(--background);
+  --wb-pane-shadow: 0 0 0 1px var(--border);
   /* The foreground is light here and would glow, so the lift is drawn in black. */
   --wb-raised-shadow:
     0 2px 4px color-mix(in srgb, #000000 30%, transparent),
@@ -182,6 +204,32 @@ body {
     0 -2px 6px color-mix(in srgb, #000000 30%, transparent),
     0 -10px 28px -8px color-mix(in srgb, #000000 45%, transparent),
     0 -28px 64px -20px color-mix(in srgb, #000000 55%, transparent);
+}
+
+/* The library's light greys lean blue while its words, its field edge and all of dark mode lean
+   warm, so a grey surface read as a different family from the ink on it. These keep each grey's
+   lightness and strength at the words' hue. Secondary and accent are a deliberate blue in both
+   modes and stay. */
+:root:not(.dark) {
+  --muted: oklch(95% 0.004 17);
+  /* Muted words are the lightest that still read: 4.8:1 on the page and 4.5:1 on the canvas tint,
+     well apart from the ink. */
+  --muted-foreground: oklch(55.5% 0.008 17);
+  /* Muted words on the muted fill, such as a tag, one step darker so they keep 4.5:1 there. */
+  --wb-muted-on-fill: oklch(53% 0.008 17);
+  /* A note in the thread is at the messages' size, so its colour alone sets it back: fainter than
+     muted words, about 3.6:1 on the page. Not for small text. Dark above. */
+  --wb-note-foreground: oklch(62% 0.008 17);
+  --border: oklch(91.4% 0.006 17);
+  --border-strong: oklch(84% 0.013 17);
+  --card: oklch(96.6% 0.0025 17);
+  /* Status in the same quieter voice as the accents, green at the blue's lightness so neither
+     outshouts the other. Green is status alone, never a button; success is a soft tint. */
+  --ok: oklch(52% 0.08 150);
+  --warn: oklch(50% 0.085 75);
+  --destructive: oklch(47% 0.115 28);
+  --success: color-mix(in oklab, var(--ok) 10%, var(--background));
+  --success-foreground: var(--ok);
 }
 
 * {
@@ -282,23 +330,27 @@ form:has(> div > textarea) textarea:focus-visible {
   outline: none;
 }
 
-h1 {
-  font-size: 1.75rem;
-  font-weight: 400;
-  letter-spacing: -0.01em;
-  margin: 0;
-}
-h2 {
-  font-size: 1.375rem;
-  font-weight: 400;
-  margin: 0;
-}
-/* A 1.375 / 1.0 step: adjacent levels need to be tellable apart without
-   measuring them, which is what a flat hierarchy fails at. */
-h3 {
-  font-size: 1rem;
-  font-weight: 500;
-  margin: 0;
+/* In the base layer, so a library heading's own size and weight, such as a dialog title's, win
+   over these defaults. */
+@layer base {
+  h1 {
+    font-size: 1.75rem;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+    margin: 0;
+  }
+  h2 {
+    font-size: 1.375rem;
+    font-weight: 400;
+    margin: 0;
+  }
+  /* A 1.375 / 1.0 step: adjacent levels need to be tellable apart without
+     measuring them, which is what a flat hierarchy fails at. */
+  h3 {
+    font-size: 1rem;
+    font-weight: 500;
+    margin: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -369,6 +421,17 @@ button[aria-disabled="true"] {
   ):hover {
   background: var(--wb-muted);
 }
+/* A field is the page's colour with an edge, and an outline button an edge alone, so neither is
+   filled and outlined at once. Their edge is the control's, lighter than the library's ink-dark
+   one, which outlined every field more loudly than the words in it. Set on the element, so the
+   library's own classes read it and an invalid field still turns red. */
+:is([data-slot="input"], [data-slot="textarea"], [data-slot="select"]) {
+  --input: var(--wb-border-control);
+  --card: var(--wb-card);
+}
+[data-slot="button"][class~="border-input"] {
+  --input: var(--wb-border-control);
+}
 [data-slot="button"]:disabled,
 [data-slot="button"][aria-disabled="true"] {
   border: 1px solid transparent;
@@ -377,9 +440,10 @@ button[aria-disabled="true"] {
 }
 
 /* The library's link button is bare words until hovered, which reads as a label. Here it is
-   underlined at rest like a link in a document, the line thickening under the pointer. The
+   blue and underlined at rest like a link in a document, the line thickening under the pointer. The
    library names the variant only in its classes. */
 [data-slot="button"].underline-offset-4 {
+  color: var(--wb-action);
   text-decoration-line: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
@@ -388,6 +452,15 @@ button[aria-disabled="true"] {
     [aria-disabled="true"]
   ) {
   text-decoration-thickness: 2px;
+}
+
+/* The library's two font utilities name its own typefaces outright rather than through the
+   tokens above. */
+.font-sans {
+  font-family: var(--font-sans);
+}
+.font-mono {
+  font-family: var(--font-mono);
 }
 
 /* An upstream bug, corrected locally: theme.css declares --input: #8a8080 in

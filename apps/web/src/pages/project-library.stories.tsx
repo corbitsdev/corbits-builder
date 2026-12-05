@@ -199,3 +199,29 @@ export const NothingUnderTheFilter: Story = {
     counts: { idea: 2, building: 2, shipped: 0, archived: 1 },
   },
 };
+
+/** The ideas filter with none waiting offers to start a new project. */
+export const NoIdeas: Story = {
+  args: {
+    filter: "idea",
+    projects: [],
+    counts: { idea: 0, building: 2, shipped: 1, archived: 1 },
+  },
+};
+
+/** Nothing being built points to the ideas waiting to be started. */
+export const NothingBeingBuilt: Story = {
+  args: {
+    filter: "building",
+    projects: [],
+    counts: { idea: 2, building: 0, shipped: 1, archived: 1 },
+  },
+};
+
+export const NothingArchived: Story = {
+  args: {
+    filter: "archived",
+    projects: [],
+    counts: { idea: 2, building: 2, shipped: 1, archived: 0 },
+  },
+};

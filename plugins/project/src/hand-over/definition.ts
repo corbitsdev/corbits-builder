@@ -1,6 +1,28 @@
 import { defineScreen } from "@corbits-builder/plugin";
 import { Input, Output } from "./schema.ts";
 
+type Decides = (typeof Output.infer)["decides"];
+
+export const text = {
+  title: "Ask before each step?",
+  handOver:
+    "Builder will carry out each step of the plan without stopping to ask for your approval.",
+  handOverHelp:
+    "You can change anything afterwards, or turn this off at any time.",
+  handedOver: "Builder is going ahead without asking you.",
+  handedOverHelp:
+    "Turn asking back on and it will stop for your approval before each step again.",
+  goAhead: "Go ahead without asking",
+  keepAsking: "Keep asking me",
+  askAgain: "Ask me again",
+  keepGoing: "Keep going without asking",
+  orWrite: "Or write below what you want instead.",
+  settled: (decides: Decides) =>
+    decides === "builder"
+      ? "No, go ahead without asking"
+      : "Yes, ask before each step",
+};
+
 export default defineScreen({
   input: Input,
   output: Output,

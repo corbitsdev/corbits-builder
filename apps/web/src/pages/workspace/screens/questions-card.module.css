@@ -176,7 +176,7 @@
   gap: var(--space-3);
   padding: 10px var(--space-3);
   border: 1px solid var(--wb-border);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--wb-card);
   font-size: 0.875rem;
   line-height: 1.25rem;
@@ -193,8 +193,8 @@
 }
 
 .choice[data-checked] {
-  border-color: color-mix(in oklab, var(--wb-action) 60%, var(--wb-border));
-  background: color-mix(in oklab, var(--wb-action) 6%, var(--wb-card));
+  border-color: var(--wb-action);
+  background: var(--wb-selected);
 }
 
 .choice[data-checked] .choiceLabel {
@@ -307,17 +307,6 @@
   color: var(--wb-muted-foreground);
 }
 
-/* The coordinator's pick, in the green of going ahead. */
-.recommended {
-  padding: 1px var(--space-2);
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--wb-proceed) 12%, transparent);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1rem;
-  color: var(--wb-proceed);
-}
-
 /* Why the answers did not send, just above the buttons that send them again. */
 .fault {
   margin-top: var(--space-3);
@@ -330,9 +319,11 @@
   gap: var(--space-2);
 }
 
+/* What the person wrote back, in their bubble at the messages' size. */
 .reply {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: var(--wb-message-size);
+  line-height: var(--wb-message-leading);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }

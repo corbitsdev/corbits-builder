@@ -11,6 +11,7 @@ import type { DecidedApproval } from "@corbits-builder/schemas/artifact";
 import { keys } from "../../../queries/keys.ts";
 import { askOf } from "../../../api/ask.ts";
 import { readDecidedApprovals } from "../../../api/activity.ts";
+import { wording } from "../../../config.ts";
 import { humanFault } from "../../../human-fault.ts";
 import type {
   ApprovalOutcome,
@@ -67,10 +68,9 @@ export function useSettledApprovals(
 
   useEffect(() => {
     if (decided.error !== null)
-      toast.error(
-        humanFault(decided.error, "Decided approvals could not be read."),
-        { id: `approvals-read:${projectId}` },
-      );
+      toast.error(humanFault(decided.error, wording.approval.decidedNotRead), {
+        id: `approvals-read:${projectId}`,
+      });
   }, [decided.error]);
 
   const records = decided.data?.approvals ?? [];

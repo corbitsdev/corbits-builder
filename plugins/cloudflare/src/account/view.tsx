@@ -1,20 +1,25 @@
 /**
- * Offers two accounts to publish to Cloudflare with: a temporary one once the person accepts
- * Cloudflare's terms, or their own through a token they save. The temporary account comes first as
- * the primary choice, unless the app is in a temporary account Builder made that the person can
- * still keep. Then changes go out by keeping it and adding their token, so their own account comes
- * first. Publishing without an account is the card's action, so it never scrolls out of reach;
- * saving a token answers from the token form. Once the person agreed to take the app down, the
- * screen asks only for a token for the account the app is in.
+ * Offers two ways to publish to Cloudflare, chosen at the top of the card: a temporary account once
+ * the person accepts Cloudflare's terms, or their own through a token they save. Only the chosen
+ * way shows. The temporary account is chosen first, unless the app is in a temporary account
+ * Builder made that the person can still keep. Then changes go out by keeping it and adding their
+ * token, so their own account is chosen first. Publishing without an account is the card's action,
+ * so it never scrolls out of reach; saving a token answers from the token form. Once the person
+ * agreed to take the app down, the screen asks only for a token for the account the app is in.
  */
 import { useId, useState, type ReactNode } from "react";
 import { Button, Checkbox } from "@corbits/react-ui";
 import type { HttpCredentialDeclaration } from "@corbits-builder/plugin";
+import { ChoiceRows } from "@corbits-builder/plugin-ui/choice-segments";
 import { CredentialForm } from "@corbits-builder/plugin-ui/credential-form";
-import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
+import type {
+  Credentials,
+  ScreenViewProps,
+} from "@corbits-builder/plugin-ui/screen";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
 import {
   ScreenCard,
+  ScreenLead,
   ScreenSettled,
 } from "@corbits-builder/plugin-ui/screen-card";
 import manifest from "../../package.json";
@@ -26,8 +31,15 @@ type Props = ScreenViewProps<
   Record<string, never>,
   typeof Output.infer,
   Prepared,
-  { tenants: { project: string; workspace: string } }
+  { credentials: Credentials }
 >;
+
+type Way = "temporary" | "own";
+
+const WAYS: readonly { id: Way; label: string }[] = [
+  { id: "temporary", label: text.ways.temporary },
+  { id: "own", label: text.ways.own },
+];
 
 const declaration: HttpCredentialDeclaration = {
   ...manifest.builder.credentials[CREDENTIAL],
@@ -42,6 +54,11 @@ export function AccountScreen({
 }: Props) {
   const id = useId();
   const [accepted, setAccepted] = useState(false);
+  const [way, setWay] = useState<Way>(
+    data.mode === "publish" && data.temporary === "keepable"
+      ? "own"
+      : "temporary",
+  );
   if (answer !== undefined)
     return (
       <ScreenSettled
@@ -59,7 +76,9 @@ export function AccountScreen({
     <CredentialForm
       name={CREDENTIAL}
       declaration={declaration}
-      tenants={resources.tenants}
+      credentials={resources.credentials}
+      label={text.own.label}
+      help={text.own.help}
       onSaved={() =>
         void submit(
           takingDown
@@ -72,28 +91,27 @@ export function AccountScreen({
   if (takingDown)
     return (
       <ScreenCard title={title}>
-        <div className={styles.account} data-slot="cloudflare-take-down">
-          <p className={styles.lead}>
-            {data.unkept === undefined
-              ? text.takeDown.about
+        <ScreenLead
+          help={
+            data.unkept === undefined
+              ? undefined
               : data.unkept.passed
-                ? text.takeDown.passed(data.unkept.until)
-                : text.takeDown.pending(data.unkept.until)}
-          </p>
-          <p className={styles.about}>{text.own.about}</p>
-          {tokenForm}
-        </div>
+                ? text.takeDown.passedHelp(data.unkept.until)
+                : text.takeDown.pendingHelp(data.unkept.until)
+          }
+        >
+          {data.unkept === undefined
+            ? text.takeDown.about
+            : data.unkept.passed
+              ? text.takeDown.passed
+              : text.takeDown.pending}
+        </ScreenLead>
+        {tokenForm}
       </ScreenCard>
     );
-  const keepable = data.temporary === "keepable";
   const temporary = (
-    <section
-      className={styles.account}
-      data-slot="cloudflare-temporary"
-      key="temporary"
-    >
-      <h3 className={styles.heading}>{text.temporary.heading}</h3>
-      <p className={styles.about}>{text.temporary.about}</p>
+    <>
+      <ScreenLead help={text.temporary.help}>{text.temporary.about}</ScreenLead>
       <div className={styles.consent}>
         <Checkbox
           id={id}
@@ -107,42 +125,42 @@ export function AccountScreen({
           <Document href={text.privacy.href}>{text.temporary.privacy}</Document>
         </label>
       </div>
-    </section>
-  );
-  const own = (
-    <section className={styles.account} data-slot="cloudflare-own" key="own">
-      <h3 className={styles.heading}>{text.own.heading}</h3>
-      <p className={styles.about}>{text.own.about}</p>
-      {tokenForm}
-    </section>
+    </>
   );
   return (
     <ScreenCard
       title={title}
       // The body can scroll past the card's height; this action stays visible below it.
-
       actions={
-        <ScreenActions>
-          <Button
-            type="button"
-            size="sm"
-            variant={keepable ? "outline" : "primary"}
-            disabled={!accepted || submitting}
-            onClick={() =>
-              void submit({ account: "temporary", accepted: true })
-            }
-          >
-            {text.temporary.go}
-          </Button>
-        </ScreenActions>
+        way === "temporary" ? (
+          <ScreenActions>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!accepted || submitting}
+              onClick={() =>
+                void submit({ account: "temporary", accepted: true })
+              }
+            >
+              {text.temporary.go}
+            </Button>
+          </ScreenActions>
+        ) : undefined
       }
     >
       {data.temporary === "none" ? null : (
-        <p className={styles.already}>{text.already[data.temporary]}</p>
+        <ScreenLead help={text.alreadyHelp[data.temporary]}>
+          {text.already[data.temporary]}
+        </ScreenLead>
       )}
-      <div className={styles.accounts} data-slot="cloudflare-account">
-        {keepable ? [own, temporary] : [temporary, own]}
-      </div>
+      {/* Rows, so both ways stay in sight: side by side they do not fit a phone. */}
+      <ChoiceRows
+        label={text.ways.label}
+        options={WAYS}
+        choice={way}
+        onChoose={(picked) => setWay(picked === "own" ? "own" : "temporary")}
+      />
+      {way === "temporary" ? temporary : tokenForm}
     </ScreenCard>
   );
 }

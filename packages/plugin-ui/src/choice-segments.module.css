@@ -1,19 +1,20 @@
-/* Segments: the chosen one is filled, the rest are quiet text in the same frame. */
+/* Segments: the chosen one takes the picked tint, the rest are quiet text in the same frame. */
+/* One line always: a set too long for it is a select's to show, not a second row of segments. */
 .segments {
   display: inline-flex;
-  flex-wrap: wrap;
   max-width: 100%;
   flex-shrink: 0;
   gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--border);
-  /* Concentric with the segments inside: their radius plus the frame's padding. */
-  border-radius: calc(var(--radius-control) + 3px);
+  /* As tall as an input: 30px segments in 2px of track and its 1px hairline. */
+  padding: 2px;
+  border: 1px solid var(--wb-border);
+  /* The rows' and tiles' radius, so a set of segments reads as one control among them. */
+  border-radius: var(--radius-lg);
   background: var(--background);
 }
 
 .segment {
-  height: 34px;
+  height: 30px;
   padding: 0 var(--space-3);
   border: 0;
   border-radius: var(--radius-control);
@@ -36,13 +37,34 @@
   color: var(--muted-foreground);
 }
 
+/* The picked tint alone: an edge inside the track's own would be one frame too many. */
 .segment[aria-checked="true"] {
-  background: var(--muted);
+  background: var(--wb-selected);
   color: var(--foreground);
   font-weight: 600;
 }
 
-/* Rows: the whole row picks, and the chosen one is outlined and filled. */
+/* Segments or a list: the card's body is the container, so the swap follows the card's width. */
+.wide {
+  flex: none;
+}
+
+.narrow {
+  display: none;
+}
+
+@container screen-body (max-width: 21rem) {
+  .wide {
+    display: none;
+  }
+
+  .narrow {
+    display: block;
+    flex: 1 1 100%;
+  }
+}
+
+/* Rows: the whole row picks, and the chosen one takes the picked tint and the action edge. */
 .rows {
   display: flex;
   flex-direction: column;
@@ -52,21 +74,21 @@
 .row {
   padding: var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-lg);
   background: transparent;
   color: var(--foreground);
   font-size: 0.875rem;
-  line-height: 1.4;
+  line-height: 20px;
   text-align: start;
 }
 
-.row:hover:not(:disabled) {
+.row:hover:not(:disabled, [aria-checked="true"]) {
   background: var(--muted);
 }
 
 .row[aria-checked="true"] {
-  border-color: var(--foreground);
-  background: var(--muted);
+  border-color: var(--wb-action);
+  background: var(--wb-selected);
 }
 
 .rowLabel {

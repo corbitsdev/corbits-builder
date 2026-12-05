@@ -1,11 +1,11 @@
 #!/bin/sh
-# Publishes this app to a Debian or Ubuntu server over SSH the way Builder publishes it, says
-# whether it runs there, or takes it down keeping its data. README.md beside this file says more.
+# Publishes this app to a Debian or Ubuntu server over SSH, the same way Builder does. It can also
+# say whether the app runs there, or take it down and keep its data. See README.md in this folder.
 set -euf
 exec </dev/null
 
 HERE=$(cd -P -- "$(dirname -- "$0")" >/dev/null && pwd)
-# The folder sits two levels below the app's root.
+# This folder is two levels below the app's root.
 APP_DIR=$(cd -P -- "$HERE/../.." >/dev/null && pwd)
 SSH=${SSH:-ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new}
 REPORT=
@@ -13,8 +13,8 @@ URL=
 
 say() { printf '%s\n' "$*" >&2; }
 
-# Reads NAME=value lines into setting_NAME, each value literal to the end of its line. Empty lines
-# and lines starting with # say nothing.
+# Reads NAME=value lines into setting_NAME. The value is everything after the first "=", taken as
+# it is. Empty lines and lines that start with # are skipped.
 read_settings() {
   [ -f "$1" ] || return 0
   while IFS= read -r line || [ -n "$line" ]; do
@@ -33,8 +33,8 @@ setting() { eval "printf '%s' \"\${setting_$1-}\""; }
 # The last value the server reported for a key.
 field() { printf '%s\n' "$REPORT" | sed -n "s/^$1=//p" | tail -n 1; }
 
-# Ends with the report Builder's tools read: what the server reported, then code= and url=. Only ok
-# ends well.
+# Prints the report Builder's tools read: what the server reported, then code= and url=. Exits 0
+# only when the code is ok.
 finish() {
   printf '%s\n' "$REPORT" | grep -E '^[a-z0-9_]+=' | grep -Ev '^(code|stage)=' || true
   printf 'code=%s\nurl=%s\n' "$1" "$URL"
@@ -44,9 +44,9 @@ finish() {
 
 quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
-# Runs a server script as Builder does, lib.sh and then the script as the command of /bin/sh -c,
-# with its arguments quoted for the server's shell, and keeps its report. A script always reports a
-# code, so a report without one means the server could not be reached.
+# Runs a server script the way Builder does: lib.sh and then the script, given to /bin/sh -c, with
+# the arguments quoted for the server's shell. Keeps what the script printed. Every script prints
+# a code, so if there is none the server could not be reached.
 remote() {
   script=$1
   shift
@@ -65,7 +65,7 @@ sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi | cut -d ' ' -f 1
 }
 
-# .env holds what the person sets themselves and wins over settings; nothing overrides the pins.
+# A later file wins. .env is the person's own and beats settings, and nothing beats the pins.
 read_settings "$HERE/settings"
 read_settings "$HERE/.env"
 read_settings "$HERE/bun.pins"
@@ -116,8 +116,8 @@ ARCHES=$(setting BUN_ARCHES)
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
-# The app as Builder saves it: no installs, build output, environment files, keys
-# or local databases.
+# Sends the app the way Builder saves it, without installed packages, build output, environment
+# files, keys or local databases.
 (
   cd "$APP_DIR"
   find . \( -type d \( -iname node_modules -o -iname dist -o -iname .git -o -iname .builder \

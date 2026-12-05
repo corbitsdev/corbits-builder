@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { fn } from "storybook/test";
+import { fn, screen } from "storybook/test";
 import { wording } from "../../config.ts";
 import {
   CustomProviderFormView,
@@ -357,4 +357,49 @@ export const RowBeingRemoved: RowStory = {
 export const RowNotEditable: RowStory = {
   ...row,
   args: { ...row.args, editable: false },
+};
+
+/** A field's note, opened from the mark beside its label. */
+export const FormFieldTip: FormStory = {
+  ...newEndpoint,
+  play: async ({ userEvent }) => {
+    await userEvent.hover(
+      await screen.findByRole("button", { name: copy.about(copy.api) }),
+    );
+  },
+};
+
+/** An API choice says on hover which servers speak it. */
+export const FormApiTip: FormStory = {
+  ...newEndpoint,
+  play: async ({ userEvent }) => {
+    await userEvent.hover(
+      await screen.findByRole("radio", { name: /OpenAI Chat Completions/ }),
+    );
+  },
+};
+
+/** The row's options menu, opened. */
+export const RowMenu: RowStory = {
+  ...row,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      canvas.getByRole("button", { name: copy.options("Office vLLM") }),
+    );
+    await screen.findByRole("menuitem", { name: copy.remove });
+  },
+};
+
+/** Remove picked from the menu, which asks once more before the endpoint goes. */
+export const RowConfirmRemove: RowStory = {
+  ...row,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      canvas.getByRole("button", { name: copy.options("Office vLLM") }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: copy.remove }),
+    );
+    await screen.findByRole("menuitem", { name: copy.confirmRemove });
+  },
 };

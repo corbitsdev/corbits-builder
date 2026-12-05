@@ -18,11 +18,11 @@
   overflow-wrap: anywhere;
 }
 
-/* A run held on the person reads in the proceed green, and what it asked wraps rather than
+/* A run held on the person reads in the status green, and what it asked wraps rather than
    pushing the row's words aside. */
 .waiting > span:last-of-type {
   flex-shrink: 1;
-  color: var(--wb-proceed);
+  color: var(--wb-okay);
   text-align: end;
 }
 
@@ -156,8 +156,8 @@
 .reportText {
   align-self: stretch;
   overflow-wrap: anywhere;
-  font-size: 0.9375rem;
-  line-height: 1.7;
+  font-size: var(--wb-message-size);
+  line-height: var(--wb-message-leading);
   /* Clamped by lines, not height: the space between paragraphs is not a whole line, so a height
      would cut a line of the next paragraph through the middle. */
   display: -webkit-box;

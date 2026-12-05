@@ -74,3 +74,11 @@ export const Folded: StoryObj = {
     />
   ),
 };
+
+/** A row opened onto what the specialist reported. */
+export const Opened: StoryObj = {
+  render: () => <SpecialistUpdatesView row={build} />,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { expanded: false }));
+  },
+};

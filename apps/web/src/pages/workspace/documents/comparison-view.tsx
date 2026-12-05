@@ -48,7 +48,7 @@ export function ComparisonView({
         <div
           className={styles.modes}
           role="group"
-          aria-label="Comparison style"
+          aria-label={wording.versions.style}
         >
           <Button
             size="sm"
@@ -56,7 +56,7 @@ export function ComparisonView({
             aria-pressed={!lines}
             onClick={() => setLines(false)}
           >
-            Inline
+            {wording.versions.inline}
           </Button>
           <Button
             size="sm"
@@ -64,12 +64,12 @@ export function ComparisonView({
             aria-pressed={lines}
             onClick={() => setLines(true)}
           >
-            Lines
+            {wording.versions.lines}
           </Button>
         </div>
       ) : null}
       {prose && !lines ? (
-        <div aria-label="Tracked changes">
+        <div aria-label={wording.versions.trackedChanges}>
           <Markdown source={markChanges(olderText, newerText)} />
         </div>
       ) : (

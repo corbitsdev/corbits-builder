@@ -7,6 +7,17 @@
   color: var(--wb-muted-foreground);
 }
 
+/* The library draws every non-danger dot in its emphasis colour, which here is the ink; a warning
+   or a success dot takes its status colour instead. */
+.quietState[data-tone="warning"] {
+  --primary-emphasis: var(--warn);
+}
+
+.quietState[data-tone="success"],
+.quietState[data-tone="okay"] {
+  --primary-emphasis: var(--wb-okay);
+}
+
 /* Without the dot, the words carry the tone. */
 .quietState[data-words][data-tone="success"],
 .quietState[data-words][data-tone="okay"] {
@@ -30,9 +41,11 @@
   border-radius: var(--radius-panel);
 }
 
-/* Severity reads from the words and the state label, not a coloured edge. */
+/* Severity reads from the words and the state label, on a soft tint of its colour rather than a
+   coloured edge. */
 .banner[data-tone="okay"] {
-  border-color: var(--wb-okay);
+  border-color: color-mix(in oklab, var(--wb-okay) 25%, var(--wb-border));
+  background: color-mix(in oklab, var(--wb-okay) 8%, var(--wb-card));
 }
 
 .banner p {

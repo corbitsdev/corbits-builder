@@ -2,6 +2,25 @@ import { defineScreen, type Offer } from "@corbits-builder/plugin";
 import type { ReviewedDesign } from "@corbits-builder/plugin-ui/screen";
 import { Input, Output, type Comment } from "./schema.ts";
 
+const plural = (count: number) =>
+  count === 1 ? "1 comment" : `${String(count)} comments`;
+
+export const text = {
+  title: "Review the mockup",
+  tag: "Tag a place to comment on",
+  tagHint: "Click a place to pin a comment.",
+  about: "About this version",
+  lastRound: "Last round",
+  commentOn: (pin: number) => `Comment on pin ${String(pin)}`,
+  pin: (pin: number, said: string | undefined) =>
+    said === undefined ? `Pin ${String(pin)}` : `Pin ${String(pin)}: ${said}`,
+  noDesign: "There is no design to review yet.",
+  asked: "Approve the design?",
+  approved: "You approved the design",
+  changes: (count: number) =>
+    count === 0 ? "Asked for changes" : `Sent ${plural(count)} instead`,
+};
+
 /** Approving the design with the comments that have words, or sending them back. */
 export const offerOf = (
   { version, approval }: ReviewedDesign,

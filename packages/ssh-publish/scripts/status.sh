@@ -1,4 +1,4 @@
-# Reports whether the app is published here and answers, without changing anything.
+# Reports whether the app is published here and whether it answers, without changing anything.
 # Arguments: the project id.
 PROJECT=${1-}
 need "$PROJECT" "$PROJECT_SHAPE"

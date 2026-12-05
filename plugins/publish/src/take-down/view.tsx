@@ -9,7 +9,7 @@ import {
   ScreenSettled,
 } from "@corbits-builder/plugin-ui/screen-card";
 import { Button } from "@corbits/react-ui";
-import { Address, Points } from "../points.tsx";
+import { Said } from "../said.tsx";
 import takeDown, { text } from "./definition.ts";
 import type { Input, Output } from "./schema.ts";
 
@@ -38,9 +38,11 @@ export function TakeDown({
       title={text.title}
       actions={
         <ScreenActions note={text.orWrite}>
+          {/* Taking the app down cannot be undone, so its button is the danger red. */}
           <Button
             type="button"
             size="sm"
+            variant="destructive"
             disabled={submitting || shown === null}
             onClick={() => {
               if (shown !== null) void submit({ agreed: shown.agreed });
@@ -60,28 +62,27 @@ export function TakeDown({
         </ScreenActions>
       }
     >
-      <Points slot="publish-take-down">
-        {shown === null ? (
-          <li>{text.nothing}</li>
-        ) : (
-          <>
-            {removes === undefined ? null : <li>{removes.what}</li>}
-            {shown.url === undefined ? null : (
-              <li>
-                {text.address} <Address url={shown.url} />
-              </li>
-            )}
-            {shown.held === undefined ? null : (
-              <li>
-                {shown.held.costs === undefined
-                  ? text.held(shown.held.place)
-                  : text.costs(shown.held.place, shown.held.costs)}
-              </li>
-            )}
-            {removes === undefined ? null : <li>{removes.entered}</li>}
-          </>
-        )}
-      </Points>
+      <Said
+        slot="publish-take-down"
+        address={
+          shown?.url === undefined
+            ? undefined
+            : { url: shown.url, label: text.addressLabel(shown.url) }
+        }
+        sentences={
+          shown === null
+            ? [text.nothing]
+            : [
+                removes?.what ?? null,
+                shown.held === undefined
+                  ? null
+                  : shown.held.costs === undefined
+                    ? text.held(shown.held.place)
+                    : text.costs(shown.held.place, shown.held.costs),
+                removes?.entered ?? null,
+              ]
+        }
+      />
     </ScreenCard>
   );
 }

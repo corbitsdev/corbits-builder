@@ -24,10 +24,10 @@ import {
   type OutlineAppState,
 } from "../sidebar/project-outline.ts";
 import designer from "@plugins/designer/package.json";
-import choose from "@plugins/designer/src/choose/definition.ts";
-import ChooseView, {
+import choose, {
   text as chooseText,
-} from "@plugins/designer/src/choose/view.tsx";
+} from "@plugins/designer/src/choose/definition.ts";
+import ChooseView from "@plugins/designer/src/choose/view.tsx";
 import looks from "@plugins/designer/src/looks/definition.ts";
 import LooksView from "@plugins/designer/src/looks/view.tsx";
 import writer from "@plugins/writer/package.json";
@@ -816,8 +816,11 @@ export const OpenFileKeepsMessage: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    // A file opens from its visible line, not the item around it, which also holds a folder's files.
     await userEvent.click(
-      canvas.getByRole("treeitem", { name: "Problem brief" }),
+      within(canvas.getByRole("treeitem", { name: "Problem brief" })).getByText(
+        "Problem brief",
+      ),
     );
     await expect(
       canvasElement.querySelector('[data-slot="room-project"]'),
@@ -1060,10 +1063,12 @@ export const ScreenWaiting: Story = {
       within(space).queryByRole("button", { name: "Close" }),
     ).not.toBeInTheDocument();
     // The screen has the whole page, not a strip beside the chat, down to the box under it.
-    if (space.closest('[data-slot="room-space-sheet"]') === null)
-      throw new Error("No page for the screen");
+    const sheet = space.closest('[data-slot="room-space-sheet"]');
+    if (sheet === null) throw new Error("No page for the screen");
     const main = canvasElement.querySelector('[data-slot="room-main"]');
     if (main === null) throw new Error("No room main");
+    // Measured once the page has risen into place: while it rises it is drawn a little smaller.
+    await Promise.all(sheet.getAnimations().map((each) => each.finished));
     const shape = space.getBoundingClientRect();
     await expect(shape.width).toBe(main.getBoundingClientRect().width);
     const box = main.querySelector('[data-slot="composer-box"]');
@@ -1285,13 +1290,17 @@ export const ApproveOverDocument: Story = {
       '[data-slot="room-dock"] [data-slot="composer"]',
     );
     if (box === null) throw new Error("No prompt box over the page");
-    await expect(
-      within(box).getByRole("textbox", { name: "Message" }),
-    ).toBeVisible();
+    // The room fades in as it opens.
+    await waitFor(() =>
+      expect(
+        within(box).getByRole("textbox", { name: "Message" }),
+      ).toBeVisible(),
+    );
     await expect(box.querySelector('[data-slot="card-ask"]')).toBeVisible();
+    // Only the card's buttons come into the box; the rest of it is not drawn there at all.
     await expect(
       box.querySelector('[data-slot="approve-documents"]'),
-    ).not.toBeVisible();
+    ).toBeNull();
     await expect(
       within(box).getByRole("button", { name: "Approve" }),
     ).toBeVisible();
@@ -1907,9 +1916,12 @@ export const CommentsWaitOnQuestion: Story = {
     await expect(
       canvasElement.querySelector('[data-slot="prompt-input-submit"]'),
     ).toHaveAttribute("aria-disabled", "true");
-    await expect(
-      canvas.getByText(wording.promptBox.commentsAfterQuestion),
-    ).toBeVisible();
+    // The room and the box's panel fade in as they open.
+    await waitFor(() =>
+      expect(
+        canvas.getByText(wording.promptBox.commentsAfterQuestion),
+      ).toBeVisible(),
+    );
   },
 };
 
@@ -1973,4 +1985,16 @@ export const CommentsOnPageNarrow: Story = {
 export const CommentsOnPageNarrowDark: Story = {
   ...CommentsOnPageNarrow,
   globals: { ...DocumentPageNarrow.globals, mode: "dark" },
+};
+
+/** An archived project's conversation is closed in the room until the project is restored. */
+export const ArchivedConversationClosed: Story = {
+  args: {
+    ...Archived.args,
+    conversation: {
+      ...conversation,
+      thread: { ...thread.args, turns: [] },
+      empty: "archived",
+    },
+  },
 };

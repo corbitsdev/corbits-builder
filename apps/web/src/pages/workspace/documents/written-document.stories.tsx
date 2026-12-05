@@ -1,8 +1,9 @@
+import type { ApproachesMeta } from "@corbits-builder/schemas/approaches";
 import type { UserManual } from "@corbits-builder/schemas/artifact";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Download, Share2 } from "lucide-react";
 import { useState } from "react";
-import { expect, fn, userEvent, waitFor } from "storybook/test";
+import { expect, fn, screen, userEvent, waitFor } from "storybook/test";
 import { wording } from "../../../config.ts";
 import { PROBLEM_BRIEF } from "./document-page.stories.tsx";
 import type { PaneBarGroup } from "../pane-bar.tsx";
@@ -148,40 +149,44 @@ export const Comparing: Story = {
   },
 };
 
+const approachesText =
+  "Two ways to take orders online, compared for a bakery of three.\n\n## Why these two\n\nBoth run without a developer on hand.\n";
+
+const approachesMeta: ApproachesMeta = {
+  recommended: "form",
+  approaches: [
+    {
+      id: "form",
+      name: "An order form",
+      summary: "A page with one form that emails each order.",
+      bestFor: "A bakery that wants orders online this week",
+      pros: ["Live in a day", "Nothing to learn"],
+      cons: ["Orders arrive as emails"],
+      effort: "low",
+      risks: [],
+    },
+    {
+      id: "shop",
+      name: "A small shop",
+      summary: "A shop with a cake list, a basket and a deposit.",
+      bestFor: "A bakery ready to take deposits",
+      pros: ["Takes deposits", "One list of orders"],
+      cons: ["Weeks to set up", "A monthly fee"],
+      effort: "high",
+      risks: ["Card fees on small orders"],
+    },
+  ],
+};
+
 /** An approaches document puts its filed approaches above its text, to choose from. */
 export const Approaches: Story = {
   args: {
     title: "Approaches",
     body: {
       kind: "text",
-      source:
-        "Two ways to take orders online, compared for a bakery of three.\n\n## Why these two\n\nBoth run without a developer on hand.\n",
+      source: approachesText,
       approaches: {
-        meta: {
-          recommended: "form",
-          approaches: [
-            {
-              id: "form",
-              name: "An order form",
-              summary: "A page with one form that emails each order.",
-              bestFor: "A bakery that wants orders online this week",
-              pros: ["Live in a day", "Nothing to learn"],
-              cons: ["Orders arrive as emails"],
-              effort: "low",
-              risks: [],
-            },
-            {
-              id: "shop",
-              name: "A small shop",
-              summary: "A shop with a cake list, a basket and a deposit.",
-              bestFor: "A bakery ready to take deposits",
-              pros: ["Takes deposits", "One list of orders"],
-              cons: ["Weeks to set up", "A monthly fee"],
-              effort: "high",
-              risks: ["Card fees on small orders"],
-            },
-          ],
-        },
+        meta: approachesMeta,
         chosen: undefined,
         onChoose: fn(async () => null),
       },
@@ -442,4 +447,47 @@ export const CommentsFromThePassage: Story = {
     ),
   ],
   play: commentsPointAndOpen,
+};
+
+const pickFirstApproach = async () => {
+  const [first] = await screen.findAllByRole("button", {
+    name: wording.approaches.choose,
+  });
+  if (first !== undefined) await userEvent.click(first);
+};
+
+/** An approach picked: its choice is on its way to the coordinator, and the others wait. */
+export const ApproachChoosing: Story = {
+  args: {
+    title: "Approaches",
+    body: {
+      kind: "text",
+      source: approachesText,
+      approaches: {
+        meta: approachesMeta,
+        chosen: undefined,
+        onChoose: fn(() => new Promise<string | null>(() => {})),
+      },
+    },
+    comments: noComments,
+  },
+  play: pickFirstApproach,
+};
+
+/** The pick did not reach the coordinator, so the approaches stay open to pick again. */
+export const ApproachNotSent: Story = {
+  args: {
+    title: "Approaches",
+    body: {
+      kind: "text",
+      source: approachesText,
+      approaches: {
+        meta: approachesMeta,
+        chosen: undefined,
+        onChoose: fn(async () => wording.approaches.notSent),
+      },
+    },
+    comments: noComments,
+  },
+  play: pickFirstApproach,
 };

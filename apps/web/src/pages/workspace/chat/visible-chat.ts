@@ -215,9 +215,9 @@ function plainFallback(text: string): string {
   )
     return wording.message.stepFailed;
   if (/\bassignmentReady\b[^.\n]{0,80}\btrue\b/.test(text))
-    return "The specialist can take the next step.";
+    return wording.message.specialistReady;
   if (/\bassignmentReady\b[^.\n]{0,80}\bfalse\b/.test(text))
-    return "The specialist is not ready yet.";
+    return wording.message.specialistNotReady;
   return "";
 }
 

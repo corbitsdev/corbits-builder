@@ -8,10 +8,11 @@ import { Button } from "@corbits/react-ui";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
 import {
   ScreenCard,
+  ScreenLead,
   ScreenSettled,
 } from "@corbits-builder/plugin-ui/screen-card";
+import { text } from "./definition.ts";
 import type { Input, Output } from "./schema.ts";
-import styles from "./view.module.css";
 
 type Decides = (typeof Output.infer)["decides"];
 type Props = ScreenViewProps<
@@ -19,23 +20,6 @@ type Props = ScreenViewProps<
   typeof Output.infer,
   typeof Input.infer
 >;
-
-export const text = {
-  title: "Ask before each step?",
-  handOver:
-    "Builder will carry out each step of the plan without stopping to ask for your approval. You can change anything afterwards, or turn this off at any time.",
-  handedOver:
-    "Builder is going ahead without asking you. Turn asking back on and it will stop for your approval before each step again.",
-  goAhead: "Go ahead without asking",
-  keepAsking: "Keep asking me",
-  askAgain: "Ask me again",
-  keepGoing: "Keep going without asking",
-  orWrite: "Or write below what you want instead.",
-  settled: (decides: Decides) =>
-    decides === "builder"
-      ? "No, go ahead without asking"
-      : "Yes, ask before each step",
-};
 
 export function HandOver({ prepared: { input }, submit, answer }: Props) {
   if (answer !== undefined)
@@ -72,9 +56,9 @@ export function HandOver({ prepared: { input }, submit, answer }: Props) {
         </ScreenActions>
       }
     >
-      <p className={styles.about} data-slot="hand-over">
+      <ScreenLead help={asking ? text.handOverHelp : text.handedOverHelp}>
         {asking ? text.handOver : text.handedOver}
-      </p>
+      </ScreenLead>
     </ScreenCard>
   );
 }

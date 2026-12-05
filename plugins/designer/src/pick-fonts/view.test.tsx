@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { validateInput } from "@corbits-builder/plugin";
 import data from "./data.json";
-import screen from "./definition.ts";
+import screen, { text } from "./definition.ts";
 import { Fonts, type Font } from "./schema.ts";
-import { choice, text, type Prepared } from "./view.tsx";
+import { choice, type Prepared } from "./view.tsx";
 
 const project = {
   "look.font-primary": "Inter",

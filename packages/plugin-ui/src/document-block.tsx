@@ -6,15 +6,10 @@
 import { Button } from "@corbits/react-ui";
 import { ExternalLink, FileText } from "lucide-react";
 import { Markdown } from "./markdown.tsx";
+import { text } from "./text.ts";
 import styles from "./document-block.module.css";
 
-export const documentBlockText = {
-  version: (version: number) => `v${String(version)}`,
-  openShort: "Open",
-  open: "Read the full document",
-  // Several blocks can share a card, so each link's name says which document it opens.
-  openNamed: (title: string) => `Read the full document: ${title}`,
-};
+export const documentBlockText = text.documentBlock;
 
 export type DocumentBlockProps = {
   /** The document's kind, handed back to `onOpen`. */

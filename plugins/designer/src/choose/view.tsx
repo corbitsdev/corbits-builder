@@ -21,6 +21,7 @@ import {
 import { ScreenSettled } from "@corbits-builder/plugin-ui/screen-card";
 import { Comparison } from "@corbits-builder/plugin-ui/comparison";
 import type { FrameProps } from "../review/view.tsx";
+import { text } from "./definition.ts";
 import type { Comment, Input, Output } from "./schema.ts";
 import styles from "./view.module.css";
 
@@ -37,24 +38,6 @@ type Props = ScreenViewProps<
   typeof Input.infer,
   Host
 >;
-
-export const text = {
-  title: "Choose a design",
-  comment: "Comment",
-  choose: "Choose this design",
-  /** The forward button once a concept is picked. */
-  use: (concept: string) => `Use ${concept}`,
-  /** The prompt box once a concept is picked: words sent now go with it. */
-  addDetails: (concept: string) => `Add details for ${concept}…`,
-  noConcepts: "There are no design concepts to choose from yet.",
-  asked: "Which design?",
-  chosen: (concept: string, comments: number) => {
-    if (comments === 0) return concept;
-    return comments === 1
-      ? `${concept}, with 1 comment`
-      : `${concept}, with ${String(comments)} comments`;
-  },
-};
 
 // The frame reports screens, the screen shown and tagged places; comparing needs none of them.
 const ignore = () => undefined;

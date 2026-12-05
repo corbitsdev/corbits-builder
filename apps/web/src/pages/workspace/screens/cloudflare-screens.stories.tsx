@@ -1,6 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect } from "storybook/test";
 import cloudflare from "@plugins/cloudflare/package.json";
-import accountDefinition from "@plugins/cloudflare/src/account/definition.ts";
+import accountDefinition, {
+  text,
+} from "@plugins/cloudflare/src/account/definition.ts";
 import AccountView from "@plugins/cloudflare/src/account/view.tsx";
 import { ScreenStory, storyScreen } from "./screen-story.tsx";
 
@@ -51,13 +54,37 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The first time: publish without an account once the terms are accepted, or with their own. */
-export const Account: Story = {};
+/**
+ * The first time: publishing without an account is chosen, and its action waits for the terms.
+ * Choosing their own account shows the token form in its place, and the action goes.
+ */
+export const Account: Story = {
+  play: async ({ canvas, userEvent }) => {
+    const go = await canvas.findByRole("button", { name: text.temporary.go });
+    await expect(go).toBeDisabled();
+    await userEvent.click(canvas.getByRole("checkbox"));
+    await expect(go).toBeEnabled();
+    await expect(canvas.queryByRole("button", { name: "Save" })).toBeNull();
+    await userEvent.click(canvas.getByRole("radio", { name: text.ways.own }));
+    await expect(canvas.getByRole("button", { name: "Save" })).toBeVisible();
+    await expect(
+      canvas.queryByRole("button", { name: text.temporary.go }),
+    ).toBeNull();
+  },
+};
 
-/** The app is in a temporary account the person can still keep: keeping it and a token come first. */
+/** The app is in a temporary account the person can still keep: their own account is chosen first. */
 export const AccountWhileKeepable: Story = {
   args: {
     project: onTemporaryAccount(KEEPABLE),
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByRole("radio", { name: text.ways.own }),
+    ).toBeChecked();
+    await expect(
+      canvas.queryByRole("button", { name: text.temporary.go }),
+    ).toBeNull();
   },
 };
 
@@ -132,3 +159,6 @@ export const StartedWithoutAccount: Story = { args: { state: "answered" } };
 export const TokenSaved: Story = {
   args: { state: "answered", output: { account: "own", saved: true } },
 };
+
+/** The conversation moved on before an answer: the question settles to its label. */
+export const Closed: Story = { args: { state: "closed" } };

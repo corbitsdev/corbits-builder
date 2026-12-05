@@ -69,7 +69,7 @@ export function DevicePreview({
       data-device={device}
       data-fill={fill ? "" : undefined}
       data-expanded={expanded ? "" : undefined}
-      aria-label="Device preview"
+      aria-label={wording.preview.device}
     >
       <div className={styles.bezel}>
         {src === undefined ? (

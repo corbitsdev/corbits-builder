@@ -95,7 +95,7 @@
           "publish.take-down"
         ],
         "host": [
-          "tenants"
+          "credentials"
         ]
       },
       "ready": {

@@ -1,4 +1,6 @@
-import { Button, Input as TextInput } from "@corbits/react-ui";
+import { Button, Textarea } from "@corbits/react-ui";
+import { Tooltip } from "@corbits/react-ui/ui/tooltip";
+import { Download, Eye, EyeOff } from "lucide-react";
 import type {
   ApprovalReviewer,
   ApprovalRound,
@@ -8,6 +10,7 @@ import type {
   ReviewerOutcome,
   WorkspaceReviewer,
 } from "@corbits-builder/schemas/approval-round";
+import type { ApprovalPackageBundle } from "@corbits-builder/schemas/artifact";
 import {
   ReviewFault,
   type ProjectDocuments,
@@ -18,14 +21,17 @@ import {
   ScreenActions,
   usePromptPlaceholder,
 } from "@corbits-builder/plugin-ui/screen-actions";
+import { ChoiceSegmentsOrList } from "@corbits-builder/plugin-ui/choice-segments";
 import {
   ScreenCard,
+  ScreenGroup,
   ScreenSettled,
 } from "@corbits-builder/plugin-ui/screen-card";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { packageReviewers, reviewerKey, reviewerVersion } from "../bundle.ts";
 import { Fault, Note } from "../notes.tsx";
 import { SlidesView } from "../preview.tsx";
+import { slideTotal } from "../slides.tsx";
 import {
   PACKAGE_KIND,
   usePackages,
@@ -55,6 +61,8 @@ const EXPIRY = "7d";
 
 const HEARD: readonly Heard[] = ["approve", "feedback", "skip"];
 
+const DECISIONS = HEARD.map((id) => ({ id, label: text.signOff.choices[id] }));
+
 // Request changes is the hub's request_changes.
 const OUTCOMES: Record<Recordable, ReviewerOutcome> = {
   approve: "approve",
@@ -66,17 +74,6 @@ const RECORDED: Record<ReviewerOutcome, Heard> = {
   approve: "approve",
   request_changes: "feedback",
   comment: "feedback",
-};
-
-type Toggle = { words: string; label: (name: string) => string };
-
-const VIEW_DECK: Toggle = {
-  words: text.signOff.viewDeck,
-  label: text.signOff.viewDeckLabel,
-};
-const HIDE_DECK: Toggle = {
-  words: text.signOff.hideDeck,
-  label: text.signOff.hideDeckLabel,
 };
 
 const NONE: readonly WorkspaceReviewer[] = [];
@@ -245,39 +242,12 @@ function responsesTitle(reviewers: readonly ApprovalReviewer[]) {
   return text.signOff.heading;
 }
 
-// The frame's heading is hidden for this one, which names what the card is about over the question.
-function SignOffCard({
-  title,
-  actions,
-  children,
-}: {
-  title: string;
-  actions?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <ScreenCard title={title} actions={actions} className={styles.card}>
-      <div className={styles.body}>
-        <header className={styles.ask}>
-          <p className={styles.topic}>{text.signOff.topic}</p>
-          <h3 className={styles.question}>{title}</h3>
-        </header>
-        {children}
-      </div>
-    </ScreenCard>
-  );
-}
-
 function Choice({
-  type,
-  name,
   checked,
   label,
   description,
   onPick,
 }: {
-  type: "checkbox" | "radio";
-  name?: string;
   checked: boolean;
   label: string;
   description?: string;
@@ -286,10 +256,8 @@ function Choice({
   return (
     <label className={styles.choice}>
       <span className={styles.mark}>
-        <input type={type} name={name} checked={checked} onChange={onPick} />
-        {type === "checkbox" && (
-          <span className={styles.tick} aria-hidden="true" />
-        )}
+        <input type="checkbox" checked={checked} onChange={onPick} />
+        <span className={styles.tick} aria-hidden="true" />
       </span>
       <span className={styles.choiceText}>
         <span className={styles.choiceLabel}>{label}</span>
@@ -365,11 +333,14 @@ function PickReviewers({
     }
   };
 
+  // A fault is about the action, so it stands with it, in the fault's own colour.
+  let faultNote: ReactNode;
+  if (fault !== null) faultNote = <Fault>{fault}</Fault>;
   return (
-    <SignOffCard
+    <ScreenCard
       title={text.signOff.pickHeading}
       actions={
-        <ScreenActions note={fault}>
+        <ScreenActions note={faultNote}>
           <Button
             type="button"
             size="sm"
@@ -391,7 +362,6 @@ function PickReviewers({
           return (
             <Choice
               key={key}
-              type="checkbox"
               checked={picked.has(key)}
               label={reviewer.name}
               description={reviewer.persona}
@@ -400,7 +370,7 @@ function PickReviewers({
           );
         })}
       </div>
-    </SignOffCard>
+    </ScreenCard>
   );
 }
 
@@ -425,6 +395,8 @@ function ReviewerDeck({
   );
 }
 
+// One row per reviewer: who they are, their package's actions, then what they said at the right edge.
+// Under it, the open slides, then the note when they asked for changes.
 function ReviewerRow({
   reviewer,
   version,
@@ -445,75 +417,100 @@ function ReviewerRow({
   onDownload: () => void;
 }) {
   const [deckOpen, setDeckOpen] = useState(false);
-  const group = useId();
-  let deckToggle = VIEW_DECK;
-  if (deckOpen) deckToggle = HIDE_DECK;
+  const field = useId();
+  const deck = useId();
+  let deckLabel = text.signOff.viewDeckLabel(reviewer.name);
+  let deckIcon = <EyeOff size={14} aria-hidden="true" />;
+  if (deckOpen) {
+    deckLabel = text.signOff.hideDeckLabel(reviewer.name);
+    deckIcon = <Eye size={14} aria-hidden="true" />;
+  }
+  let choice: Heard | null = null;
+  if (heard !== undefined) choice = heard;
+  let bundle: ApprovalPackageBundle | undefined;
+  if (packages.is === "read") bundle = packages.bundles.get(version);
+  const total = useMemo(() => {
+    if (bundle === undefined) return undefined;
+    return slideTotal(bundle.deck);
+  }, [bundle]);
+  const mark = (picked: string) => {
+    const said = HEARD.find((each) => each === picked);
+    if (said !== undefined) onHeard(said);
+  };
   return (
-    <div className={styles.reviewer}>
-      <div className={styles.head}>
+    <li className={styles.reviewer}>
+      <div className={styles.line}>
         <span className={styles.who}>
-          <span className={styles.name}>{reviewer.name}</span>
-          <span className={styles.persona}>{reviewer.persona}</span>
+          <span className={styles.name} title={reviewer.name}>
+            {reviewer.name}
+          </span>
+          <span className={styles.persona} title={reviewer.persona}>
+            {reviewer.persona}
+          </span>
         </span>
-        <span className={styles.tools}>
-          <Button
+        <span className={styles.rowActions}>
+          <button
             type="button"
-            size="sm"
-            variant="ghost"
+            className={styles.slidesToggle}
+            aria-label={deckLabel}
+            aria-pressed={deckOpen}
             aria-expanded={deckOpen}
-            aria-label={deckToggle.label(reviewer.name)}
+            aria-controls={deckOpen ? deck : undefined}
             onClick={() => setDeckOpen(!deckOpen)}
           >
-            {deckToggle.words}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            aria-label={text.signOff.downloadLabel(reviewer.name)}
-            disabled={packages.is !== "read"}
-            onClick={onDownload}
-          >
-            {text.signOff.download}
-          </Button>
+            {deckIcon}
+            {text.signOff.slides}
+            {total !== undefined && (
+              <span className={styles.slideTotal}>{total}</span>
+            )}
+          </button>
+          <Tooltip label={text.signOff.download}>
+            <button
+              type="button"
+              className={styles.downloadButton}
+              aria-label={text.signOff.downloadLabel(reviewer.name)}
+              disabled={packages.is !== "read"}
+              onClick={onDownload}
+            >
+              <Download size={14} aria-hidden="true" />
+            </button>
+          </Tooltip>
         </span>
+        <ChoiceSegmentsOrList
+          label={text.signOff.decisionLabel(reviewer.name)}
+          options={DECISIONS}
+          choice={choice}
+          onChoose={mark}
+          unset={text.signOff.notMarked}
+        />
       </div>
       {deckOpen && (
-        <ReviewerDeck
-          reviewer={reviewer}
-          version={version}
-          packages={packages}
-        />
-      )}
-      <div
-        role="radiogroup"
-        aria-label={text.signOff.decisionLabel(reviewer.name)}
-        className={styles.choices}
-      >
-        {HEARD.map((choice) => (
-          <Choice
-            key={choice}
-            type="radio"
-            name={group}
-            checked={heard === choice}
-            label={text.signOff.choices[choice]}
-            onPick={() => onHeard(choice)}
+        <div id={deck} className={styles.deck}>
+          <ReviewerDeck
+            reviewer={reviewer}
+            version={version}
+            packages={packages}
           />
-        ))}
-      </div>
-      {heard === "feedback" && (
-        <TextInput
-          aria-label={text.signOff.notesLabel(reviewer.name)}
-          placeholder={text.signOff.notesPlaceholder}
-          value={notes}
-          onChange={(event) => onNotes(event.target.value)}
-        />
+        </div>
       )}
-    </div>
+      {heard === "feedback" && (
+        <ScreenGroup>
+          <label htmlFor={field} className={styles.label}>
+            {text.signOff.notesField}
+          </label>
+          <Textarea
+            id={field}
+            className={styles.notes}
+            rows={2}
+            value={notes}
+            onChange={(event) => onNotes(event.target.value)}
+          />
+        </ScreenGroup>
+      )}
+    </li>
   );
 }
 
-// Card B: what each reviewer said, recorded on the round, then answered.
 function Responses({
   round,
   packages,
@@ -583,11 +580,14 @@ function Responses({
   };
 
   const busy = submitting || recording;
+  let faultNote: ReactNode;
+  if (fault !== null) faultNote = <Fault>{fault}</Fault>;
   return (
-    <SignOffCard
+    <ScreenCard
       title={responsesTitle(round.reviewers)}
+      hint={text.signOff.lead}
       actions={
-        <ScreenActions note={fault} declines>
+        <ScreenActions note={faultNote} declines>
           <Button
             type="button"
             size="sm"
@@ -610,7 +610,7 @@ function Responses({
         </ScreenActions>
       }
     >
-      <div className={styles.signOff}>
+      <ul className={styles.reviewers}>
         {round.reviewers.map((reviewer) => {
           const version = versionOf(packages, reviewer, round.packageVersion);
           return (
@@ -631,8 +631,8 @@ function Responses({
             />
           );
         })}
-      </div>
-    </SignOffCard>
+      </ul>
+    </ScreenCard>
   );
 }
 
@@ -661,28 +661,28 @@ function OpenSignOff({
   usePromptPlaceholder(placeholder);
   if (listed.is === "reading")
     return (
-      <SignOffCard title={text.signOff.pickHeading}>
+      <ScreenCard title={text.signOff.pickHeading}>
         <Note role="status">{text.round.loading}</Note>
-      </SignOffCard>
+      </ScreenCard>
     );
   if (listed.is === "failed")
     return (
-      <SignOffCard title={text.signOff.pickHeading}>
+      <ScreenCard title={text.signOff.pickHeading}>
         <Fault>{listed.fault}</Fault>
-      </SignOffCard>
+      </ScreenCard>
     );
   if (round === undefined) {
     if (packages.is === "reading")
       return (
-        <SignOffCard title={text.signOff.pickHeading}>
+        <ScreenCard title={text.signOff.pickHeading}>
           <Note role="status">{text.round.loading}</Note>
-        </SignOffCard>
+        </ScreenCard>
       );
     if (packages.is === "failed")
       return (
-        <SignOffCard title={text.signOff.pickHeading}>
+        <ScreenCard title={text.signOff.pickHeading}>
           <Fault>{packages.fault}</Fault>
-        </SignOffCard>
+        </ScreenCard>
       );
     let saved = NONE;
     if (listed.listed.workspaceReviewers !== undefined)

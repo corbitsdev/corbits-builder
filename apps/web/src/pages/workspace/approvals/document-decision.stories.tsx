@@ -47,3 +47,8 @@ export const Packages: StoryObj<typeof PackageDecision> = {
   },
   render: (args) => <PackageDecision {...args} />,
 };
+
+/** An ask that names no tool reads as a plain question. */
+export const AskingUnnamed: Story = {
+  args: { approval: { approvalId: "approval-5" } },
+};

@@ -3,6 +3,7 @@
  * version is an empty history, not a diff of the document against itself.
  */
 import { InlineNote } from "../../../components.tsx";
+import { wording } from "../../../config.ts";
 import { diffLines } from "./diff-lines.ts";
 import styles from "./diff-pane.module.css";
 
@@ -21,14 +22,14 @@ export function DiffPane({
   hideRange?: boolean;
 }) {
   if (before === null || beforeVersion === null || afterVersion === null) {
-    return <InlineNote>No earlier version.</InlineNote>;
+    return <InlineNote>{wording.versions.noEarlier}</InlineNote>;
   }
   const lines = diffLines(before, after);
   return (
     <article className={styles.read} data-slot="diff-pane">
       {hideRange ? null : (
         <InlineNote>
-          v{String(beforeVersion)} → v{String(afterVersion)}
+          {wording.versions.range(beforeVersion, afterVersion)}
         </InlineNote>
       )}
       <pre className={styles.lines}>

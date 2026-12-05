@@ -12,21 +12,21 @@
   color: var(--wb-muted-foreground);
 }
 
-.hint {
-  margin: 0;
-  font-size: 0.8125rem;
-  color: var(--wb-muted-foreground);
-}
-
 /* The document's own summary in full, so the person reads what they approve before opening it. A
    long one scrolls inside the card rather than pushing the card off the page. */
 .summary {
   min-width: 0;
   max-height: 40vh;
-  margin-bottom: 10px;
+  margin-bottom: var(--space-2);
   overflow-y: auto;
   color: var(--wb-muted-foreground);
   font-size: var(--text-sm);
+}
+
+/* At the card's body size, not the larger size a document is read at on its own page. */
+.summary > [data-slot="prose"] {
+  font-size: inherit;
+  line-height: inherit;
 }
 
 .summary > :first-child {

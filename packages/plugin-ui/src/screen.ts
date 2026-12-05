@@ -5,6 +5,64 @@ import type {
   StartApprovalRound,
   TriageDecisionInput,
 } from "@corbits-builder/schemas/approval-round";
+import type { HttpCredentialDeclaration } from "@corbits-builder/plugin";
+import type {
+  PersonServerKeyState,
+  PluginSignInDisconnected,
+  PluginSignInStarted,
+  PluginSignInState,
+  ServerAddress,
+  ServerKeyIssue,
+} from "@corbits-builder/schemas/settings";
+
+/** A sign-in saved in the project: the account it connected and that account's id, if the
+ * provider named them, and whether the provider stopped accepting it, so the person must sign in
+ * again. */
+export type SavedSignIn = {
+  account: string | undefined;
+  accountId: string | undefined;
+  signedOut: boolean;
+};
+
+/**
+ * The host's `credentials` supply: saving and reading a plugin's credentials in the open project
+ * and its workspace, so a view never calls the hub or learns a tenant. Each call names the
+ * credential as its plugin declares it. Nothing it returns holds a secret.
+ *
+ * A refused call rejects with an `Error` whose `message` is the refusal's code, which the forms
+ * put in words.
+ */
+export type Credentials = {
+  apiKey: {
+    save(
+      scope: "project" | "workspace",
+      name: string,
+      sending: Pick<HttpCredentialDeclaration, "origin" | "sends">,
+      key: string,
+    ): Promise<void>;
+  };
+  /** A sign-in belongs to the project only, because a token that can spend money is not shared
+   * across a workspace. */
+  signIn: {
+    /** Undefined when the project has no sign-in, or has a pasted key instead. */
+    saved(name: string): Promise<SavedSignIn | undefined>;
+    start(name: string): Promise<PluginSignInStarted>;
+    status(id: string): Promise<PluginSignInState>;
+    cancel(id: string): Promise<PluginSignInState>;
+    /** Revokes the saved sign-in at its provider and in the project. */
+    disconnect(name: string): Promise<PluginSignInDisconnected>;
+  };
+  /** A server key belongs to the project only. Saved in the workspace, it would give every
+   * project's runs root on the server. */
+  serverKey: {
+    /** The server the project is connected to, or the key the person was given to connect one.
+     * Undefined when there is neither. Reading does not make a key. */
+    held(name: string): Promise<PersonServerKeyState | undefined>;
+    issue(name: string, ask?: ServerKeyIssue): Promise<PersonServerKeyState>;
+    /** Has the hub prove the issued key on `server` and save it for the project. */
+    connect(name: string, server: ServerAddress): Promise<PersonServerKeyState>;
+  };
+};
 
 /** The view boundary contains data and named screen actions, never room controls. */
 export type ScreenViewProps<Input, Output, Prepared, Resources = unknown> = {

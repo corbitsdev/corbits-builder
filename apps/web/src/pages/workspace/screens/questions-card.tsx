@@ -17,6 +17,7 @@ import { Check, ChevronLeft, MessageCircleQuestionMark } from "lucide-react";
 import { Button } from "@corbits/react-ui";
 import { Tooltip } from "@corbits/react-ui/ui/tooltip";
 import {
+  ScreenTag,
   SettledAnswers,
   SettledFrame,
 } from "@corbits-builder/plugin-ui/screen-card";
@@ -372,7 +373,13 @@ export function SettledReply({
   sent: boolean;
 }) {
   return (
-    <SettledFrame title={text.answeredInChat} ended="answered" focus={sent}>
+    // The reply says it alone, so its heading is only the frame's name.
+    <SettledFrame
+      title={text.answeredInChat}
+      untitled
+      ended="answered"
+      focus={sent}
+    >
       <p className={styles.reply}>{reply}</p>
     </SettledFrame>
   );
@@ -406,7 +413,7 @@ function OptionText({ label, description }: Question["options"][number]) {
       <span className={styles.choiceLabel}>
         {shownLabel(label)}
         {isRecommended(label) ? (
-          <span className={styles.recommended}>{text.recommended}</span>
+          <ScreenTag tone="ok">{text.recommended}</ScreenTag>
         ) : null}
       </span>
       {description === "" ? null : (

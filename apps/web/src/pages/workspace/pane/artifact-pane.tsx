@@ -334,17 +334,14 @@ export function ArtifactPane({
       ref={paneRef}
       className={styles.pane}
       data-slot="artifact-pane"
-      aria-label="Documents"
+      aria-label={wording.documentPane.label}
     >
       {!outputs && openId === null ? (
         <div className={styles.content}>
           <div className={styles.empty}>
             <FileText size={28} aria-hidden="true" />
-            <h2>What you make appears here</h2>
-            <p>
-              Keep the conversation going on the left. Documents, designs, code
-              and previews show here as they are made.
-            </p>
+            <h2>{wording.documentPane.emptyTitle}</h2>
+            <p>{wording.documentPane.emptyLead}</p>
           </div>
         </div>
       ) : (

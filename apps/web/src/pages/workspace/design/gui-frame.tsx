@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, type Ref } from "react";
 import { InlineNote } from "../../../components.tsx";
+import { wording } from "../../../config.ts";
 import styles from "./gui-frame.module.css";
 
 /** How the frame is sized: a page-high frame, the whole of a flex container, or a scaled-down still. */
@@ -60,7 +61,7 @@ function ScriptedFrame({
       className={styles.frame}
       data-slot="gui-frame"
       {...sizeAttributes(size)}
-      title="Design"
+      title={wording.design.frameTitle}
       sandbox="allow-scripts"
       src={MOCKUP_HOST}
     />
@@ -80,7 +81,7 @@ export function GuiFrame({
 } & FrameSize) {
   const size = { fill, thumbnail };
   if (html === null || html.trim().length === 0) {
-    return <InlineNote>No design to show.</InlineNote>;
+    return <InlineNote>{wording.design.nothing}</InlineNote>;
   }
   // The host takes one page, so a changed page is a fresh frame.
   if (scripts)
@@ -93,7 +94,7 @@ export function GuiFrame({
       className={styles.frame}
       data-slot="gui-frame"
       {...sizeAttributes(size)}
-      title="Design"
+      title={wording.design.frameTitle}
       sandbox=""
       srcDoc={html}
     />

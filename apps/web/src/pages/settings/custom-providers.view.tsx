@@ -399,7 +399,7 @@ export function CustomProviderFormView({
           type="url"
           autoComplete="off"
           spellCheck={false}
-          placeholder="https://example.com/v1"
+          placeholder={wording.providers.custom.baseUrlPlaceholder}
           value={endpoint.baseUrl}
           disabled={disabled}
           onChange={(event) =>
@@ -546,7 +546,10 @@ function ModelRow({
           <SettingsInput
             key={field.key}
             size="token"
-            aria-label={`${model.id || copy.custom.modelId} ${field.label}`}
+            aria-label={copy.custom.modelField(
+              model.id || copy.custom.modelId,
+              field.label,
+            )}
             autoComplete="off"
             spellCheck={false}
             {...(field.key === "label"

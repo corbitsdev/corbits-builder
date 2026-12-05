@@ -102,11 +102,12 @@
   text-overflow: ellipsis;
 }
 
+/* On the block's muted fill, so it takes the muted step that keeps 4.5:1 there. */
 .compactMeta {
   flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
-  color: var(--wb-muted-foreground);
+  color: var(--wb-muted-on-fill);
   white-space: nowrap;
   text-overflow: ellipsis;
 }

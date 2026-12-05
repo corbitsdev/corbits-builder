@@ -1,5 +1,6 @@
 import type {
   ChoosableConcept,
+  Credentials,
   Reviews,
   ReviewedDesign,
   ScreenViewProps,
@@ -74,8 +75,9 @@ export type HostSupplies = {
   designConcepts: readonly ChoosableConcept[];
   /** The room's prompt box, as a screen's decision sees it. Only the host reads it, never a view. */
   reply: ReplyBox;
-  /** The project's and its workspace's tenants, where a credential is saved; null until both are read. */
-  tenants: Tenants | null;
+  /** Saves and reads a plugin's credentials in the project and its workspace; null until both are
+   * read. */
+  credentials: Credentials | null;
   /** The open project's review rounds, bound to the person and the project. */
   reviews: Reviews;
   /**
@@ -84,8 +86,6 @@ export type HostSupplies = {
    */
   asked: (signalName: string) => unknown;
 };
-
-export type Tenants = { project: string; workspace: string };
 
 export type ViewResources = {
   design: HostSupplies["design"];
@@ -96,7 +96,7 @@ export type ViewResources = {
   earlierAnswer: unknown;
   documents: ProjectDocuments;
   designConcepts: readonly ChoosableConcept[];
-  tenants: Tenants;
+  credentials: Credentials;
   reviews: Reviews;
 };
 
@@ -113,7 +113,7 @@ const SUPPLIED: ReadonlySet<string> = new Set<keyof ViewResources>([
   "earlierAnswer",
   "documents",
   "designConcepts",
-  "tenants",
+  "credentials",
   "reviews",
 ]);
 
@@ -244,7 +244,7 @@ export function pendingItems<Out>(
   const held = sendBack[items];
   const count = Array.isArray(held) ? held.length : 0;
   if (count === 0) return null;
-  return count === 1 ? `1 ${one}` : `${String(count)} ${many}`;
+  return text.items(count, one, many);
 }
 
 /** The controls a screen's decision gets from what it offers and the prompt box holds. */
@@ -278,12 +278,12 @@ export function sentBack<Out>(
   return Object.assign({}, sendBack, { [note]: message });
 }
 
-/** What the host supplies a view; undefined until the tenants a credential is saved to are read. */
+/** What the host supplies a view; undefined until the place a credential is saved to is read. */
 function resourcesOf(
   host: HostSupplies,
   earlierAnswer: unknown,
 ): ViewResources | undefined {
-  if (host.tenants === null) return undefined;
+  if (host.credentials === null) return undefined;
   return {
     design: host.design,
     mockupFrame: MockupFrame,
@@ -291,7 +291,7 @@ function resourcesOf(
     earlierAnswer,
     documents: { list: host.documents.list, read: host.documents.read },
     designConcepts: host.designConcepts,
-    tenants: host.tenants,
+    credentials: host.credentials,
     reviews: host.reviews,
   };
 }
@@ -357,10 +357,13 @@ export function screenHost<In, Out, Data, Prepared>(
     const busy = answering.sending || outcome?.kind === "sending" || disabled;
     // Once answered, the project already holds the answer, so the settled screen draws from it alone.
     const shown: ProjectValues | undefined = settled ? {} : project;
+    // `validate` says whether the screen can be asked of the project as it stands. An answered one
+    // is no longer asked, and its project has moved on: after a take-down nothing is published.
+    const { validate: _asks, ...unasked } = screen;
     const checked =
       shown === undefined
         ? undefined
-        : validateInput(handle, screen, input, data, shown);
+        : validateInput(handle, settled ? unasked : screen, input, data, shown);
     const valid = checked?.ok === true ? checked : undefined;
     // A screen that prepares from the project draws once the hub's read of the plan brings it.
     const prepared =
@@ -608,7 +611,7 @@ export function ScreenQuestion({
     supplies === undefined
   )
     return (
-      <SettledFrame title={text.title(1)} ended="waiting">
+      <SettledFrame title={text.title} ended="waiting">
         <p>{text.screenUnavailable}</p>
       </SettledFrame>
     );

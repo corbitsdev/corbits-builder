@@ -20,7 +20,9 @@ import {
 } from "./client/shared";
 
 export type {
+  ApiKeySending,
   ApprovalScope,
+  HeldCredential,
   MePrincipal,
   MePrincipalsPage,
   ModelCredentialInput,
@@ -90,6 +92,8 @@ export function createProductApiClient(
       }),
     );
     if (!response.ok) throw new ProductApiError(response);
+    // A delete answers with no body.
+    if (response.status === 204) return undefined as T;
     return (await response.json()) as T;
   }
 

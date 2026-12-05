@@ -8,112 +8,25 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Check, Copy } from "lucide-react";
 import { Button, Input, Textarea } from "@corbits/react-ui";
 import type { SshCredentialDeclaration } from "@corbits-builder/plugin";
-import {
-  PersonServerKeyState,
-  type ServerAddress,
-  type ServerKeyIssue,
-} from "@corbits-builder/schemas/settings";
-import { json, send, refusal } from "./credentials.ts";
+import type { ServerKeyIssue } from "@corbits-builder/schemas/settings";
+import type { Credentials } from "./screen.ts";
 import { readServerAddress } from "./server-key.ts";
 import form from "./form.module.css";
+import { text as kit } from "./text.ts";
 import styles from "./server-key-form.module.css";
+
+const text = kit.serverKeyForm;
 
 export type ServerKeyFormProps = {
   /** The credential's name as its plugin declares it. */
   name: string;
   declaration: SshCredentialDeclaration;
-  /** A server key belongs to the project only. Saved in the workspace, it would give every
-   * project's runs root on the server. */
-  tenants: { project: string };
+  /** The host's supply, which saves the key in the project. */
+  credentials: Credentials;
   onSaved: () => void;
 };
 
-const text = {
-  publicKey: "The key to give your hosting provider",
-  publicKeyHint:
-    "Paste this key where your hosting provider asks for an SSH key when you rent the server.",
-  keyKept: "This key stays the same if you leave and come back.",
-  making: "Making a key…",
-  reading: "Reading your saved server…",
-  keyFailed: "A key could not be made. Try again in a moment.",
-  copy: "Copy",
-  copied: "Copied",
-  copyFailed: "Not copied. Select the key and copy it yourself.",
-  savedServer: "Connected server",
-  onServer:
-    "Your server needs this key. If your hosting provider didn't add it, rebuild the server with it from their control panel.",
-  useSaved: "Use this server",
-  another: "Connect a different server",
-  newKey: "Make a new key",
-  address: "Server address",
-  addressHint:
-    "Its IP address or host name, as your hosting provider shows it.",
-  save: "Connect",
-  saving: "Connecting…",
-  readFailed: "Your saved server could not be read. Try again in a moment.",
-  refused: (code: string): string => {
-    switch (code) {
-      case "invalid_address":
-        return "That is not a server address. Use its IP address or host name.";
-      case "address_refused":
-        return "That address is on a private network. Use the server's public address.";
-      case "server_unreachable":
-        return "The server didn't answer. Check the address, and that the server is running.";
-      case "server_refused_key":
-        return "The server didn't accept the key yet. Add it at your hosting provider, then try again.";
-      case "server_host_key_mismatch":
-        return "The server changed while it was being connected. Try again in a moment.";
-      case "server_key_not_issued":
-        return "This key was replaced. Make a new key, add it at your hosting provider, then try again.";
-      default:
-        return "Not connected. Try again in a moment.";
-    }
-  },
-};
-
 const COPIED_MS = 2_000;
-
-const keyPath = (project: string, name: string, step: "key" | "bind") =>
-  `${encodeURIComponent(project)}/server-keys/${encodeURIComponent(name)}/${step}`;
-
-/** The public key the hub issues for the person to connect a server with under `name` in
- * `project`. */
-export async function issueServerKey(
-  project: string,
-  name: string,
-  ask: ServerKeyIssue = {},
-): Promise<PersonServerKeyState> {
-  return PersonServerKeyState.assert(
-    await json(keyPath(project, name, "key"), "POST", ask),
-  );
-}
-
-/** The server `project` is connected to under `name`, or the key the person was given to connect
- * one. Undefined when there is neither. Reading does not make a key. */
-export async function heldServerKey(
-  project: string,
-  name: string,
-): Promise<PersonServerKeyState | undefined> {
-  const response = await send(keyPath(project, name, "key"), "GET", undefined);
-  if (response.status === 404) {
-    const refused = await refusal(response);
-    if (refused.message === "server_key_not_issued") return undefined;
-    throw refused;
-  }
-  if (!response.ok) throw await refusal(response);
-  return PersonServerKeyState.assert(await response.json());
-}
-
-/** Has the hub prove the issued key on the server at `server` and save it for the project. */
-export async function connectServerKey(
-  project: string,
-  name: string,
-  server: ServerAddress,
-): Promise<PersonServerKeyState> {
-  return PersonServerKeyState.assert(
-    await json(keyPath(project, name, "bind"), "POST", server),
-  );
-}
 
 /** A server the project is connected to: its address as the person sees it, and the public key. */
 export type ConnectedServer = { address: string; publicKey: string };
@@ -123,11 +36,14 @@ function PublicKey({
   id,
   value,
   hint,
+  more,
   onFault,
 }: {
   id: string;
   value: string | undefined;
   hint: string;
+  /** A second note under the key, after how to use it. */
+  more?: string;
   onFault: (fault: string) => void;
 }) {
   const [copied, setCopied] = useState(false);
@@ -144,26 +60,16 @@ function PublicKey({
     setTimeout(() => setCopied(false), COPIED_MS);
   };
   return (
-    <>
-      <label htmlFor={`${id}-public`} className={styles.label}>
-        {text.publicKey}
-      </label>
-      <p id={`${id}-public-hint`} className={form.hint}>
-        {hint}
-      </p>
-      <div className={styles.publicKey}>
-        <Textarea
-          id={`${id}-public`}
-          readOnly
-          rows={3}
-          spellCheck={false}
-          aria-describedby={`${id}-public-hint`}
-          value={value ?? text.making}
-          onFocus={(event) => event.target.select()}
-        />
+    <div className={form.group}>
+      {/* Copy stands beside the key's name, so the key has no button stacked under it. */}
+      <div className={styles.keyHead}>
+        <label htmlFor={`${id}-public`} className={styles.label}>
+          {text.publicKey}
+        </label>
         <Button
           type="button"
           variant="outline"
+          size="sm"
           disabled={value === undefined}
           onClick={() => void copy()}
         >
@@ -171,7 +77,21 @@ function PublicKey({
           {copied ? text.copied : text.copy}
         </Button>
       </div>
-    </>
+      <Textarea
+        id={`${id}-public`}
+        className={styles.publicKey}
+        readOnly
+        rows={3}
+        spellCheck={false}
+        aria-describedby={`${id}-public-hint`}
+        value={value ?? text.making}
+        onFocus={(event) => event.target.select()}
+      />
+      <p id={`${id}-public-hint`} className={form.hint}>
+        {hint}
+      </p>
+      {more === undefined ? null : <p className={form.hint}>{more}</p>}
+    </div>
   );
 }
 
@@ -220,7 +140,7 @@ export function ServerKeyFormView({
     );
   if (stage.step === "reading")
     return (
-      <div className={form.form} data-slot="server-key-form">
+      <div className={form.group} data-slot="server-key-form">
         <p className={form.hint} role="status">
           {text.reading}
         </p>
@@ -234,24 +154,26 @@ export function ServerKeyFormView({
         data-slot="server-key-form"
         aria-label={about}
       >
-        <div className={form.fields}>
+        <div className={form.group}>
           <p className={styles.label}>{text.savedServer}</p>
           <p className={styles.server}>{stage.saved.address}</p>
-          <PublicKey
-            id={id}
-            value={stage.saved.publicKey}
-            hint={text.onServer}
-            onFault={onFault}
-          />
         </div>
-        {faultLine}
-        <div className={form.actions}>
-          <Button type="button" onClick={stage.onUse}>
-            {text.useSaved}
-          </Button>
-          <Button type="button" variant="outline" onClick={stage.onAnother}>
-            {text.another}
-          </Button>
+        <PublicKey
+          id={id}
+          value={stage.saved.publicKey}
+          hint={text.onServer}
+          onFault={onFault}
+        />
+        <div className={form.group}>
+          {faultLine}
+          <div className={form.actions}>
+            <Button type="button" onClick={stage.onUse}>
+              {text.useSaved}
+            </Button>
+            <Button type="button" variant="outline" onClick={stage.onAnother}>
+              {text.another}
+            </Button>
+          </div>
         </div>
       </section>
     );
@@ -272,44 +194,49 @@ export function ServerKeyFormView({
           id={id}
           value={stage.publicKey}
           hint={text.publicKeyHint}
+          more={text.keyKept}
           onFault={onFault}
         />
-        <p className={form.hint}>{text.keyKept}</p>
-        <label htmlFor={`${id}-address`} className={styles.label}>
-          {text.address}
-        </label>
-        <p id={`${id}-address-hint`} className={form.hint}>
-          {text.addressHint}
-        </p>
-        <Input
-          id={`${id}-address`}
-          value={stage.address}
-          inputMode="url"
-          autoComplete="off"
-          spellCheck={false}
-          aria-describedby={`${id}-address-hint`}
-          onChange={(event) => stage.onAddress(event.target.value)}
-        />
+        <div className={form.group}>
+          <label htmlFor={`${id}-address`} className={styles.label}>
+            {text.address}
+          </label>
+          <Input
+            id={`${id}-address`}
+            value={stage.address}
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+            aria-describedby={`${id}-address-hint`}
+            onChange={(event) => stage.onAddress(event.target.value)}
+          />
+          <p id={`${id}-address-hint`} className={form.hint}>
+            {text.addressHint}
+          </p>
+        </div>
       </fieldset>
-      {faultLine}
-      <div className={form.actions}>
-        {/* The button stays enabled while saving, to keep its colour; the fieldset stops input. */}
-        <Button
-          type="submit"
-          disabled={
-            stage.publicKey === undefined || stage.address.trim() === ""
-          }
-        >
-          {stage.saving ? text.saving : text.save}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={stage.saving}
-          onClick={stage.onNewKey}
-        >
-          {text.newKey}
-        </Button>
+      {/* A fault stands with the buttons it is about, directly above them. */}
+      <div className={form.group}>
+        {faultLine}
+        <div className={form.actions}>
+          {/* The button stays enabled while saving, to keep its colour; the fieldset stops input. */}
+          <Button
+            type="submit"
+            disabled={
+              stage.publicKey === undefined || stage.address.trim() === ""
+            }
+          >
+            {stage.saving ? text.saving : text.save}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={stage.saving}
+            onClick={stage.onNewKey}
+          >
+            {text.newKey}
+          </Button>
+        </div>
       </div>
     </form>
   );
@@ -318,10 +245,10 @@ export function ServerKeyFormView({
 export function ServerKeyForm({
   name,
   declaration,
-  tenants,
+  credentials,
   onSaved,
 }: ServerKeyFormProps) {
-  const { project } = tenants;
+  const { serverKey } = credentials;
   const [saved, setSaved] = useState<ConnectedServer | null>();
   const [publicKey, setPublicKey] = useState<string>();
   const [address, setAddress] = useState("");
@@ -339,7 +266,7 @@ export function ServerKeyForm({
     setPublicKey(undefined);
     setFault(undefined);
     // oxlint-disable-next-line promise/prefer-await-to-then
-    issueServerKey(project, name, ask).then(
+    serverKey.issue(name, ask).then(
       (issued) => {
         if (!current.current) return;
         setSaved(null);
@@ -356,7 +283,7 @@ export function ServerKeyForm({
   // new key only when none is waiting.
   useEffect(() => {
     // oxlint-disable-next-line promise/prefer-await-to-then
-    heldServerKey(project, name).then(
+    serverKey.held(name).then(
       (held) => {
         if (!current.current) return;
         if (held?.state === "bound")
@@ -378,7 +305,7 @@ export function ServerKeyForm({
         setFault(text.readFailed);
       },
     );
-  }, [project, name]);
+  }, [serverKey, name]);
 
   const connect = async () => {
     if (saving || publicKey === undefined) return;
@@ -390,7 +317,7 @@ export function ServerKeyForm({
     setSaving(true);
     setFault(undefined);
     try {
-      await connectServerKey(project, name, server);
+      await serverKey.connect(name, server);
       onSaved();
     } catch (cause) {
       if (!(cause instanceof Error)) throw cause;

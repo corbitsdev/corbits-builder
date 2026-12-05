@@ -134,7 +134,7 @@
           "publish.holding"
         ],
         "host": [
-          "tenants"
+          "credentials"
         ]
       },
       "ready": {

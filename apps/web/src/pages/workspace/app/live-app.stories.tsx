@@ -6,7 +6,10 @@ import {
   LiveAppView,
   type LiveAppViewProps,
 } from "./live-app.view.tsx";
+import { wording } from "../../../config.ts";
 import type { PaneBarGroup } from "../pane-bar.tsx";
+import { activityPhrase } from "../agent-activity.ts";
+import { setupProgressLine } from "./setup-progress.ts";
 
 const APP_URL = `data:text/html,${encodeURIComponent(
   '<body style="font-family: system-ui; margin: 0; padding: 24px"><h1>Saturday orders</h1><ul><li>Lemon cake, collect 2pm</li><li>Sourdough x4, collect 9am</li></ul></body>',
@@ -174,4 +177,44 @@ export const StarterHeldProgressUnknown: Story = {
 /** The coder is idle and has written none of the app yet. */
 export const StarterHeldNothingWritten: Story = {
   args: { app: { state: "held", url: APP_URL, builder: "idle" } },
+};
+
+/** The checklist opened over the app: each item marked checked or not checked yet. */
+export const ChecklistOpen: Story = {
+  ...RunningWithChecklist,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      canvas.getByRole("button", { name: wording.liveApp.checklistShow }),
+    );
+  },
+};
+
+const justStarted = new Date().toISOString();
+
+/** The coder has only just started on the first app: nothing called and nothing written yet. */
+export const SettingUpJustStarted: Story = {
+  args: {
+    app: { state: "setting_up", url: undefined },
+    builderSetup: (
+      <BuilderSetupView
+        doing={activityPhrase({
+          runId: "run-coder",
+          role: "coder",
+          since: justStarted,
+          tools: [],
+        })}
+        progress={setupProgressLine(
+          {
+            turns: 0,
+            recent: [],
+            filesWritten: 0,
+            files: [],
+            lastActivityAt: justStarted,
+          },
+          0,
+        )}
+        since={justStarted}
+      />
+    ),
+  },
 };

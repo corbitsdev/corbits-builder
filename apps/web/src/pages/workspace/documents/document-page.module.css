@@ -304,7 +304,7 @@
   height: 1em;
   margin-left: 1px;
   vertical-align: -0.15em;
-  background: var(--wb-primary);
+  background: var(--wb-foreground);
   animation: caret-blink 1s steps(1) infinite;
 }
 

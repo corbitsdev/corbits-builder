@@ -9,18 +9,18 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { credentialProvider } from "@corbits-builder/plugin";
-import {
-  heldCredentials,
-  heldServers,
-  replaceCredential,
-  revokeCredential,
-  type ApiKeySending,
-} from "@corbits-builder/plugin-ui/credentials";
+import type { ApiKeySending } from "@corbits-builder/client";
 import type { PluginCredentials } from "@corbits-builder/schemas/settings";
 import { wording } from "../../config.ts";
 import { keys } from "../../queries/keys.ts";
 import { productClient } from "../../api/transport.ts";
 import { workspaceTenantId } from "../../api/auth.ts";
+import {
+  heldCredentials,
+  heldServers,
+  replaceCredential,
+  revokeCredential,
+} from "../../api/credentials.ts";
 import { message } from "../model-catalog.ts";
 import type {
   SavedSecret,

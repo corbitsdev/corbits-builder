@@ -1,7 +1,8 @@
 .note {
-  font-size: 0.8125rem;
-  color: var(--wb-muted-foreground);
   margin: 0;
+  font-size: var(--wb-text-control);
+  line-height: var(--wb-text-control--line-height);
+  color: var(--wb-muted-foreground);
 }
 
 /* An empty status note stays mounted, so the words that later fill it are announced. */
@@ -15,7 +16,7 @@
 
 .fault {
   margin: 0;
-  color: var(--wb-foreground);
-  font-size: 0.8125rem;
-  line-height: 1.6;
+  font-size: var(--wb-text-control);
+  line-height: var(--wb-text-control--line-height);
+  color: var(--wb-destructive);
 }

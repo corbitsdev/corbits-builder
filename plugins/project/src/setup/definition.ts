@@ -1,6 +1,30 @@
 import { defineScreen } from "@corbits-builder/plugin";
 import { Input, Output } from "./schema.ts";
 
+const count = (n: number, one: string, many: string) =>
+  `${String(n)} ${n === 1 ? one : many}`;
+
+export const text = {
+  noSecrets:
+    "Builder never asks for or stores the keys and secrets these steps create.",
+  needsDeployment: "Needs a deployment first",
+  open: (link: string) => `Open ${new URL(link).host}`,
+  // Around the setting's name, which is drawn as code.
+  settingBefore: "Put the value in ",
+  settingAfter:
+    " in your deployment's settings, or in your own machine's environment.",
+  done: "Done",
+  later: "I'll do this later",
+  tickEach: "Tick each step as you do it.",
+  settled: (done: number, total: number, deployment: number, later: number) => {
+    const parts = [`${String(done)} of ${String(total)} done`];
+    if (deployment > 0)
+      parts.push(count(deployment, "needs a deployment", "need a deployment"));
+    if (later > 0) parts.push(`${String(later)} left for later`);
+    return parts.join("; ");
+  },
+};
+
 export default defineScreen({
   input: Input,
   output: Output,

@@ -138,7 +138,7 @@ async function loadDeliverable(
           : { approaches: previous.approaches }),
       };
     } catch (cause) {
-      historyError = humanFault(cause, "Earlier versions are not available.");
+      historyError = humanFault(cause, wording.versions.earlierUnavailable);
     }
   }
   const mediaType = deliverableMediaType(source.kind, current.content);

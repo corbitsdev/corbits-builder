@@ -1,6 +1,17 @@
 import { defineScreen } from "@corbits-builder/plugin";
 import { Input, LOOKS_LABEL, Output } from "./schema.ts";
 
+type Looks = (typeof Output.infer)["looks"];
+
+export const text = {
+  ask: "How many looks do you want to compare?",
+  label: LOOKS_LABEL,
+  go: (looks: Looks) =>
+    looks === "one" ? "Make one look" : `Compare ${looks} looks`,
+  orWrite: "Or write below what you have in mind.",
+  asked: "How many looks?",
+};
+
 export default defineScreen({
   input: Input,
   output: Output,

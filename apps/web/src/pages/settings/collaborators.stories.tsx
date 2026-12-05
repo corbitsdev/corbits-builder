@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { fn } from "storybook/test";
+import { wording } from "../../config.ts";
 import {
   CollaboratorsView,
   type CollaboratorsViewProps,
@@ -95,5 +96,17 @@ export const Invited: Story = {
     invitations,
     notice:
       "Invitation created for lee@example.com. Their link: https://builder.example.com/invite/9f2c — email delivery is not configured; share the link yourself.",
+  },
+};
+
+/** The hub refused the invitation for a role the person may not hand out; the form keeps it. */
+export const InviteRefused: Story = {
+  args: {
+    email: "lee@example.com",
+    roleId: "role_owner",
+    canInvite: true,
+    fault:
+      wording.settings.collaborators.refused.invitation_delegation_refused ??
+      null,
   },
 };
