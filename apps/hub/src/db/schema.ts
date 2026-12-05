@@ -407,43 +407,6 @@ export const customModelProvider = pgTable("sb_custom_model_provider", {
   keyless: boolean("keyless").notNull(),
 });
 
-// Sharing an approval package starts a review round in the hub without parking a long-lived
-// workflow on a sidecar. Reviewer decisions and triaged items stay here until the owner acts.
-export const approvalRound = pgTable(
-  "sb_approval_round",
-  {
-    id: text("id").primaryKey(),
-    tenantId: text("tenant_id")
-      .notNull()
-      .references(() => tenant.id),
-    projectId: text("project_id")
-      .notNull()
-      .references(() => project.id),
-    artifactId: text("artifact_id").notNull(),
-    packageVersion: integer("package_version").notNull(),
-    packageSha256: text("package_sha256").notNull(),
-    startedBy: text("started_by")
-      .notNull()
-      .references(() => principal.id),
-    expiryPreset: text("expiry_preset").notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    settledAt: timestamp("settled_at", { withTimezone: true }),
-    reviewers: jsonb("reviewers").notNull(),
-    triage: jsonb("triage").notNull().default([]),
-    triggeredRunId: text("triggered_run_id"),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (t) => [
-    index("sb_approval_round_project_idx").on(
-      t.tenantId,
-      t.projectId,
-      t.createdAt,
-    ),
-  ],
-);
-
 // A server key the hub made for a project, under the name of the ssh credential it becomes. The
 // sealed private half is stored here only while the key is issued. Once a sign-in with the key has
 // proved the server, the private half lives only in the Interchange credential, and this row keeps

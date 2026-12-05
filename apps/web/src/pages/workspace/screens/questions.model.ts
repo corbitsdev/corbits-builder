@@ -4,6 +4,7 @@
  * answer it has accepted as answered while the hub's reads still say open.
  */
 import { useRef, useState } from "react";
+import { type } from "arktype";
 import {
   answeredWith,
   type ConversationQuestion,
@@ -12,8 +13,11 @@ import {
 } from "@corbits-builder/schemas/conversation";
 import { ProductApiError } from "@corbits-builder/client";
 import { wording } from "../../../config.ts";
+import { refusalBody } from "../../../api/transport.ts";
 import type { AnswerOutcome } from "./question-outcome.tsx";
 import { answerQuestion } from "../../../api/conversation.ts";
+
+const CodedRefusal = type({ code: "string" });
 
 export function useQuestions({
   projectId,
@@ -83,22 +87,9 @@ export function useQuestions({
     } catch (cause) {
       const status =
         cause instanceof ProductApiError ? cause.response.status : undefined;
-      let code: string | undefined;
-      let decoding: unknown;
-      if (cause instanceof ProductApiError) {
-        try {
-          const body: unknown = await cause.response.clone().json();
-          if (
-            body !== null &&
-            typeof body === "object" &&
-            "code" in body &&
-            typeof body.code === "string"
-          )
-            code = body.code;
-        } catch (error) {
-          decoding = error;
-        }
-      }
+      const body =
+        cause instanceof ProductApiError ? await refusalBody(cause) : undefined;
+      const code = CodedRefusal.allows(body) ? body.code : undefined;
       const kind = answerFailure(status, code, accepted);
       const fault = wording.questions.answerFault[kind];
       if (kind === "accepted")
@@ -122,7 +113,8 @@ export function useQuestions({
         status,
         code,
         outcome: kind,
-        responseUnreadable: decoding !== undefined,
+        responseUnreadable:
+          cause instanceof ProductApiError && body === undefined,
       });
       return accepted;
     } finally {

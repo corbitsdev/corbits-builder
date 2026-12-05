@@ -398,10 +398,11 @@ export function createPlanService(
       projectId: string,
       work: WorkAdmission,
       catalog: Catalog,
+      options?: { includeAsk?: boolean },
     ): Promise<WorkStanding> {
       await authorizeProject(rawDB, actor, projectId, "manage");
       const standing = await admitWork(rawDB, projectId, work, catalog);
-      if (standing.admitted) return standing;
+      if (standing.admitted || options?.includeAsk === false) return standing;
       const { read } = await this.readPlan({
         actor,
         projectId,

@@ -87,6 +87,10 @@ describe("corbits-builder/no-plugin-boundary-escape", () => {
   });
 
   test("flags importing another plugin or unapproved @corbits-builder/* package", () => {
+    expect(check("@plugins/writer")).toEqual([OTHER_PLUGIN_MESSAGE]);
+    expect(check("@plugins/writer/src/index.ts")).toEqual([
+      OTHER_PLUGIN_MESSAGE,
+    ]);
     expect(check("@corbits-builder/writer")).toEqual([OTHER_PLUGIN_MESSAGE]);
     expect(check("@corbits-builder/writer/actions")).toEqual([
       OTHER_PLUGIN_MESSAGE,

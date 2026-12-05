@@ -1,16 +1,7 @@
 import { Switch } from "@corbits/react-ui";
 import { DialogFieldLabel } from "@corbits/react-ui/ui/dialog";
-import {
-  PLUGIN_ENABLED,
-  type PluginSettingIssue,
-} from "@corbits-builder/schemas/plugin-settings";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import { PLUGIN_ENABLED } from "@corbits-builder/schemas/plugin-settings";
+import { useRef, useState, type ReactNode } from "react";
 import { wording } from "../../config.ts";
 import {
   Banner,
@@ -27,33 +18,23 @@ import styles from "./plugin-settings.module.css";
 
 const copy = wording.settings.plugins;
 
-const SAVE_TONES: Record<PluginSave["state"], Tone> = {
+const SAVE_TONES: Record<PluginSave, Tone> = {
   saving: "loading",
   saved: "success",
   failed: "error",
 };
 
-const SAVE_WORDS: Record<PluginSave["state"], string> = {
+const SAVE_WORDS: Record<PluginSave, string> = {
   saving: wording.settings.preferences.saving,
   saved: wording.settings.preferences.saved,
   failed: wording.settings.preferences.failed,
 };
 
 /** How the last save of a plugin's settings went. */
-export type PluginSave =
-  | { state: "saving" }
-  | { state: "saved" }
-  | {
-      state: "failed";
-      /** The setting whose new value the hub refused, and where it fails. */
-      rejected: {
-        key: string;
-        problems: readonly PluginSettingIssue[];
-      } | null;
-    };
+export type PluginSave = "saving" | "saved" | "failed";
 
 /** One text box of a list row: the property it holds, its text, and why it cannot be saved. */
-export type PluginListCell = {
+type PluginListCell = {
   property: string;
   label: string;
   optional: boolean;
@@ -65,7 +46,6 @@ export type PluginListRow = { id: string; cells: readonly PluginListCell[] };
 
 export type PluginFieldControl =
   | { kind: "toggle"; on: boolean }
-  | { kind: "text"; text: string }
   | { kind: "list"; rows: readonly PluginListRow[] };
 
 export type PluginField = {
@@ -90,15 +70,12 @@ export type PluginGroup = {
 };
 
 export type PluginSettingsViewProps = {
-  /** The group Settings was opened on, as plugin-<handle>, whose switch takes focus. */
-  focus?: string | undefined;
   /** Null until the settings have been read; an empty list is a workspace with none to set. */
   plugins: readonly PluginGroup[] | null;
   /** Why the settings could not be read. */
   fault: string | null;
   onRetryRead: () => void;
   onToggle: (plugin: string, key: string, on: boolean) => void;
-  onText: (plugin: string, key: string, text: string) => void;
   onRowText: (
     plugin: string,
     key: string,
@@ -144,28 +121,29 @@ export function PluginSettingsView({
   );
 }
 
+function groupLead(group: PluginGroup): ReactNode {
+  if (group.incomplete) {
+    return <QuietState tone="warning">{copy.incomplete}</QuietState>;
+  }
+  if (group.save !== null) {
+    return (
+      <QuietState tone={SAVE_TONES[group.save]}>
+        {SAVE_WORDS[group.save]}
+      </QuietState>
+    );
+  }
+  return null;
+}
+
 function PluginGroupView({
   group,
-  focus,
   ...handlers
 }: Handlers & { group: PluginGroup }) {
   const enabledId = `plugin-${group.plugin}-${PLUGIN_ENABLED}`;
-  const opened = focus === `plugin-${group.plugin}`;
-  useEffect(() => {
-    if (!opened) return;
-    const control = document.getElementById(enabledId);
-    if (control === null) return;
-    control.scrollIntoView({ block: "center" });
-    control.focus({ preventScroll: true });
-  }, [opened, enabledId]);
   return (
     <SettingsGroup
       title={group.label}
-      lead={
-        <span role="status">
-          <SaveNote save={group.save} incomplete={group.incomplete} />
-        </span>
-      }
+      lead={<span role="status">{groupLead(group)}</span>}
     >
       <FieldRow
         id={enabledId}
@@ -197,24 +175,6 @@ function PluginGroupView({
   );
 }
 
-/** How the plugin's last save went, or that a list's rows wait. */
-function SaveNote({
-  save,
-  incomplete,
-}: {
-  save: PluginSave | null;
-  incomplete: boolean;
-}) {
-  if (incomplete)
-    return <QuietState tone="warning">{copy.incomplete}</QuietState>;
-  if (save === null) return null;
-  return (
-    <QuietState tone={SAVE_TONES[save.state]}>
-      {SAVE_WORDS[save.state]}
-    </QuietState>
-  );
-}
-
 function FieldView({
   plugin,
   pluginLabel,
@@ -232,19 +192,6 @@ function FieldView({
           on={control.on}
           problem={field.problem}
           onChange={(on) => handlers.onToggle(plugin, field.key, on)}
-        />
-      </FieldRow>
-    );
-  if (control.kind === "text")
-    return (
-      <FieldRow id={id} field={field} htmlFor={id}>
-        <TextBox
-          id={id}
-          text={control.text}
-          required={false}
-          invalid={field.problem !== null}
-          describedBy={problemId(id, field.problem)}
-          onCommit={(text) => handlers.onText(plugin, field.key, text)}
         />
       </FieldRow>
     );
@@ -314,16 +261,13 @@ function SettingSwitch({
   problem: string | null;
   onChange: (on: boolean) => void;
 }) {
-  if (problem === null)
-    return (
-      <Switch id={id} label={name} checked={on} onCheckedChange={onChange} />
-    );
+  const described = problemId(id, problem);
   return (
     <Switch
       id={id}
       label={name}
       checked={on}
-      describedBy={`${id}-problem`}
+      {...(described !== undefined ? { describedBy: described } : {})}
       onCheckedChange={onChange}
     />
   );
@@ -387,7 +331,9 @@ function ListControl({
           aria-describedby={problemId(id, field.problem)}
         >
           {rows.map((row, index) => {
-            const name = rowName(row, index);
+            const name =
+              row.cells.find((cell) => cell.text !== "")?.text ??
+              copy.row(index + 1);
             const problem = row.cells.some((cell) => cell.problem !== null);
             if (!problem && editing !== row.id)
               return (
@@ -476,22 +422,11 @@ function ListControl({
   );
 }
 
-function label(cell: PluginListCell): string {
-  if (cell.optional) return copy.optional(cell.label);
-  return cell.label;
-}
+const label = (cell: PluginListCell) =>
+  cell.optional ? copy.optional(cell.label) : cell.label;
 
-// A row is named by its first filled box, so its Remove says whom it removes.
-function rowName(row: PluginListRow, index: number): string {
-  const named = row.cells.find((cell) => cell.text !== "");
-  if (named === undefined) return copy.row(index + 1);
-  return named.text;
-}
-
-function problemId(id: string, problem: string | null): string | undefined {
-  if (problem === null) return undefined;
-  return `${id}-problem`;
-}
+const problemId = (id: string, problem: string | null) =>
+  problem === null ? undefined : `${id}-problem`;
 
 /** Commits its text on blur or Enter, and takes a newer saved text when one arrives. */
 function TextBox({
@@ -514,27 +449,26 @@ function TextBox({
   autoFocus?: boolean;
   onCommit: (text: string) => void;
 }) {
-  const [draft, setDraft] = useState(text);
-  const [shown, setShown] = useState(text);
-  if (shown !== text) {
-    setShown(text);
-    setDraft(text);
-  }
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") onCommit(draft);
+  const [draft, setDraft] = useState<string | null>(null);
+  const value = draft ?? text;
+  const commit = () => {
+    onCommit(value);
+    setDraft(null);
   };
   return (
     <SettingsInput
       id={id}
-      value={draft}
+      value={value}
       aria-label={name}
       aria-required={required}
       aria-invalid={invalid}
       aria-describedby={describedBy}
       autoFocus={autoFocus}
       onChange={(event) => setDraft(event.target.value)}
-      onBlur={() => onCommit(draft)}
-      onKeyDown={onKeyDown}
+      onBlur={commit}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") commit();
+      }}
     />
   );
 }

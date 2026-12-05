@@ -10,7 +10,6 @@ import {
   type LaunchOptions,
   type Page,
 } from "@playwright/test";
-import { ApprovalRoundList } from "@corbits-builder/schemas/approval-round";
 import { PreferenceRegistry } from "@corbits-builder/schemas/preferences";
 import {
   SettingsReceipt,
@@ -457,13 +456,17 @@ test("a failed save restores each preference and a later retry can save", async 
 test("reviewers saved in Settings survive a reload and are the share form's saved reviewers in every project", async () => {
   const page = await browser.newPage();
   try {
-    await openSettings(page);
+    await page.addInitScript(() =>
+      sessionStorage.setItem("sb.model-setup.later", "1"),
+    );
+    await page.goto(`${server.url}?view=settings&tab=plugins`);
     const group = page.locator('[data-slot="settings-group"]', {
       has: page.getByRole("heading", {
         name: "Stakeholder approvals",
         exact: true,
       }),
     });
+    await browserExpect(group).toBeVisible();
     await group
       .getByRole("button", { name: "Add to Saved reviewers", exact: true })
       .click();
@@ -471,19 +474,24 @@ test("reviewers saved in Settings survive a reload and are the share form's save
     await page.keyboard.press("Tab");
     await page.keyboard.type("Budget approver");
     await page.keyboard.press("Tab");
+    await browserExpect(group.getByRole("status")).toHaveText("Saved");
     await page.reload();
+    const row = group
+      .getByRole("list", { name: "Saved reviewers", exact: true })
+      .getByRole("button")
+      .filter({ hasText: "Priya Nair" });
+    await browserExpect(row).toBeVisible();
+    await row.click();
     await browserExpect(
       group.getByRole("textbox", { name: "Name", exact: true }),
     ).toHaveValue("Priya Nair");
 
-    const { path: projectPath } = await hub.seedProject(
-      "Shared reviewers",
-      workspaceId,
-    );
-    const listed = ApprovalRoundList.assert(
-      await hub.json(hub.call("GET", `${projectPath}/approval-rounds`)),
-    );
-    expect(listed.workspaceReviewers).toEqual([
+    const saved = SettingsRecord.assert(
+      await hub.json(
+        hub.call("GET", `/api/tenants/${workspaceId}/settings/tenant`),
+      ),
+    ).fields.plugins?.["stakeholder-approvals"];
+    expect(saved?.value["reviewers"]).toEqual([
       {
         id: expect.any(String),
         name: "Priya Nair",

@@ -127,7 +127,6 @@ function project(
         ),
         plugins: {},
       });
-    if (path.endsWith("/plugin-settings")) return Response.json({});
     if (path.endsWith("/work-admission"))
       return Response.json({ admitted: true });
     if (path.endsWith("/following")) {

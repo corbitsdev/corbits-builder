@@ -1,15 +1,23 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type } from "arktype";
 import { parseJson } from "../lib/json.ts";
-import { hostEnv } from "../live-app/runner.ts";
 import {
   CommandReport,
   OUTPUT_TAIL_CHARS,
   type CommandAsk,
 } from "./command-host.ts";
+
+/** A sandbox host's environment: none of the hub's, which holds its secrets. */
+export const hostEnv = () => ({
+  PATH: `${dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin`,
+  // oxlint-disable-next-line eslint/no-restricted-properties
+  ...(process.env["HOME"] ? { HOME: process.env["HOME"] } : {}),
+  // oxlint-disable-next-line eslint/no-restricted-properties
+  ...(process.env["TMPDIR"] ? { TMPDIR: process.env["TMPDIR"] } : {}),
+});
 
 const HOST = fileURLToPath(new URL("./command-host.ts", import.meta.url));
 // After its time is up the host is asked to stop, and killed if it has not stopped this much later.

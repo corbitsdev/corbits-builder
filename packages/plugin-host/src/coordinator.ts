@@ -159,8 +159,6 @@ export type Project = StarterProject & {
   savePlan(steps: readonly PlanStepWrite[]): Promise<unknown>;
   // Whether a credential of this name that deploy can use reaches the project, saved in its tenant or one above it.
   hasCredential(name: string): Promise<boolean>;
-  // Each plugin's on/off and settings, from the project's workspace.
-  pluginSettings(): Promise<ResolvedPluginSettings>;
   // Whether the hub lets this work start now; it alone decides for a turned-off plugin.
   workStanding(work: WorkAdmission): Promise<WorkStanding>;
 };
@@ -805,12 +803,19 @@ function settingsLines(
   const declared = catalog.pluginSettings.get(handle);
   const settings = ownValue(resolved, handle);
   if (declared === undefined || settings === undefined) return [];
+  const entries = settingsGuidance(declared, settings.values);
+  if (
+    settings.enabled &&
+    declared.guidance === undefined &&
+    entries.length === 0
+  )
+    return [];
   return [
     pluginSettingsText(
       declared.title,
       settings.enabled,
       declared.guidance,
-      settingsGuidance(declared, settings.values),
+      entries,
     ),
   ];
 }
@@ -1055,6 +1060,7 @@ async function executing(
       stepId: string | undefined;
       ready: Readiness;
       waits: PlanViewChild[];
+      settings: ResolvedPluginSettings | undefined;
     }
 > {
   const asked = Execute(raw);
@@ -1082,8 +1088,13 @@ async function executing(
       heldBack: { step: standing.ask, plugin: action.plugin },
     };
   }
-  if (isScreenAction(action))
+  if (isScreenAction(action)) {
+    const matching = stepsForAction((await project.plan()).steps, action);
+    const declined = matching.find(isDeclined);
+    if (declined && matching.every(({ finished }) => finished))
+      return { refused: stepDeclined(action.name, declined.title) };
     return { screen: action, input: asked.input ?? {} };
+  }
   const state = await projectState(catalog, project);
   const checked = action.validate(asked.input ?? {});
   if (!checked.ok) return { refused: checked.text };
@@ -1109,7 +1120,15 @@ async function executing(
   const waits = actionSteps(plan.steps).filter(
     ({ id, finished }) => !finished && open.some(({ after }) => after === id),
   );
-  return { plugin, action, checked: checked.input, stepId, ready, waits };
+  return {
+    plugin,
+    action,
+    checked: checked.input,
+    stepId,
+    ready,
+    waits,
+    settings: standing.settings,
+  };
 }
 
 function pauseOnScreen(
@@ -1348,9 +1367,9 @@ export async function execute(
     if (reported.length > 0) values += writesText(catalog.values, reported);
     if (byTools.length > 0) values += savedByToolsText(byTools);
   }
-  const settings = await project.pluginSettings();
-  for (const line of settingsLines(catalog, settings, action.plugin))
-    values += "\n\n" + line;
+  if (call.settings !== undefined && catalog.pluginSettings.has(action.plugin))
+    for (const line of settingsLines(catalog, call.settings, action.plugin))
+      values += "\n\n" + line;
   const started = await project.start(action, call.checked, values, stepId);
   const result: Result = {
     started: true,

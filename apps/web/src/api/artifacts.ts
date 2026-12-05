@@ -6,11 +6,6 @@ import type {
   DesignTweaks,
   UserManual,
 } from "@corbits-builder/schemas/artifact";
-import type {
-  RecordReviewerDecision,
-  StartApprovalRound,
-  TriageDecisionInput,
-} from "@corbits-builder/schemas/approval-round";
 import { productClient, refusalBody } from "./transport.ts";
 import { workspaceTenantId } from "./auth.ts";
 import { ApiFailure } from "./types.ts";
@@ -212,7 +207,7 @@ export async function saveDesignTweaks(projectId: string, input: DesignTweaks) {
 export async function readProjectValues(
   projectId: string,
   keys: readonly string[],
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ) {
   const tenantId = await workspaceTenantId();
   const read = await productClient().projectValues(
@@ -274,12 +269,7 @@ export async function downloadPackageZip(
 export async function downloadApprovalPackageZip(
   projectId: string,
   version: number,
-  reviewer?: {
-    name: string;
-    persona: string;
-    reviewerId?: string;
-    roundId?: string;
-  },
+  reviewer?: PackageZipReviewerQuery,
   signal?: AbortSignal,
 ): Promise<File> {
   const { filename, archive } = await downloadPackageZip(
@@ -289,59 +279,6 @@ export async function downloadApprovalPackageZip(
     signal,
   );
   return new File([archive], filename, { type: "application/zip" });
-}
-
-export async function listApprovalRounds(
-  projectId: string,
-  signal?: AbortSignal,
-) {
-  const tenantId = await workspaceTenantId();
-  return productClient().approvalRounds(tenantId, projectId, signal);
-}
-
-export async function startApprovalRound(
-  projectId: string,
-  input: StartApprovalRound,
-) {
-  const tenantId = await workspaceTenantId();
-  return productClient().startApprovalRound(tenantId, projectId, input);
-}
-
-export async function recordReviewerDecision(
-  projectId: string,
-  roundId: string,
-  reviewerId: string,
-  input: RecordReviewerDecision,
-) {
-  const tenantId = await workspaceTenantId();
-  return productClient().recordReviewerDecision(
-    tenantId,
-    projectId,
-    roundId,
-    reviewerId,
-    input,
-  );
-}
-
-export async function settleApprovalRound(projectId: string, roundId: string) {
-  const tenantId = await workspaceTenantId();
-  return productClient().settleApprovalRound(tenantId, projectId, roundId);
-}
-
-export async function triageReviewerFeedback(
-  projectId: string,
-  roundId: string,
-  itemId: string,
-  input: TriageDecisionInput,
-) {
-  const tenantId = await workspaceTenantId();
-  return productClient().triageReviewerFeedback(
-    tenantId,
-    projectId,
-    roundId,
-    itemId,
-    input,
-  );
 }
 
 export async function runPluginAction(

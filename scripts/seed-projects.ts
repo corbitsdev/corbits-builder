@@ -13,12 +13,6 @@ import { migrateDatabase } from "@corbits-builder/hub/migrate";
 import { appBuilt } from "@corbits-builder/hub/artifacts/service";
 import type { ApproachesMeta } from "@corbits-builder/schemas/approaches";
 import {
-  ApprovalRound,
-  type ApprovalRound as ApprovalRoundType,
-  type ExpiryPreset,
-  type WorkspaceReviewer,
-} from "@corbits-builder/schemas/approval-round";
-import {
   AppBundle,
   AppVersionMetadata,
   ApprovalPackageBundle,
@@ -71,12 +65,14 @@ import {
   loadSeedProjectFixtures,
   resolveSeedFixtures,
   type SeedApprovalPackageFixture,
+  type SeedApprovalRound,
   type SeedApprovalRoundMetadata,
   type SeedDesignOptionFixture,
   type SeedFixtureId,
   type SeedFixtureSelector,
   type SeedProjectFixture,
   type SeedStage,
+  type SeedWorkspaceReviewer,
 } from "../test/seed/index.ts";
 
 export {
@@ -110,18 +106,16 @@ const DEFAULT_DEV_USER = {
   workspaceSlug: "dev-workspace",
 } as const;
 
-const EXPIRY_MS: Readonly<Record<ExpiryPreset, number>> = {
-  "24h": 24 * 60 * 60 * 1000,
-  "7d": 7 * 24 * 60 * 60 * 1000,
-  "30d": 30 * 24 * 60 * 60 * 1000,
-};
-
 const projectTable = pgTable("project", {
   id: text("id").primaryKey(),
   tenantId: text("tenant_id").notNull(),
   title: text("title").notNull(),
   status: text("status").notNull().default("active"),
   shippedAt: timestamp("shipped_at", { withTimezone: true }),
+  values: jsonb("values")
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -156,25 +150,6 @@ const artifactImportApprovalTable = pgTable(
   },
   (table) => [primaryKey({ columns: [table.artifactId, table.version] })],
 );
-
-const approvalRoundTable = pgTable("sb_approval_round", {
-  id: text("id").primaryKey(),
-  tenantId: text("tenant_id").notNull(),
-  projectId: text("project_id").notNull(),
-  artifactId: text("artifact_id").notNull(),
-  packageVersion: integer("package_version").notNull(),
-  packageSha256: text("package_sha256").notNull(),
-  startedBy: text("started_by").notNull(),
-  expiryPreset: text("expiry_preset").notNull(),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  settledAt: timestamp("settled_at", { withTimezone: true }),
-  reviewers: jsonb("reviewers").notNull(),
-  triage: jsonb("triage").notNull().default([]),
-  triggeredRunId: text("triggered_run_id"),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
 
 const settingsTable = pgTable(
   "sb_settings",
@@ -216,7 +191,7 @@ export interface SeedDeps {
   resolveWorkspaceTenant(tenantId?: string): Promise<ResolvedWorkspaceTenant>;
   seedWorkspaceReviewers(
     workspace: ResolvedWorkspaceTenant,
-    reviewers: readonly WorkspaceReviewer[],
+    reviewers: readonly SeedWorkspaceReviewer[],
   ): Promise<void>;
   createProject(
     workspace: ResolvedWorkspaceTenant,
@@ -245,7 +220,7 @@ export interface SeedDeps {
     actor: SeedActor,
     projectId: string,
     input: SeedApprovalRoundInput,
-  ): Promise<ApprovalRoundType>;
+  ): Promise<SeedApprovalRound>;
   shipProject(actor: SeedActor, projectId: string): Promise<ProjectShipReceipt>;
   listArtifacts(actor: SeedActor, projectId: string): Promise<ArtifactList>;
 }
@@ -269,7 +244,7 @@ export interface SeededProjectSummary {
   shippedAt: string | null;
   artifacts: ArtifactListItem[];
   awaitingApproval: string[];
-  approvalRound?: ApprovalRoundType;
+  approvalRound?: SeedApprovalRound;
 }
 
 export interface SeedDevelopmentProjectsResult {
@@ -416,7 +391,7 @@ export async function seedDevelopmentProjects(
       }
     }
 
-    let approvalRound: ApprovalRoundType | undefined;
+    let approvalRound: SeedApprovalRound | undefined;
     if (
       reachesStage(stage, "ready_to_build") &&
       fixture.approvalPackage !== undefined
@@ -886,52 +861,35 @@ export function createDatabaseSeedDeps(
       };
     },
 
-    async seedApprovalRound(actor, projectId, input) {
-      const roundId = crypto.randomUUID();
+    async seedApprovalRound(_actor, projectId, input) {
       const now = new Date();
-      const expiresAt = new Date(now.getTime() + EXPIRY_MS[input.round.expiry]);
-      const triage = input.round.triage.map((item) => ({
-        ...item,
-        roundId,
-      }));
-      await db.insert(approvalRoundTable).values({
-        id: roundId,
-        tenantId: actor.tenantId,
-        projectId,
-        artifactId: input.artifactId,
+      const round: SeedApprovalRound = {
+        id: crypto.randomUUID(),
         packageVersion: input.packageVersion,
-        packageSha256: input.packageSha256,
-        startedBy: actor.principalId,
-        expiryPreset: input.round.expiry,
-        expiresAt,
-        settledAt: null,
-        reviewers: input.round.reviewers,
-        triage,
-        createdAt: now,
-      });
-      return ApprovalRound.assert({
-        roundId,
-        projectId,
-        artifactId: input.artifactId,
-        packageVersion: input.packageVersion,
-        packageSha256: input.packageSha256,
-        expiry: input.round.expiry,
         status: "open",
         createdAt: now.toISOString(),
-        expiresAt: expiresAt.toISOString(),
         reviewers: input.round.reviewers.map((reviewer) => ({
           id: reviewer.id,
           name: reviewer.name,
           persona: reviewer.persona,
           ...(reviewer.email === undefined ? {} : { email: reviewer.email }),
           ...(reviewer.goal === undefined ? {} : { goal: reviewer.goal }),
-          state: reviewer.decision === undefined ? "sent" : "decided",
           ...(reviewer.decision === undefined
             ? {}
             : { decision: reviewer.decision }),
         })),
-        triage,
+      };
+      const patch = JSON.stringify({
+        "stakeholder-approvals.rounds": [round],
       });
+      await db
+        .update(projectTable)
+        .set({
+          values: sql`${projectTable.values} || ${patch}::jsonb`,
+          updatedAt: now,
+        })
+        .where(eq(projectTable.id, projectId));
+      return round;
     },
 
     async shipProject(_actor, projectId) {
@@ -1147,7 +1105,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2)) {
           shippedAt: project.shippedAt,
           artifactKinds: project.artifacts.map((item) => item.kind),
           awaitingApproval: project.awaitingApproval,
-          approvalRoundId: project.approvalRound?.roundId ?? null,
+          approvalRoundId: project.approvalRound?.id ?? null,
         })),
       },
       null,

@@ -101,12 +101,20 @@ const LONG_WAY: readonly Turn[] = [
   ),
   turn(
     results(ok("c_approve_plan", "execute", '"approved"')),
+    execute("c_build_try", "coder", "build", {
+      starter: "web-app",
+      instruction: "Build the whole app from the plan and the chosen design.",
+    }),
+  ),
+  turn(
+    results(ok("c_build_try", "execute", "skip")),
     execute("c_build", "coder", "build", {
       starter: "web-app",
       instruction: "Build the whole app from the plan and the chosen design.",
     }),
   ),
   turn(results(ok("c_build", "execute")), say("A coder is building it.")),
+  turn(user("declined the plan step"), say("Noted.")),
   turn(
     user("Animated Weather"),
     execute("c_manual", "writer", "write", {
@@ -165,6 +173,21 @@ test("a new web app the long way: requirements approved, a design chosen, a buil
     });
     expect(chosen.status).toBe(200);
     await approveFirst(project, "build_plan");
+    const signOff = await project.until(
+      "stakeholder sign-off question",
+      async () =>
+        (await project.questions()).find(
+          (asked) =>
+            asked.status === "open" &&
+            "plugin" in asked.asked &&
+            asked.asked.plugin === "stakeholder-approvals" &&
+            asked.asked.action === "sign-off",
+        ),
+    );
+    const skipped = await project.answer(signOff.signalName, {
+      output: { chose: "skip" },
+    });
+    expect(skipped.status).toBe(200);
     await project.filed("app", 1);
     await project.filed("user_manual", 1);
     await project.heard("Your app and user manual are ready.");

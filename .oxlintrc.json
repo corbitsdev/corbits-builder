@@ -1,6 +1,13 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "ignorePatterns": ["vendor/**", "**/dist/**", "**/generated/**", "tmp/**"],
+  "ignorePatterns": [
+    "vendor/**",
+    "**/dist/**",
+    "**/generated/**",
+    "tmp/**",
+    ".worktrees/**",
+    ".claude/worktrees/**"
+  ],
   "options": {
     "denyWarnings": true
   },
@@ -241,6 +248,30 @@
             ]
           }
         ]
+      }
+    },
+    {
+      "files": ["apps/hub/src/**", "apps/web/src/**"],
+      "rules": {
+        "corbits-builder/no-host-capability-probe": "error"
+      }
+    },
+    {
+      "files": [
+        "apps/web/src/pages/workspace/screens/screen-question.tsx",
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.stories.tsx",
+        "**/*.testing.ts"
+      ],
+      "rules": {
+        "corbits-builder/no-host-capability-probe": "off"
+      }
+    },
+    {
+      "files": ["apps/web/src/pages/workspace/screens/screen-question.tsx"],
+      "rules": {
+        "corbits-builder/supplied-host-allowlist": "error"
       }
     },
     {

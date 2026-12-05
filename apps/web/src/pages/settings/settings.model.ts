@@ -23,9 +23,6 @@ export type SettingsProps = {
   back?: { to: string; onBack: () => void };
 };
 
-// A plugin's settings are named plugin-<handle>; every other focus is a preference.
-const PLUGIN_FOCUS = "plugin-";
-
 function isSettingsTab(value: string | null): value is SettingsTab {
   return value !== null && Object.hasOwn(wording.settings.tab, value);
 }
@@ -40,11 +37,6 @@ function focusInUrl(): string | undefined {
   if (typeof window === "undefined") return undefined;
   const requested = new URLSearchParams(window.location.search).get("focus");
   return requested !== null && requested.length > 0 ? requested : undefined;
-}
-
-function tabForFocus(focus: string): SettingsTab {
-  if (focus.startsWith(PLUGIN_FOCUS)) return "plugins";
-  return "preferences";
 }
 
 /** Replaces rather than pushes, so switching tabs never adds a Back step. */
@@ -64,14 +56,14 @@ function useTabInUrl(
 ): [SettingsTab, (tab: SettingsTab) => void] {
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
     if (requestedTab !== undefined) return requestedTab;
-    if (focusPreference !== undefined) return tabForFocus(focusPreference);
+    if (focusPreference !== undefined) return "preferences";
     return tabInUrl();
   });
   useEffect(() => {
     if (requestedTab !== undefined) {
       setActiveTab(requestedTab);
     } else if (focusPreference !== undefined) {
-      setActiveTab(tabForFocus(focusPreference));
+      setActiveTab("preferences");
     }
   }, [requestedTab, focusPreference, focusSeq]);
   useEffect(() => {
@@ -96,10 +88,7 @@ function useTabInUrl(
     writeSearch((search) => {
       search.set("view", "settings");
       search.set("tab", activeTab);
-      if (
-        focusPreference !== undefined &&
-        activeTab === tabForFocus(focusPreference)
-      ) {
+      if (focusPreference !== undefined && activeTab === "preferences") {
         search.set("focus", focusPreference);
       }
     });

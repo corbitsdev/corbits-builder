@@ -1,10 +1,3 @@
-import type {
-  ApprovalRound,
-  ApprovalRoundList,
-  RecordReviewerDecision,
-  StartApprovalRound,
-  TriageDecisionInput,
-} from "@corbits-builder/schemas/approval-round";
 import type { HttpCredentialDeclaration } from "@corbits-builder/plugin";
 import type {
   PersonServerKeyState,
@@ -63,7 +56,6 @@ export type Credentials = {
     connect(name: string, server: ServerAddress): Promise<PersonServerKeyState>;
   };
 };
-
 /** The view boundary contains data and named screen actions, never room controls. */
 export type ScreenViewProps<Input, Output, Prepared, Resources = unknown> = {
   prepared: {
@@ -100,10 +92,14 @@ export type ShownDocument = {
   summary?: string;
 };
 
-/** The project's filed documents, and a read of one's content at a filed version. */
+/** The project's filed documents, a read of one's content at a filed version, and a zip of a filed package. */
 export type ProjectDocuments = {
   list: readonly ShownDocument[];
-  read(kind: string, version: number, signal: AbortSignal): Promise<string>;
+  read(kind: string, version: number, signal?: AbortSignal): Promise<string>;
+  packageZip(
+    version: number,
+    options?: { name?: string; persona?: string },
+  ): Promise<File>;
 };
 
 /** The design a screen reviews, and the design option an approval of it chooses, if any. */
@@ -121,38 +117,3 @@ export type ChoosableConcept = {
   version: number;
   approval: ReviewedDesign["approval"];
 };
-
-/** The reviewer a package's zip is made for. */
-export type PackageReviewer = {
-  name: string;
-  persona: string;
-  reviewerId: string;
-  roundId: string;
-};
-
-/** The open project's review rounds; each change goes through the hub as the person. */
-export type Reviews = {
-  list(signal: AbortSignal): Promise<ApprovalRoundList>;
-  start(input: StartApprovalRound): Promise<ApprovalRound>;
-  decide(
-    roundId: string,
-    reviewerId: string,
-    input: RecordReviewerDecision,
-  ): Promise<ApprovalRound>;
-  settle(roundId: string): Promise<ApprovalRound>;
-  triage(
-    roundId: string,
-    itemId: string,
-    input: TriageDecisionInput,
-  ): Promise<ApprovalRound>;
-  packageZip(version: number, reviewer: PackageReviewer): Promise<File>;
-};
-
-/** Why a review change did not go through, in the person's words, with the hub's refusal code. */
-export class ReviewFault extends Error {
-  readonly code: string | undefined;
-  constructor(message: string, code: string | undefined) {
-    super(message);
-    this.code = code;
-  }
-}

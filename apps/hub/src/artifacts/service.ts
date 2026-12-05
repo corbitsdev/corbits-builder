@@ -99,6 +99,7 @@ import {
   ProjectExportMaterial,
 } from "@corbits-builder/schemas/project";
 import { downloadName } from "@corbits-builder/schemas/download-name";
+import { zip } from "@corbits/zip";
 import JSZip from "jszip";
 import {
   COMMAND_PROGRESS_FILE,
@@ -182,11 +183,15 @@ import {
   materialMimeType,
 } from "./materials.ts";
 import {
+  APPROVAL_PACKAGE_KIND,
+  assembleApprovalPackage,
+  EXCLUDED_PACKAGE_SOURCE_KINDS,
   parseApprovalPackageBundle,
   sealedAssignment,
   validateApprovalPackage,
+  type PackageDocument,
   type StoredSourceReader,
-} from "../approvals/approval-package.ts";
+} from "./approval-package.ts";
 import { requestErrorMetadata } from "../request-error.ts";
 
 const log = getLogger(["corbits-builder", "hub", "artifacts"]);
@@ -2868,6 +2873,74 @@ export function createArtifactService(
           designChosenNote(stored.title, design.version),
         );
       return { design, concept: stored.title };
+    },
+
+    async packageZip(
+      actor: Actor,
+      projectId: string,
+      version: number,
+      reviewer?: { name?: string; persona?: string },
+    ): Promise<{ filename: string; archive: Uint8Array<ArrayBuffer> }> {
+      await requireProject(actor, projectId, "read");
+      const [projectRow] = await rawDB
+        .select({ title: project.title })
+        .from(project)
+        .where(eq(project.id, projectId));
+      if (!projectRow) throw new ProjectError(404, "project_not_found");
+      const [pkg] = (
+        await listArtifacts(db, actor.tenantId, {
+          kind: APPROVAL_PACKAGE_KIND,
+          limit: 1,
+        })
+      ).rows;
+      if (!pkg) {
+        throw new ProjectError(404, "package_not_found", { version });
+      }
+      const stored = await getArtifactVersion(db, pkg.id, version);
+      if (!stored?.contentSha256) {
+        throw new ProjectError(404, "package_not_found", { version });
+      }
+      const bundle = parseApprovalPackageBundle(stored.content);
+      const projectDocuments: PackageDocument[] = [];
+      for (const source of bundle.manifest.sources) {
+        if (EXCLUDED_PACKAGE_SOURCE_KINDS.has(source.kind)) continue;
+        const row = await getArtifact(db, source.artifactId);
+        if (!row || row.tenantId !== actor.tenantId) continue;
+        const docVersion = await getArtifactVersion(
+          db,
+          source.artifactId,
+          source.version,
+        );
+        if (docVersion?.contentSha256) {
+          projectDocuments.push({
+            kind: row.kind,
+            title: docVersion.title,
+            version: docVersion.version,
+            sha256: docVersion.contentSha256,
+            content: docVersion.content,
+          });
+        }
+      }
+      const reviewerName = reviewer?.name?.trim();
+      const recipient =
+        reviewerName !== undefined && reviewerName !== ""
+          ? {
+              name: reviewerName,
+              persona: reviewer?.persona?.trim() ?? "",
+            }
+          : undefined;
+      const { filename, entries } = assembleApprovalPackage(
+        {
+          projectTitle: projectRow.title,
+          title: stored.title,
+          version: stored.version,
+          sha256: stored.contentSha256,
+          content: stored.content,
+          projectDocuments,
+        },
+        recipient,
+      );
+      return { filename, archive: await zip(entries) };
     },
   };
 }

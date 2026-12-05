@@ -119,7 +119,7 @@
 }
 
 /* Stack columns when the settings pane, including beside a sidebar, is too narrow for both. */
-@container (max-width: 640px) {
+@container (max-width: 700px) {
   .row[data-layout="columns"] {
     flex-wrap: wrap;
     gap: var(--space-2);

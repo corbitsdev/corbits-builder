@@ -63,7 +63,7 @@ export function filedArtifact(item: ProjectArtifact): ProjectArtifact {
     : item;
 }
 
-/** The filed artifacts that are the pane's documents: a concept's option has a tab of its own. */
+/** The filed artifacts that are the pane's documents: a concept's option does not open as a document tab. */
 export function tabbedArtifacts(
   artifacts: readonly ProjectArtifact[],
 ): ProjectArtifact[] {

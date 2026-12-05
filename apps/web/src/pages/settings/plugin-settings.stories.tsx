@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
-import type { PluginSettingIssue } from "@corbits-builder/schemas/plugin-settings";
 import { wording } from "../../config.ts";
 import {
   PluginSettingsView,
@@ -15,9 +14,6 @@ const copy = wording.settings.plugins;
 const BRIAN = reviewer("r1", "Brian Fox", "CTO", "brian@example.com");
 const PRIYA = reviewer("r2", "Priya Nair", "Budget approver", "");
 const REVIEWERS = [BRIAN, PRIYA];
-const REFUSED_EMAIL: PluginSettingIssue[] = [
-  { path: [1, "email"], kind: "email" },
-];
 
 /** A reviewer row; problems name the boxes that cannot be saved, by property. */
 function reviewer(
@@ -94,7 +90,6 @@ const meta = {
     fault: null,
     onRetryRead: fn(),
     onToggle: fn(),
-    onText: fn(),
     onRowText: fn(),
     onAddRow: fn(() => "r3"),
     onRemoveRow: fn(),
@@ -147,10 +142,7 @@ export const Refused: Story = {
     plugins: [
       approvals(
         true,
-        {
-          state: "failed",
-          rejected: { key: "reviewers", problems: REFUSED_EMAIL },
-        },
+        "failed",
         reviewers(
           [
             BRIAN,

@@ -35,8 +35,8 @@ import {
 } from "@corbits-builder/plugin-host/text";
 import { DiscoverContext, PlanView } from "@corbits-builder/schemas/plan";
 import {
-  ResolvedPluginSettings,
   WorkStanding,
+  type ResolvedPluginSettings,
 } from "@corbits-builder/schemas/plugin-settings";
 import { isTurnedOff } from "@corbits-builder/plugin-host/settings";
 import type { PluginHint } from "../environment.ts";
@@ -256,10 +256,6 @@ function project(session: ProjectSession): Project {
       PlanView.assert(await session.hub(session.projectPath + "/plan")),
     savePlan: (steps) =>
       session.hub(session.projectPath + "/plan", { steps }, undefined, "PUT"),
-    pluginSettings: async () =>
-      ResolvedPluginSettings.assert(
-        await session.hub(session.projectPath + "/plugin-settings"),
-      ),
     workStanding: async (work) =>
       WorkStanding.assert(
         await session.hub(session.projectPath + "/work-admission", work),

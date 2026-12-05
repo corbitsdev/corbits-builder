@@ -140,7 +140,7 @@ const RunsSkills = type({ builder: { runs: "'skills'" } });
 const PackManifest = type({ builder: SkillsBuilder });
 
 /** A starter a plugin declares, with every file of its folder by path there. */
-export type StarterFiles = AppStarter & {
+type StarterFiles = AppStarter & {
   files: Readonly<Record<string, string>>;
 };
 
@@ -149,7 +149,7 @@ export type StarterFiles = AppStarter & {
  * theme's sample design by its id, and the looks; and the look whose theme a concept starts from,
  * by the concept's label.
  */
-export type Design = {
+type Design = {
   starter: Readonly<Record<string, string>>;
   themes: ReadonlyMap<string, Readonly<Record<string, string>>>;
   looks: DesignBuilder["looks"];
@@ -187,7 +187,7 @@ export const AgentPackage = type({
 });
 export type AgentPackage = typeof AgentPackage.infer;
 
-export type PluginPackage =
+type PluginPackage =
   | { role: string; entry: string }
   | { role: string; agent: AgentPackage };
 
@@ -373,7 +373,7 @@ function packOf(found: Found) {
  * The files of an action's folder, by their paths in its plugin: the definition every action has,
  * the view that shows a screen to the person, and data a screen ships.
  */
-export const actionFiles = (action: string) => ({
+const actionFiles = (action: string) => ({
   definition: `./src/${action}/definition.ts`,
   view: `./src/${action}/view.tsx`,
   data: `./src/${action}/data.json`,
@@ -542,15 +542,22 @@ async function manifested(found: Found) {
           `${builder.handle}'s credential ${provider} shows its form on ${declaration.screen}, which is not a screen of ${builder.handle}`,
         );
     checkProvisions(builder, actions);
-    settings = await declaredSettings(found, builder);
+    settings = await declaredSettings(found, builder, about.label);
   }
   return { found, builder, about, actions, settings };
 }
 
 // The settings a specialist's module declares, checked: a wrong one stops the catalog loading.
-async function declaredSettings(found: Found, builder: SpecialistBuilder) {
+async function declaredSettings(
+  found: Found,
+  builder: SpecialistBuilder,
+  label: string,
+): Promise<Settings | undefined> {
   const path = builder.pluginSettings;
-  if (path === undefined) return undefined;
+  if (path === undefined) {
+    if (!builder.toggleable) return undefined;
+    return { title: label || builder.handle, enabled: true, fields: {} };
+  }
   const where = `plugins/${found.folder}/package.json: ${builder.handle}'s pluginSettings ${path}`;
   if (!(await found.has(path)))
     throw new Error(`${where} is not a file inside its folder`);

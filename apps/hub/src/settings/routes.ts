@@ -593,9 +593,7 @@ export function createSettingsRoutes(
       if (!isJsonRequest(c))
         return c.json({ code: "json_content_type_required" }, 415);
       const input = await c.req.json().catch(() => null);
-      return c.json(
-        await service.save(actor(c), undefined, input, { personal: true }),
-      );
+      return c.json(await service.save(actor(c), undefined, input, true));
     },
   );
   return app;

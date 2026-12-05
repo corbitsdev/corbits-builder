@@ -618,6 +618,8 @@ export const SpecialistBuilder = Common.merge({
   credentials: Credentials.default(() => ({})),
   // The module whose default export is defineSettings' result.
   "pluginSettings?": "string > 0",
+  // Whether a person may turn this plugin on or off in Settings without a pluginSettings module.
+  "toggleable?": "true",
   // Each action by its folder's name; its folder says which kind it is, and so which builder its
   // entry is checked against.
   actions: { "[string]": "object" },
@@ -758,6 +760,8 @@ export type RunRead = {
 export type ProjectRead = {
   // A project value as stored, null while the project has none.
   value(name: string): unknown;
+  // A resolved setting of this plugin from workspace Settings; undefined when not declared.
+  setting(key: string): unknown;
   facts: ReadonlySet<Fact>;
   plan: readonly PlanStepRead[];
   // Each ready-made plan the project's plan holds, with where its steps stand together and whether

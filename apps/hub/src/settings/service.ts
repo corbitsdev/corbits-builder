@@ -35,9 +35,6 @@ import type { Actor } from "../lib/actor.ts";
 
 const StoredReceipt = type("string.json.parse").to(SettingsReceipt);
 
-/** A person's own settings, or a check of who may save that its caller chose. */
-export type SaveAccess = { personal: true } | { allowed: () => Promise<void> };
-
 function record<Fields extends SettingsRecord["fields"]>(
   fields: Fields,
   projectId?: string,
@@ -145,14 +142,9 @@ export function createSettingsService(db: DB["db"]) {
       actor: Actor,
       projectId: string | undefined,
       raw: unknown,
-      access: SaveAccess = {
-        allowed: async () => {
-          await authorize(actor, projectId, "manage");
-        },
-      },
+      personal = false,
     ): Promise<SettingsReceipt> {
-      const personal = "personal" in access;
-      if ("allowed" in access) await access.allowed();
+      if (!personal) await authorize(actor, projectId, "manage");
       const input = await parse(actor, raw);
       if (
         personal &&

@@ -1406,4 +1406,73 @@ export function mountArtifactRoutes(
       );
     },
   );
+  app.get(
+    "/:projectId/packages/:version/zip",
+    describeRoute({
+      tags: ["Artifacts"],
+      operationId: "downloadApprovalPackageZip",
+      description:
+        "Packs a filed approval_package version into a deterministic zip archive containing deck.pptx, deck.pdf, README.md, manifest.json, and any grounded supporting documents.",
+      security,
+      parameters: [
+        {
+          name: "version",
+          in: "path",
+          required: true,
+          schema: { type: "integer", minimum: 1 },
+        },
+        {
+          name: "reviewerName",
+          in: "query",
+          required: false,
+          schema: { type: "string" },
+        },
+        {
+          name: "persona",
+          in: "query",
+          required: false,
+          schema: { type: "string" },
+        },
+      ],
+      responses: {
+        200: {
+          description: "The approval package zip archive",
+          content: {
+            "application/zip": { schema: { type: "string", format: "binary" } },
+          },
+        },
+        400: { description: "Invalid package version" },
+        404: { description: "Approval package version not found" },
+      },
+    }),
+    async (c) => {
+      const rawVersion = c.req.param("version");
+      const version = Number(rawVersion);
+      if (!Number.isInteger(version) || version < 1) {
+        throw new ProjectError(400, "invalid_package_version", {
+          version: rawVersion,
+        });
+      }
+      const reviewerName = c.req.query("reviewerName");
+      const persona = c.req.query("persona");
+      const reviewer: { name?: string; persona?: string } = {};
+      if (reviewerName !== undefined) reviewer.name = reviewerName;
+      if (persona !== undefined) reviewer.persona = persona;
+      const { filename, archive } = await service.packageZip(
+        actorOf(c),
+        c.req.param("projectId"),
+        version,
+        reviewer,
+      );
+      return new Response(archive, {
+        headers: {
+          "content-type": "application/zip",
+          "content-disposition": contentDispositionHeader(
+            "attachment",
+            filename,
+          ),
+        },
+      });
+    },
+  );
 }

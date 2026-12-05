@@ -1,10 +1,11 @@
 import { mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getLogger } from "@intx/log";
 import { errorCode, requestErrorMetadata } from "../request-error.ts";
 import { liveAppWording } from "../config/live-app.ts";
 import type { AppRun } from "@corbits-builder/schemas/installed-workflows";
+import { hostEnv } from "../plugins/command-runner.ts";
 import type { HostSource } from "./host.ts";
 import { hostReports, type HostReport } from "./host-report.ts";
 import type { createLiveAppProxy } from "./proxy.ts";
@@ -14,15 +15,6 @@ const HOST = fileURLToPath(new URL("./host.ts", import.meta.url));
 // The workspace page says it is open every few seconds; an app no one has opened for this long stops.
 const GRACE_MS = 60_000;
 const SWEEP_MS = 5_000;
-
-/** A sandbox host's environment: none of the hub's, which holds its secrets. */
-export const hostEnv = () => ({
-  PATH: `${dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin`,
-  // oxlint-disable-next-line eslint/no-restricted-properties
-  ...(process.env["HOME"] ? { HOME: process.env["HOME"] } : {}),
-  // oxlint-disable-next-line eslint/no-restricted-properties
-  ...(process.env["TMPDIR"] ? { TMPDIR: process.env["TMPDIR"] } : {}),
-});
 
 // A source the host already follows is not sent again: a directory by its path, a bundle by its hash.
 export type LiveAppSource = { key: string; source: HostSource };

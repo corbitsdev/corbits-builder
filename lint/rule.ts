@@ -2,12 +2,19 @@
 export type Name = { name?: string; value?: unknown };
 export type Operand = Name & {
   type?: string;
+  object?: Operand;
   property?: Name;
   expression?: Operand;
+  callee?: Operand;
+  arguments?: (Operand | null)[];
+  elements?: (Operand | null)[];
   computed?: boolean;
 };
 export type Node = {
   key?: Name;
+  id?: Operand;
+  init?: Operand | null;
+  callee?: Operand;
   left?: Operand;
   right?: Operand;
   operator?: string;

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { ApprovalRound } from "@corbits-builder/schemas/approval-round";
 import {
   AppBundle,
   ApprovalPackageBundle,
@@ -151,34 +150,22 @@ function createInMemorySeedDeps(): SeedDeps {
     },
 
     async seedApprovalRound(_actor, projectId, input) {
-      const roundId = `round-${projectId}`;
-      const triage = input.round.triage.map((item) => ({
-        ...item,
-        roundId,
-      }));
-      return ApprovalRound.assert({
-        roundId,
-        projectId,
-        artifactId: input.artifactId,
+      return {
+        id: `round-${projectId}`,
         packageVersion: input.packageVersion,
-        packageSha256: input.packageSha256,
-        expiry: input.round.expiry,
         status: "open",
         createdAt: "2026-11-01T10:00:00.000Z",
-        expiresAt: "2026-11-08T10:00:00.000Z",
         reviewers: input.round.reviewers.map((reviewer) => ({
           id: reviewer.id,
           name: reviewer.name,
           persona: reviewer.persona,
           ...(reviewer.email === undefined ? {} : { email: reviewer.email }),
           ...(reviewer.goal === undefined ? {} : { goal: reviewer.goal }),
-          state: reviewer.decision === undefined ? "sent" : "decided",
           ...(reviewer.decision === undefined
             ? {}
             : { decision: reviewer.decision }),
         })),
-        triage,
-      });
+      };
     },
 
     async shipProject(_actor, projectId) {
@@ -293,7 +280,6 @@ describe("test/seed fixtures on disk", () => {
         ApprovalPackageBundle.assert(fixture.approvalPackage!.bundle);
         expect(fixture.approvalRound).toBeDefined();
         expect(fixture.approvalRound!.reviewers).toHaveLength(2);
-        expect(fixture.approvalRound!.triage).toHaveLength(3);
       }
     }
   });
@@ -346,9 +332,10 @@ describe("test/seed fixtures on disk", () => {
     expect(clinicalProject.approvalRound).toBeDefined();
     expect(clinicalProject.approvalRound!.status).toBe("open");
     expect(
-      clinicalProject.approvalRound!.reviewers.map((r) => r.state),
-    ).toEqual(["decided", "sent"]);
-    expect(clinicalProject.approvalRound!.triage).toHaveLength(3);
+      clinicalProject.approvalRound!.reviewers.map(
+        (r) => r.decision?.outcome ?? null,
+      ),
+    ).toEqual(["request_changes", null]);
   });
 
   test("parses CLI arguments and renders help usage", () => {

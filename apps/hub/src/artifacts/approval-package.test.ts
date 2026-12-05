@@ -1,41 +1,91 @@
 import { describe, expect, test } from "bun:test";
-import { type } from "arktype";
 import { Hono } from "hono";
+import { unzip, zip } from "@corbits/zip";
 import type { TenantEnv } from "@intx/hub-api";
+import { base64Encode } from "@intx/types";
 import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
 import type { ApprovalPackageBundle } from "@corbits-builder/schemas/artifact";
 import { ProjectError } from "../projects/errors.ts";
 import {
   assembleApprovalPackage,
-  DeckOutputs,
   EXCLUDED_PACKAGE_SOURCE_KINDS,
-  PackageAssemblyInput,
-  PackageContents,
   scanApprovalPackageForSecrets,
   stripApprovalPackageBinaries,
   validateApprovalPackage,
   type PackageDocument,
-  type StoredPackageSource,
 } from "./approval-package.ts";
-import { mountArtifactRoutes } from "../artifacts/routes.ts";
-import type { createArtifactService } from "../artifacts/service.ts";
-import { createReadArtifactTools } from "../artifacts/tools.ts";
-import {
-  BRIEF_ID,
-  BRIEF_MARKDOWN,
-  BRIEF_SHA,
-  PACKAGE_SHA,
-  PDF_BYTES,
-  PPTX_BYTES,
-  REQUIREMENTS_ID,
-  REQUIREMENTS_MARKDOWN,
-  REQUIREMENTS_SHA,
-  SUMMARY_MARKDOWN,
-  validBundle,
-} from "./test-fixture.ts";
+import { mountArtifactRoutes } from "./routes.ts";
+import type { createArtifactService } from "./service.ts";
+import { createReadArtifactTools } from "./tools.ts";
+const BRIEF_ID = "11111111-1111-4111-8111-111111111111";
+const BRIEF_SHA = "a".repeat(64);
+const REQUIREMENTS_ID = "22222222-2222-4222-8222-222222222222";
+const REQUIREMENTS_SHA = "b".repeat(64);
+const PACKAGE_SHA = "c".repeat(64);
+const PPTX_BYTES = new TextEncoder().encode("fake-pptx-binary");
+const PDF_BYTES = new TextEncoder().encode("fake-pdf-binary-data");
+const SUMMARY_MARKDOWN = "# Executive Summary\n\nReady for build.";
+const BRIEF_MARKDOWN = "# Problem Brief\n\nPinned scope.";
+const REQUIREMENTS_MARKDOWN = "# Requirements\n\nPinned requirements.";
+
+function validBundle(
+  overrides: Partial<ApprovalPackageBundle> = {},
+): ApprovalPackageBundle {
+  return {
+    manifest: {
+      audience: "Product steering committee",
+      decisionNeeded: "Approve scope and architecture for version 1",
+      tone: "Executive concise",
+      length: "5 slides",
+      sources: [
+        {
+          artifactId: BRIEF_ID,
+          kind: "problem_brief",
+          title: "Problem Brief",
+          version: 2,
+          sha256: BRIEF_SHA,
+        },
+        {
+          artifactId: REQUIREMENTS_ID,
+          kind: "product_requirements",
+          title: "Product Requirements",
+          version: 1,
+          sha256: REQUIREMENTS_SHA,
+        },
+      ],
+    },
+    deck: {
+      theme: {
+        colors: {
+          primary: "#6D28D9",
+          secondary: "#0EA5E9",
+          accent: "#F59E0B",
+          background: "#FFFFFF",
+          text: "#1B1B1F",
+          muted: "#6B7280",
+        },
+        fonts: { heading: "Georgia", body: "Inter" },
+      },
+      slides: [
+        {
+          layout: "title",
+          title: "Weather Forecast Hub",
+          subtitle: "Approval Package",
+          notes: "Walk through key decisions.",
+        },
+      ],
+    },
+    pptxBase64: base64Encode(PPTX_BYTES),
+    pdfBase64: base64Encode(PDF_BYTES),
+    documents: {
+      "executive-summary.md": SUMMARY_MARKDOWN,
+    },
+    ...overrides,
+  };
+}
 
 function createFixtureStore() {
-  const stored = new Map<string, StoredPackageSource>([
+  const stored = new Map([
     [`${BRIEF_ID}@2`, { kind: "problem_brief", version: 2, sha256: BRIEF_SHA }],
     [
       `${REQUIREMENTS_ID}@1`,
@@ -86,6 +136,50 @@ function createRouteHarness() {
         },
       };
     },
+    packageZip: async (
+      _actor: unknown,
+      _projectId: string,
+      version: number,
+      reviewer?: { name?: string; persona?: string },
+    ) => {
+      if (version !== 1) {
+        throw new ProjectError(404, "package_not_found", { version });
+      }
+      const recipient =
+        reviewer?.name !== undefined && reviewer.name.trim() !== ""
+          ? {
+              name: reviewer.name.trim(),
+              persona: reviewer.persona?.trim() ?? "",
+            }
+          : undefined;
+      const { filename, entries } = assembleApprovalPackage(
+        {
+          projectTitle: "Acme Portal",
+          title: "Executive Approval Package",
+          version: 1,
+          sha256: PACKAGE_SHA,
+          content: JSON.stringify(validBundle()),
+          projectDocuments: [
+            {
+              kind: "problem_brief",
+              title: "Problem Brief",
+              version: 2,
+              sha256: BRIEF_SHA,
+              content: BRIEF_MARKDOWN,
+            },
+            {
+              kind: "product_requirements",
+              title: "Product Requirements",
+              version: 1,
+              sha256: REQUIREMENTS_SHA,
+              content: REQUIREMENTS_MARKDOWN,
+            },
+          ],
+        },
+        recipient,
+      );
+      return { filename, archive: await zip(entries) };
+    },
   } as unknown as ReturnType<typeof createArtifactService>;
   mountArtifactRoutes(app, service, {
     answer: async () => {},
@@ -96,7 +190,7 @@ function createRouteHarness() {
 function assemblyInput(
   bundle: ApprovalPackageBundle,
   projectDocuments: PackageDocument[],
-): PackageAssemblyInput {
+) {
   return {
     projectTitle: "Acme Portal",
     title: "Executive Approval Package",
@@ -126,14 +220,6 @@ function bundleWithSources(
   const bundle = validBundle({ documents });
   bundle.manifest.sources = sources;
   return bundle;
-}
-
-function issueCodes(result: unknown): string[] {
-  if (!(result instanceof type.errors))
-    throw new Error("expected ArkType errors");
-  return [...result]
-    .map((issue) => `${issue.path.join(".")}:${issue.code}`)
-    .sort();
 }
 
 describe("approval package validation and secret scanning", () => {
@@ -613,38 +699,41 @@ describe("approval package assembly", () => {
     );
   });
 
-  test("PackageAssemblyInput, DeckOutputs and PackageContents accept the assembled shapes and name the field that breaks them", () => {
-    const input = assemblyInput(validBundle(), []);
-    expect(PackageAssemblyInput(input)).toEqual(input);
-    expect(
-      issueCodes(
-        PackageAssemblyInput({
-          projectTitle: "Acme Portal",
-          title: "Executive Approval Package",
-          version: "3",
-          sha256: PACKAGE_SHA,
-          content: input.content,
-        }),
-      ),
-    ).toEqual(["projectDocuments:required", "version:domain"]);
+  test("GET /:projectId/packages/:version/zip serves a deterministic zip and personalizes from reviewerName and persona", async () => {
+    const { app } = createRouteHarness();
 
-    const deck = { pptx: PPTX_BYTES, pdf: PDF_BYTES };
-    expect(DeckOutputs(deck)).toEqual(deck);
-    expect(
-      issueCodes(
-        DeckOutputs({ pptx: validBundle().pptxBase64, pdf: PDF_BYTES }),
-      ),
-    ).toEqual(["pptx:proto"]);
+    const res1 = await app.request("/project-1/packages/1/zip");
+    expect(res1.status).toBe(200);
+    expect(res1.headers.get("content-type")).toBe("application/zip");
+    expect(res1.headers.get("content-disposition")).toContain(
+      "Acme-Portal-package-v1.zip",
+    );
+    const bytes1 = new Uint8Array(await res1.arrayBuffer());
+    const res2 = await app.request("/project-1/packages/1/zip");
+    expect(bytes1).toEqual(new Uint8Array(await res2.arrayBuffer()));
 
-    const contents = assembleApprovalPackage(input);
-    expect(PackageContents(contents)).toEqual(contents);
-    expect(
-      issueCodes(
-        PackageContents({
-          filename: contents.filename,
-          entries: [{ path: "deck.pdf", data: 5 }],
-        }),
-      ),
-    ).toEqual(["entries.0.data:predicate"]);
+    const personalized = await app.request(
+      "/project-1/packages/1/zip?reviewerName=Dana%20Chen&persona=CEO",
+    );
+    expect(personalized.status).toBe(200);
+    expect(personalized.headers.get("content-disposition")).toContain(
+      "acme-portal-approval-package-for-dana-chen-ceo.zip",
+    );
+    const unzipped = await unzip(
+      new Uint8Array(await personalized.arrayBuffer()),
+    );
+    const entries = new Map(
+      unzipped.map((entry) => [
+        entry.path,
+        new TextDecoder().decode(entry.data),
+      ]),
+    );
+    const manifest = JSON.parse(entries.get("manifest.json")!) as {
+      reviewer?: { name: string; persona: string };
+    };
+    expect(manifest.reviewer).toEqual({ name: "Dana Chen", persona: "CEO" });
+
+    const invalid = await app.request("/project-1/packages/0/zip");
+    expect(invalid.status).toBe(400);
   });
 });

@@ -37,7 +37,6 @@ export type ScreenFiles = {
 };
 
 type Installed = {
-  package: string;
   host: ComponentType<ScreenHostProps>;
   listed: ComponentType<ListedHostProps>;
   placement: ScreenPlacement<unknown, unknown, unknown, unknown>;
@@ -136,13 +135,17 @@ export function installScreens({
               );
             data = screen.data.assert(shipped);
           }
-          const host = screenHost(name, declared, { screen, view, data });
+          const host = screenHost(
+            name,
+            declared,
+            { screen, view, data },
+            handle,
+          );
           const listed = listedHost(name, handle, view);
           return [
             [
               name,
               {
-                package: packageName,
                 host,
                 listed,
                 placement: placeScreen(name, screen),

@@ -105,6 +105,7 @@ Not allowed:
 - A package importing an app or a plugin.
 - `packages/schemas` importing anything but other schemas.
 - `packages/plan` importing anything but `packages/schemas`.
+- `packages/plugin-ui` importing plugin-domain schemas (it may only import core host schemas).
 
 ## The hub
 
@@ -175,7 +176,9 @@ A plugin is one of three kinds, by its `runs`:
   output budgets those roles name, the workflow packages and starters it
   brings, agents the host builds from a prompt alone, starters a first build
   can begin from (`appStarters`), a design workspace with its themes and looks
-  (`design`), the facts its work is about in plain words, and project values.
+  (`design`), workspace settings (`toggleable` or `pluginSettings` via
+  `defineSettings`, read through `ProjectRead.setting(key)`), the facts its
+  work is about in plain words, and project values.
 - A ready-made plan (`runs: "plan"`) names actions of other plugins in order,
   with guidance for the coordinator and, for each step, whether the person may
   decline it and which approval it waits for. It has no agent.
@@ -280,9 +283,14 @@ The hub first claims the question, so a second answer is refused before it
 saves anything. It checks a screen's output against the screen's schema, saves
 the project values the screen writes where they changed, records what the
 answer approves for the exact version that was shown, and sets the preferences
-the screen sets, such as handing approvals to Builder. Then it delivers the
-answer to the run through Interchange's signal route as the person. A run's own
-token cannot call this route, so an agent can never answer for the person.
+the screen sets, such as handing approvals to Builder. An answer finishes the
+screen's plan step unless the screen's `settles` returns false, and declines
+the step when `declines` returns true. While a question screen is open,
+`ScreenHost` also passes `act` so the view can run its plugin's `defineTask`
+actions mid-screen to update declared project values without closing the
+question. Then the hub delivers the answer to the run through Interchange's
+signal route as the person. A run's own token cannot call this route, so an
+agent can never answer for the person.
 
 Whatever is on screen, the person can type a sentence instead. That closes the
 screen, and the call returns `{ reply }` with their words.
@@ -300,7 +308,9 @@ In one case `execute` opens a screen unasked. When the only thing holding a
 workflow action back is its plan step's wait for the person's approval, and
 exactly one installed screen gives that approval, `execute` shows that screen
 and starts the action once the person answers. If they write back
-instead, nothing starts.
+instead, nothing starts. When a plan step belongs to a plugin turned off in
+Settings, the host opens the single screen marked `heldBack: true` instead;
+the coordinator cannot open that screen directly.
 
 ### Facts and values
 
@@ -342,7 +352,8 @@ plan, and it is still there after a long conversation is compacted or the
 coordinator is replaced.
 
 Each step carries its own gate: the approval it waits for (`approval`, naming
-the documents or the design, and `when`) and the facts it suggests having
+the documents or the design, and `when`), an optional earlier step of the same
+plan that must finish first (`after`), and the facts it suggests having
 first (`requires`). A required approval waits for the person's own answer even
 when they left approvals to Builder; an optional one waits only while they
 decide approvals themselves. What else a step requires is advice: `execute`

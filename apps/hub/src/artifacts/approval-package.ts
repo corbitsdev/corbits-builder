@@ -43,43 +43,35 @@ const SECRET_PATTERNS: readonly { label: string; pattern: RegExp }[] = [
 const DATA_URL_PREFIX = /^data:[^;,]*;base64,/;
 const DESIGN_KINDS = new Set(["design", "design_option"]);
 
-const Bytes = type.instanceOf(Uint8Array<ArrayBuffer>);
 const DesignMarkdown = type({ files: { "DESIGN.md": "string" } });
 
-export const PackageDocument = type({
-  kind: "string",
-  title: "string",
-  version: "number",
-  sha256: "string",
-  content: "string",
-});
-export type PackageDocument = typeof PackageDocument.infer;
+export type PackageDocument = {
+  kind: string;
+  title: string;
+  version: number;
+  sha256: string;
+  content: string;
+};
 
-export const PackageAssemblyInput = type({
-  projectTitle: "string",
-  title: "string",
-  version: "number",
-  sha256: "string",
-  content: "string",
-  projectDocuments: PackageDocument.array(),
-});
-export type PackageAssemblyInput = typeof PackageAssemblyInput.infer;
+type PackageAssemblyInput = {
+  projectTitle: string;
+  title: string;
+  version: number;
+  sha256: string;
+  content: string;
+  projectDocuments: PackageDocument[];
+};
 
-export const PackageReviewer = type({ name: "string", persona: "string" });
-export type PackageReviewer = typeof PackageReviewer.infer;
+type PackageReviewer = { name: string; persona: string };
 
-export const DeckOutputs = type({ pptx: Bytes, pdf: Bytes });
-export type DeckOutputs = typeof DeckOutputs.infer;
+type PackageEntry = { path: string; data: string | Uint8Array<ArrayBuffer> };
 
-const PackageEntry = type({ path: "string", data: type.or("string", Bytes) });
+type PackageContents = {
+  filename: string;
+  entries: PackageEntry[];
+};
 
-export const PackageContents = type({
-  filename: "string",
-  entries: PackageEntry.array(),
-});
-export type PackageContents = typeof PackageContents.infer;
-
-export type StoredPackageSource = {
+type StoredPackageSource = {
   kind: string;
   version: number;
   sha256: string;
@@ -91,7 +83,7 @@ export type StoredSourceReader = (
   version: number,
 ) => Promise<StoredPackageSource | undefined>;
 
-export type SealedPackageAssignment = PackageAssignmentRecord["assignment"];
+type SealedPackageAssignment = PackageAssignmentRecord["assignment"];
 
 /**
  * The assignment a run that files a package was given, from the record its start kept for it; a run
@@ -245,17 +237,9 @@ export async function validateApprovalPackage(
   return bundle;
 }
 
-function base64PaddingBytes(encoded: string): number {
-  if (encoded.endsWith("==")) return 2;
-  if (encoded.endsWith("=")) return 1;
-  return 0;
-}
-
 function base64ByteLength(encoded: string): number {
-  return Math.max(
-    0,
-    Math.floor((encoded.length * 3) / 4) - base64PaddingBytes(encoded),
-  );
+  const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
+  return Math.max(0, Math.floor((encoded.length * 3) / 4) - padding);
 }
 
 // Agents reading an approval_package need its manifest, deck structure and markdown documents, not
@@ -285,13 +269,6 @@ function decodeBinaryField(value: string): Uint8Array<ArrayBuffer> {
   const copy = new Uint8Array(new ArrayBuffer(decoded.byteLength));
   copy.set(decoded);
   return copy;
-}
-
-function decodeDeckOutputs(bundle: ApprovalPackageBundle): DeckOutputs {
-  return {
-    pptx: decodeBinaryField(bundle.pptxBase64),
-    pdf: decodeBinaryField(bundle.pdfBase64),
-  };
 }
 
 // A design is filed as a bundle of files; the package carries only its DESIGN.md.
@@ -374,7 +351,6 @@ export function assembleApprovalPackage(
   reviewer?: PackageReviewer,
 ): PackageContents {
   const bundle = parseApprovalPackageBundle(pkg.content);
-  const deck = decodeDeckOutputs(bundle);
   const documents = extractSupportingDocuments(bundle, pkg.projectDocuments);
   const readme: Parameters<typeof packageReadme>[0] = {
     projectTitle: pkg.projectTitle,
@@ -399,8 +375,8 @@ export function assembleApprovalPackage(
     entries: [
       { path: "README.md", data: packageReadme(readme) },
       { path: "manifest.json", data: JSON.stringify(manifest, null, 2) },
-      { path: "deck.pptx", data: deck.pptx },
-      { path: "deck.pdf", data: deck.pdf },
+      { path: "deck.pptx", data: decodeBinaryField(bundle.pptxBase64) },
+      { path: "deck.pdf", data: decodeBinaryField(bundle.pdfBase64) },
       ...documents,
     ],
   };
