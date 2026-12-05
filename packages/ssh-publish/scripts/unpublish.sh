@@ -1,5 +1,5 @@
-# Takes the app down: stops it and disables it so it does not start again. Its data, releases and
-# marker stay, so publishing again picks up where it left off.
+# Takes the app down. It stops the app and disables it, so it does not start with the server
+# again. The data, releases and marker stay, so the next publish starts from them.
 # Arguments: the project id.
 PROJECT=${1-}
 need "$PROJECT" "$PROJECT_SHAPE"

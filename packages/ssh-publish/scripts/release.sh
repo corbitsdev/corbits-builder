@@ -1,11 +1,11 @@
-# Publishes one release of the app from the tar archive on standard input. It unpacks the archive and
-# names the release for its content and settings; when the app runs that release already and
-# answers, it changes nothing. Otherwise it links the data folders to the data kept between
-# releases, and installs and builds it as the app's user. Then it stops the app, copies the data,
-# points current at the new release and starts it. If the app does not answer, it points current
-# back at the previous release, restores the data and starts that release.
-# Arguments: the project id, the seconds the install and the build may take together, the install,
-# build and start commands, the port variable, then each data folder.
+# Publishes one release of the app from the tar archive on standard input.
+# It unpacks the archive and names the release after its content and settings. If the app already
+# runs that release and answers, nothing changes. If not, it links the app's data folders to the
+# data kept between releases, then installs and builds as the app's user. After that it stops the
+# app, copies the data, points current at the new release and starts it. If the app does not
+# answer, it points current back at the previous release, restores the data and starts that one.
+# Arguments: the project id, how many seconds the install and the build may take together, the
+# install, build and start commands, the port variable, then each data folder.
 PROJECT=${1-}
 BUILD_SECONDS=${2-}
 INSTALL=${3-}
@@ -34,41 +34,42 @@ case $(holder "$PROJECT") in
 esac
 { [ -f "$UNIT_FILE" ] && [ -x "$BUN" ] && [ -d "$ROOT/data" ]; } || unexpected
 
-# The release is unpacked here until it has its name. One cut off before that is cleared now, or
-# pruned as a release that never went live.
+# The release is unpacked here until it has its name. If an earlier run was cut off before that,
+# what it left is cleared now, unless it was already pruned as a release that never went live.
 RELEASE_DIR=$ROOT/releases/staging
 APP=$RELEASE_DIR/app
 LOG=$ROOT/logs/staging.log
 rm -rf "$RELEASE_DIR"
 : >"$LOG"
 
-# Each step before the app stops prints that it is starting. If the tool call was cancelled or cut
-# off, the connection is closed, so that write fails and the release ends at that step. From
-# stopping the app until the new release or the previous one answers, the script writes nothing,
-# so a closed connection cannot end it in between.
+# Every step before the app stops first prints that it is starting. If the tool call was cancelled
+# or cut off, the connection is closed, so the print fails and the release ends at that step.
+# After the app stops, the script prints nothing until the new release or the previous one
+# answers, so a closed connection cannot end it halfway.
 step() {
   STAGE=$1
   say stage "$1"
 }
 
-# A release that never went live leaves only its log behind.
+# Removes a release that never went live, except for its log.
 discard() {
   rm -rf "$RELEASE_DIR"
   finish "$1"
 }
 
-# Runs a script as the app's user, with only the environment it needs and without the lock. The
-# archive is the app's source, and anyone may have written it, so everything that touches its files
-# runs here. At worst it does what the app itself could do when it runs.
+# Runs a script as the app's user, with only the environment it needs and without the lock. Anyone
+# may have written the app's source in the archive, so everything that touches those files runs
+# here. The worst such a script can do is what the app itself could do when it runs.
 as_app() {
   runuser -u "$APP_USER" -- env -i HOME="$ROOT/home" \
     PATH="$BUN_HOME/bun/bin:/usr/local/bin:/usr/bin:/bin" \
     /bin/sh -c "$@" >>"$LOG" 2>&1 9>&-
 }
 
-# Runs the install or the build in the app's folder. When the seconds the tool allowed for both run
-# out, timeout stops the step and everything it started, so it ends inside the tool's limit. A step
-# that fails or times out reports which, and the release ends there with nothing switched.
+# Runs the install or the build in the app's folder. The tool allows a number of seconds for the
+# two together. When they run out, timeout stops the step and everything it started, so the script
+# ends inside the tool's own limit. A step that fails or times out reports which it did, and the
+# release ends there with nothing switched.
 app_step() {
   step "$1"
   left=$((built_by - $(date +%s)))
@@ -81,9 +82,9 @@ app_step() {
   discard app_not_built
 }
 
-# Root makes the release folder and the two files the unit reads. They decide what runs with the
-# port capability. The app's user owns only the app folder inside, so it cannot change those files
-# or which folder is the app.
+# Root makes the release folder and the two files the unit reads, because those files decide what
+# runs with the right to use port 80. The app's user owns only the app folder inside, so it cannot
+# change those files or which folder is the app.
 step unpack
 mkdir -m 755 "$RELEASE_DIR"
 printf '%s\n' "$START" >"$RELEASE_DIR/start"
@@ -97,9 +98,9 @@ as_app 'cd "$1" && exec tar -x -f - --no-same-owner --no-same-permissions' \
   discard unexpected
 }
 
-# The release is named for when it went out and a digest of its settings and of each file's path and
-# content, so a release with the same name runs this app as it is now. The digest is taken as the
-# app's user, who owns the files, so a link in the archive reads nothing that user cannot read.
+# A release's name is the time it went out, then a digest of its settings and of every file's path
+# and content. So a release with the same digest is this app as it is now. The app's user, who
+# owns the files, takes the digest, so a link in the archive cannot read what that user cannot.
 files=$(runuser -u "$APP_USER" -- env -i PATH=/usr/bin:/bin /bin/sh -c \
   'cd "$1" && find . -type f -exec sha256sum {} + | LC_ALL=C sort' sh "$APP" 9>&-)
 digest=$(printf '%s\n' "$INSTALL" "$BUILD" "$START" "$PORT_VARIABLE" "$@" "$files" |
@@ -112,7 +113,7 @@ if [ "${live#*-}" = "$digest" ] && systemctl is-active --quiet "$UNIT" && answer
   finish ok
 fi
 RELEASE=$(date -u +%Y%m%d%H%M%S%3N)-$digest
-# Never reuse a release name: an existing release may be the one running.
+# A release name is never used twice, because the existing release may be the one that is running.
 if [ -e "$ROOT/releases/$RELEASE" ] || [ -L "$ROOT/releases/$RELEASE" ]; then discard unexpected; fi
 mv -T "$RELEASE_DIR" "$ROOT/releases/$RELEASE"
 mv -T "$LOG" "$ROOT/logs/$RELEASE.log"
@@ -121,9 +122,9 @@ APP=$RELEASE_DIR/app
 LOG=$ROOT/logs/$RELEASE.log
 say release "$RELEASE"
 
-# What people entered lives under data, outside every release: each data folder of the app is a link
-# into data. If the archive has a data folder that data lacks, the archive's copy seeds it. data
-# belongs to the app's user, so this runs as that user too.
+# What people entered lives in data, outside every release, and each of the app's data folders is
+# a link into it. If the archive has a data folder that data does not have yet, the archive's copy
+# fills it. data belongs to the app's user, so this runs as that user too.
 step data
 as_app '
   set -eu
@@ -147,8 +148,8 @@ as_app '
 app_step install "$INSTALL"
 app_step build "$BUILD"
 
-# Copying the data needs room for the copy plus a 64 MB margin for the app's first writes. Without
-# it the release ends here, before the app is stopped or anything is switched.
+# The copy of the data needs room for itself and 64 MB more for the app's first writes. If the
+# disk has less, the release ends here, before the app stops or anything is switched.
 step snapshot
 data_kb=$(du -sk "$ROOT/data" | awk '{ print $1 }')
 free_kb=$(df -Pk "$ROOT" | awk 'NR == 2 { print $4 }')
@@ -157,9 +158,9 @@ if [ "$free_kb" -lt $((data_kb + 65536)) ]; then
   discard disk_full
 fi
 
-# The app stops before its data is copied, so a database and its journal are copied at one moment
-# and not while the app writes them. Visitors wait for the copy and the new release's start on every
-# publish; a copy that can be restored is worth that pause.
+# The app stops before its data is copied. That way a database and its journal are copied at the
+# same moment, and never while the app writes to them. On every publish, visitors wait while the
+# data is copied and the new release starts. A copy that can be restored is worth that wait.
 running=no
 if systemctl is-active --quiet "$UNIT"; then running=yes; fi
 systemctl stop "$UNIT" || true
@@ -181,17 +182,17 @@ point() {
 
 STAGE=switch
 point "releases/$RELEASE"
-# Enabling the unit means an app that was taken down starts with the server again. The answering
-# check tells whether it came up, so a failed start is rolled back like any other failure.
+# Enabling the unit makes an app that was taken down start with the server again. The check below
+# tells whether the app came up, so a failed start is rolled back like any other failure.
 systemctl enable --quiet "$UNIT"
 systemctl restart "$UNIT" || true
 if ! wait_answering; then
   STAGE=rollback
   systemctl stop "$UNIT" || true
-  # The copy made for a release that never went live has no other use, so renames on one filesystem
-  # make it the data again. Nothing is copied, so a full disk cannot leave the data half restored.
-  # The failed release's data is set aside until the copy is in place, and put back if the copy
-  # cannot be moved, so the app always has data.
+  # The copy was made for a release that never went live, so it has no other use. Renames on the
+  # same filesystem make it the data again. Nothing is copied, so a full disk cannot leave the data
+  # half restored. The failed release's data is set aside until the copy is in place, and it is put
+  # back if the copy cannot be moved, so the app always has data.
   SET_ASIDE=$ROOT/data.failed.$RELEASE
   restored=no
   if mv -T "$ROOT/data" "$SET_ASIDE"; then
@@ -211,13 +212,13 @@ if ! wait_answering; then
     rolled_back=none
   fi
   say rolled_back "$rolled_back"
-  # The copy of the data stays in snapshots, so whoever looks at the server finds it.
+  # If the data was not restored, its copy is still in snapshots for whoever looks at the server.
   [ "$restored" = yes ] || discard rollback_failed
   discard did_not_start
 fi
 
-# Keep the newest three releases and data copies, so an earlier one can be brought back, and the
-# newest ten logs. Names begin with the time, so the shell's sort order is the order of release.
+# Keeps the newest three releases and data copies, so an earlier one can be brought back, and the
+# newest ten logs. Names start with the time, so the shell lists them oldest first.
 STAGE=prune
 current=$(current_release)
 prune() {
@@ -231,7 +232,7 @@ prune() {
     if [ -e "$old" ] || [ -L "$old" ]; then rm -rf "$old"; fi
   done
 }
-# A release with no copy of the data never went live: it was cut off before the switch.
+# A release with no copy of the data never went live. It was cut off before the switch.
 for old in "$ROOT/releases"/*; do
   name=${old##*/}
   if [ "$name" != "$current" ] && [ ! -e "$ROOT/snapshots/$name" ]; then rm -rf "$old"; fi

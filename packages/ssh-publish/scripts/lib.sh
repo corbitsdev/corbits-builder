@@ -1,7 +1,7 @@
-# Shared by every server script. Each script is this file followed by the script's own text, run
-# as root by /bin/sh with its parameters as quoted arguments. It prints only key=value lines on
-# standard output, ending with code=<code>. The output of the commands it runs goes to a log or
-# nowhere, so none of it reaches the tool.
+# Shared by every server script. Builder sends this file with the script's own text after it, and
+# /bin/sh runs the two as root with the parameters as quoted arguments. A script prints only
+# key=value lines on standard output, and the last one is code=<code>. Output from the commands
+# it runs goes to a log or is dropped, so the tool never sees it.
 set -eu
 umask 022
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -27,24 +27,25 @@ finish() {
   say code "$1"
   exit 0
 }
-# A step that fails without the script saying why ends as unexpected, naming the stage it was in.
+# When a step fails and the script did not say why, it ends as unexpected and names its stage.
 unexpected() {
   say step "$STAGE"
   finish unexpected
 }
 trap 'if [ -z "$DONE" ]; then say step "$STAGE"; say code unexpected; fi' EXIT
 
-# Locks the server for the rest of this script, or ends it as busy while another script that changes
-# the server runs. A release cut off by the tool's limit may still be running. Two releases at once
-# would each take the other for the previous release, and one could move the data from under the
-# other. The app's commands never inherit the lock, so nothing the app leaves running can hold it.
+# Takes the server's lock for the rest of this script. If another script that changes the server
+# has it, this one ends as busy. The lock is needed because a release the tool stopped waiting for
+# may still be running. Two releases at once would each treat the other as the previous release,
+# and one could move the data while the other uses it. The app's commands run without the lock, so
+# nothing the app leaves running can keep it held.
 hold() {
   exec 9>>"$LOCK"
   flock -n 9 || finish busy
 }
 
-# The tool checks every parameter before sending it, so a value of the wrong shape here came from
-# somewhere else.
+# The tool checks every parameter before it sends it, so a value with the wrong shape here did not
+# come from the tool.
 valid() {
   case $1 in *"$NL"*) return 1 ;; esac
   printf '%s\n' "$1" | grep -Eqx -- "$2"
@@ -59,7 +60,7 @@ need_command() {
 PROJECT_SHAPE='[A-Za-z0-9-]{1,64}'
 VERSION_SHAPE='[0-9]+\.[0-9]+\.[0-9]+'
 
-# Whose app the server holds: none, this project's, or another's.
+# Whose app the server holds: no app (none), this project's (this) or another project's (other).
 holder() {
   if [ ! -f "$MARKER" ]; then
     echo none
@@ -70,18 +71,18 @@ holder() {
   fi
 }
 
-# The name of the release current points at, or nothing.
+# The name of the release that current points at. Prints nothing when there is none.
 current_release() {
   if [ -L "$ROOT/current" ]; then basename "$(readlink "$ROOT/current")"; fi
 }
 
-# Whether the app gives any HTTP response on port 80 of this machine.
+# Does the app give any HTTP response on port 80 of this machine?
 answers() {
   [ -x "$BUN" ] || return 1
   "$BUN" -e 'try { await fetch("http://127.0.0.1:80/", { redirect: "manual", signal: AbortSignal.timeout(3000) }); } catch { process.exit(1); }' >/dev/null 2>&1
 }
 
-# Waits up to a minute for the app to answer. The tool's limit leaves room for two such waits.
+# Waits up to a minute for the app to answer. The tool's time limit has room for two such waits.
 wait_answering() {
   tries=0
   until_time=$(($(date +%s) + 60))
