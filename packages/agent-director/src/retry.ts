@@ -1,3 +1,4 @@
+import { type } from "arktype";
 import type {
   InferenceError,
   ReactorAction,
@@ -41,23 +42,107 @@ export const DEFAULT_FAILURE_REPLIES: FailureReplies = {
   protocol_mismatch: DEFAULT_MODEL_CALL_FAILED,
 };
 
+const MAX_RETRY_AFTER_MS = 60_000;
+// Every field is unknown so provider nulls or string response statuses never drop raw inspection.
+const RawErrorNode = type({
+  "code?": "unknown",
+  "error?": "unknown",
+  "response?": "unknown",
+  "status?": "unknown",
+  "statusCode?": "unknown",
+  "status_code?": "unknown",
+  "type?": "unknown",
+});
+// Each timed-out attempt already waited minutes, and every model source the reactor fails over to
+// starts its own retries, so one call stops retrying after this long.
+const RETRY_BUDGET_MS = 5 * 60_000;
+const RETRY_DELAYS_MS = [2_000, 8_000, 30_000];
+// OpenAI Responses surfaces transient server SSE error and response.failed events as protocol_mismatch.
+const RETRYABLE_STREAM_ERROR = /^[a-z0-9_-]+: (stream error|response failed)$/i;
+const STREAM_ERROR_CLASS: Readonly<Record<string, "permanent" | "transient">> =
+  {
+    authentication_error: "permanent",
+    billing_hard_limit_reached: "permanent",
+    context_length_exceeded: "permanent",
+    insufficient_quota: "permanent",
+    invalid_request_error: "permanent",
+    model_not_found: "permanent",
+    not_found_error: "permanent",
+    overloaded: "transient",
+    overloaded_error: "transient",
+    permission_error: "permanent",
+    server_error: "transient",
+    service_unavailable: "transient",
+  };
+const TIMEOUT_RETRIES = 1;
 const TRANSIENT_ERRORS: ReadonlySet<InferenceError["category"]> = new Set([
   "retryable",
   "timeout",
   "quota_exhausted",
 ]);
-// OpenAI Responses surfaces transient server SSE error events as protocol_mismatch with "<provider>: stream error".
-const RETRYABLE_STREAM_ERROR = /^[a-z0-9_-]+: stream error$/i;
-const RETRY_DELAYS_MS = [2_000, 8_000, 30_000];
-const TIMEOUT_RETRIES = 1;
-// Each timed-out attempt already waited minutes, and every model source the reactor fails over to
-// starts its own retries, so one call stops retrying after this long.
-const RETRY_BUDGET_MS = 5 * 60_000;
-const MAX_RETRY_AFTER_MS = 60_000;
 
-const isRetryableStreamError = (error: InferenceError): boolean =>
-  error.category === "protocol_mismatch" &&
-  RETRYABLE_STREAM_ERROR.test(error.message);
+type RawErrorNodeShape = typeof RawErrorNode.infer;
+type StreamErrorClass = "permanent" | "transient" | "unknown";
+
+function asRawErrorNode(value: unknown): RawErrorNodeShape | undefined {
+  if (Array.isArray(value)) return undefined;
+  const parsed = RawErrorNode(value);
+  if (parsed instanceof type.errors) return undefined;
+  return parsed;
+}
+
+function collectRawErrorNodes(raw: unknown): RawErrorNodeShape[] {
+  const root = asRawErrorNode(raw);
+  if (root === undefined) return [];
+  const nodes: RawErrorNodeShape[] = [root];
+  const nestedError = asRawErrorNode(root.error);
+  if (nestedError !== undefined) nodes.push(nestedError);
+  const response = asRawErrorNode(root.response);
+  if (response !== undefined) {
+    nodes.push(response);
+    const responseError = asRawErrorNode(response.error);
+    if (responseError !== undefined) nodes.push(responseError);
+  }
+  return nodes;
+}
+
+function classifyNode(node: RawErrorNodeShape): StreamErrorClass {
+  let transient = false;
+  for (const field of [node.code, node.type]) {
+    if (typeof field !== "string") continue;
+    const kind = STREAM_ERROR_CLASS[field.toLowerCase()];
+    if (kind === "permanent") return "permanent";
+    if (kind === "transient") transient = true;
+  }
+  for (const status of [node.status, node.statusCode, node.status_code]) {
+    if (typeof status !== "number") continue;
+    if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+      return "permanent";
+    }
+    if (status >= 500) transient = true;
+  }
+  if (transient) return "transient";
+  return "unknown";
+}
+
+function classifyRawStreamError(raw: unknown): StreamErrorClass {
+  let transient = false;
+  for (const node of collectRawErrorNodes(raw)) {
+    const kind = classifyNode(node);
+    if (kind === "permanent") return "permanent";
+    if (kind === "transient") transient = true;
+  }
+  if (transient) return "transient";
+  return "unknown";
+}
+
+const isRetryableStreamError = (error: InferenceError): boolean => {
+  if (error.category !== "protocol_mismatch") return false;
+  const rawClass = classifyRawStreamError(error.raw);
+  if (rawClass === "permanent") return false;
+  if (rawClass === "transient") return true;
+  return RETRYABLE_STREAM_ERROR.test(error.message);
+};
 
 const isTransientError = (error: InferenceError): boolean =>
   TRANSIENT_ERRORS.has(error.category) || isRetryableStreamError(error);
@@ -132,6 +217,7 @@ export function withRetryPolicy(
           return attachBackoff(action, timeouts);
         }
         let failure: FailureReplyKey = event.error.category;
+        if (isRetryableStreamError(event.error)) failure = "retryable";
         if (signInRejected) failure = "sign_in_rejected";
         if (event.error.message.startsWith(REPETITION_ABORT)) {
           failure = "repeated";
