@@ -62,10 +62,11 @@ import {
   type WorkStanding,
 } from "@corbits-builder/schemas/plugin-settings";
 import {
-  PlanStepApproval,
+  PlanStepApprovalWrite,
   type DiscoverContext,
   type PlanChildWrite,
   type PlanGroupWrite,
+  type PlanStepApproval,
   type PlanStepWrite,
   type PlanViewChild,
   type PlanViewStep,
@@ -250,7 +251,7 @@ const PlanChildInput = type({
   input: "Record<string, unknown>",
   "askFirst?": "boolean",
   "optional?": "boolean",
-  "approval?": PlanStepApproval,
+  "approval?": PlanStepApprovalWrite,
 });
 type PlanChildInput = typeof PlanChildInput.infer;
 export const Plan = type({

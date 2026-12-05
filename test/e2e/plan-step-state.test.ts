@@ -480,3 +480,42 @@ test("a screen's answer that declines its step, from a screen that says nothing 
     await project.close();
   }
 }, 600_000);
+
+test("PUT /plan validates approval.of kinds and keeps the last valid plan", async () => {
+  const { path } = await hub.seedProject("Approval Kind Validation");
+  const step = (of: string[]) => ({
+    id: "build",
+    title: "Build the app",
+    plugin: "coder",
+    action: "build",
+    input: {
+      starter: "web-app",
+      instruction:
+        "Build the bakery order book from the approved requirements.",
+    },
+    askFirst: false,
+    approval: { of, when: "required" },
+  });
+  expect(
+    (
+      await hub.call("PUT", `${path}/plan`, {
+        steps: [step(["product_requirements", "design"])],
+      })
+    ).status,
+  ).toBe(200);
+
+  for (const invalid of ["product-requirements", "app"]) {
+    await expect(
+      hub.call("PUT", `${path}/plan`, { steps: [step([invalid])] }),
+    ).rejects.toThrow(/HTTP 400.*invalid_plan/);
+  }
+
+  const plan = await hub.json<{
+    steps: { id: string; approval?: { of: string[]; when: string } }[];
+  }>(hub.call("GET", `${path}/plan`));
+  expect(plan.steps).toHaveLength(1);
+  expect(plan.steps[0]?.approval).toEqual({
+    of: ["product_requirements", "design"],
+    when: "required",
+  });
+});

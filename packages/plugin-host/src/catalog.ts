@@ -719,10 +719,22 @@ function factWords(
         return `each document named in ${field} is filed`;
       return `the person approved each document named in ${field}`;
     }
-    if (pattern === undefined) throw new Error(`No plugin describes ${fact}`);
-    if (pattern.state === "filed")
-      return `the ${pattern.kind} document is filed`;
-    return `the person approved a version of the ${pattern.kind} document, or leaves approvals to you`;
+    if (pattern !== undefined) {
+      if (pattern.state === "filed")
+        return `the ${pattern.kind} document is filed`;
+      return `the person approved a version of the ${pattern.kind} document, or leaves approvals to you`;
+    }
+    // Legacy stored plan steps can carry non-slug approval kinds such as "product-requirements".
+    const parsed = parseFact(fact);
+    if (
+      parsed.not === undefined &&
+      parsed.prefix === "approved" &&
+      parsed.value !== undefined &&
+      parsed.value.length > 0
+    ) {
+      return `the person approved a version of the ${parsed.value} document, or leaves approvals to you`;
+    }
+    throw new Error(`No plugin describes ${fact}`);
   };
 }
 

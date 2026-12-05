@@ -18,7 +18,7 @@ import type {
 } from "@corbits-builder/schemas/project";
 import type { ScreenPlaces } from "./places.ts";
 import {
-  PlanStepApproval,
+  PlanStepApprovalWrite,
   type PlanStepStateName,
   type PlanViewChild,
   type PlanViewGroup,
@@ -636,7 +636,7 @@ export const ReadyPlanStepBuilder = type({
   action: "string > 0",
   requires: Facts,
   "optional?": "boolean",
-  "approval?": PlanStepApproval,
+  "approval?": PlanStepApprovalWrite,
   // An earlier step of this plan, by its plugin and action, that must be finished before this one.
   "after?": { "+": "reject", plugin: "string > 0", action: "string > 0" },
   "title?": "string > 0",

@@ -52,12 +52,18 @@ function applyFieldDescriptions(
   }
 }
 
+type JsonSchemaOptions = Parameters<typeof PlainRecord.toJsonSchema>[0];
+
 export function describedSchema(
-  schema: { toJsonSchema(): object },
+  schema: { toJsonSchema(options?: JsonSchemaOptions): object },
   fields: Readonly<Record<string, Described>>,
 ): Record<string, unknown> {
   // A copy at every depth, since describing sets each property's description in place.
-  const json = { ...structuredClone(schema.toJsonSchema()) };
+  const json = {
+    ...structuredClone(
+      schema.toJsonSchema({ fallback: { predicate: (ctx) => ctx.base } }),
+    ),
+  };
   applyFieldDescriptions(json, fields);
   return json;
 }

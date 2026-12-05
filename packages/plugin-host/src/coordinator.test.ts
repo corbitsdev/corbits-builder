@@ -1,12 +1,20 @@
 import { expect, test } from "bun:test";
-import type { PlanViewStep } from "@corbits-builder/schemas/plan";
+import {
+  type PlanViewStep,
+  PlanStepApprovalWrite,
+  PlanView,
+  PlanWrite,
+} from "@corbits-builder/schemas/plan";
 import type { Catalog } from "./catalog.ts";
 import {
   execute,
   executePause,
   INPUT_SCHEMAS,
+  managePlan,
+  Plan,
   type Project,
 } from "./coordinator.ts";
+import { planState } from "./plan.ts";
 import type { ScreenAction, SpecialistPlugin } from "./plugins.ts";
 
 // The path of every property, at any depth, that the model would read without a description.
@@ -99,4 +107,179 @@ test("a declined screen step cannot be reopened while no open step for that scre
     input: {},
     resume: "result",
   });
+});
+
+test("coordinator Plan tool validates approval.of while preserving legacy approvals on add and read", async () => {
+  const step = (of: string[]) => ({
+    title: "Build the app",
+    plugin: "coder",
+    action: "build",
+    input: {},
+    askFirst: false,
+    approval: { of, when: "required" as const },
+  });
+  for (const valid of ["build_plan", "design"]) {
+    expect(
+      PlanStepApprovalWrite.allows({ of: [valid], when: "required" }),
+    ).toBe(true);
+  }
+  for (const invalid of [
+    "",
+    "product-requirements",
+    "app",
+    "material",
+    "design_option",
+    "approval_package",
+  ]) {
+    expect(
+      PlanStepApprovalWrite.allows({ of: [invalid], when: "required" }),
+    ).toBe(false);
+  }
+  expect(Plan.allows({ operation: "set", steps: [step(["build_plan"])] })).toBe(
+    true,
+  );
+  expect(Plan.allows({ operation: "set", steps: [step(["app"])] })).toBe(false);
+  expect(
+    Plan.allows({
+      operation: "set",
+      steps: [{ title: "Build", steps: [step(["design"])] }],
+    }),
+  ).toBe(true);
+  expect(
+    Plan.allows({
+      operation: "set",
+      steps: [{ title: "Build", steps: [step(["app"])] }],
+    }),
+  ).toBe(false);
+
+  const approvalOfs: unknown[] = [];
+  const collectApprovalOf = (node: unknown) => {
+    if (Array.isArray(node)) {
+      for (const item of node) collectApprovalOf(item);
+      return;
+    }
+    if (typeof node !== "object" || node === null) return;
+    if (
+      "approval" in node &&
+      typeof node.approval === "object" &&
+      node.approval !== null &&
+      "properties" in node.approval &&
+      typeof node.approval.properties === "object" &&
+      node.approval.properties !== null &&
+      "of" in node.approval.properties
+    ) {
+      approvalOfs.push(node.approval.properties.of);
+    }
+    for (const value of Object.values(node)) collectApprovalOf(value);
+  };
+  collectApprovalOf(INPUT_SCHEMAS.plan);
+  expect(approvalOfs.length).toBeGreaterThan(0);
+  for (const approvalOf of approvalOfs) {
+    const text = JSON.stringify(approvalOf);
+    expect(text).not.toContain("(?!");
+    expect(text).not.toContain('"const"');
+    expect(text).not.toContain('"anyOf"');
+    expect(approvalOf).toMatchObject({
+      items: {
+        type: "string",
+        pattern: "^[a-z][a-z0-9_]{0,63}$",
+      },
+    });
+  }
+  const legacyStep: PlanViewStep = {
+    ...step(["app", "product-requirements"]),
+    id: "legacy",
+    state: "waiting",
+    finished: false,
+    kind: "workflow",
+  };
+  expect(
+    PlanWrite.allows({
+      steps: [{ ...step(["app", "product-requirements"]), id: "legacy" }],
+    }),
+  ).toBe(true);
+  expect(
+    PlanView.allows({
+      steps: [legacyStep],
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      screens: [],
+      asked: [],
+    }),
+  ).toBe(true);
+
+  const action = {
+    kind: "workflow",
+    plugin: "coder",
+    action: "build",
+    name: "coder build",
+    builder: {},
+    validate: (input: unknown) => ({ ok: true, input }),
+  };
+  const plugin = {
+    builder: { handle: "coder", runs: "specialist" },
+    actions: [action],
+  } as unknown as SpecialistPlugin;
+  const catalog = {
+    plugins: [plugin],
+    actions: [action],
+    installed: (handle: string) => {
+      if (handle === "coder") return plugin;
+      return undefined;
+    },
+    action: (handle: string, name?: string) => {
+      if (handle === "coder" && name === "build") return action;
+      return undefined;
+    },
+    makers: () => [],
+    factText: (fact: string) => fact,
+  } as unknown as Catalog;
+  let savedSteps: unknown[] = [];
+  const project = {
+    state: async () => ({
+      facts: new Set<string>(),
+      personFacts: new Set<string>(),
+      asksApprovals: true,
+      checks: [],
+    }),
+    following: async () => [],
+    setFollowing: async () => {},
+    plan: async () => ({ steps: [legacyStep] }),
+    savePlan: async (steps: unknown[]) => {
+      savedSteps = steps;
+    },
+  } as unknown as Project;
+
+  const added = await managePlan(catalog, project, {
+    operation: "add",
+    steps: [step(["product_requirements"])],
+  });
+  expect(added.isError).toBeUndefined();
+  expect(savedSteps).toHaveLength(2);
+  expect(savedSteps[0]).toMatchObject({
+    id: "legacy",
+    approval: { of: ["app", "product-requirements"], when: "required" },
+  });
+
+  const rejected = await managePlan(catalog, project, {
+    operation: "add",
+    steps: [step(["app"])],
+  });
+  expect(rejected.isError).toBe(true);
+
+  const [deduped] = planState(
+    catalog,
+    [{ ...step(["build_plan", "build_plan"]), id: "dedup" }],
+    {
+      facts: new Set<string>(),
+      personFacts: new Set<string>(),
+      asksApprovals: true,
+      stepApprovals: new Map(),
+      checks: [],
+      runs: [],
+      questions: [],
+    },
+  );
+  expect(deduped).toBeDefined();
+  if (!deduped || "steps" in deduped) throw new Error("expected a child step");
+  expect(deduped.needs).toEqual(["approved:build_plan"]);
 });
