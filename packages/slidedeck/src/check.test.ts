@@ -166,6 +166,54 @@ test("checkDeck reports text overflow in layout placeholders and free text boxes
   ]);
 });
 
+test("checkDeck accepts a two-line title in the shared slide title placeholder", () => {
+  const issues = checkDeck(
+    {
+      ...deck,
+      slides: [
+        {
+          layout: "content",
+          title: "One workspace gives both engineers the same handoff picture",
+          body: [{ type: "paragraph", text: "Body copy." }],
+        },
+        {
+          layout: "content",
+          title: "Quarterly Revenue Growth and Regional Enterprise Expansion",
+          body: [{ type: "paragraph", text: "Body copy." }],
+        },
+      ],
+    },
+    assets,
+  );
+
+  expect(issues).toEqual([]);
+});
+
+test("checkDeck rejects a title that word-wraps to three lines even when raw width is under two lines", () => {
+  const issues = checkDeck(
+    {
+      ...deck,
+      slides: [
+        {
+          layout: "content",
+          title:
+            "Comprehensive infrastructure team fundamentally Internationalization responsibilities",
+          body: [{ type: "paragraph", text: "Body copy." }],
+        },
+      ],
+    },
+    assets,
+  );
+
+  expect(issues).toEqual([
+    expect.objectContaining({
+      slide: 0,
+      path: "slides[0].title",
+      message: expect.stringContaining("overflows"),
+    }),
+  ]);
+});
+
 test("checkDeck and writePdf report missing and corrupt image assets with slide index", () => {
   const broken = { path: "broken.png" };
   const missing = { path: "missing.png" };

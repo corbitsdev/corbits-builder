@@ -115,7 +115,8 @@ function placeholders() {
     kind: "title",
     idx: 0,
     name: "Title",
-    box: inches(MARGIN, 0.35, titleWidth, 0.9),
+    // 1.0in (72pt) fits two 32pt title lines (69pt) with 0.1in above BODY_TOP.
+    box: inches(MARGIN, 0.35, titleWidth, 1.0),
     anchor: "ctr",
   };
   const body = (role: Role, idx: number, box: Box): Placeholder => ({
