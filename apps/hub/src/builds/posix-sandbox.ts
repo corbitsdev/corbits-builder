@@ -32,6 +32,10 @@ import type {
 } from "@corbits-builder/schemas/installed-workflows";
 
 type SandboxPolicy = ReturnType<typeof SandboxRuntimeConfigSchema.parse>;
+type PythonRuntime = {
+  executable: string;
+  readPaths: readonly string[];
+};
 
 const COMMAND_NAME = /^[A-Za-z0-9._-]+$/;
 // File tools reuse one sandboxed child because they never leave background processes behind.
@@ -42,6 +46,12 @@ const FILE_TOOLS = new Set([
   "grep",
   "search_files",
 ]);
+// macOS /usr/bin/python3 is an xcrun shim that reads /var/select/developer_dir (denied inside Seatbelt).
+const MACOS_PYTHON_CANDIDATES = [
+  "/usr/bin/python3",
+  "/opt/homebrew/bin/python3",
+  "/usr/local/bin/python3",
+] as const;
 const MAX_PROGRESS_LINE = 200;
 // Caps an unfinished log line without a newline so progress bars cannot grow memory without bound.
 const MAX_UNBOUNDED_LINE_BYTES = 64 * 1024;
@@ -51,6 +61,14 @@ const PROGRESS_ENV = "SB_PROGRESS";
 const PROGRESS_MIN_INTERVAL_MS = 1_000;
 // Marks stderr lines that the sandbox relays as progress instead of keeping them as errors.
 const PROGRESS_PREFIX = "progress: ";
+const PYTHON_PROBE_ENV = { PATH: "/usr/bin:/bin" } as const;
+const PYTHON_PROBE_SCRIPT =
+  'import json, os, sys; print(json.dumps({"executable": os.path.realpath(sys.executable), "basePrefix": os.path.realpath(sys.base_prefix)}))';
+const PYTHON_PROBE_TIMEOUT_MS = 3_000;
+const PythonRuntimeInfo = type({
+  executable: "string > 0",
+  basePrefix: "string > 0",
+});
 // Read-only file tools can run concurrently without conflicting with each other.
 const READ_TOOLS = new Set(["read_file", "grep", "search_files"]);
 
@@ -503,6 +521,123 @@ const contains = (parent: string, path: string) => {
   return tail === "" || (tail !== ".." && !tail.startsWith(`..${sep}`));
 };
 
+let macOsPython: PythonRuntime | undefined;
+let macOsPythonPending: Promise<PythonRuntime | undefined> | undefined;
+
+function isSafeRuntimePath(path: string): boolean {
+  if (!path.startsWith("/") || path === "/") return false;
+  const blocked = [homedir(), tmpdir(), "/Users", "/private"];
+  for (const dir of blocked) {
+    if (contains(path, dir) || contains(dir, path)) return false;
+  }
+  return true;
+}
+
+async function runPythonProbe(candidate: string): Promise<string | undefined> {
+  let child: Bun.Subprocess<"ignore", "pipe", "ignore">;
+  try {
+    // -I ignores PYTHONPATH, PYTHONHOME, cwd, and user site hooks so the probe cannot be hijacked.
+    child = Bun.spawn([candidate, "-I", "-c", PYTHON_PROBE_SCRIPT], {
+      cwd: "/",
+      env: PYTHON_PROBE_ENV,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "ignore",
+    });
+  } catch {
+    return undefined;
+  }
+  const timer = setTimeout(
+    () => child.kill("SIGKILL"),
+    PYTHON_PROBE_TIMEOUT_MS,
+  );
+  try {
+    const [stdout, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      child.exited,
+    ]);
+    if (exitCode !== 0) return undefined;
+    return stdout.trim();
+  } catch {
+    child.kill("SIGKILL");
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function parsePythonRuntime(
+  stdout: string,
+): Promise<PythonRuntime | undefined> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return undefined;
+  }
+  const info = PythonRuntimeInfo(parsed);
+  if (info instanceof type.errors) return undefined;
+  let executable: string;
+  let basePrefix: string;
+  try {
+    executable = await realpath(info.executable);
+    basePrefix = await realpath(info.basePrefix);
+  } catch {
+    return undefined;
+  }
+  if (!isSafeRuntimePath(executable) || !isSafeRuntimePath(basePrefix))
+    return undefined;
+  const readPaths = [basePrefix];
+  if (!contains(basePrefix, executable)) readPaths.push(executable);
+  return { executable, readPaths };
+}
+
+async function probeMacOsPython(): Promise<PythonRuntime | undefined> {
+  for (const candidate of MACOS_PYTHON_CANDIDATES) {
+    const stdout = await runPythonProbe(candidate);
+    if (stdout === undefined) continue;
+    const resolved = await parsePythonRuntime(stdout);
+    if (resolved !== undefined) return resolved;
+  }
+  return undefined;
+}
+
+function cachedMacOsPython(): Promise<PythonRuntime | undefined> {
+  if (process.platform !== "darwin") return Promise.resolve(undefined);
+  if (macOsPython !== undefined) return Promise.resolve(macOsPython);
+  if (macOsPythonPending === undefined) {
+    macOsPythonPending = (async () => {
+      try {
+        const resolved = await probeMacOsPython();
+        if (resolved !== undefined) macOsPython = resolved;
+        return resolved;
+      } finally {
+        macOsPythonPending = undefined;
+      }
+    })();
+  }
+  return macOsPythonPending;
+}
+
+async function installMacOsPythonShim(
+  shimDirectory: string,
+  forbidden: readonly string[],
+): Promise<readonly string[]> {
+  const python = await cachedMacOsPython();
+  if (python === undefined) return [];
+  const overlaps = python.readPaths.some((path) =>
+    forbidden.some((own) => contains(path, own) || contains(own, path)),
+  );
+  if (overlaps) return [];
+  const pythonShim = join(shimDirectory, "python3");
+  await writeFile(
+    pythonShim,
+    `#!/bin/sh\nexec ${quote(python.executable)} "$@"\n`,
+  );
+  await chmod(pythonShim, 0o755);
+  return python.readPaths;
+}
+
 export async function toolchainReadPaths(
   toolchains: SandboxToolchains,
   writable: readonly string[],
@@ -825,6 +960,13 @@ async function createSandboxExecutor(
     const toolchains = options.toolchains
       ? await toolchainReadPaths(options.toolchains, writable)
       : [];
+    const pythonReadPaths = await installMacOsPythonShim(shimDirectory, [
+      ...writable,
+      ...protectedPaths,
+      shimDirectory,
+      COMMAND_CACHE,
+      ...(options.toolchains?.dataDir ? [options.toolchains.dataDir] : []),
+    ]);
     let allowedDomains: string[] = [];
     if (!options.openNetwork && options.allowedDomains) {
       allowedDomains = [...options.allowedDomains];
@@ -845,6 +987,7 @@ async function createSandboxExecutor(
           shimDirectory,
           ...layout.dependencyRoots,
           ...toolchains,
+          ...pythonReadPaths,
           home,
           ...(options.browsers ? [options.browsers] : []),
           ...(sockets ? [sockets] : []),
