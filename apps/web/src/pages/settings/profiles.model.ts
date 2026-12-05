@@ -264,13 +264,24 @@ export function useProfiles(): ProfilesViewProps {
         idempotencyKey: crypto.randomUUID(),
         fields: { models: { value: nextChoice, baseVersion } },
       });
-      const savedField = receipt.record.fields.models ?? field;
+      const returnedField = receipt.record.fields.models;
+      let savedField = field;
+      if (returnedField !== undefined) {
+        savedField = returnedField;
+      } else if (receipt.conflicts.length === 0) {
+        savedField = { value: nextChoice, version: baseVersion + 1 };
+      }
       if (
         (await isSameWorkspaceTenant(tenantId)) &&
         queryClient.getQueryData(keys.modelChoiceField) !== undefined
       ) {
         await queryClient.cancelQueries({ queryKey: keys.modelChoiceField });
         queryClient.setQueryData(keys.modelChoiceField, savedField);
+        if (returnedField === undefined && receipt.conflicts.length === 0) {
+          void queryClient.invalidateQueries({
+            queryKey: keys.modelChoiceField,
+          });
+        }
       }
       if (receipt.conflicts.length > 0) {
         setSaveError(wording.message.stepFailed);
@@ -459,10 +470,34 @@ export function useProfiles(): ProfilesViewProps {
       onEdit: (profileId) => {
         const profile = custom.find((entry) => entry.id === profileId);
         if (profile === undefined) return;
+        const tiers: Partial<Record<Tier, Partial<RoleBinding>>> = {};
+        for (const tier of data.tiers) {
+          const binding = profile.tiers[tier.id];
+          const provider = data.providers.find(
+            (entry) => entry.id === binding.provider,
+          );
+          const hasModel =
+            provider?.models.some((entry) => entry.id === binding.model) ??
+            false;
+          let model: string | undefined = binding.model;
+          if (provider !== undefined && !hasModel) {
+            model = provider.models[0]?.id;
+          }
+          const effort = fitEffort(
+            data,
+            binding.provider,
+            model,
+            binding.effort,
+          );
+          const entry: Partial<RoleBinding> = { provider: binding.provider };
+          if (model) entry.model = model;
+          if (effort !== undefined) entry.effort = effort;
+          tiers[tier.id] = entry;
+        }
         setSaveError(null);
         setEditor({
           editing: { mode: "edit", profile },
-          draft: { label: profile.label, tiers: profile.tiers },
+          draft: { label: profile.label, tiers },
           makeDefault: false,
           baseVersion: field.version,
         });

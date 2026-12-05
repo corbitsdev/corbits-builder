@@ -4,7 +4,7 @@ import { workspaceTenantId } from "../api/auth.ts";
 import { productClient } from "../api/transport.ts";
 import { keys } from "./keys.ts";
 
-export type ModelChoiceField = {
+type ModelChoiceField = {
   value: ModelChoice | null;
   version: number;
 };
