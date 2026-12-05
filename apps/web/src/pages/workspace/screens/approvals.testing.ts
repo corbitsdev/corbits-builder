@@ -274,3 +274,66 @@ export const ONE_SUPPLIES = Object.assign({}, SIGN_OFF_SUPPLIES, {
       }),
   }),
 });
+
+// A reviewer whose name and role are longer than the row's name column holds.
+export const LONG_NAME = "Maximiliana Oyelaran-Featherstonehaugh";
+export const LONG_SUPPLIES = suppliesWith([
+  {
+    id: "reviewer-long",
+    name: LONG_NAME,
+    persona: "Head of regional finance and procurement operations",
+    state: "sent",
+  },
+  PRIYA_UNDECIDED,
+]);
+
+// Brian's round with a three-slide package, so the viewer has a first, a middle and a last slide.
+export const THREE_SLIDE_SUPPLIES = Object.assign({}, ONE_SUPPLIES, {
+  documents: Object.assign({}, ONE_SUPPLIES.documents, {
+    read: () =>
+      Promise.resolve(
+        JSON.stringify(
+          packageFor("Brian Fox, Technical CTO", [
+            {
+              layout: "title",
+              title: "Bakery orders",
+              subtitle: "Architecture and delivery risk",
+            },
+            { layout: "section", title: "How it is built" },
+            {
+              layout: "content",
+              title: "What could slip",
+              body: [
+                {
+                  type: "list",
+                  ordered: false,
+                  items: [
+                    "The payment provider's review takes a week",
+                    "Saturday staffing is not settled",
+                  ],
+                },
+              ],
+            },
+          ]),
+        ),
+      ),
+  }),
+});
+
+// Brian's round with a 24-slide package, more than the tray shows at once.
+export const MANY_SLIDE_SUPPLIES = Object.assign({}, ONE_SUPPLIES, {
+  documents: Object.assign({}, ONE_SUPPLIES.documents, {
+    read: () =>
+      Promise.resolve(
+        JSON.stringify(
+          packageFor(
+            "Brian Fox, Technical CTO",
+            Array.from({ length: 24 }, (_, index) => ({
+              layout: "section",
+              title: `Part ${String(index + 1)}`,
+            })),
+          ),
+        ),
+      ),
+  }),
+});

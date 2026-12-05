@@ -5,6 +5,8 @@ export const text = {
       `Slide ${String(index)} of ${String(total)}`,
     position: (index: number, total: number) =>
       `${String(index)} / ${String(total)}`,
+    shownOf: (index: number, total: number) =>
+      `${String(index)} of ${String(total)}`,
     slides: "Slides",
     previous: "Previous",
     next: "Next",
@@ -14,24 +16,28 @@ export const text = {
     unreadable: "This approval package could not be read.",
   },
   signOff: {
-    topic: "Stakeholder approval",
     heading: "The approval packages are ready",
     ready: (name: string) => `${name}'s approval package is ready`,
     pickHeading: "Who should approve this?",
     nameSomeone: "Or add someone else…",
     answered: "Stakeholder approval",
-    choices: { approve: "Approved", feedback: "Request changes", skip: "Skip" },
+    lead: "Mark what each person said once you hear back.",
+    choices: {
+      approve: "Approved",
+      feedback: "Request changes",
+      skip: "No answer",
+    },
     decisionLabel: (name: string) => `What ${name} said`,
-    notesLabel: (name: string) => `${name} notes`,
-    notesPlaceholder: "What should change?",
+    // The list's first line on a narrow box, before anything is marked.
+    notMarked: "Not marked yet",
+    notesField: "What should change",
     download: "Download approval package",
     downloadLabel: (name: string) => `Download approval package for ${name}`,
-    viewDeck: "View slides",
-    hideDeck: "Hide slides",
+    slides: "Slides",
     viewDeckLabel: (name: string) => `View slides for ${name}`,
     hideDeckLabel: (name: string) => `Hide slides for ${name}`,
     deckLabel: (name: string) => `Slides for ${name}`,
-    describeChanges: "Or describe the changes you want…",
+    describeChanges: "Or tell Builder what to do instead…",
     readingDecks: "Reading slides…",
     noDeck: "No slides are filed.",
     decksFailed: "The slides could not be read.",
@@ -49,7 +55,7 @@ export const text = {
     said: (name: string, choice: "approve" | "feedback" | "skip") => {
       if (choice === "approve") return `${name} approved`;
       if (choice === "feedback") return `Changes requested for ${name}`;
-      return `${name} skipped`;
+      return `No answer from ${name}`;
     },
   },
   round: {

@@ -1,60 +1,12 @@
-/* The card takes the question card's look: what it is about over the question as its heading, then
-   each answer a tile led by its checkbox, or its radio where only one may be picked. */
+/* Each reviewer offered is a tile led by its checkbox, as the question card's answers are. */
 
-/* The heading below says what the card asks, so the frame's own is left off. The attribute matches
-   the box's own rules for the frame, which this loads after, so the top inset is the question
-   card's. */
-.card[data-gate-kind] {
-  padding-top: var(--space-3);
-}
-
-.card > h3 {
-  display: none;
-}
-
-.card[data-gate-kind] > h3 + div {
-  margin-top: 0;
-}
-
-.ask {
+/* The reviewers read as a list: a hairline between them, nothing around them. */
+.reviewers {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-}
-
-.topic {
-  display: flex;
-  align-items: center;
-  min-height: 28px;
   margin: 0;
-  font-size: 0.75rem;
-  font-weight: 500;
-  line-height: 1rem;
-  color: var(--wb-muted-foreground);
-}
-
-.question {
-  margin: 0 0 var(--space-1);
-  font-size: 1rem;
-  font-weight: 600;
-  line-height: 1.5rem;
-  letter-spacing: -0.005em;
-  color: var(--wb-foreground);
-  text-wrap: pretty;
-}
-
-.body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.signOff {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-width: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .reviewer {
@@ -62,58 +14,171 @@
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
+  padding: var(--space-3) 0;
 }
 
-.head {
+.reviewer:first-child {
+  padding-top: 0;
+}
+
+.reviewer:last-child {
+  padding-bottom: 0;
+}
+
+.reviewer + .reviewer {
+  border-top: 1px solid var(--wb-divider);
+}
+
+/* The decision keeps the row's right edge whatever the name, so decisions and actions line up
+   down the list. The name gives way first; below a short name's width the decision takes its
+   own line under it. */
+.line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-width: 0;
+  gap: var(--space-2) var(--space-4);
+}
+
+.line > [data-slot="choice-segments"] {
+  flex: none;
 }
 
 .who {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2);
-  min-width: 0;
-  font-size: 0.875rem;
-  line-height: 1.25rem;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 2px;
+  min-width: min(8rem, 100%);
+}
+
+.name,
+.persona {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .name {
+  font-size: 0.875rem;
   font-weight: 500;
+  line-height: 1.25rem;
+  color: var(--wb-foreground);
 }
 
 .persona {
-  font-size: 0.8125rem;
-  line-height: 1.125rem;
+  font-size: var(--wb-text-control);
+  line-height: var(--wb-text-control--line-height);
   color: var(--wb-muted-foreground);
 }
 
-.tools {
+.rowActions {
   display: flex;
-  flex-shrink: 0;
-  gap: var(--space-1);
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Slides reads as on or off by its fill alone, the same size either way so nothing shifts. */
+.slidesToggle,
+.downloadButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  font-size: var(--wb-text-control);
+  font-weight: 500;
+  line-height: var(--wb-text-control--line-height);
+  color: var(--wb-muted-foreground);
+  cursor: pointer;
+}
+
+.slidesToggle {
+  gap: 6px;
+  padding: 0 var(--space-2);
+}
+
+/* How many slides there are, said quietly so a long tray's hidden end is expected. */
+.slideTotal {
+  font-variant-numeric: tabular-nums;
+  color: var(--wb-muted-foreground);
+}
+
+.slidesToggle[aria-pressed="true"] {
+  background: var(--wb-selected);
+  color: var(--wb-foreground);
+}
+
+/* On the selected fill the muted step would fall under 4.5:1, so the count reads in ink. */
+.slidesToggle[aria-pressed="true"] .slideTotal {
+  color: inherit;
+}
+
+.downloadButton {
+  width: 28px;
+}
+
+.slidesToggle:hover,
+.downloadButton:hover:not(:disabled) {
+  color: var(--wb-foreground);
+}
+
+.downloadButton:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* The open slides: a gentle tray that hugs its slides and scrolls sideways when they do not fit. */
+.deck {
+  --thumbs-fade: var(--wb-canvas);
+
+  display: flex;
+  align-self: flex-start;
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--space-2);
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--wb-canvas);
+}
+
+/* What sits between the tray and its row of slides gives way too, so only the row scrolls. */
+.deck > * {
+  min-width: 0;
+}
+
+/* Grows with what is typed from two lines to about six, then scrolls inside itself. Where
+   field-sizing is not supported it keeps its two rows and scrolls. */
+.notes {
+  min-height: calc(2lh + var(--space-4) + 2px);
+  max-height: calc(6lh + var(--space-4) + 2px);
+  field-sizing: content;
+  resize: none;
+}
+
+.label {
+  font-size: var(--wb-text-control);
+  font-weight: 500;
+  line-height: var(--wb-text-control--line-height);
+  color: var(--wb-muted-foreground);
 }
 
 .choices {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
 }
 
-/* Each answer is a tile of its own; a picked one takes the action blue on its edge and a wash of
-   it inside. */
+/* A picked tile takes the one selected look: the selected fill inside the action edge. */
 .choice {
   display: flex;
   align-items: flex-start;
   gap: var(--space-3);
   padding: 10px var(--space-3);
   border: 1px solid var(--wb-border);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--wb-card);
   font-size: 0.875rem;
   line-height: 1.25rem;
@@ -124,28 +189,27 @@
     background-color 120ms ease;
 }
 
-.choice:hover {
+.choice:hover:not(:has(input:checked)) {
   border-color: var(--wb-border-strong);
   background: color-mix(in oklab, var(--wb-foreground) 2%, var(--wb-card));
 }
 
 .choice:has(input:checked) {
-  border-color: color-mix(in oklab, var(--wb-action) 60%, var(--wb-border));
-  background: color-mix(in oklab, var(--wb-action) 6%, var(--wb-card));
+  border-color: var(--wb-action);
+  background: var(--wb-selected);
 }
 
 .choice:has(input:checked) .choiceLabel {
   font-weight: 500;
 }
 
-/* The checkbox or radio shows focus on its whole tile. */
+/* The checkbox shows focus on its whole tile. */
 .choice:has(input:focus-visible) {
   outline: 2px solid var(--wb-ring);
   outline-offset: 1px;
 }
 
-/* Drawn to the label's first line: a box that fills with the action blue and takes a white tick,
-   or a ring whose centre the blue closes in on. */
+/* Drawn to the label's first line: a box that fills with the action blue and takes a white tick. */
 .mark {
   position: relative;
   display: flex;
@@ -166,29 +230,20 @@
   appearance: none;
   transition:
     border-color 120ms ease,
-    background-color 120ms ease,
-    border-width 120ms ease;
+    background-color 120ms ease;
 }
 
-.mark input[type="checkbox"] {
+.mark input {
   border-radius: 4px;
-}
-
-.mark input[type="radio"] {
-  border-radius: 50%;
 }
 
 .mark input:focus-visible {
   outline: none;
 }
 
-.mark input[type="checkbox"]:checked {
+.mark input:checked {
   border-color: var(--wb-action);
   background: var(--wb-action);
-}
-
-.mark input[type="radio"]:checked {
-  border: 5px solid var(--wb-action);
 }
 
 /* The plugin has no icon set, so the tick is two borders of a turned box. */
@@ -221,7 +276,6 @@
 .choiceText {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   min-width: 0;
 }
 

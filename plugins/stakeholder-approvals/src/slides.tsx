@@ -11,10 +11,12 @@ import {
   type Theme,
 } from "@corbits/slidedeck/deck";
 import { Button } from "@corbits/react-ui";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   Dialog,
   DialogBody,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@corbits/react-ui/ui/dialog";
@@ -401,8 +403,13 @@ function SlideDialog({
         aria-describedby={undefined}
         onKeyDown={onKeyDown}
       >
-        <DialogHeader>
+        <DialogHeader className={styles.viewerHeader}>
           <DialogTitle>{text.package.slides}</DialogTitle>
+          {shown !== null && (
+            <span className={styles.count} aria-live="polite">
+              {text.package.shownOf(shown + 1, total)}
+            </span>
+          )}
         </DialogHeader>
         {slide !== undefined && shown !== null && (
           <>
@@ -413,34 +420,38 @@ function SlideDialog({
                 footer={text.package.position(shown + 1, total)}
               />
             </DialogBody>
-            <div className={styles.pager}>
+            <DialogFooter className={styles.pager}>
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
+                variant="ghost"
                 disabled={shown === 0}
                 onClick={() => step(-1)}
               >
+                <ChevronLeft aria-hidden="true" />
                 {text.package.previous}
               </Button>
-              <span className={styles.count} aria-live="polite">
-                {text.package.position(shown + 1, total)}
-              </span>
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
+                variant="ghost"
                 disabled={shown === total - 1}
                 onClick={() => step(1)}
               >
                 {text.package.next}
+                <ChevronRight aria-hidden="true" />
               </Button>
-            </div>
+            </DialogFooter>
           </>
         )}
       </DialogContent>
     </Dialog>
   );
+}
+
+/** How many slides a package's deck has, or undefined when the deck cannot be read. */
+export function slideTotal(deck: Record<string, unknown>): number | undefined {
+  return readDeck(deck)?.slides.length;
 }
 
 /** Every slide of the package as a row of whole thumbnails; the one picked opens large in a dialog. */
