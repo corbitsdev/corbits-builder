@@ -145,6 +145,28 @@ test("every inference retries a busy model on a bounded backoff", async () => {
         decision(quota(45_000), 1),
         decision(quota(90_000), 1),
         decision({ category: "fatal", message: "bad request" }, 1),
+        decision(
+          { category: "protocol_mismatch", message: "codex: stream error" },
+          1,
+        ),
+        decision(
+          { category: "protocol_mismatch", message: "codex: stream error" },
+          4,
+        ),
+        decision(
+          {
+            category: "protocol_mismatch",
+            message: "codex parseResponse: malformed JSON",
+          },
+          1,
+        ),
+        decision(
+          {
+            category: "protocol_mismatch",
+            message: `${REPETITION_ABORT} repeated`,
+          },
+          1,
+        ),
       ]),
     ).toEqual([
       { kind: "retry", delayMs: 2_000 },
@@ -157,6 +179,10 @@ test("every inference retries a busy model on a bounded backoff", async () => {
       { kind: "retry", delayMs: 45_000 },
       { kind: "abort" },
       { kind: "abort" },
+      { kind: "retry", delayMs: 2_000 },
+      { kind: "abort" },
+      { kind: "abort" },
+      { kind: "abort" },
     ]);
   }
 });
@@ -165,6 +191,12 @@ test("a model error that outlasts the retries fails a specialist", async () => {
   await expect(decide(director(false), failed(overloaded))).rejects.toThrow(
     "model_unavailable",
   );
+  await expect(
+    decide(
+      director(false),
+      failed({ category: "protocol_mismatch", message: "codex: stream error" }),
+    ),
+  ).rejects.toThrow("model_unavailable");
 });
 
 test("a coordinator whose model keeps repeating itself says so, not that its provider failed", async () => {

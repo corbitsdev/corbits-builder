@@ -46,6 +46,8 @@ const TRANSIENT_ERRORS: ReadonlySet<InferenceError["category"]> = new Set([
   "timeout",
   "quota_exhausted",
 ]);
+// OpenAI Responses surfaces transient server SSE error events as protocol_mismatch with "<provider>: stream error".
+const RETRYABLE_STREAM_ERROR = /^[a-z0-9_-]+: stream error$/i;
 const RETRY_DELAYS_MS = [2_000, 8_000, 30_000];
 const TIMEOUT_RETRIES = 1;
 // Each timed-out attempt already waited minutes, and every model source the reactor fails over to
@@ -53,11 +55,18 @@ const TIMEOUT_RETRIES = 1;
 const RETRY_BUDGET_MS = 5 * 60_000;
 const MAX_RETRY_AFTER_MS = 60_000;
 
+const isRetryableStreamError = (error: InferenceError): boolean =>
+  error.category === "protocol_mismatch" &&
+  RETRYABLE_STREAM_ERROR.test(error.message);
+
+const isTransientError = (error: InferenceError): boolean =>
+  TRANSIENT_ERRORS.has(error.category) || isRetryableStreamError(error);
+
 const backoffRetryPolicy: RetryPolicy = ({ error, attempt, elapsedMs }) => {
   const delayMs = RETRY_DELAYS_MS[attempt - 1];
   const { retryAfterMs } = error;
   if (
-    !TRANSIENT_ERRORS.has(error.category) ||
+    !isTransientError(error) ||
     delayMs === undefined ||
     (error.category === "timeout" && attempt > TIMEOUT_RETRIES) ||
     (error.category !== "timeout" && elapsedMs > RETRY_BUDGET_MS) ||
@@ -101,7 +110,7 @@ export function withRetryPolicy(
       if (
         failRun &&
         event.type === "inference.error" &&
-        (TRANSIENT_ERRORS.has(event.error.category) || signInRejected)
+        (isTransientError(event.error) || signInRejected)
       ) {
         if (event.error.category === "timeout") {
           throw new Error(`model_timed_out: ${event.error.message}`);
