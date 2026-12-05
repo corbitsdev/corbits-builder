@@ -528,26 +528,18 @@ test("a task that returns a note tells it once", async () => {
   ]);
 });
 
-test("legacy stored approval.of values read without 500 and survive unchanged on PUT /plan while new invalid kinds are rejected", async () => {
-  const legacy: StoredPlanStep = {
-    id: "legacy",
-    title: "Build the app",
-    plugin: "coder",
-    action: "build",
-    input: {},
-    askFirst: false,
-    approval: { of: ["app", "product-requirements"], when: "required" },
-  };
-  let storedPlan: StoredPlan = {
-    steps: [legacy],
-    updatedAt: "2026-11-20T10:00:00.000Z",
-  };
+function createFakePlanDb(
+  initialPlan: StoredPlan,
+  principalId: string,
+  principalKind: "user" | "agent",
+) {
+  let storedPlan = initialPlan;
   const whereResult = () => {
     const rows = [
       {
         status: "active",
-        id: "principal-1",
-        kind: "user",
+        id: principalId,
+        kind: principalKind,
         plan: storedPlan,
       },
     ];
@@ -577,14 +569,18 @@ test("legacy stored approval.of values read without 500 and survive unchanged on
             conditions: null,
             expiresAt: null,
             roleId: null,
-            principalId: "principal-1",
+            principalId,
           },
         ],
       },
     },
     transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(fakeDb),
   } as unknown as DB["db"];
+  return { db: fakeDb, plan: () => storedPlan };
+}
 
+function createUserPlanApp(initialPlan: StoredPlan) {
+  const fake = createFakePlanDb(initialPlan, "principal-1", "user");
   const app = new Hono<TenantEnv>();
   app.onError((error, c) => {
     if (error instanceof ProjectError)
@@ -616,7 +612,7 @@ test("legacy stored approval.of values read without 500 and survive unchanged on
       throw new Error("this test runs no check");
     },
   } satisfies Pick<Checks, "latest" | "run">;
-  const service = createPlanService(fakeDb, artifacts, checks);
+  const service = createPlanService(fake.db, artifacts, checks);
   mountPlanRoutes(
     app,
     { ...service, pluginSettings: async () => ({}) },
@@ -625,6 +621,29 @@ test("legacy stored approval.of values read without 500 and survive unchanged on
     async () => Response.json({ runId: null, events: [], questions: [] }),
     checks,
   );
+  const put = (steps: unknown[]) =>
+    app.request("/project-1/plan", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ steps }),
+    });
+  return { app, plan: fake.plan, put };
+}
+
+test("legacy stored approval.of values read without 500 and survive unchanged on PUT /plan while new invalid kinds are rejected", async () => {
+  const legacy: StoredPlanStep = {
+    id: "legacy",
+    title: "Build the app",
+    plugin: "coder",
+    action: "build",
+    input: {},
+    askFirst: false,
+    approval: { of: ["app", "product-requirements"], when: "required" },
+  };
+  const { app, plan, put } = createUserPlanApp({
+    steps: [legacy],
+    updatedAt: "2026-11-20T10:00:00.000Z",
+  });
 
   // GET /plan must not throw 500 on hyphenated legacy approval.of ("product-requirements").
   const getResponse = await app.request("/project-1/plan");
@@ -637,12 +656,6 @@ test("legacy stored approval.of values read without 500 and survive unchanged on
   expect(first.needs?.join(" ")).toContain("product-requirements");
 
   // PUT /plan carrying over the unchanged legacy step while adding a valid step must succeed.
-  const put = (steps: unknown[]) =>
-    app.request("/project-1/plan", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ steps }),
-    });
   const added = await put([
     legacy,
     {
@@ -655,7 +668,7 @@ test("legacy stored approval.of values read without 500 and survive unchanged on
     },
   ]);
   expect(added.status).toBe(200);
-  expect(storedPlan.steps).toHaveLength(2);
+  expect(plan().steps).toHaveLength(2);
 
   // New steps with invalid approval.of must still be rejected with 400 invalid_plan.
   for (const invalid of ["app", "product-requirements"]) {
@@ -680,4 +693,118 @@ test("legacy stored approval.of values read without 500 and survive unchanged on
   ]);
   expect(modified.status).toBe(400);
   expect(await modified.json()).toEqual({ code: "invalid_plan" });
+});
+
+test("savePlan clears inherited after references when their target step is removed and still rejects invalid after writes", async () => {
+  const planStep = (id: string, after?: string) => {
+    const step: StoredPlanStep = {
+      id,
+      title: id,
+      plugin: "coder",
+      action: "build",
+      input: {},
+      askFirst: false,
+    };
+    if (after !== undefined) step.after = after;
+    return step;
+  };
+  const fakeDb = createFakePlanDb(
+    {
+      steps: [
+        planStep("req"),
+        planStep("sign"),
+        planStep("build", "sign"),
+        planStep("verify", "sign"),
+        planStep("manual", "req"),
+      ],
+      updatedAt: "2026-11-20T10:00:00.000Z",
+    },
+    "agent-1",
+    "agent",
+  ).db;
+  const service = createPlanService(
+    fakeDb,
+    {
+      stepRuns: async () => [],
+      runs: async () => [],
+      stopRun: async () => {},
+    },
+    {
+      latest: async () => ({
+        records: [],
+        appVersion: undefined,
+        listed: { artifacts: [], preferences: {} },
+        facts: new Set<string>(),
+      }),
+    },
+  );
+  const actor = { tenantId: "tenant-1", principalId: "agent-1" };
+
+  // Removing "sign" clears inherited after: "sign" on both dependents while keeping after: "req".
+  const saved = await service.savePlan(
+    actor,
+    "project-1",
+    [
+      planStep("req"),
+      planStep("build"),
+      planStep("verify"),
+      planStep("manual"),
+    ],
+    catalog,
+  );
+  expect(saved.steps).toEqual([
+    planStep("req"),
+    planStep("build"),
+    planStep("verify"),
+    planStep("manual", "req"),
+  ]);
+
+  // Reordering a surviving step before its existing after target still fails with 400.
+  await expect(
+    service.savePlan(
+      actor,
+      "project-1",
+      [
+        planStep("manual"),
+        planStep("req"),
+        planStep("build"),
+        planStep("verify"),
+      ],
+      catalog,
+    ),
+  ).rejects.toMatchObject({ status: 400, code: "plan_step_after_not_earlier" });
+
+  // Adding a new step with a nonexistent after target still fails with 400.
+  await expect(
+    service.savePlan(
+      actor,
+      "project-1",
+      [
+        planStep("req"),
+        planStep("build"),
+        planStep("verify"),
+        planStep("manual"),
+        {
+          title: "extra",
+          plugin: "coder",
+          action: "build",
+          input: {},
+          askFirst: false,
+          after: "missing",
+        },
+      ],
+      catalog,
+    ),
+  ).rejects.toMatchObject({ status: 400, code: "plan_step_after_not_earlier" });
+
+  // A user PUT /plan removing A while still passing B(after: A) must fail with 400.
+  const userPlan = createUserPlanApp({
+    steps: [planStep("a"), planStep("b", "a")],
+    updatedAt: "2026-11-20T10:00:00.000Z",
+  });
+  const dangling = await userPlan.put([planStep("b", "a")]);
+  expect(dangling.status).toBe(400);
+  expect(await dangling.json()).toEqual({
+    code: "plan_step_after_not_earlier",
+  });
 });

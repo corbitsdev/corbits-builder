@@ -187,10 +187,19 @@ export function insertSteps(
 
 /** Takes out the steps with these ids, and what they hold. */
 export function removeSteps(steps: PlanStepWrite[], ids: readonly string[]) {
-  const kept = ({ id }: PlanStepWrite) => id === undefined || !ids.includes(id);
+  const removed = new Set(ids);
+  for (const step of steps) {
+    if (!("steps" in step) || step.id === undefined || !removed.has(step.id))
+      continue;
+    for (const child of step.steps)
+      if (child.id !== undefined) removed.add(child.id);
+  }
+  const kept = ({ id }: PlanStepWrite) => id === undefined || !removed.has(id);
   for (const step of steps)
     if ("steps" in step) step.steps = step.steps.filter(kept);
   steps.splice(0, steps.length, ...steps.filter(kept));
+  for (const step of actionSteps(steps))
+    if (step.after !== undefined && removed.has(step.after)) delete step.after;
 }
 
 // ---- Converting a step between its forms ----
@@ -205,6 +214,7 @@ function toWriteChild({
   optional,
   approval,
   requires,
+  after,
 }: PlanViewChild): PlanChildWrite {
   const written: PlanChildWrite = {
     id,
@@ -217,6 +227,7 @@ function toWriteChild({
   if (optional) written.optional = optional;
   if (approval) written.approval = approval;
   if (requires) written.requires = requires;
+  if (after) written.after = after;
   return written;
 }
 
