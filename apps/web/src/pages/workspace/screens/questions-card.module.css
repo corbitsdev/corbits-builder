@@ -319,9 +319,11 @@
   gap: var(--space-2);
 }
 
+/* What the person wrote back, in their bubble at the messages' size. */
 .reply {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: var(--wb-message-size);
+  line-height: var(--wb-message-leading);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }

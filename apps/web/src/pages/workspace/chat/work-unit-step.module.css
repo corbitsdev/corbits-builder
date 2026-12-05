@@ -156,8 +156,8 @@
 .reportText {
   align-self: stretch;
   overflow-wrap: anywhere;
-  font-size: 0.9375rem;
-  line-height: 1.7;
+  font-size: var(--wb-message-size);
+  line-height: var(--wb-message-leading);
   /* Clamped by lines, not height: the space between paragraphs is not a whole line, so a height
      would cut a line of the next paragraph through the middle. */
   display: -webkit-box;

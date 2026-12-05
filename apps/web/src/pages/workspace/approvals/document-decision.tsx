@@ -13,6 +13,10 @@ import {
 } from "@corbits/react-ui";
 import { ActionsSlot } from "@corbits-builder/plugin-ui/screen-actions";
 import {
+  ScreenSettledLine,
+  SettledFrame,
+} from "@corbits-builder/plugin-ui/screen-card";
+import {
   approvalQuestion,
   approvalToolPart,
   runsShell,
@@ -31,8 +35,20 @@ function settledLine(approval: DocumentApproval): string {
   );
 }
 
+/** A decided approval is the person's turn, so the kit draws it as their bubble. */
+function SettledDecision({ line }: { line: string }) {
+  return (
+    <SettledFrame title={line} untitled ended="answered">
+      <ScreenSettledLine>{line}</ScreenSettledLine>
+    </SettledFrame>
+  );
+}
+
 function settledTitle(approval: DocumentApproval): string | undefined {
-  if (approval.outcome?.status === "approved") return settledLine(approval);
+  if (approval.outcome?.status === "approved")
+    return approval.outcome.scope === "always"
+      ? text.always(settledLine(approval))
+      : settledLine(approval);
   if (approval.outcome?.status === "rejected") return text.declined;
   return undefined;
 }
@@ -120,11 +136,12 @@ export function DocumentDecision({
       </section>
     );
   }
+  const title = settledTitle(approval);
+  if (title !== undefined) return <SettledDecision line={title} />;
   const decide = (decision: ToolApprovalDecision) => {
     if (decision.outcome === "rejected") onNo();
     else onYes();
   };
-  const title = settledTitle(approval);
   return (
     <ToolApproval
       className={styles.decision}
@@ -133,14 +150,10 @@ export function DocumentDecision({
       onDecide={decide}
       disabled={disabled}
       {...(error === undefined ? {} : { error })}
-      {...(title === undefined ? {} : { title })}
       labels={{
         title: approvalQuestion(approval.toolName, approval.subject),
         approve: text.approve,
         deny: text.notYet,
-        approvedOnce: settledLine(approval),
-        approvedAlways: text.always(settledLine(approval)),
-        denied: text.declined,
       }}
     >
       {countdown}
@@ -171,6 +184,17 @@ export function PackageDecision({
   /** A typed yes about to approve this card. */
   countdown?: ReactNode;
 }) {
+  const allowed = text.packagesAllowed(packages.join(", "));
+  if (outcome?.status === "approved")
+    return (
+      <SettledDecision
+        line={outcome.scope === "always" ? text.always(allowed) : allowed}
+      />
+    );
+  if (outcome?.status === "rejected")
+    return (
+      <SettledDecision line={text.packagesDeclined(packages.join(", "))} />
+    );
   const decide = (decision: ToolApprovalDecision) => {
     if (decision.outcome === "rejected") onNo();
     else if (decision.scope === "always") onAlways();
@@ -188,9 +212,6 @@ export function PackageDecision({
         approve: text.approve,
         approveAlways: text.packagesAlways,
         deny: text.decline,
-        approvedOnce: text.packagesAllowed(packages.join(", ")),
-        approvedAlways: text.always(text.packagesAllowed(packages.join(", "))),
-        denied: text.packagesDeclined(packages.join(", ")),
       }}
     >
       <p className={styles.next}>{text.packagesDetail}</p>

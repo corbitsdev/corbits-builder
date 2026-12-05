@@ -154,21 +154,29 @@
   opacity: 1;
 }
 
+/* A note from the hub starts where the messages start and is set at their size, so the eye stays
+   on one edge and one size down the thread. Only its muted colour sets it apart. */
+.notice {
+  justify-content: flex-start;
+  color: var(--wb-note-foreground);
+  font-size: var(--wb-message-size);
+  line-height: var(--wb-message-leading);
+  text-align: start;
+}
+
 /* A specialist's ended notice, with its recorded reason folded under it in the notice's quiet
    words. */
 .ended {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: var(--space-1);
+  align-items: flex-start;
 }
 
 .endedDetails {
   overflow-wrap: anywhere;
-  color: var(--wb-muted-foreground);
-  font-size: var(--text-xs);
-  line-height: var(--text-xs--line-height);
-  text-align: center;
+  color: var(--wb-note-foreground);
+  font-size: var(--wb-message-size);
+  line-height: var(--wb-message-leading);
 }
 
 .thinking {

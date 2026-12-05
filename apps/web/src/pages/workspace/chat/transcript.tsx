@@ -536,7 +536,7 @@ function SpecialistEnded({ text }: { text: string }) {
   // The notice is one line of text, so the folded reason stands under it rather than inside it.
   return (
     <div className={styles.ended}>
-      <ConversationNotice>
+      <ConversationNotice className={styles.notice}>
         {cause === undefined ? line : `${line.replace(/\.$/, "")} (${cause}).`}{" "}
         {wording.specialistEnded.restart}
       </ConversationNotice>
@@ -969,7 +969,7 @@ export function RoomThread({
                     text={turn.text.slice(HUB_NOTE_LEAD.length)}
                   />
                 ) : (
-                  <ConversationNotice>
+                  <ConversationNotice className={styles.notice}>
                     {hubNoteLine(turn.text)}
                   </ConversationNotice>
                 )}

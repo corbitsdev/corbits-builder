@@ -43,16 +43,6 @@
   margin-inline-start: 0;
 }
 
-/* The library keeps a settled line's words from shrinking, so a long document title ran past the
-   column; it ellipsizes here, and the full line is the card's tooltip. */
-.decision > p > span {
-  flex-shrink: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
 .next {
   margin: 0;
   color: var(--wb-muted-foreground);

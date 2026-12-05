@@ -373,7 +373,13 @@ export function SettledReply({
   sent: boolean;
 }) {
   return (
-    <SettledFrame title={text.answeredInChat} ended="answered" focus={sent}>
+    // The reply says it alone, so its heading is only the frame's name.
+    <SettledFrame
+      title={text.answeredInChat}
+      untitled
+      ended="answered"
+      focus={sent}
+    >
       <p className={styles.reply}>{reply}</p>
     </SettledFrame>
   );
