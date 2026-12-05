@@ -22,7 +22,7 @@ import { useCommentDrafts, usePromptBox } from "../prompt/prompt-box.model.ts";
 import type { ReadyRoomProps } from "./room-gate.model.ts";
 import { useProjectRestore } from "./project-restore.model.ts";
 import { useComposer } from "../prompt/composer.model.ts";
-import { readArtifact } from "../../../api/artifacts.ts";
+import { packageZipUrl, readArtifact } from "../../../api/artifacts.ts";
 import {
   showsScreen,
   type QuestionAnswer,
@@ -472,9 +472,14 @@ export function useRoom({
             selected.artifactId,
             version,
           );
-          return approaches === undefined
-            ? { content, filedAt }
-            : { content, filedAt, approaches };
+          if (selected.kind === "approval_package") {
+            return {
+              content: await packageZipUrl(projectId, version),
+              filedAt,
+            };
+          }
+          if (approaches === undefined) return { content, filedAt };
+          return { content, filedAt, approaches };
         },
         approachChoice: {
           chosen: (meta, filedAt) =>

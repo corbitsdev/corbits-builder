@@ -39,6 +39,7 @@ export function buildArtifactsMethods(
   | "acceptedMaterials"
   | "attachMaterials"
   | "removeMaterial"
+  | "packageZipUrl"
   | "downloadPackageZip"
 > {
   const { request, baseUrl, headers, fetchRequest, options } = deps;
@@ -266,6 +267,12 @@ export function buildArtifactsMethods(
       );
       if (!response.ok) throw new ProductApiError(response);
       return (await response.json()) as MaterialReceipt;
+    },
+    packageZipUrl(tenantId, projectId, version) {
+      return new URL(
+        `${projectPath(tenantId, projectId)}/packages/${encodeURIComponent(String(version))}/zip`,
+        baseUrl,
+      ).href;
     },
     downloadPackageZip(
       tenantId,
