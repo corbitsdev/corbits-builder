@@ -11,7 +11,7 @@
   "options": {
     "denyWarnings": true
   },
-  "plugins": ["typescript", "unicorn", "oxc", "import", "promise"],
+  "plugins": ["typescript", "unicorn", "oxc", "import", "promise", "react"],
   "jsPlugins": ["./lint/plugin.ts"],
   "rules": {
     "corbits-builder/no-tool-replay": "error",
@@ -28,8 +28,16 @@
     "typescript/no-unnecessary-type-assertion": "error",
     "typescript/no-confusing-non-null-assertion": "error",
     "typescript/prefer-nullish-coalescing": "error",
+    "typescript/no-import-type-side-effects": "error",
     "unicorn/require-module-specifiers": "error",
     "import/no-cycle": "error",
+    "import/no-duplicates": "error",
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "react/set-state-in-render": "error",
+    "react/jsx-key": "error",
+    "react/jsx-no-duplicate-props": "error",
+    "react/no-unstable-nested-components": ["error", { "allowAsProps": true }],
     // Any `.env` read: process.env, Bun.env, import.meta.env (Bun's alias), through globalThis or
     // destructured. `key.env` names a variable in config/install-root.ts and install-root.ts, and a
     // Hono handler's `c.env` is its server, not the environment. This one entry stands in for a

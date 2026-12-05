@@ -245,9 +245,9 @@ function Choosing({
   useEffect(() => {
     if (active >= 0)
       document
-        .getElementById(optionId(active))
+        .getElementById(`${id}-option-${active}`)
         ?.scrollIntoView({ block: "nearest" });
-  }, [active]);
+  }, [id, active]);
 
   const search = (next: string) => {
     setQuery(next);

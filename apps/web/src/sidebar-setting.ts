@@ -5,7 +5,7 @@
  * the wide choice is, opens only when the person opens it, and shuts again as
  * they go somewhere.
  */
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import {
   useStoredPreference,
   writeStoredPreference,
@@ -30,11 +30,16 @@ export const parseSidebarOpen = (raw: string): "open" | "closed" | null =>
   raw === "open" || raw === "closed" ? raw : null;
 
 export function useSidebar(narrowQuery = NARROW_QUERY) {
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const subscribe = useCallback(
     (changed: () => void) => {
       const query = window.matchMedia(narrowQuery);
-      query.addEventListener("change", changed);
-      return () => query.removeEventListener("change", changed);
+      const onChange = () => {
+        setDrawerOpen(false);
+        changed();
+      };
+      query.addEventListener("change", onChange);
+      return () => query.removeEventListener("change", onChange);
     },
     [narrowQuery],
   );
@@ -48,8 +53,6 @@ export function useSidebar(narrowQuery = NARROW_QUERY) {
     parseSidebarOpen,
     SIDEBAR_DEFAULT,
   );
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  useEffect(() => setDrawerOpen(false), [narrow]);
   return {
     open: narrow ? drawerOpen : stored === "open",
     /** The window is narrow, so the open sidebar lies over the page. */

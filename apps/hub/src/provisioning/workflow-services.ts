@@ -1,6 +1,5 @@
 import { resolve } from "node:path";
 import { type } from "arktype";
-import type { SidecarProvisioner } from "@intx/hub-sessions";
 import {
   createSidecarAllocationStore,
   createWorkflowRunDispatchStore,
@@ -23,6 +22,7 @@ import {
   type AgentRepoStore,
   type createSessionService,
   type createSidecarRouter,
+  type SidecarProvisioner,
   type WorkflowHistoryReceiveTracker,
 } from "@intx/hub-sessions";
 import {

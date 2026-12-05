@@ -44,82 +44,91 @@ const stateName = (state: string | null) =>
 const stateHash = (screen: string, state: string | null) =>
   state === null ? `#/${screen}` : `#/${screen}/${state}`;
 
+export function ScreenMenu({
+  screens,
+  shown,
+  goto,
+  fitPane,
+}: {
+  screens: FrameScreens;
+  shown: FrameShown | null;
+  goto: (hash: string) => void;
+  fitPane: (grid: HTMLDivElement | null) => void;
+}) {
+  const current = screens.find((entry) => entry.screen === shown?.screen);
+  return (
+    <div className={styles.screenMenu} ref={fitPane}>
+      {screens.map((entry) => (
+        <MenuGroup
+          key={entry.screen}
+          className={styles.screenColumn}
+          aria-label={spoken(entry.screen)}
+        >
+          <MenuLabel aria-hidden="true">{spoken(entry.screen)}</MenuLabel>
+          {(entry.states.length === 0 ? [null] : entry.states).map((state) => (
+            <MenuItem
+              key={String(state)}
+              onSelect={() => goto(stateHash(entry.screen, state))}
+            >
+              <MenuItemLabel>
+                {stateName(state)}
+                {entry === current && shown?.state === state ? (
+                  <Check size={14} aria-label={wording.shownMark} />
+                ) : null}
+              </MenuItemLabel>
+            </MenuItem>
+          ))}
+        </MenuGroup>
+      ))}
+    </div>
+  );
+}
+
 /**
  * The bar's menu of the mockup's screens and the shown screen's states, once the page has listed
- * more than one; `goto` takes the place's hash and `previewOf` the preview the menu fits within.
+ * more than one.
  */
-export function screenActions(
+export function screenActionsOf(
   screens: FrameScreens,
   shown: FrameShown | null,
-  goto: (hash: string) => void,
-  previewOf: () => Element | null | undefined,
-): PaneBarAction[] {
+): {
+  showMenu: boolean;
+  states: {
+    label: string;
+    items: {
+      id: string;
+      label: string;
+      text: string;
+      active: boolean;
+      hash: string;
+    }[];
+  } | null;
+} {
   const current = screens.find((entry) => entry.screen === shown?.screen);
-  // Portaled outside the pane, so the grid reads the pane's width when it opens to wrap within it.
-  const fitPane = (grid: HTMLDivElement | null) => {
-    const pane = previewOf();
-    if (grid !== null && pane)
-      grid.style.maxWidth = `min(${String(pane.clientWidth)}px, var(--radix-dropdown-menu-content-available-width, 100vw) - 0.75rem)`;
-  };
-  return [
-    ...(screens.length > 1 || (screens[0]?.states.length ?? 0) > 1
-      ? [
-          {
-            id: "screen",
-            label: wording.preview.screen,
-            // An icon, not the screen's name: the bar stands up the pane's edge, where a name
-            // would widen it. The menu ticks the screen shown.
-            icon: <PanelsTopLeft size={16} aria-hidden="true" />,
-            menu: (
-              <div className={styles.screenMenu} ref={fitPane}>
-                {screens.map((entry) => (
-                  <MenuGroup
-                    key={entry.screen}
-                    className={styles.screenColumn}
-                    aria-label={spoken(entry.screen)}
-                  >
-                    <MenuLabel aria-hidden="true">
-                      {spoken(entry.screen)}
-                    </MenuLabel>
-                    {(entry.states.length === 0 ? [null] : entry.states).map(
-                      (state) => (
-                        <MenuItem
-                          key={String(state)}
-                          onSelect={() => goto(stateHash(entry.screen, state))}
-                        >
-                          <MenuItemLabel>
-                            {stateName(state)}
-                            {entry === current && shown?.state === state ? (
-                              <Check size={14} aria-label={wording.shownMark} />
-                            ) : null}
-                          </MenuItemLabel>
-                        </MenuItem>
-                      ),
-                    )}
-                  </MenuGroup>
-                ))}
-              </div>
-            ),
-          },
-        ]
-      : []),
-    ...(current !== undefined && current.states.length > 1
-      ? [
-          {
-            id: "states",
-            label: wording.preview.states(spoken(current.screen)),
-            icon: <Layers size={16} aria-hidden="true" />,
-            row: current.states.map((state) => ({
-              id: `state:${state}`,
-              label: stateName(state),
-              text: stateName(state),
-              active: shown?.state === state,
-              onSelect: () => goto(stateHash(current.screen, state)),
-            })),
-          },
-        ]
-      : []),
-  ];
+  const showMenu = screens.length > 1 || (screens[0]?.states.length ?? 0) > 1;
+  let states: {
+    label: string;
+    items: {
+      id: string;
+      label: string;
+      text: string;
+      active: boolean;
+      hash: string;
+    }[];
+  } | null = null;
+  if (current !== undefined && current.states.length > 1) {
+    states = {
+      label: wording.preview.states(spoken(current.screen)),
+      items: current.states.map((state) => ({
+        id: `state:${state}`,
+        label: stateName(state),
+        text: stateName(state),
+        active: shown?.state === state,
+        hash: stateHash(current.screen, state),
+      })),
+    };
+  }
+  return { showMenu, states };
 }
 
 export type MockupFrameViewProps = {
@@ -150,17 +159,30 @@ export function MockupFrameView({
 }: MockupFrameViewProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const expandedFrame = useRef<HTMLIFrameElement>(null);
-  const screen = useRef<MockupScreen>({ page: INDEX_PAGE, hash: "" });
-  const [visit, setVisit] = useState<MockupScreen>(screen.current);
+  const [route, setRoute] = useState<MockupScreen>({
+    page: INDEX_PAGE,
+    hash: "",
+  });
+  const [visit, setVisit] = useState<MockupScreen>({
+    page: INDEX_PAGE,
+    hash: "",
+  });
   const [expandedVisit, setExpandedVisit] = useState<MockupScreen | null>(null);
+  const snapshot = useMemo(() => JSON.stringify(files), [files]);
+  const [prevSnapshot, setPrevSnapshot] = useState(snapshot);
+  if (prevSnapshot !== snapshot) {
+    setPrevSnapshot(snapshot);
+    setVisit(route);
+    if (expandedVisit !== null) setExpandedVisit(route);
+  }
   const [screens, setScreens] = useState<FrameScreens>([]);
   const [themed, setThemed] = useState(false);
   const [shown, setShown] = useState<FrameShown | null>(null);
   const [tweaks, setTweaks] = useState<LookTweaks>({});
   const [tweaking, setTweaking] = useState(false);
   const tweakSheet = useRef("");
-  tweakSheet.current = tweakCss(tweaks);
   useEffect(() => {
+    tweakSheet.current = tweakCss(tweaks);
     const message = { designTweaks: tweakSheet.current };
     frame.current?.contentWindow?.postMessage(message, "*");
     expandedFrame.current?.contentWindow?.postMessage(message, "*");
@@ -213,42 +235,84 @@ export function MockupFrameView({
       if (inline) setShown(fromFrame(FrameShown, data?.designShown));
       const asked = data?.designPage;
       if (typeof asked !== "string") {
-        screen.current = { ...screen.current, hash };
+        setRoute((prev) => {
+          if (prev.hash === hash) return prev;
+          return { page: prev.page, hash };
+        });
         return;
       }
-      screen.current = { page: asked, hash };
-      (inline ? setVisit : setExpandedVisit)(screen.current);
+      const next = { page: asked, hash };
+      setRoute(next);
+      if (inline) setVisit(next);
+      else setExpandedVisit(next);
     };
     window.addEventListener("message", keep);
     return () => window.removeEventListener("message", keep);
   }, []);
   // Rebuilt only when the files change or a link opens another page, so an unchanged refresh
   // leaves the frame alone.
-  const snapshot = JSON.stringify(files);
-  const look = useMemo(
-    () => mockupLook(JSON.parse(snapshot) as DesignFiles),
-    [snapshot],
+  const look = useMemo(() => mockupLook(files), [files]);
+  const html = useMemo(() => screenPage(files, visit), [files, visit]);
+  const expandedHtml = useMemo(() => {
+    if (expandedVisit === null) return undefined;
+    return screenPage(files, expandedVisit);
+  }, [files, expandedVisit]);
+  const tell = useCallback(
+    (message: object) =>
+      frame.current?.contentWindow?.postMessage(message, "*"),
+    [],
   );
-  const html = useMemo(
-    () => screenPage(JSON.parse(snapshot) as DesignFiles, screen.current),
-    [snapshot, visit],
+  const goto = useCallback(
+    (hash: string) => tell({ designGoto: hash }),
+    [tell],
   );
-  const expandedHtml = useMemo(
-    () =>
-      expandedVisit === null
-        ? undefined
-        : screenPage(JSON.parse(snapshot) as DesignFiles, screen.current),
-    [snapshot, expandedVisit],
-  );
-  const tell = (message: object) =>
-    frame.current?.contentWindow?.postMessage(message, "*");
-  const screenGroup: PaneBarGroup = [
-    ...screenActions(
-      screens,
-      shown,
-      (hash) => tell({ designGoto: hash }),
-      () => frame.current?.closest('[data-slot="device-preview"]'),
-    ),
+  // Portaled outside the pane, so the grid reads the pane's width when it opens to wrap within it.
+  const fitPane = useCallback((grid: HTMLDivElement | null) => {
+    const pane = frame.current?.closest('[data-slot="device-preview"]');
+    if (grid !== null && pane)
+      grid.style.maxWidth = `min(${String(pane.clientWidth)}px, var(--radix-dropdown-menu-content-available-width, 100vw) - 0.75rem)`;
+  }, []);
+  const screenActions = screenActionsOf(screens, shown);
+  let screenGroup: PaneBarAction[] = [];
+  if (screenActions.showMenu) {
+    screenGroup = [
+      ...screenGroup,
+      {
+        id: "screen",
+        label: wording.preview.screen,
+        // An icon, not the screen's name: the bar stands up the pane's edge, where a name
+        // would widen it. The menu ticks the screen shown.
+        icon: <PanelsTopLeft size={16} aria-hidden="true" />,
+        menu: (
+          <ScreenMenu
+            screens={screens}
+            shown={shown}
+            goto={goto}
+            fitPane={fitPane}
+          />
+        ),
+      },
+    ];
+  }
+  if (screenActions.states !== null) {
+    screenGroup = [
+      ...screenGroup,
+      {
+        id: "states",
+        label: screenActions.states.label,
+        icon: <Layers size={16} aria-hidden="true" />,
+        row: screenActions.states.items.map((item) => ({
+          id: item.id,
+          label: item.label,
+          text: item.text,
+          active: item.active,
+          onSelect: () => goto(item.hash),
+        })),
+      },
+    ];
+  }
+  screenGroup = [
+    ...screenGroup,
     {
       id: "tweak",
       label: wording.tweak.open,
@@ -256,17 +320,18 @@ export function MockupFrameView({
       active: tweaking,
       onSelect: () => setTweaking((open) => !open),
     },
-    ...(themed
-      ? [
-          {
-            id: "theme",
-            label: wording.preview.theme,
-            icon: <SunMoon size={16} aria-hidden="true" />,
-            onSelect: () => tell({ designToggleTheme: true }),
-          },
-        ]
-      : []),
   ];
+  if (themed) {
+    screenGroup = [
+      ...screenGroup,
+      {
+        id: "theme",
+        label: wording.preview.theme,
+        icon: <SunMoon size={16} aria-hidden="true" />,
+        onSelect: () => tell({ designToggleTheme: true }),
+      },
+    ];
+  }
   return (
     <DevicePreview
       leading={[...leading, screenGroup]}
@@ -279,6 +344,7 @@ export function MockupFrameView({
       expandedFrameRef={expandedFrame}
       trailing={trailing}
       fill={fill}
+      onFold={closeTweaks}
       overlay={
         tweaking
           ? tweakPanel({
@@ -290,8 +356,12 @@ export function MockupFrameView({
           : null
       }
       onExpandedChange={(open) => {
-        setExpandedVisit(open ? { ...screen.current } : null);
-        if (!open) setVisit({ ...screen.current });
+        if (open) {
+          setExpandedVisit(route);
+        } else {
+          setExpandedVisit(null);
+          setVisit(route);
+        }
       }}
     />
   );

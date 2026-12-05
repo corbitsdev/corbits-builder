@@ -2,15 +2,18 @@ import { and, asc, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
 import { type } from "arktype";
-import { type DB } from "@intx/db";
+import type { DB } from "@intx/db";
 import { workflowRun } from "@intx/db/schema";
-import { type WorkflowRunReader } from "@intx/hub-sessions";
+import type { WorkflowRunReader } from "@intx/hub-sessions";
 import {
   createResolveTenant,
   requireAuth,
   type TenantEnv,
 } from "@intx/hub-api";
-import { resolveProjectTenant } from "../projects/authorization.ts";
+import {
+  reportAuthorization,
+  resolveProjectTenant,
+} from "../projects/authorization.ts";
 import { ProjectId } from "@corbits-builder/schemas/project";
 import {
   ConversationEvents,
@@ -18,7 +21,6 @@ import {
   coordinatorQuestions,
 } from "@corbits-builder/schemas/conversation";
 import { project, projectCoordinator } from "../db/schema.ts";
-import { reportAuthorization } from "../projects/authorization.ts";
 import { ProjectError, projectResource } from "../projects/errors.ts";
 import { getLogger } from "@intx/log";
 import { requestErrorMetadata } from "../request-error.ts";

@@ -2,7 +2,7 @@
  * A plain "yes" typed while exactly one approval card is open answers that card: it approves
  * after a short countdown the person can undo, and undoing sends the words as a message instead.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { wording } from "../../../config.ts";
 
 const text = wording.approval.typedYes;
@@ -41,47 +41,60 @@ export function useTypedYes({
   onDropped: (message: string) => void;
 }) {
   const [held, setHeld] = useState<TypedYes | null>(null);
-  const actions = useRef({ onApprove, onUndo, onDropped });
-  actions.current = { onApprove, onUndo, onDropped };
+  const [dropped, setDropped] = useState<TypedYes | null>(null);
+  const notifiedDrop = useRef<TypedYes | null>(null);
+  const approve = useEffectEvent(onApprove);
+  const undoHeld = useEffectEvent(onUndo);
+  const dropHeld = useEffectEvent(onDropped);
+
+  let open = false;
+  if (held !== null && pending?.includes(held.approvalId) === true) {
+    open = true;
+  }
+  if (held !== null && !open) {
+    setHeld(null);
+    setDropped(held);
+  }
+  let activeHeld: TypedYes | null = null;
+  if (open) activeHeld = held;
 
   const undo = () => {
-    if (held === null) return;
+    if (activeHeld === null) return;
     setHeld(null);
-    actions.current.onUndo(held.message);
+    onUndo(activeHeld.message);
   };
 
   useEffect(() => {
-    if (held === null) return;
+    if (activeHeld === null) return;
     const timer = setTimeout(() => {
       setHeld(null);
-      actions.current.onApprove(held.approvalId);
-    }, held.endsAt - Date.now());
+      approve(activeHeld.approvalId);
+    }, activeHeld.endsAt - Date.now());
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
       setHeld(null);
-      actions.current.onUndo(held.message);
+      undoHeld(activeHeld.message);
     };
     document.addEventListener("keydown", onKey);
     return () => {
       clearTimeout(timer);
       document.removeEventListener("keydown", onKey);
     };
-  }, [held]);
+  }, [activeHeld]);
 
-  const open = held !== null && pending?.includes(held.approvalId) === true;
   useEffect(() => {
-    if (held === null || open) return;
-    setHeld(null);
-    actions.current.onDropped(held.message);
-  }, [held, open]);
+    if (dropped === null || notifiedDrop.current === dropped) return;
+    notifiedDrop.current = dropped;
+    dropHeld(dropped.message);
+  }, [dropped]);
 
   /** Holds the message when it answers the one open card; false means send it as usual. */
   const hold = (message: string): boolean => {
     if (pending === undefined) return false;
     const [only] = pending;
     if (
-      held !== null ||
+      activeHeld !== null ||
       pending.length !== 1 ||
       only === undefined ||
       !isAffirmation(message)
@@ -95,7 +108,7 @@ export function useTypedYes({
     return true;
   };
 
-  return { held, hold, undo };
+  return { held: activeHeld, hold, undo };
 }
 
 /**

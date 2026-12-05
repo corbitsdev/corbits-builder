@@ -358,7 +358,9 @@ export function useRunStreams(
   );
   const timer = useRef<number | null>(null);
   const moved = useRef(onMoved);
-  moved.current = onMoved;
+  useEffect(() => {
+    moved.current = onMoved;
+  }, [onMoved]);
   const saved = useQueries({
     queries:
       tenantId === undefined

@@ -1,4 +1,4 @@
-import { type ClientDeps, type ProductApiClient } from "./shared";
+import type { ClientDeps, ProductApiClient } from "./shared";
 
 export function buildAuthMethods(
   deps: ClientDeps,

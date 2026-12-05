@@ -213,19 +213,32 @@ export function RoomView({
   // needs the width. Over the project view it waits for Open in the box. Answering it puts it away;
   // so does closing it, which leaves it waiting in the box to open again.
   const side = space?.place === "page" ? space : null;
+  const spaceKey = space?.key ?? null;
+  const [prevSpaceKey, setPrevSpaceKey] = useState(spaceKey);
   const [choice, setChoice] = useState<SpaceChoice>(NO_CHOICE);
+  if (prevSpaceKey !== spaceKey) {
+    setPrevSpaceKey(spaceKey);
+    if (spaceKey === null) setChoice(choiceOnGone(choice));
+  }
+  const [focusHeadingSeq, setFocusHeadingSeq] = useState(0);
   const [paneShown, setPaneShown] = useState<string | null>(null);
   // Pulled up over a view, the chat puts itself back on Escape before the view closes.
   const [chatUp, setChatUp] = useState(false);
-  const cover = coverOf({ projectOpen, space: side, choice, paneShown });
+  const cover = coverOf({
+    projectOpen,
+    space: side,
+    choice,
+    paneShown,
+  });
   const opening = (tab: string) => {
-    if (side !== null) setChoice((current) => choiceOnTab(current, side, tab));
+    if (side === null) return;
+    setChoice((current) => choiceOnTab(current, side, tab));
   };
   const headingRef = useRef<HTMLHeadingElement>(null);
   const inputRef = dock.kind === "composer" ? dock.inputRef : null;
   const openSpace = () => {
     if (choice.kind !== "opened") setChoice({ kind: "opened" });
-    else headingRef.current?.focus();
+    else setFocusHeadingSeq((count) => count + 1);
   };
   // Closing takes away the control that had the cursor, so it goes back to the box.
   const refocusBox = useRef(false);
@@ -240,16 +253,14 @@ export function RoomView({
   const opened = choice.kind === "opened";
   useEffect(() => {
     if (opened) headingRef.current?.focus();
-  }, [opened]);
+  }, [opened, focusHeadingSeq]);
   // Once a screen is submitted the next takes its place, or the space closes; either way the
   // person carries on in the prompt box, with what they had typed still there.
-  const spaceKey = space?.key ?? null;
   const shownKey = useRef(spaceKey);
   useEffect(() => {
     const before = shownKey.current;
     shownKey.current = spaceKey;
     if (before === null || before === spaceKey) return;
-    if (spaceKey === null) setChoice(choiceOnGone);
     const active = document.activeElement;
     const lost =
       active === null ||
@@ -271,7 +282,7 @@ export function RoomView({
     return () => {
       if (opener instanceof HTMLElement) opener.focus();
     };
-  }, [projectOpen]);
+  }, [projectOpen, paneRef]);
   // Escape puts away what covers the conversation, the space before the view. A menu inside the
   // view closes on Escape first and marks the key as used; a chat pulled up puts itself back first.
   const putAway = useEffectEvent(() => {

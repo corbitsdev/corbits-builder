@@ -10,7 +10,7 @@ import type {
  * the comments back. Settles to one line in the conversation once answered.
  */
 import {
-  useReducer,
+  useEffect,
   useRef,
   useState,
   type ComponentType,
@@ -76,6 +76,7 @@ export type BarAction = {
   label: string;
   icon?: ReactNode;
   active?: boolean;
+  disabled?: boolean;
   onSelect?: () => void;
 };
 
@@ -276,6 +277,67 @@ export function MockupReview(props: Props) {
   );
 }
 
+type PinLayout = {
+  spots: readonly Spot[];
+  writing: { index: number; spot: Spot } | null;
+  selected: number | null;
+};
+
+const EMPTY_LAYOUT: PinLayout = { spots: [], writing: null, selected: null };
+
+type ReviewState = {
+  synced: readonly Said[] | undefined;
+  draft: readonly Said[] | undefined;
+  layout: PinLayout;
+};
+
+function readPins(comments: readonly Said[] | undefined, ui: PinLayout): Pins {
+  if (comments === undefined) return NO_PINS;
+  const restored = keptPins(comments);
+  const pins = restored.pins.map((pin, index) => ({
+    comment: pin.comment,
+    spot: ui.spots[index] ?? pin.spot,
+  }));
+  const writing = ui.writing;
+  if (writing === null) return { pins, writing: null, selected: ui.selected };
+  const written = pins[writing.index];
+  if (written === undefined)
+    return { pins, writing: null, selected: ui.selected };
+  return {
+    pins: pins.filter((_, index) => index !== writing.index),
+    writing: {
+      at: written.comment.at,
+      spot: writing.spot,
+      words: written.comment.text,
+    },
+    selected: ui.selected,
+  };
+}
+
+function applyPinEvents(
+  comments: readonly Said[] | undefined,
+  layout: PinLayout,
+  events: readonly PinEvent[],
+): { comments: Said[]; layout: PinLayout } {
+  let next = readPins(comments, layout);
+  for (const event of events) {
+    next = pinned(next, event);
+  }
+  let writing: PinLayout["writing"] = null;
+  if (next.writing !== null) {
+    writing = { index: next.pins.length, spot: next.writing.spot };
+  }
+  const nextLayout: PinLayout = {
+    spots: next.pins.map((pin) => pin.spot),
+    writing,
+    selected: next.selected,
+  };
+  const nextComments = next.pins.map((pin) => pin.comment);
+  if (next.writing !== null)
+    nextComments.push({ at: next.writing.at, text: next.writing.words });
+  return { comments: nextComments, layout: nextLayout };
+}
+
 function Review({
   prepared: { input, resources: host },
   draft,
@@ -293,53 +355,38 @@ function Review({
   const [editing, setEditing] = useState<number | null>(null);
   // What the designer said of this version, and the last round's comments, open from the bar.
   const [reading, setReading] = useState(false);
-  const layout = useRef<{
-    spots: readonly Spot[];
-    writing: { index: number; spot: Spot } | null;
-    selected: number | null;
-  }>({ spots: [], writing: null, selected: null });
-  const [, redraw] = useReducer((count: number) => count + 1, 0);
-  const readPins = (comments: readonly Said[] | undefined): Pins => {
-    if (comments === undefined) return NO_PINS;
-    const ui = layout.current;
-    const restored = keptPins(comments);
-    const pins = restored.pins.map((pin, index) => ({
-      comment: pin.comment,
-      spot: ui.spots[index] ?? pin.spot,
+  const [review, setReview] = useState<ReviewState>(() => ({
+    synced: draft.comments,
+    draft: draft.comments,
+    layout: EMPTY_LAYOUT,
+  }));
+  if (review.synced !== draft.comments) {
+    setReview((current) => ({
+      ...current,
+      synced: draft.comments,
+      draft: draft.comments,
     }));
-    const writing = ui.writing;
-    if (writing === null) return { pins, writing: null, selected: ui.selected };
-    const written = pins[writing.index];
-    if (written === undefined)
-      return { pins, writing: null, selected: ui.selected };
-    return {
-      pins: pins.filter((_, index) => index !== writing.index),
-      writing: {
-        at: written.comment.at,
-        spot: writing.spot,
-        words: written.comment.text,
-      },
-      selected: ui.selected,
-    };
-  };
-  const state = readPins(draft.comments);
-  const dispatch = (event: PinEvent) => {
-    setDraft((current) => {
-      const next = pinned(readPins(current.comments), event);
-      layout.current = {
-        spots: next.pins.map((pin) => pin.spot),
-        writing:
-          next.writing === null
-            ? null
-            : { index: next.pins.length, spot: next.writing.spot },
-        selected: next.selected,
+  }
+  const latestRef = useRef({ draft: review.draft, layout: review.layout });
+  useEffect(() => {
+    latestRef.current = { draft: review.draft, layout: review.layout };
+  }, [review.draft, review.layout]);
+  const state = readPins(review.draft, review.layout);
+  const dispatch = (...events: PinEvent[]) => {
+    const prev = latestRef.current;
+    const next = applyPinEvents(prev.draft, prev.layout, events);
+    latestRef.current = { draft: next.comments, layout: next.layout };
+    setReview((current) => {
+      const applied = applyPinEvents(current.draft, current.layout, events);
+      return {
+        synced: current.synced,
+        draft: applied.comments,
+        layout: applied.layout,
       };
-      const comments = next.pins.map((pin) => pin.comment);
-      if (next.writing !== null)
-        comments.push({ at: next.writing.at, text: next.writing.words });
-      return { comments };
     });
-    redraw();
+    setDraft((current) => ({
+      comments: applyPinEvents(current.comments, prev.layout, events).comments,
+    }));
   };
   const pins = framePins(state, shown);
   const lastRound =
@@ -349,6 +396,7 @@ function Review({
 
   const select = (pin: number) => {
     setEditing(null);
+    setReading(false);
     if (state.selected === pin && state.writing === null)
       return dispatch({ kind: "close" });
     dispatch({ kind: "select", pin });
@@ -375,10 +423,9 @@ function Review({
         <Card
           state="writing"
           comment={state.writing.words}
-          onSave={(words) => {
-            dispatch({ kind: "write", words });
-            dispatch({ kind: "add" });
-          }}
+          onSave={(words) =>
+            dispatch({ kind: "write", words }, { kind: "add" })
+          }
           onCancel={() => dispatch({ kind: "cancel" })}
         />
       </div>
@@ -448,6 +495,7 @@ function Review({
         onShown={setShown}
         onTag={(at, spot) => {
           setEditing(null);
+          setReading(false);
           dispatch({ kind: "tag", at, spot });
         }}
         bar={{
@@ -466,8 +514,19 @@ function Review({
                     id: "about",
                     label: text.about,
                     icon: <Info size={16} aria-hidden="true" />,
-                    active: reading,
-                    onSelect: () => setReading((open) => !open),
+                    active:
+                      reading &&
+                      state.writing === null &&
+                      state.selected === null,
+                    disabled: state.writing !== null || editing !== null,
+                    onSelect: () => {
+                      if (state.writing !== null || editing !== null) return;
+                      if (!reading && state.selected !== null) {
+                        setEditing(null);
+                        dispatch({ kind: "close" });
+                      }
+                      setReading((open) => !open);
+                    },
                   },
                 ]
               : []),

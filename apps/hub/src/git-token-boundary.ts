@@ -18,6 +18,8 @@ type BoundaryEnv = {
 };
 const condition = "sb_git_token_resource";
 
+const ResourceClaims = type({ resource: "string" });
+
 // Caps a git token's grants to the resource it was issued for. Native auth sets the
 // token's claims before its route asks this GrantStore, so the cap applies there and
 // leaves authentication and repo validation to the native route.
@@ -26,11 +28,9 @@ export function createGitTokenBoundary(native: GrantStore) {
   const scoped = (grants: GrantRule[]) => {
     const claims = requests.getStore()?.();
     if (claims === undefined) return grants;
-    const resource =
-      claims && typeof claims === "object" && "resource" in claims
-        ? claims.resource
-        : undefined;
-    if (typeof resource !== "string" || !resource.trim()) return [];
+    const parsed = ResourceClaims(claims);
+    if (parsed instanceof type.errors || !parsed.resource.trim()) return [];
+    const { resource } = parsed;
     return grants.map((grant) =>
       grant.effect === "deny"
         ? grant

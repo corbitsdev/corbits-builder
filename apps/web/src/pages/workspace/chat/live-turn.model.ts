@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { ConversationPart } from "@corbits/react-ui";
@@ -62,7 +62,13 @@ export function useLiveTurn({
     fail: (message: string) => void;
   };
 }) {
-  const [liveRun, setLiveRun] = useState<LiveRun>(emptyLiveRun);
+  const runKey = `${projectId}:${runId ?? ""}:${runTenantId ?? ""}`;
+  const [liveRunState, setLiveRunState] = useState<{
+    key: string;
+    run: LiveRun;
+  }>(() => ({ key: runKey, run: emptyLiveRun }));
+  let liveRun = emptyLiveRun;
+  if (liveRunState.key === runKey) liveRun = liveRunState.run;
   const liveRunRef = useRef<LiveRun>(emptyLiveRun);
   // The stream folds each event against the latest committed reply, read once the render commits.
   const committedAt = latestAssistantAt(mirror);
@@ -78,7 +84,6 @@ export function useLiveTurn({
   // may have been replaced, and a new run id resubscribes here.
   useEffect(() => {
     liveRunRef.current = emptyLiveRun;
-    setLiveRun(emptyLiveRun);
     if (runId === null || runTenantId === undefined) return;
     return subscribeWorkflowRun(runTenantId, runId, {
       onEvent: (event) => {
@@ -88,19 +93,22 @@ export function useLiveTurn({
           committedAtRef.current,
         );
         liveRunRef.current = next.run;
-        setLiveRun(next.run);
+        setLiveRunState({ key: runKey, run: next.run });
         if (next.reload) reload();
       },
       onChange: reload,
       onReconnect: reload,
       onError: reload,
     }).unsubscribe;
-  }, [projectId, runId, runTenantId, reload]);
+  }, [projectId, runId, runTenantId, runKey, reload]);
 
   const settling = awaitingCommit(liveRun, mirror);
 
   // A dead run is not a quiet colleague. Say so once, and stop the thinking
   // mark, when the person is still waiting on a reply that will not come.
+  const failComposer = useEffectEvent((message: string) =>
+    composer.fail(message),
+  );
   useEffect(() => {
     if (!events || mirror.some((turn) => turn.role === "assistant")) return;
     const failure = [...events]
@@ -116,7 +124,7 @@ export function useLiveTurn({
       visible.length > 0
         ? humanFault(new Error(visible), wording.message.coordinatorStopped)
         : wording.message.coordinatorStopped;
-    composer.fail(message);
+    failComposer(message);
     toast.error(message);
   }, [events, mirror]);
 

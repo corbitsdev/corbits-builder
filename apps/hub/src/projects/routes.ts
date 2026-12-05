@@ -60,7 +60,7 @@ import {
 } from "../config/import.ts";
 import { MODEL_CHOICE_REFUSALS } from "../config/models.ts";
 import { mailRunAsCaller } from "../mail/caller-mail.ts";
-import { readJson } from "../lib/json.ts";
+import { readJson, upstreamErrorCode } from "../lib/json.ts";
 import { errorCode, requestErrorMetadata } from "../request-error.ts";
 
 const log = getLogger(["corbits-builder", "hub", "projects"]);
@@ -117,14 +117,7 @@ export function nativeTenantCreation(
     const payload: unknown = await readJson(response);
     if (response.status === 201)
       return { id: TenantResponse.assert(payload).id };
-    const upstream =
-      payload !== null && typeof payload === "object" && "error" in payload
-        ? payload.error
-        : null;
-    const code =
-      upstream !== null && typeof upstream === "object" && "code" in upstream
-        ? String(upstream.code)
-        : "tenant_create_failed";
+    const code = upstreamErrorCode(payload) ?? "tenant_create_failed";
     const status = response.status;
     switch (status) {
       case 400:

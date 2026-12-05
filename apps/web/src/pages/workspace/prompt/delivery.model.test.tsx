@@ -71,22 +71,34 @@ function room({
     },
   };
   let delivery: ReturnType<typeof useDelivery> | undefined;
-  function Probe() {
-    delivery = useDelivery({
-      composer,
-      question: {
-        openQuestion,
-        answer: async (signalName, given) => {
-          answered.push([signalName, given]);
-          return true;
+  function Probe({
+    onCapture,
+  }: {
+    onCapture: (value: ReturnType<typeof useDelivery>) => void;
+  }) {
+    onCapture(
+      useDelivery({
+        composer,
+        question: {
+          openQuestion,
+          answer: async (signalName, given) => {
+            answered.push([signalName, given]);
+            return true;
+          },
         },
-      },
-      decisions,
-      composerDisabled: false,
-    });
+        decisions,
+        composerDisabled: false,
+      }),
+    );
     return null;
   }
-  renderToStaticMarkup(<Probe />);
+  renderToStaticMarkup(
+    <Probe
+      onCapture={(value) => {
+        delivery = value;
+      }}
+    />,
+  );
   if (delivery === undefined) throw new Error("Delivery hook did not render");
   return { delivery, answered, mailed, decided, box };
 }

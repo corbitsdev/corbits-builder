@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import type { ProjectArtifact } from "@corbits-builder/client";
 import {
@@ -34,6 +34,20 @@ import type {
   ListedHostProps,
 } from "../screens/screen-question.tsx";
 import { pluginTabs, screensFor, selectionNames } from "../screens/screens.ts";
+
+function useParsedBundle(content: string | undefined) {
+  return useMemo(() => {
+    if (content === undefined) return null;
+    return parseBundle(content);
+  }, [content]);
+}
+
+function useParsedBundles(count: number, contentsKey: string) {
+  return useMemo(() => {
+    if (count === 0) return [];
+    return contentsKey.split("\0").map(parseBundle);
+  }, [count, contentsKey]);
+}
 
 export function useScreenSupplies({
   projectId,
@@ -104,25 +118,25 @@ export function useScreenSupplies({
     }),
     [projectId],
   );
-  const shownDocumentsRef = useRef(shownDocuments);
-  shownDocumentsRef.current = shownDocuments;
   // Kept stable across keystrokes, so screens caching reads by documents.read do not re-fetch on render.
-  const readDocument = useMemo(
-    (): HostSupplies["documents"]["read"] => async (kind, version, signal) => {
-      const shown = shownDocumentsRef.current.find(
-        (item) => item.kind === kind,
-      );
-      if (shown === undefined) throw new Error(`No ${kind} is filed.`);
-      const filed = await readArtifact(
-        projectId,
-        shown.artifactId,
-        version,
-        signal,
-      );
+  const documentIdsKey = shownDocuments
+    .map((item) => `${item.kind}\0${item.artifactId}`)
+    .join("\n");
+  const readDocument = useMemo((): HostSupplies["documents"]["read"] => {
+    const ids = new Map<string, string>();
+    for (const entry of documentIdsKey.split("\n")) {
+      const sep = entry.indexOf("\0");
+      if (sep === -1) continue;
+      const kind = entry.slice(0, sep);
+      if (!ids.has(kind)) ids.set(kind, entry.slice(sep + 1));
+    }
+    return async (kind, version, signal) => {
+      const artifactId = ids.get(kind);
+      if (artifactId === undefined) throw new Error(`No ${kind} is filed.`);
+      const filed = await readArtifact(projectId, artifactId, version, signal);
       return filed.content;
-    },
-    [projectId],
-  );
+    };
+  }, [projectId, documentIdsKey]);
   const packageZip = useMemo(
     (): HostSupplies["documents"]["packageZip"] => (version, options) =>
       downloadApprovalPackageZip(projectId, version, options),
@@ -163,18 +177,15 @@ export function useScreenSupplies({
     reviewedState?.status === "ready"
       ? reviewedState.document.content
       : undefined;
-  const reviewedFiles = useMemo(
-    () => (reviewedContent === undefined ? null : parseBundle(reviewedContent)),
-    [reviewedContent],
-  );
-  const reviewedDesign = (): ReviewedDesign | null => {
-    if (reviewed === undefined || reviewedFiles === null) return null;
-    return {
+  const reviewedFiles = useParsedBundle(reviewedContent);
+  let reviewedDesign: ReviewedDesign | null = null;
+  if (reviewed !== undefined && reviewedFiles !== null) {
+    reviewedDesign = {
       files: reviewedFiles,
       version: reviewed.version,
       approval: reviewApproval(reviewed),
     };
-  };
+  }
   // Concepts stay to compare until the chosen one is filed as the design, or a new round starts.
   const concepts =
     design !== undefined && !inFlight.some((run) => run.concept !== undefined)
@@ -196,17 +207,14 @@ export function useScreenSupplies({
         );
   // Filed concepts wait on the person's choice on the designer's choose screen.
   const choosable = concepts.some((concept) => concept.chosen) ? [] : concepts;
-  // Each filed concept's bundle, parsed once per version it is filed at rather than on every
-  // render of the room; the key names exactly the contents parsed.
-  const choosableKey = choosable
-    .map(({ option }) => `${option.artifactId}@${String(option.version)}`)
-    .join("\n");
-  const choosableFiles = useMemo(
-    () => choosable.map((concept) => parseBundle(concept.content)),
-    [choosableKey],
-  );
-  const choosableConcepts = (): ChoosableConcept[] =>
-    choosable.flatMap((concept, index) => {
+  // Each filed concept's bundle, parsed once per content string rather than on every render.
+  const choosableCount = choosable.length;
+  const choosableContentsKey = choosable
+    .map((concept) => concept.content)
+    .join("\0");
+  const choosableFiles = useParsedBundles(choosableCount, choosableContentsKey);
+  const choosableConcepts: ChoosableConcept[] = choosable.flatMap(
+    (concept, index) => {
       const files = choosableFiles[index];
       const filed = options.find(
         (option) => option.artifactId === concept.option.artifactId,
@@ -222,7 +230,8 @@ export function useScreenSupplies({
           approval: reviewApproval(filed),
         },
       ];
-    });
+    },
+  );
   const actFromScreen: ListedHostProps["act"] = async (
     plugin,
     action,
@@ -240,8 +249,8 @@ export function useScreenSupplies({
     return undefined;
   };
   const supplies: HostSupplies = {
-    design: reviewedDesign(),
-    designConcepts: choosableConcepts(),
+    design: reviewedDesign,
+    designConcepts: choosableConcepts,
     // The last round's answer on the same screen, so the person sees what they asked for before.
     earlierAnswer:
       screenQuestion === undefined

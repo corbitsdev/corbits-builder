@@ -533,11 +533,49 @@ function OpenCard({
   const aimed = useRef<HTMLInputElement>(null);
 
   const question = questions[step];
-  const picked =
-    question === undefined
-      ? []
-      : chosenOf(question, answers[step] ?? { chosen: [], own: "" });
+  const answerOf = (index: number): Answer =>
+    answers[index] ?? { chosen: [], own: "" };
+  const answer = answerOf(step);
+  const last = step === questions.length - 1;
+  const ready = answered(answer);
+  const disabled = blocked || sending;
+  const setAnswer = (next: Answer) => onAnswer(step, next);
+  const go = (to: number) => {
+    onStep(Math.max(0, Math.min(to, questions.length - 1)));
+    onFocusFollows();
+  };
+  const deliver = (given: GivenQuestionAnswer) => {
+    onFocusFollows();
+    onSend(given);
+  };
+  const send = (current: Answer) =>
+    deliver(
+      sentAnswer(
+        questions.map((item, index) => ({
+          question: item,
+          answer: index === step ? current : answerOf(index),
+        })),
+      ),
+    );
+  /** On to the next question with `current` as this one's answer, or send on the last. */
+  const next = (current: Answer) => {
+    if (disabled || !answered(current)) return;
+    if (current !== answer) setAnswer(current);
+    if (last) send(current);
+    else go(step + 1);
+  };
+  const picked = question === undefined ? [] : chosenOf(question, answer);
   const started = answers.some(answered);
+  // Send in the prompt box carries what it holds with the pick, then moves on as Continue does.
+  const takeWords = (words: string): boolean => {
+    if (question === undefined) return false;
+    // Enter on an empty box goes forward as Continue does, with the details already given.
+    const current =
+      words === "" ? answer : withWords(question, answer, words, started);
+    if (current === undefined) return false;
+    next(current);
+    return true;
+  };
   // The person's own words go in the prompt box, the one place to type, even where there is
   // nothing to pick: then the box asks for the answer itself.
   usePromptPlaceholder(
@@ -576,48 +614,6 @@ function OpenCard({
     target?.focus();
   }, [step, focusFollows, blocked, sending]);
   if (question === undefined) return null;
-
-  const answerOf = (index: number): Answer =>
-    answers[index] ?? { chosen: [], own: "" };
-  const answer = answerOf(step);
-  const last = step === questions.length - 1;
-  const ready = answered(answer);
-  const disabled = blocked || sending;
-  const setAnswer = (next: Answer) => onAnswer(step, next);
-  const go = (to: number) => {
-    onStep(Math.max(0, Math.min(to, questions.length - 1)));
-    onFocusFollows();
-  };
-  const deliver = (answer: GivenQuestionAnswer) => {
-    onFocusFollows();
-    onSend(answer);
-  };
-  const send = (current: Answer) =>
-    deliver(
-      sentAnswer(
-        questions.map((item, index) => ({
-          question: item,
-          answer: index === step ? current : answerOf(index),
-        })),
-      ),
-    );
-  /** On to the next question with `current` as this one's answer, or send on the last. */
-  const next = (current: Answer) => {
-    if (disabled || !answered(current)) return;
-    if (current !== answer) setAnswer(current);
-    if (last) send(current);
-    else go(step + 1);
-  };
-  // Send in the prompt box carries what it holds with the pick, then moves on as Continue does.
-  function takeWords(words: string): boolean {
-    if (question === undefined) return false;
-    // Enter on an empty box goes forward as Continue does, with the details already given.
-    const current =
-      words === "" ? answer : withWords(question, answer, words, started);
-    if (current === undefined) return false;
-    next(current);
-    return true;
-  }
   // A pick only selects, so the person can add details in the box before Continue.
   const choose = (index: number) => {
     if (question.options[index] === undefined) return;

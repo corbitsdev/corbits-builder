@@ -143,9 +143,25 @@ export function ChatSheet({
   box,
 }: ChatSheetProps & { box: ReactNode }) {
   const historyId = useId();
-  const [state, setState] = useState<ChatSheetState>(defaultState);
-  const [moving, setMoving] = useState(defaultPull !== undefined);
+  const hasChat = children !== undefined && children !== null;
+  const [hadChat, setHadChat] = useState(hasChat);
+  const [state, setState] = useState<ChatSheetState>(() => {
+    if (hasChat) return defaultState;
+    return "closed";
+  });
+  const [moving, setMoving] = useState(() => {
+    if (hasChat) return defaultPull !== undefined;
+    return false;
+  });
   const [held, setHeld] = useState(defaultPull !== undefined);
+  if (hadChat !== hasChat) {
+    setHadChat(hasChat);
+    if (!hasChat) {
+      setState("closed");
+      setMoving(false);
+      setHeld(false);
+    }
+  }
   const sheetRef = useRef<HTMLDivElement>(null);
   const edgeRef = useRef<HTMLDivElement>(null);
   const historyRef = useRef<HTMLDivElement>(null);
@@ -159,7 +175,6 @@ export function ChatSheet({
   const refocus = useRef<"grip" | "handle" | null>(null);
 
   const shown = state !== "closed" || moving;
-  const hasChat = children !== undefined && children !== null;
   useEffect(() => {
     onUpChange?.(shown);
   }, [onUpChange, shown]);
@@ -268,7 +283,7 @@ export function ChatSheet({
 
   // With no chat to hold, such as once the room's own conversation is back in sight, it is put away.
   useLayoutEffect(() => {
-    if (!hasChat) settle("closed");
+    if (!hasChat) stopAll();
   }, [hasChat]);
 
   // The first frame of a motion is painted before the history is shown and can be measured, so it
@@ -308,7 +323,7 @@ export function ChatSheet({
       within?.querySelector<HTMLElement>('[data-slot="pull-handle"]') ??
       within?.querySelector<HTMLElement>("button")
     )?.focus();
-  }, [state, moving]);
+  }, [state, moving, putBackTo]);
 
   // A press anywhere else on the page puts the chat back, as Escape does, and leaves focus to
   // whatever was pressed. Not mid-pull, and not in a dialog, menu or list opened from the chat or the

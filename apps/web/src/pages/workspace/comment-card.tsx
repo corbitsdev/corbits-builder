@@ -200,9 +200,6 @@ function CommentField({
   onCancel: (() => void) | undefined;
 }) {
   const [draft, setDraft] = useState(initial);
-  // Once the words wrap, the send button drops beneath them. It stays there until the field is
-  // cleared, so a draft on the edge of one line does not flip between the two layouts.
-  const [wrapped, setWrapped] = useState(false);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const empty = draft.trim().length === 0;
 
@@ -252,9 +249,16 @@ function CommentField({
         parseFloat(style.paddingTop) -
         parseFloat(style.paddingBottom)) /
       parseFloat(style.lineHeight);
-    if (draft === "") setWrapped(false);
-    else if (lines > 1.5) setWrapped(true);
-  }, [draft, wrapped]);
+    const wrap = field.parentElement;
+    if (wrap === null) return;
+    const wasWrapped = wrap.hasAttribute("data-wrapped");
+    if (draft === "") wrap.removeAttribute("data-wrapped");
+    else if (lines > 1.5) wrap.setAttribute("data-wrapped", "");
+    if (wrap.hasAttribute("data-wrapped") !== wasWrapped) {
+      field.style.height = "auto";
+      field.style.height = `${String(field.scrollHeight)}px`;
+    }
+  }, [draft]);
 
   const save = () => {
     if (empty || saving) return;
@@ -263,7 +267,7 @@ function CommentField({
 
   return (
     <div className={styles.writing}>
-      <div className={styles.field} data-wrapped={wrapped ? "" : undefined}>
+      <div className={styles.field}>
         <textarea
           ref={fieldRef}
           className={styles.input}

@@ -1,6 +1,7 @@
 import { FileText } from "lucide-react";
 import {
   useEffect,
+  useRef,
   useState,
   type ReactElement,
   type ReactNode,
@@ -16,7 +17,7 @@ import {
   fillsPane,
 } from "./deliverable-block.tsx";
 import type { ReadVersion } from "../documents/version-reading.ts";
-import { type DesignPart } from "../design/design-preview.view.tsx";
+import type { DesignPart } from "../design/design-preview.view.tsx";
 import {
   conceptOfTab,
   conceptTab,
@@ -198,6 +199,210 @@ function manualPage(manual: UserManual): WrittenDocumentViewProps {
   };
 }
 
+function usePaneSelection({
+  projectId,
+  manual,
+  concepts,
+  openTab,
+  liveApp,
+  documents,
+  selectedId,
+  onSelect,
+  plugins,
+}: {
+  projectId: string | undefined;
+  manual: UserManual | null;
+  concepts: readonly DesignConcept[];
+  openTab: { value: string } | null;
+  liveApp: ReactElement | null;
+  documents: readonly PaneDocument[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  plugins: readonly PluginTab[];
+}) {
+  const firstConcept = concepts[0]?.label;
+  // The tab the person was on at their last visit to this project, until it is shown again or they
+  // choose another; the pane's own jumps to new work wait for that.
+  let memoryKey: string | null = null;
+  if (projectId !== undefined) memoryKey = paneTabKey(projectId);
+  const [memory, setMemory] = useState<{
+    key: string | null;
+    id: string | null;
+  }>(() => {
+    let stored: string | null = null;
+    if (memoryKey !== null) stored = readStoredPreference(memoryKey);
+    return { key: memoryKey, id: stored };
+  });
+  const [side, setSide] = useState<string | null>(() => {
+    if (firstConcept !== undefined && memory.id === null) {
+      return conceptTab(firstConcept);
+    }
+    return null;
+  });
+  const [pluginTab, setPluginTab] = useState<string | null>(null);
+  const [designPart, setDesignPart] = useState<DesignPart>("mockup");
+  const [handledOpenTab, setHandledOpenTab] = useState<typeof openTab>(null);
+  const [prevConceptsStarted, setPrevConceptsStarted] = useState(
+    firstConcept !== undefined,
+  );
+  const [pendingDocument, setPendingDocument] = useState<{
+    id: string;
+    token: object;
+  } | null>(null);
+  const [tabToRemember, setTabToRemember] = useState<{
+    key: string | null;
+    id: string;
+  } | null>(() => {
+    if (firstConcept !== undefined && memory.id === null) {
+      return { key: memoryKey, id: conceptTab(firstConcept) };
+    }
+    return null;
+  });
+
+  if (memory.key !== memoryKey) {
+    let stored: string | null = null;
+    if (memoryKey !== null) stored = readStoredPreference(memoryKey);
+    setMemory({ key: memoryKey, id: stored });
+    setSide(null);
+    setPluginTab(null);
+    setPendingDocument(null);
+    setPrevConceptsStarted(false);
+  } else {
+    const conceptsStarted = firstConcept !== undefined;
+    if (prevConceptsStarted !== conceptsStarted) {
+      setPrevConceptsStarted(conceptsStarted);
+      if (firstConcept !== undefined && memory.id === null) {
+        const tab = conceptTab(firstConcept);
+        setSide(tab);
+        setTabToRemember({ key: memoryKey, id: tab });
+      }
+    }
+
+    const restorable = availableTab(memory.id, {
+      liveApp: liveApp !== null,
+      manual: manual !== null,
+      concepts: concepts.map((concept) => concept.label),
+      documents,
+    });
+    if (restorable !== null) {
+      setMemory({ key: memoryKey, id: null });
+      if (isSideTab(restorable)) {
+        setSide(restorable);
+      } else {
+        if (restorable === MOCKUP_TAB) setDesignPart("mockup");
+        if (selectedId === null) {
+          let docId = restorable;
+          if (restorable === MOCKUP_TAB) docId = "design";
+          setPendingDocument({ id: docId, token: {} });
+        }
+      }
+    }
+
+    if (openTab !== null && openTab !== handledOpenTab) {
+      const id = openTab.value;
+      if (plugins.some((tab) => tab.value === id)) {
+        setHandledOpenTab(openTab);
+        setPluginTab(id);
+      } else if (isSideTab(id)) {
+        setHandledOpenTab(openTab);
+        setPluginTab(null);
+        if (memory.id !== null) setMemory({ key: memoryKey, id: null });
+        setTabToRemember({ key: memoryKey, id });
+        setSide(id);
+        setPendingDocument(null);
+      } else {
+        let docId = id;
+        if (id === MOCKUP_TAB) docId = "design";
+        if (documents.some((item) => item.id === docId)) {
+          setHandledOpenTab(openTab);
+          setPluginTab(null);
+          if (memory.id !== null) setMemory({ key: memoryKey, id: null });
+          setTabToRemember({ key: memoryKey, id });
+          setSide(null);
+          if (id === MOCKUP_TAB) setDesignPart("mockup");
+          else if (id === "design") setDesignPart("plan");
+          setPendingDocument({ id: docId, token: openTab });
+        }
+      }
+    }
+  }
+
+  let sideConcept: string | undefined;
+  if (side !== null) sideConcept = conceptOfTab(side);
+  const conceptShown = concepts.some(
+    (concept) => concept.label === sideConcept,
+  );
+  const chosenId = selectTab({
+    side,
+    conceptShown,
+    liveApp: liveApp !== null,
+    manual: manual !== null,
+    selectedId,
+    designPart,
+  });
+  const { selectedId: tabId, documentToOpen } = resolveSelection(
+    chosenId,
+    liveApp !== null,
+    documents,
+    memory.id,
+  );
+  // A document is chosen through the page, which reads it; the live app the pane shows itself.
+  const sentDocumentToken = useRef<object | null>(null);
+  useEffect(() => {
+    if (
+      pendingDocument !== null &&
+      sentDocumentToken.current !== pendingDocument.token
+    ) {
+      sentDocumentToken.current = pendingDocument.token;
+      if (pendingDocument.id !== selectedId) {
+        onSelect(pendingDocument.id);
+      }
+      return;
+    }
+    if (documentToOpen !== null && documentToOpen !== selectedId) {
+      onSelect(documentToOpen);
+    }
+  }, [pendingDocument, documentToOpen, selectedId, onSelect]);
+  useEffect(() => {
+    if (tabToRemember === null || tabToRemember.key === null) return;
+    writeStoredPreference(tabToRemember.key, tabToRemember.id);
+  }, [tabToRemember]);
+
+  const choose = (id: string) => {
+    setHandledOpenTab(openTab);
+    if (plugins.some((tab) => tab.value === id)) {
+      setPluginTab(id);
+      return;
+    }
+    setPluginTab(null);
+    if (memoryKey !== null) writeStoredPreference(memoryKey, id);
+    setMemory((current) => {
+      if (current.id === null) return current;
+      return { ...current, id: null };
+    });
+    if (isSideTab(id)) {
+      setSide(id);
+      return;
+    }
+    setSide(null);
+    if (id === MOCKUP_TAB) setDesignPart("mockup");
+    else if (id === "design") setDesignPart("plan");
+    let docId = id;
+    if (id === MOCKUP_TAB) docId = "design";
+    if (documents.some((item) => item.id === docId)) {
+      onSelect(docId);
+    }
+  };
+  let activePluginTab: string | null = null;
+  if (pluginTab !== null && plugins.some((tab) => tab.value === pluginTab)) {
+    activePluginTab = pluginTab;
+  }
+  let openId = tabId;
+  if (activePluginTab !== null) openId = activePluginTab;
+
+  return { tabId, openId, conceptShown, choose };
+}
+
 /**
  * The project view: one pane per file the project sidebar lists, the chosen one shown. Panes stay
  * mounted so a later editor can keep its place.
@@ -228,107 +433,39 @@ export function ArtifactPane({
   plugins = [],
   writtenDocument,
 }: ArtifactPaneProps) {
-  // A tab that is not a filed document: the live app.
-  const [side, setSide] = useState<string | null>(null);
-  const [pluginTab, setPluginTab] = useState<string | null>(null);
-  const [designPart, setDesignPart] = useState<DesignPart>("mockup");
   const [conceptDevice, setConceptDevice] = useState<PreviewDevice>("desktop");
   // The document whose comparison with an earlier version is open.
   const [changesFor, setChangesFor] = useState<string | null>(null);
-  const firstConcept = concepts[0]?.label;
-  // The tab the person was on at their last visit to this project, until it is shown again or they
-  // choose another; the pane's own jumps to new work wait for that.
-  const memoryKey = projectId === undefined ? null : paneTabKey(projectId);
-  const [memory, setMemory] = useState(() => ({
-    key: memoryKey,
-    id: memoryKey === null ? null : readStoredPreference(memoryKey),
-  }));
-  if (memory.key !== memoryKey)
-    setMemory({
-      key: memoryKey,
-      id: memoryKey === null ? null : readStoredPreference(memoryKey),
-    });
-  const remember = (id: string) => {
-    if (memoryKey !== null) writeStoredPreference(memoryKey, id);
-  };
-  const restoring = memory.id !== null;
-  const restorable = availableTab(memory.id, {
-    liveApp: liveApp !== null,
-    manual: manual !== null,
-    concepts: concepts.map((concept) => concept.label),
+  const { tabId, openId, conceptShown, choose } = usePaneSelection({
+    projectId,
+    manual,
+    concepts,
+    openTab,
+    liveApp,
     documents,
-  });
-  useEffect(() => {
-    if (restorable === null) return;
-    setMemory((current) => ({ ...current, id: null }));
-    if (isSideTab(restorable)) {
-      setSide(restorable);
-      return;
-    }
-    // A document is opened through the page by resolveSelection; only the mockup's half is set here.
-    if (restorable === MOCKUP_TAB) setDesignPart("mockup");
-  }, [restorable]);
-  // Likewise the first concept, when concepts start.
-  const conceptsStarted = firstConcept !== undefined;
-  useEffect(() => {
-    if (firstConcept !== undefined && !restoring) {
-      setSide(conceptTab(firstConcept));
-      remember(conceptTab(firstConcept));
-    }
-  }, [conceptsStarted]);
-  const sideConcept = side === null ? undefined : conceptOfTab(side);
-  const conceptShown = concepts.some(
-    (concept) => concept.label === sideConcept,
-  );
-  const chosenId = selectTab({
-    side,
-    conceptShown,
-    liveApp: liveApp !== null,
-    manual: manual !== null,
     selectedId,
-    designPart,
+    onSelect,
+    plugins,
   });
-  const { selectedId: tabId, documentToOpen } = resolveSelection(
-    chosenId,
-    liveApp !== null,
-    documents,
-    memory.id,
-  );
-  // A document is chosen through the page, which reads it; the live app the pane shows itself.
-  useEffect(() => {
-    if (documentToOpen !== null) onSelect(documentToOpen);
-  }, [documentToOpen]);
-  const choose = (id: string) => {
-    if (plugins.some((tab) => tab.value === id)) return setPluginTab(id);
-    setPluginTab(null);
-    remember(id);
-    setMemory((current) =>
-      current.id === null ? current : { ...current, id: null },
-    );
-    if (isSideTab(id)) return setSide(id);
-    setSide(null);
-    if (id === MOCKUP_TAB || id === "design")
-      setDesignPart(id === MOCKUP_TAB ? "mockup" : "plan");
-    onSelect(id === MOCKUP_TAB ? "design" : id);
-  };
-  useEffect(() => {
-    if (openTab !== null) choose(openTab.value);
-  }, [openTab]);
-  const openId = plugins.some((tab) => tab.value === pluginTab)
-    ? pluginTab
-    : tabId;
   // The document on show: none while a tab that is not a filed document is open.
-  const shown =
-    (tabId !== null && isSideOnly(tabId)) || conceptShown || openId !== tabId
-      ? undefined
-      : documents.find((item) => item.id === selectedId);
+  let shown: PaneDocument | undefined;
+  if (
+    !(tabId !== null && isSideOnly(tabId)) &&
+    !conceptShown &&
+    openId === tabId
+  ) {
+    shown = documents.find((item) => item.id === selectedId);
+  }
+  const lastShown = useRef<string | null | undefined>(undefined);
   useEffect(() => {
+    if (lastShown.current === openId) return;
+    lastShown.current = openId;
     onShownChange?.(openId);
-  }, [openId]);
+  }, [openId, onShownChange]);
   const outputs = documents.length > 0 || concepts.length > 0;
   useEffect(() => {
     if (open && shown?.unread) onSeen(shown.id);
-  }, [open, shown?.id, shown?.unread]);
+  }, [open, shown?.id, shown?.unread, onSeen]);
   return (
     <Panel
       ref={paneRef}

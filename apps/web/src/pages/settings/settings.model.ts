@@ -4,7 +4,7 @@
  */
 import { wording, type SettingsTab } from "../../config.ts";
 import { useTheme } from "@corbits/react-ui";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { preferencesQuery } from "../../queries/preferences.ts";
 import type { HubUser } from "../../api/auth.ts";
@@ -54,24 +54,27 @@ function useTabInUrl(
   focusPreference?: string,
   focusSeq?: number,
 ): [SettingsTab, (tab: SettingsTab) => void] {
-  const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
-    if (requestedTab !== undefined) return requestedTab;
-    if (focusPreference !== undefined) return "preferences";
-    return tabInUrl();
-  });
-  useEffect(() => {
-    if (requestedTab !== undefined) {
-      setActiveTab(requestedTab);
-    } else if (focusPreference !== undefined) {
-      setActiveTab("preferences");
-    }
-  }, [requestedTab, focusPreference, focusSeq]);
+  const requestKey = `${requestedTab ?? ""}:${focusPreference ?? ""}:${focusSeq ?? 0}`;
+  let defaultTab: SettingsTab;
+  if (requestedTab !== undefined) defaultTab = requestedTab;
+  else if (focusPreference !== undefined) defaultTab = "preferences";
+  else defaultTab = tabInUrl();
+  const [picked, setPicked] = useState<{
+    key: string;
+    tab: SettingsTab;
+  } | null>(null);
+  let activeTab = defaultTab;
+  if (picked?.key === requestKey) activeTab = picked.tab;
+  const setActiveTab = useCallback(
+    (tab: SettingsTab) => setPicked({ key: requestKey, tab }),
+    [requestKey],
+  );
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
     const onPopState = () => setActiveTab(tabInUrl());
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, []);
+  }, [setActiveTab]);
   useEffect(() => {
     const addedView =
       typeof window !== "undefined" &&

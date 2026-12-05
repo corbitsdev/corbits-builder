@@ -55,14 +55,19 @@ export function WorkingPreferencesView({
   focusPreference,
   focusSeq,
 }: WorkingPreferencesViewProps) {
-  const [highlightedId, setHighlightedId] = useState<string | null>(
-    focusPreference,
-  );
+  let focusKey: string | null = null;
+  if (focusPreference !== null) {
+    focusKey = `${focusPreference}:${focusSeq ?? 0}`;
+  }
+  const [clearedFocusKey, setClearedFocusKey] = useState<string | null>(null);
+  let highlightedId: string | null = null;
+  if (focusKey !== null && clearedFocusKey !== focusKey) {
+    highlightedId = focusPreference;
+  }
   // A deep-linked row can only be focused once its registry has arrived.
   const rows = preferences?.length;
   useEffect(() => {
     if (!focusPreference || typeof document === "undefined") return;
-    setHighlightedId(focusPreference);
 
     const jumpToPreference = () => {
       const controlEl = document.getElementById(
@@ -91,9 +96,7 @@ export function WorkingPreferencesView({
         ? window.requestAnimationFrame(jumpToPreference)
         : undefined;
     const timerId = setTimeout(() => {
-      setHighlightedId((current) =>
-        current === focusPreference ? null : current,
-      );
+      setClearedFocusKey(focusKey);
       const controlEl = document.getElementById(
         `preference-${focusPreference}`,
       );
@@ -115,7 +118,7 @@ export function WorkingPreferencesView({
       }
       clearTimeout(timerId);
     };
-  }, [rows, focusPreference, focusSeq]);
+  }, [rows, focusPreference, focusKey]);
 
   const copy = wording.settings.preferences;
   if (preferences === null) {

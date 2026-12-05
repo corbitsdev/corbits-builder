@@ -198,7 +198,7 @@ function ReplaceSecret({
         hint={[
           hint(secret),
           refused === null ? null : (
-            <span role="alert">
+            <span key="error" role="alert">
               <QuietState tone="error">{refused}</QuietState>
             </span>
           ),

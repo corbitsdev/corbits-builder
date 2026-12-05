@@ -12,7 +12,6 @@ import {
   use,
   useContext,
   useEffect,
-  useRef,
   useState,
   type ComponentType,
   type ReactNode,
@@ -236,14 +235,13 @@ function usePromptSendBack<Out>(
     !settled &&
     decision?.sendBack !== undefined &&
     offer?.sendBack !== undefined;
-  const sendBack = useRef<(message: string | undefined) => Promise<boolean>>(
-    () => Promise.resolve(false),
-  );
   const note = decision?.sendBack?.note;
   const offered = offer?.sendBack;
-  if (note !== undefined && offered !== undefined)
-    sendBack.current = (message) =>
-      answerWith(sentBack(note, offered, message));
+  const sendBack = (message: string | undefined): Promise<boolean> => {
+    if (note === undefined || offered === undefined)
+      return Promise.resolve(false);
+    return answerWith(sentBack(note, offered, message));
+  };
   const back: {
     take: PromptTake | undefined;
     label: string | null;
@@ -254,7 +252,7 @@ function usePromptSendBack<Out>(
         take: (words) =>
           words === "" && pending === null
             ? false
-            : sendBack.current(words === "" ? undefined : words),
+            : sendBack(words === "" ? undefined : words),
         label: pending === null ? null : text.sendBack(pending),
         placeholder: pending === null ? undefined : text.sendBackReply(pending),
       };

@@ -169,34 +169,42 @@ function ActionButton({
         {words}
       </span>
     );
+  const {
+    ref: buttonRef,
+    active,
+    label,
+    disabled,
+    menu,
+    onSelect,
+    onPrepare,
+    icon,
+  } = action;
   const button = (
     <Button
-      ref={action.ref}
+      ref={buttonRef}
       type="button"
-      variant={action.active ? "secondary" : "ghost"}
+      variant={active ? "secondary" : "ghost"}
       size={words === null ? "icon" : "sm"}
       className={styles.action}
-      aria-label={action.label}
-      title={action.label}
-      disabled={action.disabled}
-      {...(action.active === undefined
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      {...(active === undefined ? {} : { "aria-pressed": active })}
+      {...(menu === undefined ? { onClick: onSelect } : {})}
+      {...(onPrepare === undefined
         ? {}
-        : { "aria-pressed": action.active })}
-      {...(action.menu === undefined ? { onClick: action.onSelect } : {})}
-      {...(action.onPrepare === undefined
-        ? {}
-        : { onPointerEnter: action.onPrepare, onFocus: action.onPrepare })}
+        : { onPointerEnter: onPrepare, onFocus: onPrepare })}
     >
       {words}
-      {action.icon}
+      {icon}
     </Button>
   );
-  if (action.menu === undefined) return button;
+  if (menu === undefined) return button;
   return (
     <Menu>
       <MenuTrigger asChild>{button}</MenuTrigger>
       <MenuContent align="center" side={upright ? "left" : "top"}>
-        {action.menu}
+        {menu}
       </MenuContent>
     </Menu>
   );
@@ -220,6 +228,7 @@ export function PaneBar({
   label,
   groups,
   floating = false,
+  onFold,
   popover,
   popoverRef,
 }: {
@@ -227,6 +236,8 @@ export function PaneBar({
   groups: readonly PaneBarGroup[];
   /** Stands up the right edge of a page that fills the pane, and can be folded to a small handle. */
   floating?: boolean;
+  /** Runs when the floating bar is folded away. */
+  onFold?: (() => void) | undefined;
   /** A panel an action opens just above the bar; passing it, even as null, anchors the bar. */
   popover?: ReactNode;
   /** The anchor around the bar and its popover, so a press on either stays inside it. */
@@ -281,7 +292,10 @@ export function PaneBar({
                 id: "fold",
                 label: wording.paneBar.hide,
                 icon: <ChevronRight size={16} aria-hidden="true" />,
-                onSelect: () => writeStoredPreference(FLOATING_KEY, "hidden"),
+                onSelect: () => {
+                  writeStoredPreference(FLOATING_KEY, "hidden");
+                  onFold?.();
+                },
               }}
             />
           </>

@@ -81,6 +81,8 @@ export const keys = {
   modelChoice: ["modelChoice"] as const,
   /** The person's own working preferences. */
   preferences: ["preferences"] as const,
+  /** The workspace's roles, open invitations, and the caller's own membership. */
+  collaborators: ["collaborators"] as const,
   /** The workspace's plugin settings, with what each installed plugin declares. */
   pluginSettings: ["pluginSettings"] as const,
 } as const;

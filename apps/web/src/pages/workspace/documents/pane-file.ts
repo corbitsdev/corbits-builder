@@ -149,37 +149,41 @@ type Prepared = {
   ready?: Built;
 };
 
+function prepareFile(
+  prepared: { current: Prepared | null },
+  file: PaneFile,
+): Prepared {
+  const held = prepared.current;
+  if (
+    held !== null &&
+    held.key === file.key &&
+    (file.prepare === "shown" || Date.now() - held.at < INTENT_FRESH_MS)
+  )
+    return held;
+  const next: Prepared = {
+    key: file.key,
+    at: Date.now(),
+    built: file.build(),
+  };
+  // A failed build is reported by the press that waits on it; this only lets the next press build again.
+  const keepOrForget = async () => {
+    const [outcome] = await Promise.allSettled([next.built]);
+    if (outcome.status === "fulfilled") next.ready = outcome.value;
+    else if (prepared.current === next) prepared.current = null;
+  };
+  void keepOrForget();
+  prepared.current = next;
+  return next;
+}
+
 /** `named` gives each action its short word too, for a place that shows it beside the icon. */
 export function useFileGroup(
   source: PaneFile | null,
   named = false,
 ): PaneBarGroup {
   const prepared = useRef<Prepared | null>(null);
-  const prepare = (file: PaneFile): Prepared => {
-    const held = prepared.current;
-    if (
-      held !== null &&
-      held.key === file.key &&
-      (file.prepare === "shown" || Date.now() - held.at < INTENT_FRESH_MS)
-    )
-      return held;
-    const next: Prepared = {
-      key: file.key,
-      at: Date.now(),
-      built: file.build(),
-    };
-    void keepOrForget(next);
-    prepared.current = next;
-    return next;
-  };
-  // A failed build is reported by the press that waits on it; this only lets the next press build again.
-  const keepOrForget = async (held: Prepared) => {
-    const [outcome] = await Promise.allSettled([held.built]);
-    if (outcome.status === "fulfilled") held.ready = outcome.value;
-    else if (prepared.current === held) prepared.current = null;
-  };
   const download = async (file: PaneFile) => {
-    const built = await builtOrReported(prepare(file));
+    const built = await builtOrReported(prepareFile(prepared, file));
     if (built === null) return;
     save(built.file);
     (built.stale === true ? toast.warning : toast.success)(built.note);
@@ -196,7 +200,7 @@ export function useFileGroup(
     });
   };
   useEffect(() => {
-    if (source?.prepare === "shown") prepare(source);
+    if (source?.prepare === "shown") prepareFile(prepared, source);
   });
   if (source === null) return [];
   return [
@@ -215,10 +219,10 @@ export function useFileGroup(
             ...(named ? { text: wording.paneFile.share } : {}),
             icon: createElement(Share2, { size: 16, "aria-hidden": "true" }),
             onPrepare: () => {
-              prepare(source);
+              prepareFile(prepared, source);
             },
             onSelect: () => {
-              const held = prepare(source);
+              const held = prepareFile(prepared, source);
               if (held.ready === undefined) void offerShare(held);
               else void share(held.ready.file);
             },

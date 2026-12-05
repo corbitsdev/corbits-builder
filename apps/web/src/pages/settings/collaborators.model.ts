@@ -8,13 +8,14 @@
  * are not listed.
  */
 import { wording } from "../../config.ts";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { productClient } from "../../api/transport.ts";
 import { workspaceTenantId, type HubUser } from "../../api/auth.ts";
-import type { Invitation } from "@corbits-builder/schemas/invitation";
 import { ProductApiError } from "@corbits-builder/client";
 import { responseCode } from "../../human-fault.ts";
+import { keys } from "../../queries/keys.ts";
 import type { CollaboratorsViewProps } from "./collaborators.view.tsx";
 
 export type CollaboratorsProps = { user: HubUser | null };
@@ -29,65 +30,64 @@ function expiresInLabel(expiresAt: string): string {
   const at = Date.parse(expiresAt);
   if (Number.isNaN(at)) return expiresAt;
   const days = Math.ceil((at - Date.now()) / 86_400_000);
-  return days <= 0
-    ? wording.settings.collaborators.expired
-    : wording.settings.collaborators.daysLeft(days);
+  if (days <= 0) return wording.settings.collaborators.expired;
+  return wording.settings.collaborators.daysLeft(days);
 }
 
 async function refusal(cause: unknown): Promise<string> {
-  if (!(cause instanceof ProductApiError))
-    return cause instanceof Error ? cause.message : String(cause);
+  if (!(cause instanceof ProductApiError)) {
+    if (cause instanceof Error) return cause.message;
+    return String(cause);
+  }
   const code = await responseCode(cause);
-  const refused =
-    code === undefined
-      ? undefined
-      : wording.settings.collaborators.refused[code];
-  return refused ?? wording.settings.collaborators.failed;
+  if (code !== undefined) {
+    const refused = wording.settings.collaborators.refused[code];
+    if (refused !== undefined) return refused;
+  }
+  return wording.settings.collaborators.failed;
+}
+
+async function loadCollaborators() {
+  try {
+    const client = productClient();
+    const tenantId = await workspaceTenantId();
+    const [rolePage, invitePage, principals] = await Promise.all([
+      client.tenantRoles(tenantId),
+      client.invitations(tenantId),
+      client.mePrincipals(),
+    ]);
+    const mine = principals.data.find(
+      (principal) => principal.tenantId === tenantId,
+    );
+    return {
+      roles: rolePage.data,
+      invitations: invitePage.invitations.filter(
+        (row) => row.state === "pending",
+      ),
+      myRoles: mine?.roles.map((role) => role.name) ?? null,
+    };
+  } catch (cause) {
+    throw new Error(await refusal(cause));
+  }
 }
 
 export function useCollaborators({
   user,
 }: CollaboratorsProps): CollaboratorsViewProps {
-  const [roles, setRoles] = useState<CollaboratorsViewProps["roles"]>(null);
-  const [invitations, setInvitations] = useState<Invitation[]>([]);
-  const [myRoles, setMyRoles] = useState<string[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const collaborators = useQuery({
+    queryKey: keys.collaborators,
+    queryFn: loadCollaborators,
+    retry: false,
+    meta: { persist: false },
+  });
   const [email, setEmail] = useState("");
   const [roleId, setRoleId] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const read = useCallback(async () => {
-    try {
-      const client = productClient();
-      const tenantId = await workspaceTenantId();
-      const [rolePage, invitePage, principals] = await Promise.all([
-        client.tenantRoles(tenantId),
-        client.invitations(tenantId),
-        client.mePrincipals(),
-      ]);
-      setRoles(rolePage.data);
-      setInvitations(
-        invitePage.invitations.filter((row) => row.state === "pending"),
-      );
-      const mine = principals.data.find(
-        (principal) => principal.tenantId === tenantId,
-      );
-      setMyRoles(mine?.roles.map((role) => role.name) ?? null);
-      setError(null);
-    } catch (cause) {
-      setError(await refusal(cause));
-    }
-  }, []);
-
-  useEffect(() => {
-    void read();
-  }, [read]);
-
   const create = async () => {
     if (busy) return;
     setBusy(true);
-    setError(null);
     setNotice(null);
     try {
       const client = productClient();
@@ -109,7 +109,7 @@ export function useCollaborators({
         ),
       );
       setEmail("");
-      await read();
+      await collaborators.refetch();
     } catch (cause) {
       toast.error(await refusal(cause));
     } finally {
@@ -119,11 +119,11 @@ export function useCollaborators({
 
   const revoke = async (invitationId: string) => {
     setBusy(true);
-    setError(null);
     try {
       const client = productClient();
-      await client.revokeInvitation(await workspaceTenantId(), invitationId);
-      await read();
+      const tenantId = await workspaceTenantId();
+      await client.revokeInvitation(tenantId, invitationId);
+      await collaborators.refetch();
     } catch (cause) {
       toast.error(await refusal(cause));
     } finally {
@@ -131,12 +131,13 @@ export function useCollaborators({
     }
   };
 
+  const invitations = collaborators.data?.invitations ?? [];
   return {
-    fault: error,
+    fault: collaborators.error?.message ?? null,
     notice,
     you: user,
-    yourRoles: myRoles,
-    roles,
+    yourRoles: collaborators.data?.myRoles ?? null,
+    roles: collaborators.data?.roles ?? null,
     email,
     onEmailChange: setEmail,
     roleId,

@@ -176,6 +176,40 @@ export function useBoot(offline: boolean): BootViewProps {
   return { wait: slow ? "slow" : "starting" };
 }
 
+function settingsBackLabel(
+  from: "projects" | "library" | "project",
+  openProjectTitle: string | undefined,
+): string {
+  if (from === "project")
+    return openProjectTitle ?? wording.shell.untitledProject;
+  if (from === "library") return wording.shell.projects;
+  return wording.shell.newProject;
+}
+
+function isHubOffline(
+  sessionReadFailed: boolean,
+  readFailure: Error | null,
+  signedOutByHost: boolean,
+  readStatus: number | undefined,
+): boolean {
+  return (
+    sessionReadFailed ||
+    (readFailure !== null &&
+      !signedOutByHost &&
+      (readStatus === undefined || readStatus >= 500))
+  );
+}
+
+function writeSettingsUrl(tab?: SettingsTab, focusId?: string): void {
+  if (typeof window === "undefined" || tab === undefined) return;
+  const url = new URL(window.location.href);
+  url.searchParams.set("view", "settings");
+  url.searchParams.set("tab", tab);
+  if (focusId !== undefined) url.searchParams.set("focus", focusId);
+  else url.searchParams.delete("focus");
+  window.history.replaceState(window.history.state, "", url);
+}
+
 export function useApp(): AppScreen {
   const [shownView, setShownView] = useState<View>(initialView);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>(
@@ -185,13 +219,27 @@ export function useApp(): AppScreen {
     undefined,
   );
   const [focusSeq, setFocusSeq] = useState(0);
+  const [user, setUser] = useState<HubUser | null>(null);
+  const [settledMissId, setSettledMissId] = useState<string | null>(null);
+  const [missResetSeq, setMissResetSeq] = useState(0);
+  const recheckedListFor = useRef<{ id: string; seq: number } | null>(null);
   const urlProject = useSyncExternalStore(subscribeToHistory, projectInUrl);
   const urlInvite = useSyncExternalStore(subscribeToHistory, inviteInUrl);
   const view = viewOnScreen(shownView, urlProject, urlInvite);
   // Back and Forward re-read the screen from the address, Settings included.
-  useEffect(() => subscribeToHistory(() => setShownView(initialView())), []);
+  useEffect(
+    () =>
+      subscribeToHistory(() => {
+        setShownView(initialView());
+        setSettledMissId(null);
+        setMissResetSeq((seq) => seq + 1);
+      }),
+    [],
+  );
   const setView = (next: View) => {
     setError(null);
+    setSettledMissId(null);
+    setMissResetSeq((seq) => seq + 1);
     writeProjectUrl(next === "project" ? selected : null);
     setShownView(next);
   };
@@ -202,17 +250,7 @@ export function useApp(): AppScreen {
   const openSettings = (tab?: SettingsTab, focusId?: string) => {
     if (view !== "settings" && view !== "invite") setSettingsFrom(view);
     setView("settings");
-    if (typeof window !== "undefined" && tab !== undefined) {
-      const url = new URL(window.location.href);
-      url.searchParams.set("view", "settings");
-      url.searchParams.set("tab", tab);
-      if (focusId !== undefined) {
-        url.searchParams.set("focus", focusId);
-      } else {
-        url.searchParams.delete("focus");
-      }
-      window.history.replaceState(window.history.state, "", url);
-    }
+    writeSettingsUrl(tab, focusId);
     setSettingsTab(tab);
     setFocusPreference(focusId);
     if (tab !== undefined || focusId !== undefined) {
@@ -269,7 +307,6 @@ export function useApp(): AppScreen {
   const projects = projectsRead.data?.projects ?? NO_PROJECTS;
   const providers = providersRead.data?.providers ?? NO_PROVIDERS;
   const [chosen, setSelected] = useState<string | null>(projectInUrl);
-  const selected = urlProject ?? chosen;
   const [error, setError] = useState<string | null>(null);
   // A fold read that failed. A 401/403 means the session cookie no longer
   // holds: that is "not signed in", not "not answering". Only a dropped
@@ -278,35 +315,56 @@ export function useApp(): AppScreen {
   const readFailure = providersRead.error ?? projectsRead.error ?? null;
   const readStatus = httpStatusOf(readFailure);
   const signedOutByHost = readStatus === 401 || readStatus === 403;
+  // Nothing is decided until the hub has answered. Rendering the app shell
+  // while the list is still empty and correcting a moment later is how a
+  // first launch flashes the wrong screen — open the most recent project.
+  let selected: string | null = null;
+  if (auth !== "signed-out") {
+    selected = urlProject ?? chosen ?? projects[0]?.id ?? null;
+  }
   // Auth and "no coordinator yet" are not a dead hub. Only a dropped
   // connection or a 5xx is offline.
-  const offline =
-    sessionReadFailed ||
-    (readFailure !== null &&
-      !signedOutByHost &&
-      (readStatus === undefined || readStatus >= 500));
+  const offline = isHubOffline(
+    sessionReadFailed,
+    readFailure,
+    signedOutByHost,
+    readStatus,
+  );
   // A failed refresh keeps its last data, so only a read that never answered
   // hides the shell.
   const nothingToShow =
     (providersRead.isError && providersRead.data === undefined) ||
     (projectsRead.isError && projectsRead.data === undefined);
-  useEffect(() => {
-    if (signedOutByHost) setAuth("signed-out");
-  }, [signedOutByHost]);
+  // A 401 or 403 on a fold read means the session cookie no longer holds;
+  // transition auth cleanly so signing back in re-runs workspace setup.
+  useEffect(
+    () =>
+      queryClient.getQueryCache().subscribe((event) => {
+        if (event.type !== "updated" || event.action.type !== "error") return;
+        const key = event.query.queryKey[0];
+        if (key !== keys.modelCatalog[0] && key !== keys.projects[0]) return;
+        const failure = event.query.state.error;
+        if (!(failure instanceof Error)) return;
+        const status = httpStatusOf(failure);
+        if (status !== 401 && status !== 403) return;
+        setAuth("signed-out");
+        setSelected(null);
+        setUser(null);
+        queryClient.clear();
+      }),
+    [],
+  );
   // Query keys are not scoped to a person, so the cache belongs to whoever was
   // signed in. Clearing it also saves the empty cache over the stored one.
   useEffect(() => {
     if (auth !== "signed-out") return;
     queryClient.clear();
-    setSelected(null);
   }, [auth]);
   const [setupLater, setSetupLater] = useState(modelSetupDeferred);
-  const [user, setUser] = useState<HubUser | null>(null);
+  let activeUser: HubUser | null = null;
+  if (auth === "signed-in") activeUser = user;
   useEffect(() => {
-    if (auth !== "signed-in") {
-      setUser(null);
-      return;
-    }
+    if (auth !== "signed-in") return;
     let cancelled = false;
     const readUser = async () => {
       try {
@@ -332,6 +390,7 @@ export function useApp(): AppScreen {
       toast.error(humanFault(cause, wording.auth.signOutFailed));
     }
     setUser(null);
+    setSelected(null);
     setAuth("signed-out");
   };
 
@@ -381,22 +440,25 @@ export function useApp(): AppScreen {
   // project was created, then its path opened. That read is not proof the
   // project is missing. Read the list once more before saying it could not
   // be opened. The poll would get there; the person should not wait for it.
-  const [settledMissId, setSettledMissId] = useState<string | null>(null);
-  const recheckedListFor = useRef<string | null>(null);
-  useEffect(() => {
-    recheckedListFor.current = null;
-    setSettledMissId(null);
-  }, [selected]);
+  const {
+    isSuccess: projectsLoaded,
+    isFetching: projectsFetching,
+    refetch: refetchProjects,
+  } = projectsRead;
   useEffect(() => {
     if (view !== "project" || selected === null) return;
     if (projects.some((project) => project.id === selected)) return;
-    if (!projectsRead.isSuccess || projectsRead.isFetching) return;
-    if (recheckedListFor.current === selected) return;
-    recheckedListFor.current = selected;
+    if (!projectsLoaded || projectsFetching) return;
+    if (
+      recheckedListFor.current?.id === selected &&
+      recheckedListFor.current.seq === missResetSeq
+    )
+      return;
+    recheckedListFor.current = { id: selected, seq: missResetSeq };
     const id = selected;
     const recheck = async () => {
       try {
-        await projectsRead.refetch();
+        await refetchProjects();
       } finally {
         setSettledMissId(id);
       }
@@ -405,21 +467,16 @@ export function useApp(): AppScreen {
   }, [
     view,
     selected,
+    missResetSeq,
     projects,
-    projectsRead.isSuccess,
-    projectsRead.isFetching,
-    projectsRead.refetch,
+    projectsLoaded,
+    projectsFetching,
+    refetchProjects,
   ]);
-  // Nothing is decided until the hub has answered. Rendering the app shell
-  // while the list is still empty and correcting a moment later is how a
-  // first launch flashes the wrong screen — open the most recent project.
-  useEffect(() => {
-    if (selected !== null || projects.length === 0) return;
-    const next = projects[0]?.id;
-    if (next) setSelected(next);
-  }, [projects, selected]);
 
   const openProject = (projectId: string, openingMessage?: string) => {
+    setSettledMissId(null);
+    setMissResetSeq((seq) => seq + 1);
     writeProjectUrl(projectId);
     setSelected(projectId);
     setShownView("project");
@@ -512,19 +569,14 @@ export function useApp(): AppScreen {
         name: "settings",
         props: {
           onChanged: refresh,
-          user,
+          user: activeUser,
           onUserChanged: setUser,
           onSignOut: signOut,
           ...(settingsTab !== undefined ? { requestedTab: settingsTab } : {}),
           ...(focusPreference !== undefined ? { focusPreference } : {}),
           focusSeq,
           back: {
-            to:
-              settingsFrom === "project"
-                ? (openProjectSummary?.title ?? wording.shell.untitledProject)
-                : settingsFrom === "library"
-                  ? wording.shell.projects
-                  : wording.shell.newProject,
+            to: settingsBackLabel(settingsFrom, openProjectSummary?.title),
             onBack: leaveSettings,
           },
         },
@@ -536,7 +588,11 @@ export function useApp(): AppScreen {
         name: "projectLoadFailure",
         props: {
           detail: wording.projectLoadFailure.notListed,
-          onRetry: () => void refresh(),
+          onRetry: () => {
+            setSettledMissId(null);
+            setMissResetSeq((seq) => seq + 1);
+            void refresh();
+          },
           onBackToProjects: () => navigate("projects"),
         },
       };
