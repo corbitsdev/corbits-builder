@@ -35,9 +35,16 @@ import {
 } from "./write.ts";
 
 const EMU_PER_POINT = 12700;
-const LIST_PT_SIZES = [20, 18, 16, 16, 16];
 const LIST_INDENT_PT = 25;
+const LIST_PT_SIZES = [20, 18, 16, 16, 16];
 const PLACEHOLDER_PAD_X = 14;
+
+type StyledSpan = {
+  bold: boolean;
+  letterSpacing: number;
+  size: number;
+  text: string;
+};
 
 const THEME_KEYS = new Set<ThemeColor>([
   "primary",
@@ -255,6 +262,74 @@ function checkEmptySlide(slide: Slide, index: number): DeckIssue[] {
   return issues;
 }
 
+function countWrappedLines(
+  spans: readonly StyledSpan[],
+  maxWidth: number,
+): number {
+  const safeMax = Math.max(1, maxWidth);
+  let lines = 1;
+  let currentWidth = 0;
+  let hasContent = false;
+
+  for (const span of spans) {
+    const parts = span.text.split(/\r?\n/);
+    for (const [partIdx, part] of parts.entries()) {
+      if (partIdx > 0) {
+        lines += 1;
+        currentWidth = 0;
+        hasContent = false;
+      }
+      if (part.length === 0) continue;
+      // Match @corbits/pdf whole-word tokenizing so wrap counts align with rendered lines.
+      const tokens = part.match(/\S+\s*|\s+/g) ?? [part];
+      for (const token of tokens) {
+        const tokenWidth = measureTextWidth(
+          token,
+          span.size,
+          span.bold,
+          span.letterSpacing,
+        );
+        const word = token.trimEnd();
+        if (word.length === 0) {
+          currentWidth += tokenWidth;
+          continue;
+        }
+        let wordWidth = tokenWidth;
+        if (word.length !== token.length) {
+          wordWidth = measureTextWidth(
+            word,
+            span.size,
+            span.bold,
+            span.letterSpacing,
+          );
+        }
+        if (hasContent && currentWidth + wordWidth > safeMax) {
+          lines += 1;
+          if (wordWidth > safeMax) {
+            const extra = Math.ceil(wordWidth / safeMax) - 1;
+            lines += extra;
+            currentWidth = tokenWidth - extra * safeMax;
+          } else {
+            currentWidth = tokenWidth;
+          }
+          hasContent = true;
+          continue;
+        }
+        if (!hasContent && wordWidth > safeMax) {
+          const extra = Math.ceil(wordWidth / safeMax) - 1;
+          lines += extra;
+          currentWidth = tokenWidth - extra * safeMax;
+        } else {
+          currentWidth += tokenWidth;
+        }
+        hasContent = true;
+      }
+    }
+  }
+
+  return lines;
+}
+
 function estimateRichParagraphHeightPt(
   text: RichText,
   defaultSizePt: number,
@@ -267,24 +342,13 @@ function estimateRichParagraphHeightPt(
     runs.length > 0
       ? Math.max(...runs.map((r) => r.size ?? defaultSizePt))
       : defaultSizePt;
-  const lineWidths = [0];
-  for (const r of runs) {
-    const size = r.size ?? defaultSizePt;
-    const bold = boldDefault || Boolean(r.bold);
-    const parts = r.text.split(/\r?\n/);
-    for (const [idx, part] of parts.entries()) {
-      if (idx > 0) lineWidths.push(0);
-      lineWidths[lineWidths.length - 1]! += measureTextWidth(
-        part,
-        size,
-        bold,
-        0,
-      );
-    }
-  }
-  const safeAvail = Math.max(1, availWidthPt);
-  let lines = 0;
-  for (const w of lineWidths) lines += Math.max(1, Math.ceil(w / safeAvail));
+  const spans: StyledSpan[] = runs.map((r) => ({
+    bold: boldDefault || Boolean(r.bold),
+    letterSpacing: 0,
+    size: r.size ?? defaultSizePt,
+    text: r.text,
+  }));
+  const lines = countWrappedLines(spans, availWidthPt);
   return spaceBeforePt + (lines - 1) * maxSize * 1.2 + maxSize * 0.95;
 }
 
@@ -441,31 +505,32 @@ function estimateFreeParagraphHeightPx(
   const runs = para.runs.map((r) => (typeof r === "string" ? { text: r } : r));
   const maxSize =
     runs.length > 0 ? Math.max(...runs.map((r) => r.size ?? 18)) : 18;
-  const lineWidths = [0];
-  for (const r of runs) {
-    const size = r.size ?? 18;
-    const bold = r.weight !== undefined && r.weight >= 600;
-    const spacing = r.letterSpacing === undefined ? 0 : r.letterSpacing;
-    const parts = r.text.split(/\r?\n/);
-    for (const [idx, part] of parts.entries()) {
-      if (idx > 0) lineWidths.push(0);
-      lineWidths[lineWidths.length - 1]! += measureTextWidth(
-        part,
-        size,
-        bold,
-        spacing,
-      );
-    }
-  }
+  const spans: StyledSpan[] = runs.map((r) => ({
+    bold: r.weight !== undefined && r.weight >= 600,
+    letterSpacing: r.letterSpacing === undefined ? 0 : r.letterSpacing,
+    size: r.size ?? 18,
+    text: r.text,
+  }));
   let widerThanBox = false;
   let lineCount = 0;
-  for (const lineW of lineWidths) {
-    if (!wrap) {
-      lineCount += 1;
-      if (lineW > innerW) widerThanBox = true;
-    } else {
-      lineCount += Math.max(1, Math.ceil(lineW / Math.max(1, innerW)));
+  if (wrap) {
+    lineCount = countWrappedLines(spans, innerW);
+  } else {
+    const lineWidths = [0];
+    for (const s of spans) {
+      const parts = s.text.split(/\r?\n/);
+      for (const [idx, part] of parts.entries()) {
+        if (idx > 0) lineWidths.push(0);
+        lineWidths[lineWidths.length - 1]! += measureTextWidth(
+          part,
+          s.size,
+          s.bold,
+          s.letterSpacing,
+        );
+      }
     }
+    lineCount = lineWidths.length;
+    widerThanBox = lineWidths.some((lineW) => lineW > innerW);
   }
   const lineHeight = para.lineHeight ?? maxSize * 1.2;
   const textHeight =
