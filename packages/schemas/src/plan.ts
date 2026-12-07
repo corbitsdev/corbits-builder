@@ -40,9 +40,13 @@ export type PlanStepApproval = typeof PlanStepApproval.infer;
 // Only document kinds and "design" have approval facts; bundle and material kinds would deadlock a step.
 // Use a plain RE2-safe slug regex so JSON Schema stays free of negative lookaheads and const/anyOf.
 const ApprovalKind = type(/^[a-z][a-z0-9_]{0,63}$/)
-  .narrow((kind) => kind === "design" || DocumentKind.allows(kind))
+  .narrow(
+    (kind) =>
+      kind !== "requirements" &&
+      (kind === "design" || DocumentKind.allows(kind)),
+  )
   .describe(
-    'a document kind (lowercase slug like build_plan, not app or material) or "design"',
+    'a document kind (use product_requirements, build_plan, problem_brief, constraints, or approaches — never "requirements") or "design"',
   );
 
 export const PlanStepApprovalWrite = type({
