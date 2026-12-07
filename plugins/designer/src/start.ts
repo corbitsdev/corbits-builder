@@ -6,18 +6,11 @@ import {
   type StarterProject,
 } from "@corbits-builder/plugin";
 import { DesignConcept } from "@corbits-builder/schemas/artifact";
-import manifest from "../package.json";
 import {
   conceptAssignment,
   DESIGNER_INPUTS,
   designerBusy,
-  fullTheme,
 } from "./contract.ts";
-
-const { design, actions } = manifest.builder;
-
-// The project values that carry the person's brand: the ones a mockup's run is given.
-const BRAND = actions.mockup.reads;
 
 // A design concept is one designer's: the hub files that run's design as the concept's option.
 const conceptBusy = (project: StarterProject, concept: string, runId: string) =>
@@ -37,12 +30,6 @@ const oneConceptOnly = (count: number) =>
 
 const NO_GUIDANCE =
   "Nothing tells the designer what to design: the project has no filed product requirements and no app, and this call gives no audience and screens. Supply one of these: start writer write-requirements and design once the requirements are filed; or, when the person wants a mockup without requirements, pass audience (who uses it and what for) and screens (each screen and what it is for), asking the person for what the conversation has not said.";
-
-const noTheme = (labels: readonly string[]) =>
-  `No theme for ${labels.join(", ")}: a designer starts only from a full theme, and none of the designer's themes has that label, the project has none of the person's brand guidelines, fonts or colours saved, and this call does not set createTheme. Supply one of these: use one of the themes by its exact label (${design.looks.map(({ label }) => label).join(", ")}); save the person's brand on the project first, such as with designer pick-fonts or pick-colours; or, when the person asked for a look of their own or this is another pass on such a concept, call again with createTheme: true.`;
-
-const saved = (value: unknown) =>
-  value !== null && value !== undefined && value !== "";
 
 const Input = type({
   instruction: "string",
@@ -65,18 +52,7 @@ async function lacking(input: typeof Input.infer, project: StarterProject) {
     facts.has("filed:product_requirements") ||
     facts.has("app_exists") ||
     (input.audience !== undefined && input.screens !== undefined);
-  const branded =
-    input.createTheme === true ||
-    Object.values(await project.values(BRAND)).some(saved);
-  const unthemed = branded
-    ? []
-    : input.concepts
-        .filter(({ label }) => fullTheme(label) === undefined)
-        .map(({ label }) => label);
-  return [
-    ...(guided ? [] : [NO_GUIDANCE]),
-    ...(unthemed.length === 0 ? [] : [noTheme(unthemed)]),
-  ];
+  return guided ? [] : [NO_GUIDANCE];
 }
 
 // One designer for each concept, from whatever documents the project has filed, once the call has a

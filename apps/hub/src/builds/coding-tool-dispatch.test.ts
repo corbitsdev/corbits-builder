@@ -24,7 +24,7 @@ import {
   createSidecarCodingTools,
   trimShellResult,
 } from "./coding-tool-dispatch.ts";
-import { spliceDesignScreens, STARTER_HOME_SCREEN } from "./starter.ts";
+import { spliceDesignScreens } from "./starter.ts";
 import * as lifecycle from "./workspace-lifecycle.ts";
 import {
   appCheckDetail,
@@ -306,7 +306,6 @@ test("a long shell result is returned whole when its saved copy cannot be writte
 });
 
 test("a screen sync that overlaps the designer's write of the mockup leaves the designer's mockup in place", async () => {
-  if (STARTER_HOME_SCREEN === undefined) throw new Error("no starter home");
   const workspace = await realpath(
     await mkdtemp(join(tmpdir(), "builder-design-sync-")),
   );
@@ -317,7 +316,6 @@ test("a screen sync that overlaps the designer's write of the mockup leaves the 
     '<main><section data-screen="compare">two cities</section></main>';
   await mkdir(screens, { recursive: true });
   await writeFile(index, "<main></main>");
-  await writeFile(join(screens, "home.html"), STARTER_HOME_SCREEN);
   await writeFile(join(screens, "search.html"), search);
 
   const executor: lifecycle.BuildExecutor = {
@@ -355,15 +353,19 @@ test("a screen sync that overlaps the designer's write of the mockup leaves the 
     closeResources: async () => undefined,
     disposeSandbox: async () => undefined,
   });
-  // After it reads the mockup, the first sync removes the starter's home screen, and waits there.
+  // Pause the first sync while it writes the spliced mockup so the second write overlaps it.
   const held = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
-  const remove = fs.rm;
-  const removal = spyOn(fs, "rm").mockImplementationOnce(
-    async (path, options) => {
-      held.resolve();
-      await release.promise;
-      return remove(path, options);
+  const originalWriteFile = fs.writeFile;
+  let paused = false;
+  const writing = spyOn(fs, "writeFile").mockImplementation(
+    async (file, data, options) => {
+      if (!paused && file === index) {
+        paused = true;
+        held.resolve();
+        await release.promise;
+      }
+      return originalWriteFile(file, data, options);
     },
   );
 
@@ -392,7 +394,7 @@ test("a screen sync that overlaps the designer's write of the mockup leaves the 
     );
   } finally {
     session.mockRestore();
-    removal.mockRestore();
+    writing.mockRestore();
     await rm(workspace, { recursive: true, force: true });
   }
 });

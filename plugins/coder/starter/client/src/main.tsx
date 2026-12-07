@@ -1,4 +1,3 @@
-import "./styles.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -11,6 +10,7 @@ import { RouterProvider } from "react-router";
 import { ThemeProvider } from "@corbits/react-ui";
 import { Toaster, toast } from "@corbits/react-ui/ui/toast";
 import { router } from "./routes.tsx";
+import "./styles.css";
 
 const queryClient = new QueryClient({
   // A failed request is logged as well as shown, so it never fails silently.

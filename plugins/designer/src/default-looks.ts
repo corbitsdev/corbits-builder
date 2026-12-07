@@ -3,18 +3,14 @@ import type { DesignBuilder } from "@corbits-builder/plugin";
 type Look = DesignBuilder["looks"][number];
 
 const CONCEPTS =
-  "The designs to make, each a label and a direction: one for a single suggested design, several clearly different ones to explore, at most five at a time. When the person has handed approvals over to Builder, give exactly one: that one design is made and used without asking them. A concept designed before gets a fresh designer that changes its latest draft.";
+  "The designs to make, each a short concept label and a one-sentence focus: one for a single design, or up to five distinct directions when exploring. When approvals are handed over to Builder, give exactly one. Pass the product focus and user intent only — do not invent color palettes, surface treatments, or sidebar and panel layouts unless the user explicitly asked for them. A concept designed before gets a fresh designer that refines its latest draft.";
 
 /**
- * What the coordinator reads of the mockup's concepts: with the looks the plugin declares, each a
- * theme by the exact label that starts its designer from it.
+ * What the coordinator reads of the mockup's concepts: free-form bespoke concepts tailored to the
+ * product rather than rigid canned themes.
  */
-export function conceptsAbout(looks: readonly Look[]) {
-  if (looks.length === 0) return CONCEPTS;
-  return [
-    `${CONCEPTS} Each label is one of these themes by its exact label, chosen for who uses the product and the work they do there, and its direction says in a sentence why it suits them, which the person reads beside the design. The theme carries the whole look, so write no colours, type or layout. A label that is none of them has no theme yet: give one only when the person asked for a look of their own or gave their brand, with createTheme, and its direction is that brand or idea in their words:`,
-    ...looks.map(({ label, direction }) => `- ${label}: ${direction}`),
-  ].join("\n");
+export function conceptsAbout(_looks: readonly Look[]) {
+  return CONCEPTS;
 }
 
 // A theme's DESIGN.md says what its look is for under Direction.

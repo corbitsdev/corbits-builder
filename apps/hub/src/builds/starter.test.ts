@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import type { WorkspaceInputs } from "@corbits-builder/plugin";
 import { CATALOG, PLUGINS_FOLDER } from "../plugins/catalog.ts";
 import {
@@ -13,7 +13,6 @@ import {
 
 const STARTER = CATALOG.design!.starter;
 const STARTER_INDEX = STARTER[".builder/designs/index.html"]!;
-const STARTER_HOME_SCREEN = STARTER[".builder/designs/screens/home.html"]!;
 
 describe("spliceDesignScreens", () => {
   test("is idempotent across repeated splices and replaces the marked block in place", () => {
@@ -55,56 +54,44 @@ describe("spliceDesignScreens", () => {
     expect(restored).toBe(first);
   });
 
-  test("ignores empty screen files and skips unmodified STARTER_HOME_SCREEN when custom screens exist", () => {
-    const onlyStarterHome = spliceDesignScreens(STARTER_INDEX, {
-      "home.html": STARTER_HOME_SCREEN,
-      "empty.html": "",
-      "whitespace.html": "  \n\t  ",
-    });
-    expect(onlyStarterHome).toContain('data-screen="home"');
-    expect(onlyStarterHome).toContain("Hello, world");
-    expect(onlyStarterHome).not.toContain("empty");
-    expect(onlyStarterHome).not.toContain("whitespace");
-
-    const withCustomScreens = spliceDesignScreens(onlyStarterHome, {
-      "home.html": STARTER_HOME_SCREEN,
+  test("ignores empty screen files and splices custom screens", () => {
+    const shell =
+      '<!doctype html><html><body><main class="app-main"><!-- builder:screens --></main></body></html>';
+    const withCustomScreens = spliceDesignScreens(shell, {
       "place.html": '<section data-screen="place"><h1>Places</h1></section>',
       "search.html": '<section data-screen="search"><h1>Search</h1></section>',
       "blank.html": "   ",
+      "empty.html": "",
     });
-    expect(withCustomScreens).not.toContain("Hello, world");
-    expect(withCustomScreens).not.toContain('data-screen="home"');
     expect(withCustomScreens).toContain('data-screen="place"');
     expect(withCustomScreens).toContain('data-screen="search"');
+    expect(withCustomScreens).not.toContain("empty");
+    expect(withCustomScreens).not.toContain("blank");
 
-    const withModifiedHome = spliceDesignScreens(withCustomScreens, {
+    const withHome = spliceDesignScreens(withCustomScreens, {
       "home.html": '<section data-screen="home"><h1>Custom Home</h1></section>',
       "place.html": '<section data-screen="place"><h1>Places</h1></section>',
     });
-    expect(withModifiedHome).toContain('data-screen="home"');
-    expect(withModifiedHome).toContain("Custom Home");
-    expect(withModifiedHome).toContain('data-screen="place"');
+    expect(withHome).toContain('data-screen="home"');
+    expect(withHome).toContain("Custom Home");
+    expect(withHome).toContain('data-screen="place"');
   });
 });
 
 describe("syncDesignScreensOnDisk", () => {
-  test("updates .builder/designs/index.html on disk and removes untouched starter home.html when custom screens are written", async () => {
+  test("updates .builder/designs/index.html on disk when custom screens are written", async () => {
     const workspace = await mkdtemp(join(tmpdir(), "sb-starter-sync-"));
     const designs = join(workspace, ".builder", "designs");
+    const screensDir = join(designs, "screens");
     try {
-      for (const [path, text] of Object.entries(STARTER)) {
-        const target = join(workspace, path);
-        await mkdir(dirname(target), { recursive: true });
-        await writeFile(target, text);
-      }
-
-      await syncDesignScreensOnDisk(workspace);
-      const initialIndex = await readFile(join(designs, "index.html"), "utf8");
-      expect(initialIndex).toContain("<!-- builder:screens:start -->");
-      expect(initialIndex).toContain("Hello, world");
+      await mkdir(screensDir, { recursive: true });
+      await writeFile(
+        join(designs, "index.html"),
+        '<!doctype html><html><body><main class="app-main"><!-- builder:screens --></main></body></html>',
+      );
 
       await writeFile(
-        join(designs, "screens", "place.html"),
+        join(screensDir, "place.html"),
         '<section data-screen="place"><h1>Places</h1></section>',
       );
       await syncDesignScreensOnDisk(workspace);
@@ -115,13 +102,9 @@ describe("syncDesignScreensOnDisk", () => {
       );
       expect(afterFirstCustom).toContain("<!-- builder:screens:start -->");
       expect(afterFirstCustom).toContain('data-screen="place"');
-      expect(afterFirstCustom).not.toContain("Hello, world");
-      expect(
-        await Bun.file(join(designs, "screens", "home.html")).exists(),
-      ).toBe(false);
 
       await writeFile(
-        join(designs, "screens", "search.html"),
+        join(screensDir, "search.html"),
         '<section data-screen="search"><h1>Search</h1></section>',
       );
       await syncDesignScreensOnDisk(workspace);
@@ -201,12 +184,13 @@ test("a design workspace gets its plugin's inputs from the stylesheet it holds a
 });
 
 test("a read of the mockup shell leaves out the screens Builder spliced in, whole or in part", () => {
-  const spliced = spliceDesignScreens(STARTER_INDEX, {
+  const shell =
+    '<!doctype html><html><body><main class="app-main"><!-- builder:screens --></main><script></script></body></html>';
+  const spliced = spliceDesignScreens(shell, {
     "place.html": '<section data-screen="place"><h1>Places</h1></section>',
   });
   const read = withoutSplicedScreens(spliced);
   expect(read).not.toContain("<h1>Places</h1>");
-  expect(read).toContain("read and edit each screen in its own file");
   expect(read).toContain('<main class="app-main">');
   expect(read).toContain("</script>");
 
@@ -216,5 +200,5 @@ test("a read of the mockup shell leaves out the screens Builder spliced in, whol
   );
   const tail = lines.slice(end - 1).join("\n");
   expect(withoutSplicedScreens(tail)).not.toContain("<h1>Places</h1>");
-  expect(withoutSplicedScreens(STARTER_INDEX)).toBe(STARTER_INDEX);
+  expect(withoutSplicedScreens(shell)).toBe(shell);
 });

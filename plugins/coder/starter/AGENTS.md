@@ -13,7 +13,7 @@ The starter is small, so this map stands in for reading it:
 - `client/src/routes.tsx` lists every route inside `components/layout.tsx`, the header and navigation. `pages/home.tsx` is a placeholder to replace; `pages/not-found.tsx` and `pages/error.tsx` stay. `client/src/api.ts` holds `getJson`, `sendJson` and the queries; `client/src/styles.css` imports Tailwind and the kit's theme.
 - `server/src/index.ts` is the Hono app and its routes; `server/src/store.ts` is `createStore`; `server/src/client.ts` serves the built client.
 - `packages/shared/src/index.ts` holds the wire schemas, `Health` among them.
-- `.builder/DESIGN.md` names each screen with its mockup page in `.builder/designs/screens/`; `.builder/designs/styles.css` opens with the design's `:root` and `.dark` tokens.
+- `.builder/DESIGN.md` describes each screen and interaction, `.builder/designs/index.html` holds the complete multi-screen mockup (`<section data-screen="...">`), and `.builder/designs/styles.css` opens with the design's `:root` and `.dark` tokens.
 
 ## How screens are built
 

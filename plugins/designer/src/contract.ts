@@ -26,15 +26,8 @@ export function fullTheme(label: string) {
     : { label: look.label, foundations };
 }
 
-// It names the look, not what the workspace starts from, since a later pass continues the draft an
-// earlier one left. A concept with no theme behind it is told so, since its workspace starts on the
-// starter's plain kit tokens.
-const look = (concept: { label: string; direction: string }) => {
-  const theme = fullTheme(concept.label);
-  if (!theme)
-    return `No theme is ready for this look: designs/styles.css starts with the starter's plain kit tokens. Create its theme first with the Create a theme skill, from this direction, the person's ideas below and any brand values the project has: ${concept.direction}`;
-  return `Its look is the ${theme.label} theme. The theme's foundations, which you follow:\n\n${theme.foundations}`;
-};
+const look = (concept: { label: string; direction: string }) =>
+  `Direction: ${concept.direction.trim()}`;
 
 /** What a mockup call gives each of its designers besides its concept. */
 export type DesignTask = {
@@ -45,22 +38,21 @@ export type DesignTask = {
 };
 
 /**
- * What a designer's assignment says after its documents: the concept it designs, the person's own
- * ideas for the look in their words, who it is for and its screens when the call names them, and
- * what to design or change.
+ * What a designer's assignment says after its documents: the concept direction, the person's own
+ * ideas for the look in their words, who it is for and its screens when named, and what to design.
  */
 export const conceptAssignment = (
   concept: { label: string; direction: string },
   { instruction, lookIdeas, audience, screens }: DesignTask,
 ) =>
   [
-    `Design concept: ${concept.label}. ${look(concept)}\nThe person compares this concept with any others before they pick one. check_design validates and saves it as this concept's option.`,
-    `The person's ideas for the look, in their words: ${lookIdeas.trim()}`,
-    ...(audience === undefined ? [] : [`Who it is for: ${audience.trim()}`]),
+    `Design concept: ${concept.label}\n${look(concept)}`,
+    `User look preferences: ${lookIdeas.trim()}`,
+    ...(audience === undefined ? [] : [`Audience: ${audience.trim()}`]),
     ...(screens === undefined
       ? []
       : [
-          `The screens to design:\n${screens.map((screen) => `- ${screen.trim()}`).join("\n")}`,
+          `Key screens:\n${screens.map((screen) => `- ${screen.trim()}`).join("\n")}`,
         ]),
     taskMessage(instruction),
   ].join("\n\n");

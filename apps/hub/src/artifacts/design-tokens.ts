@@ -6,6 +6,13 @@ const COLOR =
 const DIMENSION = /^(-?\d*\.?\d+)(px|rem)$/;
 // The mockup leaves the root font size at the CSS initial value, so 1rem is 16px.
 const PX_PER_REM = 16;
+const DEFAULT_ROUNDED: [string, string][] = [["radius", "8px"]];
+const DEFAULT_FONTS: [string, string][] = [
+  [
+    "font-sans",
+    '-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif',
+  ],
+];
 
 export function declarations(css: string, selector: string) {
   const tokens = customProperties(css, selector);
@@ -98,21 +105,22 @@ export function withDesignTokens(design: string, css: string): string {
     .filter(([key]) => /^radius(?:-|$)/.test(key))
     .map(([key, value]): [string, string] => [key, dimension(key, value)]);
   const fonts = tokens.filter(([key]) => key.startsWith("font-"));
-  if (!rounded.length)
-    throw new Error("styles.css :root has no --radius token");
-  if (!fonts.length) throw new Error("styles.css :root has no --font-* token");
+  let effectiveRounded = DEFAULT_ROUNDED;
+  if (rounded.length > 0) effectiveRounded = rounded;
+  let effectiveFonts = DEFAULT_FONTS;
+  if (fonts.length > 0) effectiveFonts = fonts;
   const front = [
     "---",
     `name: ${JSON.stringify(name)}`,
     "colors:",
     ...yamlMap("  ", colorTokens),
     "typography:",
-    ...fonts.flatMap(([key, family]) => [
+    ...effectiveFonts.flatMap(([key, family]) => [
       `  ${key}:`,
       ...yamlMap("    ", [["fontFamily", family]]),
     ]),
     "rounded:",
-    ...yamlMap("  ", rounded),
+    ...yamlMap("  ", effectiveRounded),
     "---",
   ];
   return `${front.join("\n")}\n\n${body}`;

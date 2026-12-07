@@ -45,6 +45,7 @@ test("the draft serves only regular files inside .builder/designs", async () => 
     }
     expect(await readDesignDraft(workspace)).toBeUndefined();
 
+    await mkdir(join(designs, "screens"), { recursive: true });
     await writeFile(
       join(designs, "screens", "list.html"),
       '<section data-screen="list"><h1>List</h1></section>',
@@ -59,7 +60,6 @@ test("the draft serves only regular files inside .builder/designs", async () => 
       "designs/styles.css": STARTER[".builder/designs/styles.css"]!,
     });
 
-    await rm(join(designs, "screens", "home.html"));
     await rm(join(designs, "styles.css"));
     await mkdir(outside);
     await writeFile(join(outside, "secret.txt"), "secret\n");
@@ -183,6 +183,9 @@ test("check_design packs per-screen files and drops the untouched starter home s
       join(workspace, ".builder", "designs", "styles.css"),
       MODERN_SLEEK["designs/styles.css"]!,
     );
+    await mkdir(join(workspace, ".builder", "designs", "screens"), {
+      recursive: true,
+    });
     await writeFile(
       join(workspace, ".builder", "designs", "screens", "overview.html"),
       '<section data-screen="overview"><div data-state="populated"><h1>Overview</h1></div></section>',
@@ -338,61 +341,42 @@ test("check-app serves a per-screen mockup in the headless browser and checks ev
       await mkdir(dirname(target), { recursive: true });
       await writeFile(target, text);
     }
-    const shell = STARTER[".builder/designs/index.html"]!.replaceAll(
-      "#/home",
-      "#/overview",
-    ).replace(
-      '<a href="#/overview" data-testid="nav-home-link">Home</a>',
-      '<a href="#/overview" data-testid="nav-overview-link">Overview</a>\n          <a href="#/orders" data-testid="nav-orders-link">Orders</a>',
-    );
-    const overviewScreen = [
-      '<section data-screen="overview" data-testid="screen-overview">',
-      '  <div data-state="populated" data-testid="overview-populated">',
-      '    <div class="screen-header">',
-      '      <h1 data-testid="overview-title">Good morning, Ines</h1>',
-      '      <a class="button" href="#/orders" data-testid="overview-orders-button">Review orders</a>',
-      "    </div>",
-      "  </div>",
-      "</section>",
-    ].join("\n");
-    const ordersScreen = [
-      '<section data-screen="orders" data-testid="screen-orders">',
-      '  <div data-state="populated" data-testid="orders-populated">',
-      '    <div class="screen-header">',
-      '      <h1 data-testid="orders-title">Orders</h1>',
-      '      <button type="button" class="button" data-open="new-order-dialog" data-testid="orders-new-button">New order</button>',
-      "    </div>",
-      '    <button type="button" class="button button-outline" data-toast="shipped-toast" data-testid="orders-ship-button">Mark as shipped</button>',
-      "  </div>",
-      '  <div data-state="empty" data-testid="orders-empty">',
-      "    <h1>No orders yet</h1>",
-      "  </div>",
-      "</section>",
-      '<dialog class="dialog" id="new-order-dialog" data-testid="orders-new-dialog">',
-      '  <form class="form" method="dialog">',
-      "    <h2>New order</h2>",
-      '    <button type="button" class="button button-ghost" data-close>Cancel</button>',
-      '    <button type="submit" class="button">Save order</button>',
-      "  </form>",
-      "</dialog>",
-      '<div class="toast" id="shipped-toast" role="status" data-open="false">Order marked as shipped.</div>',
+    const html = [
+      "<!doctype html>",
+      '<html lang="en">',
+      '  <head><meta charset="utf-8"><link rel="stylesheet" href="styles.css"></head>',
+      "  <body>",
+      "    <nav>",
+      '      <a href="#/overview" data-testid="nav-overview-link">Overview</a>',
+      '      <a href="#/orders" data-testid="nav-orders-link">Orders</a>',
+      "    </nav>",
+      "    <main>",
+      '      <section data-screen="overview" data-testid="screen-overview">',
+      '        <h1 data-testid="overview-title">Good morning, Ines</h1>',
+      '        <a class="button" href="#/orders" data-testid="overview-orders-button">Review orders</a>',
+      "      </section>",
+      '      <section data-screen="orders" data-testid="screen-orders" hidden>',
+      '        <h1 data-testid="orders-title">Orders</h1>',
+      "      </section>",
+      "    </main>",
+      "    <script>",
+      "      function sync() {",
+      '        const route = (location.hash.replace(/^#\\/?/, "") || "overview");',
+      '        for (const el of document.querySelectorAll("[data-screen]")) {',
+      '          el.hidden = el.getAttribute("data-screen") !== route;',
+      "        }",
+      "      }",
+      '      window.addEventListener("hashchange", sync);',
+      "      sync();",
+      "    </script>",
+      "  </body>",
+      "</html>",
     ].join("\n");
 
-    await writeFile(
-      join(workspace, ".builder", "designs", "index.html"),
-      shell,
-    );
+    await writeFile(join(workspace, ".builder", "designs", "index.html"), html);
     await writeFile(
       join(workspace, ".builder", "designs", "styles.css"),
       MODERN_SLEEK["designs/styles.css"]!,
-    );
-    await writeFile(
-      join(workspace, ".builder", "designs", "screens", "overview.html"),
-      overviewScreen,
-    );
-    await writeFile(
-      join(workspace, ".builder", "designs", "screens", "orders.html"),
-      ordersScreen,
     );
     await writeFile(
       join(workspace, ".builder", "DESIGN.md"),
@@ -437,6 +421,7 @@ test("readDesignDraft serves spliced index.html whether synced on disk or packed
     await syncDesignScreensOnDisk(workspace);
     expect(await readDesignDraft(workspace)).toBeUndefined();
 
+    await mkdir(join(designs, "screens"), { recursive: true });
     await writeFile(
       join(designs, "screens", "place.html"),
       '<section data-screen="place"><h1>Places</h1></section>',
@@ -447,9 +432,6 @@ test("readDesignDraft serves spliced index.html whether synced on disk or packed
 
     expect(afterSync).toEqual(beforeSync);
     expect(afterSync?.["designs/screens/home.html"]).toBeUndefined();
-    expect(afterSync?.["designs/index.html"]).toContain(
-      "<!-- builder:screens:start -->",
-    );
     expect(afterSync?.["designs/index.html"]).toContain('data-screen="place"');
     expect(afterSync?.["designs/index.html"]).not.toContain("Hello, world");
   } finally {

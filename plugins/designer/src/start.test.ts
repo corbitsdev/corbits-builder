@@ -70,52 +70,35 @@ const refusal = async (promise: Promise<unknown>) => {
   throw new Error("the designer started");
 };
 
-describe("a theme by its label", () => {
-  test("gives the designer the whole theme it names", async () => {
+describe("concept assignment", () => {
+  test("passes concise concept direction without dumping canned theme docs", async () => {
     const { project, assignments } = projectWith([
       "filed:product_requirements",
     ]);
     await start({ ...task, concepts: [LOOK] }, project);
-    expect(assignments.get(LOOK.label)).toContain(
-      "Its look is the Workbench theme",
-    );
-    expect(assignments.get(LOOK.label)).toContain("## Layout");
+    expect(assignments.get(LOOK.label)).toContain("Design concept: Workbench");
+    expect(assignments.get(LOOK.label)).toContain(LOOK.direction);
+    expect(assignments.get(LOOK.label)).not.toContain("## Layout");
   });
 
-  test("a label that is none of the looks is told to create its theme", async () => {
+  test("starts any bespoke concept without requiring createTheme", async () => {
     const { project, assignments } = projectWith([
       "filed:product_requirements",
     ]);
-    await start({ ...task, concepts: [OWN], createTheme: true }, project);
+    await start({ ...task, concepts: [OWN] }, project);
     expect(assignments.get(OWN.label)).toContain(
-      "No theme is ready for this look",
+      "Design concept: Quiet ledger",
     );
-    expect(assignments.get(OWN.label)).toContain("Create a theme skill");
+    expect(assignments.get(OWN.label)).toContain(OWN.direction);
   });
 });
 
 describe("the start gate", () => {
-  test("refuses a concept with no theme to start from", async () => {
-    const { project } = projectWith(["filed:product_requirements"]);
-    const text = await refusal(start({ ...task, concepts: [OWN] }, project));
-    expect(text).toContain(`No theme for ${OWN.label}`);
-    expect(text).toContain("createTheme: true");
-    expect(text).not.toContain("Nothing tells the designer");
-  });
-
   test("refuses with no guidance on what to design", async () => {
     const { project } = projectWith([]);
     const text = await refusal(start({ ...task, concepts: [LOOK] }, project));
     expect(text).toContain("Nothing tells the designer what to design");
     expect(text).toContain("audience");
-    expect(text).not.toContain("No theme for");
-  });
-
-  test("names both when both are missing", async () => {
-    const { project } = projectWith([]);
-    const text = await refusal(start({ ...task, concepts: [OWN] }, project));
-    expect(text).toContain("Nothing tells the designer what to design");
-    expect(text).toContain(`No theme for ${OWN.label}`);
   });
 
   const themes: [string, Record<string, unknown>, string[]][] = [

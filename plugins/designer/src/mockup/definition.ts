@@ -20,23 +20,22 @@ export default defineWorkflow({
       done: "Made the {thing} mockup",
     },
     summary:
-      "Has a designer make a clickable, responsive HTML mockup of an interface for each concept, such as a web app, a mobile app's screens, a dashboard or a marketing page. Each is filed as a design option for the person to compare and choose from. A designer needs a theme and guidance to start: each concept is one of the themes below, or the project has the person's brand guidelines, fonts or colours saved, or createTheme asks for its theme to be made; and the project has filed requirements or an app, or audience and screens say what to design.",
-    when: "The person wants to see how an interface could look: a mockup, design options to compare, or another pass on a design option.",
+      "Has a designer build an interactive, responsive HTML interface for each concept (web app, operations console, mobile app, marketing site, or internal tool) and file it as a design option. Requires filed requirements, an existing app, or audience and screens.",
+    when: "The person wants to see how an interface could look: a design, options to compare, or another pass on a concept.",
     unless:
       "They want something already built changed, or to pick fonts or colours on a screen.",
     fields: {
       instruction: {
         about:
-          "What to design or change. The designer knows nothing of the conversation and cannot see an existing app. So this carries what kind of interface it is, what it is for and who uses it when no document says so, and, for something that exists, its screens and what they show.",
+          "Share what the user wants built, who uses it, and key workflows without prescribing colors, visual styles, or sidebar/panel layouts that the user did not ask for.",
       },
       lookIdeas: {
         about:
-          "The person's own ideas for the look, in their words. When they gave none, say so, such as: The person left the look to the designer.",
+          "Only the user's own exact aesthetic words when they gave any; otherwise write 'Left to the designer' without inventing colors, dark mode, or layout styles.",
       },
       concepts: { about: conceptsAbout(manifest.builder.design.looks) },
       createTheme: {
-        about:
-          "true when the person asked for a look of their own that none of the themes is, or described their brand in the conversation: a concept that is none of the themes then has its designer create its theme, through the Create a theme skill, from the concept's direction and the person's words. Set it again on a later pass of such a concept. Leave it out otherwise.",
+        about: "Optional legacy flag; leave omitted.",
       },
       audience: {
         about:

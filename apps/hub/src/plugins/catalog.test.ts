@@ -409,14 +409,6 @@ test("a design plugin that declares no starter and no themes loads with an empty
   expect(catalog.design?.themeOf("Plain")).toBeUndefined();
 });
 
-test("the coordinator reads every look the designer declares, by label and direction", () => {
-  const mockup = CATALOG.actions.find(({ name }) => name === "designer mockup");
-  if (!mockup) throw new Error("designer mockup is not installed");
-  expect(CATALOG.design?.looks.length).toBeGreaterThan(0);
-  for (const { label, direction } of CATALOG.design?.looks ?? [])
-    expect(mockup.guidance).toContain(`- ${label}: ${direction}`);
-});
-
 test("a look's label names its theme, and a label that is none of the looks names none", () => {
   expect(CATALOG.design?.themeOf("Workbench")?.id).toBe("workbench");
   expect(CATALOG.design?.themeOf("Quiet ledger")).toBeUndefined();

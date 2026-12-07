@@ -40,7 +40,6 @@ import { ROLE_TAG } from "@corbits-builder/plugin";
 
 const design = CATALOG.design;
 if (design === undefined) throw new Error("no installed plugin drafts designs");
-const STARTER = design.starter;
 const MODERN_SLEEK = design.themes.get("modern-sleek")!;
 const designer = CATALOG.packages.get("designer");
 if (designer === undefined || !("agent" in designer))
@@ -216,10 +215,8 @@ test("designer agent writes per-screen files, is held by checkBeforeDone until c
     tags: { [ROLE_TAG]: "designer" },
   });
 
-  const shell = STARTER[".builder/designs/index.html"]!.replaceAll(
-    "#/home",
-    "#/overview",
-  );
+  const shell =
+    '<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="styles.css"></head><body><main><!-- builder:screens --></main></body></html>';
   const conversations: string[] = [];
   const scriptedTurns = [
     [
@@ -247,6 +244,15 @@ test("designer agent writes per-screen files, is held by checkBeforeDone until c
           path: "designs/screens/orders.html",
           content:
             '<section data-screen="orders"><div data-state="populated"><h1>Orders</h1></div></section>\n<dialog class="dialog" id="new-order-dialog"></dialog>',
+        },
+      },
+      {
+        type: "tool_use",
+        id: "call-styles",
+        name: "write_file",
+        input: {
+          path: "designs/styles.css",
+          content: MODERN_SLEEK["designs/styles.css"]!,
         },
       },
       {

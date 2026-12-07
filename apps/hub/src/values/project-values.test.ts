@@ -9,10 +9,13 @@ import type { createArtifactService } from "../artifacts/service.ts";
 import { readProjectValues } from "./project-values.ts";
 import { mountValueRoutes } from "./routes.ts";
 
-const STARTER = new URL(
-  "../../../../plugins/designer/starter/.builder/designs/styles.css",
-  import.meta.url,
-);
+const SAMPLE_STYLES = `:root {
+  --font-sans: "Red Hat Display", "Open Sans", Roboto, Arial, sans-serif;
+  --font-mono: "Space Mono", monospace;
+  --primary: #e98428;
+  --ring: #9a5416;
+}
+`;
 
 function harness(
   stored: string | undefined,
@@ -75,7 +78,7 @@ const save = (app: ReturnType<typeof harness>, values: unknown) =>
 
 test("saving the primary font leads --font-sans with the stored fallbacks kept", async () => {
   const saved: Record<string, string>[] = [];
-  const app = harness(await Bun.file(STARTER).text(), saved);
+  const app = harness(SAMPLE_STYLES, saved);
   const response = await save(app, { "look.font-primary": "Inter" });
   expect(response.status).toBe(200);
   expect(saved).toEqual([
@@ -127,7 +130,7 @@ test("saving a value its schema refuses is refused", async () => {
 });
 
 test("saving null never clears a filed design's token", async () => {
-  const styled = await save(harness(await Bun.file(STARTER).text()), {
+  const styled = await save(harness(SAMPLE_STYLES), {
     "look.font-primary": null,
   });
   expect(styled.status).toBe(400);
@@ -160,7 +163,7 @@ test("a read parses the filed design's styles once, and only for a styled value 
     ["note", { about: "A note.", type: "text" }],
   ]);
   const state = {
-    styles: await Bun.file(STARTER).text(),
+    styles: SAMPLE_STYLES,
     stored: { note: "hi" },
     materials: [],
   };
