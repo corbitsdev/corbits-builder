@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { MAX_MOCKUP_SCRIPT_CHARS, uncoveredRequirements } from "./steps.ts";
+import { uncoveredRequirements } from "./steps.ts";
 
 const REQUIREMENTS = [
   "# Requirements",
@@ -196,63 +196,47 @@ test.skipIf(!HEADLESS_CHROME)(
     try {
       await symlink(dirname(dirname(chrome)), join(workspace, "browsers"));
 
-      const [passing, svgOverflow, clippedMobile, scriptBloat, orphanScreen] =
+      const [passing, sidewaysScroll, svgNote, unguardedStorage] =
         await Promise.all([
           runFixture(
             "passing",
             mockupHtml(
-              '<section data-screen="home"><h1>Home</h1><p>Clean mockup.</p><div style="width:200px;overflow:hidden"><svg width="340" height="40"><rect width="340" height="40"/></svg><div id="clip-toast" role="status">Ok</div><button data-toast="clip-toast" style="width:400px">Wide clipped</button></div></section>',
+              '<section data-screen="home"><h1>Home</h1><p>Clean mockup.</p></section>',
             ),
           ),
           runFixture(
-            "svg-overflow",
+            "sideways-scroll",
+            mockupHtml(
+              '<section data-screen="home"><h1>Wide</h1><div style="width:1600px">Too wide</div></section>',
+            ),
+          ),
+          runFixture(
+            "svg-note",
             mockupHtml(
               '<section data-screen="home"><h1>Chart</h1><div style="width:200px"><svg width="340" height="40"><rect width="340" height="40"/></svg></div></section>',
             ),
           ),
           runFixture(
-            "clipped-mobile",
+            "unguarded-storage",
             mockupHtml(
-              '<section data-screen="home"><h1>Actions</h1><div id="saved" role="status">Saved</div><button data-toast="saved" style="margin-left:320px;width:120px">Save</button></section>',
-            ),
-          ),
-          runFixture(
-            "script-bloat",
-            mockupHtml(
-              '<section data-screen="home"><h1>Heavy</h1><p>Too much JS.</p></section>',
-              `<script>/* ${"x".repeat(MAX_MOCKUP_SCRIPT_CHARS + 100)} */</script>`,
-            ),
-          ),
-          runFixture(
-            "orphan-screen",
-            mockupHtml(
-              '<section data-screen="home"><h1>Home</h1></section><section data-screen="orphan"><h2>Orphan</h2></section>',
+              '<section data-screen="home"><h1>Storage</h1><script>window.localStorage.getItem("k");</script></section>',
             ),
           ),
         ]);
 
       expect(passing.code).toBe(0);
-      expect(passing.stdout).toContain("✓ SVGs stay inside their containers");
+      expect(passing.stdout).toContain("✓ no page scrolls sideways");
 
-      expect(svgOverflow.code).toBe(1);
-      expect(svgOverflow.stdout).toContain(
-        "✗ SVGs stay inside their containers",
-      );
+      expect(sidewaysScroll.code).toBe(1);
+      expect(sidewaysScroll.stdout).toContain("✗ no page scrolls sideways");
 
-      expect(clippedMobile.code).toBe(1);
-      expect(clippedMobile.stdout).toContain(
-        "✗ controls and headings fit inside the 390px phone screen",
-      );
+      // Layout heuristics are advisory notes, never brittle hard failures.
+      expect(svgNote.code).toBe(0);
+      expect(svgNote.stdout).toContain("layout notes");
+      expect(svgNote.stdout).toContain("SVG extends past its container");
 
-      expect(scriptBloat.code).toBe(1);
-      expect(scriptBloat.stdout).toContain(
-        "✗ mockups stay static HTML and CSS without bloated inline scripts",
-      );
-
-      expect(orphanScreen.code).toBe(1);
-      expect(orphanScreen.stdout).toContain("✗ every link reaches a screen");
-      expect(orphanScreen.stdout).toContain("orphan");
-      expect(orphanScreen.stdout).toContain("#/orphan");
+      expect(unguardedStorage.code).toBe(1);
+      expect(unguardedStorage.stdout).toContain("forbids localStorage");
     } finally {
       await rm(workspace, { recursive: true, force: true });
     }

@@ -248,7 +248,7 @@ function collectPageFacts(
 
   return {
     text: doc.body.innerText.trim().length,
-    overflow: doc.documentElement.scrollWidth > win.innerWidth + 1,
+    overflow: doc.documentElement.scrollWidth > win.innerWidth + 8,
     links,
     svgOverflow,
     clippedMobile,

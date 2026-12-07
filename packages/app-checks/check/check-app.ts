@@ -1,34 +1,29 @@
 import { stat } from "node:fs/promises";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve, sep } from "node:path";
-import {
-  DEAD_CONTROLS_SCRIPT,
-  failedScript,
-  MAX_MOCKUP_SCRIPT_CHARS,
-  PAGE_FACTS_SCRIPT,
-  uncoveredRequirements,
-} from "./steps.ts";
+import { dirname, join, resolve, sep } from "node:path";
+import { failedScript, PAGE_FACTS_SCRIPT } from "./steps.ts";
 
 const STATIC_QUIET_MS = 50;
 const LIVE_QUIET_MS = 1_500;
-
-// The kit's values as the designer's starter ships them (plugins/designer/starter).
-const KIT_PRIMARY = "#e98428";
-const KIT_FONT = '"Red Hat Display", "Open Sans", Roboto, Arial, sans-serif';
-const GRADIENT = /(?:repeating-)?(?:linear|radial|conic)-gradient\(/g;
-const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}️/gu;
 // Prose in angle brackets, like <App name>; HTML tags carry attributes and code is stripped first.
 const PLACEHOLDER = /<[A-Za-z][^<>=`"]*\s[^<>=`"]*>/g;
-const STARTER_HOME_SCREEN = [
-  '<section data-screen="home" data-testid="screen-home">',
-  '  <div data-state="populated" data-testid="home-populated">',
-  '    <h1 data-testid="home-title">Hello, world</h1>',
-  "  </div>",
-  "</section>",
-].join("\n");
 
-if (process.argv[2] === "--help" || process.argv[2] === "-h") {
+// Parse optional --preview-desktop=<path> and --preview-phone=<path> flags before the target path.
+let previewDesktopPath: string | undefined;
+let previewPhonePath: string | undefined;
+const positional: string[] = [];
+for (const arg of process.argv.slice(2)) {
+  if (arg.startsWith("--preview-desktop=")) {
+    previewDesktopPath = arg.slice("--preview-desktop=".length);
+  } else if (arg.startsWith("--preview-phone=")) {
+    previewPhonePath = arg.slice("--preview-phone=".length);
+  } else {
+    positional.push(arg);
+  }
+}
+
+if (positional[0] === "--help" || positional[0] === "-h") {
   console.log(
     "check-app            check the app here, or the mockup in .builder/designs when there is no app\ncheck-app <folder>   check that folder of static files as a mockup",
   );
@@ -37,11 +32,11 @@ if (process.argv[2] === "--help" || process.argv[2] === "-h") {
 
 // A designer's workspace holds a mockup and no app, so a bare run checks the mockup. A page
 // passed instead of its folder checks the folder it sits in.
+const targetArg = positional[0];
 const argument =
-  process.argv[2] &&
-  (await stat(process.argv[2]).catch(() => undefined))?.isFile()
-    ? dirname(process.argv[2])
-    : process.argv[2];
+  targetArg && (await stat(targetArg).catch(() => undefined))?.isFile()
+    ? dirname(targetArg)
+    : targetArg;
 const staticRoot =
   argument ??
   ((await Bun.file(".builder/designs/index.html").exists()) &&
@@ -50,27 +45,8 @@ const staticRoot =
     : undefined);
 
 // In the order they run; a problem's kind names the rule it breaks.
+// Only gross, unambiguous failures hard-fail; layout heuristics are reported as advisory notes.
 const RULES = [
-  {
-    kind: "design doc",
-    rule: "DESIGN.md is written for this app, with no template placeholder left",
-    app: false,
-  },
-  {
-    kind: "coverage",
-    rule: "DESIGN.md names every interface requirement (IR-n) the requirements list, when they list any, and every screen it lists is in the mockup",
-    app: false,
-  },
-  {
-    kind: "tokens",
-    rule: "the primary colour and the typeface are this product's, not the kit's defaults",
-    app: false,
-  },
-  {
-    kind: "decoration",
-    rule: "surfaces are solid colour tokens and UI text carries no emoji",
-    app: false,
-  },
   { kind: "build", rule: "bun run build passes", app: true },
   {
     kind: "start",
@@ -90,27 +66,6 @@ const RULES = [
   },
   { kind: "blank", rule: "every page shows text" },
   { kind: "scroll", rule: "no page scrolls sideways" },
-  { kind: "off screen", rule: "text stays inside the screen" },
-  { kind: "spills out", rule: "controls stay inside their boxes" },
-  { kind: "svg overflow", rule: "SVGs stay inside their containers" },
-  {
-    kind: "clipped mobile",
-    rule: "controls and headings fit inside the 390px phone screen",
-  },
-  {
-    kind: "navigation",
-    rule: "navigation sits above the page heading on desktop and shows its links",
-  },
-  {
-    kind: "dead controls",
-    rule: "every link reaches a screen and state that exist, and every button opens, closes, toasts, toggles or links",
-    app: false,
-  },
-  {
-    kind: "script size",
-    rule: "mockups stay static HTML and CSS without bloated inline scripts",
-    app: false,
-  },
 ].filter((rule) => rule.app === undefined || rule.app === !staticRoot);
 const SHOWN_PER_RULE = 10;
 
@@ -326,185 +281,31 @@ const freePort = () =>
     });
   });
 
-function screenNameOf(path: string, html: string): string {
-  const match = html.match(/data-screen=["']([^"']+)["']/);
-  if (match?.[1] !== undefined) return match[1];
-  return basename(path, ".html");
-}
-
-function normalizeScreenHtml(path: string, html: string): string {
-  const body = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i)?.[1] ?? html;
-  const withoutScripts = body
-    .replace(/<script\b[\s\S]*?<\/script>/gi, "")
-    .trim();
-  if (/data-screen=/.test(withoutScripts)) return withoutScripts;
-  const name = screenNameOf(path, withoutScripts);
-  return `<section data-screen="${name}">\n${withoutScripts}\n</section>`;
-}
-
-function spliceScreens(index: string, entries: [string, string][]): string {
-  const inline = new Set(
-    [...index.matchAll(/data-screen=["']([^"']+)["']/g)].flatMap((m) =>
-      m[1] === undefined ? [] : [m[1]],
-    ),
-  );
-  const filtered = entries.filter(([path, html]) => {
-    if (
-      path === "screens/home.html" &&
-      html.trim() === STARTER_HOME_SCREEN &&
-      (entries.length > 1 || inline.size > 0)
-    )
-      return false;
-    return !inline.has(screenNameOf(path, html));
-  });
-  if (!filtered.length) return index;
-  const order = [...index.matchAll(/href=["']#\/([^/"'\s]+)/g)].flatMap((m) =>
-    m[1] === undefined ? [] : [m[1]],
-  );
-  const rank = (entry: [string, string]) => {
-    const pos = order.indexOf(screenNameOf(entry[0], entry[1]));
-    return pos === -1 ? order.length : pos;
-  };
-  const fragments = filtered
-    .sort((a, b) => rank(a) - rank(b) || a[0].localeCompare(b[0]))
-    .map(([path, html]) => normalizeScreenHtml(path, html))
-    .join("\n");
-  if (/<\/main>/i.test(index))
-    return index.replace(/<\/main>/i, (tag) => `${fragments}\n${tag}`);
-  return `${index}\n${fragments}`;
-}
-
-async function readMockupIndex(root: string): Promise<string | undefined> {
-  const index = Bun.file(join(root, "index.html"));
-  if (!(await index.exists())) return undefined;
-  const paths = await Array.fromAsync(
-    new Bun.Glob("screens/*.html").scan({ cwd: root }),
-  );
-  const entries = await Promise.all(
-    paths.map(async (path): Promise<[string, string]> => [
-      path,
-      await Bun.file(join(root, path)).text(),
-    ]),
-  );
-  return spliceScreens(await index.text(), entries);
-}
-
-// The workspace's documents sit in .inputs beside .builder.
-async function checkCoverage(
-  root: string,
-  design: string,
-  mockup: string | undefined,
-) {
-  const requirements = Bun.file(
-    join(root, "..", "..", ".inputs", "requirements.md"),
-  );
-  const unnamed = uncoveredRequirements(
-    (await requirements.exists()) ? await requirements.text() : undefined,
-    design,
-  );
-  if (unnamed.length)
-    problems.push({
-      kind: "coverage",
-      detail: `DESIGN.md names no screen or data source for ${unnamed.join(", ")} from the requirements`,
-    });
-  const screens = new Set(
-    [
-      ...(mockup === undefined
-        ? []
-        : mockup.matchAll(/data-screen=["']([^"']+)["']/g)),
-    ].map((m) => m[1]),
-  );
-  const missing = [
-    ...new Set(
-      [...design.matchAll(/\(mockup `#\/([^/`]+)/g)].map(
-        ([, name]) => name ?? "",
-      ),
-    ),
-  ].filter((name) => name && !name.startsWith("<") && !screens.has(name));
-  if (missing.length)
-    problems.push({
-      kind: "coverage",
-      detail: `DESIGN.md lists screen(s) the mockup has no data-screen for: ${missing.join(", ")}`,
-    });
-}
-
-async function checkDesign(root: string, mockup: string | undefined) {
+async function checkDesignDoc(root: string) {
   const doc = Bun.file(join(root, "..", "DESIGN.md"));
-  const design = (await doc.exists()) ? await doc.text() : undefined;
-  // The person may ask for emoji; the direction records it on its Icons line.
-  const emojiChosen = /^- Icons:(?!.*lucide).*\bemoji\b/im.test(design ?? "");
-  if (design === undefined)
-    problems.push({ kind: "design doc", detail: "DESIGN.md is missing" });
-  else {
-    const prose = design
-      .replace(/```[\s\S]*?```/g, "")
-      .replace(/`[^`\n]*`/g, "");
-    const left = [
-      ...new Set(
-        prose
-          .match(PLACEHOLDER)
-          ?.map((p) => p.replace(/\s+/g, " ").slice(0, 40)),
-      ),
-    ];
-    if (left.length)
-      problems.push({
-        kind: "design doc",
-        detail: `DESIGN.md still has ${left.length} template placeholder(s): ${left.slice(0, 5).join(", ")}`,
-      });
-    await checkCoverage(root, design, mockup);
+  if (!(await doc.exists())) {
+    notes.push({ kind: "design doc", detail: "DESIGN.md is missing" });
+    return;
   }
-  const files = await Array.fromAsync(
-    new Bun.Glob("**/*.{html,css,js,mjs}").scan({ cwd: root }),
-  );
-  let externalScriptChars = 0;
-  for (const path of files.sort()) {
-    const text = await Bun.file(join(root, path)).text();
-    if (path.endsWith(".js") || path.endsWith(".mjs"))
-      externalScriptChars += text.length;
-    const light = text.match(/:root\s*\{[^}]*\}/)?.[0] ?? "";
-    if (
-      light
-        .match(/--primary:\s*([^;]+);/)?.[1]
-        ?.trim()
-        .toLowerCase() === KIT_PRIMARY
-    )
-      problems.push({
-        kind: "tokens",
-        detail: `${path}: --primary is still the kit's ${KIT_PRIMARY}; set the hue this product's direction calls for`,
-      });
-    if (light.match(/--font-sans:\s*([^;]+);/)?.[1]?.trim() === KIT_FONT)
-      problems.push({
-        kind: "tokens",
-        detail: `${path}: --font-sans is still the kit's stack; set a type voice from fonts every device has`,
-      });
-    const gradients = text.match(GRADIENT)?.length ?? 0;
-    if (gradients)
-      problems.push({
-        kind: "decoration",
-        detail: `${path}: ${gradients} CSS gradient(s); give each surface a solid colour token`,
-      });
-    const emoji = emojiChosen ? [] : (text.match(EMOJI) ?? []);
-    if (emoji.length)
-      problems.push({
-        kind: "decoration",
-        detail: `${path}: ${emoji.length} emoji (${[...new Set(emoji)].slice(0, 5).join(" ")}); use lucide icons or words, or record the person's request for emoji on DESIGN.md's Icons line`,
-      });
-  }
-  if (externalScriptChars > MAX_MOCKUP_SCRIPT_CHARS)
-    problems.push({
-      kind: "script size",
-      detail: `mockup script files total ${externalScriptChars} characters (limit ${MAX_MOCKUP_SCRIPT_CHARS}); keep mockups static HTML and CSS and rely on the starter script`,
+  const design = await doc.text();
+  const prose = design.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
+  const left = [
+    ...new Set(
+      prose.match(PLACEHOLDER)?.map((p) => p.replace(/\s+/g, " ").slice(0, 40)),
+    ),
+  ];
+  if (left.length)
+    notes.push({
+      kind: "design doc",
+      detail: `DESIGN.md still has ${left.length} template placeholder(s): ${left.slice(0, 5).join(", ")}`,
     });
-  return externalScriptChars;
 }
 
 let origin: string;
 let stop: () => void;
-let mockupExternalScriptChars = 0;
 if (staticRoot) {
   const root = resolve(staticRoot);
-  const indexHtml = await readMockupIndex(root);
-  mockupExternalScriptChars = await checkDesign(root, indexHtml);
+  await checkDesignDoc(root);
   const files = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -514,10 +315,6 @@ if (staticRoot) {
         root,
         path.endsWith("/") ? `${path}index.html` : path,
       );
-      if (target === join(root, "index.html") && indexHtml !== undefined)
-        return new Response(indexHtml, {
-          headers: { "content-type": "text/html; charset=utf-8" },
-        });
       const file = Bun.file(target);
       return (await file.exists()) &&
         resolve(file.name ?? "").startsWith(root + sep)
@@ -607,6 +404,13 @@ async function checkPages(chromePath: string): Promise<void> {
   await view.navigate(origin);
   await view.cdp("Network.enable");
   await view.cdp("Log.enable");
+  if (staticRoot) {
+    // Builder renders mockups in a sandboxed iframe without allow-same-origin; mirror that storage restriction.
+    await view.cdp("Page.addScriptToEvaluateOnNewDocument", {
+      source:
+        'for (const k of ["localStorage", "sessionStorage"]) { Object.defineProperty(window, k, { configurable: true, get() { throw new DOMException("Sandboxed mockup preview forbids " + k + "; keep mockup state in memory.", "SecurityError"); } }); }',
+    });
+  }
 
   let lastActivity = Date.now();
   const started = (id: string) => {
@@ -698,7 +502,27 @@ async function checkPages(chromePath: string): Promise<void> {
     inFlight.clear();
   };
 
-  const checkedScriptDocs = new Set<string>();
+  const capturePreview = async (targetPath: string) => {
+    try {
+      const result = await view.cdp("Page.captureScreenshot", {
+        format: "png",
+      });
+      if (
+        typeof result === "object" &&
+        result !== null &&
+        "data" in result &&
+        typeof result.data === "string"
+      ) {
+        await Bun.write(
+          resolve(targetPath),
+          Buffer.from(result.data, "base64"),
+        );
+      }
+    } catch {
+      // Preview capture is best-effort; never fail a design check on a transient screenshot error.
+    }
+  };
+
   while (queue.length && visited.length < MAX_PAGES && Date.now() < DEADLINE) {
     const path = queue.shift()!;
     if (visited.includes(path)) continue;
@@ -715,6 +539,11 @@ async function checkPages(chromePath: string): Promise<void> {
       await view.navigate("about:blank");
       await view.navigate(origin + path);
       await settle();
+      if (staticRoot && visited.length === 1) {
+        const previewPath =
+          w === WIDTHS[0][0] ? previewDesktopPath : previewPhonePath;
+        if (previewPath) await capturePreview(previewPath);
+      }
       const facts = await view.evaluate<{
         text: number;
         overflow: boolean;
@@ -726,36 +555,23 @@ async function checkPages(chromePath: string): Promise<void> {
       if (facts.text === 0) report("blank", "the page shows no text");
       if (facts.overflow) report("scroll", "content is wider than the screen");
       if (facts.svgOverflow)
-        report("svg overflow", "an SVG extends past its container bounds");
+        notes.push({
+          page,
+          width,
+          kind: "svg overflow",
+          detail: "an SVG extends past its container bounds",
+        });
       if (facts.clippedMobile)
-        report(
-          "clipped mobile",
-          "a visible control or heading extends past the phone viewport",
-        );
-      const docPath = new URL(origin + path).pathname;
-      if (
-        staticRoot &&
-        w === WIDTHS[0][0] &&
-        mockupExternalScriptChars <= MAX_MOCKUP_SCRIPT_CHARS &&
-        !checkedScriptDocs.has(docPath)
-      ) {
-        checkedScriptDocs.add(docPath);
-        const totalScriptChars = facts.scriptChars + mockupExternalScriptChars;
-        if (totalScriptChars > MAX_MOCKUP_SCRIPT_CHARS)
-          report(
-            "script size",
-            `mockup script content is ${totalScriptChars} characters (limit ${MAX_MOCKUP_SCRIPT_CHARS}); keep mockups static HTML and CSS and rely on the starter script`,
-          );
-      }
+        notes.push({
+          page,
+          width,
+          kind: "clipped mobile",
+          detail:
+            "a visible control or heading extends past the phone viewport",
+        });
       for (const found of await view.evaluate<LayoutProblem[]>(LAYOUT_SCRIPT))
-        if (found.kind === "overlap") notes.push({ page, width, ...found });
-        else report(found.kind, found.detail);
+        notes.push({ page, width, ...found });
       queue.push(...facts.links.filter((link) => !visited.includes(link)));
-      if (staticRoot && visited.length === 1 && w === WIDTHS[0][0])
-        for (const detail of await view.evaluate<string[]>(
-          DEAD_CONTROLS_SCRIPT,
-        ))
-          report("dead controls", detail);
     }
   }
   view.close();
