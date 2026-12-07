@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
+import designerPrompt from "./prompt.ts";
 import { designStarterFiles, designThemes } from "./skills.ts";
+
+test("designer prompt exports default plus anthropic, openai, and codex variants", () => {
+  expect(designerPrompt.default.trim().length).toBeGreaterThan(0);
+  expect(designerPrompt.variants.anthropic).toBe(designerPrompt.default);
+  expect(designerPrompt.variants.openai.trim().length).toBeGreaterThan(0);
+  expect(designerPrompt.variants.codex).toBe(designerPrompt.variants.openai);
+});
 
 test("every starter and theme styles.css keeps :root and .dark within the first 90 lines", () => {
   const starterCss = designStarterFiles()[".builder/designs/styles.css"];
