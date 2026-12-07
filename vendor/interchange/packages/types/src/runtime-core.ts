@@ -959,16 +959,6 @@ export type BoundedApprovalSnapshot = typeof BoundedApprovalSnapshot.infer;
  *
  * (INFERENCE.md § Tool Execution Semantics)
  */
-export const ToolResult = type({
-  callId: "string",
-  content: "string | Record<string, unknown>",
-  "detail?": "unknown",
-  "isError?": "boolean",
-  "pendingMarker?": {
-    status: "'pending'",
-    correlationId: "string",
-  },
-});
 export type ToolResult = typeof ToolResult.infer;
 
 /**
@@ -1380,6 +1370,29 @@ export const CodeExecutionResultBlock = type({
 });
 export type CodeExecutionResultBlock = typeof CodeExecutionResultBlock.infer;
 
+const ToolResultContentBlock = type.or(
+  TextBlock,
+  ImageBlock,
+  AudioBlock,
+  VideoBlock,
+  DocumentBlock,
+);
+
+export const ToolResult = type({
+  callId: "string",
+  content: type.or(
+    "string",
+    "Record<string, unknown>",
+    ToolResultContentBlock.array(),
+  ),
+  "detail?": "unknown",
+  "isError?": "boolean",
+  "pendingMarker?": {
+    status: "'pending'",
+    correlationId: "string",
+  },
+});
+
 const ToolResultBlock = type({
   type: "'tool_result'",
   callId: "string",
@@ -1388,9 +1401,7 @@ const ToolResultBlock = type({
   // SafetyRatingBlocks (safety signals annotate model/request
   // filtering), and not CodeExecution blocks (server-side code
   // execution is a distinct lifecycle from the user-tool round-trip).
-  content: type
-    .or(TextBlock, ImageBlock, AudioBlock, VideoBlock, DocumentBlock)
-    .array(),
+  content: ToolResultContentBlock.array(),
   "detail?": "unknown",
   "isError?": "boolean",
 });

@@ -148,12 +148,22 @@ export function assertWellFormedToolSequence(turns: ConversationTurn[]): void {
 
 export function createToolResultTurn(results: ToolResult[]): ConversationTurn {
   const blocks: ContentBlock[] = results.map((r) => {
-    const raw =
-      typeof r.content === "string" ? r.content : JSON.stringify(r.content);
+    const content: Extract<ContentBlock, { type: "tool_result" }>["content"] =
+      Array.isArray(r.content)
+        ? r.content
+        : [
+            {
+              type: "text" as const,
+              text:
+                typeof r.content === "string"
+                  ? r.content
+                  : JSON.stringify(r.content),
+            },
+          ];
     const block: Extract<ContentBlock, { type: "tool_result" }> = {
       type: "tool_result",
       callId: r.callId,
-      content: [{ type: "text" as const, text: raw }],
+      content,
     };
     if (r.detail !== undefined) {
       block.detail = r.detail;

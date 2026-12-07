@@ -49,6 +49,65 @@ export function createSizeCapTransform(
       _ctx: StrategyContext,
     ): Promise<StrategyResult<ToolResult>> {
       const { call, result } = input;
+      if (
+        Array.isArray(result.content) &&
+        result.content.some((block) => block.type !== "text")
+      ) {
+        const textLength = result.content.reduce(
+          (sum, block) =>
+            block.type === "text" ? sum + block.text.length : sum,
+          0,
+        );
+        if (textLength <= maxChars) {
+          return {
+            output: result,
+            record: {
+              strategy: SIZE_CAP_NAME,
+              version: SIZE_CAP_VERSION,
+              parameters: { maxChars },
+              reason: "within-cap",
+              decisions: { callId: call.id, length: textLength },
+            },
+          };
+        }
+        const joinedText = result.content
+          .filter((block) => block.type === "text")
+          .map((block) => block.text)
+          .join("\n");
+        const omitted = joinedText.length - maxChars;
+        const spillURI = `tool-output:///${call.id}`;
+        const marker =
+          `${joinedText.slice(0, maxChars)}\n[Tool output truncated: omitted ${String(omitted)} chars. ` +
+          `Full output available at ${spillURI} -- use read_file with that URI to see the rest.]`;
+        await contextStore.writeBlob(
+          call.id,
+          new TextEncoder().encode(joinedText),
+          "text/plain",
+        );
+        const mediaBlocks = result.content.filter(
+          (block) => block.type !== "text",
+        );
+        return {
+          output: {
+            ...result,
+            content: [{ type: "text", text: marker }, ...mediaBlocks],
+          },
+          record: {
+            strategy: SIZE_CAP_NAME,
+            version: SIZE_CAP_VERSION,
+            parameters: { maxChars },
+            reason: "exceeded-cap",
+            decisions: {
+              callId: call.id,
+              originalLength: joinedText.length,
+              kept: maxChars,
+              omitted,
+              spillURI,
+            },
+          },
+        };
+      }
+
       const text =
         typeof result.content === "string"
           ? result.content

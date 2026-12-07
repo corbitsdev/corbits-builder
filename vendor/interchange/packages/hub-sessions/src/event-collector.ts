@@ -134,15 +134,41 @@ export function createEventCollector(
       case "tool.done": {
         const callId = event.data.result.callId;
         const isError = event.data.result.isError ?? false;
+        const raw = event.data.result.content;
+        const persistedContent = Array.isArray(raw)
+          ? raw.map((block) => {
+              if (block.type === "image" && block.source.kind === "base64") {
+                return {
+                  type: "image",
+                  source: {
+                    kind: "base64",
+                    mimeType: block.source.mimeType,
+                    dataLength: block.source.data.length,
+                  },
+                };
+              }
+              return block;
+            })
+          : raw;
         await insertPart("tool", null, {
           kind: "result",
           callId,
-          content: event.data.result.content,
+          content: persistedContent,
           isError,
         });
         const name = callNames.get(callId) ?? callId;
-        const raw = event.data.result.content;
-        const content = typeof raw === "string" ? raw : JSON.stringify(raw);
+        const content =
+          typeof raw === "string"
+            ? raw
+            : Array.isArray(raw)
+              ? raw
+                  .map((block) =>
+                    block.type === "text"
+                      ? block.text
+                      : `[${block.type}: ${block.source.mimeType}]`,
+                  )
+                  .join("\n")
+              : JSON.stringify(raw);
         accumulatedToolCalls.push({
           name,
           arguments: callArgs.get(callId) ?? {},
