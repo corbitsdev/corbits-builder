@@ -65,6 +65,8 @@ const openai: ModelLimits = {
 };
 
 const bySource: Record<string, ModelLimits> = {
+  "openai\u0000gpt-6.2-astra": openai,
+  "openai\u0000gpt-6.2-sol": openai,
   "openai\u0000gpt-6-astra": openai,
   "openai\u0000gpt-6.1-sol": openai,
   "openai\u0000gpt-6.1-terra": openai,
@@ -76,6 +78,8 @@ const bySource: Record<string, ModelLimits> = {
   "google\u0000gemini-4-argon": gemini,
   "google\u0000gemini-3.8-flash": gemini,
   "google\u0000gemini-3.5-flash-lite": gemini,
+  "codex\u0000gpt-6.2-astra": codex(272000),
+  "codex\u0000gpt-6.2-sol": codex(272000),
   "codex\u0000gpt-6.1-sol": codex(272000),
   "codex\u0000gpt-6.1-terra": codex(272000),
   "codex\u0000gpt-6-astra": codex(272000),
