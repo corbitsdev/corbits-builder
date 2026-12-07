@@ -159,6 +159,34 @@ type Design = {
 /** The project value that selects which of the plugins sharing a handle a project uses, by package name. */
 export const selectionName = (handle: string) => `plugins.${handle}`;
 
+const NonEmptyPrompt = type("string").narrow(
+  (value) => value.trim().length > 0,
+);
+const PromptVariants = type({ "[string]": NonEmptyPrompt });
+const AgentPromptModule = NonEmptyPrompt.or({
+  "+": "reject",
+  default: NonEmptyPrompt,
+  "variants?": PromptVariants,
+});
+
+/** Resolves an agent's system prompt by provider/model, model, provider, provider family, then default. */
+export function resolveAgentPrompt(
+  prompt: string,
+  prompts: Readonly<Record<string, string>> | undefined,
+  source: { provider: string; model: string },
+): string {
+  if (prompts === undefined) return prompt;
+  const family = source.provider.split("-")[0];
+  return (
+    prompts[`${source.provider}/${source.model}`] ??
+    (family ? prompts[`${family}/${source.model}`] : undefined) ??
+    prompts[source.model] ??
+    prompts[source.provider] ??
+    (family ? prompts[family] : undefined) ??
+    prompt
+  );
+}
+
 // A declared agent as the host builds its workflow package: the prompt's text, the role it plays,
 // what its declaration says, its inputs and tools modules' paths in the plugins folder, each skill's files by
 // path with SKILL.md first, what the actions
@@ -169,6 +197,7 @@ export const AgentPackage = type({
   "+": "reject",
   name: "string > 0",
   prompt: "string > 0",
+  "prompts?": { "[string]": "string > 0" },
   role: Role,
   skills: { "[string]": { "[string]": "string" } },
   files: WriterDocumentKind.or("null"),
@@ -1753,7 +1782,12 @@ async function agentPackages(
             `${builder.handle}'s agent ${name} tools module ${declared.tools} uses the credential ${undeclared}, which ${builder.handle} does not declare`,
           );
       }
-      const prompt = await agentPrompt(found, builder.handle, name, declared);
+      const { prompt, prompts } = await agentPrompt(
+        found,
+        builder.handle,
+        name,
+        declared,
+      );
       let skills = {};
       if (declared.skills !== undefined)
         skills = bySkill(await found.files(declared.skills));
@@ -1791,6 +1825,7 @@ async function agentPackages(
           );
         }),
       };
+      if (prompts !== undefined) agent.prompts = prompts;
       return [name, { role: role.name, agent }] as const;
     }),
   );
@@ -1807,14 +1842,20 @@ async function agentPrompt(
   handle: string,
   name: string,
   { prompt }: AgentBuilder,
-) {
-  if (isText(prompt)) return (await found.text(prompt)).trim();
-  const text = await found.module(prompt);
-  if (typeof text !== "string" || text.trim() === "")
+): Promise<{ prompt: string; prompts?: Record<string, string> }> {
+  if (isText(prompt)) return { prompt: (await found.text(prompt)).trim() };
+  const loaded = await found.module(prompt);
+  const parsed = AgentPromptModule(loaded);
+  if (parsed instanceof type.errors)
     throw new Error(
-      `${handle}'s agent ${name} names ${prompt} as its prompt, whose default export is no text`,
+      `${handle}'s agent ${name} names ${prompt} as its prompt, whose default export is invalid: ${parsed.summary}`,
     );
-  return text;
+  if (typeof parsed === "string") return { prompt: parsed };
+  const result: { prompt: string; prompts?: Record<string, string> } = {
+    prompt: parsed.default,
+  };
+  if (parsed.variants !== undefined) result.prompts = parsed.variants;
+  return result;
 }
 
 // A skills folder's files as each skill's, by the folder each sits in, SKILL.md first.
