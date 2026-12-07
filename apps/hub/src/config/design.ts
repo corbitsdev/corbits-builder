@@ -19,9 +19,25 @@ export const DESIGNS = join(".builder", "designs");
 // check-app also reads the design document beside the mockup.
 export const DESIGN_DOC = join(".builder", "DESIGN.md");
 
+export const DESIGN_PREVIEW_SHOTS = [
+  {
+    flag: "--preview-desktop",
+    path: join(".builder", ".preview-desktop.png"),
+    label: "Desktop preview (1280px):",
+  },
+  {
+    flag: "--preview-phone",
+    path: join(".builder", ".preview-phone.png"),
+    label: "Phone preview (390px):",
+  },
+] as const;
+
+export const designPreviewNote =
+  "VISUAL REVIEW REQUIRED (not filed yet). Inspect both desktop (1280px) and phone (390px) screenshots above for clipped mobile tables, overlapping text or graphics, unreadable contrast, stacked vertical chrome pushing data below the fold, or duplicate controls. Fix any visible issues first, then call check_design again to file.";
+
 export const checkDesignDefinition = {
   name: "check_design",
-  description: `Runs check-app on the design as it is now: it serves ${DESIGNS} in a headless browser, opens its screens at desktop and phone widths, checks that ${DESIGN_DOC} is filled in, and that the look is moved off the kit's starting point. Call this once the screens and ${DESIGN_DOC} are written; when it reads "check passed", it also files the .builder folder as your design concept's option.`,
+  description: `Runs check-app on the design as it is now: it serves ${DESIGNS} in a headless browser, opens its screens at desktop and phone widths, and checks that ${DESIGN_DOC} is filled in. The first passing check returns desktop and phone screenshots for inspection; call check_design again once satisfied to file the design option.`,
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
 };
 

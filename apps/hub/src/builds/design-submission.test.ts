@@ -355,7 +355,11 @@ test("check_design validates DESIGN.md and .dark in styles.css and auto-files th
     );
     const signal = new AbortController().signal;
 
-    // 1. Starter DESIGN.md with template placeholders fails check_design even when check-app exits 0.
+    // 1. DESIGN.md with template placeholders fails check_design even when check-app exits 0.
+    await writeFile(
+      join(workspace, ".builder", "DESIGN.md"),
+      "# <App name>\n\nPlaceholder notes.\n",
+    );
     const placeholderCheck = await tools.run(
       { id: "check", name: CHECK_DESIGN_TOOL, arguments: {} },
       signal,
@@ -420,4 +424,81 @@ test("check_design validates DESIGN.md and .dark in styles.css and auto-files th
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }
+});
+
+test("previews desktop and phone screenshots before filing, and re-previews after edits", async () => {
+  await withDesign(async (workspace, doc) => {
+    const png = Buffer.from("89504e470d0a1a0a", "hex");
+    let posts = 0;
+    const submission = createDesignSubmission(
+      workspace,
+      async () => {
+        await writeFile(
+          join(workspace, ".builder", ".preview-desktop.png"),
+          png,
+        );
+        await writeFile(join(workspace, ".builder", ".preview-phone.png"), png);
+        return { exitCode: 0, output: "check passed: opened 1 screen" };
+      },
+      async () => {
+        posts += 1;
+        return { artifact: { ...receipt, version: posts } };
+      },
+    );
+    const signal = new AbortController().signal;
+
+    // 1. First passing check returns desktop + phone screenshots without filing.
+    const first = await submission.run(checkCall, signal);
+    expect(first.detail).toEqual({ checkPassed: true, filed: false });
+    expect(Array.isArray(first.content)).toBe(true);
+    expect(posts).toBe(0);
+
+    // 2. Editing a file invalidates the preview hash so the revised design is previewed before filing.
+    await writeFile(
+      join(workspace, ".builder", "DESIGN.md"),
+      `${doc}\nUpdated spacing note.\n`,
+    );
+    const afterEdit = await submission.run(checkCall, signal);
+    expect(afterEdit.detail).toEqual({ checkPassed: true, filed: false });
+    expect(Array.isArray(afterEdit.content)).toBe(true);
+    expect(posts).toBe(0);
+
+    // 3. Second check on unchanged files files the design option.
+    const filed = await submission.run(checkCall, signal);
+    expect(filed.detail).toEqual({ checkPassed: true, filed: true });
+    expect(filed.content).toContain("Filed design_option:");
+    expect(posts).toBe(1);
+    submission.dispose();
+  });
+});
+
+test("files directly with text output when previewImages is disabled for non-vision providers", async () => {
+  await withDesign(async (workspace) => {
+    const png = Buffer.from("89504e470d0a1a0a", "hex");
+    let posts = 0;
+    const submission = createDesignSubmission(
+      workspace,
+      async () => {
+        await writeFile(
+          join(workspace, ".builder", ".preview-desktop.png"),
+          png,
+        );
+        return { exitCode: 0, output: "check passed: opened 1 screen" };
+      },
+      async () => {
+        posts += 1;
+        return { artifact: { ...receipt, version: posts } };
+      },
+      { previewImages: false },
+    );
+    const result = await submission.run(
+      checkCall,
+      new AbortController().signal,
+    );
+    expect(result.detail).toEqual({ checkPassed: true, filed: true });
+    expect(typeof result.content).toBe("string");
+    expect(result.content).toContain("Filed design_option:");
+    expect(posts).toBe(1);
+    submission.dispose();
+  });
 });

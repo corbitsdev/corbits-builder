@@ -18,7 +18,7 @@ import type { DoneChecks } from "@corbits-builder/schemas/activity";
 import type { WorkflowProjectScope } from "@corbits-builder/schemas/installed-workflows";
 import { CHECK_MS, CheckRan } from "@corbits-builder/schemas/artifact";
 import { fileDesignOption } from "../artifacts/design-tools.ts";
-import { DESIGNS } from "../config/design.ts";
+import { DESIGN_PREVIEW_SHOTS, DESIGNS } from "../config/design.ts";
 import { INPUTS_DIRECTORY } from "../config/inputs.ts";
 import { CODER_REGISTRY_HOSTS } from "../config/packages.ts";
 import { CATALOG } from "../plugins/catalog.ts";
@@ -129,6 +129,7 @@ export type WorkspaceSessionOptions = {
   workspace: WorkspaceConfig;
   hasBrowser: boolean;
   inputs: WorkspaceInputs | undefined;
+  previewImages?: boolean | undefined;
 };
 
 // Owns lazy workspace preparation, sandbox lifecycle, app repository versioning, and teardown.
@@ -280,11 +281,19 @@ export function createWorkspaceSession(
     }
 
     if (design) {
+      const previewImages = options.previewImages ?? false;
+      const checkArgs = previewImages
+        ? [
+            ...DESIGN_PREVIEW_SHOTS.map((shot) => `${shot.flag}=${shot.path}`),
+            DESIGNS,
+          ]
+        : [DESIGNS];
       designSubmission = createDesignSubmission(
         workspace,
-        (abortSignal) => executor.command("check-app", [DESIGNS], abortSignal),
+        (abortSignal) => executor.command("check-app", checkArgs, abortSignal),
         (submission, abortSignal) =>
           fileDesignOption(capabilities, role, submission, abortSignal),
+        { previewImages },
       );
     }
     return executor;

@@ -30,6 +30,28 @@ import { Hono } from "hono";
 const log = getLogger(["corbits-builder", "oauth-login"]);
 
 type FetchLike = typeof fetch;
+type RefreshFn = (
+  refreshSecret: string,
+  now: number,
+) => ReturnType<typeof refreshCodexTokens>;
+
+// Single-use OAuth refresh tokens fail if two concurrent requests refresh the same secret at once.
+function singleFlightRefresh(refresh: RefreshFn): RefreshFn {
+  const inflight = new Map<string, ReturnType<RefreshFn>>();
+  return (refreshSecret, now) => {
+    const existing = inflight.get(refreshSecret);
+    if (existing !== undefined) return existing;
+    const pending = (async () => {
+      try {
+        return await refresh(refreshSecret, now);
+      } finally {
+        inflight.delete(refreshSecret);
+      }
+    })();
+    inflight.set(refreshSecret, pending);
+    return pending;
+  };
+}
 
 /**
  * The PKCE login, exchange and refresh each provider package supplies. Metadata carries the account
@@ -44,8 +66,9 @@ export function oauthModelProviders(
       oauthConfig: codexOAuthConfig,
       exchange: (code, verifier, now) =>
         exchangeCodexCode(code, verifier, now, fetchImpl),
-      refresh: (refreshSecret, now) =>
+      refresh: singleFlightRefresh((refreshSecret, now) =>
         refreshCodexTokens(refreshSecret, now, undefined, fetchImpl),
+      ),
       metadata: (tokens) =>
         "accountId" in tokens && typeof tokens.accountId === "string"
           ? { accountId: tokens.accountId }
@@ -55,8 +78,9 @@ export function oauthModelProviders(
       oauthConfig: xaiOAuthConfig,
       exchange: (code, verifier, now) =>
         exchangeXaiCode(code, verifier, now, fetchImpl),
-      refresh: (refreshSecret, now) =>
+      refresh: singleFlightRefresh((refreshSecret, now) =>
         refreshXaiTokens(refreshSecret, now, fetchImpl),
+      ),
       metadata: (tokens) => {
         const userId = xaiUserIdFromAccessToken(tokens.access);
         return userId === undefined ? {} : { userId };

@@ -31,6 +31,8 @@ export const RoleInference = type({
   },
   // The lower effort a checked run's routine turns take; null keeps every turn at the bound effort.
   routineEffort: type.or(Effort, "null"),
+  // Whether this provider's adapter supports image blocks inside tool results.
+  "toolResultImages?": "boolean",
 });
 export type RoleInference = typeof RoleInference.infer;
 
@@ -71,12 +73,18 @@ export function resolveRoleInference(
   if (effort !== undefined) parameters.effort = effort;
   if (budget.temperature !== undefined)
     parameters.temperature = budget.temperature;
+  const toolResultImages =
+    (bound.provider === "anthropic" ||
+      bound.provider === "openai" ||
+      bound.provider === "codex") &&
+    (provider.capabilities?.includes("vision-input") ?? false);
   return {
     source: { provider: plugin, model: bound.model },
     contextWindow: limits.contextWindow,
     timeouts: provider.timeouts ?? INTERCHANGE_DEFAULTS,
     parameters,
     routineEffort: effortBelow(limits.efforts, bound.effort),
+    toolResultImages,
   };
 }
 

@@ -7,7 +7,10 @@ import type { AdapterFactory } from "@intx/inference";
 import type { ConversationTurn } from "@intx/types/runtime";
 import { type } from "arktype";
 import { withCodeMode } from "./code-mode.ts";
-import { derivePromptCacheKey } from "./openai-responses.ts";
+import {
+  derivePromptCacheKey,
+  withImageToolOutputs,
+} from "./openai-responses.ts";
 
 const NonEmptyString = type("string > 0");
 const CodexBody = type({ "[string]": "unknown" });
@@ -45,7 +48,10 @@ const createParallelCodexAdapter: AdapterFactory = (source, quirks) => {
         };
       }
       const request = adapter.buildRequest(messages, model, nextOptions);
-      const body = CodexBody.assert(JSON.parse(request.body));
+      const body = withImageToolOutputs(
+        CodexBody.assert(JSON.parse(request.body)),
+        messages,
+      );
       return {
         ...request,
         body: JSON.stringify({ ...body, parallel_tool_calls: true }),

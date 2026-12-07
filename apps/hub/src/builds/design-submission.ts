@@ -1,17 +1,21 @@
+import { createHash } from "node:crypto";
+import { readFile, rm } from "node:fs/promises";
+import { join, relative, resolve, sep } from "node:path";
 import type { ArtifactRef } from "@corbits-builder/schemas/artifact";
+import type { CheckDetail } from "@corbits-builder/schemas/check-detail";
+import type { ToolCall, ToolResult } from "@intx/types/runtime";
 import {
   prepareDesignSubmission,
   readDesignFiles,
 } from "../artifacts/design-draft.ts";
 import type { PreparedDesignSubmission } from "../artifacts/design-tools.ts";
-import { relative, resolve, sep } from "node:path";
-import type { ToolCall, ToolResult } from "@intx/types/runtime";
-import type { CheckDetail } from "@corbits-builder/schemas/check-detail";
 import {
   checkDesignDefinition,
   DESIGN_DOC,
+  DESIGN_PREVIEW_SHOTS,
   designChangedDuringCheck,
   designCheckRunning,
+  designPreviewNote,
   DESIGNS,
 } from "../config/design.ts";
 
@@ -24,9 +28,17 @@ type FileDesign = (
   submission: PreparedDesignSubmission,
   signal: AbortSignal,
 ) => Promise<Filed>;
+type ToolResultBlocks = Extract<ToolResult["content"], unknown[]>;
 type Submitted = { passed: true; checklist: string; filed: Filed };
+type Previewed = {
+  passed: true;
+  preview: true;
+  checklist: string;
+  images: ToolResultBlocks;
+};
 type Result =
   | Submitted
+  | Previewed
   | { passed: false; checklist: string; retryable?: true };
 export type DesignSubmission = ReturnType<typeof createDesignSubmission>;
 
@@ -37,8 +49,56 @@ export const touchesDesigns = (workspace: string, path: string) => {
   return at === DESIGN_DOC || at.startsWith(DESIGNS + sep);
 };
 
-const messageOf = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
+function messageOf(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+function hashDesignFiles(files: Readonly<Record<string, Buffer>>): string {
+  const hash = createHash("sha256");
+  for (const path of Object.keys(files).sort()) {
+    hash.update(path);
+    hash.update("\0");
+    hash.update(files[path]!);
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+}
+
+async function cleanupPreviewScreenshots(workspace: string): Promise<void> {
+  await Promise.all(
+    DESIGN_PREVIEW_SHOTS.map((shot) =>
+      rm(join(workspace, shot.path), { force: true }).catch(() => undefined),
+    ),
+  );
+}
+
+async function readPreviewScreenshots(
+  workspace: string,
+): Promise<ToolResultBlocks> {
+  const blocks: ToolResultBlocks = [];
+  for (const shot of DESIGN_PREVIEW_SHOTS) {
+    const target = join(workspace, shot.path);
+    try {
+      const png = await readFile(target);
+      if (png.length === 0) continue;
+      blocks.push({ type: "text", text: shot.label });
+      blocks.push({
+        type: "image",
+        source: {
+          kind: "base64",
+          mimeType: "image/png",
+          data: png.toString("base64"),
+        },
+      });
+    } catch {
+      // Screenshot absent when a stub check runner did not render previews.
+    } finally {
+      await rm(target, { force: true }).catch(() => undefined);
+    }
+  }
+  return blocks;
+}
 
 // Every check_design result is check-app's output, with a validation or filing problem merged in or
 // the filed receipt appended, so the designer sees all of it from one call.
@@ -63,14 +123,12 @@ export function createDesignSubmission(
   workspace: string,
   run: Run,
   file: FileDesign,
+  options?: { previewImages?: boolean },
 ) {
+  const previewImages = options?.previewImages ?? true;
   let active: AbortController | undefined;
-  let lastSuccess:
-    | {
-        files: Awaited<ReturnType<typeof readDesignFiles>>;
-        result: Submitted;
-      }
-    | undefined;
+  let previewedHash: string | undefined;
+  let lastSuccess: { hash: string; result: Submitted } | undefined;
 
   const execute = async (signal: AbortSignal): Promise<Result> => {
     let files: Awaited<ReturnType<typeof readDesignFiles>>;
@@ -83,8 +141,8 @@ export function createDesignSubmission(
       return { passed: false, checklist: `check failed: ${message}` };
     }
     signal.throwIfAborted();
-    if (lastSuccess && Bun.deepEquals(lastSuccess.files, files, true))
-      return lastSuccess.result;
+    const hash = hashDesignFiles(files);
+    if (lastSuccess && lastSuccess.hash === hash) return lastSuccess.result;
     let checked: { exitCode: number | null; output: string };
     try {
       checked = await run(signal);
@@ -109,20 +167,38 @@ export function createDesignSubmission(
     if (checked.exitCode !== 0)
       return { passed: false, checklist: checklist(checked.output) };
     try {
-      if (!Bun.deepEquals(await readDesignFiles(workspace), files, true))
+      if (hashDesignFiles(await readDesignFiles(workspace)) !== hash)
         return {
           passed: false,
           retryable: true,
           checklist: designChangedDuringCheck,
         };
       signal.throwIfAborted();
+      if (previewImages && previewedHash !== hash) {
+        const images = await readPreviewScreenshots(workspace);
+        if (images.length > 0) {
+          previewedHash = hash;
+          const previewChecklist = checklist(checked.output).replace(
+            /^check passed\b[^\n]*/,
+            "preview ready (visual review required — not filed yet):",
+          );
+          return {
+            passed: true,
+            preview: true,
+            checklist: `${previewChecklist}\n${designPreviewNote}`,
+            images,
+          };
+        }
+      } else {
+        await cleanupPreviewScreenshots(workspace);
+      }
       const filed = await file(submission, signal);
       const result: Submitted = {
         passed: true,
         filed,
         checklist: checklist(checked.output, { artifact: filed.artifact }),
       };
-      lastSuccess = { files, result };
+      lastSuccess = { hash, result };
       return result;
     } catch (error) {
       signal.throwIfAborted();
@@ -150,6 +226,13 @@ export function createDesignSubmission(
       // the director keeps judging the reply by the check that ran.
       if (active) return { callId: call.id, content: designCheckRunning };
       const result = await submit(signal);
+      if (result.passed && "preview" in result) {
+        return {
+          callId: call.id,
+          content: [{ type: "text", text: result.checklist }, ...result.images],
+          detail: { checkPassed: true, filed: false },
+        };
+      }
       const detail: CheckDetail = {
         checkPassed: result.passed,
         filed: result.passed,

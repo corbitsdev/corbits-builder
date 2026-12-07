@@ -268,6 +268,7 @@ export function createSidecarCodingTools(policy: {
   packageInstall?: "ask" | "allow";
   browser?: BrowserCatalog | undefined;
   inputs?: WorkspaceInputs | undefined;
+  previewImages?: boolean;
 }) {
   if (!ApprovalMode.allows(policy.approval)) {
     throw new Error("invalid_coding_policy");
@@ -296,6 +297,7 @@ export function createSidecarCodingTools(policy: {
         workspace: policy.workspace,
         hasBrowser: policy.browser !== undefined,
         inputs: policy.inputs,
+        previewImages: policy.previewImages,
       });
 
       let browser:

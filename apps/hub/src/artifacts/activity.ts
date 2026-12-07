@@ -151,7 +151,13 @@ export function createAgentActivity(events: Pick<SidecarEventEmitter, "on">) {
         const { callId, content, isError } = event.data.result;
         // As Interchange's tool result turn holds it: an object result is saved as its JSON.
         const text =
-          typeof content === "string" ? content : JSON.stringify(content);
+          typeof content === "string"
+            ? content
+            : Array.isArray(content)
+              ? content
+                  .flatMap((part) => (part.type === "text" ? [part.text] : []))
+                  .join("\n")
+              : JSON.stringify(content);
         run.unsaved.push({
           timestamp: Date.now(),
           content: [

@@ -136,20 +136,34 @@ function trimBlock(
   }
   if (block.type === "tool_call") return [shortenCall(block)];
   if (block.type === "tool_result") {
-    if (!block.content.some(isLong)) return [block];
-    const text = textOf(block.content);
-    const key = `trimmed-${timestamp}-${block.callId}`;
-    blobs.push({
-      key,
-      bytes: new TextEncoder().encode(text),
-      contentType: "text/plain",
-    });
-    return [
-      withNote(
-        block,
+    const hasMedia = block.content.some((item) => item.type !== "text");
+    const hasLongText = block.content.some(isLong);
+    if (!hasMedia && !hasLongText) return [block];
+    let next = block;
+    if (hasLongText) {
+      const text = textOf(block.content);
+      const key = `trimmed-${timestamp}-${block.callId}`;
+      blobs.push({
+        key,
+        bytes: new TextEncoder().encode(text),
+        contentType: "text/plain",
+      });
+      next = withNote(
+        next,
         `[${text.length} characters of an earlier result, not kept after compaction; read_file tool-output:///${key} returns it]`,
-      ),
-    ];
+      );
+    }
+    if (hasMedia) {
+      next = {
+        ...next,
+        content: next.content.map((item) =>
+          item.type === "text"
+            ? item
+            : { type: "text", text: `[${item.type} omitted after compaction]` },
+        ),
+      };
+    }
+    return [next];
   }
   return [block];
 }
