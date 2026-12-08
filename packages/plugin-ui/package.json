@@ -24,6 +24,7 @@
     "@corbits-builder/plugin": "workspace:*",
     "@corbits-builder/schemas": "workspace:*",
     "@corbits/react-ui": "0.5.1",
+    "arktype": "catalog:",
     "lucide-react": "0.577.0",
     "react": "19.3.0"
   },

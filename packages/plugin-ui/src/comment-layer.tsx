@@ -1,11 +1,7 @@
-/**
- * Comments on any part of a screen, as the hi-fi flow draws them. A CommentLayer holds the comments;
- * each CommentArea inside it is a part that takes them. Over an area the cursor becomes the white
- * pin with a +, and its tip is the spot a click places the comment on.
- */
 import {
   createContext,
   useContext,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -19,12 +15,18 @@ import { CommentBox, CommentPin } from "./comment.tsx";
 import {
   commented,
   pinsOn,
-  type Comment,
+  writingOn,
   type CommentEvent,
   type CommentPoint,
   type Comments,
 } from "./comments.ts";
 import styles from "./comment-layer.module.css";
+
+/**
+ * Comments on any part of a screen, as the hi-fi flow draws them. A CommentLayer shows the
+ * comments its parent keeps; each CommentArea inside it is a part that takes them. Over an area
+ * the cursor becomes the white pin with a +, and its tip is the spot a click places the comment on.
+ */
 
 /** What the layer says, from the screen's own wording. */
 export type CommentWords = {
@@ -34,6 +36,8 @@ export type CommentWords = {
   pin: (number: number, label: string) => string;
   comment: string;
   cancel: string;
+  /** The label of the button that deletes a placed comment, such as "Delete". */
+  remove: string;
 };
 
 type Layer = {
@@ -54,34 +58,30 @@ function useLayer(): Layer {
 }
 
 type LayerProps = {
-  comments: readonly Comment[];
-  onComments: (comments: Comment[]) => void;
+  /**
+   * The comments and the one being written. Both belong to the parent, so unsaved words survive
+   * the layer unmounting and clear when the parent resets.
+   */
+  value: Comments;
+  onChange?: (value: Comments) => void;
   words: CommentWords;
   /** Nothing takes a comment, as while an answer is on its way. */
   disabled?: boolean;
-  className?: string;
   children: ReactNode;
 };
 
 export function CommentLayer({
-  comments,
-  onComments,
+  value,
+  onChange,
   words,
   disabled = false,
-  className,
   children,
 }: LayerProps) {
   const bounds = useRef<HTMLDivElement>(null);
-  const [writing, setWriting] = useState<Comments["writing"]>(null);
-  const state = { comments, writing };
-  const send = (event: CommentEvent) => {
-    const next = commented(state, event);
-    if (next.comments !== comments) onComments([...next.comments]);
-    setWriting(next.writing);
-  };
+  const send = (event: CommentEvent) => onChange?.(commented(value, event));
   return (
-    <LayerContext value={{ state, send, words, disabled, bounds }}>
-      <div ref={bounds} className={className} data-slot="comment-layer">
+    <LayerContext value={{ state: value, send, words, disabled, bounds }}>
+      <div ref={bounds} data-slot="comment-layer">
         {children}
       </div>
     </LayerContext>
@@ -108,31 +108,74 @@ type AreaProps = {
   target: string;
   /** The area's name as the person reads it, such as a card's title. */
   label: string;
-  className?: string;
   children: ReactNode;
 };
 
-export function CommentArea({ target, label, className, children }: AreaProps) {
+export function CommentArea({ target, label, children }: AreaProps) {
   const { state, send, words, disabled, bounds } = useLayer();
   const area = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const surface = useRef<HTMLButtonElement>(null);
+  const spots = useRef(new Map<string, HTMLSpanElement>());
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   const [boxLeft, setBoxLeft] = useState(0);
+  const [room, setRoom] = useState<number | undefined>(undefined);
+  const [resized, setResized] = useState(0);
   const pins = pinsOn(state, target);
-  const writing = state.writing?.target === target ? state.writing : null;
+  const writing = writingOn(state, target);
+  let shown: string | null = null;
+  if (writing !== null && !disabled) shown = writing.id;
+  const shownBefore = useRef(shown);
 
-  // The box opens below its pin and stays inside the layer, moving left where the right has no room.
+  // The surface goes away while disabled, taking its pointerleave with it, so the cursor is cleared
+  // here instead; otherwise it would come back at a stale spot once comments are taken again.
+  if (disabled && cursor !== null) setCursor(null);
+  let pointed: "" | undefined;
+  if (cursor !== null && !disabled) pointed = "";
+
+  // The box opens below its pin and is clamped to the layer, not the window, since the layer is the
+  // surface the screen draws on: no wider than the layer, and shifted left when the right side has
+  // no room. A change of width measures the box again, so its left edge matches its new width.
+  const spotX = writing?.at.x ?? null;
   useLayoutEffect(() => {
     const element = area.current;
     const opened = box.current;
-    if (writing === null || element === null || opened === null) return;
+    const layer = bounds.current;
+    if (spotX === null || element === null || opened === null || layer === null)
+      return;
     const own = element.getBoundingClientRect();
-    const outer = (bounds.current ?? document.body).getBoundingClientRect();
-    const spot = own.left + writing.at.x * own.width;
-    const width = opened.offsetWidth;
+    const outer = layer.getBoundingClientRect();
+    setRoom(outer.width);
+    const spot = own.left + spotX * own.width;
+    const width = Math.min(opened.offsetWidth, outer.width);
     const left = Math.max(outer.left, Math.min(spot, outer.right - width));
     setBoxLeft(left - own.left);
-  }, [writing, bounds]);
+  }, [spotX, writing?.id, bounds, room, resized]);
+
+  // A pane that is resized while the box is open moves the layer's edges, so measure it again.
+  const open = shown !== null;
+  useEffect(() => {
+    const element = area.current;
+    const layer = bounds.current;
+    if (!open || element === null || layer === null) return;
+    const observer = new ResizeObserver(() => setResized((count) => count + 1));
+    observer.observe(layer);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [open, bounds]);
+
+  // Closing the box takes away the field that had focus. Focus goes back to the pin that opened
+  // it, or to the area once that pin is gone, so Tab picks up here and not at the top of the page.
+  useEffect(() => {
+    const closed = shownBefore.current;
+    shownBefore.current = shown;
+    if (closed === null || shown !== null) return;
+    if (document.activeElement !== document.body) return;
+    const pin = spots.current.get(closed)?.firstElementChild;
+    let next: HTMLElement | null = surface.current;
+    if (pin instanceof HTMLElement) next = pin;
+    next?.focus({ preventScroll: true });
+  }, [shown]);
 
   const point = (event: PointerEvent) => {
     if (event.pointerType !== "mouse") return;
@@ -150,20 +193,24 @@ export function CommentArea({ target, label, className, children }: AreaProps) {
             x: clamp((event.clientX - own.left) / own.width),
             y: clamp((event.clientY - own.top) / own.height),
           };
-    send({ kind: "place", id: crypto.randomUUID(), target, label, at: spot });
+    send({
+      kind: "place",
+      pin: { id: crypto.randomUUID(), target, label, at: spot },
+    });
   };
 
   return (
     <div
       ref={area}
-      className={[styles.area, className].filter(Boolean).join(" ")}
+      className={styles.area}
       data-slot="comment-area"
-      data-pointed={cursor !== null ? "" : undefined}
+      data-pointed={pointed}
       data-writing={writing !== null ? "" : undefined}
     >
       {children}
       {!disabled && (
         <button
+          ref={surface}
           type="button"
           className={styles.surface}
           aria-label={words.commentOn(label)}
@@ -172,7 +219,7 @@ export function CommentArea({ target, label, className, children }: AreaProps) {
           onClick={place}
         />
       )}
-      {cursor !== null && (
+      {pointed !== undefined && cursor !== null && (
         <span
           className={styles.spot}
           style={{ left: cursor.x, top: cursor.y }}
@@ -182,7 +229,18 @@ export function CommentArea({ target, label, className, children }: AreaProps) {
         </span>
       )}
       {pins.map((pin) => (
-        <span key={pin.id} className={styles.spot} style={at(pin.at)}>
+        <span
+          key={pin.id}
+          ref={(node) => {
+            if (node === null) return;
+            spots.current.set(pin.id, node);
+            return () => {
+              spots.current.delete(pin.id);
+            };
+          }}
+          className={styles.spot}
+          style={at(pin.at)}
+        >
           {pin.state === "new" ? (
             <CommentPin state="new" label={words.commentOn(label)} />
           ) : (
@@ -206,6 +264,7 @@ export function CommentArea({ target, label, className, children }: AreaProps) {
           style={{
             left: boxLeft,
             top: `calc(${percent(writing.at.y)} + ${String(BOX_GAP)}px)`,
+            maxWidth: room,
           }}
         >
           <CommentBox
@@ -216,6 +275,10 @@ export function CommentArea({ target, label, className, children }: AreaProps) {
             label={words.commentOn(label)}
             save={words.comment}
             cancel={words.cancel}
+            {...(writing.placed && {
+              remove: words.remove,
+              onRemove: () => send({ kind: "remove", id: writing.id }),
+            })}
           />
         </div>
       )}

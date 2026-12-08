@@ -3,7 +3,8 @@
  * is its bottom-left corner, the spot it points at; the box opens beside it.
  */
 import { Plus } from "lucide-react";
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef } from "react";
+import { COMMENT_MAX_LENGTH, commentKey } from "./comments.ts";
 import styles from "./comment.module.css";
 
 /**
@@ -18,16 +19,9 @@ type PinProps = {
   /** What the pin says to assistive tech, such as "Comment on Rounded corners". */
   label: string;
   onClick?: () => void;
-  className?: string;
 };
 
-export function CommentPin({
-  state,
-  number,
-  label,
-  onClick,
-  className,
-}: PinProps) {
+export function CommentPin({ state, number, label, onClick }: PinProps) {
   const face =
     state === "placing" ? (
       <Plus size={12} strokeWidth={2.5} aria-hidden />
@@ -35,7 +29,7 @@ export function CommentPin({
       number
     );
   const shared = {
-    className: [styles.pin, className].filter(Boolean).join(" "),
+    className: styles.pin,
     "data-slot": "comment-pin",
     "data-state": state,
   };
@@ -58,15 +52,6 @@ export function CommentPin({
   );
 }
 
-/** Enter saves and Escape cancels; Shift+Enter, and Enter that ends an IME composition, add a line. */
-function keyOf(event: KeyboardEvent<HTMLTextAreaElement>) {
-  // Safari ends a composition with an Enter whose isComposing is already false.
-  if (event.nativeEvent.isComposing || event.keyCode === 229) return null;
-  if (event.key === "Escape") return "cancel";
-  if (event.key === "Enter" && !event.shiftKey) return "save";
-  return null;
-}
-
 type BoxProps = {
   value: string;
   onChange: (value: string) => void;
@@ -76,9 +61,14 @@ type BoxProps = {
   label: string;
   save: string;
   cancel: string;
-  disabled?: boolean;
-  className?: string;
-};
+} & (
+  | { onRemove?: undefined; remove?: undefined }
+  | {
+      /** Deletes a placed comment. */
+      onRemove: () => void;
+      remove: string;
+    }
+);
 
 export function CommentBox({
   value,
@@ -88,8 +78,8 @@ export function CommentBox({
   label,
   save,
   cancel,
-  disabled = false,
-  className,
+  onRemove,
+  remove,
 }: BoxProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const empty = value.trim().length === 0;
@@ -102,7 +92,7 @@ export function CommentBox({
   }, []);
   return (
     <div
-      className={[styles.box, className].filter(Boolean).join(" ")}
+      className={styles.box}
       data-slot="comment-box"
       role="group"
       aria-label={label}
@@ -112,11 +102,16 @@ export function CommentBox({
         className={styles.field}
         value={value}
         rows={2}
+        maxLength={COMMENT_MAX_LENGTH}
         aria-label={label}
-        disabled={disabled}
         onChange={(event) => onChange(event.currentTarget.value)}
         onKeyDown={(event) => {
-          const key = keyOf(event);
+          const key = commentKey({
+            key: event.key,
+            shiftKey: event.shiftKey,
+            isComposing: event.nativeEvent.isComposing,
+            keyCode: event.nativeEvent.keyCode,
+          });
           if (key === null) return;
           event.preventDefault();
           if (key === "cancel") onCancel();
@@ -124,18 +119,18 @@ export function CommentBox({
         }}
       />
       <div className={styles.actions}>
-        <button
-          type="button"
-          className={styles.cancel}
-          disabled={disabled}
-          onClick={onCancel}
-        >
+        {onRemove !== undefined && (
+          <button type="button" className={styles.remove} onClick={onRemove}>
+            {remove}
+          </button>
+        )}
+        <button type="button" className={styles.cancel} onClick={onCancel}>
           {cancel}
         </button>
         <button
           type="button"
           className={styles.save}
-          disabled={disabled || empty}
+          disabled={empty}
           onClick={onSave}
         >
           {save}

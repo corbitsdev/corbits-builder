@@ -63,7 +63,7 @@ button.pin {
 .box {
   box-sizing: border-box;
   width: 320px;
-  max-width: calc(100vw - 32px);
+  max-width: 100%;
   padding: 10px;
   border: 1px solid var(--wb-border);
   border-radius: 12px;
@@ -100,6 +100,7 @@ button.pin {
   margin-top: 10px;
 }
 
+.remove,
 .cancel,
 .save {
   height: 32px;
@@ -110,6 +111,13 @@ button.pin {
   font-size: 0.875rem;
   font-weight: 500;
   cursor: pointer;
+}
+
+/* Delete stands apart from Cancel and Comment, at the start of the row. */
+.remove {
+  margin-right: auto;
+  background: transparent;
+  color: var(--wb-destructive);
 }
 
 .cancel {
@@ -128,6 +136,7 @@ button.pin {
   cursor: default;
 }
 
+.remove:focus-visible,
 .cancel:focus-visible,
 .save:focus-visible {
   outline: 2px solid var(--wb-ring);

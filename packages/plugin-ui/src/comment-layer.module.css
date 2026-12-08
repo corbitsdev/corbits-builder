@@ -50,7 +50,9 @@
   pointer-events: none;
 }
 
+/* Sized by the box, not by the area it opens from; the layer caps its width. */
 .box {
   position: absolute;
   z-index: 3;
+  width: max-content;
 }
