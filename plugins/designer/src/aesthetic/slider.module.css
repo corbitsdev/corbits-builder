@@ -1,0 +1,153 @@
+.slider {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-4) var(--space-4) var(--space-5);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-panel);
+  background: var(--wb-card);
+  box-shadow: var(--wb-shadow);
+}
+
+.sides {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  color: var(--wb-muted-foreground);
+}
+
+/* Red Hat Display is a variable font, so the weight can ease from one stop to the next. BoldWidth
+   holds each label at its bold width, so nothing beside it moves. */
+.sides > span {
+  transition:
+    font-weight 200ms ease,
+    color 200ms ease;
+}
+
+/* A long right side that wraps lines up with the right edge. */
+.sides > span:last-child {
+  text-align: end;
+}
+
+.sides > [data-weight="bold"] {
+  font-weight: 700;
+  color: var(--wb-foreground);
+}
+
+.sides > [data-weight="semibold"] {
+  font-weight: 600;
+  color: var(--wb-foreground);
+}
+
+.sides > [data-weight="medium"] {
+  font-weight: 500;
+  color: color-mix(
+    in oklab,
+    var(--wb-foreground) 65%,
+    var(--wb-muted-foreground)
+  );
+}
+
+.track {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-1);
+  align-items: center;
+  height: 20px;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.track[data-dragging] {
+  cursor: grabbing;
+}
+
+/* The track takes the pointer. The input is there for keyboards and screen readers. */
+.input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segment {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--wb-muted);
+}
+
+.segment[data-chosen] {
+  background: var(--wb-action);
+}
+
+.thumb {
+  flex: none;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--wb-action);
+  border-radius: 50%;
+  background: var(--wb-card);
+  box-shadow: var(--wb-shadow);
+  transition:
+    box-shadow 150ms ease,
+    transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .track:hover .thumb {
+    box-shadow:
+      var(--wb-shadow),
+      0 0 0 4px color-mix(in oklab, var(--wb-action) 18%, transparent);
+  }
+}
+
+.track[data-dragging] .thumb {
+  transform: scale(1.1);
+}
+
+.input:focus-visible ~ .segment .thumb {
+  box-shadow:
+    0 0 0 2px var(--wb-card),
+    0 0 0 4px var(--wb-ring);
+}
+
+/* The captions share one cell, so the card is as tall as the longest caption at every stop. */
+.captions {
+  display: grid;
+}
+
+.caption {
+  grid-area: 1 / 1;
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.0625rem;
+  color: var(--wb-foreground);
+  visibility: hidden;
+}
+
+.caption[data-shown] {
+  visibility: visible;
+}
+
+.slider[data-disabled] {
+  opacity: 0.6;
+}
+
+.slider[data-disabled] .track {
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb {
+    transition: none;
+  }
+}
