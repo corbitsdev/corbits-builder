@@ -74,7 +74,7 @@ export default defineScreen({
       chose: () => "Approved",
     },
     summary:
-      "Puts filed documents in front of the person to approve, each at its current version, with a way to open each. The answer is { approved: [{ kind, artifactId, version }] }, and Builder has then recorded the approval of exactly those versions; if they write back instead, what they wrote is their answer.",
+      "Puts filed documents in front of the person to approve, each at its current version, with a way to open each. The answer is { approved: [{ kind, artifactId, version }] }, and Builder has then recorded the approval of exactly those versions. If they write back instead of approving: (1) for a question, answer it and reopen this screen once no open questions remain; (2) for clear changes, revise the document and reopen this screen as soon as the new version is filed; (3) if the request needs clarification, keep asking until their intent is clear and they are satisfied, then revise and reopen this screen for the newest version.",
     when: "A document the person asked for, or one a plan step waits on, is filed with no open questions left. Open it as soon as it is filed, without asking first and after a sentence or two rather than retelling it, because the screen is how they read it and send it back.",
     unless:
       "The person chose to let you decide approvals, or the work is a change to something already built.",
