@@ -39,9 +39,45 @@ export function chosenIndex(
 }
 
 /**
+ * Where an arrow key moves from an option, or undefined for any other key and for a key that
+ * leads nowhere but where it is, so the page keeps that key. Options run in reading order, columns
+ * to a row: left and right move to the option beside, wrapping at the ends; up and down move a
+ * row, wrapping at the far end, to the same column or the last option of a shorter row. With every
+ * option in one row, up and down move to the option beside, as in a native radio group.
+ */
+export function arrowTarget(
+  key: string,
+  index: number,
+  count: number,
+  columns = 1,
+): number | undefined {
+  const step = ARROW_STEP[key];
+  if (step === undefined) return undefined;
+  const vertical = key === "ArrowUp" || key === "ArrowDown";
+  let next = (index + step + count) % count;
+  if (vertical && columns > 1 && columns < count) {
+    const rows = Math.ceil(count / columns);
+    const row = (Math.floor(index / columns) + step + rows) % rows;
+    next = Math.min(row * columns + (index % columns), count - 1);
+  }
+  if (next === index) return undefined;
+  return next;
+}
+
+/** How many options share the first row, from the top edge each one is laid out at. */
+export function firstRowLength(tops: readonly number[]): number {
+  const first = tops[0];
+  if (first === undefined) return 0;
+  const below = tops.findIndex((top) => Math.abs(top - first) >= 1);
+  if (below === -1) return tops.length;
+  return below;
+}
+
+/**
  * Options as a radio group: one tab stop, on the chosen option, and arrow keys move the choice. A
- * null choice means the person has chosen nothing yet: nothing is checked, the tab stop is on the
- * first option, and an arrow key or a press chooses, as in a native radio group.
+ * null choice, or one that is none of the options, means nothing is chosen: nothing is checked,
+ * the tab stop is on the first option, and an arrow key or a press chooses, as in a native radio
+ * group.
  */
 export function RadioGroup<Option extends Choice>({
   id,
@@ -50,21 +86,45 @@ export function RadioGroup<Option extends Choice>({
   choice,
   onChoose,
   disabled = false,
+  grid = false,
   look,
+  beside,
+  description,
   children,
-}: Omit<ChoiceProps<Option>, "choice"> & {
+}: Omit<ChoiceProps<Option>, "choice" | "onChoose"> & {
   choice: string | null;
-  look: { slot: string; group: string; option: string };
+  onChoose: (id: Option["id"]) => void;
+  /**
+   * The options wrap into rows, so up and down move a row. Columns are counted from the layout at
+   * each press, because the room the group gets decides how many there are.
+   */
+  grid?: boolean | undefined;
+  look: { slot: string; group: string; option: string; item?: string };
+  /**
+   * Drawn after an option, outside its button: a note under it, say, or a control that can't go
+   * inside a button. Both share one element with the look's item class.
+   */
+  beside?: ((option: Option) => ReactNode) | undefined;
+  /**
+   * The ids of the elements that describe an option, read after its short name, such as a line on
+   * the card or a recommendation beside it.
+   */
+  description?: ((option: Option) => string | undefined) | undefined;
   children: (option: Option) => ReactNode;
 }) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
-  const chosen = choice === null ? -1 : chosenIndex(options, choice);
+  const chosen = options.findIndex((option) => option.id === choice);
   const stop = Math.max(0, chosen);
+  const columns = () => {
+    if (!grid) return 1;
+    return firstRowLength(
+      buttons.current.map((button) => button?.getBoundingClientRect().top ?? 0),
+    );
+  };
   const move = (event: KeyboardEvent, index: number) => {
-    const step = ARROW_STEP[event.key];
-    if (step === undefined) return;
+    const next = arrowTarget(event.key, index, options.length, columns());
+    if (next === undefined) return;
     event.preventDefault();
-    const next = (index + step + options.length) % options.length;
     onChoose(options[next]!.id);
     buttons.current[next]?.focus();
   };
@@ -75,26 +135,36 @@ export function RadioGroup<Option extends Choice>({
       className={look.group}
       data-slot={look.slot}
     >
-      {options.map((option, index) => (
-        <button
-          key={option.id}
-          ref={(element) => {
-            buttons.current[index] = element;
-          }}
-          id={index === stop ? id : undefined}
-          type="button"
-          role="radio"
-          aria-label={option.label}
-          aria-checked={index === chosen}
-          tabIndex={index === stop ? 0 : -1}
-          disabled={disabled}
-          className={look.option}
-          onClick={() => onChoose(option.id)}
-          onKeyDown={(event) => move(event, index)}
-        >
-          {children(option)}
-        </button>
-      ))}
+      {options.map((option, index) => {
+        const button = (
+          <button
+            key={option.id}
+            ref={(element) => {
+              buttons.current[index] = element;
+            }}
+            id={index === stop ? id : undefined}
+            type="button"
+            role="radio"
+            aria-label={option.label}
+            aria-describedby={description?.(option)}
+            aria-checked={index === chosen}
+            tabIndex={index === stop ? 0 : -1}
+            disabled={disabled}
+            className={look.option}
+            onClick={() => onChoose(option.id)}
+            onKeyDown={(event) => move(event, index)}
+          >
+            {children(option)}
+          </button>
+        );
+        if (beside === undefined) return button;
+        return (
+          <div key={option.id} className={look.item}>
+            {button}
+            {beside(option)}
+          </div>
+        );
+      })}
     </div>
   );
 }

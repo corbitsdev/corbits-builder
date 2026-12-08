@@ -1,8 +1,4 @@
-/**
- * Standalone, composable layout option card showing a pre-drawn diagram, title, description,
- * and an optional expand action (rendered as a sibling button to avoid nested interactive controls).
- */
-import type { KeyboardEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Maximize2 } from "lucide-react";
 import styles from "./layout-option-card.module.css";
 
@@ -10,74 +6,63 @@ export type LayoutOptionCardProps = {
   title: string;
   description: string;
   diagram: ReactNode;
-  selected: boolean;
-  onSelect: () => void;
-  onExpand?: (() => void) | undefined;
-  expandLabel?: string | undefined;
-  disabled?: boolean | undefined;
-  optionId?: string | undefined;
-  /** Pins a visual state in component stories without pointer simulation. */
-  visualState?: "default" | "hover" | "selected" | undefined;
-  tabIndex?: number | undefined;
-  onKeyDown?: ((event: KeyboardEvent<HTMLButtonElement>) => void) | undefined;
-  buttonRef?: ((element: HTMLButtonElement | null) => void) | undefined;
+  /** Makes room above the diagram for the enlarge button, so the button covers none of it. */
+  expandable?: boolean | undefined;
+  descriptionId?: string | undefined;
 };
 
+export type LayoutExpandProps = {
+  label: string;
+  disabled?: boolean | undefined;
+  onExpand?: (() => void) | undefined;
+};
+
+/**
+ * A layout option's card: a pre-drawn diagram over a title and description. The enlarge button is
+ * a separate control laid over the card, since a button can't hold another button.
+ */
 export function LayoutOptionCard({
   title,
   description,
   diagram,
-  selected,
-  onSelect,
-  onExpand,
-  expandLabel,
-  disabled = false,
-  optionId,
-  visualState,
-  tabIndex,
-  onKeyDown,
-  buttonRef,
+  expandable = false,
+  descriptionId,
 }: LayoutOptionCardProps) {
   return (
-    <div
-      className={styles.wrapper}
-      data-slot="layout-option-card-wrapper"
-      data-expandable={onExpand === undefined ? undefined : ""}
+    <span
+      className={styles.face}
+      data-slot="layout-option-card"
+      data-expandable={expandable ? "" : undefined}
     >
-      <button
-        ref={buttonRef}
-        type="button"
-        role="radio"
-        aria-checked={selected}
-        className={styles.card}
-        data-slot="layout-option-card"
-        data-option-id={optionId}
-        data-selected={selected ? "" : undefined}
-        data-visual-state={visualState}
-        disabled={disabled}
-        tabIndex={tabIndex}
-        onClick={onSelect}
-        onKeyDown={onKeyDown}
-      >
-        <span className={styles.stage}>
-          <span className={styles.diagramFrame}>{diagram}</span>
+      <span className={styles.stage}>
+        <span className={styles.diagramFrame}>{diagram}</span>
+      </span>
+      <span className={styles.footer}>
+        <span className={styles.title}>{title}</span>
+        <span id={descriptionId} className={styles.description}>
+          {description}
         </span>
-        <span className={styles.footer}>
-          <span className={styles.title}>{title}</span>
-          <span className={styles.description}>{description}</span>
-        </span>
-      </button>
-      {onExpand === undefined ? null : (
-        <button
-          type="button"
-          className={styles.expand}
-          aria-label={expandLabel ?? `Enlarge ${title}`}
-          disabled={disabled}
-          onClick={onExpand}
-        >
-          <Maximize2 size={14} aria-hidden="true" />
-        </button>
-      )}
-    </div>
+      </span>
+    </span>
+  );
+}
+
+/** Enlarges a layout option's diagram, from the room its card keeps above the diagram. */
+export function LayoutExpand({
+  label,
+  disabled = false,
+  onExpand,
+}: LayoutExpandProps) {
+  return (
+    <button
+      type="button"
+      className={styles.expand}
+      data-slot="layout-expand"
+      aria-label={label}
+      disabled={disabled}
+      onClick={onExpand}
+    >
+      <Maximize2 size={14} aria-hidden="true" />
+    </button>
   );
 }

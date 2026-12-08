@@ -1,125 +1,65 @@
-/**
- * Color Theme picker: live app preview above composable `ThemeCard`s with a `RecommendedBox`
- * beneath the recommended palette (Hi-fi 4 · Colour theme).
- */
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
-import { RecommendedBox } from "./recommended-box.tsx";
+import type { ReactNode } from "react";
+import { ChoiceCards, type Recommendation } from "./choice-cards.tsx";
 import { ThemeCard } from "./theme-card.tsx";
-import { ThemePreview, type PreviewStyle } from "./theme-preview.tsx";
-import styles from "./color-theme.module.css";
 
 export type ColorThemeOption<Id extends string = string> = {
   readonly id: Id;
   readonly name: string;
   readonly description: string;
   readonly swatches: readonly [string, string, string, string];
-  readonly previewStyle: PreviewStyle;
 };
 
-export type ColorThemePickerProps<Id extends string = string> = {
-  label?: string | undefined;
-  palettes: readonly ColorThemeOption<Id>[];
-  selectedPaletteId: Id;
-  recommendedPaletteId?: Id | undefined;
-  recommendedLabel?: string | undefined;
-  recommendedReason?: string | undefined;
-  onSelectPalette: (id: Id) => void;
+export type ColorThemeWords = {
+  /** Names the set of palettes for assistive tech. */
+  readonly label: string;
+  /** The badge on the recommended palette. */
+  readonly recommended: string;
+};
+
+export type ColorThemePickerProps<Palette extends ColorThemeOption> = {
+  words: ColorThemeWords;
+  palettes: readonly Palette[];
+  selectedPaletteId: Palette["id"] | null;
+  recommended?: Recommendation<Palette["id"]> | undefined;
+  onSelectPalette?: ((id: Palette["id"]) => void) | undefined;
   disabled?: boolean | undefined;
-  /** Optional custom live preview slot (used when a generated sample screen is supplied). */
-  renderPreview?: ((palette: ColorThemeOption<Id>) => ReactNode) | undefined;
+  /** The live preview of the chosen palette, such as a generated sample screen. */
+  renderPreview?: ((palette: Palette) => ReactNode) | undefined;
 };
 
-const ARROW_STEPS: Readonly<Record<string, number>> = {
-  ArrowRight: 1,
-  ArrowDown: 1,
-  ArrowLeft: -1,
-  ArrowUp: -1,
-};
-
-export function ColorThemePicker<Id extends string = string>({
-  label = "Colour themes",
+/**
+ * Colour theme picker: palettes as `ThemeCard`s under a live preview of the chosen one, with a
+ * `RecommendedBox` beneath the recommended palette (Hi-fi 4 · Colour theme).
+ */
+export function ColorThemePicker<Palette extends ColorThemeOption>({
+  words,
   palettes,
   selectedPaletteId,
-  recommendedPaletteId,
-  recommendedLabel,
-  recommendedReason,
+  recommended,
   onSelectPalette,
   disabled = false,
   renderPreview,
-}: ColorThemePickerProps<Id>) {
-  const cardRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const activePalette =
-    palettes.find((palette) => palette.id === selectedPaletteId) ?? palettes[0];
-
-  const handleKeyDown = (
-    event: KeyboardEvent<HTMLButtonElement>,
-    index: number,
-  ) => {
-    const step = ARROW_STEPS[event.key];
-    if (step === undefined) return;
-    event.preventDefault();
-    const next = (index + step + palettes.length) % palettes.length;
-    const target = palettes[next];
-    if (target === undefined) return;
-    onSelectPalette(target.id);
-    cardRefs.current[next]?.focus();
-  };
-
-  const selectedIndex =
-    activePalette === undefined
-      ? -1
-      : palettes.findIndex((palette) => palette.id === activePalette.id);
-  const tabStop = Math.max(0, selectedIndex);
-
+}: ColorThemePickerProps<Palette>) {
+  const chosen = palettes.find((palette) => palette.id === selectedPaletteId);
   return (
-    <div className={styles.root} data-slot="color-theme-picker">
-      {activePalette === undefined ? null : renderPreview !== undefined ? (
-        renderPreview(activePalette)
-      ) : (
-        <ThemePreview
-          theme={activePalette.previewStyle}
-          size="stage"
-          decorative={false}
+    <ChoiceCards<Palette & { label: string }>
+      label={words.label}
+      options={palettes.map((palette) => ({ ...palette, label: palette.name }))}
+      choice={selectedPaletteId}
+      onChoose={onSelectPalette}
+      disabled={disabled}
+      size="small"
+      preview={chosen && renderPreview?.(chosen)}
+      recommended={recommended && { ...recommended, label: words.recommended }}
+    >
+      {(palette, descriptionId) => (
+        <ThemeCard
+          name={palette.name}
+          description={palette.description}
+          swatches={palette.swatches}
+          descriptionId={descriptionId}
         />
       )}
-      <div
-        className={styles.row}
-        role="radiogroup"
-        aria-label={label}
-        data-slot="color-theme-row"
-      >
-        {palettes.map((palette, index) => {
-          const isRecommended =
-            palette.id === recommendedPaletteId &&
-            recommendedReason !== undefined;
-          return (
-            <div key={palette.id} className={styles.column}>
-              <ThemeCard
-                paletteId={palette.id}
-                name={palette.name}
-                description={palette.description}
-                swatches={palette.swatches}
-                selected={palette.id === activePalette?.id}
-                disabled={disabled}
-                tabIndex={index === tabStop ? 0 : -1}
-                onSelect={() => {
-                  if (!disabled) onSelectPalette(palette.id);
-                }}
-                onKeyDown={(event) => handleKeyDown(event, index)}
-                buttonRef={(element) => {
-                  cardRefs.current[index] = element;
-                }}
-              />
-              {isRecommended ? (
-                <RecommendedBox
-                  label={recommendedLabel}
-                  reason={recommendedReason}
-                />
-              ) : null}
-            </div>
-          );
-        })}
-      </div>
-    </div>
+    </ChoiceCards>
   );
 }

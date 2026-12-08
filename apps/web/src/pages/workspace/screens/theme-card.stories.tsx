@@ -1,39 +1,45 @@
-import { useState, type ComponentProps } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
-import { ThemeCard } from "@plugins/designer/src/design-application/theme-card.tsx";
-import { samplePalettes } from "./designer-flow.testing.ts";
+import {
+  ThemeCard,
+  type ThemeCardProps,
+} from "@plugins/designer/src/design-application/theme-card.tsx";
+import { OneCard, type OneCardProps } from "./choice-card.testing.tsx";
+import { palettes } from "./design-themes.testing.ts";
 
-const linen = samplePalettes[0]!;
-const night = samplePalettes[4]!;
+const linen = palettes[0];
+const night = palettes[4];
 
-function InteractiveThemeCard(props: ComponentProps<typeof ThemeCard>) {
-  const [selected, setSelected] = useState(props.selected);
+function ThemeCardInStep({
+  chosen,
+  disabled,
+  onChoose,
+  ...card
+}: ThemeCardProps & OneCardProps) {
   return (
-    <ThemeCard
-      {...props}
-      selected={selected}
-      onSelect={() => {
-        setSelected((current) => !current);
-        props.onSelect();
-      }}
-    />
+    <OneCard
+      label={card.name}
+      size="small"
+      chosen={chosen}
+      disabled={disabled}
+      onChoose={onChoose}
+    >
+      <ThemeCard {...card} />
+    </OneCard>
   );
 }
 
 const meta = {
   title: "Screens/Plugins/DesignerFlow/ThemeCard",
-  component: ThemeCard,
-  render: (args) => <InteractiveThemeCard {...args} />,
+  component: ThemeCardInStep,
   parameters: { layout: "padded" },
   args: {
-    paletteId: linen.id,
     name: linen.name,
     description: linen.description,
     swatches: linen.swatches,
-    selected: false,
+    chosen: false,
     disabled: false,
-    onSelect: fn(),
+    onChoose: fn(),
   },
   decorators: [
     (Story) => (
@@ -42,35 +48,28 @@ const meta = {
       </div>
     ),
   ],
-} satisfies Meta<typeof ThemeCard>;
+} satisfies Meta<typeof ThemeCardInStep>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Default single theme card. Click to toggle selection. */
+/** Click to choose the card, and again to let it go. */
 export const Default: Story = {};
 
-/** Hover state (Hi-fi 134:17). */
-export const Hover: Story = {
-  args: { visualState: "hover" },
-};
-
-/** Selected state (Hi-fi 134:18). */
+/** Chosen (Hi-fi 134:18). */
 export const Selected: Story = {
-  args: { selected: true },
+  args: { chosen: true },
 };
 
-/** Dark palette card ("Night"). */
+/** A dark palette ("Night"). */
 export const DarkPalette: Story = {
   args: {
-    paletteId: night.id,
     name: night.name,
     description: night.description,
     swatches: night.swatches,
   },
 };
 
-/** Disabled state. */
 export const Disabled: Story = {
-  args: { selected: true, disabled: true },
+  args: { chosen: true, disabled: true },
 };

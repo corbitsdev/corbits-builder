@@ -12,6 +12,12 @@ import {
   LofiTopBarListScreen,
 } from "@plugins/designer/src/decide-layout/lofi-kit/index.tsx";
 
+const words = {
+  label: "Layout options",
+  recommended: "Recommended",
+  enlarge: (title: string) => `Enlarge ${title}`,
+};
+
 const navigationOptions: readonly LayoutOption[] = [
   {
     id: "sidebar",
@@ -52,7 +58,7 @@ function InteractiveLayoutQuestion(
       selectedId={selectedId}
       onSelect={(id) => {
         setSelectedId(id);
-        props.onSelect(id);
+        props.onSelect?.(id);
       }}
     />
   );
@@ -76,23 +82,47 @@ type Story = StoryObj<typeof meta>;
 /** Navigation layout choice: Sidebar vs Top bar, composed with Lo-fi kit screens (Hi-fi 105:281). */
 export const Navigation: Story = {
   args: {
-    label: "Navigation layout",
+    words: { ...words, label: "Navigation layout" },
     options: navigationOptions,
     selectedId: "sidebar",
-    recommendedId: "sidebar",
-    recommendedReason:
-      "Because you already have four sections, and adding one or two more could run out of room across the top.",
+    recommended: {
+      id: "sidebar",
+      reason:
+        "Because you already have four sections, and adding one or two more could run out of room across the top.",
+    },
   },
 };
 
 /** Data presentation layout choice: Table vs Cards, composed with Lo-fi kit screens (Hi-fi 105:485). */
 export const DataPresentation: Story = {
   args: {
-    label: "Record presentation",
+    words: { ...words, label: "Record presentation" },
     options: dataPresentationOptions,
     selectedId: "cards",
-    recommendedId: "cards",
-    recommendedReason:
-      "Because counter staff will mostly check orders on their phones, where cards are a little easier to tap.",
+    recommended: {
+      id: "cards",
+      reason:
+        "Because counter staff will mostly check orders on their phones, where cards are a little easier to tap.",
+    },
   },
+};
+
+/** Nothing chosen yet: neither option is ringed, though one is still recommended. */
+export const NothingChosen: Story = {
+  args: {
+    ...Navigation.args,
+    selectedId: null,
+  },
+};
+
+/** In a pane as narrow as the room's, the options stack. */
+export const NarrowPane: Story = {
+  args: Navigation.args,
+  decorators: [
+    (Story) => (
+      <div style={{ width: 480 }}>
+        <Story />
+      </div>
+    ),
+  ],
 };

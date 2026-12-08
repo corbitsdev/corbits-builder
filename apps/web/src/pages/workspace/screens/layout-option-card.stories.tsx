@@ -1,36 +1,55 @@
-import { useState, type ComponentProps } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
-import { LayoutOptionCard } from "@plugins/designer/src/decide-layout/layout-option-card.tsx";
+import {
+  LayoutExpand,
+  LayoutOptionCard,
+  type LayoutOptionCardProps,
+} from "@plugins/designer/src/decide-layout/layout-option-card.tsx";
 import { LofiSidebarListScreen } from "@plugins/designer/src/decide-layout/lofi-kit/index.tsx";
+import { OneCard, type OneCardProps } from "./choice-card.testing.tsx";
 
-function InteractiveLayoutCard(props: ComponentProps<typeof LayoutOptionCard>) {
-  const [selected, setSelected] = useState(props.selected);
+function LayoutOptionCardInStep({
+  chosen,
+  disabled,
+  onChoose,
+  onExpand,
+  ...card
+}: LayoutOptionCardProps &
+  OneCardProps & { onExpand?: (() => void) | undefined }) {
   return (
-    <LayoutOptionCard
-      {...props}
-      selected={selected}
-      onSelect={() => {
-        setSelected((current) => !current);
-        props.onSelect();
-      }}
-    />
+    <OneCard
+      label={card.title}
+      size="large"
+      chosen={chosen}
+      disabled={disabled}
+      onChoose={onChoose}
+      beside={
+        card.expandable === true ? (
+          <LayoutExpand
+            label={`Enlarge ${card.title}`}
+            disabled={disabled}
+            onExpand={onExpand}
+          />
+        ) : undefined
+      }
+    >
+      <LayoutOptionCard {...card} />
+    </OneCard>
   );
 }
 
 const meta = {
   title: "Screens/Plugins/DesignerFlow/LayoutOptionCard",
-  component: LayoutOptionCard,
-  render: (args) => <InteractiveLayoutCard {...args} />,
+  component: LayoutOptionCardInStep,
   parameters: { layout: "padded" },
   args: {
-    optionId: "sidebar",
     title: "Sidebar",
     description: "Shows every section at once, with room to add more.",
     diagram: <LofiSidebarListScreen />,
-    selected: false,
+    expandable: true,
+    chosen: false,
     disabled: false,
-    onSelect: fn(),
+    onChoose: fn(),
     onExpand: fn(),
   },
   decorators: [
@@ -40,25 +59,23 @@ const meta = {
       </div>
     ),
   ],
-} satisfies Meta<typeof LayoutOptionCard>;
+} satisfies Meta<typeof LayoutOptionCardInStep>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Default single layout option card. Click to toggle selection. */
+/** Click to choose the card, and again to let it go. */
 export const Default: Story = {};
 
-/** Hover state. */
-export const Hover: Story = {
-  args: { visualState: "hover" },
-};
-
-/** Selected state. */
 export const Selected: Story = {
-  args: { selected: true },
+  args: { chosen: true },
 };
 
-/** Disabled state. */
+/** Without a way to enlarge the diagram. */
+export const NoExpand: Story = {
+  args: { expandable: false },
+};
+
 export const Disabled: Story = {
-  args: { selected: true, disabled: true },
+  args: { chosen: true, disabled: true },
 };

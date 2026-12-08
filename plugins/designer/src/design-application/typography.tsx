@@ -1,12 +1,30 @@
-/**
- * Typography picker: live app preview above composable `TypeCard`s with a `RecommendedBox`
- * beneath the recommended font pairing (Hi-fi 5 · Typography).
- */
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
-import { RecommendedBox } from "./recommended-box.tsx";
-import { ThemePreview, type PreviewStyle } from "./theme-preview.tsx";
-import { TypeCard } from "./type-card.tsx";
-import styles from "./typography.module.css";
+import type { ReactNode } from "react";
+import { ChoiceCards, type Recommendation } from "./choice-cards.tsx";
+import { TypeCard, type TypeSpecimen } from "./type-card.tsx";
+
+/** A theme as the flat values a preview of the person's app is drawn with. */
+export type PreviewStyle = {
+  readonly background: string;
+  readonly nav: string;
+  readonly card: string;
+  readonly primary: string;
+  readonly primaryForeground: string;
+  readonly foreground: string;
+  readonly mutedForeground: string;
+  readonly border: string;
+  readonly success: string;
+  readonly successForeground: string;
+  readonly warning: string;
+  readonly warningForeground: string;
+  readonly fontHeading: string;
+  readonly fontBody: string;
+  readonly fontWeightHeading: number;
+  readonly lineHeightHeading?: number | undefined;
+  readonly lineHeightBody?: number | undefined;
+  readonly radiusSm: string;
+  readonly radiusMd: string;
+  readonly shadowCard: string;
+};
 
 export type TypographyOption<Id extends string = string> = {
   readonly id: Id;
@@ -19,129 +37,90 @@ export type TypographyOption<Id extends string = string> = {
   readonly bodyLineHeight?: number | undefined;
 };
 
+export type TypographyWords = {
+  /** Names the set of pairings for assistive tech. */
+  readonly label: string;
+  /** The badge on the recommended pairing. */
+  readonly recommended: string;
+  /** The sample text each pairing's card is set in. */
+  readonly specimen: TypeSpecimen;
+};
+
 export type TypographyPickerProps<Id extends string = string> = {
-  label?: string | undefined;
+  words: TypographyWords;
   pairings: readonly TypographyOption<Id>[];
-  /** Base theme style whose font properties update live as the person picks pairings. */
+  /** The theme the preview is drawn in; the chosen pairing replaces its fonts. */
   baseStyle: PreviewStyle;
-  selectedPairingId: Id;
-  recommendedPairingId?: Id | undefined;
-  recommendedLabel?: string | undefined;
-  recommendedReason?: string | undefined;
-  onSelectPairing: (id: Id) => void;
+  selectedPairingId: Id | null;
+  recommended?: Recommendation<Id> | undefined;
+  onSelectPairing?: ((id: Id) => void) | undefined;
   disabled?: boolean | undefined;
-  /** Optional custom live preview slot (used when a generated sample screen is supplied). */
+  /** The live preview set in the chosen pairing, such as a generated sample screen. */
   renderPreview?:
     | ((theme: PreviewStyle, pairing: TypographyOption<Id>) => ReactNode)
     | undefined;
 };
 
-const ARROW_STEPS: Readonly<Record<string, number>> = {
-  ArrowRight: 1,
-  ArrowDown: 1,
-  ArrowLeft: -1,
-  ArrowUp: -1,
-};
+/** The base theme with the pairing's fonts in place of its own. */
+export function withPairing(
+  base: PreviewStyle,
+  pairing: TypographyOption,
+): PreviewStyle {
+  return {
+    ...base,
+    fontHeading: pairing.headingFont,
+    fontBody: pairing.bodyFont,
+    fontWeightHeading: pairing.headingWeight,
+    lineHeightHeading: pairing.headingLineHeight ?? base.lineHeightHeading,
+    lineHeightBody: pairing.bodyLineHeight ?? base.lineHeightBody,
+  };
+}
 
+/**
+ * Typography picker: font pairings as `TypeCard`s under a live preview set in the chosen one, with
+ * a `RecommendedBox` beneath the recommended pairing (Hi-fi 5 · Typography).
+ */
 export function TypographyPicker<Id extends string = string>({
-  label = "Typography pairings",
+  words,
   pairings,
   baseStyle,
   selectedPairingId,
-  recommendedPairingId,
-  recommendedLabel,
-  recommendedReason,
+  recommended,
   onSelectPairing,
   disabled = false,
   renderPreview,
 }: TypographyPickerProps<Id>) {
-  const cardRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const activePairing =
-    pairings.find((pairing) => pairing.id === selectedPairingId) ?? pairings[0];
-
-  const previewTheme: PreviewStyle =
-    activePairing === undefined
-      ? baseStyle
-      : {
-          ...baseStyle,
-          fontHeading: activePairing.headingFont,
-          fontBody: activePairing.bodyFont,
-          fontWeightHeading: activePairing.headingWeight,
-          lineHeightHeading:
-            activePairing.headingLineHeight ?? baseStyle.lineHeightHeading,
-          lineHeightBody:
-            activePairing.bodyLineHeight ?? baseStyle.lineHeightBody,
-        };
-
-  const handleKeyDown = (
-    event: KeyboardEvent<HTMLButtonElement>,
-    index: number,
-  ) => {
-    const step = ARROW_STEPS[event.key];
-    if (step === undefined) return;
-    event.preventDefault();
-    const next = (index + step + pairings.length) % pairings.length;
-    const target = pairings[next];
-    if (target === undefined) return;
-    onSelectPairing(target.id);
-    cardRefs.current[next]?.focus();
-  };
-
-  const selectedIndex =
-    activePairing === undefined
-      ? -1
-      : pairings.findIndex((pairing) => pairing.id === activePairing.id);
-  const tabStop = Math.max(0, selectedIndex);
-
+  const chosen = pairings.find((pairing) => pairing.id === selectedPairingId);
   return (
-    <div className={styles.root} data-slot="typography-picker">
-      {activePairing === undefined ? null : renderPreview !== undefined ? (
-        renderPreview(previewTheme, activePairing)
-      ) : (
-        <ThemePreview theme={previewTheme} size="stage" decorative={false} />
+    <ChoiceCards
+      label={words.label}
+      options={pairings.map((pairing) => ({
+        ...pairing,
+        label: pairing.name,
+        description: pairing.fontsLabel,
+      }))}
+      choice={selectedPairingId}
+      onChoose={onSelectPairing}
+      disabled={disabled}
+      size="small"
+      preview={
+        chosen && renderPreview?.(withPairing(baseStyle, chosen), chosen)
+      }
+      recommended={recommended && { ...recommended, label: words.recommended }}
+    >
+      {(pairing, descriptionId) => (
+        <TypeCard
+          name={pairing.name}
+          fontsLabel={pairing.fontsLabel}
+          headingFont={pairing.headingFont}
+          bodyFont={pairing.bodyFont}
+          headingWeight={pairing.headingWeight}
+          headingLineHeight={pairing.headingLineHeight}
+          bodyLineHeight={pairing.bodyLineHeight}
+          specimen={words.specimen}
+          fontsId={descriptionId}
+        />
       )}
-      <div
-        className={styles.row}
-        role="radiogroup"
-        aria-label={label}
-        data-slot="typography-row"
-      >
-        {pairings.map((pairing, index) => {
-          const isRecommended =
-            pairing.id === recommendedPairingId &&
-            recommendedReason !== undefined;
-          return (
-            <div key={pairing.id} className={styles.column}>
-              <TypeCard
-                pairingId={pairing.id}
-                name={pairing.name}
-                fontsLabel={pairing.fontsLabel}
-                headingFont={pairing.headingFont}
-                bodyFont={pairing.bodyFont}
-                headingWeight={pairing.headingWeight}
-                headingLineHeight={pairing.headingLineHeight}
-                bodyLineHeight={pairing.bodyLineHeight}
-                selected={pairing.id === activePairing?.id}
-                disabled={disabled}
-                tabIndex={index === tabStop ? 0 : -1}
-                onSelect={() => {
-                  if (!disabled) onSelectPairing(pairing.id);
-                }}
-                onKeyDown={(event) => handleKeyDown(event, index)}
-                buttonRef={(element) => {
-                  cardRefs.current[index] = element;
-                }}
-              />
-              {isRecommended ? (
-                <RecommendedBox
-                  label={recommendedLabel}
-                  reason={recommendedReason}
-                />
-              ) : null}
-            </div>
-          );
-        })}
-      </div>
-    </div>
+    </ChoiceCards>
   );
 }
