@@ -1,7 +1,11 @@
-import { type } from "arktype";
+import { type, type Type } from "arktype";
+import { Comments } from "@corbits-builder/plugin-ui/comments";
 
 /** A slider's four stops, from strongly its left side (1) to strongly its right side (4). */
 export type Position = 1 | 2 | 3 | 4;
+
+// A stop read back from the project or from sliders.json is checked, not only typed.
+export const Position: Type<Position> = type("1 | 2 | 3 | 4");
 
 export const STOPS: readonly Position[] = [1, 2, 3, 4];
 
@@ -24,6 +28,81 @@ export type Axis<Id extends string = string> = {
   start: Position;
 };
 
+/**
+ * The four sliders in the order the step and the scorecard show them: Friendly to Authority,
+ * Playful to Serious, Young and innovative to Mature and classic, Mass appeal to Elite.
+ */
+export const SLIDER_IDS = [
+  "friendly-authority",
+  "playful-serious",
+  "young-mature",
+  "mass-elite",
+] as const;
+export type SliderId = (typeof SLIDER_IDS)[number];
+
+/** Where the person left each slider: the aesthetic step's value, as `design.sliders` keeps it. */
+export type SliderValues = Record<SliderId, Position>;
+
+export const SliderValues: Type<SliderValues> = type({
+  "+": "reject",
+  "friendly-authority": Position,
+  "playful-serious": Position,
+  "young-mature": Position,
+  "mass-elite": Position,
+});
+
+/** The `design.sliders` project value: the four slider values and the notes typed beside them. */
+export const DesignSliders = type({
+  "+": "reject",
+  values: SliderValues,
+  "notes?": "0 < string <= 2000",
+});
+export type DesignSliders = typeof DesignSliders.infer;
+
+const alsoCard = {
+  "+": "reject",
+  id: "0 < string <= 64",
+  // What Builder will do, in its own words.
+  title: "0 < string <= 120",
+  from: "0 < string <= 160",
+} as const;
+
+/**
+ * A card in the scorecard's Also row, from something the person shared, said or objected to.
+ * Only what they said or objected to has their words to quote, and only what they shared has
+ * pictures, so a card can never quote Builder's own title back at them.
+ */
+export const AlsoCard = type({
+  ...alsoCard,
+  source: "'inspiration'",
+  // Left out when no picture came through; an empty list would draw an empty card.
+  "images?": type("0 < string <= 2048")
+    .array()
+    .atLeastLength(1)
+    .atMostLength(2),
+})
+  .or({ ...alsoCard, source: "'said'", quote: "0 < string <= 120" })
+  .or({ ...alsoCard, source: "'objected'", quote: "0 < string <= 120" });
+export type AlsoCard = typeof AlsoCard.infer;
+
+/**
+ * The `design.overrides` project value: the Also row, and the comments placed on the scorecard's
+ * cards, each targeting a card's key, with the one still being written. A comment targets an Also
+ * card by its id, so two cards with one id would share their comments.
+ */
+export const DesignOverrides = type({
+  "+": "reject",
+  also: AlsoCard.array()
+    .atMostLength(4)
+    .narrow(
+      (cards, ctx) =>
+        new Set(cards.map((card) => card.id)).size === cards.length ||
+        ctx.reject({ expected: "Also cards with different ids" }),
+    ),
+  comments: Comments,
+}).onDeepUndeclaredKey("reject");
+export type DesignOverrides = typeof DesignOverrides.infer;
+
 /** Every axis at its starting stop, which is the answer when the person moves nothing. */
 export function startingValue<Id extends string>(
   axes: readonly Axis<Id>[],
@@ -31,73 +110,3 @@ export function startingValue<Id extends string>(
 export function startingValue(axes: readonly Axis[]) {
   return Object.fromEntries(axes.map((axis) => [axis.id, axis.start]));
 }
-
-/**
- * A card about this person's project in the scorecard's Also section, from something they shared,
- * said or objected to. The title says what Builder will do; from says where it came from.
- */
-export const AlsoCard = type({
-  "+": "reject",
-  id: "0 < string <= 64",
-  source: "'inspiration' | 'said' | 'objected'",
-  title: "0 < string <= 120",
-  from: "0 < string <= 160",
-  // The words the person said or objected to, which the card's graphic quotes.
-  "quote?": "0 < string <= 120",
-  // Pictures the person shared, which an inspiration card's graphic shows.
-  "images?": type("0 < string <= 2048").array().atMostLength(2),
-});
-export type AlsoCard = typeof AlsoCard.infer;
-
-export const ScorecardInput = type({
-  "+": "reject",
-  positions: {
-    "+": "reject",
-    "friendly-authority": "1 | 2 | 3 | 4",
-    "playful-serious": "1 | 2 | 3 | 4",
-    "classic-modern": "1 | 2 | 3 | 4",
-    "everyday-specialist": "1 | 2 | 3 | 4",
-  },
-  "also?": AlsoCard.array().atMostLength(4),
-  // The cards that changed since the last round, by key, each marked Updated.
-  "updated?": type("0 < string <= 128").array(),
-  // What changed since the last round, in a sentence, which the question opens with.
-  "note?": "0 < string <= 280",
-});
-export type ScorecardInput = typeof ScorecardInput.infer;
-
-/** Where on a card a comment was placed, as fractions of the card's width and height. */
-export const CommentPoint = type({
-  "+": "reject",
-  x: "0 <= number <= 1",
-  y: "0 <= number <= 1",
-});
-export type CommentPoint = typeof CommentPoint.infer;
-
-/** A comment on a spot of one card: its target is the card's key, its label the card's title. */
-export const CardComment = type({
-  "+": "reject",
-  id: "0 < string <= 64",
-  target: "0 < string <= 128",
-  label: "0 < string <= 120",
-  at: CommentPoint,
-  text: "0 < string <= 1000",
-});
-export type CardComment = typeof CardComment.infer;
-
-export const ScorecardOutput = type({
-  "+": "reject",
-  decision: "'approved' | 'changes'",
-  comments: CardComment.array(),
-  "message?": "0 < string <= 4000",
-}).narrow(
-  (output, ctx) =>
-    output.decision === "approved" ||
-    output.comments.length > 0 ||
-    output.message !== undefined ||
-    ctx.reject({
-      path: ["comments"],
-      expected: "at least one comment, or a message, to ask for changes",
-    }),
-);
-export type ScorecardOutput = typeof ScorecardOutput.infer;

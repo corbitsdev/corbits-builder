@@ -28,13 +28,13 @@
   display: grid;
   justify-items: start;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4) 14px;
+  padding: var(--space-3) var(--space-4);
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
   background: var(--wb-muted);
   color: var(--wb-foreground);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
   font-weight: 500;
   text-align: start;
   cursor: pointer;
@@ -53,13 +53,13 @@
 
 .meter {
   display: inline-flex;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .dash {
   width: 18px;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
   background: color-mix(in oklab, var(--wb-foreground) 12%, transparent);
 }
 
@@ -90,7 +90,7 @@
 
 .other {
   color: var(--wb-muted-foreground);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
   font-weight: 400;
 }
 
@@ -99,7 +99,7 @@
   align-items: center;
   gap: var(--space-2);
   color: var(--wb-muted-foreground);
-  font-size: 0.8125rem;
+  font-size: var(--wb-text-control);
 }
 
 .summary {

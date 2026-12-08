@@ -1,9 +1,7 @@
-import type {
-  AlsoCard,
-  CardComment,
-} from "@plugins/designer/src/aesthetic/schema.ts";
+import type { Comment } from "@corbits-builder/plugin-ui/comments";
+import type { AlsoCard } from "@plugins/designer/src/aesthetic/schema.ts";
 
-/** One Also card from each source, as the scorecard doc's examples word them. */
+/** One Also card from each source, as the design words them. */
 export const also: AlsoCard[] = [
   {
     id: "inspiration-menus",
@@ -27,7 +25,7 @@ export const also: AlsoCard[] = [
   },
 ];
 
-export const corners: CardComment = {
+export const corners: Comment = {
   id: "corners",
   target: "friendly-authority/corners",
   label: "Very rounded corners",
@@ -35,7 +33,7 @@ export const corners: CardComment = {
   text: "Softer than this, like the corners of a paper bag",
 };
 
-export const comments: CardComment[] = [
+export const comments: Comment[] = [
   corners,
   {
     id: "motion",

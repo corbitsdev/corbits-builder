@@ -7,7 +7,7 @@ import {
 } from "@plugins/designer/src/aesthetic/schema.ts";
 import { AestheticSlider } from "@plugins/designer/src/aesthetic/slider.tsx";
 import { AestheticStep } from "@plugins/designer/src/aesthetic/step.tsx";
-import { axes } from "./aesthetic-slider.testing.ts";
+import { AXES } from "@plugins/designer/src/aesthetic/traits.ts";
 
 // The slider leaves its stop to whoever places it, so the story keeps the stop moved to.
 function Slider(props: ComponentProps<typeof AestheticSlider>) {
@@ -23,7 +23,7 @@ function Step(
   return <AestheticStep {...props} value={value} onChange={setValue} />;
 }
 
-const friendly = axes[0]!;
+const friendly = AXES[0]!;
 
 const meta = {
   title: "Screens/Plugins/AestheticSlider",
@@ -114,7 +114,7 @@ const screen = {
   args: {
     title: "How should it feel?",
     suggestion: "Starting points suggested for a bakery",
-    axes,
+    axes: AXES,
     disabled: false,
   },
   parameters: {
