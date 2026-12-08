@@ -35,6 +35,20 @@ describe("what waits on the person", () => {
     ]);
   });
 
+  test("a document is left to approve while its step says it waits on that approval", () => {
+    const waiting = waitingOn(rooms.unapproved);
+    expect(waiting).toEqual([
+      {
+        kind: "document",
+        key: "document:product_requirements",
+        id: "product_requirements",
+        title: "Requirements",
+        version: 2,
+      },
+    ]);
+    expect(boxCard(waiting)?.key).toBe("document:product_requirements");
+  });
+
   test("a step waits for its go-ahead, inside a group too, and the next step behind it does not", () => {
     expect(waitingOn(rooms.consulting)).toEqual([
       {

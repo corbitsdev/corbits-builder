@@ -97,7 +97,7 @@ test("a plan-step rewrite re-opens the approval gate while an unplanned rewrite 
     "product_requirements",
   ]);
   expect([...stepApprovals([planned]).entries()]).toEqual([
-    ["s2", ["approved:product_requirements"]],
+    ["s2", ["product_requirements"]],
   ]);
 
   // Approving v2 closes the gate and clears stepApprovals.
@@ -143,5 +143,5 @@ test("a newer plan-step design option clears design_chosen and maps only the new
   );
   expect([
     ...stepApprovals([firstOption, chosenDesign, secondOption]).entries(),
-  ]).toEqual([["design-2", ["design_chosen"]]]);
+  ]).toEqual([["design-2", ["design"]]]);
 });

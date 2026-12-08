@@ -352,6 +352,7 @@ export function useRoom({
     failed: snapshot.failed,
     lastSentAt: lastSentAt(composer.awaitingSince, turns),
     documents: paneDeliverables,
+    onApprove: approveRead,
     seen,
     hasApp: liveApp !== null,
   });

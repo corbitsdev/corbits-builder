@@ -849,6 +849,8 @@ export const wording = {
       /** A plugin's screen waiting in the plugin space. */
       screen: (title: string) => `${title} is waiting for you`,
       openScreen: "Open",
+      /** Approves a filed document the plan waits on the person to approve. */
+      approve: "Approve",
       /** Send, while words are typed beside a screen asking to approve something. */
       makeChanges: "Make changes",
       /** The placeholder while a step waits: words sent instead go to the coordinator. */

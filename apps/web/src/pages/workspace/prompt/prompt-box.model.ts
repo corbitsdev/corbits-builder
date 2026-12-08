@@ -2,7 +2,11 @@ import { useCallback, useMemo, useState } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { ProjectArtifact } from "@corbits-builder/client";
-import type { FailedRun, LiveApp } from "@corbits-builder/schemas/artifact";
+import {
+  isDocumentKind,
+  type FailedRun,
+  type LiveApp,
+} from "@corbits-builder/schemas/artifact";
 import {
   showsScreen,
   type ConversationQuestion,
@@ -94,6 +98,8 @@ export type PromptBoxRoom = {
   lastSentAt: number | null;
   /** The documents the project view lists, and the versions this viewer opened. */
   documents: readonly ProjectArtifact[];
+  /** Approves a document, by its kind, at the version given. */
+  onApprove: (id: string, version: number) => Promise<void>;
   seen: SeenVersions;
   /** The project has an app to run. */
   hasApp: boolean;
@@ -171,6 +177,7 @@ export function usePromptBox(
   const { projectId } = session;
   const { openQuestion, screenOf } = room;
   const [goingAhead, setGoingAhead] = useState<string | null>(null);
+  const [approving, setApproving] = useState<string | null>(null);
   // The app the hub keeps running while the project is open, as its presence read last saw it.
   const app = useQuery<LiveApp>({
     queryKey: keys.liveApp.of(projectId),
@@ -195,6 +202,17 @@ export function usePromptBox(
   const listed = session.archived
     ? []
     : room.screens.filter((screen) => screenOf(screen)?.listed !== undefined);
+  // Specialists at work, each by what it does.
+  const standings = room.dispatches.map((dispatch) => ({
+    dispatch,
+    status: dispatchStatus(dispatch, room.dispatchRoom),
+  }));
+  const working = standings.flatMap(({ dispatch, status }) =>
+    dispatch.runId !== undefined &&
+    (status.state === "working" || status.state === "starting")
+      ? [{ runId: dispatch.runId, doing: workPhrase(dispatch, status) }]
+      : [],
+  );
   const waiting = waitingOn({
     question:
       openQuestion === undefined
@@ -213,6 +231,20 @@ export function usePromptBox(
     approvals: room.decisions.pendingApprovals ?? [],
     plan: room.plan,
     screens: listed.map((screen) => titleOf(screen.plugin, screen.action, {})),
+    // Mid-turn the coordinator may ask for this itself, and a specialist may be writing a new version.
+    documents: room.documents
+      .filter(
+        (item) =>
+          !session.archived &&
+          !room.thinking &&
+          working.length === 0 &&
+          isDocumentKind(item.kind),
+      )
+      .map((item) => ({
+        id: item.kind,
+        title: item.title,
+        version: item.version,
+      })),
     restarts: room.restarts,
   });
 
@@ -225,6 +257,15 @@ export function usePromptBox(
       toast.error(humanFault(cause, wording.conversation.plan.notChanged));
     } finally {
       setGoingAhead(null);
+    }
+  };
+
+  const approve = async (id: string, version: number) => {
+    setApproving(id);
+    try {
+      await room.onApprove(id, version);
+    } finally {
+      setApproving(null);
     }
   };
 
@@ -279,6 +320,13 @@ export function usePromptBox(
           kind: "screen",
           title: card.title,
           decides,
+        };
+      case "document":
+        return {
+          kind: "document",
+          title: card.title,
+          busy: approving === card.id,
+          onApprove: () => void approve(card.id, card.version),
         };
       default:
         return card satisfies never;
@@ -335,17 +383,7 @@ export function usePromptBox(
   }
   const spaceScreen = screenInSpace();
 
-  // Specialists at work, and those that failed, each by what it does.
-  const standings = room.dispatches.map((dispatch) => ({
-    dispatch,
-    status: dispatchStatus(dispatch, room.dispatchRoom),
-  }));
-  const working = standings.flatMap(({ dispatch, status }) =>
-    dispatch.runId !== undefined &&
-    (status.state === "working" || status.state === "starting")
-      ? [{ runId: dispatch.runId, doing: workPhrase(dispatch, status) }]
-      : [],
-  );
+  // Specialists that failed, each by what it did.
   const failed = standings.flatMap(({ dispatch, status }) => {
     if (status.state !== "failed") return [];
     const record = room.failed.find((run) => run.runId === dispatch.runId);

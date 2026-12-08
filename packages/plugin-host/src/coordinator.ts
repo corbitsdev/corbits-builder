@@ -168,6 +168,8 @@ export type Project = StarterProject & {
 const search: Strategy = fields;
 
 const MAX_FOUND = 5;
+// Plan step fields only the person's screen reads.
+const MODEL_OMITS = new Set(["finished", "awaitsApproval"]);
 
 // One object rather than a union: providers want a tool's input schema to be a plain object.
 export const Discover = type({
@@ -1570,13 +1572,13 @@ function readyPlanStep({
   return { title: description, plan: builder.handle, steps: children };
 }
 
-// The plan as the model reads it, without the finished marks: each step's state already says it.
+// The plan as the model reads it, without what each step's state already says.
 function planForModel(saved: { steps: readonly PlanViewStep[] }) {
   const steps = new Set<unknown>([...saved.steps, ...actionSteps(saved.steps)]);
   return JSON.stringify(
     saved,
     function (this: unknown, key: string, value: unknown) {
-      if (key === "finished" && steps.has(this)) return undefined;
+      if (MODEL_OMITS.has(key) && steps.has(this)) return undefined;
       return value;
     },
   );

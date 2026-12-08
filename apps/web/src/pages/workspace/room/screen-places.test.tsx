@@ -103,6 +103,7 @@ function Asking({
       failed: [],
       lastSentAt: null,
       documents: [],
+      onApprove: async () => {},
       seen: {},
       hasApp: false,
     },

@@ -113,34 +113,34 @@ export function personFacts(artifacts: readonly Filed[]): ReadonlySet<Fact> {
 }
 
 /**
- * The unapproved approval facts each plan step's filed work awaits, keyed by step id.
+ * What each plan step filed that is not approved yet, keyed by step id: document kinds, or "design".
  */
 export function stepApprovals(
   artifacts: readonly Filed[],
-): ReadonlyMap<string, readonly Fact[]> {
-  const byStep = new Map<string, Set<Fact>>();
+): ReadonlyMap<string, readonly string[]> {
+  const byStep = new Map<string, Set<string>>();
   const chosenAt = chosenDesignAt(artifacts);
-  const record = (step: string, fact: Fact) => {
-    let facts = byStep.get(step);
-    if (facts === undefined) {
-      facts = new Set<Fact>();
-      byStep.set(step, facts);
+  const record = (step: string, what: string) => {
+    let filed = byStep.get(step);
+    if (filed === undefined) {
+      filed = new Set<string>();
+      byStep.set(step, filed);
     }
-    facts.add(fact);
+    filed.add(what);
   };
   for (const item of artifacts) {
     if (item.writtenFor === undefined) continue;
     if (item.kind === "design_option") {
       if (isNewerDesignOption(item, chosenAt)) {
-        record(item.writtenFor.step, "design_chosen");
+        record(item.writtenFor.step, "design");
       }
       continue;
     }
     if (isDocumentKind(item.kind) && !isApproved(item)) {
-      record(item.writtenFor.step, `approved:${item.kind}`);
+      record(item.writtenFor.step, item.kind);
     }
   }
-  const result = new Map<string, readonly Fact[]>();
-  for (const [step, facts] of byStep) result.set(step, [...facts]);
+  const result = new Map<string, readonly string[]>();
+  for (const [step, filed] of byStep) result.set(step, [...filed]);
   return result;
 }

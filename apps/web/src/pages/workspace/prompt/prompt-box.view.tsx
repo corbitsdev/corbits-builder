@@ -29,7 +29,7 @@ import { Banner, BannerAction, Fault } from "../../../components.jsx";
 import { Composer } from "../../../composer.tsx";
 import { Dictated } from "../../../dictation.jsx";
 import { InBox, useBoxPorts, type BoxPorts } from "./box-ports.tsx";
-import { ScreenCard, StepCard } from "./box-cards.tsx";
+import { DocumentCard, ScreenCard, StepCard } from "./box-cards.tsx";
 import { submit } from "./box-submit.ts";
 import {
   DocumentDecision,
@@ -100,8 +100,8 @@ export type RoomComposer = {
 
 /**
  * The one thing the prompt box holds for the person to deal with, the first of what waits on them:
- * the coordinator's question, an approval, a step held for their go-ahead, or a plugin's screen
- * waiting in the plugin space.
+ * the coordinator's question, an approval, a step held for their go-ahead, a plugin's screen
+ * waiting in the plugin space, or a document left to approve.
  */
 export type BoxWaiting =
   | {
@@ -131,6 +131,12 @@ export type BoxWaiting =
       title: string;
       /** It asks the person to accept what it is about, such as a document to approve. */
       decides: boolean;
+    }
+  | {
+      kind: "document";
+      title: string;
+      busy: boolean;
+      onApprove: () => void;
     };
 
 /** What sits under the conversation: the composer, or why the person cannot write yet. */
@@ -220,6 +226,14 @@ export function waitingCard(
     case "screen":
       if (screen !== null) return screen;
       return <ScreenCard title={waiting.title} onOpen={openSpace} />;
+    case "document":
+      return (
+        <DocumentCard
+          title={waiting.title}
+          busy={waiting.busy}
+          onApprove={waiting.onApprove}
+        />
+      );
     default:
       return waiting satisfies never;
   }
@@ -261,7 +275,7 @@ export function RoomDockView({
    * question card, a plugin's screen or an approval. Absent while nothing does.
    */
   waiting?: ReactNode;
-  /** The page shows what waits, so the box shows only its buttons, in the row. */
+  /** The box shows only the buttons of what waits, in the row. */
   actionOnly?: boolean;
   /** The title of a folded card, shown above the words so Approve says what it agrees to. */
   cardAsk?: string | null;

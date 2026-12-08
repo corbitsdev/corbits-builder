@@ -1322,14 +1322,15 @@ test("a filing step waits in needs_you until its work is approved by a downstrea
     facts: new Set(["filed:product_requirements"]),
     personFacts: new Set(),
     asksApprovals: true,
-    stepApprovals: new Map([
-      ["requirements", ["approved:product_requirements"]],
-    ]),
+    stepApprovals: new Map([["requirements", ["product_requirements"]]]),
     checks: [],
     runs: [completedRun],
     questions: [],
   });
   expect(awaiting[0]?.state).toBe("needs_you");
+  expect(awaiting[0]).toHaveProperty("awaitsApproval", [
+    "product_requirements",
+  ]);
   expect(awaiting[0]?.finished).toBe(false);
   expect(awaiting[1]?.state).toBe("waiting");
 
@@ -1357,9 +1358,7 @@ test("a filing step waits in needs_you until its work is approved by a downstrea
     ]),
     personFacts: new Set(),
     asksApprovals: false,
-    stepApprovals: new Map([
-      ["requirements", ["approved:product_requirements"]],
-    ]),
+    stepApprovals: new Map([["requirements", ["product_requirements"]]]),
     checks: [],
     runs: [completedRun],
     questions: [],
@@ -1375,9 +1374,7 @@ test("a filing step waits in needs_you until its work is approved by a downstrea
     facts: new Set(["filed:product_requirements"]),
     personFacts: new Set(),
     asksApprovals: true,
-    stepApprovals: new Map([
-      ["requirements", ["approved:product_requirements"]],
-    ]),
+    stepApprovals: new Map([["requirements", ["product_requirements"]]]),
     checks: [],
     runs: [completedRun],
     questions: [],
@@ -1410,9 +1407,7 @@ test("a filing step waits in needs_you until its work is approved by a downstrea
       facts: new Set(["filed:product_requirements"]),
       personFacts: new Set(),
       asksApprovals: true,
-      stepApprovals: new Map([
-        ["requirements", ["approved:product_requirements"]],
-      ]),
+      stepApprovals: new Map([["requirements", ["product_requirements"]]]),
       checks: [],
       runs: [downstreamRun, completedRun],
       questions: [],
@@ -1429,9 +1424,7 @@ test("a filing step waits in needs_you until its work is approved by a downstrea
       facts: new Set(["filed:product_requirements"]),
       personFacts: new Set(),
       asksApprovals: true,
-      stepApprovals: new Map([
-        ["requirements", ["approved:product_requirements"]],
-      ]),
+      stepApprovals: new Map([["requirements", ["product_requirements"]]]),
       checks: [],
       runs: [completedRun],
       questions: [],
@@ -1466,7 +1459,7 @@ test("a filing step waits in needs_you until its work is approved by a downstrea
     facts: new Set(["filed:design_option", "approved:product_requirements"]),
     personFacts: new Set(["approved:product_requirements"]),
     asksApprovals: true,
-    stepApprovals: new Map([["design", ["design_chosen"]]]),
+    stepApprovals: new Map([["design", ["design"]]]),
     checks: [],
     runs: [completedDesignRun],
     questions: [],

@@ -315,7 +315,8 @@ export function RoomView({
   // person would see Approve without knowing what it approves, so the card shows.
   const askOverPage =
     projectShown && waitedOnShown && decides(waiting) ? waiting.title : null;
-  const actionOnly = askOverPage !== null;
+  // A document left to approve has nothing to show but its button.
+  const actionOnly = askOverPage !== null || waiting?.kind === "document";
   // A screen open in the main pane is itself what waits, so the box holds no card for it.
   const card =
     sheetShown && waiting?.kind === "screen"

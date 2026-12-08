@@ -1,7 +1,7 @@
 /**
  * What waits on the person, and in what order: the coordinator's question, then approvals, then
- * steps waiting for their go-ahead, then plugin screens, then the warning about the words they are
- * about to send. The prompt box shows the first of these as its one card; every plugin screen also
+ * steps waiting for their go-ahead, then plugin screens, then documents left to approve, then the
+ * warning about the words they are about to send. The prompt box shows the first of these as its one card; every plugin screen also
  * opens, in this order, in the plugin space. Plain data in, plain data out, so each rule is tested
  * without a hub.
  */
@@ -13,6 +13,9 @@ export type WaitingScreenSource = {
   action: string;
   title: string;
 };
+
+/** A filed document, by its kind, at its newest version. */
+export type WaitingDocument = { id: string; title: string; version: number };
 
 /** What the room knows that might wait on the person. */
 export type WaitingRoom = {
@@ -30,6 +33,8 @@ export type WaitingRoom = {
   plan: PlanView["steps"];
   /** The screens plugins show of their own accord, in the order the hub lists them. */
   screens: readonly WaitingScreenSource[];
+  /** The filed documents the person can approve. */
+  documents: readonly WaitingDocument[];
   /** What sending the words in the box would restart; null while they restart nothing. */
   restarts: string | null;
 };
@@ -43,6 +48,7 @@ export type Waiting =
       | { from: "plugin" }
     ) &
       WaitingScreenSource)
+  | ({ kind: "document"; key: string } & WaitingDocument)
   | { kind: "warning"; key: string; text: string };
 
 export type WaitingScreen = Extract<Waiting, { kind: "screen" }>;
@@ -110,11 +116,29 @@ export function waitingOn(room: WaitingRoom): Waiting[] {
       ...screen,
     })),
   ];
+  // A step can wait on a document's approval after the coordinator's question about it has closed.
+  const awaited = new Set(
+    children(room.plan).flatMap((step) => step.awaitsApproval),
+  );
+  const documents = room.documents
+    .filter((document) => awaited.has(document.id))
+    .map((document): Waiting => ({
+      kind: "document",
+      key: `document:${document.id}`,
+      ...document,
+    }));
   const warning: Waiting[] =
     room.restarts === null
       ? []
       : [{ kind: "warning", key: "warning", text: room.restarts }];
-  return [...asking, ...approvals, ...steps, ...screens, ...warning];
+  return [
+    ...asking,
+    ...approvals,
+    ...steps,
+    ...screens,
+    ...documents,
+    ...warning,
+  ];
 }
 
 export type WaitingCard = Exclude<Waiting, { kind: "warning" }>;

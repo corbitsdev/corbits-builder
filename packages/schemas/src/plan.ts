@@ -100,6 +100,8 @@ const PlanViewChild = StoredPlanChild.merge({
   // What the step makes, as its action's returns name it for its input: the kinds of document it
   // files, and "app" for the app.
   "makes?": "string[]",
+  // What it filed that the plan still waits on the person to approve: document kinds, or "design".
+  "awaitsApproval?": "string[]",
 });
 export type PlanViewChild = typeof PlanViewChild.infer;
 

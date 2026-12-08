@@ -66,6 +66,7 @@ export const waitingRooms = {
     approvals: [],
     plan: [],
     screens: [],
+    documents: [],
     restarts: null,
   },
   /** The coordinator asks what people will order. */
@@ -74,6 +75,7 @@ export const waitingRooms = {
     approvals: [],
     plan: [],
     screens: [],
+    documents: [],
     restarts: null,
   },
   /** Two asks to approve, the later raised first in the read, and one with no time at all. */
@@ -86,6 +88,7 @@ export const waitingRooms = {
     ],
     plan: [],
     screens: [],
+    documents: [],
     restarts: null,
   },
   /** The person asked to be consulted before the build plan; the build waits behind it. */
@@ -94,6 +97,7 @@ export const waitingRooms = {
     approvals: [],
     plan: bakeryPlan,
     screens: [],
+    documents: [],
     restarts: null,
   },
   /** A step that asked first, given the go-ahead already, or not yet reached, waits on no one. */
@@ -109,6 +113,7 @@ export const waitingRooms = {
       step("brief", "Write the problem brief", "needs_you"),
     ],
     screens: [],
+    documents: [],
     restarts: null,
   },
   /** The coordinator asks with the designer's font screen, and the tester shows its notes. */
@@ -117,6 +122,7 @@ export const waitingRooms = {
     approvals: [],
     plan: [],
     screens: [notesScreen],
+    documents: [],
     restarts: null,
   },
   /** Only a plugin's own screen, with no question open. */
@@ -125,6 +131,24 @@ export const waitingRooms = {
     approvals: [],
     plan: [],
     screens: [notesScreen],
+    documents: [],
+    restarts: null,
+  },
+  /** The requirements are filed and the coordinator's question about them has closed unapproved. */
+  unapproved: {
+    question: null,
+    approvals: [],
+    plan: [
+      step("requirements", "Write the requirements", "needs_you", {
+        awaitsApproval: ["product_requirements"],
+      }),
+      step("plan", "Write the build plan", "running"),
+    ],
+    screens: [],
+    documents: [
+      { id: "product_requirements", title: "Requirements", version: 2 },
+      { id: "build_plan", title: "Build plan", version: 1 },
+    ],
     restarts: null,
   },
   /** The words typed would restart the design. */
@@ -133,6 +157,7 @@ export const waitingRooms = {
     approvals: [],
     plan: [],
     screens: [],
+    documents: [],
     restarts: "Sending this restarts the design.",
   },
   /** Everything at once, each kind in the order it is read. */
@@ -141,6 +166,7 @@ export const waitingRooms = {
     approvals: [{ approvalId: "run-build", at: at("2026-11-20T10:01:00Z") }],
     plan: bakeryPlan,
     screens: [notesScreen],
+    documents: [],
     restarts: "Sending this restarts the design.",
   },
 } satisfies Record<string, WaitingRoom>;

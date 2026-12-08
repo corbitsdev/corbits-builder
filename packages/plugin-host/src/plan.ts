@@ -32,7 +32,7 @@ import type {
   StoredPlanGroup,
   StoredPlanStep,
 } from "@corbits-builder/schemas/plan";
-import { holds, patternFact, resolveFacts } from "./facts.ts";
+import { approvalFact, holds, patternFact, resolveFacts } from "./facts.ts";
 import type { Action } from "./plugins.ts";
 import { missingTexts, unfinishedText } from "./text.ts";
 
@@ -48,8 +48,8 @@ export type PlanRecords = {
   // rather than leaving them to Builder, which a step's approval is held to.
   personFacts: ReadonlySet<Fact>;
   asksApprovals: boolean;
-  // Unapproved approval facts each plan step's filed work awaits, keyed by step id.
-  stepApprovals: ReadonlyMap<string, readonly Fact[]>;
+  // What each plan step filed that is not approved yet, keyed by step id: document kinds, or "design".
+  stepApprovals: ReadonlyMap<string, readonly string[]>;
   // The latest record of each check, one for each input it ran on.
   checks: readonly {
     checkId: string;
@@ -301,22 +301,18 @@ function awaitedApprovalFacts(
   return awaited;
 }
 
-function deriveStepState(
+/** What a finished step filed that a later step still waits on the person to approve. */
+function awaitedApprovals(
   resolved: ResolvedStep,
   records: PlanRecords,
   awaited: ReadonlySet<Fact>,
-): PlanStepStateName {
-  const state = baseStepState(resolved, records);
-  if (state === "done" && resolved.outcome.kind === "done") {
-    const stepFacts = records.stepApprovals.get(resolved.step.id);
-    if (
-      stepFacts !== undefined &&
-      stepFacts.some((fact) => awaited.has(fact))
-    ) {
-      return "needs_you";
-    }
-  }
-  return state;
+): string[] {
+  const done =
+    baseStepState(resolved, records) === "done" &&
+    resolved.outcome.kind === "done";
+  const filed = records.stepApprovals.get(resolved.step.id);
+  if (!done || filed === undefined) return [];
+  return filed.filter((what) => awaited.has(approvalFact(what)));
 }
 
 function buildStepView(
@@ -337,7 +333,9 @@ function buildStepView(
     goAhead,
     waitsFor,
   } = resolved;
-  const state = deriveStepState(resolved, records, awaited);
+  const awaitsApproval = awaitedApprovals(resolved, records, awaited);
+  let state = baseStepState(resolved, records);
+  if (awaitsApproval.length > 0) state = "needs_you";
   let summary: string | undefined;
   let endedAt: string | undefined;
   if (outcome.kind !== "none") {
@@ -379,6 +377,7 @@ function buildStepView(
   if (step.declined) view.declined = step.declined;
   if (step.answered) view.answered = step.answered;
   if (makes.length > 0) view.makes = [...makes];
+  if (awaitsApproval.length > 0) view.awaitsApproval = awaitsApproval;
   if (outcome.kind !== "none") {
     view.runId = outcome.run.runId;
     view.startedAt = outcome.run.startedAt;

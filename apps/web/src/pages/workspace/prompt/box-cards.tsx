@@ -86,3 +86,28 @@ export function ScreenCard({
     </section>
   );
 }
+
+/** A filed document the plan waits on the person to approve: only Approve, where Send is. */
+export function DocumentCard({
+  title,
+  busy,
+  onApprove,
+}: {
+  /** The document's title, as the button's tooltip. */
+  title: string;
+  /** The approval is on its way, so the button holds until it lands. */
+  busy: boolean;
+  onApprove: () => void;
+}) {
+  const slot = useContext(ActionsSlot);
+  usePromptPlaceholder(text.stepPlaceholder);
+  const approve = (
+    <div className={styles.answers} inert={busy}>
+      <Button type="button" size="sm" title={title} onClick={onApprove}>
+        {text.approve}
+      </Button>
+    </div>
+  );
+  if (slot === null) return approve;
+  return slot(approve);
+}
