@@ -22,7 +22,7 @@ test("each side label is bolder the nearer the slider is to it", () => {
 });
 
 test("a screen reader hears the chosen stop's caption as the slider's value", () => {
-  const captions = ["first", "second", "third", "fourth"];
+  const captions = ["first", "second", "third", "fourth"] as const;
   const markup = renderToStaticMarkup(
     <AestheticSlider
       label="slider"
