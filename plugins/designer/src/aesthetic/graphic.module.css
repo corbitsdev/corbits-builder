@@ -7,7 +7,7 @@
   height: 120px;
   padding: var(--space-4);
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--wb-muted);
   color: var(--wb-foreground);
 }
@@ -20,7 +20,7 @@
 
 .lines {
   display: grid;
-  gap: 7px;
+  gap: var(--space-2);
   width: 96px;
 }
 
@@ -28,7 +28,7 @@
   position: relative;
   display: block;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
   background: color-mix(in oklab, var(--wb-foreground) 16%, transparent);
 }
 
@@ -45,95 +45,33 @@
   width: 96px;
   height: 52px;
   border: 2px solid var(--wb-foreground);
-  border-radius: var(--radius);
+  border-radius: var(--corner-radius);
   background: var(--wb-card);
-}
-
-.shadows {
-  width: 96px;
-  height: 56px;
-  border-radius: 8px;
-  background: var(--wb-card);
-}
-
-.shadows[data-position="1"] {
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
-}
-
-.shadows[data-position="2"] {
-  border: 1px solid rgb(0 0 0 / 0.08);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
-}
-
-.shadows[data-position="3"] {
-  border: 1px solid var(--wb-border-strong);
-}
-
-.shadows[data-position="4"] {
-  border: 1px solid color-mix(in oklab, var(--wb-foreground) 55%, transparent);
 }
 
 .status {
-  --hue: oklch(55% 0.14 150);
-  padding: 3px 8px;
+  --hue: var(--wb-okay);
+  padding: var(--space-1) var(--space-2);
   border-radius: 999px;
   background: color-mix(in oklab, var(--hue) var(--tint), var(--wb-card));
-  color: color-mix(in oklab, var(--hue) 80%, black);
-  font-size: 0.6875rem;
+  color: var(--hue);
+  font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1;
 }
 
-.status[data-status="Due"] {
-  --hue: oklch(68% 0.14 70);
+.status[data-tone="warn"] {
+  --hue: var(--warn);
 }
 
-.status[data-status="Late"] {
-  --hue: oklch(56% 0.18 25);
+.status[data-tone="late"] {
+  --hue: var(--wb-destructive);
 }
 
+/* The page's own colour on the solid hue, as the theme sets a label on a filled control. */
 .status[data-solid] {
   background: var(--hue);
-  color: white;
-}
-
-/* Warm, soft natural, neutral and cool page tones, one per stop. */
-.page {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 128px;
-  height: 80px;
-  border-radius: 8px;
-}
-
-.page[data-tone="1"] {
-  background: oklch(94% 0.03 75);
-}
-
-.page[data-tone="2"] {
-  background: oklch(94% 0.025 140);
-}
-
-.page[data-tone="3"] {
-  background: oklch(95% 0.004 300);
-}
-
-.page[data-tone="4"] {
-  background: oklch(94% 0.025 240);
-}
-
-.sheet {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 92px;
-  height: 44px;
-  border-radius: 6px;
-  background: var(--wb-card);
-}
-
-.sheet .lines {
-  width: 64px;
+  color: var(--wb-background);
 }
 
 .accentPanel {
@@ -142,7 +80,7 @@
   justify-content: center;
   width: 128px;
   height: 72px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: color-mix(in oklab, var(--wb-action) var(--tint), var(--wb-card));
 }
 
@@ -165,19 +103,19 @@
   background: var(--wb-action);
 }
 
-.motion[data-position="1"] .dot {
+.motion[data-motion="bounce"] .dot {
   animation: bounce 1.8s infinite alternate;
 }
 
-.motion[data-position="2"] .dot {
+.motion[data-motion="glide"] .dot {
   animation: glide 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
 }
 
-.motion[data-position="3"] .dot {
+.motion[data-motion="nudge"] .dot {
   animation: nudge 2.4s infinite;
 }
 
-.motion[data-position="4"] .dot {
+.motion[data-motion="still"] .dot {
   left: 45px;
 }
 
@@ -250,7 +188,7 @@
 .shapes {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
 }
 
 .circle,
@@ -261,11 +199,11 @@
 
 .circle {
   border-radius: 50%;
-  background: oklch(78% 0.12 70);
+  background: color-mix(in oklab, var(--warn) 60%, var(--wb-card));
 }
 
 .square {
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--wb-action);
 }
 
@@ -287,13 +225,13 @@
 }
 
 .icon {
-  color: var(--wb-muted-foreground);
+  color: var(--wb-muted-on-fill);
 }
 
 .plainEmpty {
   display: grid;
   justify-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   width: 96px;
 }
 
@@ -304,22 +242,21 @@
 .heading {
   width: 56px;
   height: 7px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   background: color-mix(in oklab, var(--wb-foreground) 45%, transparent);
 }
 
 .smallButton {
   width: 40px;
   height: 14px;
-  margin-top: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--wb-action);
 }
 
 .type {
   display: grid;
   justify-items: center;
-  gap: 2px;
+  gap: var(--space-1);
 }
 
 .specimen {
@@ -328,94 +265,54 @@
 }
 
 .body {
-  font-size: 0.8125rem;
-  color: var(--wb-muted-foreground);
+  color: var(--wb-muted-on-fill);
+  font-size: var(--wb-text-control);
+  line-height: var(--wb-text-control--line-height);
 }
 
-.type[data-family="1"] .specimen,
-.type[data-family="1"] .body,
-.type[data-family="2"] .specimen {
+.type [data-family="serif"] {
   font-family: Georgia, "Times New Roman", serif;
 }
 
-.type[data-family="4"] .specimen,
-.type[data-family="4"] .body {
+.type [data-family="geometric"] {
   font-family: Futura, "Century Gothic", "Avenir Next", var(--wb-font-ui);
-}
-
-.ruled {
-  display: grid;
-  width: 120px;
-}
-
-.ruledRow {
-  display: flex;
-  gap: 8px;
-  padding: 6px 2px;
-}
-
-.ruledRow .bar {
-  flex: 1;
-}
-
-.ruled[data-position="1"] {
-  border-top: 1px solid var(--wb-foreground);
-  border-bottom: 1px solid var(--wb-foreground);
-}
-
-.ruled[data-position="1"] .ruledRow + .ruledRow {
-  border-top: 1px solid
-    color-mix(in oklab, var(--wb-foreground) 40%, transparent);
-}
-
-.ruled[data-position="2"] .ruledRow:nth-child(3) {
-  border-top: 1px solid var(--wb-border-strong);
-}
-
-.ruled[data-position="3"] .ruledRow + .ruledRow {
-  border-top: 1px solid var(--wb-border);
-}
-
-.ruled[data-position="4"] .ruledRow {
-  padding-block: 7px;
 }
 
 .layout {
   display: grid;
-  gap: 6px;
+  gap: var(--space-2);
   width: 132px;
   height: 80px;
 }
 
 .block {
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: color-mix(in oklab, var(--wb-foreground) 14%, var(--wb-card));
 }
 
-/* One centred column. */
-.layout[data-position="1"] {
+.layout[data-layout="column"] {
   grid-template-columns: 64px;
   justify-content: center;
 }
 
-/* Columns of equal width, and at stop 3 a card grid with one larger block. */
-.layout[data-position="2"],
-.layout[data-position="3"] {
+/* Columns of equal width, and in a card grid one larger block. */
+.layout[data-layout="grid"],
+.layout[data-layout="columns"] {
   grid-template-columns: repeat(3, 1fr);
 }
 
-.layout[data-position="3"] .block:first-child {
+.layout[data-layout="grid"] .block:first-child {
   grid-column: span 2;
   grid-row: span 2;
 }
 
 /* Uneven columns with one oversized number. */
-.layout[data-position="4"] {
+.layout[data-layout="uneven"] {
   grid-template-columns: 2fr 1fr;
   align-items: center;
 }
 
-.layout[data-position="4"] .lines {
+.layout[data-layout="uneven"] .lines {
   width: auto;
 }
 
@@ -424,10 +321,6 @@
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.03em;
-}
-
-.sample {
-  white-space: nowrap;
 }
 
 .button {
@@ -439,30 +332,29 @@
   white-space: nowrap;
 }
 
-.button[data-position="1"],
-.button[data-position="2"] {
+.button[data-style="filled"] {
   background: var(--wb-action);
   color: var(--wb-action-foreground);
 }
 
-.button[data-position="3"] {
+.button[data-style="outlined"] {
   border: 1px solid var(--wb-border-strong);
   background: var(--wb-card);
 }
 
-.button[data-position="4"] {
-  border-radius: 6px;
+.button[data-style="quiet"] {
+  border-radius: var(--radius-md);
   background: color-mix(in oklab, var(--wb-foreground) 8%, var(--wb-card));
   color: var(--wb-muted-foreground);
   font-weight: 500;
 }
 
 .words {
-  padding: 8px 14px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--wb-border);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--wb-card);
-  font-size: 0.9375rem;
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 
@@ -472,22 +364,115 @@
   justify-content: center;
   width: 92px;
   height: 72px;
-  border-radius: 6px;
-  background: oklch(92% 0.03 75);
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--warn) 14%, var(--wb-card));
   color: color-mix(in oklab, var(--wb-foreground) 45%, transparent);
   object-fit: cover;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+  box-shadow: var(--wb-shadow);
 }
 
 .quote {
   max-width: 100%;
   font-family: Georgia, "Times New Roman", serif;
-  font-size: 1.0625rem;
+  font-size: var(--text-base);
   line-height: 1.35;
   text-align: center;
   text-wrap: balance;
 }
 
+/* Words the person objected to sit back, on the panel's fill. */
 .quote[data-source="objected"] {
-  color: var(--wb-muted-foreground);
+  color: var(--wb-muted-on-fill);
+}
+
+/* A message in the app's own voice: a chat bubble on the friendly side, a ruled notice with a
+   heading on the authority side. */
+.tone {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--wb-border);
+  background: var(--wb-card);
+  box-shadow: var(--wb-shadow);
+}
+
+.tone .lines {
+  width: 76px;
+}
+
+.tone[data-voice="chat"] {
+  border-radius: var(--radius-2xl) var(--radius-2xl) var(--radius-2xl)
+    var(--radius-xs);
+}
+
+.tone[data-voice="warm"] {
+  border-radius: var(--radius-xl);
+}
+
+.tone[data-voice="plain"] {
+  border-color: var(--wb-border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: none;
+}
+
+.tone[data-voice="formal"] {
+  border-color: var(--wb-border-strong);
+  border-left: 3px solid var(--wb-foreground);
+  border-radius: var(--radius-xs);
+  box-shadow: none;
+}
+
+/* A heading, a rule and a line of text, dressed from a glowing gradient down to nothing at all. */
+.decoration {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  width: 120px;
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+}
+
+.decoration .heading {
+  width: 84px;
+  height: 4px;
+  background: var(--wb-foreground);
+}
+
+.decoration .bar {
+  width: 56px;
+}
+
+.rule {
+  display: none;
+  width: 100%;
+  height: 1px;
+  background: color-mix(in oklab, var(--wb-foreground) 30%, transparent);
+}
+
+.decoration[data-decoration="glow"] {
+  background: linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--wb-action) 55%, var(--wb-card)),
+    color-mix(in oklab, var(--wb-destructive) 35%, var(--wb-card))
+  );
+  box-shadow: 0 0 24px color-mix(in oklab, var(--wb-action) 40%, transparent);
+}
+
+.decoration[data-decoration="gradient"] {
+  border: 1px solid var(--wb-border);
+  background: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--wb-action) 16%, var(--wb-card)),
+    var(--wb-card)
+  );
+}
+
+.decoration[data-decoration="rule"] .rule {
+  display: block;
+}
+
+.spacing {
+  display: grid;
+  gap: var(--gap);
+  width: 112px;
 }

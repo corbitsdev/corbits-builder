@@ -1,9 +1,14 @@
-/** What the person reads on the aesthetic scorecard. */
+import type { Strength } from "./traits.ts";
+
+/** What the person reads on the aesthetic scorecard, outside the cards' own words in sliders.json. */
 export const text = {
   title: "Review your chosen design aesthetic",
   over: "over",
-  strongly: "Strongly",
-  somewhat: "Somewhat",
+  strength: {
+    strongly: "Strongly",
+    somewhat: "Somewhat",
+  } satisfies Record<Strength, string>,
+  sliders: "Sliders",
   goTo: (side: string) => `Go to ${side}`,
   also: "Also",
   alsoSummary: "Things you showed or told me along the way that I'll hold to.",
@@ -12,21 +17,20 @@ export const text = {
     said: "You said",
     objected: "You objected",
   },
-  updated: "Updated",
   commentOn: (title: string) => `Comment on ${title}`,
   pin: (number: number, title: string) =>
     `Comment ${String(number)} on ${title}`,
   comment: "Comment",
   cancel: "Cancel",
-  asked: "Does this look right?",
-  askedAgain: (note: string) => `${note} Does this look right now?`,
-  accept: "Looks right",
-  reply: "I disagree with…",
-  approved: "The look is agreed",
-  changes: (count: number) =>
-    count === 0
-      ? "Asked for changes"
-      : count === 1
-        ? "Sent 1 comment"
-        : `Sent ${String(count)} comments`,
+  remove: "Delete",
+  /** The sample words the cards' pictures draw. */
+  pictures: {
+    statuses: { okay: "Paid", warn: "Due", late: "Late" },
+    specimen: "Aa",
+    body: "Body text",
+    figure: "42",
+    button: "Pay now",
+    /** What the person said, as an Also card quotes it. */
+    quote: (words: string) => `“${words}”`,
+  },
 };

@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { STOPS, type Position } from "./schema.ts";
-import { SLIDERS, scorecard, type Positions } from "./traits.ts";
+import { STOPS, type Position, type SliderValues } from "./schema.ts";
+import { SLIDERS, scorecard } from "./traits.ts";
 
-const at = (position: Position): Positions => ({
+const at = (position: Position): SliderValues => ({
   "friendly-authority": position,
   "playful-serious": position,
-  "classic-modern": position,
-  "everyday-specialist": position,
+  "young-mature": position,
+  "mass-elite": position,
 });
 
 describe("scorecard", () => {
@@ -16,24 +16,26 @@ describe("scorecard", () => {
     );
   });
 
-  test("a section holds three or four cards, 14 kinds in all", () => {
-    const counts = scorecard(at(1)).map((section) => section.cards.length);
-    expect(counts).toEqual([4, 3, 4, 3]);
-    const kinds = scorecard(at(1)).flatMap((section) =>
-      section.cards.map((card) => card.kind),
-    );
-    expect(new Set(kinds).size).toBe(14);
+  test("shows twelve cards, three per slider: eight set tokens and four are rules", () => {
+    const sections = scorecard(at(1));
+    expect(sections.map((section) => section.cards.length)).toEqual([
+      3, 3, 3, 3,
+    ]);
+    const cards = sections.flatMap((section) => section.cards);
+    expect(new Set(cards.map((card) => card.look.kind)).size).toBe(12);
+    expect(cards.filter((card) => card.use === "token")).toHaveLength(8);
+    expect(cards.filter((card) => card.use === "rule")).toHaveLength(4);
   });
 
   test("the left side leads at the first two stops and the right at the last two", () => {
     const friendly = STOPS.map((position) => scorecard(at(position))[0]!);
     expect(
-      friendly.map(({ lead, other, strongly }) => ({ lead, other, strongly })),
+      friendly.map(({ lead, other, strength }) => ({ lead, other, strength })),
     ).toEqual([
-      { lead: "Friendly", other: "Authority", strongly: true },
-      { lead: "Friendly", other: "Authority", strongly: false },
-      { lead: "Authority", other: "Friendly", strongly: false },
-      { lead: "Authority", other: "Friendly", strongly: true },
+      { lead: "Friendly", other: "Authority", strength: "strongly" },
+      { lead: "Friendly", other: "Authority", strength: "somewhat" },
+      { lead: "Authority", other: "Friendly", strength: "somewhat" },
+      { lead: "Authority", other: "Friendly", strength: "strongly" },
     ]);
   });
 
@@ -45,12 +47,5 @@ describe("scorecard", () => {
     );
     expect(new Set(keys.map((list) => list.join())).size).toBe(1);
     expect(new Set(keys[0]).size).toBe(keys[0]!.length);
-  });
-
-  test("each card's words change with the stop", () => {
-    const corners = STOPS.map(
-      (position) => scorecard(at(position))[0]!.cards[0]!.title,
-    );
-    expect(new Set(corners).size).toBe(4);
   });
 });
