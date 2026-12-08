@@ -22,15 +22,21 @@ export type ModelLimits = {
 };
 
 const allEfforts: readonly Effort[] = ["low", "medium", "high", "max"];
+const standardEfforts: readonly Effort[] = ["low", "medium", "high"];
 
 // context_window of each model in the Codex CLI catalog, openai/codex@b1e72963c3
 // codex-rs/models-manager/models.json (the catalog @corbits/codex-provider cites for
 // CODEX_DEFAULT_MODELS). Every one lists low, medium and high; @corbits/codex-provider maps max
 // to the model's highest listed level up to max. gpt-6.1-terra is not in that catalog; the ChatGPT
-// login serves it, so it takes the same window as gpt-6.1-sol.
-const codex = (contextWindow: number): ModelLimits => ({
+// login serves it, so it takes the same window as gpt-6.1-sol. gpt-6.2-astra and gpt-6.2-sol are
+// not in @corbits/codex-provider 0.1.5's catalog either, so the adapter downgrades max to high
+// for them and only low, medium and high reach the wire.
+const codex = (
+  contextWindow: number,
+  efforts: readonly Effort[] = allEfforts,
+): ModelLimits => ({
   contextWindow,
-  efforts: allEfforts,
+  efforts,
 });
 
 // Grok takes a 500K window with up to 64K output, on the login proxy and the xAI API alike.
@@ -65,6 +71,8 @@ const openai: ModelLimits = {
 };
 
 const bySource: Record<string, ModelLimits> = {
+  "openai\u0000gpt-6.2-astra": openai,
+  "openai\u0000gpt-6.2-sol": openai,
   "openai\u0000gpt-6-astra": openai,
   "openai\u0000gpt-6.1-sol": openai,
   "openai\u0000gpt-6.1-terra": openai,
@@ -76,6 +84,8 @@ const bySource: Record<string, ModelLimits> = {
   "google\u0000gemini-4-argon": gemini,
   "google\u0000gemini-3.8-flash": gemini,
   "google\u0000gemini-3.5-flash-lite": gemini,
+  "codex\u0000gpt-6.2-astra": codex(272000, standardEfforts),
+  "codex\u0000gpt-6.2-sol": codex(272000, standardEfforts),
   "codex\u0000gpt-6.1-sol": codex(272000),
   "codex\u0000gpt-6.1-terra": codex(272000),
   "codex\u0000gpt-6-astra": codex(272000),
