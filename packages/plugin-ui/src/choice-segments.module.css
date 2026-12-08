@@ -110,3 +110,7 @@
   visibility: hidden;
   font-weight: 600;
 }
+
+.boldWidth[data-heaviest="bold"]::after {
+  font-weight: 700;
+}
