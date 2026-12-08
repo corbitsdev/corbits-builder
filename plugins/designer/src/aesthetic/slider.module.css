@@ -19,8 +19,8 @@
   color: var(--wb-muted-foreground);
 }
 
-/* Red Hat Display is a variable font, so the weight can ease from one stop to the next. BoldWidth
-   holds each label at its bold width, so nothing beside it moves. */
+/* Where the system font is variable, the weight eases from one stop to the next. BoldWidth holds each
+   label at its bold width, so nothing beside it moves. */
 .sides > span {
   transition:
     font-weight 200ms ease,
@@ -57,7 +57,9 @@
   grid-template-columns: repeat(4, 1fr);
   gap: var(--space-1);
   align-items: center;
-  height: 20px;
+  /* Tall enough to touch, while taking only the 20px the thumb needs, so the card keeps its spacing. */
+  height: 44px;
+  margin-block: -12px;
   cursor: pointer;
   touch-action: pan-y;
 }
@@ -103,7 +105,8 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .track:hover .thumb {
+  /* :where keeps the halo below the focus ring when the pointer rests on a focused slider. */
+  :where(.slider:not([data-disabled])) .track:hover .thumb {
     box-shadow:
       var(--wb-shadow),
       0 0 0 4px color-mix(in oklab, var(--wb-action) 18%, transparent);

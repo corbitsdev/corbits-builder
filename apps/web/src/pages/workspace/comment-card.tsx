@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
+import { commentKey } from "@corbits-builder/plugin-ui/comments";
 import { Fault } from "../../components.tsx";
 import { wording } from "../../config.ts";
 import styles from "./comment-card.module.css";
@@ -20,20 +21,6 @@ import styles from "./comment-card.module.css";
 const text = wording.comments;
 
 export type CommentState = "writing" | "saved";
-
-/** Enter saves and Escape cancels; Shift+Enter, and Enter that ends an IME composition, add a line. */
-export function commentKey(event: {
-  key: string;
-  shiftKey: boolean;
-  isComposing: boolean;
-  keyCode: number;
-}): "save" | "cancel" | null {
-  // Safari ends a composition with an Enter whose isComposing is already false.
-  if (event.isComposing || event.keyCode === 229) return null;
-  if (event.key === "Escape") return "cancel";
-  if (event.key === "Enter" && !event.shiftKey) return "save";
-  return null;
-}
 
 /** Fades the card out before it is removed, so it leaves rather than vanishes. */
 function leave(card: HTMLElement | null, then: (() => void) | undefined) {
@@ -88,6 +75,8 @@ export type CommentCardProps = {
   paired?: boolean;
   saving?: boolean;
   saveFailed?: boolean;
+  /** The most the field takes, where what it saves into has a cap. */
+  maxLength?: number;
   onSave?: (comment: string) => void;
   onCancel?: () => void;
   onEdit?: () => void;
@@ -102,6 +91,7 @@ export function CommentCard({
   paired = false,
   saving = false,
   saveFailed = false,
+  maxLength,
   onSave,
   onCancel,
   onEdit,
@@ -140,6 +130,7 @@ export function CommentCard({
           initial={comment}
           saving={saving}
           saveFailed={saveFailed}
+          maxLength={maxLength}
           onSave={onSave}
           onCancel={onCancel}
         />
@@ -190,12 +181,14 @@ function CommentField({
   initial,
   saving,
   saveFailed,
+  maxLength,
   onSave,
   onCancel,
 }: {
   initial: string;
   saving: boolean;
   saveFailed: boolean;
+  maxLength: number | undefined;
   onSave: ((comment: string) => void) | undefined;
   onCancel: (() => void) | undefined;
 }) {
@@ -273,6 +266,7 @@ function CommentField({
           className={styles.input}
           rows={1}
           value={draft}
+          maxLength={maxLength}
           placeholder={text.placeholder}
           aria-label={text.field}
           aria-invalid={saveFailed ? true : undefined}

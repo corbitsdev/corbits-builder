@@ -18,6 +18,7 @@ export const text = {
     `Comment ${String(number)} on ${title}`,
   comment: "Comment",
   cancel: "Cancel",
+  remove: "Delete",
   asked: "Does this look right?",
   askedAgain: (note: string) => `${note} Does this look right now?`,
   accept: "Looks right",

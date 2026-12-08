@@ -1,8 +1,7 @@
 import { type } from "arktype";
 
 /** A slider's four stops, from strongly its left side (1) to strongly its right side (4). */
-export const Position = type("1 | 2 | 3 | 4");
-export type Position = typeof Position.infer;
+export type Position = 1 | 2 | 3 | 4;
 
 export const STOPS: readonly Position[] = [1, 2, 3, 4];
 
@@ -16,16 +15,22 @@ export const atStop = <T>(values: AtEachStop<T>, position: Position) =>
  * One slider's words: its name for assistive tech, its two sides and what each stop means for the
  * design, from 1 to 4.
  */
-export const Axis = type({
-  "+": "reject",
-  id: "0 < string <= 64",
-  label: "0 < string <= 120",
-  left: "0 < string <= 40",
-  right: "0 < string <= 40",
-  captions: type("0 < string <= 160").array().exactlyLength(4),
-  start: Position,
-});
-export type Axis = typeof Axis.infer;
+export type Axis<Id extends string = string> = {
+  id: Id;
+  label: string;
+  left: string;
+  right: string;
+  captions: readonly [string, string, string, string];
+  start: Position;
+};
+
+/** Every axis at its starting stop, which is the answer when the person moves nothing. */
+export function startingValue<Id extends string>(
+  axes: readonly Axis<Id>[],
+): Record<Id, Position>;
+export function startingValue(axes: readonly Axis[]) {
+  return Object.fromEntries(axes.map((axis) => [axis.id, axis.start]));
+}
 
 /**
  * A card about this person's project in the scorecard's Also section, from something they shared,
@@ -48,10 +53,10 @@ export const ScorecardInput = type({
   "+": "reject",
   positions: {
     "+": "reject",
-    "friendly-authority": Position,
-    "playful-serious": Position,
-    "classic-modern": Position,
-    "everyday-specialist": Position,
+    "friendly-authority": "1 | 2 | 3 | 4",
+    "playful-serious": "1 | 2 | 3 | 4",
+    "classic-modern": "1 | 2 | 3 | 4",
+    "everyday-specialist": "1 | 2 | 3 | 4",
   },
   "also?": AlsoCard.array().atMostLength(4),
   // The cards that changed since the last round, by key, each marked Updated.

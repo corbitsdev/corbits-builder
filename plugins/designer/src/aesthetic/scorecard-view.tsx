@@ -1,4 +1,9 @@
 /** The scorecard in the plugin space, with its comments kept in the host's draft. */
+import { useState } from "react";
+import {
+  withWriting,
+  type Comments,
+} from "@corbits-builder/plugin-ui/comments";
 import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 import {
   ScreenSettled,
@@ -17,6 +22,10 @@ export default function ScorecardView({
   submitting,
   answer,
 }: Props) {
+  const [comments, setComments] = useState<Comments>({
+    comments: draft.comments ?? [],
+    writing: null,
+  });
   if (answer?.decision === "approved")
     return <ScreenSettledLine>{text.approved}</ScreenSettledLine>;
   if (answer !== undefined)
@@ -31,10 +40,14 @@ export default function ScorecardView({
       positions={input.positions}
       {...(input.also === undefined ? {} : { also: input.also })}
       {...(input.updated === undefined ? {} : { updated: input.updated })}
-      comments={draft.comments ?? []}
-      onComments={(comments) =>
-        setDraft((current) => ({ ...current, comments }))
-      }
+      comments={comments}
+      onComments={(value) => {
+        setComments(value);
+        setDraft((current) => ({
+          ...current,
+          comments: [...withWriting(value)],
+        }));
+      }}
       disabled={submitting}
     />
   );

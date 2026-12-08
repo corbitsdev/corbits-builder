@@ -1,13 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ComponentProps } from "react";
-import { Star } from "lucide-react";
 import { expect } from "storybook/test";
 import {
   STOPS,
-  type Axis,
-  type Position,
+  startingValue,
 } from "@plugins/designer/src/aesthetic/schema.ts";
 import { AestheticSlider } from "@plugins/designer/src/aesthetic/slider.tsx";
+import { AestheticStep } from "@plugins/designer/src/aesthetic/step.tsx";
 import { axes } from "./aesthetic-slider.testing.ts";
 
 // The slider leaves its stop to whoever places it, so the story keeps the stop moved to.
@@ -16,81 +15,12 @@ function Slider(props: ComponentProps<typeof AestheticSlider>) {
   return <AestheticSlider {...props} position={at} onMove={setAt} />;
 }
 
-/** Sliders placed together as the Figma screen draws them: a title, a suggestion and a grid of cards. */
-function SliderScreen({
-  title,
-  suggestion,
-  axes,
-  disabled,
-}: {
-  title: string;
-  suggestion: string;
-  axes: readonly Axis[];
-  disabled: boolean;
-}) {
-  const [positions, setPositions] = useState<Record<string, Position>>({});
-  return (
-    <section
-      style={{
-        display: "grid",
-        gap: "var(--space-4)",
-        padding: "var(--space-5)",
-        borderRadius: "calc(var(--radius-panel) + 6px)",
-        background: "var(--wb-frame)",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "var(--space-2) var(--space-3)",
-        }}
-      >
-        <h3 style={{ margin: 0, fontSize: "1rem", fontWeight: 500 }}>
-          {title}
-        </h3>
-        <p
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "var(--space-1)",
-            margin: 0,
-            padding: "var(--space-1) var(--space-3)",
-            border: "1px solid var(--wb-border)",
-            borderRadius: 999,
-            background: "var(--wb-card)",
-            fontSize: "0.75rem",
-            color: "var(--wb-muted-foreground)",
-          }}
-        >
-          <Star size={12} color="var(--wb-action)" aria-hidden />
-          {suggestion}
-        </p>
-      </div>
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns:
-            "repeat(auto-fit, minmax(min(20rem, 100%), 1fr))",
-          gap: "var(--space-3)",
-        }}
-      >
-        {axes.map((axis) => (
-          <AestheticSlider
-            key={axis.id}
-            {...axis}
-            position={positions[axis.id] ?? axis.start}
-            onMove={(position) =>
-              setPositions((current) => ({ ...current, [axis.id]: position }))
-            }
-            disabled={disabled}
-          />
-        ))}
-      </div>
-    </section>
-  );
+// The step does the same for all four sliders, starting each at its axis's start.
+function Step(
+  props: Omit<ComponentProps<typeof AestheticStep>, "value" | "onChange">,
+) {
+  const [value, setValue] = useState(() => startingValue(props.axes));
+  return <AestheticStep {...props} value={value} onChange={setValue} />;
 }
 
 const friendly = axes[0]!;
@@ -146,12 +76,17 @@ export const Focus: Story = {
   },
 };
 
-/** Held by the pointer: the thumb grows a little while it is dragged. */
+/**
+ * Held by the pointer: the thumb grows a little while it is dragged, and the slider keeps focus so
+ * the arrow keys still move it.
+ */
 export const Dragging: Story = {
   play: async ({ canvas, userEvent }) => {
-    const track = (await canvas.findByRole("slider")).parentElement!;
+    const slider = await canvas.findByRole("slider");
+    const track = slider.parentElement!;
     await userEvent.pointer({ keys: "[MouseLeft>]", target: track });
     await expect(track).toHaveAttribute("data-dragging");
+    await expect(slider).toHaveFocus();
   },
 };
 
@@ -173,7 +108,7 @@ export const LongWords: Story = {
   },
 };
 
-type ScreenStory = StoryObj<typeof SliderScreen>;
+type ScreenStory = StoryObj<typeof Step>;
 
 const screen = {
   args: {
@@ -187,7 +122,7 @@ const screen = {
     // The screen has no use for one slider's args.
     controls: { exclude: ["label", "left", "right", "captions", "position"] },
   },
-  render: (args) => <SliderScreen {...args} />,
+  render: (args) => <Step {...args} />,
 } satisfies ScreenStory;
 
 /** The sliders as the app shows them. */

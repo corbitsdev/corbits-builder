@@ -1,4 +1,5 @@
 import { type } from "arktype";
+import { COMMENT_MAX_LENGTH } from "@corbits-builder/plugin-ui/comments";
 
 export const Input = type({
   "+": "reject",
@@ -21,7 +22,7 @@ export const At = type({
 
 export const Comment = type({
   "+": "reject",
-  text: "0 < string <= 1000",
+  text: type.string.atLeastLength(1).atMostLength(COMMENT_MAX_LENGTH),
   at: At,
 });
 

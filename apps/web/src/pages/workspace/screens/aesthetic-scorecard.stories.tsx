@@ -2,6 +2,10 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, waitFor, within } from "storybook/test";
 import { CommentLayer } from "@corbits-builder/plugin-ui/comment-layer";
+import {
+  NO_COMMENTS,
+  type Comments,
+} from "@corbits-builder/plugin-ui/comments";
 import { TraitGraphic } from "@plugins/designer/src/aesthetic/graphic.tsx";
 import {
   STOPS,
@@ -42,7 +46,10 @@ function Page({
   updated,
   disabled,
 }: Args) {
-  const [kept, setKept] = useState(placed);
+  const [kept, setKept] = useState<Comments>({
+    comments: placed,
+    writing: null,
+  });
   return (
     <div style={{ maxWidth: width, margin: "0 auto" }}>
       <Scorecard
@@ -181,7 +188,7 @@ export const Dark: Story = {
 /** Every kind of card at every stop, a row per kind. */
 export const AllCards: Story = {
   render: () => (
-    <CommentLayer comments={[]} onComments={() => undefined} words={text}>
+    <CommentLayer value={NO_COMMENTS} words={text}>
       <div style={{ display: "grid", gap: 24, padding: 32 }}>
         {SLIDERS.flatMap((slider) =>
           slider.kinds.map(({ kind, words }) => (

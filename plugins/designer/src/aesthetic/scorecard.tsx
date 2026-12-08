@@ -4,13 +4,9 @@
  */
 import type { ReactNode } from "react";
 import { CommentLayer } from "@corbits-builder/plugin-ui/comment-layer";
+import type { Comments } from "@corbits-builder/plugin-ui/comments";
 import { AlsoGraphic, TraitGraphic } from "./graphic.tsx";
-import {
-  STOPS,
-  type AlsoCard,
-  type CardComment,
-  type Position,
-} from "./schema.ts";
+import { STOPS, type AlsoCard, type Position } from "./schema.ts";
 import { text } from "./text.ts";
 import { TraitCard, type TraitCardProps } from "./trait-card.tsx";
 import { alsoKey, scorecard, type Positions } from "./traits.ts";
@@ -86,8 +82,8 @@ type Props = {
   also?: readonly AlsoCard[];
   /** Keys of the cards changed since the last round. */
   updated?: readonly string[];
-  comments: readonly CardComment[];
-  onComments: (comments: CardComment[]) => void;
+  comments: Comments;
+  onComments: (comments: Comments) => void;
   disabled?: boolean;
 };
 
@@ -145,30 +141,31 @@ export function Scorecard({
 
   return (
     <CommentLayer
-      comments={comments}
-      onComments={onComments}
+      value={comments}
+      onChange={onComments}
       words={text}
       disabled={disabled}
-      className={styles.scorecard}
     >
-      <h2 className={styles.title}>{text.title}</h2>
-      <nav className={styles.chips}>
-        {sections.map((section) => (
-          <button
-            key={section.id}
-            type="button"
-            className={styles.chip}
-            aria-label={text.goTo(section.lead)}
-            onClick={() => goTo(section.id)}
-          >
-            {section.lead}
-            <Meter position={section.position} />
-          </button>
+      <div className={styles.scorecard}>
+        <h2 className={styles.title}>{text.title}</h2>
+        <nav className={styles.chips}>
+          {sections.map((section) => (
+            <button
+              key={section.id}
+              type="button"
+              className={styles.chip}
+              aria-label={text.goTo(section.lead)}
+              onClick={() => goTo(section.id)}
+            >
+              {section.lead}
+              <Meter position={section.position} />
+            </button>
+          ))}
+        </nav>
+        {parts.map((part) => (
+          <Section key={part.id} {...part} />
         ))}
-      </nav>
-      {parts.map((part) => (
-        <Section key={part.id} {...part} />
-      ))}
+      </div>
     </CommentLayer>
   );
 }
