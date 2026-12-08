@@ -48,6 +48,15 @@ const PIN_OVERLAY_CSS = [
   "  outline: 2px solid #2563eb;",
   "  outline-offset: 4px;",
   "}",
+  "[data-hover-outline] {",
+  "  position: absolute;",
+  "  box-sizing: border-box;",
+  "  border: 2px solid #2563eb;",
+  "  border-radius: 4px;",
+  "  background: rgb(37 99 235 / .08);",
+  "  pointer-events: none;",
+  "  visibility: hidden;",
+  "}",
 ].join("\n");
 const SCREEN_PREFIX = "designs/screens/";
 const STARTER_HOME_SCREEN = [
@@ -300,11 +309,58 @@ function navigator(pages: readonly string[], screen: MockupScreen): string {
   const pinHost = document.createElement("div");
   const pinRoot = pinHost.attachShadow({ mode: "open" });
   const pinStyle = document.createElement("style");
+  const hoverBox = document.createElement("div");
   let drawn = [];
   let placing = false;
+  let pointer = null;
   pinHost.setAttribute("data-builder-pins", "");
   pinHost.style.cssText = ${scriptJson(PIN_HOST_STYLE)};
   pinStyle.textContent = ${scriptJson(PIN_OVERLAY_CSS)};
+  hoverBox.setAttribute("data-hover-outline", "");
+  pinRoot.append(pinStyle, hoverBox);
+
+  const clearHover = () => {
+    hoverBox.style.visibility = "hidden";
+  };
+
+  const updateHover = (target) => {
+    if (!tagging || !(target instanceof Element) || target.closest("[data-builder-pins]")) {
+      clearHover();
+      return;
+    }
+    const rect = targetOf(target).getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      clearHover();
+      return;
+    }
+    if (!pinHost.isConnected) document.documentElement.append(pinHost);
+    hoverBox.style.left = Math.round(rect.left) + "px";
+    hoverBox.style.top = Math.round(rect.top) + "px";
+    hoverBox.style.width = Math.round(rect.width) + "px";
+    hoverBox.style.height = Math.round(rect.height) + "px";
+    hoverBox.style.visibility = "visible";
+  };
+
+  addEventListener("mousemove", (e) => {
+    pointer = [e.clientX, e.clientY];
+    if (!tagging) return;
+    updateHover(e.target);
+  }, true);
+
+  addEventListener("scroll", () => {
+    if (!tagging || !pointer) return;
+    updateHover(document.elementFromPoint(pointer[0], pointer[1]));
+  }, true);
+
+  document.addEventListener("mouseleave", () => {
+    pointer = null;
+    clearHover();
+  });
+
+  addEventListener("blur", () => {
+    pointer = null;
+    clearHover();
+  });
 
   const pinAt = (pin) => {
     if (pin.testid === undefined && pin.id === undefined) {
@@ -335,25 +391,12 @@ function navigator(pages: readonly string[], screen: MockupScreen): string {
         button.style.visibility = "hidden";
       }
     }
-  };
-
-  const stepPins = () => {
-    placePins();
     placing = drawn.length > 0;
-    if (placing) requestAnimationFrame(stepPins);
-  };
-
-  const ensurePlaced = () => {
-    if (!pinHost.isConnected) document.documentElement.append(pinHost);
-    placePins();
-    if (!placing && drawn.length > 0) {
-      placing = true;
-      requestAnimationFrame(stepPins);
-    }
+    if (placing) requestAnimationFrame(placePins);
   };
 
   const drawPins = (list) => {
-    pinRoot.replaceChildren(pinStyle);
+    pinRoot.replaceChildren(pinStyle, hoverBox);
     drawn = list.map((pin) => {
       const button = document.createElement("button");
       button.type = "button";
@@ -367,7 +410,8 @@ function navigator(pages: readonly string[], screen: MockupScreen): string {
       pinRoot.append(button);
       return [button, pin];
     });
-    ensurePlaced();
+    if (!pinHost.isConnected) document.documentElement.append(pinHost);
+    if (!placing) placePins();
   };
 
   addEventListener("click", (e) => {
@@ -429,6 +473,7 @@ function navigator(pages: readonly string[], screen: MockupScreen): string {
         document.documentElement.style.cursor = "crosshair";
       } else {
         document.documentElement.style.cursor = "";
+        clearHover();
       }
     }
     if (e.data?.designToggleTheme === true) {
