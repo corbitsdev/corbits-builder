@@ -2,11 +2,12 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ComponentProps } from "react";
 import { Star } from "lucide-react";
 import { expect } from "storybook/test";
-import type { Axis, Position } from "@plugins/designer/src/aesthetic/schema.ts";
 import {
-  AestheticSlider,
   STOPS,
-} from "@plugins/designer/src/aesthetic/slider.tsx";
+  type Axis,
+  type Position,
+} from "@plugins/designer/src/aesthetic/schema.ts";
+import { AestheticSlider } from "@plugins/designer/src/aesthetic/slider.tsx";
 import { axes } from "./aesthetic-slider.testing.ts";
 
 // The slider leaves its stop to whoever places it, so the story keeps the stop moved to.

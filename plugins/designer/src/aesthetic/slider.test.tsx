@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AestheticSlider, STOPS, stopAt, weights } from "./slider.tsx";
+import { STOPS } from "./schema.ts";
+import { AestheticSlider, stopAt, weights } from "./slider.tsx";
 
 test("a pointer picks the stop whose segment it is over", () => {
   expect(

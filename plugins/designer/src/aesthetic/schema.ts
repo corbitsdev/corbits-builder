@@ -4,6 +4,8 @@ import { type } from "arktype";
 export const Position = type("1 | 2 | 3 | 4");
 export type Position = typeof Position.infer;
 
+export const STOPS: readonly Position[] = [1, 2, 3, 4];
+
 /**
  * One slider's words: its name for assistive tech, its two sides and what each stop means for the
  * design, from 1 to 4.
