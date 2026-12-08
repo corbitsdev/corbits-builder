@@ -141,7 +141,10 @@ export function installScreens({
             { screen, view, data },
             handle,
           );
-          const listed = listedHost(name, handle, view);
+          const listed = listedHost(name, handle, view, {
+            builder: declared,
+            screen,
+          });
           return [
             [
               name,

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
+import type { Shown } from "@corbits-builder/plugin";
 import type { ProjectArtifact } from "@corbits-builder/client";
 import {
   showsScreen,
@@ -61,6 +62,7 @@ export function useScreenSupplies({
   questions,
   shownDocuments,
   openDocument,
+  approveShown,
   drafted,
   reload,
 }: {
@@ -78,6 +80,8 @@ export function useScreenSupplies({
   questions: readonly ConversationQuestion[];
   shownDocuments: readonly ShownDocument[];
   openDocument: (id: string) => void;
+  /** Approves a filed artifact at the shown version from a passive screen. */
+  approveShown?: ((shown: Shown) => Promise<string | undefined>) | undefined;
   /** The person has words in the box. */
   drafted: boolean;
   reload: () => void;
@@ -142,18 +146,30 @@ export function useScreenSupplies({
       downloadApprovalPackageZip(projectId, version, options),
     [projectId],
   );
+  let activeScreenKey: string | undefined;
+  if (screenQuestion !== undefined) {
+    activeScreenKey = screenQuestion.signalName;
+  } else if (!archived) {
+    const passiveBoxScreen = snapshot.plan.screens.find((screen) =>
+      Boolean(screenOf(screen)?.placement.promptBox),
+    );
+    if (passiveBoxScreen !== undefined) {
+      activeScreenKey = `${passiveBoxScreen.plugin} ${passiveBoxScreen.action} ${JSON.stringify(passiveBoxScreen.state)}`;
+    }
+  }
+
   const documents = useMemo(
     (): HostSupplies["documents"] => ({
       list: shownDocuments,
       read: readDocument,
       packageZip,
       open: (id) => {
-        if (screenQuestion !== undefined)
-          setOpenedFromScreen({ signal: screenQuestion.signalName, id });
+        if (activeScreenKey !== undefined)
+          setOpenedFromScreen({ signal: activeScreenKey, id });
         openDocument(id);
       },
     }),
-    [shownDocuments, readDocument, packageZip, screenQuestion, openDocument],
+    [shownDocuments, readDocument, packageZip, activeScreenKey, openDocument],
   );
   // A document opened from the screen waiting in the box, so the plan can say it waits on the
   // person while that screen stays unanswered.
@@ -161,11 +177,21 @@ export function useScreenSupplies({
     signal: string;
     id: string;
   } | null>(null);
-  const waitsOn =
+  useEffect(() => {
+    if (
+      openedFromScreen !== null &&
+      activeScreenKey !== openedFromScreen.signal
+    ) {
+      setOpenedFromScreen(null);
+    }
+  }, [activeScreenKey, openedFromScreen]);
+  let waitsOn: string | null = null;
+  if (
     openedFromScreen !== null &&
-    screenQuestion?.signalName === openedFromScreen.signal
-      ? openedFromScreen.id
-      : null;
+    activeScreenKey === openedFromScreen.signal
+  ) {
+    waitsOn = openedFromScreen.id;
+  }
   // Each concept's option is its own tab beside the others, never an ordinary document.
   const options = artifacts.filter((item) => item.kind === DESIGN_OPTION);
   const design = artifacts.find((item) => item.kind === "design");
@@ -273,6 +299,7 @@ export function useScreenSupplies({
     asked: (signalName) =>
       snapshot.plan.asked.find((each) => each.signalName === signalName)?.data,
     act: actFromScreen,
+    approve: approveShown,
   };
   const pluginScreens = pluginTabs({
     screens: archived ? [] : snapshot.plan.screens,

@@ -740,7 +740,7 @@ export type { Decision, Offer, ScreenEntry, ScreenPlaces } from "./places.ts";
 // A plan step as a screen reads it: where it stands, without its input or the person's marks.
 export type PlanStepRead = Pick<
   PlanViewChild,
-  "id" | "title" | "plugin" | "action" | "state"
+  "id" | "title" | "plugin" | "action" | "state" | "makes"
 > & {
   plan: PlanViewGroup["plan"];
   summary: PlanViewChild["summary"];
@@ -816,6 +816,8 @@ export type Screen<In, Out, Data, Prepared, Resources = unknown> = {
   shows?: string;
   // Run in the hub for a screen shown without a question; undefined while it should not show.
   state?: (project: ProjectRead) => Prepared | undefined;
+  // Whether the coordinator may also open a screen with state as a question (needs a prompt-box place).
+  asks?: true;
   // When, in the hub's milliseconds since the epoch, the clock alone next changes what state
   // returns, such as a countdown's next minute; undefined while nothing it shows waits on the clock.
   changesAt?: (project: ProjectRead) => number | undefined;

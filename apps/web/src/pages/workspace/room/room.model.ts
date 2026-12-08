@@ -22,7 +22,13 @@ import { useCommentDrafts, usePromptBox } from "../prompt/prompt-box.model.ts";
 import type { ReadyRoomProps } from "./room-gate.model.ts";
 import { useProjectRestore } from "./project-restore.model.ts";
 import { useComposer } from "../prompt/composer.model.ts";
-import { packageZipUrl, readArtifact } from "../../../api/artifacts.ts";
+import type { Shown } from "@corbits-builder/plugin";
+import {
+  approveDocument,
+  packageZipUrl,
+  readArtifact,
+} from "../../../api/artifacts.ts";
+import { humanFaultWithCode } from "../../../human-fault.ts";
 import {
   showsScreen,
   type QuestionAnswer,
@@ -257,6 +263,22 @@ export function useRoom({
       openProject,
       openDocument,
     });
+  const approveFromScreen = async (
+    shown: Shown,
+  ): Promise<string | undefined> => {
+    try {
+      await approveDocument(projectId, shown.artifactId, shown.version);
+    } catch (cause) {
+      reload();
+      return humanFaultWithCode(cause, wording.documentApproval.failed);
+    }
+    setProjectOpen(false);
+    reload();
+    onChanged();
+    return undefined;
+  };
+  let approveShown: ((shown: Shown) => Promise<string | undefined>) | undefined;
+  if (!archived) approveShown = approveFromScreen;
   const {
     screenOf,
     projectValues,
@@ -277,6 +299,7 @@ export function useRoom({
     questions,
     shownDocuments,
     openDocument,
+    approveShown,
     drafted: composer.text.trim().length > 0,
     reload,
   });

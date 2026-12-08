@@ -1014,7 +1014,8 @@ function installScreen(
   if (screen.changesAt !== undefined && screen.state === undefined)
     throw new Error(`${name}'s definition changesAt needs a state to change`);
   const { entries } = placeScreen(name, screen);
-  if (screen.fromProject !== undefined && screen.state !== undefined)
+  const asks = screen.state === undefined || screen.asks === true;
+  if (screen.fromProject !== undefined && !asks)
     throw new Error(
       `${name}'s definition fromProject prepares a question, which a screen with a state never asks`,
     );
@@ -1038,6 +1039,7 @@ function installScreen(
       if (validated.ok) return undefined;
       return validated.text;
     },
+    asks,
     heldBack: screen.heldBack === true,
     answer(raw, shown) {
       const validated = validateOutput(name, screen, raw);
@@ -1404,7 +1406,9 @@ function specialistPlugin(
     if (each.kind !== "task")
       installed.push(installAction(builder, declared, name, each, installing));
   const shown = installed.filter(isShownAction);
-  const actions = installed.filter((action) => !isShownAction(action));
+  const actions = installed.filter(
+    (action) => !isShownAction(action) || action.asks,
+  );
   const tasks = [];
   for (const [name, each] of declared)
     if (each.kind === "task")

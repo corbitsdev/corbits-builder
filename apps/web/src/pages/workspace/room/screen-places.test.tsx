@@ -7,6 +7,7 @@ import { SpecialistBuilder } from "@corbits-builder/plugin";
 import { usePromptBox } from "../prompt/prompt-box.model.ts";
 import room, { TabStatus } from "./room.stories.tsx";
 import { RoomView, type RoomViewProps } from "./room.view.tsx";
+import { SpaceScreen } from "../screens/plugin-screens.tsx";
 import { storySupplies } from "../screens/screen-story.tsx";
 import {
   installScreens,
@@ -173,4 +174,127 @@ test("the room's top right holds an action only where a screen puts one and its 
   expect(shown({ layout: room.args.layout })).not.toContain(
     'data-slot="room-actions"',
   );
+});
+
+test("passive writer approve renders Approve in the box once no open question takes precedence", () => {
+  const passiveScreen = {
+    plugin: "writer",
+    action: "approve",
+    state: { kinds: ["build_plan"] },
+    entries: [],
+  };
+  const supplies = {
+    ...storySupplies,
+    approve: async () => undefined,
+    documents: {
+      ...storySupplies.documents,
+      list: [
+        {
+          kind: "build_plan",
+          title: "Build plan",
+          artifactId: "art-plan",
+          version: 2,
+        },
+      ],
+    },
+  };
+  function PassiveRoom({
+    hasQuestion,
+    cardOnly = false,
+    state = { kinds: ["build_plan"] },
+    canApprove = true,
+  }: {
+    hasQuestion: boolean;
+    cardOnly?: boolean;
+    state?: unknown;
+    canApprove?: boolean;
+  }) {
+    let openQuestion: Parameters<typeof usePromptBox>[1]["openQuestion"];
+    if (hasQuestion) {
+      openQuestion = {
+        at: 0,
+        signalName: "ask-1",
+        asked: {
+          questions: [
+            {
+              id: "q1",
+              header: "Database",
+              question: "Which database?",
+              multiple: false,
+              custom: false,
+              options: [
+                { label: "Postgres", description: "Client-server SQL" },
+                { label: "SQLite", description: "Embedded SQL" },
+              ],
+            },
+          ],
+        },
+        status: "open",
+      };
+    }
+    const roomSupplies = canApprove
+      ? supplies
+      : { ...supplies, approve: undefined };
+    const box = usePromptBox(
+      testPromptBoxSession(false),
+      testPromptBoxRoom({
+        openQuestion,
+        screens: [{ ...passiveScreen, state }],
+        supplies: roomSupplies,
+      }),
+    );
+    let pluginSpace = null;
+    if (box.spaceScreen !== null) {
+      pluginSpace = <SpaceScreen {...box.spaceScreen} />;
+    }
+    if (cardOnly) {
+      return (
+        <div
+          data-decides={String(box.decides)}
+          data-asking={String(box.facts.asking)}
+        >
+          {pluginSpace}
+        </div>
+      );
+    }
+    return (
+      <RoomView
+        {...room.args}
+        layout={{ ...room.args.layout, projectReady: true, projectOpen: false }}
+        waiting={box.waiting}
+        space={box.space}
+        pluginSpace={pluginSpace}
+      />
+    );
+  }
+
+  const renderRoom = (
+    hasQuestion: boolean,
+    cardOnly = false,
+    state?: unknown,
+    canApprove = true,
+  ) =>
+    renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <PassiveRoom
+          hasQuestion={hasQuestion}
+          cardOnly={cardOnly}
+          state={state}
+          canApprove={canApprove}
+        />
+      </QueryClientProvider>,
+    );
+  const withQuestion = renderRoom(true);
+  const afterQuestion = renderRoom(false);
+  const approveCard = renderRoom(false, true);
+  const readOnlyCard = renderRoom(false, true, undefined, false);
+  const malformedCard = renderRoom(false, true, { kinds: "bad" });
+  expect(withQuestion).toContain("Which database?");
+  expect(withQuestion).not.toContain("Review the build plan");
+  expect(afterQuestion).toContain("Review the build plan");
+  expect(approveCard).toContain('data-decides="false"');
+  expect(approveCard).toContain('data-asking="false"');
+  expect(approveCard).toContain(">Approve<");
+  expect(readOnlyCard).not.toContain(">Approve<");
+  expect(malformedCard).not.toContain(">Approve<");
 });

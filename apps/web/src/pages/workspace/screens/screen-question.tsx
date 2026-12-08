@@ -12,6 +12,7 @@ import {
   use,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ComponentType,
   type ReactNode,
@@ -26,6 +27,7 @@ import {
   type ProjectValues,
   type Screen,
   type ScreenActionBuilder,
+  type Shown,
 } from "@corbits-builder/plugin";
 import { QuestionAnswer } from "@corbits-builder/schemas/conversation";
 import {
@@ -89,6 +91,8 @@ export type HostSupplies = {
     action: string,
     input: Record<string, unknown>,
   ) => Promise<string | undefined>;
+  /** Approves a filed artifact at the shown version from a passive screen, returning a fault on refusal. */
+  approve?: ((shown: Shown) => Promise<string | undefined>) | undefined;
 };
 
 export type ViewResources = {
@@ -690,16 +694,86 @@ export function listedHost(
   View: ComponentType<
     ScreenViewProps<unknown, unknown, unknown, ViewResources>
   >,
+  options?: {
+    builder?: ScreenActionBuilder;
+    screen?: Screen<unknown, unknown, unknown, unknown, ViewResources>;
+  },
 ): ComponentType<ListedHostProps> {
+  const supplied = options?.builder?.host ?? [];
+  const screen = options?.screen;
+  let promptBox = null;
+  if (screen !== undefined) promptBox = screenPlacement(screen).promptBox;
+  const decision = promptBox?.decision;
+
   return function ListedHost({ state, act, host }) {
     const screenAction = useScreenAction(plugin, act);
-    const [draft, setDraft] = useState({});
+    const stateKey = JSON.stringify(state);
+    const approvingRef = useRef(false);
+    const [approving, setApproving] = useState(false);
+    const [approveFault, setApproveFault] = useState<string | undefined>(
+      undefined,
+    );
+    const [draft, setDraft] = useState<Partial<unknown>>({});
+    // Keep the decision locked after a successful approval until the hub sends a new state or unmounts it.
+    useEffect(() => {
+      approvingRef.current = false;
+      setApproving(false);
+      setApproveFault(undefined);
+    }, [stateKey]);
     const resources = resourcesOf(host, undefined);
     if (resources === undefined) return <ScreenLoading />;
-    return (
+
+    let input: unknown = {};
+    if (screen !== undefined) {
+      const parsedInput = screen.input(state);
+      if (parsedInput instanceof type.errors) {
+        if (decision !== undefined)
+          return <InlineNote>{text.screenUnavailable}</InlineNote>;
+      } else {
+        input = parsedInput;
+      }
+    }
+
+    let openDocument: HostSupplies["documents"]["open"] | undefined;
+    if (supplied.includes("documents")) openDocument = host.documents.open;
+
+    const busy = screenAction.acting || approving;
+    const fault = screenAction.fault ?? approveFault;
+
+    const canApprove =
+      screen?.approves !== undefined && host.approve !== undefined;
+    const accept = async (chosen: unknown) => {
+      if (approvingRef.current || screen === undefined) return;
+      screenAction.reset();
+      const checked = validateOutput(name, screen, chosen);
+      if (!checked.ok) throw new Error(checked.text);
+      if (screen.approves === undefined || host.approve === undefined)
+        throw new Error(`${name} cannot approve without an approval handler.`);
+      const [only, ...rest] = screen.approves(checked.output);
+      if (only === undefined || rest.length > 0)
+        throw new Error(`${name} approves one document at a time.`);
+      approvingRef.current = true;
+      setApproving(true);
+      setApproveFault(undefined);
+      let reason: string | undefined;
+      try {
+        reason = await host.approve(only);
+      } catch (cause) {
+        approvingRef.current = false;
+        setApproving(false);
+        throw cause;
+      }
+      if (reason !== undefined) {
+        approvingRef.current = false;
+        setApproving(false);
+        setApproveFault(reason);
+      }
+    };
+
+    const view = (
       <View
         prepared={{
-          input: {},
+          input,
           data: state,
           project: {},
           facts: projectFacts,
@@ -707,18 +781,46 @@ export function listedHost(
         }}
         draft={draft}
         setDraft={(change) =>
-          setDraft((current) =>
-            typeof change === "function" ? change(current) : change,
-          )
+          setDraft((current) => {
+            if (typeof change === "function") return change(current);
+            return change;
+          })
         }
-        submit={async () => {
+        submit={async (chosen) => {
+          if (decision !== undefined && canApprove) {
+            await accept(chosen);
+            return;
+          }
           throw new Error(`${name} answers no question.`);
         }}
-        submitting={screenAction.acting}
+        submitting={busy}
         answer={undefined}
         place="card"
-        fault={screenAction.fault}
+        fault={fault}
         act={screenAction.run}
+        openDocument={openDocument}
+      />
+    );
+    if (decision === undefined || !canApprove) return view;
+
+    const offer = decision.offer({
+      input,
+      data: state,
+      resources,
+      draft,
+    });
+    return (
+      <ScreenFrame
+        busy={busy}
+        cancel={null}
+        controls={decisionControls(decision, offer, {
+          drafted: host.reply.drafted,
+          accept: (chosen) => void accept(chosen),
+        })}
+        fault={fault}
+        hasOffer={offer !== undefined}
+        smallBox={promptBox?.size === "sm"}
+        view={view}
       />
     );
   };

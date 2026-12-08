@@ -77,6 +77,14 @@ describe("screen placement", () => {
     expect(() =>
       placeScreen("test screen", {
         ...base(),
+        state: () => ({}),
+        asks: true,
+        places: { "main-pane": {} },
+      }),
+    ).toThrow("waits in the prompt box");
+    expect(() =>
+      placeScreen("test screen", {
+        ...base(),
         render: "inline-chat",
       } as never),
     ).toThrow("now goes under places");

@@ -179,6 +179,15 @@ export function usePromptBox(
   }).data;
 
   // A screen is named by its plugin's own words for it, else by its action.
+  const screenTitle = (
+    plugin: string,
+    action: string,
+    input: unknown,
+  ): string => {
+    const words = screenWords(plugin, action);
+    if (words === undefined) return action;
+    return words.label(input) ?? words.label({}) ?? action;
+  };
   const titleOf = (
     plugin: string,
     action: string,
@@ -186,7 +195,7 @@ export function usePromptBox(
   ): WaitingScreenSource => ({
     plugin,
     action,
-    title: screenWords(plugin, action)?.label(input) ?? action,
+    title: screenTitle(plugin, action, input),
   });
   const questionScreen =
     openQuestion !== undefined && showsScreen(openQuestion)
@@ -212,7 +221,9 @@ export function usePromptBox(
           },
     approvals: room.decisions.pendingApprovals ?? [],
     plan: room.plan,
-    screens: listed.map((screen) => titleOf(screen.plugin, screen.action, {})),
+    screens: listed.map((screen) =>
+      titleOf(screen.plugin, screen.action, screen.state),
+    ),
     restarts: room.restarts,
   });
 
@@ -370,7 +381,9 @@ export function usePromptBox(
         seen: room.seen[item.artifactId] === item.version,
       })),
     app: room.hasApp ? (app?.state ?? null) : null,
-    asking: card !== null,
+    // A passive plugin screen does not block live status pills for active runs.
+    asking:
+      card !== null && !(card.kind === "screen" && card.from === "plugin"),
     projectOpen: session.projectOpen,
   };
   const line = session.archived ? null : roomStatus(facts);

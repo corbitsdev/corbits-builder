@@ -77,6 +77,7 @@ type PlacedScreen<In, Out, Prepared, Resources> = {
     Resources
   >;
   state?: (...args: never[]) => Prepared | undefined;
+  asks?: true;
   shows?: string;
   input: Type<In>;
   output: Type<Out>;
@@ -152,7 +153,8 @@ export function placeScreen<In, Out, Prepared, Resources>(
       `${name}'s definition places the screen nowhere; leave places out for a card in the prompt box`,
     );
   const box = places["prompt-box"];
-  if (box === undefined && screen.state === undefined)
+  const asks = screen.state === undefined || screen.asks === true;
+  if (box === undefined && asks)
     throw new Error(
       `${name}'s definition asks a question, which waits in the prompt box, but places none there`,
     );
@@ -160,7 +162,7 @@ export function placeScreen<In, Out, Prepared, Resources>(
     throw new Error(
       `${name}'s definition draws only a decision in the prompt box, so its view needs a main-pane`,
     );
-  if (box?.size === "sm" && screen.state !== undefined)
+  if (box?.size === "sm" && !asks)
     throw new Error(
       `${name}'s definition prompt-box size sm draws a question's decision, which a screen with a state never asks`,
     );

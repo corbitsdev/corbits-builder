@@ -808,3 +808,135 @@ test("savePlan clears inherited after references when their target step is remov
     code: "plan_step_after_not_earlier",
   });
 });
+
+test("writer approve stays askable and shows passively only for filed unapproved writer steps needing approval", () => {
+  expect(
+    catalog.actions.some(
+      ({ plugin, action }) => plugin === "writer" && action === "approve",
+    ),
+  ).toBe(true);
+  type ProjectInput = Parameters<typeof projectRead>[1];
+  const shown = (over: Partial<ProjectInput>) =>
+    shownScreens(catalog, projectRead(catalog, { ...read(), ...over }));
+  const writerStep = (
+    id: string,
+    state: PlanViewChild["state"],
+    makes: string[],
+  ): PlanViewChild => ({
+    id,
+    title: id,
+    plugin: "writer",
+    action: "write-document",
+    input: {},
+    askFirst: false,
+    state,
+    finished: state === "done",
+    kind: "workflow",
+    makes,
+  });
+
+  const cases: {
+    label: string;
+    over: Partial<ProjectInput>;
+    expected: ReturnType<typeof shownScreens>;
+  }[] = [
+    {
+      label:
+        "needs_you writer step with filed document shows passive approve screen",
+      over: {
+        facts: new Set(["filed:build_plan"]),
+        steps: [writerStep("plan", "needs_you", ["build_plan"])],
+      },
+      expected: [
+        {
+          plugin: "writer",
+          action: "approve",
+          state: { kinds: ["build_plan"] },
+          entries: [],
+        },
+      ],
+    },
+    {
+      label:
+        "multiple needs_you writer steps follow plan order (product_requirements before build_plan)",
+      over: {
+        facts: new Set(["filed:build_plan", "filed:product_requirements"]),
+        steps: [
+          writerStep("prd", "needs_you", ["product_requirements"]),
+          writerStep("plan", "needs_you", ["build_plan"]),
+        ],
+      },
+      expected: [
+        {
+          plugin: "writer",
+          action: "approve",
+          state: { kinds: ["product_requirements"] },
+          entries: [],
+        },
+      ],
+    },
+    {
+      label:
+        "needs_you writer step before filing does not show passive approve screen",
+      over: {
+        facts: new Set(),
+        steps: [writerStep("plan", "needs_you", ["build_plan"])],
+      },
+      expected: [],
+    },
+    {
+      label: "approved document or agent-decides-approvals hides screen",
+      over: {
+        facts: new Set(["filed:build_plan", "approved:build_plan"]),
+        steps: [writerStep("plan", "done", ["build_plan"])],
+      },
+      expected: [],
+    },
+    {
+      label: "done user_manual step never triggers passive approve screen",
+      over: {
+        facts: new Set(["filed:user_manual"]),
+        steps: [writerStep("manual", "done", ["user_manual"])],
+      },
+      expected: [],
+    },
+    {
+      label: "open writer approve question suppresses duplicate passive screen",
+      over: {
+        facts: new Set(["filed:build_plan"]),
+        steps: [writerStep("plan", "needs_you", ["build_plan"])],
+        asking: [{ plugin: "writer", action: "approve" }],
+      },
+      expected: [],
+    },
+    {
+      label:
+        "other open question keeps passive approve screen ready after answer",
+      over: {
+        facts: new Set(["filed:build_plan"]),
+        steps: [writerStep("plan", "needs_you", ["build_plan"])],
+        asking: [{ plugin: "designer", action: "looks" }],
+      },
+      expected: [
+        {
+          plugin: "writer",
+          action: "approve",
+          state: { kinds: ["build_plan"] },
+          entries: [],
+        },
+      ],
+    },
+    {
+      label:
+        "running writer step suppresses passive approve screen while rewriting",
+      over: {
+        facts: new Set(["filed:build_plan"]),
+        steps: [writerStep("plan", "running", ["build_plan"])],
+      },
+      expected: [],
+    },
+  ];
+  for (const { label, over, expected } of cases) {
+    expect(shown(over), label).toEqual(expected);
+  }
+});

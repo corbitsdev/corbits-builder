@@ -82,6 +82,8 @@ export type ScreenAction = ActionBase & {
   fromProject?: (input: unknown, project: ProjectRead) => unknown;
   // Why this input cannot be shown, or undefined when it can.
   refusal: (input: unknown, project: ProjectValues) => string | undefined;
+  // Whether the coordinator can open it as a question (always true without state; opt-in with state).
+  asks: boolean;
   // Whether the host opens it for a plan step whose plugin is off.
   heldBack: boolean;
   // The person's answer checked against the screen's output, with the project values it saves, the

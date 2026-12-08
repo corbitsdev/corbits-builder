@@ -41,18 +41,23 @@ const statusOf = (
     plugin: string;
     action: string;
     state: PlanStepRead["state"];
+    makes?: PlanStepRead["makes"];
     summary?: string;
   },
   plan: string | undefined,
-): PlanStepRead => ({
-  id: step.id,
-  title: step.title,
-  plugin: step.plugin,
-  action: step.action,
-  plan,
-  state: step.state,
-  summary: step.summary,
-});
+): PlanStepRead => {
+  const read: PlanStepRead = {
+    id: step.id,
+    title: step.title,
+    plugin: step.plugin,
+    action: step.action,
+    plan,
+    state: step.state,
+    summary: step.summary,
+  };
+  if (step.makes !== undefined) read.makes = step.makes;
+  return read;
+};
 
 const runRead = (run: ProjectRun): RunRead => ({
   plugin: run.plugin,

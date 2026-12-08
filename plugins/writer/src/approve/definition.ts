@@ -1,9 +1,37 @@
-import { defineScreen, type Offer } from "@corbits-builder/plugin";
+import {
+  defineScreen,
+  type Offer,
+  type ProjectRead,
+} from "@corbits-builder/plugin";
 import type { ShownDocument } from "@corbits-builder/plugin-ui/screen";
+import { isDocumentKind } from "@corbits-builder/schemas/artifact";
 import { Input, Output } from "./schema.ts";
+
+const APPROVED_PREFIX = "approved:";
+const FILED_PREFIX = "filed:";
 
 // A lone document is named by its own kind, so any document reads by name, such as the user manual.
 const named = (kind: string) => `the ${kind.replaceAll("_", " ")}`;
+
+/** Shown passively whenever a writer plan step needs approval for a filed document and no approve question is open. */
+export function approveState(
+  project: ProjectRead,
+): typeof Input.infer | undefined {
+  const askingApprove = project.asking.some(
+    (each) => each.plugin === "writer" && each.action === "approve",
+  );
+  if (askingApprove) return undefined;
+  for (const step of project.plan) {
+    if (step.plugin !== "writer" || step.state !== "needs_you") continue;
+    for (const kind of step.makes ?? []) {
+      if (!isDocumentKind(kind)) continue;
+      if (!project.facts.has(FILED_PREFIX + kind)) continue;
+      if (project.facts.has(APPROVED_PREFIX + kind)) continue;
+      return { kinds: [kind] };
+    }
+  }
+  return undefined;
+}
 
 export const text = {
   ask: ([only, ...others]: readonly string[]) =>
@@ -64,6 +92,8 @@ export function offerOf(
 export default defineScreen({
   input: Input,
   output: Output,
+  state: approveState,
+  asks: true,
   // The host draws a screen once it is prepared; this one needs nothing past its input.
   prepare: (input) => input,
   describe: {
