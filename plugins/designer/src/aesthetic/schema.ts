@@ -13,3 +13,11 @@ export type Axis<Id extends string = string> = {
   captions: readonly [string, string, string, string];
   start: Position;
 };
+
+/** Every axis at its starting stop, which is the answer when the person moves nothing. */
+export function startingValue<Id extends string>(
+  axes: readonly Axis<Id>[],
+): Record<Id, Position>;
+export function startingValue(axes: readonly Axis[]) {
+  return Object.fromEntries(axes.map((axis) => [axis.id, axis.start]));
+}
