@@ -1,11 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ComponentProps } from "react";
 import { expect } from "storybook/test";
-import { startingValue } from "@plugins/designer/src/aesthetic/schema.ts";
 import {
-  AestheticSlider,
   STOPS,
-} from "@plugins/designer/src/aesthetic/slider.tsx";
+  startingValue,
+} from "@plugins/designer/src/aesthetic/schema.ts";
+import { AestheticSlider } from "@plugins/designer/src/aesthetic/slider.tsx";
 import { AestheticStep } from "@plugins/designer/src/aesthetic/step.tsx";
 import { axes } from "./aesthetic-slider.testing.ts";
 
