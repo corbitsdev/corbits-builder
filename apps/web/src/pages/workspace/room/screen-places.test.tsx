@@ -50,6 +50,59 @@ installScreens(files);
 
 const VIEW = 'data-slot="screen-view"';
 
+function testPromptBoxSession(
+  projectOpen = false,
+): Parameters<typeof usePromptBox>[0] {
+  return {
+    projectId: "project-1",
+    archived: false,
+    projectOpen,
+    shown: null,
+    openTab: () => {},
+    send: () => {},
+    reload: () => {},
+  };
+}
+
+function testPromptBoxRoom(
+  overrides: Partial<Parameters<typeof usePromptBox>[1]> = {},
+): Parameters<typeof usePromptBox>[1] {
+  return {
+    openQuestion: undefined,
+    onAnswer: async () => true,
+    sending: false,
+    decisions: {
+      pendingApprovals: [],
+      approvalBusy: false,
+      approvalError: null,
+      onDecideApproval: async () => null,
+    },
+    typedYes: null,
+    onRequestChanges: () => {},
+    plan: [],
+    screens: [],
+    screenOf: screensFor({}),
+    supplies: storySupplies,
+    projectValues: { read: async () => ({}) },
+    act: async () => undefined,
+    restarts: null,
+    thinking: false,
+    dispatches: [],
+    dispatchRoom: {
+      artifacts: [],
+      inFlight: [],
+      failed: [],
+      seen: new Map(),
+    },
+    failed: [],
+    lastSentAt: null,
+    documents: [],
+    seen: {},
+    hasApp: false,
+    ...overrides,
+  };
+}
+
 /** The room with the coordinator asking one screen, placed where the prompt box decides. */
 function Asking({
   screen,
@@ -59,53 +112,15 @@ function Asking({
   projectOpen: boolean;
 }) {
   const box = usePromptBox(
-    {
-      projectId: "project-1",
-      archived: false,
-      projectOpen,
-      shown: null,
-      openTab: () => {},
-      send: () => {},
-      reload: () => {},
-    },
-    {
+    testPromptBoxSession(projectOpen),
+    testPromptBoxRoom({
       openQuestion: {
         at: 0,
         signalName: "signal-1",
         asked: { plugin: screen.plugin, action: screen.action, input: {} },
         status: "open",
       },
-      onAnswer: async () => true,
-      sending: false,
-      decisions: {
-        pendingApprovals: [],
-        approvalBusy: false,
-        approvalError: null,
-        onDecideApproval: async () => null,
-      },
-      typedYes: null,
-      onRequestChanges: () => {},
-      plan: [],
-      screens: [],
-      screenOf: screensFor({}),
-      supplies: storySupplies,
-      projectValues: { read: async () => ({}) },
-      act: async () => undefined,
-      restarts: null,
-      thinking: false,
-      dispatches: [],
-      dispatchRoom: {
-        artifacts: [],
-        inFlight: [],
-        failed: [],
-        seen: new Map(),
-      },
-      failed: [],
-      lastSentAt: null,
-      documents: [],
-      seen: {},
-      hasApp: false,
-    },
+    }),
   );
   return (
     <RoomView

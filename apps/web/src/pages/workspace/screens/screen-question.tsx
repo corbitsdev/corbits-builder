@@ -462,9 +462,6 @@ export function screenHost<In, Out, Data, Prepared>(
     host,
   }: ScreenHostProps) {
     const outcome = useQuestionOutcome(signalName);
-    const slot = useContext(ActionsSlot);
-    const action = useContext(PromptAction);
-    const actionOnly = useContext(ActionOnly);
     const answering = useAnswer(
       `unsent:screen:${signalName}`,
       readDraft,
@@ -574,58 +571,23 @@ export function screenHost<In, Out, Data, Prepared>(
           {view}
         </SettledFrame>
       );
-    // Buttons drawn elsewhere, such as in the prompt box, leave the screen's inert hold, so they
-    // take it again there.
-    const held = (place: ((buttons: ReactNode) => ReactNode) | null) =>
-      place === null
-        ? null
-        : (buttons: ReactNode) =>
-            place(
-              <div className={styles.screen} inert={busy}>
-                {buttons}
-              </div>,
-            );
+    let controls: DecisionControls | null = null;
+    if (decision !== undefined) {
+      controls = decisionControls(decision, offer, {
+        drafted: host.reply.drafted,
+        accept: (chosen) => void submit(chosen),
+      });
+    }
     return (
-      <ScreenRow
-        value={{
-          // In the prompt box the person's own words are the way out, so there is no Cancel.
-          cancel:
-            slot === null
-              ? {
-                  label: text.cancel,
-                  onCancel: () =>
-                    void answering.send({ reply: text.cancelReply }),
-                }
-              : null,
-          fault: fault === undefined ? null : <Fault>{fault}</Fault>,
-          back: null,
-        }}
-      >
-        <ActionsSlot value={held(slot)}>
-          <PromptAction value={held(action)}>
-            <ScreenDecision
-              value={
-                decision === undefined
-                  ? null
-                  : decisionControls(decision, offer, {
-                      drafted: host.reply.drafted,
-                      accept: (chosen) => void submit(chosen),
-                    })
-              }
-            >
-              {/* While an answer is on its way the whole screen takes no input, whatever it draws. */}
-              <div className={styles.screen} inert={busy}>
-                {actionOnly ? null : view}
-                {decision !== undefined &&
-                offer !== undefined &&
-                (actionOnly || promptBox?.size === "sm") ? (
-                  <ScreenActions />
-                ) : null}
-              </div>
-            </ScreenDecision>
-          </PromptAction>
-        </ActionsSlot>
-      </ScreenRow>
+      <ScreenFrame
+        busy={busy}
+        cancel={() => void answering.send({ reply: text.cancelReply })}
+        controls={controls}
+        fault={fault}
+        hasOffer={offer !== undefined}
+        smallBox={promptBox?.size === "sm"}
+        view={view}
+      />
     );
   }
 
@@ -654,6 +616,71 @@ function ScreenLoading() {
       <span aria-hidden="true" />
       <span aria-hidden="true" />
     </div>
+  );
+}
+
+// Buttons drawn elsewhere, such as in the prompt box, leave the screen's inert hold, so they
+// take it again there.
+function holdInert(
+  busy: boolean,
+  place: ((buttons: ReactNode) => ReactNode) | null,
+): ((buttons: ReactNode) => ReactNode) | null {
+  if (place === null) return null;
+  return (buttons: ReactNode) =>
+    place(
+      <div className={styles.screen} inert={busy}>
+        {buttons}
+      </div>,
+    );
+}
+
+function ScreenFrame({
+  busy,
+  cancel,
+  controls,
+  fault,
+  hasOffer,
+  smallBox,
+  view,
+}: {
+  busy: boolean;
+  cancel: (() => void) | null;
+  controls: DecisionControls | null;
+  fault: string | undefined;
+  hasOffer: boolean;
+  smallBox: boolean;
+  view: ReactNode;
+}) {
+  const slot = useContext(ActionsSlot);
+  const action = useContext(PromptAction);
+  const actionOnly = useContext(ActionOnly);
+  // In the prompt box the person's own words are the way out, so there is no Cancel.
+  let cancelAction: { label: string; onCancel: () => void } | null = null;
+  if (slot === null && cancel !== null) {
+    cancelAction = { label: text.cancel, onCancel: cancel };
+  }
+  let faultNode: ReactNode = null;
+  if (fault !== undefined) faultNode = <Fault>{fault}</Fault>;
+  let bodyNode: ReactNode = view;
+  if (actionOnly) bodyNode = null;
+  let extraActions: ReactNode = null;
+  if (controls !== null && hasOffer && (actionOnly || smallBox)) {
+    extraActions = <ScreenActions />;
+  }
+  return (
+    <ScreenRow value={{ cancel: cancelAction, fault: faultNode, back: null }}>
+      <ActionsSlot value={holdInert(busy, slot)}>
+        <PromptAction value={holdInert(busy, action)}>
+          <ScreenDecision value={controls}>
+            {/* While an answer is on its way the whole screen takes no input, whatever it draws. */}
+            <div className={styles.screen} inert={busy}>
+              {bodyNode}
+              {extraActions}
+            </div>
+          </ScreenDecision>
+        </PromptAction>
+      </ActionsSlot>
+    </ScreenRow>
   );
 }
 
