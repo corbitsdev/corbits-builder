@@ -1,8 +1,4 @@
-/**
- * Plain sample themes, palettes and font pairings for the Designer Flow Storybook stories.
- * Keeps UI components decoupled from W3C Design Tokens JSON and compiler wiring (CLANK-12590).
- */
-import type { PreviewStyle } from "@plugins/designer/src/design-application/theme-preview.tsx";
+import type { PreviewStyle } from "@plugins/designer/src/design-application/typography.tsx";
 
 const LIGHT_STATUS = {
   success: "#e3f0e5",
@@ -18,7 +14,11 @@ const DARK_STATUS = {
   warningForeground: "#f0bf85",
 } as const;
 
-export const sampleStyles = {
+/**
+ * The quick designs, palettes and font pairings the design steps' stories offer. They're plain
+ * values, not W3C Design Tokens, so the steps and their previews run without a token compiler.
+ */
+export const themeStyles = {
   cornerBakery: {
     ...LIGHT_STATUS,
     background: "#faf6ef",
@@ -135,66 +135,66 @@ export const sampleStyles = {
   },
 } as const satisfies Record<string, PreviewStyle>;
 
-export const sampleQuickDesigns = [
+export const quickDesigns = [
   {
     id: "corner-bakery",
     name: "Corner bakery",
-    theme: sampleStyles.cornerBakery,
+    theme: themeStyles.cornerBakery,
   },
   {
     id: "clean-counter",
     name: "Clean counter",
-    theme: sampleStyles.cleanCounter,
+    theme: themeStyles.cleanCounter,
   },
-  { id: "market-stall", name: "Market stall", theme: sampleStyles.marketStall },
-  { id: "early-shift", name: "Early shift", theme: sampleStyles.earlyShift },
-  { id: "berry-tart", name: "Berry tart", theme: sampleStyles.berryTart },
+  { id: "market-stall", name: "Market stall", theme: themeStyles.marketStall },
+  { id: "early-shift", name: "Early shift", theme: themeStyles.earlyShift },
+  { id: "berry-tart", name: "Berry tart", theme: themeStyles.berryTart },
   {
     id: "flour-and-ink",
     name: "Flour and ink",
-    theme: sampleStyles.flourAndInk,
+    theme: themeStyles.flourAndInk,
   },
 ] as const;
 
-export const samplePalettes = [
+export const palettes = [
   {
     id: "linen",
     name: "Linen",
     description: "Warm neutrals, terracotta",
     swatches: ["#faf6ef", "#f1e9dd", "#aa5c3c", "#2e2925"] as const,
-    previewStyle: sampleStyles.cornerBakery,
+    previewStyle: themeStyles.cornerBakery,
   },
   {
     id: "harbour",
     name: "Harbour",
     description: "Cool greys, deep blue",
     swatches: ["#f5f7f9", "#e7edf1", "#2a6788", "#1c2731"] as const,
-    previewStyle: sampleStyles.cleanCounter,
+    previewStyle: themeStyles.cleanCounter,
   },
   {
     id: "sage",
     name: "Sage",
     description: "Soft greens, natural",
     swatches: ["#f4f6f1", "#e4ebdf", "#46775a", "#212a23"] as const,
-    previewStyle: sampleStyles.marketStall,
+    previewStyle: themeStyles.marketStall,
   },
   {
     id: "plum",
     name: "Plum",
     description: "Light lilac, rich purple",
     swatches: ["#f8f5fa", "#ede4f2", "#764a9c", "#2a2232"] as const,
-    previewStyle: sampleStyles.berryTart,
+    previewStyle: themeStyles.berryTart,
   },
   {
     id: "night",
     name: "Night",
     description: "Dark, low glare",
     swatches: ["#14161a", "#1a1d22", "#7fb0e6", "#eceff2"] as const,
-    previewStyle: sampleStyles.earlyShift,
+    previewStyle: themeStyles.earlyShift,
   },
 ] as const;
 
-export const sampleFontPairings = [
+export const fontPairings = [
   {
     id: "warm-classic",
     name: "Warm classic",

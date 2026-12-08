@@ -1,36 +1,41 @@
-import { useState, type ComponentProps } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
-import { QuickDesignCard } from "@plugins/designer/src/design-application/quick-design-card.tsx";
-import { ThemePreview } from "@plugins/designer/src/design-application/theme-preview.tsx";
-import { sampleStyles } from "./designer-flow.testing.ts";
+import {
+  QuickDesignCard,
+  type QuickDesignCardProps,
+} from "@plugins/designer/src/design-application/quick-design-card.tsx";
+import { OneCard, type OneCardProps } from "./choice-card.testing.tsx";
+import { themeStyles } from "./design-themes.testing.ts";
+import { ThemePreview } from "./theme-preview.testing.tsx";
 
-function InteractiveCard(props: ComponentProps<typeof QuickDesignCard>) {
-  const [selected, setSelected] = useState(props.selected);
+function QuickDesignCardInStep({
+  chosen,
+  disabled,
+  onChoose,
+  ...card
+}: QuickDesignCardProps & OneCardProps) {
   return (
-    <QuickDesignCard
-      {...props}
-      selected={selected}
-      onSelect={() => {
-        setSelected((current) => !current);
-        props.onSelect();
-      }}
-    />
+    <OneCard
+      label={card.name}
+      chosen={chosen}
+      disabled={disabled}
+      onChoose={onChoose}
+    >
+      <QuickDesignCard {...card} />
+    </OneCard>
   );
 }
 
 const meta = {
   title: "Screens/Plugins/DesignerFlow/QuickDesignCard",
-  component: QuickDesignCard,
-  render: (args) => <InteractiveCard {...args} />,
+  component: QuickDesignCardInStep,
   parameters: { layout: "padded" },
   args: {
-    designId: "corner-bakery",
     name: "Corner bakery",
-    preview: <ThemePreview theme={sampleStyles.cornerBakery} size="card" />,
-    selected: false,
+    preview: <ThemePreview theme={themeStyles.cornerBakery} size="card" />,
+    chosen: false,
     disabled: false,
-    onSelect: fn(),
+    onChoose: fn(),
   },
   decorators: [
     (Story) => (
@@ -39,34 +44,27 @@ const meta = {
       </div>
     ),
   ],
-} satisfies Meta<typeof QuickDesignCard>;
+} satisfies Meta<typeof QuickDesignCardInStep>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Default single quick design card. Click to toggle selection. */
+/** Click to choose the card, and again to let it go. */
 export const Default: Story = {};
 
-/** Hover state (Hi-fi component 134:3). */
-export const Hover: Story = {
-  args: { visualState: "hover" },
-};
-
-/** Selected state (Hi-fi component 134:4). */
+/** Chosen (Hi-fi component 134:4). */
 export const Selected: Story = {
-  args: { selected: true },
+  args: { chosen: true },
 };
 
-/** Dark theme card preview ("Early shift"). */
+/** A dark design ("Early shift"). */
 export const DarkTheme: Story = {
   args: {
-    designId: "early-shift",
     name: "Early shift",
-    preview: <ThemePreview theme={sampleStyles.earlyShift} size="card" />,
+    preview: <ThemePreview theme={themeStyles.earlyShift} size="card" />,
   },
 };
 
-/** Disabled state. */
 export const Disabled: Story = {
-  args: { selected: true, disabled: true },
+  args: { chosen: true, disabled: true },
 };

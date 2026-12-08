@@ -1,13 +1,19 @@
-/**
- * Lo-fi wireframe kit — Navigation (Figma 245:34).
- * Composes Marks (`LofiIcon`, `LofiBar`) into `LofiNavItem`, `LofiSidebar`, and `LofiTopBar`.
- */
 import { LofiBar, LofiIcon } from "./marks.tsx";
 import styles from "./navigation.module.css";
 
 export type LofiNavItemProps = {
   nav?: "side" | "top" | undefined;
   current?: boolean | undefined;
+};
+
+export type LofiSidebarProps = {
+  sections?: number | undefined;
+  currentIndex?: number | undefined;
+};
+
+export type LofiTopBarProps = {
+  sections?: number | undefined;
+  currentIndex?: number | undefined;
 };
 
 export function LofiNavItem({
@@ -21,7 +27,6 @@ export function LofiNavItem({
       data-slot="lofi-nav-item"
       data-nav={nav}
       data-current={current ? "" : undefined}
-      aria-hidden="true"
     >
       <LofiBar tone={current ? "strong" : "nav"} width={barWidth} />
       {nav === "top" && current ? <span className={styles.underline} /> : null}
@@ -29,17 +34,12 @@ export function LofiNavItem({
   );
 }
 
-export type LofiSidebarProps = {
-  sections?: number | undefined;
-  currentIndex?: number | undefined;
-};
-
 export function LofiSidebar({
   sections = 4,
   currentIndex = 0,
 }: LofiSidebarProps) {
   return (
-    <div className={styles.sidebar} data-slot="lofi-sidebar" aria-hidden="true">
+    <div className={styles.sidebar} data-slot="lofi-sidebar">
       <div className={styles.logo}>
         <LofiIcon />
       </div>
@@ -56,17 +56,12 @@ export function LofiSidebar({
   );
 }
 
-export type LofiTopBarProps = {
-  sections?: number | undefined;
-  currentIndex?: number | undefined;
-};
-
 export function LofiTopBar({
   sections = 4,
   currentIndex = 0,
 }: LofiTopBarProps) {
   return (
-    <div className={styles.topBar} data-slot="lofi-top-bar" aria-hidden="true">
+    <div className={styles.topBar} data-slot="lofi-top-bar">
       <LofiIcon />
       {Array.from({ length: sections }, (_, index) => (
         <LofiNavItem key={index} nav="top" current={index === currentIndex} />

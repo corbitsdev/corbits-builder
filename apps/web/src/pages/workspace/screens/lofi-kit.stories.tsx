@@ -6,11 +6,7 @@ import {
   LofiCard,
   LofiCardGrid,
   LofiChip,
-  LofiDetail,
   LofiDivider,
-  LofiEmptyState,
-  LofiFilterBar,
-  LofiForm,
   LofiIcon,
   LofiInput,
   LofiList,
@@ -21,7 +17,6 @@ import {
   LofiSidebarCardsScreen,
   LofiSidebarListScreen,
   LofiSidebarTableScreen,
-  LofiStatsRow,
   LofiTable,
   LofiTopBar,
   LofiTopBarListScreen,
@@ -164,21 +159,6 @@ export const Blocks: Story = {
       </Specimen>
       <Specimen label="Card grid" width={291}>
         <LofiCardGrid />
-      </Specimen>
-      <Specimen label="Stats row" width={292}>
-        <LofiStatsRow />
-      </Specimen>
-      <Specimen label="Filter bar" width={292}>
-        <LofiFilterBar />
-      </Specimen>
-      <Specimen label="Form" width={292}>
-        <LofiForm />
-      </Specimen>
-      <Specimen label="Detail" width={292}>
-        <LofiDetail />
-      </Specimen>
-      <Specimen label="Empty state" width={292}>
-        <LofiEmptyState />
       </Specimen>
     </div>
   ),

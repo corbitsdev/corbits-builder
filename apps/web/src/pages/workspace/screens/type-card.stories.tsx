@@ -1,32 +1,38 @@
-import { useState, type ComponentProps } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
-import { TypeCard } from "@plugins/designer/src/design-application/type-card.tsx";
-import { sampleFontPairings } from "./designer-flow.testing.ts";
+import {
+  TypeCard,
+  type TypeCardProps,
+} from "@plugins/designer/src/design-application/type-card.tsx";
+import { OneCard, type OneCardProps } from "./choice-card.testing.tsx";
+import { fontPairings } from "./design-themes.testing.ts";
 
-const warmClassic = sampleFontPairings[0]!;
+const warmClassic = fontPairings[0];
 
-function InteractiveTypeCard(props: ComponentProps<typeof TypeCard>) {
-  const [selected, setSelected] = useState(props.selected);
+function TypeCardInStep({
+  chosen,
+  disabled,
+  onChoose,
+  ...card
+}: TypeCardProps & OneCardProps) {
   return (
-    <TypeCard
-      {...props}
-      selected={selected}
-      onSelect={() => {
-        setSelected((current) => !current);
-        props.onSelect();
-      }}
-    />
+    <OneCard
+      label={card.name}
+      size="small"
+      chosen={chosen}
+      disabled={disabled}
+      onChoose={onChoose}
+    >
+      <TypeCard {...card} />
+    </OneCard>
   );
 }
 
 const meta = {
   title: "Screens/Plugins/DesignerFlow/TypeCard",
-  component: TypeCard,
-  render: (args) => <InteractiveTypeCard {...args} />,
+  component: TypeCardInStep,
   parameters: { layout: "padded" },
   args: {
-    pairingId: warmClassic.id,
     name: warmClassic.name,
     fontsLabel: warmClassic.fontsLabel,
     headingFont: warmClassic.headingFont,
@@ -34,9 +40,14 @@ const meta = {
     headingWeight: warmClassic.headingWeight,
     headingLineHeight: warmClassic.headingLineHeight,
     bodyLineHeight: warmClassic.bodyLineHeight,
-    selected: false,
+    specimen: {
+      title: "Title",
+      subtitle: "Subtitle",
+      body: "Paragraph text that is easy to read.",
+    },
+    chosen: false,
     disabled: false,
-    onSelect: fn(),
+    onChoose: fn(),
   },
   decorators: [
     (Story) => (
@@ -45,25 +56,19 @@ const meta = {
       </div>
     ),
   ],
-} satisfies Meta<typeof TypeCard>;
+} satisfies Meta<typeof TypeCardInStep>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Default single typography card. Click to toggle selection. */
+/** Click to choose the card, and again to let it go. */
 export const Default: Story = {};
 
-/** Hover state (Hi-fi 134:20). */
-export const Hover: Story = {
-  args: { visualState: "hover" },
-};
-
-/** Selected state (Hi-fi 134:21). */
+/** Chosen (Hi-fi 134:21). */
 export const Selected: Story = {
-  args: { selected: true },
+  args: { chosen: true },
 };
 
-/** Disabled state. */
 export const Disabled: Story = {
-  args: { selected: true, disabled: true },
+  args: { chosen: true, disabled: true },
 };
