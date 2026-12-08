@@ -7,6 +7,9 @@
   "type": "module",
   "exports": {
     "./choice-segments": "./src/choice-segments.tsx",
+    "./comment": "./src/comment.tsx",
+    "./comment-layer": "./src/comment-layer.tsx",
+    "./comments": "./src/comments.ts",
     "./comparison": "./src/comparison.tsx",
     "./credential-form": "./src/credential-form.tsx",
     "./document-block": "./src/document-block.tsx",

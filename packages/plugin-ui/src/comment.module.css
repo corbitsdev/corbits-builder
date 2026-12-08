@@ -1,0 +1,141 @@
+/* A teardrop whose square corner, bottom left, is the tip resting on the spot it points at. */
+.pin {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50% 50% 50% 0;
+  background: var(--wb-action);
+  color: var(--wb-action-foreground);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow:
+    0 0 0 2px var(--wb-card),
+    0 2px 6px rgb(0 0 0 / 0.18);
+  /* Growing keeps the tip where it is. */
+  transform-origin: bottom left;
+  transition:
+    transform 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 150ms ease;
+}
+
+button.pin {
+  cursor: pointer;
+}
+
+/* A pin being written on, or open, has a soft ring around it. */
+.pin[data-state="new"],
+.pin[data-state="open"] {
+  box-shadow:
+    0 0 0 2px var(--wb-card),
+    0 0 0 5px color-mix(in oklab, var(--wb-action) 32%, transparent),
+    0 2px 6px rgb(0 0 0 / 0.18);
+}
+
+.pin[data-state="open"] {
+  transform: scale(1.143);
+}
+
+.pin[data-state="placing"] {
+  border: 2px solid var(--wb-action);
+  background: var(--wb-card);
+  color: var(--wb-action);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pin[data-state="placed"]:hover {
+    transform: scale(1.143);
+  }
+}
+
+.pin:focus-visible {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: 3px;
+}
+
+.box {
+  box-sizing: border-box;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  padding: 10px;
+  border: 1px solid var(--wb-border);
+  border-radius: 12px;
+  background: var(--wb-card);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+
+.field {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 63px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 2px solid var(--wb-action);
+  border-radius: 10px;
+  background: var(--wb-card);
+  color: var(--wb-foreground);
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  resize: none;
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--wb-action) 18%, transparent);
+}
+
+.field:focus {
+  outline: none;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: 10px;
+}
+
+.cancel,
+.save {
+  height: 32px;
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: 16px;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cancel {
+  background: transparent;
+  color: var(--wb-muted-foreground);
+}
+
+.save {
+  background: var(--wb-action);
+  color: var(--wb-action-foreground);
+}
+
+.save:disabled {
+  background: var(--wb-muted);
+  color: var(--wb-muted-foreground);
+  cursor: default;
+}
+
+.cancel:focus-visible,
+.save:focus-visible {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pin {
+    transition: none;
+  }
+}
