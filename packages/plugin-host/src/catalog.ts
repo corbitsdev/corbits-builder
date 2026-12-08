@@ -1784,7 +1784,8 @@ async function agentPackages(
         credentials,
         // A provisioned credential is bound optional too, so the run that makes it starts without it.
         optional: credentials.filter((credential) => {
-          const declaration = builder.credentials[credential]!;
+          const declaration = builder.credentials[credential];
+          if (declaration === undefined) return false;
           return (
             notNeededWhileOf(declaration) !== undefined ||
             isProvisioned(declaration)
