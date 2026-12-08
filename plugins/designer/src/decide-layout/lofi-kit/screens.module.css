@@ -1,0 +1,36 @@
+/* Lo-fi kit Screens (Figma 246:226): framed 420x258 app wireframes composed from Navigation + Blocks. */
+.screen {
+  display: flex;
+  width: 100%;
+  min-height: 258px;
+  overflow: hidden;
+  border: 1px solid var(--wb-border);
+  border-radius: 8px;
+  background: var(--wb-card);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--wb-foreground) 6%, transparent);
+  box-sizing: border-box;
+}
+
+.screen[data-navigation="sidebar"] {
+  flex-direction: row;
+  align-items: stretch;
+}
+
+.screen[data-navigation="top-bar"] {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.content {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 20px 18px 16px;
+  box-sizing: border-box;
+}
+
+.screen[data-navigation="top-bar"] .content {
+  padding: 16px 18px;
+}
