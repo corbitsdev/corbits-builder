@@ -325,6 +325,7 @@ function buildStepView(
   records: PlanRecords,
   resolved: ResolvedStep,
   awaited: ReadonlySet<Fact>,
+  standing: StepStanding,
 ): PlanViewChild {
   const {
     step,
@@ -375,7 +376,7 @@ function buildStepView(
   if (step.optional) view.optional = step.optional;
   if (step.approval) view.approval = step.approval;
   if (step.requires) view.requires = step.requires;
-  if (step.after) view.after = step.after;
+  if (step.after && standing.has(step.after)) view.after = step.after;
   if (step.declined) view.declined = step.declined;
   if (step.answered) view.answered = step.answered;
   if (makes.length > 0) view.makes = [...makes];
@@ -428,6 +429,17 @@ function buildGroupView(
   return view;
 }
 
+/** Whether a stored step is optional and its action is no longer installed in the catalog. */
+export function isMissingOptionalStep(
+  catalog: Catalog,
+  step: StoredPlanChild,
+): boolean {
+  return (
+    step.optional === true &&
+    catalog.action(step.plugin, step.action) === undefined
+  );
+}
+
 /**
  * Where each step of a plan stands, worked out from the project's records each time, so the plan
  * never says a step is done when the records say otherwise. A step's run is the one started for it
@@ -441,6 +453,18 @@ export function planState(
   steps: readonly StoredPlanStep[],
   records: PlanRecords,
 ): PlanViewStep[] {
+  // Drop removed optional steps before resolving so saved plans still load without failing on them.
+  const keepStep = (step: StoredPlanChild) =>
+    !isMissingOptionalStep(catalog, step);
+  const activeSteps = steps.flatMap((step): StoredPlanStep[] => {
+    if ("steps" in step) {
+      const children = step.steps.filter(keepStep);
+      if (step.steps.length > 0 && children.length === 0) return [];
+      return [{ ...step, steps: children }];
+    }
+    if (keepStep(step)) return [step];
+    return [];
+  });
   const makers = makersIn(catalog);
   // Filled in plan order, so a step that waits on an earlier one sees whether it is finished.
   const standing = new Map<string, { title: string; finished: boolean }>();
@@ -450,7 +474,7 @@ export function planState(
     standing.set(step.id, { title: step.title, finished });
     return resolved;
   };
-  const resolvedEntries: ResolvedEntry[] = steps.map((step) => {
+  const resolvedEntries: ResolvedEntry[] = activeSteps.map((step) => {
     if ("steps" in step) {
       return { kind: "group", group: step, children: step.steps.map(resolve) };
     }
@@ -464,11 +488,18 @@ export function planState(
   return resolvedEntries.map((entry) => {
     if (entry.kind === "group") {
       const children = entry.children.map((resolved) =>
-        buildStepView(catalog, makers, records, resolved, awaited),
+        buildStepView(catalog, makers, records, resolved, awaited, standing),
       );
       return buildGroupView(entry.group, children);
     }
-    return buildStepView(catalog, makers, records, entry.step, awaited);
+    return buildStepView(
+      catalog,
+      makers,
+      records,
+      entry.step,
+      awaited,
+      standing,
+    );
   });
 }
 

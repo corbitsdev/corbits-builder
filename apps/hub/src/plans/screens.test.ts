@@ -9,6 +9,7 @@ import {
   readPluginFolder,
   type Found,
 } from "@corbits-builder/plugin-host/folder";
+import { planState } from "@corbits-builder/plugin-host/plan";
 import type { ProjectRun } from "@corbits-builder/schemas/artifact";
 import {
   DiscoverContext,
@@ -807,4 +808,179 @@ test("savePlan clears inherited after references when their target step is remov
   expect(await dangling.json()).toEqual({
     code: "plan_step_after_not_earlier",
   });
+});
+
+test("saved missing optional steps are hidden on read, survive coordinator savePlan roundtrips, and missing required or new unknown optional steps still fail", async () => {
+  const missingOptional: StoredPlanStep = {
+    id: "old",
+    title: "Old optional step",
+    plugin: "removed",
+    action: "legacy",
+    input: {},
+    askFirst: true,
+    optional: true,
+    declined: { by: "principal-1", at: "2026-11-20T10:00:00.000Z" },
+  };
+  const buildStep: StoredPlanStep = {
+    id: "build",
+    title: "Build the app",
+    plugin: "coder",
+    action: "build",
+    input: {},
+    askFirst: false,
+    after: "old",
+  };
+  const groupStep: StoredPlanStep = {
+    id: "group",
+    title: "Build group",
+    steps: [
+      {
+        id: "group-opt",
+        title: "Grouped removed optional step",
+        plugin: "removed",
+        action: "legacy",
+        input: {},
+        askFirst: false,
+        optional: true,
+      },
+      {
+        id: "group-build",
+        title: "Build in group",
+        plugin: "coder",
+        action: "build",
+        input: {},
+        askFirst: false,
+        after: "group-opt",
+      },
+    ],
+  };
+  const emptiedGroup: StoredPlanStep = {
+    id: "emptied-group",
+    title: "Removed optional group",
+    steps: [
+      {
+        id: "emptied-opt",
+        title: "Only removed optional step",
+        plugin: "removed",
+        action: "legacy",
+        input: {},
+        askFirst: false,
+        optional: true,
+      },
+    ],
+  };
+  const { app, put } = createUserPlanApp({
+    steps: [missingOptional, buildStep, groupStep, emptiedGroup],
+    updatedAt: "2026-11-20T10:00:00.000Z",
+  });
+
+  const getResponse = await app.request("/project-1/plan");
+  expect(getResponse.status).toBe(200);
+  const view = PlanView.assert(await getResponse.json());
+  expect(view.steps).toHaveLength(2);
+  expect(view.steps.map(({ id }) => id)).toEqual(["build", "group"]);
+  const [shown, shownGroup] = view.steps;
+  if (!shown || "steps" in shown) throw new Error("expected a plan child step");
+  expect(shown.id).toBe("build");
+  expect(shown.after).toBeUndefined();
+  expect(shown.needs?.join(" ") ?? "").not.toContain("Old optional step");
+  if (!shownGroup || !("steps" in shownGroup))
+    throw new Error("expected a plan group step");
+  expect(shownGroup.steps).toHaveLength(1);
+  expect(shownGroup.steps[0]?.id).toBe("group-build");
+  expect(shownGroup.steps[0]?.after).toBeUndefined();
+  expect(shownGroup.steps[0]?.needs?.join(" ") ?? "").not.toContain(
+    "Grouped removed optional step",
+  );
+
+  // Missing required steps must still throw on read.
+  expect(() =>
+    planState(
+      catalog,
+      [
+        {
+          id: "required-missing",
+          title: "Missing required step",
+          plugin: "removed",
+          action: "legacy",
+          input: {},
+          askFirst: false,
+        },
+      ],
+      {
+        facts: new Set(),
+        personFacts: new Set(),
+        asksApprovals: true,
+        stepApprovals: new Map(),
+        checks: [],
+        runs: [],
+        questions: [],
+      },
+    ),
+  ).toThrow("The plan names removed legacy, which is not installed");
+
+  // New PUT /plan submissions must still refuse unknown optional steps.
+  const refused = await put([
+    {
+      title: "Unknown optional step",
+      plugin: "removed",
+      action: "legacy",
+      input: {},
+      askFirst: false,
+      optional: true,
+    },
+  ]);
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toEqual({ code: "plan_step_refused" });
+
+  // Coordinator savePlan drops the hidden missing optional step without triggering kept_plan_step_removed.
+  const fakeDb = createFakePlanDb(
+    {
+      steps: [missingOptional, buildStep],
+      updatedAt: "2026-11-20T10:00:00.000Z",
+    },
+    "agent-1",
+    "agent",
+  ).db;
+  const service = createPlanService(
+    fakeDb,
+    {
+      stepRuns: async () => [],
+      runs: async () => [],
+      stopRun: async () => {},
+    },
+    {
+      latest: async () => ({
+        records: [],
+        appVersion: undefined,
+        listed: { artifacts: [], preferences: {} },
+        facts: new Set<string>(),
+      }),
+    },
+  );
+  const saved = await service.savePlan(
+    { tenantId: "tenant-1", principalId: "agent-1" },
+    "project-1",
+    [
+      {
+        id: "build",
+        title: "Build the app",
+        plugin: "coder",
+        action: "build",
+        input: {},
+        askFirst: false,
+      },
+    ],
+    catalog,
+  );
+  expect(saved.steps).toEqual([
+    {
+      id: "build",
+      title: "Build the app",
+      plugin: "coder",
+      action: "build",
+      input: {},
+      askFirst: false,
+    },
+  ]);
 });
