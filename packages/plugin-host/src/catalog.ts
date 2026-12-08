@@ -159,6 +159,26 @@ type Design = {
 /** The project value that selects which of the plugins sharing a handle a project uses, by package name. */
 export const selectionName = (handle: string) => `plugins.${handle}`;
 
+const NonEmptyPrompt = type("string").narrow(
+  (value) => value.trim().length > 0,
+);
+const PromptVariants = type({ "[string]": NonEmptyPrompt });
+type PromptVariants = typeof PromptVariants.infer;
+const PromptTarget = type({
+  provider: "string > 0",
+  model: "string > 0",
+});
+type PromptTarget = typeof PromptTarget.infer;
+const AgentPromptModule = NonEmptyPrompt.or({
+  "+": "reject",
+  default: NonEmptyPrompt,
+  "variants?": PromptVariants,
+});
+type LoadedAgentPrompt = {
+  prompt: string;
+  promptVariants?: PromptVariants;
+};
+
 // A declared agent as the host builds its workflow package: the prompt's text, the role it plays,
 // what its declaration says, its inputs and tools modules' paths in the plugins folder, each skill's files by
 // path with SKILL.md first, what the actions
@@ -169,6 +189,7 @@ export const AgentPackage = type({
   "+": "reject",
   name: "string > 0",
   prompt: "string > 0",
+  "promptVariants?": PromptVariants,
   role: Role,
   skills: { "[string]": { "[string]": "string" } },
   files: WriterDocumentKind.or("null"),
@@ -267,6 +288,27 @@ export const hasDocumentTools = (role: Pick<Role, "tools">) =>
   role.tools.includes("read_artifact") ||
   role.tools.includes("write_artifact") ||
   role.tools.includes("report_values");
+
+/** Resolves an agent's system prompt by provider/model, model, provider, then default. */
+export function resolveAgentPrompt(
+  defaultPrompt: string,
+  variants: PromptVariants | undefined,
+  target: PromptTarget,
+): string {
+  if (variants === undefined) return defaultPrompt;
+  const keys = [
+    `${target.provider}/${target.model}`,
+    target.model,
+    target.provider,
+  ];
+  for (const key of keys) {
+    if (Object.hasOwn(variants, key)) {
+      const matched = variants[key];
+      if (matched !== undefined) return matched;
+    }
+  }
+  return defaultPrompt;
+}
 
 const lines = (
   name: string,
@@ -1753,7 +1795,12 @@ async function agentPackages(
             `${builder.handle}'s agent ${name} tools module ${declared.tools} uses the credential ${undeclared}, which ${builder.handle} does not declare`,
           );
       }
-      const prompt = await agentPrompt(found, builder.handle, name, declared);
+      const { prompt, promptVariants } = await agentPrompt(
+        found,
+        builder.handle,
+        name,
+        declared,
+      );
       let skills = {};
       if (declared.skills !== undefined)
         skills = bySkill(await found.files(declared.skills));
@@ -1792,6 +1839,7 @@ async function agentPackages(
           );
         }),
       };
+      if (promptVariants !== undefined) agent.promptVariants = promptVariants;
       return [name, { role: role.name, agent }] as const;
     }),
   );
@@ -1808,14 +1856,20 @@ async function agentPrompt(
   handle: string,
   name: string,
   { prompt }: AgentBuilder,
-) {
-  if (isText(prompt)) return (await found.text(prompt)).trim();
-  const text = await found.module(prompt);
-  if (typeof text !== "string" || text.trim() === "")
+): Promise<LoadedAgentPrompt> {
+  if (isText(prompt)) return { prompt: (await found.text(prompt)).trim() };
+  const loaded = await found.module(prompt);
+  const parsed = AgentPromptModule(loaded);
+  if (parsed instanceof type.errors)
     throw new Error(
-      `${handle}'s agent ${name} names ${prompt} as its prompt, whose default export is no text`,
+      `${handle}'s agent ${name} names ${prompt} as its prompt, whose default export is invalid: ${parsed.summary}`,
     );
-  return text;
+  if (typeof parsed === "string") return { prompt: parsed };
+  const result: LoadedAgentPrompt = {
+    prompt: parsed.default,
+  };
+  if (parsed.variants !== undefined) result.promptVariants = parsed.variants;
+  return result;
 }
 
 // A skills folder's files as each skill's, by the folder each sits in, SKILL.md first.

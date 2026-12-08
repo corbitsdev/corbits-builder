@@ -15,6 +15,7 @@ const INTERCHANGE_DEFAULTS: Timeouts = {};
 
 export const RoleInference = type({
   "+": "reject",
+  providerId: "string > 0",
   source: { "+": "reject", provider: "string > 0", model: "string > 0" },
   contextWindow: "number.integer > 0",
   // Not per-call parameters: Interchange's step selector rejects them, so the director sets them.
@@ -72,6 +73,7 @@ export function resolveRoleInference(
   if (budget.temperature !== undefined)
     parameters.temperature = budget.temperature;
   return {
+    providerId: bound.provider,
     source: { provider: plugin, model: bound.model },
     contextWindow: limits.contextWindow,
     timeouts: provider.timeouts ?? INTERCHANGE_DEFAULTS,
