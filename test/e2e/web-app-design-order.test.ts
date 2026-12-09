@@ -58,7 +58,6 @@ const OWN_MOCKUP = {
   instruction: "Design a mockup of a dog-walking app for walkers.",
   lookIdeas: "Warm market colors.",
   concepts: [{ label: "Market morning", direction: "Warm stalls at dawn." }],
-  createTheme: true,
   audience: "Dog walkers checking the day's walks.",
   screens: ["Today: the day's walks"],
 };

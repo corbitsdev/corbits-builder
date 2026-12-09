@@ -104,19 +104,21 @@ async function lacking(
   return [
     ...(guided ? [] : [NO_GUIDANCE]),
     ...(unthemed.length === 0 ? [] : [noTheme(unthemed)]),
-    ...firstDesignLacking(input.concepts, facts, values),
+    ...firstDesignLacking(input, facts, values),
   ];
 }
 
 // A new app's first design draws on the person's sample page in the design they chose, so it waits
-// for both, unless it names a full theme, whose own files give the mockup its whole look. A later
-// pass continues an earlier draft and a change to an app designs from the app, so neither waits.
+// for both, unless it names a full theme, whose own files give the mockup its whole look, or asks
+// the designer to create the theme. A later pass continues an earlier draft and a change to an app
+// designs from the app, so neither waits.
 function firstDesignLacking(
-  concepts: typeof Input.infer.concepts,
+  { concepts, createTheme }: typeof Input.infer,
   facts: ReadonlySet<string>,
   values: Readonly<Record<string, unknown>>,
 ) {
   if (facts.has("filed:design_option") || facts.has("app_exists")) return [];
+  if (createTheme === true) return [];
   if (concepts.every(({ label }) => fullTheme(label) !== undefined)) return [];
   const missing: string[] = [];
   if (!saved(values[SAMPLE])) missing.push(NO_SAMPLE);

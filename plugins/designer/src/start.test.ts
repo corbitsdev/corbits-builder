@@ -134,7 +134,7 @@ describe("the person's chosen design", () => {
 describe("a new app's first design", () => {
   const refused: [string, Record<string, unknown>][] = [
     ["with no sample page", DESIGN],
-    ["with no design chosen", SAMPLE],
+    ["with no design chosen", { ...SAMPLE, "look.color-primary": "#1f6f4a" }],
   ];
   for (const [when, values] of refused)
     test(`is refused ${when}`, async () => {
@@ -142,18 +142,19 @@ describe("a new app's first design", () => {
         ["filed:product_requirements"],
         values,
       );
-      await refusal(
-        start({ ...task, concepts: [OWN], createTheme: true }, project),
-      );
+      await refusal(start({ ...task, concepts: [OWN] }, project));
       expect(assignments.size).toBe(0);
     });
 
-  test("naming a full theme starts with neither saved", async () => {
+  test.each([
+    ["naming a full theme", { concepts: [LOOK] }],
+    ["asking for a theme of its own", { concepts: [OWN], createTheme: true }],
+  ])("%s starts with neither saved", async (_what, input) => {
     const { project, assignments } = projectWith(
       ["filed:product_requirements"],
       {},
     );
-    await start({ ...task, concepts: [LOOK] }, project);
+    await start({ ...task, ...input }, project);
     expect(assignments.size).toBe(1);
   });
 
