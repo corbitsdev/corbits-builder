@@ -290,16 +290,15 @@ approach." Your pick is marked **Your choice**.
 
 ## 6. Design
 
-When the work has something to look at, the coordinator checks in. It may ask
-whether you have a look in mind: examples you like, colors or a feel. Each
-look starts from one of Builder's five ready-made looks, or from one made for
-your brand or your own description. Builder makes one look at a time. Ask for
-another look when you want designs to compare.
+For a new app, Builder first drafts a sample page of it. On that page you
+choose the look: take one of six ready-made designs, shape your own with
+sliders, or describe what you like. Builder makes one design at a time, in
+the look you chose. Choose another look when you want designs to compare.
 
 ### Following a design
 
 Each concept gets a tab in the project view, such as **Design mockup 1 ·
-Workbench**, which shows the draft as its designer works. In a mockup you can
+Corner bakery**, which shows the draft as its designer works. In a mockup you can
 switch **Screen**, try its states, **Switch light and
 dark**, view it as **Desktop** or **Phone**, and **Expand to full screen**.
 **Tweak the look** opens **Primary color**, **Background**, **Corner radius**

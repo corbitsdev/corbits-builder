@@ -63,10 +63,10 @@ For an idea for a web app, the usual plan is:
 1. Requirements. A writer writes what the app does and for whom, from what
    the person said. The coordinator puts the open questions that are theirs to
    them and has the requirements revised with their answers.
-2. Design. The designer makes one look at a time, and the person can ask for
-   another look to compare. Each design is a clickable version of every
-   screen, in light and dark, on desktop and phone, made from one of five
-   ready-made looks or a look of the person's own. They review it full screen,
+2. Design. A sample page of the app shows six ready-made designs, or one the
+   person shapes from sliders or their own inspiration, and they choose the
+   look. Each design is a clickable version of every screen, in light and
+   dark, on desktop and phone, in that look. They review it full screen,
    pin comments to places in it and approve it or send it back. With several
    designs, they choose one.
 3. Build plan. Written from the requirements and the design: the stack, the

@@ -3,18 +3,19 @@
 The product designer. It designs an interface, such as a web app, a mobile
 app's screens, a dashboard or a marketing page, as a clickable HTML and CSS
 mockup with a `DESIGN.md` for whoever builds it. It files each mockup as one
-design option for the person to compare. It works from its instruction, from
-the project's documents when there are any, or from a description of
-something that exists. Its screens let the person review a mockup,
-choose between designs and pick fonts and colors.
+design option for the person to try and choose. It works from its instruction,
+from the project's documents when there are any, or from a description of
+something that exists. Its screens let the person choose the look on a sample
+page of their app, decide its layout, review a mockup, choose between designs
+and pick fonts and colors.
 
 ## Where it fits
 
 This folder is the whole designer plugin. The `builder` block in its
-`package.json` names its actions (the `mockup` workflow and the
-`review`, `choose`, `pick-fonts` and `pick-colours` screens) and its design
-workspace (`design`: the starter, the themes and the looks the coordinator
-draws concepts from). It also names the project values for its fonts and
+`package.json` names its actions (the `mockup` workflow, the `draft-sample`
+agent and the `design-application`, `decide-layout`, `review`, `choose`,
+`pick-fonts` and `pick-colours` screens) and its design workspace (`design`:
+the starter, the themes and the looks a concept can name). It also names the project values for its fonts and
 colors, the agent the hub builds and installs from its prompt, workspace and
 role (`agents`), and the starter that starts its runs (`starters`). The
 [coordinator][coordinator] starts it with `execute`, one designer per design
@@ -57,7 +58,7 @@ shell. The hub reads this plugin's starter and themes through its manifest.
   `.builder/designs/index.html`, `.builder/designs/screens/home.html` and
   `.builder/designs/styles.css`, plus a `README.md` for the designer that is
   not filed with the design.
-- `themes/`: the design themes a person can preview and pick. Each is a
+- `themes/`: the design themes a concept can name. Each is a
   `DESIGN.md` of the theme's foundations (palette, type, spacing, layout on
   wide and narrow screens, how records, forms, navigation, buttons, empty
   states and status are drawn, and do and do not rules) and a `designs/`
