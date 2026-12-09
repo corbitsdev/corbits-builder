@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { text } from "./definition.ts";
 import { GUIDED_START, type Draft } from "./guided.ts";
 import { answerOf, askingOf } from "./inspiration.ts";
 
@@ -12,49 +11,33 @@ const INSPIRED: Draft = {
   step: "color",
 };
 
-test.each<[string, Draft, Partial<ReturnType<typeof askingOf>>]>([
-  [
-    "nothing chosen",
-    {},
-    {
-      chosen: undefined,
-      placeholder: text.describe,
-      chip: undefined,
-      label: null,
-    },
-  ],
-  [
-    "a design picked",
-    PICKED,
-    {
-      chosen: "quick",
-      placeholder: text.addDetails,
-      chip: text.use("Corner bakery"),
-      label: null,
-    },
-  ],
+type Asked = { chosen: string | undefined; chip: boolean; label: boolean };
+
+test.each<[string, Draft, Asked]>([
+  ["nothing chosen", {}, { chosen: undefined, chip: false, label: false }],
+  ["a design picked", PICKED, { chosen: "quick", chip: true, label: false }],
   [
     "the quick way with its pick cleared",
     { path: "quick", design: "" },
-    {
-      chosen: "quick",
-      placeholder: text.describe,
-      chip: undefined,
-      label: null,
-    },
+    { chosen: "quick", chip: false, label: false },
   ],
   [
     "the guided way",
     { path: "guided", design: "" },
-    { chosen: "guided", chip: undefined, label: text.guide },
+    { chosen: "guided", chip: false, label: true },
   ],
   [
     "the inspiration way",
     { path: "inspiration", design: "" },
-    { chosen: "inspiration", chip: undefined, label: null },
+    { chosen: "inspiration", chip: false, label: false },
   ],
-])("with %s the box asks as it should", (_case, draft, asking) => {
-  expect(askingOf(draft)).toMatchObject(asking);
+])("with %s the box asks as it should", (_case, draft, asked) => {
+  const { chosen, chip, label } = askingOf(draft);
+  expect<Asked>({
+    chosen,
+    chip: chip !== undefined,
+    label: label !== null,
+  }).toEqual(asked);
 });
 
 test.each<[string, Draft, string, ReturnType<typeof answerOf>]>([

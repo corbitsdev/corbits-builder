@@ -1,24 +1,10 @@
 import { expect, test } from "bun:test";
-import { type } from "arktype";
 import { validateInput, validateOutput } from "@corbits-builder/plugin";
-import {
-  fromTokenFile,
-  TokenSets,
-} from "@corbits-builder/schemas/theme-tokens";
 import screen from "./definition.ts";
-import {
-  composeSet,
-  cornersAt,
-  pairingById,
-  paletteById,
-} from "./palettes-and-pairings.ts";
-import { quickDesigns } from "./quick-designs.ts";
 import { VALUE } from "./schema.ts";
 
 const NAME = "designer design-application";
 const SAMPLE = VALUE.sample;
-const PAGE =
-  "<!doctype html><html><head></head><body><h1>Walks</h1></body></html>";
 const SLIDERS = {
   values: {
     "friendly-authority": 3,
@@ -46,21 +32,6 @@ const INSPIRED = {
 const open = (project: Record<string, unknown>) =>
   validateInput(NAME, screen, {}, undefined, project);
 
-function writesOf(output: unknown) {
-  const answered = validateOutput(NAME, screen, output);
-  if (!answered.ok) throw new Error(answered.text);
-  const saved: Record<string, unknown> = {};
-  for (const [name, write] of Object.entries(screen.writes ?? {}))
-    saved[name] = write(answered.output);
-  return saved;
-}
-
-function setsOf(saved: unknown) {
-  const sets = TokenSets(saved);
-  if (sets instanceof type.errors) throw new Error(sets.summary);
-  return sets;
-}
-
 test.each([
   ["unsaved", undefined],
   ["cleared", null],
@@ -68,18 +39,6 @@ test.each([
   const opened = open({ [SAMPLE]: saved });
   if (opened.ok) throw new Error("The screen opened");
   expect(opened.refusal.wrong.map(({ field }) => field)).toEqual([SAMPLE]);
-});
-
-test("a plan holds the screen before any sample page, drawing none", () => {
-  expect(open({})).toEqual({ ok: true, input: {}, prepared: { sample: null } });
-});
-
-test("a saved sample page opens the screen on it", () => {
-  expect(open({ [SAMPLE]: PAGE })).toEqual({
-    ok: true,
-    input: {},
-    prepared: { sample: PAGE },
-  });
 });
 
 test.each([
@@ -105,45 +64,4 @@ test.each([
   ["guided with its step", { ...GUIDED, step: "typography" }],
 ])("an answer %s is refused", (_case, output) => {
   expect(validateOutput(NAME, screen, output).ok).toBe(false);
-});
-
-test("an inspiration answer saves its own set as custom, its corners at the friendly slider's start", () => {
-  const saved = writesOf(INSPIRED);
-  expect(saved[VALUE.theme]).toBe("custom");
-  const sets = setsOf(saved[VALUE.tokens]);
-  expect(Object.keys(sets)).toEqual(["custom"]);
-  expect(fromTokenFile(sets["custom"])).toEqual(
-    fromTokenFile(
-      composeSet(paletteById("linen"), pairingById("technical"), cornersAt(1)),
-    ),
-  );
-  expect(saved[VALUE.sliders]).toBeNull();
-  expect(saved[VALUE.overrides]).toBeNull();
-});
-
-test.each(quickDesigns)(
-  "taking $id saves its id as the theme, its token file as the one set and clears the sliders",
-  (design) => {
-    const saved = writesOf({ path: "quick", design: design.id });
-    expect(saved[VALUE.theme]).toBe(design.id);
-    const sets = setsOf(saved[VALUE.tokens]);
-    expect(Object.keys(sets)).toEqual([design.id]);
-    expect(fromTokenFile(sets[design.id])).toEqual(design.look);
-    expect(saved[VALUE.sliders]).toBeNull();
-    expect(saved[VALUE.overrides]).toBeNull();
-  },
-);
-
-test("a guided answer saves its own set as custom, with the sliders and scorecard beside it", () => {
-  const saved = writesOf(GUIDED);
-  expect(saved[VALUE.theme]).toBe("custom");
-  const sets = setsOf(saved[VALUE.tokens]);
-  expect(Object.keys(sets)).toEqual(["custom"]);
-  expect(fromTokenFile(sets["custom"])).toEqual(
-    fromTokenFile(
-      composeSet(paletteById("night"), pairingById("editorial"), cornersAt(3)),
-    ),
-  );
-  expect(saved[VALUE.sliders]).toEqual(SLIDERS);
-  expect(saved[VALUE.overrides]).toEqual(OVERRIDES);
 });

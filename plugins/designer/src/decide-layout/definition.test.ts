@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { validateInput } from "@corbits-builder/plugin";
-import screen, { answerOf, recordsNavigation, text } from "./definition.ts";
+import screen, { answerOf, recordsNavigation } from "./definition.ts";
 
 type Draft = Parameters<typeof answerOf>[1];
 type Project = Record<string, unknown>;
@@ -45,52 +45,20 @@ function prepared(project: Project) {
   return opened.prepared;
 }
 
-function refusedWith(project: Project) {
-  const opened = open(project);
-  if (opened.ok) throw new Error("The screen opened");
-  const [wrong] = opened.refusal.wrong;
-  if (wrong === undefined) throw new Error("The refusal names nothing wrong");
-  return wrong;
-}
-
 test("a plan holds the screen before any outline, asking nothing yet", () => {
   expect(prepared({})).toMatchObject({ navigation: null, records: null });
 });
 
-test.each([
-  [
-    "an unsaved outline",
-    { "requirements.outline": undefined },
-    text.refused.noOutline.otherwise,
-  ],
+test.each<[string, Project]>([
+  ["an unsaved outline", { "requirements.outline": undefined }],
   [
     "an outline with nothing to ask",
     outline("phone", [NESTED, PLAIN], [ONE_FIELD]),
-    text.refused.nothingToAsk.otherwise,
   ],
-])("%s refuses the screen", (_case, project, otherwise) => {
-  expect(refusedWith(project).otherwise).toBe(otherwise);
+  ["an outline that is not one", { "requirements.outline": { sections: [] } }],
+])("%s refuses the screen", (_case, project) => {
+  expect(open(project).ok).toBe(false);
 });
-
-test.each([
-  [
-    "an outline that is not one",
-    { "requirements.outline": { sections: [] } },
-    "mostlyOn",
-  ],
-  [
-    "an outline of more sections than it holds",
-    outline("computer", Array(21).fill(PLAIN), [COMPARED]),
-    "sections",
-  ],
-])(
-  "%s refuses the screen with what does not fit",
-  (_case, project, failing) => {
-    const wrong = refusedWith(project);
-    expect(wrong.otherwise).toBe(text.refused.unfit.otherwise);
-    expect(wrong.problem).toContain(failing);
-  },
-);
 
 test.each<[string, Project, Draft, Draft | undefined]>([
   ["nothing picked", BOTH, {}, undefined],

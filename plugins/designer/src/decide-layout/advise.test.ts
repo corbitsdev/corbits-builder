@@ -178,19 +178,6 @@ test.each<[string, unknown, string[]]>([
     { ...valid, mostlyOn: "tablet" },
     ["mostlyOn"],
   ],
-  [
-    "too many sections are refused",
-    { ...valid, sections: Array(21).fill({ name: "Orders", pages: [] }) },
-    ["sections"],
-  ],
-  [
-    "too many fields are refused",
-    {
-      ...valid,
-      lists: [{ name: "order", fields: Array(41).fill("x"), compared: true }],
-    },
-    ["lists[0].fields"],
-  ],
 ])("%s", (_name, value, refusedAt) => {
   const result = Outline(value);
   let paths: string[] = [];

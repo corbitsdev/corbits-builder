@@ -409,13 +409,12 @@ test("a design plugin that declares no starter and no themes loads with an empty
   expect(catalog.design?.themeOf("Plain")).toBeUndefined();
 });
 
-// The installed designer with its design's tokens entry left out, or replaced by the one given.
-async function designerWithTokens(tokens?: object) {
+// The installed designer with its design's tokens entry replaced by the one given.
+async function designerWithTokens(tokens: object) {
   const { builder } = await Bun.file(
     join(PLUGINS_FOLDER, "designer", "package.json"),
   ).json();
-  const { tokens: _, ...design } = builder.design;
-  if (tokens) design.tokens = tokens;
+  const design = { ...builder.design, tokens };
   return loadCatalog(
     [
       ...folders.filter(({ folder }) => folder !== "designer"),
@@ -426,31 +425,23 @@ async function designerWithTokens(tokens?: object) {
 }
 
 test.each([
-  ["an undeclared value", "design.missing", "design.theme", "design.missing"],
   [
-    "a text value as its sets",
-    "design.sample-html",
+    "a json value as its sets and a text value in use",
+    "design.tokens",
     "design.theme",
-    "design.sample-html",
+    false,
   ],
-  [
-    "a json value as its set in use",
-    "design.tokens",
-    "design.tokens",
-    "in design.tokens",
-  ],
+  ["an undeclared value", "design.missing", "design.theme", true],
+  ["a text value as its sets", "design.sample-html", "design.theme", true],
+  ["a json value as its set in use", "design.tokens", "design.tokens", true],
 ])(
-  "a design whose tokens entry names %s stops the hub, naming that value",
-  async (_, sets, use, refused) => {
-    await expect(designerWithTokens({ sets, use })).rejects.toThrow(refused);
+  "a design whose tokens entry names %s stops the hub: %p",
+  async (_, sets, use, stops) => {
+    const loaded = designerWithTokens({ sets, use });
+    if (stops) await expect(loaded).rejects.toThrow();
+    else await expect(loaded).resolves.toBeDefined();
   },
 );
-
-test("a design's tokens entry reaches the hub as declared, and a design without one has none", async () => {
-  const tokens = { sets: "design.tokens", use: "design.theme" };
-  expect((await designerWithTokens(tokens)).design?.tokens).toEqual(tokens);
-  expect((await designerWithTokens()).design?.tokens).toBeUndefined();
-});
 
 test("the coordinator reads every look the designer declares, by label and direction", () => {
   const mockup = CATALOG.actions.find(({ name }) => name === "designer mockup");

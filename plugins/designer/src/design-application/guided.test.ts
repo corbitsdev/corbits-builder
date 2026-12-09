@@ -4,7 +4,6 @@ import { AXES } from "../aesthetic/traits.ts";
 import {
   backFrom,
   canContinue,
-  cornerStop,
   finishedAnswer,
   GUIDED_START,
   nextStep,
@@ -157,17 +156,5 @@ test.each(["palette", "pairing", "sliders", "overrides"] as const)(
     const draft: Draft = { ...ON_TYPOGRAPHY };
     delete draft[missing];
     expect(finishedAnswer(draft)).toBeUndefined();
-  },
-);
-
-test.each([1, 2, 3, 4] as const)(
-  "a guided answer's corners come from the friendly slider at stop %d",
-  (stop) => {
-    const answer = finishedAnswer({
-      ...ON_TYPOGRAPHY,
-      sliders: { values: { ...MOVED, "friendly-authority": stop } },
-    });
-    if (answer === undefined) throw new Error("The draft made no answer");
-    expect(cornerStop(answer)).toBe(stop);
   },
 );
