@@ -30,6 +30,13 @@ test.each(quickDesigns)(
   },
 );
 
+test.each(quickDesigns)(
+  "the $id quick design sets a dark value for each light token",
+  ({ look }) => {
+    expect(Object.keys(look.dark)).toEqual(Object.keys(look.light));
+  },
+);
+
 test("an unknown id has no quick design", () => {
   expect(quickDesignById("no-such-design")).toBeUndefined();
 });

@@ -23,9 +23,12 @@ const marketStall = await designerFile(
 const TOKENS = CATALOG.design?.tokens;
 if (TOKENS === undefined) throw new Error("the designer names no token values");
 const DARK_PRIMARY = "#336699";
-// Corner bakery has no dark group; market stall is given one whose primary differs from its light.
+// Corner bakery is kept to its light group; market stall's dark primary differs from its light.
 const SETS = {
-  "corner-bakery": cornerBakery,
+  "corner-bakery": {
+    $description: cornerBakery.$description,
+    light: cornerBakery.light,
+  },
   "market-stall": {
     ...marketStall,
     dark: {
