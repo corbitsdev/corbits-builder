@@ -330,7 +330,7 @@ as `brand.guidelines` or `look.font-primary`, with what it holds in a line and
 its type: text (optionally with a pattern), JSON, a link or an attached file.
 A value is declared once, so its words and type never disagree, and any action
 may read it. The hub supplies the values an action reads: a screen gets them as
-props, and a run gets them as a labelled block in its assignment, so the
+props, and a run gets them as a labeled block in its assignment, so the
 coordinator never has to find or pass what the project already stores. A person
 saves a value by answering a screen, or by pressing a button on a screen a
 plugin shows on its own, which runs one of that plugin's tasks. For example,
@@ -338,7 +338,7 @@ the Publish tab clears `publish.keep` and `publish.holding`, and with them a
 `publish.release` the person says is gone. A run saves only the values its
 action lists under `writes`, with `report_values`, and the hub checks the name
 and the type. A value that names a style token, as the designer's fonts and
-colours do, lives in the filed design's `styles.css` once there is a design,
+colors do, lives in the filed design's `styles.css` once there is a design,
 and in the project's own store before that.
 
 ### The plan
@@ -453,7 +453,7 @@ The specialists installed today:
 - The designer (`plugins/designer`) makes one clickable HTML and CSS mockup
   per design concept and pass, from one of five themes or a theme it creates.
   Its screens ask how many looks to compare, review a mockup, choose between
-  concepts, and pick fonts and colours.
+  concepts, and pick fonts and colors.
 - The coder (`plugins/coder`) builds the project's code once, then makes each
   later change, whatever kind of thing the project is. A first build may start
   from a starter the plugin declares, a web app or a bare TypeScript project,
@@ -923,7 +923,7 @@ when it is this target's, `publish.holding`, `digitalocean.server` and
 one, and a new server needs a new answer. When
 DigitalOcean refuses the sign-in, it clears nothing and names the server, so
 the person can delete it there themselves. Looking never makes a key: only
-`create` asks the hub for one. The risk left by the host key travelling in
+`create` asks the hub for one. The risk left by the host key traveling in
 user-data is set out under Hub-made server keys above.
 
 ## Documents and versions
@@ -973,7 +973,7 @@ coordinator's call until the person answers, with no timer of its own. The
 question waits in the run log, so it survives a reload and a restart. The hub
 lists the run's questions with their status, and the interface answers through
 the hub, by the id the run gave each question. Anything the person types while
-a question is open is their answer. Questions are never modelled as approvals.
+a question is open is their answer. Questions are never modeled as approvals.
 
 A replaced coordinator (an upgrade, a restart after a failure) starts a new
 run, so the hub also reads the project's earlier runs' questions from their own
@@ -1056,7 +1056,7 @@ and the roles it guides. A person's choices live in their settings; a project
 freezes its creator's choices and model profile when it starts, and a screen's
 answer can change one for the project, as the hand-over screen does. Each role
 reads the resolved preferences it names as guidance; the hub reads them where
-they change behaviour (approval gating, package installs, network access,
+they change behavior (approval gating, package installs, network access,
 design concept count).
 
 ## What the hub stores
@@ -1106,7 +1106,7 @@ browser. So a new plugin folder needs the interface rebuilt.
 - The host names no plugin. Roles, wording, starters, themes, values and the
   facts a plugin's work is about are declared by the plugin, so adding or
   renaming a specialist changes only its own folder.
-- Agent behaviour lives in agent definitions and tools. Prompts describe the
+- Agent behavior lives in agent definitions and tools. Prompts describe the
   task and the domain. Turn order, reply termination and loop detection are
   the runtime's job. Hub code covers human decisions and tenant state.
 - Use the runtime's machinery. Loops, retries, waits, timeouts, mail,

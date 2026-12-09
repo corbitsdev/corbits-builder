@@ -1,8 +1,8 @@
 import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 /**
- * The colour picker. Each colour in use is its own control: the swatch
- * opens the system's colour input and the field beside it takes a value typed or pasted. A proposed
- * colour is one press beside it. The main action keeps the colours until one differs, then changes
+ * The color picker. Each color in use is its own control: the swatch
+ * opens the system's color input and the field beside it takes a value typed or pasted. A proposed
+ * color is one press beside it. The main action keeps the colors until one differs, then changes
  * them. Settles to one line once answered.
  */
 import { useId } from "react";
@@ -31,8 +31,8 @@ const differs = (a: string | undefined, b: string | undefined) =>
   a?.toLowerCase() !== b?.toLowerCase();
 
 /**
- * What the main action says and sends for the colours as they stand: the colours in use until the
- * person changes one, and nothing to send while a colour is missing or not in the accepted format.
+ * What the main action says and sends for the colors as they stand: the colors in use until the
+ * person changes one, and nothing to send while a color is missing or not in the accepted format.
  */
 export function choice(prepared: Prepared, draft: Partial<Answer>) {
   const value = (of: Side) => draft[of] ?? prepared.current[of];
@@ -72,7 +72,7 @@ export function ColourPicker({
   const value = (of: Side) => draft[of] ?? prepared.current[of];
   const chosen = choice(prepared, draft);
   const sendingLabel = chosen.changed ? text.changing : text.keeping;
-  // A side with no colour in use has nothing to go back to.
+  // A side with no color in use has nothing to go back to.
   const resettable = sides.filter(
     (of) =>
       prepared.current[of] !== undefined &&
@@ -125,7 +125,7 @@ export function ColourPicker({
               : undefined;
           return (
             <div key={of} className={styles.row}>
-              {/* The system's colour input is the swatch itself; it shows only a colour it accepts. */}
+              {/* The system's color input is the swatch itself; it shows only a color it accepts. */}
               <input
                 type="color"
                 className={styles.well}

@@ -35,6 +35,7 @@ import type { ProjectRun } from "@corbits-builder/schemas/artifact";
 import type { ScreenQuestion } from "@corbits-builder/schemas/conversation";
 import type { Catalog } from "@corbits-builder/plugin-host/catalog";
 import {
+  isMissingOptionalStep,
   planState,
   protectedSteps,
   runStarted,
@@ -251,12 +252,13 @@ export function createPlanService(
             id: misplaced.id,
           });
         // The person's no and their ask to be consulted are remembered on the plan, so only they can
-        // take such a step out of it.
+        // take such a step out of it. A missing optional step is already hidden on read.
         const dropped = [...before.values()].find(
           (step) =>
             (step.declined || step.askFirst) &&
             !step.cancelled &&
-            !ids.includes(step.id),
+            !ids.includes(step.id) &&
+            !isMissingOptionalStep(catalog, step),
         );
         if (caller?.kind !== "user" && dropped)
           throw new ProjectError(409, "kept_plan_step_removed", {

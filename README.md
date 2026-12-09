@@ -26,7 +26,7 @@
    installed) into a plan you can follow beside the conversation. There is no
    fixed path, and a small change stays small.
 3. **Steer it.** Approve documents and designs on screens made for them, pick
-   fonts and colours, answer questions, or type what you want instead at any
+   fonts and colors, answer questions, or type what you want instead at any
    point, including while something is being built. Say "just build it" to let
    it go ahead without asking.
 4. **Take it.** Download the code, the design and every document.

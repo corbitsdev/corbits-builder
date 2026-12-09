@@ -103,7 +103,7 @@ function ActionButton({
 }) {
   // Standing up the edge, a strip of words would stack into a column of uneven chips, so it is
   // drawn as one button with the others in its menu: the strip's own icon where it has one, as
-  // its neighbours are, or else the pressed one's words.
+  // its neighbors are, or else the pressed one's words.
   if (action.row && upright && action.row.some((item) => item.text)) {
     const pressed = action.row.find((item) => item.active);
     return (

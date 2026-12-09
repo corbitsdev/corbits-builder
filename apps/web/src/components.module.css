@@ -7,8 +7,8 @@
   color: var(--wb-muted-foreground);
 }
 
-/* The library draws every non-danger dot in its emphasis colour, which here is the ink; a warning
-   or a success dot takes its status colour instead. */
+/* The library draws every non-danger dot in its emphasis color, which here is the ink; a warning
+   or a success dot takes its status color instead. */
 .quietState[data-tone="warning"] {
   --primary-emphasis: var(--warn);
 }
@@ -41,8 +41,8 @@
   border-radius: var(--radius-panel);
 }
 
-/* Severity reads from the words and the state label, on a soft tint of its colour rather than a
-   coloured edge. */
+/* Severity reads from the words and the state label, on a soft tint of its color rather than a
+   colored edge. */
 .banner[data-tone="okay"] {
   border-color: color-mix(in oklab, var(--wb-okay) 25%, var(--wb-border));
   background: color-mix(in oklab, var(--wb-okay) 8%, var(--wb-card));
@@ -117,7 +117,7 @@
   opacity: 0.75;
 }
 
-/* Drawn from the words' own colour, so a key reads on any tooltip, light or dark. */
+/* Drawn from the words' own color, so a key reads on any tooltip, light or dark. */
 .key {
   display: inline-grid;
   place-items: center;
@@ -199,7 +199,7 @@ button.quietControl {
 /* ShimmerText draws its sweep from these two variables and, without motion, shows the first. */
 .working {
   --muted-foreground: var(--wb-foreground);
-  /* Toward the page colour, so the band is lighter on white and darker on black. */
+  /* Toward the page color, so the band is lighter on white and darker on black. */
   --foreground: color-mix(
     in oklab,
     var(--wb-foreground) 35%,

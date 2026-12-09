@@ -76,7 +76,7 @@ function Page({ children }: { children: ReactNode }) {
             </h2>
             <ul>
               <li>
-                Take a cake order online: size, flavour, message and pickup
+                Take a cake order online: size, flavor, message and pickup
               </li>
               <li>Flag allergies and dietary needs on every order</li>
               <li>Tell the customer when their cake is ready</li>

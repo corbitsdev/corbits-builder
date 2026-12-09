@@ -145,7 +145,7 @@
   opacity: 0.6;
 }
 
-/* Pictures: the chosen one is ringed in the primary colour and its radio filled. */
+/* Pictures: the chosen one is ringed in the primary color and its radio filled. */
 .pictures {
   display: flex;
   flex-wrap: wrap;

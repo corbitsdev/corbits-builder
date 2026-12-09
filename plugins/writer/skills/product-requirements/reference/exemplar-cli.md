@@ -59,17 +59,17 @@ run, and undo of the last run.
 
 - Editing the photos' own date data: renaming is all you asked for (your
   message).
-- Subfolders: later, once one folder works well (my judgement).
+- Subfolders: later, once one folder works well (my judgment).
 
 ## Functional requirements
 
 - FR-1: Renames each photo to its capture date and time, as
   `2026-06-14_09-31-05.jpg`. Must. Your message.
 - FR-2: Two photos taken in the same second get `-1`, `-2` suffixes rather
-  than overwriting each other. Must. My judgement.
+  than overwriting each other. Must. My judgment.
 - FR-3: `--dry-run` prints every rename it would make and changes nothing.
-  Must. My judgement: the first thing you would want before a bulk rename.
-- FR-4: `undo` restores the names from the last run. Nice. My judgement.
+  Must. My judgment: the first thing you would want before a bulk rename.
+- FR-4: `undo` restores the names from the last run. Nice. My judgment.
 
 ## Non-functional requirements
 
@@ -80,7 +80,7 @@ run, and undo of the last run.
 ## Interface requirements
 
 - IR-1: `photo-dates <folder> [--dry-run]`; exit code 0 when every photo is
-  handled, 1 when any is listed as skipped. Must. My judgement.
+  handled, 1 when any is listed as skipped. Must. My judgment.
 - IR-2: Reads the capture date from each photo's EXIF data. Must. Your
   message.
 

@@ -315,7 +315,7 @@ class SlidePart {
     return this.rels.add("image", `../media/${this.media.get(ref, true).name}`);
   }
 
-  /** With `ownColor`, the linked text keeps its colour instead of the theme's link colour in PowerPoint 2019 and later. */
+  /** With `ownColor`, the linked text keeps its color instead of the theme's link color in PowerPoint 2019 and later. */
   hyperlink(link: Link, ownColor = false) {
     const color = ownColor ? LINK_OWN_COLOR : "";
     const close = color ? `>${color}</a:hlinkClick>` : "/>";

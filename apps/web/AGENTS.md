@@ -10,7 +10,7 @@ like what is already there, and extends it rather than standing beside it.
 - Check what the surrounding interface already offers, and extend that. Never
   add a second way to do something the interface already does.
 - Build with `@corbits/react-ui` components and the existing design tokens
-  first, so everything keeps the same theme and brand. Add no new colours,
+  first, so everything keeps the same theme and brand. Add no new colors,
   spacing, type scales or one-off styles.
 - Build a new component or area that isn't specific to Builder, such as a
   richer table, here first, matching the rest of the interface. Note on the

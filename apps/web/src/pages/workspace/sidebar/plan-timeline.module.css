@@ -12,7 +12,7 @@
   list-style: none;
 }
 
-/* A step is a stop on the timeline: its circle in a column of its own, joined to its neighbours by
+/* A step is a stop on the timeline: its circle in a column of its own, joined to its neighbors by
    a thin line, and its name beside it. Each row draws its own half of the line either side of its
    circle, since the next row's ground covers anything drawn past its edge. The line is darker
    after a done step and light after the one at work. */
@@ -27,7 +27,7 @@
   background: var(--ground, var(--card));
   color: var(--wb-muted-foreground);
   cursor: default;
-  /* The marks' grey: softer than the words beside them, and still clear of the ground. */
+  /* The marks' gray: softer than the words beside them, and still clear of the ground. */
   --mark: color-mix(
     in srgb,
     var(--wb-muted-foreground) 70%,
@@ -65,7 +65,7 @@
   --line-in: var(--wb-border-strong);
 }
 
-/* Colour sets the steps apart first, weight second: the step at work and the one waiting on the
+/* Color sets the steps apart first, weight second: the step at work and the one waiting on the
    person stand out a little, but no more than the step on the page does, in a list this small. */
 .step[data-state="running"] {
   color: var(--wb-foreground);
@@ -167,7 +167,7 @@
   white-space: nowrap;
 }
 
-/* What waits on the person is said in the text's own colour: the line, not the mark, tells them. */
+/* What waits on the person is said in the text's own color: the line, not the mark, tells them. */
 .doing[data-tone="you"] {
   color: var(--wb-foreground);
 }
@@ -178,7 +178,7 @@
 }
 
 /* How long the step at work has run, in figures of one width so the line holds still as it
-   counts. The figures carry it by their weight; the units share their colour, since anything
+   counts. The figures carry it by their weight; the units share their color, since anything
    lighter than the muted text falls under 4.5:1 on the card's tint. */
 .clock {
   flex: none;

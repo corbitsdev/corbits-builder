@@ -132,7 +132,7 @@ change follows, whether a person or a coding agent writes it.
 
 - **Tests are load-bearing.** Write one when it guards an invariant (an
   approval binds to an exact version, a secret never reaches a response) or
-  proves behaviour end to end through the real API. Unit tests live beside
+  proves behavior end to end through the real API. Unit tests live beside
   their code; cross-module checks go in `test/integration`, real service
   tests in `test/e2e`.
 - **Model-agnostic.** Every role runs on any supported provider and model.
@@ -151,12 +151,24 @@ change follows, whether a person or a coding agent writes it.
 
 ## Releasing
 
-Maintainers bump `version` in the root, `apps/hub`, `apps/web`,
-`packages/client` and `packages/schemas` package.json files, run
-`bun install`, and merge. When the publish workflow for that commit on main
-has finished, `git tag -s vX.Y.Z && git push origin vX.Y.Z` retags its hub and
-sidecar images as `X.Y.Z` and publishes the GitHub release. A 0.x version, or
-one with a `-` suffix, is a pre-release tagged `rc`; any other is `latest`.
+The `version` in the root, `apps/hub`, `apps/web`, `packages/client` and
+`packages/schemas` package.json files is the next release, as plain `X.Y.Z`. To
+start a release, maintainers bump it in all five, run `bun install`, and merge.
+
+Release candidates and releases are tags on main. Once the publish workflow for
+a commit has finished, tagging it retags its hub and sidecar images and
+publishes the GitHub release:
+
+- `git tag -s vX.Y.Z-rc.N && git push origin vX.Y.Z-rc.N` cuts a release
+  candidate, a pre-release on the `rc` channel. N starts at 1 for each version.
+  A fix found on a candidate merges to main and becomes the next candidate.
+- `git tag -s vX.Y.Z && git push origin vX.Y.Z` releases the newest candidate
+  once QA has tried it, on the `latest` channel, 0.x included. Tag the
+  candidate's commit, not a newer main, so the release is exactly what was
+  tried.
+
+The release workflow refuses any other tag, and any tag whose `X.Y.Z` differs
+from the package.json version.
 
 ## Security
 

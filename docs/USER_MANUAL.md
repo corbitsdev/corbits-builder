@@ -178,7 +178,7 @@ new coordinator is told the question was left unanswered.
 
 Some decisions come as a screen made for them instead of a list of options:
 approving documents, reviewing or choosing a design, how many looks to compare,
-picking fonts or colours, or whether Builder should stop to ask you. A screen
+picking fonts or colors, or whether Builder should stop to ask you. A screen
 sits in the conversation, or opens over the whole page with the message box
 still at the bottom. Whatever a screen shows, you can type what you want in the
 message box instead, and that is your answer. **Cancel** closes it without
@@ -296,7 +296,7 @@ When the work has something to look at, the coordinator checks in. It may ask
 **How many looks do you want to compare?**, with **One**, **Two** and
 **Three** to choose from and a button to go on, such as **Compare three
 looks**. It may also ask whether you have a look in mind: examples you like,
-colours or a feel. If you did not say how many, you get as
+colors or a feel. If you did not say how many, you get as
 many as your **Design concepts** setting says. Each look starts from one of
 Builder's five themes, or from a theme made for your brand or your own
 description.
@@ -307,7 +307,7 @@ Each concept gets a tab in the project view, such as **Design mockup 1 ·
 Workbench**, which shows the draft as its designer works. In a mockup you can
 switch **Screen**, try its states, **Switch light and
 dark**, view it as **Desktop** or **Phone**, and **Expand to full screen**.
-**Tweak the look** opens **Primary colour**, **Background**, **Corner radius**
+**Tweak the look** opens **Primary color**, **Background**, **Corner radius**
 and **Font**. **Save these** keeps your tweaks; saving does not approve the
 design.
 
@@ -327,16 +327,16 @@ whole page. **Choose this design** picks one, and you may **Comment** on any of
 them as you go. The one you choose is filed as the project's design. If you
 want two blended, or none fits, type that instead.
 
-### Fonts and colours
+### Fonts and colors
 
-Ask to change the fonts or the colours and the coordinator opens a picker.
+Ask to change the fonts or the colors and the coordinator opens a picker.
 **Choose your fonts** searches the font list for a **Primary** font, for
 headings and body text, and a **Secondary** font, for code and figures; some
-fonts are marked **Paid**. **Choose your colours** sets the **Primary** colour
+fonts are marked **Paid**. **Choose your colors** sets the **Primary** color
 of buttons and links and the **Background**. When the coordinator proposes a
 change you can use it or choose your own. **Change my fonts** or **Change my
-colours** saves your choice as the project's, in its design once it has one;
-**Keep my fonts** or **Keep my colours** leaves them as they were.
+colors** saves your choice as the project's, in its design once it has one;
+**Keep my fonts** or **Keep my colors** leaves them as they were.
 
 ## 7. Build
 

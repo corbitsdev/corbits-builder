@@ -6,7 +6,7 @@ mockup with a `DESIGN.md` for whoever builds it. It files each mockup as one
 design option for the person to compare. It works from its instruction, from
 the project's documents when there are any, or from a description of
 something that exists. Its screens let the person say how many looks to
-compare, review a mockup, choose between designs and pick fonts and colours.
+compare, review a mockup, choose between designs and pick fonts and colors.
 
 ## Where it fits
 
@@ -15,7 +15,7 @@ This folder is the whole designer plugin. The `builder` block in its
 `review`, `choose`, `pick-fonts` and `pick-colours` screens) and its design
 workspace (`design`: the starter, the themes and the looks the coordinator
 draws concepts from). It also names the project values for its fonts and
-colours, the agent the hub builds and installs from its prompt, workspace and
+colors, the agent the hub builds and installs from its prompt, workspace and
 role (`agents`), and the starter that starts its runs (`starters`). The
 [coordinator][coordinator] starts it with `execute`, one designer per design
 concept and pass. Its tools are `read_file`, `write_file`, `edit_file` and

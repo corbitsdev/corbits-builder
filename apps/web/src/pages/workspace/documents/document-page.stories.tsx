@@ -29,7 +29,7 @@ Small bakeries take cake orders by phone and on paper, and lose some of them on 
 
 ## What it must do
 
-- Take a cake order online: size, flavour, message and pickup date
+- Take a cake order online: size, flavor, message and pickup date
 - Flag allergies and dietary needs on every order
 - Tell the customer when their cake is ready
 
@@ -179,7 +179,7 @@ type Story = StoryObj<typeof meta>;
 /** A filed document with two commented passages, their notes level with them in the margin. */
 export const Filed: Story = {};
 
-/** The same document on the grey ground, raised on it as a sheet. */
+/** The same document on the gray ground, raised on it as a sheet. */
 export const GreyGround: Story = { parameters: { ground: "grey" } };
 
 /** A passage in each state its comment can be in: saved, and selected while it is written. */

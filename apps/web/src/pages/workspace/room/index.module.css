@@ -1,5 +1,5 @@
 /* The frame's main pane, beside the sidebar: the conversation, the project view over it, the
-   plugin sheet over both and the prompt box at its foot over them all. What each holds is centred
+   plugin sheet over both and the prompt box at its foot over them all. What each holds is centered
    in it. Its own stacking context, so what covers it stays under the sidebar's drawer. */
 .main {
   /* The prompt box's width: the turns' text measure inside their 48rem column, so the box's edges
@@ -38,8 +38,8 @@
 }
 
 /* A regular secondary button, which opens the tab: the plugin's icon, its word, and at the end one
-   dot, in the plugin's tone or, for a status that needs the person, the action's colour. One that
-   failed reads red. The tones are the theme's own status colours, since the library's dot draws
+   dot, in the plugin's tone or, for a status that needs the person, the action's color. One that
+   failed reads red. The tones are the theme's own status colors, since the library's dot draws
    success and warning alike. */
 .dot {
   flex: none;
@@ -64,7 +64,7 @@
   background: var(--wb-action);
 }
 
-/* Over the app's own colour for an enabled secondary button, which is set with more weight than a
+/* Over the app's own color for an enabled secondary button, which is set with more weight than a
    class alone. */
 :is(.controls, .pageControls)
   > button.control[data-mark="failed"]:not(:disabled) {
@@ -178,7 +178,7 @@
   color: var(--wb-foreground);
 }
 
-/* A written page on the grey ground ends above the prompt box, which stands on the same grey. */
+/* A written page on the gray ground ends above the prompt box, which stands on the same gray. */
 .page[data-ground="grey"]:has(
     > [data-slot="artifact-pane"]
       [data-slot="panel-pane"][data-state="active"]

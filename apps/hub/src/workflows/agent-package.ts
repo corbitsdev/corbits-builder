@@ -11,6 +11,7 @@ import type { AgentTools, ToolEnv } from "@corbits-builder/plugin/tools";
 import {
   AgentPackage,
   hasDocumentTools,
+  resolveAgentPrompt,
 } from "@corbits-builder/plugin-host/catalog";
 import {
   defineAgent,
@@ -94,6 +95,7 @@ if (!inlined) throw new Error("agent_package_required");
 const {
   name,
   prompt,
+  promptVariants,
   role,
   skills,
   files,
@@ -104,8 +106,14 @@ const {
   optional,
 } = AgentPackage.assert(JSON.parse(inlined));
 const { tools } = role;
-const { source, contextWindow, timeouts, parameters, routineEffort } =
-  roleInference(role.name);
+const {
+  providerId,
+  source,
+  contextWindow,
+  timeouts,
+  parameters,
+  routineEffort,
+} = roleInference(role.name);
 if (!source.provider.trim() || !source.model.trim())
   throw new Error(`${name} requires an explicit provider and model`);
 const inputTokens = contextWindow - parameters.maxTokens;
@@ -207,7 +215,10 @@ if (workspace?.kind === "design") checkBeforeDone = CHECK_DESIGN_TOOL;
 
 const agent = defineAgent({
   id: name,
-  systemPrompt: prompt,
+  systemPrompt: resolveAgentPrompt(prompt, promptVariants, {
+    provider: providerId,
+    model: source.model,
+  }),
   tools: factories,
   director: compacting.build({
     contextWindow,
