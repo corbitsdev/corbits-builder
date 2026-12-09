@@ -13,6 +13,7 @@ type Exposed = LiveAppScope & {
   server: Bun.Server<Upstream>;
   origin: string;
   lastUsed: number;
+  reloadAfter: number;
 };
 type Upstream = {
   url: string;
@@ -110,6 +111,9 @@ export function createLiveAppProxy(options: {
     } catch (error) {
       // fetch rejects with a TypeError when the app is not listening.
       if (!(error instanceof TypeError)) throw error;
+      // A frame keeps this page however soon the app answers again, so it must load once more.
+      if (request.headers.get("sec-fetch-mode") === "navigate")
+        entry.reloadAfter = Date.now();
       return new Response(liveAppWording.unreachable, { status: 502 });
     }
     const out = new Headers(response.headers);
@@ -129,7 +133,12 @@ export function createLiveAppProxy(options: {
   }
 
   function listen(scope: LiveAppScope, target: URL): Exposed {
-    const entry = { ...scope, target, lastUsed: Date.now() } as Exposed;
+    const entry = {
+      ...scope,
+      target,
+      lastUsed: Date.now(),
+      reloadAfter: Date.now(),
+    } as Exposed;
     const serveAt = (port: number) =>
       Bun.serve<Upstream>({
         hostname: options.hostname,
@@ -215,16 +224,20 @@ export function createLiveAppProxy(options: {
   }
 
   return {
-    /** Serves the project's app, running at target, on its own origin and returns that origin. */
+    /**
+     * Serves the project's app, running at target, on its own origin. Returns that origin and the
+     * time a frame of it must have loaded after: when the origin began serving, or when it last
+     * could not give a page because the app was not answering.
+     */
     expose(scope: LiveAppScope, target: string) {
       const current = exposed.get(scope.projectId);
       if (current) {
         current.target = new URL(target);
-        return current.origin;
+        return { origin: current.origin, reloadAfter: current.reloadAfter };
       }
       const entry = listen(scope, new URL(target));
       exposed.set(scope.projectId, entry);
-      return entry.origin;
+      return { origin: entry.origin, reloadAfter: entry.reloadAfter };
     },
     withdraw(projectId: string) {
       const entry = exposed.get(projectId);

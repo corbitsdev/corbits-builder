@@ -36,7 +36,8 @@ export function DevicePreview({
   fill = false,
 }: {
   html?: string;
-  src?: { url: string; title: string };
+  /** The running app; its frame loads again whenever `reloadAfter` changes. */
+  src?: { url: string; title: string; reloadAfter?: number | undefined };
   device: PreviewDevice;
   onDevice: (device: PreviewDevice) => void;
   scripts?: boolean;
@@ -83,7 +84,12 @@ export function DevicePreview({
             fill={fill}
           />
         ) : (
-          <AppFrame src={src.url} title={src.title} fill={fill} />
+          <AppFrame
+            key={src.reloadAfter}
+            src={src.url}
+            title={src.title}
+            fill={fill}
+          />
         )}
       </div>
       {overlay}
@@ -136,7 +142,12 @@ export function DevicePreview({
                 fill
               />
             ) : (
-              <AppFrame src={src.url} title={src.title} fill />
+              <AppFrame
+                key={src.reloadAfter}
+                src={src.url}
+                title={src.title}
+                fill
+              />
             )}
           </div>
         </DialogContent>

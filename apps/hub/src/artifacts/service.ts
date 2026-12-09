@@ -895,11 +895,11 @@ export function createArtifactService(
     if (run.state !== "running") return { ...run, ...shown };
     // With every port of a configured range in use, the app runs but cannot be shown.
     try {
-      return {
-        state: "running",
-        ...shown,
-        url: proxy.expose({ tenantId: routeTenantId, projectId }, run.url),
-      };
+      const { origin, reloadAfter } = proxy.expose(
+        { tenantId: routeTenantId, projectId },
+        run.url,
+      );
+      return { state: "running", ...shown, url: origin, reloadAfter };
     } catch (error) {
       log.warn("Exposing the live app failed", requestErrorMetadata(error));
       return {

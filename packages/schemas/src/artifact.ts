@@ -225,6 +225,9 @@ export const LiveApp = type({
   "commit?": "string",
   "phase?": "'installing' | 'starting'",
   "url?": "string",
+  // When url began serving or last failed to give a page, in milliseconds since the epoch; a frame
+  // of it loaded before then loads it again.
+  "reloadAfter?": "number",
   "error?": "string",
   "log?": "string[]",
   // The demo account the app seeds, from the starter's demo account file in its current files.

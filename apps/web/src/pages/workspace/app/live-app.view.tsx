@@ -54,8 +54,8 @@ const text = wording.liveApp;
 export type AppState =
   /** The hub has not yet said how the app stands, so nothing is drawn. */
   | { state: "loading" }
-  /** The app answers at `url` and is framed there. */
-  | { state: "running"; url: string }
+  /** The app answers at `url` and is framed there; a frame loaded before `reloadAfter` loads again. */
+  | { state: "running"; url: string; reloadAfter?: number | undefined }
   /** This Builder cannot run apps. */
   | { state: "unavailable" }
   /** The hub refused to read the app; `reason` says why, in words a person reads. */
@@ -336,7 +336,11 @@ export function LiveAppView({
     <div className={styles.app} data-slot="live-app">
       {app.state === "running" ? (
         <DevicePreview
-          src={{ url: app.url, title: text.frameTitle }}
+          src={{
+            url: app.url,
+            title: text.frameTitle,
+            reloadAfter: app.reloadAfter,
+          }}
           device={device}
           onDevice={setDevice}
           trailing={[own, checklistGroup, files]}
