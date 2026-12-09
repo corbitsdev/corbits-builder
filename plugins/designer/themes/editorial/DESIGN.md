@@ -2,7 +2,7 @@
 
 ## Summary
 
-A theme for reading and reference: guides, catalogues, journals, field
+A theme for reading and reference: guides, catalogs, journals, field
 manuals, collections, a club's records. It should feel like a well-set
 printed reference book: serif type does the work, rules replace boxes, and
 the page reads before it is operated. This page is the theme's
@@ -14,16 +14,16 @@ says otherwise.
 - Idea: warm paper, ink-black text, one rubric red, a display serif over an
   old-style text serif, small capitals for labels, hairline rules and no
   rounded corners. A masthead, not an app bar.
-- Colour: ink `#1d1a16` for text and the primary button; rubric red
-  `#8b2a1b` is the only colour, and it marks remarks that need attention,
+- Color: ink `#1d1a16` for text and the primary button; rubric red
+  `#8b2a1b` is the only color, and it marks remarks that need attention,
   destructive actions and the focus ring. Success and warning tints exist
   for the rare badge but the theme prefers words in the remark column.
 - Type: Iowan Old Style for text (Palatino Linotype on Windows), Didot for
   display (Bodoni 72 on Apple, Georgia elsewhere). Old-style figures in
   prose, lining tabular figures in tables.
-- Signature: a centred masthead with the product name in the display face
+- Signature: a centered masthead with the product name in the display face
   over a row of section names in small capitals; lists are typeset
-  catalogues grouped under section rows; a record reads as an article with
+  catalogs grouped under section rows; a record reads as an article with
   a margin.
 
 ## Palette and roles
@@ -72,7 +72,7 @@ or better). Never set muted text in the display face below 1.5rem.
 - A 4px grid: 4, 8, 12, 16, 24, 32, 48, 72. Generous vertical rhythm:
   48px between sections on a desk, 32 on a phone; 20px side margins on a
   phone.
-- Catalogue rows about 44px, with the name in the text face at body size,
+- Catalog rows about 44px, with the name in the text face at body size,
   so a screen holds 12 to 15 entries and reads like a page, not a grid.
 
 ## Radii and elevation
@@ -85,15 +85,15 @@ or better). Never set muted text in the display face below 1.5rem.
 
 ## Layout
 
-- Wide screens (1024px and up): a centred masthead the full width of the
-  page: a dateline in small capitals (the organisation, today's date, the
+- Wide screens (1024px and up): a centered masthead the full width of the
+  page: a dateline in small capitals (the organization, today's date, the
   person), the product name in the display face, then the main sections as
   a row of small-capital words with the current one underlined in rubric
   red, closed by a double rule. No sidebar and no app bar. The body is a
-  centred column: 680px for prose and forms, up to 1040px for a catalogue
+  centered column: 680px for prose and forms, up to 1040px for a catalog
   or an article with its margin.
 - Narrow screens (under 768px): the masthead shrinks (name about 2.4rem,
-  dateline to the organisation only), the section words stay as one row
+  dateline to the organization only), the section words stay as one row
   that scrolls sideways if it must; no menu button for four or fewer
   sections. A margin column falls below the article.
 - Navigation lists only the publication's sections (for example Parts,
@@ -105,7 +105,7 @@ or better). Never set muted text in the display face below 1.5rem.
   says the state in a sentence ("Twelve parts across two warehouses. Four
   sit below their reorder point."), with the search and the primary action
   set beside it on a desk and under it on a phone.
-- Lists of records: a typeset catalogue table: a number column (code in
+- Lists of records: a typeset catalog table: a number column (code in
   small mono), the name in the text face, one right-aligned lining-figure
   column per measure, and a Remark column, about 260px, set in italic,
   that says the exception in words in rubric red ("Low; reorder at 40",
@@ -127,10 +127,10 @@ or better). Never set muted text in the display face below 1.5rem.
   text radios on one line. The primary button ends the form with Cancel as
   a text link beside it. On a desk the margin holds a note of what the form
   will change ("Afterwards: North yard will hold 77").
-- Empty, loading and error: empty is a centred ornament (⁂), a headline-
+- Empty, loading and error: empty is a centered ornament (⁂), a headline-
   sized sentence ("Nothing in the book matches "gate valve"."), a sentence
   on what to try, and a text link with the primary button; loading is the
-  catalogue's rules with grey bars where the text will be; an error is a
+  catalog's rules with gray bars where the text will be; an error is a
   rubric-red paragraph under a rule at the top of the column, saying what
   happened and what to do, and field errors in rubric italic under their
   line.
@@ -155,7 +155,7 @@ or better). Never set muted text in the display face below 1.5rem.
 
 ## Wording
 
-Written, not labelled: whole sentences in standfirsts, history and empty
+Written, not labeled: whole sentences in standfirsts, history and empty
 states, in the voice of a careful editor. "Record a delivery", "Nothing in
 the book matches", "Seventeen on hand against a reorder point of forty".
 Dates as "Wednesday the 18th" in prose and "Nov 18" in tables.
@@ -163,7 +163,7 @@ Dates as "Wednesday the 18th" in prose and "Nov 18" in tables.
 ## Do and do not
 
 - Do group a long list under section rows and say exceptions in a remark
-  column. Do not decorate entries with coloured pills, icons or cards.
+  column. Do not decorate entries with colored pills, icons or cards.
 - Do open every screen with a headline and a standfirst that tells the
   state. Do not open on a toolbar.
 - Do use rules for structure. Do not draw boxes, rounded corners or

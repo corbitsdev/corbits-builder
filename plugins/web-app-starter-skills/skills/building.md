@@ -18,6 +18,6 @@ Scaffold the interface first. Build every screen from the design as a route with
 
 ## The product standard
 
-The app is a product. It has one app shell: a left sidebar or a top bar for navigation, reachable at every width (a drawer from the top bar on a phone). Each screen has a clear hierarchy: one title, one primary action, then its content, built from `@corbits/react-ui` components on the theme's spacing, type and colour tokens, and everything fits its container. Empty, loading and error states are designed.
+The app is a product. It has one app shell: a left sidebar or a top bar for navigation, reachable at every width (a drawer from the top bar on a phone). Each screen has a clear hierarchy: one title, one primary action, then its content, built from `@corbits/react-ui` components on the theme's spacing, type and color tokens, and everything fits its container. Empty, loading and error states are designed.
 
 Every must in the requirements is on screen with real data, real units and sensible formatting (locale dates, rounded numbers, relative times such as "updated 2 min ago"). Where the requirements name an information item, it is visible without digging. Names beat identifiers: show the city, not coordinates. Say where data comes from and when it was last updated.

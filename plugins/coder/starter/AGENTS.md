@@ -21,7 +21,7 @@ The starter is small, so this map stands in for reading it:
 - Every screen that shows data renders it through `QueryState` (`client/src/components/query-state.tsx`): it shows the loading skeleton, the error with a retry button, and the empty state you pass, so none is forgotten.
 - Changes: a `useMutation` that calls `sendJson` and, on success, invalidates the queries it changed and calls `toast("…")` from `@corbits/react-ui/ui/toast`. A failed save already shows its error as a toast.
 - The server keeps the app's data with `createStore` (`server/src/store.ts`): JSON under `server/data`, validated and written one change at a time. Routes validate request bodies with the shared schemas and answer `{ error }` with a 4xx status when they are wrong.
-- `.builder/DESIGN.md` and the mockup in `.builder/designs` are the approved design: use its screens, copy and `data-testid` values exactly. Where the mockup fakes an interaction or a result, build the real behaviour `DESIGN.md` names.
+- `.builder/DESIGN.md` and the mockup in `.builder/designs` are the approved design: use its screens, copy and `data-testid` values exactly. Where the mockup fakes an interaction or a result, build the real behavior `DESIGN.md` names.
 
 ## How sign-in is built
 

@@ -71,7 +71,7 @@ repeat it.
 
 - Each requirement is one testable sentence that stands on its own, then
   `Must` or `Nice`, then its source in a short clause: the person's words,
-  a filed document by its title, or your product judgement.
+  a filed document by its title, or your product judgment.
 - Say what it does; the build plan says how.
 - Use the words of the thing being built: screens and taps for an app with
   screens, commands, output and exit codes for a command-line tool,

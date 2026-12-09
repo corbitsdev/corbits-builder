@@ -14,10 +14,10 @@ says otherwise.
 
 - Idea: restrained cool neutrals, near-black ink for the main action, one
   violet accent for focus, selection and the lead figure, and soft layered
-  shadows instead of borders. Roomy, centred, calm.
-- Colour: ink `#16161b` fills the primary button; violet `#4b3df2` on its
+  shadows instead of borders. Roomy, centered, calm.
+- Color: ink `#16161b` fills the primary button; violet `#4b3df2` on its
   pale tint `#efedff` marks the current selection, the lead stat and links
-  in text; the focus ring is violet `#6b5cff`. Status has its own colours
+  in text; the focus ring is violet `#6b5cff`. Status has its own colors
   and never borrows the violet.
 - Type: Avenir Next (Segoe UI Variable Display on Windows, Roboto on
   Android) for everything, tabular figures throughout. Large tight
@@ -89,7 +89,7 @@ each status foreground on its tint (5.4:1 or better), white on destructive
 - Wide screens (1024px and up): a 64px white top bar across the page with
   the product mark and name, the main destinations as rounded pills in the
   middle-left, and on the right any scope picker (such as which site or
-  account) and the person's avatar. No sidebar. Content sits in a centred
+  account) and the person's avatar. No sidebar. Content sits in a centered
   column at most 1200px wide; forms in a 680px card.
 - Narrow screens (under 768px): the bar is 56px with the mark, a Menu
   button that opens the destinations as a sheet, and the avatar. The page
@@ -127,7 +127,7 @@ each status foreground on its tint (5.4:1 or better), white on destructive
   right. Beside it on a desk, a 340px card shows what the form will change
   ("After this delivery": the before and after figures). On a phone the
   summary card goes under the form and the primary button is full width.
-- Empty, loading and error: empty is a centred block inside the card with
+- Empty, loading and error: empty is a centered block inside the card with
   a 52px rounded icon tile, a 1.25rem heading that names what is missing,
   one or two sentences on what to try, and an outline and a primary button;
   loading is the card with skeleton rows in the table's shape; an error is
@@ -147,9 +147,9 @@ each status foreground on its tint (5.4:1 or better), white on destructive
 - Tables: no vertical lines and no header fill; column headers in muted
   sentence case; rows divided by hairlines; the hovered row on
   `--muted`; numbers right-aligned.
-- Badges: pill, 24px, a small dot in the status colour before the word,
+- Badges: pill, 24px, a small dot in the status color before the word,
   on the status tint ("In stock", "Low", "Out"). Always a word.
-- Level bar: a 6px rounded track with the fill in the status colour and a
+- Level bar: a 6px rounded track with the fill in the status color and a
   tick at the target.
 - Icons: lucide at 16px, 1.75px stroke.
 
