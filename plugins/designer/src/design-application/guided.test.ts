@@ -122,6 +122,12 @@ test.each<[string, Draft, string, ReturnType<typeof sendOn>]>([
   ],
   ["color, nothing picked", { ...GUIDED_START, step: "color" }, "", undefined],
   [
+    "inspiration's color, picked",
+    { path: "inspiration", ideas: WORDS, step: "color", palette: "sage" },
+    "",
+    { draft: { step: "typography" } },
+  ],
+  [
     "color, picked and typed",
     { ...GUIDED_START, step: "color", palette: "sage" },
     WORDS,
