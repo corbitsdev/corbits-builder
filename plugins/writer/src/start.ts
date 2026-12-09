@@ -1,5 +1,9 @@
 import { type } from "arktype";
-import { defineStarter, type AppStarter } from "@corbits-builder/plugin";
+import {
+  defineStarter,
+  type AppStarter,
+  type Kept,
+} from "@corbits-builder/plugin";
 import { WRITER_KINDS, writerTask } from "./task.ts";
 
 // What a build plan may suggest when neither the project nor the person names a stack: each starter
@@ -11,6 +15,15 @@ const suggestedStarters = (starters: ReadonlyMap<string, AppStarter>) =>
       [...starters]
         .map(([name, { about }]) => `- ${name}: ${about}`)
         .join("\n");
+
+// The outline is saved by the model alongside the requirements, so a revision filed without a new
+// one would leave the old outline for the layout screen to recommend from. Clearing it on every run
+// is the same as clearing it on a revision, since a first run has nothing saved to clear. Only the
+// requirements action writes it, so the host refuses it from any other writer.
+function outlineCleared(kind: string): Kept {
+  if (kind !== "product_requirements") return {};
+  return { values: { "requirements.outline": null } };
+}
 
 // A writer writes or revises one document from every other filed document; the build plan alone is
 // written from the design, and is offered the starters a first build can start from.
@@ -27,6 +40,7 @@ export default defineStarter(
         await project.deploy({
           workflow,
           correlation: "writer-" + kind,
+          keep: () => outlineCleared(kind),
           assignment: ({ versions, document }) =>
             writerTask(
               {

@@ -132,6 +132,9 @@
         "reads": [
           "brand.guidelines"
         ],
+        "writes": [
+          "requirements.outline"
+        ],
         "returns": [
           "filed:product_requirements"
         ],
@@ -227,6 +230,10 @@
           "link",
           "file"
         ]
+      },
+      "requirements.outline": {
+        "about": "The app's outline from its product requirements, for designing its layout: whether people mostly use it on a phone or a computer, its sections with their pages, and its lists of records with their fields and whether people compare them.",
+        "type": "json"
       }
     }
   }

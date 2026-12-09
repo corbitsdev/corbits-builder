@@ -230,7 +230,7 @@ test("report_values never clears a value, and saves nothing of a call that tries
   expect(reporting.written).toHaveLength(0);
 });
 
-test("report_values is given only to a role an action starts to save values, so a writer has none", () => {
+test("report_values is given only to a role an action starts to save values, so an analyst has none", () => {
   const offers = (name: string) => {
     const role = CATALOG.role(name);
     if (!role) throw new Error(`${name}_role_missing`);
@@ -240,5 +240,5 @@ test("report_values is given only to a role an action starts to save values, so 
   };
   expect(offers("coder")).toBe(true);
   expect(offers("worker")).toBe(true);
-  expect(offers("writer")).toBe(false);
+  expect(offers("analyst")).toBe(false);
 });
