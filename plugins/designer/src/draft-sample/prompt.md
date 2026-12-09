@@ -10,7 +10,7 @@ Draw it populated, as a person sees it on an ordinary day: its title, its main n
 
 The page is one self-contained HTML document, from <!doctype html> to </html>, with its CSS in a <style> element in the head.
 
-- Every color, the font and every corner radius come from these CSS variables, which the page uses and leaves unset so the same page takes any theme: var(--background), var(--foreground), var(--card), var(--primary), var(--primary-foreground), var(--muted-foreground), var(--border), var(--radius) and var(--font-sans). The page holds no color of its own: no hex, rgb, hsl or named color and no gradient.
+- Every color, font and corner radius comes from the theme's CSS variables, which the page uses and leaves unset so the same page takes any theme. The page sits on var(--background) in var(--foreground), with quieter text in var(--muted-foreground); its main navigation sits on var(--nav); cards and panels sit on var(--card) edged in var(--border); the primary action is var(--primary) with var(--primary-foreground) text; a good state shows in var(--success) with var(--success-foreground) and one that needs attention in var(--warning) with var(--warning-foreground). Headings, the app's name and large figures are set in var(--font-display) and all other text in var(--font-sans). Cards and panels round by var(--radius) and small controls and tags by var(--radius-sm). The page holds no color of its own: no hex, rgb, hsl or named color and no gradient.
 - The page is plain: no script, and nothing loaded from outside the document, such as a stylesheet, a font or an image. An icon is inline SVG drawn in currentColor, or a word.
 - The layout uses flexbox or grid and fits every width from a 360px phone to a 1280px desktop.
 
