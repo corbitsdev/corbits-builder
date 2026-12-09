@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import type { Fact } from "@corbits-builder/plugin";
-import type { PlanViewChild } from "@corbits-builder/schemas/plan";
+import type {
+  PlanViewChild,
+  PlanViewGroup,
+} from "@corbits-builder/schemas/plan";
 import { protectedSteps } from "./plan.ts";
 
 const records = {
@@ -68,6 +71,56 @@ test("a plan is under way once one of its own steps has begun, not because a ste
     { step: built, reason: "done" },
   ]);
 });
+
+const layout: PlanViewChild = {
+  ...build,
+  id: "layout",
+  title: "Decide the layout",
+  action: "layout",
+  kind: "screen",
+  optional: true,
+  state: "waiting",
+};
+const handedOver: PlanViewChild = {
+  ...layout,
+  state: "skipped",
+  finished: true,
+};
+const group = (steps: PlanViewChild[], plan?: string) => {
+  const view: PlanViewGroup = {
+    id: "group",
+    title: "Make a web app",
+    state: "waiting",
+    finished: false,
+    steps,
+  };
+  if (plan !== undefined) view.plan = plan;
+  return view;
+};
+
+test.each([
+  [
+    "a ready-made plan under way",
+    [group([answered, layout], "web-app")],
+    [layout],
+  ],
+  ["a ready-made plan not yet under way", [group([layout], "web-app")], []],
+  ["the coordinator's own plan under way", [group([answered, layout])], []],
+  [
+    "a ready-made plan once approvals are handed over",
+    [group([answered, handedOver], "web-app")],
+    [],
+  ],
+])(
+  "an optional step left to do in %s is the person's to decline",
+  (_, steps, held) => {
+    expect(
+      protectedSteps(steps, records)
+        .filter(({ reason }) => reason === "optional")
+        .map(({ step }) => step),
+    ).toEqual(held);
+  },
+);
 
 test("a skipped step is not held for its approval, since it will not run", () => {
   const skipped: PlanViewChild = {
