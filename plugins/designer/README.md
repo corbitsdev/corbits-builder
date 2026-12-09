@@ -5,13 +5,13 @@ app's screens, a dashboard or a marketing page, as a clickable HTML and CSS
 mockup with a `DESIGN.md` for whoever builds it. It files each mockup as one
 design option for the person to compare. It works from its instruction, from
 the project's documents when there are any, or from a description of
-something that exists. Its screens let the person say how many looks to
-compare, review a mockup, choose between designs and pick fonts and colors.
+something that exists. Its screens let the person review a mockup,
+choose between designs and pick fonts and colors.
 
 ## Where it fits
 
 This folder is the whole designer plugin. The `builder` block in its
-`package.json` names its actions (the `mockup` workflow and the `looks`,
+`package.json` names its actions (the `mockup` workflow and the
 `review`, `choose`, `pick-fonts` and `pick-colours` screens) and its design
 workspace (`design`: the starter, the themes and the looks the coordinator
 draws concepts from). It also names the project values for its fonts and
@@ -31,9 +31,9 @@ shell. The hub reads this plugin's starter and themes through its manifest.
 - `src/start.ts`: the starter. It refuses a call that has no theme for a
   concept (one of the themes, the person's brand saved, or `createTheme`) or no
   guidance (filed requirements, an app, or `audience` and `screens`). It also
-  refuses a concept whose designer is still at work. It starts one designer
-  for each of the other concepts and writes each run's assignment from the
-  filed documents, the concept and the instruction.
+  refuses a concept whose designer is still at work. Each call names one
+  concept; the starter starts one designer for it and writes the run's
+  assignment from the filed documents, the concept and the instruction.
 - `src/default-looks.ts`: the looks, both as the coordinator reads them in the
   mockup's guidance and as the designer's Looks skill gives them, from
   `design.looks`.
@@ -49,8 +49,8 @@ shell. The hub reads this plugin's starter and themes through its manifest.
   a designer works in a design workspace on a posix sidecar, and its reply
   waits until the design is checked and filed. A later pass on the concept is
   a new run that starts from the draft this one left.
-- `src/looks/`, `src/review/`, `src/choose/`, `src/pick-fonts/`,
-  `src/pick-colours/`: the screens. Each has a `definition.ts`, which validates
+- `src/review/`, `src/choose/`, `src/pick-fonts/`, `src/pick-colours/`: the
+  screens. Each has a `definition.ts`, which validates
   the input and prepares what the screen's `view.tsx` draws; an action with a
   view is a screen. `src/pick-fonts/data.json` is the font list it offers.
 - `starter/`: the workspace every design begins from: `.builder/DESIGN.md`,

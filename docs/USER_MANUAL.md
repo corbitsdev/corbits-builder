@@ -87,8 +87,6 @@ Under **Reviews and approvals**:
 - **Open questions**: Answered first, so a document reaches you for approval
   only once its open questions are answered, or Can stay open.
 - **Reviews raise**: Real problems, or Problems and polish.
-- **Design concepts**: 3, or 1 to 5: how many looks the designers make when
-  you explore.
 
 Under **Building the app**:
 
@@ -177,7 +175,7 @@ new coordinator is told the question was left unanswered.
 ### Screens
 
 Some decisions come as a screen made for them instead of a list of options:
-approving documents, reviewing or choosing a design, how many looks to compare,
+approving documents, reviewing or choosing a design,
 picking fonts or colors, or whether Builder should stop to ask you. A screen
 sits in the conversation, or opens over the whole page with the message box
 still at the bottom. Whatever a screen shows, you can type what you want in the
@@ -293,13 +291,10 @@ approach." Your pick is marked **Your choice**.
 ## 6. Design
 
 When the work has something to look at, the coordinator checks in. It may ask
-**How many looks do you want to compare?**, with **One**, **Two** and
-**Three** to choose from and a button to go on, such as **Compare three
-looks**. It may also ask whether you have a look in mind: examples you like,
-colors or a feel. If you did not say how many, you get as
-many as your **Design concepts** setting says. Each look starts from one of
-Builder's five themes, or from a theme made for your brand or your own
-description.
+whether you have a look in mind: examples you like, colors or a feel. Each
+look starts from one of Builder's five ready-made looks, or from one made for
+your brand or your own description. Builder makes one look at a time. Ask for
+another look when you want designs to compare.
 
 ### Following a design
 
@@ -313,7 +308,7 @@ design.
 
 ### Reviewing a design
 
-With one design ready, **Review the mockup** opens it over the whole page. Try
+With one design ready, **Review the design** opens it over the whole page. Try
 it, and to comment on a place, turn on **Tag** and click there to pin a comment.
 **Approve** approves the design and files it as the project's design. With
 comments pinned, or a note typed in the message box, Send sends them back to

@@ -911,6 +911,11 @@ The coordinator reads the looks in the mockup action's guidance and the
 designer reads them in its Looks skill, both from this one list. The catalog
 refuses a look whose `theme` is not a folder under `themes/`.
 
+`design.tokens` names two of the plugin's own values: `sets`, a `json` map of
+W3C design token files by id, and `use`, the `text` id of the set in use. The
+catalog refuses a name the plugin does not declare as that type. The hub writes
+that set into the `:root` and `.dark` rules of a fresh design's `styles.css`.
+
 ## Tests
 
 ```sh
