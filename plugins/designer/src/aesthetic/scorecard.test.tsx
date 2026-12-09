@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { type } from "arktype";
 import { isValidElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   COMMENT_MAX_LENGTH,
   commented,
@@ -54,4 +55,20 @@ test("a comment longer than the cap is saved cut to it, and still parses as desi
   const saved = events.reduce(send, empty);
   expect(DesignOverrides(saved)).not.toBeInstanceOf(type.errors);
   expect(saved.comments.comments[0]?.text).toHaveLength(COMMENT_MAX_LENGTH);
+});
+
+test("two scorecards on one page give their sections different ids", () => {
+  const value: DesignOverrides = {
+    also: [],
+    comments: { comments: [], writing: null },
+  };
+  const html = renderToStaticMarkup(
+    <>
+      <Scorecard sliders={sliders} value={value} />
+      <Scorecard sliders={sliders} value={value} />
+    </>,
+  );
+  const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
+  expect(ids.length).toBeGreaterThan(0);
+  expect(new Set(ids).size).toBe(ids.length);
 });
