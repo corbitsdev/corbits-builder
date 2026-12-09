@@ -69,7 +69,8 @@ export type ScreenViewProps<Input, Output, Prepared, Resources = unknown> = {
   setDraft(
     change: Partial<Output> | ((current: Partial<Output>) => Partial<Output>),
   ): void;
-  submit(output: Output): Promise<void>;
+  /** Resolves whether the hub took the answer. */
+  submit(output: Output): Promise<boolean>;
   submitting: boolean;
   fault: string | undefined;
   place: "card" | "page";

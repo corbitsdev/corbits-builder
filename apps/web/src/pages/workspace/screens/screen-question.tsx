@@ -526,7 +526,7 @@ export function screenHost<In, Out, Data, Prepared>(
 
     const submit = async (chosen: Type<Out>["infer"]) => {
       screenAction.reset();
-      await answerWith(chosen);
+      return answerWith(chosen);
     };
     const answerFault =
       outcome !== undefined && "fault" in outcome ? outcome.fault : undefined;

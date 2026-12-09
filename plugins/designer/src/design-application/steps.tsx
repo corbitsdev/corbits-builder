@@ -29,7 +29,7 @@ type Props = {
   step: Step;
   draft: Draft;
   setDraft(change: Draft): void;
-  submit(answer: typeof Output.infer): Promise<void>;
+  submit(answer: typeof Output.infer): Promise<boolean>;
   submitting: boolean;
   sample: string;
   Frame: ComponentType<FrameProps>;
@@ -64,8 +64,8 @@ export function DesignStep(props: Props) {
   usePromptSend((words) => {
     const sent = sendOn(draft, words);
     if (sent === undefined) return false;
-    if ("draft" in sent) setDraft(sent.draft);
-    else void submit(sent.answer);
+    if ("answer" in sent) return submit(sent.answer);
+    setDraft(sent.draft);
     return true;
   }, box.label);
 

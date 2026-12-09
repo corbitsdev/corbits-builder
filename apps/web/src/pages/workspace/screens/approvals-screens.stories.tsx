@@ -29,7 +29,7 @@ import { ScreenStory } from "./screen-story.tsx";
 
 // The sign-off view is drawn on its own where a story reads what it submits.
 const recordedSubmit = fn<ComponentProps<typeof SignOffView>["submit"]>(() =>
-  Promise.resolve(),
+  Promise.resolve(true),
 );
 
 // The package each download asks the hub for.

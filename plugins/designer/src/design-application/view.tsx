@@ -138,8 +138,8 @@ function QuickDesigns({
   usePromptSend((words) => {
     const sent = answerOf(draft, words);
     if (sent === undefined) return false;
-    if ("draft" in sent) setDraft(sent.draft);
-    else void submit(sent.answer);
+    if ("answer" in sent) return submit(sent.answer);
+    setDraft(sent.draft);
     return true;
   }, asking.label);
 

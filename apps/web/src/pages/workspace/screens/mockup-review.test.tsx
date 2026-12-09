@@ -62,7 +62,7 @@ test("comment edits use the current draft, including changes between two events 
       }}
       draft={draft}
       setDraft={setDraft}
-      submit={async () => undefined}
+      submit={async () => true}
       submitting={false}
       fault={undefined}
       place="page"
