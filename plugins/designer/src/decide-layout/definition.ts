@@ -160,6 +160,9 @@ export function recordsNavigation(
 }
 
 export default defineScreen({
+  // Over the page, so each question's two layouts stand side by side with the reason under the one
+  // recommended; a card in the prompt box is too narrow and short for them.
+  places: { "main-pane": {}, "prompt-box": { size: "sm" } },
   input: Input,
   output: Output,
   validate: (_input, _data, project) => {

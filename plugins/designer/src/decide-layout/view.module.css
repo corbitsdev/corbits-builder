@@ -1,7 +1,39 @@
+/* The whole page the host gives it, at the layout cards' width in the middle; the page scrolls, not
+   a part of it. */
+.page {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  width: 100%;
+  max-width: calc(920px + 2 * var(--space-6));
+  margin-inline: auto;
+  padding: var(--space-12) var(--space-6) var(--space-6);
+}
+
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.heading {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--wb-foreground);
+}
+
+.hint {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--wb-muted-foreground);
+}
+
 .questions {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-8);
   min-width: 0;
 }
 
