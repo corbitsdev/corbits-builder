@@ -170,7 +170,7 @@ test("on the web app plan, the look waits for the sample page, and the design is
         // Replies before any work, until the director ends the run as not finished.
         turns: ["one", "two", "three", "four"].map((reply, at) =>
           turn(
-            user(at === 0 ? "Friendly" : undefined),
+            user(at === 0 ? "Corner bakery" : undefined),
             say(`Stopping ${reply}.`),
           ),
         ),
@@ -267,7 +267,7 @@ test("with no plan, a new app's first design is refused until the person chooses
         role: "designer",
         turns: [
           turn(
-            user("Market morning"),
+            user("Market stall"),
             call("d_read", "read_file", {
               path: ".builder/designs/styles.css",
             }),

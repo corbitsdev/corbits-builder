@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Concept, Filed, StarterProject } from "@corbits-builder/plugin";
 import { conceptAssignment } from "./contract.ts";
+import { text } from "./design-application/definition.ts";
 import { quickDesignById } from "./design-application/quick-designs.ts";
 import starter from "./start.ts";
 
@@ -87,9 +88,10 @@ const refusal = async (promise: Promise<unknown>) => {
 
 describe("a theme by its label", () => {
   test("gives the designer the whole theme it names", async () => {
-    const { project, assignments } = projectWith([
-      "filed:product_requirements",
-    ]);
+    const { project, assignments } = projectWith(
+      ["filed:product_requirements"],
+      SAMPLE,
+    );
     await start({ ...task, concepts: [LOOK] }, project);
     expect(assignments.get(LOOK.label)).toContain(
       "Its look is the Workbench theme",
@@ -108,15 +110,6 @@ describe("a theme by its label", () => {
     );
     expect(assignments.get(OWN.label)).toContain("Create a theme skill");
   });
-
-  test("a label that is none of the looks keeps the chosen design while it creates its theme", async () => {
-    const { project, assignments } = projectWith([
-      "filed:product_requirements",
-    ]);
-    await start({ ...task, concepts: [OWN], createTheme: true }, project);
-    expect(assignments.get(OWN.label)).toContain("Create a theme skill");
-    expect(assignments.get(OWN.label)).not.toContain("plain kit tokens");
-  });
 });
 
 describe("the person's chosen design", () => {
@@ -126,7 +119,7 @@ describe("the person's chosen design", () => {
     ["early-shift", "corner-bakery"],
   ];
   for (const [chosen, other] of pairs)
-    test(`leaves ${chosen}'s tokens to the seeded stylesheet`, async () => {
+    test(`names the concept for ${chosen} and leaves its tokens to the seeded stylesheet`, async () => {
       const design = quickDesignById(chosen);
       const otherDesign = quickDesignById(other);
       if (!design || !otherDesign) throw new Error("no such quick design");
@@ -139,11 +132,23 @@ describe("the person's chosen design", () => {
         },
       });
       await start({ ...task, concepts: [LOOK] }, project);
-      const assignment = assignments.get(LOOK.label);
+      const assignment = assignments.get(design.name);
       expect(assignment).not.toContain(design.look.light.primary);
       expect(assignment).not.toContain(otherDesign.look.light.primary);
-      expect(assignment).toBe(conceptAssignment(LOOK, task, true));
+      expect(assignment).toBe(
+        conceptAssignment({ ...LOOK, label: design.name }, task, true),
+      );
     });
+
+  test("names the concept for a set the person composed", async () => {
+    const { project, assignments } = projectWith(FILED, {
+      ...SAMPLE,
+      "design.theme": "custom",
+      "design.tokens": { custom: BAKERY.tokens },
+    });
+    await start({ ...task, concepts: [OWN] }, project);
+    expect([...assignments.keys()]).toEqual([text.yours]);
+  });
 
   test("with none saved on a later pass, the assignment is the concept's alone", async () => {
     const { project, assignments } = projectWith(
@@ -210,7 +215,7 @@ describe("a new app's first design", () => {
 
 describe("the start gate", () => {
   test("refuses a concept with no theme to start from", async () => {
-    const { project } = projectWith(["filed:product_requirements"]);
+    const { project } = projectWith(["filed:product_requirements"], SAMPLE);
     const text = await refusal(start({ ...task, concepts: [OWN] }, project));
     expect(text).toContain(`No theme for ${OWN.label}`);
     expect(text).toContain("createTheme: true");
@@ -235,7 +240,7 @@ describe("the start gate", () => {
   });
 
   test("names both when both are missing", async () => {
-    const { project } = projectWith([]);
+    const { project } = projectWith([], SAMPLE);
     const text = await refusal(start({ ...task, concepts: [OWN] }, project));
     expect(text).toContain("Nothing tells the designer what to design");
     expect(text).toContain(`No theme for ${OWN.label}`);

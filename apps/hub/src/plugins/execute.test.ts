@@ -539,7 +539,7 @@ test("designer mockup starts a designer with nothing filed, unless its build-web
     started: true,
     plugin: "designer",
     action: "mockup",
-    runs: [{ runId: "run-1", concept: "Friendly" }],
+    runs: [{ runId: "run-1", concept: "Market stall" }],
     presents: ["designer choose", "designer review"],
   });
   expect(alone.deployed).toHaveLength(1);

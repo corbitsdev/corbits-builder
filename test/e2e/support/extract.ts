@@ -1335,7 +1335,7 @@ export async function extractWeatherAppFixture(options?: {
         ],
         expect: {
           lastMessageRole: "user",
-          userTextContains: "Adaptive weather-driven",
+          userTextContains: "Early shift",
           requiredTools: designerTools,
           toolResults: [],
         },

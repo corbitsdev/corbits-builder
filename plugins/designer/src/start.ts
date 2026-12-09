@@ -14,6 +14,8 @@ import {
   designerBusy,
   fullTheme,
 } from "./contract.ts";
+import { text } from "./design-application/definition.ts";
+import { quickDesignById } from "./design-application/quick-designs.ts";
 
 const { design, actions } = manifest.builder;
 
@@ -71,7 +73,8 @@ const Input = type({
 
 /**
  * What a designer cannot start without, each with the ways to supply it: a theme for the concept,
- * from one of the themes, the person's brand saved on the project or a request to create one; and
+ * from one of the themes, the design the person chose, their brand saved on the project or a request
+ * to create one; and
  * guidance on what to design, from filed requirements, an existing app or the call's audience and
  * screens; and for a new app's first design, the sample page and the design the person chose. None
  * is a fact alone, so the start asks for them rather than the action's requires.
@@ -80,6 +83,7 @@ async function lacking(
   input: typeof Input.infer,
   project: StarterProject,
   values: Readonly<Record<string, unknown>>,
+  chosen: string | undefined,
 ) {
   const { facts } = await project.state();
   const guided =
@@ -87,7 +91,9 @@ async function lacking(
     facts.has("app_exists") ||
     (input.audience !== undefined && input.screens !== undefined);
   const branded =
-    input.createTheme === true || BRAND.some((name) => saved(values[name]));
+    chosen !== undefined ||
+    input.createTheme === true ||
+    BRAND.some((name) => saved(values[name]));
   const unthemed = branded
     ? []
     : input.concepts
@@ -117,16 +123,30 @@ function firstDesignLacking(
   return missing;
 }
 
-// Whether the person chose a design, which the hub then writes into the mockup's stylesheet. A saved
-// value that is no map of token files, or a theme naming no set in it, is refused, since the mockup
-// would otherwise start on the plain theme and drift from the design. None saved is no choice, which
-// only a design that is no new app's first gets this far with.
+// The name of the design the person chose, which the hub then writes into the mockup's stylesheet:
+// a quick design's own, else the one for a set they composed. A saved value that is no map of token
+// files, or a theme naming no set in it, is refused, since the mockup would otherwise start on the
+// plain theme and drift from the design. None saved is no choice.
 function designChosen(values: Readonly<Record<string, unknown>>) {
   const read = readTokenSet({ sets: values[TOKENS], use: values[THEME] });
-  if ("look" in read) return true;
-  if (read.reason === "no sets") return false;
+  if ("look" in read) {
+    const quick = quickDesignById(read.id);
+    if (quick === undefined) return text.yours;
+    return quick.name;
+  }
+  if (read.reason === "no sets") return undefined;
   if ("summary" in read) throw new StartRefusal(malformedTokens(read.summary));
   throw new StartRefusal(malformedTokens(`${THEME} names no saved set`));
+}
+
+// The person sees a concept by its label, so once they chose a design the concept is named for it;
+// its look then comes from that design rather than from the theme the call named.
+function namedFor(
+  concepts: typeof Input.infer.concepts,
+  chosen: string | undefined,
+) {
+  if (chosen === undefined) return concepts;
+  return concepts.map(({ direction }) => ({ label: chosen, direction }));
 }
 
 // One designer for the call's concept, from whatever documents the project has filed, once the call
@@ -141,13 +161,18 @@ export default defineStarter(
       TOKENS,
       THEME,
     ]);
-    const missing = await lacking(input, project, values);
+    const chosen = designChosen(values);
+    const concepts = namedFor(input.concepts, chosen);
+    const missing = await lacking(
+      { ...input, concepts },
+      project,
+      values,
+      chosen,
+    );
     if (missing.length > 0)
       throw new StartRefusal(
         `No designer was started. ${missing.join("\n\n")}`,
       );
-    const chosen = designChosen(values);
-    const { concepts } = input;
     const busy = new Map(
       (await project.working()).flatMap((run) =>
         run.role === "designer" && run.concept
@@ -169,7 +194,7 @@ export default defineStarter(
       assignment: (filed, concept) =>
         (filed.startHere(DESIGNER_INPUTS, false) ?? "") +
         skills +
-        conceptAssignment(concept, input, chosen),
+        conceptAssignment(concept, input, chosen !== undefined),
       busy: designerBusy,
     });
     const runs: Started["runs"] = [];

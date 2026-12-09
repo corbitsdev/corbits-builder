@@ -12,7 +12,7 @@ const CONCEPTS =
 export function conceptsAbout(looks: readonly Look[]) {
   if (looks.length === 0) return CONCEPTS;
   return [
-    `${CONCEPTS} Its label is the exact label of one of these themes, chosen for who uses the product and the work they do there. Its direction says in one sentence why that theme suits them; the person reads it beside the design. The theme carries the whole look, so write no colors, type or layout. A label that is none of these themes has no theme yet. Use one only when the person asked for a look of their own or gave their brand, and set createTheme; its direction is then that brand or idea in their words:`,
+    `${CONCEPTS} Once the person has chosen a design, the concept is named for that design and takes its look from it, whatever label the call sends. Before that, its label is the exact label of one of these themes, chosen for who uses the product and the work they do there. Its direction says in one sentence why that theme suits them; the person reads it beside the design. The theme carries the whole look, so write no colors, type or layout. A label that is none of these themes has no theme yet. Use one only when the person asked for a look of their own or gave their brand, and set createTheme; its direction is then that brand or idea in their words:`,
     ...looks.map(({ label, direction }) => `- ${label}: ${direction}`),
   ].join("\n");
 }

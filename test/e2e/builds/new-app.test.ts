@@ -28,7 +28,7 @@ const REQUIREMENTS = {
   instruction:
     "An animated weather web app: current conditions, 24-hour and 7-day forecasts, saved cities and a compare view, using Open-Meteo.",
 };
-// The concept the recorded designer was given, which its turns expect.
+// The concept the mockup call sends; its designer is named for the Early shift design the person took.
 const CONCEPT = {
   label: "Adaptive weather-driven",
   direction:
@@ -158,7 +158,7 @@ const LONG_WAY: readonly Turn[] = [
     results(ok("c_plan", "execute")),
     say("A writer is planning the build."),
   ),
-  turn(user(`The person chose the ${CONCEPT.label}`), say("Noted.")),
+  turn(user("The person chose the Early shift"), say("Noted.")),
   turn(
     user("written the build plan"),
     execute("c_approve_plan", "writer", "approve", { kinds: ["build_plan"] }),

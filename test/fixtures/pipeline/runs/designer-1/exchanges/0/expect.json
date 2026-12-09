@@ -1,6 +1,6 @@
 {
   "lastMessageRole": "user",
-  "userTextContains": "Adaptive weather-driven",
+  "userTextContains": "Early shift",
   "requiredTools": [
     "write_file",
     "read_file",
