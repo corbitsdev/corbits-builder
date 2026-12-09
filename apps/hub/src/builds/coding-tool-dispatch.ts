@@ -269,6 +269,7 @@ export function createSidecarCodingTools(policy: {
   browser?: BrowserCatalog | undefined;
   inputs?: WorkspaceInputs | undefined;
   previewImages?: boolean;
+  runtime?: "posix" | "macos" | undefined;
 }) {
   if (!ApprovalMode.allows(policy.approval)) {
     throw new Error("invalid_coding_policy");
@@ -298,6 +299,7 @@ export function createSidecarCodingTools(policy: {
         hasBrowser: policy.browser !== undefined,
         inputs: policy.inputs,
         previewImages: policy.previewImages,
+        runtime: policy.runtime,
       });
 
       let browser:

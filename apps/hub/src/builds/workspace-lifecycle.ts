@@ -48,6 +48,7 @@ import {
   noteCommandProgress,
   type Running,
 } from "./posix-sandbox.ts";
+import { macosXcodeProfile } from "@corbits-builder/sandbox/xcode";
 import { workspaceHoldsApp } from "./app-workspace.ts";
 import {
   claimKeptWorkspace,
@@ -130,6 +131,8 @@ export type WorkspaceSessionOptions = {
   hasBrowser: boolean;
   inputs: WorkspaceInputs | undefined;
   previewImages?: boolean | undefined;
+  // A macOS agent's commands also get Xcode's access; the agent declares it, so it only runs on a Mac.
+  runtime?: "posix" | "macos" | undefined;
 };
 
 // Owns lazy workspace preparation, sandbox lifecycle, app repository versioning, and teardown.
@@ -143,6 +146,7 @@ export function createWorkspaceSession(
     workspace: config,
     hasBrowser,
     inputs,
+    runtime,
   } = options;
   const design = config.kind === "design";
   let appWorkspace: AppWorkspaceConfig | undefined;
@@ -210,6 +214,7 @@ export function createWorkspaceSession(
     if (!design) options.allowedDomains = CODER_REGISTRY_HOSTS;
     if (declared && appWorkspace)
       options.pageWatcher = appWorkspace.pageWatcher;
+    if (runtime === "macos") options.platformProfile = macosXcodeProfile();
     return options;
   }
 
