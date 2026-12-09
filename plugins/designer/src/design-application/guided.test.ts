@@ -6,7 +6,6 @@ import {
   canContinue,
   finishedAnswer,
   GUIDED_START,
-  nextStep,
   pathChange,
   sendOn,
   type Draft,
@@ -44,21 +43,16 @@ const ON_TYPOGRAPHY: Draft = {
 const WORDS = "Warm, never twee";
 
 test.each([
-  ["guided", "sliders", "", "scorecard"],
-  ["guided", "scorecard", "sliders", "color"],
-  ["guided", "color", "scorecard", "typography"],
-  ["guided", "typography", "color", undefined],
-  ["inspiration", "color", "", "typography"],
-  ["inspiration", "typography", "color", undefined],
-  ["inspiration", "sliders", "", undefined],
-] as const)(
-  "%s %s goes back to %p and on to %p",
-  (path, step, before, after) => {
-    const draft: Draft = { path, step };
-    expect(backFrom(draft)).toEqual({ step: before });
-    expect(nextStep(draft)).toBe(after);
-  },
-);
+  ["guided", "sliders", ""],
+  ["guided", "scorecard", "sliders"],
+  ["guided", "color", "scorecard"],
+  ["guided", "typography", "color"],
+  ["inspiration", "color", ""],
+  ["inspiration", "typography", "color"],
+  ["inspiration", "sliders", ""],
+] as const)("%s %s goes back to %p", (path, step, before) => {
+  expect(backFrom({ path, step })).toEqual({ step: before });
+});
 
 test("an inspiration draft finishes with the person's ideas and both picks", () => {
   const draft: Draft = {

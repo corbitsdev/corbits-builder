@@ -6,14 +6,13 @@
 import { text } from "./definition.ts";
 import { GUIDED_START, pathChange, type Draft, type Sent } from "./guided.ts";
 import { quickDesignById, type QuickDesign } from "./quick-designs.ts";
-
-export type Way = NonNullable<Draft["path"]>;
+import type { Path } from "./schema.ts";
 
 /** What the prompt box shows for the draft so far. */
 export type Asking = {
   /** The way picked in the question; undefined while none is. */
-  chosen: Way | undefined;
-  options: { id: Way; label: string; description: string }[];
+  chosen: Path | undefined;
+  options: { id: Path; label: string; description: string }[];
   placeholder: string;
   /** The chip's words while a quick design is picked. */
   chip: string | undefined;

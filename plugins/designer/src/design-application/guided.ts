@@ -71,11 +71,6 @@ export function stepOf(draft: Draft): Step | undefined {
   return stepAt(draft, 0)?.[0];
 }
 
-/** The step after the draft's; undefined after the last, where Send answers. */
-export function nextStep(draft: Draft): Step | undefined {
-  return stepAt(draft, 1)?.[0];
-}
-
 /** The change Back makes: to the step before, or from the first back to the designs. */
 export function backFrom(draft: Draft): Draft {
   const before = stepAt(draft, -1);
@@ -133,8 +128,8 @@ export function sendOn(draft: Draft, words: string): Sent | undefined {
   if (stepOf(draft) === "scorecard" && typed !== "") return undefined;
   if (!canContinue(draft)) return undefined;
   const change = typedOn(draft, typed);
-  const next = nextStep(draft);
-  if (next !== undefined) return { draft: { ...change, step: next } };
+  const next = stepAt(draft, 1);
+  if (next !== undefined) return { draft: { ...change, step: next[0] } };
   const answer = finishedAnswer({ ...draft, ...change });
   if (answer === undefined) return undefined;
   return { answer };
