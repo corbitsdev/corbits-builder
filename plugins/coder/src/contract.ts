@@ -35,3 +35,9 @@ const isStarterName = (name: unknown): name is StarterName =>
   typeof name === "string" && Object.hasOwn(STARTERS, name);
 
 export const STARTER_NAMES = Object.keys(STARTERS).filter(isStarterName);
+
+// The iOS coder builds on a Mac from the iOS starter; the coder's build offers every other starter.
+export const IOS_STARTER = "ios-app";
+export const BUILD_STARTER_NAMES = STARTER_NAMES.filter(
+  (name) => name !== IOS_STARTER,
+);

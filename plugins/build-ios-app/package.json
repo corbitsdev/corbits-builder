@@ -1,0 +1,58 @@
+{
+  "name": "@corbits-builder/build-ios-app",
+  "version": "0.1.0-rc.3",
+  "private": true,
+  "description": "A ready-made plan for an iOS app: requirements the person approves, a build plan, then the build on a Mac.",
+  "license": "SEE LICENSE IN ../../LICENSE.md",
+  "type": "module",
+  "builder": {
+    "handle": "build-ios-app",
+    "runs": "plan",
+    "groups": [
+      "build",
+      "plan"
+    ],
+    "when": "The person brings an idea for an iPhone or iPad app and wants it planned and built.",
+    "unless": "The project already has an app, or the app is a site or app that people open in a browser.",
+    "guidance": "./SKILL.md",
+    "steps": [
+      {
+        "plugin": "writer",
+        "action": "write-requirements",
+        "title": "Write the requirements",
+        "requires": []
+      },
+      {
+        "plugin": "writer",
+        "action": "write-build-plan",
+        "title": "Write the build plan",
+        "requires": [
+          "filed:product_requirements"
+        ],
+        "approval": {
+          "of": [
+            "product_requirements"
+          ],
+          "when": "optional"
+        }
+      },
+      {
+        "plugin": "coder",
+        "action": "build-ios",
+        "title": "Build the iOS app",
+        "requires": [],
+        "approval": {
+          "of": [
+            "build_plan"
+          ],
+          "when": "optional"
+        }
+      }
+    ],
+    "ends": "app_exists",
+    "examples": [
+      "I want to build an iPhone app",
+      "help me make an iOS app for tracking runs"
+    ]
+  }
+}

@@ -1,0 +1,8 @@
+build/
+.scratch/
+*.xcuserstate
+xcuserdata/
+.env
+.env.*
+*.pem
+*.key

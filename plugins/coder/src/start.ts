@@ -12,6 +12,7 @@ import {
 import {
   APP_CHANGE_NOTE,
   CODER_INPUTS,
+  IOS_STARTER,
   NO_DOCUMENTS_NOTE,
   STARTER_NAMES,
   STARTERS,
@@ -21,7 +22,7 @@ import {
 
 const CoderStart = type({
   "+": "reject",
-  workflow: "'coder'",
+  workflow: type.or("'coder'", "'coder-ios'"),
   correlation: "string > 0",
   app: type.or("'new'", "'existing'"),
 });
@@ -74,17 +75,20 @@ function withWorkspaceMap(startHere: string | undefined): string {
 // none. A first build saves the starter it names, or that it names none, as the project's stack
 // before the run is assigned; the hub writes that starter's files as the project's first code when
 // the coder first asks for push access. A change carries on from what the last coder did, so it
-// need not read the whole workspace again.
+// need not read the whole workspace again. The iOS coder's first build always starts from the iOS
+// starter, since it builds on a Mac for the iOS Simulator.
 export default defineStarter(
   CoderStart,
   CoderStartInput,
-  async ({ correlation, app }, input, project, skills) => {
+  async ({ workflow, correlation, app }, input, project, skills) => {
     let changeNote = "";
     let keep: (() => Kept) | undefined;
+    let starter = input["starter"];
+    if (workflow === "coder-ios") starter = IOS_STARTER;
     if (app === "existing") changeNote = APP_CHANGE_NOTE;
-    if (app === "new") keep = () => ({ values: startedFrom(input["starter"]) });
+    if (app === "new") keep = () => ({ values: startedFrom(starter) });
     const { runId } = await project.startAlone({
-      workflow: "coder",
+      workflow,
       correlation,
       // The filed documents a coder works from and the chosen design; with none, the note that the
       // instruction is the whole assignment.

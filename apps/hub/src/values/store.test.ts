@@ -33,6 +33,7 @@ test("a project with saved code and no stack values reads, and keeps, the web st
     "stack.starter": "web-app",
     "stack.checks": web.checks.join("\n"),
     "stack.run": web.run,
+    "stack.screen": null,
     "stack.production": web.production,
   });
   expect(added).toHaveLength(1);

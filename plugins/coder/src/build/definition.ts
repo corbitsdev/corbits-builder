@@ -1,12 +1,12 @@
 import { defineWorkflow, Instruction } from "@corbits-builder/plugin";
 import { type } from "arktype";
-import { STARTER_NAMES, STARTERS } from "../contract.ts";
+import { BUILD_STARTER_NAMES, STARTERS } from "../contract.ts";
 
 export default defineWorkflow({
   input: type({
     "+": "reject",
     instruction: Instruction,
-    "starter?": type.enumerated(...STARTER_NAMES),
+    "starter?": type.enumerated(...BUILD_STARTER_NAMES),
   }),
   describe: {
     says: { doing: "Building the code", done: "Built the code" },
@@ -24,7 +24,7 @@ export default defineWorkflow({
         about:
           "Name a starter only when the project is the kind of thing that starter is for and neither the person nor the build plan names a different stack. Otherwise leave it out, and the code starts from an empty project in the stack the person and the build plan name.",
         choices: Object.fromEntries(
-          STARTER_NAMES.map((name) => [name, STARTERS[name].about]),
+          BUILD_STARTER_NAMES.map((name) => [name, STARTERS[name].about]),
         ),
       },
     },

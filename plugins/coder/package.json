@@ -67,10 +67,18 @@
         "prompt": "./prompt.md",
         "workspace": "./src/workspace.ts",
         "inputs": "./src/workspace-map.ts"
+      },
+      "coder-ios": {
+        "prompt": "./prompt.md",
+        "role": "coder",
+        "runtime": "macos",
+        "workspace": "./src/workspace.ts",
+        "inputs": "./src/workspace-map.ts"
       }
     },
     "starters": {
-      "coder": "./src/start.ts"
+      "coder": "./src/start.ts",
+      "coder-ios": "./src/start.ts"
     },
     "appStarters": {
       "web-app": {
@@ -112,6 +120,18 @@
           "bun run build"
         ],
         "setupFailed": "If it says the lockfile is frozen, bring bun.lock up to date with install_packages, naming the packages the output says changed at the versions package.json gives them."
+      },
+      "ios-app": {
+        "about": "An iPhone app in SwiftUI, built on a Mac for the iOS Simulator: MyApp.xcodeproj generated from project.yml, with every Swift file under Sources/.",
+        "folder": "starters/ios-app",
+        "screen": {
+          "command": "xcodebuild -project MyApp.xcodeproj -scheme MyApp -destination generic/platform=iOS\\ Simulator -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build && { xcrun simctl boot 'iPhone 16'; xcrun simctl bootstatus 'iPhone 16' -b; } && open -a \"$(xcode-select -p)/Applications/Simulator.app\" && xcrun simctl install booted build/Build/Products/Debug-iphonesimulator/MyApp.app && xcrun simctl launch booted dev.builder.MyApp"
+        },
+        "setup": "xcrun --sdk iphonesimulator --show-sdk-path",
+        "checks": [
+          "xcodebuild -project MyApp.xcodeproj -scheme MyApp -destination generic/platform=iOS\\ Simulator -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build"
+        ],
+        "setupFailed": "Xcode or its iOS Simulator SDK is missing on this Mac, so nothing builds here. Stop and reply that the Mac needs Xcode with the iOS Simulator."
       }
     },
     "actions": {
@@ -134,6 +154,7 @@
           "stack.starter",
           "stack.checks",
           "stack.run",
+          "stack.screen",
           "stack.production"
         ],
         "start": {
@@ -144,6 +165,34 @@
         "done": [
           "builds"
         ]
+      },
+      "build-ios": {
+        "requires": [
+          [
+            "filed:product_requirements",
+            "!app_exists"
+          ],
+          [
+            "filed:build_plan",
+            "!app_exists"
+          ]
+        ],
+        "returns": [
+          "app_exists"
+        ],
+        "writes": [
+          "stack.language",
+          "stack.starter",
+          "stack.checks",
+          "stack.run",
+          "stack.screen",
+          "stack.production"
+        ],
+        "start": {
+          "workflow": "coder-ios",
+          "correlation": "coder-ios",
+          "app": "new"
+        }
       },
       "change": {
         "requires": [
@@ -218,6 +267,10 @@
       },
       "stack.run": {
         "about": "How the project's program starts so a person can open it in a browser, as { \"command\": the command that starts it, \"port\": the environment variable naming the port it answers on, \"waitFor\": a line it prints once it is ready, if any, \"extraPorts\": any other variables it needs a free port in }. A project without one serves nothing to open.",
+        "type": "json"
+      },
+      "stack.screen": {
+        "about": "How the project's app is shown when it runs on a device's screen rather than in a browser, as { \"command\": the command, run from the app's files on a Mac, that builds the app and opens it on that Mac's screen }. Builder saves it from the starter.",
         "type": "json"
       },
       "stack.production": {

@@ -1,0 +1,17 @@
+name: MyApp
+options:
+  bundleIdPrefix: dev.builder
+targets:
+  MyApp:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Sources
+        type: syncedFolder
+    settings:
+      GENERATE_INFOPLIST_FILE: YES
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
+      PRODUCT_BUNDLE_IDENTIFIER: dev.builder.MyApp
+      CURRENT_PROJECT_VERSION: 1
+      MARKETING_VERSION: 1.0

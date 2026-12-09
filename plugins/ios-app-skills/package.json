@@ -1,0 +1,15 @@
+{
+  "name": "@corbits-builder/ios-app-skills",
+  "version": "0.1.0-rc.3",
+  "private": true,
+  "description": "How the coder builds an iPhone app on a Mac: the project layout, building for the iOS Simulator, reading compiler errors and taking a screenshot.",
+  "license": "SEE LICENSE IN ../../LICENSE.md",
+  "type": "module",
+  "builder": {
+    "handle": "ios-app-skills",
+    "runs": "skills",
+    "extends": "coder",
+    "when": "For an iPhone or iPad app built with Swift on a Mac; any other project ignores it.",
+    "skills": "./skills"
+  }
+}

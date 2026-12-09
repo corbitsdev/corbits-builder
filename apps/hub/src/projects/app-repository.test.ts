@@ -18,6 +18,7 @@ import { CATALOG, WORKFLOW_PACKAGES } from "../plugins/catalog.ts";
 import {
   appRepositoryMain,
   coderToolEffects,
+  isFirstBuild,
   seedStarter,
 } from "./app-repository.ts";
 
@@ -78,12 +79,21 @@ function appAsset() {
   };
 }
 
-test("the coder is one package that knows no starter, and the hub writes a first build's starter onto main", async () => {
+test.each([
+  ["coder", "build", true],
+  ["coder", "build-ios", true],
+  ["coder", "change", false],
+  [null, null, false],
+] as const)("%s %s is a first build: %p", (plugin, action, first) => {
+  expect(isFirstBuild({ plugin, action })).toBe(first);
+});
+
+test("the coder packages know no starter, and the hub writes a first build's starter onto main", async () => {
   expect(
     [...WORKFLOW_PACKAGES]
       .filter(([, role]) => role === "coder")
       .map(([name]) => name),
-  ).toEqual(["coder"]);
+  ).toEqual(["coder", "coder-ios"]);
 
   const fresh = appAsset();
   await seedStarter(fresh, "asset", "web-app");

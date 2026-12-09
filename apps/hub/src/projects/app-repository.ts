@@ -45,7 +45,7 @@ import {
   runAction,
 } from "../db/schema.ts";
 import { spawnedWorkflowRole } from "../workflows/spawn-role.ts";
-import { CATALOG } from "../plugins/catalog.ts";
+import { CATALOG, isWorkflowAction } from "../plugins/catalog.ts";
 import type { Preferences } from "@corbits-builder/schemas/preferences";
 import { installsAnyPackage } from "../config/preferences.ts";
 import { loadSettings } from "../settings/policy.ts";
@@ -65,11 +65,18 @@ const GITIGNORE = [
 ].join("\n");
 
 const GRANTED_ACTIONS = ["read", "write"];
+const STARTER_VALUE = "stack.starter";
 
-// Only coder build starts a coder on a project with no code, so only it seeds a starter and writes
-// the project's checks.
-export const isFirstBuild = (action: string | null | undefined) =>
-  action === "build";
+// A first build is the run of an action that saves the project's starter: only one that starts a
+// coder on a project with no code does, so only its run seeds a starter and writes the checks.
+export function isFirstBuild(
+  ran: { plugin: string | null; action: string | null } | undefined,
+) {
+  if (!ran?.plugin || !ran.action) return false;
+  const action = CATALOG.action(ran.plugin, ran.action);
+  if (!action || !isWorkflowAction(action)) return false;
+  return action.builder.writes?.includes(STARTER_VALUE) === true;
+}
 
 export const AppRepositoryAccess = type({
   path: "string",
@@ -412,6 +419,7 @@ export function createAppRepositoryRoutes(
       .select({
         address: workflowRun.address,
         bundle: workflowRunLaunchSpec.frozenApprovalBundle,
+        plugin: runAction.plugin,
         action: runAction.action,
         values: project.values,
       })
@@ -452,7 +460,7 @@ export function createAppRepositoryRoutes(
       runPrincipalId: caller.id,
       runId: caller.refId,
       address: run.address,
-      firstBuild: isFirstBuild(run.action),
+      firstBuild: isFirstBuild(run),
       starter: run.values["stack.starter"],
     };
   };

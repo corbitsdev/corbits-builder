@@ -1,0 +1,1 @@
+xcodebuild -project MyApp.xcodeproj -scheme MyApp -destination generic/platform=iOS\ Simulator -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet build
