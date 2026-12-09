@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { CommentLayer } from "@corbits-builder/plugin-ui/comment-layer";
 import type { Comments } from "@corbits-builder/plugin-ui/comments";
 import { AlsoGraphic, TraitGraphic } from "./graphic.tsx";
@@ -33,8 +33,6 @@ type Props = {
   disabled?: boolean;
 };
 
-const sectionId = (id: string) => `scorecard-${id}`;
-
 /**
  * Which cards span two of the four columns. Three cards fill the row with one wide card; one or
  * two are all wide, so a lone card takes half the row.
@@ -59,25 +57,30 @@ function Meter({ position }: { position: Position }) {
   );
 }
 
-function goTo(id: string) {
+function goTo(anchor: string) {
   let behavior: ScrollBehavior = "smooth";
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches)
     behavior = "auto";
-  document
-    .getElementById(sectionId(id))
-    ?.scrollIntoView({ behavior, block: "start" });
+  document.getElementById(anchor)?.scrollIntoView({ behavior, block: "start" });
 }
 
-function Section({ id, heading, aside, summary, cards, wideFirst }: Part) {
+function Section({
+  anchor,
+  heading,
+  aside,
+  summary,
+  cards,
+  wideFirst,
+}: Part & { anchor: string }) {
   const wide = wideCards(cards.length, wideFirst);
   return (
     <section
-      id={sectionId(id)}
+      id={anchor}
       className={styles.section}
-      aria-labelledby={`${sectionId(id)}-title`}
+      aria-labelledby={`${anchor}-title`}
     >
       <header className={styles.sectionHead}>
-        <h3 id={`${sectionId(id)}-title`} className={styles.lead}>
+        <h3 id={`${anchor}-title`} className={styles.lead}>
           {heading}
         </h3>
         {aside}
@@ -160,26 +163,41 @@ export function Scorecard({
       words={text}
       disabled={disabled}
     >
-      <div className={styles.scorecard} data-slot="aesthetic-scorecard">
-        <h2 className={styles.title}>{text.title}</h2>
-        <nav className={styles.chips} aria-label={text.sliders}>
-          {sections.map((section) => (
-            <button
-              key={section.id}
-              type="button"
-              className={styles.chip}
-              aria-label={text.goTo(section.lead)}
-              onClick={() => goTo(section.id)}
-            >
-              {section.lead}
-              <Meter position={section.position} />
-            </button>
-          ))}
-        </nav>
-        {parts.map((part) => (
-          <Section key={part.id} {...part} />
-        ))}
-      </div>
+      <Sheet sections={sections} parts={parts} />
     </CommentLayer>
+  );
+}
+
+function Sheet({
+  sections,
+  parts,
+}: {
+  sections: ReturnType<typeof scorecard>;
+  parts: readonly Part[];
+}) {
+  // Prefixed per scorecard, so two on one page don't share section ids.
+  const base = useId();
+  const anchor = (id: string) => `${base}scorecard-${id}`;
+  return (
+    <div className={styles.scorecard} data-slot="aesthetic-scorecard">
+      <h2 className={styles.title}>{text.title}</h2>
+      <nav className={styles.chips} aria-label={text.sliders}>
+        {sections.map((section) => (
+          <button
+            key={section.id}
+            type="button"
+            className={styles.chip}
+            aria-label={text.goTo(section.lead)}
+            onClick={() => goTo(anchor(section.id))}
+          >
+            {section.lead}
+            <Meter position={section.position} />
+          </button>
+        ))}
+      </nav>
+      {parts.map((part) => (
+        <Section key={part.id} anchor={anchor(part.id)} {...part} />
+      ))}
+    </div>
   );
 }
