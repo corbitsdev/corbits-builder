@@ -3,7 +3,7 @@
 Unit tests sit next to the code they test, plugins included
 (`plugins/<name>/src/<action>/definition.test.ts`). This folder holds
 cross-package and end-to-end tests. A test earns its place only if it would
-fail when real behaviour breaks.
+fail when real behavior breaks.
 
 Assert on the state machine or structured output directly rather than on
 prose rendered downstream from it (for example, test `planState`, `gateOf`,
@@ -47,9 +47,9 @@ installed workflows or a model login builds the hub runtime itself, as
 
 ## Adding a test
 
-Put it in `test/e2e/<what-it-proves>.test.ts`, named for the behaviour it
-guards. Start from the in-process hub unless the behaviour needs a served hub
-or a browser. Seed the least state that reaches the behaviour, assert on what
+Put it in `test/e2e/<what-it-proves>.test.ts`, named for the behavior it
+guards. Start from the in-process hub unless the behavior needs a served hub
+or a browser. Seed the least state that reaches the behavior, assert on what
 the person or the coordinator would observe, and close the hub so its database
 is dropped.
 
