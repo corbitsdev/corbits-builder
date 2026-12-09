@@ -38,8 +38,6 @@ const PROTECTED_STEP_TEXT: Record<ProtectedStep["reason"], string> = {
   done: "is done and stays in the plan as the record of the work. Add steps instead of replacing the plan.",
   started: `is running, so only the person can take it out of the plan. ${DROP_WITH_THE_PERSON}`,
   underway: `is part of a plan that is under way, so only the person can take it out of the plan. ${DROP_WITH_THE_PERSON}`,
-  optional:
-    "is optional, so it is the person's to decline, and it stays in the plan until they do. Leave it there and carry on with the next step.",
 };
 
 export const stepProtectedText = (

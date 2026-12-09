@@ -86,7 +86,7 @@ export type PlanRecords = {
 /** A step only the person may take out of the plan, with why. */
 export type ProtectedStep = {
   step: PlanViewChild;
-  reason: "approval" | "done" | "started" | "underway" | "optional";
+  reason: "approval" | "done" | "started" | "underway";
 };
 
 type PlanCheck = PlanRecords["checks"][number];
@@ -516,27 +516,18 @@ export function runStarted(
 /**
  * The steps of a plan, as planState worked them out, that only the person may take out of it: one
  * waiting for their approval, one running or done, and a required unfinished step of a plan under
- * way. An optional unfinished step of a ready-made plan under way is the person's to decline. Each
- * group is one plan, and the steps in no group are another. A step the person cancelled is theirs to
- * drop already.
+ * way. Each group is one plan, and the steps in no group are another. A step the person cancelled is
+ * theirs to drop already.
  */
 export function protectedSteps(
   steps: readonly PlanViewStep[],
   records: Pick<PlanRecords, "facts" | "personFacts" | "asksApprovals">,
 ): ProtectedStep[] {
   const plans = [
-    {
-      plan: steps.flatMap((step) => ("steps" in step ? [] : [step])),
-      readyMade: false,
-    },
-    ...steps
-      .flatMap((step) => ("steps" in step ? [step] : []))
-      .map((group) => ({
-        plan: group.steps,
-        readyMade: group.plan !== undefined,
-      })),
+    steps.flatMap((step) => ("steps" in step ? [] : [step])),
+    ...steps.flatMap((step) => ("steps" in step ? [step.steps] : [])),
   ];
-  return plans.flatMap(({ plan, readyMade }) => {
+  return plans.flatMap((plan) => {
     // A check's record names no step, so a new step can match an older plan's: only a run started
     // for the step or the person's answer to it says the plan has begun.
     const underway = plan.some(
@@ -551,9 +542,7 @@ export function protectedSteps(
         return "approval";
       if (step.state === "done") return "done";
       if (runStarted(step)) return "started";
-      if (!underway || step.finished) return null;
-      if (!step.optional) return "underway";
-      if (readyMade) return "optional";
+      if (underway && !step.optional && !step.finished) return "underway";
       return null;
     };
     return plan.flatMap((step) => {
