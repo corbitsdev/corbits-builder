@@ -9,18 +9,18 @@ const FORMAT = 'a # and six hex digits, such as "#1d4ed8"';
 
 const describe = {
   says: {
-    label: () => "Pick the colours",
+    label: () => "Pick the colors",
     chose: (output: typeof Output.infer) =>
       `${output.primary} and ${output.background}`,
   },
   summary:
-    "Shows the person the primary (brand) and background colours in use and lets them choose new ones.",
-  when: "The person is unhappy with the colours or unsure which colours would suit the brand or the background.",
+    "Shows the person the primary (brand) and background colors in use and lets them choose new ones.",
+  when: "The person is unhappy with the colors or unsure which colors would suit the brand or the background.",
   unless:
-    "They already said exactly which colour they want, or they want another font, bigger or smaller text, or a whole new look.",
+    "They already said exactly which color they want, or they want another font, bigger or smaller text, or a whole new look.",
   fields: {
     proposed: {
-      about: `Colours you suggest, each ${FORMAT}: { "primary": "#1d4ed8" }. primary is the brand colour of buttons and links, background the page behind everything; give either or both. Leave out to let the person choose.`,
+      about: `Colors you suggest, each ${FORMAT}: { "primary": "#1d4ed8" }. primary is the brand color of buttons and links, background the page behind everything; give either or both. Leave out to let the person choose.`,
     },
   },
 };
@@ -29,30 +29,30 @@ type Slot = "primary" | "background";
 const SLOTS: readonly Slot[] = ["primary", "background"];
 
 export const text = {
-  title: "Choose your colours",
+  title: "Choose your colors",
   sides: { primary: "Primary", background: "Background" } satisfies Record<
     Slot,
     string
   >,
   about:
-    "Primary is the brand colour of buttons and links; background is the page behind everything.",
-  pick: (side: string) => `Pick the ${side.toLowerCase()} colour`,
+    "Primary is the brand color of buttons and links; background is the page behind everything.",
+  pick: (side: string) => `Pick the ${side.toLowerCase()} color`,
   was: (value: string) => `was ${value}`,
   useProposed: (value: string) => `Use the proposed ${value}`,
   usingProposed: (value: string) => `Using the proposed ${value}`,
-  missing: "Choose both colours to save.",
-  format: 'Write each colour as # and six hex digits, such as "#1d4ed8".',
-  keep: "Keep my colours",
-  change: "Change my colours",
+  missing: "Choose both colors to save.",
+  format: 'Write each color as # and six hex digits, such as "#1d4ed8".',
+  keep: "Keep my colors",
+  change: "Change my colors",
   reset: "Reset",
-  keeping: "Keeping your colours…",
-  changing: "Changing your colours…",
-  asked: "Which colours?",
+  keeping: "Keeping your colors…",
+  changing: "Changing your colors…",
+  asked: "Which colors?",
   settled: (primary: string, background: string) =>
     `Primary ${primary}, background ${background}`,
 };
 
-// The project values, as the manifest reads them, that hold each colour in use.
+// The project values, as the manifest reads them, that hold each color in use.
 const IN_USE = {
   primary: "look.color-primary",
   background: "look.color-background",
@@ -68,7 +68,7 @@ function wrongColor(slot: Slot, value: string | undefined): WrongField[] {
   return [
     {
       field: "proposed",
-      problem: `${slot} ${JSON.stringify(value)} is not a colour in the accepted format, ${FORMAT}.`,
+      problem: `${slot} ${JSON.stringify(value)} is not a color in the accepted format, ${FORMAT}.`,
       otherwise: `Write proposed.${slot} as ${FORMAT}, or leave it out.`,
     },
   ];
@@ -99,9 +99,9 @@ export default defineScreen({
     return [
       {
         field: "proposed",
-        problem: `${suggested.map(({ color }) => color).join(", ")} ${suggested.length === 1 ? "is already the colour" : "are already the colours"} in use.`,
+        problem: `${suggested.map(({ color }) => color).join(", ")} ${suggested.length === 1 ? "is already the color" : "are already the colors"} in use.`,
         otherwise:
-          "Propose a different colour, or leave proposed out to let the person choose.",
+          "Propose a different color, or leave proposed out to let the person choose.",
       },
     ];
   },

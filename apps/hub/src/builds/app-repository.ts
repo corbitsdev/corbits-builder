@@ -900,7 +900,7 @@ export function createAppRepository(options: {
 
     /**
      * Versions the workspace in the background; the caller never waits. Requests that arrive while
-     * one runs collapse into one more run, labelled by the last of them. A failure is kept for
+     * one runs collapse into one more run, labeled by the last of them. A failure is kept for
      * status and the next tool result. The next request retries a transient one, since a push
      * carries every commit the hub lacks, and an oversized workspace once its files change; a
      * permanent one ends versioning for this run.

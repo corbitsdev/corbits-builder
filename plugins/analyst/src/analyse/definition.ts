@@ -17,7 +17,7 @@ export default defineWorkflow({
     fields: {
       instruction: {
         about:
-          "What to analyse and what the person wants to decide with it, with every figure they gave. The analyst knows nothing of the conversation, so put in it everything it needs.",
+          "What to analyze and what the person wants to decide with it, with every figure they gave. The analyst knows nothing of the conversation, so put in it everything it needs.",
       },
       kind: {
         about:

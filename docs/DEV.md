@@ -903,7 +903,7 @@ that starts from it to `design.looks` in `plugins/designer/package.json`:
   "id": "console",
   "label": "Console",
   "theme": "console",
-  "direction": "Dark in both modes, monospace for every figure, a condensed sans for labels, colour only for state and one acid lime action, KPI tiles with sparklines and a live event stream beside a dense table; for monitoring, data and developer tools."
+  "direction": "Dark in both modes, monospace for every figure, a condensed sans for labels, color only for state and one acid lime action, KPI tiles with sparklines and a live event stream beside a dense table; for monitoring, data and developer tools."
 }
 ```
 
@@ -938,7 +938,7 @@ Run one end-to-end file the same way `test:e2e` runs the folder:
 bun --env-file=.env.hub --conditions=intx-src test test/e2e/project-values.test.ts
 ```
 
-Tests are load-bearing only: invariants and end-to-end behaviour through the
+Tests are load-bearing only: invariants and end-to-end behavior through the
 real API
 ([CONTRIBUTING.md](https://github.com/corbitsdev/corbits-builder/blob/main/CONTRIBUTING.md#rules-worth-knowing)).
 [test/AGENTS.md](https://github.com/corbitsdev/corbits-builder/blob/main/test/AGENTS.md)

@@ -667,7 +667,7 @@ describe("conversation transcript", () => {
           {
             role: "participant",
             sender: "designer",
-            text: "Tuned the colours.",
+            text: "Tuned the colors.",
             at: 8,
           },
         ]}

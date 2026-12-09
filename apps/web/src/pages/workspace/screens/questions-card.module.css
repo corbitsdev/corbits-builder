@@ -219,7 +219,7 @@
 }
 
 /* The control itself, drawn to the label's first line: a box that fills with the action blue and
-   takes a white tick, or a ring whose centre the blue closes in on. */
+   takes a white tick, or a ring whose center the blue closes in on. */
 .mark {
   position: relative;
   display: flex;
@@ -228,7 +228,7 @@
   justify-content: center;
   width: 16px;
   height: 16px;
-  /* Centred on the label's first line. */
+  /* Centered on the label's first line. */
   margin-top: 2px;
 }
 

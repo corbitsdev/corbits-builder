@@ -28,6 +28,7 @@ if (writer === undefined || !("agent" in writer))
   throw new Error("the writer declares no agent writer-document");
 process.env.BUILDER_AGENT = JSON.stringify(writer.agent);
 process.env.BUILDER_ROLE_INFERENCE = JSON.stringify({
+  providerId: "provider",
   source: { provider: "provider", model: "model" },
   contextWindow: 200_000,
   timeouts: {},

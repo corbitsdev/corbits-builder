@@ -45,7 +45,7 @@
 }
 
 /* One line on a muted fill, which shows against the box in both themes (the page ground is the
-   box's own colour in dark), a quiet file mark at its start and Open at its end. */
+   box's own color in dark), a quiet file mark at its start and Open at its end. */
 .compact {
   display: flex;
   align-items: center;

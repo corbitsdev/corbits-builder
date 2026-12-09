@@ -63,12 +63,12 @@ const RULES = [
   },
   {
     kind: "tokens",
-    rule: "the primary colour and the typeface are this product's, not the kit's defaults",
+    rule: "the primary color and the typeface are this product's, not the kit's defaults",
     app: false,
   },
   {
     kind: "decoration",
-    rule: "surfaces are solid colour tokens and UI text carries no emoji",
+    rule: "surfaces are solid color tokens and UI text carries no emoji",
     app: false,
   },
   { kind: "build", rule: "bun run build passes", app: true },
@@ -196,7 +196,7 @@ const LAYOUT_SCRIPT = `(() => {
   const navs = [...document.querySelectorAll("nav, [role=navigation]")].filter(visible);
   const main = navs.sort((x, y) => y.querySelectorAll("a").length - x.querySelectorAll("a").length)[0];
 
-  // A link counts as shown when a click at its centre lands on it, so a box that clips it or a
+  // A link counts as shown when a click at its center lands on it, so a box that clips it or a
   // layer over it hides it. Links off the screen, such as in a closed drawer, are left out.
   const links = main ? [...main.querySelectorAll("a")].filter(visible) : [];
   const onScreen = links.filter((a) => {
@@ -481,7 +481,7 @@ async function checkDesign(root: string, mockup: string | undefined) {
     if (gradients)
       problems.push({
         kind: "decoration",
-        detail: `${path}: ${gradients} CSS gradient(s); give each surface a solid colour token`,
+        detail: `${path}: ${gradients} CSS gradient(s); give each surface a solid color token`,
       });
     const emoji = emojiChosen ? [] : (text.match(EMOJI) ?? []);
     if (emoji.length)

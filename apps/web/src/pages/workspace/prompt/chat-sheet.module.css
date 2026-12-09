@@ -16,7 +16,7 @@
 }
 
 /* The sheet's edge, fill and lift on a layer of their own, so moving they
-   fade with the sheet's height rather than repainting a colour each frame. */
+   fade with the sheet's height rather than repainting a color each frame. */
 .edge {
   position: absolute;
   inset: -1px;

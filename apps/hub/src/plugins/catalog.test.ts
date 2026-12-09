@@ -80,7 +80,7 @@ const colours = (groups: unknown, entry: object) =>
     handle: "designer",
     runs: "specialist",
     groups,
-    when: "The person wants other colours.",
+    when: "The person wants other colors.",
     unless: "They want a new look.",
     facts: {
       "filed:design_option": "a design option is filed",
