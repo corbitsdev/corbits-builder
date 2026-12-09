@@ -1,0 +1,19 @@
+.questions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ask {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}

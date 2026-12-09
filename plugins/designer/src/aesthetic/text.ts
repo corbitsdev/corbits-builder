@@ -1,17 +1,17 @@
 import type { Strength } from "./traits.ts";
 
-/** What the person reads on the aesthetic scorecard, outside the cards' own words in sliders.json. */
+/** What the person reads on the look scorecard, outside the cards' own words in sliders.json. */
 export const text = {
-  title: "Review your chosen design aesthetic",
+  title: "Your look so far",
   over: "over",
   strength: {
     strongly: "Strongly",
     somewhat: "Somewhat",
   } satisfies Record<Strength, string>,
-  sliders: "Sliders",
+  sliders: "Your choices",
   goTo: (side: string) => `Go to ${side}`,
   also: "Also",
-  alsoSummary: "Things you showed or told me along the way that I'll hold to.",
+  alsoSummary: "Things you showed or told me that I'll keep in mind.",
   sources: {
     inspiration: "From your inspiration",
     said: "You said",
@@ -22,7 +22,7 @@ export const text = {
     `Comment ${String(number)} on ${title}`,
   comment: "Comment",
   cancel: "Cancel",
-  remove: "Delete",
+  remove: "Remove",
   /** The sample words the cards' pictures draw. */
   pictures: {
     statuses: { okay: "Paid", warn: "Due", late: "Late" },

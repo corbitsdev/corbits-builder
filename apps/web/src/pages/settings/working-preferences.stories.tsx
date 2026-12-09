@@ -75,20 +75,6 @@ const documents: PreferenceRow = {
   choice: "no",
 };
 
-const designConcepts: PreferenceRow = {
-  ...row,
-  id: "design_concepts",
-  label: "Design concepts",
-  group: "reviews",
-  hint: "How many different looks the designers make when you explore.",
-  options: ["one", "two", "three", "four", "five"].map((id, index) => ({
-    id,
-    label: String(index + 1),
-  })),
-  choice: "three",
-  ends: { start: "One look", end: "Five looks" },
-};
-
 const internet: PreferenceRow = {
   ...row,
   id: "internet_while_building",
@@ -106,7 +92,7 @@ const meta = {
   title: "Screens/Settings/WorkingPreferences",
   component: WorkingPreferencesView,
   args: {
-    preferences: [questions, replies, documents, designConcepts, internet],
+    preferences: [questions, replies, documents, internet],
     onChoose: fn(),
     fault: null,
     focusPreference: null,

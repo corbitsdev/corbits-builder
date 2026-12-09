@@ -1,11 +1,48 @@
 import { expect, test } from "bun:test";
 import { DesignTweaks } from "@corbits-builder/schemas/artifact";
-import { setThemeTokens } from "./design-tweaks.ts";
+import { customProperties, rules } from "@corbits-builder/schemas/stylesheet";
+import { seedTokenSet, setThemeTokens } from "./design-tweaks.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import {
   projectValueWrites,
   readProjectValues,
 } from "../values/project-values.ts";
+
+const designerFile = (path: string) =>
+  Bun.file(new URL(`../../../../plugins/designer/${path}`, import.meta.url));
+
+const WORKBENCH = await designerFile(
+  "themes/workbench/designs/styles.css",
+).text();
+const cornerBakery = await designerFile(
+  "tokens/corner-bakery.tokens.json",
+).json();
+const marketStall = await designerFile(
+  "tokens/market-stall.tokens.json",
+).json();
+const TOKENS = CATALOG.design?.tokens;
+if (TOKENS === undefined) throw new Error("the designer names no token values");
+const DARK_PRIMARY = "#336699";
+// Corner bakery has no dark group; market stall is given one whose primary differs from its light.
+const SETS = {
+  "corner-bakery": cornerBakery,
+  "market-stall": {
+    ...marketStall,
+    dark: {
+      primary: {
+        $type: "color",
+        $value: { colorSpace: "srgb", components: [0.2, 0.4, 0.6] },
+      },
+    },
+  },
+};
+
+const storedTokens = (sets: unknown, use: unknown) => ({
+  [TOKENS.sets]: sets,
+  [TOKENS.use]: use,
+});
+const darkRule = (css: string) =>
+  rules(css).find(({ prelude }) => prelude.trim() === ".dark")?.declarations;
 
 test("a saved primary reaches every dark rule of a shipped theme", async () => {
   const css = await Bun.file(
@@ -54,4 +91,46 @@ test("a chosen secondary font is saved as font-mono, ahead of the stylesheet's f
       CATALOG.values,
     ),
   ).toEqual({ "look.font-secondary": "JetBrains Mono" });
+});
+
+test.each([
+  ["corner-bakery", cornerBakery.light, undefined],
+  ["market-stall", marketStall.light, DARK_PRIMARY],
+])(
+  "a fresh design seeded with the set %s carries its tokens in :root, and its dark primary in .dark when it has one",
+  (use, light, darkPrimary) => {
+    const seeded = seedTokenSet(WORKBENCH, storedTokens(SETS, use), TOKENS);
+    const root = customProperties(seeded, ":root");
+    expect([root?.get("primary"), root?.get("nav")]).toEqual([
+      light.primary.$value.hex,
+      light.nav.$value.hex,
+    ]);
+    if (darkPrimary === undefined)
+      expect(darkRule(seeded)).toEqual(darkRule(WORKBENCH));
+    else
+      expect(customProperties(seeded, ".dark")?.get("primary")).toBe(
+        darkPrimary,
+      );
+  },
+);
+
+test("a fresh design with a set in use that is not saved starts from its theme as it is", () => {
+  expect(
+    seedTokenSet(WORKBENCH, storedTokens(SETS, "berry-tart"), TOKENS),
+  ).toBe(WORKBENCH);
+});
+
+test("a styled value reads the primary a fresh design was seeded with", () => {
+  const seeded = seedTokenSet(
+    WORKBENCH,
+    storedTokens(SETS, "market-stall"),
+    TOKENS,
+  );
+  expect(
+    readProjectValues(
+      ["look.color-primary"],
+      { styles: seeded, stored: {}, materials: [] },
+      CATALOG.values,
+    ),
+  ).toEqual({ "look.color-primary": marketStall.light.primary.$value.hex });
 });

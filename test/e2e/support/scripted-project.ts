@@ -189,6 +189,7 @@ const REQUIRED_TOOLS: Record<AgentRole, string[]> = {
   coder: ["edit_file", "run_shell"],
   reviewer: [],
   presenter: [],
+  sampler: ["report_values"],
 };
 
 export type Run = Readonly<{ role: AgentRole; turns: readonly Turn[] }>;

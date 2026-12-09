@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { RecommendedBox } from "@plugins/designer/src/design-application/recommended-box.tsx";
+import { RecommendedBox } from "@plugins/designer/src/recommended-box.tsx";
 
 const meta = {
   title: "Screens/Plugins/DesignerFlow/RecommendedBox",

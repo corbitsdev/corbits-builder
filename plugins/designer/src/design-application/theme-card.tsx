@@ -8,7 +8,7 @@ export type ThemeCardProps = {
 };
 
 /**
- * A colour palette's card (Hi-fi component 134:31): four swatches, the palette's name and a line
+ * A color palette's card (Hi-fi component 134:31): four swatches, the palette's name and a line
  * on its character.
  */
 export function ThemeCard({

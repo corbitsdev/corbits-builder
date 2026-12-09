@@ -1,12 +1,10 @@
-/* Lo-fi kit Marks (Figma 245:4): Bar, Button, Chip, Icon, Input, Divider. */
+/* Lo-fi kit Marks (Figma 245:4): Bar, Button, Chip, Icon. */
 
 /* A mark's width is the drawing's, but in a narrow pane a block can be narrower than its marks,
    so they shrink to the block rather than spill out of it. */
 .bar,
 .button,
-.chip,
-.input,
-.divider {
+.chip {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
@@ -63,16 +61,7 @@
   width: 58px;
   height: 18px;
   border-radius: 9px;
-  box-sizing: border-box;
-}
-
-.button[data-kind="primary"] {
   background: var(--wb-action);
-}
-
-.button[data-kind="secondary"] {
-  background: var(--wb-card);
-  border: 1px solid var(--wb-border-control);
 }
 
 .chip {
@@ -93,13 +82,6 @@
   background: color-mix(in oklab, var(--wb-action) 26%, transparent);
 }
 
-.chip[data-kind="tab"] {
-  width: 30px;
-  height: 12px;
-  border-radius: 6px;
-  background: var(--wb-foreground);
-}
-
 .icon {
   flex: none;
   display: block;
@@ -107,21 +89,4 @@
   height: 16px;
   border-radius: 4px;
   background: color-mix(in srgb, var(--wb-foreground) 46%, transparent);
-}
-
-.input {
-  display: block;
-  width: 100px;
-  height: 16px;
-  border: 1px solid var(--wb-border);
-  border-radius: 4px;
-  background: var(--wb-card);
-  box-sizing: border-box;
-}
-
-.divider {
-  display: block;
-  width: 120px;
-  height: 1px;
-  background: var(--wb-border);
 }

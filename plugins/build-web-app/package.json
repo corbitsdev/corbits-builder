@@ -25,24 +25,58 @@
       },
       {
         "plugin": "designer",
-        "action": "looks",
-        "title": "Choose how many looks",
+        "action": "draft-sample",
+        "title": "Draft a sample page",
+        "requires": [
+          "filed:product_requirements"
+        ]
+      },
+      {
+        "plugin": "designer",
+        "action": "design-application",
+        "title": "Choose the look",
+        "requires": [],
+        "after": {
+          "plugin": "designer",
+          "action": "draft-sample"
+        }
+      },
+      {
+        "plugin": "designer",
+        "action": "decide-layout",
+        "title": "Decide the layout",
         "optional": true,
-        "requires": []
+        "requires": [],
+        "after": {
+          "plugin": "designer",
+          "action": "design-application"
+        }
       },
       {
         "plugin": "designer",
         "action": "mockup",
-        "title": "Design the look",
+        "title": "Craft your design",
         "requires": [
           "filed:product_requirements"
         ],
+        "after": {
+          "plugin": "designer",
+          "action": "decide-layout"
+        },
         "approval": {
           "of": [
             "product_requirements"
           ],
           "when": "optional"
         }
+      },
+      {
+        "plugin": "designer",
+        "action": "review",
+        "title": "Review the design",
+        "requires": [
+          "filed:design_option"
+        ]
       },
       {
         "plugin": "writer",

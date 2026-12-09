@@ -1,0 +1,123 @@
+{
+  "$description": "Flour and ink: white and near-black, Space Grotesk over IBM Plex Sans.",
+  "light": {
+    "background": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [1, 1, 1],
+        "hex": "#ffffff"
+      }
+    },
+    "nav": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.95686, 0.95686, 0.95294],
+        "hex": "#f4f4f3"
+      }
+    },
+    "card": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [1, 1, 1],
+        "hex": "#ffffff"
+      }
+    },
+    "primary": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.07843, 0.07843, 0.07843],
+        "hex": "#141414"
+      }
+    },
+    "primary-foreground": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [1, 1, 1],
+        "hex": "#ffffff"
+      }
+    },
+    "foreground": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.07843, 0.07843, 0.07843],
+        "hex": "#141414"
+      }
+    },
+    "muted-foreground": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.4, 0.39216, 0.38431],
+        "hex": "#666462"
+      }
+    },
+    "border": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.9098, 0.90588, 0.89804],
+        "hex": "#e8e7e5"
+      }
+    },
+    "success": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.8902, 0.94118, 0.89804],
+        "hex": "#e3f0e5"
+      }
+    },
+    "success-foreground": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.17255, 0.41569, 0.23137],
+        "hex": "#2c6a3b"
+      }
+    },
+    "warning": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.97255, 0.91765, 0.85098],
+        "hex": "#f8ead9"
+      }
+    },
+    "warning-foreground": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [0.59216, 0.32157, 0.12549],
+        "hex": "#975220"
+      }
+    },
+    "radius-sm": {
+      "$type": "dimension",
+      "$value": {
+        "value": 0,
+        "unit": "px"
+      }
+    },
+    "radius": {
+      "$type": "dimension",
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      }
+    },
+    "font-display": {
+      "$type": "fontFamily",
+      "$value": ["Space Grotesk", "system-ui", "sans-serif"]
+    },
+    "font-sans": {
+      "$type": "fontFamily",
+      "$value": ["IBM Plex Sans", "system-ui", "sans-serif"]
+    }
+  }
+}

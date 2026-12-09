@@ -7,7 +7,7 @@ import { Fonts, Input, Output, lists, type Font } from "./schema.ts";
 
 const describe = {
   says: {
-    label: () => "Pick the fonts",
+    label: () => "Choose your fonts",
     chose: (output: typeof Output.infer) =>
       `${output.primary.name} and ${output.secondary.name}`,
   },

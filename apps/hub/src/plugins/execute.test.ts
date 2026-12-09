@@ -40,6 +40,13 @@ const workflows = {
 };
 
 type Filed = { kind: string; version: number; approvedVersion?: number };
+type Working = {
+  runId: string;
+  role: string;
+  status: "running";
+  state: "working";
+  concept: string;
+};
 
 // The conversation of the project's last coder run, as the hub hands it back to carry on.
 const savedState = {
@@ -73,7 +80,8 @@ function project(
   projectValues: Record<string, unknown> = {},
 ) {
   const plan: PlanViewStep[] = [];
-  const state = { artifacts, following, plan };
+  const inFlight: Working[] = [];
+  const state = { artifacts, following, plan, inFlight };
   const deployed: unknown[] = [];
   const mailed: string[] = [];
   const approvals: unknown[] = [];
@@ -104,7 +112,7 @@ function project(
             filedAt: new Date(0).toISOString(),
           }),
         ),
-        inFlight: [],
+        inFlight: state.inFlight,
         appBuilt: false,
         preferences,
       });
@@ -249,6 +257,23 @@ const build = {
   starter: "web-app",
 };
 const coderBuild = { plugin: "coder", action: "build", input: build };
+// The sample page and the chosen design a new app's first design starts from.
+const designBasis = {
+  "design.sample-html":
+    "<!doctype html><html><body><h1>Walks</h1></body></html>",
+  "design.theme": "market-stall",
+  "design.tokens": {
+    "market-stall": {
+      $description: "Market stall",
+      light: {
+        primary: {
+          $type: "color",
+          $value: { colorSpace: "srgb", components: [0.2, 0.4, 0.3] },
+        },
+      },
+    },
+  },
+};
 const designerMockup = {
   plugin: "designer",
   action: "mockup",
@@ -486,11 +511,11 @@ test("a second plan step for coder build with no approval does not let the build
 });
 
 test("a cancelled step no longer holds back its action, though it asked first or was declined", async () => {
-  const cancelledAsk = project([]);
+  const cancelledAsk = project([], [], {}, undefined, designBasis);
   cancelledAsk.state.plan = [
     {
-      id: "looks",
-      title: "Design the looks",
+      id: "design",
+      title: "Design the app",
       plugin: "designer",
       action: "mockup",
       input: {},
@@ -507,7 +532,7 @@ test("a cancelled step no longer holds back its action, though it asked first or
 });
 
 test("designer mockup starts a designer with nothing filed, unless its build-web-app step waits on the requirements being approved", async () => {
-  const alone = project([]);
+  const alone = project([], [], {}, undefined, designBasis);
   expect(
     JSON.parse(String((await alone.execute(designerMockup)).content)),
   ).toEqual({
@@ -519,7 +544,13 @@ test("designer mockup starts a designer with nothing filed, unless its build-web
   });
   expect(alone.deployed).toHaveLength(1);
 
-  const following = project([filed("product_requirements")]);
+  const following = project(
+    [filed("product_requirements")],
+    [],
+    {},
+    undefined,
+    designBasis,
+  );
   await following.plan({ operation: "add", plan: "build-web-app" });
   expect(await following.pause(designerMockup)).toEqual({
     plugin: "writer",
@@ -530,7 +561,7 @@ test("designer mockup starts a designer with nothing filed, unless its build-web
   const refused = await following.execute(designerMockup);
   expect(refused.isError).toBe(true);
   expect(refused.content).toContain(
-    'The plan step "Design the look" asks for the person\'s go-ahead first:\n  - the person approved a version of the product requirements',
+    'The plan step "Craft your design" asks for the person\'s go-ahead first:\n  - the person approved a version of the product requirements',
   );
   expect(following.deployed).toEqual([]);
 
@@ -538,6 +569,52 @@ test("designer mockup starts a designer with nothing filed, unless its build-web
   expect((await following.execute(designerMockup)).isError).toBeUndefined();
   expect(following.deployed).toHaveLength(1);
 });
+
+test("designer mockup starts up to five concepts at work, counting those already started, and refuses more", async () => {
+  const busy = project([], [], {}, undefined, designBasis);
+  const designing = (concept: string): Working => ({
+    runId: "run-" + concept,
+    role: "designer",
+    status: "running",
+    state: "working",
+    concept,
+  });
+  busy.state.inFlight.push(...["A", "B", "C", "D"].map(designing));
+  expect((await busy.execute(designerMockup)).isError).toBeUndefined();
+  expect(busy.deployed).toHaveLength(1);
+
+  busy.state.inFlight.push(designing("E"));
+  const refused = await busy.execute(designerMockup);
+  expect(refused.isError).toBe(true);
+  expect(refused.content).toContain("too_many_concepts");
+  expect(busy.deployed).toHaveLength(1);
+});
+
+test("designer mockup gives its designer the person's layout answers when they are set", async () => {
+  const answered = project([], [], {}, undefined, {
+    ...designBasis,
+    "layout.navigation": "sidebar",
+    "layout.records": "cards",
+  });
+  expect((await answered.execute(designerMockup)).isError).toBeUndefined();
+  expect(answered.mailed[0]).toMatch(/layout\.navigation: .*Value: "sidebar"/);
+  expect(answered.mailed[0]).toMatch(/layout\.records: .*Value: "cards"/);
+});
+
+test.each([
+  [{ navigation: "top-bar" }, { "layout.navigation": "top-bar" }],
+  [{ records: "cards" }, { "layout.records": "cards" }],
+])(
+  "designer decide-layout's answer %o saves only the layout it picked",
+  (output, values) => {
+    const decideLayout = CATALOG.screens.find(
+      ({ plugin, action }) =>
+        plugin === "designer" && action === "decide-layout",
+    );
+    const answered = decideLayout?.answer(output, {});
+    expect(answered?.ok && answered.values).toEqual(values);
+  },
+);
 
 test("execute on build-web-app is turned to plan add, which puts the plan's steps on the project's plan and has it followed", async () => {
   const idea = project([filed("product_requirements", true)]);
@@ -552,7 +629,7 @@ test("execute on build-web-app is turned to plan add, which puts the plan's step
   expect(added.isError).toBeUndefined();
   expect(idea.state.following).toEqual(["build-web-app"]);
   expect(idea.state.plan).toHaveLength(1);
-  expect(stepsOf(idea.state.plan[0])).toHaveLength(7);
+  expect(stepsOf(idea.state.plan[0])).toHaveLength(10);
   expect(added.content).toContain(
     "The project is now following the build-web-app plan.",
   );
@@ -561,8 +638,11 @@ test("execute on build-web-app is turned to plan add, which puts the plan's step
     [
       "Where each step stands now:",
       "  writer write-requirements: can start now",
-      "  designer looks (optional, the person may decline it): can start now",
+      "  designer draft-sample: can start now",
+      "  designer design-application: can start now",
+      "  designer decide-layout (optional, the person may decline it): can start now",
       "  designer mockup: can start now",
+      '  designer review: needs: a design option is filed; the step "Review the design" suggests first: a design option is filed',
       '  writer write-build-plan: needs the person\'s go-ahead, which the step "Write the build plan" asks for: the person chose a design from the design options; the step "Write the build plan" suggests first: a design option is filed',
       "  stakeholder-approvals sign-off (optional, the person may decline it): can start now",
       '  coder build: needs the person\'s go-ahead, which the step "Build the app" asks for: the person approved a version of the build plan, or leaves approvals to you and the person chose a design from the design options',
@@ -728,36 +808,21 @@ test("on build-web-app, Write the user manual is required after app_exists and e
   expect(documented.state.plan).toEqual([]);
 });
 
-test("build-web-app asks how many looks before the mockup step; the answer sets the preference and does the step, and handing approvals over skips it", async () => {
-  const idea = project([]);
-  await idea.plan({ operation: "add", plan: "build-web-app" });
-  const titles = stepsOf(idea.state.plan[0]).map(({ title }) => title);
-  expect(titles.indexOf("Choose how many looks")).toBe(
-    titles.indexOf("Design the look") - 1,
-  );
-
-  const looks = CATALOG.screens.find(
-    ({ plugin, action }) => plugin === "designer" && action === "looks",
-  );
-  const answered = looks?.answer({ looks: "two" }, {});
-  expect(answered?.ok && answered.preferences).toEqual({
-    design_concepts: "two",
-  });
-
+test("an optional screen step is done once the person answers it, and skipped when they hand approvals over", () => {
   const step = {
-    id: "looks",
-    title: "Choose how many looks",
+    id: "fonts",
+    title: "Pick the fonts",
     plugin: "designer",
-    action: "looks",
+    action: "pick-fonts",
     input: {},
     askFirst: false,
     optional: true,
   };
   const answeredStep = {
-    id: "looks",
-    title: "Choose how many looks",
+    id: "fonts",
+    title: "Pick the fonts",
     plugin: "designer",
-    action: "looks",
+    action: "pick-fonts",
     input: {},
     askFirst: false,
     optional: true,

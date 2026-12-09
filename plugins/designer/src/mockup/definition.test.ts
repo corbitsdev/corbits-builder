@@ -1,14 +1,30 @@
 import { expect, test } from "bun:test";
+import { validateWorkflowInput } from "@corbits-builder/plugin";
 import manifest from "../../package.json";
 import { conceptsAbout, looksSkill } from "../default-looks.ts";
 import { designThemeDocs } from "../skills.ts";
+import mockup from "./definition.ts";
 
 const { looks } = manifest.builder.design;
 
+test("a mockup call makes one look: two concepts are refused, one starts", () => {
+  const call = (count: number) =>
+    validateWorkflowInput("designer mockup", mockup, {
+      instruction:
+        "Design the screens of a bookkeeping app for small cafés: the day's takings and the supplier bills.",
+      lookIdeas: "The person left the look to the designer.",
+      concepts: looks
+        .slice(0, count)
+        .map(({ label, direction }) => ({ label, direction })),
+    });
+  expect(call(1).ok).toBe(true);
+  const two = call(2);
+  if (two.ok) throw new Error("two concepts started");
+  expect(two.refusal.wrong.map(({ field }) => field)).toEqual(["concepts"]);
+});
+
 test("a designer that declares no looks lists none", () => {
-  const about = conceptsAbout([]);
-  for (const { label } of looks) expect(about).not.toContain(label);
-  expect(about).not.toContain("exact labels");
+  expect(conceptsAbout([])).not.toContain("createTheme");
 });
 
 test("the looks skill gives each theme what it is for", () => {

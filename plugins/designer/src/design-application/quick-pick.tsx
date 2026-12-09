@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ChoiceCards } from "./choice-cards.tsx";
+import { ChoiceCards } from "../choice-cards.tsx";
 import { QuickDesignCard } from "./quick-design-card.tsx";
 
 export type QuickPickItem<Id extends string = string> = {

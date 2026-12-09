@@ -8,7 +8,8 @@ export type AgentRole =
   | "coder"
   | "presenter"
   | "writer"
-  | "reviewer";
+  | "reviewer"
+  | "sampler";
 
 export const ToolResultExpectation = type({
   "+": "reject",
@@ -241,6 +242,9 @@ export function classifyRole(
   const sys = req.messages.find((m) => m.role === "system");
   if (messageText(sys?.content).includes("document reviewer")) {
     return "reviewer";
+  }
+  if (messageText(sys?.content).includes("You draft one sample page")) {
+    return "sampler";
   }
   return undefined;
 }

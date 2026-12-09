@@ -1,4 +1,4 @@
-/* The grey panel every card's picture sits on, as the Trait card draws it. */
+/* The gray panel every card's picture sits on, as the Trait card draws it. */
 .graphic {
   display: flex;
   align-items: center;
@@ -68,7 +68,7 @@
   --hue: var(--wb-destructive);
 }
 
-/* The page's own colour on the solid hue, as the theme sets a label on a filled control. */
+/* The page's own color on the solid hue, as the theme sets a label on a filled control. */
 .status[data-solid] {
   background: var(--hue);
   color: var(--wb-background);

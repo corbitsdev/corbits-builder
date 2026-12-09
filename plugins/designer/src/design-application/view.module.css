@@ -1,0 +1,72 @@
+/* The whole page the host gives it, on the backdrop a document under approval lies on: the designs
+   above, the bar beneath once a pick fails to send. */
+.application {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--wb-frame, var(--wb-background));
+}
+
+/* Scrolls the whole page, clear of the close button over its top corner and of the prompt box
+   floating over its foot. */
+.stage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: 0;
+  padding: var(--space-12) var(--space-6)
+    calc(var(--space-6) + var(--box-height, 0px));
+  overflow-y: auto;
+}
+
+.intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: 920px;
+}
+
+.heading {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--wb-foreground);
+}
+
+.note {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--wb-muted-foreground);
+}
+
+/* A desktop's first screen of the page, shrunk to the card: the page is laid out four times as wide
+   as the card, then drawn at a quarter of its size. */
+.preview {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+}
+
+.page {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: flex;
+  flex-direction: column;
+  width: 400%;
+  height: 400%;
+  transform: scale(0.25);
+  transform-origin: 0 0;
+}
+
+.bar {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-2) var(--space-3);
+  border-block-start: 1px solid var(--wb-border);
+}

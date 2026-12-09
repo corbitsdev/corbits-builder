@@ -6,6 +6,7 @@ import {
   type StarterProject,
 } from "@corbits-builder/plugin";
 import { DesignConcept } from "@corbits-builder/schemas/artifact";
+import { readTokenSet } from "@corbits-builder/schemas/theme-tokens";
 import manifest from "../package.json";
 import {
   conceptAssignment,
@@ -16,8 +17,23 @@ import {
 
 const { design, actions } = manifest.builder;
 
-// The project values that carry the person's brand: the ones a mockup's run is given.
-const BRAND = actions.mockup.reads;
+// The hub writes the set in use into a mockup's stylesheet. The mockup does not read these, so the
+// run's values block stays free of the sample page and the raw token files; the start reads them to
+// refuse a first design without them and a set the hub's seed would silently skip.
+const SAMPLE = "design.sample-html";
+const THEME = "design.theme";
+const TOKENS = "design.tokens";
+
+// The person's layout answers shape a mockup's screens, not its look, so they leave a theme needed.
+const LAYOUT_PREFIX = "layout.";
+
+// The project values that carry the person's brand: the ones a mockup's run is given besides layout.
+const BRAND = actions.mockup.reads.filter(
+  (name) => !name.startsWith(LAYOUT_PREFIX),
+);
+
+const malformedTokens = (reason: string) =>
+  `No designer was started. The project's ${TOKENS} and ${THEME} are not a set of design tokens with the one in use (${reason}), so the design the person chose cannot go into the mockup's stylesheet. Have the person choose their design again with designer design-application.`;
 
 // A design concept is one designer's: the hub files that run's design as the concept's option.
 const conceptBusy = (project: StarterProject, concept: string, runId: string) =>
@@ -29,17 +45,17 @@ const nothingStarted = (notStarted: Started["notStarted"]) =>
       notStarted.map(({ reason }) => reason).join(" "),
   );
 
-// With approvals handed over nobody compares concepts: the hub uses the one design filed.
-const oneConceptOnly = (count: number) =>
-  new StartRefusal(
-    `No designer was started: approvals are handed over to Builder, so one design is made and used without asking the person, and this call named ${count} concepts. Call again with one concept.`,
-  );
-
 const NO_GUIDANCE =
   "Nothing tells the designer what to design: the project has no filed product requirements and no app, and this call gives no audience and screens. Supply one of these: start writer write-requirements and design once the requirements are filed; or, when the person wants a mockup without requirements, pass audience (who uses it and what for) and screens (each screen and what it is for), asking the person for what the conversation has not said.";
 
+const NO_SAMPLE =
+  "The project has no sample page of the person's app, and its first design draws on one. Start designer draft-sample, and start this design once the sample page is saved.";
+
+const NO_DESIGN =
+  "The person has not chosen how their app looks. Once the sample page is saved, open designer design-application for them to choose. Start this design once they have.";
+
 const noTheme = (labels: readonly string[]) =>
-  `No theme for ${labels.join(", ")}: a designer starts only from a full theme, and none of the designer's themes has that label, the project has none of the person's brand guidelines, fonts or colors saved, and this call does not set createTheme. Supply one of these: use one of the themes by its exact label (${design.looks.map(({ label }) => label).join(", ")}); save the person's brand on the project first, such as with designer pick-fonts or pick-colours; or, when the person asked for a look of their own or this is another pass on such a concept, call again with createTheme: true.`;
+  `No theme for ${labels.join(", ")}: a designer starts only from a full theme, and none of the designer's themes has that label, the project has none of the person's brand guidelines, fonts or colors saved, and this call does not set createTheme. Supply one of these: use one of the themes by its exact label (${design.looks.map(({ label }) => label).join(", ")}); save the person's brand on the project first, such as with designer pick-fonts or pick-colours; or, when the person asked for a look of their own, call again with createTheme: true.`;
 
 const saved = (value: unknown) =>
   value !== null && value !== undefined && value !== "";
@@ -47,27 +63,31 @@ const saved = (value: unknown) =>
 const Input = type({
   instruction: "string",
   lookIdeas: "string",
-  concepts: DesignConcept.array(),
+  concepts: DesignConcept.array().exactlyLength(1),
   "createTheme?": "true",
   "audience?": "string",
   "screens?": "string[]",
 });
 
 /**
- * What a designer cannot start without, each with the ways to supply it: a theme for every concept,
+ * What a designer cannot start without, each with the ways to supply it: a theme for the concept,
  * from one of the themes, the person's brand saved on the project or a request to create one; and
  * guidance on what to design, from filed requirements, an existing app or the call's audience and
- * screens. Neither is a fact alone, so the start asks for them rather than the action's requires.
+ * screens; and for a new app's first design, the sample page and the design the person chose. None
+ * is a fact alone, so the start asks for them rather than the action's requires.
  */
-async function lacking(input: typeof Input.infer, project: StarterProject) {
+async function lacking(
+  input: typeof Input.infer,
+  project: StarterProject,
+  values: Readonly<Record<string, unknown>>,
+) {
   const { facts } = await project.state();
   const guided =
     facts.has("filed:product_requirements") ||
     facts.has("app_exists") ||
     (input.audience !== undefined && input.screens !== undefined);
   const branded =
-    input.createTheme === true ||
-    Object.values(await project.values(BRAND)).some(saved);
+    input.createTheme === true || BRAND.some((name) => saved(values[name]));
   const unthemed = branded
     ? []
     : input.concepts
@@ -76,23 +96,58 @@ async function lacking(input: typeof Input.infer, project: StarterProject) {
   return [
     ...(guided ? [] : [NO_GUIDANCE]),
     ...(unthemed.length === 0 ? [] : [noTheme(unthemed)]),
+    ...firstDesignLacking(input.concepts, facts, values),
   ];
 }
 
-// One designer for each concept, from whatever documents the project has filed, once the call has a
-// theme and guidance. A concept whose designer is still at work is refused at once; the others start.
+// A new app's first design draws on the person's sample page in the design they chose, so it waits
+// for both, unless it names a full theme, whose own files give the mockup its whole look. A later
+// pass continues an earlier draft and a change to an app designs from the app, so neither waits.
+function firstDesignLacking(
+  concepts: typeof Input.infer.concepts,
+  facts: ReadonlySet<string>,
+  values: Readonly<Record<string, unknown>>,
+) {
+  if (facts.has("filed:design_option") || facts.has("app_exists")) return [];
+  if (concepts.every(({ label }) => fullTheme(label) !== undefined)) return [];
+  const missing: string[] = [];
+  if (!saved(values[SAMPLE])) missing.push(NO_SAMPLE);
+  const read = readTokenSet({ sets: values[TOKENS], use: values[THEME] });
+  if ("reason" in read && read.reason === "no sets") missing.push(NO_DESIGN);
+  return missing;
+}
+
+// Whether the person chose a design, which the hub then writes into the mockup's stylesheet. A saved
+// value that is no map of token files, or a theme naming no set in it, is refused, since the mockup
+// would otherwise start on the plain theme and drift from the design. None saved is no choice, which
+// only a design that is no new app's first gets this far with.
+function designChosen(values: Readonly<Record<string, unknown>>) {
+  const read = readTokenSet({ sets: values[TOKENS], use: values[THEME] });
+  if ("look" in read) return true;
+  if (read.reason === "no sets") return false;
+  if ("summary" in read) throw new StartRefusal(malformedTokens(read.summary));
+  throw new StartRefusal(malformedTokens(`${THEME} names no saved set`));
+}
+
+// One designer for the call's concept, from whatever documents the project has filed, once the call
+// has a theme and guidance. A concept whose designer is still at work is refused at once.
 export default defineStarter(
   type({ "+": "reject", workflow: "'designer'" }),
   Input,
   async ({ workflow }, input, project, skills) => {
-    const missing = await lacking(input, project);
+    const values = await project.values([
+      ...actions.mockup.reads,
+      SAMPLE,
+      TOKENS,
+      THEME,
+    ]);
+    const missing = await lacking(input, project, values);
     if (missing.length > 0)
       throw new StartRefusal(
         `No designer was started. ${missing.join("\n\n")}`,
       );
+    const chosen = designChosen(values);
     const { concepts } = input;
-    if (concepts.length > 1 && !(await project.state()).asksApprovals)
-      throw oneConceptOnly(concepts.length);
     const busy = new Map(
       (await project.working()).flatMap((run) =>
         run.role === "designer" && run.concept
@@ -100,28 +155,25 @@ export default defineStarter(
           : [],
       ),
     );
-    const notStarted: Started["notStarted"] = [];
     for (const { label } of concepts) {
       const runId = busy.get(label);
       if (runId)
-        notStarted.push({
-          concept: label,
-          reason: conceptBusy(project, label, runId),
-        });
+        throw nothingStarted([
+          { concept: label, reason: conceptBusy(project, label, runId) },
+        ]);
     }
-    const free = concepts.filter(({ label }) => !busy.has(label));
-    if (free.length === 0) throw nothingStarted(notStarted);
     const started = await project.startConcepts({
       workflow,
       correlation: "designer",
-      concepts: free,
+      concepts,
       assignment: (filed, concept) =>
         (filed.startHere(DESIGNER_INPUTS, false) ?? "") +
         skills +
-        conceptAssignment(concept, input),
+        conceptAssignment(concept, input, chosen),
       busy: designerBusy,
     });
     const runs: Started["runs"] = [];
+    const notStarted: Started["notStarted"] = [];
     for (const outcome of started) {
       if ("error" in outcome)
         notStarted.push({ concept: outcome.concept, reason: outcome.error });

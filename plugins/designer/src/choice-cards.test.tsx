@@ -4,7 +4,7 @@ import { ChoiceCards } from "./choice-cards.tsx";
 
 const options = [
   { id: "linen", label: "Linen", description: "Warm neutrals" },
-  { id: "harbour", label: "Harbour", description: "Cool greys" },
+  { id: "harbour", label: "Harbour", description: "Cool grays" },
 ];
 
 function cards(recommended: { id: string; reason?: string }) {
@@ -38,7 +38,7 @@ test("the recommendation sits under its own card and no other", () => {
 test("a card's radio is described by its card's line and, when recommended, the recommendation", () => {
   const html = cards({ id: "harbour", reason: "Calm and cool." });
   const linen = idOf(html, "Warm neutrals");
-  const harbour = idOf(html, "Cool greys");
+  const harbour = idOf(html, "Cool grays");
   const recommendation = idOf(html, "Recommended");
   expect(html).toContain(`aria-label="Linen" aria-describedby="${linen}"`);
   expect(html).toContain(

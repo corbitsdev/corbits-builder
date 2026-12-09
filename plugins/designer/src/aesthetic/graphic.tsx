@@ -164,7 +164,7 @@ function Scene({ look }: { look: Look }) {
   }
 }
 
-// The grey panel every card's picture sits on.
+// The gray panel every card's picture sits on.
 function Panel({ children }: { children: ReactNode }) {
   return (
     <span className={styles.graphic} aria-hidden="true">

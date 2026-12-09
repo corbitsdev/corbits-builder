@@ -1,7 +1,5 @@
 import { expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
 import {
-  TypographyPicker,
   withPairing,
   type PreviewStyle,
   type TypographyOption,
@@ -60,22 +58,4 @@ test("a pairing without line heights keeps the theme's own", () => {
   });
   expect(theme.lineHeightHeading).toBe(base.lineHeightHeading);
   expect(theme.lineHeightBody).toBe(base.lineHeightBody);
-});
-
-test("each card is set in the specimen the words give", () => {
-  const html = renderToStaticMarkup(
-    <TypographyPicker
-      words={{
-        label: "Pairings",
-        recommended: "Recommended",
-        specimen: { title: "Crumb", subtitle: "Today", body: "Fresh bread." },
-      }}
-      pairings={[technical]}
-      baseStyle={base}
-      selectedPairingId={null}
-    />,
-  );
-  expect(html).toContain('aria-label="Pairings"');
-  expect(html).toContain(">Crumb</span>");
-  expect(html).toContain(">Fresh bread.</span>");
 });

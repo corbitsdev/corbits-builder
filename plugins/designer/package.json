@@ -22,9 +22,12 @@
     "./choose": "./src/choose/definition.ts",
     "./choose/schema": "./src/choose/schema.ts",
     "./choose/view": "./src/choose/view.tsx",
-    "./looks": "./src/looks/definition.ts",
-    "./looks/schema": "./src/looks/schema.ts",
-    "./looks/view": "./src/looks/view.tsx"
+    "./design-application": "./src/design-application/definition.ts",
+    "./design-application/schema": "./src/design-application/schema.ts",
+    "./design-application/view": "./src/design-application/view.tsx",
+    "./decide-layout": "./src/decide-layout/definition.ts",
+    "./decide-layout/schema": "./src/decide-layout/schema.ts",
+    "./decide-layout/view": "./src/decide-layout/view.tsx"
   },
   "dependencies": {
     "@corbits-builder/app-checks": "workspace:*",
@@ -60,8 +63,8 @@
         "limits": "design",
         "tools": [],
         "status": {
-          "working": "Making a mockup",
-          "done": "Made a mockup"
+          "working": "Making a design",
+          "done": "Made a design"
         },
         "preferences": [
           "replies",
@@ -75,6 +78,26 @@
         ],
         "files": "design",
         "designs": true
+      },
+      {
+        "name": "sampler",
+        "label": "Sample drafter",
+        "model": "designer",
+        "limits": "sample",
+        "tools": [
+          "read_artifact"
+        ],
+        "status": {
+          "working": "Drafting your app's main screen",
+          "done": "Drafted your app's main screen"
+        },
+        "preferences": [
+          "replies",
+          "technical"
+        ],
+        "buildsFrom": [
+          "product_requirements"
+        ]
       }
     ],
     "settings": {
@@ -88,6 +111,10 @@
       "design": {
         "maxOutputTokens": 32768,
         "thinking": 65536
+      },
+      "sample": {
+        "maxOutputTokens": 24576,
+        "thinking": 32768
       }
     },
     "agents": {
@@ -95,6 +122,10 @@
         "prompt": "./src/prompt.ts",
         "workspace": "./src/workspace.ts",
         "inputs": "./src/styles-map.ts"
+      },
+      "sampler": {
+        "prompt": "./src/draft-sample/prompt.md",
+        "role": "sampler"
       }
     },
     "starters": {
@@ -107,7 +138,9 @@
           "look.font-primary",
           "look.font-secondary",
           "look.color-primary",
-          "look.color-background"
+          "look.color-background",
+          "layout.navigation",
+          "layout.records"
         ],
         "returns": [
           "filed:design_option"
@@ -120,7 +153,18 @@
           "review"
         ]
       },
-      "looks": {},
+      "draft-sample": {
+        "reads": [
+          "brand.guidelines"
+        ],
+        "writes": [
+          "design.sample-html"
+        ],
+        "returns": [],
+        "start": {
+          "agent": "sampler"
+        }
+      },
       "review": {
         "requires": [
           [
@@ -161,6 +205,29 @@
         "reads": [
           "look.color-primary",
           "look.color-background"
+        ]
+      },
+      "design-application": {
+        "requires": [
+          [
+            "filed:product_requirements"
+          ]
+        ],
+        "reads": [
+          "design.sample-html"
+        ],
+        "host": [
+          "mockupFrame"
+        ]
+      },
+      "decide-layout": {
+        "requires": [
+          [
+            "filed:product_requirements"
+          ]
+        ],
+        "reads": [
+          "requirements.outline"
         ]
       }
     },
@@ -234,7 +301,11 @@
           "theme": "console",
           "direction": "Dark in both modes, monospace for every figure, a condensed sans for labels, color only for state and one acid lime action, KPI tiles with sparklines and a live event stream beside a dense table; for monitoring, data and developer tools."
         }
-      ]
+      ],
+      "tokens": {
+        "sets": "design.tokens",
+        "use": "design.theme"
+      }
     },
     "values": {
       "look.font-primary": {
@@ -270,6 +341,37 @@
         "style": {
           "token": "background"
         }
+      },
+      "design.sample-html": {
+        "about": "One plain, populated page of the person's app as a single HTML document that takes its colors, font and corners from the theme's CSS variables. It is kept in the project and not filed as a design.",
+        "type": "text",
+        "pattern": "^(?=[\\s\\S]{1,65536}$)(?=[\\s\\S]*<[bB][oO][dD][yY](?:\\s[^<>]*)?>\\s*(?!</[bB][oO][dD][yY])\\S)\\s*<(?:![dD][oO][cC][tT][yY][pP][eE]\\s+[hH][tT][mM][lL]|[hH][tT][mM][lL])[\\s>][\\s\\S]*</[hH][tT][mM][lL]>\\s*$"
+      },
+      "design.theme": {
+        "about": "The id of the set of design tokens in use for the person's app, which the designer's design-application screen saves beside the sets in design.tokens. The hub seeds a mockup's stylesheet from this set. A quick design's set is saved under the design's id, and a set of the person's own under custom.",
+        "type": "text"
+      },
+      "design.tokens": {
+        "about": "The sets of design tokens saved for the person's app, by id: an object of W3C Design Tokens files that the designer's design-application screen saves. The hub seeds a mockup's stylesheet from the set that design.theme names, so the mockup shows the colors, corners and fonts the person picked.",
+        "type": "json"
+      },
+      "design.sliders": {
+        "about": "Where the person left the four aesthetic sliders on the designer's design-application screen, as { values: each slider's stop from 1 to 4 by id, notes: what they typed beside them, when anything }. Saved with the custom set they shaped, whose corners came from the friendly-authority slider, and null once a set of any other making is saved.",
+        "type": "json"
+      },
+      "design.overrides": {
+        "about": "What the person added on the design-application screen's aesthetic scorecard, as { also: cards for what they showed or told Builder, comments: their comments on the scorecard's cards }. Saved and cleared with design.sliders.",
+        "type": "json"
+      },
+      "layout.navigation": {
+        "about": "The person's choice of how people move between the app's sections, sidebar or top-bar, which a mockup follows over its theme's own navigation.",
+        "type": "text",
+        "pattern": "^(sidebar|top-bar)$"
+      },
+      "layout.records": {
+        "about": "The person's choice of how the app shows its lists of records, table or cards, which a mockup follows over its theme's own lists.",
+        "type": "text",
+        "pattern": "^(table|cards)$"
       }
     }
   }

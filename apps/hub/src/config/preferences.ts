@@ -199,46 +199,6 @@ export const PREFERENCES: readonly PreferenceEntry[] = [
     default: "no",
   },
   {
-    id: "design_concepts",
-    label: "Design concepts",
-    hint: "How many different looks the designers make when you explore.",
-    group: "reviews",
-    topic: "Design concepts",
-    options: [
-      {
-        id: "one",
-        label: "1",
-        guidance: "Start one design concept, unless the person asks for more.",
-      },
-      {
-        id: "two",
-        label: "2",
-        guidance:
-          "When the person wants to explore several looks and names no number, start two different design concepts.",
-      },
-      {
-        id: "three",
-        label: "3",
-        guidance:
-          "When the person wants to explore several looks and names no number, start three different design concepts.",
-      },
-      {
-        id: "four",
-        label: "4",
-        guidance:
-          "When the person wants to explore several looks and names no number, start four different design concepts.",
-      },
-      {
-        id: "five",
-        label: "5",
-        guidance:
-          "When the person wants to explore several looks and names no number, start five different design concepts.",
-      },
-    ],
-    ends: { start: "One look", end: "Five looks" },
-    default: "three",
-  },
-  {
     id: "install_any_package",
     label: "New packages",
     hint: "Whether the app builder asks before adding a package.",
@@ -352,16 +312,6 @@ export function preferenceGuidance(
       return guidance ? [`${entry.topic}: ${option.label}. ${guidance}`] : [];
     },
   );
-}
-
-/** The most design concepts at work at once: the largest count the preference offers. What the
- * person asks for in the conversation decides how many start, up to this, so the preference is
- * guidance for the coordinator rather than a limit here. */
-export function designConceptCeiling(): number {
-  const entry = PREFERENCES.find(
-    (candidate) => candidate.id === "design_concepts",
-  )!;
-  return entry.options.length;
 }
 
 /** Whether the project's build sandboxes reach any public host rather than only the npm registry. */

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ChoiceCards, type Recommendation } from "./choice-cards.tsx";
+import { ChoiceCards, type Recommendation } from "../choice-cards.tsx";
 import { TypeCard, type TypeSpecimen } from "./type-card.tsx";
 
 /** A theme as the flat values a preview of the person's app is drawn with. */

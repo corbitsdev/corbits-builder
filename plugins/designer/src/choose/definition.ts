@@ -9,7 +9,7 @@ export const text = {
   use: (concept: string) => `Use ${concept}`,
   /** The prompt box once a concept is picked: words sent now go with it. */
   addDetails: (concept: string) => `Add details for ${concept}…`,
-  noConcepts: "There are no design concepts to choose from yet.",
+  noConcepts: "There are no designs to choose from yet.",
   asked: "Which design?",
   chosen: (concept: string, comments: number) => {
     if (comments === 0) return concept;
@@ -30,7 +30,7 @@ export default defineScreen({
   prepare: (input) => input,
   describe: {
     says: {
-      label: () => "Choose a look",
+      label: () => "Choose a design",
       chose: (output) => `Chose ${output.concept}`,
     },
     summary:

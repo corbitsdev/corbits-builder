@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Concept, Filed, StarterProject } from "@corbits-builder/plugin";
+import { conceptAssignment } from "./contract.ts";
+import { quickDesignById } from "./design-application/quick-designs.ts";
 import starter from "./start.ts";
 
 const unused = () => {
@@ -14,10 +16,23 @@ const filed: Filed = {
   startHere: () => undefined,
 };
 
+const BAKERY = quickDesignById("corner-bakery");
+if (!BAKERY) throw new Error("no such quick design");
+const SAMPLE = {
+  "design.sample-html":
+    "<!doctype html><html><body><h1>Takings</h1></body></html>",
+};
+const DESIGN = {
+  "design.theme": BAKERY.id,
+  "design.tokens": { [BAKERY.id]: BAKERY.tokens },
+};
+// The sample page and the design the person chose, which a new app's first design starts from.
+const CHOSEN = { ...SAMPLE, ...DESIGN };
+
 // A project with these facts and saved values, which records each designer's assignment.
 function projectWith(
   facts: readonly string[],
-  values: Readonly<Record<string, unknown>> = {},
+  values: Readonly<Record<string, unknown>> = CHOSEN,
 ) {
   const assignments = new Map<string, string>();
   const project: StarterProject = {
@@ -83,15 +98,114 @@ describe("a theme by its label", () => {
   });
 
   test("a label that is none of the looks is told to create its theme", async () => {
-    const { project, assignments } = projectWith([
-      "filed:product_requirements",
-    ]);
+    const { project, assignments } = projectWith(
+      ["filed:product_requirements", "filed:design_option"],
+      {},
+    );
     await start({ ...task, concepts: [OWN], createTheme: true }, project);
     expect(assignments.get(OWN.label)).toContain(
       "No theme is ready for this look",
     );
     expect(assignments.get(OWN.label)).toContain("Create a theme skill");
   });
+
+  test("a label that is none of the looks keeps the chosen design while it creates its theme", async () => {
+    const { project, assignments } = projectWith([
+      "filed:product_requirements",
+    ]);
+    await start({ ...task, concepts: [OWN], createTheme: true }, project);
+    expect(assignments.get(OWN.label)).toContain("Create a theme skill");
+    expect(assignments.get(OWN.label)).not.toContain("plain kit tokens");
+  });
+});
+
+describe("the person's chosen design", () => {
+  const FILED = ["filed:product_requirements"];
+  const pairs: [string, string][] = [
+    ["corner-bakery", "early-shift"],
+    ["early-shift", "corner-bakery"],
+  ];
+  for (const [chosen, other] of pairs)
+    test(`leaves ${chosen}'s tokens to the seeded stylesheet`, async () => {
+      const design = quickDesignById(chosen);
+      const otherDesign = quickDesignById(other);
+      if (!design || !otherDesign) throw new Error("no such quick design");
+      const { project, assignments } = projectWith(FILED, {
+        ...SAMPLE,
+        "design.theme": chosen,
+        "design.tokens": {
+          [other]: otherDesign.tokens,
+          [chosen]: design.tokens,
+        },
+      });
+      await start({ ...task, concepts: [LOOK] }, project);
+      const assignment = assignments.get(LOOK.label);
+      expect(assignment).not.toContain(design.look.light.primary);
+      expect(assignment).not.toContain(otherDesign.look.light.primary);
+      expect(assignment).toBe(conceptAssignment(LOOK, task, true));
+    });
+
+  test("with none saved on a later pass, the assignment is the concept's alone", async () => {
+    const { project, assignments } = projectWith(
+      [...FILED, "filed:design_option"],
+      {},
+    );
+    await start({ ...task, concepts: [LOOK] }, project);
+    expect(assignments.get(LOOK.label)).toBe(
+      conceptAssignment(LOOK, task, false),
+    );
+  });
+
+  test("refuses a set that is no token file", async () => {
+    const { project, assignments } = projectWith(FILED, {
+      ...SAMPLE,
+      "design.theme": "corner-bakery",
+      "design.tokens": { "corner-bakery": { light: { primary: "#764a9c" } } },
+    });
+    await refusal(start({ ...task, concepts: [LOOK] }, project));
+    expect(assignments.size).toBe(0);
+  });
+});
+
+describe("a new app's first design", () => {
+  const refused: [string, Record<string, unknown>][] = [
+    ["with no sample page", DESIGN],
+    ["with no design chosen", SAMPLE],
+  ];
+  for (const [when, values] of refused)
+    test(`is refused ${when}`, async () => {
+      const { project, assignments } = projectWith(
+        ["filed:product_requirements"],
+        values,
+      );
+      await refusal(
+        start({ ...task, concepts: [OWN], createTheme: true }, project),
+      );
+      expect(assignments.size).toBe(0);
+    });
+
+  test("naming a full theme starts with neither saved", async () => {
+    const { project, assignments } = projectWith(
+      ["filed:product_requirements"],
+      {},
+    );
+    await start({ ...task, concepts: [LOOK] }, project);
+    expect(assignments.size).toBe(1);
+  });
+
+  const later: [string, string][] = [
+    ["a later pass", "filed:design_option"],
+    ["a change to an app", "app_exists"],
+  ];
+  for (const [what, fact] of later)
+    test(`does not hold back ${what} with neither saved`, async () => {
+      const { project, assignments } = projectWith(
+        ["filed:product_requirements", fact],
+        {},
+      );
+      await start({ ...task, concepts: [LOOK] }, project);
+      expect(assignments.size).toBe(1);
+    });
 });
 
 describe("the start gate", () => {
@@ -101,6 +215,15 @@ describe("the start gate", () => {
     expect(text).toContain(`No theme for ${OWN.label}`);
     expect(text).toContain("createTheme: true");
     expect(text).not.toContain("Nothing tells the designer");
+  });
+
+  test("the person's layout answers alone leave a concept with no theme refused", async () => {
+    const { project } = projectWith(["filed:product_requirements"], {
+      "layout.navigation": "sidebar",
+      "layout.records": "table",
+    });
+    const text = await refusal(start({ ...task, concepts: [OWN] }, project));
+    expect(text).toContain(`No theme for ${OWN.label}`);
   });
 
   test("refuses with no guidance on what to design", async () => {
@@ -128,7 +251,7 @@ describe("the start gate", () => {
       const values = Object.fromEntries(saved.map((name) => [name, "#1f6f4a"]));
       const { project, assignments } = projectWith(
         ["filed:product_requirements"],
-        values,
+        { ...CHOSEN, ...values },
       );
       await start({ ...task, ...input }, project);
       expect(assignments.size).toBe(1);

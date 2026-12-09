@@ -84,8 +84,9 @@ export const building = [
     {},
     made("product_requirements"),
   ),
-  row("looks", "Choose how many looks", "done"),
-  row("design", "Design the look", "done", {}, made("design")),
+  row("sample", "Draft a sample page", "done"),
+  row("look", "Choose the look", "done", { declined: false }),
+  row("design", "Craft your design", "done", {}, made("design")),
   row("build_plan", "Plan the build", "done", {}, made("build_plan")),
   row("build", "Build the app", "done", {}, { opens: LIVE_TAB }),
   row(
@@ -334,8 +335,10 @@ const designing = (seconds: number) => [
     {},
     made("product_requirements"),
   ),
-  row("looks", "Choose how many looks", "done"),
-  row("design", "Design the look", "running", {}, ran(seconds)),
+  row("sample", "Draft a sample page", "done"),
+  row("look", "Choose the look", "done", { declined: false }),
+  row("layout", "Decide the layout", "done", { declined: false }),
+  row("design", "Craft your design", "running", {}, ran(seconds)),
   row("build_plan", "Write the build plan", "to_do"),
   row("sign_off", "Get stakeholder approval", "to_do", { declined: false }),
   row("build", "Build the app", "to_do"),
@@ -345,7 +348,7 @@ const designing = (seconds: number) => [
 const hears = (said: RegExp) => ({
   play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     const step = within(canvasElement).getByRole("treeitem", {
-      name: `Design the look, ${words.stepState.running}`,
+      name: `Craft your design, ${words.stepState.running}`,
     });
     await expect(step).toHaveAccessibleDescription(said);
   },

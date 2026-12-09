@@ -3,7 +3,7 @@ import type { DesignBuilder } from "@corbits-builder/plugin";
 type Look = DesignBuilder["looks"][number];
 
 const CONCEPTS =
-  "The designs to make, each a label and a direction: one for a single suggested design, several clearly different ones to explore, at most five at a time. When the person has handed approvals over to Builder, give exactly one: that one design is made and used without asking them. A concept designed before gets a fresh designer that changes its latest draft.";
+  "The one concept this run makes: a label and a direction. For another look, start another run. A concept designed before gets a fresh designer that changes its latest draft.";
 
 /**
  * What the coordinator reads of the mockup's concepts: with the looks the plugin declares, each a
@@ -12,7 +12,7 @@ const CONCEPTS =
 export function conceptsAbout(looks: readonly Look[]) {
   if (looks.length === 0) return CONCEPTS;
   return [
-    `${CONCEPTS} Each label is one of these themes by its exact label, chosen for who uses the product and the work they do there, and its direction says in a sentence why it suits them, which the person reads beside the design. The theme carries the whole look, so write no colors, type or layout. A label that is none of them has no theme yet: give one only when the person asked for a look of their own or gave their brand, with createTheme, and its direction is that brand or idea in their words:`,
+    `${CONCEPTS} Its label is the exact label of one of these themes, chosen for who uses the product and the work they do there. Its direction says in one sentence why that theme suits them; the person reads it beside the design. The theme carries the whole look, so write no colors, type or layout. A label that is none of these themes has no theme yet. Use one only when the person asked for a look of their own or gave their brand, and set createTheme; its direction is then that brand or idea in their words:`,
     ...looks.map(({ label, direction }) => `- ${label}: ${direction}`),
   ].join("\n");
 }

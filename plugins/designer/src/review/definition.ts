@@ -6,14 +6,16 @@ const plural = (count: number) =>
   count === 1 ? "1 comment" : `${String(count)} comments`;
 
 export const text = {
-  title: "Review the mockup",
-  tag: "Tag a place to comment on",
-  tagHint: "Click a place to pin a comment.",
-  about: "About this version",
-  lastRound: "Last round",
-  commentOn: (pin: number) => `Comment on pin ${String(pin)}`,
+  title: "Review the design",
+  tag: "Leave a comment",
+  tagHint: "Click anywhere to leave a comment.",
+  about: "What changed",
+  lastRound: "Your last comments",
+  commentOn: (pin: number) => `Comment ${String(pin)}`,
   pin: (pin: number, said: string | undefined) =>
-    said === undefined ? `Pin ${String(pin)}` : `Pin ${String(pin)}: ${said}`,
+    said === undefined
+      ? `Comment ${String(pin)}`
+      : `Comment ${String(pin)}: ${said}`,
   noDesign: "There is no design to review yet.",
   asked: "Approve the design?",
   approved: "You approved the design",
@@ -49,7 +51,7 @@ export default defineScreen({
     "main-pane": {},
     "prompt-box": {
       size: "sm",
-      reply: "Say what should change, or tag a place in the mockup.",
+      reply: "Tell me what should change, or click a place in the design.",
       decision: {
         accept: "Approve",
         sendBack: {
@@ -74,9 +76,9 @@ export default defineScreen({
   prepare: (input) => input,
   describe: {
     says: {
-      label: () => "Review the mockup",
+      label: () => "Review the design",
       chose: (output) =>
-        output.decision === "approved" ? "Approved" : "Changes asked for",
+        output.decision === "approved" ? "Approved" : "Asked for changes",
     },
     summary:
       'Opens the design\'s clickable mockup over the whole page, where the person tries it, comments on places in it, and approves the design or asks for changes. Builder shows the newest design itself, the live draft while a designer works; do not pass it. The answer is { decision: "approved" }, and Builder has then filed the approved option as the design. Or it is { decision: "changes", comments, message } for the designer, each comment naming the place it points at.',
@@ -89,6 +91,8 @@ export default defineScreen({
       },
     },
   },
+  // Comments send the design back to the designer, so only an approval finishes the review step.
+  settles: (output) => output.decision === "approved",
   approves: (output) =>
     output.decision === "approved" &&
     output.option !== undefined &&

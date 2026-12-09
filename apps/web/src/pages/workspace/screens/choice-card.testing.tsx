@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import {
   ChoiceCards,
   type ChoiceCardsProps,
-} from "@plugins/designer/src/design-application/choice-cards.tsx";
+} from "@plugins/designer/src/choice-cards.tsx";
 
 export type OneCardProps = {
   chosen: boolean;

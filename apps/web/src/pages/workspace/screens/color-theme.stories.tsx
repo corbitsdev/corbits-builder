@@ -31,7 +31,7 @@ const meta = {
   component: InteractiveColorTheme,
   parameters: { layout: "padded" },
   args: {
-    words: { label: "Colour themes", recommended: "Recommended" },
+    words: { label: "Colors", recommended: "Recommended" },
     palettes,
     selectedPaletteId: "linen",
     recommended: {

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ChoiceCards, type Recommendation } from "./choice-cards.tsx";
+import { ChoiceCards, type Recommendation } from "../choice-cards.tsx";
 import { ThemeCard } from "./theme-card.tsx";
 
 export type ColorThemeOption<Id extends string = string> = {
@@ -28,8 +28,8 @@ export type ColorThemePickerProps<Palette extends ColorThemeOption> = {
 };
 
 /**
- * Colour theme picker: palettes as `ThemeCard`s under a live preview of the chosen one, with a
- * `RecommendedBox` beneath the recommended palette (Hi-fi 4 · Colour theme).
+ * Color theme picker: palettes as `ThemeCard`s under a live preview of the chosen one, with a
+ * `RecommendedBox` beneath the recommended palette (Hi-fi 4 · Color theme).
  */
 export function ColorThemePicker<Palette extends ColorThemeOption>({
   words,

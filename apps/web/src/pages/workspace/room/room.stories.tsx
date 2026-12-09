@@ -28,8 +28,6 @@ import choose, {
   text as chooseText,
 } from "@plugins/designer/src/choose/definition.ts";
 import ChooseView from "@plugins/designer/src/choose/view.tsx";
-import looks from "@plugins/designer/src/looks/definition.ts";
-import LooksView from "@plugins/designer/src/looks/view.tsx";
 import writer from "@plugins/writer/package.json";
 import approve from "@plugins/writer/src/approve/definition.ts";
 import ApproveView from "@plugins/writer/src/approve/view.tsx";
@@ -1115,12 +1113,6 @@ export const ScreenClosesToBox: Story = {
   },
 };
 
-const looksScreen = storyScreen(
-  "@corbits-builder/designer looks",
-  designer.builder.actions["looks"],
-  { screen: looks, view: LooksView, data: undefined },
-);
-
 const approveScreen = storyScreen(
   "@corbits-builder/writer approve",
   writer.builder.actions["approve"],
@@ -1132,62 +1124,6 @@ const confirmScreen = storyScreen(
   publish.builder.actions["confirm"],
   { screen: confirm, view: ConfirmView, data: undefined },
 );
-
-/**
- * A screen its plugin draws for the conversation is the box's card: its choices over the words,
- * its forward action where Send is, and no space beside the room.
- */
-export const ScreenInBox: Story = {
-  args: {
-    waiting: {
-      kind: "screen",
-      title: "How many looks to compare",
-      decides: false,
-    },
-    space: {
-      key: "screen:looks",
-      title: "How many looks to compare",
-      place: "box",
-      shows: null,
-    },
-    pluginSpace: (
-      <ScreenStory
-        screen={looksScreen}
-        state="open"
-        input={{ current: "two" }}
-        project={{}}
-      />
-    ),
-  },
-  play: async ({ canvasElement }) => {
-    const box = canvasElement.querySelector<HTMLElement>(
-      '[data-slot="composer"]',
-    );
-    await expect(box).not.toBeNull();
-    if (box === null) return;
-    await expect(
-      within(box).getByRole("group", {
-        name: "How many looks do you want to compare?",
-      }),
-    ).toBeInTheDocument();
-    await expect(
-      within(box).getByRole("button", { name: "Compare two looks" }),
-    ).toBeInTheDocument();
-    await expect(
-      within(canvasElement).queryByRole("button", {
-        name: wording.promptBox.waiting.openScreen,
-      }),
-    ).not.toBeInTheDocument();
-    await expect(
-      canvasElement.querySelector('[data-slot="plugin-space"]'),
-    ).toBeNull();
-  },
-};
-
-export const ScreenInBoxDark: Story = {
-  ...ScreenInBox,
-  globals: { mode: "dark" },
-};
 
 /** Approving documents is asked in the box, with Approve where Send is. */
 export const ApproveInBox: Story = {
@@ -1496,10 +1432,10 @@ export const ReviewWaitingOverMockup: Story = {
       openTab: { value: MOCKUP_TAB },
     },
     layout: { ...withDocuments.layout, projectOpen: true },
-    waiting: { kind: "screen", title: "Review the mockup", decides: true },
+    waiting: { kind: "screen", title: "Review the design", decides: true },
     space: {
       key: "screen:review",
-      title: "Review the mockup",
+      title: "Review the design",
       place: "page",
       shows: MOCKUP_TAB,
     },

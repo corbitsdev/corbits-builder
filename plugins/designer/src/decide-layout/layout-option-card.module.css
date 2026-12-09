@@ -15,12 +15,6 @@
   width: 100%;
 }
 
-/* The enlarge button sits in a band of the stage's own above the diagram, so it covers nothing a
-   diagram draws in its corner. */
-.face[data-expandable] > .stage {
-  padding-top: 50px;
-}
-
 .footer {
   display: flex;
   flex-direction: column;
@@ -40,48 +34,4 @@
   font-size: 0.875rem;
   line-height: 1.4;
   color: var(--wb-muted-foreground);
-}
-
-/* Placed against the card's item: the card's border and the stage's padding in, level with the
-   diagram's right edge. */
-.expand {
-  position: absolute;
-  top: 15px;
-  right: 15px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 1px solid var(--wb-border);
-  border-radius: 8px;
-  background: var(--wb-card);
-  color: var(--wb-muted-foreground);
-  cursor: pointer;
-  box-shadow: var(--wb-shadow);
-  transition:
-    color 100ms ease,
-    border-color 100ms ease;
-}
-
-.expand:hover:not(:disabled) {
-  border-color: var(--wb-border-control);
-  color: var(--wb-foreground);
-}
-
-.expand:focus-visible {
-  outline: 2px solid var(--wb-ring);
-  outline-offset: 2px;
-}
-
-.expand:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .expand {
-    transition: none;
-  }
 }

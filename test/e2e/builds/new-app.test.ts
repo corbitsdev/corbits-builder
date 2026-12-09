@@ -43,6 +43,32 @@ const MOCKUP = {
   createTheme: true,
 };
 const DESIGNER_REPORT = "The weather-driven design is filed";
+const DRAFT = {
+  instruction:
+    "Draft the sample page of an animated weather app: the current conditions for one city.",
+};
+const SAMPLED = "Drafted the current conditions.";
+const PAGE = `<!doctype html>
+<html lang="en">
+<head><style>body { background: var(--background); color: var(--foreground); font-family: var(--font-sans); }</style></head>
+<body><main><h1>Lisbon</h1><p>21°, clear skies</p></main></body>
+</html>
+`;
+// The quick design the person takes when the look is put to them.
+const LOOK = { path: "quick", design: "early-shift" };
+
+const SAMPLER: Run = {
+  role: "sampler",
+  turns: [
+    turn(
+      user(),
+      call("s_save", "report_values", {
+        values: [{ name: "design.sample-html", value: PAGE }],
+      }),
+    ),
+    turn(results(ok("s_save", "report_values")), say(SAMPLED)),
+  ],
+};
 
 // The coordinator's turns with the recorded weather project's specialists, by the run keys the
 // turns use.
@@ -50,6 +76,7 @@ const weatherRuns = async (
   coordinator: readonly Turn[],
 ): Promise<Record<string, Run>> => ({
   coordinator: { role: "coordinator", turns: coordinator },
+  sampler: SAMPLER,
   requirements: { role: "writer", turns: await recorded("writer-4") },
   designer: { role: "designer", turns: await recorded("designer-1") },
   plan: { role: "writer", turns: await recorded("writer-5") },
@@ -60,13 +87,47 @@ const approvedRequirements = results(
   ok("c_approve_requirements", "execute", '"approved"'),
 );
 
+const LOOK_CHOSEN = "The look is chosen.";
+const LAYOUT_STEP = "Decide the layout";
+
+// Once draft-sample is started: the sample page is saved and the person chooses the look on its
+// screen.
+const draftThenLook: readonly Turn[] = [
+  turn(results(ok("c_draft", "execute")), say("Drafting the sample.")),
+  turn(user(SAMPLED), execute("c_look", "designer", "design-application", {})),
+];
+const mockupStarted = turn(
+  results(ok("c_mockup", "execute")),
+  say("A designer is on it."),
+);
+// With approvals handed over the optional layout step is skipped, so the mockup starts from the look.
+const lookThenMockup: readonly Turn[] = [
+  ...draftThenLook,
+  turn(
+    results(ok("c_look", "execute", LOOK.design)),
+    execute("c_mockup", "designer", "mockup", MOCKUP),
+  ),
+  mockupStarted,
+];
+// While the person decides, the mockup waits for the layout step, which they decline.
+const lookLayoutThenMockup: readonly Turn[] = [
+  ...draftThenLook,
+  turn(results(ok("c_look", "execute", LOOK.design)), say(LOOK_CHOSEN)),
+  turn(
+    user("declined the plan step"),
+    execute("c_mockup", "designer", "mockup", MOCKUP),
+  ),
+  mockupStarted,
+];
+
 const LONG_WAY: readonly Turn[] = [
   turn(
     user("weather app"),
     call("c_follow", "plan", { operation: "add", plan: "build-web-app" }),
   ),
+  turn(results(ok("c_follow", "plan", "write-requirements")), say("Planned.")),
   turn(
-    results(ok("c_follow", "plan", "write-requirements")),
+    user("Write the requirements"),
     execute("c_requirements", "writer", "write-requirements", REQUIREMENTS),
   ),
   turn(results(ok("c_requirements", "execute")), say("A writer is on it.")),
@@ -76,8 +137,11 @@ const LONG_WAY: readonly Turn[] = [
       kinds: ["product_requirements"],
     }),
   ),
-  turn(approvedRequirements, execute("c_mockup", "designer", "mockup", MOCKUP)),
-  turn(results(ok("c_mockup", "execute")), say("A designer is on it.")),
+  turn(
+    approvedRequirements,
+    execute("c_draft", "designer", "draft-sample", DRAFT),
+  ),
+  ...lookLayoutThenMockup,
   turn(
     user(DESIGNER_REPORT),
     execute("c_choose", "designer", "review", {
@@ -153,6 +217,41 @@ async function approveFirst(project: ScriptedProject, kind: string) {
   expect(answered.status).toBe(200);
 }
 
+/** The person takes a quick design once the look is put to them. */
+async function chooseLook(project: ScriptedProject) {
+  const open = await project.until("the look's screen", async () =>
+    (await project.questions()).find(
+      (asked) =>
+        asked.status === "open" &&
+        "plugin" in asked.asked &&
+        asked.asked.plugin === "designer" &&
+        asked.asked.action === "design-application",
+    ),
+  );
+  const answered = await project.answer(open.signalName, { output: LOOK });
+  expect(answered.status).toBe(200);
+}
+
+/** The person declines the optional layout step on the plan. */
+async function declineLayout(project: ScriptedProject) {
+  const { steps } = await project.hub.client.projectPlan(
+    project.tenantId,
+    project.projectId,
+  );
+  const layout = steps
+    .flatMap((step) => {
+      if ("steps" in step) return step.steps;
+      return [step];
+    })
+    .find((step) => step.title === LAYOUT_STEP);
+  if (layout === undefined) throw new Error(`No step ${LAYOUT_STEP}`);
+  const declined = await project.call(
+    "POST",
+    `${project.path}/plan/steps/${layout.id}/decline`,
+  );
+  expect(declined.status).toBe(200);
+}
+
 test("a new web app the long way: requirements approved, a design chosen, a build plan approved, the app built, and the plan finished", async () => {
   const project = await openProject({
     start: { idea: IDEA, title: "Animated Weather App" },
@@ -160,7 +259,12 @@ test("a new web app the long way: requirements approved, a design chosen, a buil
     toolReplay: TOOL_REPLAY,
   });
   try {
+    await project.heard("Planned.");
+    await project.say("Write the requirements.");
     await approveFirst(project, "product_requirements");
+    await chooseLook(project);
+    await project.heard(LOOK_CHOSEN);
+    await declineLayout(project);
     const option = await project.filed("design_option", 1);
     const review = await project.question();
     const chosen = await project.answer(review.signalName, {
@@ -198,6 +302,7 @@ test("a new web app the long way: requirements approved, a design chosen, a buil
     expect(following.body).toEqual({ following: [] });
     expect(await project.actionsRun()).toEqual([
       "writer write-requirements",
+      "designer draft-sample",
       "designer mockup",
       "writer write-build-plan",
       "coder build",
@@ -211,7 +316,7 @@ test("a new web app the long way: requirements approved, a design chosen, a buil
 
 const executes = ["c_requirements", "c_mockup", "c_plan", "c_build"];
 
-test("just build it: a build before any document is refused, the person hands approvals over once, and the plan runs to a built app with no further approval asked", async () => {
+test("just build it: a build before any document is refused, the person hands approvals over once, chooses the look, and the plan runs to a built app with no approval asked", async () => {
   const project = await openProject({
     start: { idea: `${IDEA} Just build it.`, title: "Animated Weather App" },
     toolReplay: TOOL_REPLAY,
@@ -239,9 +344,9 @@ test("just build it: a build before any document is refused, the person hands ap
       turn(results(ok("c_requirements", "execute")), say("A writer is on it.")),
       turn(
         user("written the requirements"),
-        execute("c_mockup", "designer", "mockup", MOCKUP),
+        execute("c_draft", "designer", "draft-sample", DRAFT),
       ),
-      turn(results(ok("c_mockup", "execute")), say("A designer is on it.")),
+      ...lookThenMockup,
       turn(
         user(DESIGNER_REPORT),
         execute("c_plan", "writer", "write-build-plan", {
@@ -270,15 +375,19 @@ test("just build it: a build before any document is refused, the person hands ap
       output: { decides: "builder" },
     });
     expect(handed.status).toBe(200);
-    // One wait per run: the four runs together can outlast a single wait.
-    for (const kind of ["product_requirements", "design_option", "build_plan"])
+    await project.filed("product_requirements", 1);
+    // The look is the person's even once approvals are handed over.
+    await chooseLook(project);
+    // One wait per run: the runs together can outlast a single wait.
+    for (const kind of ["design_option", "build_plan"])
       await project.filed(kind, 1);
     await project.filed("app", 1);
     await project.heard("Your app is built.");
 
-    // Only the hand-over was ever put to the person.
+    // Only the hand-over and the look were ever put to the person.
     expect(await project.questions()).toMatchObject([
       { signalName: handOver.signalName, status: "answered" },
+      { asked: { action: "design-application" }, status: "answered" },
     ]);
     expect((await project.filed("design", 1)).approvedVersion).toBe(1);
     for (const id of executes) {

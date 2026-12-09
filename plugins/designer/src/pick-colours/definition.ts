@@ -9,7 +9,7 @@ const FORMAT = 'a # and six hex digits, such as "#1d4ed8"';
 
 const describe = {
   says: {
-    label: () => "Pick the colors",
+    label: () => "Choose your colors",
     chose: (output: typeof Output.infer) =>
       `${output.primary} and ${output.background}`,
   },
@@ -36,7 +36,7 @@ export const text = {
   >,
   about:
     "Primary is the brand color of buttons and links; background is the page behind everything.",
-  pick: (side: string) => `Pick the ${side.toLowerCase()} color`,
+  pick: (side: string) => `Choose the ${side.toLowerCase()} color`,
   was: (value: string) => `was ${value}`,
   useProposed: (value: string) => `Use the proposed ${value}`,
   usingProposed: (value: string) => `Using the proposed ${value}`,

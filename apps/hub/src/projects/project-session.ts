@@ -18,10 +18,7 @@ import {
 } from "@corbits-builder/schemas/artifact";
 import { Preferences } from "@corbits-builder/schemas/preferences";
 import type { InputKind } from "../config/inputs.ts";
-import {
-  designConceptCeiling,
-  preferenceBlock,
-} from "../config/preferences.ts";
+import { preferenceBlock } from "../config/preferences.ts";
 import { resolveWorkflowProjectScope } from "@corbits-builder/plugin/project-scope";
 import { CATALOG, WORKFLOW_PACKAGES } from "../plugins/catalog.ts";
 import {
@@ -35,6 +32,8 @@ import { requestErrorMetadata } from "../request-error.ts";
 // under its own native deadline: sidecar ensure and connection 120s each, the probe 60s. A shorter
 // client deadline abandons a deploy the hub still completes.
 const DEPLOY_TIMEOUT_MS = 300_000;
+// The most designer concepts at work at once across runs, so a new start cannot push past it.
+const MAX_CONCEPTS_AT_WORK = 5;
 const MAX_RESULT_BYTES = 1024 * 1024;
 const TEARDOWN_POLL_MS = 1_000;
 // How long a start waits for a replied run of the same work to end; see ended below.
@@ -379,19 +378,16 @@ export function projectSession(
   ) => {
     const { role, spec } = installed(workflow);
     const { inFlight } = await listed();
-    // The person decides how many concepts start; the preference guides the coordinator when they
-    // named no number, so only the ceiling holds here.
-    const limit = designConceptCeiling();
     // A requested concept already at work is refused below but still counts toward the limit.
     const labels = new Set<string>();
     for (const run of inFlight) {
       if (run.role === role.name && run.concept) labels.add(run.concept);
     }
     for (const concept of concepts) labels.add(concept.label);
-    if (labels.size > limit)
+    if (labels.size > MAX_CONCEPTS_AT_WORK)
       throw new StartRefusal(
         "too_many_concepts: at most " +
-          String(limit) +
+          String(MAX_CONCEPTS_AT_WORK) +
           " design concepts can be at work at a time, counting those already started",
       );
     const start = (concept: DesignConcept) =>

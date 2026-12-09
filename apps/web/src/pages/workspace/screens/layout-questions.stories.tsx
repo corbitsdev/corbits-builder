@@ -6,16 +6,18 @@ import {
   type LayoutOption,
 } from "@plugins/designer/src/decide-layout/layout-question.tsx";
 import {
-  LofiSidebarCardsScreen,
+  LofiCardsScreen,
   LofiSidebarListScreen,
-  LofiSidebarTableScreen,
+  LofiTableScreen,
   LofiTopBarListScreen,
+  type LofiNavigation,
 } from "@plugins/designer/src/decide-layout/lofi-kit/index.tsx";
+
+const navigationPick: LofiNavigation = "sidebar";
 
 const words = {
   label: "Layout options",
   recommended: "Recommended",
-  enlarge: (title: string) => `Enlarge ${title}`,
 };
 
 const navigationOptions: readonly LayoutOption[] = [
@@ -38,13 +40,13 @@ const dataPresentationOptions: readonly LayoutOption[] = [
     id: "table",
     title: "Table",
     description: "Compare many orders at a glance and sort by any column.",
-    diagram: <LofiSidebarTableScreen />,
+    diagram: <LofiTableScreen navigation={navigationPick} />,
   },
   {
     id: "cards",
     title: "Cards",
     description: "Easier to read and tap, especially on a phone.",
-    diagram: <LofiSidebarCardsScreen />,
+    diagram: <LofiCardsScreen navigation={navigationPick} />,
   },
 ];
 
@@ -71,8 +73,6 @@ const meta = {
   parameters: { layout: "padded" },
   args: {
     onSelect: fn(),
-    onExpand: fn(),
-    disabled: false,
   },
 } satisfies Meta<typeof LayoutQuestion>;
 
@@ -84,7 +84,7 @@ export const Navigation: Story = {
   args: {
     words: { ...words, label: "Navigation layout" },
     options: navigationOptions,
-    selectedId: "sidebar",
+    selectedId: navigationPick,
     recommended: {
       id: "sidebar",
       reason:

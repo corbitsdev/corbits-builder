@@ -35,7 +35,7 @@
   padding: var(--space-3) var(--space-1) var(--space-1);
 }
 
-/* A tag on the muted fill, so its words take the darker muted colour that keeps 4.5:1 there. */
+/* A tag on the muted fill, so its words take the darker muted color that keeps 4.5:1 there. */
 .source {
   justify-self: start;
   margin-bottom: var(--space-2);

@@ -316,6 +316,13 @@
       "when": 1796426976449,
       "tag": "0044_drop_approval_round",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796781824993,
+      "tag": "0045_drop_design_concepts",
+      "breakpoints": true
     }
   ]
 }

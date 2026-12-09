@@ -1,51 +1,28 @@
 import { LofiBar, LofiButton, LofiChip } from "./marks.tsx";
 import styles from "./blocks.module.css";
 
-export type LofiListRowProps = {
-  lineWidth?: number | string | undefined;
-  sublineWidth?: number | string | undefined;
-};
-
 export type LofiListProps = {
   rows?: number | undefined;
 };
 
-export type LofiTableProps = {
-  rows?: number | undefined;
-};
-
-export type LofiCardGridProps = {
-  count?: number | undefined;
-};
-
-const DEFAULT_TABLE_ROW_WIDTHS = [70, 54, 84, 62, 76, 58] as const;
-
-/** The table's line widths, row by row, repeating the drawn widths past the sixth row. */
-function rowWidths(rows: number): readonly number[] {
-  const repeats = Math.ceil(rows / DEFAULT_TABLE_ROW_WIDTHS.length);
-  return Array.from({ length: repeats }, () => DEFAULT_TABLE_ROW_WIDTHS)
-    .flat()
-    .slice(0, rows);
-}
+const CARD_COUNT = 6;
+const TABLE_ROW_WIDTHS = [70, 54, 84, 62, 76, 58] as const;
 
 export function LofiPageHeader() {
   return (
     <div className={styles.pageHeader} data-slot="lofi-page-header">
       <LofiBar tone="heading" width={104} />
-      <LofiButton kind="primary" />
+      <LofiButton />
     </div>
   );
 }
 
-export function LofiListRow({
-  lineWidth = 80,
-  sublineWidth = 130,
-}: LofiListRowProps) {
+export function LofiListRow() {
   return (
     <div className={styles.listRow} data-slot="lofi-list-row">
       <div className={styles.listRowText}>
-        <LofiBar tone="line" width={lineWidth} />
-        <LofiBar tone="subline" width={sublineWidth} />
+        <LofiBar tone="line" width={80} />
+        <LofiBar tone="subline" width={130} />
       </div>
       <LofiChip kind="status" />
     </div>
@@ -62,7 +39,7 @@ export function LofiList({ rows = 4 }: LofiListProps) {
   );
 }
 
-export function LofiTable({ rows = 6 }: LofiTableProps) {
+export function LofiTable() {
   return (
     <div className={styles.table} data-slot="lofi-table">
       <div className={styles.tableHeader}>
@@ -79,7 +56,7 @@ export function LofiTable({ rows = 6 }: LofiTableProps) {
           <LofiBar tone="label" width={26} />
         </div>
       </div>
-      {rowWidths(rows).map((lineWidth, index) => (
+      {TABLE_ROW_WIDTHS.map((lineWidth, index) => (
         <div key={index} className={styles.tableRow}>
           <div className={styles.cell}>
             <LofiBar tone="line" width={lineWidth} />
@@ -113,10 +90,10 @@ export function LofiCard() {
   );
 }
 
-export function LofiCardGrid({ count = 6 }: LofiCardGridProps) {
+export function LofiCardGrid() {
   return (
     <div className={styles.cardGrid} data-slot="lofi-card-grid">
-      {Array.from({ length: count }, (_, index) => (
+      {Array.from({ length: CARD_COUNT }, (_, index) => (
         <LofiCard key={index} />
       ))}
     </div>

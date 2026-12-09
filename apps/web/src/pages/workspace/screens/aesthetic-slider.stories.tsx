@@ -96,8 +96,8 @@ export const Disabled: Story = { args: { disabled: true } };
 /** Long sides wrap, and the card is as tall as its longest caption at every stop. */
 export const LongWords: Story = {
   args: {
-    label: "Warm, welcoming and neighbourly or Authoritative and institutional",
-    left: "Warm, welcoming and neighbourly",
+    label: "Warm, welcoming and neighborly or Authoritative and institutional",
+    left: "Warm, welcoming and neighborly",
     right: "Authoritative and institutional",
     captions: [
       "Very rounded corners, a warm cream background, soft drop shadows, hand-drawn touches in empty states and chatty, casual wording throughout",
@@ -113,7 +113,7 @@ type ScreenStory = StoryObj<typeof Step>;
 const screen = {
   args: {
     title: "How should it feel?",
-    suggestion: "Starting points suggested for a bakery",
+    suggestion: "Starting points I suggest for a bakery",
     axes: AXES,
     disabled: false,
   },
