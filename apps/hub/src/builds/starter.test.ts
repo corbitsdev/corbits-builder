@@ -200,6 +200,29 @@ test("a design workspace gets its plugin's inputs from the stylesheet it holds a
   }
 });
 
+// The theme the hub serves carries the set of design tokens in use, so a draft must not be re-seeded.
+test("a design workspace that continues an earlier draft keeps that draft's stylesheet, not its theme's", async () => {
+  const workspace = await mkdtemp(join(tmpdir(), "sb-starter-draft-"));
+  const draft = ":root {\n  --primary: #111111;\n}\n";
+  try {
+    await prepareWorkspace(
+      CATALOG.role("designer")!,
+      workspace,
+      async () => undefined,
+      async () => ({ "designs/styles.css": ":root { --primary: #ff0000; }" }),
+      async () => ({ "designs/styles.css": draft }),
+    );
+    expect(
+      await readFile(
+        join(workspace, ".builder", "designs", "styles.css"),
+        "utf8",
+      ),
+    ).toBe(draft);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
 test("a read of the mockup shell leaves out the screens Builder spliced in, whole or in part", () => {
   const spliced = spliceDesignScreens(STARTER_INDEX, {
     "place.html": '<section data-screen="place"><h1>Places</h1></section>',

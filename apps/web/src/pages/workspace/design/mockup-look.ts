@@ -1,6 +1,6 @@
 /**
  * A mockup's look as a few values a person can change: its own, read from the design's stylesheet,
- * and the tweaks over it as the custom properties and stylesheet that apply them.
+ * and the tweaks over it as the custom properties that apply them.
  */
 import type { DesignFiles } from "./design-bundle.ts";
 
@@ -68,22 +68,4 @@ export function lookTokens(tweaks: LookTweaks): Record<string, string> {
     tokens["radius"] = `${String(tweaks.radius)}rem`;
   if (tweaks.font !== undefined) tokens["font-sans"] = cssValue(tweaks.font);
   return tokens;
-}
-
-/**
- * Doubled selectors outrank the stylesheet's own :root and .dark blocks wherever this lands in
- * the page; the background is a light-scheme tone, so dark keeps its own.
- */
-export function tweakCss(tweaks: LookTweaks): string {
-  const { background, ...shared } = lookTokens(tweaks);
-  const declarations = Object.entries(shared).map(
-    ([name, value]) => `--${name}:${value}`,
-  );
-  const rules =
-    declarations.length === 0
-      ? []
-      : [`:root:root,.dark.dark{${declarations.join(";")}}`];
-  if (background !== undefined)
-    rules.push(`:root:root:not(.dark){--background:${background}}`);
-  return rules.join("");
 }

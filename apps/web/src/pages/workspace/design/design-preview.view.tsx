@@ -5,6 +5,7 @@
  */
 import { MenuGroup, MenuItem, MenuLabel } from "@corbits/react-ui/ui/menu";
 import { Check, Layers, Palette, PanelsTopLeft, SunMoon } from "lucide-react";
+import { lookLayer, overrideCss } from "@corbits-builder/schemas/theme-tokens";
 import {
   useCallback,
   useEffect,
@@ -26,7 +27,7 @@ import {
   type MockupScreen,
 } from "./design-bundle.ts";
 import { DevicePreview, type PreviewDevice } from "./device-preview.tsx";
-import { mockupLook, tweakCss, type LookTweaks } from "./mockup-look.ts";
+import { lookTokens, mockupLook, type LookTweaks } from "./mockup-look.ts";
 import type { TweakPanelProps } from "./mockup-tweaks.view.tsx";
 import type { PaneBarAction, PaneBarGroup } from "../pane-bar.tsx";
 import styles from "./design-preview.module.css";
@@ -182,7 +183,7 @@ export function MockupFrameView({
   const [tweaking, setTweaking] = useState(false);
   const tweakSheet = useRef("");
   useEffect(() => {
-    tweakSheet.current = tweakCss(tweaks);
+    tweakSheet.current = overrideCss(lookLayer(lookTokens(tweaks)));
     const message = { designTweaks: tweakSheet.current };
     frame.current?.contentWindow?.postMessage(message, "*");
     expandedFrame.current?.contentWindow?.postMessage(message, "*");

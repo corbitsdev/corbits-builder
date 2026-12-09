@@ -49,6 +49,7 @@ import {
   type Task,
   type DesignBuilder,
   type ValueDeclaration,
+  type ValueType,
   type Workflow,
 } from "@corbits-builder/plugin";
 import {
@@ -146,13 +147,14 @@ type StarterFiles = AppStarter & {
 
 /**
  * What a plugin that drafts designs declares, read: the files a design workspace starts from, each
- * theme's sample design by its id, and the looks; and the look whose theme a concept starts from,
- * by the concept's label.
+ * theme's sample design by its id, the looks, and the values that hold its design tokens; and the
+ * look whose theme a concept starts from, by the concept's label.
  */
 type Design = {
   starter: Readonly<Record<string, string>>;
   themes: ReadonlyMap<string, Readonly<Record<string, string>>>;
   looks: DesignBuilder["looks"];
+  tokens: DesignBuilder["tokens"];
   themeOf(label: string): DesignBuilder["looks"][number] | undefined;
 };
 
@@ -2074,22 +2076,41 @@ async function folderFiles(found: Found, folder: string | undefined) {
   return found.files(folder);
 }
 
+// A design's tokens entry names one of its plugin's own values, declared as the type the host reads.
+function checkTokenValue(
+  plugin: string,
+  values: Readonly<Record<string, ValueDeclaration>> | undefined,
+  name: string,
+  kind: ValueType,
+  holds: string,
+) {
+  if (values?.[name]?.type === kind) return;
+  throw new Error(
+    `${plugin}'s design keeps ${holds} in ${name}, which it does not declare as a ${kind} value`,
+  );
+}
+
 // The design workspace the one plugin that declares it brings, read: each look starts from one of
-// its themes.
+// its themes, and its tokens entry names values it declares.
 async function declaredDesign(
   manifests: readonly Manifested[],
 ): Promise<Design | undefined> {
   const declaring = [];
   for (const { found, builder, about } of manifests)
     if (builder.runs === "specialist" && builder.design)
-      declaring.push({ found, design: builder.design, about });
+      declaring.push({
+        found,
+        design: builder.design,
+        values: builder.values,
+        about,
+      });
   if (declaring.length > 1)
     throw new Error(
       `${declaring.map(({ about }) => about.package).join(" and ")} each declare a design workspace; at most one may`,
     );
   const [declared] = declaring;
   if (declared === undefined) return undefined;
-  const { found, design, about } = declared;
+  const { found, design, values, about } = declared;
   const themes = byFolder(await folderFiles(found, design.themes));
   const unthemed = design.looks.find(
     ({ theme }) => theme !== undefined && !themes.has(theme),
@@ -2098,10 +2119,16 @@ async function declaredDesign(
     throw new Error(
       `${about.package}'s look ${unthemed.id} starts from ${unthemed.theme}, which is not one of its themes`,
     );
+  if (design.tokens) {
+    const { sets, use } = design.tokens;
+    checkTokenValue(about.package, values, sets, "json", "its token sets");
+    checkTokenValue(about.package, values, use, "text", "the set in use");
+  }
   return {
     starter: await folderFiles(found, design.starter),
     themes,
     looks: design.looks,
+    tokens: design.tokens,
     themeOf: (label) => {
       const look = lookOf(design, label);
       return look && design.looks.find(({ id }) => id === look.theme);

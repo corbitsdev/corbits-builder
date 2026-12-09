@@ -1,3 +1,11 @@
+import { getLogger } from "@intx/log";
+import type { DesignBuilder } from "@corbits-builder/plugin";
+import {
+  lookLayer,
+  readTokenSet,
+  type Look,
+} from "@corbits-builder/schemas/theme-tokens";
+
 // The mockup's stylesheet as the designer keys it in .builder and the design bundle keys it.
 export const DESIGN_STYLES = "designs/styles.css";
 
@@ -7,8 +15,10 @@ export const RULE = /([^{}]*)\{([^{}]*)\}/g;
 const LIGHT_SELECTORS = new Set([":root"]);
 // The system-dark rule only appears inside @media (prefers-color-scheme: dark).
 const DARK_SELECTORS = new Set([".dark", ":root:not(.dark):not(.light)"]);
-// The background is a light-scheme tone, so dark keeps its own, as the live preview does.
-const LIGHT_ONLY = new Set(["background"]);
+
+type DesignTokenValues = NonNullable<DesignBuilder["tokens"]>;
+
+const log = getLogger(["corbits-builder", "hub", "design-tweaks"]);
 
 // An existing declaration keeps its place and gets the new value; a missing one is added last.
 function setDeclarations(
@@ -45,20 +55,50 @@ export function setThemeTokens(
   css: string,
   tokens: Readonly<Record<string, string>>,
 ): string {
-  const dark = Object.fromEntries(
-    Object.entries(tokens).filter(([name]) => !LIGHT_ONLY.has(name)),
+  return setLookTokens(css, lookLayer(tokens));
+}
+
+// The saved set is not used at all, since a half-set sheet would pass for the person's design. Its
+// content stays out of the log.
+function plainTheme(css: string, names: DesignTokenValues) {
+  log.warn(
+    "The project's {sets} and {use} are not a set of design tokens with the one in use; the design starts from its plain theme",
+    names,
   );
+  return css;
+}
+
+/**
+ * A fresh design's stylesheet in the project's set of design tokens in use, by the values that
+ * name it: the set's light tokens in each :root rule and its dark ones, when it has any, in each dark
+ * rule. With no set in use, or a saved one that is not a set of design tokens, the theme as it is.
+ */
+export function seedTokenSet(
+  css: string,
+  values: Readonly<Record<string, unknown>>,
+  names: DesignTokenValues,
+): string {
+  const read = readTokenSet({
+    sets: values[names.sets],
+    use: values[names.use],
+  });
+  if ("look" in read) return setLookTokens(css, read.look);
+  if (read.reason === "no sets" || read.reason === "no set in use") return css;
+  return plainTheme(css, names);
+}
+
+function setLookTokens(css: string, { light, dark }: Look): string {
   let hasRoot = false;
   const next = css.replace(RULE, (rule, prelude: string, body: string) => {
     const selector =
       prelude.replace(COMMENT, "").split(";").at(-1)?.trim() ?? "";
     const scheme = LIGHT_SELECTORS.has(selector)
-      ? tokens
+      ? light
       : DARK_SELECTORS.has(selector)
         ? dark
         : undefined;
     if (selector === ":root") hasRoot = true;
     return scheme ? `${prelude}{${setDeclarations(body, scheme)}}` : rule;
   });
-  return hasRoot ? next : `:root {${setDeclarations("", tokens)}}\n${next}`;
+  return hasRoot ? next : `:root {${setDeclarations("", light)}}\n${next}`;
 }

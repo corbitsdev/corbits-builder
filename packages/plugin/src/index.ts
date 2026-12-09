@@ -163,12 +163,15 @@ const DesignLook = type({
 // What a plugin that drafts designs brings for the host to show and seed them with: the folder a
 // design workspace starts from, the folder of themes, one sample design per folder named for its
 // id, and the looks the coordinator draws a varied set of design concepts from. Starter and themes
-// are optional: with neither, a designer writes from scratch.
+// are optional: with neither, a designer writes from scratch. tokens names two of the plugin's own
+// values: sets, a json map of W3C design token files by id, and use, the text id of the set in use,
+// which the host writes into a fresh design's stylesheet.
 export const DesignBuilder = type({
   "+": "reject",
   "starter?": "string > 0",
   "themes?": "string > 0",
   looks: DesignLook.array().atLeastLength(1),
+  "tokens?": { "+": "reject", sets: "string > 0", use: "string > 0" },
 });
 export type DesignBuilder = typeof DesignBuilder.infer;
 

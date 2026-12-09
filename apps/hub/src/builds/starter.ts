@@ -335,8 +335,9 @@ async function designSeed(
 // there is one, else empty; a seed made while the repository is unavailable becomes a version on
 // top of main once it is reachable. The setup command is the one the project's stack declares;
 // code that declares none has none. A design starts from the draft an earlier designer left for its
-// concept, else from the design starter in the stylesheet of the theme its concept starts from; the
-// theme's sample screens and DESIGN.md only preview it. The marker sits beside the workspace, out
+// concept, else from the design starter in the stylesheet the hub gives its run, its concept's theme's
+// or the starter's own, in the project's design tokens in use; a theme's sample screens and DESIGN.md
+// only preview it. The marker sits beside the workspace, out
 // of the sandbox's reach, and is written only once setup succeeded, so a sidecar that restarts
 // mid-setup runs it again.
 export async function prepareWorkspace(
