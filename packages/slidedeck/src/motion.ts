@@ -132,7 +132,7 @@ class Timeline {
   }
 }
 
-/** The behaviours that draw one effect; entrances show the shape first and exits hide it last. */
+/** The behaviors that draw one effect; entrances show the shape first and exits hide it last. */
 function behaviors(timeline: Timeline, animation: Animation, spid: number) {
   const { duration } = animation;
   switch (animation.effect) {

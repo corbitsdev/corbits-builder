@@ -1,4 +1,4 @@
-/* One centred state in the tab, like the live preview's states. */
+/* One centered state in the tab, like the live preview's states. */
 .state {
   display: flex;
   flex-direction: column;
@@ -17,7 +17,7 @@
   text-wrap: balance;
 }
 
-/* Balanced, so a centred lead that wraps leaves no word alone on its last line. */
+/* Balanced, so a centered lead that wraps leaves no word alone on its last line. */
 .state [data-slot="empty-state"] > div > p + * {
   max-width: 34rem;
   font-size: var(--text-sm);
@@ -36,7 +36,7 @@
 
 /* A fact with its own menu, such as where the app is hosted, looks like the other facts. The menu
    stays beside the words' first line when they wrap, far enough off that its focus ring covers no
-   letter, and an equal space on the other side keeps the words centred under the title. */
+   letter, and an equal space on the other side keeps the words centered under the title. */
 .fact {
   display: inline-flex;
   align-items: flex-start;
@@ -44,7 +44,7 @@
   padding-inline-start: calc(2.25rem + var(--space-2));
 }
 
-/* The words' first line sits centred on the 2.25rem icon button. Their lines fill the width rather
+/* The words' first line sits centered on the 2.25rem icon button. Their lines fill the width rather
    than balance, so a wrapped first line ends next to the menu instead of leaving it adrift. */
 .fact > span {
   min-width: 0;

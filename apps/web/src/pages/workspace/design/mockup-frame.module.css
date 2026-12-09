@@ -1,4 +1,4 @@
-/* The frame fills what the screen gives it; a phone keeps a phone's width, centred. */
+/* The frame fills what the screen gives it; a phone keeps a phone's width, centered. */
 .frame {
   display: flex;
   flex: 1;

@@ -187,7 +187,7 @@
   /* Follows the sheet's rounded corners inside its hairline. */
   border-start-start-radius: calc(var(--radius-lg) - 1px);
   border-start-end-radius: calc(var(--radius-lg) - 1px);
-  /* A deck without an accent of its own takes its words' colour, never the brand orange. */
+  /* A deck without an accent of its own takes its words' color, never the brand orange. */
   background: var(--slide-accent, currentColor);
 }
 

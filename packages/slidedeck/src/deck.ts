@@ -129,7 +129,7 @@ const GradientStop = type({
   "opacity?": Fraction,
 });
 
-/** A colour, or a gradient of two or more stops; a linear angle is in CSS degrees, where 180 runs top to bottom. */
+/** A color, or a gradient of two or more stops; a linear angle is in CSS degrees, where 180 runs top to bottom. */
 export const Paint = Paintable.or({
   "+": "reject",
   type: "'linear'",

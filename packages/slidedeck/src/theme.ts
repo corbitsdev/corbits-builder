@@ -16,7 +16,7 @@ const SCHEME_COLORS: Record<ThemeColor, string> = {
 const isThemeColor = (color: string): color is ThemeColor =>
   Object.hasOwn(SCHEME_COLORS, color);
 
-/** A colour that follows the theme for a token name, or a fixed hex colour, with an opacity below 1 as alpha. */
+/** A color that follows the theme for a token name, or a fixed hex color, with an opacity below 1 as alpha. */
 export function colorXml(color: string, opacity = 1) {
   const alpha = Math.round(opacity * 100000);
   const [tag, value] = isThemeColor(color)
@@ -36,7 +36,7 @@ export const COLOR_MAP =
 const placeholderStyles = (tag: string, count: number) =>
   `<a:${tag}>${Array.from({ length: count }, () => '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>').join("")}</a:${tag}>`;
 
-/** A theme part; scheme colours map dk1 to text, lt1 to background and the accents in token order. */
+/** A theme part; scheme colors map dk1 to text, lt1 to background and the accents in token order. */
 export function themeXml({ colors, fonts }: Theme, name: string) {
   const accents = [colors.primary, colors.secondary, colors.accent];
   const scheme = [

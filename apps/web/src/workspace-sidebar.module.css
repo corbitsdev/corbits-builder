@@ -7,7 +7,7 @@
   list-style: none;
 }
 
-/* Level with the project sidebar's Plan and app line: the same height, size and colour. */
+/* Level with the project sidebar's Plan and app line: the same height, size and color. */
 .row {
   gap: var(--space-2);
   height: 2.25rem;

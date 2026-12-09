@@ -40,7 +40,7 @@
   grid-column: 1;
 }
 
-/* With nothing beside it, the page is centred in the window. */
+/* With nothing beside it, the page is centered in the window. */
 .app[data-bare] .canvasBody {
   justify-content: center;
 }
@@ -201,7 +201,7 @@
   }
 
   /* The canvas's own padding already holds part of the corner's room, and the new project page
-     is too tall here to centre beside the corner, so every page without a sidebar starts below
+     is too tall here to center beside the corner, so every page without a sidebar starts below
      it. */
   .app[data-bare] .canvasBody {
     padding-block-start: 3.5rem;
@@ -265,7 +265,7 @@
 }
 
 /* The hub is out of reach: a compact pill over the top of the window, in the foreground's own
-   colour so it reads in both themes, and out of the page's flow so nothing moves for it. */
+   color so it reads in both themes, and out of the page's flow so nothing moves for it. */
 .hubNotice {
   position: fixed;
   inset-block-start: var(--space-3);

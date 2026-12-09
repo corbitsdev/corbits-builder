@@ -188,7 +188,7 @@ function valueText(value: unknown): string | undefined {
 // A result with no words of its own shows this many of its plain fields.
 const SHOWN_FIELDS = 3;
 
-/** Labelled lines for the plain fields of a record, never the record itself. */
+/** Labeled lines for the plain fields of a record, never the record itself. */
 function fieldLines(record: Record<string, unknown>, limit: number) {
   const lines = Object.entries(record).flatMap(([name, value]) => {
     const said = valueText(value);

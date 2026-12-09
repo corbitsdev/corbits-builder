@@ -224,7 +224,7 @@ function PickReviewers({
         ? text.signOff.generate
         : text.signOff.start;
 
-  // A fault is about the action, so it stands with it, in the fault's own colour.
+  // A fault is about the action, so it stands with it, in the fault's own color.
   const shownFault = localFault ?? fault;
   const faultNote: ReactNode =
     shownFault === undefined ? null : <Fault>{shownFault}</Fault>;

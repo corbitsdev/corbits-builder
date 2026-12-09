@@ -706,7 +706,7 @@ export function DocumentPage({
     setCard({ id: place.id, line });
   };
 
-  // The reader's scroll behaviour is smooth unless the person asks for less motion.
+  // The reader's scroll behavior is smooth unless the person asks for less motion.
   const open = (id: string) => {
     chosen.current = id;
     setCurrent(id);
