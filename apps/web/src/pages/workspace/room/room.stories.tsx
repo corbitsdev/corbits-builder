@@ -28,6 +28,8 @@ import choose, {
   text as chooseText,
 } from "@plugins/designer/src/choose/definition.ts";
 import ChooseView from "@plugins/designer/src/choose/view.tsx";
+import designApplication from "@plugins/designer/src/design-application/definition.ts";
+import DesignApplicationView from "@plugins/designer/src/design-application/view.tsx";
 import writer from "@plugins/writer/package.json";
 import approve from "@plugins/writer/src/approve/definition.ts";
 import ApproveView from "@plugins/writer/src/approve/view.tsx";
@@ -1073,6 +1075,54 @@ export const ScreenWaiting: Story = {
     if (box === null) throw new Error("No prompt box under the screen");
     await expect(box.getBoundingClientRect().top).toBeGreaterThanOrEqual(
       shape.bottom,
+    );
+  },
+};
+
+const designApplicationScreen = storyScreen(
+  "@corbits-builder/designer design-application",
+  designer.builder.actions["design-application"],
+  { screen: designApplication, view: DesignApplicationView, data: undefined },
+);
+
+/**
+ * A screen that asks to run under the box, as the quick designs do, takes the page down to its
+ * foot with the box floating over it, the way a written page does, rather than ending above it.
+ */
+export const ScreenUnderPromptBox: Story = {
+  args: {
+    ...ScreenWaiting.args,
+    waiting: { kind: "screen", title: "Choose the look", decides: false },
+    space: {
+      key: "screen:story",
+      title: "Choose the look",
+      place: "page",
+      shows: null,
+    },
+    pluginSpace: (
+      <ScreenStory
+        screen={designApplicationScreen}
+        state="open"
+        input={{}}
+        project={{}}
+        draft={{}}
+      />
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const space = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>(
+        '[data-slot="plugin-space"]',
+      );
+      if (found === null) throw new Error("No plugin space");
+      return found;
+    });
+    const sheet = space.closest('[data-slot="room-space-sheet"]');
+    const main = canvasElement.querySelector('[data-slot="room-main"]');
+    if (sheet === null || main === null) throw new Error("No room page");
+    await Promise.all(sheet.getAnimations().map((each) => each.finished));
+    await expect(Math.round(space.getBoundingClientRect().bottom)).toBe(
+      Math.round(main.getBoundingClientRect().bottom),
     );
   },
 };

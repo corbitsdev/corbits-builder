@@ -94,6 +94,14 @@
   margin-bottom: var(--dock-height, 0px);
 }
 
+/* A screen that asks to run under the box reaches the page's foot, as a written page does, and pads
+   its own foot by the box's height so its last lines scroll clear of it. */
+.page > [data-slot="plugin-space"]:has([data-under-prompt-box]) {
+  --box-height: inherit;
+
+  margin-bottom: 0;
+}
+
 /* The status pill floats 8px above the box where the way back to the latest message stands; while
    the pill shows, that button stands clear above it. */
 .main:has(> .dock [data-slot="pill"]) [data-slot="conversation-scroll-button"] {

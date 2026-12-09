@@ -195,7 +195,8 @@ function savedDraft(project: ProjectValues): Draft | null {
 
 export default defineScreen({
   places: {
-    "main-pane": {},
+    // The designs scroll under the box, so the page is whole rather than cut off above it.
+    "main-pane": { underPromptBox: true },
     "prompt-box": {
       size: "sm",
       reply: "Choose a design, or tell me what you would like instead.",

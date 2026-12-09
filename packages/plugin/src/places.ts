@@ -57,7 +57,10 @@ type PlaceNeeds<In, Out, Prepared, Resources> = Record<
   EntryPlace,
   ScreenEntry<Prepared>
 > & {
-  "main-pane": Record<string, never>;
+  // underPromptBox: the view runs to the page's foot with the box floating over it, as a written
+  // page does, and pads its own foot by --box-height; otherwise the page ends above the box, as a
+  // view filled edge to edge, such as a mockup, needs.
+  "main-pane": { underPromptBox?: boolean };
   "prompt-box": {
     size: "sm" | "md";
     reply?: string;
@@ -100,6 +103,8 @@ export type PromptBoxPlacement<In, Out, Prepared, Resources> = NonNullable<
  */
 export type ScreenPlacement<In, Out, Prepared, Resources> = {
   mainPane: boolean;
+  /** Whether the main pane's view runs under the prompt box rather than ending above it. */
+  underPromptBox: boolean;
   promptBox: PromptBoxPlacement<In, Out, Prepared, Resources> | null;
   entries: readonly PlacedEntry<Prepared>[];
 };
@@ -117,6 +122,7 @@ export function screenPlacement<In, Out, Prepared, Resources>(
   const places = placesOf(screen);
   return {
     mainPane: places["main-pane"] !== undefined,
+    underPromptBox: places["main-pane"]?.underPromptBox === true,
     promptBox: places["prompt-box"] ?? null,
     entries: ENTRY_PLACES.flatMap((place) => {
       const status = places[place]?.status;
@@ -172,6 +178,11 @@ export function placeScreen<In, Out, Prepared, Resources>(
     );
   if (box?.decision !== undefined && typeof box.decision.offer !== "function")
     throw new Error(`${name}'s definition decision offer must be a function`);
+  const under = places["main-pane"]?.underPromptBox;
+  if (under !== undefined && typeof under !== "boolean")
+    throw new Error(
+      `${name}'s definition main-pane underPromptBox must be true or false`,
+    );
   const entries = ENTRY_PLACES.flatMap((place) => {
     const status = places[place]?.status;
     if (status === undefined) return [];
@@ -183,6 +194,7 @@ export function placeScreen<In, Out, Prepared, Resources>(
   });
   return {
     mainPane: places["main-pane"] !== undefined,
+    underPromptBox: under === true,
     promptBox: box ?? null,
     entries,
   };

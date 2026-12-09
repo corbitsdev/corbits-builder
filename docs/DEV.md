@@ -476,7 +476,11 @@ screen that asks a question always has a `prompt-box`. The places share only the
 draft and the prepared input:
 
 - `main-pane`: the view over the room's main pane, opened from the prompt box
-  for a question, or from its entry for a screen shown on its own.
+  for a question, or from its entry for a screen shown on its own. The page
+  ends above the prompt box, as a view filled edge to edge needs.
+  `underPromptBox: true` runs it to the page's foot with the box floating over
+  it, as a written page does, and the view pads its own foot by
+  `var(--box-height)`.
 - `prompt-box`: `size: "md"` draws the view as a card in the box. `size: "sm"`
   draws only its decision's controls, so it needs a `main-pane` for the view,
   and it is refused on a screen with a `state`, which asks no question. `reply`

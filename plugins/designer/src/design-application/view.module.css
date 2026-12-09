@@ -1,11 +1,11 @@
-/* The whole page the host gives it, on the backdrop a document under approval lies on: the designs
-   above, the bar beneath once a pick fails to send. */
+/* The whole page the host gives it, on the page's own ground so it runs on under the prompt box
+   without a band: the designs above, the bar beneath once a pick fails to send. */
 .application {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: var(--wb-frame, var(--wb-background));
+  background: var(--wb-background);
 }
 
 /* Scrolls the whole page, clear of the close button over its top corner and of the prompt box

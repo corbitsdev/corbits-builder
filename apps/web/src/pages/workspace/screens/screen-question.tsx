@@ -435,7 +435,9 @@ export function screenHost<In, Out, Data, Prepared>(
   const { screen, view: View, data } = plugin;
   const readDraft = draftOf(screen.output);
   const { reads = [], host: supplied = [] } = builder;
-  const promptBox = screenPlacement(screen).promptBox;
+  const { promptBox, underPromptBox } = screenPlacement(screen);
+  // The room reads it to let the page run on under the box.
+  const underBox = underPromptBox ? "" : undefined;
   const decision = promptBox?.decision;
   const offerOf = (
     input: Type<In>["infer"],
@@ -614,7 +616,11 @@ export function screenHost<In, Out, Data, Prepared>(
               }
             >
               {/* While an answer is on its way the whole screen takes no input, whatever it draws. */}
-              <div className={styles.screen} inert={busy}>
+              <div
+                className={styles.screen}
+                inert={busy}
+                data-under-prompt-box={underBox}
+              >
                 {actionOnly ? null : view}
                 {decision !== undefined &&
                 offer !== undefined &&

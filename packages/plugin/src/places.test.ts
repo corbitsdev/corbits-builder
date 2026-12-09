@@ -19,6 +19,7 @@ describe("screen placement", () => {
     const placement = placeScreen("test screen", base());
     expect(placement).toEqual({
       mainPane: false,
+      underPromptBox: false,
       promptBox: { size: "md" },
       entries: [],
     });
@@ -34,8 +35,30 @@ describe("screen placement", () => {
     });
     const placement = placeScreen("test screen", screen);
     expect(placement.mainPane).toBe(true);
+    expect(placement.underPromptBox).toBe(false);
     expect(placement.promptBox).toBeNull();
     expect(placement.entries).toEqual([{ place: "top-right", status }]);
+  });
+
+  test("runs a main-pane view under the prompt box only when it asks to", () => {
+    const screen = defineScreen({
+      ...base(),
+      places: {
+        "main-pane": { underPromptBox: true },
+        "prompt-box": { size: "sm" },
+      },
+    });
+    expect(placeScreen("test screen", screen).underPromptBox).toBe(true);
+    expect(screenPlacement(screen).underPromptBox).toBe(true);
+    expect(() =>
+      placeScreen("test screen", {
+        ...base(),
+        places: {
+          "main-pane": { underPromptBox: "yes" },
+          "prompt-box": { size: "sm" },
+        },
+      } as never),
+    ).toThrow("underPromptBox must be true or false");
   });
 
   test("refuses invalid place combinations and legacy fields", () => {
