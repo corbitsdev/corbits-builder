@@ -1,8 +1,5 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { and, eq } from "drizzle-orm";
-import { createArtifact } from "@corbits/artifacts";
-import { principal } from "@intx/db/schema";
 import {
   expect as browserExpect,
   type Locator,
@@ -10,6 +7,7 @@ import {
 } from "@playwright/test";
 import {
   execute,
+  fileAs,
   ok,
   openProject,
   refused,
@@ -17,7 +15,6 @@ import {
   say,
   turn,
   user,
-  type ScriptedProject,
 } from "./support/scripted-project.ts";
 import { openWebApp } from "./support/web-app.ts";
 
@@ -41,28 +38,6 @@ const cornerBakery: unknown = await Bun.file(
 
 const designApplication = (id: string) =>
   execute(id, "designer", "design-application", {});
-
-// Files a document of the kind as the project's person, as a run that wrote it would.
-async function fileAs(project: ScriptedProject, kind: string, content: string) {
-  const [person] = await project.hub.db
-    .select({ principalId: principal.id })
-    .from(principal)
-    .where(
-      and(eq(principal.tenantId, project.tenantId), eq(principal.kind, "user")),
-    );
-  if (person === undefined) throw new Error("The project has no person");
-  const scope = { tenantId: project.tenantId, ...person };
-  await project.hub.db.transaction((tx) =>
-    createArtifact(tx, {
-      scope,
-      ownerPrincipalId: scope.principalId,
-      kind,
-      title: kind,
-      content,
-      source: { origin: "workflow" },
-    }),
-  );
-}
 
 test("design-application opens only once the sample page is saved, and taking a quick design saves its id and tokens", async () => {
   const project = await openProject({

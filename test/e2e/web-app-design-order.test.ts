@@ -1,16 +1,15 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { and, eq } from "drizzle-orm";
-import { createArtifact } from "@corbits/artifacts";
-import { principal } from "@intx/db/schema";
 import {
   call,
   execute,
+  fileAs,
   ok,
   openProject,
   refused,
   results,
   say,
+  stepTitled,
   turn,
   user,
   type ScriptedProject,
@@ -61,39 +60,14 @@ const OWN_MOCKUP = {
   screens: ["Today: the day's walks"],
 };
 
-const plannedSteps = async (project: ScriptedProject) =>
-  (
-    await project.hub.client.projectPlan(project.tenantId, project.projectId)
-  ).steps.flatMap((step) => ("steps" in step ? step.steps : [step]));
-
-const stepTitled = async (project: ScriptedProject, title: string) => {
-  const found = (await plannedSteps(project)).find(
-    (step) => step.title === title,
-  );
-  if (found === undefined) throw new Error(`No step ${title}`);
-  return found;
-};
-
 // Files the requirements as the project's person and approves them, so only the plan's order holds
 // the design steps.
 async function approvedRequirements(project: ScriptedProject) {
-  const [person] = await project.hub.db
-    .select({ principalId: principal.id })
-    .from(principal)
-    .where(
-      and(eq(principal.tenantId, project.tenantId), eq(principal.kind, "user")),
-    );
-  if (person === undefined) throw new Error("The project has no person");
-  const scope = { tenantId: project.tenantId, ...person };
-  const filed = await project.hub.db.transaction((tx) =>
-    createArtifact(tx, {
-      scope,
-      ownerPrincipalId: scope.principalId,
-      kind: "product_requirements",
-      title: "Requirements",
-      content: "# Walks",
-      source: { origin: "manual" },
-    }),
+  const filed = await fileAs(
+    project,
+    "product_requirements",
+    "# Walks",
+    "manual",
   );
   const approved = await project.call(
     "POST",
