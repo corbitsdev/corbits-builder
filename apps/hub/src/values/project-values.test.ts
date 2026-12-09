@@ -9,8 +9,6 @@ import type { createArtifactService } from "../artifacts/service.ts";
 import { readProjectValues } from "./project-values.ts";
 import { mountValueRoutes } from "./routes.ts";
 
-const BODY = '<body><main style="color: var(--foreground)">Today</main></body>';
-const PAGE = `<!doctype html>\n<html lang="en">${BODY}</html>\n`;
 const STARTER = new URL(
   "../../../../plugins/designer/starter/.builder/designs/styles.css",
   import.meta.url,
@@ -126,43 +124,6 @@ test("saving a value its schema refuses is refused", async () => {
     code: "invalid_project_value",
     key: "look.font-primary",
   });
-});
-
-test.each([
-  ["empty", 400, ""],
-  ["only whitespace", 400, "  \n "],
-  ["plain text with no tag", 400, "A dashboard of today's walks"],
-  ["a page cut off before its end", 400, PAGE.replace("</html>", "")],
-  ["a page with an empty body", 400, PAGE.replace(BODY, "<body> </body>")],
-  ["a page with no body", 400, PAGE.replace(BODY, "")],
-  ["a small page", 200, PAGE],
-  [
-    "a page with an upper case doctype",
-    200,
-    PAGE.replace("doctype", "DOCTYPE"),
-  ],
-  [
-    "a page with a mixed case doctype",
-    200,
-    PAGE.replace("<!doctype html>", "<!Doctype HTML>"),
-  ],
-  [
-    "a page with upper case tags",
-    200,
-    PAGE.replace("<html", "<HTML").replace("</html>", "</HTML>"),
-  ],
-  [
-    "a page with a body that holds only a tag",
-    200,
-    PAGE.replace(BODY, "<body><main></main></body>"),
-  ],
-  ["a page at the size cap", 200, PAGE.padEnd(65_536)],
-  ["a page over the size cap", 400, PAGE.padEnd(65_537)],
-])("a sample page that is %s saves with status %d", async (_, status, page) => {
-  const response = await save(harness(undefined), {
-    "design.sample-html": page,
-  });
-  expect(response.status).toBe(status);
 });
 
 test("saving null never clears a filed design's token", async () => {

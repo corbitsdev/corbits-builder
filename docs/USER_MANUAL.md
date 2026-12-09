@@ -290,9 +290,9 @@ approach." Your pick is marked **Your choice**.
 
 ## 6. Design
 
-For a new app, Builder first drafts a sample page of it. On that page you
-choose the look: take one of six ready-made designs, shape your own with
-sliders, or describe what you like. Builder makes one design at a time, in
+For a new app, you first choose the look on one sample page of the style:
+take one of six ready-made designs, shape your own with sliders, or describe
+what you like. Builder makes one design at a time, in
 the look you chose. Choose another look when you want designs to compare.
 
 ### Following a design

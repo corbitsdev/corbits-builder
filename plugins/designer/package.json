@@ -78,26 +78,6 @@
         ],
         "files": "design",
         "designs": true
-      },
-      {
-        "name": "sampler",
-        "label": "Sample drafter",
-        "model": "designer",
-        "limits": "sample",
-        "tools": [
-          "read_artifact"
-        ],
-        "status": {
-          "working": "Drafting your app's main screen",
-          "done": "Drafted your app's main screen"
-        },
-        "preferences": [
-          "replies",
-          "technical"
-        ],
-        "buildsFrom": [
-          "product_requirements"
-        ]
       }
     ],
     "settings": {
@@ -111,10 +91,6 @@
       "design": {
         "maxOutputTokens": 32768,
         "thinking": 65536
-      },
-      "sample": {
-        "maxOutputTokens": 24576,
-        "thinking": 32768
       }
     },
     "agents": {
@@ -122,10 +98,6 @@
         "prompt": "./src/prompt.ts",
         "workspace": "./src/workspace.ts",
         "inputs": "./src/styles-map.ts"
-      },
-      "sampler": {
-        "prompt": "./src/draft-sample/prompt.md",
-        "role": "sampler"
       }
     },
     "starters": {
@@ -152,18 +124,6 @@
           "choose",
           "review"
         ]
-      },
-      "draft-sample": {
-        "reads": [
-          "brand.guidelines"
-        ],
-        "writes": [
-          "design.sample-html"
-        ],
-        "returns": [],
-        "start": {
-          "agent": "sampler"
-        }
       },
       "review": {
         "requires": [
@@ -214,7 +174,6 @@
           ]
         ],
         "reads": [
-          "design.sample-html",
           "design.theme",
           "design.tokens",
           "design.sliders",
@@ -345,11 +304,6 @@
         "style": {
           "token": "background"
         }
-      },
-      "design.sample-html": {
-        "about": "One plain, populated page of the person's app as a single HTML document that takes its colors, font and corners from the theme's CSS variables. It is kept in the project and not filed as a design.",
-        "type": "text",
-        "pattern": "^(?=[\\s\\S]{1,65536}$)(?=[\\s\\S]*<[bB][oO][dD][yY](?:\\s[^<>]*)?>\\s*(?!</[bB][oO][dD][yY])\\S)\\s*<(?:![dD][oO][cC][tT][yY][pP][eE]\\s+[hH][tT][mM][lL]|[hH][tT][mM][lL])[\\s>][\\s\\S]*</[hH][tT][mM][lL]>\\s*$"
       },
       "design.theme": {
         "about": "The id of the set of design tokens in use for the person's app, which the designer's design-application screen saves beside the sets in design.tokens. The hub seeds a mockup's stylesheet from this set. A quick design's set is saved under the design's id, and a set of the person's own under custom.",

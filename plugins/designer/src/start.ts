@@ -22,9 +22,8 @@ import { quickDesignById } from "./design-application/quick-designs.ts";
 const { design, actions } = manifest.builder;
 
 // The hub writes the set in use into a mockup's stylesheet. The mockup does not read these, so the
-// run's values block stays free of the sample page and the raw token files; the start reads them to
-// refuse a first design without them and a set the hub's seed would silently skip.
-const SAMPLE = "design.sample-html";
+// run's values block stays free of the raw token files; the start reads them to refuse a first
+// design without them and a set the hub's seed would silently skip.
 const THEME = "design.theme";
 const TOKENS = "design.tokens";
 
@@ -52,11 +51,8 @@ const nothingStarted = (notStarted: Started["notStarted"]) =>
 const NO_GUIDANCE =
   "Nothing tells the designer what to design: the project has no filed product requirements and no app, and this call gives no audience and screens. Supply one of these: start writer write-requirements and design once the requirements are filed; or, when the person wants a mockup without requirements, pass audience (who uses it and what for) and screens (each screen and what it is for), asking the person for what the conversation has not said.";
 
-const NO_SAMPLE =
-  "The project has no sample page of the person's app, and its first design draws on one. Start designer draft-sample, and start this design once the sample page is saved.";
-
 const NO_DESIGN =
-  "The person has not chosen how their app looks. Once the sample page is saved, open designer design-application for them to choose. Start this design once they have.";
+  "The person has not chosen how their app looks. Open designer design-application for them to choose. Start this design once they have.";
 
 const noTheme = (labels: readonly string[]) =>
   `No theme for ${labels.join(", ")}: a designer starts only from a full theme, and none of the designer's themes has that label, the project has none of the person's brand guidelines, fonts or colors saved, and this call does not set createTheme. Supply one of these: use one of the themes by its exact label (${design.looks.map(({ label }) => label).join(", ")}); save the person's brand on the project first, such as with designer pick-fonts or pick-colours; or, when the person asked for a look of their own, call again with createTheme: true.`;
@@ -78,8 +74,8 @@ const Input = type({
  * from one of the themes, the design the person chose, their brand saved on the project or a request
  * to create one; and
  * guidance on what to design, from filed requirements, an existing app or the call's audience and
- * screens; and for a new app's first design, the sample page and the design the person chose. None
- * is a fact alone, so the start asks for them rather than the action's requires.
+ * screens; and for a new app's first design, the design the person chose. None is a fact alone, so
+ * the start asks for them rather than the action's requires.
  */
 async function lacking(
   input: typeof Input.infer,
@@ -108,10 +104,10 @@ async function lacking(
   ];
 }
 
-// A new app's first design draws on the person's sample page in the design they chose, so it waits
-// for both, unless it names a full theme, whose own files give the mockup its whole look, or asks
-// the designer to create the theme. A later pass continues an earlier draft and a change to an app
-// designs from the app, so neither waits.
+// A new app's first design starts from the design the person chose, so it waits for one, unless it
+// names a full theme, whose own files give the mockup its whole look, or asks the designer to create
+// the theme. A later pass continues an earlier draft and a change to an app designs from the app,
+// so neither waits.
 function firstDesignLacking(
   { concepts, createTheme }: typeof Input.infer,
   facts: ReadonlySet<string>,
@@ -120,11 +116,9 @@ function firstDesignLacking(
   if (facts.has("filed:design_option") || facts.has("app_exists")) return [];
   if (createTheme === true) return [];
   if (concepts.every(({ label }) => fullTheme(label) !== undefined)) return [];
-  const missing: string[] = [];
-  if (!saved(values[SAMPLE])) missing.push(NO_SAMPLE);
   const read = readTokenSet({ sets: values[TOKENS], use: values[THEME] });
-  if ("reason" in read && read.reason === "no sets") missing.push(NO_DESIGN);
-  return missing;
+  if ("reason" in read && read.reason === "no sets") return [NO_DESIGN];
+  return [];
 }
 
 // The set a person composed is named by its description, as the design application words it.
@@ -171,7 +165,6 @@ export default defineStarter(
   async ({ workflow }, input, project, skills) => {
     const values = await project.values([
       ...actions.mockup.reads,
-      SAMPLE,
       TOKENS,
       THEME,
     ]);

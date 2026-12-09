@@ -6,7 +6,6 @@ import { quickDesigns } from "./quick-designs.ts";
 /** The project values the screen reads and saves, by the names the manifest declares. */
 export const VALUE = {
   overrides: "design.overrides",
-  sample: "design.sample-html",
   sliders: "design.sliders",
   theme: "design.theme",
   tokens: "design.tokens",
@@ -59,7 +58,7 @@ const QuickDesignId = oneOf(quickDesigns.map(({ id }) => id));
 const StepName = oneOf(PATHS.guided.steps.map(([step]) => step));
 const Words = type("0 < string <= 4000");
 
-// The screen reads the sample page itself, so the coordinator passes nothing.
+// The screen draws its own sample of each look, so the coordinator passes nothing.
 export const Input = type({ "+": "reject" });
 
 // Flat, so the host reads a draft back field by field; a union's draft would not read back. Each

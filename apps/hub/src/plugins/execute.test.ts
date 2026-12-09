@@ -257,10 +257,8 @@ const build = {
   starter: "web-app",
 };
 const coderBuild = { plugin: "coder", action: "build", input: build };
-// The sample page and the chosen design a new app's first design starts from.
+// The chosen design a new app's first design starts from.
 const designBasis = {
-  "design.sample-html":
-    "<!doctype html><html><body><h1>Walks</h1></body></html>",
   "design.theme": "market-stall",
   "design.tokens": {
     "market-stall": {

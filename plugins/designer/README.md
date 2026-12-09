@@ -5,15 +5,15 @@ app's screens, a dashboard or a marketing page, as a clickable HTML and CSS
 mockup with a `DESIGN.md` for whoever builds it. It files each mockup as one
 design option for the person to try and choose. It works from its instruction,
 from the project's documents when there are any, or from a description of
-something that exists. Its screens let the person choose the look on a sample
-page of their app, decide its layout, review a mockup, choose between designs
+something that exists. Its screens let the person choose the look on one sample
+page of the style, decide the layout, review a mockup, choose between designs
 and pick fonts and colors.
 
 ## Where it fits
 
 This folder is the whole designer plugin. The `builder` block in its
-`package.json` names its actions (the `mockup` workflow, the `draft-sample`
-agent and the `design-application`, `decide-layout`, `review`, `choose`,
+`package.json` names its actions (the `mockup` workflow and the
+`design-application`, `decide-layout`, `review`, `choose`,
 `pick-fonts` and `pick-colours` screens) and its design workspace (`design`:
 the starter, the themes and the looks a concept can name). It also names the project values for its fonts and
 colors, the agent the hub builds and installs from its prompt, workspace and

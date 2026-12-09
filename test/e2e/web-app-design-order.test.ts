@@ -26,22 +26,9 @@ const marketStall: { light: { primary: { $value: { hex: string } } } } =
     ),
   ).json();
 
-const SAMPLE = "design.sample-html";
-const SAMPLE_TITLE = "Draft a sample page";
 const LOOK_TITLE = "Choose the look";
 const LAYOUT_TITLE = "Decide the layout";
 const CRAFT_TITLE = "Craft your design";
-const PAGE = `<!doctype html>
-<html lang="en">
-<head><style>body { background: var(--background); color: var(--foreground); font-family: var(--font-sans); }</style></head>
-<body><main><h1>Today's walks</h1><p>Biscuit, 9:00, Elm Park</p></main></body>
-</html>
-`;
-const SAMPLED = "Drafted the walk list.";
-const DRAFT = {
-  instruction:
-    "Draft the sample page of a dog-walking app where walkers see today's walks.",
-};
 const MOCKUP = {
   instruction: "Design a mockup of a dog-walking app for walkers.",
   lookIdeas: "The corner bakery look the person took.",
@@ -79,7 +66,7 @@ async function approvedRequirements(project: ScriptedProject) {
   expect(approved.status).toBe(200);
 }
 
-test("on the web app plan, the look waits for the sample page, and the design is crafted only once the look is chosen and the layout step is declined", async () => {
+test("on the web app plan, the look opens once the requirements are filed, and the design is crafted only once the look is chosen and the layout step is declined", async () => {
   const project = await openProject({
     start: { idea: "A dog-walking app for walkers.", title: "Walks" },
     runs: {
@@ -90,27 +77,19 @@ test("on the web app plan, the look waits for the sample page, and the design is
             user("dog-walking"),
             call("c_add", "plan", { operation: "add", plan: "build-web-app" }),
           ),
-          turn(results(ok("c_add", "plan")), say("Planned.")),
+          // Each start is its own reply, as one that may show a screen must be.
+          turn(
+            results(ok("c_add", "plan")),
+            execute("c_look_early", "designer", "design-application", {}),
+          ),
+          turn(results(refused("c_look_early", "execute")), say("Planned.")),
           turn(user(), say("Approval noted.")),
           turn(
             user("Design it"),
-            execute("c_draft", "designer", "draft-sample", DRAFT),
-          ),
-          // Each start is its own reply, as one that may show a screen must be.
-          turn(
-            results(ok("c_draft", "execute")),
-            execute("c_look_early", "designer", "design-application", {}),
-          ),
-          turn(
-            results(refused("c_look_early", "execute", SAMPLE)),
             execute("c_craft_early", "designer", "mockup", MOCKUP),
           ),
           turn(
             results(refused("c_craft_early", "execute")),
-            say("Drafting the sample."),
-          ),
-          turn(
-            user(SAMPLED),
             execute("c_look", "designer", "design-application", {}),
           ),
           turn(
@@ -127,18 +106,6 @@ test("on the web app plan, the look waits for the sample page, and the design is
             say("Crafting."),
           ),
           turn(user(), say("The designer stopped.")),
-        ],
-      },
-      sampler: {
-        role: "sampler",
-        turns: [
-          turn(
-            user(),
-            call("s_save", "report_values", {
-              values: [{ name: SAMPLE, value: PAGE }],
-            }),
-          ),
-          turn(results(ok("s_save", "report_values")), say(SAMPLED)),
         ],
       },
       designer: {
@@ -159,22 +126,16 @@ test("on the web app plan, the look waits for the sample page, and the design is
     await project.heard("Approval noted.");
 
     await project.say("Design it.");
-    await project.heard("Drafting the sample.");
-    expect(await project.actionsRun()).toEqual(["designer draft-sample"]);
-
     const asked = await project.question();
     expect(asked.asked).toMatchObject({
       plugin: "designer",
       action: "design-application",
     });
-    expect(await stepTitled(project, SAMPLE_TITLE)).toMatchObject({
-      state: "done",
-    });
     expect(await stepTitled(project, CRAFT_TITLE)).toMatchObject({
       state: "waiting",
       needs: [expect.stringContaining(LAYOUT_TITLE)],
     });
-    expect(await project.actionsRun()).toEqual(["designer draft-sample"]);
+    expect(await project.actionsRun()).toEqual([]);
 
     const answered = await project.answer(asked.signalName, {
       output: { path: "quick", design: "corner-bakery" },
@@ -188,7 +149,7 @@ test("on the web app plan, the look waits for the sample page, and the design is
       state: "waiting",
       needs: [expect.stringContaining(LAYOUT_TITLE)],
     });
-    expect(await project.actionsRun()).toEqual(["designer draft-sample"]);
+    expect(await project.actionsRun()).toEqual([]);
 
     const layout = await stepTitled(project, LAYOUT_TITLE);
     const declined = await project.call(
@@ -200,10 +161,7 @@ test("on the web app plan, the look waits for the sample page, and the design is
     expect(await stepTitled(project, LAYOUT_TITLE)).toMatchObject({
       state: "skipped",
     });
-    expect(await project.actionsRun()).toEqual([
-      "designer draft-sample",
-      "designer mockup",
-    ]);
+    expect(await project.actionsRun()).toEqual(["designer mockup"]);
     await project.heard("The designer stopped.");
     await project.finish();
   } finally {
@@ -265,10 +223,6 @@ test("with no plan, a new app's first design is refused until the person chooses
   });
   try {
     await project.heard("Tell me when to design.");
-    const sampled = await project.call("POST", `${project.path}/values`, {
-      values: { [SAMPLE]: PAGE },
-    });
-    expect(sampled.status).toBe(200);
     await project.say("Design it.");
     await project.heard("Choose a design first.");
     expect(await project.actionsRun()).toEqual([]);

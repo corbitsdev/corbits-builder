@@ -63,11 +63,6 @@ const PLAN = {
   ],
 };
 const PICKS = { navigation: "top-bar", records: "cards" };
-const SAMPLE_PAGE = `<!doctype html>
-<html lang="en">
-<body><main><h1>This month's pick</h1></main></body>
-</html>
-`;
 // Writing the requirements clears the saved outline, so the writer saves the one it means to file.
 const writerSaving = (outline: object): Run => ({
   role: "writer",
@@ -302,10 +297,6 @@ test("on the web app plan, an outline with nothing to ask refuses the layout ste
   );
   try {
     await project.heard(PLANNED);
-    const sampled = await project.call("POST", `${project.path}/values`, {
-      values: { "design.sample-html": SAMPLE_PAGE },
-    });
-    expect(sampled.status).toBe(200);
     await project.say("Write the requirements.");
     // The layout waits for the look, so the person takes a design before it is asked.
     const look = await project.question();

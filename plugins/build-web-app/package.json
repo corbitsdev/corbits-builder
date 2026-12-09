@@ -25,21 +25,11 @@
       },
       {
         "plugin": "designer",
-        "action": "draft-sample",
-        "title": "Draft a sample page",
+        "action": "design-application",
+        "title": "Choose the look",
         "requires": [
           "filed:product_requirements"
         ]
-      },
-      {
-        "plugin": "designer",
-        "action": "design-application",
-        "title": "Choose the look",
-        "requires": [],
-        "after": {
-          "plugin": "designer",
-          "action": "draft-sample"
-        }
       },
       {
         "plugin": "designer",

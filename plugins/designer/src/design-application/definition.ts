@@ -16,11 +16,8 @@ import { Input, Output, VALUE } from "./schema.ts";
 
 type Answer = typeof Output.infer;
 
-/**
- * The saved sample page the designs are drawn on, and the choice the saved design was made of;
- * each null where the project's values are not read or hold none.
- */
-export type Prepared = { sample: string | null; saved: Draft | null };
+/** The choice the saved design was made of; null where the project's values are not read or hold none. */
+export type Prepared = { saved: Draft | null };
 
 export const text = {
   title: "Quick designs",
@@ -87,8 +84,6 @@ export const text = {
     plum: "Light lilac, rich purple",
     night: "Dark, low glare",
   },
-  noSample:
-    "I need a first draft of your app's main screen before I can show designs.",
   /** The words on the one sample every look is drawn on: about the style, never about an app. */
   sample: {
     mark: "Style sample",
@@ -123,14 +118,6 @@ export const text = {
         label: "I have some inspiration",
         description: "Paste links or describe what you like.",
       },
-    },
-  },
-  refused: {
-    noSample: {
-      problem:
-        "The project has no sample page of the person's app to show the designs on.",
-      otherwise:
-        "Run designer draft-sample first, then open design-application once the sample page is saved.",
     },
   },
 };
@@ -207,19 +194,6 @@ function savedDraft(project: ProjectValues): Draft | null {
   return { path: "quick", design: theme };
 }
 
-function heldOnPlan(project: ProjectValues) {
-  // planStepRefusal in packages/plugin-host/src/coordinator.ts checks a plan's screen step with no
-  // project values at all, while screenRefusal there passes every declared read, saved or not, so
-  // only a plan holding the step leaves the sample page out.
-  return !Object.hasOwn(project, VALUE.sample);
-}
-
-function sampleOf(project: ProjectValues): string | null {
-  const saved = project[VALUE.sample];
-  if (typeof saved !== "string") return null;
-  return saved;
-}
-
 export default defineScreen({
   places: {
     "main-pane": {},
@@ -230,13 +204,7 @@ export default defineScreen({
   },
   input: Input,
   output: Output,
-  validate: (_input, _data, project) => {
-    if (heldOnPlan(project) || sampleOf(project) !== null) return [];
-    return [{ field: VALUE.sample, ...text.refused.noSample }];
-  },
-  // An answered screen is drawn with no project values, so it prepares without the sample too.
   prepare: (_input, _data, project): Prepared => ({
-    sample: sampleOf(project),
     saved: savedDraft(project),
   }),
   describe: {
@@ -245,8 +213,8 @@ export default defineScreen({
       chose: chosenOf,
     },
     summary:
-      'Shows the person six quick designs over the whole page, each drawn on the project\'s own sample page, and asks whether they have inspiration to explore: take one of the designs whole, be guided to a design of their own, or describe what they like. Builder reads the sample page itself; pass nothing. The answer takes one of three paths. { path: "quick", design, details }: the person took the quick design whose id is design, and details, when given, is what they added; Builder has saved the design\'s id as design.theme and its tokens as design.tokens, so pass the details on as the mockup\'s lookIdeas. { path: "inspiration", ideas, palette, pairing, details }: the person described or linked the look they like in ideas, then picked a color palette and a type pairing; Builder has saved their own set of tokens as design.theme custom in design.tokens, so pass ideas, with details when given, on as the mockup\'s lookIdeas. { path: "guided", sliders, overrides, palette, pairing, details }: the person set four aesthetic sliders, reviewed what they mean and picked a color palette and a type pairing; Builder has saved their own set of tokens as design.theme custom in design.tokens, with sliders as design.sliders and their scorecard comments as design.overrides, so pass details, when given, on as the mockup\'s lookIdeas.',
-    when: "The project's sample page is saved and the person is to choose how their app looks before its mockups.",
+      'Shows the person six quick designs over the whole page, each drawn on one sample page of the style, and asks whether they have inspiration to explore: take one of the designs whole, be guided to a design of their own, or describe what they like. Pass nothing. The answer takes one of three paths. { path: "quick", design, details }: the person took the quick design whose id is design, and details, when given, is what they added; Builder has saved the design\'s id as design.theme and its tokens as design.tokens, so pass the details on as the mockup\'s lookIdeas. { path: "inspiration", ideas, palette, pairing, details }: the person described or linked the look they like in ideas, then picked a color palette and a type pairing; Builder has saved their own set of tokens as design.theme custom in design.tokens, so pass ideas, with details when given, on as the mockup\'s lookIdeas. { path: "guided", sliders, overrides, palette, pairing, details }: the person set four aesthetic sliders, reviewed what they mean and picked a color palette and a type pairing; Builder has saved their own set of tokens as design.theme custom in design.tokens, with sliders as design.sliders and their scorecard comments as design.overrides, so pass details, when given, on as the mockup\'s lookIdeas.',
+    when: "The person is to choose how their app looks before its mockups.",
     unless:
       "The person already chose a design and has not asked to change it, or handed the look over.",
     fields: {},

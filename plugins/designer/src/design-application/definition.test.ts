@@ -1,10 +1,8 @@
 import { expect, test } from "bun:test";
 import { validateInput, validateOutput } from "@corbits-builder/plugin";
 import screen from "./definition.ts";
-import { VALUE } from "./schema.ts";
 
 const NAME = "designer design-application";
-const SAMPLE = VALUE.sample;
 const SLIDERS = {
   values: {
     "friendly-authority": 3,
@@ -31,15 +29,6 @@ const INSPIRED = {
 
 const open = (project: Record<string, unknown>) =>
   validateInput(NAME, screen, {}, undefined, project);
-
-test.each([
-  ["unsaved", undefined],
-  ["cleared", null],
-])("a %s sample page refuses the screen on the sample", (_case, saved) => {
-  const opened = open({ [SAMPLE]: saved });
-  if (opened.ok) throw new Error("The screen opened");
-  expect(opened.refusal.wrong.map(({ field }) => field)).toEqual([SAMPLE]);
-});
 
 test.each([
   ["naming no quick design", { path: "quick", design: "no-such-design" }],
@@ -86,7 +75,7 @@ test.each([
 ] as const)(
   "a reopened screen starts on the saved %s choice",
   (_case, answer, saved) => {
-    const opened = open({ [SAMPLE]: "<h1>Walks</h1>", ...writesOf(answer) });
+    const opened = open(writesOf(answer));
     if (!opened.ok) throw new Error("The screen did not open");
     expect(opened.prepared).toMatchObject({ saved });
   },

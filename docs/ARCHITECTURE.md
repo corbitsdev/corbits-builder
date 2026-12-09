@@ -452,7 +452,7 @@ The specialists installed today:
   person.
 - The designer (`plugins/designer`) makes one clickable HTML and CSS mockup
   per run, for one design concept, in the design the person chose, one of five
-  themes or a theme it creates. Its screens choose the look on a sample page,
+  themes or a theme it creates. Its screens choose the look on one fixed sample,
   decide the layout, review a mockup, choose between concepts, and pick fonts
   and colors.
 - The coder (`plugins/coder`) builds the project's code once, then makes each

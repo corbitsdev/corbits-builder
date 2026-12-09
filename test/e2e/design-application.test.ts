@@ -19,15 +19,8 @@ import {
 import { openWebApp } from "./support/web-app.ts";
 
 const READY = "Tell me when to show the designs.";
-const NO_SAMPLE = "The sample page comes first.";
+const NO_REQUIREMENTS = "The requirements come first.";
 const TAKEN = "Corner bakery it is.";
-const SAMPLE = "design.sample-html";
-const PAGE = `<!doctype html>
-<html lang="en">
-<head><style>body { background: var(--background); color: var(--foreground); font-family: var(--font-sans); }</style></head>
-<body><main><h1>Today's walks</h1><p>Biscuit, 9:00, Elm Park</p></main></body>
-</html>
-`;
 
 const cornerBakery: unknown = await Bun.file(
   resolve(
@@ -39,7 +32,7 @@ const cornerBakery: unknown = await Bun.file(
 const designApplication = (id: string) =>
   execute(id, "designer", "design-application", {});
 
-test("design-application opens only once the sample page is saved, and taking a quick design saves its id and tokens", async () => {
+test("design-application opens only once the requirements are filed, and taking a quick design saves its id and tokens", async () => {
   const project = await openProject({
     start: { idea: "A dog-walking app for walkers.", title: "Walks" },
     runs: {
@@ -48,7 +41,7 @@ test("design-application opens only once the sample page is saved, and taking a 
         turns: [
           turn(user("dog-walking"), say(READY)),
           turn(user("Show the designs"), designApplication("c_early")),
-          turn(results(refused("c_early", "execute")), say(NO_SAMPLE)),
+          turn(results(refused("c_early", "execute")), say(NO_REQUIREMENTS)),
           turn(user("Show them now"), designApplication("c_open")),
           turn(results(ok("c_open", "execute")), say(TAKEN)),
         ],
@@ -57,17 +50,13 @@ test("design-application opens only once the sample page is saved, and taking a 
   });
   try {
     await project.heard(READY);
-    await fileAs(project, "product_requirements", "# Walks");
     await project.say("Show the designs.");
-    await project.heard(NO_SAMPLE);
+    await project.heard(NO_REQUIREMENTS);
     expect(
       (await project.questions()).filter(({ status }) => status === "open"),
     ).toEqual([]);
 
-    const saved = await project.call("POST", `${project.path}/values`, {
-      values: { [SAMPLE]: PAGE },
-    });
-    expect(saved.status).toBe(200);
+    await fileAs(project, "product_requirements", "# Walks");
     await project.say("Show them now.");
     const asked = await project.question();
     expect(asked.asked).toMatchObject({
@@ -118,9 +107,6 @@ test("in the room, the box asks about inspiration, shows a picked design as a ch
   try {
     await project.heard(READY);
     await fileAs(project, "product_requirements", "# Walks");
-    await project.call("POST", `${project.path}/values`, {
-      values: { [SAMPLE]: PAGE },
-    });
     await project.say("Show the designs.");
     await project.question();
 
@@ -171,7 +157,7 @@ test("in the room, the box asks about inspiration, shows a picked design as a ch
   }
 }, 600_000);
 
-// Opens the room on the design application over a project that has its sample page, then runs
+// Opens the room on the design application over a project with filed requirements, then runs
 // walk in the browser and checks the person's own set is saved under "custom" and is in use.
 async function walkToCustomSet(
   walk: (page: Page, send: Locator) => Promise<void>,
@@ -204,9 +190,6 @@ async function walkToCustomSet(
   try {
     await project.heard(READY);
     await fileAs(project, "product_requirements", "# Walks");
-    await project.call("POST", `${project.path}/values`, {
-      values: { [SAMPLE]: PAGE },
-    });
     await project.say("Show the designs.");
     await project.question();
 

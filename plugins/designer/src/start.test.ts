@@ -18,16 +18,11 @@ const filed: Filed = {
 
 const BAKERY = quickDesignById("corner-bakery");
 if (!BAKERY) throw new Error("no such quick design");
-const SAMPLE = {
-  "design.sample-html":
-    "<!doctype html><html><body><h1>Takings</h1></body></html>",
-};
-const DESIGN = {
+// The design the person chose, which a new app's first design starts from.
+const CHOSEN = {
   "design.theme": BAKERY.id,
   "design.tokens": { [BAKERY.id]: BAKERY.tokens },
 };
-// The sample page and the design the person chose, which a new app's first design starts from.
-const CHOSEN = { ...SAMPLE, ...DESIGN };
 
 // A project with these facts and saved values, which records each designer's assignment.
 function projectWith(
@@ -97,7 +92,6 @@ describe("the person's chosen design", () => {
     ],
   ])("names the concept for %s", async (_what, theme, name) => {
     const { project, assignments } = projectWith(FILED, {
-      ...SAMPLE,
       "design.theme": theme,
       "design.tokens": {
         [theme]: {
@@ -112,7 +106,6 @@ describe("the person's chosen design", () => {
 
   test("refuses a set that is no token file", async () => {
     const { project, assignments } = projectWith(FILED, {
-      ...SAMPLE,
       "design.theme": "corner-bakery",
       "design.tokens": { "corner-bakery": { light: { primary: "#764a9c" } } },
     });
@@ -122,7 +115,6 @@ describe("the person's chosen design", () => {
 
   test("refuses a theme that names no saved set", async () => {
     const { project, assignments } = projectWith(FILED, {
-      ...SAMPLE,
       "design.theme": "custom",
       "design.tokens": { [BAKERY.id]: BAKERY.tokens },
     });
@@ -132,19 +124,14 @@ describe("the person's chosen design", () => {
 });
 
 describe("a new app's first design", () => {
-  const refused: [string, Record<string, unknown>][] = [
-    ["with no sample page", DESIGN],
-    ["with no design chosen", { ...SAMPLE, "look.color-primary": "#1f6f4a" }],
-  ];
-  for (const [when, values] of refused)
-    test(`is refused ${when}`, async () => {
-      const { project, assignments } = projectWith(
-        ["filed:product_requirements"],
-        values,
-      );
-      await refusal(start({ ...task, concepts: [OWN] }, project));
-      expect(assignments.size).toBe(0);
-    });
+  test("is refused with no design chosen", async () => {
+    const { project, assignments } = projectWith(
+      ["filed:product_requirements"],
+      { "look.color-primary": "#1f6f4a" },
+    );
+    await refusal(start({ ...task, concepts: [OWN] }, project));
+    expect(assignments.size).toBe(0);
+  });
 
   test.each([
     ["naming a full theme", { concepts: [LOOK] }],

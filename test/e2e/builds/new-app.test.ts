@@ -43,32 +43,8 @@ const MOCKUP = {
   createTheme: true,
 };
 const DESIGNER_REPORT = "The weather-driven design is filed";
-const DRAFT = {
-  instruction:
-    "Draft the sample page of an animated weather app: the current conditions for one city.",
-};
-const SAMPLED = "Drafted the current conditions.";
-const PAGE = `<!doctype html>
-<html lang="en">
-<head><style>body { background: var(--background); color: var(--foreground); font-family: var(--font-sans); }</style></head>
-<body><main><h1>Lisbon</h1><p>21°, clear skies</p></main></body>
-</html>
-`;
 // The quick design the person takes when the look is put to them.
 const LOOK = { path: "quick", design: "early-shift" };
-
-const SAMPLER: Run = {
-  role: "sampler",
-  turns: [
-    turn(
-      user(),
-      call("s_save", "report_values", {
-        values: [{ name: "design.sample-html", value: PAGE }],
-      }),
-    ),
-    turn(results(ok("s_save", "report_values")), say(SAMPLED)),
-  ],
-};
 
 // The coordinator's turns with the recorded weather project's specialists, by the run keys the
 // turns use.
@@ -76,7 +52,6 @@ const weatherRuns = async (
   coordinator: readonly Turn[],
 ): Promise<Record<string, Run>> => ({
   coordinator: { role: "coordinator", turns: coordinator },
-  sampler: SAMPLER,
   requirements: { role: "writer", turns: await recorded("writer-4") },
   designer: { role: "designer", turns: await recorded("designer-1") },
   plan: { role: "writer", turns: await recorded("writer-5") },
@@ -90,19 +65,13 @@ const approvedRequirements = results(
 const LOOK_CHOSEN = "The look is chosen.";
 const LAYOUT_STEP = "Decide the layout";
 
-// Once draft-sample is started: the sample page is saved and the person chooses the look on its
-// screen.
-const draftThenLook: readonly Turn[] = [
-  turn(results(ok("c_draft", "execute")), say("Drafting the sample.")),
-  turn(user(SAMPLED), execute("c_look", "designer", "design-application", {})),
-];
+const chooseTheLook = execute("c_look", "designer", "design-application", {});
 const mockupStarted = turn(
   results(ok("c_mockup", "execute")),
   say("A designer is on it."),
 );
 // With approvals handed over the optional layout step is skipped, so the mockup starts from the look.
 const lookThenMockup: readonly Turn[] = [
-  ...draftThenLook,
   turn(
     results(ok("c_look", "execute", LOOK.design)),
     execute("c_mockup", "designer", "mockup", MOCKUP),
@@ -111,7 +80,6 @@ const lookThenMockup: readonly Turn[] = [
 ];
 // While the person decides, the mockup waits for the layout step, which they decline.
 const lookLayoutThenMockup: readonly Turn[] = [
-  ...draftThenLook,
   turn(results(ok("c_look", "execute", LOOK.design)), say(LOOK_CHOSEN)),
   turn(
     user("declined the plan step"),
@@ -137,10 +105,7 @@ const LONG_WAY: readonly Turn[] = [
       kinds: ["product_requirements"],
     }),
   ),
-  turn(
-    approvedRequirements,
-    execute("c_draft", "designer", "draft-sample", DRAFT),
-  ),
+  turn(approvedRequirements, chooseTheLook),
   ...lookLayoutThenMockup,
   turn(
     user(DESIGNER_REPORT),
@@ -302,7 +267,6 @@ test("a new web app the long way: requirements approved, a design chosen, a buil
     expect(following.body).toEqual({ following: [] });
     expect(await project.actionsRun()).toEqual([
       "writer write-requirements",
-      "designer draft-sample",
       "designer mockup",
       "writer write-build-plan",
       "coder build",
@@ -342,10 +306,7 @@ test("just build it: a build before any document is refused, the person hands ap
         execute("c_requirements", "writer", "write-requirements", REQUIREMENTS),
       ),
       turn(results(ok("c_requirements", "execute")), say("A writer is on it.")),
-      turn(
-        user("written the requirements"),
-        execute("c_draft", "designer", "draft-sample", DRAFT),
-      ),
+      turn(user("written the requirements"), chooseTheLook),
       ...lookThenMockup,
       turn(
         user(DESIGNER_REPORT),

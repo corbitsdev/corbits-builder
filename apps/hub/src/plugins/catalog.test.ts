@@ -432,7 +432,7 @@ test.each([
     false,
   ],
   ["an undeclared value", "design.missing", "design.theme", true],
-  ["a text value as its sets", "design.sample-html", "design.theme", true],
+  ["a text value as its sets", "layout.navigation", "design.theme", true],
   ["a json value as its set in use", "design.tokens", "design.tokens", true],
 ])(
   "a design whose tokens entry names %s stops the hub: %p",
