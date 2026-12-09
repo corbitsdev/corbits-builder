@@ -8,7 +8,7 @@ import View from "@plugins/designer/src/pick-colours/view.tsx";
 import { wording } from "../../../config.ts";
 import { ScreenStory, storyScreen } from "./screen-story.tsx";
 
-const SEND = "Change my colours";
+const SEND = colourText.change;
 
 const screen = storyScreen(
   "@corbits-builder/designer pick-colours",
@@ -103,18 +103,18 @@ export const Closed: Story = { args: { state: "closed" } };
 /** This interface has no view for the screen. */
 export const NotInstalled: Story = { args: { state: "missing" } };
 
-/** Nothing changed yet: the main action keeps the colours in use. */
+/** Nothing changed yet: the main action keeps the colors in use. */
 export const Unchanged: Story = {};
 
-/** No background colour is in use yet, so there is nothing to keep until one is chosen. */
+/** No background color is in use yet, so there is nothing to keep until one is chosen. */
 export const MissingColour: Story = {
   args: { input: {}, project: { "look.color-primary": "#c2410c" } },
 };
 
-/** A colour typed only in part: the action waits and says how to write one. */
+/** A color typed only in part: the action waits and says how to write one. */
 export const BadFormat: Story = {
   args: { state: "chosen", draft: { primary: "#12" } },
 };
 
-/** Keeping the colours as they were, on its way. */
+/** Keeping the colors as they were, on its way. */
 export const Keeping: Story = { args: { state: "sending", draft: {} } };

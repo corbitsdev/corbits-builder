@@ -128,7 +128,7 @@ export const PREFERENCES: readonly PreferenceEntry[] = [
     topic: "Document ground",
     options: [
       { id: "white", label: "White", guidance: "" },
-      { id: "grey", label: "Grey", guidance: "" },
+      { id: "grey", label: "Gray", guidance: "" },
     ],
     default: "white",
     // Read by the interface only.
