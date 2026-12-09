@@ -1,7 +1,7 @@
 import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 /**
- * The design application: the person's own sample page drawn six times, once in each quick
- * design, as cards to take one whole, under a question in the prompt box about what inspiration the
+ * The design application: one sample of a style drawn six times, once in each quick design, as
+ * cards to take one whole, under a question in the prompt box about what inspiration the
  * person has; then, on a way to a design of their own, one step at a time. Words sent from the
  * prompt box go with a pick as its details, or alone as the person's ideas. Settles to one line in
  * the conversation once answered.
@@ -21,6 +21,7 @@ import type { FrameProps } from "../review/view.tsx";
 import { chosenOf, text, type Prepared } from "./definition.ts";
 import { pathChange, stepOf } from "./guided.ts";
 import { answerOf, askingOf, pickedOf } from "./inspiration.ts";
+import { LOOK_SAMPLE } from "./look-sample.ts";
 import { pageWithLook } from "./page-look.ts";
 import { QuickPick } from "./quick-pick.tsx";
 import { quickDesigns } from "./quick-designs.ts";
@@ -33,7 +34,6 @@ export type Host = { mockupFrame: ComponentType<FrameProps> };
 type Answer = typeof Output.infer;
 type Props = ScreenViewProps<typeof Input.infer, Answer, Prepared, Host>;
 type Part = Pick<Props, "draft" | "setDraft" | "submit" | "submitting"> & {
-  sample: string;
   Frame: Host["mockupFrame"];
 };
 
@@ -59,10 +59,7 @@ export function DesignApplication(props: Props) {
   }, [unstarted, data.saved, setDraft]);
   if (answer !== undefined)
     return <ScreenSettled asked={text.asked} answer={chosenOf(answer)} />;
-  if (data.sample === null)
-    return <p className={styles.note}>{text.noSample}</p>;
   const part: Part = {
-    sample: data.sample,
     Frame: resources.mockupFrame,
     draft,
     setDraft,
@@ -90,15 +87,8 @@ export function DesignApplication(props: Props) {
   );
 }
 
-function QuickDesigns({
-  sample,
-  Frame,
-  draft,
-  setDraft,
-  submit,
-  submitting,
-}: Part) {
-  // Each card's page is rebuilt only when the sample changes, so a pick never reloads the frames.
+function QuickDesigns({ Frame, draft, setDraft, submit, submitting }: Part) {
+  // Each card's page is built once, so a pick never reloads the frames.
   const designs = useMemo(
     () =>
       quickDesigns.map((design) => ({
@@ -108,7 +98,7 @@ function QuickDesigns({
           <span className={styles.preview} inert>
             <span className={styles.page}>
               <Frame
-                files={{ [PAGE]: pageWithLook(sample, design.look) }}
+                files={{ [PAGE]: pageWithLook(LOOK_SAMPLE, design.look) }}
                 device="desktop"
                 tagging={false}
                 onScreens={ignore}
@@ -119,7 +109,7 @@ function QuickDesigns({
           </span>
         ),
       })),
-    [sample, Frame],
+    [Frame],
   );
   const picked = pickedOf(draft);
   const asking = askingOf(draft);

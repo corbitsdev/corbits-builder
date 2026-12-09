@@ -1,6 +1,6 @@
 /**
- * The color theme and typography steps: palettes and pairings as cards under the person's own
- * sample page, drawn in the set the picks so far make.
+ * The color theme and typography steps: palettes and pairings as cards under the one sample of a
+ * style, drawn in the set the picks so far make.
  */
 import { useMemo, type ComponentType } from "react";
 import {
@@ -11,6 +11,7 @@ import type { FrameProps } from "../review/view.tsx";
 import { ColorThemePicker } from "./color-theme.tsx";
 import { text } from "./definition.ts";
 import { cornerStop, type Draft } from "./guided.ts";
+import { LOOK_SAMPLE } from "./look-sample.ts";
 import { pageWithLook } from "./page-look.ts";
 import {
   composeSet,
@@ -31,7 +32,6 @@ export type LookStepProps = {
   draft: Draft;
   setDraft(change: Draft): void;
   disabled: boolean;
-  sample: string;
   Frame: ComponentType<FrameProps>;
 };
 
@@ -115,11 +115,9 @@ function previewStyleOf(look: Look, headingWeight: number): PreviewStyle {
 }
 
 function Preview({
-  sample,
   look,
   Frame,
 }: {
-  sample: string;
   look: Look;
   Frame: LookStepProps["Frame"];
 }) {
@@ -127,7 +125,7 @@ function Preview({
     <span className={styles.preview} inert>
       <span className={styles.page}>
         <Frame
-          files={{ [PAGE]: pageWithLook(sample, look) }}
+          files={{ [PAGE]: pageWithLook(LOOK_SAMPLE, look) }}
           device="desktop"
           tagging={false}
           onScreens={ignore}
@@ -139,13 +137,7 @@ function Preview({
   );
 }
 
-export function ColorStep({
-  draft,
-  setDraft,
-  disabled,
-  sample,
-  Frame,
-}: LookStepProps) {
+export function ColorStep({ draft, setDraft, disabled, Frame }: LookStepProps) {
   // The host reads the draft afresh only when it changes, so the preview redraws only then.
   const look = useMemo(() => lookOf(draft), [draft]);
   let selected: string | null = null;
@@ -157,9 +149,7 @@ export function ColorStep({
       selectedPaletteId={selected}
       onSelectPalette={(id) => setDraft({ palette: id })}
       disabled={disabled}
-      renderPreview={() =>
-        look && <Preview sample={sample} look={look} Frame={Frame} />
-      }
+      renderPreview={() => look && <Preview look={look} Frame={Frame} />}
     />
   );
 }
@@ -168,7 +158,6 @@ export function TypographyStep({
   draft,
   setDraft,
   disabled,
-  sample,
   Frame,
 }: LookStepProps) {
   const { pairing } = draft;
@@ -190,9 +179,7 @@ export function TypographyStep({
       selectedPairingId={selected}
       onSelectPairing={(id) => setDraft({ pairing: id })}
       disabled={disabled}
-      renderPreview={() => (
-        <Preview sample={sample} look={look} Frame={Frame} />
-      )}
+      renderPreview={() => <Preview look={look} Frame={Frame} />}
     />
   );
 }

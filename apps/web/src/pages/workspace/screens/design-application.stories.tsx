@@ -12,7 +12,6 @@ import View from "@plugins/designer/src/design-application/view.tsx";
 import { InBox, useBoxPorts } from "../prompt/box-ports.tsx";
 import { composer } from "../prompt/prompt-box.fixtures.ts";
 import { RoomDockView } from "../prompt/prompt-box.view.tsx";
-import { samplePage } from "./sample-page.testing.ts";
 import { ScreenStory, storyScreen } from "./screen-story.tsx";
 
 const screen = storyScreen(
@@ -62,7 +61,7 @@ const meta = {
     screen,
     state: "open",
     input: {},
-    project: { "design.sample-html": samplePage },
+    project: {},
     draft: { path: "quick", design: "corner-bakery" },
     output: { path: "quick", design: "corner-bakery" },
   },
@@ -85,7 +84,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The app's own sample page in each quick design, and the inspiration question in the box. */
+/** The sample page in each quick design, and the inspiration question in the box. */
 export const Open: Story = {};
 
 /** A design picked: the first way is chosen and the box shows the pick as a chip. */
@@ -130,7 +129,7 @@ export const GuidedColorNothingPicked: Story = {
   args: { state: "chosen", draft: { ...MOVED, step: "color", palette: "" } },
 };
 
-/** Guided, color theme picked: the sample page in the palette, its name as the chip. */
+/** Guided, color theme picked: the sample in the palette, its name as the chip. */
 export const GuidedColor: Story = {
   args: {
     state: "chosen",

@@ -31,7 +31,6 @@ type Props = {
   setDraft(change: Draft): void;
   submit(answer: typeof Output.infer): Promise<boolean>;
   submitting: boolean;
-  sample: string;
   Frame: ComponentType<FrameProps>;
 };
 
@@ -100,8 +99,8 @@ function Heading({
   );
 }
 
-function StepBody({ step, draft, setDraft, submitting, sample, Frame }: Props) {
-  const look = { draft, setDraft, disabled: submitting, sample, Frame };
+function StepBody({ step, draft, setDraft, submitting, Frame }: Props) {
+  const look = { draft, setDraft, disabled: submitting, Frame };
   if (step === "color")
     return (
       <>

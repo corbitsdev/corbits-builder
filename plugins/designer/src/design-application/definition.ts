@@ -24,7 +24,8 @@ export type Prepared = { sample: string | null; saved: Draft | null };
 
 export const text = {
   title: "Quick designs",
-  intro: "Here are some quick designs that could suit your app.",
+  intro:
+    "Here are some quick designs, each shown on the same sample page. Your own screens come later.",
   /** The prompt box's placeholder with a design picked, then with none. */
   addDetails: "Add more details...",
   describe: "Or describe what you have in mind...",
@@ -59,7 +60,7 @@ export const text = {
       eyebrow: "Colors",
       title: "Choose your colors",
       intro:
-        "Click a set of colors to see it on your app. You can change it later.",
+        "Click a set of colors to see it on a sample page. You can change it later.",
       label: "Colors",
       placeholder: "Add more details...",
     },
@@ -67,7 +68,7 @@ export const text = {
       eyebrow: "Fonts",
       title: "Choose your fonts",
       intro:
-        "Click a font style to see it on your app. You can change it later.",
+        "Click a font style to see it on a sample page. You can change it later.",
       label: "Fonts",
       placeholder: "Add more details...",
       specimen: {
@@ -88,6 +89,22 @@ export const text = {
   },
   noSample:
     "I need a first draft of your app's main screen before I can show designs.",
+  /** The words on the one sample every look is drawn on: about the style, never about an app. */
+  sample: {
+    mark: "Style sample",
+    links: ["Colors", "Fonts", "Corners"],
+    eyebrow: "Sample",
+    title: "A taste of this look",
+    body: "This sample shows the colors, fonts and corners of one style. Your own screens come later, when your design is crafted.",
+    primary: "Main button",
+    secondary: "Other button",
+    link: "A link",
+    card: "A card",
+    muted: "Quieter text for the details.",
+    field: "A text field",
+    good: "All good",
+    attention: "Needs a look",
+  },
   asked: "Which design?",
   ask: {
     topic: "Inspiration",
