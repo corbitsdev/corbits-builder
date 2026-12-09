@@ -31,7 +31,7 @@ export default defineWorkflow({
       },
       lookIdeas: {
         about:
-          "The person's own ideas for the look, in their words. When they gave none, say so, such as: The person left the look to the designer.",
+          "What the person said about the look, in their words: what they added on designer design-application, a look they described, or their handing the look over. When they said nothing of it, say so: The person has not described the look.",
       },
       concepts: { about: conceptsAbout(manifest.builder.design.looks) },
       createTheme: {

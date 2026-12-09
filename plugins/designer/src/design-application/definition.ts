@@ -230,7 +230,8 @@ export default defineScreen({
     summary:
       'Shows the person six quick designs over the whole page, each drawn on the project\'s own sample page, and asks whether they have inspiration to explore: take one of the designs whole, be guided to a design of their own, or describe what they like. Builder reads the sample page itself; pass nothing. The answer takes one of three paths. { path: "quick", design, details }: the person took the quick design whose id is design, and details, when given, is what they added; Builder has saved the design\'s id as design.theme and its tokens as design.tokens, so pass the details on as the mockup\'s lookIdeas. { path: "inspiration", ideas, palette, pairing, details }: the person described or linked the look they like in ideas, then picked a color palette and a type pairing; Builder has saved their own set of tokens as design.theme custom in design.tokens, so pass ideas, with details when given, on as the mockup\'s lookIdeas. { path: "guided", sliders, overrides, palette, pairing, details }: the person set four aesthetic sliders, reviewed what they mean and picked a color palette and a type pairing; Builder has saved their own set of tokens as design.theme custom in design.tokens, with sliders as design.sliders and their scorecard comments as design.overrides, so pass details, when given, on as the mockup\'s lookIdeas.',
     when: "The project's sample page is saved and the person is to choose how their app looks before its mockups.",
-    unless: "The person already chose a design and has not asked to change it.",
+    unless:
+      "The person already chose a design and has not asked to change it, or handed the look over.",
     fields: {},
   },
   writes: {
