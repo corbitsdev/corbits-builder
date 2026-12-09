@@ -4,7 +4,7 @@
  * The browser's own speech recognition, with the microphone read alongside it
  * for the level. Where either is missing the control is absent.
  *
- * Words land in the composer as they are recognised, appended to whatever
+ * Words land in the composer as they are recognized, appended to whatever
  * was typed. The microphone goes green while it is open and a waveform
  * follows the input, because a live microphone must never be ambiguous. A
  * tap on the microphone ends it, and so does a short silence once something

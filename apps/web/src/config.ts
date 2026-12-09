@@ -1278,7 +1278,7 @@ export const wording = {
   tweak: {
     open: "Tweak the look",
     panel: "Look tweaks",
-    primary: "Primary colour",
+    primary: "Primary color",
     background: "Background",
     radius: "Corner radius",
     font: "Font",

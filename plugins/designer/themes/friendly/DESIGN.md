@@ -15,7 +15,7 @@ the task says otherwise.
 - Idea: warm cream, white cards with big radii, one cheerful coral, a
   humanist sans at a large size, tinted icon tiles, and a greeting at the
   top of the home screen.
-- Colour: coral `#c94322` fills the primary button and the current tab;
+- Color: coral `#c94322` fills the primary button and the current tab;
   its pale tint `#ffe4d6` marks chips that are on and the person's own
   things. Status uses green, honey and red tints, always with a word.
 - Type: Seravek on Apple devices (Segoe UI Variable Text on Windows,
@@ -78,7 +78,7 @@ Never put coral text on cream at body size; it is for fills.
   Buttons, chips, pills, the search field and the desk nav are fully
   rounded.
 - Cards sit on a warm soft shadow (a faint line and a long blur tinted
-  brown), never a grey border. The floating action carries a stronger
+  brown), never a gray border. The floating action carries a stronger
   coral-tinted shadow.
 
 ## Layout
@@ -93,8 +93,8 @@ Never put coral text on cream at body size; it is for fills.
   56px high, just above the tab bar.
 - Wide screens (1024px and up): the same top row, with the destinations
   moved into it as a rounded segmented control (current item filled with
-  the foreground colour); no tab bar and no floating action, which
-  returns to the page header beside the greeting. Content is centred at
+  the foreground color); no tab bar and no floating action, which
+  returns to the page header beside the greeting. Content is centered at
   most 1120px wide.
 - Navigation lists only the places a person goes (for example Home,
   Bookings, Profile). A record, a form and sign-in are reached from where
@@ -120,8 +120,8 @@ Never put coral text on cream at body size; it is for fills.
   "How many?" as a stepper with large minus and plus buttons, short text
   fields in a pair. The primary button is full width and names the result
   ("Add 60 to North yard"). Cancel is the Back link above the card. On a
-  desk the card is 560px wide and centred.
-- Empty, loading and error: empty is a centred soft blob with a 44px icon,
+  desk the card is 560px wide and centered.
+- Empty, loading and error: empty is a centered soft blob with a 44px icon,
   a warm heading ("No "gate valve" on the shelves"), a kind sentence, the
   primary button and a soft one; loading is cards with pale shimmer bars;
   an error is a warning-tinted card that says what happened in plain words
@@ -159,11 +159,11 @@ codes in headings. Times as "Today, 9:14".
 - Do float the primary action above a bottom tab bar on a phone. Do not
   hide the main action in a menu.
 - Do ask form questions in plain words with tiles and steppers. Do not
-  show a grid of bare labelled inputs.
+  show a grid of bare labeled inputs.
 - Do give the desk the same cards in a four-column grid with the nav in
   the top row. Do not stretch one phone column across a wide screen.
 - Do keep corners big and shadows warm. Do not mix in square corners or
-  grey hairline boxes.
+  gray hairline boxes.
 
 ## Tokens
 

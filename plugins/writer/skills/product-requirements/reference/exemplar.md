@@ -67,9 +67,9 @@ timetable import and email confirmations.
 - FR-2: A class at capacity refuses further bookings and shows "Full".
   Must. The brief's success criteria.
 - FR-3: A member cancels a booking until two hours before the class. Must.
-  My judgement; see Assumptions.
+  My judgment; see Assumptions.
 - FR-4: A member sees their upcoming bookings, soonest first. Must. My
-  judgement: the first thing a member checks.
+  judgment: the first thing a member checks.
 
 ## Non-functional requirements
 

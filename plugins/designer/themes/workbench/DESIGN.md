@@ -12,8 +12,8 @@ read all of it before you draw, and follow it unless the task says otherwise.
 
 - Idea: a warm paper-white working surface, ink-dark text, one deep teal
   accent and a strict status palette. Information-dense, tabular, quiet.
-- Colour: teal `#0f6b5c` marks the primary action, the current place in the
-  navigation and links. Status has its own colours and never borrows the
+- Color: teal `#0f6b5c` marks the primary action, the current place in the
+  navigation and links. Status has its own colors and never borrows the
   accent.
 - Type: Avenir Next (Segoe UI Variable on Windows, Helvetica Neue elsewhere)
   for text; a monospaced face with tabular figures for codes, part numbers and
@@ -89,7 +89,7 @@ muted text on a tint.
   are locations, then a total), a status column, and the row opening the
   record. Filters and search sit in one bar above the table. On a phone each
   row becomes a two-line list item: name and code on the first line, the two
-  most important measures as labelled values and the status badge on the
+  most important measures as labeled values and the status badge on the
   second.
 - A record's page: a header with name, code and status; a summary band of the
   key figures (one per location and the total) in large tabular numbers; the
@@ -113,10 +113,10 @@ muted text on a tint.
   a search field carries its icon inside on the left.
 - Tables: header row on `--muted` with muted uppercase labels; rows divided by
   hairlines; the hovered row tinted `--accent`; numbers right-aligned; the
-  low or out cell tinted with its status colour as well as the row's badge.
+  low or out cell tinted with its status color as well as the row's badge.
 - Badges: small, rounded, tinted background with the status word in the
   status foreground ("Low", "Out", "In stock", "Flagged"). Always text, never
-  colour alone.
+  color alone.
 - Figures: a stat is a label above a large tabular number, with the unit
   small beside it.
 - Icons: lucide at 16px, 1.75px stroke, only where they speed recognition.
@@ -136,7 +136,7 @@ when they have them.
 - Do size the primary button to its label in the page header. Do not stretch
   a button across a 1,100px desktop content area.
 - Do mark a low count with a warning badge and a tinted cell. Do not write
-  "low" in plain grey text.
+  "low" in plain gray text.
 - Do give the desk a sidebar and multi-column record page. Do not ship the
   phone layout stretched to desktop width.
 

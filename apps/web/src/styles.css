@@ -3,7 +3,7 @@
  *
  * The rules that carry meaning rather than taste: surfaces are separated by
  * borders rather than by elevation, orange is the brand's alone and marks no
- * control, and status is never carried by colour alone.
+ * control, and status is never carried by color alone.
  *
  * The palette and the radius scale are the design system's — every --wb-*
  * token here aliases one of its tokens rather than restating a value, which is
@@ -17,16 +17,16 @@
   /* Aliases onto the design system's tokens rather than copies of their
      light values. A fork drifts — this one already had, with no secondary or
      accent step at all, which is why every non-primary surface fell back to
-     the same grey — and a copy of the light palette can never go dark. These
+     the same gray — and a copy of the light palette can never go dark. These
      follow `.dark` because they are the same variables. */
   --wb-background: var(--background);
   --wb-foreground: var(--foreground);
-  /* Surfaces are the page colour; the rail alone keeps the library's grey.
-     Grey cards on a white canvas read as disabled panels, not content. */
+  /* Surfaces are the page color; the rail alone keeps the library's gray.
+     Gray cards on a white canvas read as disabled panels, not content. */
   --wb-card: var(--background);
-  /* The grey a written page lies on, raised as a sheet; dark mode below. */
+  /* The gray a written page lies on, raised as a sheet; dark mode below. */
   --wb-frame: var(--muted);
-  /* A gentle tint of the grey: the sidebar's cards, set just off the page without reading as a
+  /* A gentle tint of the gray: the sidebar's cards, set just off the page without reading as a
      panel. */
   --wb-canvas: color-mix(in srgb, var(--muted) 40%, var(--background));
   --wb-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 6%, transparent);
@@ -46,8 +46,8 @@
   --wb-pane-shadow:
     0 0 0 1px color-mix(in srgb, #5c5555 10%, transparent),
     0 1px 3px color-mix(in srgb, #000000 6%, transparent);
-  /* Every scrollbar's thumb, on no track: a quiet tint of the words' colour, so it follows light
-     and dark. The colour inherits, so it is set once here. */
+  /* Every scrollbar's thumb, on no track: a quiet tint of the words' color, so it follows light
+     and dark. The color inherits, so it is set once here. */
   --wb-scrollbar: color-mix(in srgb, var(--foreground) 22%, transparent);
   scrollbar-color: var(--wb-scrollbar) transparent;
   --wb-muted: var(--muted);
@@ -105,7 +105,7 @@
   --radius-panel: var(--radius-lg);
   --radius-control: var(--radius-md);
   --radius-tile: var(--radius-lg);
-  /* A 4px scale. Nine neighbouring panels previously used nine different
+  /* A 4px scale. Nine neighboring panels previously used nine different
      padding pairs — including 14 and 18, which sit on no grid at all — so no
      two of them ever quite lined up. */
   --space-1: 4px;
@@ -117,7 +117,7 @@
   --space-8: 32px;
   --space-12: 48px;
   /* The written page's title, and the controls beside it, are laid from these: the 28px contents
-     toggle, Download, Share and close button are centred on the title's line. */
+     toggle, Download, Share and close button are centered on the title's line. */
   --document-page-inset: 14px;
   --document-page-gutter: 64px;
   --document-title-top: 60px;
@@ -160,7 +160,7 @@ body {
   --wb-selected: color-mix(in oklab, var(--wb-action) 14%, var(--background));
 }
 
-/* Night keeps the day's surface rules rather than inverting them: a dark warm grey page, the one
+/* Night keeps the day's surface rules rather than inverting them: a dark warm gray page, the one
    fill, the hairline and a control's edge each the same small step off it as in light, and words
    in a near white of the same hue. The library's black page and cream words go. */
 :root.dark {
@@ -190,7 +190,7 @@ body {
   --destructive: oklch(72% 0.1 28);
   --success: color-mix(in oklab, var(--ok) 10%, var(--background));
   --success-foreground: var(--ok);
-  /* White on these lighter fills is under 3:1 contrast, so the labels are the page's colour. */
+  /* White on these lighter fills is under 3:1 contrast, so the labels are the page's color. */
   --wb-action-foreground: var(--background);
   --destructive-foreground: var(--background);
   --wb-destructive-foreground: var(--background);
@@ -206,8 +206,8 @@ body {
     0 -28px 64px -20px color-mix(in srgb, #000000 55%, transparent);
 }
 
-/* The library's light greys lean blue while its words, its field edge and all of dark mode lean
-   warm, so a grey surface read as a different family from the ink on it. These keep each grey's
+/* The library's light grays lean blue while its words, its field edge and all of dark mode lean
+   warm, so a gray surface read as a different family from the ink on it. These keep each gray's
    lightness and strength at the words' hue. Secondary and accent are a deliberate blue in both
    modes and stay. */
 :root:not(.dark) {
@@ -217,7 +217,7 @@ body {
   --muted-foreground: oklch(55.5% 0.008 17);
   /* Muted words on the muted fill, such as a tag, one step darker so they keep 4.5:1 there. */
   --wb-muted-on-fill: oklch(53% 0.008 17);
-  /* A note in the thread is at the messages' size, so its colour alone sets it back: fainter than
+  /* A note in the thread is at the messages' size, so its color alone sets it back: fainter than
      muted words, about 3.6:1 on the page. Not for small text. Dark above. */
   --wb-note-foreground: oklch(62% 0.008 17);
   --border: oklch(91.4% 0.006 17);
@@ -247,7 +247,7 @@ body {
 /* In the library's base layer, so its utilities still win. Unlayered, this
    reset beat `text-primary-foreground` on every primary button, and the
    button's text was the page foreground: invisible in light mode, where the
-   two are the same colour, and pale beige on orange in dark. */
+   two are the same color, and pale beige on orange in dark. */
 @layer base {
   button,
   input,
@@ -258,7 +258,7 @@ body {
   }
 }
 
-/* Selected text keeps the colour the person's system gives it; the library tints it the brand
+/* Selected text keeps the color the person's system gives it; the library tints it the brand
    orange in its fields. */
 ::selection {
   background-color: Highlight;
@@ -267,7 +267,7 @@ body {
 
 /* The library's dialog body scrolls flush with its fields, which cut a focused field's ring down
    to its top edge; the body takes the ring's reach as padding and gives it back as margin. Its
-   footer's wash and rule stop short of the dialog's edges and read as a grey box, so they go. */
+   footer's wash and rule stop short of the dialog's edges and read as a gray box, so they go. */
 [data-slot="dialog-body"] {
   margin: -5px;
   padding: 5px;
@@ -392,7 +392,7 @@ form:has(> div > textarea) textarea:focus-visible {
   }
 }
 
-/* Disabled is a state, not a faded brand colour. The library's `opacity-50`
+/* Disabled is a state, not a faded brand color. The library's `opacity-50`
    over the primary fill left the send arrow at 1.63:1 against it, which reads
    as a rendering fault rather than as "not yet". A neutral fill says the same
    thing legibly. */
@@ -421,7 +421,7 @@ button[aria-disabled="true"] {
   ):hover {
   background: var(--wb-muted);
 }
-/* A field is the page's colour with an edge, and an outline button an edge alone, so neither is
+/* A field is the page's color with an edge, and an outline button an edge alone, so neither is
    filled and outlined at once. Their edge is the control's, lighter than the library's ink-dark
    one, which outlined every field more loudly than the words in it. Set on the element, so the
    library's own classes read it and an invalid field still turns red. */
@@ -465,7 +465,7 @@ button[aria-disabled="true"] {
 
 /* An upstream bug, corrected locally: theme.css declares --input: #8a8080 in
    both schemes, so the composer's outline and the secondary button's stay mid
-   grey while every other border darkens. Matching the rest of the frame is
+   gray while every other border darkens. Matching the rest of the frame is
    closer to the theme's intent than reproducing its typo. */
 :root:is(.dark, .dark *) {
   --input: var(--border-strong);
@@ -526,7 +526,7 @@ button[aria-disabled="true"] {
   }
 }
 
-/* A sheet on the grey ground has a top edge of its own, so the controls line up with that. */
+/* A sheet on the gray ground has a top edge of its own, so the controls line up with that. */
 [data-ground="grey"] {
   --document-controls-top: var(--document-page-inset);
 }

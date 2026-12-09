@@ -132,7 +132,7 @@ summary.checklistRow:hover {
   list-style: none;
 }
 
-/* Every state but the running app is one centred block in the empty pane, scrolling clear of the
+/* Every state but the running app is one centered block in the empty pane, scrolling clear of the
    prompt box floating over its foot when the pane is shorter than it. */
 .state {
   display: flex;

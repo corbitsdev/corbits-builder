@@ -8,7 +8,7 @@ import { HOST, PLUGINS_FOLDER } from "../plugins/catalog.ts";
 import { resolveRoleInference } from "./role-inference.ts";
 import { roleStep, spawnedWorkflowRole } from "./spawn-role.ts";
 
-test("a specialist added as a plugin folder alone is recognised by its run, labelled, given its tools and run on its own model setting and budget", async () => {
+test("a specialist added as a plugin folder alone is recognized by its run, labeled, given its tools and run on its own model setting and budget", async () => {
   const catalog = await loadCatalog(
     [
       ...(await readPluginFolder(PLUGINS_FOLDER)),
@@ -55,7 +55,7 @@ test("a specialist added as a plugin folder alone is recognised by its run, labe
   expect(tools).not.toContain("write_artifact");
 });
 
-test("a run stored before the role tag is recognised by the role its version tag names", () => {
+test("a run stored before the role tag is recognized by the role its version tag names", () => {
   const stored = (tags: Record<string, string>) => ({
     projection: { steps: { write: { agent: { tags } } } },
   });

@@ -7,7 +7,7 @@ import {
 } from "@intx/mime";
 import { deliveredText } from "@corbits-builder/schemas/conversation";
 
-// Mail must deliver a typed message as `deliveredText` of it, or the page will not recognise its
+// Mail must deliver a typed message as `deliveredText` of it, or the page will not recognize its
 // copy.
 const delivered = (text: string, withFile: boolean) => {
   const file = {

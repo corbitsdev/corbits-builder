@@ -87,7 +87,7 @@ export type RoomContent = {
     projectReady: boolean;
     /** The project view covers the room, with the prompt box beneath it; closed, it waits hidden. */
     projectOpen: boolean;
-    /** What a written page lies on: grey, raised as a sheet, or plain white. */
+    /** What a written page lies on: gray, raised as a sheet, or plain white. */
     documentGround: "grey" | "white";
     /** The page open is the document the person opened from what waits in the box. */
     waitedOnShown: boolean;

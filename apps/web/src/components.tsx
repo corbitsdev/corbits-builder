@@ -46,7 +46,7 @@ export function dataFlag(on: boolean) {
 
 /**
  * A state, in the system's own vocabulary: a badge that names it and a dot
- * that marks it. Colour is paired with words, always — a reader who cannot see
+ * that marks it. Color is paired with words, always — a reader who cannot see
  * the hue still reads the state.
  */
 export function StateLabel({
@@ -207,8 +207,8 @@ export function BannerAction({ children }: { children: ReactNode }) {
 }
 
 /**
- * Words for work under way, such as Thinking or a running step's Working: the text colour with a
- * lighter band sweeping through. Without motion they are plain text colour.
+ * Words for work under way, such as Thinking or a running step's Working: the text color with a
+ * lighter band sweeping through. Without motion they are plain text color.
  */
 export function WorkingText({
   role,
@@ -307,7 +307,7 @@ export function MenuPanel(
   );
 }
 
-/** A menu item that destroys or removes something, in the destructive colour. */
+/** A menu item that destroys or removes something, in the destructive color. */
 export function DangerMenuItem(
   props: Omit<ComponentProps<typeof MenuItem>, "className">,
 ) {
