@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Concept, Filed, StarterProject } from "@corbits-builder/plugin";
-import { text } from "./design-application/definition.ts";
+import bakeryTokens from "../tokens/corner-bakery.tokens.json";
 import { quickDesignById } from "./design-application/quick-designs.ts";
 import starter from "./start.ts";
 
@@ -90,12 +90,21 @@ describe("the person's chosen design", () => {
 
   test.each<[string, string, string]>([
     ["a quick design", BAKERY.id, BAKERY.name],
-    ["a set the person composed", "custom", text.yours],
+    [
+      "a set the person composed",
+      "custom",
+      "Linen colors with Warm classic fonts",
+    ],
   ])("names the concept for %s", async (_what, theme, name) => {
     const { project, assignments } = projectWith(FILED, {
       ...SAMPLE,
       "design.theme": theme,
-      "design.tokens": { [theme]: BAKERY.tokens },
+      "design.tokens": {
+        [theme]: {
+          ...bakeryTokens,
+          $description: "Linen colors with Warm classic fonts.",
+        },
+      },
     });
     await start({ ...task, concepts: [OWN] }, project);
     expect([...assignments.keys()]).toEqual([name]);

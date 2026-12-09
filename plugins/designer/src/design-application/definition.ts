@@ -29,8 +29,6 @@ export const text = {
   /** A design of the person's own, by the palette and pairing it is made of. */
   custom: (palette: string, pairing: string) =>
     `${palette} colors with ${pairing} fonts`,
-  /** A design of the person's own, where its palette and pairing are no longer known. */
-  yours: "Your own look",
   /** Goes back a step, or from the first back to the designs. */
   back: "Back",
   /** Each step's words: over the page, then in the prompt box (a question, Send's label, the placeholder). */

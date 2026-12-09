@@ -6,7 +6,10 @@ import {
   type StarterProject,
 } from "@corbits-builder/plugin";
 import { DesignConcept } from "@corbits-builder/schemas/artifact";
-import { readTokenSet } from "@corbits-builder/schemas/theme-tokens";
+import {
+  listTokenSets,
+  readTokenSet,
+} from "@corbits-builder/schemas/theme-tokens";
 import manifest from "../package.json";
 import {
   conceptAssignment,
@@ -14,7 +17,6 @@ import {
   designerBusy,
   fullTheme,
 } from "./contract.ts";
-import { text } from "./design-application/definition.ts";
 import { quickDesignById } from "./design-application/quick-designs.ts";
 
 const { design, actions } = manifest.builder;
@@ -123,6 +125,16 @@ function firstDesignLacking(
   return missing;
 }
 
+// The set a person composed is named by its description, as the design application words it.
+function composedName(sets: unknown, id: string) {
+  const description = listTokenSets(sets)?.find(
+    (set) => set.id === id,
+  )?.description;
+  if (description === undefined)
+    throw new Error(`The saved set ${id} has no description`);
+  return description.replace(/\.$/, "");
+}
+
 // The name of the design the person chose, which the hub then writes into the mockup's stylesheet:
 // a quick design's own, else the one for a set they composed. A saved value that is no map of token
 // files, or a theme naming no set in it, is refused, since the mockup would otherwise start on the
@@ -131,7 +143,7 @@ function designChosen(values: Readonly<Record<string, unknown>>) {
   const read = readTokenSet({ sets: values[TOKENS], use: values[THEME] });
   if ("look" in read) {
     const quick = quickDesignById(read.id);
-    if (quick === undefined) return text.yours;
+    if (quick === undefined) return composedName(values[TOKENS], read.id);
     return quick.name;
   }
   if (read.reason === "no sets") return undefined;
