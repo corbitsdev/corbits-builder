@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type } from "arktype";
 import { advise, type Advice } from "./advise.ts";
-import { Outline } from "./schema.ts";
+import type { Outline } from "./schema.ts";
 
 const SIDEBAR_RULE =
   /\.app:has\(\.app-nav > :nth-child\((\d+)\)\) \.app-nav \{/;
@@ -19,12 +18,6 @@ const cards = { id: "cards", reason: "browsed" } as const;
 const sidebarForMany = { id: "sidebar", reason: "manySections" } as const;
 const table = { id: "table", reason: "compared" } as const;
 const topBar = { id: "top-bar", reason: "fewSections" } as const;
-
-const valid = {
-  mostlyOn: "computer",
-  sections: [{ name: "Orders", pages: ["Returns"] }],
-  lists: [{ name: "order", fields: ["number", "total"], compared: true }],
-};
 
 function flat(count: number) {
   return Array.from({ length: count }, (_, index) => ({
@@ -164,24 +157,3 @@ test.each(THEMES)(
     ]).toEqual(["top-bar", "sidebar"]);
   },
 );
-
-test.each<[string, unknown, string[]]>([
-  ["a valid outline is accepted", valid, []],
-  ["an unknown key is refused", { ...valid, theme: "dark" }, ["theme"]],
-  [
-    "a blank section name is refused",
-    { ...valid, sections: [{ name: "  ", pages: [] }] },
-    ["sections[0].name"],
-  ],
-  [
-    "a device it does not know is refused",
-    { ...valid, mostlyOn: "tablet" },
-    ["mostlyOn"],
-  ],
-])("%s", (_name, value, refusedAt) => {
-  const result = Outline(value);
-  let paths: string[] = [];
-  if (result instanceof type.errors)
-    paths = result.map((error) => error.path.stringify());
-  expect(paths).toEqual(refusedAt);
-});

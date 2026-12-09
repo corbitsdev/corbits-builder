@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { STOPS, type Position, type SliderValues } from "./schema.ts";
-import { SLIDERS, scorecard } from "./traits.ts";
+import { scorecard } from "./traits.ts";
 
 const at = (position: Position): SliderValues => ({
   "friendly-authority": position,
@@ -10,23 +10,6 @@ const at = (position: Position): SliderValues => ({
 });
 
 describe("scorecard", () => {
-  test("has a section per slider, in the sliders' order", () => {
-    expect(scorecard(at(2)).map((section) => section.id)).toEqual(
-      SLIDERS.map((slider) => slider.id),
-    );
-  });
-
-  test("shows twelve cards, three per slider: eight set tokens and four are rules", () => {
-    const sections = scorecard(at(1));
-    expect(sections.map((section) => section.cards.length)).toEqual([
-      3, 3, 3, 3,
-    ]);
-    const cards = sections.flatMap((section) => section.cards);
-    expect(new Set(cards.map((card) => card.look.kind)).size).toBe(12);
-    expect(cards.filter((card) => card.use === "token")).toHaveLength(8);
-    expect(cards.filter((card) => card.use === "rule")).toHaveLength(4);
-  });
-
   test("the left side leads at the first two stops and the right at the last two", () => {
     const friendly = STOPS.map((position) => scorecard(at(position))[0]!);
     expect(

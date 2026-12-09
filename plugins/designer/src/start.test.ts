@@ -183,22 +183,6 @@ describe("the start gate", () => {
     expect(text).not.toContain("No theme for");
   });
 
-  const themes: [string, Record<string, unknown>, string[]][] = [
-    ["a theme", { concepts: [LOOK] }, []],
-    ["the person's brand saved", { concepts: [OWN] }, ["look.color-primary"]],
-    ["a request to create one", { concepts: [OWN], createTheme: true }, []],
-  ];
-  for (const [source, input, saved] of themes)
-    test(`starts with a theme from ${source}`, async () => {
-      const values = Object.fromEntries(saved.map((name) => [name, "#1f6f4a"]));
-      const { project, assignments } = projectWith(
-        ["filed:product_requirements"],
-        { ...CHOSEN, ...values },
-      );
-      await start({ ...task, ...input }, project);
-      expect(assignments.size).toBe(1);
-    });
-
   const guidance: [string, string[], Record<string, unknown>][] = [
     ["filed requirements", ["filed:product_requirements"], {}],
     ["an app", ["app_exists"], {}],

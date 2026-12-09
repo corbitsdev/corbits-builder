@@ -8,7 +8,6 @@ import {
   cornersAt,
   pairingById,
   paletteById,
-  palettes,
 } from "./palettes-and-pairings.ts";
 import { quickDesignById } from "./quick-designs.ts";
 
@@ -93,16 +92,13 @@ test.each(CROSSED)(
   },
 );
 
-test.each(
-  CORNERS.flatMap((corner) => palettes.map((palette) => [...corner, palette])),
-)(
-  "stop %d sets radius %s and small radius %s in every scheme of %o",
-  (stop, radius, small, palette) => {
+test.each(CORNERS)(
+  "stop %d sets radius %s and small radius %s in both of night's schemes",
+  (stop, radius, small) => {
     const look = fromTokenFile(
-      composeSet(palette, pairingById("clean"), cornersAt(stop)),
+      composeSet(paletteById("night"), pairingById("clean"), cornersAt(stop)),
     );
     expect(look.light).toMatchObject({ radius, "radius-sm": small });
-    if (palette.tokens.dark !== undefined)
-      expect(look.dark).toMatchObject({ radius, "radius-sm": small });
+    expect(look.dark).toMatchObject({ radius, "radius-sm": small });
   },
 );

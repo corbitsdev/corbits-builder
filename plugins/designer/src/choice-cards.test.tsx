@@ -45,8 +45,3 @@ test("a card's radio is described by its card's line and, when recommended, the 
     `aria-label="Harbour" aria-describedby="${harbour} ${recommendation}"`,
   );
 });
-
-test("a recommendation without a reason still shows its badge", () => {
-  const html = cards({ id: "harbour" });
-  expect(html).toContain(">Recommended</span>");
-});

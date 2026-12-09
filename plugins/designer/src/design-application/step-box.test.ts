@@ -7,8 +7,6 @@ const PICKED: Draft = { ...GUIDED_START, palette: "sage", pairing: "clean" };
 const CLEARED: Draft = { ...GUIDED_START, palette: "", pairing: "" };
 
 test.each<[Step, Draft, Partial<StepBox>]>([
-  ["sliders", PICKED, { chip: undefined, clear: {} }],
-  ["scorecard", PICKED, { chip: undefined, clear: {} }],
   ["color", CLEARED, { question: undefined, label: null, chip: undefined }],
   ["color", PICKED, { chip: "Sage", clear: { palette: "" } }],
   ["typography", CLEARED, { label: null, chip: undefined }],

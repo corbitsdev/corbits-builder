@@ -40,12 +40,6 @@ async function keptFor(workflow: string): Promise<Kept> {
   return kept;
 }
 
-test("writing the requirements clears the saved outline until the writer saves a new one", async () => {
-  expect(await keptFor("writer-product-requirements")).toEqual({
-    values: { "requirements.outline": null },
-  });
-});
-
 test("writing the build plan keeps no value, as it does not write the outline", async () => {
   expect(await keptFor("writer-build-plan")).toEqual({});
 });

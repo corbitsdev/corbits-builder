@@ -45,17 +45,14 @@ function prepared(project: Project) {
   return opened.prepared;
 }
 
-test("a plan holds the screen before any outline, asking nothing yet", () => {
-  expect(prepared({})).toMatchObject({ navigation: null, records: null });
-});
-
 test.each<[string, Project]>([
   ["an unsaved outline", { "requirements.outline": undefined }],
-  [
-    "an outline with nothing to ask",
-    outline("phone", [NESTED, PLAIN], [ONE_FIELD]),
-  ],
   ["an outline that is not one", { "requirements.outline": { sections: [] } }],
+  [
+    "a blank section name",
+    outline("computer", [{ name: "  ", pages: [] }, PLAIN], [COMPARED]),
+  ],
+  ["a device it does not know", outline("tablet", [NESTED, PLAIN], [COMPARED])],
 ])("%s refuses the screen", (_case, project) => {
   expect(open(project).ok).toBe(false);
 });
