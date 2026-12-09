@@ -69,7 +69,7 @@ export const conceptAssignment = (
   chosen: boolean,
 ) =>
   [
-    `Design concept: ${concept.label}. ${look(concept, chosen)}\nThe person compares this concept with any others before they pick one. check_design validates and saves it as this concept's option.`,
+    `Design concept: ${concept.label}. ${look(concept, chosen)}\ncheck_design validates and saves it as this concept's design option, which the person tries and chooses.`,
     ...chosenDesign(chosen),
     `The person's ideas for the look, in their words: ${lookIdeas.trim()}`,
     ...(audience === undefined ? [] : [`Who it is for: ${audience.trim()}`]),
