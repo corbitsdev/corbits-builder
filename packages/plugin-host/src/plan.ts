@@ -103,6 +103,7 @@ type StepRunOutcome =
 type ResolvedStep = {
   step: StoredPlanChild;
   action: Action;
+  returns: readonly Fact[];
   missing: readonly Fact[];
   makes: readonly string[];
   outcome: StepRunOutcome;
@@ -237,6 +238,7 @@ function resolveStep(
   return {
     step,
     action,
+    returns,
     missing,
     makes,
     outcome,
@@ -277,26 +279,35 @@ function baseStepState(
   return "not_started";
 }
 
+// Whether a step still takes part in the plan's asking: an unfinished step, unless it is optional
+// and nobody started it, opened it or gave it the go-ahead, since the plan may end without it.
+function takesPartInPlan(
+  resolved: ResolvedStep,
+  records: PlanRecords,
+): boolean {
+  if (isFinished(baseStepState(resolved, records))) return false;
+  const { step, outcome, asked } = resolved;
+  if (step.optional !== true) return true;
+  return outcome.kind !== "none" || step.goAhead !== undefined || asked;
+}
+
 function awaitedApprovalFacts(
   resolvedSteps: readonly ResolvedStep[],
   records: PlanRecords,
 ): ReadonlySet<Fact> {
+  const taking = resolvedSteps.filter((resolved) =>
+    takesPartInPlan(resolved, records),
+  );
+  // A go-ahead that a step taking part returns is asked for on that step, so the step whose work
+  // awaits it does not wait on the person as well.
+  const givenInPlan = new Set<Fact>();
+  for (const resolved of taking)
+    for (const fact of resolved.returns) givenInPlan.add(fact);
   const awaited = new Set<Fact>();
-  for (const resolved of resolvedSteps) {
-    const state = baseStepState(resolved, records);
-    if (isFinished(state)) continue;
-    const { step, outcome, goAhead } = resolved;
+  for (const { outcome, goAhead } of taking) {
     // Only unstarted or retryable steps still wait on their approval gate.
     if (outcome.kind === "running" || outcome.kind === "approval") continue;
-    // An untouched optional step never holds an upstream filing step or group in needs_you.
-    if (
-      step.optional === true &&
-      outcome.kind === "none" &&
-      step.goAhead === undefined
-    ) {
-      continue;
-    }
-    for (const fact of goAhead) awaited.add(fact);
+    for (const fact of goAhead) if (!givenInPlan.has(fact)) awaited.add(fact);
   }
   return awaited;
 }

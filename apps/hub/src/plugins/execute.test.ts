@@ -16,7 +16,7 @@ import {
 } from "@corbits-builder/schemas/plan";
 import { agentDecidesApprovals } from "../config/preferences.ts";
 import { CATALOG } from "./catalog.ts";
-import { personFacts, projectFacts } from "./facts.ts";
+import { personFacts, projectFacts, stepApprovals } from "./facts.ts";
 import { createExecuteTools } from "./tools.ts";
 
 const deployment = {
@@ -861,6 +861,113 @@ test("a step held with no input is done once its run files what the run was give
   })[0];
   expect(view?.state).toBe("done");
 });
+
+const byPerson = { by: "person", at: new Date(2).toISOString() };
+const reviewAsked = [{ plugin: "designer", action: "review" }];
+
+const filedAt = (time: number) => new Date(time).toISOString();
+const optionForCraft = {
+  kind: "design_option",
+  version: 1,
+  filedAt: filedAt(1),
+  writtenFor: { step: "craft", version: 1, at: filedAt(1) },
+};
+const designChosenAt = (time: number) => ({
+  kind: "design",
+  version: 1,
+  approvedVersion: 1,
+  filedAt: filedAt(time),
+});
+// A design chosen before the craft step filed its option leaves the newer option to the person.
+const newerOptionWaits = [designChosenAt(0), optionForCraft];
+
+test.each([
+  {
+    case: "not asked yet",
+    design: newerOptionWaits,
+    states: ["not_started", "done", "not_started"],
+  },
+  {
+    case: "open in front of the person",
+    design: newerOptionWaits,
+    questions: reviewAsked,
+    states: ["not_started", "done", "needs_you"],
+  },
+  {
+    case: "answered before a newer design",
+    design: newerOptionWaits,
+    review: { answered: byPerson },
+    states: ["not_started", "needs_you", "done"],
+  },
+  {
+    case: "declined",
+    design: newerOptionWaits,
+    review: { optional: true, declined: byPerson },
+    states: ["not_started", "needs_you", "skipped"],
+  },
+  {
+    case: "optional and never opened",
+    design: newerOptionWaits,
+    review: { optional: true },
+    states: ["not_started", "needs_you", "not_started"],
+  },
+  {
+    case: "optional and open in front of the person",
+    design: newerOptionWaits,
+    review: { optional: true },
+    questions: reviewAsked,
+    states: ["not_started", "done", "needs_you"],
+  },
+])(
+  "a filed design with its review step $case asks the person on one row at most",
+  ({ design, review = {}, questions = [], states }) => {
+    const step = (id: string, plugin: string, action: string) => ({
+      id,
+      title: id,
+      plugin,
+      action,
+      input: {},
+      askFirst: false,
+    });
+    const run = (step: string, plugin: string, action: string) => ({
+      runId: `run-${step}`,
+      plugin,
+      action,
+      step,
+      status: "completed" as const,
+      startedAt: filedAt(0),
+      endedAt: filedAt(1),
+    });
+    const artifacts = [
+      { kind: "product_requirements", version: 1, approvedVersion: 1 },
+      ...design,
+    ];
+    const steps: StoredPlanChild[] = [
+      step("look", "designer", "design-application"),
+      step("craft", "designer", "mockup"),
+      { ...step("review", "designer", "review"), ...review },
+      {
+        ...step("plan", "writer", "write-build-plan"),
+        approval: { of: ["product_requirements", "design"], when: "optional" },
+      },
+    ];
+    const [group] = planState(
+      CATALOG,
+      [{ id: "design", title: "design", steps }],
+      {
+        facts: projectFacts({ artifacts, preferences: {}, checks: [] }),
+        personFacts: personFacts(artifacts),
+        asksApprovals: true,
+        stepApprovals: stepApprovals(artifacts),
+        checks: [],
+        runs: [run("craft", "designer", "mockup")],
+        questions,
+      },
+    );
+    const rows = stepsOf(group).map((view): string => view.state);
+    expect(rows.slice(0, -1)).toEqual([...states]);
+  },
+);
 
 test("a step says what it makes, as its action's returns name it for its input", () => {
   const records = {
