@@ -184,7 +184,7 @@ export default defineScreen({
       'Asks the person how the app\'s screens are laid out before its mockups: a sidebar or a top bar to move between its sections, and a table or cards for its lists of records, each with a recommendation drawn from the requirements\' outline. It asks only the questions the outline makes worth asking. Builder reads the outline itself; pass nothing. The answer is { navigation: "sidebar" | "top-bar", records: "table" | "cards" }, holding only the questions asked, and Builder has then saved them as layout.navigation and layout.records.',
     when: "The product requirements are filed and mockups are about to start, the first ones or new ones after a design is filed. An answer shapes only the mockups started after it, not the designs already filed.",
     unless:
-      "The person already said how the app's screens are laid out and has not asked to change it, or they asked for mockups straight away.",
+      "The person already said how the app's screens are laid out and has not asked to change it, they asked for mockups straight away, or the app is one screen with no lists, as many phone apps are.",
     fields: {},
   },
   writes: {
