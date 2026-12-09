@@ -153,10 +153,14 @@ import {
 import type { LiveApps } from "../live-app/runner.ts";
 import { declaredRun } from "@corbits-builder/plugin";
 import { projectValueStore, readStoredValues } from "../values/store.ts";
-import { roleModel } from "../plugins/catalog.ts";
+import { CATALOG, roleModel } from "../plugins/catalog.ts";
 import { appContent, bundleFiles } from "../builds/app-snapshot.ts";
 import { workspaceHoldsApp } from "../builds/app-workspace.ts";
-import { DESIGN_STYLES, setThemeTokens } from "./design-tweaks.ts";
+import {
+  continueTokenSet,
+  DESIGN_STYLES,
+  setThemeTokens,
+} from "./design-tweaks.ts";
 import type { ProjectState } from "../values/project-values.ts";
 import { storeValues } from "../values/service.ts";
 import {
@@ -934,6 +938,23 @@ export function createArtifactService(
     };
   }
 
+  async function inTokenSetInUse(
+    actor: Actor,
+    projectId: string,
+    files: Record<string, string>,
+  ) {
+    const styles = files[DESIGN_STYLES];
+    const names = CATALOG.design?.tokens;
+    if (styles === undefined || names === undefined) return files;
+    const values = await readStoredValues(
+      projectValueStore(rawDB, actor.tenantId, projectId),
+    );
+    return {
+      ...files,
+      [DESIGN_STYLES]: continueTokenSet(styles, values, names),
+    };
+  }
+
   // The draft the newest designer run of the concept, other than skip, left in its workspace, read
   // with read: while the run is live, or once it ended unless the concept's design was filed since,
   // for the person may have saved a look on it. Undefined when the filed design stands instead.
@@ -1518,10 +1539,13 @@ export function createArtifactService(
       // from it and starts from what stands without one.
       if (left !== undefined)
         return designDraftOf(
-          left,
+          await inTokenSetInUse(actor, projectId, left),
           `This designer run cannot continue it; a new design task for this concept starts from ${filed ? "the filed design" : "the design starter"} instead.`,
         );
-      if (filed) return designDraftOf(await filed.files());
+      if (filed)
+        return designDraftOf(
+          await inTokenSetInUse(actor, projectId, await filed.files()),
+        );
       throw new ProjectError(404, "design_draft_not_found");
     },
 

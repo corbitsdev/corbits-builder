@@ -1,9 +1,12 @@
 import { getLogger } from "@intx/log";
 import type { DesignBuilder } from "@corbits-builder/plugin";
+import { customProperties } from "@corbits-builder/schemas/stylesheet";
 import {
+  isTweakToken,
   lookLayer,
   readTokenSet,
   type Look,
+  type Scheme,
 } from "@corbits-builder/schemas/theme-tokens";
 
 // The mockup's stylesheet as the designer keys it in .builder and the design bundle keys it.
@@ -85,6 +88,35 @@ export function seedTokenSet(
   if ("look" in read) return setLookTokens(css, read.look);
   if (read.reason === "no sets" || read.reason === "no set in use") return css;
   return plainTheme(css, names);
+}
+
+// A tweak never writes a token outside the tweaked ones, so a set's other tokens tell its draft.
+function holdsScheme(css: string, selector: string, scheme: Scheme) {
+  const held = customProperties(css, selector);
+  return Object.entries(scheme).every(
+    ([name, value]) => isTweakToken(name) || held?.get(name) === value,
+  );
+}
+
+/**
+ * A continued draft's stylesheet in the project's set of design tokens in use: as it stands while
+ * it holds that set, so the person's tweaks stay, else with the set written over it, since the
+ * person chose another set after the draft was made.
+ */
+export function continueTokenSet(
+  css: string,
+  values: Readonly<Record<string, unknown>>,
+  names: DesignTokenValues,
+): string {
+  const read = readTokenSet({
+    sets: values[names.sets],
+    use: values[names.use],
+  });
+  if (!("look" in read)) return css;
+  const { light, dark } = read.look;
+  if (holdsScheme(css, ":root", light) && holdsScheme(css, ".dark", dark))
+    return css;
+  return setLookTokens(css, read.look);
 }
 
 function setLookTokens(css: string, { light, dark }: Look): string {

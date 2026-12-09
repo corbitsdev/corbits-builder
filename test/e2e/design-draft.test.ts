@@ -10,7 +10,19 @@ import { createRunTokenStore } from "@intx/db";
 import { grant } from "@intx/db/schema";
 import type { DesignDraft } from "@corbits-builder/schemas/artifact";
 import { MAX_DESIGN_BYTES } from "@corbits-builder/hub/config/design";
+import { customProperties } from "@corbits-builder/schemas/stylesheet";
 import { startInProcessHub } from "./support/in-process-hub.ts";
+
+// A W3C Design Tokens color for a six-digit hex.
+const color = (hex: string) => ({
+  $type: "color",
+  $value: {
+    colorSpace: "srgb",
+    components: [1, 3, 5].map(
+      (start) => parseInt(hex.slice(start, start + 2), 16) / 255,
+    ),
+  },
+});
 
 let hub: Awaited<ReturnType<typeof startInProcessHub>>;
 
@@ -23,12 +35,26 @@ afterAll(() => hub?.close());
 // The draft a running designer run of concept Calm reads as its previous one, in a project whose
 // concept option is filed with a look the person saved, and whose earlier Calm designer runs are
 // given oldest first, each with the draft it left on disk, if any. An ended run ended a minute
-// ago, so the option was filed after it unless it is moved further back.
+// ago, so the option was filed after it unless it is moved further back. The option was made in a
+// set of design tokens with card #aaaaaa; card, when given, is that of the set in use now.
 async function previousDraft(
   earlier: readonly { running?: boolean; left?: string }[],
   optionMinutes = 0,
+  card?: string,
 ) {
   const { projectId, person, path } = await hub.seedProject("Design draft");
+  if (card)
+    await hub.call("POST", `${path}/values`, {
+      values: {
+        "design.tokens": {
+          custom: {
+            $description: "The person's own",
+            light: { primary: color("#222222"), card: color(card) },
+          },
+        },
+        "design.theme": "custom",
+      },
+    });
   const option = await hub.db.transaction((tx) =>
     createArtifact(tx, {
       scope: person,
@@ -39,7 +65,8 @@ async function previousDraft(
         files: {
           "DESIGN.md": "# Calm\n",
           "designs/index.html": "<main>Calm</main>\n",
-          "designs/styles.css": ":root {\n  --primary: #111111;\n}\n",
+          "designs/styles.css":
+            ":root {\n  --primary: #111111;\n  --card: #aaaaaa;\n}\n",
         },
       }),
       source: { origin: "manual" },
@@ -138,7 +165,22 @@ test.each([
   },
 );
 
-test("the hub files a design at the byte limit, rejects one byte more, and keeps the text-document cap", async () => {
+test.each([
+  { scenario: "the set it was made in", card: "#aaaaaa", primary: "#336699" },
+  { scenario: "another set chosen since", card: "#bbbbbb", primary: "#222222" },
+])(
+  "a design continued in $scenario has primary $primary",
+  async ({ card, primary }) => {
+    const draft = await previousDraft([], 0, card);
+    expect(
+      customProperties(draft.files["designs/styles.css"]!, ":root")?.get(
+        "primary",
+      ),
+    ).toBe(primary);
+  },
+);
+
+test("the hub files a design at the byte limit,rejects one byte more, and keeps the text-document cap", async () => {
   const continued = await previousDraft([{ left: "é".repeat(160_000) }], -2);
   expect(Buffer.byteLength(continued.files["DESIGN.md"]!)).toBeGreaterThan(
     256 * 1024,

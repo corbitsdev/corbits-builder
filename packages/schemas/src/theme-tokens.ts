@@ -72,6 +72,8 @@ function valuesOf(
   return type({ "+": "reject", ...checks });
 }
 
+export const isTweakToken = (name: string) => TOKEN_TYPES.has(name);
+
 // The tokens a person tweaks, each value checked as its token's type.
 export const TokenValues = valuesOf(TOKEN_TYPES);
 export type TokenValues = typeof TokenValues.infer;
