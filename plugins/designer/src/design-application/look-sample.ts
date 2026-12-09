@@ -15,9 +15,9 @@ export const LOOK_SAMPLE = `<!doctype html>
 <style>
   * { box-sizing: border-box; }
   body { display: flex; flex-direction: column; margin: 0; min-height: 100vh; background: var(--background); color: var(--foreground); font-family: var(--font-sans); font-size: 20px; line-height: 1.5; }
-  nav { display: flex; align-items: center; gap: 32px; padding: 22px 56px; background: var(--nav); border-bottom: 1px solid var(--border); }
-  nav strong { margin-right: auto; font-family: var(--font-display); font-size: 26px; }
-  nav span { color: var(--muted-foreground); }
+  .bar { display: flex; align-items: center; gap: 32px; padding: 22px 56px; background: var(--nav); border-bottom: 1px solid var(--border); }
+  .bar strong { margin-right: auto; font-family: var(--font-display); font-size: 26px; }
+  .bar span { color: var(--muted-foreground); }
   main { display: flex; flex: 1; flex-wrap: wrap; align-content: center; align-items: center; gap: 56px; width: 100%; max-width: 1240px; margin: 0 auto; padding: 48px 56px; }
   .intro { flex: 1 1 380px; }
   .eyebrow { margin: 0; color: var(--muted-foreground); font-size: 16px; text-transform: uppercase; letter-spacing: 0.08em; }
@@ -38,10 +38,10 @@ export const LOOK_SAMPLE = `<!doctype html>
 </style>
 </head>
 <body>
-<nav aria-label="${sample.mark}">
+<div class="bar">
   <strong>${sample.mark}</strong>
   ${sample.links.map((link) => `<span>${link}</span>`).join("\n  ")}
-</nav>
+</div>
 <main>
   <section class="intro">
     <p class="eyebrow">${sample.eyebrow}</p>
@@ -56,7 +56,7 @@ export const LOOK_SAMPLE = `<!doctype html>
   <section class="card">
     <h2>${sample.card}</h2>
     <p>${sample.muted}</p>
-    <input type="text" placeholder="${sample.field}">
+    <input type="text" aria-label="${sample.field}" placeholder="${sample.field}">
     <div class="badges">
       <span class="badge good">${sample.good}</span>
       <span class="badge attention">${sample.attention}</span>

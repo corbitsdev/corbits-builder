@@ -55,7 +55,7 @@ export type TypographyPickerProps<Id extends string = string> = {
   recommended?: Recommendation<Id> | undefined;
   onSelectPairing?: ((id: Id) => void) | undefined;
   disabled?: boolean | undefined;
-  /** The live preview set in the chosen pairing, such as a generated sample screen. */
+  /** The live preview set in the chosen pairing, the one sample page drawn in it. */
   renderPreview?:
     | ((theme: PreviewStyle, pairing: TypographyOption<Id>) => ReactNode)
     | undefined;

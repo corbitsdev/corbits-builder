@@ -23,7 +23,7 @@ export type ColorThemePickerProps<Palette extends ColorThemeOption> = {
   recommended?: Recommendation<Palette["id"]> | undefined;
   onSelectPalette?: ((id: Palette["id"]) => void) | undefined;
   disabled?: boolean | undefined;
-  /** The live preview of the chosen palette, such as a generated sample screen. */
+  /** The live preview of the chosen palette, the one sample page drawn in it. */
   renderPreview?: ((palette: Palette) => ReactNode) | undefined;
 };
 

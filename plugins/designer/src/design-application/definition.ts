@@ -90,7 +90,7 @@ export const text = {
     links: ["Colors", "Fonts", "Corners"],
     eyebrow: "Sample",
     title: "A taste of this look",
-    body: "This sample shows the colors, fonts and corners of one style. Your own screens come later, when your design is crafted.",
+    body: "This sample shows the colors, fonts and corners of one style.",
     primary: "Main button",
     secondary: "Other button",
     link: "A link",
