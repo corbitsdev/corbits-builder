@@ -40,6 +40,11 @@ import { CATALOG } from "../plugins/catalog.ts";
 import { projectValueStore, readStoredValues } from "../values/store.ts";
 import { loadSettings } from "../settings/policy.ts";
 import { isFirstBuild } from "../projects/app-repository.ts";
+import {
+  layoutForSidecar,
+  placedProvisioner,
+  type SidecarRoot,
+} from "../provisioning/sidecar-root.ts";
 
 const RouteScope = type.or("'hub'", "'tenant'", "'project'");
 type RouteScope = typeof RouteScope.infer;
@@ -447,8 +452,19 @@ export function createAgentTokenBridge(
       runId: string,
     ) => Promise<"current" | "busy" | "handed_off">;
   },
+  // By provisioner, where its sidecars hold this checkout when that is not where the hub runs it.
+  sidecarRoots: ReadonlyMap<string, SidecarRoot> = new Map(),
 ) {
   const registry = createCoordinatorRegistry(db);
+  // The paths a run's sandbox uses, on the copy of this checkout its sidecar holds.
+  const layoutFor = async (runId: string) => {
+    const layout = await buildLayout();
+    const provisioner = await placedProvisioner(db, runId);
+    if (provisioner === undefined) return layout;
+    const root = sidecarRoots.get(provisioner);
+    if (root === undefined) return layout;
+    return layoutForSidecar(layout, root);
+  };
   const authenticated = new WeakSet<Request>();
   const requireGrant = createRequireGrant({
     grantStore: createGrantStore(db),
@@ -595,7 +611,7 @@ export function createAgentTokenBridge(
         run = undefined;
       }
       const [action] = await db
-        .select({ action: runAction.action })
+        .select({ plugin: runAction.plugin, action: runAction.action })
         .from(runAction)
         .where(eq(runAction.runId, identity.runId))
         .limit(1);
@@ -609,8 +625,8 @@ export function createAgentTokenBridge(
         toolchains,
         stack: declaredStack(values),
         run,
-        firstBuild: isFirstBuild(action?.action),
-        build: await buildLayout(),
+        firstBuild: isFirstBuild(action),
+        build: await layoutFor(identity.runId),
       });
     }
     if (identity.tenantId !== c.req.param("tenantId")) {

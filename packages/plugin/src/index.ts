@@ -8,6 +8,7 @@ import {
 } from "@corbits-builder/schemas/artifact";
 import {
   AppRun,
+  AppScreen,
   PortVariable,
 } from "@corbits-builder/schemas/installed-workflows";
 import { Tier } from "@corbits-builder/schemas/models";
@@ -116,8 +117,9 @@ const AppProduction = type({
 export type AppProduction = typeof AppProduction.infer;
 
 // Code a first build can start from. folder is the plugin's folder of files written as the
-// project's first code. run says how its program starts so a person can open it, and production how
-// it runs in production. setup prepares a fresh workspace, setupFailed says what an agent can do
+// project's first code. run says how its program starts so a person can open it, screen how it is
+// shown instead when it runs on a device's screen rather than a port, and production how it runs in
+// production. setup prepares a fresh workspace, setupFailed says what an agent can do
 // when setup fails, and checks are the commands that prove the code. A project with code but no
 // recorded starter was built before projects recorded one, and started from the starter that says
 // legacyDefault.
@@ -126,6 +128,7 @@ export const AppStarter = type({
   about: "string > 0",
   folder: "string > 0",
   "run?": AppRun,
+  "screen?": AppScreen,
   "production?": AppProduction,
   setup: "string > 0",
   setupFailed: "string > 0",
@@ -140,6 +143,7 @@ export const STACK_VALUES = [
   "stack.starter",
   "stack.checks",
   "stack.run",
+  "stack.screen",
   "stack.production",
 ];
 
@@ -448,10 +452,12 @@ export const defineWorkspaceInputs = (inputs: WorkspaceInputs) => inputs;
 // export is the workspace it works in, as defineWorkspace makes one; inputs a module whose default
 // export makes files for that workspace's inputs folder, as defineWorkspaceInputs makes one; tools a
 // module whose default export is the tools it brings, as defineTools makes them. Its reply waits
-// until it has filed its document when every action that starts it returns a filed fact.
+// until it has filed its document when every action that starts it returns a filed fact. Runtime
+// "macos" has the hub place its runs only on a sidecar that declares macOS; without it, any POSIX one.
 export const AgentBuilder = type({
   "+": "reject",
   prompt: "string > 0",
+  "runtime?": "'posix' | 'macos'",
   "role?": "string > 0",
   "skills?": "string > 0",
   "files?": WriterDocumentKind,
@@ -1400,6 +1406,7 @@ export function starterValues(
     "stack.starter": name,
     "stack.checks": starter.checks.join("\n"),
     "stack.run": starter.run ?? null,
+    "stack.screen": starter.screen ?? null,
     "stack.production": starter.production ?? null,
   };
 }
@@ -1414,6 +1421,18 @@ export function declaredRun(
   const run = values?.["stack.run"];
   if (run === undefined || run === null) return undefined;
   return AppRun(run);
+}
+
+/**
+ * How the project's app is shown as a screen, from the project's stack.screen: undefined when it has
+ * none, else the screen or why it is not one.
+ */
+export function declaredScreen(
+  values: Readonly<Record<string, unknown>> | undefined,
+) {
+  const screen = values?.["stack.screen"];
+  if (screen === undefined || screen === null) return undefined;
+  return AppScreen(screen);
 }
 
 /**

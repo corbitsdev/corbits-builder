@@ -147,6 +147,10 @@ export async function signUpSessionCookie(
 export async function startTestHub(
   recordedModel: Pick<RecordedModelServer, "url">,
   testing?: { toolReplay?: string | undefined },
+  // Added to or overriding the hub's environment, such as a bind host or an origin on the hub's port.
+  environment: (port: number) => Record<string, string> = () => ({}),
+  // Serves the hub some other way, such as in a container, instead of in this process; returns its stop.
+  serve?: (env: Record<string, string>) => Promise<() => Promise<void>>,
 ): Promise<TestHubHandle> {
   const database = await createTestDatabase();
   const handle = createDB(database.connection);
@@ -188,12 +192,18 @@ export async function startTestHub(
       "e2e-better-auth-secret-at-least-32-characters-long-123456",
     GOOGLE_EMULATE_URL: "http://127.0.0.1:9999",
     COORDINATOR_START_TIMEOUT_MS: "120000",
+    ...environment(port),
   };
 
   let runtime: Awaited<ReturnType<typeof createHubRuntime>> | undefined;
   let server: ReturnType<typeof Bun.serve> | undefined;
+  let stopServed: (() => Promise<void>) | undefined;
 
   const boot = async () => {
+    if (serve) {
+      stopServed = await serve(hubEnv);
+      return;
+    }
     runtime = await createHubRuntime(readHubEnvironment(hubEnv), testing);
     server = Bun.serve({
       hostname: runtime.hostname,
@@ -204,6 +214,8 @@ export async function startTestHub(
     runtime.start();
   };
   const halt = async () => {
+    if (stopServed) await stopServed();
+    stopServed = undefined;
     if (server) await server.stop(true);
     if (runtime) await runtime.close();
     server = undefined;

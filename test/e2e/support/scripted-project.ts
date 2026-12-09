@@ -226,6 +226,9 @@ export async function openProject(options: {
   start: Start;
   runs: Readonly<Record<string, Run>>;
   toolReplay?: string | undefined;
+  environment?: (port: number) => Record<string, string>;
+  modelHostname?: string | undefined;
+  serve?: (env: Record<string, string>) => Promise<() => Promise<void>>;
 }) {
   const fixtures = Object.entries(options.runs).map(
     ([runKey, { role, turns }]) => ({
@@ -254,8 +257,13 @@ export async function openProject(options: {
       { scenario: "scripted", recordedFromCommit: "scripted" },
       fixtures,
     );
-    model = await startRecordedModelServer(fixtureDir);
-    hub = await startTestHub(model, options);
+    model = await startRecordedModelServer(fixtureDir, options.modelHostname);
+    hub = await startTestHub(
+      model,
+      { toolReplay: options.toolReplay },
+      options.environment,
+      options.serve,
+    );
     return await driven(hub, model, options.start, fixtures, async () => {
       await hub?.close();
       await model?.stop();

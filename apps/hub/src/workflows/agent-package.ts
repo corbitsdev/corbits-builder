@@ -18,7 +18,11 @@ import {
   toolFactoryMeta,
   type AnnotatedToolFactory,
 } from "@intx/agent/authoring";
-import type { CredentialBinding, GrantRequirement } from "@intx/types";
+import type {
+  CredentialBinding,
+  GrantRequirement,
+  SidecarCapabilityRule,
+} from "@intx/types";
 import { HUB_CREDENTIAL_HANDLE } from "@intx/types/credential-delivery";
 import { defineWorkflow, step } from "@intx/workflow/definition";
 import {
@@ -96,6 +100,7 @@ const {
   name,
   prompt,
   prompts,
+  runtime,
   role,
   skills,
   files,
@@ -166,6 +171,7 @@ if (workspace?.kind === "app")
       packageInstall: workspace.packageInstall,
       browser,
       inputs,
+      runtime,
     }),
   );
 if (workspace?.kind === "design")
@@ -276,19 +282,21 @@ else if (role.filesDocuments)
     source: "invoker",
   });
 
+// A workspace, or a tool that works in a folder, needs a POSIX sidecar to run in; a macOS agent also
+// needs one that declares macOS.
+const placement: SidecarCapabilityRule[] = [];
+if (works || factories.some(({ requires }) => requires.includes("toolCwd")))
+  placement.push({ capability: "runtime:posix", effect: "require" });
+if (runtime === "macos")
+  placement.push({ capability: "runtime:macos", effect: "require" });
+
 export default defineWorkflow({
   id: `corbits-builder-${name}`,
   grantRequirements,
   credentialBindings,
   mailAccept: { invoker: true },
   triggers: [{ type: "mail", to: name }],
-  // A workspace, or a tool that works in a folder, needs a POSIX sidecar to run in.
-  sidecarPlacement: {
-    capabilities:
-      works || factories.some(({ requires }) => requires.includes("toolCwd"))
-        ? [{ capability: "runtime:posix", effect: "require" }]
-        : [],
-  },
+  sidecarPlacement: { capabilities: placement },
   steps: { work },
 });
 // The directors module of this package: the director the agent names and the compactors it uses.

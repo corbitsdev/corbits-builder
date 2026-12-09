@@ -32,9 +32,17 @@ import {
 } from "@intx/types";
 import { getLogger } from "@intx/log";
 import { connectDocker, createDockerSidecarProvisioner } from "./docker.ts";
+import {
+  connectOrchard,
+  type OrchardAccount,
+  type OrchardEngine,
+} from "./orchard-engine.ts";
+import type { SidecarRoot } from "./sidecar-root.ts";
+import { createTartSidecarProvisioner, TART_PROVISIONER_ID } from "./tart.ts";
 import type { HubEnvironment } from "../environment.ts";
 import { errorCode, requestErrorMetadata } from "../request-error.ts";
 import { localSidecarDataRoot } from "../sidecar/data-root.ts";
+import { errorText } from "../sidecar/error-text.ts";
 import { createHostCapacity } from "../sidecar/host-capacity.ts";
 import {
   createLocalProcessSidecarProvisioner,
@@ -51,8 +59,33 @@ import {
 const log = getLogger(["corbits-builder", "workflow-services"]);
 const Daemon = type({ ID: "string > 0" });
 const Image = type({ Id: "string > 0" });
+const OrchardInfo = type({ version: "string" });
 const ROOT = resolve(import.meta.dir, "../../../..");
 const INTERCHANGE_DIR = resolve(ROOT, "vendor/interchange");
+
+function orchardAccount(
+  environment: Pick<
+    HubEnvironment,
+    "SIDECAR_TART_ORCHARD_ACCOUNT" | "SIDECAR_TART_ORCHARD_TOKEN"
+  >,
+): OrchardAccount | undefined {
+  const name = environment.SIDECAR_TART_ORCHARD_ACCOUNT;
+  const token = environment.SIDECAR_TART_ORCHARD_TOKEN;
+  if (name === undefined || token === undefined) return undefined;
+  return { name, token };
+}
+
+// The hub starts without Orchard; each macOS ensure then tells the person to start it.
+async function warnUnlessOrchardAnswers(orchard: OrchardEngine): Promise<void> {
+  try {
+    OrchardInfo.assert(await orchard.request("GET", "/controller/info"));
+  } catch (error) {
+    log.warn("tart_orchard_unreachable", {
+      orchard: orchard.url,
+      error: errorText(error),
+    });
+  }
+}
 
 function sidecarLog(entry: Record<string, unknown>): void {
   const msg = String(entry.msg ?? "local_sidecar");
@@ -80,6 +113,13 @@ export async function createWorkflowServices(options: {
     | "SIDECAR_DOCKER_HOST"
     | "SIDECAR_DOCKER_HUB_ID"
     | "SIDECAR_HUB_WS_URL"
+    | "SIDECAR_TART_IMAGE"
+    | "SIDECAR_TART_ORCHARD_URL"
+    | "SIDECAR_TART_ORCHARD_ACCOUNT"
+    | "SIDECAR_TART_ORCHARD_TOKEN"
+    | "SIDECAR_TART_HUB_WS_URL"
+    | "SIDECAR_TART_BUN_PATH"
+    | "SIDECAR_TART_REPO_PATH"
     | "SIDECAR_MEMORY_BYTES"
     | "SIDECAR_PIDS"
     | "SIDECAR_NANO_CPUS"
@@ -158,6 +198,34 @@ export async function createWorkflowServices(options: {
     log: sidecarLog,
   });
   const provisioners: SidecarProvisioner[] = [local.provisioner];
+  // Sidecars, by provisioner, that hold this checkout somewhere other than where the hub runs it.
+  const sidecarRoots = new Map<string, SidecarRoot>();
+  const tartImage = environment.SIDECAR_TART_IMAGE;
+  if (tartImage) {
+    const orchard = connectOrchard(
+      environment.SIDECAR_TART_ORCHARD_URL,
+      orchardAccount(environment),
+    );
+    await warnUnlessOrchardAnswers(orchard);
+    const root = { hub: ROOT, sidecar: environment.SIDECAR_TART_REPO_PATH };
+    sidecarRoots.set(TART_PROVISIONER_ID, root);
+    provisioners.push(
+      createTartSidecarProvisioner({
+        orchard,
+        hubId: options.hubId,
+        image: tartImage,
+        bunPath: environment.SIDECAR_TART_BUN_PATH,
+        root,
+        adapterManifest,
+        sshAllowPrivateAddresses:
+          environment.SIDECAR_SSH_ALLOW_PRIVATE_ADDRESSES,
+        log: sidecarLog,
+        ...(environment.SIDECAR_TART_HUB_WS_URL !== undefined && {
+          hubWebSocketUrl: environment.SIDECAR_TART_HUB_WS_URL,
+        }),
+      }),
+    );
+  }
   const imageName = environment.SIDECAR_IMAGE;
   if (imageName) {
     const engine = connectDocker(environment.SIDECAR_DOCKER_HOST);
@@ -386,6 +454,7 @@ export async function createWorkflowServices(options: {
       workflowLifecycleService: lifecycle,
     },
     configured: true as const,
+    sidecarRoots,
     // The sidecar resolves its data dir from its own working directory.
     localSidecarDataDir: resolve(
       INTERCHANGE_DIR,

@@ -19,6 +19,8 @@ import { noopAuditStore, permissiveAuthorize } from "@intx/agent/testing";
 import { createIsogitStore } from "@intx/storage-isogit/node";
 import { createRuntimeCapabilities } from "@intx/types/runtime-capabilities";
 import { WorkflowHttpError } from "@corbits-builder/plugin/http-json";
+import { AgentBuilder } from "@corbits-builder/plugin";
+import { type } from "arktype";
 import { toolFailure } from "./project-scope.ts";
 import { CATALOG, PLUGINS_FOLDER } from "../plugins/catalog.ts";
 
@@ -35,6 +37,7 @@ process.env.BUILDER_ROLE_INFERENCE = JSON.stringify({
   routineEffort: null,
 });
 const ENTRY = "./agent-package.ts";
+const AGENT_DECLARATION = { prompt: "./prompt.md", runtime: "macos" };
 const workflow = (await import(`${ENTRY}?writer-document`)).default;
 
 // A model that never answers: the step ends only when the runtime aborts it, and rejects with the
@@ -107,6 +110,38 @@ test("a stalled write fails once on its timeout and fails the run", async () => 
     },
   });
   expect(events.at(-1)?.kind).toBe("RunFailed");
+});
+
+test.each([
+  ["coder", [{ capability: "runtime:posix", effect: "require" }]],
+  [
+    "coder-ios",
+    [
+      { capability: "runtime:posix", effect: "require" },
+      { capability: "runtime:macos", effect: "require" },
+    ],
+  ],
+])("agent %s is placed by %j", async (agent, capabilities) => {
+  const brought = CATALOG.packages.get(agent);
+  if (brought === undefined || !("agent" in brought))
+    throw new Error(`${agent}_agent_missing`);
+  const previousAgent = process.env.BUILDER_AGENT;
+  try {
+    process.env.BUILDER_AGENT = JSON.stringify(brought.agent);
+    const { default: loaded } = await import(`${ENTRY}?placement-${agent}`);
+    expect(loaded.sidecarPlacement.capabilities).toEqual(capabilities);
+  } finally {
+    if (previousAgent === undefined) delete process.env.BUILDER_AGENT;
+    else process.env.BUILDER_AGENT = previousAgent;
+  }
+});
+
+test("an agent declaration with an unknown runtime is rejected", () => {
+  expect(AgentBuilder(AGENT_DECLARATION) instanceof type.errors).toBe(false);
+  expect(
+    AgentBuilder({ ...AGENT_DECLARATION, runtime: "windows" }) instanceof
+      type.errors,
+  ).toBe(true);
 });
 
 test("the host returns a plugin tool's hub refusal unchanged", async () => {

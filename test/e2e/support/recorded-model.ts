@@ -345,6 +345,8 @@ export async function loadScenarioBundle(
 
 export async function startRecordedModelServer(
   fixtureDir: string,
+  // A sidecar outside this machine's loopback, such as one in a VM, reaches the model on another address.
+  hostname = "127.0.0.1",
 ): Promise<RecordedModelServer> {
   const { manifest, runs } = await loadScenarioBundle(fixtureDir);
   const cursors = new Map<string, number>(runs.map((r) => [r.runKey, 0]));
@@ -557,8 +559,11 @@ export async function startRecordedModelServer(
     }
   }
 
+  // A VM's bridge address exists only while a VM runs, so another address is reached through all of them.
+  let bindHostname = hostname;
+  if (hostname !== "127.0.0.1") bindHostname = "0.0.0.0";
   const server = Bun.serve({
-    hostname: "127.0.0.1",
+    hostname: bindHostname,
     port: 0,
     fetch: async (request) => {
       const url = new URL(request.url);
@@ -635,7 +640,7 @@ export async function startRecordedModelServer(
   });
 
   return {
-    url: `http://127.0.0.1:${server.port}`,
+    url: `http://${hostname}:${server.port}`,
     scenario: manifest.scenario,
     firstFailure: () => failure,
     exchanges: () => log,

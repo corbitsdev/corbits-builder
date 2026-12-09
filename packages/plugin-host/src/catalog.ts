@@ -198,6 +198,7 @@ export const AgentPackage = type({
   name: "string > 0",
   prompt: "string > 0",
   "prompts?": { "[string]": "string > 0" },
+  "runtime?": "'posix' | 'macos'",
   role: Role,
   skills: { "[string]": { "[string]": "string" } },
   files: WriterDocumentKind.or("null"),
@@ -1826,6 +1827,7 @@ async function agentPackages(
         }),
       };
       if (prompts !== undefined) agent.prompts = prompts;
+      if (declared.runtime !== undefined) agent.runtime = declared.runtime;
       return [name, { role: role.name, agent }] as const;
     }),
   );
