@@ -214,7 +214,11 @@
           ]
         ],
         "reads": [
-          "design.sample-html"
+          "design.sample-html",
+          "design.theme",
+          "design.tokens",
+          "design.sliders",
+          "design.overrides"
         ],
         "host": [
           "mockupFrame"

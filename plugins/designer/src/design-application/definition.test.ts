@@ -65,3 +65,29 @@ test.each([
 ])("an answer %s is refused", (_case, output) => {
   expect(validateOutput(NAME, screen, output).ok).toBe(false);
 });
+
+function writesOf(output: unknown) {
+  const answered = validateOutput(NAME, screen, output);
+  if (!answered.ok) throw new Error(answered.text);
+  const saved: Record<string, unknown> = {};
+  for (const [name, write] of Object.entries(screen.writes ?? {}))
+    saved[name] = write(answered.output);
+  return saved;
+}
+
+const QUICK = { path: "quick", design: "corner-bakery" } as const;
+const { path, palette, pairing } = INSPIRED;
+
+// Ideas are not saved, so a reopened inspiration choice holds only its picks.
+test.each([
+  ["quick", QUICK, QUICK],
+  ["inspiration", INSPIRED, { path, palette, pairing }],
+  ["guided", GUIDED, GUIDED],
+] as const)(
+  "a reopened screen starts on the saved %s choice",
+  (_case, answer, saved) => {
+    const opened = open({ [SAMPLE]: "<h1>Walks</h1>", ...writesOf(answer) });
+    if (!opened.ok) throw new Error("The screen did not open");
+    expect(opened.prepared).toMatchObject({ saved });
+  },
+);

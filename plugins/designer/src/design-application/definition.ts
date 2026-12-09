@@ -1,20 +1,26 @@
 import { type } from "arktype";
 import { defineScreen, type ProjectValues } from "@corbits-builder/plugin";
 import { TokenSets } from "@corbits-builder/schemas/theme-tokens";
-import { cornerStop, CUSTOM_SET } from "./guided.ts";
+import { DesignOverrides, DesignSliders } from "../aesthetic/schema.ts";
+import { cornerStop, CUSTOM_SET, pathChange, type Draft } from "./guided.ts";
 import {
   composeSet,
   cornersAt,
   pairingById,
+  pairings,
   paletteById,
+  palettes,
 } from "./palettes-and-pairings.ts";
 import { quickDesignById, type QuickDesign } from "./quick-designs.ts";
 import { Input, Output, VALUE } from "./schema.ts";
 
 type Answer = typeof Output.infer;
 
-/** The saved sample page the designs are drawn on; null where the project's values are not read. */
-export type Prepared = { sample: string | null };
+/**
+ * The saved sample page the designs are drawn on, and the choice the saved design was made of;
+ * each null where the project's values are not read or hold none.
+ */
+export type Prepared = { sample: string | null; saved: Draft | null };
 
 export const text = {
   title: "Quick designs",
@@ -156,6 +162,34 @@ function tokenSetsOf(output: Answer) {
   return sets;
 }
 
+// The saved set is the one record of a custom choice, so its palette and pairing are the pair
+// that composes it again.
+function customDraft(project: ProjectValues): Draft {
+  const sliders = DesignSliders(project[VALUE.sliders]);
+  const overrides = DesignOverrides(project[VALUE.overrides]);
+  let draft: Draft = pathChange("inspiration");
+  if (!(sliders instanceof type.errors) && !(overrides instanceof type.errors))
+    draft = { ...pathChange("guided"), sliders, overrides };
+  const saved = JSON.stringify(project[VALUE.tokens]);
+  const corners = cornersAt(cornerStop(draft));
+  for (const palette of palettes)
+    for (const pairing of pairings) {
+      const sets = { [CUSTOM_SET]: composeSet(palette, pairing, corners) };
+      if (JSON.stringify(sets) === saved)
+        return { ...draft, palette: palette.id, pairing: pairing.id };
+    }
+  return draft;
+}
+
+/** The choice the saved design was made of, so a reopened screen starts on it. */
+function savedDraft(project: ProjectValues): Draft | null {
+  const theme = project[VALUE.theme];
+  if (theme === CUSTOM_SET) return customDraft(project);
+  if (typeof theme !== "string" || quickDesignById(theme) === undefined)
+    return null;
+  return { path: "quick", design: theme };
+}
+
 function heldOnPlan(project: ProjectValues) {
   // planStepRefusal in packages/plugin-host/src/coordinator.ts checks a plan's screen step with no
   // project values at all, while screenRefusal there passes every declared read, saved or not, so
@@ -186,6 +220,7 @@ export default defineScreen({
   // An answered screen is drawn with no project values, so it prepares without the sample too.
   prepare: (_input, _data, project): Prepared => ({
     sample: sampleOf(project),
+    saved: savedDraft(project),
   }),
   describe: {
     says: {

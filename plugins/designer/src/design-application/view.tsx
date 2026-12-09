@@ -6,7 +6,7 @@ import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
  * prompt box go with a pick as its details, or alone as the person's ideas. Settles to one line in
  * the conversation once answered.
  */
-import { useContext, useMemo, type ComponentType } from "react";
+import { useContext, useEffect, useMemo, type ComponentType } from "react";
 import {
   ScreenActions,
   ScreenRow,
@@ -47,10 +47,16 @@ export function DesignApplication(props: Props) {
   const {
     answer,
     draft,
+    setDraft,
     prepared: { data, resources },
   } = props;
   // The prompt box sends the answer, so the page's own row stands only to say why it was not sent.
   const row = useContext(ScreenRow);
+  // A reopened screen starts on the saved choice, kept from then on as any other draft.
+  const unstarted = draft.path === undefined;
+  useEffect(() => {
+    if (unstarted && data.saved !== null) setDraft(data.saved);
+  }, [unstarted, data.saved, setDraft]);
   if (answer !== undefined)
     return <ScreenSettled asked={text.asked} answer={chosenOf(answer)} />;
   if (data.sample === null)
@@ -59,7 +65,7 @@ export function DesignApplication(props: Props) {
     sample: data.sample,
     Frame: resources.mockupFrame,
     draft,
-    setDraft: props.setDraft,
+    setDraft,
     submit: props.submit,
     submitting: props.submitting,
   };
