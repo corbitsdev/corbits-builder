@@ -27,7 +27,7 @@ const CROSSED = [
     palette: "linen",
     pairing: "technical",
     schemes: ["light"],
-    primary: "#b4613f",
+    primary: "#aa5c3c",
     heading: '"Space Grotesk", system-ui, sans-serif',
     body: '"IBM Plex Sans", system-ui, sans-serif',
   },

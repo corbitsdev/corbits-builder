@@ -29,8 +29,8 @@
       "$type": "color",
       "$value": {
         "colorSpace": "srgb",
-        "components": [0.70588, 0.38039, 0.24706],
-        "hex": "#b4613f"
+        "components": [0.66667, 0.36078, 0.23529],
+        "hex": "#aa5c3c"
       }
     },
     "primary-foreground": {
