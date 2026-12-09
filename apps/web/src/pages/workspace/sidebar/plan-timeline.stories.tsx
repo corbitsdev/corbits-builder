@@ -129,7 +129,7 @@ export const stopped = [
     "Design the screens",
     "failed",
     {},
-    { opens: "design", summary: "No colours were chosen" },
+    { opens: "design", summary: "No colors were chosen" },
   ),
 ];
 
@@ -276,7 +276,7 @@ export const StoppedStepDark: Story = {
 
 /**
  * Where what a stopped step made waits in the prompt box, the step waits on the person: half filled
- * in the text's colour with one "Waiting on you" line, and its name for a screen reader says it
+ * in the text's color with one "Waiting on you" line, and its name for a screen reader says it
  * stopped as well.
  */
 export const StoppedStepWaitsOnYou: Story = {
@@ -311,7 +311,7 @@ export const StepStates: Story = {
         "failed",
         {},
         {
-          summary: "No colours were chosen",
+          summary: "No colors were chosen",
         },
       ),
       row("research", "Research other bakeries", "declined"),

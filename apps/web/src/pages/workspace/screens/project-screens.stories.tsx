@@ -72,7 +72,7 @@ const PLAN: readonly PlanStepRead[] = [
   step("checks", "Check the app works", "cancelled"),
   step(
     "accounts",
-    "Set up sign-in so that customers can keep their past orders, saved addresses and favourite cakes between visits",
+    "Set up sign-in so that customers can keep their past orders, saved addresses and favorite cakes between visits",
     "waiting",
   ),
 ];

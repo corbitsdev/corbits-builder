@@ -43,7 +43,7 @@ const APP = {
 };
 
 describe("readRepository", () => {
-  test("files the code as the app, honours .gitignore files and names what is missing", async () => {
+  test("files the code as the app, honors .gitignore files and names what is missing", async () => {
     const { file, report } = await readRepository(memory(APP), {
       name: "habit-tracker",
     });

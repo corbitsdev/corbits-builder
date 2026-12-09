@@ -18,7 +18,7 @@
   scroll-behavior: smooth;
 }
 
-/* On dark the theme's page colour is the ground's, so the margin's cards would sink into it. They
+/* On dark the theme's page color is the ground's, so the margin's cards would sink into it. They
    take the theme's first raised step instead. A card opened from its passage is drawn outside the
    reader, so it takes the same step itself. */
 :global(.dark) :is(.margin, .card) {
@@ -102,10 +102,10 @@
   color: var(--wb-foreground);
 }
 
-/* The grey ground is drawn on screen only; a printed page is plain. */
+/* The gray ground is drawn on screen only; a printed page is plain. */
 @media screen {
-  /* On the grey ground the page is a sheet of paper raised on it. On dark the ground is black, as
-     the page colour is, so the sheet takes the first raised step. */
+  /* On the gray ground the page is a sheet of paper raised on it. On dark the ground is black, as
+     the page color is, so the sheet takes the first raised step. */
   [data-ground="grey"] .reader {
     background: var(--wb-frame);
   }
@@ -114,7 +114,7 @@
     --wb-background: var(--muted);
   }
 
-  /* The contents' open section is shaded in the ground's grey, so it lifts onto the sheet's colour
+  /* The contents' open section is shaded in the ground's gray, so it lifts onto the sheet's color
      instead. */
   [data-ground="grey"] .side {
     --wb-muted: var(--wb-background);
@@ -133,7 +133,7 @@
 
 /* The ends of the passage being written about, as a text selection's own handles are drawn: a bar
    the height of the line, its round knob above the start and below the end, in the passage's
-   underline colour. Each takes a finger's width around it. */
+   underline color. Each takes a finger's width around it. */
 .handle {
   position: absolute;
   z-index: 1;
@@ -189,7 +189,7 @@
   user-select: none;
 }
 
-/* Three labelled buttons overrun the column, so the toggle is a disclosure arrow, named for a
+/* Three labeled buttons overrun the column, so the toggle is a disclosure arrow, named for a
    screen reader: right while the list is folded, down while it is open, turning as the list moves.
    Only the arrow shows, without the outline Download and Share have. */
 .contentsToggle {

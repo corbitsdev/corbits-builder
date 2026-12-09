@@ -152,7 +152,7 @@ export async function listAppVersions(projectId: string, signal?: AbortSignal) {
  * files it first, so it carries the code whether or not a check passed. With no coder run, or no
  * app in its workspace on disk, there is nothing to file and the hub serves the saved app, which is
  * current. A viewer who cannot manage the project, a workspace on another machine, or a snapshot
- * that fails leaves the saved app, labelled as not current.
+ * that fails leaves the saved app, labeled as not current.
  */
 export async function currentAppVersion(
   projectId: string,

@@ -167,7 +167,7 @@ export function selectionRefusal(name: string, value: unknown) {
 
 /**
  * The role a run plays, by name: the coordinator's, else the one an installed plugin declares. Only
- * names a run was recognised by, or an installed package plays, are asked for.
+ * names a run was recognized by, or an installed package plays, are asked for.
  */
 export function runRole(name: string) {
   const role = name === COORDINATOR.name ? COORDINATOR : CATALOG.role(name);

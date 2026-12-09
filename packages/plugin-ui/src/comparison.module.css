@@ -38,7 +38,7 @@
 }
 
 /* The pick takes the action edge every chosen option takes. No tint, so the concept inside it
-   shows in its own colours. */
+   shows in its own colors. */
 .items .item[data-chosen] {
   border-color: var(--wb-action);
 }

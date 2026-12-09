@@ -2,7 +2,7 @@
   "name": "@corbits-builder/designer",
   "version": "0.2.0",
   "private": true,
-  "description": "Designs how an interface could look, such as a web app, a mobile app's screens, a dashboard or a marketing page, as clickable mockups the person compares, tries and approves, and lets the person choose its fonts and colours.",
+  "description": "Designs how an interface could look, such as a web app, a mobile app's screens, a dashboard or a marketing page, as clickable mockups the person compares, tries and approves, and lets the person choose its fonts and colors.",
   "license": "SEE LICENSE IN ../../LICENSE.md",
   "type": "module",
   "exports": {
@@ -50,7 +50,7 @@
       "type",
       "colour"
     ],
-    "when": "The person wants to see how something they are making could look, to try or approve a design, or to choose its fonts or colours.",
+    "when": "The person wants to see how something they are making could look, to try or approve a design, or to choose its fonts or colors.",
     "unless": "They want something already built changed in a way they already stated exactly.",
     "roles": [
       {
@@ -179,9 +179,9 @@
       "I'm not sure about the font, what else could work",
       "the writing looks boring, can it be more elegant",
       "make it look like a newspaper with a serif",
-      "the colours clash",
+      "the colors clash",
       "can we make it less orange",
-      "I don't know which colour would suit us",
+      "I don't know which color would suit us",
       "the background is too bright",
       "the buttons don't look right"
     ],
@@ -208,19 +208,19 @@
           "id": "modern-sleek",
           "label": "Sleek modern",
           "theme": "modern-sleek",
-          "direction": "Cool neutrals, ink for the main action and one violet accent, soft layered shadows instead of borders, a top bar, stat cards and roomy tables in a centred column; for customer-facing apps and dashboards."
+          "direction": "Cool neutrals, ink for the main action and one violet accent, soft layered shadows instead of borders, a top bar, stat cards and roomy tables in a centered column; for customer-facing apps and dashboards."
         },
         {
           "id": "workbench",
           "label": "Workbench",
           "theme": "workbench",
-          "direction": "Warm paper-white surfaces, ink text, one deep teal accent, strict status colours, Avenir Next with tabular mono figures, dense tables for records."
+          "direction": "Warm paper-white surfaces, ink text, one deep teal accent, strict status colors, Avenir Next with tabular mono figures, dense tables for records."
         },
         {
           "id": "editorial",
           "label": "Editorial",
           "theme": "editorial",
-          "direction": "Warm paper, ink and one rubric red, a display serif over an old-style text serif, a centred masthead, rules instead of boxes, typeset catalogues and records that read as articles; for guides, catalogues and reference."
+          "direction": "Warm paper, ink and one rubric red, a display serif over an old-style text serif, a centered masthead, rules instead of boxes, typeset catalogs and records that read as articles; for guides, catalogs and reference."
         },
         {
           "id": "friendly",
@@ -232,7 +232,7 @@
           "id": "console",
           "label": "Console",
           "theme": "console",
-          "direction": "Dark in both modes, monospace for every figure, a condensed sans for labels, colour only for state and one acid lime action, KPI tiles with sparklines and a live event stream beside a dense table; for monitoring, data and developer tools."
+          "direction": "Dark in both modes, monospace for every figure, a condensed sans for labels, color only for state and one acid lime action, KPI tiles with sparklines and a live event stream beside a dense table; for monitoring, data and developer tools."
         }
       ]
     },
@@ -256,7 +256,7 @@
         }
       },
       "look.color-primary": {
-        "about": "The brand colour of buttons and links.",
+        "about": "The brand color of buttons and links.",
         "type": "text",
         "pattern": "^#[0-9a-fA-F]{6}$",
         "style": {
@@ -264,7 +264,7 @@
         }
       },
       "look.color-background": {
-        "about": "The page colour behind everything.",
+        "about": "The page color behind everything.",
         "type": "text",
         "pattern": "^#[0-9a-fA-F]{6}$",
         "style": {

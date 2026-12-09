@@ -20,7 +20,7 @@ describe("a screen's stored draft", () => {
     });
   });
 
-  test("keeps unfinished text rather than silently restoring the previous colour", () => {
+  test("keeps unfinished text rather than silently restoring the previous color", () => {
     expect(read({ primary: "#12" })).toEqual({ primary: "#12" });
     expect(read({ primary: "" })).toEqual({ primary: "" });
   });

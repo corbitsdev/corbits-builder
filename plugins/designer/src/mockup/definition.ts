@@ -20,10 +20,10 @@ export default defineWorkflow({
       done: "Made the {thing} mockup",
     },
     summary:
-      "Has a designer make a clickable, responsive HTML mockup of an interface for each concept, such as a web app, a mobile app's screens, a dashboard or a marketing page. Each is filed as a design option for the person to compare and choose from. A designer needs a theme and guidance to start: each concept is one of the themes below, or the project has the person's brand guidelines, fonts or colours saved, or createTheme asks for its theme to be made; and the project has filed requirements or an app, or audience and screens say what to design.",
+      "Has a designer make a clickable, responsive HTML mockup of an interface for each concept, such as a web app, a mobile app's screens, a dashboard or a marketing page. Each is filed as a design option for the person to compare and choose from. A designer needs a theme and guidance to start: each concept is one of the themes below, or the project has the person's brand guidelines, fonts or colors saved, or createTheme asks for its theme to be made; and the project has filed requirements or an app, or audience and screens say what to design.",
     when: "The person wants to see how an interface could look: a mockup, design options to compare, or another pass on a design option.",
     unless:
-      "They want something already built changed, or to pick fonts or colours on a screen.",
+      "They want something already built changed, or to pick fonts or colors on a screen.",
     fields: {
       instruction: {
         about:

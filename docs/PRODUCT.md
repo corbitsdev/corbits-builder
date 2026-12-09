@@ -78,12 +78,12 @@ For an idea for a web app, the usual plan is:
 Anything else gets a plan the coordinator writes for it. A command-line tool
 goes to the coder with the plan it needs; research goes to the worker; a
 presentation to the presenter. A small, exactly stated change to something
-built, such as a colour, a label or a bug fix, goes straight to the coder. A new
+built, such as a color, a label or a bug fix, goes straight to the coder. A new
 feature or a substantial change first gets revised requirements and a build
 plan the person approves, then the change.
 
 When a decision has a screen made for it, the person gets that screen: a font
-or colour picker, a document to approve, a design to review, a choice between
+or color picker, a document to approve, a design to review, a choice between
 designs, or how many looks to compare. Whatever is on screen, they can type a
 sentence instead, and that is their answer.
 

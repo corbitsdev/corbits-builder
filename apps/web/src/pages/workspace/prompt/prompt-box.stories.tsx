@@ -350,7 +350,7 @@ export const ToolApprovalTyping: Story = {
 };
 
 /**
- * The words change a document work already started from: one grey line above them says what
+ * The words change a document work already started from: one gray line above them says what
  * sending restarts, and Send, blue, still sends at once.
  */
 export const ChangingEarlierDocument: Story = {
