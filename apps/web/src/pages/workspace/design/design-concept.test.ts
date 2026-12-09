@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { ProjectArtifact } from "@corbits-builder/client";
 import { wording } from "../../../config.ts";
-import { reviewApproval } from "./design-concept.ts";
+import { reviewApproval, reviewedArtifact } from "./design-concept.ts";
 
 const filed = (
   kind: string,
@@ -30,4 +30,19 @@ test("the filed design says why it is not approved there: approved already, or n
   expect(reviewApproval(filed("design", 3, 2))).toEqual({
     unavailable: wording.designReview.noOption,
   });
+});
+
+test("a review shows the option filed last, whatever order the hub lists them in", () => {
+  const first = {
+    ...filed("design_option", 1),
+    artifactId: "flour-and-ink",
+    filedAt: "2026-12-09T08:45:00.000Z",
+  };
+  const second = {
+    ...filed("design_option", 1),
+    artifactId: "corner-bakery",
+    filedAt: "2026-12-09T08:49:00.000Z",
+  };
+  expect(reviewedArtifact([second, first])?.artifactId).toBe("corner-bakery");
+  expect(reviewedArtifact([first, second])?.artifactId).toBe("corner-bakery");
 });
