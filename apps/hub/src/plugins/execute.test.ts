@@ -866,6 +866,12 @@ const byPerson = { by: "person", at: new Date(2).toISOString() };
 const reviewAsked = [{ plugin: "designer", action: "review" }];
 
 const filedAt = (time: number) => new Date(time).toISOString();
+// An option filed outside any plan step, such as one from an earlier pass.
+const earlierOption = {
+  kind: "design_option",
+  version: 1,
+  filedAt: filedAt(0),
+};
 const optionForCraft = {
   kind: "design_option",
   version: 1,
@@ -880,6 +886,8 @@ const designChosenAt = (time: number) => ({
 });
 // A design chosen before the craft step filed its option leaves the newer option to the person.
 const newerOptionWaits = [designChosenAt(0), optionForCraft];
+const optionChosen = [optionForCraft, designChosenAt(2)];
+const decidedByBuilder = { agent_decides_approvals: "yes" };
 
 test.each([
   {
@@ -918,9 +926,52 @@ test.each([
     questions: reviewAsked,
     states: ["not_started", "done", "needs_you"],
   },
+  {
+    case: "behind a mockup not run yet once a design was chosen",
+    design: [earlierOption, designChosenAt(0)],
+    crafted: false,
+    states: ["not_started", "not_started", "not_started"],
+  },
+  {
+    case: "chosen with a second pass not crafted yet",
+    design: optionChosen,
+    secondPass: true,
+    states: ["not_started", "done", "done", "not_started", "not_started"],
+  },
+  {
+    case: "never asked once the person chose elsewhere",
+    design: optionChosen,
+    states: ["not_started", "done", "done"],
+  },
+  {
+    case: "open after the person chose elsewhere",
+    design: optionChosen,
+    questions: reviewAsked,
+    states: ["not_started", "done", "needs_you"],
+  },
+  {
+    case: "never opened once Builder chose",
+    design: optionChosen,
+    preferences: decidedByBuilder,
+    look: { answered: byPerson },
+    planWritten: true,
+    states: ["done", "done", "done"],
+    finished: true,
+  },
 ])(
   "a filed design with its review step $case asks the person on one row at most",
-  ({ design, review = {}, questions = [], states }) => {
+  ({
+    design,
+    review = {},
+    look = {},
+    questions = [],
+    preferences = {},
+    crafted = true,
+    secondPass = false,
+    planWritten = false,
+    states,
+    finished = false,
+  }) => {
     const step = (id: string, plugin: string, action: string) => ({
       id,
       title: id,
@@ -942,30 +993,43 @@ test.each([
       { kind: "product_requirements", version: 1, approvedVersion: 1 },
       ...design,
     ];
+    const runs: PlanRecords["runs"][number][] = [];
+    if (crafted) runs.push(run("craft", "designer", "mockup"));
+    if (planWritten) {
+      artifacts.push({ kind: "build_plan", version: 1, approvedVersion: 1 });
+      runs.push(run("plan", "writer", "write-build-plan"));
+    }
     const steps: StoredPlanChild[] = [
-      step("look", "designer", "design-application"),
+      { ...step("look", "designer", "design-application"), ...look },
       step("craft", "designer", "mockup"),
       { ...step("review", "designer", "review"), ...review },
-      {
-        ...step("plan", "writer", "write-build-plan"),
-        approval: { of: ["product_requirements", "design"], when: "optional" },
-      },
     ];
+    if (secondPass) {
+      steps.push(
+        step("craft2", "designer", "mockup"),
+        step("review2", "designer", "review"),
+      );
+    }
+    steps.push({
+      ...step("plan", "writer", "write-build-plan"),
+      approval: { of: ["product_requirements", "design"], when: "optional" },
+    });
     const [group] = planState(
       CATALOG,
       [{ id: "design", title: "design", steps }],
       {
-        facts: projectFacts({ artifacts, preferences: {}, checks: [] }),
+        facts: projectFacts({ artifacts, preferences, checks: [] }),
         personFacts: personFacts(artifacts),
-        asksApprovals: true,
+        asksApprovals: !agentDecidesApprovals(preferences),
         stepApprovals: stepApprovals(artifacts),
         checks: [],
-        runs: [run("craft", "designer", "mockup")],
+        runs,
         questions,
       },
     );
     const rows = stepsOf(group).map((view): string => view.state);
     expect(rows.slice(0, -1)).toEqual([...states]);
+    expect(group?.finished).toBe(finished);
   },
 );
 

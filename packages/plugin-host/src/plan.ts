@@ -106,6 +106,8 @@ type ResolvedStep = {
   returns: readonly Fact[];
   missing: readonly Fact[];
   makes: readonly string[];
+  // Whether an earlier unfinished step of the same plan makes something this step requires.
+  needsEarlierWork: boolean;
   outcome: StepRunOutcome;
   record: PlanCheck | undefined;
   own: readonly (readonly Fact[])[];
@@ -183,6 +185,17 @@ function makesOf(returns: readonly Fact[]): string[] {
   });
 }
 
+// Every fact a step's action or the step itself requires, in any of the action's alternatives.
+function requiredFacts(action: Action, step: StoredPlanChild): Fact[] {
+  const required: Fact[] = [];
+  const { requires } = action.builder;
+  if (requires !== undefined)
+    for (const alternative of requires)
+      required.push(...resolveFacts(alternative, step.input));
+  if (step.requires !== undefined) required.push(...step.requires);
+  return required;
+}
+
 function findCheckRecord(
   action: Action,
   step: StoredPlanChild,
@@ -207,6 +220,7 @@ function resolveStep(
   records: PlanRecords,
   step: StoredPlanChild,
   standing: StepStanding,
+  makingEarlier: ReadonlySet<string>,
 ): ResolvedStep {
   const action = catalog.action(step.plugin, step.action);
   if (!action)
@@ -216,6 +230,9 @@ function resolveStep(
   const returns = resolveFacts(action.builder.returns ?? [], step.input);
   const missing = returns.filter((fact) => !holds(fact, records.facts));
   const makes = makesOf(returns);
+  const needsEarlierWork = makesOf(requiredFacts(action, step)).some((kind) =>
+    makingEarlier.has(kind),
+  );
   const started = records.runs.filter(
     (each) =>
       each.step === step.id &&
@@ -241,6 +258,7 @@ function resolveStep(
     returns,
     missing,
     makes,
+    needsEarlierWork,
     outcome,
     record,
     own,
@@ -254,8 +272,19 @@ function baseStepState(
   resolved: ResolvedStep,
   records: PlanRecords,
 ): PlanStepStateName {
-  const { step, action, outcome, record, own, goAhead, waitsFor, asked } =
-    resolved;
+  const {
+    step,
+    action,
+    returns,
+    missing,
+    needsEarlierWork,
+    outcome,
+    record,
+    own,
+    goAhead,
+    waitsFor,
+    asked,
+  } = resolved;
   const ready =
     own.length === 0 && goAhead.length === 0 && waitsFor.length === 0;
   if (step.cancelled) return "cancelled";
@@ -272,7 +301,14 @@ function baseStepState(
   // A blocked run did not fail at the work: the step waits for its cause to be dealt with.
   if (outcome.kind === "blocked") return "waiting";
   if (outcome.kind === "failed") return "failed";
-  if (ready && isScreenAction(action) && asked) return "needs_you";
+  if (ready && isScreenAction(action)) {
+    if (asked) return "needs_you";
+    // A decision can be recorded without its screen being answered: once all the screen returns
+    // holds, nothing is left to ask, unless earlier work of the plan will make something new to
+    // decide on. A screen that returns nothing finishes only on an answer.
+    if (returns.length > 0 && missing.length === 0 && !needsEarlierWork)
+      return "done";
+  }
   if (outcome.kind === "done") return "done";
   if (ready && awaitsGoAhead(step)) return "needs_you";
   if (!ready) return "waiting";
@@ -479,17 +515,22 @@ export function planState(
   const makers = makersIn(catalog);
   // Filled in plan order, so a step that waits on an earlier one sees whether it is finished.
   const standing = new Map<string, { title: string; finished: boolean }>();
-  const resolve = (step: StoredPlanChild) => {
-    const resolved = resolveStep(catalog, records, step, standing);
+  // What the unfinished steps resolved so far make, one set for each plan: each group, and the
+  // steps in no group.
+  const resolveIn = (making: Set<string>) => (step: StoredPlanChild) => {
+    const resolved = resolveStep(catalog, records, step, standing, making);
     const finished = isFinished(baseStepState(resolved, records));
     standing.set(step.id, { title: step.title, finished });
+    if (!finished) for (const kind of resolved.makes) making.add(kind);
     return resolved;
   };
+  const resolveUngrouped = resolveIn(new Set());
   const resolvedEntries: ResolvedEntry[] = activeSteps.map((step) => {
     if ("steps" in step) {
-      return { kind: "group", group: step, children: step.steps.map(resolve) };
+      const children = step.steps.map(resolveIn(new Set()));
+      return { kind: "group", group: step, children };
     }
-    return { kind: "step", step: resolve(step) };
+    return { kind: "step", step: resolveUngrouped(step) };
   });
   const allResolved = resolvedEntries.flatMap((entry) => {
     if (entry.kind === "group") return entry.children;
