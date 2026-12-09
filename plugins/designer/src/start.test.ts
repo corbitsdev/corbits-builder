@@ -170,6 +170,16 @@ describe("the person's chosen design", () => {
     await refusal(start({ ...task, concepts: [LOOK] }, project));
     expect(assignments.size).toBe(0);
   });
+
+  test("refuses a theme that names no saved set", async () => {
+    const { project, assignments } = projectWith(FILED, {
+      ...SAMPLE,
+      "design.theme": "custom",
+      "design.tokens": { [BAKERY.id]: BAKERY.tokens },
+    });
+    await refusal(start({ ...task, concepts: [LOOK] }, project));
+    expect(assignments.size).toBe(0);
+  });
 });
 
 describe("a new app's first design", () => {
@@ -198,19 +208,17 @@ describe("a new app's first design", () => {
     expect(assignments.size).toBe(1);
   });
 
-  const later: [string, string][] = [
-    ["a later pass", "filed:design_option"],
-    ["a change to an app", "app_exists"],
-  ];
-  for (const [what, fact] of later)
-    test(`does not hold back ${what} with neither saved`, async () => {
+  test.each(["filed:design_option", "app_exists"])(
+    "with %s, a theme of its own starts with neither saved",
+    async (fact) => {
       const { project, assignments } = projectWith(
         ["filed:product_requirements", fact],
         {},
       );
-      await start({ ...task, concepts: [LOOK] }, project);
+      await start({ ...task, concepts: [OWN], createTheme: true }, project);
       expect(assignments.size).toBe(1);
-    });
+    },
+  );
 });
 
 describe("the start gate", () => {

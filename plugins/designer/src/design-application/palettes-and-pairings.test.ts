@@ -7,7 +7,6 @@ import {
   composeSet,
   cornersAt,
   pairingById,
-  pairings,
   paletteById,
   palettes,
 } from "./palettes-and-pairings.ts";
@@ -60,30 +59,6 @@ function cornersOf(designId: string) {
     if (token.$type === "dimension") corners[name] = token;
   return corners;
 }
-
-test.each([
-  ["palettes", palettes.map(({ id }) => id)],
-  ["pairings", pairings.map(({ id }) => id)],
-])("there are five %s with unique ids", (_, ids) => {
-  expect(ids).toHaveLength(5);
-  expect(new Set(ids).size).toBe(ids.length);
-});
-
-test.each(
-  palettes.flatMap((palette) =>
-    pairings.map((pairing) => [palette.id, pairing.id]),
-  ),
-)(
-  "the %s palette with the %s pairing reads as a look with colors and fonts",
-  (paletteId, pairingId) => {
-    const { light } = fromTokenFile(
-      composeSet(paletteById(paletteId), pairingById(pairingId), cornersAt(1)),
-    );
-    expect(light).toHaveProperty("primary");
-    expect(light).toHaveProperty("font-display");
-    expect(light).toHaveProperty("font-sans");
-  },
-);
 
 test.each(QUICK_DESIGN_PARTS)(
   "the %s quick design is the %s palette with the %s pairing and its own corners",

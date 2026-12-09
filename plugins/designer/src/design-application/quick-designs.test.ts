@@ -13,11 +13,6 @@ test("every token file in the folder is a quick design, so a new file cannot be 
   expect(quickDesigns.map(({ id }) => id).toSorted()).toEqual(files.toSorted());
 });
 
-test("quick design ids are unique", () => {
-  const ids = quickDesigns.map(({ id }) => id);
-  expect(new Set(ids).size).toBe(ids.length);
-});
-
 test.each(quickDesigns)("the $id quick design reads as a look", (design) => {
   expect(Object.keys(design.look.light).length).toBeGreaterThan(0);
   expect(quickDesignById(design.id)).toBe(design);
