@@ -1,10 +1,46 @@
 import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { readFile, readdir } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
+import { type } from "arktype";
 import manifest from "../../vendor/interchange.manifest.json";
 import packageJson from "../../package.json";
 
+// Builder's own packages are all workspaces, so each import of one must resolve to that workspace.
+const BUILDER_SCOPE = "@corbits-builder/";
+// Scopes whose packages live in this repository or are pinned by it, so an import of one must be
+// a declared dependency of the importing package.
+const CHECKED_SCOPES = /^@(corbits-builder|corbits|intx)\//;
+const DEPENDENCIES = type("Record<string, string>");
+const PackageManifest = type({
+  name: "string",
+  "dependencies?": DEPENDENCIES,
+  "devDependencies?": DEPENDENCIES,
+});
+type PackageManifest = typeof PackageManifest.infer;
+const IMPORT = /(?:from\s+|import\s*\(\s*|import\s+)["']([^"'\n]+)["']/g;
+const SOURCE_DIRECTORIES = [
+  "apps",
+  "packages",
+  "plugins",
+  "workflows",
+  "test",
+  "scripts",
+];
 const root = resolve(import.meta.dir, "../..");
+// Each workspace's manifest by its directory, the root package's included.
+const WORKSPACES = new Map<string, PackageManifest>([
+  [root, PackageManifest.assert(packageJson)],
+]);
+for (const pattern of type("string[]").assert(packageJson.workspaces))
+  for (const path of new Bun.Glob(`${pattern}/package.json`).scanSync({
+    cwd: root,
+  }))
+    WORKSPACES.set(
+      resolve(root, dirname(path)),
+      PackageManifest.assert(await Bun.file(resolve(root, path)).json()),
+    );
+
 async function sources(directory: string): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true });
   const nested = await Promise.all(
@@ -20,6 +56,46 @@ async function sources(directory: string): Promise<string[]> {
       }),
   );
   return nested.flat();
+}
+
+function ownerDirectory(path: string): string {
+  let directory = dirname(path);
+  while (!WORKSPACES.has(directory)) directory = dirname(directory);
+  return directory;
+}
+
+function owner(path: string): PackageManifest {
+  return WORKSPACES.get(ownerDirectory(path))!;
+}
+
+// A package nested in a workspace that is no workspace itself, such as a starter app or a test
+// fixture plugin, is a template whose dependencies are installed where it is copied to.
+function inTemplate(path: string): boolean {
+  let directory = dirname(path);
+  while (!existsSync(resolve(directory, "package.json")))
+    directory = dirname(directory);
+  return directory !== ownerDirectory(path);
+}
+
+function problemOf(path: string, specifier: string): string | undefined {
+  const consumer = owner(path);
+  if (specifier.startsWith(".")) {
+    if (owner(resolve(dirname(path), specifier)).name === consumer.name)
+      return undefined;
+    return "reaches into another package";
+  }
+  const name = specifier.split("/").slice(0, 2).join("/");
+  if (!CHECKED_SCOPES.test(name) || inTemplate(path)) return undefined;
+  const declared = {
+    ...consumer.dependencies,
+    ...consumer.devDependencies,
+  }[name];
+  if (declared === undefined) return "is not a declared dependency";
+  if (!name.startsWith(BUILDER_SCOPE)) return undefined;
+  if (declared !== "workspace:*") return "is not declared as workspace:*";
+  if (owner(Bun.resolveSync(specifier, dirname(path))).name !== name)
+    return "resolves outside its workspace";
+  return undefined;
 }
 
 test("code imports Interchange by package name, and the interface never imports the server", async () => {
@@ -44,51 +120,15 @@ test("the vendored revision matches its manifest", async () => {
 });
 
 test("workspace imports use declared package exports and local dependencies", async () => {
-  const workspacePaths = await Promise.all(
-    (packageJson.workspaces as string[])
-      .map((pattern) =>
-        pattern.endsWith("/package.json") ? pattern : `${pattern}/package.json`,
-      )
-      .flatMap((pattern) => [...new Bun.Glob(pattern).scanSync({ cwd: root })]),
-  );
-  const workspaces = await Promise.all(
-    workspacePaths.map(async (path) => ({
-      directory: resolve(root, dirname(path)),
-      manifest: await Bun.file(resolve(root, path)).json(),
-    })),
-  );
-  const owner = (path: string) =>
-    workspaces.find(({ directory }) => path.startsWith(directory + "/"));
-  for (const directory of [
-    "apps",
-    "packages",
-    "workflows",
-    "test",
-    "scripts",
-  ]) {
+  const violations: string[] = [];
+  for (const directory of SOURCE_DIRECTORIES) {
     for (const path of await sources(resolve(root, directory))) {
-      const consumer = owner(path)?.manifest ?? packageJson;
-      for (const match of (await readFile(path, "utf8")).matchAll(
-        /(?:from\s+|import\s*\(\s*|import\s+)["']([^"'\n]+)["']/g,
-      )) {
-        const specifier = match[1]!;
-        if (specifier.startsWith(".")) {
-          const destination = owner(resolve(dirname(path), specifier));
-          expect(
-            !destination || destination.manifest.name === consumer.name,
-          ).toBe(true);
-        } else if (specifier.startsWith("@corbits-builder/")) {
-          const name = specifier.split("/").slice(0, 2).join("/");
-          const dependencies = {
-            ...consumer.dependencies,
-            ...consumer.devDependencies,
-          };
-          expect(dependencies[name]).toBe("workspace:*");
-          expect(
-            owner(Bun.resolveSync(specifier, dirname(path)))?.manifest.name,
-          ).toBe(name);
-        }
+      for (const match of (await readFile(path, "utf8")).matchAll(IMPORT)) {
+        const problem = problemOf(path, match[1]!);
+        if (problem !== undefined)
+          violations.push(`${relative(root, path)}: ${match[1]} ${problem}`);
       }
     }
   }
+  expect(violations).toEqual([]);
 });
