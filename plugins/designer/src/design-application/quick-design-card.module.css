@@ -9,7 +9,7 @@
   display: block;
   width: 100%;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: 8px;
   /* A click on a live sample in an iframe goes to the iframe, so the card would never be picked. */
   pointer-events: none;
 }

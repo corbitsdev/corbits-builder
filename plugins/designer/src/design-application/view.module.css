@@ -32,14 +32,14 @@
 
 .heading {
   margin: 0;
-  font-size: 1.25rem;
+  font-size: 2rem;
   font-weight: 600;
   color: var(--wb-foreground);
 }
 
 .note {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
   color: var(--wb-muted-foreground);
 }
 
@@ -48,7 +48,7 @@
 .preview {
   position: relative;
   display: block;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 280 / 132;
   overflow: hidden;
 }
 

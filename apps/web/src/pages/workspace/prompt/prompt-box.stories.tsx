@@ -594,13 +594,13 @@ const sentNext = fn((_words: string) => true);
 const inspiration = [
   {
     id: "quick",
-    label: "Choose a quick design",
+    label: "Use a quick design",
     description: "Start from one of the designs above.",
   },
   {
     id: "help",
     label: "Help me come up with a design",
-    description: "I will ask a few questions about the feel you want.",
+    description: "I will guide you through a design discovery process.",
   },
   {
     id: "own",

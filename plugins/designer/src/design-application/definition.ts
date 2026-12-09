@@ -24,8 +24,8 @@ export const text = {
   intro:
     "Here are some quick designs, each shown on the same sample page. Your own screens come later.",
   /** The prompt box's placeholder with a design picked, then with none. */
-  addDetails: "Add more details...",
-  describe: "Or describe what you have in mind...",
+  addDetails: "Add more details…",
+  describe: "Or describe what you have in mind…",
   /** The chip in the prompt box once a design is picked. */
   use: (design: string) => `Use ${design}`,
   /** Send's label once the person asks to be guided. */
@@ -46,12 +46,12 @@ export const text = {
       suggestion: "Starting points I suggest for your app",
       question: "Happy with this look?",
       send: "Continue",
-      placeholder: "It's also important to me that...",
+      placeholder: "It's also important to me that…",
     },
     scorecard: {
       question: "Does this look right?",
       send: "Looks right",
-      placeholder: "Tell me what to change...",
+      placeholder: "Tell me what to change…",
     },
     color: {
       eyebrow: "Colors",
@@ -59,7 +59,7 @@ export const text = {
       intro:
         "Click a set of colors to see it on a sample page. You can change it later.",
       label: "Colors",
-      placeholder: "Add more details...",
+      placeholder: "Add more details…",
     },
     typography: {
       eyebrow: "Fonts",
@@ -67,7 +67,7 @@ export const text = {
       intro:
         "Click a font style to see it on a sample page. You can change it later.",
       label: "Fonts",
-      placeholder: "Add more details...",
+      placeholder: "Add more details…",
       specimen: {
         title: "Title",
         subtitle: "Subtitle",
@@ -106,13 +106,13 @@ export const text = {
     question: "Do you have any inspiration you would like me to explore?",
     options: {
       quick: {
-        label: "Choose a quick design",
+        label: "Use a quick design",
         description: "Start from one of the designs above.",
         picked: (design: string) => `Start from ${design}.`,
       },
       guided: {
         label: "Help me come up with a design",
-        description: "I will ask a few questions about the feel you want.",
+        description: "I will guide you through a design discovery process.",
       },
       inspiration: {
         label: "I have some inspiration",
