@@ -18,6 +18,25 @@ export const RULE = /([^{}]*)\{([^{}]*)\}/g;
 const LIGHT_SELECTORS = new Set([":root"]);
 // The system-dark rule only appears inside @media (prefers-color-scheme: dark).
 const DARK_SELECTORS = new Set([".dark", ":root:not(.dark):not(.light)"]);
+// A set of design tokens leaves these colors out, so each comes from the set's own tokens and no
+// theme's or starter's value survives beside the set, read in whichever scheme the rule sets. The
+// pressed and focus tones darken primary as the mockup's look tweaks do; the rest take the nearest
+// token a set holds.
+const SET_DERIVED: Readonly<Record<string, string>> = {
+  "card-foreground": "var(--foreground)",
+  popover: "var(--card)",
+  "popover-foreground": "var(--foreground)",
+  "primary-active": "color-mix(in srgb, var(--primary) 85%, black)",
+  secondary: "var(--card)",
+  "secondary-foreground": "var(--foreground)",
+  muted: "var(--card)",
+  accent: "var(--card)",
+  "accent-foreground": "var(--foreground)",
+  destructive: "var(--warning)",
+  "destructive-foreground": "var(--warning-foreground)",
+  input: "var(--muted-foreground)",
+  ring: "color-mix(in srgb, var(--primary) 70%, black)",
+};
 
 type DesignTokenValues = NonNullable<DesignBuilder["tokens"]>;
 
@@ -85,7 +104,7 @@ export function seedTokenSet(
     sets: values[names.sets],
     use: values[names.use],
   });
-  if ("look" in read) return setLookTokens(css, read.look);
+  if ("look" in read) return setTokenSet(css, read.look);
   if (read.reason === "no sets" || read.reason === "no set in use") return css;
   return plainTheme(css, names);
 }
@@ -116,7 +135,20 @@ export function continueTokenSet(
   const { light, dark } = read.look;
   if (holdsScheme(css, ":root", light) && holdsScheme(css, ".dark", dark))
     return css;
-  return setLookTokens(css, read.look);
+  return setTokenSet(css, read.look);
+}
+
+// A scheme the set leaves empty stays the design's own.
+function withDerived(scheme: Scheme): Scheme {
+  if (Object.keys(scheme).length === 0) return scheme;
+  return { ...SET_DERIVED, ...scheme };
+}
+
+function setTokenSet(css: string, { light, dark }: Look): string {
+  return setLookTokens(css, {
+    light: withDerived(light),
+    dark: withDerived(dark),
+  });
 }
 
 function setLookTokens(css: string, { light, dark }: Look): string {

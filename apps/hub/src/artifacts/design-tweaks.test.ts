@@ -100,7 +100,7 @@ test.each([
   ["corner-bakery", cornerBakery.light, undefined],
   ["market-stall", marketStall.light, DARK_PRIMARY],
 ])(
-  "a fresh design seeded with the set %s carries its tokens in :root, and its dark primary in .dark when it has one",
+  "a fresh design seeded with the set %s carries its tokens in :root and no color of the theme's, and its dark primary in .dark when it has one",
   (use, light, darkPrimary) => {
     const seeded = seedTokenSet(WORKBENCH, storedTokens(SETS, use), TOKENS);
     const root = customProperties(seeded, ":root");
@@ -108,6 +108,10 @@ test.each([
       light.primary.$value.hex,
       light.nav.$value.hex,
     ]);
+    const themeColors = [...(root ?? [])].filter(
+      ([name, value]) => value.startsWith("#") && !Object.hasOwn(light, name),
+    );
+    expect(themeColors).toEqual([]);
     if (darkPrimary === undefined)
       expect(darkRule(seeded)).toEqual(darkRule(WORKBENCH));
     else
