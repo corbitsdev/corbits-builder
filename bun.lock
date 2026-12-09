@@ -71,6 +71,7 @@
         "@corbits-builder/plugin": "workspace:*",
         "@corbits-builder/plugin-host": "workspace:*",
         "@corbits-builder/publish-contract": "workspace:*",
+        "@corbits-builder/sandbox": "workspace:*",
         "@corbits-builder/schemas": "workspace:*",
         "@corbits/agent-token": "0.2.2",
         "@corbits/artifacts": "0.3.0",
@@ -132,6 +133,7 @@
         "@corbits-builder/publish-contract": "workspace:*",
         "@corbits-builder/schemas": "workspace:*",
         "@corbits/react-ui": "0.5.1",
+        "@novnc/novnc": "1.4.0",
         "@radix-ui/react-dialog": "1.3.1",
         "@radix-ui/react-dropdown-menu": "2.2.1",
         "@radix-ui/react-slot": "1.5.0",
@@ -264,6 +266,20 @@
         "arktype": "catalog:",
       },
     },
+    "packages/sandbox": {
+      "name": "@corbits-builder/sandbox",
+      "version": "0.1.0-rc.3",
+      "dependencies": {
+        "@anthropic-ai/sandbox-runtime": "0.0.81",
+        "@corbits-builder/schemas": "workspace:*",
+        "@intx/log": "0.5.0",
+        "@intx/tools-posix": "0.5.0",
+        "@intx/types": "workspace:*",
+        "@playwright/mcp": "0.0.83",
+        "@vscode/ripgrep": "1.18.0",
+        "arktype": "catalog:",
+      },
+    },
     "packages/schemas": {
       "name": "@corbits-builder/schemas",
       "version": "0.2.0",
@@ -309,6 +325,10 @@
         "@corbits-builder/schemas": "workspace:*",
         "arktype": "catalog:",
       },
+    },
+    "plugins/build-ios-app": {
+      "name": "@corbits-builder/build-ios-app",
+      "version": "0.1.0-rc.3",
     },
     "plugins/build-web-app": {
       "name": "@corbits-builder/build-web-app",
@@ -407,6 +427,10 @@
         "@corbits-builder/plugin": "workspace:*",
         "@corbits-builder/publish-contract": "workspace:*",
       },
+    },
+    "plugins/ios-app-skills": {
+      "name": "@corbits-builder/ios-app-skills",
+      "version": "0.1.0-rc.3",
     },
     "plugins/presenter": {
       "name": "@corbits-builder/presenter",
@@ -1048,6 +1072,8 @@
 
     "@corbits-builder/app-checks": ["@corbits-builder/app-checks@workspace:packages/app-checks"],
 
+    "@corbits-builder/build-ios-app": ["@corbits-builder/build-ios-app@workspace:plugins/build-ios-app"],
+
     "@corbits-builder/build-web-app": ["@corbits-builder/build-web-app@workspace:plugins/build-web-app"],
 
     "@corbits-builder/build-web-app-express": ["@corbits-builder/build-web-app-express@workspace:plugins/build-web-app-express"],
@@ -1076,6 +1102,8 @@
 
     "@corbits-builder/hub": ["@corbits-builder/hub@workspace:apps/hub"],
 
+    "@corbits-builder/ios-app-skills": ["@corbits-builder/ios-app-skills@workspace:plugins/ios-app-skills"],
+
     "@corbits-builder/plan": ["@corbits-builder/plan@workspace:packages/plan"],
 
     "@corbits-builder/plugin": ["@corbits-builder/plugin@workspace:packages/plugin"],
@@ -1097,6 +1125,8 @@
     "@corbits-builder/react-router-skills": ["@corbits-builder/react-router-skills@workspace:plugins/react-router-skills"],
 
     "@corbits-builder/rust-skills": ["@corbits-builder/rust-skills@workspace:plugins/rust-skills"],
+
+    "@corbits-builder/sandbox": ["@corbits-builder/sandbox@workspace:packages/sandbox"],
 
     "@corbits-builder/schemas": ["@corbits-builder/schemas@workspace:packages/schemas"],
 
@@ -1317,6 +1347,8 @@
     "@noble/ciphers": ["@noble/ciphers@2.4.0", "", {}, "sha512-AnjFn0Jv92laAkvMrghlFZq4qQCIN/4DxFV/eooqtC2YTjB7kBeLMS2T9KJX4Dn+ZVXLOwK0lSgqDtx9gvxtiw=="],
 
     "@noble/hashes": ["@noble/hashes@2.4.0", "", {}, "sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA=="],
+
+    "@novnc/novnc": ["@novnc/novnc@1.4.0", "", {}, "sha512-kW6ALMc5BuH08e/ond/I1naYcfjc19JYMN1EdtmgjjjzPGCjW8fMtVM3MwM6q7YLRjPlQ3orEvoKMgSS7RkEVQ=="],
 
     "@npmcli/agent": ["@npmcli/agent@4.0.2", "", { "dependencies": { "agent-base": "^7.1.0", "http-proxy-agent": "^7.0.0", "https-proxy-agent": "^7.0.1", "lru-cache": "^11.2.1", "socks-proxy-agent": "^8.0.3" } }, "sha512-EUEuWAxnL07Sp5/iC/1X6Xj+XThUvnbei9zfRWZdEXa7lss9RTHMhAHBeg+MZ5To9s/gGaSI+UwZTPdYMvKSeg=="],
 

@@ -245,6 +245,8 @@ export const LiveApp = type({
   "commit?": "string",
   "phase?": "'installing' | 'starting'",
   "url?": "string",
+  // The hub path of the WebSocket that carries the app's screen, for an app shown as a screen.
+  "stream?": "string",
   "error?": "string",
   "log?": "string[]",
   // The demo account the app seeds, from the starter's demo account file in its current files.

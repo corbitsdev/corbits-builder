@@ -9,6 +9,7 @@ import { hostEnv } from "../plugins/command-runner.ts";
 import type { HostSource } from "./host.ts";
 import { hostReports, type HostReport } from "./host-report.ts";
 import type { createLiveAppProxy } from "./proxy.ts";
+import type { PreviewScreens } from "./screen.ts";
 
 const log = getLogger(["corbits-builder", "hub", "live-app"]);
 const HOST = fileURLToPath(new URL("./host.ts", import.meta.url));
@@ -184,4 +185,6 @@ export function createLiveAppRunner(options: {
 export type LiveApps = {
   proxy: ReturnType<typeof createLiveAppProxy>;
   runner: ReturnType<typeof createLiveAppRunner>;
+  // Present only when the operator names a preview VM image.
+  screens?: PreviewScreens;
 };

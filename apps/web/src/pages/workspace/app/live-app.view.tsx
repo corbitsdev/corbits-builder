@@ -36,6 +36,7 @@ import {
   type PreviewDevice,
 } from "../design/device-preview.tsx";
 import { PaneBar, type PaneBarGroup } from "../pane-bar.tsx";
+import { ScreenStream } from "./screen-stream.tsx";
 import styles from "./live-app.module.css";
 
 const FAILED_LOG_LINES = 12;
@@ -56,6 +57,8 @@ export type AppState =
   | { state: "loading" }
   /** The app answers at `url` and is framed there. */
   | { state: "running"; url: string }
+  /** The app runs on a device's screen, carried by the hub's WebSocket at `stream`. */
+  | { state: "screen"; stream: string }
   /** This Builder cannot run apps. */
   | { state: "unavailable" }
   /** The hub refused to read the app; `reason` says why, in words a person reads. */
@@ -181,7 +184,7 @@ function StandIn({
   builderStatus,
   builderSetup,
 }: {
-  app: Exclude<AppState, { state: "loading" | "running" }>;
+  app: Exclude<AppState, { state: "loading" | "running" | "screen" }>;
   builderStatus: ReactNode;
   builderSetup: ReactNode;
 }) {
@@ -332,6 +335,19 @@ export function LiveAppView({
     popover.open && checklist !== null ? (
       <Checklist markdown={checklist} onClose={popover.close} />
     ) : null;
+  if (app.state === "screen")
+    return (
+      <div className={styles.app} data-slot="live-app">
+        <ScreenStream path={app.stream} label={text.screenTitle} />
+        <PaneBar
+          label={text.controls}
+          groups={[own, checklistGroup, files]}
+          floating
+          popover={checklistPopover}
+          popoverRef={popover.rootRef}
+        />
+      </div>
+    );
   return (
     <div className={styles.app} data-slot="live-app">
       {app.state === "running" ? (

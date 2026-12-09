@@ -13,6 +13,7 @@ import { useUserManual } from "./user-manual.model.ts";
 // A coder at work can report how the project's program starts at any time.
 const RUN_POLL_MS = 5_000;
 const RUN_VALUE = "stack.run";
+const SCREEN_VALUE = "stack.screen";
 
 export function useAppPreview({
   projectId,
@@ -36,18 +37,21 @@ export function useAppPreview({
     appFiled ||
     firstBuilder !== undefined ||
     paneDeliverables.some((item) => item.kind === "build_plan");
-  // Only a project that says how its program starts, its stack.run, serves something to preview,
-  // whatever its stack; a command-line tool has none.
+  // Only a project that says how its program starts, its stack.run, or how its screen is shown, its
+  // stack.screen, has something to preview, whatever its stack; a command-line tool has neither.
   const run = useQuery({
     queryKey: keys.projectValues.run(projectId),
     retry: false,
     refetchOnWindowFocus: false,
     refetchInterval: inFlight.some(writesCode) ? RUN_POLL_MS : false,
     queryFn: appComing
-      ? ({ signal }) => readProjectValues(projectId, [RUN_VALUE], signal)
+      ? ({ signal }) =>
+          readProjectValues(projectId, [RUN_VALUE, SCREEN_VALUE], signal)
       : skipToken,
   });
-  const servesApp = (run.data?.[RUN_VALUE] ?? null) !== null;
+  const servesApp =
+    (run.data?.[RUN_VALUE] ?? null) !== null ||
+    (run.data?.[SCREEN_VALUE] ?? null) !== null;
   const liveApp =
     appComing && servesApp ? { projectId, builder: firstBuilder } : null;
   // The manual follows the app, so it is read again while the coder works.

@@ -85,7 +85,10 @@ import {
   type AppVersion,
   type AppVersionList,
 } from "@corbits-builder/schemas/artifact";
-import type { AppRun } from "@corbits-builder/schemas/installed-workflows";
+import type {
+  AppRun,
+  AppScreen,
+} from "@corbits-builder/schemas/installed-workflows";
 import type { Fact, Role, Shown } from "@corbits-builder/plugin";
 import { OpenQuestions } from "@corbits-builder/schemas/questions";
 import {
@@ -151,7 +154,8 @@ import {
   designSizeIssue,
 } from "./design-draft.ts";
 import type { LiveApps } from "../live-app/runner.ts";
-import { declaredRun } from "@corbits-builder/plugin";
+import type { Bytes } from "../live-app/screen-relay.ts";
+import { declaredRun, declaredScreen } from "@corbits-builder/plugin";
 import { projectValueStore, readStoredValues } from "../values/store.ts";
 import { roleModel } from "../plugins/catalog.ts";
 import { appContent, bundleFiles } from "../builds/app-snapshot.ts";
@@ -877,6 +881,50 @@ export function createArtifactService(
     if (current) return { app: current, run };
     liveApps.runner.stop(projectId);
     return { state: "not_built" } as const;
+  }
+
+  // The project's current files and how its stack.screen shows them, or the app's state when there
+  // are none; undefined for a project that declares no screen, which runs as stack.run says.
+  async function screenApp(
+    actor: Actor,
+    projectId: string,
+  ): Promise<
+    | {
+        app: NonNullable<Awaited<ReturnType<typeof appSource>>>;
+        screen: AppScreen;
+      }
+    | { readonly state: "not_built" }
+    | undefined
+  > {
+    await requireProject(actor, projectId, "read");
+    const screen = declaredScreen(
+      await readStoredValues(
+        projectValueStore(rawDB, actor.tenantId, projectId),
+      ),
+    );
+    if (!screen) return undefined;
+    if (screen instanceof type.errors)
+      throw new ProjectError(409, "invalid_stack_screen", { issues: screen });
+    if (!liveApps?.screens) throw new ProjectError(503, "live_app_unavailable");
+    const current = await appSource(actor, projectId);
+    if (current) return { app: current, screen };
+    liveApps.screens.stop(projectId);
+    return { state: "not_built" } as const;
+  }
+
+  function screenState(
+    routeTenantId: string,
+    projectId: string,
+    shown: Pick<LiveApp, "source" | "version" | "commit" | "demoLogin">,
+  ): LiveApp {
+    const preview = liveApps!.screens!.state(projectId);
+    if (!preview) return { state: "stopped", ...shown };
+    if (preview.state !== "running") return { ...preview, ...shown };
+    return {
+      state: "running",
+      ...shown,
+      stream: `/api/tenants/${encodeURIComponent(routeTenantId)}/projects/${encodeURIComponent(projectId)}/app/screen`,
+    };
   }
 
   function liveAppState(
@@ -1994,6 +2042,10 @@ export function createArtifactService(
       routeTenantId: string,
       projectId: string,
     ): Promise<LiveApp> {
+      const screen = await screenApp(actor, projectId);
+      if (screen && !("app" in screen)) return screen;
+      if (screen)
+        return screenState(routeTenantId, projectId, screen.app.shown);
       const current = await runnableApp(actor, projectId);
       if (!("app" in current)) return current;
       return liveAppState(routeTenantId, projectId, current.app.shown);
@@ -2006,10 +2058,31 @@ export function createArtifactService(
       routeTenantId: string,
       projectId: string,
     ): Promise<LiveApp> {
+      const screen = await screenApp(actor, projectId);
+      if (screen && !("app" in screen)) return screen;
+      if (screen) {
+        await liveApps!.screens!.keepAlive(
+          projectId,
+          screen.app,
+          screen.screen,
+        );
+        return screenState(routeTenantId, projectId, screen.app.shown);
+      }
       const current = await runnableApp(actor, projectId);
       if (!("app" in current)) return current;
       await liveApps!.runner.keepAlive(projectId, current.app, current.run);
       return liveAppState(routeTenantId, projectId, current.app.shown);
+    },
+
+    // Connects one browser to the project's running preview screen; undefined while none runs.
+    async liveScreen(
+      actor: Actor,
+      projectId: string,
+      send: (bytes: Bytes) => void,
+      closed: () => void,
+    ) {
+      await requireProject(actor, projectId, "read");
+      return liveApps?.screens?.relay(projectId, send, closed);
     },
 
     // The project's saved app, never a coder's work in progress: the commit at the tip of its app

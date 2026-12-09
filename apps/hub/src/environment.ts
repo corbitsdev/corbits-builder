@@ -290,6 +290,22 @@ const hubVariables = {
   // because a rented server is never at such an address and Builder's own network is.
   SIDECAR_SSH_ALLOW_PRIVATE_ADDRESSES: flag(false),
   "SIDECAR_HUB_WS_URL?": "string",
+  // The Tart image Orchard clones for each macOS sidecar; unset, the hub registers no Tart provisioner.
+  "SIDECAR_TART_IMAGE?": "string",
+  SIDECAR_TART_ORCHARD_URL: "string = 'http://127.0.0.1:6120'",
+  "SIDECAR_TART_ORCHARD_ACCOUNT?": "string",
+  "SIDECAR_TART_ORCHARD_TOKEN?": "string",
+  "SIDECAR_TART_HUB_WS_URL?": "string",
+  // The hub API origin guests call and clone the app from; unset, HUB_API_ORIGIN.
+  "SIDECAR_TART_HUB_API_ORIGIN?": origin,
+  SIDECAR_TART_BUN_PATH: "string = '/Users/admin/.bun/bin/bun'",
+  // Where the image holds its copy of this checkout; the hub moves the paths it hands guests onto it.
+  SIDECAR_TART_REPO_PATH: "string = '/Users/admin/builder'",
+  // The Tart image the hub clones a preview VM from for a project whose app is shown as a screen,
+  // and the guest login its relay signs in to the guest's Screen Sharing with; unset, no screens.
+  "PREVIEW_TART_IMAGE?": "string",
+  "PREVIEW_TART_USER?": "string",
+  "PREVIEW_TART_PASSWORD?": "string",
   SIDECAR_MEMORY_BYTES: positiveInteger.default(
     String(defaultDockerLimits.memoryBytes),
   ),

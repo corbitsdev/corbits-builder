@@ -165,6 +165,8 @@ export function useLiveApp({
       coderState === "checking" ||
       coderState === "unknown");
   const state = (): AppState => {
+    if (data?.state === "running" && data.stream !== undefined)
+      return { state: "screen", stream: data.stream };
     if (url === undefined) {
       const settingUp =
         !unavailable &&

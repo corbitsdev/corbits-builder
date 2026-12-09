@@ -36,6 +36,7 @@ import {
   createWorkflowHistoryReceiveTracker,
   createReconciliationScheduler,
   createRunCredentialsLoader,
+  type RunCredentialsLoader,
   pushCredentialReconcile,
   pushCredentialRevoke,
   pushCredentialRotation,
@@ -100,6 +101,8 @@ import { createAvailabilityRoutes } from "./availability.ts";
 import { createGitTokenBoundary } from "./git-token-boundary.ts";
 import { createSidecarWebSocket } from "./sidecar-websocket.ts";
 import { createAgentTokenBridge } from "./auth/agent-token-bridge.ts";
+import { credentialsByPlacement } from "./provisioning/sidecar-root.ts";
+import { TART_PROVISIONER_ID } from "./provisioning/tart.ts";
 import { prepareMailTriggeredSpecialistGrants } from "./auth/specialist-project-grant.ts";
 import {
   createCoordinatorRoutes,
@@ -117,7 +120,8 @@ import { createCommandRunner } from "./plugins/command-runner.ts";
 import { createAppBuilds } from "./artifacts/app-build.ts";
 import { requestErrorMetadata } from "./request-error.ts";
 import { createLiveAppProxy } from "./live-app/proxy.ts";
-import { createLiveAppRunner } from "./live-app/runner.ts";
+import { createLiveAppRunner, type LiveApps } from "./live-app/runner.ts";
+import { createPreviewScreens } from "./live-app/screen.ts";
 import { mountWebUi } from "./web-ui.ts";
 import {
   coordinatorAskReader,
@@ -218,11 +222,23 @@ export async function createHubRuntime(
       db: handle.db,
       cipher: credentialCipher,
     });
-    const loadRunCredentials = createRunCredentialsLoader({
-      db: handle.db,
-      runTokenStore,
-      hubApiOrigin: env.hubApiOrigin,
-    });
+    const credentialsAt = (hubApiOrigin: string) =>
+      createRunCredentialsLoader({
+        db: handle.db,
+        runTokenStore,
+        hubApiOrigin,
+      });
+    const credentialsByProvisioner = new Map<string, RunCredentialsLoader>();
+    if (env.SIDECAR_TART_IMAGE && env.SIDECAR_TART_HUB_API_ORIGIN)
+      credentialsByProvisioner.set(
+        TART_PROVISIONER_ID,
+        credentialsAt(env.SIDECAR_TART_HUB_API_ORIGIN),
+      );
+    const loadRunCredentials = credentialsByPlacement(
+      handle.db,
+      credentialsAt(env.hubApiOrigin),
+      credentialsByProvisioner,
+    );
     const historyReceives = createWorkflowHistoryReceiveTracker();
     const nativeLookups = createHubSessionLookups({
       db: handle.db,
@@ -439,7 +455,7 @@ export async function createHubRuntime(
       },
     });
     app.use(correlationMiddleware());
-    const liveApps = {
+    const liveApps: LiveApps = {
       proxy: liveAppProxy,
       runner: createLiveAppRunner({
         dataDir: env.HUB_DATA_DIR,
@@ -447,6 +463,14 @@ export async function createHubRuntime(
         onStop: liveAppProxy.withdraw,
       }),
     };
+    if (env.PREVIEW_TART_IMAGE)
+      liveApps.screens = createPreviewScreens({
+        image: env.PREVIEW_TART_IMAGE,
+        login: {
+          user: env.PREVIEW_TART_USER ?? "",
+          password: env.PREVIEW_TART_PASSWORD ?? "",
+        },
+      });
     app.use(liveAppProxy.refuseAppOrigins);
     app.use(createHubContextMiddleware({ getSession }));
     app.use(gitTokens.middleware);
@@ -469,6 +493,7 @@ export async function createHubRuntime(
           ),
         handoff: agentUpgrades.handoff,
       },
+      workflows.sidecarRoots,
     );
     app.use("/api/tenants/:tenantId/*", coordinatorTokens.middleware);
     app.use("/api/workflow-project-scope", coordinatorTokens.middleware);
@@ -791,6 +816,7 @@ export async function createHubRuntime(
         workflows.stop();
         liveApps.runner.close();
         liveApps.proxy.close();
+        await liveApps.screens?.close();
         agentActivity.dispose();
         await runTracing?.dispose();
         await runExport?.shutdown();

@@ -29,6 +29,12 @@ export const AppRun = type({
 });
 export type AppRun = typeof AppRun.infer;
 
+// A program shown as a screen rather than served on a port, as a starter's screen and a project's
+// stack.screen declare it: the command, run from the app's files in a preview VM, that builds the
+// app and opens it on that VM's screen.
+export const AppScreen = type({ "+": "reject", command: "string > 0" });
+export type AppScreen = typeof AppScreen.infer;
+
 export const SandboxToolchains = type({
   paths: type("string > 0").array(),
   dataDir: "string > 0",

@@ -467,6 +467,7 @@ export const wording = {
   documentRetryFailed: "The project could not be read. Try again.",
   liveApp: {
     frameTitle: "The running preview",
+    screenTitle: "The running app's screen",
     notBuiltTitle: "Anything that runs appears here",
     notBuilt: "When the coder builds something you can run, it shows here.",
     setup: {

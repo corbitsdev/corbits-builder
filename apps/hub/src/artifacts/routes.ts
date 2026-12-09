@@ -1,6 +1,7 @@
 import { type } from "arktype";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { upgradeWebSocket } from "hono/bun";
 import { contentDispositionHeader } from "@corbits/artifacts";
 import { PER_MESSAGE_TOTAL_LIMIT_BYTES } from "@intx/types";
 import { describeRoute, resolver } from "hono-openapi";
@@ -993,6 +994,50 @@ export function mountArtifactRoutes(
         ),
       );
     },
+  );
+  app.get(
+    "/:projectId/app/screen",
+    describeRoute({
+      tags: ["Artifacts"],
+      operationId: "connectLiveScreen",
+      description:
+        "Upgrades to a WebSocket that carries the screen of the project's app as VNC (RFB) with no security, for an app its stack.screen shows on a preview VM. The hub signs in to the VM itself. Connecting requires the same sign-in and read access to the project as readLiveApp, and the screen must be running.",
+      security,
+      responses: {
+        101: { description: "The WebSocket carries the screen" },
+        409: { description: "The project's screen is not running" },
+      },
+    }),
+    upgradeWebSocket(async (c) => {
+      const actor = actorOf(c);
+      const projectId = c.req.param("projectId")!;
+      const live = await service.liveApp(
+        actor,
+        c.req.param("tenantId")!,
+        projectId,
+      );
+      if (live.stream === undefined)
+        throw new ProjectError(409, "live_screen_not_running");
+      let relay: Awaited<ReturnType<typeof service.liveScreen>>;
+      return {
+        async onOpen(_event, socket) {
+          relay = await service.liveScreen(
+            actor,
+            projectId,
+            (bytes) => socket.send(bytes),
+            () => socket.close(),
+          );
+          if (!relay) socket.close();
+        },
+        onMessage(event) {
+          if (event.data instanceof ArrayBuffer)
+            relay?.receive(new Uint8Array(event.data));
+        },
+        onClose() {
+          relay?.close();
+        },
+      };
+    }),
   );
   app.post(
     "/:projectId/app/snapshot",
