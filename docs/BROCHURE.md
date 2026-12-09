@@ -60,9 +60,9 @@ When the choice of approach matters, it can lay out two or three with the
 pros, cons and risks of each, and recommend one.
 
 **3. Choose a look.**
-See six ready-made designs on one sample page of the style, or shape one from
-sliders or what inspires you, and choose the look. Each design is a
-clickable and editable version of every screen, shown on desktop and phone, in
+See six ready-made looks, each drawn on the same sample page, or shape one
+from sliders or what inspires you, and choose the look. The design then made is
+a clickable and editable version of every screen, shown on desktop and phone, in
 light and dark modes. Adjust the colors, fonts and corners until it feels
 right, then choose one.
 
