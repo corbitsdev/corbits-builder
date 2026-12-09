@@ -59,12 +59,18 @@ export const ActionsSlot = createContext<
 >(null);
 
 /**
+ * One of the prompt box's places a screen fills: the screen puts its value there while it has one
+ * and puts undefined back when it leaves. The room draws one screen at a time and React runs every
+ * leaving screen's cleanup before the next screen's effects, so the screen leaving never empties
+ * what the next one put.
+ */
+export type PromptSlot<Value> = (value: Value | undefined) => void;
+
+/**
  * Where the host takes what a screen in the prompt box says the box should invite, such as "Add
  * details for Concept B…" once an option is picked. Null where the screen is not in the box.
  */
-export const PromptPlaceholder = createContext<
-  ((placeholder: string | undefined) => void) | null
->(null);
+export const PromptPlaceholder = createContext<PromptSlot<string> | null>(null);
 
 /** Sets the prompt box's placeholder while this screen is in the box, and gives it back after. */
 export function usePromptPlaceholder(placeholder: string | undefined) {
@@ -103,9 +109,7 @@ export type PromptOffer = {
  * Where the host hands a screen in the prompt box what the person sends from it, so words typed
  * after a pick go with the pick rather than replacing it. Null where the screen is not in the box.
  */
-export const PromptSend = createContext<
-  ((offer: PromptOffer | undefined) => void) | null
->(null);
+export const PromptSend = createContext<PromptSlot<PromptOffer> | null>(null);
 
 /** Takes what the prompt box sends while this screen is in it and `take` is given. */
 export function usePromptSend(
@@ -124,6 +128,94 @@ export function usePromptSend(
     set({ take: (words) => latest.current?.(words) ?? false, label });
     return () => set(undefined);
   }, [set, offered, label]);
+}
+
+/** One option of a question a screen asks in the prompt box. */
+export type PromptOption = {
+  /** Names the option to the screen, whatever its words say. */
+  id: string;
+  label: string;
+  /** The one line beneath the label, such as "Start from Corner bakery."; empty for none. */
+  description: string;
+};
+
+/** One pick-one question a screen over the page asks in the prompt box; the screen holds the answer. */
+export type PromptAsk = {
+  /** What the question is about, above it, such as "Inspiration". */
+  topic: string;
+  question: string;
+  options: readonly PromptOption[];
+  /** The id of the option picked; undefined while none is. */
+  chosen: string | undefined;
+  /** The screen's answer is on its way, so nothing can be picked. */
+  disabled: boolean;
+  /**
+   * The person picked the option `id`. A press on the option already chosen calls it again with
+   * the same id, so the screen decides what that means, such as clearing the pick.
+   */
+  onPick: (id: string) => void;
+};
+
+/**
+ * Where the host takes the question a screen over the page asks in the prompt box, above the
+ * typing row. Null where the screen is not over the page.
+ */
+export const PromptAsk = createContext<PromptSlot<PromptAsk> | null>(null);
+
+/** Asks `ask` in the prompt box while this screen is over the page, and takes it back after. */
+export function usePromptAsk(ask: PromptAsk | undefined) {
+  const set = useContext(PromptAsk);
+  const latest = useRef(ask);
+  useLayoutEffect(() => {
+    latest.current = ask;
+  });
+  // A view builds its question afresh each render, so only what the box draws says it changed;
+  // JSON leaves `onPick` out, and the box calls the view's latest.
+  const drawn = JSON.stringify(ask);
+  useEffect(() => {
+    const current = latest.current;
+    if (set === null || current === undefined) return;
+    const asked: PromptAsk = {
+      ...current,
+      onPick: (id) => latest.current?.onPick(id),
+    };
+    set(asked);
+    return () => set(undefined);
+  }, [set, drawn]);
+}
+
+/** A screen's current pick, shown as a chip in the prompt box's typing row. */
+export type PromptToken = {
+  /** What the chip says, such as "Use Corner bakery". */
+  label: string;
+  /** The screen's answer is on its way, so the pick cannot be dropped. */
+  disabled: boolean;
+  /** The chip's cross: the screen drops its pick. */
+  onRemove: () => void;
+};
+
+/**
+ * Where the host takes the chip a screen over the page shows in the prompt box, left of the words.
+ * Null where the screen is not over the page.
+ */
+export const PromptToken = createContext<PromptSlot<PromptToken> | null>(null);
+
+/** Shows `token` as a chip in the prompt box while this screen is over the page, and takes it away after. */
+export function usePromptToken(token: PromptToken | undefined) {
+  const set = useContext(PromptToken);
+  const latest = useRef(token);
+  useLayoutEffect(() => {
+    latest.current = token;
+  });
+  // As with a question, only what the box draws says the chip changed; the box calls the view's
+  // latest `onRemove`.
+  const drawn = JSON.stringify(token);
+  useEffect(() => {
+    const current = latest.current;
+    if (set === null || current === undefined) return;
+    set({ ...current, onRemove: () => latest.current?.onRemove() });
+    return () => set(undefined);
+  }, [set, drawn]);
 }
 
 export const decisionText = text.screenActions;

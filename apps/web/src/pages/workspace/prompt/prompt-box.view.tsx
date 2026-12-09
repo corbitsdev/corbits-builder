@@ -30,12 +30,12 @@ import { Composer } from "../../../composer.tsx";
 import { Dictated } from "../../../dictation.jsx";
 import { InBox, useBoxPorts, type BoxPorts } from "./box-ports.tsx";
 import { ScreenCard, StepCard } from "./box-cards.tsx";
-import { submit } from "./box-submit.ts";
+import { stops, submit, type SendTo } from "./box-submit.ts";
 import {
   DocumentDecision,
   PackageDecision,
 } from "../approvals/document-decision.tsx";
-import { QuestionsCard } from "../screens/questions-card.tsx";
+import { QuestionsCard, ScreenAsk } from "../screens/questions-card.tsx";
 import type { DocumentApproval } from "../collaboration.ts";
 import type { TypedYes } from "../approvals/approval-reply.ts";
 import { TypedYesCountdown } from "../approvals/typed-yes.tsx";
@@ -351,6 +351,56 @@ export function RoomDockView({
   );
 }
 
+/** What goes out with the words, as a token in the typing row: its words, then a cross that removes it. */
+function BoxToken({
+  show,
+  remove,
+  children,
+}: {
+  /** The token's words open what it stands for; null leaves them plain words. */
+  show: {
+    name: string;
+    busy: boolean;
+    onShow: (() => void) | undefined;
+  } | null;
+  remove: {
+    name: string;
+    disabled: boolean;
+    onRemove: (() => void) | undefined;
+  };
+  children: ReactNode;
+}) {
+  let words = <span className={styles.tokenWords}>{children}</span>;
+  if (show !== null)
+    words = (
+      <button
+        type="button"
+        className={styles.tokenShow}
+        aria-label={show.name}
+        title={show.name}
+        aria-busy={show.busy || undefined}
+        onClick={show.onShow}
+      >
+        {children}
+      </button>
+    );
+  return (
+    <span className={styles.token} data-slot="box-token">
+      {words}
+      <button
+        type="button"
+        className={styles.tokenRemove}
+        aria-label={remove.name}
+        title={remove.name}
+        disabled={remove.disabled}
+        onClick={remove.onRemove}
+      >
+        <X size={12} aria-hidden="true" />
+      </button>
+    </span>
+  );
+}
+
 function RoomComposerView({
   text,
   onTextChange,
@@ -408,6 +458,8 @@ function RoomComposerView({
     !commentsSending;
   // Send names what a screen in the box sends, or else gets the room's label.
   const label = ports.offer?.label ?? sendLabel;
+  // A screen's chip already says what Send sends, so Send needs no words or label of its own.
+  const picked = ports.offer !== undefined && ports.token !== undefined;
   // A screen in the box takes the words along with its pick, so the pick isn't lost. When the
   // screen sends them later, the words stay in the box until they've gone.
   const toScreen = (words: string) => {
@@ -420,20 +472,25 @@ function RoomComposerView({
       });
     return took !== false;
   };
+  let screen: SendTo["screen"];
+  if (ports.offer !== undefined)
+    screen = { take: toScreen, alone: ports.offer.label !== null || picked };
   const send = () => {
     const sent = submit(text, {
       files: files.length > 0,
       comments: commentsReady ? onSendComments : null,
       shell: answersShell,
-      screen:
-        ports.offer === undefined
-          ? undefined
-          : { take: toScreen, label: ports.offer.label },
+      screen,
       message: onSend,
     });
     if (sent === "shell") onTextChange("");
   };
-  const stopping = working && onStop !== undefined && !typed;
+  const stopping = stops({
+    working,
+    stoppable: onStop !== undefined,
+    typed,
+    screen,
+  });
   const box = (
     <AttachmentDropZone
       onFiles={attachments.onAdd}
@@ -447,7 +504,9 @@ function RoomComposerView({
             onValueChange={onTextChange}
             onSubmit={send}
             // While a message is on its way only Send waits: the box and its words stay as they are.
-            canSubmit={!busy && (typed || label !== null || commentsReady)}
+            canSubmit={
+              !busy && (typed || label !== null || commentsReady || picked)
+            }
             status={stopping ? "streaming" : "ready"}
             disabled={disabled || needsProvider}
           >
@@ -497,30 +556,34 @@ function RoomComposerView({
             )}
             {comments > 0 ? (
               // The count opens the page the comments are on; the cross removes them all.
-              <span className={styles.commentsToken} data-slot="comments-token">
-                <button
-                  type="button"
-                  className={styles.commentsShow}
-                  aria-label={wording.promptBox.showComments(comments)}
-                  title={wording.promptBox.showComments(comments)}
-                  aria-busy={commentsSending || undefined}
-                  onClick={onShowComments}
-                >
-                  <MessageSquare size={12} aria-hidden="true" />
-                  {wording.promptBox.comments(comments)}
-                </button>
-                <button
-                  type="button"
-                  className={styles.commentsRemove}
-                  aria-label={wording.promptBox.removeComments(comments)}
-                  title={wording.promptBox.removeComments(comments)}
-                  disabled={commentsSending}
-                  onClick={onRemoveComments}
-                >
-                  <X size={12} aria-hidden="true" />
-                </button>
-              </span>
+              <BoxToken
+                show={{
+                  name: wording.promptBox.showComments(comments),
+                  busy: commentsSending,
+                  onShow: onShowComments,
+                }}
+                remove={{
+                  name: wording.promptBox.removeComments(comments),
+                  disabled: commentsSending,
+                  onRemove: onRemoveComments,
+                }}
+              >
+                <MessageSquare size={12} aria-hidden="true" />
+                {wording.promptBox.comments(comments)}
+              </BoxToken>
             ) : null}
+            {ports.token !== undefined && (
+              <BoxToken
+                show={null}
+                remove={{
+                  name: wording.promptBox.removePick(ports.token.label),
+                  disabled: busy || ports.token.disabled,
+                  onRemove: ports.token.onRemove,
+                }}
+              >
+                {ports.token.label}
+              </BoxToken>
+            )}
             <PromptInputTextarea
               ref={inputRef}
               // Enter on an empty box goes to what waits in it, as Continue's tooltip says: a pick
@@ -602,14 +665,17 @@ function RoomComposerView({
       bare={
         actionOnly &&
         cardAsk === null &&
+        ports.ask === undefined &&
         restarts === null &&
         (comments === 0 || commentsBlocked === null)
       }
       panel={
         restarts !== null ||
         waiting !== undefined ||
+        ports.ask !== undefined ||
         (comments > 0 && commentsBlocked !== null) ? (
           <>
+            {ports.ask !== undefined && <ScreenAsk ask={ports.ask} />}
             <InBox ports={ports} as={waiting === undefined ? null : "card"}>
               {waiting}
             </InBox>

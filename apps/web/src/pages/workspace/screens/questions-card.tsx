@@ -8,10 +8,13 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
   type KeyboardEvent,
+  type ReactNode,
+  type Ref,
 } from "react";
 import { Check, ChevronLeft, MessageCircleQuestionMark } from "lucide-react";
 import { Button } from "@corbits/react-ui";
@@ -25,6 +28,7 @@ import {
   ActionsSlot,
   usePromptPlaceholder,
   usePromptSend,
+  type PromptAsk,
 } from "@corbits-builder/plugin-ui/screen-actions";
 import type {
   PromptQuestion,
@@ -404,18 +408,25 @@ export function ClosedQuestions({ asks }: { asks: readonly string[] }) {
 }
 
 /**
- * An option's label, with the line that explains it where the coordinator wrote one. The
+ * An option's label, with the line that explains it where one was written. Where `recommends`, the
  * coordinator's recommendation is a tag beside the label rather than part of it.
  */
-function OptionText({ label, description }: Question["options"][number]) {
+function OptionText({
+  label,
+  description,
+  recommends,
+}: Question["options"][number] & { recommends: boolean }) {
+  let words: ReactNode = label;
+  if (recommends && isRecommended(label))
+    words = (
+      <>
+        {shownLabel(label)}
+        <ScreenTag tone="ok">{text.recommended}</ScreenTag>
+      </>
+    );
   return (
     <span className={styles.choiceText}>
-      <span className={styles.choiceLabel}>
-        {shownLabel(label)}
-        {isRecommended(label) ? (
-          <ScreenTag tone="ok">{text.recommended}</ScreenTag>
-        ) : null}
-      </span>
+      <span className={styles.choiceLabel}>{words}</span>
       {description === "" ? null : (
         <span className={styles.choiceDescription}>{description}</span>
       )}
@@ -423,72 +434,252 @@ function OptionText({ label, description }: Question["options"][number]) {
   );
 }
 
-function Choices({
+/** A line read out beneath a question, such as how many of its options may be picked. */
+type QuestionRule = { readonly id: string; readonly words: ReactNode };
+
+/** What a question's face draws of it. */
+type FacedQuestion = {
+  readonly header: string;
+  readonly question: string;
+  readonly options: readonly Question["options"][number][];
+  readonly multiple: boolean;
+};
+
+/**
+ * A question as the person sees it: what it is about, the question, and its options, each a tile
+ * with its label and the line that explains it. It only draws; the caller holds the answer.
+ */
+function QuestionFace({
+  ref,
   name,
   question,
-  answer,
-  ruleId,
+  chosen,
+  rule,
+  step,
+  recommends,
   onPick,
 }: {
+  /** The element that holds the options. */
+  ref?: Ref<HTMLDivElement>;
+  /** The options' group name, unique on the page; a new name starts the options afresh. */
   name: string;
-  question: Question;
-  answer: Answer;
-  ruleId: string;
+  question: FacedQuestion;
+  /** The positions of the options picked; a screen's labels may repeat, so a label cannot say which. */
+  chosen: readonly number[];
+  rule: QuestionRule | undefined;
+  /** Where the person stands among the questions, beside the topic. */
+  step?: ReactNode;
+  /** Labels ending "(Recommended)" are the coordinator's mark, drawn as a tag; else drawn as given. */
+  recommends: boolean;
   onPick: (index: number) => void;
 }) {
   const multi = question.multiple;
-  const typed = question.options.length === 0;
-  const chosen = chosenOf(question, answer);
-  const picked = chosen.length;
   return (
-    <fieldset
-      className={styles.question}
-      aria-describedby={typed ? undefined : ruleId}
-    >
-      <legend className={styles.prompt}>{question.question}</legend>
-      {typed ? null : (
-        <p id={ruleId} className={styles.rule}>
-          {multi ? text.pickAny : text.pickOne}
-          {multi && picked > 0 ? (
-            <span className={styles.ruleCount}>
-              {text.selected(picked, question.options.length)}
-            </span>
-          ) : null}
+    <>
+      <header className={styles.boxHeader}>
+        <p className={styles.topic}>
+          <MessageCircleQuestionMark aria-hidden="true" />
+          {question.header}
         </p>
-      )}
-      <div className={styles.choices}>
-        {question.options.map((option, index) => {
-          const checked = chosen.includes(option.label);
-          // A pick-any row leads with a box that takes a tick, a pick-one row with a round radio,
-          // so how many may be chosen is plain before anything is.
-          return (
-            <label
-              key={option.label}
-              className={styles.choice}
-              data-checked={checked ? "" : undefined}
-            >
-              <span className={styles.mark}>
-                <input
-                  type={multi ? "checkbox" : "radio"}
-                  name={multi ? undefined : name}
-                  checked={checked}
-                  aria-keyshortcuts={String(index + 1)}
-                  onChange={() => onPick(index)}
-                  onClick={(event) => {
-                    // Safari leaves focus where it was on a click; the card's keys need it here.
-                    event.currentTarget.focus();
-                    // A checked radio fires no change, so a click on it reaches the pick here.
-                    if (!multi && checked) onPick(index);
-                  }}
-                />
-                {multi ? <Check aria-hidden="true" /> : null}
-              </span>
-              <OptionText {...option} />
-            </label>
-          );
-        })}
+        {step}
+      </header>
+      <h3 className={styles.boxQuestion}>{question.question}</h3>
+      <div ref={ref} className={styles.thread}>
+        <fieldset
+          key={name}
+          className={styles.question}
+          aria-describedby={rule?.id}
+        >
+          <legend className={styles.prompt}>{question.question}</legend>
+          {rule !== undefined && (
+            <p id={rule.id} className={styles.rule}>
+              {rule.words}
+            </p>
+          )}
+          <div className={styles.choices}>
+            {question.options.map((option, index) => {
+              const checked = chosen.includes(index);
+              // A pick-any row leads with a box that takes a tick, a pick-one row with a round radio,
+              // so how many may be chosen is plain before anything is.
+              return (
+                <label
+                  key={index}
+                  className={styles.choice}
+                  data-checked={checked ? "" : undefined}
+                >
+                  <span className={styles.mark}>
+                    <input
+                      type={multi ? "checkbox" : "radio"}
+                      name={multi ? undefined : name}
+                      checked={checked}
+                      aria-keyshortcuts={String(index + 1)}
+                      onChange={() => onPick(index)}
+                      onClick={(event) => {
+                        // Safari leaves focus where it was on a click; the card's keys need it here.
+                        event.currentTarget.focus();
+                        // A checked radio fires no change, so a click on it reaches the pick here.
+                        if (!multi && checked) onPick(index);
+                      }}
+                    />
+                    {multi ? <Check aria-hidden="true" /> : null}
+                  </span>
+                  <OptionText {...option} recommends={recommends} />
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
       </div>
-    </fieldset>
+    </>
+  );
+}
+
+/** How many of the question's options may be picked, and how many are; none with nothing to pick. */
+function pickRule(
+  question: Question,
+  picked: number,
+  id: string,
+): QuestionRule | undefined {
+  if (question.options.length === 0) return undefined;
+  if (!question.multiple) return { id, words: text.pickOne };
+  if (picked === 0) return { id, words: text.pickAny };
+  return {
+    id,
+    words: (
+      <>
+        {text.pickAny}
+        <span className={styles.ruleCount}>
+          {text.selected(picked, question.options.length)}
+        </span>
+      </>
+    ),
+  };
+}
+
+/**
+ * Focus onto the answer as it stands once a card opens: the option picked, else the person's own
+ * words, else the first. Focus comes from inside the card, or from nowhere once going inert or a
+ * failed send dropped it; never from wherever the person has moved on to meanwhile.
+ */
+function refocus(card: HTMLElement, choices: HTMLElement) {
+  const active = document.activeElement;
+  const free = active === null || active === document.body;
+  if (!free && !card.contains(active)) return;
+  const inputs = [...choices.querySelectorAll("input")];
+  const target =
+    inputs.find((input) => input.checked) ??
+    inputs.find(
+      (input) => input.type === "text" && input.value.trim() !== "",
+    ) ??
+    inputs[0];
+  target?.focus();
+}
+
+/**
+ * The input ↑↓ moves focus to from the one at `at`, stopping at either end. From outside them, such
+ * as the buttons, ↓ enters at the first and ↑ at the last.
+ */
+function movedTo(
+  inputs: readonly HTMLInputElement[],
+  at: number,
+  by: 1 | -1,
+): HTMLInputElement | undefined {
+  let from = at;
+  if (at === -1 && by < 0) from = inputs.length;
+  return inputs[Math.max(0, Math.min(from + by, inputs.length - 1))];
+}
+
+/** Where the options picked stand among the question's options. */
+function positionsOf(question: Question, picked: readonly string[]): number[] {
+  const positions: number[] = [];
+  question.options.forEach((option, index) => {
+    if (picked.includes(option.label)) positions.push(index);
+  });
+  return positions;
+}
+
+/**
+ * The question a screen over the page asks in the prompt box, drawn as the coordinator's is, with no
+ * rule line. The screen names its options by id so a pick survives a change of words, and the face
+ * names them by position, since nothing keeps a screen's labels apart.
+ */
+export function ScreenAsk({ ask }: { ask: PromptAsk }) {
+  const name = useId();
+  const question: FacedQuestion = {
+    header: ask.topic,
+    question: ask.question,
+    options: ask.options,
+    multiple: false,
+  };
+  const chosen: number[] = [];
+  ask.options.forEach((option, index) => {
+    if (option.id === ask.chosen) chosen.push(index);
+  });
+  const section = useRef<HTMLElement>(null);
+  const choices = useRef<HTMLDivElement>(null);
+  /** The person picked here, so focus comes back to the pick once the screen's answer settles. */
+  const pickedHere = useRef(false);
+  const pickAt = (index: number) => {
+    const option = ask.options[index];
+    if (option === undefined) return;
+    pickedHere.current = true;
+    ask.onPick(option.id);
+  };
+  useEffect(() => {
+    // While the ask is inert its options take no focus; this runs again once it opens.
+    if (
+      ask.disabled ||
+      !pickedHere.current ||
+      section.current === null ||
+      choices.current === null
+    )
+      return;
+    refocus(section.current, choices.current);
+  }, [ask.disabled]);
+  // The keys work as on the coordinator's card: ↑↓ only move, where a native radio would pick each
+  // option it passes, ← → have no other question to go to, and a digit picks its option.
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (ask.disabled || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (keyTarget(event.target) !== "option" || choices.current === null)
+      return;
+    const intent = keyIntent(event.key, "option");
+    if (
+      intent === undefined ||
+      intent.kind === "next" ||
+      intent.kind === "pickFocused"
+    )
+      return;
+    event.preventDefault();
+    // A held key picks once; ↑↓ may repeat.
+    if (event.repeat && intent.kind !== "move") return;
+    if (intent.kind === "move") {
+      const inputs = [...choices.current.querySelectorAll("input")];
+      const at = inputs.findIndex((input) => input === event.target);
+      movedTo(inputs, at, intent.by)?.focus();
+      return;
+    }
+    if (intent.kind === "pick") pickAt(intent.index);
+  };
+  return (
+    <section
+      ref={section}
+      className={styles.inBox}
+      aria-label={ask.question}
+      onKeyDown={onKeyDown}
+      inert={ask.disabled}
+      data-place="box"
+      data-slot="screen-ask"
+    >
+      <QuestionFace
+        ref={choices}
+        name={name}
+        question={question}
+        chosen={chosen}
+        rule={undefined}
+        recommends={false}
+        onPick={pickAt}
+      />
+    </section>
   );
 }
 
@@ -598,20 +789,7 @@ function OpenCard({
       choices.current === null
     )
       return;
-    // Focus comes from inside the card, or from nowhere once a send settled it and failed; never
-    // from wherever the person has moved on to meanwhile.
-    const active = document.activeElement;
-    const free = active === null || active === document.body;
-    if (!free && !card.current.contains(active)) return;
-    // Onto the answer as it stands: the option picked, else the person's own words, else the first.
-    const inputs = [...choices.current.querySelectorAll("input")];
-    const target =
-      inputs.find((input) => input.checked) ??
-      inputs.find(
-        (input) => input.type === "text" && input.value.trim() !== "",
-      ) ??
-      inputs[0];
-    target?.focus();
+    refocus(card.current, choices.current);
   }, [step, focusFollows, blocked, sending]);
   if (question === undefined) return null;
   // A pick only selects, so the person can add details in the box before Continue.
@@ -650,10 +828,7 @@ function OpenCard({
       case "pickFocused":
         return choose(at);
       case "move": {
-        // From the buttons, ↓ enters the options at the first and ↑ at the last.
-        const from = at === -1 && intent.by < 0 ? inputs.length : at;
-        const target =
-          inputs[Math.max(0, Math.min(from + intent.by, inputs.length - 1))];
+        const target = movedTo(inputs, at, intent.by);
         if (target === undefined) return;
         aimed.current = target;
         return target.focus();
@@ -677,53 +852,47 @@ function OpenCard({
       {/* What the question is about and how far through them the person is, then the question
           itself as the card's heading. The bar's segments say where it stands; a screen reader
           hears it as words. */}
-      <header className={styles.boxHeader}>
-        <p className={styles.topic}>
-          <MessageCircleQuestionMark aria-hidden="true" />
-          {question.header}
-        </p>
-        {questions.length > 1 ? (
-          <div className={styles.step}>
-            {step === 0 ? null : (
-              <Tooltip label={<KeyHint {...text.backKeys} />}>
-                <button
-                  type="button"
-                  className={styles.stepBack}
-                  aria-label={text.back}
-                  aria-keyshortcuts="ArrowLeft"
-                  onClick={() => go(step - 1)}
-                >
-                  <ChevronLeft aria-hidden />
-                </button>
-              </Tooltip>
-            )}
-            <ol className={styles.progress} aria-hidden="true">
-              {questions.map((item, index) => (
-                <li
-                  key={item.id}
-                  data-state={
-                    index < step ? "done" : index === step ? "open" : "ahead"
-                  }
-                />
-              ))}
-            </ol>
-            <p className={styles.said} aria-live="polite">
-              {text.position(step + 1, questions.length)}
-            </p>
-          </div>
-        ) : null}
-      </header>
-      <h3 className={styles.boxQuestion}>{question.question}</h3>
-      <div ref={choices} className={styles.thread}>
-        <Choices
-          key={question.id}
-          name={`${id}-${question.id}`}
-          question={question}
-          answer={answer}
-          ruleId={`${id}-${question.id}-rule`}
-          onPick={choose}
-        />
-      </div>
+      <QuestionFace
+        ref={choices}
+        name={`${id}-${question.id}`}
+        question={question}
+        chosen={positionsOf(question, picked)}
+        rule={pickRule(question, picked.length, `${id}-${question.id}-rule`)}
+        recommends
+        step={
+          questions.length > 1 && (
+            <div className={styles.step}>
+              {step === 0 ? null : (
+                <Tooltip label={<KeyHint {...text.backKeys} />}>
+                  <button
+                    type="button"
+                    className={styles.stepBack}
+                    aria-label={text.back}
+                    aria-keyshortcuts="ArrowLeft"
+                    onClick={() => go(step - 1)}
+                  >
+                    <ChevronLeft aria-hidden />
+                  </button>
+                </Tooltip>
+              )}
+              <ol className={styles.progress} aria-hidden="true">
+                {questions.map((item, index) => (
+                  <li
+                    key={item.id}
+                    data-state={
+                      index < step ? "done" : index === step ? "open" : "ahead"
+                    }
+                  />
+                ))}
+              </ol>
+              <p className={styles.said} aria-live="polite">
+                {text.position(step + 1, questions.length)}
+              </p>
+            </div>
+          )
+        }
+        onPick={choose}
+      />
       {fault !== undefined ? (
         <div className={styles.fault}>
           <Fault>{fault}</Fault>

@@ -874,6 +874,8 @@ export const wording = {
     commentsRemoved: (count: number) =>
       forCount(count, "Comment removed", `${String(count)} comments removed`),
     undoRemove: "Undo",
+    /** The cross on the chip a screen shows for its pick, which drops the pick. */
+    removePick: (label: string) => `Remove “${label}”`,
     /** The replies the coordinator offers, one press each. */
     suggestedReplies: "Suggested replies",
     /** Why the comments wait: a message now would answer the question or decline the approval. */

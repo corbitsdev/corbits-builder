@@ -11,16 +11,30 @@ export type SendTo = {
   shell: ((text: string) => boolean) | undefined;
   /**
    * A screen in the box, which sends the words with what is picked in it; whether it took them.
-   * It takes Send with nothing typed only when it has a label of its own for Send.
+   * It takes Send with nothing typed only when it sends something alone: a label of its own for
+   * Send, or a pick shown as a chip.
    */
-  screen:
-    | { take: (words: string) => boolean; label: string | null }
-    | undefined;
+  screen: { take: (words: string) => boolean; alone: boolean } | undefined;
   /** Sends the words and files to the coordinator. */
   message: () => void;
 };
 
 export type Sent = "comments" | "shell" | "screen" | "message";
+
+/**
+ * Whether Send stands as Stop: work that can be stopped runs, and Send has nothing of its own to
+ * send, no words and no screen that sends something alone. Enter sends that alone too, so a click
+ * and Enter do the same.
+ */
+export function stops(box: {
+  working: boolean;
+  stoppable: boolean;
+  typed: boolean;
+  screen: SendTo["screen"];
+}): boolean {
+  if (!box.working || !box.stoppable || box.typed) return false;
+  return box.screen?.alone !== true;
+}
 
 export function submit(text: string, to: SendTo): Sent {
   const words = text.trim();
@@ -32,7 +46,7 @@ export function submit(text: string, to: SendTo): Sent {
     if (to.shell?.(text) === true) return "shell";
     if (
       to.screen !== undefined &&
-      (words !== "" || to.screen.label !== null) &&
+      (words !== "" || to.screen.alone) &&
       to.screen.take(words)
     )
       return "screen";
