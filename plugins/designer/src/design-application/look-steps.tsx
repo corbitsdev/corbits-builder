@@ -1,7 +1,3 @@
-/**
- * The color theme and typography steps: palettes and pairings as cards under the one sample of a
- * style, drawn in the set the picks so far make.
- */
 import { useMemo, type ComponentType } from "react";
 import {
   fromTokenFile,
@@ -37,7 +33,6 @@ export type LookStepProps = {
 
 // The frame draws a page from a design bundle's files, where the page is this one.
 const PAGE = "designs/index.html";
-// The preview is the caller's own page, so the picker's flat theme carries no card shadow.
 const NO_SHADOW = "none";
 
 // The frame reports screens, the screen shown and tagged places; a preview needs none of them.

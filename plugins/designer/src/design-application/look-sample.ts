@@ -2,10 +2,6 @@ import { text } from "./definition.ts";
 
 const { sample } = text;
 
-/**
- * The one page every look is drawn on: a sample of a style, not of an app. Every color, font and
- * corner comes from the look's CSS variables and none is set here, so each look restyles it whole.
- */
 export const LOOK_SAMPLE = `<!doctype html>
 <html lang="en">
 <head>

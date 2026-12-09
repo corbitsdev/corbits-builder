@@ -84,7 +84,6 @@ export const text = {
     plum: "Light lilac, rich purple",
     night: "Dark, low glare",
   },
-  /** The words on the one sample every look is drawn on: about the style, never about an app. */
   sample: {
     mark: "Style sample",
     links: ["Colors", "Fonts", "Corners"],
