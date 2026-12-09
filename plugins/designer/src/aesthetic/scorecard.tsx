@@ -62,6 +62,8 @@ function goTo(anchor: string) {
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches)
     behavior = "auto";
   document.getElementById(anchor)?.scrollIntoView({ behavior, block: "start" });
+  // Scrolling alone leaves focus on the chip, so the next Tab would start from the top again.
+  document.getElementById(`${anchor}-title`)?.focus({ preventScroll: true });
 }
 
 function Section({
@@ -80,7 +82,7 @@ function Section({
       aria-labelledby={`${anchor}-title`}
     >
       <header className={styles.sectionHead}>
-        <h3 id={`${anchor}-title`} className={styles.lead}>
+        <h3 id={`${anchor}-title`} className={styles.lead} tabIndex={-1}>
           {heading}
         </h3>
         {aside}
