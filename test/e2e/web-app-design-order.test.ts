@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { resolve } from "node:path";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import {
   call,
   execute,
@@ -14,6 +16,7 @@ import {
   user,
   type ScriptedProject,
 } from "./support/scripted-project.ts";
+import { toolReplay } from "./support/tool-replay.ts";
 
 const marketStall: { light: { primary: { $value: { hex: string } } } } =
   await Bun.file(
@@ -211,8 +214,11 @@ test("on the web app plan, the look waits for the sample page, and the design is
 
 test("with no plan, a new app's first design is refused until the person chooses a design, then starts in that design's stylesheet", async () => {
   const primary = marketStall.light.primary.$value.hex;
+  // The designer only reads a file, which replay runs without a sandbox, so no line is recorded.
+  const recordings = await mkdtemp(join(tmpdir(), "builder-e2e-tools-"));
   const project = await openProject({
     start: { idea: "A dog-walking app for walkers.", title: "Walks" },
+    toolReplay: toolReplay(recordings),
     runs: {
       coordinator: {
         role: "coordinator",
@@ -281,5 +287,6 @@ test("with no plan, a new app's first design is refused until the person chooses
     await project.finish();
   } finally {
     await project.close();
+    await rm(recordings, { recursive: true, force: true });
   }
 }, 600_000);
