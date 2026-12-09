@@ -147,6 +147,21 @@ test.each<[string, Draft, string, ReturnType<typeof sendOn>]>([
       },
     },
   ],
+  [
+    "typography, typed after color's details",
+    { ...ON_TYPOGRAPHY, details: WORDS },
+    "Serif",
+    {
+      answer: {
+        path: "guided",
+        sliders: { values: MOVED },
+        overrides: COMMENTED,
+        palette: "sage",
+        pairing: "clean",
+        details: `${WORDS}\nSerif`,
+      },
+    },
+  ],
 ])("Send on %s does what it should", (_case, draft, words, sent) => {
   expect(sendOn(draft, words)).toEqual(sent);
 });

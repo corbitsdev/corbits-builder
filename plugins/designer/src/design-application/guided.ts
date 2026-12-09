@@ -114,12 +114,14 @@ export function finishedAnswer(draft: Draft): Answer | undefined {
   return answer;
 }
 
-// Words typed on the sliders are the notes beside them; on a later step, details for the design.
+// Words typed on the sliders are the notes beside them; on a later step, details for the design,
+// added after what earlier steps gave, since the answer keeps one details text for the whole path.
 function typedOn(draft: Draft, typed: string): Draft {
   if (typed === "") return {};
   if (stepOf(draft) === "sliders" && draft.sliders !== undefined)
     return { sliders: { ...draft.sliders, notes: typed } };
-  return { details: typed };
+  if (!isPicked(draft.details)) return { details: typed };
+  return { details: `${draft.details}\n${typed}` };
 }
 
 /**
