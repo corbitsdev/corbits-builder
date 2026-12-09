@@ -12,30 +12,51 @@ export const VALUE = {
   tokens: "design.tokens",
 } as const;
 
-/** The steps of a way to a design of the person's own, each shown on its own over the page. */
-export const STEPS = ["sliders", "scorecard", "color", "typography"] as const;
-export type Step = (typeof STEPS)[number];
-
-// What each path's answer must carry and may carry besides; it admits nothing else, so the step a
-// draft is on never reaches an answer.
-const PATH_FIELDS = {
-  quick: { needs: ["design"], may: ["details"] },
-  inspiration: { needs: ["ideas", "palette", "pairing"], may: ["details"] },
+// Each path's fields chosen before its steps, then its steps in order with the field each fills.
+// An answer carries exactly these and any details, so the step a draft is on never reaches one.
+export const PATHS = {
+  quick: { before: ["design"], steps: [] },
+  inspiration: {
+    before: ["ideas"],
+    steps: [
+      ["color", "palette"],
+      ["typography", "pairing"],
+    ],
+  },
   guided: {
-    needs: ["sliders", "overrides", "palette", "pairing"],
-    may: ["details"],
+    before: [],
+    steps: [
+      ["sliders", "sliders"],
+      ["scorecard", "overrides"],
+      ["color", "palette"],
+      ["typography", "pairing"],
+    ],
   },
 } as const;
+export type Path = keyof typeof PATHS;
+export type StepFill = (typeof PATHS)[Path]["steps"][number];
+export type Step = StepFill[0];
 
-// Patterns rather than lists of ids: the host keeps a draft whose only faults are patterns, so a
-// draft with nothing picked holds an empty id, and one back on the designs an empty step, which
-// no answer may carry.
+/** Every field a path's answer must carry. */
+export function fieldsOf(path: Path) {
+  const { before, steps } = PATHS[path];
+  return [...before, ...steps.map(([, field]) => field)];
+}
+
+// The host keeps a draft whose only faults are patterns or lengths, so a field cleared or not yet
+// picked holds this rather than going missing; no answer may carry it.
+export const CLEARED = "";
+
+/** A field the draft holds is picked unless it was cleared. */
+export const isPicked = (value: string | undefined): value is string =>
+  value !== undefined && value !== CLEARED;
+
 const oneOf = (ids: readonly string[]) =>
   type("string").matching(new RegExp(`^(${ids.join("|")})$`));
 const PairingId = oneOf(pairings.map(({ id }) => id));
 const PaletteId = oneOf(palettes.map(({ id }) => id));
 const QuickDesignId = oneOf(quickDesigns.map(({ id }) => id));
-const StepName = oneOf(STEPS);
+const StepName = oneOf(PATHS.guided.steps.map(([step]) => step));
 const Words = type("0 < string <= 4000");
 
 // The screen reads the sample page itself, so the coordinator passes nothing.
@@ -57,8 +78,8 @@ export const Output = type({
   "palette?": PaletteId,
   "pairing?": PairingId,
 }).narrow((output, ctx) => {
-  const { needs, may } = PATH_FIELDS[output.path];
-  const admitted = new Set<string>(["path", ...needs, ...may]);
+  const needs = fieldsOf(output.path);
+  const admitted = new Set<string>(["path", "details", ...needs]);
   const fits =
     needs.every((field) => output[field] !== undefined) &&
     Object.entries(output).every(

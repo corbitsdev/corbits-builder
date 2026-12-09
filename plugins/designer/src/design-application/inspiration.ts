@@ -4,7 +4,7 @@
  * pick, since a chip saying "Use …" beside them would send what the person moved away from.
  */
 import { text } from "./definition.ts";
-import { GUIDED_START, type Draft, type Sent } from "./guided.ts";
+import { GUIDED_START, pathChange, type Draft, type Sent } from "./guided.ts";
 import { quickDesignById, type QuickDesign } from "./quick-designs.ts";
 
 export type Way = NonNullable<Draft["path"]>;
@@ -70,8 +70,7 @@ export function answerOf(draft: Draft, words: string): Sent | undefined {
     return undefined;
   }
   if (draft.path === "quick" || typed === "") return undefined;
-  // The empty design keeps the draft one the host holds, as on the guided way.
   return {
-    draft: { path: "inspiration", design: "", ideas: typed, step: "color" },
+    draft: { ...pathChange("inspiration"), ideas: typed, step: "color" },
   };
 }

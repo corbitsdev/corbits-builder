@@ -7,6 +7,7 @@ import {
   finishedAnswer,
   GUIDED_START,
   nextStep,
+  pathChange,
   sendOn,
   type Draft,
 } from "./guided.ts";
@@ -158,3 +159,18 @@ test.each(["palette", "pairing", "sliders", "overrides"] as const)(
     expect(finishedAnswer(draft)).toBeUndefined();
   },
 );
+
+test.each<[string, Draft]>([
+  ["guided, ideas left from inspiration", { ...ON_TYPOGRAPHY, ideas: WORDS }],
+  [
+    "inspiration, sliders left from guided",
+    { ...ON_TYPOGRAPHY, path: "inspiration", ideas: WORDS },
+  ],
+])("a %s draft still finishes", (_case, draft) => {
+  expect(finishedAnswer(draft)).toBeDefined();
+});
+
+test("choosing guided clears inspiration's ideas", () => {
+  const draft: Draft = { path: "inspiration", ideas: WORDS, step: "" };
+  expect({ ...draft, ...pathChange("guided") }.ideas).toBe("");
+});

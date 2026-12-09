@@ -11,7 +11,16 @@ import {
 } from "../aesthetic/schema.ts";
 import { AXES } from "../aesthetic/traits.ts";
 import { CORNER_SLIDER } from "./palettes-and-pairings.ts";
-import { Output, type Step } from "./schema.ts";
+import {
+  CLEARED,
+  fieldsOf,
+  isPicked,
+  Output,
+  PATHS,
+  type Path,
+  type Step,
+  type StepFill,
+} from "./schema.ts";
 
 type Answer = typeof Output.infer;
 export type Draft = Partial<Answer>;
@@ -23,23 +32,9 @@ export type Sent = { answer: Answer } | { draft: Draft };
 // than leaving a set behind for every palette and pairing they tried.
 export const CUSTOM_SET = "custom";
 
-// The steps of each way, in order; the screen answers after the last.
-const STEPS_OF: Readonly<Record<Answer["path"], readonly Step[]>> = {
-  quick: [],
-  inspiration: ["color", "typography"],
-  guided: ["sliders", "scorecard", "color", "typography"],
-};
-
-// The fields an answer takes from a finished draft; the step stays behind.
-const ANSWER_FIELDS = [
-  "path",
-  "design",
-  "details",
-  "ideas",
-  "overrides",
-  "palette",
-  "pairing",
-] as const;
+// The text fields a path change may clear; another path's sliders and scorecard stay behind, as
+// the host keeps no draft whose object is emptied, and no answer takes them off their path.
+const TEXT_FIELDS = ["design", "ideas", "palette", "pairing"] as const;
 
 /** A scorecard with nothing added and no comments. */
 export const NO_OVERRIDES: DesignOverrides = {
@@ -49,51 +44,52 @@ export const NO_OVERRIDES: DesignOverrides = {
 
 /** A guided path begun: its first step, the sliders at their suggested starting points and no comments. */
 export const GUIDED_START: Draft = {
-  path: "guided",
-  // The host keeps a draft only while its faults are patterns, and an empty design is one, so a
-  // draft whose fields all fit is never refused whole as an answer and dropped.
-  design: "",
+  ...pathChange("guided"),
   step: "sliders",
   sliders: { values: startingValue(AXES) },
   overrides: NO_OVERRIDES,
 };
 
-/** An id the draft holds is picked unless it was cleared, which leaves it empty. */
-export const isPicked = (id: string | undefined): id is string =>
-  id !== undefined && id !== "";
+/** The change choosing a path makes: every other path's text cleared, its own kept. */
+export function pathChange(path: Path): Draft {
+  const change: Draft = { path };
+  const own = new Set<string>(fieldsOf(path));
+  for (const field of TEXT_FIELDS) if (!own.has(field)) change[field] = CLEARED;
+  return change;
+}
+
+function stepAt(draft: Draft, by: number): StepFill | undefined {
+  if (draft.path === undefined) return undefined;
+  const steps: readonly StepFill[] = PATHS[draft.path].steps;
+  const at = steps.findIndex(([step]) => step === draft.step);
+  if (at === -1) return undefined;
+  return steps[at + by];
+}
 
 /** The step the draft is on, on its own path; undefined on the designs. */
 export function stepOf(draft: Draft): Step | undefined {
-  if (draft.path === undefined) return undefined;
-  return STEPS_OF[draft.path].find((step) => step === draft.step);
-}
-
-function stepAt(draft: Draft, by: number): Step | undefined {
-  const step = stepOf(draft);
-  if (draft.path === undefined || step === undefined) return undefined;
-  const steps = STEPS_OF[draft.path];
-  return steps[steps.indexOf(step) + by];
+  return stepAt(draft, 0)?.[0];
 }
 
 /** The step after the draft's; undefined after the last, where Send answers. */
 export function nextStep(draft: Draft): Step | undefined {
-  return stepAt(draft, 1);
+  return stepAt(draft, 1)?.[0];
 }
 
 /** The change Back makes: to the step before, or from the first back to the designs. */
 export function backFrom(draft: Draft): Draft {
   const before = stepAt(draft, -1);
-  if (before === undefined) return { step: "" };
-  return { step: before };
+  if (before === undefined) return { step: CLEARED };
+  return { step: before[0] };
 }
 
-/** Whether the person may go on from the draft's step with what they chose so far. */
+/** Whether the person may go on from the draft's step with the field that step fills. */
 export function canContinue(draft: Draft): boolean {
-  const step = stepOf(draft);
-  if (step === "color") return isPicked(draft.palette);
-  if (step === "typography") return isPicked(draft.pairing);
-  // The suggested starting points and a scorecard with no comments are each an answer already.
-  return step !== undefined;
+  const on = stepAt(draft, 0);
+  if (on === undefined) return false;
+  const filled = draft[on[1]];
+  if (typeof filled === "string") return isPicked(filled);
+  return filled !== undefined;
 }
 
 // An emptied notes box leaves "" in the draft, which the saved value does not admit.
@@ -104,12 +100,14 @@ function keptSliders({ values, notes }: DesignSliders): DesignSliders {
 
 /** The answer a finished draft makes; undefined while a step still lacks its pick. */
 export function finishedAnswer(draft: Draft): Answer | undefined {
-  const candidate: Record<string, unknown> = {};
-  for (const field of ANSWER_FIELDS) {
+  if (draft.path === undefined) return undefined;
+  const candidate: Record<string, unknown> = { path: draft.path };
+  if (isPicked(draft.details)) candidate["details"] = draft.details;
+  for (const field of fieldsOf(draft.path)) {
     const value = draft[field];
-    if (value !== undefined && value !== "") candidate[field] = value;
+    if (typeof value !== "string" || isPicked(value)) candidate[field] = value;
   }
-  if (draft.sliders !== undefined)
+  if ("sliders" in candidate && draft.sliders !== undefined)
     candidate["sliders"] = keptSliders(draft.sliders);
   const answer = Output(candidate);
   if (answer instanceof type.errors) return undefined;

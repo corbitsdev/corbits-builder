@@ -19,12 +19,12 @@ import {
 import { ScreenSettled } from "@corbits-builder/plugin-ui/screen-card";
 import type { FrameProps } from "../review/view.tsx";
 import { chosenOf, text, type Prepared } from "./definition.ts";
-import { stepOf } from "./guided.ts";
+import { pathChange, stepOf } from "./guided.ts";
 import { answerOf, askingOf, pickedOf } from "./inspiration.ts";
 import { pageWithLook } from "./page-look.ts";
 import { QuickPick } from "./quick-pick.tsx";
 import { quickDesigns } from "./quick-designs.ts";
-import type { Input, Output } from "./schema.ts";
+import { CLEARED, type Input, type Output } from "./schema.ts";
 import { DesignStep } from "./steps.tsx";
 import styles from "./view.module.css";
 
@@ -117,13 +117,11 @@ function QuickDesigns({
   );
   const picked = pickedOf(draft);
   const asking = askingOf(draft);
-  // The host merges a change into the draft and keeps it only while its faults are patterns, so a
-  // draft with no design picked holds an empty one (see schema.ts), whichever way is chosen.
-  const clear = () => setDraft({ design: "" });
+  const clear = () => setDraft({ design: CLEARED });
   const choose = (way: string) => {
     if (way === "quick" && picked !== undefined) return;
     if (way === "quick" || way === "guided" || way === "inspiration")
-      setDraft({ path: way, design: "" });
+      setDraft(pathChange(way));
   };
   usePromptAsk({
     ...text.ask,

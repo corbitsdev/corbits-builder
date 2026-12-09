@@ -1,8 +1,8 @@
 /** What the prompt box shows on each step of a way to a design of the person's own. */
 import { text } from "./definition.ts";
-import { isPicked, type Draft } from "./guided.ts";
+import type { Draft } from "./guided.ts";
 import { pairingById, paletteById } from "./palettes-and-pairings.ts";
-import type { Step } from "./schema.ts";
+import { CLEARED, isPicked, type Step } from "./schema.ts";
 
 export type StepBox = {
   /** The question above the typing row; undefined on a step that asks none. */
@@ -26,9 +26,9 @@ export function stepBoxOf(step: Step, draft: Draft): StepBox {
   if (step === "color") {
     let chip: string | undefined;
     if (isPicked(draft.palette)) chip = paletteById(draft.palette).name;
-    return { ...box, chip, clear: { palette: "" } };
+    return { ...box, chip, clear: { palette: CLEARED } };
   }
   let chip: string | undefined;
   if (isPicked(draft.pairing)) chip = pairingById(draft.pairing).name;
-  return { ...box, chip, clear: { pairing: "" } };
+  return { ...box, chip, clear: { pairing: CLEARED } };
 }

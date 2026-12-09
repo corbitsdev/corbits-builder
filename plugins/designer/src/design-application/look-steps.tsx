@@ -10,7 +10,7 @@ import {
 import type { FrameProps } from "../review/view.tsx";
 import { ColorThemePicker } from "./color-theme.tsx";
 import { text } from "./definition.ts";
-import { cornerStop, isPicked, type Draft } from "./guided.ts";
+import { cornerStop, type Draft } from "./guided.ts";
 import { pageWithLook } from "./page-look.ts";
 import {
   composeSet,
@@ -22,6 +22,7 @@ import {
   swatchesOf,
   typefacesOf,
 } from "./palettes-and-pairings.ts";
+import { isPicked } from "./schema.ts";
 import type { PreviewStyle } from "./typography.tsx";
 import { TypographyPicker } from "./typography.tsx";
 import styles from "./steps.module.css";
