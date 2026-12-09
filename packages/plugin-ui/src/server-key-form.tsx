@@ -226,7 +226,7 @@ export function ServerKeyFormView({
       <div className={form.group}>
         {faultLine}
         <div className={form.actions}>
-          {/* The button stays enabled while saving, to keep its colour; the fieldset stops input. */}
+          {/* The button stays enabled while saving, to keep its color; the fieldset stops input. */}
           <Button
             type="submit"
             disabled={

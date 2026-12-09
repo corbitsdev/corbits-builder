@@ -7,6 +7,9 @@
   "type": "module",
   "exports": {
     "./choice-segments": "./src/choice-segments.tsx",
+    "./comment": "./src/comment.tsx",
+    "./comment-layer": "./src/comment-layer.tsx",
+    "./comments": "./src/comments.ts",
     "./comparison": "./src/comparison.tsx",
     "./credential-form": "./src/credential-form.tsx",
     "./document-block": "./src/document-block.tsx",
@@ -21,6 +24,7 @@
     "@corbits-builder/plugin": "workspace:*",
     "@corbits-builder/schemas": "workspace:*",
     "@corbits/react-ui": "0.5.1",
+    "arktype": "catalog:",
     "lucide-react": "0.577.0",
     "react": "19.3.0"
   },

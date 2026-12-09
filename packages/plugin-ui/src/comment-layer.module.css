@@ -1,0 +1,58 @@
+.area {
+  position: relative;
+}
+
+/* What a comment would be on: a blue outline and a light wash, kept while it is written. */
+.area[data-pointed],
+.area[data-writing] {
+  box-shadow: 0 0 0 2px var(--wb-action);
+}
+
+/* The surface takes the clicks that place a pin, over the area's own content. */
+.surface {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: none;
+}
+
+.area[data-pointed] .surface,
+.area[data-writing] .surface {
+  background: color-mix(in oklab, var(--wb-action) 6%, transparent);
+}
+
+.surface:focus-visible {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: 2px;
+}
+
+/* Touch has no cursor to become the pin, so a tap shows the usual one. */
+@media (hover: none) {
+  .surface {
+    cursor: auto;
+  }
+}
+
+/* A pin's tip, its bottom-left corner, rests on its spot. */
+.spot {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  transform: translateY(-100%);
+}
+
+.spot:has([data-state="placing"]) {
+  pointer-events: none;
+}
+
+/* Sized by the box, not by the area it opens from; the layer caps its width. */
+.box {
+  position: absolute;
+  z-index: 3;
+  width: max-content;
+}

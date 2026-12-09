@@ -103,7 +103,7 @@ export const ScreenStatusIcon = type(
 export type ScreenStatusIcon = typeof ScreenStatusIcon.infer;
 // Where a screen shown on its own stands, in a word or two, which the room shows at the place that
 // declares it and opens the screen from. mark draws the plan's mark for a step in that state; icon
-// leads the word; tone colours the dot after it, in place of the dot a needs_you mark would draw.
+// leads the word; tone colors the dot after it, in place of the dot a needs_you mark would draw.
 export const ScreenStatus = type({
   "+": "reject",
   label: "string > 0",

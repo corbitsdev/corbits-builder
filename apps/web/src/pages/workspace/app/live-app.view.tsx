@@ -1,7 +1,7 @@
 /**
  * The app as the person can use it, at an origin of its own. It fills the pane edge to edge, with
  * the pane bar floating over the app and the Builder's acceptance checklist a popover just above
- * the bar. Starting, stopped, failed and not-built states are one centred state each, saying what
+ * the bar. Starting, stopped, failed and not-built states are one centered state each, saying what
  * the hub reports.
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -175,7 +175,7 @@ function Log({ lines }: { lines: readonly string[] | undefined }) {
   return <pre className={styles.log}>{lines.join("\n")}</pre>;
 }
 
-/** The one centred state the pane draws while the app is not framed. */
+/** The one centered state the pane draws while the app is not framed. */
 function StandIn({
   app,
   builderStatus,

@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { commented } from "@corbits-builder/plugin-ui/comments";
 import {
   keptPins,
   MockupReview,
-  pinned,
+  saved,
+  type Pins,
 } from "@plugins/designer/src/review/view.tsx";
 
 type Props = Parameters<typeof MockupReview>[0];
@@ -83,25 +85,14 @@ test("comment edits use the current draft, including changes between two events 
   ]);
 });
 
-test("a kept comment is reworded in its own place, and words that are only spaces leave it be", () => {
-  const second = { text: "Darker header.", at: comment.at };
-  const kept = { ...keptPins([comment, second]), selected: 2 };
-  const reworded = pinned(kept, {
-    kind: "reword",
-    pin: 2,
-    words: " Lighter header. ",
-  });
-  expect(reworded.pins.map((pin) => pin.comment.text)).toEqual([
+test("a kept comment is reworded in its own place and stays open", () => {
+  const kept = keptPins([comment, { text: "Darker header.", at: comment.at }]);
+  const id = kept.comments[1]!.id;
+  const open = commented(kept, { kind: "open", id });
+  const reworded = saved(id, " Lighter header. ").reduce<Pins>(commented, open);
+  expect(reworded.comments.map((pin) => pin.text)).toEqual([
     comment.text,
     "Lighter header.",
   ]);
-  expect(reworded.selected).toBe(2);
-  expect(pinned(kept, { kind: "reword", pin: 2, words: "  " })).toBe(kept);
-});
-
-test("closing a pin's card keeps its comment", () => {
-  const kept = { ...keptPins([comment]), selected: 1 };
-  const closed = pinned(kept, { kind: "close" });
-  expect(closed.selected).toBeNull();
-  expect(closed.pins).toEqual(kept.pins);
+  expect(reworded.writing).toMatchObject({ kind: "open", id });
 });

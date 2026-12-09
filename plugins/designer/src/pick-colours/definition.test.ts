@@ -12,7 +12,7 @@ const check = (input: unknown) =>
   validateInput("designer pick-colours", screen, input, undefined, project);
 
 describe("pick-colours input", () => {
-  test("a colour not in the accepted format is refused with the format and an example", () => {
+  test("a color not in the accepted format is refused with the format and an example", () => {
     const result = check({ proposed: { primary: "brand blue" } });
     if (result.ok) throw new Error("brand blue was accepted");
     expect(result.refusal.wrong[0]?.field).toBe("proposed");
@@ -20,13 +20,13 @@ describe("pick-colours input", () => {
     expect(result.text).toContain('a # and six hex digits, such as "#1d4ed8"');
   });
 
-  test("a proposal of the colours in use is refused, whatever its case", () => {
+  test("a proposal of the colors in use is refused, whatever its case", () => {
     const result = check({
       proposed: { primary: "#E98428", background: "#ffffff" },
     });
-    if (result.ok) throw new Error("the colours in use were proposed");
+    if (result.ok) throw new Error("the colors in use were proposed");
     expect(result.refusal.wrong[0]?.problem).toBe(
-      "#E98428, #ffffff are already the colours in use.",
+      "#E98428, #ffffff are already the colors in use.",
     );
   });
 });

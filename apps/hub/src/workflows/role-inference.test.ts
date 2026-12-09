@@ -18,6 +18,7 @@ test("every output budget gives both xAI connections their longer timeouts and k
         const parsed = RoleInference.assert(
           JSON.parse(JSON.stringify(inference)),
         );
+        expect(parsed.providerId).toBe(provider.id);
         // Interchange's step selector rejects any per-call key it does not declare.
         expect(PerCallInferenceOptions(parsed.parameters)).not.toBeInstanceOf(
           type.errors,

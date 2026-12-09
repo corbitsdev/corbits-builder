@@ -419,7 +419,7 @@ const renderWords = (value: unknown) => (
   <span className={styles.words}>{String(value)}</span>
 );
 
-/** The library's tool call, labelled in words, opening onto its command and output or a line of words. */
+/** The library's tool call, labeled in words, opening onto its command and output or a line of words. */
 function ToolLine({ part }: { part: PartTool }) {
   const code = "face" in part && part.face === "code";
   return (

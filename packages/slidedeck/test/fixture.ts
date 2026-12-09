@@ -11,7 +11,7 @@ function chunk(kind: string, data: Uint8Array) {
   return Buffer.concat([length, body, crc]);
 }
 
-/** A solid-colour RGB PNG, so the fixture needs no binary files. */
+/** A solid-color RGB PNG, so the fixture needs no binary files. */
 export function solidPng(
   width: number,
   height: number,

@@ -155,7 +155,7 @@
 }
 
 /* A note from the hub starts where the messages start and is set at their size, so the eye stays
-   on one edge and one size down the thread. Only its muted colour sets it apart. */
+   on one edge and one size down the thread. Only its muted color sets it apart. */
 .notice {
   justify-content: flex-start;
   color: var(--wb-note-foreground);

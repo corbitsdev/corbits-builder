@@ -140,7 +140,7 @@ function runXml(run: FreeRun, part: DrawingPart, opacity: number) {
       ? ""
       : ` spc="${centipoints(run.letterSpacing)}"`,
   ].join("");
-  // Text without its own colour follows the theme's, which carries no alpha of its own.
+  // Text without its own color follows the theme's, which carries no alpha of its own.
   const color = run.color ?? (opacity < 1 ? "text" : undefined);
   const typeface = font && escapeXml(font);
   const children = [

@@ -76,7 +76,7 @@ test("a check opens onto each check with a tick or a cross and why one failed", 
   expect(design.output).toBe("check passed\n✓ check-app\nFiled as version 2");
 });
 
-test("a structured result opens onto a few labelled lines, never the object", () => {
+test("a structured result opens onto a few labeled lines, never the object", () => {
   const filed = readStep(
     "write_artifact",
     { kind: "build_plan" },

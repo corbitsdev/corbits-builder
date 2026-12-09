@@ -136,7 +136,7 @@ export async function removeHubSidecars(
 }
 
 /**
- * One container per sidecar, with its own anonymous data volume, labelled with
+ * One container per sidecar, with its own anonymous data volume, labeled with
  * this hub, the allocation, the generation and the sidecar id.
  */
 export function createDockerSidecarProvisioner({

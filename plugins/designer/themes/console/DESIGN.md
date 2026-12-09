@@ -5,18 +5,18 @@
 A theme for monitoring, data and developer tools: operations boards,
 queues, pipelines, logs, fleet and sensor views, anything a specialist
 watches as it changes. It should feel like a dark operations screen: high
-contrast, every figure in monospace, colour spent only on state, and one
+contrast, every figure in monospace, color spent only on state, and one
 acid accent for the action and the live signal. This page is the theme's
 foundations: read all of it before you draw, and follow it unless the task
 says otherwise.
 
 ## Direction
 
-- Idea: near-black surfaces in both light and dark mode, cool grey text,
+- Idea: near-black surfaces in both light and dark mode, cool gray text,
   monospace for every figure and identifier, a condensed sans for labels,
   tiles with sparklines, and a live event stream beside the main table.
-- Colour: acid lime `#c6f432` marks the primary action, the current rail
-  item, the live dot and the main series in a chart. State colours are
+- Color: acid lime `#c6f432` marks the primary action, the current rail
+  item, the live dot and the main series in a chart. State colors are
   green `#3ddc84`, amber `#f5b83d` and red `#ff5f56`, used as text and
   thin bars on dark, never as large fills.
 - Type: a coding mono (SF Mono, Cascadia Mono, Menlo, Consolas) for data;
@@ -47,7 +47,7 @@ values and `color-scheme: dark`.
 
 Contrast pairs that must hold (WCAG AA or better): foreground on card
 (14:1), muted-foreground on card (5.3:1), dark text on the lime primary
-(15:1), lime on its accent tint (12.6:1), each state colour on its tint
+(15:1), lime on its accent tint (12.6:1), each state color on its tint
 or on card (6:1 or better). Never put muted text on a state tint, and
 never set body text in lime.
 
@@ -103,7 +103,7 @@ never set body text in lime.
   they belong: a row opens its record, the command bar's or the record's
   button opens its form, the user name opens the account and sign-out.
 - List screens: a row of four KPI tiles (label, big mono figure, a muted
-  line of context, a sparkline in the state or muted colour; the tile
+  line of context, a sparkline in the state or muted color; the tile
   that needs attention has an amber edge), then a command bar (a prompt
   word, the filter input with a hint such as "filter by sku, name or
   state:low", a ⌘K key cap, the active filters as tags, and the primary
@@ -112,9 +112,9 @@ never set body text in lime.
   id, signed amount and a muted description.
 - Lists of records: a dense table: id in mono, name in the sans, one
   column per location as an inline meter (the number then a thin bar in
-  the state colour), the total, a target and a fill percentage, and a
+  the state color), the total, a target and a fill percentage, and a
   State column (a square marker and an uppercase word). Flagged rows carry
-  a 2px state-coloured bar at their left edge. A footer line under the
+  a 2px state-colored bar at their left edge. A footer line under the
   table counts rows, flagged rows and the update time. On a phone the
   table keeps id, name with a muted second line of compact values ("N 14 ·
   D 3 · R 40"), total and state.
@@ -136,7 +136,7 @@ never set body text in lime.
   what matched ("0 rows match "gate valve" in 12 parts across 2 sites"),
   then a line of suggested filters as key-styled chips and Clear filter
   with New part; loading is the table header with shimmering rows and the
-  LIVE marker grey; an error is a red-bordered line at the top of the
+  LIVE marker gray; an error is a red-bordered line at the top of the
   panel with the failing source, the time and a retry, and field errors in
   red mono under their field.
 
@@ -149,12 +149,12 @@ never set body text in lime.
   ring; the command input carries a prompt word and a ⌘K key cap.
 - Tables: column heads in small uppercase muted sans on the card, no fill;
   1px rules; the hovered row lifted to `--secondary`; numbers right; ids
-  in a lighter blue-grey mono.
-- State: a 6px square marker in the state colour and the word in
-  uppercase mono ("OK", "LOW", "OUT"); never colour alone.
+  in a lighter blue-gray mono.
+- State: a 6px square marker in the state color and the word in
+  uppercase mono ("OK", "LOW", "OUT"); never color alone.
 - Tiles and charts: sparklines are a 1.5px line with no axes; a chart has
   faint grid rules, a lime series and dashed thresholds in the state
-  colour.
+  color.
 - Icons: lucide at 14px in controls and 18px in the rail, 1.75px stroke.
 
 ## Wording
@@ -168,13 +168,13 @@ it matters; amounts always with a sign when they change something.
 
 - Do set every figure, id and time in mono, right-aligned. Do not set
   numbers in the sans.
-- Do spend colour only on state and the one lime action. Do not tint
+- Do spend color only on state and the one lime action. Do not tint
   whole cards or rows; use a thin edge bar or a marker.
 - Do keep the stream beside the table on a desk. Do not push live changes
   into a separate screen when there is room.
 - Do keep the theme dark in light mode too. Do not invert it to a white
   page.
-- Do fill the width with panels on a 12px gutter. Do not centre a narrow
+- Do fill the width with panels on a 12px gutter. Do not center a narrow
   column with wide empty margins.
 
 ## Tokens

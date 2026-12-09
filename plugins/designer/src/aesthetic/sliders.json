@@ -1,0 +1,558 @@
+[
+  {
+    "id": "friendly-authority",
+    "left": "Friendly",
+    "right": "Authority",
+    "label": "Friendly or Authority",
+    "captions": [
+      "Very rounded corners, a warm background and soft shadows",
+      "Rounded corners, a slightly warm background and light shadows",
+      "Crisp corners, a neutral background and thin borders",
+      "Sharp corners, a cool background and firm borders"
+    ],
+    "start": 1,
+    "summaries": [
+      "You leaned strongly friendly, so the app should feel soft and warm.",
+      "A little friendly: easy to approach, without being cute.",
+      "Leaning authority: tidy and sure of itself.",
+      "You leaned strongly authority, so the app should feel exact and in control."
+    ],
+    "cards": [
+      {
+        "use": "token",
+        "stops": [
+          {
+            "title": "Very rounded corners",
+            "not": "Not sharp edges",
+            "look": {
+              "kind": "corners",
+              "radius": 28
+            }
+          },
+          {
+            "title": "Rounded corners",
+            "not": "Not sharp edges",
+            "look": {
+              "kind": "corners",
+              "radius": 16
+            }
+          },
+          {
+            "title": "Crisp corners",
+            "not": "Not pill shapes",
+            "look": {
+              "kind": "corners",
+              "radius": 10
+            }
+          },
+          {
+            "title": "Sharp corners",
+            "not": "Not rounded shapes",
+            "look": {
+              "kind": "corners",
+              "radius": 6
+            }
+          }
+        ]
+      },
+      {
+        "use": "rule",
+        "stops": [
+          {
+            "title": "Chatty, plain wording",
+            "not": "Not formal notices",
+            "look": {
+              "kind": "tone",
+              "voice": "chat",
+              "heading": false
+            }
+          },
+          {
+            "title": "Copy needed",
+            "not": "Copy needed",
+            "look": {
+              "kind": "tone",
+              "voice": "warm",
+              "heading": false
+            }
+          },
+          {
+            "title": "Copy needed",
+            "not": "Copy needed",
+            "look": {
+              "kind": "tone",
+              "voice": "plain",
+              "heading": true
+            }
+          },
+          {
+            "title": "Copy needed",
+            "not": "Copy needed",
+            "look": {
+              "kind": "tone",
+              "voice": "formal",
+              "heading": true
+            }
+          }
+        ]
+      },
+      {
+        "use": "token",
+        "stops": [
+          {
+            "title": "Muted status colours",
+            "not": "Not loud alerts",
+            "look": {
+              "kind": "status",
+              "tint": 12,
+              "solid": false
+            }
+          },
+          {
+            "title": "Gentle status colours",
+            "not": "Not loud alerts",
+            "look": {
+              "kind": "status",
+              "tint": 18,
+              "solid": false
+            }
+          },
+          {
+            "title": "Clear status colours",
+            "not": "Not pastel hints",
+            "look": {
+              "kind": "status",
+              "tint": 28,
+              "solid": false
+            }
+          },
+          {
+            "title": "Bold status colours",
+            "not": "Not soft hints",
+            "look": {
+              "kind": "status",
+              "tint": 100,
+              "solid": true
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "playful-serious",
+    "left": "Playful",
+    "right": "Serious",
+    "label": "Playful or Serious",
+    "captions": [
+      "Plenty of accent colour, lively motion and illustration",
+      "A bright accent here and there, light touches of illustration",
+      "A hint of accent, quick motion and plain icons",
+      "Grey surfaces, almost no motion and text only"
+    ],
+    "start": 2,
+    "summaries": [
+      "You leaned strongly playful, so the app can show some personality.",
+      "A little playful: moments of delight that never get in the way of the task.",
+      "Leaning serious: calm, with few extras.",
+      "You leaned strongly serious, so nothing distracts from the work."
+    ],
+    "cards": [
+      {
+        "use": "token",
+        "stops": [
+          {
+            "title": "Accent throughout",
+            "not": "Not an all-grey palette",
+            "look": {
+              "kind": "accent",
+              "tint": 18,
+              "bar": 100
+            }
+          },
+          {
+            "title": "One bright accent",
+            "not": "Not an all-grey palette",
+            "look": {
+              "kind": "accent",
+              "tint": 12,
+              "bar": 60
+            }
+          },
+          {
+            "title": "A hint of accent",
+            "not": "Not colour everywhere",
+            "look": {
+              "kind": "accent",
+              "tint": 6,
+              "bar": 25
+            }
+          },
+          {
+            "title": "Grey surfaces",
+            "not": "Not coloured panels",
+            "look": {
+              "kind": "accent",
+              "tint": 0,
+              "bar": 0
+            }
+          }
+        ]
+      },
+      {
+        "use": "rule",
+        "stops": [
+          {
+            "title": "Illustration with personality",
+            "not": "Not bare screens",
+            "look": {
+              "kind": "empty-states",
+              "scene": "lively-shapes"
+            }
+          },
+          {
+            "title": "Illustration in empty moments",
+            "not": "Not bare screens",
+            "look": {
+              "kind": "empty-states",
+              "scene": "shapes"
+            }
+          },
+          {
+            "title": "Plain icons",
+            "not": "Not cartoons",
+            "look": {
+              "kind": "empty-states",
+              "scene": "icon"
+            }
+          },
+          {
+            "title": "Text only",
+            "not": "Not decoration",
+            "look": {
+              "kind": "empty-states",
+              "scene": "text"
+            }
+          }
+        ]
+      },
+      {
+        "use": "token",
+        "stops": [
+          {
+            "title": "Lively motion",
+            "not": "Not static",
+            "look": {
+              "kind": "motion",
+              "motion": "bounce"
+            }
+          },
+          {
+            "title": "A little motion",
+            "not": "Not static, not bouncy",
+            "look": {
+              "kind": "motion",
+              "motion": "glide"
+            }
+          },
+          {
+            "title": "Quick, quiet motion",
+            "not": "Not bouncy",
+            "look": {
+              "kind": "motion",
+              "motion": "nudge"
+            }
+          },
+          {
+            "title": "Almost no motion",
+            "not": "Not animated",
+            "look": {
+              "kind": "motion",
+              "motion": "still"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "young-mature",
+    "left": "Young and innovative",
+    "right": "Mature and classic",
+    "label": "Young and innovative or Mature and classic",
+    "captions": [
+      "Geometric type, heavy headings and a bold layout",
+      "Clean sans type and a card grid",
+      "Serif headings with familiar, tidy layouts",
+      "Serif type, ruled lines and a traditional layout"
+    ],
+    "start": 3,
+    "summaries": [
+      "You leaned strongly modern, so the app can look new and bold.",
+      "Leaning modern: clean and current, nothing showy.",
+      "Leaning classic: familiar patterns people already know how to use.",
+      "You leaned strongly classic, so the app should look established and familiar."
+    ],
+    "cards": [
+      {
+        "use": "token",
+        "stops": [
+          {
+            "title": "Geometric sans",
+            "not": "Not serifs",
+            "look": {
+              "kind": "typeface",
+              "heading": "geometric",
+              "body": "geometric"
+            }
+          },
+          {
+            "title": "Clean sans",
+            "not": "Not serifs",
+            "look": {
+              "kind": "typeface",
+              "heading": "sans",
+              "body": "sans"
+            }
+          },
+          {
+            "title": "Serif headings",
+            "not": "Not geometric sans",
+            "look": {
+              "kind": "typeface",
+              "heading": "serif",
+              "body": "sans"
+            }
+          },
+          {
+            "title": "Serif throughout",
+            "not": "Not geometric sans",
+            "look": {
+              "kind": "typeface",
+              "heading": "serif",
+              "body": "serif"
+            }
+          }
+        ]
+      },
+      {
+        "use": "rule",
+        "stops": [
+          {
+            "title": "Bold, uneven layout",
+            "not": "Not even grids",
+            "look": {
+              "kind": "layout",
+              "layout": "uneven",
+              "blocks": 0
+            }
+          },
+          {
+            "title": "Card grid",
+            "not": "Not long ruled pages",
+            "look": {
+              "kind": "layout",
+              "layout": "grid",
+              "blocks": 4
+            }
+          },
+          {
+            "title": "Even, tidy layout",
+            "not": "Not asymmetric experiments",
+            "look": {
+              "kind": "layout",
+              "layout": "columns",
+              "blocks": 3
+            }
+          },
+          {
+            "title": "Traditional layout",
+            "not": "Not asymmetric experiments",
+            "look": {
+              "kind": "layout",
+              "layout": "column",
+              "blocks": 3
+            }
+          }
+        ]
+      },
+      {
+        "use": "token",
+        "stops": [
+          {
+            "title": "Copy needed",
+            "not": "Copy needed",
+            "look": {
+              "kind": "decoration",
+              "decoration": "glow"
+            }
+          },
+          {
+            "title": "Copy needed",
+            "not": "Copy needed",
+            "look": {
+              "kind": "decoration",
+              "decoration": "gradient"
+            }
+          },
+          {
+            "title": "Restrained decoration",
+            "not": "Not gradients and glows",
+            "look": {
+              "kind": "decoration",
+              "decoration": "rule"
+            }
+          },
+          {
+            "title": "Copy needed",
+            "not": "Copy needed",
+            "look": {
+              "kind": "decoration",
+              "decoration": "none"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "mass-elite",
+    "left": "Mass appeal",
+    "right": "Elite",
+    "label": "Mass appeal or Elite",
+    "captions": [
+      "Large text, big buttons and everyday words",
+      "Plain language and clear buttons, with some refinement",
+      "Copy needed",
+      "Copy needed"
+    ],
+    "start": 2,
+    "summaries": [
+      "You leaned strongly everyday, so the app should be obvious and hard to get wrong.",
+      "For everyone: obvious, roomy and hard to get wrong.",
+      "Copy needed",
+      "Copy needed"
+    ],
+    "cards": [
+      {
+        "use": "token",
+        "stops": [
+          {
+            "title": "Big, clear buttons",
+            "not": "Not subtle text links",
+            "look": {
+              "kind": "buttons",
+              "height": 48,
+              "label": 16,
+              "style": "filled"
+            }
+          },
+          {
+            "title": "Clear buttons",
+            "not": "Not subtle text links",
+            "look": {
+              "kind": "buttons",
+              "height": 44,
+              "label": 15,
+              "style": "filled"
+            }
+          },
+          {
+            "title": "Copy needed",
+            "not": "Copy needed",
+            "look": {
+              "kind": "buttons",
+              "height": 40,
+              "label": 14,
+              "style": "outlined"
+            }
+          },
+          {
+            "title": "Copy needed",
+            "not": "Copy needed",
+            "look": {
+              "kind": "buttons",
+              "height": 36,
+              "label": 13,
+              "style": "quiet"
+            }
+          }
+        ]
+      },
+      {
+        "use": "rule",
+        "stops": [
+          {
+            "title": "Everyday words",
+            "not": "Not jargon",
+            "look": {
+              "kind": "vocabulary",
+              "sample": "Pay for your order"
+            }
+          },
+          {
+            "title": "Plain language",
+            "not": "Not jargon",
+            "look": {
+              "kind": "vocabulary",
+              "sample": "Pay now"
+            }
+          },
+          {
+            "title": "Copy needed",
+            "not": "Copy needed",
+            "look": {
+              "kind": "vocabulary",
+              "sample": "Copy needed"
+            }
+          },
+          {
+            "title": "Copy needed",
+            "not": "Copy needed",
+            "look": {
+              "kind": "vocabulary",
+              "sample": "Copy needed"
+            }
+          }
+        ]
+      },
+      {
+        "use": "token",
+        "stops": [
+          {
+            "title": "Copy needed",
+            "not": "Copy needed",
+            "look": {
+              "kind": "spacing",
+              "gap": 16
+            }
+          },
+          {
+            "title": "Generous spacing",
+            "not": "Not tightly packed content",
+            "look": {
+              "kind": "spacing",
+              "gap": 12
+            }
+          },
+          {
+            "title": "Copy needed",
+            "not": "Copy needed",
+            "look": {
+              "kind": "spacing",
+              "gap": 8
+            }
+          },
+          {
+            "title": "Copy needed",
+            "not": "Copy needed",
+            "look": {
+              "kind": "spacing",
+              "gap": 5
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

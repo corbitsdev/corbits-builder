@@ -2,7 +2,7 @@
 
 This ready-made plan adds a feature to an app that exists through three plugin actions: writer write-requirements, writer write-build-plan and coder change. It is advice about the order, not a gate. Each step lists what the plan suggests having first; when that is missing, execute still starts the step and its result says what the plan suggested and why. Only the person's go-ahead holds a step back: while they decide approvals themselves, a step that asks for their approval of a document waits for it.
 
-Use it when the feature or change is big enough that the requirements and the build plan should be updated before the coder touches the app, so what was already right does not regress. A small change that is stated exactly, such as a font, a colour, a label or a bug fix, needs none of that: start coder change directly.
+Use it when the feature or change is big enough that the requirements and the build plan should be updated before the coder touches the app, so what was already right does not regress. A small change that is stated exactly, such as a font, a color, a label or a bug fix, needs none of that: start coder change directly.
 
 Start with the requirements. Talk the feature through with the person until you know what it must do and who it is for, then start writer write-requirements with what they said. When the app was imported and has no documents, the requirements are written first from what the app already does plus the feature. Ask only what would change what gets built and only they can decide, together in one question call; decide the rest as assumptions they can correct. When the requirements arrive, put the open questions that are theirs to the person and revise with their answers.
 
