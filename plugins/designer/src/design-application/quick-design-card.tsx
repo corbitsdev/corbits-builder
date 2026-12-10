@@ -13,7 +13,10 @@ export type QuickDesignCardProps = {
 export function QuickDesignCard({ name, preview }: QuickDesignCardProps) {
   return (
     <span className={styles.face} data-slot="quick-design-card">
-      <span className={styles.preview}>{preview}</span>
+      {/* A live sample has links and buttons, and Tab would stop on each one inside the card. */}
+      <span className={styles.preview} inert>
+        {preview}
+      </span>
       <span className={styles.name}>{name}</span>
     </span>
   );
