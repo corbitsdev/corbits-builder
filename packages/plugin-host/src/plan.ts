@@ -103,8 +103,11 @@ type StepRunOutcome =
 type ResolvedStep = {
   step: StoredPlanChild;
   action: Action;
+  returns: readonly Fact[];
   missing: readonly Fact[];
   makes: readonly string[];
+  // True when an earlier unfinished step of the same plan makes a fact that this step requires.
+  needsEarlierWork: boolean;
   outcome: StepRunOutcome;
   record: PlanCheck | undefined;
   own: readonly (readonly Fact[])[];
@@ -182,6 +185,16 @@ function makesOf(returns: readonly Fact[]): string[] {
   });
 }
 
+function requiredFacts(action: Action, step: StoredPlanChild): Fact[] {
+  const required: Fact[] = [];
+  const { requires } = action.builder;
+  if (requires !== undefined)
+    for (const alternative of requires)
+      required.push(...resolveFacts(alternative, step.input));
+  if (step.requires !== undefined) required.push(...step.requires);
+  return required;
+}
+
 function findCheckRecord(
   action: Action,
   step: StoredPlanChild,
@@ -206,6 +219,7 @@ function resolveStep(
   records: PlanRecords,
   step: StoredPlanChild,
   standing: StepStanding,
+  makingEarlier: ReadonlySet<string>,
 ): ResolvedStep {
   const action = catalog.action(step.plugin, step.action);
   if (!action)
@@ -215,6 +229,9 @@ function resolveStep(
   const returns = resolveFacts(action.builder.returns ?? [], step.input);
   const missing = returns.filter((fact) => !holds(fact, records.facts));
   const makes = makesOf(returns);
+  const needsEarlierWork = makesOf(requiredFacts(action, step)).some((kind) =>
+    makingEarlier.has(kind),
+  );
   const started = records.runs.filter(
     (each) =>
       each.step === step.id &&
@@ -237,8 +254,10 @@ function resolveStep(
   return {
     step,
     action,
+    returns,
     missing,
     makes,
+    needsEarlierWork,
     outcome,
     record,
     own,
@@ -252,8 +271,19 @@ function baseStepState(
   resolved: ResolvedStep,
   records: PlanRecords,
 ): PlanStepStateName {
-  const { step, action, outcome, record, own, goAhead, waitsFor, asked } =
-    resolved;
+  const {
+    step,
+    action,
+    returns,
+    missing,
+    needsEarlierWork,
+    outcome,
+    record,
+    own,
+    goAhead,
+    waitsFor,
+    asked,
+  } = resolved;
   const ready =
     own.length === 0 && goAhead.length === 0 && waitsFor.length === 0;
   if (step.cancelled) return "cancelled";
@@ -270,33 +300,49 @@ function baseStepState(
   // A blocked run did not fail at the work: the step waits for its cause to be dealt with.
   if (outcome.kind === "blocked") return "waiting";
   if (outcome.kind === "failed") return "failed";
-  if (ready && isScreenAction(action) && asked) return "needs_you";
+  if (ready && isScreenAction(action)) {
+    if (asked) return "needs_you";
+    // A person can record a decision without an answer to its screen. When every fact the screen
+    // returns is present, nothing is left to ask. Earlier unfinished work can still make a new fact
+    // to decide on. A screen that returns no facts finishes only on an answer.
+    if (returns.length > 0 && missing.length === 0 && !needsEarlierWork)
+      return "done";
+  }
   if (outcome.kind === "done") return "done";
   if (ready && awaitsGoAhead(step)) return "needs_you";
   if (!ready) return "waiting";
   return "not_started";
 }
 
+// An optional step that nobody started, opened or approved takes no part, because the plan can end
+// without it.
+function takesPartInPlan(
+  resolved: ResolvedStep,
+  records: PlanRecords,
+): boolean {
+  if (isFinished(baseStepState(resolved, records))) return false;
+  const { step, outcome, asked } = resolved;
+  if (step.optional !== true) return true;
+  return outcome.kind !== "none" || step.goAhead !== undefined || asked;
+}
+
 function awaitedApprovalFacts(
   resolvedSteps: readonly ResolvedStep[],
   records: PlanRecords,
 ): ReadonlySet<Fact> {
+  const taking = resolvedSteps.filter((resolved) =>
+    takesPartInPlan(resolved, records),
+  );
+  // The step that returns a go-ahead asks for it, so the step that needs it does not also wait on
+  // the person.
+  const givenInPlan = new Set<Fact>();
+  for (const resolved of taking)
+    for (const fact of resolved.returns) givenInPlan.add(fact);
   const awaited = new Set<Fact>();
-  for (const resolved of resolvedSteps) {
-    const state = baseStepState(resolved, records);
-    if (isFinished(state)) continue;
-    const { step, outcome, goAhead } = resolved;
+  for (const { outcome, goAhead } of taking) {
     // Only unstarted or retryable steps still wait on their approval gate.
     if (outcome.kind === "running" || outcome.kind === "approval") continue;
-    // An untouched optional step never holds an upstream filing step or group in needs_you.
-    if (
-      step.optional === true &&
-      outcome.kind === "none" &&
-      step.goAhead === undefined
-    ) {
-      continue;
-    }
-    for (const fact of goAhead) awaited.add(fact);
+    for (const fact of goAhead) if (!givenInPlan.has(fact)) awaited.add(fact);
   }
   return awaited;
 }
@@ -468,17 +514,22 @@ export function planState(
   const makers = makersIn(catalog);
   // Filled in plan order, so a step that waits on an earlier one sees whether it is finished.
   const standing = new Map<string, { title: string; finished: boolean }>();
-  const resolve = (step: StoredPlanChild) => {
-    const resolved = resolveStep(catalog, records, step, standing);
+  // Each group collects what its unfinished steps make in its own set. Steps in no group share one
+  // set.
+  const resolveIn = (making: Set<string>) => (step: StoredPlanChild) => {
+    const resolved = resolveStep(catalog, records, step, standing, making);
     const finished = isFinished(baseStepState(resolved, records));
     standing.set(step.id, { title: step.title, finished });
+    if (!finished) for (const kind of resolved.makes) making.add(kind);
     return resolved;
   };
+  const resolveUngrouped = resolveIn(new Set());
   const resolvedEntries: ResolvedEntry[] = activeSteps.map((step) => {
     if ("steps" in step) {
-      return { kind: "group", group: step, children: step.steps.map(resolve) };
+      const children = step.steps.map(resolveIn(new Set()));
+      return { kind: "group", group: step, children };
     }
-    return { kind: "step", step: resolve(step) };
+    return { kind: "step", step: resolveUngrouped(step) };
   });
   const allResolved = resolvedEntries.flatMap((entry) => {
     if (entry.kind === "group") return entry.children;

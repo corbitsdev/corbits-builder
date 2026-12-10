@@ -25,18 +25,35 @@
       },
       {
         "plugin": "designer",
-        "action": "looks",
-        "title": "Choose how many looks",
+        "action": "design-application",
+        "title": "Choose the look",
         "optional": true,
-        "requires": []
+        "requires": [
+          "filed:product_requirements"
+        ]
+      },
+      {
+        "plugin": "designer",
+        "action": "decide-layout",
+        "title": "Decide the layout",
+        "optional": true,
+        "requires": [],
+        "after": {
+          "plugin": "designer",
+          "action": "design-application"
+        }
       },
       {
         "plugin": "designer",
         "action": "mockup",
-        "title": "Design the look",
+        "title": "Craft your design",
         "requires": [
           "filed:product_requirements"
         ],
+        "after": {
+          "plugin": "designer",
+          "action": "decide-layout"
+        },
         "approval": {
           "of": [
             "product_requirements"
@@ -45,12 +62,24 @@
         }
       },
       {
+        "plugin": "designer",
+        "action": "review",
+        "title": "Review the design",
+        "requires": [
+          "filed:design_option"
+        ]
+      },
+      {
         "plugin": "writer",
         "action": "write-build-plan",
         "title": "Write the build plan",
         "requires": [
           "filed:design_option"
         ],
+        "after": {
+          "plugin": "designer",
+          "action": "review"
+        },
         "approval": {
           "of": [
             "product_requirements",

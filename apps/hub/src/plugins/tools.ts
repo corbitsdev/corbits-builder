@@ -212,6 +212,7 @@ function project(session: ProjectSession): Project {
         asksApprovals: !agentDecidesApprovals(listed.preferences),
         checks,
         preferences: listed.preferences,
+        artifacts: listed.artifacts.map(({ kind, title }) => ({ kind, title })),
       };
     },
     check: async (action, input) =>

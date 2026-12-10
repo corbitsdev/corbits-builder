@@ -451,9 +451,10 @@ The specialists installed today:
   document as advice. Its `approve` screen puts filed documents in front of the
   person.
 - The designer (`plugins/designer`) makes one clickable HTML and CSS mockup
-  per design concept and pass, from one of five themes or a theme it creates.
-  Its screens ask how many looks to compare, review a mockup, choose between
-  concepts, and pick fonts and colors.
+  per run, for one design concept, in the design the person chose, one of five
+  themes or a theme it creates. Its screens choose the look on one fixed sample
+  page drawn in each design, decide the layout, review a mockup, choose between concepts, and pick fonts
+  and colors.
 - The coder (`plugins/coder`) builds the project's code once, then makes each
   later change, whatever kind of thing the project is. A first build may start
   from a starter the plugin declares, a web app or a bare TypeScript project,
@@ -1056,8 +1057,7 @@ and the roles it guides. A person's choices live in their settings; a project
 freezes its creator's choices and model profile when it starts, and a screen's
 answer can change one for the project, as the hand-over screen does. Each role
 reads the resolved preferences it names as guidance; the hub reads them where
-they change behavior (approval gating, package installs, network access,
-design concept count).
+they change behavior (approval gating, package installs, network access).
 
 ## What the hub stores
 

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { type } from "arktype";
-import { mkdtemp, rm } from "node:fs/promises";
+import { sql } from "drizzle-orm";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import {
@@ -26,6 +27,7 @@ let hub: Awaited<ReturnType<typeof startInProcessHub>>;
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
 let path: string;
+let settingsTenantId: string;
 // The workspace the browser opens: the person's oldest, since none is chosen.
 let workspaceId: string;
 let registry: PreferenceRegistry;
@@ -54,6 +56,7 @@ beforeAll(async () => {
       await hub.call("POST", "/api/workspaces", { name: "Settings test" })
     ).json(),
   );
+  settingsTenantId = workspace.id;
   path = `/api/tenants/${workspace.id}/settings`;
   const [oldest] = Workspaces.assert(
     await hub.json(hub.call("GET", "/api/workspaces")),
@@ -130,10 +133,21 @@ async function openSettings(page: Page) {
   ).toBeEnabled();
 }
 
-async function readPreferences() {
-  return SettingsRecord.assert(
-    await (await hub.call("GET", `${path}/me`)).json(),
-  ).fields.preferences!;
+async function readPreferences(scope = `${path}/me`) {
+  return SettingsRecord.assert(await hub.json(hub.call("GET", scope))).fields
+    .preferences!;
+}
+
+// Saves on the current version, as the Settings page does.
+async function savePreferences(scope: string, value: Record<string, string>) {
+  const before = await readPreferences(scope);
+  const saving = hub.call("POST", `${scope}/save`, {
+    command: "save_settings",
+    idempotencyKey: crypto.randomUUID(),
+    fields: { preferences: { value, baseVersion: before.version } },
+  });
+  const receipt = SettingsReceipt.assert(await hub.json(saving));
+  expect(receipt.conflicts).toEqual([]);
 }
 
 async function choose(page: Page, id: string, choice: string) {
@@ -452,6 +466,47 @@ test("a failed save restores each preference and a later retry can save", async 
     await page.close();
   }
 }, 90_000);
+
+test("dropping the design concepts preference from stored settings lets personal and project preferences save again", async () => {
+  const seeded = await hub.seedProject("Design concepts preference");
+  const scopes = [
+    { path: `${path}/me`, tenantId: settingsTenantId },
+    {
+      path: `/api/tenants/${seeded.person.tenantId}/settings/projects/${seeded.projectId}`,
+      tenantId: seeded.person.tenantId,
+    },
+  ];
+  for (const scope of scopes) {
+    await savePreferences(scope.path, { nitpicky: "yes" });
+    // Stores a pick from the time when the hub offered this preference.
+    await hub.db.execute(
+      sql`update sb_settings set fields = jsonb_set(fields, '{preferences,value,design_concepts}', '"three"') where tenant_id = ${scope.tenantId} and scope_key <> 'tenant'`,
+    );
+    const stored = { nitpicky: "yes", design_concepts: "three" };
+    expect((await readPreferences(scope.path)).value).toEqual(stored);
+    // The interface sends back the whole stored map, so the old pick makes every save fail.
+    await expect(savePreferences(scope.path, stored)).rejects.toThrow(
+      "unknown_preference",
+    );
+  }
+
+  const migration = await readFile(
+    resolve(
+      import.meta.dir,
+      "../../apps/hub/src/db/migrations/0045_drop_design_concepts.sql",
+    ),
+    "utf8",
+  );
+  for (const statement of migration.split("--> statement-breakpoint"))
+    await hub.db.execute(sql.raw(statement));
+
+  for (const scope of scopes) {
+    expect((await readPreferences(scope.path)).value).toEqual({
+      nitpicky: "yes",
+    });
+    await savePreferences(scope.path, { nitpicky: "yes" });
+  }
+});
 
 test("reviewers saved in Settings survive a reload and are the share form's saved reviewers in every project", async () => {
   const page = await browser.newPage();

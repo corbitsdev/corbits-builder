@@ -28,8 +28,8 @@ import choose, {
   text as chooseText,
 } from "@plugins/designer/src/choose/definition.ts";
 import ChooseView from "@plugins/designer/src/choose/view.tsx";
-import looks from "@plugins/designer/src/looks/definition.ts";
-import LooksView from "@plugins/designer/src/looks/view.tsx";
+import designApplication from "@plugins/designer/src/design-application/definition.ts";
+import DesignApplicationView from "@plugins/designer/src/design-application/view.tsx";
 import writer from "@plugins/writer/package.json";
 import approve from "@plugins/writer/src/approve/definition.ts";
 import ApproveView from "@plugins/writer/src/approve/view.tsx";
@@ -1063,7 +1063,7 @@ export const ScreenWaiting: Story = {
     await expect(
       within(space).queryByRole("button", { name: "Close" }),
     ).not.toBeInTheDocument();
-    // The screen has the whole page, not a strip beside the chat, down to the box under it.
+    // The screen takes the whole page over the conversation down to the page foot under the box.
     const sheet = space.closest('[data-slot="room-space-sheet"]');
     if (sheet === null) throw new Error("No page for the screen");
     const main = canvasElement.querySelector('[data-slot="room-main"]');
@@ -1072,10 +1072,54 @@ export const ScreenWaiting: Story = {
     await Promise.all(sheet.getAnimations().map((each) => each.finished));
     const shape = space.getBoundingClientRect();
     await expect(shape.width).toBe(main.getBoundingClientRect().width);
-    const box = main.querySelector('[data-slot="composer-box"]');
-    if (box === null) throw new Error("No prompt box under the screen");
-    await expect(box.getBoundingClientRect().top).toBeGreaterThanOrEqual(
-      shape.bottom,
+    await expect(Math.round(shape.bottom)).toBe(
+      Math.round(main.getBoundingClientRect().bottom),
+    );
+  },
+};
+
+const designApplicationScreen = storyScreen(
+  "@corbits-builder/designer design-application",
+  designer.builder.actions["design-application"],
+  { screen: designApplication, view: DesignApplicationView, data: undefined },
+);
+
+/** Quick designs reach the page foot with the prompt box floating over them. */
+export const ScreenUnderPromptBox: Story = {
+  args: {
+    ...ScreenWaiting.args,
+    waiting: { kind: "screen", title: "Choose the look", decides: false },
+    space: {
+      key: "screen:story",
+      title: "Choose the look",
+      place: "page",
+      shows: null,
+      opensOverProject: false,
+    },
+    pluginSpace: (
+      <ScreenStory
+        screen={designApplicationScreen}
+        state="open"
+        input={{}}
+        project={{}}
+        draft={{}}
+      />
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const space = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>(
+        '[data-slot="plugin-space"]',
+      );
+      if (found === null) throw new Error("No plugin space");
+      return found;
+    });
+    const sheet = space.closest('[data-slot="room-space-sheet"]');
+    const main = canvasElement.querySelector('[data-slot="room-main"]');
+    if (sheet === null || main === null) throw new Error("No room page");
+    await Promise.all(sheet.getAnimations().map((each) => each.finished));
+    await expect(Math.round(space.getBoundingClientRect().bottom)).toBe(
+      Math.round(main.getBoundingClientRect().bottom),
     );
   },
 };
@@ -1116,12 +1160,6 @@ export const ScreenClosesToBox: Story = {
   },
 };
 
-const looksScreen = storyScreen(
-  "@corbits-builder/designer looks",
-  designer.builder.actions["looks"],
-  { screen: looks, view: LooksView, data: undefined },
-);
-
 const approveScreen = storyScreen(
   "@corbits-builder/writer approve",
   writer.builder.actions["approve"],
@@ -1133,63 +1171,6 @@ const confirmScreen = storyScreen(
   publish.builder.actions["confirm"],
   { screen: confirm, view: ConfirmView, data: undefined },
 );
-
-/**
- * A screen its plugin draws for the conversation is the box's card: its choices over the words,
- * its forward action where Send is, and no space beside the room.
- */
-export const ScreenInBox: Story = {
-  args: {
-    waiting: {
-      kind: "screen",
-      title: "How many looks to compare",
-      decides: false,
-    },
-    space: {
-      key: "screen:looks",
-      title: "How many looks to compare",
-      place: "box",
-      shows: null,
-      opensOverProject: false,
-    },
-    pluginSpace: (
-      <ScreenStory
-        screen={looksScreen}
-        state="open"
-        input={{ current: "two" }}
-        project={{}}
-      />
-    ),
-  },
-  play: async ({ canvasElement }) => {
-    const box = canvasElement.querySelector<HTMLElement>(
-      '[data-slot="composer"]',
-    );
-    await expect(box).not.toBeNull();
-    if (box === null) return;
-    await expect(
-      within(box).getByRole("group", {
-        name: "How many looks do you want to compare?",
-      }),
-    ).toBeInTheDocument();
-    await expect(
-      within(box).getByRole("button", { name: "Compare two looks" }),
-    ).toBeInTheDocument();
-    await expect(
-      within(canvasElement).queryByRole("button", {
-        name: wording.promptBox.waiting.openScreen,
-      }),
-    ).not.toBeInTheDocument();
-    await expect(
-      canvasElement.querySelector('[data-slot="plugin-space"]'),
-    ).toBeNull();
-  },
-};
-
-export const ScreenInBoxDark: Story = {
-  ...ScreenInBox,
-  globals: { mode: "dark" },
-};
 
 /** Approving documents is asked in the box, with Approve where Send is. */
 export const ApproveInBox: Story = {
@@ -1500,13 +1481,13 @@ export const ReviewWaitingOverMockup: Story = {
       openTab: { value: MOCKUP_TAB },
     },
     layout: { ...withDocuments.layout, projectOpen: true },
-    waiting: { kind: "screen", title: "Review the mockup", decides: true },
+    waiting: { kind: "screen", title: "Review the design", decides: true },
     space: {
       key: "screen:review",
-      title: "Review the mockup",
+      title: "Review the design",
       place: "page",
       shows: MOCKUP_TAB,
-      opensOverProject: false,
+      opensOverProject: true,
     },
     pluginSpace: (
       <ScreenStory

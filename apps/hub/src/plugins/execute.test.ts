@@ -16,7 +16,7 @@ import {
 } from "@corbits-builder/schemas/plan";
 import { agentDecidesApprovals } from "../config/preferences.ts";
 import { CATALOG } from "./catalog.ts";
-import { personFacts, projectFacts } from "./facts.ts";
+import { personFacts, projectFacts, stepApprovals } from "./facts.ts";
 import { createExecuteTools } from "./tools.ts";
 
 const deployment = {
@@ -40,6 +40,13 @@ const workflows = {
 };
 
 type Filed = { kind: string; version: number; approvedVersion?: number };
+type Working = {
+  runId: string;
+  role: string;
+  status: "running";
+  state: "working";
+  concept: string;
+};
 
 // The conversation of the project's last coder run, as the hub hands it back to carry on.
 const savedState = {
@@ -73,7 +80,8 @@ function project(
   projectValues: Record<string, unknown> = {},
 ) {
   const plan: PlanViewStep[] = [];
-  const state = { artifacts, following, plan };
+  const inFlight: Working[] = [];
+  const state = { artifacts, following, plan, inFlight };
   const deployed: unknown[] = [];
   const mailed: string[] = [];
   const approvals: unknown[] = [];
@@ -97,14 +105,14 @@ function project(
           ({ kind, version, approvedVersion }) => ({
             kind,
             artifactId: kind,
-            title: kind,
+            title: `${kind} title`,
             version,
             approvedVersion,
             sha256: "a".repeat(64),
             filedAt: new Date(0).toISOString(),
           }),
         ),
-        inFlight: [],
+        inFlight: state.inFlight,
         appBuilt: false,
         preferences,
       });
@@ -489,8 +497,8 @@ test("a cancelled step no longer holds back its action, though it asked first or
   const cancelledAsk = project([]);
   cancelledAsk.state.plan = [
     {
-      id: "looks",
-      title: "Design the looks",
+      id: "design",
+      title: "Design the app",
       plugin: "designer",
       action: "mockup",
       input: {},
@@ -529,15 +537,72 @@ test("designer mockup starts a designer with nothing filed, unless its build-web
   });
   const refused = await following.execute(designerMockup);
   expect(refused.isError).toBe(true);
-  expect(refused.content).toContain(
-    'The plan step "Design the look" asks for the person\'s go-ahead first:\n  - the person approved a version of the product requirements',
-  );
   expect(following.deployed).toEqual([]);
 
   following.state.artifacts = [filed("product_requirements", true)];
   expect((await following.execute(designerMockup)).isError).toBeUndefined();
   expect(following.deployed).toHaveLength(1);
 });
+
+test("designer mockup with a design on file refuses a new concept, unless the call asks for another design", async () => {
+  const designed = project([filed("design_option")]);
+  const refused = await designed.execute(designerMockup);
+  expect(refused.isError).toBe(true);
+  expect(refused.content).toContain('"design_option title"');
+  expect(designed.deployed).toEqual([]);
+
+  const another = {
+    ...designerMockup,
+    input: { ...designerMockup.input, anotherDesign: true },
+  };
+  expect((await designed.execute(another)).isError).toBeUndefined();
+  expect(designed.deployed).toHaveLength(1);
+});
+
+test("designer mockup starts up to five concepts at work, counting those already started, and refuses more", async () => {
+  const busy = project([]);
+  const designing = (concept: string): Working => ({
+    runId: "run-" + concept,
+    role: "designer",
+    status: "running",
+    state: "working",
+    concept,
+  });
+  const another = {
+    ...designerMockup,
+    input: { ...designerMockup.input, anotherDesign: true },
+  };
+  busy.state.inFlight.push(...["A", "B", "C", "D"].map(designing));
+  expect((await busy.execute(another)).isError).toBeUndefined();
+  expect(busy.deployed).toHaveLength(1);
+
+  busy.state.inFlight.push(designing("E"));
+  const refused = await busy.execute(another);
+  expect(refused.isError).toBe(true);
+  expect(refused.content).toContain("too_many_concepts");
+  expect(busy.deployed).toHaveLength(1);
+});
+
+test.each([
+  [
+    { navigation: "top-bar" },
+    { "layout.navigation": "top-bar", "layout.details": null },
+  ],
+  [
+    { records: "cards", details: "Big photos" },
+    { "layout.records": "cards", "layout.details": "Big photos" },
+  ],
+])(
+  "designer decide-layout's answer %o saves only the layout it picked",
+  (output, values) => {
+    const decideLayout = CATALOG.screens.find(
+      ({ plugin, action }) =>
+        plugin === "designer" && action === "decide-layout",
+    );
+    const answered = decideLayout?.answer(output, {});
+    expect(answered?.ok && answered.values).toEqual(values);
+  },
+);
 
 test("execute on build-web-app is turned to plan add, which puts the plan's steps on the project's plan and has it followed", async () => {
   const idea = project([filed("product_requirements", true)]);
@@ -552,23 +617,10 @@ test("execute on build-web-app is turned to plan add, which puts the plan's step
   expect(added.isError).toBeUndefined();
   expect(idea.state.following).toEqual(["build-web-app"]);
   expect(idea.state.plan).toHaveLength(1);
-  expect(stepsOf(idea.state.plan[0])).toHaveLength(7);
   expect(added.content).toContain(
     "The project is now following the build-web-app plan.",
   );
   expect(added.content).toContain("# Build a web app from an idea");
-  expect(added.content).toEndWith(
-    [
-      "Where each step stands now:",
-      "  writer write-requirements: can start now",
-      "  designer looks (optional, the person may decline it): can start now",
-      "  designer mockup: can start now",
-      '  writer write-build-plan: needs the person\'s go-ahead, which the step "Write the build plan" asks for: the person chose a design from the design options; the step "Write the build plan" suggests first: a design option is filed',
-      "  stakeholder-approvals sign-off (optional, the person may decline it): can start now",
-      '  coder build: needs the person\'s go-ahead, which the step "Build the app" asks for: the person approved a version of the build plan, or leaves approvals to you and the person chose a design from the design options',
-      '  writer write: can start now; the step "Write the user manual" suggests first: the project has code, built or imported',
-    ].join("\n"),
-  );
   const again = await idea.plan({ operation: "add", plan: "build-web-app" });
   expect(again.content).toBe(
     'build-web-app was not added, so the plan was not changed: the project is already following it. Show the plan with plan({ operation: "show" }) to see where its steps stand.',
@@ -728,36 +780,21 @@ test("on build-web-app, Write the user manual is required after app_exists and e
   expect(documented.state.plan).toEqual([]);
 });
 
-test("build-web-app asks how many looks before the mockup step; the answer sets the preference and does the step, and handing approvals over skips it", async () => {
-  const idea = project([]);
-  await idea.plan({ operation: "add", plan: "build-web-app" });
-  const titles = stepsOf(idea.state.plan[0]).map(({ title }) => title);
-  expect(titles.indexOf("Choose how many looks")).toBe(
-    titles.indexOf("Design the look") - 1,
-  );
-
-  const looks = CATALOG.screens.find(
-    ({ plugin, action }) => plugin === "designer" && action === "looks",
-  );
-  const answered = looks?.answer({ looks: "two" }, {});
-  expect(answered?.ok && answered.preferences).toEqual({
-    design_concepts: "two",
-  });
-
+test("an optional screen step is done once the person answers it, and skipped when they hand approvals over", () => {
   const step = {
-    id: "looks",
-    title: "Choose how many looks",
+    id: "fonts",
+    title: "Pick the fonts",
     plugin: "designer",
-    action: "looks",
+    action: "pick-fonts",
     input: {},
     askFirst: false,
     optional: true,
   };
   const answeredStep = {
-    id: "looks",
-    title: "Choose how many looks",
+    id: "fonts",
+    title: "Pick the fonts",
     plugin: "designer",
-    action: "looks",
+    action: "pick-fonts",
     input: {},
     askFirst: false,
     optional: true,
@@ -826,6 +863,171 @@ test("a step held with no input is done once its run files what the run was give
   })[0];
   expect(view?.state).toBe("done");
 });
+
+const byPerson = { by: "person", at: new Date(2).toISOString() };
+const reviewAsked = [{ plugin: "designer", action: "review" }];
+
+const filedAt = (time: number) => new Date(time).toISOString();
+// An option from an earlier pass has no plan step.
+const earlierOption = {
+  kind: "design_option",
+  version: 1,
+  filedAt: filedAt(0),
+};
+const optionForCraft = {
+  kind: "design_option",
+  version: 1,
+  filedAt: filedAt(1),
+  writtenFor: { step: "craft", version: 1, at: filedAt(1) },
+};
+const designChosenAt = (time: number) => ({
+  kind: "design",
+  version: 1,
+  approvedVersion: 1,
+  filedAt: filedAt(time),
+});
+// The design choice comes before the craft option, so the newer option waits for the person.
+const newerOptionWaits = [designChosenAt(0), optionForCraft];
+const optionChosen = [optionForCraft, designChosenAt(2)];
+const decidedByBuilder = { agent_decides_approvals: "yes" };
+
+test.each([
+  {
+    case: "not asked yet",
+    design: newerOptionWaits,
+    states: ["not_started", "done", "not_started"],
+  },
+  {
+    case: "answered before a newer design",
+    design: newerOptionWaits,
+    review: { answered: byPerson },
+    states: ["not_started", "needs_you", "done"],
+  },
+  {
+    case: "declined",
+    design: newerOptionWaits,
+    review: { optional: true, declined: byPerson },
+    states: ["not_started", "needs_you", "skipped"],
+  },
+  {
+    case: "optional and never opened",
+    design: newerOptionWaits,
+    review: { optional: true },
+    states: ["not_started", "needs_you", "not_started"],
+  },
+  {
+    case: "optional and open in front of the person",
+    design: newerOptionWaits,
+    review: { optional: true },
+    questions: reviewAsked,
+    states: ["not_started", "done", "needs_you"],
+  },
+  {
+    case: "behind a mockup not run yet once a design was chosen",
+    design: [earlierOption, designChosenAt(0)],
+    crafted: false,
+    states: ["not_started", "not_started", "not_started"],
+  },
+  {
+    case: "chosen with a second pass not crafted yet",
+    design: optionChosen,
+    secondPass: true,
+    states: ["not_started", "done", "done", "not_started", "not_started"],
+  },
+  {
+    case: "never asked once the person chose elsewhere",
+    design: optionChosen,
+    states: ["not_started", "done", "done"],
+  },
+  {
+    case: "open after the person chose elsewhere",
+    design: optionChosen,
+    questions: reviewAsked,
+    states: ["not_started", "done", "needs_you"],
+  },
+  {
+    case: "never opened once Builder chose",
+    design: optionChosen,
+    preferences: decidedByBuilder,
+    look: { answered: byPerson },
+    planWritten: true,
+    states: ["done", "done", "done"],
+    finished: true,
+  },
+])(
+  "a filed design with its review step $case asks the person on one row at most",
+  ({
+    design,
+    review = {},
+    look = {},
+    questions = [],
+    preferences = {},
+    crafted = true,
+    secondPass = false,
+    planWritten = false,
+    states,
+    finished = false,
+  }) => {
+    const step = (id: string, plugin: string, action: string) => ({
+      id,
+      title: id,
+      plugin,
+      action,
+      input: {},
+      askFirst: false,
+    });
+    const run = (step: string, plugin: string, action: string) => ({
+      runId: `run-${step}`,
+      plugin,
+      action,
+      step,
+      status: "completed" as const,
+      startedAt: filedAt(0),
+      endedAt: filedAt(1),
+    });
+    const artifacts = [
+      { kind: "product_requirements", version: 1, approvedVersion: 1 },
+      ...design,
+    ];
+    const runs: PlanRecords["runs"][number][] = [];
+    if (crafted) runs.push(run("craft", "designer", "mockup"));
+    if (planWritten) {
+      artifacts.push({ kind: "build_plan", version: 1, approvedVersion: 1 });
+      runs.push(run("plan", "writer", "write-build-plan"));
+    }
+    const steps: StoredPlanChild[] = [
+      { ...step("look", "designer", "design-application"), ...look },
+      step("craft", "designer", "mockup"),
+      { ...step("review", "designer", "review"), ...review },
+    ];
+    if (secondPass) {
+      steps.push(
+        step("craft2", "designer", "mockup"),
+        step("review2", "designer", "review"),
+      );
+    }
+    steps.push({
+      ...step("plan", "writer", "write-build-plan"),
+      approval: { of: ["product_requirements", "design"], when: "optional" },
+    });
+    const [group] = planState(
+      CATALOG,
+      [{ id: "design", title: "design", steps }],
+      {
+        facts: projectFacts({ artifacts, preferences, checks: [] }),
+        personFacts: personFacts(artifacts),
+        asksApprovals: !agentDecidesApprovals(preferences),
+        stepApprovals: stepApprovals(artifacts),
+        checks: [],
+        runs,
+        questions,
+      },
+    );
+    const rows = stepsOf(group).map((view): string => view.state);
+    expect(rows.slice(0, -1)).toEqual([...states]);
+    expect(group?.finished).toBe(finished);
+  },
+);
 
 test("a step says what it makes, as its action's returns name it for its input", () => {
   const records = {

@@ -43,6 +43,7 @@ const MOCKUP = {
   createTheme: true,
 };
 const DESIGNER_REPORT = "The weather-driven design is filed";
+const LOOK = { path: "quick", design: "glass" };
 
 // The coordinator's turns with the recorded weather project's specialists, by the run keys the
 // turns use.
@@ -60,13 +61,40 @@ const approvedRequirements = results(
   ok("c_approve_requirements", "execute", '"approved"'),
 );
 
+const LOOK_CHOSEN = "The look is chosen.";
+const LAYOUT_STEP = "Decide the layout";
+
+const chooseTheLook = execute("c_look", "designer", "design-application", {});
+const mockupStarted = turn(
+  results(ok("c_mockup", "execute")),
+  say("A designer is on it."),
+);
+// With approvals handed over, the plan skips the optional layout step.
+const lookThenMockup: readonly Turn[] = [
+  turn(
+    results(ok("c_look", "execute", LOOK.design)),
+    execute("c_mockup", "designer", "mockup", MOCKUP),
+  ),
+  mockupStarted,
+];
+// The mockup waits for the optional layout step until the person declines it.
+const lookLayoutThenMockup: readonly Turn[] = [
+  turn(results(ok("c_look", "execute", LOOK.design)), say(LOOK_CHOSEN)),
+  turn(
+    user("declined the plan step"),
+    execute("c_mockup", "designer", "mockup", MOCKUP),
+  ),
+  mockupStarted,
+];
+
 const LONG_WAY: readonly Turn[] = [
   turn(
     user("weather app"),
     call("c_follow", "plan", { operation: "add", plan: "build-web-app" }),
   ),
+  turn(results(ok("c_follow", "plan", "write-requirements")), say("Planned.")),
   turn(
-    results(ok("c_follow", "plan", "write-requirements")),
+    user("Write the requirements"),
     execute("c_requirements", "writer", "write-requirements", REQUIREMENTS),
   ),
   turn(results(ok("c_requirements", "execute")), say("A writer is on it.")),
@@ -76,8 +104,8 @@ const LONG_WAY: readonly Turn[] = [
       kinds: ["product_requirements"],
     }),
   ),
-  turn(approvedRequirements, execute("c_mockup", "designer", "mockup", MOCKUP)),
-  turn(results(ok("c_mockup", "execute")), say("A designer is on it.")),
+  turn(approvedRequirements, chooseTheLook),
+  ...lookLayoutThenMockup,
   turn(
     user(DESIGNER_REPORT),
     execute("c_choose", "designer", "review", {
@@ -153,6 +181,39 @@ async function approveFirst(project: ScriptedProject, kind: string) {
   expect(answered.status).toBe(200);
 }
 
+async function chooseLook(project: ScriptedProject) {
+  const open = await project.until("the look's screen", async () =>
+    (await project.questions()).find(
+      (asked) =>
+        asked.status === "open" &&
+        "plugin" in asked.asked &&
+        asked.asked.plugin === "designer" &&
+        asked.asked.action === "design-application",
+    ),
+  );
+  const answered = await project.answer(open.signalName, { output: LOOK });
+  expect(answered.status).toBe(200);
+}
+
+async function declineLayout(project: ScriptedProject) {
+  const { steps } = await project.hub.client.projectPlan(
+    project.tenantId,
+    project.projectId,
+  );
+  const layout = steps
+    .flatMap((step) => {
+      if ("steps" in step) return step.steps;
+      return [step];
+    })
+    .find((step) => step.title === LAYOUT_STEP);
+  if (layout === undefined) throw new Error(`No step ${LAYOUT_STEP}`);
+  const declined = await project.call(
+    "POST",
+    `${project.path}/plan/steps/${layout.id}/decline`,
+  );
+  expect(declined.status).toBe(200);
+}
+
 test("a new web app the long way: requirements approved, a design chosen, a build plan approved, the app built, and the plan finished", async () => {
   const project = await openProject({
     start: { idea: IDEA, title: "Animated Weather App" },
@@ -160,7 +221,12 @@ test("a new web app the long way: requirements approved, a design chosen, a buil
     toolReplay: TOOL_REPLAY,
   });
   try {
+    await project.heard("Planned.");
+    await project.say("Write the requirements.");
     await approveFirst(project, "product_requirements");
+    await chooseLook(project);
+    await project.heard(LOOK_CHOSEN);
+    await declineLayout(project);
     const option = await project.filed("design_option", 1);
     const review = await project.question();
     const chosen = await project.answer(review.signalName, {
@@ -211,7 +277,7 @@ test("a new web app the long way: requirements approved, a design chosen, a buil
 
 const executes = ["c_requirements", "c_mockup", "c_plan", "c_build"];
 
-test("just build it: a build before any document is refused, the person hands approvals over once, and the plan runs to a built app with no further approval asked", async () => {
+test("just build it: a build before any document is refused, the person hands approvals over once, chooses the look, and the plan runs to a built app with no approval asked", async () => {
   const project = await openProject({
     start: { idea: `${IDEA} Just build it.`, title: "Animated Weather App" },
     toolReplay: TOOL_REPLAY,
@@ -237,11 +303,8 @@ test("just build it: a build before any document is refused, the person hands ap
         execute("c_requirements", "writer", "write-requirements", REQUIREMENTS),
       ),
       turn(results(ok("c_requirements", "execute")), say("A writer is on it.")),
-      turn(
-        user("written the requirements"),
-        execute("c_mockup", "designer", "mockup", MOCKUP),
-      ),
-      turn(results(ok("c_mockup", "execute")), say("A designer is on it.")),
+      turn(user("written the requirements"), chooseTheLook),
+      ...lookThenMockup,
       turn(
         user(DESIGNER_REPORT),
         execute("c_plan", "writer", "write-build-plan", {
@@ -270,15 +333,19 @@ test("just build it: a build before any document is refused, the person hands ap
       output: { decides: "builder" },
     });
     expect(handed.status).toBe(200);
-    // One wait per run: the four runs together can outlast a single wait.
-    for (const kind of ["product_requirements", "design_option", "build_plan"])
+    await project.filed("product_requirements", 1);
+    // The person chooses the look even after handing over approvals.
+    await chooseLook(project);
+    // Each run gets its own wait, because all runs together can take longer than one wait.
+    for (const kind of ["design_option", "build_plan"])
       await project.filed(kind, 1);
     await project.filed("app", 1);
     await project.heard("Your app is built.");
 
-    // Only the hand-over was ever put to the person.
+    // Only the hand-over and the look were ever put to the person.
     expect(await project.questions()).toMatchObject([
       { signalName: handOver.signalName, status: "answered" },
+      { asked: { action: "design-application" }, status: "answered" },
     ]);
     expect((await project.filed("design", 1)).approvedVersion).toBe(1);
     for (const id of executes) {
