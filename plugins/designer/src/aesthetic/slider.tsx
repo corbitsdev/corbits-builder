@@ -15,10 +15,7 @@ type Props = Pick<Axis, "label" | "left" | "right" | "captions"> & {
   disabled?: boolean;
 };
 
-/**
- * The pointer holding the slider. A touch keeps the point it went down at until it is known not to be
- * a scroll, and picks nothing until then.
- */
+// A touch keeps its start point until it is known not to be a scroll, and picks nothing until then.
 type Hold = {
   pointer: number;
   unsettled: { x: number; y: number } | null;
@@ -32,7 +29,6 @@ type Gesture = {
   y: number;
 };
 
-/** Each side label's font weight at a stop. The nearer the slider is to a side, the bolder its label. */
 export function weights(position: Position) {
   return {
     left: WEIGHTS[position - 1]!,
@@ -40,10 +36,6 @@ export function weights(position: Position) {
   };
 }
 
-/**
- * The stop whose segment a point on the track is over, measured from the track's left edge. Points
- * past either end take that end's stop. A track laid out with no width has no stop under any point.
- */
 export function stopAt(offset: number, width: number): Position | undefined {
   if (width <= 0) return undefined;
   const index = Math.floor((offset / width) * STOPS.length);
@@ -51,11 +43,9 @@ export function stopAt(offset: number, width: number): Position | undefined {
 }
 
 /**
- * Which pointer holds the slider after a pointer event, and whether the event picks a stop. One
- * pointer holds it at a time, and a disabled slider takes no new pointer and follows none, but still
- * lets go of the one it held when the slider was disabled mid-drag. Mouse and pen pick as they press.
- * A touch may still turn into a scroll, which the browser ends with a pointercancel, so it picks only
- * once it has moved far enough sideways or lifts, and a cancelled one picks nothing.
+ * A slider disabled mid-drag still lets go of the pointer it held. A touch may turn into a scroll,
+ * which the browser ends with a pointercancel. So a touch picks only after it moves far enough
+ * sideways or lifts.
  */
 export function grip(
   hold: Hold | null,
@@ -113,9 +103,8 @@ const pointedStop = (event: PointerEvent<HTMLElement>) => {
 };
 
 /**
- * A slider between two opposite sides, with four stops and a caption for the one chosen. Keyboards
- * and screen readers use a hidden range input. The pointer picks the stop whose segment it is over,
- * which a range input can't do: it rounds to the nearest end of its scale.
+ * The hidden range input serves keyboards and screen readers. The pointer picks the stop itself,
+ * because a range input rounds to the nearest end of its scale.
  */
 export function AestheticSlider({
   label,
@@ -127,7 +116,6 @@ export function AestheticSlider({
   disabled = false,
 }: Props) {
   const input = useRef<HTMLInputElement>(null);
-  // A second finger is ignored until the first lets go.
   const [pointer, setPointer] = useState<Hold | null>(null);
   const weight = weights(position);
 

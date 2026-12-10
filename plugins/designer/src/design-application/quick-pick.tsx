@@ -1,19 +1,19 @@
-import type { ReactNode } from "react";
 import { ChoiceCards } from "../choice-cards.tsx";
-import { QuickDesignCard } from "./quick-design-card.tsx";
+import {
+  QuickDesignCard,
+  type QuickDesignCardProps,
+} from "./quick-design-card.tsx";
 
-export type QuickPickItem<Id extends string = string> = {
+type QuickPickItem<Id extends string = string> = QuickDesignCardProps & {
   readonly id: Id;
-  readonly name: string;
-  readonly preview: ReactNode;
 };
 
-export type QuickPickWords = {
+type QuickPickWords = {
   /** Names the set of designs for assistive tech. */
   readonly label: string;
 };
 
-export type QuickPickProps<Id extends string = string> = {
+type QuickPickProps<Id extends string = string> = {
   words: QuickPickWords;
   designs: readonly QuickPickItem<Id>[];
   selectedDesignId: Id | null;

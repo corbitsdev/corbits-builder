@@ -3,7 +3,7 @@ import type { DesignBuilder } from "@corbits-builder/plugin";
 type Look = DesignBuilder["looks"][number];
 
 const CONCEPTS =
-  "The designs to make, each a label and a direction: one for a single suggested design, several clearly different ones to explore, at most five at a time. When the person has handed approvals over to Builder, give exactly one: that one design is made and used without asking them. A concept designed before gets a fresh designer that changes its latest draft.";
+  "The one concept this run makes: a label and a direction. A concept designed before gets a fresh designer that changes its latest draft, so another look is another concept.";
 
 /**
  * What the coordinator reads of the mockup's concepts: with the looks the plugin declares, each a
@@ -12,7 +12,7 @@ const CONCEPTS =
 export function conceptsAbout(looks: readonly Look[]) {
   if (looks.length === 0) return CONCEPTS;
   return [
-    `${CONCEPTS} Each label is one of these themes by its exact label, chosen for who uses the product and the work they do there, and its direction says in a sentence why it suits them, which the person reads beside the design. The theme carries the whole look, so write no colors, type or layout. A label that is none of them has no theme yet: give one only when the person asked for a look of their own or gave their brand, with createTheme, and its direction is that brand or idea in their words:`,
+    `${CONCEPTS} To change a design that exists, use its name; a new name starts another design to compare. Once the person has chosen a look on designer design-application, the concept takes that look, so its label names the design for the person's app, and another look is the next one they choose there. While they have chosen none, its label is the exact label of one of these themes, chosen for who uses the product and the work they do there. Its direction says in one sentence why that theme suits them; the person reads it beside the design. The theme carries the whole look, so write no colors, type or layout. A label that is none of these themes has no theme yet. Use one only when the person asked for a look of their own or gave their brand, and set createTheme; its direction is then that brand or idea in their words:`,
     ...looks.map(({ label, direction }) => `- ${label}: ${direction}`),
   ].join("\n");
 }
@@ -39,7 +39,7 @@ export function looksSkill(
   });
   return [
     "## Skill: Looks",
-    "These are the themes Builder offers a person by name, each with what it is for. When your concept is one of them, its stylesheet is already in designs/styles.css and its full foundations are in your task: follow them. A look that is none of them has no ready theme: create one with the Create a theme skill before you draw.",
+    "These are the built-in themes a concept can use when your task explicitly names one as its theme and includes its foundations: follow those foundations and the theme stylesheet already in designs/styles.css. When your task says the person chose a design or no theme is ready — even if the concept shares a name such as Editorial or Console — ignore the built-in themes below and build on the seeded tokens and layout notes in your task with the Create a theme skill.",
     ...themes,
   ].join("\n\n");
 }

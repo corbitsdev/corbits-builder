@@ -1,16 +1,14 @@
+import type { Swatches } from "./palettes-and-pairings.ts";
 import styles from "./theme-card.module.css";
 
 export type ThemeCardProps = {
   name: string;
   description: string;
-  swatches: readonly [string, string, string, string];
+  swatches: Swatches;
   descriptionId?: string | undefined;
 };
 
-/**
- * A colour palette's card (Hi-fi component 134:31): four swatches, the palette's name and a line
- * on its character.
- */
+/** Follows Hi-fi component 134:31. */
 export function ThemeCard({
   name,
   description,

@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { CommentLayer } from "@corbits-builder/plugin-ui/comment-layer";
 import type { Comments } from "@corbits-builder/plugin-ui/comments";
+import { text } from "../design-application/definition.ts";
 import { InspirationGraphic, TraitGraphic } from "./graphic.tsx";
 import {
   STOPS,
@@ -8,7 +9,6 @@ import {
   type Position,
   type SliderValues,
 } from "./schema.ts";
-import { text } from "./text.ts";
 import { TraitCard, type TraitCardProps } from "./trait-card.tsx";
 import { commentsOnCards, inspirationKey, scorecard } from "./traits.ts";
 import styles from "./scorecard.module.css";
@@ -16,27 +16,20 @@ import styles from "./scorecard.module.css";
 type Part = {
   id: string;
   heading: ReactNode;
-  /** Beside the heading, such as how strongly a side leads. */
   aside?: ReactNode;
   summary: string;
   cards: readonly TraitCardProps[];
-  /** With three cards, whether the first or the last spans two columns. */
   wideFirst: boolean;
 };
 
 type Props = {
-  /** Where the person left the sliders, which every card on the scorecard follows. */
   sliders: SliderValues;
-  /** The inspiration row and the comments on the cards, as `design.overrides` keeps them. */
   value: DesignOverrides;
   onChange?: (value: DesignOverrides) => void;
   disabled?: boolean;
 };
 
-/**
- * Which cards span two of the four columns. Three cards fill the row with one wide card; one or
- * two are all wide, so a lone card takes half the row.
- */
+// A wide card spans two of the four columns, so a lone card takes half the row.
 function wideCards(count: number, wideFirst: boolean): boolean[] {
   if (count >= 4) return Array.from({ length: count }, () => false);
   if (count === 3) return [wideFirst, false, !wideFirst];
@@ -97,12 +90,7 @@ function Section({
   );
 }
 
-/**
- * The aesthetic scorecard step: what the four sliders mean for the design, a section of three
- * cards per slider, and the inspiration row of what Builder took from the person's own words. Any spot
- * on any card takes a comment. The cards follow `sliders` and are never kept; the step keeps
- * nothing of its own either, and hands every change to its comments back through `onChange`.
- */
+// The cards follow sliders and are never saved; only the comments go back through onChange.
 export function Scorecard({
   sliders,
   value,
@@ -133,7 +121,7 @@ export function Scorecard({
       title: card.title,
       not: card.not,
     })),
-    // Alternating the wide card down the page, as the design draws it.
+    // The design alternates the wide card down the page.
     wideFirst: index % 2 === 0,
   }));
   if (value.inspiration.length > 0)
@@ -177,12 +165,12 @@ function Sheet({
   sections: ReturnType<typeof scorecard>;
   parts: readonly Part[];
 }) {
-  // Prefixed per scorecard, so two on one page don't share section ids.
+  // Prefixed per scorecard, so two on one page do not share section ids.
   const base = useId();
   const anchor = (id: string) => `${base}scorecard-${id}`;
   return (
     <div className={styles.scorecard} data-slot="aesthetic-scorecard">
-      <h2 className={styles.title}>{text.title}</h2>
+      <h2 className={styles.title}>{text.scorecardTitle}</h2>
       <nav className={styles.chips} aria-label={text.sliders}>
         {sections.map((section) => (
           <button

@@ -4,11 +4,11 @@ import styles from "./theme-preview.testing.module.css";
 
 type ThemeVariables = CSSProperties & Record<`--${string}`, string>;
 
-export type ThemePreviewProps = {
+type ThemePreviewProps = {
   theme: PreviewStyle;
-  /** Compact thumbnail for the 6-up Quick Pick grid, or larger stage for Color Theme & Typography. */
+  /** A card fits the Quick Pick grid; a stage fits Color Theme and Typography. */
   size?: "card" | "stage" | undefined;
-  /** Decorative thumbnails inside labeled buttons should be hidden from assistive tech. */
+  /** Inside a labeled button the preview only decorates, so assistive tech skips it. */
   decorative?: boolean | undefined;
 };
 
@@ -73,11 +73,7 @@ function toCssVars(theme: PreviewStyle): ThemeVariables {
   };
 }
 
-/**
- * A sample bakery app ("Crumb & Co / Today's orders") drawn in a theme, for the design steps'
- * stories to fill their preview slots with. The real steps preview the person's own app, so this
- * is only a story fixture.
- */
+/** The real steps preview the person's own app, so only stories use this sample app. */
 export function ThemePreview({
   theme,
   size = "card",

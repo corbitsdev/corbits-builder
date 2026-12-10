@@ -1,0 +1,93 @@
+import { type } from "arktype";
+import { DesignOverrides, DesignSliders } from "../aesthetic/schema.ts";
+import { MAX_WORDS_LENGTH, Words } from "../decide-layout/schema.ts";
+import { pairings, palettes } from "./palettes-and-pairings.ts";
+import { quickDesigns } from "./quick-designs.ts";
+
+// These names match the project values the manifest declares.
+export const VALUE = {
+  overrides: "design.overrides",
+  sliders: "design.sliders",
+  theme: "design.theme",
+  tokens: "design.tokens",
+} as const;
+
+// An answer carries exactly these fields and any details. The draft's step and notes never reach
+// an answer.
+export const PATHS = {
+  quick: { before: ["design"], steps: [] },
+  inspiration: {
+    before: ["ideas"],
+    steps: [
+      ["color", "palette"],
+      ["typography", "pairing"],
+    ],
+  },
+  guided: {
+    before: [],
+    steps: [
+      ["sliders", "sliders"],
+      ["scorecard", "overrides"],
+      ["color", "palette"],
+      ["typography", "pairing"],
+    ],
+  },
+} as const;
+export type Path = keyof typeof PATHS;
+export type StepFill = (typeof PATHS)[Path]["steps"][number];
+export type Step = StepFill[0];
+
+// The host keeps a draft only when its faults are patterns or lengths. So a cleared field holds
+// this value and does not go missing. No answer may carry it.
+export const CLEARED = "";
+
+const PairingId = oneOf(pairings.map(({ id }) => id));
+const PaletteId = oneOf(palettes.map(({ id }) => id));
+const QuickDesignId = oneOf(quickDesigns.map(({ id }) => id));
+const StepName = oneOf(PATHS.guided.steps.map(([step]) => step));
+export { MAX_WORDS_LENGTH };
+
+// The screen draws its own sample of each look, so the coordinator passes nothing.
+export const Input = type({ "+": "reject" });
+
+// Flat, so the host reads a draft back field by field. A union's draft would not read back.
+export const Output = type({
+  "+": "reject",
+  path: "'quick' | 'inspiration' | 'guided'",
+  "design?": QuickDesignId,
+  "details?": Words,
+  "ideas?": Words,
+  "step?": StepName,
+  "notes?": { "color?": Words, "typography?": Words },
+  "sliders?": DesignSliders,
+  "overrides?": DesignOverrides,
+  "palette?": PaletteId,
+  "pairing?": PairingId,
+}).narrow((output, ctx) => {
+  const needs = fieldsOf(output.path);
+  const admitted = new Set<string>(["path", "details", ...needs]);
+  const fits =
+    needs.every((field) => output[field] !== undefined) &&
+    Object.entries(output).every(
+      ([field, value]) => value === undefined || admitted.has(field),
+    );
+  return (
+    fits ||
+    ctx.reject({
+      path: ["path"],
+      expected: `a ${output.path} answer of ${needs.join(", ")}`,
+    })
+  );
+});
+
+function oneOf(ids: readonly string[]) {
+  return type("string").matching(new RegExp(`^(${ids.join("|")})$`));
+}
+
+export function fieldsOf(path: Path) {
+  const { before, steps } = PATHS[path];
+  return [...before, ...steps.map(([, field]) => field)];
+}
+
+export const isPicked = (value: string | undefined): value is string =>
+  value !== undefined && value !== CLEARED;

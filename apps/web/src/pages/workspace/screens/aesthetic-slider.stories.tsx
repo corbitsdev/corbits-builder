@@ -76,10 +76,7 @@ export const Focus: Story = {
   },
 };
 
-/**
- * Held by the pointer: the thumb grows a little while it is dragged, and the slider keeps focus so
- * the arrow keys still move it.
- */
+/** The thumb grows a little while dragged. The slider keeps focus, so the arrow keys still move it. */
 export const Dragging: Story = {
   play: async ({ canvas, userEvent }) => {
     const slider = await canvas.findByRole("slider");
@@ -90,14 +87,14 @@ export const Dragging: Story = {
   },
 };
 
-/** While the answer is on its way, the slider can't be moved. */
+/** While the answer is on its way, the slider does not move. */
 export const Disabled: Story = { args: { disabled: true } };
 
 /** Long sides wrap, and the card is as tall as its longest caption at every stop. */
 export const LongWords: Story = {
   args: {
-    label: "Warm, welcoming and neighbourly or Authoritative and institutional",
-    left: "Warm, welcoming and neighbourly",
+    label: "Warm, welcoming and neighborly or Authoritative and institutional",
+    left: "Warm, welcoming and neighborly",
     right: "Authoritative and institutional",
     captions: [
       "Very rounded corners, a warm cream background, soft drop shadows, hand-drawn touches in empty states and chatty, casual wording throughout",
@@ -113,7 +110,7 @@ type ScreenStory = StoryObj<typeof Step>;
 const screen = {
   args: {
     title: "How should it feel?",
-    suggestion: "Starting points suggested for a bakery",
+    suggestion: "Starting points I suggest for a bakery",
     axes: AXES,
     disabled: false,
   },
@@ -125,16 +122,14 @@ const screen = {
   render: (args) => <Step {...args} />,
 } satisfies ScreenStory;
 
-/** The sliders as the app shows them. */
 export const Screen: ScreenStory = screen;
 
-/** The screen while the answer is on its way. */
 export const ScreenSending: ScreenStory = {
   ...screen,
   args: { ...screen.args, disabled: true },
 };
 
-/** The screen in a narrow window, one card to a row. */
+/** One card to a row. */
 export const ScreenNarrow: ScreenStory = {
   ...screen,
   parameters: { ...screen.parameters, width: 420 },

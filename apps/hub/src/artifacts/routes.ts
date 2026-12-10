@@ -256,7 +256,7 @@ export function mountArtifactRoutes(
       tags: ["Artifacts"],
       operationId: "readPreviousDesignDraft",
       description:
-        "For the calling designer run: the draft the design continues from, with its DESIGN.md. The newest earlier designer run of this project for the same design concept decides. It is that run's workspace while it runs, or once it ended unless the concept's design option, or the design without a concept, was filed since. Else it is that filed design at its latest version, with the look the person saved.",
+        "For the calling design run: the draft the design continues from, with its DESIGN.md. The newest earlier design run of this project for the same design concept decides. It is that run's workspace while it runs, or once it ended unless the concept's design option, or the design without a concept, was filed since. Else it is that filed design at its latest version, with the look the person saved. A draft made in another set of design tokens than the project's set in use has that set written into its stylesheet.",
       security,
       responses: {
         200: {

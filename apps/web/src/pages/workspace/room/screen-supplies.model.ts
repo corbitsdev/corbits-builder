@@ -20,7 +20,11 @@ import { queryClient } from "../../../queries/client.ts";
 import { keys } from "../../../queries/keys.ts";
 import type { DeliverableState } from "../pane/deliverable-block.tsx";
 import { parseBundle } from "../design/design-bundle.ts";
-import { DESIGN_OPTION, reviewApproval } from "../design/design-concept.ts";
+import {
+  DESIGN_OPTION,
+  reviewApproval,
+  reviewedArtifact,
+} from "../design/design-concept.ts";
 import { designConcepts } from "../design/design-concepts.model.ts";
 import type { Dispatch } from "../chat/dispatch.ts";
 import type { RoomSnapshot } from "../pane/load-room.ts";
@@ -169,8 +173,7 @@ export function useScreenSupplies({
   // Each concept's option is its own tab beside the others, never an ordinary document.
   const options = artifacts.filter((item) => item.kind === DESIGN_OPTION);
   const design = artifacts.find((item) => item.kind === "design");
-  // The design a review screen shows: the newest design option, else the filed design.
-  const reviewed = options.at(-1) ?? design;
+  const reviewed = reviewedArtifact(artifacts);
   const reviewedState =
     reviewed === undefined ? undefined : documentState(reviewed);
   const reviewedContent =

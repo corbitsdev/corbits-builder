@@ -1,0 +1,67 @@
+import { text } from "./definition.ts";
+import { openingOn, pathChange, type Draft, type Sent } from "./guided.ts";
+import { quickDesignById, type QuickDesign } from "./quick-designs.ts";
+import { MAX_WORDS_LENGTH, type Path } from "./schema.ts";
+
+// A picked card is the quick way, so a card and the first option move together. The other ways
+// clear the pick, so a "Use …" chip never sends a design the person left.
+
+export type Asking = {
+  chosen: Path | undefined;
+  options: { id: Path; label: string; description: string }[];
+  placeholder: string;
+  chip: string | undefined;
+  label: string | null;
+};
+
+export function pickedOf(draft: Draft): QuickDesign | undefined {
+  if (draft.path !== "quick" || draft.design === undefined) return undefined;
+  return quickDesignById(draft.design);
+}
+
+export function askingOf(draft: Draft): Asking {
+  const picked = pickedOf(draft);
+  const { quick, guided, inspiration } = text.ask.options;
+  let description = quick.description;
+  let placeholder = text.describe;
+  let chip: string | undefined;
+  if (picked !== undefined) {
+    description = quick.picked(picked.name);
+    placeholder = text.addDetails;
+    chip = text.use(picked.name);
+  }
+  let label: string | null = null;
+  if (draft.path === "guided") label = text.guide;
+  return {
+    chosen: draft.path,
+    options: [
+      { id: "quick", label: quick.label, description },
+      { id: "guided", ...guided },
+      { id: "inspiration", ...inspiration },
+    ],
+    placeholder,
+    chip,
+    label,
+  };
+}
+
+// Typed words go to the coordinator as a reply, so the screen takes nothing. The guided and
+// inspiration ways begin their steps and do not answer.
+export function answerOf(draft: Draft, words: string): Sent | undefined {
+  const typed = words.trim().slice(0, MAX_WORDS_LENGTH);
+  const picked = pickedOf(draft);
+  if (picked !== undefined) {
+    if (typed === "") return { answer: { path: "quick", design: picked.id } };
+    return { answer: { path: "quick", design: picked.id, details: typed } };
+  }
+  if (draft.path === "guided") {
+    if (typed === "") return { draft: openingOn(draft, "sliders") };
+    return undefined;
+  }
+  if (draft.path === "quick" || typed === "") return undefined;
+  let change: Draft = {};
+  if (draft.path !== "inspiration") change = pathChange("inspiration");
+  return {
+    draft: { ...change, ...openingOn(draft, "color"), ideas: typed },
+  };
+}

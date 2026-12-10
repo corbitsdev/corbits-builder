@@ -1,8 +1,11 @@
 import type { ReactNode } from "react";
 import { ChoiceCards, type Recommendation } from "../choice-cards.tsx";
-import { TypeCard, type TypeSpecimen } from "./type-card.tsx";
+import {
+  TypeCard,
+  type TypeCardProps,
+  type TypeSpecimen,
+} from "./type-card.tsx";
 
-/** A theme as the flat values a preview of the person's app is drawn with. */
 export type PreviewStyle = {
   readonly background: string;
   readonly nav: string;
@@ -26,43 +29,41 @@ export type PreviewStyle = {
   readonly shadowCard: string;
 };
 
-export type TypographyOption<Id extends string = string> = {
-  readonly id: Id;
-  readonly name: string;
-  readonly fontsLabel: string;
-  readonly headingFont: string;
-  readonly bodyFont: string;
-  readonly headingWeight: number;
-  readonly headingLineHeight?: number | undefined;
-  readonly bodyLineHeight?: number | undefined;
-};
+type TypographyOption<Id extends string = string> = Omit<
+  TypeCardProps,
+  "specimen" | "fontsId"
+> & { readonly id: Id };
 
-export type TypographyWords = {
+type TypographyWords = {
   /** Names the set of pairings for assistive tech. */
   readonly label: string;
-  /** The badge on the recommended pairing. */
   readonly recommended: string;
-  /** The sample text each pairing's card is set in. */
   readonly specimen: TypeSpecimen;
 };
 
-export type TypographyPickerProps<Id extends string = string> = {
+type TypographyPreviewProps<Id extends string> =
+  | {
+      /** The chosen pairing replaces its fonts. */
+      baseStyle: PreviewStyle;
+      renderPreview?:
+        | ((theme: PreviewStyle, pairing: TypographyOption<Id>) => ReactNode)
+        | undefined;
+    }
+  | {
+      baseStyle?: undefined;
+      renderPreview?: (() => ReactNode) | undefined;
+    };
+
+type TypographyPickerProps<Id extends string = string> = {
   words: TypographyWords;
   pairings: readonly TypographyOption<Id>[];
-  /** The theme the preview is drawn in; the chosen pairing replaces its fonts. */
-  baseStyle: PreviewStyle;
   selectedPairingId: Id | null;
   recommended?: Recommendation<Id> | undefined;
   onSelectPairing?: ((id: Id) => void) | undefined;
   disabled?: boolean | undefined;
-  /** The live preview set in the chosen pairing, such as a generated sample screen. */
-  renderPreview?:
-    | ((theme: PreviewStyle, pairing: TypographyOption<Id>) => ReactNode)
-    | undefined;
-};
+} & TypographyPreviewProps<Id>;
 
-/** The base theme with the pairing's fonts in place of its own. */
-export function withPairing(
+function withPairing(
   base: PreviewStyle,
   pairing: TypographyOption,
 ): PreviewStyle {
@@ -76,21 +77,28 @@ export function withPairing(
   };
 }
 
-/**
- * Typography picker: font pairings as `TypeCard`s under a live preview set in the chosen one, with
- * a `RecommendedBox` beneath the recommended pairing (Hi-fi 5 · Typography).
- */
-export function TypographyPicker<Id extends string = string>({
-  words,
-  pairings,
-  baseStyle,
-  selectedPairingId,
-  recommended,
-  onSelectPairing,
-  disabled = false,
-  renderPreview,
-}: TypographyPickerProps<Id>) {
+/** Follows Hi-fi 5 · Typography. */
+export function TypographyPicker<Id extends string = string>(
+  props: TypographyPickerProps<Id>,
+) {
+  const {
+    words,
+    pairings,
+    selectedPairingId,
+    recommended,
+    onSelectPairing,
+    disabled = false,
+  } = props;
   const chosen = pairings.find((pairing) => pairing.id === selectedPairingId);
+  let preview: ReactNode;
+  if (chosen !== undefined && props.renderPreview !== undefined) {
+    if (props.baseStyle !== undefined)
+      preview = props.renderPreview(
+        withPairing(props.baseStyle, chosen),
+        chosen,
+      );
+    else preview = props.renderPreview();
+  }
   return (
     <ChoiceCards
       label={words.label}
@@ -103,9 +111,7 @@ export function TypographyPicker<Id extends string = string>({
       onChoose={onSelectPairing}
       disabled={disabled}
       size="small"
-      preview={
-        chosen && renderPreview?.(withPairing(baseStyle, chosen), chosen)
-      }
+      preview={preview}
       recommended={recommended && { ...recommended, label: words.recommended }}
     >
       {(pairing, descriptionId) => (

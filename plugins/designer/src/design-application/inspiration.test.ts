@@ -1,0 +1,64 @@
+import { expect, test } from "bun:test";
+import type { SliderValues } from "../aesthetic/schema.ts";
+import { NO_OVERRIDES } from "./guided.ts";
+import { answerOf } from "./inspiration.ts";
+import { MAX_WORDS_LENGTH } from "./schema.ts";
+
+const WORDS = "Warm, like example.com";
+const SAVED_VALUES: SliderValues = {
+  "friendly-authority": 4,
+  "playful-serious": 4,
+  "young-mature": 1,
+  "mass-elite": 4,
+};
+const SAVED_SLIDERS = { values: SAVED_VALUES, notes: "Crisp" };
+const SAVED_OVERRIDES = { ...NO_OVERRIDES, notes: "Roomy tables" };
+
+test("inspiration entry, quick pick with words, and word cap", () => {
+  expect(answerOf({}, ` ${WORDS} `)).toEqual({
+    draft: {
+      path: "inspiration",
+      design: "",
+      notes: {},
+      ideas: WORDS,
+      step: "color",
+      palette: "quiet",
+    },
+  });
+  expect(answerOf({ path: "quick", design: "quiet" }, WORDS)).toEqual({
+    answer: { path: "quick", design: "quiet", details: WORDS },
+  });
+  expect(answerOf({ path: "quick", design: "" }, WORDS)).toBeUndefined();
+  expect(
+    answerOf(
+      { path: "inspiration", design: "" },
+      "a".repeat(MAX_WORDS_LENGTH + 1),
+    ),
+  ).toEqual({
+    draft: {
+      step: "color",
+      palette: "quiet",
+      ideas: "a".repeat(MAX_WORDS_LENGTH),
+    },
+  });
+});
+
+test("guided reopen preserves saved sliders and overrides", () => {
+  expect(
+    answerOf(
+      {
+        path: "guided",
+        design: "",
+        sliders: SAVED_SLIDERS,
+        overrides: SAVED_OVERRIDES,
+      },
+      "",
+    ),
+  ).toEqual({
+    draft: {
+      step: "sliders",
+      sliders: SAVED_SLIDERS,
+      overrides: SAVED_OVERRIDES,
+    },
+  });
+});

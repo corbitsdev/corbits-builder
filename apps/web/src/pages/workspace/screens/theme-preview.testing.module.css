@@ -1,5 +1,4 @@
-/* Scaled miniature of the sample app, styled solely by the W3C Design Tokens applied on its root.
-   Using CSS variables lets one component preview every quick design, palette and font pairing live. */
+/* Only the design tokens on the root style this preview, so one component shows every design. */
 .preview {
   display: grid;
   width: 100%;
@@ -161,8 +160,6 @@
   min-width: 0;
 }
 
-/* When the heading and the button don't both fit, the button wraps under the heading instead of
-   covering it. */
 .preview[data-size="stage"] .header {
   flex-wrap: wrap;
   row-gap: 12px;

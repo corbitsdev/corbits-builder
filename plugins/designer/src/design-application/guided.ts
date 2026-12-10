@@ -1,0 +1,178 @@
+import { type } from "arktype";
+import { withWriting } from "@corbits-builder/plugin-ui/comments";
+import {
+  MAX_NOTES_LENGTH,
+  startingValue,
+  type DesignOverrides,
+  type DesignSliders,
+} from "../aesthetic/schema.ts";
+import { AXES } from "../aesthetic/traits.ts";
+import { pairings, palettes, recommendedOn } from "./palettes-and-pairings.ts";
+import {
+  CLEARED,
+  fieldsOf,
+  isPicked,
+  MAX_WORDS_LENGTH,
+  Output,
+  PATHS,
+  type Path,
+  type Step,
+  type StepFill,
+} from "./schema.ts";
+
+type Answer = typeof Output.infer;
+export type Draft = Partial<Answer>;
+
+export type Sent = { answer: Answer } | { draft: Draft };
+
+// One id across edits, so each palette and pairing the person tries leaves no set behind.
+export const CUSTOM_SET = "custom";
+
+// A path change clears only text fields. The host keeps no draft with an emptied object, and no
+// answer off the guided path takes the sliders or scorecard.
+const TEXT_FIELDS = ["design", "ideas", "palette", "pairing"] as const;
+
+export const NO_OVERRIDES: DesignOverrides = {
+  inspiration: [],
+  comments: { comments: [], writing: null },
+};
+
+export const GUIDED_START: Draft = {
+  ...pathChange("guided"),
+  step: "sliders",
+  sliders: slidersOf({}),
+  overrides: NO_OVERRIDES,
+};
+
+export function pathChange(path: Path): Draft {
+  const change: Draft = { path, notes: {} };
+  const own = new Set<string>(fieldsOf(path));
+  for (const field of TEXT_FIELDS) if (!own.has(field)) change[field] = CLEARED;
+  return change;
+}
+
+function stepAt(draft: Draft, by: number): StepFill | undefined {
+  if (draft.path === undefined) return undefined;
+  const steps: readonly StepFill[] = PATHS[draft.path].steps;
+  const at = steps.findIndex(([step]) => step === draft.step);
+  if (at === -1) return undefined;
+  return steps[at + by];
+}
+
+export function stepOf(draft: Draft): Step | undefined {
+  return stepAt(draft, 0)?.[0];
+}
+
+export function backFrom(draft: Draft): Draft {
+  const before = stepAt(draft, -1);
+  if (before === undefined) return { step: CLEARED };
+  return { step: before[0] };
+}
+
+// A step opens on an option, so a preview shows and Send takes the option it shows.
+export function openingOn(draft: Draft, step: Step): Draft {
+  if (step === "sliders")
+    return {
+      step,
+      sliders: slidersOf(draft),
+      overrides: draft.overrides ?? NO_OVERRIDES,
+    };
+  if (step === "color" && !isPicked(draft.palette)) {
+    const recommended = recommendedOn("palette", draft);
+    return { step, palette: recommended?.id ?? firstId(palettes) };
+  }
+  if (step === "typography" && !isPicked(draft.pairing)) {
+    const recommended = recommendedOn("pairing", draft);
+    return { step, pairing: recommended?.id ?? firstId(pairings) };
+  }
+  return { step };
+}
+
+function firstId(options: readonly { id: string }[]): string {
+  const [first] = options;
+  if (first === undefined) throw new Error("There are no options to open on");
+  return first.id;
+}
+
+function canContinue(draft: Draft): boolean {
+  const on = stepAt(draft, 0);
+  if (on === undefined) return false;
+  const filled = draft[on[1]];
+  if (typeof filled === "string") return isPicked(filled);
+  return filled !== undefined;
+}
+
+// An emptied notes box leaves "" in the draft, which the saved value does not admit.
+function keptSliders({ values, notes }: DesignSliders): DesignSliders {
+  if (notes === undefined || notes === "") return { values };
+  return { values, notes };
+}
+
+function finishedAnswer(draft: Draft): Answer | undefined {
+  if (draft.path === undefined) return undefined;
+  const candidate: Record<string, unknown> = { path: draft.path };
+  const notes = notesOf(draft);
+  if (notes !== "") candidate["details"] = notes;
+  for (const field of fieldsOf(draft.path)) {
+    const value = draft[field];
+    if (typeof value !== "string" || isPicked(value)) candidate[field] = value;
+  }
+  if ("sliders" in candidate && draft.sliders !== undefined)
+    candidate["sliders"] = keptSliders(draft.sliders);
+  const answer = Output(candidate);
+  if (answer instanceof type.errors) return undefined;
+  return answer;
+}
+
+// The answer holds one details text for the whole path.
+function notesOf({ notes }: Draft): string {
+  const typed: string[] = [];
+  if (notes?.color !== undefined) typed.push(notes.color);
+  if (notes?.typography !== undefined) typed.push(notes.typography);
+  return typed.join("\n").slice(0, MAX_WORDS_LENGTH);
+}
+
+function scorecardChange(overrides: DesignOverrides, typed: string): Draft {
+  const hasWriting = overrides.comments.writing !== null;
+  if (typed === "" && !hasWriting) return {};
+  const next: DesignOverrides = { ...overrides };
+  if (typed !== "") next.notes = typed;
+  // Words still in an open comment box go too, so advancing off the scorecard loses nothing.
+  if (hasWriting)
+    next.comments = {
+      comments: [...withWriting(overrides.comments)],
+      writing: null,
+    };
+  return { overrides: next };
+}
+
+// Words typed again on a step after Back replace that step's note, so they do not repeat.
+function typedOn(draft: Draft, words: string): Draft {
+  const typed = words.slice(0, MAX_NOTES_LENGTH);
+  const step = stepOf(draft);
+  if (step === "scorecard" && draft.overrides !== undefined)
+    return scorecardChange(draft.overrides, typed);
+  if (typed === "") return {};
+  if (step === "sliders" && draft.sliders !== undefined)
+    return { sliders: { ...draft.sliders, notes: typed } };
+  if (step !== "color" && step !== "typography") return {};
+  return { notes: { ...draft.notes, [step]: typed } };
+}
+
+export function sendOn(draft: Draft, words: string): Sent | undefined {
+  const typed = words.trim();
+  if (!canContinue(draft)) return undefined;
+  const change = typedOn(draft, typed);
+  const next = stepAt(draft, 1);
+  if (next !== undefined)
+    return { draft: { ...change, ...openingOn(draft, next[0]) } };
+  const answer = finishedAnswer({ ...draft, ...change });
+  if (answer === undefined) return undefined;
+  return { answer };
+}
+
+// The sliders start at their suggested stops until the person moves one.
+export function slidersOf({ sliders }: Draft): DesignSliders {
+  if (sliders !== undefined) return sliders;
+  return { values: startingValue(AXES) };
+}

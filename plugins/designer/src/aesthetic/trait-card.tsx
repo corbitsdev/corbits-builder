@@ -3,17 +3,14 @@ import { CommentArea } from "@corbits-builder/plugin-ui/comment-layer";
 import styles from "./trait-card.module.css";
 
 export type TraitCardProps = {
-  /** What a comment on the card is on: its key. */
   target: string;
   graphic: ReactNode;
   title: string;
   not: string;
-  /** Where an inspiration card came from, such as "You said". */
   source?: string;
   wide?: boolean;
 };
 
-/** One scorecard card: its picture, title and "Not" line. Any spot on it takes a comment. */
 export function TraitCard({
   target,
   graphic,

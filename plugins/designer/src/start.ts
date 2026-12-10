@@ -118,7 +118,7 @@ export default defineStarter(
       assignment: (filed, concept) =>
         (filed.startHere(DESIGNER_INPUTS, false) ?? "") +
         skills +
-        conceptAssignment(concept, input),
+        conceptAssignment(concept, input, undefined),
       busy: designerBusy,
     });
     const runs: Started["runs"] = [];

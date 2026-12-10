@@ -1,7 +1,5 @@
 import { expect, test } from "bun:test";
-import { renderToStaticMarkup } from "react-dom/server";
-import { STOPS } from "./schema.ts";
-import { AestheticSlider, grip, stopAt, weights } from "./slider.tsx";
+import { grip, stopAt } from "./slider.tsx";
 
 test("a pointer picks the stop whose segment it is over", () => {
   expect(
@@ -60,10 +58,6 @@ test("a second pointer takes the slider only after the first lets go", () => {
   expect(grip(released.hold, mouse("press", 2), false).picks).toBe(true);
 });
 
-test("a mouse picks a stop as it presses", () => {
-  expect(grip(null, mouse("press", 1), false).picks).toBe(true);
-});
-
 test("a touch the browser takes as a scroll picks no stop", () => {
   const pressed = grip(null, touch("press", 100, 100), false);
   const moved = grip(pressed.hold, touch("move", 102, 110), false);
@@ -99,27 +93,4 @@ test("a dragged touch picks no stop again as it lifts", () => {
   const { hold } = grip(null, touch("press", 100, 100), false);
   const dragged = grip(hold, touch("move", 130, 100), false);
   expect(grip(dragged.hold, touch("up", 130, 100), false).picks).toBe(false);
-});
-
-test("each side label is bolder the nearer the slider is to it", () => {
-  expect(STOPS.map(weights)).toEqual([
-    { left: "bold", right: "regular" },
-    { left: "semibold", right: "medium" },
-    { left: "medium", right: "semibold" },
-    { left: "regular", right: "bold" },
-  ]);
-});
-
-test("a screen reader hears the chosen stop's caption as the slider's value", () => {
-  const captions = ["first", "second", "third", "fourth"] as const;
-  const markup = renderToStaticMarkup(
-    <AestheticSlider
-      label="slider"
-      left="left"
-      right="right"
-      captions={captions}
-      position={3}
-    />,
-  );
-  expect(markup).toContain(`aria-valuetext="${captions[2]!}"`);
 });

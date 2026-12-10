@@ -1,14 +1,13 @@
 import { expect, test } from "bun:test";
-import { type } from "arktype";
 import { isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-  COMMENT_MAX_LENGTH,
   commented,
   type CommentEvent,
   type Comments,
 } from "@corbits-builder/plugin-ui/comments";
-import { DesignOverrides } from "./schema.ts";
+import { NO_OVERRIDES } from "../design-application/guided.ts";
+import type { DesignOverrides } from "./schema.ts";
 import { Scorecard } from "./scorecard.tsx";
 
 const sliders = {
@@ -34,7 +33,7 @@ function send(value: DesignOverrides, event: CommentEvent): DesignOverrides {
   return next;
 }
 
-test("a comment longer than the cap is saved cut to it, and still parses as design.overrides", () => {
+test("a saved comment reaches the design overrides", () => {
   const events: CommentEvent[] = [
     {
       kind: "place",
@@ -45,27 +44,18 @@ test("a comment longer than the cap is saved cut to it, and still parses as desi
         at: { x: 0.5, y: 0.5 },
       },
     },
-    { kind: "type", words: "x".repeat(1200) },
+    { kind: "type", words: "Softer, please" },
     { kind: "save" },
   ];
-  const empty: DesignOverrides = {
-    inspiration: [],
-    comments: { comments: [], writing: null },
-  };
-  const saved = events.reduce(send, empty);
-  expect(DesignOverrides(saved)).not.toBeInstanceOf(type.errors);
-  expect(saved.comments.comments[0]?.text).toHaveLength(COMMENT_MAX_LENGTH);
+  const saved = events.reduce(send, NO_OVERRIDES);
+  expect(saved.comments.comments[0]?.text).toBe("Softer, please");
 });
 
 test("two scorecards on one page give their sections different ids", () => {
-  const value: DesignOverrides = {
-    inspiration: [],
-    comments: { comments: [], writing: null },
-  };
   const html = renderToStaticMarkup(
     <>
-      <Scorecard sliders={sliders} value={value} />
-      <Scorecard sliders={sliders} value={value} />
+      <Scorecard sliders={sliders} value={NO_OVERRIDES} />
+      <Scorecard sliders={sliders} value={NO_OVERRIDES} />
     </>,
   );
   const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);

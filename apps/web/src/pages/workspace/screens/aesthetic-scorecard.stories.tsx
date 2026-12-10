@@ -12,9 +12,9 @@ import {
   type Position,
 } from "@plugins/designer/src/aesthetic/schema.ts";
 import { Scorecard } from "@plugins/designer/src/aesthetic/scorecard.tsx";
-import { text } from "@plugins/designer/src/aesthetic/text.ts";
 import { TraitCard } from "@plugins/designer/src/aesthetic/trait-card.tsx";
 import { SLIDERS } from "@plugins/designer/src/aesthetic/traits.ts";
+import { text } from "@plugins/designer/src/design-application/definition.ts";
 import {
   comments,
   corners,
@@ -29,7 +29,6 @@ type Args = {
   mass: Position;
   width: number;
   inspiration: InspirationCard[];
-  /** Comments already placed when the story opens. */
   placed: Comment[];
   disabled: boolean;
 };
@@ -66,6 +65,12 @@ function Page({
   );
 }
 
+function leftSideOf(id: string) {
+  const slider = SLIDERS.find((each) => each.id === id);
+  if (slider === undefined) throw new Error(`${id} is not a slider`);
+  return slider.left;
+}
+
 const stop = { control: { type: "inline-radio" }, options: STOPS } as const;
 
 const meta = {
@@ -94,10 +99,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/**
- * What the sliders mean, a section each, and what Builder took from the person's own words. Move a
- * slider's stop in the controls to change its section; click any spot on a card to comment there.
- */
+/** Move a slider's stop in the controls to change its section. Click a card to comment there. */
 export const Default: Story = {};
 
 /** A comment written on a card comes back to the step and is pinned there, numbered. */
@@ -116,7 +118,7 @@ export const Commenting: Story = {
   },
 };
 
-/** Comments on cards in different sections, an inspiration card among them, numbered as placed. */
+/** Comments in different sections, one on an inspiration card, numbered as placed. */
 export const SeveralComments: Story = {
   args: { placed: comments },
 };
@@ -126,13 +128,13 @@ export const ScrolledToASection: Story = {
   play: async ({ canvasElement, userEvent }) => {
     await userEvent.click(
       within(canvasElement).getByRole("button", {
-        name: text.goTo("Mass appeal"),
+        name: text.goTo(leftSideOf("mass-elite")),
       }),
     );
   },
 };
 
-/** While the step is being saved, the pins show but no card takes a comment. */
+/** While the step saves, the pins show but no card takes a comment. */
 export const Sending: Story = {
   args: { placed: comments, disabled: true },
 };
@@ -197,7 +199,6 @@ export const AllCards: Story = {
   ),
 };
 
-/** Every card at every stop on the dark page. */
 export const AllCardsDark: Story = {
   ...AllCards,
   globals: { mode: "dark" },

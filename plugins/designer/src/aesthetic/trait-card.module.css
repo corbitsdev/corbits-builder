@@ -16,7 +16,6 @@
   }
 }
 
-/* The area that takes comments is the whole card, outlined at the card's own corners. */
 .card > [data-slot="comment-area"] {
   height: 100%;
   border-radius: inherit;
@@ -35,7 +34,7 @@
   padding: var(--space-3) var(--space-1) var(--space-1);
 }
 
-/* A tag on the muted fill, so its words take the darker muted colour that keeps 4.5:1 there. */
+/* On the muted fill, only the darker muted color keeps a 4.5:1 contrast. */
 .source {
   justify-self: start;
   margin-bottom: var(--space-2);
