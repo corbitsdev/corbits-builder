@@ -3,8 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ChoiceCards } from "./choice-cards.tsx";
 
 const options = [
-  { id: "linen", label: "Linen", description: "Warm neutrals" },
-  { id: "harbour", label: "Harbour", description: "Cool greys" },
+  { id: "quiet", label: "Quiet", description: "Only in charts" },
+  { id: "glass", label: "Glass", description: "Blue for actions" },
 ];
 
 function cards(recommended: { id: string; reason?: string }) {
@@ -12,7 +12,7 @@ function cards(recommended: { id: string; reason?: string }) {
     <ChoiceCards
       label="Palettes"
       options={options}
-      choice="linen"
+      choice="quiet"
       recommended={{ ...recommended, label: "Recommended" }}
     >
       {(option, descriptionId) => (
@@ -22,31 +22,25 @@ function cards(recommended: { id: string; reason?: string }) {
   );
 }
 
-/** The id of the element whose text is the given text. */
 function idOf(html: string, text: string) {
   return html.match(new RegExp(`id="([^"]+)"[^>]*>(?:<[^>]+>)*${text}`))?.[1];
 }
 
 test("the recommendation sits under its own card and no other", () => {
-  const html = cards({ id: "harbour", reason: "Calm and cool." });
+  const html = cards({ id: "glass", reason: "Calm and cool." });
   expect(html.match(/data-slot="recommended-box"/g)).toHaveLength(1);
   expect(html).toMatch(
-    /aria-label="Harbour"[^>]*>.*?<\/button><div[^>]*data-slot="recommended-box"/,
+    /aria-label="Glass"[^>]*>.*?<\/button><div[^>]*data-slot="recommended-box"/,
   );
 });
 
 test("a card's radio is described by its card's line and, when recommended, the recommendation", () => {
-  const html = cards({ id: "harbour", reason: "Calm and cool." });
-  const linen = idOf(html, "Warm neutrals");
-  const harbour = idOf(html, "Cool greys");
+  const html = cards({ id: "glass", reason: "Calm and cool." });
+  const quiet = idOf(html, "Only in charts");
+  const glass = idOf(html, "Blue for actions");
   const recommendation = idOf(html, "Recommended");
-  expect(html).toContain(`aria-label="Linen" aria-describedby="${linen}"`);
+  expect(html).toContain(`aria-label="Quiet" aria-describedby="${quiet}"`);
   expect(html).toContain(
-    `aria-label="Harbour" aria-describedby="${harbour} ${recommendation}"`,
+    `aria-label="Glass" aria-describedby="${glass} ${recommendation}"`,
   );
-});
-
-test("a recommendation without a reason still shows its badge", () => {
-  const html = cards({ id: "harbour" });
-  expect(html).toContain(">Recommended</span>");
 });

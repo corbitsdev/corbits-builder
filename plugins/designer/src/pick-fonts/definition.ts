@@ -5,9 +5,63 @@ import {
 } from "@corbits-builder/plugin";
 import { Fonts, Input, Output, lists, type Font } from "./schema.ts";
 
+type Slot = "primary" | "secondary";
+
+const SLOTS: readonly Slot[] = ["primary", "secondary"];
+
+// The project values, as the manifest reads them, that hold each font in use.
+const IN_USE = {
+  primary: "look.font-primary",
+  secondary: "look.font-secondary",
+} as const;
+
+const LEAVE_OUT = "Or leave list out to offer every font.";
+
+export const text = {
+  title: "Choose your fonts",
+  sides: { primary: "Primary", secondary: "Secondary" } satisfies Record<
+    Slot,
+    string
+  >,
+  about:
+    "Primary is for headings and body text. Secondary is only for code and figures, never headings.",
+  sidesLabel: "Choosing for",
+  notChosen: "Not chosen",
+  search: "Search fonts",
+  clear: "Clear search",
+  noMatch: (query: string) => `No font matches “${query}”.`,
+  results: (count: number) => (count === 1 ? "1 font" : `${count} fonts`),
+  inUse: "In use",
+  inUseNamed: (name: string) => `In use: ${name}`,
+  systemFont: "the system's default font",
+  was: (name: string) => `was ${name}`,
+  proposed: "Proposed",
+  useProposed: (name: string, side: string) =>
+    `Use ${name} as ${side.toLowerCase()}`,
+  usingProposed: (name: string) => `Using ${name}`,
+  paid: "Paid",
+  lists: {
+    sans: "Sans serif",
+    serif: "Serif",
+    display: "Display",
+    mono: "Monospace",
+  } satisfies Record<Font["lists"][number], string>,
+  hidden: (count: number) =>
+    `${count} more ${count === 1 ? "font is" : "fonts are"} available with Adobe Fonts connected.`,
+  missing: (sides: string) => `Choose a ${sides} font to save.`,
+  keep: "Keep my fonts",
+  change: "Change my fonts",
+  reset: "Reset",
+  keeping: "Keeping your fonts…",
+  changing: "Changing your fonts…",
+  asked: "Which fonts?",
+  settled: (primary: string, secondary: string) =>
+    `Primary ${primary}, secondary ${secondary}`,
+};
+
 const describe = {
   says: {
-    label: () => "Pick the fonts",
+    label: () => "Choose your fonts",
     chose: (output: typeof Output.infer) =>
       `${output.primary.name} and ${output.secondary.name}`,
   },
@@ -70,57 +124,6 @@ const named = (fonts: Font[], name: string) =>
 const quoted = (names: string[]) =>
   names.map((name) => JSON.stringify(name)).join(", ");
 
-type Slot = "primary" | "secondary";
-const SLOTS: readonly Slot[] = ["primary", "secondary"];
-
-export const text = {
-  title: "Choose your fonts",
-  sides: { primary: "Primary", secondary: "Secondary" } satisfies Record<
-    Slot,
-    string
-  >,
-  about:
-    "Primary is for headings and body text. Secondary is only for code and figures, never headings.",
-  sidesLabel: "Choosing for",
-  notChosen: "Not chosen",
-  search: "Search fonts",
-  clear: "Clear search",
-  noMatch: (query: string) => `No font matches “${query}”.`,
-  results: (count: number) => (count === 1 ? "1 font" : `${count} fonts`),
-  inUse: "In use",
-  inUseNamed: (name: string) => `In use: ${name}`,
-  systemFont: "the system's default font",
-  was: (name: string) => `was ${name}`,
-  proposed: "Proposed",
-  useProposed: (name: string, side: string) =>
-    `Use ${name} as ${side.toLowerCase()}`,
-  usingProposed: (name: string) => `Using ${name}`,
-  paid: "Paid",
-  lists: {
-    sans: "Sans serif",
-    serif: "Serif",
-    display: "Display",
-    mono: "Monospace",
-  } satisfies Record<Font["lists"][number], string>,
-  hidden: (count: number) =>
-    `${count} more ${count === 1 ? "font is" : "fonts are"} available with Adobe Fonts connected.`,
-  missing: (sides: string) => `Choose a ${sides} font to save.`,
-  keep: "Keep my fonts",
-  change: "Change my fonts",
-  reset: "Reset",
-  keeping: "Keeping your fonts…",
-  changing: "Changing your fonts…",
-  asked: "Which fonts?",
-  settled: (primary: string, secondary: string) =>
-    `Primary ${primary}, secondary ${secondary}`,
-};
-
-// The project values, as the manifest reads them, that hold each font in use.
-const IN_USE = {
-  primary: "look.font-primary",
-  secondary: "look.font-secondary",
-} as const;
-
 // A font in use that this screen does not have is shown as unknown, not refused.
 function inUse(fonts: Font[], project: ProjectValues, slot: Slot) {
   const name = project[IN_USE[slot]];
@@ -145,8 +148,6 @@ function wrongProposed(
     },
   ];
 }
-
-const LEAVE_OUT = "Or leave list out to offer every font.";
 
 function wrongList(fonts: Font[], list: string | string[]): WrongField[] {
   if (typeof list === "string")

@@ -36,6 +36,9 @@ import {
 import { CATALOG } from "../plugins/catalog.ts";
 import type { WorkflowProjectScope } from "@corbits-builder/schemas/installed-workflows";
 
+type ReadFiled = (kind: string) => Promise<ArtifactContent | undefined>;
+type ReadBundle = () => Promise<Readonly<Record<string, string>> | undefined>;
+
 // The files a design workspace starts from, as the plugin that drafts designs declares them; none
 // while no installed plugin does.
 const DESIGN_STARTER = CATALOG.design?.starter ?? {};
@@ -48,6 +51,37 @@ const SCREENS_START = "<!-- builder:screens:start -->";
 const SCREENS_END = "<!-- builder:screens:end -->";
 const SPLICED_BLOCK =
   /<!-- builder:screens:start -->[\s\S]*?<!-- builder:screens:end -->/;
+
+export const STARTER_SPLICED_INDEX =
+  STARTER_INDEX === undefined || STARTER_HOME_SCREEN === undefined
+    ? undefined
+    : spliceDesignScreens(STARTER_INDEX, { "home.html": STARTER_HOME_SCREEN });
+
+// Chrome for Testing's headless shell, the browser check-app drives.
+const CHROME_VERSION = "156.0.8078.4";
+const CHROME_PLATFORMS: Record<string, string> = {
+  "darwin-arm64": "mac-arm64",
+  "darwin-x64": "mac-x64",
+  "linux-arm64": "linux-arm64",
+  "linux-x64": "linux64",
+};
+const CHROME_PLATFORM = CHROME_PLATFORMS[`${process.platform}-${process.arch}`];
+const BROWSER_DOWNLOAD_MS = 300_000;
+const chrome = `https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/${CHROME_PLATFORM}/chrome-headless-shell-${CHROME_PLATFORM}.zip`;
+
+// One Chrome for every sandbox, unpacked once beside the hub's other caches and only ever read by
+// the sandboxes. On a host Chrome for Testing has no build for, no browser is installed and
+// check-app reports it missing.
+const BROWSER_CACHE = join(
+  homedir(),
+  ".cache",
+  "corbits-builder",
+  "browsers",
+  CHROME_VERSION,
+);
+const THEME_STYLES = join("designs", "styles.css");
+
+let installing: Promise<string | undefined> | undefined;
 
 function cleanScreenBody(html: string): string {
   const body = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i)?.[1] ?? html;
@@ -66,10 +100,13 @@ function normalizeScreenHtml(file: string, cleaned: string): string {
   return `<section data-screen="${name}">\n${cleaned}\n</section>`;
 }
 
-const isStarterHome = (file: string, html: string) =>
-  file === "home.html" &&
-  STARTER_HOME_SCREEN !== undefined &&
-  html.trim() === STARTER_HOME_SCREEN.trim();
+function isStarterHome(file: string, html: string): boolean {
+  return (
+    file === "home.html" &&
+    STARTER_HOME_SCREEN !== undefined &&
+    html.trim() === STARTER_HOME_SCREEN.trim()
+  );
+}
 
 // Splices per-screen HTML files into the mockup shell's <!-- builder:screens --> marker (or
 // <main>), wrapping the spliced markup in start/end markers so repeated calls replace the
@@ -133,11 +170,6 @@ export function withoutSplicedScreens(read: string): string {
   return `${read.slice(0, from)}<!-- builder:screens: Builder writes a copy of every file in designs/screens/ here each time one is saved; read and edit each screen in its own file -->${read.slice(to)}`;
 }
 
-export const STARTER_SPLICED_INDEX =
-  STARTER_INDEX === undefined || STARTER_HOME_SCREEN === undefined
-    ? undefined
-    : spliceDesignScreens(STARTER_INDEX, { "home.html": STARTER_HOME_SCREEN });
-
 // Re-splices .builder/designs/screens/*.html into .builder/designs/index.html on disk whenever
 // a design write completes, and drops the untouched starter home.html once another screen exists.
 export async function syncDesignScreensOnDisk(
@@ -183,17 +215,6 @@ export async function syncDesignScreensOnDisk(
   const spliced = spliceDesignScreens(indexHtml, screens);
   if (spliced !== indexHtml) await writeFile(indexPath, spliced);
 }
-// Chrome for Testing's headless shell, the browser check-app drives.
-const CHROME_VERSION = "156.0.8078.4";
-const CHROME_PLATFORMS: Record<string, string> = {
-  "darwin-arm64": "mac-arm64",
-  "darwin-x64": "mac-x64",
-  "linux-arm64": "linux-arm64",
-  "linux-x64": "linux64",
-};
-const CHROME_PLATFORM = CHROME_PLATFORMS[`${process.platform}-${process.arch}`];
-const BROWSER_DOWNLOAD_MS = 300_000;
-const chrome = `https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/${CHROME_PLATFORM}/chrome-headless-shell-${CHROME_PLATFORM}.zip`;
 
 const exists = (path: string) =>
   // oxlint-disable-next-line promise/prefer-await-to-then
@@ -201,18 +222,6 @@ const exists = (path: string) =>
     () => true,
     () => false,
   );
-
-// One Chrome for every sandbox, unpacked once beside the hub's other caches and only ever read by
-// the sandboxes. On a host Chrome for Testing has no build for, no browser is installed and
-// check-app reports it missing.
-const BROWSER_CACHE = join(
-  homedir(),
-  ".cache",
-  "corbits-builder",
-  "browsers",
-  CHROME_VERSION,
-);
-let installing: Promise<string | undefined> | undefined;
 
 // Each sidecar process may race to install; every one unpacks into its own folder and the first
 // rename wins.
@@ -254,9 +263,6 @@ export function sharedBrowser() {
   installing.catch(() => (installing = undefined));
   return installing;
 }
-
-type ReadFiled = (kind: string) => Promise<ArtifactContent | undefined>;
-type ReadBundle = () => Promise<Readonly<Record<string, string>> | undefined>;
 
 // The files of every skill pack of an action that starts a workflow of the role, each in its pack's
 // folder.
@@ -306,8 +312,6 @@ async function writeInputs(
     );
 }
 
-const THEME_STYLES = join("designs", "styles.css");
-
 async function designSeed(
   readTheme: ReadBundle,
   readPrevious: ReadBundle,
@@ -335,8 +339,9 @@ async function designSeed(
 // there is one, else empty; a seed made while the repository is unavailable becomes a version on
 // top of main once it is reachable. The setup command is the one the project's stack declares;
 // code that declares none has none. A design starts from the draft an earlier designer left for its
-// concept, else from the design starter in the stylesheet of the theme its concept starts from; the
-// theme's sample screens and DESIGN.md only preview it. The marker sits beside the workspace, out
+// concept, else from the design starter in the stylesheet the hub gives its run, its concept's theme's
+// or the starter's own, in the project's design tokens in use; a theme's sample screens and DESIGN.md
+// only preview it. The marker sits beside the workspace, out
 // of the sandbox's reach, and is written only once setup succeeded, so a sidecar that restarts
 // mid-setup runs it again.
 export async function prepareWorkspace(

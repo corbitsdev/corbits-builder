@@ -1,13 +1,10 @@
-/**
- * One project driven through the real hub, its sidecars and Postgres, with every model turn
- * scripted: the coordinator's and each specialist run's, by a key of its own. A test says what the
- * person does through the hub's routes and what must hold.
- */
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type } from "arktype";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
+import { createArtifact } from "@corbits/artifacts";
+import { principal } from "@intx/db/schema";
 import type { ProjectArtifact } from "@corbits-builder/client";
 import type { GivenQuestionAnswer } from "@corbits-builder/schemas/conversation";
 import type { ProjectExport } from "@corbits-builder/schemas/project";
@@ -25,6 +22,12 @@ import {
   type RecordedModelServer,
   type ToolResultExpectation,
 } from "./recorded-model.ts";
+
+/**
+ * One project driven through the real hub, its sidecars and Postgres, with every model turn
+ * scripted: the coordinator's and each specialist run's, by a key of its own. A test says what the
+ * person does through the hub's routes and what must hold.
+ */
 
 const FIXTURE_DIR = join(import.meta.dir, "..", "..", "fixtures", "pipeline");
 const DEADLINE_MS = 180_000;
@@ -461,3 +464,56 @@ async function driven(
 }
 
 export type ScriptedProject = Awaited<ReturnType<typeof openProject>>;
+
+/** The steps of a group appear in the place of that group. */
+export async function plannedSteps(project: ScriptedProject) {
+  const { steps } = await project.hub.client.projectPlan(
+    project.tenantId,
+    project.projectId,
+  );
+  return steps.flatMap((step) => {
+    if ("steps" in step) return step.steps;
+    return [step];
+  });
+}
+
+export async function stepTitled(project: ScriptedProject, title: string) {
+  const found = (await plannedSteps(project)).find(
+    (step) => step.title === title,
+  );
+  if (found === undefined) throw new Error(`No step ${title}`);
+  return found;
+}
+
+export async function projectPerson(project: ScriptedProject) {
+  const [first] = await project.hub.db
+    .select({ id: principal.id })
+    .from(principal)
+    .where(
+      and(eq(principal.tenantId, project.tenantId), eq(principal.kind, "user")),
+    );
+  if (first === undefined) throw new Error("The project has no person");
+  return first.id;
+}
+
+export async function fileAs(
+  project: ScriptedProject,
+  kind: string,
+  content: string,
+  origin: "manual" | "workflow" = "workflow",
+) {
+  const person = {
+    tenantId: project.tenantId,
+    principalId: await projectPerson(project),
+  };
+  return project.hub.db.transaction((tx) =>
+    createArtifact(tx, {
+      scope: person,
+      ownerPrincipalId: person.principalId,
+      kind,
+      title: kind,
+      content,
+      source: { origin },
+    }),
+  );
+}

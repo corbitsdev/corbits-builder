@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ChoiceCards, type Recommendation } from "./choice-cards.tsx";
+import { ChoiceCards, type Recommendation } from "../choice-cards.tsx";
 import { ThemeCard } from "./theme-card.tsx";
 
 export type ColorThemeOption<Id extends string = string> = {

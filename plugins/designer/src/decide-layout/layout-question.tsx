@@ -1,8 +1,5 @@
 import type { ReactNode } from "react";
-import {
-  ChoiceCards,
-  type Recommendation,
-} from "../design-application/choice-cards.tsx";
+import { ChoiceCards, type Recommendation } from "../choice-cards.tsx";
 import { LayoutExpand, LayoutOptionCard } from "./layout-option-card.tsx";
 
 export type LayoutOption<Id extends string = string> = {
