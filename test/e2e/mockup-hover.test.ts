@@ -21,7 +21,6 @@ const PIN = {
   selected: false,
   testid: "top",
   spot: [0.5, 0.5],
-  point: [160, 100],
 };
 
 async function boxOf(el: Locator): Promise<[number, number, number, number]> {
@@ -85,10 +84,18 @@ test("hover outline matches click target, hides on pins, follows scroll, and cle
       )
       .toBe(true);
     const lowBox = await boxOf(outline);
+    const [sx, sy] = await frame
+      .locator("html")
+      .evaluate((el) => [Math.round(el.scrollLeft), Math.round(el.scrollTop)]);
     await page.mouse.click(100, 80);
     await be.poll(() => tags.length).toBe(2);
     expect(tags[1]?.testid).toBe("low");
-    expect(tags[1]?.box).toEqual(lowBox);
+    expect(tags[1]?.box).toEqual([
+      lowBox[0] + sx,
+      lowBox[1] + sy,
+      lowBox[2],
+      lowBox[3],
+    ]);
 
     await page.mouse.move(440, 200);
     await be(outline).toBeHidden();

@@ -47,7 +47,7 @@ describe("a mockup review's stored draft", () => {
       [
         {
           kind: "place",
-          pin: { id: "a", at, spot: { spot: [0.5, 0.5], point: [40, 10] } },
+          pin: { id: "a", at, spot: { spot: [0.5, 0.5] } },
         },
         ...saved("a", "Much bigger. ".repeat(100)),
       ],

@@ -1,9 +1,3 @@
-/**
- * A design bundle in the same sandboxed frame the design pane uses, for a plugin's screen: it
- * passes back the page's screens, the screen shown, the places tagged and the pins pressed, each
- * checked first. The screen tells it when a click should tag a place, and which pins to draw.
- * Given a bar, it is the design pane's own preview: the page filled, its floating bar beside it.
- */
 import { Layers, PanelsTopLeft } from "lucide-react";
 import {
   useCallback,
@@ -33,6 +27,13 @@ import { GuiFrame } from "./gui-frame.tsx";
 import type { PaneBarAction } from "../pane-bar.tsx";
 import styles from "./mockup-frame.module.css";
 
+/**
+ * A design bundle in the same sandboxed frame the design pane uses, for a plugin's screen: it
+ * passes back the page's screens, the screen shown, the places tagged and the pins pressed, each
+ * checked first. The screen tells it when a click should tag a place, and which pins to draw.
+ * Given a bar, it is the design pane's own preview: the page filled, its floating bar beside it.
+ */
+
 export type MockupFrameProps = {
   files: DesignFiles;
   device: PreviewDevice;
@@ -40,6 +41,8 @@ export type MockupFrameProps = {
   onScreens(screens: FrameScreens): void;
   onShown(shown: FrameShown | null): void;
   onTag(tag: FrameTag, spot: FrameSpot): void;
+  /** The `#/screen/state` route the page opens on, as the Screen menu moves between them. */
+  start?: string;
   pins?: readonly FramePin[];
   onPin?(pin: number): void;
   /**
@@ -64,6 +67,7 @@ export function MockupFrame({
   onScreens,
   onShown,
   onTag,
+  start = "",
   pins = NO_PINS,
   onPin,
   bar,
@@ -71,11 +75,11 @@ export function MockupFrame({
   const frame = useRef<HTMLIFrameElement>(null);
   const [route, setRoute] = useState<MockupScreen>({
     page: INDEX_PAGE,
-    hash: "",
+    hash: start,
   });
   const [visit, setVisit] = useState<MockupScreen>({
     page: INDEX_PAGE,
-    hash: "",
+    hash: start,
   });
   const [prevFiles, setPrevFiles] = useState(files);
   if (prevFiles !== files) {
@@ -95,12 +99,33 @@ export function MockupFrame({
       frame.current?.contentWindow?.postMessage(message, "*"),
     [],
   );
+  // The page cannot read the host's stylesheet, so its pins get the comment pin's colors from
+  // comment.module.css as values. A frame drawn smaller, as on a review tile, has its pins drawn
+  // larger by as much, so they keep their size on the screen.
+  const pinsMessage = useCallback((drawn: readonly FramePin[]) => {
+    const shown = frame.current;
+    if (shown === null) return { designPins: drawn };
+    let scale = 1;
+    if (shown.offsetWidth > 0)
+      scale = shown.getBoundingClientRect().width / shown.offsetWidth;
+    const token = (name: string) =>
+      getComputedStyle(shown).getPropertyValue(name).trim();
+    return {
+      designPins: drawn,
+      designPinLook: {
+        "--pin-scale": String(1 / scale),
+        "--pin-fill": token("--wb-action"),
+        "--pin-text": token("--wb-action-foreground"),
+        "--pin-ring": token("--wb-card"),
+      },
+    };
+  }, []);
   useEffect(() => {
     tell({ designTagging: tagging });
   }, [tagging, tell]);
   useEffect(() => {
-    tell({ designPins: pins });
-  }, [pins, tell]);
+    tell(pinsMessage(pins));
+  }, [pins, tell, pinsMessage]);
   useEffect(() => {
     const hear = (event: MessageEvent) => {
       const source = frame.current?.contentWindow;
@@ -115,7 +140,7 @@ export function MockupFrame({
         heard.onScreens(listed);
         // Every load is a fresh page, which starts with tagging off and no pins.
         source.postMessage({ designTagging: heard.tagging }, "*");
-        source.postMessage({ designPins: heard.pins }, "*");
+        source.postMessage(pinsMessage(heard.pins), "*");
         return;
       }
       if ("designTag" in data) {
@@ -152,7 +177,7 @@ export function MockupFrame({
     };
     window.addEventListener("message", hear);
     return () => window.removeEventListener("message", hear);
-  }, []);
+  }, [pinsMessage]);
   // Rebuilt on the screen the person reached when the files change or a link opens another page.
   const html = useMemo(() => screenPage(files, visit), [files, visit]);
   const goto = useCallback(

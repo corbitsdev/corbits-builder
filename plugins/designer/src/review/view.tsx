@@ -2,44 +2,40 @@ import type {
   ReviewedDesign,
   ScreenViewProps,
 } from "@corbits-builder/plugin-ui/screen";
-/**
- * The mockup review: the design's mockup filling the page in the host's sandboxed frame, as the
- * design pane shows it, with a numbered pin on each place the person tagged. The pane's floating
- * bar moves between screens and devices and tags a place; a pin's comment opens in the host's
- * comment card over the page. The host answers it from the screen's decision: approve, or send
- * the comments back. Settles to one line in the conversation once answered.
- */
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ComponentType,
   type ReactNode,
 } from "react";
-import { Info, MapPin } from "lucide-react";
+import { ArrowLeft, Info, MapPin } from "lucide-react";
 import {
   COMMENT_MAX_LENGTH,
   commented,
+  withWriting,
   type CommentEvent,
   type Comments,
 } from "@corbits-builder/plugin-ui/comments";
 import {
-  ScreenSettled,
   ScreenSettledLine,
+  SettledAnswers,
 } from "@corbits-builder/plugin-ui/screen-card";
+import { usePromptPlaceholder } from "@corbits-builder/plugin-ui/screen-actions";
 import { text } from "./definition.ts";
 import { Output, type At, type Comment, type Input } from "./schema.ts";
 import styles from "./view.module.css";
 
 type Device = "desktop" | "phone";
 type Place = { screen: string; state: string | null };
+type ScreenStates = { screen: string; states: readonly string[] };
 type Tagged = typeof At.infer;
 type Said = typeof Comment.infer;
 
 /** Where in the tagged element the click fell, and the element's own short name, if it has one. */
 export type Spot = {
   spot: [number, number];
-  point: [number, number];
   name?: string;
 };
 
@@ -50,8 +46,9 @@ export type FramePin = {
   selected: boolean;
   testid?: string;
   id?: string;
+  screen?: string;
+  path?: readonly number[];
   spot: Spot["spot"];
-  point: Spot["point"];
 };
 
 /** The host's frame around a design bundle, and the messages it passes back from it. */
@@ -59,11 +56,10 @@ export type FrameProps = {
   files: Readonly<Record<string, string>>;
   device: Device;
   tagging: boolean;
-  onScreens(
-    screens: readonly { screen: string; states: readonly string[] }[],
-  ): void;
+  onScreens(screens: readonly ScreenStates[]): void;
   onShown(shown: Place | null): void;
   onTag(at: Tagged, spot: Spot): void;
+  start?: string;
   pins?: readonly FramePin[];
   onPin?(pin: number): void;
   /** The design pane's floating bar around a frame that fills the page, and a panel over it. */
@@ -91,10 +87,11 @@ export type CardProps = {
   state: "writing" | "saved";
   comment: string;
   paired?: boolean;
-  /** The most the field takes, so its words fit the comment's schema once saved. */
+  /** Keeps the words within the comment schema's limit. */
   maxLength?: number;
   onSave?: (comment: string) => void;
   onCancel?: () => void;
+  onType?: (words: string) => void;
   onEdit?: () => void;
   onDelete?: () => void;
 };
@@ -114,36 +111,27 @@ type Props = ScreenViewProps<
   Host
 >;
 
-/**
- * A pin in the mockup: the element it tagged and the spot clicked on it. The draft stores no ids,
- * so a comment read back from it takes its index; a pin tagged on this page has the id it was
- * placed with. Its number is its index plus 1.
- */
-export type ReviewPin = { id: string; at: Tagged; spot: Spot };
+/** The draft stores no ids, so a pin read back from it takes its index as its id. */
+type ReviewPin = { id: string; at: Tagged; spot: Spot };
 export type Pins = Comments<ReviewPin>;
 type PinEvent = CommentEvent<ReviewPin>;
 
+const NEAR_MARGIN = "50%";
 const NO_PINS: Pins = { comments: [], writing: null };
+const PAGE_SLOT = '[data-slot="review-page"]';
 
-/**
- * What the page knows of each comment in the draft and the draft does not keep: its pin's id and
- * the exact spot clicked, in the draft's order.
- */
-export type PinLayout = {
+/** Holds what the draft does not keep, in the draft's order. */
+type PinLayout = {
   pins: readonly { id: string; spot: Spot }[];
-  /** The comment in the draft being written: a new one, or a kept one opened from its pin. */
-  writing: { kind: "new" | "open"; index: number } | null;
+  writing:
+    | { kind: "new"; index: number }
+    | { kind: "open"; index: number; saved: string }
+    | null;
 };
 
 export const EMPTY_LAYOUT: PinLayout = { pins: [], writing: null };
 
-type ReviewState = {
-  synced: readonly Said[] | undefined;
-  draft: readonly Said[] | undefined;
-  layout: PinLayout;
-};
-
-/** Saves a comment's words, then opens it again so its card shows the saved text. */
+/** Opens the comment again after the save, so its card shows the saved text. */
 export const saved = (id: string, words: string): PinEvent[] => [
   { kind: "type", words },
   { kind: "save" },
@@ -151,17 +139,18 @@ export const saved = (id: string, words: string): PinEvent[] => [
 ];
 
 /**
- * The pins for comments kept in the draft, as when the page is opened again. The exact spot clicked
- * lives only as long as the page, so a kept comment's pin sits at the middle of what it tagged.
+ * The pins for comments kept in the draft, as when the page is opened again. A comment kept before
+ * its spot was stored has its pin at the middle of what it tagged.
  */
 export const keptPins = (comments: readonly Said[]): Pins => ({
   comments: comments.map((comment, index) => {
-    const [left, top, width, height] = comment.at.box;
+    let spot: Spot["spot"] = [0.5, 0.5];
+    if (comment.at.spot !== undefined) spot = comment.at.spot;
     return {
       id: String(index),
       at: comment.at,
       text: comment.text,
-      spot: { spot: [0.5, 0.5], point: [left + width / 2, top + height / 2] },
+      spot: { spot },
     };
   }),
   writing: null,
@@ -198,12 +187,23 @@ export function framePins(state: Pins, shown: Place | null): FramePin[] {
         label: text.pin(number, said.length === 0 ? undefined : said),
         selected,
         spot: spot.spot,
-        point: spot.point,
       };
       if (at.testid !== undefined) pin.testid = at.testid;
       else if (at.id !== undefined) pin.id = at.id;
+      if (at.screen !== undefined) pin.screen = at.screen;
+      if (at.path !== undefined) pin.path = at.path;
       return pin;
     });
+}
+
+/** The changes asked for, then the person's own words, so the record shows nothing was lost. */
+function ChangesSettled({ answer }: { answer: ReviewOutput }) {
+  const answers = [
+    { asked: text.asked, answer: text.changes(answer.comments.length) },
+  ];
+  if (answer.message !== undefined)
+    answers.push({ asked: text.added, answer: answer.message });
+  return <SettledAnswers answers={answers} />;
 }
 
 export function MockupReview(props: Props) {
@@ -213,13 +213,7 @@ export function MockupReview(props: Props) {
   } = props;
   if (answer?.decision === "approved")
     return <ScreenSettledLine>{text.approved}</ScreenSettledLine>;
-  if (answer !== undefined)
-    return (
-      <ScreenSettled
-        asked={text.asked}
-        answer={text.changes(answer.comments.length)}
-      />
-    );
+  if (answer !== undefined) return <ChangesSettled answer={answer} />;
   if (host === undefined || host.design === null)
     return <p className={styles.note}>{text.noDesign}</p>;
   return (
@@ -232,7 +226,6 @@ export function MockupReview(props: Props) {
   );
 }
 
-/** The pins for the comments in the draft, with the ids and spots the page gave them. */
 export function readPins(
   comments: readonly Said[] | undefined,
   ui: PinLayout,
@@ -240,18 +233,25 @@ export function readPins(
   if (comments === undefined) return NO_PINS;
   const kept = keptPins(comments).comments;
   // A draft changed from outside the page no longer lines up with the layout, so its pins are read
-  // back as kept ones, each with its index for an id.
-  if (ui.pins.length !== kept.length) return { comments: kept, writing: null };
+  // back as kept ones, each with its index for an id. A new pin still without words was never kept.
+  if (ui.pins.length !== kept.length)
+    return {
+      comments: kept.filter((pin) => pin.text.length > 0),
+      writing: null,
+    };
   const placed = kept.map((pin, index) => ({ ...pin, ...ui.pins[index] }));
   const { writing } = ui;
   if (writing === null) return { comments: placed, writing: null };
   const written = placed[writing.index];
   if (written === undefined) return { comments: placed, writing: null };
-  if (writing.kind === "open")
+  if (writing.kind === "open") {
+    const reopened = [...placed];
+    reopened[writing.index] = { ...written, text: writing.saved };
     return {
-      comments: placed,
+      comments: reopened,
       writing: { kind: "open", id: written.id, words: written.text },
     };
+  }
   return {
     comments: placed.filter((_, index) => index !== writing.index),
     writing: {
@@ -262,7 +262,6 @@ export function readPins(
   };
 }
 
-/** Runs pin events over the draft, returning the draft to store and the layout for the page. */
 export function applyPinEvents(
   comments: readonly Said[] | undefined,
   layout: PinLayout,
@@ -272,19 +271,130 @@ export function applyPinEvents(
   for (const event of events) {
     next = commented(next, event);
   }
-  const nextComments = next.comments.map(({ at, text }) => ({ at, text }));
+  let nextComments = next.comments.map(({ at, text }) => ({ at, text }));
   const pins = next.comments.map(({ id, spot }) => ({ id, spot }));
   const { writing } = next;
   let written: PinLayout["writing"] = null;
   if (writing?.kind === "new") {
     written = { kind: "new", index: nextComments.length };
-    nextComments.push({ at: writing.pin.at, text: writing.words });
+    nextComments.push({ at: writing.pin.at, text: writing.words.trim() });
     pins.push({ id: writing.pin.id, spot: writing.pin.spot });
   } else if (writing?.kind === "open") {
     const index = next.comments.findIndex((pin) => pin.id === writing.id);
-    if (index !== -1) written = { kind: "open", index };
+    const opened = next.comments[index];
+    if (opened !== undefined) {
+      written = { kind: "open", index, saved: opened.text };
+      nextComments = withWriting(next).map(({ at, text }) => ({ at, text }));
+    }
   }
   return { comments: nextComments, layout: { pins, writing: written } };
+}
+
+/** What the prompt box asks for now; undefined leaves it to the definition's reply or the host. */
+function boxHint(now: {
+  tool: boolean;
+  tagging: boolean;
+  writing: boolean;
+  commented: boolean;
+}): string | undefined {
+  if (now.commented) {
+    if (now.tool) return text.addToComments;
+    return text.addOrApprove;
+  }
+  if (now.writing) return text.writeInCard;
+  if (!now.tool) return undefined;
+  if (now.tagging) return text.tagHint;
+  return text.tagFirst;
+}
+
+const ignore = () => undefined;
+
+const spoken = (name: string) => {
+  const words = name.replaceAll(/[-_]+/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+const placesOf = ({ screen, states }: ScreenStates): Place[] => {
+  if (states.length === 0) return [{ screen, state: null }];
+  return states.map((state) => ({ screen, state }));
+};
+
+const nameOf = ({ screen, state }: Place) => {
+  if (state === null) return spoken(screen);
+  return text.enlarged(spoken(screen), spoken(state));
+};
+
+const flag = (on: boolean) => {
+  if (on) return "";
+  return undefined;
+};
+
+const routeOf = ({ screen, state }: Place) => {
+  if (state === null) return `#/${screen}`;
+  return `#/${screen}/${state}`;
+};
+
+function StateTile({
+  frame: Frame,
+  files,
+  screen,
+  state,
+  comments,
+  onScreens,
+  onOpen,
+}: Place & {
+  frame: ComponentType<FrameProps>;
+  files: FrameProps["files"];
+  comments: Pins;
+  onScreens: FrameProps["onScreens"];
+  onOpen(): void;
+}) {
+  // A mockup that ignores the route shows another state than asked; the tile names what it shows.
+  const [seen, setSeen] = useState<Place | null>(null);
+  let named: Place = { screen, state };
+  if (seen !== null) named = seen;
+  let label = spoken(named.screen);
+  if (named.state !== null) label = spoken(named.state);
+  const tileRef = useRef<HTMLLIElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const tile = tileRef.current;
+    if (tile === null || near) return;
+    const watch = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNear(true);
+      },
+      { root: tile.closest(PAGE_SLOT), rootMargin: NEAR_MARGIN },
+    );
+    watch.observe(tile);
+    return () => watch.disconnect();
+  }, [near]);
+  let frame: ReactNode = null;
+  if (near)
+    frame = (
+      <div className={styles.shotPage}>
+        <Frame
+          files={files}
+          start={routeOf({ screen, state })}
+          device="desktop"
+          tagging={false}
+          pins={framePins(comments, named)}
+          onScreens={onScreens}
+          onShown={setSeen}
+          onTag={ignore}
+        />
+      </div>
+    );
+  return (
+    <li ref={tileRef} className={styles.tile} data-slot="review-state">
+      <div className={styles.shot} inert>
+        {frame}
+      </div>
+      <button type="button" className={styles.open} onClick={onOpen}>
+        {label}
+      </button>
+    </li>
+  );
 }
 
 function Review({
@@ -304,38 +414,29 @@ function Review({
   const [editing, setEditing] = useState<number | null>(null);
   // What the designer said of this version, and the last round's comments, open from the bar.
   const [reading, setReading] = useState(false);
-  const [review, setReview] = useState<ReviewState>(() => ({
-    synced: draft.comments,
-    draft: draft.comments,
-    layout: EMPTY_LAYOUT,
-  }));
-  if (review.synced !== draft.comments) {
-    setReview((current) => ({
-      ...current,
-      synced: draft.comments,
-      draft: draft.comments,
-    }));
-  }
-  const latestRef = useRef({ draft: review.draft, layout: review.layout });
-  useEffect(() => {
-    latestRef.current = { draft: review.draft, layout: review.layout };
-  }, [review.draft, review.layout]);
-  const state = readPins(review.draft, review.layout);
+  const [screens, setScreens] = useState<readonly ScreenStates[] | null>(null);
+  const [enlarged, setEnlarged] = useState<Place | null>(null);
+  const pageRef = useRef<HTMLElement>(null);
+  const pageTop = useRef(0);
+  useLayoutEffect(() => {
+    const shownPage = pageRef.current;
+    if (enlarged === null && shownPage !== null)
+      shownPage.scrollTop = pageTop.current;
+  }, [enlarged]);
+  const [layout, setLayout] = useState<PinLayout>(EMPTY_LAYOUT);
+  const state = readPins(draft.comments, layout);
   const dispatch = (...events: PinEvent[]) => {
-    const prev = latestRef.current;
-    const next = applyPinEvents(prev.draft, prev.layout, events);
-    latestRef.current = { draft: next.comments, layout: next.layout };
-    setReview((current) => {
-      const applied = applyPinEvents(current.draft, current.layout, events);
-      return {
-        synced: current.synced,
-        draft: applied.comments,
-        layout: applied.layout,
-      };
+    let nextLayout: PinLayout | undefined;
+    setDraft((current) => {
+      const next = applyPinEvents(current.comments, layout, events);
+      nextLayout = next.layout;
+      return { comments: next.comments };
     });
-    setDraft((current) => ({
-      comments: applyPinEvents(current.comments, prev.layout, events).comments,
-    }));
+    if (nextLayout !== undefined) {
+      setLayout(nextLayout);
+      return;
+    }
+    setLayout(applyPinEvents(draft.comments, layout, events).layout);
   };
   const pins = framePins(state, shown);
   const lastRound =
@@ -349,9 +450,7 @@ function Review({
   const select = (pin: number) => {
     setEditing(null);
     setReading(false);
-    // The host's card holds a new comment's words until it is saved, so opening another pin now
-    // would lose them.
-    if (writing?.kind === "new") return;
+    // Opening another pin keeps a new pin's typed words as its comment, as a save does.
     const id = state.comments[pin - 1]?.id;
     if (id === undefined) return;
     dispatch({ kind: "open", id });
@@ -374,15 +473,18 @@ function Review({
   if (writing?.kind === "new") {
     const { id } = writing.pin;
     overlay = (
-      // The card holds the words typed until they are saved, so a new pin gets a new card.
+      // The card's field starts from its comment once, so each new pin gets its own card.
       <div key={`writing:${id}`} className={styles.panel}>
         {label(writingPin, writing.pin.spot.name)}
         <Card
           state="writing"
-          comment={writing.words}
+          // Stays empty as the words are typed: the card puts itself away on a press elsewhere when
+          // its field still holds what it opened with, so following the typed words would drop them.
+          comment=""
           maxLength={COMMENT_MAX_LENGTH}
           onSave={(words) => dispatch(...saved(id, words))}
           onCancel={() => dispatch({ kind: "cancel" })}
+          onType={(words) => dispatch({ kind: "type", words })}
         />
       </div>
     );
@@ -400,7 +502,11 @@ function Review({
             dispatch(...saved(opened, words));
             setEditing(null);
           }}
-          onCancel={() => setEditing(null)}
+          onCancel={() => {
+            dispatch({ kind: "type", words: chosen.text });
+            setEditing(null);
+          }}
+          onType={(words) => dispatch({ kind: "type", words })}
           onEdit={() => setEditing(pin)}
           onDelete={() => dispatch({ kind: "remove", id: opened })}
         />
@@ -436,62 +542,167 @@ function Review({
       </p>
     );
 
-  return (
-    <section
-      className={styles.review}
-      data-slot="mockup-review"
-      aria-label={text.title}
-    >
-      <Frame
-        files={design.files}
-        device={device}
-        tagging={tagging}
-        pins={pins}
-        onPin={select}
-        onScreens={() => undefined}
-        onShown={setShown}
-        onTag={(at, spot) => {
-          setEditing(null);
-          setReading(false);
-          dispatch({
-            kind: "place",
-            pin: { id: crypto.randomUUID(), at, spot },
-          });
-        }}
-        bar={{
-          onDevice: setDevice,
-          actions: [
-            {
-              id: "tag",
-              label: text.tag,
-              icon: <MapPin size={16} aria-hidden="true" />,
-              active: tagging,
-              onSelect: () => setTagging((on) => !on),
-            },
-            ...(about
-              ? [
-                  {
-                    id: "about",
-                    label: text.about,
-                    icon: <Info size={16} aria-hidden="true" />,
-                    active: reading && writing === null,
-                    disabled: writing?.kind === "new" || editing !== null,
-                    onSelect: () => {
-                      if (writing?.kind === "new" || editing !== null) return;
-                      if (!reading && opened !== null) {
-                        setEditing(null);
-                        dispatch({ kind: "cancel" });
-                      }
-                      setReading((open) => !open);
+  const listed = screens !== null && screens.length > 0;
+  const onPage = listed && enlarged === null;
+  usePromptPlaceholder(
+    boxHint({
+      tool: !onPage,
+      tagging,
+      writing: writing?.kind === "new" || editing !== null,
+      commented:
+        draft.comments?.some((said) => said.text.trim().length > 0) === true,
+    }),
+  );
+  const back = () => {
+    if (opened !== null) dispatch({ kind: "cancel" });
+    setEditing(null);
+    setReading(false);
+    setTagging(false);
+    setShown(null);
+    setEnlarged(null);
+  };
+  const open = (place: Place) => {
+    const shownPage = pageRef.current;
+    if (shownPage !== null) pageTop.current = shownPage.scrollTop;
+    setEnlarged(place);
+  };
+  let page: ReactNode = null;
+  if (screens !== null && listed)
+    page = (
+      <section
+        ref={pageRef}
+        className={styles.page}
+        data-slot="review-page"
+        aria-label={text.title}
+        hidden={!onPage}
+      >
+        <h2 className={styles.title}>{text.title}</h2>
+        <p className={styles.intro}>{text.intro}</p>
+        {screens.map((entry) => {
+          const places = placesOf(entry);
+          return (
+            <section key={entry.screen} className={styles.screen}>
+              <h3 className={styles.screenName}>
+                {spoken(entry.screen)}
+                <span className={styles.count}>
+                  {text.states(places.length)}
+                </span>
+              </h3>
+              <ul className={styles.tiles}>
+                {places.map((place) => (
+                  <StateTile
+                    key={routeOf(place)}
+                    frame={Frame}
+                    files={design.files}
+                    screen={place.screen}
+                    state={place.state}
+                    comments={state}
+                    onScreens={setScreens}
+                    onOpen={() => open(place)}
+                  />
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </section>
+    );
+
+  let header: ReactNode = null;
+  let start = "";
+  if (enlarged !== null) {
+    start = routeOf(enlarged);
+    // The Screen menu and the mockup's own links move the frame off the state that was opened.
+    let named = enlarged;
+    if (shown !== null) named = shown;
+    header = (
+      <header className={styles.enlarged}>
+        <button
+          type="button"
+          className={styles.back}
+          aria-label={text.back}
+          // The card holds unsaved words, so leaving it open would lose them.
+          disabled={writing?.kind === "new" || editing !== null}
+          onClick={back}
+        >
+          <ArrowLeft size={16} aria-hidden="true" />
+        </button>
+        <h2 className={styles.enlargedName}>{nameOf(named)}</h2>
+      </header>
+    );
+  }
+  let single: ReactNode = null;
+  if (!onPage)
+    single = (
+      <section
+        className={styles.review}
+        data-slot="mockup-review"
+        data-enlarged={flag(enlarged !== null)}
+        aria-label={text.title}
+      >
+        {header}
+        <Frame
+          files={design.files}
+          start={start}
+          device={device}
+          tagging={tagging}
+          pins={pins}
+          onPin={select}
+          onScreens={setScreens}
+          onShown={setShown}
+          onTag={(at, spot) => {
+            setEditing(null);
+            setReading(false);
+            dispatch({
+              kind: "place",
+              pin: {
+                id: crypto.randomUUID(),
+                at: { ...at, spot: spot.spot },
+                spot,
+              },
+            });
+          }}
+          bar={{
+            onDevice: setDevice,
+            actions: [
+              {
+                id: "tag",
+                label: text.tag,
+                icon: <MapPin size={16} aria-hidden="true" />,
+                active: tagging,
+                onSelect: () => setTagging((on) => !on),
+              },
+              ...(about
+                ? [
+                    {
+                      id: "about",
+                      label: text.about,
+                      icon: <Info size={16} aria-hidden="true" />,
+                      active: reading && writing === null,
+                      disabled: writing?.kind === "new" || editing !== null,
+                      onSelect: () => {
+                        if (writing?.kind === "new" || editing !== null) return;
+                        if (!reading && opened !== null) {
+                          setEditing(null);
+                          dispatch({ kind: "cancel" });
+                        }
+                        setReading((open) => !open);
+                      },
                     },
-                  },
-                ]
-              : []),
-          ],
-          overlay,
-        }}
-      />
-    </section>
+                  ]
+                : []),
+            ],
+            overlay,
+          }}
+        />
+      </section>
+    );
+
+  return (
+    <div className={styles.root}>
+      {page}
+      {single}
+    </div>
   );
 }
 

@@ -1,15 +1,166 @@
-/* The whole page the host gives it, the mockup filling it as in the design pane. */
-.review {
+.root {
   position: relative;
   display: flex;
+  flex: 1;
   flex-direction: column;
   height: 100%;
   min-height: 0;
 }
 
-/* The decision's actions go to the room's prompt box; their slot here takes no room from the mockup. */
-.review > [data-slot="screen-actions"] {
-  flex: none;
+/* Scrolls the whole page, clear of the prompt box floating over its foot. */
+.page {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-12) var(--space-6)
+    calc(var(--space-6) + var(--box-height, 0px));
+  overflow-y: auto;
+  container-type: inline-size;
+}
+
+.page > * {
+  max-width: 920px;
+  margin-inline: auto;
+}
+
+.title {
+  margin-block: 0 var(--space-3);
+  font-size: 2rem;
+  font-weight: 600;
+  color: var(--wb-foreground);
+}
+
+.intro {
+  margin-block: 0 var(--space-8);
+  font-size: 0.9375rem;
+  color: var(--wb-muted-foreground);
+}
+
+.screen + .screen {
+  margin-block-start: var(--space-8);
+}
+
+.screenName {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-block: 0 var(--space-3);
+  font-size: 1.375rem;
+  font-weight: 600;
+  color: var(--wb-foreground);
+}
+
+.count {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--wb-muted-foreground);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@container (width < 40rem) {
+  .tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-3);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-tile);
+  background: var(--wb-card);
+}
+
+.tile:hover {
+  border-color: var(--wb-border-strong);
+}
+
+.tile:has(.open:focus-visible) {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: 2px;
+}
+
+.shot {
+  position: relative;
+  aspect-ratio: 342 / 188;
+  overflow: hidden;
+  border-radius: calc(var(--radius-tile) - var(--space-1));
+}
+
+.shotPage {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: flex;
+  flex-direction: column;
+  width: 400%;
+  height: 400%;
+  transform: scale(0.25);
+  transform-origin: 0 0;
+}
+
+.open {
+  all: unset;
+  padding-inline: var(--space-2);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--wb-foreground);
+  cursor: pointer;
+}
+
+.open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.review {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.enlarged {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.enlargedName {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--wb-foreground);
+}
+
+.back {
+  display: inline-grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-control, 0.5rem);
+  background: var(--wb-background);
+  color: var(--wb-foreground);
+  cursor: pointer;
+}
+
+.back:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 
 /* Over the mockup's top corner, clear of the bar floating at its edge: a pin's comment, or what
