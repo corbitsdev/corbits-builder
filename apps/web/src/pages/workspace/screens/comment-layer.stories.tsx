@@ -70,9 +70,7 @@ function Page({
 }) {
   const [value, setValue] = useState<Comments>(start);
   return (
-    <div
-      style={{ maxWidth: width, margin: "0 auto", padding: "48px 24px 240px" }}
-    >
+    <div style={{ maxWidth: width, margin: "0 auto", padding: "48px 24px" }}>
       <CommentLayer
         value={value}
         onChange={setValue}
@@ -272,6 +270,30 @@ export const NearTheEdge: Story = {
     await inside();
     pane.style.maxWidth = "280px";
     await inside();
+  },
+};
+
+/** A spot with no room under it inside the layer opens its box above the pin. */
+export const NearTheBottom: Story = {
+  play: async ({ canvasElement, userEvent }) => {
+    await writeComment(canvasElement, userEvent, {
+      name: words.commentOn("Intro"),
+      at: { x: 0.3, y: 0.9 },
+      words: "Say when the shop opens",
+    });
+    const layer = canvasElement.querySelector('[data-slot="comment-layer"]');
+    const box = canvasElement.querySelector('[data-slot="comment-box"]');
+    const pin = canvasElement.querySelector('[data-state="new"]');
+    if (layer === null || box === null || pin === null)
+      throw new Error("No box opened");
+    await waitFor(() =>
+      expect(box.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        pin.getBoundingClientRect().top,
+      ),
+    );
+    await expect(box.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      layer.getBoundingClientRect().top,
+    );
   },
 };
 

@@ -120,6 +120,9 @@ export function CommentArea({ target, label, children }: AreaProps) {
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   const [boxLeft, setBoxLeft] = useState(0);
   const [room, setRoom] = useState<number | undefined>(undefined);
+  // How far the box's bottom edge is above its spot when the box opens above its pin; null when
+  // it opens below.
+  const [lift, setLift] = useState<number | null>(null);
   const [resized, setResized] = useState(0);
   const pins = pinsOn(state, target);
   const writing = writingOn(state, target);
@@ -136,12 +139,21 @@ export function CommentArea({ target, label, children }: AreaProps) {
   // The box opens below its pin and is clamped to the layer, not the window, since the layer is the
   // surface the screen draws on: no wider than the layer, and shifted left when the right side has
   // no room. A change of width measures the box again, so its left edge matches its new width.
+  // A spot too near the layer's bottom edge opens the box above its pin, when it fits there.
   const spotX = writing?.at.x ?? null;
+  const spotY = writing?.at.y ?? null;
+  const writingId = writing?.id ?? null;
   useLayoutEffect(() => {
     const element = area.current;
     const opened = box.current;
     const layer = bounds.current;
-    if (spotX === null || element === null || opened === null || layer === null)
+    if (
+      spotX === null ||
+      spotY === null ||
+      element === null ||
+      opened === null ||
+      layer === null
+    )
       return;
     const own = element.getBoundingClientRect();
     const outer = layer.getBoundingClientRect();
@@ -150,7 +162,15 @@ export function CommentArea({ target, label, children }: AreaProps) {
     const width = Math.min(opened.offsetWidth, outer.width);
     const left = Math.max(outer.left, Math.min(spot, outer.right - width));
     setBoxLeft(left - own.left);
-  }, [spotX, writing?.id, bounds, room, resized]);
+    const tip = own.top + spotY * own.height;
+    const height = opened.offsetHeight;
+    let pin = 0;
+    if (writingId !== null)
+      pin = spots.current.get(writingId)?.offsetHeight ?? 0;
+    const fitsBelow = tip + BOX_GAP + height <= outer.bottom;
+    const fitsAbove = tip - pin - BOX_GAP - height >= outer.top;
+    setLift(!fitsBelow && fitsAbove ? pin + BOX_GAP : null);
+  }, [spotX, spotY, writingId, bounds, room, resized]);
 
   // A pane that is resized while the box is open moves the layer's edges, so measure it again.
   const open = shown !== null;
@@ -166,9 +186,13 @@ export function CommentArea({ target, label, children }: AreaProps) {
 
   // Closing the box takes away the field that had focus. Focus goes back to the pin that opened
   // it, or to the area once that pin is gone, so Tab picks up here and not at the top of the page.
+  // A box the person just opened is scrolled into view, since its field takes focus without
+  // scrolling; one that was already open when the screen mounted leaves the page where it is.
   useEffect(() => {
     const closed = shownBefore.current;
     shownBefore.current = shown;
+    if (shown !== null && shown !== closed)
+      box.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
     if (closed === null || shown !== null) return;
     if (document.activeElement !== document.body) return;
     const pin = spots.current.get(closed)?.firstElementChild;
@@ -266,7 +290,11 @@ export function CommentArea({ target, label, children }: AreaProps) {
           className={styles.box}
           style={{
             left: boxLeft,
-            top: `calc(${percent(writing.at.y)} + ${String(BOX_GAP)}px)`,
+            top:
+              lift === null
+                ? `calc(${percent(writing.at.y)} + ${String(BOX_GAP)}px)`
+                : `calc(${percent(writing.at.y)} - ${String(lift)}px)`,
+            ...(lift !== null && { transform: "translateY(-100%)" }),
             maxWidth: room,
           }}
         >
