@@ -295,6 +295,31 @@ export const UnderAPen: Story = {
   },
 };
 
+/** A click on a part that has collapsed to no height still places a pin the draft can keep. */
+export const OnACollapsedPart: Story = {
+  play: async ({ canvasElement }) => {
+    const surface = within(canvasElement).getByRole("button", {
+      name: words.commentOn("Photo"),
+    });
+    const area = surface.parentElement;
+    if (area === null) throw new Error("No area");
+    area.style.height = "0";
+    area.style.overflow = "hidden";
+    const bounds = surface.getBoundingClientRect();
+    fireEvent.click(surface, {
+      detail: 1,
+      clientX: bounds.left,
+      clientY: bounds.top,
+    });
+    const pin = await waitFor(() => {
+      const placed = canvasElement.querySelector('[data-state="new"]');
+      if (placed === null) throw new Error("No pin placed");
+      return placed;
+    });
+    await expect(pin.parentElement?.style.top).toBe("8%");
+  },
+};
+
 /** While an answer is on its way, pins show but nothing takes a comment. */
 export const Disabled: Story = {
   args: { start: withPlaced, disabled: true },

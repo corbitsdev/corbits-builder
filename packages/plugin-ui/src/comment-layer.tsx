@@ -186,9 +186,11 @@ export function CommentArea({ target, label, children }: AreaProps) {
 
   const place = (event: MouseEvent<HTMLButtonElement>) => {
     const own = event.currentTarget.getBoundingClientRect();
-    // A click from the keyboard has no pointer, and detail 0.
+    // A click from the keyboard has no pointer, and detail 0. An area with no width or height has
+    // no spot to work out either, and dividing by its size would give a point the draft rejects.
+    const sized = own.width > 0 && own.height > 0;
     const spot =
-      event.detail === 0
+      event.detail === 0 || !sized
         ? KEYBOARD_SPOT
         : {
             x: clamp((event.clientX - own.left) / own.width),
