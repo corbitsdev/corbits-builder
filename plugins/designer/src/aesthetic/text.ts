@@ -10,8 +10,9 @@ export const text = {
   } satisfies Record<Strength, string>,
   sliders: "Sliders",
   goTo: (side: string) => `Go to ${side}`,
-  also: "Also",
-  alsoSummary: "Things you showed or told me along the way that I'll hold to.",
+  inspiration: "Also",
+  inspirationSummary:
+    "Things you showed or told me along the way that I'll hold to.",
   sources: {
     inspiration: "From your inspiration",
     said: "You said",
@@ -30,7 +31,7 @@ export const text = {
     body: "Body text",
     figure: "42",
     button: "Pay now",
-    /** What the person said, as an Also card quotes it. */
+    /** What the person said, as an inspiration card quotes it. */
     quote: (words: string) => `“${words}”`,
   },
 };

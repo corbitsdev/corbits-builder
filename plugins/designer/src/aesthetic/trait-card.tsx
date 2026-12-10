@@ -8,7 +8,7 @@ export type TraitCardProps = {
   graphic: ReactNode;
   title: string;
   not: string;
-  /** Where an Also card came from, such as "You said". */
+  /** Where an inspiration card came from, such as "You said". */
   source?: string;
   wide?: boolean;
 };

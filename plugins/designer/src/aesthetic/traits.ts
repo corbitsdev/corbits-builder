@@ -3,7 +3,7 @@ import {
   atStop,
   Position,
   SLIDER_IDS,
-  type AlsoCard,
+  type InspirationCard,
   type AtEachStop,
   type Axis,
   type DesignOverrides,
@@ -160,7 +160,8 @@ const STRENGTHS: AtEachStop<Strength> = [
 
 const cardKey = (slider: SliderId, kind: Kind) => `${slider}/${kind}`;
 
-export const alsoKey = (card: AlsoCard) => `also/${card.id}`;
+export const inspirationKey = (card: InspirationCard) =>
+  `inspiration/${card.id}`;
 
 // A card draws one kind of look at every stop, so its key never changes.
 const SLIDER_CARD_KEYS = SLIDERS.flatMap((slider) =>
@@ -168,15 +169,18 @@ const SLIDER_CARD_KEYS = SLIDERS.flatMap((slider) =>
 );
 
 /**
- * The comments on cards the scorecard still shows, with the one being written. An Also card can
- * leave the row, and a comment on it has no card to draw its pin: the pins after it would skip a
- * number, and the comment would still go out with the rest.
+ * The comments on cards the scorecard still shows, with the one being written. An inspiration card
+ * can leave the row, and a comment on it has no card to draw its pin: the pins after it would skip
+ * a number, and the comment would still go out with the rest.
  */
 export function commentsOnCards({
-  also,
+  inspiration,
   comments: { comments, writing },
 }: DesignOverrides): DesignOverrides["comments"] {
-  const keys = new Set([...SLIDER_CARD_KEYS, ...also.map(alsoKey)]);
+  const keys = new Set([
+    ...SLIDER_CARD_KEYS,
+    ...inspiration.map(inspirationKey),
+  ]);
   const shown = comments.filter((comment) => keys.has(comment.target));
   if (writing === null) return { comments: shown, writing };
   if (writing.kind === "new") {

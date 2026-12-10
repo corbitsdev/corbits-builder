@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Comment } from "@corbits-builder/plugin-ui/comments";
 import {
   STOPS,
-  type AlsoCard,
+  type InspirationCard,
   type Position,
   type SliderValues,
 } from "./schema.ts";
@@ -57,7 +57,7 @@ describe("scorecard", () => {
 });
 
 describe("commentsOnCards", () => {
-  const handmade: AlsoCard = {
+  const handmade: InspirationCard = {
     id: "handmade",
     source: "said",
     title: "Hand-drawn touches",
@@ -72,27 +72,29 @@ describe("commentsOnCards", () => {
     text: "Less of this",
   });
   const corners = on("c1", "friendly-authority/corners");
-  const also = on("c2", "also/handmade");
+  const card = on("c2", "inspiration/handmade");
   const spacing = on("c3", "mass-elite/spacing");
 
   test("keeps every comment while its card is on the scorecard", () => {
-    const comments = { comments: [corners, also, spacing], writing: null };
-    expect(commentsOnCards({ also: [handmade], comments })).toEqual(comments);
+    const comments = { comments: [corners, card, spacing], writing: null };
+    expect(commentsOnCards({ inspiration: [handmade], comments })).toEqual(
+      comments,
+    );
   });
 
-  test("drops the comments on an Also card that has left the row", () => {
-    const comments = { comments: [corners, also, spacing], writing: null };
-    expect(commentsOnCards({ also: [], comments })).toEqual({
+  test("drops the comments on an inspiration card that has left the row", () => {
+    const comments = { comments: [corners, card, spacing], writing: null };
+    expect(commentsOnCards({ inspiration: [], comments })).toEqual({
       comments: [corners, spacing],
       writing: null,
     });
   });
 
   test("closes a comment being written on a card that has left", () => {
-    const { text: _, ...pin } = also;
+    const { text: _, ...pin } = card;
     expect(
       commentsOnCards({
-        also: [],
+        inspiration: [],
         comments: {
           comments: [corners],
           writing: { kind: "new", pin, words: "Only on the first screen" },
@@ -101,10 +103,10 @@ describe("commentsOnCards", () => {
     ).toBeNull();
     expect(
       commentsOnCards({
-        also: [],
+        inspiration: [],
         comments: {
-          comments: [corners, also],
-          writing: { kind: "open", id: also.id, words: "Changed my mind" },
+          comments: [corners, card],
+          writing: { kind: "open", id: card.id, words: "Changed my mind" },
         },
       }).writing,
     ).toBeNull();
@@ -114,8 +116,8 @@ describe("commentsOnCards", () => {
     const writing = { kind: "open", id: corners.id, words: "Sharper" } as const;
     expect(
       commentsOnCards({
-        also: [],
-        comments: { comments: [corners, also], writing },
+        inspiration: [],
+        comments: { comments: [corners, card], writing },
       }),
     ).toEqual({ comments: [corners], writing });
   });

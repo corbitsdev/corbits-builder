@@ -7,15 +7,19 @@ import { TraitGraphic } from "@plugins/designer/src/aesthetic/graphic.tsx";
 import {
   STOPS,
   atStop,
-  type AlsoCard,
   type DesignOverrides,
+  type InspirationCard,
   type Position,
 } from "@plugins/designer/src/aesthetic/schema.ts";
 import { Scorecard } from "@plugins/designer/src/aesthetic/scorecard.tsx";
 import { text } from "@plugins/designer/src/aesthetic/text.ts";
 import { TraitCard } from "@plugins/designer/src/aesthetic/trait-card.tsx";
 import { SLIDERS } from "@plugins/designer/src/aesthetic/traits.ts";
-import { also, comments, corners } from "./aesthetic-scorecard.testing.ts";
+import {
+  comments,
+  corners,
+  inspiration,
+} from "./aesthetic-scorecard.testing.ts";
 import { writeComment } from "./comment-layer.testing.ts";
 
 type Args = {
@@ -24,7 +28,7 @@ type Args = {
   young: Position;
   mass: Position;
   width: number;
-  also: AlsoCard[];
+  inspiration: InspirationCard[];
   /** Comments already placed when the story opens. */
   placed: Comment[];
   disabled: boolean;
@@ -37,12 +41,12 @@ function Page({
   young,
   mass,
   width,
-  also,
+  inspiration,
   placed,
   disabled,
 }: Args) {
   const [value, setValue] = useState<DesignOverrides>({
-    also,
+    inspiration,
     comments: { comments: placed, writing: null },
   });
   return (
@@ -74,7 +78,7 @@ const meta = {
     young: 3,
     mass: 2,
     width: 1040,
-    also,
+    inspiration,
     placed: [],
     disabled: false,
   },
@@ -112,7 +116,7 @@ export const Commenting: Story = {
   },
 };
 
-/** Comments on cards in different sections, an Also card among them, numbered as placed. */
+/** Comments on cards in different sections, an inspiration card among them, numbered as placed. */
 export const SeveralComments: Story = {
   args: { placed: comments },
 };
@@ -133,9 +137,9 @@ export const Sending: Story = {
   args: { placed: comments, disabled: true },
 };
 
-/** Nothing the person shared or said changes the design, so there is no Also section. */
-export const NoAlsoCards: Story = {
-  args: { also: [] },
+/** Nothing the person shared or said changes the design, so there is no inspiration section. */
+export const NoInspirationCards: Story = {
+  args: { inspiration: [] },
 };
 
 /** Every slider at its other end: the right side leads each section. */

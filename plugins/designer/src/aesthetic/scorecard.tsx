@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { CommentLayer } from "@corbits-builder/plugin-ui/comment-layer";
 import type { Comments } from "@corbits-builder/plugin-ui/comments";
-import { AlsoGraphic, TraitGraphic } from "./graphic.tsx";
+import { InspirationGraphic, TraitGraphic } from "./graphic.tsx";
 import {
   STOPS,
   type DesignOverrides,
@@ -10,7 +10,7 @@ import {
 } from "./schema.ts";
 import { text } from "./text.ts";
 import { TraitCard, type TraitCardProps } from "./trait-card.tsx";
-import { alsoKey, commentsOnCards, scorecard } from "./traits.ts";
+import { commentsOnCards, inspirationKey, scorecard } from "./traits.ts";
 import styles from "./scorecard.module.css";
 
 type Part = {
@@ -27,7 +27,7 @@ type Part = {
 type Props = {
   /** Where the person left the sliders, which every card on the scorecard follows. */
   sliders: SliderValues;
-  /** The Also row and the comments on the cards, as `design.overrides` keeps them. */
+  /** The inspiration row and the comments on the cards, as `design.overrides` keeps them. */
   value: DesignOverrides;
   onChange?: (value: DesignOverrides) => void;
   disabled?: boolean;
@@ -99,7 +99,7 @@ function Section({
 
 /**
  * The aesthetic scorecard step: what the four sliders mean for the design, a section of three
- * cards per slider, and the Also row of what Builder took from the person's own words. Any spot
+ * cards per slider, and the inspiration row of what Builder took from the person's own words. Any spot
  * on any card takes a comment. The cards follow `sliders` and are never kept; the step keeps
  * nothing of its own either, and hands every change to its comments back through `onChange`.
  */
@@ -136,14 +136,14 @@ export function Scorecard({
     // Alternating the wide card down the page, as the design draws it.
     wideFirst: index % 2 === 0,
   }));
-  if (value.also.length > 0)
+  if (value.inspiration.length > 0)
     parts.push({
-      id: "also",
-      heading: text.also,
-      summary: text.alsoSummary,
-      cards: value.also.map((card) => ({
-        target: alsoKey(card),
-        graphic: <AlsoGraphic card={card} />,
+      id: "inspiration",
+      heading: text.inspiration,
+      summary: text.inspirationSummary,
+      cards: value.inspiration.map((card) => ({
+        target: inspirationKey(card),
+        graphic: <InspirationGraphic card={card} />,
         source: text.sources[card.source],
         title: card.title,
         not: card.from,

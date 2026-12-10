@@ -1,6 +1,6 @@
 import { ImageIcon, Inbox } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
-import type { AlsoCard } from "./schema.ts";
+import type { InspirationCard } from "./schema.ts";
 import { text } from "./text.ts";
 import type { Look } from "./traits.ts";
 import styles from "./graphic.module.css";
@@ -202,8 +202,8 @@ function Thumbs({ images }: { images: readonly string[] | undefined }) {
   ));
 }
 
-/** An Also card's picture: what the person shared, or their own words. */
-export function AlsoGraphic({ card }: { card: AlsoCard }) {
+/** An inspiration card's picture: what the person shared, or their own words. */
+export function InspirationGraphic({ card }: { card: InspirationCard }) {
   switch (card.source) {
     case "inspiration":
       return (

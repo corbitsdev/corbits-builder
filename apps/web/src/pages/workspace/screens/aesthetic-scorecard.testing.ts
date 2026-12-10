@@ -1,8 +1,8 @@
 import type { Comment } from "@corbits-builder/plugin-ui/comments";
-import type { AlsoCard } from "@plugins/designer/src/aesthetic/schema.ts";
+import type { InspirationCard } from "@plugins/designer/src/aesthetic/schema.ts";
 
-/** One Also card from each source, as the design words them. */
-export const also: AlsoCard[] = [
+/** One inspiration card from each source, as the design words them. */
+export const inspiration: InspirationCard[] = [
   {
     id: "inspiration-menus",
     source: "inspiration",
@@ -44,7 +44,7 @@ export const comments: Comment[] = [
   },
   {
     id: "handmade",
-    target: "also/said-handmade",
+    target: "inspiration/said-handmade",
     label: "Hand-drawn touches in empty states",
     at: { x: 0.55, y: 0.4 },
     text: "Only on the first screen, please",

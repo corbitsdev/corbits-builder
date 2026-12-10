@@ -59,7 +59,7 @@ export const DesignSliders = type({
 });
 export type DesignSliders = typeof DesignSliders.infer;
 
-const alsoCard = {
+const inspirationCard = {
   "+": "reject",
   id: "0 < string <= 64",
   // What Builder will do, in its own words.
@@ -68,12 +68,12 @@ const alsoCard = {
 } as const;
 
 /**
- * A card in the scorecard's Also row, from something the person shared, said or objected to.
+ * A card in the scorecard's inspiration row, from something the person shared, said or objected to.
  * Only what they said or objected to has their words to quote, and only what they shared has
  * pictures, so a card can never quote Builder's own title back at them.
  */
-export const AlsoCard = type({
-  ...alsoCard,
+export const InspirationCard = type({
+  ...inspirationCard,
   source: "'inspiration'",
   // Left out when no picture came through; an empty list would draw an empty card.
   "images?": type("0 < string <= 2048")
@@ -81,24 +81,27 @@ export const AlsoCard = type({
     .atLeastLength(1)
     .atMostLength(2),
 })
-  .or({ ...alsoCard, source: "'said'", quote: "0 < string <= 120" })
-  .or({ ...alsoCard, source: "'objected'", quote: "0 < string <= 120" });
-export type AlsoCard = typeof AlsoCard.infer;
+  .or({ ...inspirationCard, source: "'said'", quote: "0 < string <= 120" })
+  .or({ ...inspirationCard, source: "'objected'", quote: "0 < string <= 120" });
+export type InspirationCard = typeof InspirationCard.infer;
+
+export const InspirationCards = InspirationCard.array()
+  .atMostLength(4)
+  .narrow(
+    (cards, ctx) =>
+      new Set(cards.map((card) => card.id)).size === cards.length ||
+      ctx.reject({ expected: "inspiration cards with different ids" }),
+  );
+export type InspirationCards = typeof InspirationCards.infer;
 
 /**
- * The `design.overrides` project value: the Also row, and the comments placed on the scorecard's
- * cards, each targeting a card's key, with the one still being written. A comment targets an Also
- * card by its id, so two cards with one id would share their comments.
+ * The `design.overrides` project value: the inspiration row, and the comments placed on the
+ * scorecard's cards, each targeting a card's key, with the one still being written. A comment
+ * targets an inspiration card by its id, so two cards with one id would share their comments.
  */
 export const DesignOverrides = type({
   "+": "reject",
-  also: AlsoCard.array()
-    .atMostLength(4)
-    .narrow(
-      (cards, ctx) =>
-        new Set(cards.map((card) => card.id)).size === cards.length ||
-        ctx.reject({ expected: "Also cards with different ids" }),
-    ),
+  inspiration: InspirationCards,
   comments: Comments,
 }).onDeepUndeclaredKey("reject");
 export type DesignOverrides = typeof DesignOverrides.infer;

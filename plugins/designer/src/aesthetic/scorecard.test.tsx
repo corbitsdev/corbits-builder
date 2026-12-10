@@ -49,7 +49,7 @@ test("a comment longer than the cap is saved cut to it, and still parses as desi
     { kind: "save" },
   ];
   const empty: DesignOverrides = {
-    also: [],
+    inspiration: [],
     comments: { comments: [], writing: null },
   };
   const saved = events.reduce(send, empty);
@@ -59,7 +59,7 @@ test("a comment longer than the cap is saved cut to it, and still parses as desi
 
 test("two scorecards on one page give their sections different ids", () => {
   const value: DesignOverrides = {
-    also: [],
+    inspiration: [],
     comments: { comments: [], writing: null },
   };
   const html = renderToStaticMarkup(
@@ -73,13 +73,13 @@ test("two scorecards on one page give their sections different ids", () => {
   expect(new Set(ids).size).toBe(ids.length);
 });
 
-test("an Also card's quote is read by assistive tech, and a card's picture is not", () => {
+test("an inspiration card's quote is read by assistive tech, and a card's picture is not", () => {
   const quote = "It should feel handmade.";
   const html = renderToStaticMarkup(
     <Scorecard
       sliders={sliders}
       value={{
-        also: [
+        inspiration: [
           {
             id: "handmade",
             source: "said",
