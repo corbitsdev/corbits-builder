@@ -225,6 +225,8 @@ export const LiveApp = type({
   "commit?": "string",
   "phase?": "'installing' | 'starting'",
   "url?": "string",
+  // Increments each time a new app process starts, so the preview reloads after a recovery.
+  "revision?": "number.integer > 0",
   "error?": "string",
   "log?": "string[]",
   // The demo account the app seeds, from the starter's demo account file in its current files.

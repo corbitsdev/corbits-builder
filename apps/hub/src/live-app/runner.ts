@@ -19,10 +19,31 @@ const SWEEP_MS = 5_000;
 // A source the host already follows is not sent again: a directory by its path, a bundle by its hash.
 export type LiveAppSource = { key: string; source: HostSource };
 
+/** Maps each distinct host app launch to a monotonic runner revision, keeping slow probes steady. */
+function nextRunnerState(
+  run: Pick<Run, "lastHostRevision" | "lastRevision">,
+  report: HostReport,
+  nextRevision: () => number,
+): HostReport {
+  if (report.state !== "running") return report;
+  if (
+    run.lastHostRevision === report.revision &&
+    run.lastRevision !== undefined
+  ) {
+    return { ...report, revision: run.lastRevision };
+  }
+  const revision = nextRevision();
+  run.lastHostRevision = report.revision;
+  run.lastRevision = revision;
+  return { ...report, revision };
+}
+
 type Run = {
   key: string;
   child: Bun.Subprocess<"pipe", "pipe", "pipe">;
   state: HostReport;
+  lastHostRevision?: number;
+  lastRevision?: number;
   stderr: string[];
   lastSeen: number;
 };
@@ -38,6 +59,11 @@ export function createLiveAppRunner(options: {
   onStop: (projectId: string) => void;
 }) {
   const runs = new Map<string, Run>();
+  let revision = 0;
+  const nextRevision = () => {
+    revision += 1;
+    return revision;
+  };
 
   function stop(projectId: string) {
     const run = runs.get(projectId);
@@ -66,7 +92,7 @@ export function createLiveAppRunner(options: {
           reason,
         });
       }))
-        run.state = report;
+        run.state = nextRunnerState(run, report, nextRevision);
     } catch (error) {
       log.warn("Reading the live app host's state failed for {projectId}", {
         projectId,

@@ -36,7 +36,7 @@ export function DevicePreview({
   fill = false,
 }: {
   html?: string;
-  src?: { url: string; title: string };
+  src?: { url: string; title: string; revision?: number | undefined };
   device: PreviewDevice;
   onDevice: (device: PreviewDevice) => void;
   scripts?: boolean;
@@ -83,7 +83,12 @@ export function DevicePreview({
             fill={fill}
           />
         ) : (
-          <AppFrame src={src.url} title={src.title} fill={fill} />
+          <AppFrame
+            key={src.revision}
+            src={src.url}
+            title={src.title}
+            fill={fill}
+          />
         )}
       </div>
       {overlay}
@@ -136,7 +141,12 @@ export function DevicePreview({
                 fill
               />
             ) : (
-              <AppFrame src={src.url} title={src.title} fill />
+              <AppFrame
+                key={src.revision}
+                src={src.url}
+                title={src.title}
+                fill
+              />
             )}
           </div>
         </DialogContent>

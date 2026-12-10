@@ -7,7 +7,7 @@ export const HostReport = type({
   phase: "'installing' | 'starting'",
   log: "string[]",
 })
-  .or({ state: "'running'", url: "string" })
+  .or({ state: "'running'", url: "string", revision: "number.integer > 0" })
   .or({ state: "'failed'", error: "string", log: "string[]" });
 export type HostReport = typeof HostReport.infer;
 
