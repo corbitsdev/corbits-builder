@@ -64,13 +64,8 @@ export type Kind = Look["kind"];
 
 const Stop = type({ "+": "reject", title: Words, not: Words, look: Look });
 
-// A token card sets preset design tokens; the agent gets a rule card as a rule for copy or layout.
-const Use = type("'token' | 'rule'");
-export type Use = typeof Use.infer;
-
 const Card = type({
   "+": "reject",
-  use: Use,
   stops: [Stop, Stop, Stop, Stop],
 }).narrow(
   ({ stops }, ctx) =>
@@ -100,16 +95,7 @@ const Sliders = Slider.array().narrow(
 // All wording and preset values live in sliders.json, so changing them changes no code.
 export const SLIDERS = Sliders.assert(sliders);
 
-export const AXES: readonly Axis<SliderId>[] = SLIDERS.map(
-  ({ id, label, left, right, captions, start }) => ({
-    id,
-    label,
-    left,
-    right,
-    captions,
-    start,
-  }),
-);
+export const AXES: readonly Axis<SliderId>[] = SLIDERS;
 
 type Side = "left" | "right";
 
@@ -118,7 +104,6 @@ export type Strength = "strongly" | "somewhat";
 /** The key holds no stop, so a comment on the card outlasts a moved slider. */
 export type TraitCard = {
   key: string;
-  use: Use;
   title: string;
   not: string;
   look: Look;
@@ -192,9 +177,9 @@ export function scorecard(values: SliderValues): Section[] {
       strength: atStop(STRENGTHS, position),
       position,
       summary: atStop(slider.summaries, position),
-      cards: slider.cards.map(({ use, stops }) => {
+      cards: slider.cards.map(({ stops }) => {
         const { title, not, look } = atStop(stops, position);
-        return { key: cardKey(slider.id, look.kind), use, title, not, look };
+        return { key: cardKey(slider.id, look.kind), title, not, look };
       }),
     };
   });

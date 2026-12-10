@@ -80,16 +80,6 @@ export function setThemeTokens(
   return setLookTokens(css, lookLayer(tokens));
 }
 
-// The hub ignores the whole saved set, because a partly applied set would look like the person's
-// design. The log omits the content of the set.
-function plainTheme(css: string, names: DesignTokenValues) {
-  log.warn(
-    "The project's {sets} and {use} are not a set of design tokens with the one in use; the design starts from its plain theme",
-    names,
-  );
-  return css;
-}
-
 export function seedTokenSet(
   css: string,
   values: Readonly<Record<string, unknown>>,
@@ -101,15 +91,17 @@ export function seedTokenSet(
   });
   if ("look" in read) return setTokenSet(css, read.look);
   if (read.reason === "no sets" || read.reason === "no set in use") return css;
-  return plainTheme(css, names);
+  // The hub ignores the whole saved set, because a partly applied set would look like the person's
+  // design. The log omits the content of the set.
+  log.warn(
+    "The project's {sets} and {use} are not a set of design tokens with the one in use; the design starts from its plain theme",
+    names,
+  );
+  return css;
 }
 
 function tokenMarker(look: Look): string {
   return `/* builder-tokens: ${digest(look).slice(0, TOKEN_HASH_LENGTH)} */`;
-}
-
-function withoutTokenMarker(css: string): string {
-  return css.replace(TOKEN_MARKER, "");
 }
 
 // A draft stamped with the active token set's marker keeps designer and user edits.
@@ -136,7 +128,7 @@ function withDerived(scheme: Scheme): Scheme {
 
 function setTokenSet(css: string, look: Look): string {
   const { light, dark } = look;
-  const styled = setLookTokens(withoutTokenMarker(css), {
+  const styled = setLookTokens(css.replace(TOKEN_MARKER, ""), {
     light: withDerived(light),
     dark: withDerived(dark),
   });

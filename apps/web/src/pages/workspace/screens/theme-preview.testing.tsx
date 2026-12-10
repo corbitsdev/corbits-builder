@@ -1,6 +1,28 @@
 import type { CSSProperties } from "react";
-import type { PreviewStyle } from "@plugins/designer/src/design-application/typography.tsx";
 import styles from "./theme-preview.testing.module.css";
+
+export type PreviewStyle = {
+  readonly background: string;
+  readonly nav: string;
+  readonly card: string;
+  readonly primary: string;
+  readonly primaryForeground: string;
+  readonly foreground: string;
+  readonly mutedForeground: string;
+  readonly border: string;
+  readonly success: string;
+  readonly successForeground: string;
+  readonly warning: string;
+  readonly warningForeground: string;
+  readonly fontHeading: string;
+  readonly fontBody: string;
+  readonly fontWeightHeading: number;
+  readonly lineHeightHeading?: number | undefined;
+  readonly lineHeightBody?: number | undefined;
+  readonly radiusSm: string;
+  readonly radiusMd: string;
+  readonly shadowCard: string;
+};
 
 type ThemeVariables = CSSProperties & Record<`--${string}`, string>;
 

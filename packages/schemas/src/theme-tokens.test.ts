@@ -177,10 +177,9 @@ test("readTokenSet reads notes, selects active set, and reports failure reasons"
     $extensions: { "dev.corbits.builder": notes },
   });
   expect(readTokenSet({ sets: { console: designed }, use: "console" })).toEqual(
-    { id: "console", look: look({ primary: "#5cb573" }), notes },
+    { look: look({ primary: "#5cb573" }), notes },
   );
   expect(readTokenSet({ sets: SETS, use: "terracotta" })).toEqual({
-    id: "terracotta",
     look: look({ primary: "#b4613f" }),
   });
   expect(readTokenSet({ sets: null, use: "sage" })).toEqual({

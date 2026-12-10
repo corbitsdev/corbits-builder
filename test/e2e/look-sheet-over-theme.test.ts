@@ -1,12 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import {
-  chromium,
-  type Browser,
-  type LaunchOptions,
-  type Page,
-} from "@playwright/test";
+import { chromium, type Browser, type Page } from "@playwright/test";
 import { overrideCss } from "@corbits-builder/schemas/theme-tokens";
+import { launchOptions } from "./support/web-app.ts";
 
 const THEME = resolve(
   import.meta.dir,
@@ -35,10 +31,7 @@ let theme: string;
 
 beforeAll(async () => {
   theme = await Bun.file(THEME).text();
-  const executablePath = process.env["PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"];
-  const launch: LaunchOptions = {};
-  if (executablePath) launch.executablePath = executablePath;
-  browser = await chromium.launch(launch);
+  browser = await chromium.launch(launchOptions());
   page = await browser.newPage();
 });
 

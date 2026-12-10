@@ -19,7 +19,6 @@
     ],
     "cards": [
       {
-        "use": "token",
         "stops": [
           {
             "title": "Very rounded corners",
@@ -56,7 +55,6 @@
         ]
       },
       {
-        "use": "rule",
         "stops": [
           {
             "title": "Chatty, plain wording",
@@ -97,7 +95,6 @@
         ]
       },
       {
-        "use": "token",
         "stops": [
           {
             "title": "Muted status colors",
@@ -159,7 +156,6 @@
     ],
     "cards": [
       {
-        "use": "token",
         "stops": [
           {
             "title": "Accent throughout",
@@ -200,7 +196,6 @@
         ]
       },
       {
-        "use": "rule",
         "stops": [
           {
             "title": "Illustration with personality",
@@ -237,7 +232,6 @@
         ]
       },
       {
-        "use": "token",
         "stops": [
           {
             "title": "Lively motion",
@@ -295,7 +289,6 @@
     ],
     "cards": [
       {
-        "use": "token",
         "stops": [
           {
             "title": "Round, modern lettering",
@@ -336,7 +329,6 @@
         ]
       },
       {
-        "use": "rule",
         "stops": [
           {
             "title": "Bold, uneven layout",
@@ -377,7 +369,6 @@
         ]
       },
       {
-        "use": "token",
         "stops": [
           {
             "title": "Bright, glowing color",
@@ -435,7 +426,6 @@
     ],
     "cards": [
       {
-        "use": "token",
         "stops": [
           {
             "title": "Big, clear buttons",
@@ -480,7 +470,6 @@
         ]
       },
       {
-        "use": "rule",
         "stops": [
           {
             "title": "Everyday words",
@@ -517,7 +506,6 @@
         ]
       },
       {
-        "use": "token",
         "stops": [
           {
             "title": "Very generous spacing",

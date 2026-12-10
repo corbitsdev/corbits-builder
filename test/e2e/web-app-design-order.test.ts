@@ -39,6 +39,13 @@ const MOCKUP = {
     },
   ],
 };
+// Replies with no work until the director ends the run as not finished.
+const STOPPING_DESIGNER = {
+  role: "designer" as const,
+  turns: ["one", "two", "three", "four"].map((reply, at) =>
+    turn(user(at === 0 ? "Friendly" : undefined), say(`Stopping ${reply}.`)),
+  ),
+};
 
 // An outline that asks both layout questions, and the person's picks for them.
 const OUTLINE = {
@@ -110,16 +117,7 @@ test("on the web app plan, the look opens before the design, and the design wait
           turn(user(), say("The look is left out.")),
         ],
       },
-      designer: {
-        role: "designer",
-        // The designer replies with no work until the director ends the run as not finished.
-        turns: ["one", "two", "three", "four"].map((reply, at) =>
-          turn(
-            user(at === 0 ? "Friendly" : undefined),
-            say(`Stopping ${reply}.`),
-          ),
-        ),
-      },
+      designer: STOPPING_DESIGNER,
     },
   });
   try {
@@ -215,16 +213,7 @@ test("on the web app plan, a design started before the look opens the look, then
           turn(user(), say("The designer stopped.")),
         ],
       },
-      designer: {
-        role: "designer",
-        // Replies before any work, until the director ends the run as not finished.
-        turns: ["one", "two", "three", "four"].map((reply, at) =>
-          turn(
-            user(at === 0 ? "Friendly" : undefined),
-            say(`Stopping ${reply}.`),
-          ),
-        ),
-      },
+      designer: STOPPING_DESIGNER,
     },
   });
   try {

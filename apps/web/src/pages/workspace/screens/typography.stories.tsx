@@ -10,6 +10,24 @@ function InteractiveTypography(props: ComponentProps<typeof TypographyPicker>) {
   const [selectedPairingId, setSelectedPairingId] = useState(
     props.selectedPairingId,
   );
+  const chosen = props.pairings.find(
+    (pairing) => pairing.id === selectedPairingId,
+  );
+  let renderPreview: (() => ReturnType<typeof ThemePreview>) | undefined;
+  if (chosen !== undefined) {
+    renderPreview = () => (
+      <ThemePreview
+        theme={{
+          ...palettes[0].previewStyle,
+          fontHeading: chosen.headingFont,
+          fontBody: chosen.bodyFont,
+          fontWeightHeading: chosen.headingWeight,
+        }}
+        size="stage"
+        decorative={false}
+      />
+    );
+  }
   return (
     <TypographyPicker
       {...props}
@@ -18,6 +36,7 @@ function InteractiveTypography(props: ComponentProps<typeof TypographyPicker>) {
         setSelectedPairingId(id);
         props.onSelectPairing?.(id);
       }}
+      renderPreview={renderPreview}
     />
   );
 }
@@ -38,7 +57,6 @@ const meta = {
       },
     },
     pairings: fontPairings,
-    baseStyle: palettes[0].previewStyle,
     selectedPairingId: "quiet",
     recommended: {
       id: "quiet",
@@ -46,9 +64,6 @@ const meta = {
     },
     onSelectPairing: fn(),
     disabled: false,
-    renderPreview: (theme) => (
-      <ThemePreview theme={theme} size="stage" decorative={false} />
-    ),
   },
 } satisfies Meta<typeof TypographyPicker>;
 

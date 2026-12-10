@@ -9,6 +9,7 @@ import {
   refused,
   results,
   say,
+  stepTitled,
   turn,
   user,
   withLongerCheck,
@@ -196,17 +197,7 @@ async function chooseLook(project: ScriptedProject) {
 }
 
 async function declineLayout(project: ScriptedProject) {
-  const { steps } = await project.hub.client.projectPlan(
-    project.tenantId,
-    project.projectId,
-  );
-  const layout = steps
-    .flatMap((step) => {
-      if ("steps" in step) return step.steps;
-      return [step];
-    })
-    .find((step) => step.title === LAYOUT_STEP);
-  if (layout === undefined) throw new Error(`No step ${LAYOUT_STEP}`);
+  const layout = await stepTitled(project, LAYOUT_STEP);
   const declined = await project.call(
     "POST",
     `${project.path}/plan/steps/${layout.id}/decline`,

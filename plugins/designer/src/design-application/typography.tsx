@@ -6,29 +6,6 @@ import {
   type TypeSpecimen,
 } from "./type-card.tsx";
 
-export type PreviewStyle = {
-  readonly background: string;
-  readonly nav: string;
-  readonly card: string;
-  readonly primary: string;
-  readonly primaryForeground: string;
-  readonly foreground: string;
-  readonly mutedForeground: string;
-  readonly border: string;
-  readonly success: string;
-  readonly successForeground: string;
-  readonly warning: string;
-  readonly warningForeground: string;
-  readonly fontHeading: string;
-  readonly fontBody: string;
-  readonly fontWeightHeading: number;
-  readonly lineHeightHeading?: number | undefined;
-  readonly lineHeightBody?: number | undefined;
-  readonly radiusSm: string;
-  readonly radiusMd: string;
-  readonly shadowCard: string;
-};
-
 type TypographyOption<Id extends string = string> = Omit<
   TypeCardProps,
   "specimen" | "fontsId"
@@ -41,19 +18,6 @@ type TypographyWords = {
   readonly specimen: TypeSpecimen;
 };
 
-type TypographyPreviewProps<Id extends string> =
-  | {
-      /** The chosen pairing replaces its fonts. */
-      baseStyle: PreviewStyle;
-      renderPreview?:
-        | ((theme: PreviewStyle, pairing: TypographyOption<Id>) => ReactNode)
-        | undefined;
-    }
-  | {
-      baseStyle?: undefined;
-      renderPreview?: (() => ReactNode) | undefined;
-    };
-
 type TypographyPickerProps<Id extends string = string> = {
   words: TypographyWords;
   pairings: readonly TypographyOption<Id>[];
@@ -61,43 +25,23 @@ type TypographyPickerProps<Id extends string = string> = {
   recommended?: Recommendation<Id> | undefined;
   onSelectPairing?: ((id: Id) => void) | undefined;
   disabled?: boolean | undefined;
-} & TypographyPreviewProps<Id>;
-
-function withPairing(
-  base: PreviewStyle,
-  pairing: TypographyOption,
-): PreviewStyle {
-  return {
-    ...base,
-    fontHeading: pairing.headingFont,
-    fontBody: pairing.bodyFont,
-    fontWeightHeading: pairing.headingWeight,
-    lineHeightHeading: pairing.headingLineHeight ?? base.lineHeightHeading,
-    lineHeightBody: pairing.bodyLineHeight ?? base.lineHeightBody,
-  };
-}
+  renderPreview?: (() => ReactNode) | undefined;
+};
 
 /** Follows Hi-fi 5 · Typography. */
-export function TypographyPicker<Id extends string = string>(
-  props: TypographyPickerProps<Id>,
-) {
-  const {
-    words,
-    pairings,
-    selectedPairingId,
-    recommended,
-    onSelectPairing,
-    disabled = false,
-  } = props;
+export function TypographyPicker<Id extends string = string>({
+  words,
+  pairings,
+  selectedPairingId,
+  recommended,
+  onSelectPairing,
+  disabled = false,
+  renderPreview,
+}: TypographyPickerProps<Id>) {
   const chosen = pairings.find((pairing) => pairing.id === selectedPairingId);
   let preview: ReactNode;
-  if (chosen !== undefined && props.renderPreview !== undefined) {
-    if (props.baseStyle !== undefined)
-      preview = props.renderPreview(
-        withPairing(props.baseStyle, chosen),
-        chosen,
-      );
-    else preview = props.renderPreview();
+  if (chosen !== undefined && renderPreview !== undefined) {
+    preview = renderPreview();
   }
   return (
     <ChoiceCards
@@ -121,8 +65,6 @@ export function TypographyPicker<Id extends string = string>(
           headingFont={pairing.headingFont}
           bodyFont={pairing.bodyFont}
           headingWeight={pairing.headingWeight}
-          headingLineHeight={pairing.headingLineHeight}
-          bodyLineHeight={pairing.bodyLineHeight}
           specimen={words.specimen}
           fontsId={descriptionId}
         />

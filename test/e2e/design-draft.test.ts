@@ -4,9 +4,6 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createArtifact } from "@corbits/artifacts";
-import { toolConsumer } from "@intx/authz";
-import { createNoopCredentialCipher } from "@intx/crypto";
-import { createRunTokenStore } from "@intx/db";
 import { grant } from "@intx/db/schema";
 import type { DesignDraft } from "@corbits-builder/schemas/artifact";
 import { seedTokenSet } from "@corbits-builder/hub/artifacts/design-tweaks";
@@ -122,19 +119,13 @@ async function previousDraft(
     effect: "allow",
     origin: "system",
   });
-  const tokens = createRunTokenStore({
-    db: hub.db,
-    cipher: createNoopCredentialCipher(),
-  });
-  await tokens.mintIfAbsent(
-    { principalId: designer.principalId, consumers: [toolConsumer("draft")] },
-    hub.db,
-  );
-  const [delivery] = await tokens.loadDelivery(designer.principalId);
   return hub.json<DesignDraft>(
-    hub.call("GET", `${path}/design-draft/previous`, undefined, {
-      authorization: `Bearer ${delivery!.token}`,
-    }),
+    hub.call(
+      "GET",
+      `${path}/design-draft/previous`,
+      undefined,
+      await hub.runHeaders(designer.principalId),
+    ),
   );
 }
 

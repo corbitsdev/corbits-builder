@@ -241,9 +241,9 @@ export type ThemeTokenFile = typeof ThemeTokenFile.infer;
 // A project keeps its design tokens as named sets, so a second set later needs no migration.
 export const TokenSets = type({ "[string]": JsonObject });
 
-/** The id of the set in use, with its parsed look and optional design notes. */
+/** The parsed look of the set in use, with optional design notes. */
 export type TokenSetRead =
-  | { id: string; look: Look; notes?: DesignNotes }
+  | { look: Look; notes?: DesignNotes }
   | { reason: "no sets" | "no set in use" | "set missing" }
   | { reason: "not a map" | "invalid file"; summary: string };
 
@@ -261,10 +261,6 @@ function valuesOf(
   for (const [name, kind] of tokenTypes)
     checks[`${name}?`] = VALUE_CHECKS[kind];
   return type({ "+": "reject", ...checks });
-}
-
-export function isTweakToken(name: string): boolean {
-  return TOKEN_TYPES.has(name);
 }
 
 function fitsName(name: string, value: string) {
@@ -452,8 +448,8 @@ export function readTokenSet(saved: {
   if (file instanceof type.errors)
     return { reason: "invalid file", summary: file.summary };
   const notes = designNotesOf(file);
-  if (notes === undefined) return { id: saved.use, look: lookOf(file) };
-  return { id: saved.use, look: lookOf(file), notes };
+  if (notes === undefined) return { look: lookOf(file) };
+  return { look: lookOf(file), notes };
 }
 
 function declarations(scheme: Scheme) {

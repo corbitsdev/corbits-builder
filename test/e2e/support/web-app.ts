@@ -11,6 +11,23 @@ export type WebApp = {
   close: () => Promise<void>;
 };
 
+export function openHubWebApp(hub: {
+  baseUrl: string;
+  cookie: string;
+}): Promise<WebApp> {
+  return openWebApp(async (request) => {
+    const url = new URL(request.url);
+    const headers = new Headers(request.headers);
+    headers.set("cookie", hub.cookie);
+    headers.set("origin", hub.baseUrl);
+    headers.delete("host");
+    const init: RequestInit = { method: request.method, headers };
+    if (request.method !== "GET" && request.method !== "HEAD")
+      init.body = await request.arrayBuffer();
+    return fetch(new URL(url.pathname + url.search, hub.baseUrl), init);
+  });
+}
+
 export async function openWebApp(
   forward: (request: Request) => Promise<Response>,
 ): Promise<WebApp> {
@@ -74,7 +91,7 @@ async function serve(
   return new Response(Bun.file(resolve(dist, "index.html")));
 }
 
-function launchOptions() {
+export function launchOptions(): LaunchOptions {
   const launch: LaunchOptions = {};
   const executablePath = process.env["PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"];
   if (executablePath) launch.executablePath = executablePath;

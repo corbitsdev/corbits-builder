@@ -9,9 +9,8 @@ import {
   say,
   turn,
   user,
-  type ScriptedProject,
 } from "./support/scripted-project.ts";
-import { openWebApp } from "./support/web-app.ts";
+import { openHubWebApp, type WebApp } from "./support/web-app.ts";
 
 // Places in the habit-tracker seed's newest mockup, minimal monochrome, by the words on them.
 const HEADLINE = "75% Complete";
@@ -53,23 +52,8 @@ const reviewProject = () =>
     },
   });
 
-/** The web app signed in to the project's hub. */
-const openWeb = (project: ScriptedProject) =>
-  openWebApp(async (request) => {
-    const { baseUrl, cookie } = project.hub;
-    const url = new URL(request.url);
-    const headers = new Headers(request.headers);
-    headers.set("cookie", cookie);
-    headers.set("origin", baseUrl);
-    headers.delete("host");
-    const init: RequestInit = { method: request.method, headers };
-    if (request.method !== "GET" && request.method !== "HEAD")
-      init.body = await request.arrayBuffer();
-    return fetch(new URL(url.pathname + url.search, baseUrl), init);
-  });
-
 /** A page of the web app, open on the project. */
-async function openRoom(web: Awaited<ReturnType<typeof openWeb>>) {
+async function openRoom(web: WebApp) {
   const page = await web.browser.newPage();
   await page.addInitScript(() =>
     sessionStorage.setItem("sb.model-setup.later", "1"),
@@ -81,7 +65,7 @@ async function openRoom(web: Awaited<ReturnType<typeof openWeb>>) {
 
 test("a review that starts to wait over a document opens by itself, keeps the unsent words, and stays closed once closed", async () => {
   const project = await reviewProject();
-  const web = await openWeb(project);
+  const web = await openHubWebApp(project.hub);
   try {
     const page = await openRoom(web);
     await page.getByRole("treeitem", { name: /Requirements/ }).click();
@@ -114,7 +98,7 @@ test("a review that starts to wait over a document opens by itself, keeps the un
 
 test("words typed in a review comment survive a second tag, a reload and Send", async () => {
   const project = await reviewProject();
-  const web = await openWeb(project);
+  const web = await openHubWebApp(project.hub);
   try {
     await project.say("Review the design");
     const asked = await project.question();

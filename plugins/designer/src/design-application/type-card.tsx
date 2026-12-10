@@ -12,8 +12,6 @@ export type TypeCardProps = {
   headingFont: string;
   bodyFont: string;
   headingWeight: number;
-  headingLineHeight?: number | undefined;
-  bodyLineHeight?: number | undefined;
   specimen: TypeSpecimen;
   fontsId?: string | undefined;
 };
@@ -25,8 +23,6 @@ export function TypeCard({
   headingFont,
   bodyFont,
   headingWeight,
-  headingLineHeight = 1.15,
-  bodyLineHeight = 1.45,
   specimen,
   fontsId,
 }: TypeCardProps) {
@@ -35,11 +31,7 @@ export function TypeCard({
       <span className={styles.specimen} aria-hidden="true">
         <span
           className={styles.specimenTitle}
-          style={{
-            fontFamily: headingFont,
-            fontWeight: headingWeight,
-            lineHeight: headingLineHeight,
-          }}
+          style={{ fontFamily: headingFont, fontWeight: headingWeight }}
         >
           {specimen.title}
         </span>
@@ -49,10 +41,7 @@ export function TypeCard({
         >
           {specimen.subtitle}
         </span>
-        <span
-          className={styles.specimenBody}
-          style={{ fontFamily: bodyFont, lineHeight: bodyLineHeight }}
-        >
+        <span className={styles.specimenBody} style={{ fontFamily: bodyFont }}>
           {specimen.body}
         </span>
       </span>

@@ -324,11 +324,6 @@ const nameOf = ({ screen, state }: Place) => {
   return text.enlarged(spoken(screen), spoken(state));
 };
 
-const flag = (on: boolean) => {
-  if (on) return "";
-  return undefined;
-};
-
 const routeOf = ({ screen, state }: Place) => {
   if (state === null) return `#/${screen}`;
   return `#/${screen}/${state}`;
@@ -637,7 +632,6 @@ function Review({
       <section
         className={styles.review}
         data-slot="mockup-review"
-        data-enlarged={flag(enlarged !== null)}
         aria-label={text.title}
       >
         {header}

@@ -15,7 +15,7 @@ import {
   quickDesigns as designerQuickDesigns,
   type QuickDesign,
 } from "@plugins/designer/src/design-application/quick-designs.ts";
-import type { PreviewStyle } from "@plugins/designer/src/design-application/typography.tsx";
+import type { PreviewStyle } from "./theme-preview.testing.tsx";
 
 // A composed set's preview, as the color step draws it, carries no card shadow.
 const NO_SHADOW = "none";

@@ -129,10 +129,9 @@ function QuickDesigns(part: Part) {
         words={{ label: text.title }}
         designs={designs}
         selectedDesignId={picked?.id ?? null}
-        onSelectDesign={(id) => {
-          if (id === null) clear();
-          else setDraft({ ...pathChange("quick"), design: id });
-        }}
+        onSelectDesign={(id) =>
+          setDraft({ ...pathChange("quick"), design: id })
+        }
       />
     </>
   );

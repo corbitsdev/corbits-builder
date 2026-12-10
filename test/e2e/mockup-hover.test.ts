@@ -1,11 +1,7 @@
 import { expect, test } from "bun:test";
-import {
-  chromium,
-  expect as be,
-  type LaunchOptions,
-  type Locator,
-} from "@playwright/test";
+import { chromium, expect as be, type Locator } from "@playwright/test";
 import { FrameTag, screenPage } from "@corbits-builder/web/design-bundle";
+import { launchOptions } from "./support/web-app.ts";
 
 const FIXTURE = screenPage(
   {
@@ -35,10 +31,7 @@ async function boxOf(el: Locator): Promise<[number, number, number, number]> {
 }
 
 test("hover outline matches click target, hides on pins, follows scroll, and clears", async () => {
-  const launch: LaunchOptions = {};
-  const executablePath = process.env["PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"];
-  if (executablePath) launch.executablePath = executablePath;
-  const browser = await chromium.launch(launch);
+  const browser = await chromium.launch(launchOptions());
   try {
     const page = await browser.newPage({
       viewport: { width: 480, height: 420 },

@@ -16,7 +16,7 @@ import {
   turn,
   user,
 } from "./support/scripted-project.ts";
-import { openWebApp } from "./support/web-app.ts";
+import { openHubWebApp } from "./support/web-app.ts";
 
 const CustomTokens = type({ custom: ThemeTokenFile });
 const READY = "Tell me when to show the designs.";
@@ -43,18 +43,7 @@ async function inTheRoom(walk: (page: Page, send: Locator) => Promise<void>) {
       },
     },
   });
-  const web = await openWebApp(async (request) => {
-    const { baseUrl, cookie } = project.hub;
-    const url = new URL(request.url);
-    const headers = new Headers(request.headers);
-    headers.set("cookie", cookie);
-    headers.set("origin", baseUrl);
-    headers.delete("host");
-    const init: RequestInit = { method: request.method, headers };
-    if (request.method !== "GET" && request.method !== "HEAD")
-      init.body = await request.arrayBuffer();
-    return fetch(new URL(url.pathname + url.search, baseUrl), init);
-  });
+  const web = await openHubWebApp(project.hub);
   try {
     await project.heard(READY);
     await project.say("Show the designs.");
