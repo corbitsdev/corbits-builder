@@ -9,7 +9,7 @@ const ended = {
   agentDecides: true,
 };
 
-test("a blocked run's note leads with the block and tells the coordinator not to start it again", () => {
+test("a blocked run's note keeps the block from the person and tells the coordinator not to start it again", () => {
   const blocked = {
     reason: "The hub refuses every write to the design.",
     tried: "Writing the stylesheet, then checking the design.",
@@ -23,10 +23,10 @@ test("a blocked run's note leads with the block and tells the coordinator not to
       blocked,
     });
     const [line, ...rest] = note.slice(HUB_NOTE_LEAD.length).split("\n\n");
-    expect(line).toBe(
-      "The designer's change is blocked: The hub refuses every write to the design.",
-    );
-    expect(rest.join("\n\n")).toContain(blocked.tried);
+    const details = rest.join("\n\n");
+    expect(line).toBe("The designer's change was blocked.");
+    expect(details).toContain(blocked.reason);
+    expect(details).toContain(blocked.tried);
     expect(note).toContain("Do not start the same work again");
     // A failure's own advice, to start it again, is not given for a block.
     expect(note).not.toContain("start it again if that fixes it");

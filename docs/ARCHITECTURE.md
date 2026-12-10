@@ -406,10 +406,10 @@ of it as a note. A reply after a Builder tool refused the agent's access is
 never held.
 
 A specialist that cannot go on can report that it is blocked, with its reason
-and what it tried. Its next reply ends the run as blocked, and the
-coordinator's note leads with the block. Three tool results in a row that fail
-the same way get one note telling the agent to change course; six end the run
-as blocked by Builder.
+and what it tried. Its next reply ends the run as blocked; the hub note gives
+those details to the coordinator after its lead line. Three tool results in a
+row that fail the same way get one note telling the agent to change course; six
+end the run as blocked by Builder.
 
 When a finished run's action `presents` screens, Builder's note after the
 specialist's report names the screens that can show the work and when each
