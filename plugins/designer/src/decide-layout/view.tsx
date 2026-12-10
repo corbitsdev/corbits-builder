@@ -1,5 +1,6 @@
 import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 import { Button } from "@corbits/react-ui";
+import { ArrowLeft } from "lucide-react";
 import {
   usePromptPlaceholder,
   usePromptSend,
@@ -159,16 +160,17 @@ export function DecideLayout({
     question = (
       <>
         {asked.navigation !== null && (
-          <div className={styles.back}>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => setDraft({ step: "navigation" })}
-            >
-              {text.back}
-            </Button>
-          </div>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className={styles.back}
+            aria-label={text.back}
+            title={text.back}
+            onClick={() => setDraft({ step: "navigation" })}
+          >
+            <ArrowLeft size={18} aria-hidden="true" />
+          </Button>
         )}
         <Ask
           key="records"

@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
-import { ArrowLeft } from "lucide-react";
 import { Button } from "@corbits/react-ui";
+import { ArrowLeft } from "lucide-react";
 import {
   usePromptAsk,
   usePromptPlaceholder,
@@ -90,18 +90,17 @@ export function DesignStep(props: Props) {
 
   return (
     <div className={styles.step} data-step={step}>
-      <div className={styles.back}>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          className={styles.backButton}
-          onClick={() => setDraft(backFrom(draft))}
-        >
-          <ArrowLeft size={16} aria-hidden="true" />
-          {text.back}
-        </Button>
-      </div>
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost"
+        className={styles.back}
+        aria-label={text.back}
+        title={text.back}
+        onClick={() => setDraft(backFrom(draft))}
+      >
+        <ArrowLeft size={18} aria-hidden="true" />
+      </Button>
       <StepBody {...props} />
     </div>
   );
