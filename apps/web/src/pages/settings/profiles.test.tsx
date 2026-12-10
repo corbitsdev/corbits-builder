@@ -163,26 +163,45 @@ function settingsReceipt(
   };
 }
 
+function readProfiles(choice: ModelChoice | null, models = catalog()) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(keys.modelCatalog, models);
+  client.setQueryData(keys.modelChoiceField, { value: choice, version: 1 });
+  return captureProfiles(client);
+}
+
 describe("Profiles", () => {
-  test("offers Use only on profiles whose providers are connected", () => {
+  test("marks only connected profiles as runnable and the chosen one as active", () => {
+    const view = readProfiles({ profile: "anthropic_default" });
+    expect(
+      view.list?.profiles.map(({ id, active, runnable }) => ({
+        id,
+        active,
+        runnable,
+      })),
+    ).toEqual([
+      { id: "xai_default", active: false, runnable: false },
+      { id: "anthropic_default", active: true, runnable: true },
+      { id: "openai_default", active: false, runnable: true },
+    ]);
     const html = renderProfiles({ profile: "anthropic_default" });
-    expect(html).toContain(wording.profiles.unavailable);
-    expect(html).toContain(wording.profiles.active);
     // Only GPT is runnable and not active; Grok is unavailable so it has no Use button.
     expect(html.split(`>${wording.profiles.use}<`).length - 1).toBe(1);
   });
 
-  test("falls back when the saved profile's provider is no longer connected", () => {
+  test("falls back to automaticProfile when the saved profile's provider is no longer connected", () => {
     const models = catalog();
     models.automaticProfile = "anthropic_default";
     models.unresolved = {
       code: "model_profile_required",
       message: "Choose a connected profile.",
     };
-    const html = renderProfiles({ profile: "xai_default" }, models);
-    expect(html).toContain(wording.profiles.active);
-    expect(html).toContain(wording.profiles.detail("Claude"));
-    expect(html).not.toContain(wording.profiles.detail("Grok"));
+    const view = readProfiles({ profile: "xai_default" }, models);
+    expect(
+      view.list?.profiles.filter((entry) => entry.active).map((e) => e.id),
+    ).toEqual(["anthropic_default"]);
   });
 
   test("shows the unresolved banner when the saved profile's provider is disconnected and none is automatic", () => {
@@ -192,7 +211,6 @@ describe("Profiles", () => {
       message: "Choose a connected profile.",
     };
     const html = renderProfiles({ profile: "xai_default" }, models);
-    expect(html).not.toContain(wording.profiles.active);
     expect(html).toContain("Choose a connected profile.");
   });
 

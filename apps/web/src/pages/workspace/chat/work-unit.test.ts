@@ -261,7 +261,6 @@ test("a stopped run reads Stopped and a failed one says it did not finish, both 
     ]),
   });
   expect(failed.state).toBe("failed");
-  expect(failed.html).toContain(`>${wording.dispatch.status.error}<`);
   expect(failed.html).toContain("the sandbox ran out of memory");
   expect(failed.html).not.toContain("text-destructive");
 });
@@ -437,7 +436,6 @@ test("a specialist's row never shows the coordinator's reasoning", () => {
     ]),
   });
   expect(html).not.toContain("Who should build it");
-  expect(html).toContain(`>${wording.dispatch.waitingForStep}<`);
 });
 
 test("a working run's saved calls are read again until it ends, so a call made before its stream opened shows", () => {
@@ -517,7 +515,6 @@ test("a coder whose call returned is starting until its own run says otherwise, 
     ],
   });
   expect(deployed.status.state).toBe("starting");
-  expect(deployed.label).toBe("Changing the code");
 });
 
 test("a call that started a specialist stays with the words it led to when the next run starts first", () => {

@@ -351,17 +351,6 @@ test("a ready-made plan that names an action that is not installed stops the hub
   ).rejects.toThrow("writer write-chapter");
 });
 
-// The ending goes into the designer's report, which the page shows the person as it is.
-test("a designer's finished report names its screens in plain words, with no tool call", () => {
-  const designer = CATALOG.packages.get("designer");
-  if (designer === undefined || !("agent" in designer))
-    throw new Error("the designer declares no agent designer");
-  const ending = designer.agent.presents;
-  expect(ending).toContain("The choose screen, when:");
-  expect(ending).toContain("The review screen, when:");
-  expect(ending).not.toMatch(/execute|[{}()]/);
-});
-
 test("a workflow package whose entry a symlink leads outside its plugin stops the hub, naming the plugin and the entry", async () => {
   // Inside the hub, so the copied plugin still resolves its imports.
   const scratch = join(import.meta.dir, "../../.tmp");

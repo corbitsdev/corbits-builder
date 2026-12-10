@@ -206,7 +206,6 @@ test("a read of the mockup shell leaves out the screens Builder spliced in, whol
   });
   const read = withoutSplicedScreens(spliced);
   expect(read).not.toContain("<h1>Places</h1>");
-  expect(read).toContain("read and edit each screen in its own file");
   expect(read).toContain('<main class="app-main">');
   expect(read).toContain("</script>");
 

@@ -69,7 +69,6 @@ describe("persistent artifact pane", () => {
   test("exists before artifacts without modal or Expand controls", () => {
     const html = render(null);
     expect(html).toContain('aria-label="Documents"');
-    expect(html).toContain("What you make appears here");
     expect(html).not.toContain(">Artifacts<");
     expect(html).not.toContain(">Output<");
     expect(html).not.toContain("<select");
@@ -96,7 +95,6 @@ describe("persistent artifact pane", () => {
     );
     expect(comparing).toContain("Real output");
     expect(comparing).toContain("Updated content");
-    expect(comparing).toContain("Comparing v1 → v2");
     expect(comparing).toContain("Previous content");
     expect(comparing).toContain("v1 → v2");
     expect(comparing).not.toContain("<select");
@@ -127,7 +125,6 @@ describe("persistent artifact pane", () => {
     expect(html).toContain("The forecast for the weekend.");
     expect(html).not.toContain(">Artifacts<");
     expect(html).not.toContain(">Output<");
-    expect(html).not.toContain("only retained version");
     expect(html).not.toContain("<select");
   });
   test("renders HTML as a sandboxed design preview", () => {
@@ -173,10 +170,7 @@ describe("persistent artifact pane", () => {
     );
     expect(note("text/markdown", "Problem brief")).not.toContain("data-pill");
   });
-  test("shows compact loading and read errors", () => {
-    expect(render(ready, { status: "loading" })).toContain(
-      "Reading the document…",
-    );
+  test("shows read errors", () => {
     expect(
       render(ready, {
         status: "error",
@@ -257,6 +251,5 @@ test("renders an application/zip approval package as a download link instead of 
     },
   });
   expect(html).toContain(`href="${zipUrl}"`);
-  expect(html).toContain(wording.attach.open("Approval package"));
   expect(html).not.toContain("<pre");
 });

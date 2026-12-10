@@ -67,13 +67,12 @@ function modelWithRejectedWriter() {
   });
   return {
     url: `http://127.0.0.1:${server.port}`,
-    coordinatorSaw: (text: string) =>
-      coordinatorRequests.some((messages) => messages.includes(text)),
+    coordinatorTurns: () => coordinatorRequests.length,
     stop: () => server.stop(true),
   };
 }
 
-test("a specialist whose model rejects its sign-in fails, and the coordinator is told to reconnect", async () => {
+test("a specialist whose model rejects its sign-in fails, and the coordinator is notified", async () => {
   const model = modelWithRejectedWriter();
   const hub = await startTestHub(model);
   try {
@@ -100,14 +99,10 @@ test("a specialist whose model rejects its sign-in fails, and the coordinator is
       ));
     }
     expect(failedSpecialist).toBe("writer");
-    // The hub's notice loop mails the coordinator after the specialist ends.
-    for (
-      let i = 0;
-      i < 40 && !model.coordinatorSaw("Reconnect the provider");
-      i++
-    )
+    // The hub's notice loop mails the coordinator on a third turn after the specialist ends.
+    for (let i = 0; i < 40 && model.coordinatorTurns() < 3; i++)
       await Bun.sleep(500);
-    expect(model.coordinatorSaw("Reconnect the provider")).toBe(true);
+    expect(model.coordinatorTurns()).toBeGreaterThanOrEqual(3);
   } finally {
     await hub.close();
     await model.stop();

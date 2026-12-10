@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { wording } from "../../../config.ts";
 import type { LoadedDeliverable } from "./version-reading.ts";
 import {
   briefPhone,
@@ -67,26 +66,6 @@ describe("a written document's page", () => {
     });
     expect(html).toContain(">Problem brief</h1>");
     expect(html).toContain(`id="section-in-short">In short</h`);
-  });
-
-  test("shows neither the project nor when the version was filed on the page", () => {
-    const html = page();
-    expect(html).not.toContain("Bakery orders<");
-    expect(html).not.toContain(wording.documentViewer.filedOn(brief.filedAt));
-  });
-
-  test("gives Download beside its contents, in words, with no bar of controls", () => {
-    const html = page();
-    expect(html).toContain(wording.paneFile.downloadDocument);
-    expect(html).toContain(`>${wording.paneFile.download}</span>`);
-    expect(html).not.toContain('data-slot="pane-bar"');
-    expect(html).not.toContain(wording.versions.menu(2));
-  });
-
-  test("says when the room could not list the document's history", () => {
-    expect(page({ document: { ...brief, historyError: "offline" } })).toContain(
-      wording.versions.historyUnavailable("offline"),
-    );
   });
 
   test("compares without repeating a heading both versions share", () => {

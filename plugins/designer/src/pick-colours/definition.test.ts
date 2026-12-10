@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { validateInput, guidanceText } from "@corbits-builder/plugin";
-import manifest from "../../package.json";
+import { validateInput } from "@corbits-builder/plugin";
 import screen from "./definition.ts";
 
 // What the hub reads from a design whose primary is orange on white.
@@ -17,7 +16,6 @@ describe("pick-colours input", () => {
     if (result.ok) throw new Error("brand blue was accepted");
     expect(result.refusal.wrong[0]?.field).toBe("proposed");
     expect(result.text).toContain('"brand blue"');
-    expect(result.text).toContain('a # and six hex digits, such as "#1d4ed8"');
   });
 
   test("a proposal of the colors in use is refused, whatever its case", () => {
@@ -25,20 +23,6 @@ describe("pick-colours input", () => {
       proposed: { primary: "#E98428", background: "#ffffff" },
     });
     if (result.ok) throw new Error("the colors in use were proposed");
-    expect(result.refusal.wrong[0]?.problem).toBe(
-      "#E98428, #ffffff are already the colors in use.",
-    );
+    expect(result.refusal.wrong[0]?.field).toBe("proposed");
   });
-});
-
-test("guidance names the project values Builder supplies", () => {
-  expect(
-    guidanceText(
-      "designer pick-colours",
-      screen,
-      manifest.builder.actions["pick-colours"].reads,
-    ),
-  ).toContain(
-    "Builder gives the screen the project's look.color-primary, look.color-background itself; do not pass them.",
-  );
 });

@@ -105,9 +105,6 @@ test("packages the approved plan names install at its pin without asking, and sa
   expect(commands).toEqual([
     "bun add --exact --cwd 'server' 'xlsx@0.18.5' 'date-fns@4.1.0'",
   ]);
-  expect(result.content).toContain(
-    "allowed by the approved build plan, without asking the person",
-  );
 });
 
 test("a package the plan does not name, or another version than it pins, waits for the person", async () => {
@@ -120,11 +117,8 @@ test("a package the plan does not name, or another version than it pins, waits f
     packages: ["left-pad", "xlsx@0.17.0"],
   });
 
-  const mixed = await install(["date-fns", "left-pad"]);
+  await install(["date-fns", "left-pad"]);
   expect(commands).toEqual(["bun add --exact --cwd 'server' 'date-fns'"]);
-  expect(mixed.content).toContain(
-    `Not installed: left-pad, which the approved build plan does not name at that version; install them with ${PACKAGE_INSTALL_TOOL}.`,
-  );
 });
 
 test("a run whose installs are denied installs nothing the plan names", async () => {

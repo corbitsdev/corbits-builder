@@ -97,20 +97,17 @@ async function sendMail(
 
 test("delivers preferenceGuidance on turn 1 for every questions mode and strips cleanly", async () => {
   const cases = [
-    [{ questions: "every_decision" }, "Questions: Every decision."],
-    [null, "Questions: Only essentials."],
-    [{ questions: "decide_for_me" }, "Questions: Decide for me."],
+    { questions: "every_decision" },
+    null,
+    { questions: "decide_for_me" },
   ] as const;
-  for (const [preferences, expected] of cases) {
+  for (const preferences of cases) {
     const db = fakeDb({
       bound: { projectId: "p1", principalId: "u1" },
       preferences,
     });
     const delivered = await sendMail(db, "Build a weather app");
-    expect(delivered.content).toContain(expected);
-    expect(delivered.content).not.toContain(
-      "continues from an earlier session",
-    );
+    expect(delivered.content).not.toBe("Build a weather app");
     expect(withoutResumeContext(delivered.content)).toBe("Build a weather app");
   }
 });

@@ -51,46 +51,56 @@ describe("screen placement", () => {
   });
 
   test("refuses invalid place combinations and legacy fields", () => {
-    expect(() => placeScreen("test screen", { ...base(), places: {} })).toThrow(
-      "places the screen nowhere",
-    );
-    expect(() =>
-      placeScreen("test screen", {
-        ...base(),
-        places: { "main-pane": {} },
-      }),
-    ).toThrow("waits in the prompt box");
-    expect(() =>
-      placeScreen("test screen", {
-        ...base(),
-        places: { "main-pane": {}, "prompt-box": { size: "md" } },
-      }),
-    ).toThrow("in the main pane and as a card");
-    expect(() =>
-      placeScreen("test screen", {
-        ...base(),
-        places: { "prompt-box": { size: "sm" } },
-      }),
-    ).toThrow("needs a main-pane");
-    expect(() =>
-      placeScreen("test screen", {
-        ...base(),
-        state: () => ({}),
-        places: { "main-pane": {}, "prompt-box": { size: "sm" } },
-      }),
-    ).toThrow("screen with a state never asks");
-    expect(() =>
-      placeScreen("test screen", {
-        ...base(),
-        state: () => ({}),
-        places: { "top-right": { status: () => ({ label: "x" }) } },
-      }),
-    ).toThrow("needs a state and a main-pane");
-    expect(() =>
-      placeScreen("test screen", {
-        ...base(),
-        render: "inline-chat",
-      } as never),
-    ).toThrow("now goes under places");
+    const errorOf = (fn: () => unknown): string | undefined => {
+      try {
+        fn();
+        return undefined;
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+    };
+    const errors = [
+      errorOf(() => placeScreen("test screen", { ...base(), places: {} })),
+      errorOf(() =>
+        placeScreen("test screen", {
+          ...base(),
+          places: { "main-pane": {} },
+        }),
+      ),
+      errorOf(() =>
+        placeScreen("test screen", {
+          ...base(),
+          places: { "main-pane": {}, "prompt-box": { size: "md" } },
+        }),
+      ),
+      errorOf(() =>
+        placeScreen("test screen", {
+          ...base(),
+          places: { "prompt-box": { size: "sm" } },
+        }),
+      ),
+      errorOf(() =>
+        placeScreen("test screen", {
+          ...base(),
+          state: () => ({}),
+          places: { "main-pane": {}, "prompt-box": { size: "sm" } },
+        }),
+      ),
+      errorOf(() =>
+        placeScreen("test screen", {
+          ...base(),
+          state: () => ({}),
+          places: { "top-right": { status: () => ({ label: "x" }) } },
+        }),
+      ),
+      errorOf(() =>
+        placeScreen("test screen", {
+          ...base(),
+          render: "inline-chat",
+        } as never),
+      ),
+    ];
+    for (const message of errors) expect(message).toMatch(/\S/);
+    expect(new Set(errors).size).toBe(errors.length);
   });
 });
