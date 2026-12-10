@@ -85,12 +85,17 @@
   padding-top: calc(var(--frame-edge) + 2.25rem + var(--space-5));
 }
 
-/* A plugin's screen for the page takes the page over the conversation down to the prompt box and
-   what stands on it, as an app does over the project view. */
+/* A plugin's screen for the page reaches the page's foot with the prompt box floating over it, so
+   scrolling screens pad their own foot by --box-height inherited from .main. */
 .page > [data-slot="plugin-space"] {
+  flex: 1 1 auto;
+}
+
+/* A full-bleed interactive device preview cannot scroll past the prompt box, so it stops above the
+   dock. */
+.page > [data-slot="plugin-space"]:has([data-slot="device-preview"]) {
   --box-height: 0px;
 
-  flex: 1 1 auto;
   margin-bottom: var(--dock-height, 0px);
 }
 

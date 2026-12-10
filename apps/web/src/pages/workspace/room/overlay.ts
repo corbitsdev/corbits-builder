@@ -71,6 +71,21 @@ export function choiceOnTab(
   return choice.kind === "opened" ? NO_CHOICE : choice;
 }
 
+/**
+ * A screen that says so opens over the project view as it starts to wait, as if from the box,
+ * unless the person is writing in the view, which it would cover, or closed this screen before.
+ * Over the conversation it opens by itself already.
+ */
+export function choiceOnWait(
+  choice: SpaceChoice,
+  screen: { key: string; opensOverProject: boolean },
+  { projectOpen, writing }: { projectOpen: boolean; writing: boolean },
+): SpaceChoice {
+  if (!screen.opensOverProject || !projectOpen || writing) return choice;
+  if (choice.kind === "closed" && choice.key === screen.key) return choice;
+  return { kind: "opened" };
+}
+
 /** With no screen left to show, one opened from the box is put away; a closed one stays closed. */
 export const choiceOnGone = (choice: SpaceChoice): SpaceChoice =>
   choice.kind === "opened" ? NO_CHOICE : choice;

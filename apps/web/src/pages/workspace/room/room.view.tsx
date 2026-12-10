@@ -1,9 +1,3 @@
-/**
- * The project room as it looks: the conversation with the coordinator across the page, the dock
- * beneath it (the composer, or a banner saying why there is none), the project view that opens
- * over it from a card or the sidebar and closes back to the conversation, and the plugin
- * space beside them both, where every plugin screen opens.
- */
 import {
   useCallback,
   useEffect,
@@ -38,6 +32,7 @@ import { ActionOnly } from "../screens/screen-question.tsx";
 import {
   choiceOnGone,
   choiceOnTab,
+  choiceOnWait,
   coverOf,
   NO_CHOICE,
   type SpaceChoice,
@@ -58,6 +53,13 @@ import { SketchingShown } from "../app/sketching.tsx";
 import { StageView } from "./stage-view.tsx";
 import { RoomThread, type RoomThreadContent } from "../chat/transcript.tsx";
 import styles from "./index.module.css";
+
+/**
+ * The project room as it looks: the conversation with the coordinator across the page, the dock
+ * beneath it (the composer, or a banner saying why there is none), the project view that opens
+ * over it from a card or the sidebar and closes back to the conversation, and the plugin
+ * space beside them both, where every plugin screen opens.
+ */
 
 /** The parts of the room that read the hub for themselves, which the page fills. */
 export type RoomSlots = {
@@ -114,6 +116,8 @@ export type RoomContent = {
     title: string;
     place: "page" | "box";
     shows: string | null;
+    /** It opens by itself over the project view as it starts to wait. */
+    opensOverProject: boolean;
   } | null;
   documentPane: ArtifactPaneContent;
   /** Where each plugin tab that says so stands, at the top right of the room, each opening its tab. */
@@ -125,6 +129,15 @@ export type RoomContent = {
 export type TabStatus = ScreenStatus & { tab: string; onOpen: () => void };
 
 export type RoomViewProps = RoomContent & RoomSlots;
+
+/** The icon each name a plugin's status may lead with stands for. */
+const STATUS_ICONS: Record<NonNullable<TabStatus["icon"]>, LucideIcon> = {
+  "cloud-upload": CloudUpload,
+  "cloud-sync": CloudSync,
+  "cloud-check": CloudCheck,
+  "cloud-alert": CloudAlert,
+  "cloud-off": CloudOff,
+};
 
 export function RoomView({
   title,
@@ -210,7 +223,8 @@ export function RoomView({
   }, []);
   // Only a screen its plugin draws for the page has a space; any other is in the box. Over the
   // conversation it takes the whole page, the box beneath it, since a mockup or a set of designs
-  // needs the width. Over the project view it waits for Open in the box. Answering it puts it away;
+  // needs the width. Over the project view it waits for Open in the box, unless its plugin says it
+  // opens there too and the person is not writing there. Answering it puts it away;
   // so does closing it, which leaves it waiting in the box to open again.
   const side = space?.place === "page" ? space : null;
   const spaceKey = space?.key ?? null;
@@ -218,7 +232,14 @@ export function RoomView({
   const [choice, setChoice] = useState<SpaceChoice>(NO_CHOICE);
   if (prevSpaceKey !== spaceKey) {
     setPrevSpaceKey(spaceKey);
-    if (spaceKey === null) setChoice(choiceOnGone(choice));
+    if (space === null) setChoice(choiceOnGone(choice));
+    else
+      setChoice(
+        choiceOnWait(choice, space, {
+          projectOpen,
+          writing: writingInProject(),
+        }),
+      );
   }
   const [focusHeadingSeq, setFocusHeadingSeq] = useState(0);
   const [paneShown, setPaneShown] = useState<string | null>(null);
@@ -238,7 +259,7 @@ export function RoomView({
   const inputRef = dock.kind === "composer" ? dock.inputRef : null;
   const openSpace = () => {
     if (choice.kind !== "opened") setChoice({ kind: "opened" });
-    else setFocusHeadingSeq((count) => count + 1);
+    setFocusHeadingSeq((count) => count + 1);
   };
   // Closing takes away the control that had the cursor, so it goes back to the box.
   const refocusBox = useRef(false);
@@ -250,10 +271,9 @@ export function RoomView({
   };
   // A space the person opened from the box takes focus to its heading; one that comes of its own
   // accord leaves the cursor where it is.
-  const opened = choice.kind === "opened";
   useEffect(() => {
-    if (opened) headingRef.current?.focus();
-  }, [opened, focusHeadingSeq]);
+    if (focusHeadingSeq > 0) headingRef.current?.focus();
+  }, [focusHeadingSeq]);
   // Once a screen is submitted the next takes its place, or the space closes; either way the
   // person carries on in the prompt box, with what they had typed still there.
   const shownKey = useRef(spaceKey);
@@ -490,15 +510,6 @@ function BackToChat({ onClose }: { onClose: () => void }) {
 }
 
 /** Each plugin tab's status, as a button that opens the tab. */
-/** The icon each name a plugin's status may lead with stands for. */
-const STATUS_ICONS: Record<NonNullable<TabStatus["icon"]>, LucideIcon> = {
-  "cloud-upload": CloudUpload,
-  "cloud-sync": CloudSync,
-  "cloud-check": CloudCheck,
-  "cloud-alert": CloudAlert,
-  "cloud-off": CloudOff,
-};
-
 function TabStatusControls({
   tabStatus,
   className,
@@ -573,6 +584,14 @@ function openingFrom(
             },
           },
   };
+}
+
+/** Words being written in the project view, such as a comment, which a screen opening would cover. */
+function writingInProject() {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement)) return false;
+  if (active.closest('[data-slot="room-project"]') === null) return false;
+  return active.isContentEditable || active.matches("input, textarea");
 }
 
 const inHistory = (node: Node) =>

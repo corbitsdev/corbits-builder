@@ -874,6 +874,8 @@ export const wording = {
     commentsRemoved: (count: number) =>
       forCount(count, "Comment removed", `${String(count)} comments removed`),
     undoRemove: "Undo",
+    /** The cross on the chip a screen shows for its pick, which drops the pick. */
+    removePick: (label: string) => `Remove “${label}”`,
     /** The replies the coordinator offers, one press each. */
     suggestedReplies: "Suggested replies",
     /** Why the comments wait: a message now would answer the question or decline the approval. */
@@ -1388,9 +1390,6 @@ export const wording = {
     /** How many items a decision would send back, counted in the decision's own nouns: "2 comments". */
     items: (count: number, one: string, many: string) =>
       count === 1 ? `1 ${one}` : `${String(count)} ${many}`,
-    /** What the prompt box asks meanwhile. */
-    sendBackReply: (items: string) =>
-      `Add a note (optional). ${items} will be sent.`,
   },
   /** Why the mockup review cannot record an approval of the design it shows. */
   designReview: {

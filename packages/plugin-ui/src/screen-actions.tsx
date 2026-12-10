@@ -1,12 +1,3 @@
-/**
- * A question's one row of actions: the view's main action first, then its others, then Cancel, with
- * a quiet note beneath. Cancel, and why the last answer was not sent, come from the host through
- * `ScreenRow`, so every screen withdraws its question and says it failed the same way, inside its
- * own card, without each view wiring it. A view whose own button already says no leaves Cancel out. For a screen that declares a decision, the host's
- * `ScreenDecision` puts its accept control here too, so every such screen is accepted the same way.
- * While an answer is on its way the host makes the whole screen inert, so no control here disables
- * itself.
- */
 import {
   createContext,
   useContext,
@@ -20,6 +11,16 @@ import { Button } from "@corbits/react-ui";
 import styles from "./screen-actions.module.css";
 import { text } from "./text.ts";
 
+/**
+ * A question's one row of actions: the view's main action first, then its others, then Cancel, with
+ * a quiet note beneath. Cancel, and why the last answer was not sent, come from the host through
+ * `ScreenRow`, so every screen withdraws its question and says it failed the same way, inside its
+ * own card, without each view wiring it. A view whose own button already says no leaves Cancel out. For a screen that declares a decision, the host's
+ * `ScreenDecision` puts its accept control here too, so every such screen is accepted the same way.
+ * While an answer is on its way the host makes the whole screen inert, so no control here disables
+ * itself.
+ */
+
 export type ScreenRow = {
   /** Withdraws the question; null where the host offers its own way out, such as typing in the prompt box. */
   cancel: { label: string; onCancel: () => void } | null;
@@ -28,9 +29,6 @@ export type ScreenRow = {
   /** Why the last answer was not sent, one sentence above the buttons that send it again. */
   fault: ReactNode;
 };
-
-/** What the host puts around a screen so its row of actions can withdraw it and say it failed. */
-export const ScreenRow = createContext<ScreenRow | null>(null);
 
 /** A screen's decision as the host answers it: accept, or send back what is pending. */
 export type DecisionControls = {
@@ -45,6 +43,58 @@ export type DecisionControls = {
   /** The prompt box holds words, which send it back. */
   drafted: boolean;
 };
+
+/**
+ * A screen puts its value in the slot and puts undefined back when it leaves. The room draws one
+ * screen at a time. React runs the cleanup of a leaving screen before the effects of the next one.
+ * So a leaving screen never clears the value of the next one.
+ */
+export type PromptSlot<Value> = (value: Value | undefined) => void;
+
+/**
+ * Takes the words sent from the prompt box, which may be empty. Returns whether the screen took
+ * them, or a promise of whether they went, so the box can hold them until then.
+ */
+export type PromptTake = (words: string) => boolean | Promise<boolean>;
+
+/** A screen's claim on Send in the prompt box. */
+export type PromptOffer = {
+  take: PromptTake;
+  /** Send's label with nothing typed, such as "Send feedback · 2 comments"; null when Send sends only words. */
+  label: string | null;
+};
+
+type PromptOption = {
+  id: string;
+  label: string;
+  /** An empty string shows no line. */
+  description: string;
+};
+
+export type PromptAsk = {
+  topic: string;
+  question: string;
+  options: readonly PromptOption[];
+  chosen: string | undefined;
+  disabled: boolean;
+  /**
+   * A press on the chosen option calls this again with the same id. The screen decides what that
+   * means, such as clearing the pick.
+   */
+  onPick: (id: string) => void;
+};
+
+export type PromptToken = {
+  label: string;
+  disabled: boolean;
+  onRemove: () => void;
+};
+
+/** Where the confirmation stands: closed, open, or closed again by keep reviewing. */
+export type Asking = "closed" | "open" | "kept";
+
+/** What the host puts around a screen so its row of actions can withdraw it and say it failed. */
+export const ScreenRow = createContext<ScreenRow | null>(null);
 
 /** What the host puts around a screen that declares a decision. */
 export const ScreenDecision = createContext<DecisionControls | null>(null);
@@ -62,20 +112,7 @@ export const ActionsSlot = createContext<
  * Where the host takes what a screen in the prompt box says the box should invite, such as "Add
  * details for Concept B…" once an option is picked. Null where the screen is not in the box.
  */
-export const PromptPlaceholder = createContext<
-  ((placeholder: string | undefined) => void) | null
->(null);
-
-/** Sets the prompt box's placeholder while this screen is in the box, and gives it back after. */
-export function usePromptPlaceholder(placeholder: string | undefined) {
-  const set = useContext(PromptPlaceholder);
-  useEffect(() => {
-    // A screen with no placeholder leaves the box to anything else in it that has one.
-    if (set === null || placeholder === undefined) return;
-    set(placeholder);
-    return () => set(undefined);
-  }, [set, placeholder]);
-}
+export const PromptPlaceholder = createContext<PromptSlot<string> | null>(null);
 
 /**
  * Where the host draws a screen's one forward action when the screen covers the page and the prompt
@@ -87,25 +124,31 @@ export const PromptAction = createContext<
 >(null);
 
 /**
- * Takes the words sent from the prompt box, which may be empty. Returns whether the screen took
- * them, or a promise of whether they went, so the box can hold them until then.
- */
-export type PromptTake = (words: string) => boolean | Promise<boolean>;
-
-/** A screen's claim on Send in the prompt box. */
-export type PromptOffer = {
-  take: PromptTake;
-  /** Send's label with nothing typed, such as "Send feedback · 2 comments"; null when Send sends only words. */
-  label: string | null;
-};
-
-/**
  * Where the host hands a screen in the prompt box what the person sends from it, so words typed
  * after a pick go with the pick rather than replacing it. Null where the screen is not in the box.
  */
-export const PromptSend = createContext<
-  ((offer: PromptOffer | undefined) => void) | null
->(null);
+export const PromptSend = createContext<PromptSlot<PromptOffer> | null>(null);
+
+/** Null where the screen is not over the page. */
+export const PromptAsk = createContext<PromptSlot<PromptAsk> | null>(null);
+
+/** Null where the screen is not over the page. */
+export const PromptToken = createContext<PromptSlot<
+  readonly PromptToken[]
+> | null>(null);
+
+export const decisionText = text.screenActions;
+
+/** Sets the prompt box's placeholder while this screen is in the box, and gives it back after. */
+export function usePromptPlaceholder(placeholder: string | undefined) {
+  const set = useContext(PromptPlaceholder);
+  useEffect(() => {
+    // A screen with no placeholder leaves the box to anything else in it that has one.
+    if (set === null || placeholder === undefined) return;
+    set(placeholder);
+    return () => set(undefined);
+  }, [set, placeholder]);
+}
 
 /** Takes what the prompt box sends while this screen is in it and `take` is given. */
 export function usePromptSend(
@@ -126,10 +169,48 @@ export function usePromptSend(
   }, [set, offered, label]);
 }
 
-export const decisionText = text.screenActions;
+export function usePromptAsk(ask: PromptAsk | undefined) {
+  const set = useContext(PromptAsk);
+  const latest = useRef(ask);
+  useLayoutEffect(() => {
+    latest.current = ask;
+  });
+  // A view builds a new question on each render, so only the drawn content shows a change. JSON
+  // omits `onPick`, and the box calls the latest one of the view.
+  const drawn = JSON.stringify(ask);
+  useEffect(() => {
+    const current = latest.current;
+    if (set === null || current === undefined) return;
+    const asked: PromptAsk = {
+      ...current,
+      onPick: (id) => latest.current?.onPick(id),
+    };
+    set(asked);
+    return () => set(undefined);
+  }, [set, drawn]);
+}
 
-/** Where the confirmation stands: closed, open, or closed again by keep reviewing. */
-export type Asking = "closed" | "open" | "kept";
+export function usePromptToken(tokens: readonly PromptToken[]) {
+  const set = useContext(PromptToken);
+  const latest = useRef(tokens);
+  useLayoutEffect(() => {
+    latest.current = tokens;
+  });
+  // As with a question, only the drawn content shows a change. The box calls the latest
+  // `onRemove` of the view.
+  const drawn = JSON.stringify(tokens);
+  useEffect(() => {
+    const current = latest.current;
+    if (set === null || current.length === 0) return;
+    set(
+      current.map((token, index) => ({
+        ...token,
+        onRemove: () => latest.current[index]?.onRemove(),
+      })),
+    );
+    return () => set(undefined);
+  }, [set, drawn]);
+}
 
 /** What a press does: whether it accepts, and where the confirmation stands after it. */
 export function pressed(
@@ -244,7 +325,7 @@ export function ScreenActions({
               ref={accept}
               onClick={() => press("accept")}
             >
-              {pending ? decisionText.anyway(decision.accept) : decision.accept}
+              {decision.accept}
             </Button>
           )}
           {row?.back ? (

@@ -1,10 +1,11 @@
+import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { Select } from "@corbits/react-ui";
+import styles from "./choice-segments.module.css";
+
 /**
  * A few unordered choices side by side as segments, the interface's default way to choose; choices
  * too long for that as rows; and the radio group other choice controls are built on.
  */
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
-import { Select } from "@corbits/react-ui";
-import styles from "./choice-segments.module.css";
 
 export type Choice = { readonly id: string; readonly label: string };
 
@@ -27,6 +28,18 @@ const ARROW_STEP: Readonly<Record<string, number>> = {
   ArrowUp: -1,
 };
 
+const SEGMENTS = {
+  slot: "choice-segments",
+  group: styles.segments,
+  option: styles.segment,
+};
+
+const ROWS = {
+  slot: "choice-rows",
+  group: styles.rows,
+  option: styles.row,
+};
+
 /** The chosen option's place, or the first when the choice is not one of them. */
 export function chosenIndex(
   options: readonly Choice[],
@@ -39,11 +52,8 @@ export function chosenIndex(
 }
 
 /**
- * Where an arrow key moves from an option, or undefined for any other key and for a key that
- * leads nowhere but where it is, so the page keeps that key. Options run in reading order, columns
- * to a row: left and right move to the option beside, wrapping at the ends; up and down move a
- * row, wrapping at the far end, to the same column or the last option of a shorter row. With every
- * option in one row, up and down move to the option beside, as in a native radio group.
+ * Returns undefined for a key that does not move the choice, so the page keeps that key. With one
+ * row, up and down move to the next option, as in a native radio group.
  */
 export function arrowTarget(
   key: string,
@@ -64,7 +74,6 @@ export function arrowTarget(
   return next;
 }
 
-/** How many options share the first row, from the top edge each one is laid out at. */
 export function firstRowLength(tops: readonly number[]): number {
   const first = tops[0];
   if (first === undefined) return 0;
@@ -95,20 +104,17 @@ export function RadioGroup<Option extends Choice>({
   choice: string | null;
   onChoose: (id: Option["id"]) => void;
   /**
-   * The options wrap into rows, so up and down move a row. Columns are counted from the layout at
-   * each press, because the room the group gets decides how many there are.
+   * Columns are counted from the layout at each press, because the space the group gets sets the
+   * column count.
    */
   grid?: boolean | undefined;
   look: { slot: string; group: string; option: string; item?: string };
   /**
-   * Drawn after an option, outside its button: a note under it, say, or a control that can't go
-   * inside a button. Both share one element with the look's item class.
+   * Drawn outside the option button, for a control that cannot go in a button. The option and this
+   * content share one element with the item class of the look.
    */
   beside?: ((option: Option) => ReactNode) | undefined;
-  /**
-   * The ids of the elements that describe an option, read after its short name, such as a line on
-   * the card or a recommendation beside it.
-   */
+  /** The ids of the elements that describe an option, read after its name. */
   description?: ((option: Option) => string | undefined) | undefined;
   children: (option: Option) => ReactNode;
 }) {
@@ -171,7 +177,7 @@ export function RadioGroup<Option extends Choice>({
 
 /**
  * A label as wide as it is in bold, so turning bold when chosen moves nothing beside it. `heaviest`
- * is the boldest weight the label is drawn in, for a label that grows bolder than semibold.
+ * is the boldest weight that the label uses.
  */
 export function BoldWidth({
   children,
@@ -190,12 +196,6 @@ export function BoldWidth({
     </span>
   );
 }
-
-const SEGMENTS = {
-  slot: "choice-segments",
-  group: styles.segments,
-  option: styles.segment,
-};
 
 /**
  * A few unordered choices side by side; the default way to choose. Nothing is chosen while choice
@@ -252,12 +252,6 @@ export function ChoiceSegmentsOrList(
     </>
   );
 }
-
-const ROWS = {
-  slot: "choice-rows",
-  group: styles.rows,
-  option: styles.row,
-};
 
 /**
  * Choices too long to sit side by side, such as plans or prices, as rows the whole width of the

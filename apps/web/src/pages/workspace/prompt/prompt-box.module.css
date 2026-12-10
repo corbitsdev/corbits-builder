@@ -47,6 +47,19 @@
   border-bottom: 0;
 }
 
+/* How the answer of the screen beside the box is going, ruled off above the words. */
+.screenSend {
+  margin: 0;
+  padding: 10px var(--space-4) 10px 17px;
+  color: var(--wb-muted-foreground);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+.screenSend[data-failed] {
+  color: var(--wb-destructive);
+}
+
 /* A folded card's title, as bold as on its card and inset like the words below. */
 .cardAsk {
   margin: 0;
@@ -62,10 +75,12 @@
   border-bottom: 0;
 }
 
-/* Comments waiting to be sent: the count opens the page they are on, the cross removes them. */
-.commentsToken {
+/* A long name shrinks before the typing room does. */
+.token {
   display: inline-flex;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 30%;
   align-items: center;
   align-self: center;
   height: 22px;
@@ -77,8 +92,8 @@
   white-space: nowrap;
 }
 
-.commentsShow,
-.commentsRemove {
+.tokenShow,
+.tokenRemove {
   display: inline-flex;
   align-items: center;
   height: 100%;
@@ -92,13 +107,22 @@
     color 120ms ease;
 }
 
-.commentsShow {
+.tokenShow {
   gap: var(--space-1);
   padding: 0 4px 0 6px;
   border-radius: 6px 0 0 6px;
 }
 
-.commentsRemove {
+/* Plain words take the same padding as the show button, so the chip keeps its shape. */
+.tokenWords {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 4px 0 6px;
+}
+
+.tokenRemove {
+  flex: none;
   justify-content: center;
   width: 20px;
   border-radius: 0 6px 6px 0;
@@ -106,20 +130,20 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .commentsShow:hover,
-  .commentsRemove:hover:not(:disabled) {
+  .tokenShow:hover,
+  .tokenRemove:hover:not(:disabled) {
     background: var(--wb-selected);
     color: var(--wb-foreground);
   }
 }
 
-.commentsRemove:disabled {
+.tokenRemove:disabled {
   cursor: default;
   opacity: 0.5;
 }
 
-.commentsShow:focus-visible,
-.commentsRemove:focus-visible {
+.tokenShow:focus-visible,
+.tokenRemove:focus-visible {
   outline: 2px solid var(--wb-action);
   outline-offset: -2px;
 }

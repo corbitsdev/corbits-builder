@@ -55,9 +55,8 @@ const block = (height: number, tone: string) => ({
 });
 
 /**
- * Any content takes comments: a CommentLayer around it, and a CommentArea around each part a
- * comment can be on. The story's state stands in for a screen's draft: the comments and any
- * words not yet saved.
+ * Put a CommentLayer around the content and a CommentArea around each part that takes comments.
+ * The story's state stands in for a screen's draft.
  */
 function Page({
   width,
@@ -138,7 +137,7 @@ type Story = StoryObj<typeof meta>;
  */
 export const OnAnyPart: Story = {};
 
-/** A click places the pin at that spot; Comment numbers it, and the pin keeps the focus. */
+/** A click places the pin at that spot. Comment numbers it, and the pin keeps the focus. */
 export const PlacingAComment: Story = {
   play: async ({ canvasElement, userEvent }) => {
     await writeComment(canvasElement, userEvent, {
@@ -161,7 +160,6 @@ export const PlacedComments: Story = {
   args: { start: withPlaced },
 };
 
-/** A placed pin opens its comment again, to change its words. */
 export const OpeningAComment: Story = {
   args: { start: withPlaced },
   play: async ({ canvasElement, userEvent }) => {
@@ -175,7 +173,6 @@ export const OpeningAComment: Story = {
   },
 };
 
-/** Pressing an open pin again closes its comment. */
 export const ClosingFromItsPin: Story = {
   args: { start: withPlaced },
   play: async ({ canvasElement, userEvent }) => {
@@ -189,10 +186,7 @@ export const ClosingFromItsPin: Story = {
   },
 };
 
-/**
- * An opened comment can be deleted; the pins after it move up a number, and the part it was on
- * takes the focus.
- */
+/** The pins after the deleted one move up a number. The part it was on takes the focus. */
 export const DeletingAComment: Story = {
   args: { start: withPlaced },
   play: async ({ canvasElement, userEvent }) => {
@@ -215,10 +209,7 @@ export const DeletingAComment: Story = {
   },
 };
 
-/**
- * Words written but not yet saved belong to the screen's draft, so they are still in the box when
- * the person comes back to it.
- */
+/** Unsaved words belong to the screen's draft, so they stay in the box when the person comes back. */
 export const WordsNotYetSaved: Story = {
   args: {
     start: {
@@ -245,8 +236,8 @@ export const WordsNotYetSaved: Story = {
 };
 
 /**
- * In a pane narrower than the box, the box shrinks to the pane's width and moves left, so its
- * right edge never passes the pane's, also when the pane narrows with the box open.
+ * In a pane narrower than the box, the box shrinks and moves left. Its right edge stays inside the
+ * pane, also when the pane narrows with the box open.
  */
 export const NearTheEdge: Story = {
   args: { start: withPlaced, width: 360 },

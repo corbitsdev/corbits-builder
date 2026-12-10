@@ -19,6 +19,7 @@ describe("screen placement", () => {
     const placement = placeScreen("test screen", base());
     expect(placement).toEqual({
       mainPane: false,
+      opensOverProject: false,
       promptBox: { size: "md" },
       entries: [],
     });
@@ -36,6 +37,17 @@ describe("screen placement", () => {
     expect(placement.mainPane).toBe(true);
     expect(placement.promptBox).toBeNull();
     expect(placement.entries).toEqual([{ place: "top-right", status }]);
+  });
+
+  test("opens a main-pane view over the project view only when it says true", () => {
+    const mainPane = { opensOverProject: true };
+    const screen = defineScreen({
+      ...base(),
+      places: { "main-pane": mainPane, "prompt-box": { size: "sm" } },
+    });
+    expect(placeScreen("test screen", screen).opensOverProject).toBe(true);
+    Reflect.set(mainPane, "opensOverProject", "yes");
+    expect(() => placeScreen("test screen", screen)).toThrow();
   });
 
   test("refuses invalid place combinations and legacy fields", () => {

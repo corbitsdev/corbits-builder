@@ -1034,6 +1034,7 @@ export const ScreenWaiting: Story = {
       title: "Choose a design",
       place: "page",
       shows: null,
+      opensOverProject: false,
     },
     pluginSpace: (
       <ScreenStory
@@ -1149,6 +1150,7 @@ export const ScreenInBox: Story = {
       title: "How many looks to compare",
       place: "box",
       shows: null,
+      opensOverProject: false,
     },
     pluginSpace: (
       <ScreenStory
@@ -1202,6 +1204,7 @@ export const ApproveInBox: Story = {
       title: "Approve the documents",
       place: "box",
       shows: null,
+      opensOverProject: false,
     },
     pluginSpace: (
       <ScreenStory
@@ -1246,6 +1249,7 @@ export const ScreenInBoxLoading: Story = {
       title: "Publish your app?",
       place: "box",
       shows: null,
+      opensOverProject: false,
     },
     pluginSpace: (
       <ScreenStory
@@ -1502,6 +1506,7 @@ export const ReviewWaitingOverMockup: Story = {
       title: "Review the mockup",
       place: "page",
       shows: MOCKUP_TAB,
+      opensOverProject: false,
     },
     pluginSpace: (
       <ScreenStory

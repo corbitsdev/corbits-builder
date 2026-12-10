@@ -170,7 +170,7 @@ export const AgentActivity: Story = {
 };
 
 const looksReply =
-  "I've started the order screen and three looks for it (Friendly, Sleek modern, Editorial). I'll bring the looks to you to compare as soon as they're ready.";
+  "I've started the order screen and a design for it (Friendly). I'll bring the design to you as soon as it's ready.";
 
 const handOffTo = (toolCallId: string, plugin: string, action: string) => ({
   ...handOff,
@@ -185,7 +185,7 @@ export const WorkInProgress: Story = {
       ...opening,
       {
         role: "person",
-        text: "Add a page where staff can see today's orders and mark them done. And show me a few looks for it.",
+        text: "Add a page where staff can see today's orders and mark them done. And show me a design for it.",
         at: 4,
       },
       {
@@ -218,7 +218,7 @@ export const WorkInProgress: Story = {
               state: "working",
               since: new Date(Date.now() - 190_000).toISOString(),
             },
-            label: "Making 3 looks",
+            label: "Making the design",
             steps: [],
             preview: {
               kind: "thinking",
@@ -346,7 +346,7 @@ export const SpecialistUpdates: Story = {
         text: "Filed the problem brief, version 2.",
         at: 2.5,
       },
-      { sender: "Designer", text: "Three concepts are ready.", at: 2.6 },
+      { sender: "Designer", text: "The design is ready.", at: 2.6 },
     ],
   },
 };

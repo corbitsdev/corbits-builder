@@ -5,7 +5,7 @@ import type {
   ScreenViewProps,
   ProjectDocuments,
 } from "@corbits-builder/plugin-ui/screen";
-import { useQuestionOutcome } from "./question-outcome.tsx";
+import { ScreenSendAt, useQuestionOutcome } from "./question-outcome.tsx";
 import {
   Suspense,
   createContext,
@@ -34,7 +34,6 @@ import {
   ScreenActions,
   ScreenDecision,
   ScreenRow,
-  usePromptPlaceholder,
   usePromptSend,
   type DecisionControls,
   type PromptTake,
@@ -47,17 +46,6 @@ import { MockupFrame, type MockupFrameProps } from "../design/mockup-frame.tsx";
 import { SettledReply, useAnswer } from "./questions-card.tsx";
 import styles from "./screen-question.module.css";
 
-/**
- * The room already shows what the screen waiting in the box is about, such as the document it asks
- * to approve, so the box holds only the screen's decision.
- */
-export const ActionOnly = createContext(false);
-
-const text = wording.questions;
-
-// The project's facts, which gate options such as paid fonts. None reach the interface yet.
-const projectFacts: readonly string[] = [];
-
 /** Reads the open project's values by name. */
 export type ProjectValuesStore = {
   read(keys: readonly string[], signal?: AbortSignal): Promise<ProjectValues>;
@@ -65,6 +53,8 @@ export type ProjectValuesStore = {
 
 /** What the room works out and supplies a screen's view, by the names a manifest lists under host. */
 export type HostSupplies = {
+  /** The open project, which keeps its screens' unfinished answers apart from another project's. */
+  project: string;
   /** The live draft while a designer works, else the newest filed design or design option. */
   design: ReviewedDesign | null;
   /** The output of the latest question the coordinator asked with the same screen, if answered. */
@@ -109,6 +99,65 @@ type ReplyBox = {
   drafted: boolean;
 };
 
+/** What a decision says of itself, apart from its offer. */
+type Declared<Out> = Pick<
+  Decision<unknown, Out, unknown, unknown>,
+  "accept" | "sendBack"
+>;
+
+export type ScreenHostProps = {
+  /** The question's signal, which keys what was chosen on an answered screen. */
+  signalName: string;
+  input: Record<string, unknown>;
+  output: Record<string, unknown> | undefined;
+  projectValues: ProjectValuesStore;
+  disabled: boolean;
+  onAnswer: (answer: QuestionAnswer) => Promise<boolean>;
+  host: HostSupplies;
+};
+
+export type ListedHostProps = {
+  state: unknown;
+  act: (
+    plugin: string,
+    action: string,
+    input: Record<string, unknown>,
+  ) => Promise<string | undefined>;
+  host: HostSupplies;
+};
+
+type Click =
+  | { is: "idle" }
+  | { is: "acting" }
+  | { is: "failed"; reason: string };
+
+export type ScreenQuestionProps = {
+  signalName: string;
+  host: ComponentType<ScreenHostProps> | undefined;
+  input: Record<string, unknown>;
+  projectValues: ProjectValuesStore | undefined;
+  answer: QuestionAnswer | undefined;
+  disabled: boolean;
+  onAnswer: ScreenHostProps["onAnswer"];
+  supplies: HostSupplies | undefined;
+};
+
+type ScreenProject = {
+  shown: ProjectValues | undefined;
+  unreadable: boolean;
+};
+
+/**
+ * The room already shows what the screen waiting in the box is about, such as the document it asks
+ * to approve, so the box holds only the screen's decision.
+ */
+export const ActionOnly = createContext(false);
+
+const text = wording.questions;
+
+// The project's facts, which gate options such as paid fonts. None reach the interface yet.
+const projectFacts: readonly string[] = [];
+
 const SUPPLIED: ReadonlySet<string> = new Set<keyof ViewResources>([
   "design",
   "mockupFrame",
@@ -119,13 +168,13 @@ const SUPPLIED: ReadonlySet<string> = new Set<keyof ViewResources>([
   "credentials",
 ]);
 
-/** What a decision says of itself, apart from its offer. */
-type Declared<Out> = Pick<
-  Decision<unknown, Out, unknown, unknown>,
-  "accept" | "sendBack"
->;
-
 const DraftRecord = type("Record<string, unknown>");
+
+const EMPTY_PROJECT: ProjectValues = {};
+const projectReadCache = new WeakMap<
+  ProjectValuesStore["read"],
+  Map<string, Promise<ScreenProject>>
+>();
 
 // Draft text may be unfinished; output validation still gates every submission.
 const isDraft = <Out,>(
@@ -150,31 +199,27 @@ export const draftOf =
     return undefined;
   };
 
-export type ScreenHostProps = {
-  /** The question's signal, which keys what the person has chosen so far. */
-  signalName: string;
-  input: Record<string, unknown>;
-  output: Record<string, unknown> | undefined;
-  projectValues: ProjectValuesStore;
-  disabled: boolean;
-  onAnswer: (answer: QuestionAnswer) => Promise<boolean>;
-  host: HostSupplies;
-};
-
-export type ListedHostProps = {
-  state: unknown;
-  act: (
-    plugin: string,
-    action: string,
-    input: Record<string, unknown>,
-  ) => Promise<string | undefined>;
-  host: HostSupplies;
-};
-
-type Click =
-  | { is: "idle" }
-  | { is: "acting" }
-  | { is: "failed"; reason: string };
+/**
+ * Where an open screen keeps the person's unfinished answer in this tab: one place per project and
+ * action, so a screen that their typed words closed opens again where they left it. Screens tied
+ * to a design version include that version so drafts from an earlier revision never bleed into a
+ * newer one.
+ */
+export function unsentScreenKey(
+  project: string,
+  handle: string,
+  builder?: Pick<ScreenActionBuilder, "host">,
+  design?: ReviewedDesign | null,
+): string {
+  if (
+    builder?.host?.includes("design") &&
+    design !== undefined &&
+    design !== null
+  ) {
+    return `unsent:screen:${project}:${handle}:v${String(design.version)}`;
+  }
+  return `unsent:screen:${project}:${handle}`;
+}
 
 function useScreenAction(
   plugin: string | undefined,
@@ -206,16 +251,24 @@ function useScreenAction(
   };
 }
 
-export type ScreenQuestionProps = {
-  signalName: string;
-  host: ComponentType<ScreenHostProps> | undefined;
-  input: Record<string, unknown>;
-  projectValues: ProjectValuesStore | undefined;
-  answer: QuestionAnswer | undefined;
-  disabled: boolean;
-  onAnswer: ScreenHostProps["onAnswer"];
-  supplies: HostSupplies | undefined;
-};
+/**
+ * Tells the prompt box beside the screen how its answer is going, as the box holds Send. Returns
+ * the fault for the screen's own row, which says it only where no box does.
+ */
+function useSendState(
+  settled: boolean,
+  sending: boolean,
+  fault: string | undefined,
+): ReactNode {
+  const sendAt = useContext(ScreenSendAt);
+  useEffect(() => {
+    if (sendAt === null || settled) return;
+    sendAt({ sending, fault });
+    return () => sendAt(undefined);
+  }, [sendAt, settled, sending, fault]);
+  if (fault === undefined || sendAt !== null) return null;
+  return <Fault>{fault}</Fault>;
+}
 
 /**
  * Send in the prompt box while a decision has feedback pending. It sends the feedback, with any
@@ -242,22 +295,17 @@ function usePromptSendBack<Out>(
       return Promise.resolve(false);
     return answerWith(sentBack(note, offered, message));
   };
-  const back: {
-    take: PromptTake | undefined;
-    label: string | null;
-    placeholder: string | undefined;
-  } = !staging
-    ? { take: undefined, label: null, placeholder: undefined }
-    : {
-        take: (words) =>
-          words === "" && pending === null
-            ? false
-            : sendBack(words === "" ? undefined : words),
-        label: pending === null ? null : text.sendBack(pending),
-        placeholder: pending === null ? undefined : text.sendBackReply(pending),
-      };
-  usePromptSend(back.take, back.label);
-  usePromptPlaceholder(back.placeholder);
+  let take: PromptTake | undefined;
+  let label: string | null = null;
+  if (staging) {
+    take = (words) => {
+      if (words !== "") return sendBack(words);
+      if (pending === null) return false;
+      return sendBack(undefined);
+    };
+    if (pending !== null) label = text.sendBack(pending);
+  }
+  usePromptSend(take, label);
 }
 
 /** The pending items an offer would send back, in the decision's words; null while there are none. */
@@ -329,17 +377,6 @@ function resourcesOf(
     credentials: host.credentials,
   };
 }
-
-type ScreenProject = {
-  shown: ProjectValues | undefined;
-  unreadable: boolean;
-};
-
-const EMPTY_PROJECT: ProjectValues = {};
-const projectReadCache = new WeakMap<
-  ProjectValuesStore["read"],
-  Map<string, Promise<ScreenProject>>
->();
 
 async function readScreenProject(
   handle: string,
@@ -435,7 +472,7 @@ export function screenHost<In, Out, Data, Prepared>(
   const { screen, view: View, data } = plugin;
   const readDraft = draftOf(screen.output);
   const { reads = [], host: supplied = [] } = builder;
-  const promptBox = screenPlacement(screen).promptBox;
+  const { promptBox } = screenPlacement(screen);
   const decision = promptBox?.decision;
   const offerOf = (
     input: Type<In>["infer"],
@@ -465,12 +502,11 @@ export function screenHost<In, Out, Data, Prepared>(
     const slot = useContext(ActionsSlot);
     const action = useContext(PromptAction);
     const actionOnly = useContext(ActionOnly);
-    const answering = useAnswer(
-      `unsent:screen:${signalName}`,
-      readDraft,
-      onAnswer,
-    );
     const settled = output !== undefined;
+    // An answered screen keeps its own draft, so its view never writes into the open one's.
+    let unsentKey = unsentScreenKey(host.project, handle, builder, host.design);
+    if (settled) unsentKey = `unsent:screen:${signalName}`;
+    const answering = useAnswer(unsentKey, readDraft, onAnswer);
     const { shown, unreadable } = useScreenProject(
       handle,
       signalName,
@@ -479,11 +515,13 @@ export function screenHost<In, Out, Data, Prepared>(
       settled,
     );
     const screenAction = useScreenAction(pluginHandle, host.act, settled);
-    const busy =
-      answering.sending ||
-      outcome?.kind === "sending" ||
-      screenAction.acting ||
-      disabled;
+    const sending = answering.sending || outcome?.kind === "sending";
+    const busy = sending || screenAction.acting || disabled;
+    let answerFault: string | undefined;
+    if (outcome !== undefined && "fault" in outcome)
+      answerFault = outcome.fault;
+    const fault = screenAction.fault ?? answerFault;
+    const rowFault = useSendState(settled, sending, fault);
     // `validate` says whether the screen can be asked of the project as it stands. An answered one
     // is no longer asked, and its project has moved on: after a take-down nothing is published.
     const { validate: _asks, ...unasked } = screen;
@@ -526,11 +564,8 @@ export function screenHost<In, Out, Data, Prepared>(
 
     const submit = async (chosen: Type<Out>["infer"]) => {
       screenAction.reset();
-      await answerWith(chosen);
+      return answerWith(chosen);
     };
-    const answerFault =
-      outcome !== undefined && "fault" in outcome ? outcome.fault : undefined;
-    const fault = screenAction.fault ?? answerFault;
     const view = (
       <View
         prepared={{
@@ -597,7 +632,7 @@ export function screenHost<In, Out, Data, Prepared>(
                     void answering.send({ reply: text.cancelReply }),
                 }
               : null,
-          fault: fault === undefined ? null : <Fault>{fault}</Fault>,
+          fault: rowFault,
           back: null,
         }}
       >

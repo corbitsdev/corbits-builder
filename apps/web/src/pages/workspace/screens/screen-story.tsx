@@ -21,6 +21,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Type } from "arktype";
+import type { Decorator } from "@storybook/react-vite";
 import {
   ScreenActionBuilder,
   screenPlacement,
@@ -38,6 +39,7 @@ import { sampleDesign } from "../design/sample-design.ts";
 import {
   ScreenQuestion,
   screenHost,
+  unsentScreenKey,
   type HostSupplies,
   type ViewResources,
 } from "./screen-question.tsx";
@@ -75,6 +77,7 @@ const storyCredentials: Credentials = {
   serverKey: { held: refused, issue: refused, connect: refused },
 };
 export const storySupplies: HostSupplies = {
+  project: "story-project",
   design: {
     files: sampleDesign,
     version: 2,
@@ -121,6 +124,29 @@ export const storySupplies: HostSupplies = {
   asked: () => undefined,
 };
 
+/** A story frame as tall as the viewport, for a screen that fills the room's pane. */
+export const fullHeight: Decorator = (Story) => (
+  <div
+    style={{
+      height: "100vh",
+      display: "flex",
+      flexDirection: "column",
+      padding: 16,
+    }}
+  >
+    <Story />
+  </div>
+);
+
+/** A story frame as wide as the step that holds the component. */
+export const storyWidth =
+  (width: number): Decorator =>
+  (Story) => (
+    <div style={{ width }}>
+      <Story />
+    </div>
+  );
+
 // The project as the hub reads it for a screen, from the story's values, settings, plan and ready-made plans.
 const storyRead = (
   values: ProjectValues,
@@ -158,10 +184,14 @@ export function storyScreen<In, Out, Data, Prepared>(
     data: Type<Data>["infer"];
   },
 ) {
+  const builder = ScreenActionBuilder.assert(declared);
   return {
-    host: screenHost(handle, ScreenActionBuilder.assert(declared), plugin),
+    handle,
+    builder,
+    host: screenHost(handle, builder, plugin),
     // The room asks every screen that does not take the main pane in the prompt box.
     inBox: !screenPlacement(plugin.screen).mainPane,
+    reply: screenPlacement(plugin.screen).promptBox?.reply,
     label: (input: unknown) =>
       plugin.screen.describe.says?.label(plugin.screen.input.assert(input)) ??
       handle,
@@ -172,18 +202,17 @@ export function storyScreen<In, Out, Data, Prepared>(
 }
 
 function SeededDraft({
-  signalName,
+  unsentKey: key,
   state,
   draft,
   children,
 }: {
-  signalName: string;
+  unsentKey: string;
   state: ScreenState;
   draft: unknown;
   children: ReactNode;
 }) {
   useState(() => {
-    const key = `unsent:screen:${signalName}`;
     const kept =
       state === "chosen" || state === "sending" || state === "refused";
     if (draft === undefined || !kept) sessionStorage.removeItem(key);
@@ -244,7 +273,12 @@ export function ScreenStory({
   const seedKey = `${signalName}:${state}:${JSON.stringify(draft)}`;
   // An answer the hub took settles the question, as the room does.
   const [outcomes, setOutcomes] = useState<ReadonlyMap<string, AnswerOutcome>>(
-    new Map(),
+    () => {
+      // The room records an answer on its way, so the sending state holds one.
+      if (state === "sending")
+        return new Map([[signalName, { kind: "sending" }]]);
+      return new Map();
+    },
   );
   const [given, setGiven] = useState<QuestionAnswer>();
   if (state === "closed")
@@ -256,7 +290,12 @@ export function ScreenStory({
   const question = (
     <SeededDraft
       key={seedKey}
-      signalName={signalName}
+      unsentKey={unsentScreenKey(
+        signalName,
+        screen.handle,
+        screen.builder,
+        supplies.design,
+      )}
       state={state}
       draft={draft}
     >
@@ -289,6 +328,8 @@ export function ScreenStory({
         }}
         supplies={{
           ...supplies,
+          // Each state is its own project, so stories drawn side by side keep their own drafts.
+          project: signalName,
           asked: () =>
             loading
               ? undefined

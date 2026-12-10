@@ -48,6 +48,19 @@
   text-wrap: pretty;
 }
 
+/* A question with nothing to pick reads at the size of the words, ruled off from the typing row. */
+.inBox:has(> .lone) {
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--wb-divider);
+}
+
+.lone {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  letter-spacing: normal;
+}
+
 .step {
   display: flex;
   flex: none;

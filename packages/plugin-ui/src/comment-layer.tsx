@@ -22,21 +22,12 @@ import {
 } from "./comments.ts";
 import styles from "./comment-layer.module.css";
 
-/**
- * Comments on any part of a screen, as the hi-fi flow draws them. A CommentLayer shows the
- * comments its parent keeps; each CommentArea inside it is a part that takes them. Over an area
- * the cursor becomes the white pin with a +, and its tip is the spot a click places the comment on.
- */
-
-/** What the layer says, from the screen's own wording. */
 export type CommentWords = {
-  /** The name of an area, and of the field its comment is written in, such as "Comment on Rounded corners". */
+  /** Names both the area and its comment field. */
   commentOn: (label: string) => string;
-  /** A placed pin's name, such as "Comment 2 on Rounded corners". */
   pin: (number: number, label: string) => string;
   comment: string;
   cancel: string;
-  /** The label of the button that deletes a placed comment, such as "Delete". */
   remove: string;
 };
 
@@ -48,7 +39,30 @@ type Layer = {
   bounds: RefObject<HTMLDivElement | null>;
 };
 
+type LayerProps = {
+  /**
+   * The parent owns the comments. So unsaved words survive an unmount of the layer and clear when
+   * the parent resets.
+   */
+  value: Comments;
+  onChange?: (value: Comments) => void;
+  words: CommentWords;
+  disabled?: boolean;
+  children: ReactNode;
+};
+
+type AreaProps = {
+  target: string;
+  label: string;
+  children: ReactNode;
+};
+
 const LayerContext = createContext<Layer | null>(null);
+
+// A keyboard press has no spot, so its comment goes at the top-right of the area.
+const KEYBOARD_SPOT: CommentPoint = { x: 0.92, y: 0.08 };
+
+const BOX_GAP = 8;
 
 function useLayer(): Layer {
   const layer = useContext(LayerContext);
@@ -56,19 +70,6 @@ function useLayer(): Layer {
     throw new Error("A CommentArea needs a CommentLayer around it.");
   return layer;
 }
-
-type LayerProps = {
-  /**
-   * The comments and the one being written. Both belong to the parent, so unsaved words survive
-   * the layer unmounting and clear when the parent resets.
-   */
-  value: Comments;
-  onChange?: (value: Comments) => void;
-  words: CommentWords;
-  /** Nothing takes a comment, as while an answer is on its way. */
-  disabled?: boolean;
-  children: ReactNode;
-};
 
 export function CommentLayer({
   value,
@@ -90,26 +91,12 @@ export function CommentLayer({
 
 const percent = (fraction: number) => `${String(fraction * 100)}%`;
 
-// A pin's tip is its bottom-left corner, so the pin stands above and right of its spot.
 const at = ({ x, y }: CommentPoint): CSSProperties => ({
   left: percent(x),
   top: percent(y),
 });
 
-// Keyboard has no spot to point at; its comment goes at the area's top-right.
-const KEYBOARD_SPOT: CommentPoint = { x: 0.92, y: 0.08 };
-
-const BOX_GAP = 8;
-
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
-
-type AreaProps = {
-  /** What a comment here is on, such as a card's key. */
-  target: string;
-  /** The area's name as the person reads it, such as a card's title. */
-  label: string;
-  children: ReactNode;
-};
 
 export function CommentArea({ target, label, children }: AreaProps) {
   const { state, send, words, disabled, bounds } = useLayer();
@@ -130,8 +117,8 @@ export function CommentArea({ target, label, children }: AreaProps) {
   if (writing !== null && !disabled) shown = writing.id;
   const shownBefore = useRef(shown);
 
-  // The surface goes away while disabled, taking its pointerleave with it, so the cursor is cleared
-  // here instead; otherwise it would come back at a stale spot once comments are taken again.
+  // The surface unmounts while disabled and takes its pointerleave with it. Clearing the cursor here
+  // stops it from coming back at a stale spot.
   if (disabled && cursor !== null) setCursor(null);
   let pointed: "" | undefined;
   if (cursor !== null && !disabled) pointed = "";
@@ -172,7 +159,7 @@ export function CommentArea({ target, label, children }: AreaProps) {
     setLift(!fitsBelow && fitsAbove ? pin + BOX_GAP : null);
   }, [spotX, spotY, writingId, bounds, room, resized]);
 
-  // A pane that is resized while the box is open moves the layer's edges, so measure it again.
+  // A pane resize while the box is open moves the edges of the layer, so the box is measured again.
   const open = shown !== null;
   useEffect(() => {
     const element = area.current;

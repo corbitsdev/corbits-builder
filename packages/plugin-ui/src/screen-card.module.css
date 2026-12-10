@@ -232,8 +232,10 @@
   color: var(--wb-muted-on-fill);
 }
 
+/* A person's own words keep the lines they were written in. */
 .answers dd {
   margin: 0;
+  white-space: pre-line;
 }
 
 .answers dd[data-absent] {

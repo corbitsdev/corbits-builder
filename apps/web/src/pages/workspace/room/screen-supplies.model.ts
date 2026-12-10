@@ -249,6 +249,7 @@ export function useScreenSupplies({
     return undefined;
   };
   const supplies: HostSupplies = {
+    project: projectId,
     design: reviewedDesign,
     designConcepts: choosableConcepts,
     // The last round's answer on the same screen, so the person sees what they asked for before.

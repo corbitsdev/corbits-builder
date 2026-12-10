@@ -112,6 +112,7 @@ export type PromptBox = {
     title: string;
     place: "page" | "box";
     shows: string | null;
+    opensOverProject: boolean;
   } | null;
   spaceScreen: SpaceScreenProps | null;
   /** The pill's line and button. */
@@ -411,6 +412,7 @@ export function usePromptBox(
             title: first.title,
             place,
             shows: screenWords(first.plugin, first.action)?.shows ?? null,
+            opensOverProject: installed?.placement.opensOverProject === true,
           },
     spaceScreen,
     status,
