@@ -44,7 +44,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Nothing chosen yet. Click a card to choose it, and again to let it go. */
+/** Nothing chosen yet. Click a card to choose it. */
 export const Grid: Story = {};
 
 export const Chosen: Story = {

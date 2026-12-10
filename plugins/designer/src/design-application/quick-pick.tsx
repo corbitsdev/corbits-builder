@@ -17,21 +17,9 @@ export type QuickPickProps<Id extends string = string> = {
   words: QuickPickWords;
   designs: readonly QuickPickItem<Id>[];
   selectedDesignId: Id | null;
-  onSelectDesign?: ((id: Id | null) => void) | undefined;
+  onSelectDesign?: ((id: Id) => void) | undefined;
   disabled?: boolean | undefined;
 };
-
-/**
- * The design chosen once one is pressed. Pressing the chosen one again lets it go, since taking a
- * quick design is optional.
- */
-export function pressedDesign<Id extends string>(
-  chosen: Id | null,
-  pressed: Id,
-): Id | null {
-  if (pressed === chosen) return null;
-  return pressed;
-}
 
 /** Quick Pick: ready-made designs as cards, one of which the person may take whole. */
 export function QuickPick<Id extends string = string>({
@@ -46,7 +34,7 @@ export function QuickPick<Id extends string = string>({
       label={words.label}
       options={designs.map((design) => ({ ...design, label: design.name }))}
       choice={selectedDesignId}
-      onChoose={(id) => onSelectDesign?.(pressedDesign(selectedDesignId, id))}
+      onChoose={onSelectDesign}
       disabled={disabled}
     >
       {(design) => (
