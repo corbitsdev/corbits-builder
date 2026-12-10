@@ -31,7 +31,8 @@
     "./app-files": "./src/app-files.ts",
     "./download-name": "./src/download-name.ts",
     "./repository-import": "./src/repository-import.ts",
-    "./stylesheet": "./src/stylesheet.ts"
+    "./stylesheet": "./src/stylesheet.ts",
+    "./theme-tokens": "./src/theme-tokens.ts"
   },
   "dependencies": {
     "@intx/types": "workspace:*",
