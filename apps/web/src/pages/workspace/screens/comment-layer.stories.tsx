@@ -275,6 +275,26 @@ export const NearTheEdge: Story = {
   },
 };
 
+/** A pen that hovers moves the pin as a mouse does. */
+export const UnderAPen: Story = {
+  play: async ({ canvasElement }) => {
+    const surface = within(canvasElement).getByRole("button", {
+      name: words.commentOn("Photo"),
+    });
+    const bounds = surface.getBoundingClientRect();
+    fireEvent.pointerMove(surface, {
+      pointerType: "pen",
+      clientX: bounds.left + bounds.width / 2,
+      clientY: bounds.top + bounds.height / 2,
+    });
+    await waitFor(() =>
+      expect(
+        canvasElement.querySelector('[data-state="placing"]'),
+      ).not.toBeNull(),
+    );
+  },
+};
+
 /** While an answer is on its way, pins show but nothing takes a comment. */
 export const Disabled: Story = {
   args: { start: withPlaced, disabled: true },

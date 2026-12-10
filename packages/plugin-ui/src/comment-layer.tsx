@@ -178,7 +178,8 @@ export function CommentArea({ target, label, children }: AreaProps) {
   }, [shown]);
 
   const point = (event: PointerEvent) => {
-    if (event.pointerType !== "mouse") return;
+    // Touch can't hover, so it never moves the pin; a mouse and a pen do.
+    if (event.pointerType === "touch") return;
     const own = event.currentTarget.getBoundingClientRect();
     setCursor({ x: event.clientX - own.left, y: event.clientY - own.top });
   };

@@ -18,6 +18,10 @@
   border: 0;
   border-radius: inherit;
   background: transparent;
+}
+
+/* The cursor hides only once the pin is drawn in its place, so no pointer is left with neither. */
+.area[data-pointed] .surface {
   cursor: none;
 }
 
@@ -29,13 +33,6 @@
 .surface:focus-visible {
   outline: 2px solid var(--wb-ring);
   outline-offset: 2px;
-}
-
-/* Touch has no cursor to become the pin, so a tap shows the usual one. */
-@media (hover: none) {
-  .surface {
-    cursor: auto;
-  }
 }
 
 /* A pin's tip, its bottom-left corner, rests on its spot. */
