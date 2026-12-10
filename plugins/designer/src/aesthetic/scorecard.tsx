@@ -10,7 +10,7 @@ import {
 } from "./schema.ts";
 import { text } from "./text.ts";
 import { TraitCard, type TraitCardProps } from "./trait-card.tsx";
-import { alsoKey, scorecard } from "./traits.ts";
+import { alsoKey, commentsOnCards, scorecard } from "./traits.ts";
 import styles from "./scorecard.module.css";
 
 type Part = {
@@ -160,7 +160,7 @@ export function Scorecard({
 
   return (
     <CommentLayer
-      value={value.comments}
+      value={commentsOnCards(value)}
       onChange={comment}
       words={text}
       disabled={disabled}

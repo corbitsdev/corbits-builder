@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { STOPS, type Position, type SliderValues } from "./schema.ts";
-import { SLIDERS, scorecard } from "./traits.ts";
+import type { Comment } from "@corbits-builder/plugin-ui/comments";
+import {
+  STOPS,
+  type AlsoCard,
+  type Position,
+  type SliderValues,
+} from "./schema.ts";
+import { SLIDERS, commentsOnCards, scorecard } from "./traits.ts";
 
 const at = (position: Position): SliderValues => ({
   "friendly-authority": position,
@@ -47,5 +53,70 @@ describe("scorecard", () => {
     );
     expect(new Set(keys.map((list) => list.join())).size).toBe(1);
     expect(new Set(keys[0]).size).toBe(keys[0]!.length);
+  });
+});
+
+describe("commentsOnCards", () => {
+  const handmade: AlsoCard = {
+    id: "handmade",
+    source: "said",
+    title: "Hand-drawn touches",
+    from: "Step 2",
+    quote: "It should feel handmade.",
+  };
+  const on = (id: string, target: string): Comment => ({
+    id,
+    target,
+    label: "A card",
+    at: { x: 0.5, y: 0.5 },
+    text: "Less of this",
+  });
+  const corners = on("c1", "friendly-authority/corners");
+  const also = on("c2", "also/handmade");
+  const spacing = on("c3", "mass-elite/spacing");
+
+  test("keeps every comment while its card is on the scorecard", () => {
+    const comments = { comments: [corners, also, spacing], writing: null };
+    expect(commentsOnCards({ also: [handmade], comments })).toEqual(comments);
+  });
+
+  test("drops the comments on an Also card that has left the row", () => {
+    const comments = { comments: [corners, also, spacing], writing: null };
+    expect(commentsOnCards({ also: [], comments })).toEqual({
+      comments: [corners, spacing],
+      writing: null,
+    });
+  });
+
+  test("closes a comment being written on a card that has left", () => {
+    const { text: _, ...pin } = also;
+    expect(
+      commentsOnCards({
+        also: [],
+        comments: {
+          comments: [corners],
+          writing: { kind: "new", pin, words: "Only on the first screen" },
+        },
+      }).writing,
+    ).toBeNull();
+    expect(
+      commentsOnCards({
+        also: [],
+        comments: {
+          comments: [corners, also],
+          writing: { kind: "open", id: also.id, words: "Changed my mind" },
+        },
+      }).writing,
+    ).toBeNull();
+  });
+
+  test("leaves a comment being written on a card that is still there", () => {
+    const writing = { kind: "open", id: corners.id, words: "Sharper" } as const;
+    expect(
+      commentsOnCards({
+        also: [],
+        comments: { comments: [corners, also], writing },
+      }),
+    ).toEqual({ comments: [corners], writing });
   });
 });

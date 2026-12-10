@@ -6,6 +6,7 @@ import {
   type AlsoCard,
   type AtEachStop,
   type Axis,
+  type DesignOverrides,
   type SliderId,
   type SliderValues,
 } from "./schema.ts";
@@ -160,6 +161,32 @@ const STRENGTHS: AtEachStop<Strength> = [
 const cardKey = (slider: SliderId, kind: Kind) => `${slider}/${kind}`;
 
 export const alsoKey = (card: AlsoCard) => `also/${card.id}`;
+
+// A card draws one kind of look at every stop, so its key never changes.
+const SLIDER_CARD_KEYS = SLIDERS.flatMap((slider) =>
+  slider.cards.map(({ stops }) => cardKey(slider.id, stops[0].look.kind)),
+);
+
+/**
+ * The comments on cards the scorecard still shows, with the one being written. An Also card can
+ * leave the row, and a comment on it has no card to draw its pin: the pins after it would skip a
+ * number, and the comment would still go out with the rest.
+ */
+export function commentsOnCards({
+  also,
+  comments: { comments, writing },
+}: DesignOverrides): DesignOverrides["comments"] {
+  const keys = new Set([...SLIDER_CARD_KEYS, ...also.map(alsoKey)]);
+  const shown = comments.filter((comment) => keys.has(comment.target));
+  if (writing === null) return { comments: shown, writing };
+  if (writing.kind === "new") {
+    if (keys.has(writing.pin.target)) return { comments: shown, writing };
+    return { comments: shown, writing: null };
+  }
+  if (shown.some((comment) => comment.id === writing.id))
+    return { comments: shown, writing };
+  return { comments: shown, writing: null };
+}
 
 /**
  * The scorecard's sections for the sliders where the person left them, in the sliders' order.
