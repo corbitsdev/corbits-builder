@@ -6,18 +6,16 @@ import {
   LofiCard,
   LofiCardGrid,
   LofiChip,
-  LofiDivider,
   LofiIcon,
-  LofiInput,
   LofiList,
   LofiListRow,
   LofiNavItem,
   LofiPageHeader,
+  LofiCardsScreen,
   LofiSidebar,
-  LofiSidebarCardsScreen,
   LofiSidebarListScreen,
-  LofiSidebarTableScreen,
   LofiTable,
+  LofiTableScreen,
   LofiTopBar,
   LofiTopBarListScreen,
 } from "@plugins/designer/src/decide-layout/lofi-kit/index.tsx";
@@ -55,7 +53,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Atomic marks: Bar tones, Button kinds, Chip kinds, Icon, Input, Divider (Figma 245:4). */
+/** Figma frame 245:4. */
 export const Marks: Story = {
   render: () => (
     <div
@@ -77,32 +75,22 @@ export const Marks: Story = {
         </div>
       </Specimen>
       <Specimen label="Button">
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <LofiButton kind="primary" />
-          <LofiButton kind="secondary" />
-        </div>
+        <LofiButton />
       </Specimen>
       <Specimen label="Chip">
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <LofiChip kind="status" />
           <LofiChip kind="action" />
-          <LofiChip kind="tab" />
         </div>
       </Specimen>
       <Specimen label="Icon">
         <LofiIcon />
       </Specimen>
-      <Specimen label="Input">
-        <LofiInput />
-      </Specimen>
-      <Specimen label="Divider">
-        <LofiDivider />
-      </Specimen>
     </div>
   ),
 };
 
-/** Navigation primitives: NavItem states, Sidebar, and TopBar (Figma 245:34). */
+/** Figma frame 245:34. */
 export const Navigation: Story = {
   render: () => (
     <div
@@ -115,10 +103,10 @@ export const Navigation: Story = {
     >
       <Specimen label="Nav item">
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <LofiNavItem nav="side" />
-          <LofiNavItem nav="side" current />
-          <LofiNavItem nav="top" />
-          <LofiNavItem nav="top" current />
+          <LofiNavItem nav="sidebar" />
+          <LofiNavItem nav="sidebar" current />
+          <LofiNavItem nav="top-bar" />
+          <LofiNavItem nav="top-bar" current />
         </div>
       </Specimen>
       <Specimen label="Sidebar">
@@ -131,7 +119,7 @@ export const Navigation: Story = {
   ),
 };
 
-/** Composable wireframe blocks built from Marks (Figma 246:11). */
+/** Figma frame 246:11. */
 export const Blocks: Story = {
   render: () => (
     <div
@@ -164,7 +152,7 @@ export const Blocks: Story = {
   ),
 };
 
-/** Composed screens assembled from Navigation + Blocks (Figma 246:226). */
+/** Figma frame 246:226. */
 export const Screens: Story = {
   render: () => (
     <div
@@ -181,10 +169,10 @@ export const Screens: Story = {
         <LofiTopBarListScreen />
       </Specimen>
       <Specimen label="Sidebar · table">
-        <LofiSidebarTableScreen />
+        <LofiTableScreen navigation="sidebar" />
       </Specimen>
       <Specimen label="Sidebar · cards">
-        <LofiSidebarCardsScreen />
+        <LofiCardsScreen navigation="sidebar" />
       </Specimen>
     </div>
   ),

@@ -1,4 +1,4 @@
-/* Lo-fi kit Blocks (Figma 246:11): PageHeader, ListRow, List, Table, Card, CardGrid. */
+/* Figma 246:11. */
 .pageHeader {
   display: flex;
   align-items: center;
@@ -16,7 +16,7 @@
   height: 37px;
   padding-inline: 10px;
   border: 1px solid var(--wb-border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--wb-card);
   box-sizing: border-box;
 }

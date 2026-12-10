@@ -1,6 +1,16 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Button } from "@corbits/react-ui";
+import { Maximize2, X } from "lucide-react";
+import {
+  CommentArea,
+  CommentLayer,
+  type CommentWords,
+} from "@corbits-builder/plugin-ui/comment-layer";
+import type { Comments } from "@corbits-builder/plugin-ui/comments";
 import { ChoiceCards, type Recommendation } from "../choice-cards.tsx";
-import { LayoutExpand, LayoutOptionCard } from "./layout-option-card.tsx";
+import badgeStyles from "../recommended-box.module.css";
+import { LayoutOptionCard } from "./layout-option-card.tsx";
+import styles from "./layout-option-card.module.css";
 
 export type LayoutOption<Id extends string = string> = {
   readonly id: Id;
@@ -9,66 +19,157 @@ export type LayoutOption<Id extends string = string> = {
   readonly diagram: ReactNode;
 };
 
-export type LayoutQuestionWords = {
-  /** Names the set of layouts for assistive tech. */
+type LayoutQuestionWords = CommentWords & {
   readonly label: string;
-  /** The badge on the recommended layout. */
   readonly recommended: string;
-  /** Names the button that enlarges a layout's diagram. */
   readonly enlarge: (title: string) => string;
+  readonly close: (title: string) => string;
 };
 
-export type LayoutQuestionProps<Id extends string = string> = {
+type LayoutQuestionProps<Id extends string = string> = {
   words: LayoutQuestionWords;
   options: readonly LayoutOption<Id>[];
   selectedId: Id | null;
   recommended?: Recommendation<Id> | undefined;
   onSelect?: ((id: Id) => void) | undefined;
-  onExpand?: ((id: Id) => void) | undefined;
-  disabled?: boolean | undefined;
+  /** The comments on the enlarged diagrams; the parent keeps them, as the layer asks. */
+  comments: Comments;
+  onComment: (comments: Comments) => void;
 };
 
-/**
- * Layout Question chooser: `LayoutOptionCard`s side by side with a `RecommendedBox` beneath the
- * recommended option (Hi-fi 105:281 Navigation & 105:485 Data presentation).
- */
+type EnlargedOptionProps = {
+  option: LayoutOption;
+  words: LayoutQuestionWords;
+  recommended: Recommendation | undefined;
+  comments: Comments;
+  onComment: (comments: Comments) => void;
+  onClose: () => void;
+};
+
+/** Follows Hi-fi 105:281 (navigation), 105:485 (data presentation) and 138:2 (enlarged diagram). */
 export function LayoutQuestion<Id extends string = string>({
   words,
   options,
   selectedId,
   recommended,
   onSelect,
-  onExpand,
-  disabled = false,
+  comments,
+  onComment,
 }: LayoutQuestionProps<Id>) {
+  const [enlargedId, setEnlargedId] = useState<Id | null>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (enlargedId === null) opener.current?.focus();
+  }, [enlargedId]);
+  const enlarged = options.find((option) => option.id === enlargedId);
   return (
-    <ChoiceCards
-      label={words.label}
-      options={options.map((option) => ({ ...option, label: option.title }))}
-      choice={selectedId}
-      onChoose={onSelect}
-      disabled={disabled}
-      size="large"
-      recommended={recommended && { ...recommended, label: words.recommended }}
-      beside={(option) =>
-        onExpand !== undefined && (
-          <LayoutExpand
-            label={words.enlarge(option.title)}
-            disabled={disabled}
-            onExpand={() => onExpand(option.id)}
-          />
-        )
-      }
-    >
-      {(option, descriptionId) => (
-        <LayoutOptionCard
-          title={option.title}
-          description={option.description}
-          diagram={option.diagram}
-          expandable={onExpand !== undefined}
-          descriptionId={descriptionId}
+    <>
+      {/* Hidden rather than gone, so closing the enlarged option gives focus back to its button. */}
+      <div hidden={enlarged !== undefined}>
+        <ChoiceCards
+          label={words.label}
+          options={options.map((option) => ({
+            ...option,
+            label: option.title,
+          }))}
+          choice={selectedId}
+          onChoose={onSelect}
+          size="large"
+          recommended={
+            recommended && { ...recommended, label: words.recommended }
+          }
+          beside={(option) => (
+            <Button
+              type="button"
+              size="icon"
+              variant="outline"
+              className={styles.enlarge}
+              aria-label={words.enlarge(option.title)}
+              onClick={(event) => {
+                opener.current = event.currentTarget;
+                setEnlargedId(option.id);
+              }}
+            >
+              <Maximize2 aria-hidden="true" />
+            </Button>
+          )}
+        >
+          {(option, descriptionId) => (
+            <LayoutOptionCard
+              title={option.title}
+              description={option.description}
+              diagram={option.diagram}
+              descriptionId={descriptionId}
+            />
+          )}
+        </ChoiceCards>
+      </div>
+      {enlarged !== undefined && (
+        <EnlargedOption
+          option={enlarged}
+          words={words}
+          recommended={recommended}
+          comments={comments}
+          onComment={onComment}
+          onClose={() => setEnlargedId(null)}
         />
       )}
-    </ChoiceCards>
+    </>
+  );
+}
+
+/** Hi-fi 138:2 draws no way to pick here, so the pick made before stays as it was. */
+function EnlargedOption({
+  option,
+  words,
+  recommended,
+  comments,
+  onComment,
+  onClose,
+}: EnlargedOptionProps) {
+  const isRecommended = option.id === recommended?.id;
+  return (
+    <section
+      className={styles.enlarged}
+      data-slot="layout-enlarged"
+      aria-label={option.title}
+      onKeyDown={(event) => {
+        // A comment box marks its own Escape as used, and closes only itself.
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        // Marked as used, so the room behind the screen stays open.
+        event.preventDefault();
+        onClose();
+      }}
+    >
+      <CommentLayer value={comments} onChange={onComment} words={words}>
+        <div className={styles.panel}>
+          {/* Outside the zoom, so the comment box keeps its own size. */}
+          <CommentArea target={option.id} label={option.title}>
+            <div className={styles.zoomed}>{option.diagram}</div>
+          </CommentArea>
+        </div>
+      </CommentLayer>
+      <Button
+        type="button"
+        size="icon"
+        variant="outline"
+        className={styles.close}
+        aria-label={words.close(option.title)}
+        autoFocus
+        onClick={onClose}
+      >
+        <X aria-hidden="true" />
+      </Button>
+      <h3 className={styles.title}>
+        {option.title}
+        {isRecommended && (
+          <span className={badgeStyles.badge}>{words.recommended}</span>
+        )}
+      </h3>
+      <p className={styles.description}>{option.description}</p>
+      {isRecommended && recommended.reason !== undefined && (
+        <p className={styles.reason}>{recommended.reason}</p>
+      )}
+    </section>
   );
 }

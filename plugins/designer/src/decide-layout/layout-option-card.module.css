@@ -1,4 +1,4 @@
-/* Layout option card: matches Hi-fi 105:281 (Sidebar / Top bar) and 105:485 (Table / Cards). */
+/* Hi-fi 105:281 and 105:485. */
 .face {
   display: flex;
   flex-direction: column;
@@ -15,16 +15,10 @@
   width: 100%;
 }
 
-/* The enlarge button sits in a band of the stage's own above the diagram, so it covers nothing a
-   diagram draws in its corner. */
-.face[data-expandable] > .stage {
-  padding-top: 50px;
-}
-
 .footer {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   padding: 16px 18px 18px;
   background: var(--wb-card);
 }
@@ -36,52 +30,77 @@
   color: var(--wb-foreground);
 }
 
+/* Beside the card's radio, not in it, so a click enlarges the diagram without picking the layout.
+   The fill hides the diagram's marks under it. The element outweighs the library's transparent fill. */
+button.enlarge {
+  position: absolute;
+  top: var(--space-6);
+  right: var(--space-6);
+  background: var(--wb-card);
+}
+
+/* Hi-fi 138:2. */
+.enlarged {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 10px 18px;
+  border: 1px solid var(--wb-border);
+  border-radius: 14px;
+  background: var(--wb-card);
+  box-shadow: 0 4px 16px
+    color-mix(in srgb, var(--wb-foreground) 8%, transparent);
+}
+
+.panel {
+  container-type: inline-size;
+  display: flex;
+  justify-content: center;
+  padding: 20px;
+  border-radius: 8px;
+  background: var(--wb-canvas);
+}
+
+/* The frame draws the card's own diagram at twice its size, so its marks grow with it. */
+.zoomed {
+  width: 422px;
+  zoom: 2;
+}
+
+@container (width < 884px) {
+  .zoomed {
+    width: 100%;
+    zoom: 1;
+  }
+}
+
+button.close {
+  position: absolute;
+  top: 21px;
+  right: 22px;
+  background: var(--wb-card);
+}
+
+.enlarged > .title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 15px 10px 0;
+}
+
+.enlarged > .description {
+  margin: 2px 10px 0;
+}
+
+.reason {
+  margin: 10px 10px 0;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--wb-foreground);
+}
+
 .description {
   font-size: 0.875rem;
   line-height: 1.4;
   color: var(--wb-muted-foreground);
-}
-
-/* Placed against the card's item: the card's border and the stage's padding in, level with the
-   diagram's right edge. */
-.expand {
-  position: absolute;
-  top: 15px;
-  right: 15px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 1px solid var(--wb-border);
-  border-radius: 8px;
-  background: var(--wb-card);
-  color: var(--wb-muted-foreground);
-  cursor: pointer;
-  box-shadow: var(--wb-shadow);
-  transition:
-    color 100ms ease,
-    border-color 100ms ease;
-}
-
-.expand:hover:not(:disabled) {
-  border-color: var(--wb-border-control);
-  color: var(--wb-foreground);
-}
-
-.expand:focus-visible {
-  outline: 2px solid var(--wb-ring);
-  outline-offset: 2px;
-}
-
-.expand:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .expand {
-    transition: none;
-  }
 }

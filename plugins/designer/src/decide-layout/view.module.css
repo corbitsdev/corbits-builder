@@ -1,0 +1,59 @@
+/* The prompt box floats over the page foot. The bottom padding lets the last cards scroll clear of it. */
+.page {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  width: 100%;
+  max-width: calc(920px + 2 * var(--space-6));
+  margin-inline: auto;
+  padding: var(--space-12) var(--space-6)
+    calc(var(--space-6) + var(--box-height, 0px));
+}
+
+/* Hi-fi 138:2: an enlarged option fills the pane, so the question and its way back step aside. */
+.page:has([data-slot="layout-enlarged"]) {
+  max-width: none;
+  padding-block-start: var(--space-4);
+  padding-inline: var(--space-4);
+}
+
+.page:has([data-slot="layout-enlarged"]) > :is(.header, .back) {
+  display: none;
+}
+
+/* Back sits in the top padding so it stays clear of the header. */
+.back {
+  position: absolute;
+  inset-block-start: var(--space-2);
+  inset-inline-start: var(--space-6);
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  text-align: center;
+}
+
+.eyebrow {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--wb-muted-foreground);
+}
+
+.title {
+  margin: 0;
+  font-size: 2rem;
+  font-weight: 600;
+  color: var(--wb-foreground);
+}
+
+.intro {
+  margin: 0;
+  font-size: 0.9375rem;
+  color: var(--wb-muted-foreground);
+}
