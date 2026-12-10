@@ -180,7 +180,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .motion .dot {
+  .motion[data-motion] .dot {
     animation: none;
   }
 }
