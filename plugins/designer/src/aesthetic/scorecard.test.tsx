@@ -72,3 +72,33 @@ test("two scorecards on one page give their sections different ids", () => {
   expect(ids.length).toBeGreaterThan(0);
   expect(new Set(ids).size).toBe(ids.length);
 });
+
+test("an Also card's quote is read by assistive tech, and a card's picture is not", () => {
+  const quote = "It should feel handmade.";
+  const html = renderToStaticMarkup(
+    <Scorecard
+      sliders={sliders}
+      value={{
+        also: [
+          {
+            id: "handmade",
+            source: "said",
+            title: "Hand-drawn touches",
+            from: "Step 2",
+            quote,
+          },
+        ],
+        comments: { comments: [], writing: null },
+      }}
+    />,
+  );
+  // Each card opens with its picture's panel.
+  const panels = [
+    ...html.matchAll(/<article data-slot="trait-card"><span([^>]*)>/g),
+  ];
+  const read = panels.filter(([, attributes]) => attributes === "");
+  expect(panels).toHaveLength(13);
+  expect(read).toHaveLength(1);
+  const [panel] = read;
+  expect(html.slice(panel?.index).split("</article>")[0]).toContain(quote);
+});

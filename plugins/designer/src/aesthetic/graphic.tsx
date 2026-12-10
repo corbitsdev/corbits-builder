@@ -164,10 +164,17 @@ function Scene({ look }: { look: Look }) {
   }
 }
 
-// The grey panel every card's picture sits on.
-function Panel({ children }: { children: ReactNode }) {
+// The grey panel every card's picture sits on. A picture is decoration and hidden from assistive
+// tech; a quote is the person's own words and is on the card nowhere else, so it is read.
+function Panel({
+  children,
+  decorative = true,
+}: {
+  children: ReactNode;
+  decorative?: boolean;
+}) {
   return (
-    <span className={styles.graphic} aria-hidden="true">
+    <span className={styles.graphic} aria-hidden={decorative || undefined}>
       {children}
     </span>
   );
@@ -208,7 +215,7 @@ export function AlsoGraphic({ card }: { card: AlsoCard }) {
       );
     case "said":
       return (
-        <Panel>
+        <Panel decorative={false}>
           <span className={styles.quote}>
             {text.pictures.quote(card.quote)}
           </span>
@@ -216,7 +223,7 @@ export function AlsoGraphic({ card }: { card: AlsoCard }) {
       );
     case "objected":
       return (
-        <Panel>
+        <Panel decorative={false}>
           <span className={styles.quote} data-source="objected">
             {card.quote}
           </span>
