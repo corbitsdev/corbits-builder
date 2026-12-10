@@ -43,6 +43,14 @@ test("an inspiration card the person said or objected to quotes their own words"
   expect(
     InspirationCard({ ...card, source: "said", quote: "Plainer body text" }),
   ).not.toBeInstanceOf(type.errors);
+  expect(
+    InspirationCard({
+      id: "b",
+      title: "No loud gradients",
+      source: "objected",
+      quote: "Neon gradients",
+    }),
+  ).not.toBeInstanceOf(type.errors);
 });
 
 test("only an inspiration card shows pictures, and it has no words to quote", () => {
@@ -62,10 +70,18 @@ test("only an inspiration card shows pictures, and it has no words to quote", ()
   ).not.toBeInstanceOf(type.errors);
 });
 
-test("an inspiration card with pictures has at least one", () => {
+test("an inspiration card with pictures has at least one and accepts image data URLs", () => {
   expect(
     InspirationCard({ ...card, source: "inspiration", images: [] }),
   ).toBeInstanceOf(type.errors);
+  expect(
+    InspirationCard({
+      ...card,
+      source: "inspiration",
+      images: [`data:image/png;base64,${"A".repeat(4000)}`],
+      materialNames: ["moodboard.png"],
+    }),
+  ).not.toBeInstanceOf(type.errors);
 });
 
 test("two inspiration cards never share an id, since comments find a card by it", () => {

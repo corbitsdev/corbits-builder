@@ -1,3 +1,4 @@
+import type { InspirationCard } from "../aesthetic/schema.ts";
 import { text } from "./definition.ts";
 import { openingOn, pathChange, type Draft, type Sent } from "./guided.ts";
 import { quickDesignById, type QuickDesign } from "./quick-designs.ts";
@@ -47,7 +48,11 @@ export function askingOf(draft: Draft): Asking {
 
 // Typed words go to the coordinator as a reply, so the screen takes nothing. The guided and
 // inspiration ways begin their steps and do not answer.
-export function answerOf(draft: Draft, words: string): Sent | undefined {
+export function answerOf(
+  draft: Draft,
+  words: string,
+  inspiration?: readonly InspirationCard[],
+): Sent | undefined {
   const typed = words.trim().slice(0, MAX_WORDS_LENGTH);
   const picked = pickedOf(draft);
   if (picked !== undefined) {
@@ -55,7 +60,8 @@ export function answerOf(draft: Draft, words: string): Sent | undefined {
     return { answer: { path: "quick", design: picked.id, details: typed } };
   }
   if (draft.path === "guided") {
-    if (typed === "") return { draft: openingOn(draft, "sliders") };
+    if (typed === "")
+      return { draft: openingOn(draft, "sliders", inspiration) };
     return undefined;
   }
   if (draft.path === "quick" || typed === "") return undefined;

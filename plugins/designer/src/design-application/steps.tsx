@@ -8,6 +8,7 @@ import {
   type PromptAsk,
   type PromptToken,
 } from "@corbits-builder/plugin-ui/screen-actions";
+import type { InspirationCard } from "../aesthetic/schema.ts";
 import { Scorecard } from "../aesthetic/scorecard.tsx";
 import { AestheticStep } from "../aesthetic/step.tsx";
 import { AXES } from "../aesthetic/traits.ts";
@@ -15,9 +16,10 @@ import type { FrameProps } from "../review/view.tsx";
 import { text } from "./definition.ts";
 import {
   backFrom,
-  NO_OVERRIDES,
+  overridesOf,
   sendOn,
   slidersOf,
+  withInspirationImages,
   type Draft,
   type Sent,
 } from "./guided.ts";
@@ -28,6 +30,7 @@ import styles from "./steps.module.css";
 import viewStyles from "./view.module.css";
 
 export type Part = {
+  inspiration?: readonly InspirationCard[] | undefined;
   draft: Draft;
   setDraft(change: Draft): void;
   submit(answer: typeof Output.infer): Promise<boolean>;
@@ -69,7 +72,24 @@ export function DesignStep(props: Props) {
     });
   usePromptToken(chips);
   usePromptPlaceholder(box.placeholder);
-  usePromptSend((words) => sendTo(props, sendOn(draft, words)), box.label);
+  usePromptSend((words) => {
+    let active = draft;
+    let enriched: Draft | undefined;
+    if (step === "scorecard") {
+      const overrides = withInspirationImages(
+        draft.overrides ?? overridesOf(props.inspiration),
+        props.inspiration,
+      );
+      if (overrides !== draft.overrides) {
+        active = { ...draft, overrides };
+        enriched = { overrides };
+      }
+    }
+    const sent = sendOn(active, words);
+    if (sent !== undefined && "draft" in sent && enriched !== undefined)
+      return sendTo(props, { draft: { ...enriched, ...sent.draft } });
+    return sendTo(props, sent);
+  }, box.label);
 
   return (
     <div className={styles.step} data-step={step}>
@@ -102,7 +122,14 @@ function Heading({
   );
 }
 
-function StepBody({ step, draft, setDraft, submitting, Frame }: Props) {
+function StepBody({
+  inspiration,
+  step,
+  draft,
+  setDraft,
+  submitting,
+  Frame,
+}: Props) {
   const look = { draft, setDraft, disabled: submitting, Frame };
   if (step === "color")
     return (
@@ -123,7 +150,10 @@ function StepBody({ step, draft, setDraft, submitting, Frame }: Props) {
     return (
       <Scorecard
         sliders={sliders.values}
-        value={draft.overrides ?? NO_OVERRIDES}
+        value={withInspirationImages(
+          draft.overrides ?? overridesOf(inspiration),
+          inspiration,
+        )}
         onChange={(overrides) => setDraft({ overrides })}
         disabled={submitting}
       />

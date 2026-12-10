@@ -6,15 +6,18 @@ import {
   type Page,
 } from "@playwright/test";
 import { type } from "arktype";
+import { createArtifact } from "@corbits/artifacts";
 import { ThemeTokenFile } from "@corbits-builder/schemas/theme-tokens";
 import {
   execute,
   ok,
   openProject,
+  projectPerson,
   results,
   say,
   turn,
   user,
+  type ScriptedProject,
 } from "./support/scripted-project.ts";
 import { openHubWebApp } from "./support/web-app.ts";
 
@@ -26,10 +29,21 @@ const quiet: unknown = await Bun.file(
   resolve(import.meta.dir, "../../plugins/designer/tokens/quiet.tokens.json"),
 ).json();
 
-const designApplication = (id: string) =>
-  execute(id, "designer", "design-application", {});
+const designApplication = (id: string, input: Record<string, unknown> = {}) =>
+  execute(id, "designer", "design-application", input);
 
-async function inTheRoom(walk: (page: Page, send: Locator) => Promise<void>) {
+// Valid 1x1 coral PNG, stored as a material data URL just as POST /:projectId/materials stores it.
+const SAMPLE_PNG_DATA_URL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+async function inTheRoom(
+  walk: (page: Page, send: Locator) => Promise<void>,
+  options?: {
+    input?: Record<string, unknown>;
+    beforeOpen?: (project: ScriptedProject) => Promise<void>;
+    keys?: readonly string[];
+  },
+) {
   const project = await openProject({
     start: { idea: "A dog-walking app for walkers.", title: "Walks" },
     runs: {
@@ -37,7 +51,10 @@ async function inTheRoom(walk: (page: Page, send: Locator) => Promise<void>) {
         role: "coordinator",
         turns: [
           turn(user("dog-walking"), say(READY)),
-          turn(user("Show the designs"), designApplication("c_open")),
+          turn(
+            user("Show the designs"),
+            designApplication("c_open", options?.input),
+          ),
           turn(results(ok("c_open", "execute")), say(TAKEN)),
         ],
       },
@@ -46,6 +63,7 @@ async function inTheRoom(walk: (page: Page, send: Locator) => Promise<void>) {
   const web = await openHubWebApp(project.hub);
   try {
     await project.heard(READY);
+    if (options?.beforeOpen !== undefined) await options.beforeOpen(project);
     await project.say("Show the designs.");
     await project.question();
 
@@ -57,7 +75,9 @@ async function inTheRoom(walk: (page: Page, send: Locator) => Promise<void>) {
     await page.getByText("Walks").first().click();
     await walk(page, page.locator('[data-slot="prompt-input-submit"]'));
     await project.heard(TAKEN);
-    return await project.values(["design.theme", "design.tokens"]);
+    return await project.values(
+      options?.keys ?? ["design.theme", "design.tokens"],
+    );
   } finally {
     await web.close();
     await project.close();
@@ -187,5 +207,100 @@ test("in the room, the inspiration path keeps the person's ideas from color thro
     await sendFirstOn(page, "color", send);
     await browserExpect(chip).toContainText(ideas);
     await sendFirstOn(page, "typography", send);
+  });
+}, 600_000);
+
+test("in the room, coordinator inspiration cards render uploaded PNG thumbnails, quotes, and objections on the scorecard and persist to lookAnswers", async () => {
+  const inspiration = [
+    {
+      id: "shared-moodboard",
+      source: "inspiration",
+      title: "Warm paper tones from moodboard",
+      from: "moodboard.png",
+      materialNames: ["moodboard.png"],
+    },
+    {
+      id: "said-handmade",
+      source: "said",
+      title: "Hand-drawn touches",
+      quote: "It should feel handmade.",
+    },
+    {
+      id: "objected-neon",
+      source: "objected",
+      title: "No loud gradients",
+      quote: "Neon gradients",
+    },
+  ];
+  const saved = await inTheRoom(
+    async (page, send) => {
+      const ways = page.locator('[data-slot="screen-ask"]').getByRole("radio");
+      await browserExpect(ways).toHaveCount(3);
+      await ways.nth(1).click();
+      await browserExpect(ways.nth(1)).toBeChecked();
+      await send.click();
+
+      await browserExpect(page.locator('[data-step="sliders"]')).toBeVisible();
+      await send.click();
+
+      const scorecard = page.locator('[data-step="scorecard"]');
+      await browserExpect(scorecard).toBeVisible();
+      await browserExpect(scorecard).toContainText(
+        "Warm paper tones from moodboard",
+      );
+      await browserExpect(scorecard).toContainText("It should feel handmade.");
+      await browserExpect(scorecard).toContainText("Neon gradients");
+      const thumb = scorecard.locator('img[src^="data:image/png;base64,"]');
+      await browserExpect(thumb).toHaveCount(1);
+      await browserExpect(thumb).toHaveAttribute("src", SAMPLE_PNG_DATA_URL);
+
+      await send.click();
+      await sendFirstOn(page, "color", send);
+      await sendFirstOn(page, "typography", send);
+    },
+    {
+      input: { inspiration },
+      keys: ["design.theme", "design.sliders", "design.overrides"],
+      beforeOpen: async (project) => {
+        const person = {
+          tenantId: project.tenantId,
+          principalId: await projectPerson(project),
+        };
+        await project.hub.db.transaction((tx) =>
+          createArtifact(tx, {
+            scope: person,
+            ownerPrincipalId: person.principalId,
+            kind: "material",
+            title: "moodboard.png",
+            content: SAMPLE_PNG_DATA_URL,
+            source: { origin: "manual" },
+          }),
+        );
+      },
+    },
+  );
+
+  expect(saved["design.theme"]).toBe("custom");
+  expect(saved["design.overrides"]).toMatchObject({
+    inspiration: [
+      {
+        id: "shared-moodboard",
+        source: "inspiration",
+        from: "moodboard.png",
+        materialNames: ["moodboard.png"],
+        images: [SAMPLE_PNG_DATA_URL],
+      },
+      {
+        id: "said-handmade",
+        source: "said",
+        quote: "It should feel handmade.",
+      },
+      {
+        id: "objected-neon",
+        source: "objected",
+        title: "No loud gradients",
+        quote: "Neon gradients",
+      },
+    ],
   });
 }, 600_000);

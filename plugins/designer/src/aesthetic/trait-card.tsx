@@ -6,7 +6,7 @@ export type TraitCardProps = {
   target: string;
   graphic: ReactNode;
   title: string;
-  not: string;
+  not?: string | undefined;
   source?: string;
   wide?: boolean;
 };
@@ -29,7 +29,9 @@ export function TraitCard({
               <span className={styles.source}>{source}</span>
             )}
             <h4 className={styles.title}>{title}</h4>
-            <p className={styles.not}>{not}</p>
+            {not !== undefined && not.length > 0 && (
+              <p className={styles.not}>{not}</p>
+            )}
           </div>
         </article>
       </CommentArea>

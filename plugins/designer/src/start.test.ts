@@ -56,6 +56,9 @@ const ANSWERS = {
   sliderWords: "Calm for tired staff",
   cardWords: "Fewer buttons on each screen",
   comment: "No jokes in error messages",
+  saidQuote: "It should feel handmade.",
+  objectedQuote: "Neon gradients",
+  materialName: "moodboard.png",
 };
 const GUIDED = {
   ...setOf({ id: "custom", tokens: COMPOSED }),
@@ -64,7 +67,29 @@ const GUIDED = {
     notes: ANSWERS.sliderWords,
   },
   "design.overrides": {
-    also: [],
+    inspiration: [
+      {
+        id: "shared-moodboard",
+        source: "inspiration",
+        title: "Warm paper tones from moodboard",
+        from: "From your moodboard",
+        materialNames: [ANSWERS.materialName],
+      },
+      {
+        id: "said-handmade",
+        source: "said",
+        title: "Hand-drawn touches",
+        from: "You said",
+        quote: ANSWERS.saidQuote,
+      },
+      {
+        id: "objected-neon",
+        source: "objected",
+        title: "No loud gradients",
+        from: "You objected",
+        quote: ANSWERS.objectedQuote,
+      },
+    ],
     notes: ANSWERS.cardWords,
     comments: {
       comments: [

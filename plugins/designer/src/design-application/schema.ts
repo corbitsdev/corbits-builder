@@ -1,5 +1,9 @@
 import { type } from "arktype";
-import { DesignOverrides, DesignSliders } from "../aesthetic/schema.ts";
+import {
+  DesignOverrides,
+  DesignSliders,
+  InspirationInputCards,
+} from "../aesthetic/schema.ts";
 import { MAX_WORDS_LENGTH, Words } from "../decide-layout/schema.ts";
 import { pairings, palettes } from "./palettes-and-pairings.ts";
 import { quickDesigns } from "./quick-designs.ts";
@@ -47,8 +51,12 @@ const QuickDesignId = oneOf(quickDesigns.map(({ id }) => id));
 const StepName = oneOf(PATHS.guided.steps.map(([step]) => step));
 export { MAX_WORDS_LENGTH };
 
-// The screen draws its own sample of each look, so the coordinator passes nothing.
-export const Input = type({ "+": "reject" });
+// The screen draws its own sample of each look; the coordinator may pass inspiration cards from
+// what the person already shared, said or objected to in the conversation.
+export const Input = type({
+  "+": "reject",
+  "inspiration?": InspirationInputCards,
+});
 
 // Flat, so the host reads a draft back field by field. A union's draft would not read back.
 export const Output = type({

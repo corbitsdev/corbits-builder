@@ -5,6 +5,7 @@ import {
   startingValue,
   type DesignOverrides,
   type DesignSliders,
+  type InspirationCard,
 } from "../aesthetic/schema.ts";
 import { AXES } from "../aesthetic/traits.ts";
 import { pairings, palettes, recommendedOn } from "./palettes-and-pairings.ts";
@@ -36,6 +37,41 @@ export const NO_OVERRIDES: DesignOverrides = {
   inspiration: [],
   comments: { comments: [], writing: null },
 };
+
+export function overridesOf(
+  inspiration?: readonly InspirationCard[],
+): DesignOverrides {
+  if (inspiration === undefined || inspiration.length === 0)
+    return NO_OVERRIDES;
+  return {
+    inspiration: [...inspiration],
+    comments: { comments: [], writing: null },
+  };
+}
+
+export function withInspirationImages(
+  overrides: DesignOverrides,
+  resolved?: readonly InspirationCard[],
+): DesignOverrides {
+  if (resolved === undefined || overrides.inspiration.length === 0)
+    return overrides;
+  const byId = new Map<string, readonly string[]>();
+  for (const card of resolved) {
+    if (card.source === "inspiration" && card.images !== undefined)
+      byId.set(card.id, card.images);
+  }
+  if (byId.size === 0) return overrides;
+  let changed = false;
+  const inspiration = overrides.inspiration.map((card) => {
+    if (card.source !== "inspiration" || card.images !== undefined) return card;
+    const images = byId.get(card.id);
+    if (images === undefined) return card;
+    changed = true;
+    return { ...card, images: [...images] };
+  });
+  if (!changed) return overrides;
+  return { ...overrides, inspiration };
+}
 
 export const GUIDED_START: Draft = {
   ...pathChange("guided"),
@@ -70,12 +106,16 @@ export function backFrom(draft: Draft): Draft {
 }
 
 // A step opens on an option, so a preview shows and Send takes the option it shows.
-export function openingOn(draft: Draft, step: Step): Draft {
+export function openingOn(
+  draft: Draft,
+  step: Step,
+  inspiration?: readonly InspirationCard[],
+): Draft {
   if (step === "sliders")
     return {
       step,
       sliders: slidersOf(draft),
-      overrides: draft.overrides ?? NO_OVERRIDES,
+      overrides: draft.overrides ?? overridesOf(inspiration),
     };
   if (step === "color" && !isPicked(draft.palette)) {
     const recommended = recommendedOn("palette", draft);

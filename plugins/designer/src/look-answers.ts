@@ -1,7 +1,17 @@
 import { type } from "arktype";
 import { withWriting } from "@corbits-builder/plugin-ui/comments";
-import { DesignOverrides, DesignSliders } from "./aesthetic/schema.ts";
-import { scorecard, type Kind } from "./aesthetic/traits.ts";
+import {
+  DesignOverrides,
+  DesignSliders,
+  type InspirationCard,
+} from "./aesthetic/schema.ts";
+import { inspirationKey, scorecard, type Kind } from "./aesthetic/traits.ts";
+
+const INSPIRATION_SOURCE: Record<InspirationCard["source"], string> = {
+  inspiration: "Inspiration",
+  objected: "Objected",
+  said: "Said",
+};
 
 // The other kinds set tokens the stylesheet already holds, so naming them too would give the
 // designer two sources that can disagree.
@@ -41,6 +51,17 @@ export function lookAnswers(
     lines.push(
       `- ${section.lead} over ${section.other}, ${section.strength}: ${asks.join("; ")}`,
     );
+  }
+  if (added.inspiration.length > 0)
+    lines.push("Also, what they showed or told Builder:");
+  for (const card of added.inspiration) {
+    titles.set(inspirationKey(card), card.title);
+    let detail = `${INSPIRATION_SOURCE[card.source]}: ${card.title}`;
+    if (card.from !== undefined) detail = `${detail} (${card.from})`;
+    if ("quote" in card) detail = `${detail}: ${quoted(card.quote)}`;
+    if (card.source === "inspiration" && card.materialNames !== undefined)
+      detail = `${detail} [materials: ${card.materialNames.join(", ")}]`;
+    lines.push(`- ${detail}`);
   }
   if (saved.notes !== undefined)
     lines.push(`Their words beside the sliders: ${quoted(saved.notes)}`);

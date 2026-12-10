@@ -176,7 +176,8 @@
           "design.overrides"
         ],
         "host": [
-          "mockupFrame"
+          "mockupFrame",
+          "documents"
         ]
       },
       "decide-layout": {
@@ -309,7 +310,7 @@
         "type": "json"
       },
       "design.overrides": {
-        "about": "What the person added on the design-application screen's aesthetic scorecard, as { also: cards for what they showed or told Builder, comments: their comments on the scorecard's cards }. Saved and cleared with design.sliders.",
+        "about": "What the person added on the design-application screen's aesthetic scorecard, as { inspiration: cards for what they showed or told Builder, comments: their comments on the scorecard's cards }. Saved and cleared with design.sliders.",
         "type": "json"
       },
       "layout.navigation": {

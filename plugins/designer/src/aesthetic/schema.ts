@@ -52,11 +52,17 @@ export const DesignSliders = type({
 });
 export type DesignSliders = typeof DesignSliders.infer;
 
+const ImageSource = type("0 < string <= 2048").or(/^data:image\//);
+const MaterialNames = type("0 < string <= 255")
+  .array()
+  .atLeastLength(1)
+  .atMostLength(2);
+
 const inspirationCard = {
   "+": "reject",
   id: "0 < string <= 64",
   title: "0 < string <= 120",
-  from: "0 < string <= 160",
+  "from?": "0 < string <= 160",
 } as const;
 
 // Each source has its own shape, so a card never quotes the title from Builder back at the person.
@@ -64,10 +70,8 @@ export const InspirationCard = type({
   ...inspirationCard,
   source: "'inspiration'",
   // Left out when no picture came through; an empty list would draw an empty card.
-  "images?": type("0 < string <= 2048")
-    .array()
-    .atLeastLength(1)
-    .atMostLength(2),
+  "images?": ImageSource.array().atLeastLength(1).atMostLength(2),
+  "materialNames?": MaterialNames,
 })
   .or({ ...inspirationCard, source: "'said'", quote: "0 < string <= 120" })
   .or({ ...inspirationCard, source: "'objected'", quote: "0 < string <= 120" });
@@ -81,6 +85,24 @@ export const InspirationCards = InspirationCard.array()
       ctx.reject({ expected: "inspiration cards with different ids" }),
   );
 export type InspirationCards = typeof InspirationCards.infer;
+
+export const InspirationInputCard = type({
+  ...inspirationCard,
+  source: "'inspiration'",
+  "materialNames?": MaterialNames,
+})
+  .or({ ...inspirationCard, source: "'said'", quote: "0 < string <= 120" })
+  .or({ ...inspirationCard, source: "'objected'", quote: "0 < string <= 120" });
+export type InspirationInputCard = typeof InspirationInputCard.infer;
+
+export const InspirationInputCards = InspirationInputCard.array()
+  .atMostLength(4)
+  .narrow(
+    (cards, ctx) =>
+      new Set(cards.map((card) => card.id)).size === cards.length ||
+      ctx.reject({ expected: "inspiration cards with different ids" }),
+  );
+export type InspirationInputCards = typeof InspirationInputCards.infer;
 
 // A comment targets an inspiration card by its id, so two cards with one id would share their comments.
 export const DesignOverrides = type({

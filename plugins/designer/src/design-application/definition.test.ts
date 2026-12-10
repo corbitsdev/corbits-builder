@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { validateInput, validateOutput } from "@corbits-builder/plugin";
-import type { SliderValues } from "../aesthetic/schema.ts";
+import type {
+  InspirationInputCard,
+  SliderValues,
+} from "../aesthetic/schema.ts";
 import screen from "./definition.ts";
 import { NO_OVERRIDES } from "./guided.ts";
 import { VALUE } from "./schema.ts";
@@ -79,4 +82,26 @@ test("reopened custom choice restores palette and pairing after JSONB key reorde
   });
   if (!opened.ok) throw new Error("The screen did not open");
   expect(opened.prepared).toMatchObject({ saved: GUIDED });
+});
+
+test("prepare forwards optional coordinator inspiration cards with material names", () => {
+  const inspiration: InspirationInputCard[] = [
+    {
+      id: "mood",
+      source: "inspiration",
+      title: "Warm paper tones",
+      from: "From your moodboard",
+      materialNames: ["moodboard.png"],
+    },
+    {
+      id: "handmade",
+      source: "said",
+      title: "Hand-drawn touches",
+      from: "You said",
+      quote: "It should feel handmade.",
+    },
+  ];
+  const opened = validateInput(NAME, screen, { inspiration }, undefined, {});
+  if (!opened.ok) throw new Error("The screen did not open");
+  expect(opened.prepared).toEqual({ saved: null, inspiration });
 });

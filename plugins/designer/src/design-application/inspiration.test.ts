@@ -43,7 +43,7 @@ test("inspiration entry, quick pick with words, and word cap", () => {
   });
 });
 
-test("guided reopen preserves saved sliders and overrides", () => {
+test("guided reopen preserves saved sliders and overrides, and fresh guided seeds coordinator inspiration", () => {
   expect(
     answerOf(
       {
@@ -59,6 +59,23 @@ test("guided reopen preserves saved sliders and overrides", () => {
       step: "sliders",
       sliders: SAVED_SLIDERS,
       overrides: SAVED_OVERRIDES,
+    },
+  });
+
+  const seeded = [
+    {
+      id: "handmade",
+      source: "said" as const,
+      title: "Hand-drawn touches",
+      from: "You said",
+      quote: "It should feel handmade.",
+    },
+  ];
+  const opened = answerOf({ path: "guided", design: "" }, "", seeded);
+  expect(opened).toMatchObject({
+    draft: {
+      step: "sliders",
+      overrides: { inspiration: seeded },
     },
   });
 });
