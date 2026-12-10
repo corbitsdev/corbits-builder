@@ -27,7 +27,6 @@
         "plugin": "designer",
         "action": "design-application",
         "title": "Choose the look",
-        "optional": true,
         "requires": [
           "filed:product_requirements"
         ]

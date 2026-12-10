@@ -114,7 +114,6 @@ test("on the web app plan, the look opens before the design, and the design wait
             say("Crafting."),
           ),
           turn(user(), say("The designer stopped.")),
-          turn(user(), say("The look is left out.")),
         ],
       },
       designer: STOPPING_DESIGNER,
@@ -173,8 +172,7 @@ test("on the web app plan, the look opens before the design, and the design wait
       "POST",
       `${project.path}/plan/steps/${look.id}/decline`,
     );
-    expect(lookDeclined.status).toBe(200);
-    await project.heard("The look is left out.");
+    expect(lookDeclined.status).toBe(409);
     await project.finish();
   } finally {
     await project.close();
