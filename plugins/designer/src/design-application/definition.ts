@@ -82,6 +82,7 @@ export const text = {
   },
   recommended: "Recommended",
   recommendedBySliders: "Matches your aesthetic sliders.",
+  row: { previous: "Show earlier options", next: "Show more options" },
   recommendedFor: {
     palette: (design: string) => `Goes with your fonts in the ${design} look.`,
     pairing: (design: string) => `Goes with your colors in the ${design} look.`,

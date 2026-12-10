@@ -1,5 +1,9 @@
 import type { ReactNode } from "react";
-import { ChoiceCards, type Recommendation } from "../choice-cards.tsx";
+import {
+  ChoiceCards,
+  type Recommendation,
+  type RowWords,
+} from "../choice-cards.tsx";
 import {
   TypeCard,
   type TypeCardProps,
@@ -15,6 +19,7 @@ type TypographyWords = {
   /** Names the set of pairings for assistive tech. */
   readonly label: string;
   readonly recommended: string;
+  readonly row: RowWords;
   readonly specimen: TypeSpecimen;
 };
 
@@ -55,6 +60,7 @@ export function TypographyPicker<Id extends string = string>({
       onChoose={onSelectPairing}
       disabled={disabled}
       size="small"
+      row={words.row}
       preview={preview}
       recommended={recommended && { ...recommended, label: words.recommended }}
     >

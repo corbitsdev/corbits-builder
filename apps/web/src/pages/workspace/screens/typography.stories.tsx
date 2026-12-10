@@ -50,6 +50,7 @@ const meta = {
     words: {
       label: "Typography pairings",
       recommended: "Recommended",
+      row: { previous: "Show earlier options", next: "Show more options" },
       specimen: {
         title: "Title",
         subtitle: "Subtitle",

@@ -45,18 +45,14 @@
   color: var(--wb-muted-foreground);
 }
 
-/* The sample lays out at a desktop's width, then draws at half size. */
+/* The sample lays out at a desktop's width, then draws at half size, wide enough to read as a page and short enough to leave the options in view. */
 .preview {
   position: relative;
   display: block;
-  aspect-ratio: 920 / 330;
+  aspect-ratio: 2 / 1;
   overflow: hidden;
   border-radius: 16px;
   box-shadow: var(--wb-raised-shadow);
-}
-
-.step[data-step="typography"] .preview {
-  aspect-ratio: 920 / 300;
 }
 
 .page {

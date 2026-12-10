@@ -79,7 +79,11 @@ export function ColorStep({ draft, setDraft, disabled, Frame }: LookStepProps) {
   if (isPicked(draft.palette)) selected = draft.palette;
   return (
     <ColorThemePicker
-      words={{ label: text.steps.color.label, recommended: text.recommended }}
+      words={{
+        label: text.steps.color.label,
+        recommended: text.recommended,
+        row: text.row,
+      }}
       palettes={paletteOptions}
       recommended={recommendationOf(draft, "palette")}
       selectedPaletteId={selected}
@@ -113,7 +117,7 @@ export function TypographyStep({
   const { label, specimen } = text.steps.typography;
   return (
     <TypographyPicker
-      words={{ label, recommended: text.recommended, specimen }}
+      words={{ label, recommended: text.recommended, row: text.row, specimen }}
       pairings={pairingOptions}
       recommended={recommendationOf(draft, "pairing")}
       selectedPairingId={selected}

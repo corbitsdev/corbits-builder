@@ -32,7 +32,11 @@ const meta = {
   component: InteractiveColorTheme,
   parameters: { layout: "padded" },
   args: {
-    words: { label: "Colors", recommended: "Recommended" },
+    words: {
+      label: "Colors",
+      recommended: "Recommended",
+      row: { previous: "Show earlier options", next: "Show more options" },
+    },
     palettes,
     selectedPaletteId: "glass",
     recommended: {
