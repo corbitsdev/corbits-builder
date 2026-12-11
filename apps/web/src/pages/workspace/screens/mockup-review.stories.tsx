@@ -1,10 +1,21 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
 import { expect } from "storybook/test";
 import designer from "@plugins/designer/package.json";
-import definition, { text } from "@plugins/designer/src/review/definition.ts";
+import definition, {
+  offerOf,
+  text,
+} from "@plugins/designer/src/review/definition.ts";
 import View from "@plugins/designer/src/review/view.tsx";
 import { wording } from "../../../config.ts";
-import { ScreenStory, storyScreen, storySupplies } from "./screen-story.tsx";
+import { sampleDesign } from "../design/sample-design.ts";
+import { OverTheBox } from "./over-the-box.testing.tsx";
+import {
+  fullHeight,
+  ScreenStory,
+  storyScreen,
+  storySupplies,
+} from "./screen-story.tsx";
 
 const comment = {
   text: "Make the order list easier to scan.",
@@ -12,11 +23,17 @@ const comment = {
     page: "index.html",
     screen: "orders",
     state: "populated",
+    testid: "orders-list",
     tag: "ul",
     box: [24, 96, 480, 64],
   },
 };
 const SEND = wording.questions.cancel;
+const SAMPLE_STATES = 3;
+const ADDED_SCREEN = {
+  "designs/screens/receipt.html":
+    '<section data-screen="receipt"><h1>Receipt</h1></section>',
+};
 
 const screen = storyScreen(
   "@corbits-builder/designer review",
@@ -41,26 +58,82 @@ const meta = {
     draft: { comments: [comment] },
     output: { decision: "changes", version: 2, comments: [comment] },
   },
-  decorators: [
-    (Story) => (
-      <div
-        style={{
-          height: "100vh",
-          display: "flex",
-          flexDirection: "column",
-          padding: 16,
-        }}
-      >
-        <Story />
-      </div>
-    ),
-  ],
+  decorators: [fullHeight],
 } satisfies Meta<typeof ScreenStory>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Open: Story = {};
+/** The page lists every state, and Approve answers with the version and option shown. */
+export const ApproveFromPage: Story = {
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    await canvas.findByRole("button", { name: "Empty" });
+    await expect(
+      canvasElement.querySelectorAll('[data-slot="review-state"]'),
+    ).toHaveLength(SAMPLE_STATES);
+    const design = storySupplies.design;
+    if (design === null) throw new Error("The story supplies a design.");
+    await expect(offerOf(design, []).accept).toEqual({
+      output: {
+        decision: "approved",
+        version: 2,
+        option: "design-option-2",
+        comments: [],
+      },
+    });
+    await userEvent.click(canvas.getByRole("button", { name: "Approve" }));
+    await expect(await canvas.findByText(text.approved)).toBeVisible();
+  },
+};
+/** The designer files a new screen while the page is open, and the page gains its tile. */
+export const FilesChange: Story = {
+  render: function FilesChange(args) {
+    const [files, setFiles] = useState(sampleDesign);
+    const design = {
+      files,
+      version: 2,
+      approval: { option: "design-option-2" },
+    };
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => setFiles({ ...sampleDesign, ...ADDED_SCREEN })}
+        >
+          File a screen
+        </button>
+        <ScreenStory {...args} supplies={{ ...storySupplies, design }} />
+      </>
+    );
+  },
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    await canvas.findByRole("button", { name: "Empty" });
+    await userEvent.click(
+      canvas.getByRole("button", { name: "File a screen" }),
+    );
+    await expect(
+      await canvas.findByRole("button", { name: "Receipt" }),
+    ).toBeVisible();
+    await expect(
+      canvasElement.querySelectorAll('[data-slot="review-state"]'),
+    ).toHaveLength(SAMPLE_STATES + 1);
+  },
+};
+/** One state enlarged from the page, named for the state its frame shows. */
+export const StateEnlarged: Story = {
+  args: { state: "chosen" },
+  play: async ({ canvas, userEvent }) => {
+    const [populated] = await canvas.findAllByRole("button", {
+      name: "Populated",
+    });
+    if (populated === undefined) throw new Error("No Populated state.");
+    await userEvent.click(populated);
+    await expect(
+      await canvas.findByRole("heading", { name: "Orders · Populated" }),
+    ).toBeVisible();
+  },
+};
 /** Before there is a design the screen says so, and there is nothing to approve. */
 export const NoDesign: Story = {
   args: { supplies: { ...storySupplies, design: null } },
@@ -96,13 +169,29 @@ export const NotInstalled: Story = {
   args: { state: "missing" },
 };
 
-/** Tagging is on: the bar says to click a place to pin a comment. */
+/** Tagging is on in an enlarged state: the bar says to click a place to pin a comment. */
 export const Tagging: Story = {
   play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Empty" }));
     await userEvent.click(
       await canvas.findByRole("button", { name: text.tag }),
     );
     await expect(await canvas.findByText(text.tagHint)).toBeVisible();
+  },
+};
+
+/** The prompt box's hint names the comment tool until it is on, then says to click the design. */
+export const BoxHint: Story = {
+  args: { draft: { comments: [] } },
+  render: OverTheBox,
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Empty" }));
+    const words = canvas.getByRole("textbox");
+    const off = words.getAttribute("placeholder");
+    await userEvent.click(
+      await canvas.findByRole("button", { name: text.tag }),
+    );
+    await expect(words.getAttribute("placeholder")).not.toBe(off);
   },
 };
 
@@ -115,6 +204,7 @@ export const LastRound: Story = {
     },
   },
   play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole("button", { name: "Empty" }));
     await userEvent.click(
       await canvas.findByRole("button", { name: text.about }),
     );

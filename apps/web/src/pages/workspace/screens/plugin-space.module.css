@@ -21,4 +21,5 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  scroll-padding-bottom: var(--box-height, 0px);
 }

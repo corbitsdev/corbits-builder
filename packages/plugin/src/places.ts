@@ -1,10 +1,14 @@
-import type { Type } from "arktype";
+import { type, type Type } from "arktype";
 import {
   ENTRY_PLACES,
   ScreenPlace,
   type EntryPlace,
   type ScreenStatus,
 } from "@corbits-builder/schemas/project";
+
+const MainPanePlace = type({ "opensOverProject?": "boolean" });
+const OfferFunction = type("Function");
+const PromptBoxSize = type("'sm' | 'md'");
 
 // The names of Out's fields that hold a Value, so a decision naming any other fails the type check.
 type FieldOf<Out, Value> = {
@@ -57,7 +61,7 @@ type PlaceNeeds<In, Out, Prepared, Resources> = Record<
   EntryPlace,
   ScreenEntry<Prepared>
 > & {
-  "main-pane": Record<string, never>;
+  "main-pane": { opensOverProject?: boolean };
   "prompt-box": {
     size: "sm" | "md";
     reply?: string;
@@ -100,6 +104,8 @@ export type PromptBoxPlacement<In, Out, Prepared, Resources> = NonNullable<
  */
 export type ScreenPlacement<In, Out, Prepared, Resources> = {
   mainPane: boolean;
+  /** The view opens by itself over the project view as it starts to wait, not only over the chat. */
+  opensOverProject: boolean;
   promptBox: PromptBoxPlacement<In, Out, Prepared, Resources> | null;
   entries: readonly PlacedEntry<Prepared>[];
 };
@@ -117,6 +123,7 @@ export function screenPlacement<In, Out, Prepared, Resources>(
   const places = placesOf(screen);
   return {
     mainPane: places["main-pane"] !== undefined,
+    opensOverProject: places["main-pane"]?.opensOverProject === true,
     promptBox: places["prompt-box"] ?? null,
     entries: ENTRY_PLACES.flatMap((place) => {
       const status = places[place]?.status;
@@ -164,14 +171,19 @@ export function placeScreen<In, Out, Prepared, Resources>(
     throw new Error(
       `${name}'s definition prompt-box size sm draws a question's decision, which a screen with a state never asks`,
     );
-  if (box !== undefined && box.size !== "sm" && box.size !== "md")
+  if (box !== undefined && !PromptBoxSize.allows(box.size))
     throw new Error(`${name}'s definition prompt-box size must be sm or md`);
   if (box?.size === "md" && places["main-pane"] !== undefined)
     throw new Error(
       `${name}'s definition draws its view in the main pane and as a card in the prompt box`,
     );
-  if (box?.decision !== undefined && typeof box.decision.offer !== "function")
+  if (box?.decision !== undefined && !OfferFunction.allows(box.decision.offer))
     throw new Error(`${name}'s definition decision offer must be a function`);
+  const mainPane = places["main-pane"];
+  if (mainPane !== undefined && !MainPanePlace.allows(mainPane))
+    throw new Error(
+      `${name}'s definition main-pane opensOverProject must be true or false`,
+    );
   const entries = ENTRY_PLACES.flatMap((place) => {
     const status = places[place]?.status;
     if (status === undefined) return [];
@@ -182,7 +194,8 @@ export function placeScreen<In, Out, Prepared, Resources>(
     return [{ place, status }];
   });
   return {
-    mainPane: places["main-pane"] !== undefined,
+    mainPane: mainPane !== undefined,
+    opensOverProject: mainPane?.opensOverProject === true,
     promptBox: box ?? null,
     entries,
   };

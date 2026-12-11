@@ -1,15 +1,14 @@
 import { ImageIcon, Inbox } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
+import { text } from "../design-application/definition.ts";
 import type { InspirationCard } from "./schema.ts";
-import { text } from "./text.ts";
 import type { Look } from "./traits.ts";
 import styles from "./graphic.module.css";
 
 type Vars = CSSProperties & Record<`--${string}`, string>;
 
-type Tone = keyof typeof text.pictures.statuses;
-
-const TONES: readonly Tone[] = ["okay", "warn", "late"];
+const TONES = ["okay", "warn", "late"] as const;
+const TRAIL = ["faint", "half", "full"] as const;
 const NO_IMAGES = ["first", "second"] as const;
 const SPACED_LINES = ["first", "second", "third"] as const;
 
@@ -56,9 +55,7 @@ function Scene({ look }: { look: Look }) {
               data-tone={tone}
               data-solid={look.solid || undefined}
               style={style}
-            >
-              {text.pictures.statuses[tone]}
-            </span>
+            />
           ))}
         </span>
       );
@@ -102,7 +99,9 @@ function Scene({ look }: { look: Look }) {
     case "motion":
       return (
         <span className={styles.motion} data-motion={look.motion}>
-          <span className={styles.dot} />
+          {TRAIL.map((step) => (
+            <span key={step} className={styles.dot} data-step={step} />
+          ))}
         </span>
       );
     case "typeface":
@@ -180,7 +179,6 @@ function Panel({
   );
 }
 
-/** The picture at the top of a scorecard card, drawn from the look sliders.json gives it. */
 export function TraitGraphic({ look }: { look: Look }) {
   return (
     <Panel>
@@ -189,7 +187,6 @@ export function TraitGraphic({ look }: { look: Look }) {
   );
 }
 
-// Pictures the person shared, or two empty frames where none came through.
 function Thumbs({ images }: { images: readonly string[] | undefined }) {
   if (images === undefined)
     return NO_IMAGES.map((frame) => (
@@ -202,7 +199,6 @@ function Thumbs({ images }: { images: readonly string[] | undefined }) {
   ));
 }
 
-/** An inspiration card's picture: what the person shared, or their own words. */
 export function InspirationGraphic({ card }: { card: InspirationCard }) {
   switch (card.source) {
     case "inspiration":

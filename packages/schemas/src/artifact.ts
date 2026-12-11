@@ -4,6 +4,7 @@ import { RunBlock } from "./activity.ts";
 import { Preferences } from "./preferences.ts";
 import { OpenQuestions } from "./questions.ts";
 import { ApproachesMeta } from "./approaches.ts";
+import { TokenValues } from "./theme-tokens.ts";
 
 const text = type("string > 0").atMostLength(512);
 const sha256 = /^[a-f0-9]{64}$/;
@@ -183,32 +184,11 @@ export const DesignThemeList = type({
 });
 export type DesignThemeList = typeof DesignThemeList.infer;
 
-// Each value is one CSS token value with no character that could end its declaration or rule.
-const hex = "#[0-9a-fA-F]{3,8}";
-const color = type(
-  new RegExp(
-    `^(${hex}|color-mix\\(in srgb, ?${hex} \\d{1,3}%, ?(black|white)\\))$`,
-  ),
-);
-const length = type(/^(0|\d{1,3}(\.\d{1,4})?(rem|px|em))$/);
-const fontFamily = `("[A-Za-z0-9 -]{1,40}"|-?[A-Za-z][A-Za-z0-9-]{0,40}( [A-Za-z0-9-]{1,40}){0,3})`;
-const fontList = type(new RegExp(`^${fontFamily}(, ?${fontFamily}){0,7}$`));
-
 // The look tokens the person saved from the mockup's tweak panel, written into the design's
 // styles.css :root. A save is not an approval and moves nothing forward.
 export const DesignTweaks = type({
   "+": "reject",
-  tokens: type({
-    "+": "reject",
-    "primary?": color,
-    "primary-foreground?": color,
-    "primary-active?": color,
-    "ring?": color,
-    "background?": color,
-    "radius?": length,
-    "font-sans?": fontList,
-    "font-mono?": fontList,
-  }).narrow(
+  tokens: TokenValues.narrow(
     (tokens, ctx) =>
       Object.keys(tokens).length > 0 || ctx.mustBe("at least one token"),
   ),

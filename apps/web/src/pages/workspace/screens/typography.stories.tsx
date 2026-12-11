@@ -2,13 +2,32 @@ import { useState, type ComponentProps } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
 import { TypographyPicker } from "@plugins/designer/src/design-application/typography.tsx";
-import { fontPairings, themeStyles } from "./design-themes.testing.ts";
+import { fontPairings, palettes } from "./design-themes.testing.ts";
+import { storyWidth } from "./screen-story.tsx";
 import { ThemePreview } from "./theme-preview.testing.tsx";
 
 function InteractiveTypography(props: ComponentProps<typeof TypographyPicker>) {
   const [selectedPairingId, setSelectedPairingId] = useState(
     props.selectedPairingId,
   );
+  const chosen = props.pairings.find(
+    (pairing) => pairing.id === selectedPairingId,
+  );
+  let renderPreview: (() => ReturnType<typeof ThemePreview>) | undefined;
+  if (chosen !== undefined) {
+    renderPreview = () => (
+      <ThemePreview
+        theme={{
+          ...palettes[0].previewStyle,
+          fontHeading: chosen.headingFont,
+          fontBody: chosen.bodyFont,
+          fontWeightHeading: chosen.headingWeight,
+        }}
+        size="stage"
+        decorative={false}
+      />
+    );
+  }
   return (
     <TypographyPicker
       {...props}
@@ -17,6 +36,7 @@ function InteractiveTypography(props: ComponentProps<typeof TypographyPicker>) {
         setSelectedPairingId(id);
         props.onSelectPairing?.(id);
       }}
+      renderPreview={renderPreview}
     />
   );
 }
@@ -37,25 +57,20 @@ const meta = {
       },
     },
     pairings: fontPairings,
-    baseStyle: themeStyles.cornerBakery,
-    selectedPairingId: "warm-classic",
+    selectedPairingId: "quiet",
     recommended: {
-      id: "warm-classic",
-      reason:
-        "Because a soft serif feels friendly and a plain sans is easy to scan.",
+      id: "quiet",
+      reason: "Goes with your colors in the Quiet design.",
     },
     onSelectPairing: fn(),
     disabled: false,
-    renderPreview: (theme) => (
-      <ThemePreview theme={theme} size="stage" decorative={false} />
-    ),
   },
 } satisfies Meta<typeof TypographyPicker>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The preview, set in the chosen pairing, above the pairings. Choose another to see it set. */
+/** Choose another pairing to preview it above the pairings. */
 export const Picker: Story = {};
 
 /** Nothing chosen yet: no pairing is ringed and there is nothing to preview. */
@@ -69,11 +84,5 @@ export const Disabled: Story = {
 
 /** In a pane as narrow as the room's, the preview and the cards fit its width. */
 export const NarrowPane: Story = {
-  decorators: [
-    (Story) => (
-      <div style={{ width: 480 }}>
-        <Story />
-      </div>
-    ),
-  ],
+  decorators: [storyWidth(480)],
 };

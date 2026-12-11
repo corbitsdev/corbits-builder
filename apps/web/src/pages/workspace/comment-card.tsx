@@ -1,7 +1,3 @@
-/**
- * A comment beside the passage it is about, in the margin or opened from the passage on its own.
- * A saved comment is a draft: it can be edited or deleted until the person sends it.
- */
 import { Button as UiButton } from "@corbits/react-ui";
 import { ArrowUp, Pencil, Trash2 } from "lucide-react";
 import {
@@ -18,9 +14,33 @@ import { Fault } from "../../components.tsx";
 import { wording } from "../../config.ts";
 import styles from "./comment-card.module.css";
 
-const text = wording.comments;
+/**
+ * A comment beside the passage it is about, in the margin or opened from the passage on its own.
+ * A saved comment is a draft: it can be edited or deleted until the person sends it.
+ */
 
 export type CommentState = "writing" | "saved";
+
+export type CommentCardProps = {
+  state: CommentState;
+  /** While writing, what the field starts with. */
+  comment: string;
+  /** Its passage is pointed at or its card is in hand. */
+  paired?: boolean;
+  saving?: boolean;
+  saveFailed?: boolean;
+  maxLength?: number;
+  onSave?: (comment: string) => void;
+  onCancel?: () => void;
+  /** While writing, each change to the field's words, for a parent that keeps them unsaved. */
+  onType?: (words: string) => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
+  /** The person copies from the card or from its field. */
+  onCopy?: (event: ClipboardEvent<HTMLElement>) => void;
+};
+
+const text = wording.comments;
 
 /** Fades the card out before it is removed, so it leaves rather than vanishes. */
 function leave(card: HTMLElement | null, then: (() => void) | undefined) {
@@ -67,24 +87,6 @@ async function settleAfter(fade: Animation, settle: () => void) {
   settle();
 }
 
-export type CommentCardProps = {
-  state: CommentState;
-  /** While writing, what the field starts with. */
-  comment: string;
-  /** Its passage is pointed at or its card is in hand. */
-  paired?: boolean;
-  saving?: boolean;
-  saveFailed?: boolean;
-  /** The most the field takes, where what it saves into has a cap. */
-  maxLength?: number;
-  onSave?: (comment: string) => void;
-  onCancel?: () => void;
-  onEdit?: () => void;
-  onDelete?: () => void;
-  /** The person copies from the card or from its field. */
-  onCopy?: (event: ClipboardEvent<HTMLElement>) => void;
-};
-
 export function CommentCard({
   state,
   comment,
@@ -94,6 +96,7 @@ export function CommentCard({
   maxLength,
   onSave,
   onCancel,
+  onType,
   onEdit,
   onDelete,
   onCopy,
@@ -133,6 +136,7 @@ export function CommentCard({
           maxLength={maxLength}
           onSave={onSave}
           onCancel={onCancel}
+          onType={onType}
         />
       ) : (
         <p className={styles.comment}>{comment}</p>
@@ -184,6 +188,7 @@ function CommentField({
   maxLength,
   onSave,
   onCancel,
+  onType,
 }: {
   initial: string;
   saving: boolean;
@@ -191,6 +196,7 @@ function CommentField({
   maxLength: number | undefined;
   onSave: ((comment: string) => void) | undefined;
   onCancel: (() => void) | undefined;
+  onType: ((words: string) => void) | undefined;
 }) {
   const [draft, setDraft] = useState(initial);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
@@ -272,7 +278,10 @@ function CommentField({
           aria-invalid={saveFailed ? true : undefined}
           enterKeyHint="done"
           autoCapitalize="sentences"
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            onType?.(event.target.value);
+          }}
           onKeyDown={(event) => {
             const intent = commentKey({
               key: event.key,

@@ -1,248 +1,122 @@
-import type { PreviewStyle } from "@plugins/designer/src/design-application/typography.tsx";
+import {
+  fromTokenFile,
+  type Scheme,
+} from "@corbits-builder/schemas/theme-tokens";
+import { slidersOf } from "@plugins/designer/src/design-application/guided.ts";
+import { paletteOptions } from "@plugins/designer/src/design-application/looks.ts";
+import {
+  composeSet,
+  pairings as designerPairings,
+  palettes as designerPalettes,
+  typefacesOf,
+} from "@plugins/designer/src/design-application/palettes-and-pairings.ts";
+import {
+  quickDesignById,
+  quickDesigns as designerQuickDesigns,
+  type QuickDesign,
+} from "@plugins/designer/src/design-application/quick-designs.ts";
+import type { PreviewStyle } from "./theme-preview.testing.tsx";
 
-const LIGHT_STATUS = {
-  success: "#e3f0e5",
-  successForeground: "#2c6a3b",
-  warning: "#f8ead9",
-  warningForeground: "#975220",
-} as const;
+// A composed set's preview, as the color step draws it, carries no card shadow.
+const NO_SHADOW = "none";
 
-const DARK_STATUS = {
-  success: "rgba(92, 181, 115, 0.16)",
-  successForeground: "#86cf98",
-  warning: "rgba(230, 170, 100, 0.16)",
-  warningForeground: "#f0bf85",
-} as const;
+export const quickDesigns = designerQuickDesigns.map((design) => ({
+  id: design.id,
+  name: design.name,
+  theme: previewStyle(homeScheme(design)),
+}));
 
-/**
- * The quick designs, palettes and font pairings the design steps' stories offer. They're plain
- * values, not W3C Design Tokens, so the steps and their previews run without a token compiler.
- */
-export const themeStyles = {
-  cornerBakery: {
-    ...LIGHT_STATUS,
-    background: "#faf6ef",
-    nav: "#f1e9dd",
-    card: "#ffffff",
-    primary: "#aa5c3c",
-    primaryForeground: "#ffffff",
-    foreground: "#2e2925",
-    mutedForeground: "#6f655c",
-    border: "#ebe2d6",
-    fontHeading: "Fraunces, Georgia, serif",
-    fontBody: "Inter, system-ui, sans-serif",
-    fontWeightHeading: 600,
-    lineHeightHeading: 1.15,
-    lineHeightBody: 1.5,
-    radiusSm: "6px",
-    radiusMd: "10px",
-    shadowCard: "0px 1px 2px 0px rgba(80, 55, 30, 0.08)",
-  },
-  cleanCounter: {
-    ...LIGHT_STATUS,
-    background: "#f5f7f9",
-    nav: "#e7edf1",
-    card: "#ffffff",
-    primary: "#2a6788",
-    primaryForeground: "#ffffff",
-    foreground: "#1c2731",
-    mutedForeground: "#5c6a75",
-    border: "#e1e7ec",
-    fontHeading: "Inter, system-ui, sans-serif",
-    fontBody: "Inter, system-ui, sans-serif",
-    fontWeightHeading: 600,
-    lineHeightHeading: 1.2,
-    lineHeightBody: 1.5,
-    radiusSm: "4px",
-    radiusMd: "8px",
-    shadowCard: "0px 1px 2px 0px rgba(20, 40, 60, 0.08)",
-  },
-  marketStall: {
-    ...LIGHT_STATUS,
-    background: "#f4f6f1",
-    nav: "#e4ebdf",
-    card: "#ffffff",
-    primary: "#46775a",
-    primaryForeground: "#ffffff",
-    foreground: "#212a23",
-    mutedForeground: "#5f6b61",
-    border: "#e2e8dd",
-    fontHeading: "Nunito, ui-rounded, system-ui, sans-serif",
-    fontBody: "Nunito, ui-rounded, system-ui, sans-serif",
-    fontWeightHeading: 800,
-    lineHeightHeading: 1.25,
-    lineHeightBody: 1.55,
-    radiusSm: "12px",
-    radiusMd: "16px",
-    shadowCard: "0px 1px 2px 0px rgba(30, 50, 35, 0.08)",
-  },
-  earlyShift: {
-    ...DARK_STATUS,
-    background: "#1a1d22",
-    nav: "#14161a",
-    card: "#262a31",
-    primary: "#7fb0e6",
-    primaryForeground: "#0f1720",
-    foreground: "#eceff2",
-    mutedForeground: "#9aa3ad",
-    border: "#2e333b",
-    fontHeading: "Inter, system-ui, sans-serif",
-    fontBody: "Inter, system-ui, sans-serif",
-    fontWeightHeading: 600,
-    lineHeightHeading: 1.2,
-    lineHeightBody: 1.5,
-    radiusSm: "4px",
-    radiusMd: "8px",
-    shadowCard: "0px 1px 2px 0px rgba(0, 0, 0, 0.2)",
-  },
-  berryTart: {
-    ...LIGHT_STATUS,
-    background: "#f8f5fa",
-    nav: "#ede4f2",
-    card: "#ffffff",
-    primary: "#764a9c",
-    primaryForeground: "#ffffff",
-    foreground: "#2a2232",
-    mutedForeground: "#6a5f73",
-    border: "#e9e0ef",
-    fontHeading: '"Playfair Display", Georgia, serif',
-    fontBody: '"Source Serif 4", Georgia, serif',
-    fontWeightHeading: 700,
-    lineHeightHeading: 1.15,
-    lineHeightBody: 1.6,
-    radiusSm: "8px",
-    radiusMd: "12px",
-    shadowCard: "0px 1px 2px 0px rgba(50, 25, 70, 0.08)",
-  },
-  flourAndInk: {
-    ...LIGHT_STATUS,
-    background: "#ffffff",
-    nav: "#f4f4f3",
-    card: "#ffffff",
-    primary: "#141414",
-    primaryForeground: "#ffffff",
-    foreground: "#141414",
-    mutedForeground: "#666462",
-    border: "#e8e7e5",
-    fontHeading: '"Space Grotesk", system-ui, sans-serif',
-    fontBody: '"IBM Plex Sans", system-ui, sans-serif',
-    fontWeightHeading: 700,
-    lineHeightHeading: 1.1,
-    lineHeightBody: 1.5,
-    radiusSm: "0px",
-    radiusMd: "2px",
-    shadowCard: "0px 1px 2px 0px rgba(0, 0, 0, 0.03)",
-  },
-} as const satisfies Record<string, PreviewStyle>;
-
-export const quickDesigns = [
-  {
-    id: "corner-bakery",
-    name: "Corner bakery",
-    theme: themeStyles.cornerBakery,
-  },
-  {
-    id: "clean-counter",
-    name: "Clean counter",
-    theme: themeStyles.cleanCounter,
-  },
-  { id: "market-stall", name: "Market stall", theme: themeStyles.marketStall },
-  { id: "early-shift", name: "Early shift", theme: themeStyles.earlyShift },
-  { id: "berry-tart", name: "Berry tart", theme: themeStyles.berryTart },
-  {
-    id: "flour-and-ink",
-    name: "Flour and ink",
-    theme: themeStyles.flourAndInk,
-  },
-] as const;
-
+// A tuple, so stories can take one palette or pairing by place.
 export const palettes = [
-  {
-    id: "linen",
-    name: "Linen",
-    description: "Warm neutrals, terracotta",
-    swatches: ["#faf6ef", "#f1e9dd", "#aa5c3c", "#2e2925"] as const,
-    previewStyle: themeStyles.cornerBakery,
-  },
-  {
-    id: "harbour",
-    name: "Harbour",
-    description: "Cool greys, deep blue",
-    swatches: ["#f5f7f9", "#e7edf1", "#2a6788", "#1c2731"] as const,
-    previewStyle: themeStyles.cleanCounter,
-  },
-  {
-    id: "sage",
-    name: "Sage",
-    description: "Soft greens, natural",
-    swatches: ["#f4f6f1", "#e4ebdf", "#46775a", "#212a23"] as const,
-    previewStyle: themeStyles.marketStall,
-  },
-  {
-    id: "plum",
-    name: "Plum",
-    description: "Light lilac, rich purple",
-    swatches: ["#f8f5fa", "#ede4f2", "#764a9c", "#2a2232"] as const,
-    previewStyle: themeStyles.berryTart,
-  },
-  {
-    id: "night",
-    name: "Night",
-    description: "Dark, low glare",
-    swatches: ["#14161a", "#1a1d22", "#7fb0e6", "#eceff2"] as const,
-    previewStyle: themeStyles.earlyShift,
-  },
+  paletteOption("quiet"),
+  paletteOption("pastel"),
+  paletteOption("glass"),
+  paletteOption("editorial"),
+  paletteOption("color-field"),
+  paletteOption("console"),
 ] as const;
 
 export const fontPairings = [
-  {
-    id: "warm-classic",
-    name: "Warm classic",
-    fontsLabel: "Fraunces + Inter",
-    headingFont: "Fraunces, Georgia, serif",
-    bodyFont: "Inter, system-ui, sans-serif",
-    headingWeight: 600,
-    headingLineHeight: 1.15,
-    bodyLineHeight: 1.5,
-  },
-  {
-    id: "clean",
-    name: "Clean",
-    fontsLabel: "Inter",
-    headingFont: "Inter, system-ui, sans-serif",
-    bodyFont: "Inter, system-ui, sans-serif",
-    headingWeight: 600,
-    headingLineHeight: 1.2,
-    bodyLineHeight: 1.5,
-  },
-  {
-    id: "rounded",
-    name: "Rounded",
-    fontsLabel: "Nunito",
-    headingFont: "Nunito, ui-rounded, system-ui, sans-serif",
-    bodyFont: "Nunito, ui-rounded, system-ui, sans-serif",
-    headingWeight: 800,
-    headingLineHeight: 1.25,
-    bodyLineHeight: 1.55,
-  },
-  {
-    id: "editorial",
-    name: "Editorial",
-    fontsLabel: "Playfair + Source Serif",
-    headingFont: '"Playfair Display", Georgia, serif',
-    bodyFont: '"Source Serif 4", Georgia, serif',
-    headingWeight: 700,
-    headingLineHeight: 1.15,
-    bodyLineHeight: 1.6,
-  },
-  {
-    id: "technical",
-    name: "Technical",
-    fontsLabel: "Space Grotesk + IBM Plex",
-    headingFont: '"Space Grotesk", system-ui, sans-serif',
-    bodyFont: '"IBM Plex Sans", system-ui, sans-serif',
-    headingWeight: 700,
-    headingLineHeight: 1.1,
-    bodyLineHeight: 1.5,
-  },
+  pairingOption("quiet"),
+  pairingOption("pastel"),
+  pairingOption("glass"),
+  pairingOption("editorial"),
+  pairingOption("color-field"),
+  pairingOption("console"),
 ] as const;
+
+function token(scheme: Scheme, name: string) {
+  const value = scheme[name];
+  if (value === undefined) throw new Error(`A look has no ${name} token`);
+  return value;
+}
+
+function numberOf(scheme: Scheme, name: string) {
+  const value = scheme[name];
+  if (value === undefined) return undefined;
+  return Number(value);
+}
+
+function previewStyle(scheme: Scheme): PreviewStyle {
+  return {
+    background: token(scheme, "background"),
+    nav: token(scheme, "nav"),
+    card: token(scheme, "card"),
+    primary: token(scheme, "primary"),
+    primaryForeground: token(scheme, "primary-foreground"),
+    foreground: token(scheme, "foreground"),
+    mutedForeground: token(scheme, "muted-foreground"),
+    border: token(scheme, "border"),
+    success: token(scheme, "success"),
+    successForeground: token(scheme, "success-foreground"),
+    warning: token(scheme, "warning"),
+    warningForeground: token(scheme, "warning-foreground"),
+    fontHeading: token(scheme, "font-display"),
+    fontBody: token(scheme, "font-sans"),
+    radiusSm: token(scheme, "radius-sm"),
+    radiusMd: token(scheme, "radius"),
+    fontWeightHeading: Number(token(scheme, "font-weight-heading")),
+    lineHeightHeading: numberOf(scheme, "line-height-heading"),
+    lineHeightBody: numberOf(scheme, "line-height-body"),
+    shadowCard: scheme["shadow-card"] ?? NO_SHADOW,
+  };
+}
+
+function paletteOption(id: string) {
+  const option = paletteOptions.find((palette) => palette.id === id);
+  const palette = designerPalettes.find((candidate) => candidate.id === id);
+  const [pairing] = designerPairings;
+  if (option === undefined || palette === undefined || pairing === undefined)
+    throw new Error(`No palette ${id}`);
+  const look = fromTokenFile(
+    composeSet(palette, pairing, slidersOf({}).values),
+  );
+  return { ...option, previewStyle: previewStyle(look.light) };
+}
+
+function pairingOption(id: string) {
+  const pairing = designerPairings.find((option) => option.id === id);
+  if (pairing === undefined) throw new Error(`No pairing ${id}`);
+  const { heading, body, names } = typefacesOf(pairing);
+  const fontsLabel = names.join(" + ");
+  return {
+    id,
+    name: pairing.name,
+    fontsLabel,
+    headingFont: heading,
+    bodyFont: body,
+    headingWeight: pairing.headingWeight,
+  };
+}
+
+// A quick design's card shows the scheme it is made to be seen in first, as the real card does.
+function homeScheme({ look, home }: QuickDesign): Scheme {
+  if (home === undefined) return look.light;
+  return look[home];
+}
+
+export function quickDesignStyle(id: string): PreviewStyle {
+  const design = quickDesignById(id);
+  if (design === undefined) throw new Error(`No quick design ${id}`);
+  return previewStyle(homeScheme(design));
+}

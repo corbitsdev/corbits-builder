@@ -1,19 +1,22 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type } from "arktype";
-import { and, eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { createArtifact } from "@corbits/artifacts";
-import { principal } from "@intx/db/schema";
 import { CATALOG } from "@corbits-builder/hub/plugins/catalog";
 import { SettingsRecord } from "@corbits-builder/schemas/settings";
 import { startInProcessHub } from "./support/in-process-hub.ts";
 import {
   call,
   execute,
+  fileAs,
   ok,
   openProject,
+  plannedSteps,
+  projectPerson,
   refused,
   results,
   say,
+  stepTitled,
   turn,
   user,
   type ScriptedProject,
@@ -97,18 +100,6 @@ const projectJson =
   (project: ScriptedProject): CallJson =>
   async (method, path, body) =>
     (await project.call(method, path, body)).body;
-
-// The principal of the person who started the project, in its tenant.
-async function projectPerson(project: ScriptedProject) {
-  const [first] = await project.hub.db
-    .select({ id: principal.id })
-    .from(principal)
-    .where(
-      and(eq(principal.tenantId, project.tenantId), eq(principal.kind, "user")),
-    );
-  if (first === undefined) throw new Error("The project has no person");
-  return first.id;
-}
 
 // Files the package version 1 a round shares, as the presenter would.
 async function filePackage(
@@ -436,29 +427,6 @@ test("answering sign-off after its screen starts a round records each reviewer's
 
 const WAITS = "waits for: Get stakeholder approval";
 
-// Files a document of the kind in a scripted project, as its person.
-async function fileAs(
-  project: ScriptedProject,
-  kind: string,
-  content: string,
-  origin: "manual" | "workflow",
-) {
-  const person = {
-    tenantId: project.tenantId,
-    principalId: await projectPerson(project),
-  };
-  return project.hub.db.transaction((tx) =>
-    createArtifact(tx, {
-      scope: person,
-      ownerPrincipalId: person.principalId,
-      kind,
-      title: kind,
-      content,
-      source: { origin },
-    }),
-  );
-}
-
 // Files the requirements and build plan, so the build's own requirements hold.
 async function fileBuildPlan(project: ScriptedProject) {
   await fileAs(project, "product_requirements", "# Bakery orders", "manual");
@@ -500,19 +468,6 @@ const BUILD_APPROVED = [
   turn(user(), say("Design noted.")),
   turn(user(), say("Approval noted.")),
 ];
-
-const plannedSteps = async (project: ScriptedProject) =>
-  (
-    await project.hub.client.projectPlan(project.tenantId, project.projectId)
-  ).steps.flatMap((step) => ("steps" in step ? step.steps : [step]));
-
-const stepTitled = async (project: ScriptedProject, title: string) => {
-  const found = (await plannedSteps(project)).find(
-    (step) => step.title === title,
-  );
-  if (found === undefined) throw new Error(`No step ${title}`);
-  return found;
-};
 
 test("on the web app starter, the build waits for stakeholder approval until it is declined", async () => {
   const project = await openProject({

@@ -5,7 +5,8 @@ import {
   type QuickDesignCardProps,
 } from "@plugins/designer/src/design-application/quick-design-card.tsx";
 import { OneCard, type OneCardProps } from "./choice-card.testing.tsx";
-import { themeStyles } from "./design-themes.testing.ts";
+import { quickDesignStyle } from "./design-themes.testing.ts";
+import { storyWidth } from "./screen-story.tsx";
 import { ThemePreview } from "./theme-preview.testing.tsx";
 
 function QuickDesignCardInStep({
@@ -31,37 +32,32 @@ const meta = {
   component: QuickDesignCardInStep,
   parameters: { layout: "padded" },
   args: {
-    name: "Corner bakery",
-    preview: <ThemePreview theme={themeStyles.cornerBakery} size="card" />,
+    name: "Quiet",
+    preview: <ThemePreview theme={quickDesignStyle("quiet")} size="card" />,
     chosen: false,
     disabled: false,
     onChoose: fn(),
   },
-  decorators: [
-    (Story) => (
-      <div style={{ width: 296 }}>
-        <Story />
-      </div>
-    ),
-  ],
+  decorators: [storyWidth(296)],
 } satisfies Meta<typeof QuickDesignCardInStep>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Click to choose the card, and again to let it go. */
+/** Click the card to choose it. Click again to clear it. */
 export const Default: Story = {};
 
-/** Chosen (Hi-fi component 134:4). */
+/** Hi-fi component 134:4. */
 export const Selected: Story = {
   args: { chosen: true },
 };
 
-/** A dark design ("Early shift"). */
-export const DarkTheme: Story = {
+export const ColorField: Story = {
   args: {
-    name: "Early shift",
-    preview: <ThemePreview theme={themeStyles.earlyShift} size="card" />,
+    name: "Color field",
+    preview: (
+      <ThemePreview theme={quickDesignStyle("color-field")} size="card" />
+    ),
   },
 };
 

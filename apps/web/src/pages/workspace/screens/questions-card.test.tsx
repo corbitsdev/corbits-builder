@@ -7,6 +7,7 @@ import type { PromptQuestion } from "@corbits-builder/schemas/conversation";
 import { wording } from "../../../config.ts";
 import {
   QuestionsCard,
+  ScreenAsk,
   answerLabels,
   enterAnswer,
   isRecommended,
@@ -370,6 +371,44 @@ test("a refusal sent outside the card is shown by the card from the shared quest
     </QuestionOutcomes>,
   );
   expect(html).toContain(text.answerFault.refused);
+});
+
+describe("a screen's question in the prompt box", () => {
+  const screenAsk = (chosen: string | undefined) =>
+    renderToStaticMarkup(
+      <ScreenAsk
+        ask={{
+          topic: "Inspiration",
+          question: "Where should we start?",
+          options: [
+            {
+              id: "photos",
+              label: "Start here (Recommended)",
+              description: "",
+            },
+            { id: "links", label: "Start here (Recommended)", description: "" },
+          ],
+          chosen,
+          disabled: false,
+          onPick: () => {},
+        }}
+      />,
+    );
+  const checked = (html: string) =>
+    [...html.matchAll(/<input[^>]*>/g)].map(([input]) =>
+      input.includes('checked=""'),
+    );
+
+  test("marks the option picked by its id, though another shares its label", () => {
+    expect(checked(screenAsk("links"))).toEqual([false, true]);
+    expect(checked(screenAsk(undefined))).toEqual([false, false]);
+  });
+
+  test("draws each label as the screen wrote it; only the coordinator's mark becomes a tag", () => {
+    const html = screenAsk(undefined);
+    expect(html).not.toContain('data-slot="screen-tag"');
+    expect(html.split("Start here (Recommended)")).toHaveLength(3);
+  });
 });
 
 describe("words sent from the prompt box", () => {

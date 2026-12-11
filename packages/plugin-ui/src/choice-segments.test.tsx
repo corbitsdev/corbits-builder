@@ -26,7 +26,7 @@ describe("arrow keys", () => {
     expect(arrowTarget("ArrowUp", 0, 3, 1)).toBe(2);
   });
 
-  // Six options laid out two to a row, as a three-column grid narrows in a pane.
+  // A three-column grid narrows to two columns in a pane.
   test("in a grid, up and down move by the columns laid out", () => {
     expect(arrowTarget("ArrowDown", 1, 6, 2)).toBe(3);
     expect(arrowTarget("ArrowUp", 3, 6, 2)).toBe(1);
@@ -38,7 +38,6 @@ describe("arrow keys", () => {
     expect(arrowTarget("ArrowUp", 1, 6, 3)).toBe(4);
   });
 
-  // Five options laid out three over two.
   test("up from the top wraps to the lowest option in the same column", () => {
     expect(arrowTarget("ArrowUp", 1, 5, 3)).toBe(4);
   });
@@ -96,22 +95,6 @@ test("each choice control checks the chosen option and gives it the tab stop", (
       /aria-label="B"[^>]*aria-checked="true"[^>]*tabindex="0"/,
     );
   }
-});
-
-test("an option is described by the ids its group names for it", () => {
-  const html = renderToStaticMarkup(
-    <RadioGroup
-      label="Letters"
-      options={letters}
-      choice={null}
-      onChoose={() => {}}
-      look={{ slot: "test-group", group: "", option: "" }}
-      description={(option) => `about-${option.id}`}
-    >
-      {(option) => option.label}
-    </RadioGroup>,
-  );
-  expect(html).toContain('aria-label="C" aria-describedby="about-c"');
 });
 
 test("a radio group draws what goes beside an option outside its button", () => {

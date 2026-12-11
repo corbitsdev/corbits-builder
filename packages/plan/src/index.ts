@@ -70,6 +70,9 @@ export const awaitsGoAhead = (
 export const isFinished = (state: PlanStepStateName) =>
   state === "done" || state === "skipped" || state === "cancelled";
 
+/** Whether a step in this state was skipped without running. */
+export const isSkipped = (state: PlanStepStateName) => state === "skipped";
+
 type StepStanding = Pick<
   PlanViewChild,
   "state" | "finished" | "optional" | "runId" | "goAhead"
@@ -185,6 +188,32 @@ export function insertSteps(
   group.steps.splice(under + offset, 0, ...held);
 }
 
+/**
+ * Re-links surviving steps whose `after` target was removed to the nearest surviving earlier step
+ * in the removed chain, or clears `after` when no earlier step survives.
+ */
+export function bridgeAfter(
+  actions: readonly { id?: string; after?: string }[],
+  previousAfter: ReadonlyMap<string, string | undefined>,
+  removed: ReadonlySet<string>,
+) {
+  for (const step of actions) {
+    if (step.after === undefined || !removed.has(step.after)) continue;
+    const seen = new Set<string>();
+    let target: string | undefined = step.after;
+    while (target !== undefined && removed.has(target)) {
+      if (seen.has(target)) {
+        target = undefined;
+        break;
+      }
+      seen.add(target);
+      target = previousAfter.get(target);
+    }
+    if (target !== undefined) step.after = target;
+    else delete step.after;
+  }
+}
+
 /** Takes out the steps with these ids, and what they hold. */
 export function removeSteps(steps: PlanStepWrite[], ids: readonly string[]) {
   const removed = new Set(ids);
@@ -194,12 +223,15 @@ export function removeSteps(steps: PlanStepWrite[], ids: readonly string[]) {
     for (const child of step.steps)
       if (child.id !== undefined) removed.add(child.id);
   }
+  const previousAfter = new Map<string, string | undefined>();
+  for (const step of actionSteps(steps)) {
+    if (step.id !== undefined) previousAfter.set(step.id, step.after);
+  }
   const kept = ({ id }: PlanStepWrite) => id === undefined || !removed.has(id);
   for (const step of steps)
     if ("steps" in step) step.steps = step.steps.filter(kept);
   steps.splice(0, steps.length, ...steps.filter(kept));
-  for (const step of actionSteps(steps))
-    if (step.after !== undefined && removed.has(step.after)) delete step.after;
+  bridgeAfter(actionSteps(steps), previousAfter, removed);
 }
 
 // ---- Converting a step between its forms ----

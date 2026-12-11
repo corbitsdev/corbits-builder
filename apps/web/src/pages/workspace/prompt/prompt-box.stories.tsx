@@ -1,7 +1,22 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ReactNode } from "react";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import {
+  expect,
+  fireEvent,
+  fn,
+  userEvent,
+  waitFor,
+  within,
+} from "storybook/test";
+import {
+  usePromptAsk,
+  usePromptPlaceholder,
+  usePromptSend,
+  usePromptToken,
+} from "@corbits-builder/plugin-ui/screen-actions";
+import { text as lookText } from "@plugins/designer/src/design-application/definition.ts";
 import { wording } from "../../../config.ts";
+import { InBox, useBoxPorts } from "./box-ports.tsx";
 import { ScreenCard, StepCard } from "./box-cards.tsx";
 import { DocumentDecision } from "../approvals/document-decision.tsx";
 import {
@@ -66,6 +81,10 @@ type Args = {
   width?: number;
   /** The box over the project view, where the conversation is out of sight and the pill says what runs. */
   overProject?: boolean;
+  /** A screen over the page has its answer on the way. */
+  screenSending?: boolean;
+  /** The design the screen over the page names in its chip. */
+  design?: string;
 };
 
 // Holds the words being typed, so a story can be typed into; the box sits at the foot of the
@@ -565,6 +584,308 @@ export const QuestionSending: Story = {
     await userEvent.click(
       canvas.getByRole("button", { name: wording.questions.next }),
     );
+  },
+};
+
+const picked = fn();
+const unpicked = fn();
+const sentPick = fn((_words: string) => true);
+const sentNext = fn((_words: string) => true);
+
+const inspiration = [
+  {
+    id: "quick",
+    label: lookText.ask.options.quick.label,
+    description: lookText.ask.options.quick.description,
+  },
+  { id: "guided", ...lookText.ask.options.guided },
+  { id: "inspiration", ...lookText.ask.options.inspiration },
+  // A screen's labels may repeat; only the id says which option was picked.
+  {
+    id: "inspiration-site",
+    label: lookText.ask.options.inspiration.label,
+    description: "Point me at a site you like.",
+  },
+];
+
+function chipOf(
+  chosen: string | undefined,
+  design: string,
+  disabled: boolean,
+  onRemove: () => void,
+) {
+  const option = inspiration.find((item) => item.id === chosen);
+  if (option === undefined) return [];
+  if (option.id === "quick")
+    return [{ label: lookText.use(design), disabled, onRemove }];
+  return [{ label: option.label, disabled, onRemove }];
+}
+
+// Stands in for a plugin's view over the page.
+function AskingView({
+  topic,
+  take,
+  design = "Quiet",
+  disabled = false,
+}: {
+  topic: string;
+  take: (words: string) => boolean;
+  design?: string | undefined;
+  /** The screen's answer is on its way. */
+  disabled?: boolean;
+}) {
+  const [chosen, setChosen] = useState<string | undefined>("quick");
+  usePromptSend(take);
+  usePromptPlaceholder(`Add details for ${topic}…`);
+  usePromptToken(
+    chipOf(chosen, design, disabled, () => {
+      unpicked();
+      setChosen(undefined);
+    }),
+  );
+  usePromptAsk({
+    topic,
+    question: lookText.ask.question,
+    options: inspiration.map((option) => {
+      if (option.id !== "quick" || chosen !== "quick") return option;
+      return {
+        ...option,
+        description: lookText.ask.options.quick.picked("Quiet"),
+      };
+    }),
+    chosen,
+    disabled,
+    // As on the design screen, a second press on the option picked clears the pick.
+    onPick: (id) => {
+      picked(id);
+      if (id === chosen) setChosen(undefined);
+      else setChosen(id);
+    },
+  });
+  return null;
+}
+
+// The box holds one screen at a time, as in the room. Hand over swaps in the next screen in one
+// render, and Put away closes it.
+function OverThePage({
+  dock,
+  width = 714,
+  screenSending = false,
+  design,
+}: Args) {
+  const ports = useBoxPorts();
+  const [shown, setShown] = useState<"first" | "next" | null>("first");
+  return (
+    <div style={{ width: `min(${String(width)}px, 100%)`, margin: "0 auto" }}>
+      <button type="button" onClick={() => setShown("next")}>
+        Hand over
+      </button>
+      <button type="button" onClick={() => setShown(null)}>
+        Put away
+      </button>
+      <InBox ports={ports} as="space">
+        {shown === "first" && (
+          <AskingView
+            key="first"
+            topic="Inspiration"
+            take={sentPick}
+            design={design}
+            disabled={screenSending}
+          />
+        )}
+        {shown === "next" && (
+          <AskingView key="next" topic="Palette" take={sentNext} />
+        )}
+      </InBox>
+      <RoomDockView dock={dock} ports={ports} />
+    </div>
+  );
+}
+
+const panelOf = (canvasElement: HTMLElement) => {
+  const panel = canvasElement.querySelector<HTMLElement>(
+    '[data-slot="composer-panel"]',
+  );
+  if (panel === null) throw new Error("No panel in the box");
+  return within(panel);
+};
+
+const chip = '[data-slot="box-token"]';
+
+/** The question shows above the typing row, and the screen's pick stands as a chip in the row. */
+export const ScreenAsks: Story = {
+  args: {
+    dock: { ...composer, placeholder: "Or describe what you have in mind…" },
+  },
+  render: OverThePage,
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(
+        panelOf(canvasElement).getByRole("radio", { name: /quick design/ }),
+      ).toBeChecked(),
+    );
+  },
+};
+
+/**
+ * A pick reaches the screen by option id, also when two options share a label. A second press
+ * clears the pick. Closing the screen removes the question.
+ */
+export const ScreenAsksPicked: Story = {
+  ...ScreenAsks,
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    const box = () => panelOf(canvasElement);
+    await waitFor(() => expect(box().getAllByRole("radio")).toHaveLength(4));
+    await userEvent.click(box().getByRole("radio", { name: /Help me/ }));
+    await expect(picked).toHaveBeenCalledWith("guided");
+    await expect(box().getByRole("radio", { name: /Help me/ })).toBeChecked();
+    const [own, ownSite] = box().getAllByRole("radio", { name: /inspiration/ });
+    await userEvent.click(ownSite!);
+    await expect(picked).toHaveBeenLastCalledWith("inspiration-site");
+    await expect(ownSite).toBeChecked();
+    await expect(own).not.toBeChecked();
+    await userEvent.click(ownSite!);
+    await expect(picked).toHaveBeenLastCalledWith("inspiration-site");
+    await waitFor(() => expect(canvasElement.querySelector(chip)).toBeNull());
+    await expect(ownSite).not.toBeChecked();
+    await userEvent.click(canvas.getByRole("button", { name: "Put away" }));
+    await waitFor(() => {
+      expect(canvas.queryByRole("radio")).not.toBeInTheDocument();
+      expect(canvasElement.querySelector(chip)).toBeNull();
+    });
+  },
+};
+
+/** ↑↓ move between options without a pick, as on the coordinator's card. A held digit picks once. */
+export const ScreenAsksKeys: Story = {
+  ...ScreenAsks,
+  play: async ({ canvasElement, userEvent }) => {
+    const box = () => panelOf(canvasElement);
+    await waitFor(() => expect(box().getAllByRole("radio")).toHaveLength(4));
+    const [quick, help] = box().getAllByRole("radio");
+    quick!.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    await expect(help).toHaveFocus();
+    await expect(quick).toBeChecked();
+    await expect(picked).not.toHaveBeenCalled();
+    fireEvent.keyDown(help!, { key: "3", repeat: true });
+    await expect(picked).not.toHaveBeenCalled();
+    await userEvent.keyboard("3");
+    await expect(picked).toHaveBeenCalledOnce();
+    await expect(picked).toHaveBeenCalledWith("inspiration");
+  },
+};
+
+/**
+ * After a hand over, the box shows the next screen's question, chip, placeholder and Send. When
+ * that screen closes, the box gets its own back.
+ */
+export const ScreenAsksHandedOver: Story = {
+  ...ScreenAsks,
+  play: async ({ args, canvas, canvasElement, userEvent }) => {
+    const words = () => canvas.getByRole("textbox");
+    await waitFor(() =>
+      expect(canvasElement.querySelector(chip)).not.toBeNull(),
+    );
+    await userEvent.click(canvas.getByRole("button", { name: "Hand over" }));
+    await waitFor(() =>
+      expect(panelOf(canvasElement).getByText("Palette")).toBeVisible(),
+    );
+    await expect(words()).toHaveAttribute(
+      "placeholder",
+      "Add details for Palette…",
+    );
+    await expect(canvasElement.querySelector(chip)).not.toBeNull();
+    await userEvent.click(submit(canvasElement));
+    await expect(sentNext).toHaveBeenCalledWith("");
+    await expect(sentPick).not.toHaveBeenCalled();
+    await userEvent.click(canvas.getByRole("button", { name: "Put away" }));
+    await waitFor(() =>
+      expect(words()).toHaveAttribute("placeholder", args.dock.placeholder),
+    );
+    await expect(canvasElement.querySelector(chip)).toBeNull();
+  },
+};
+
+/**
+ * Send sends the chip with nothing typed. The chip's cross drops the pick. With no chip and no
+ * words, Send waits.
+ */
+export const ScreenPickChip: Story = {
+  ...ScreenAsks,
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelector(chip)).toHaveTextContent("Use Quiet"),
+    );
+    await expect(submit(canvasElement)).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await userEvent.click(submit(canvasElement));
+    await expect(sentPick).toHaveBeenCalledWith("");
+    await userEvent.click(
+      canvas.getByRole("button", {
+        name: wording.promptBox.removePick("Use Quiet"),
+      }),
+    );
+    await expect(unpicked).toHaveBeenCalledOnce();
+    await waitFor(() => expect(canvasElement.querySelector(chip)).toBeNull());
+    await expect(submit(canvasElement)).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  },
+};
+
+/** While the screen's answer is on its way, its question and its chip both hold the pick. */
+export const ScreenPickSending: Story = {
+  ...ScreenAsks,
+  args: { ...ScreenAsks.args, screenSending: true },
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelector(chip)).not.toBeNull(),
+    );
+    const cross = canvasElement.querySelector(`${chip} button`);
+    await expect(cross).toBeDisabled();
+  },
+};
+
+/** On a phone, a long name gets cut short. The cross and the typing room stay. */
+export const ScreenPickLongName: Story = {
+  ...ScreenAsks,
+  args: { ...ScreenAsks.args, width: 390, design: "W".repeat(96) },
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelector(chip)).not.toBeNull(),
+    );
+    const row = canvasElement.querySelector('[data-slot="prompt-input"]');
+    const token = canvasElement.querySelector(chip);
+    const cross = canvasElement.querySelector(`${chip} button`);
+    const field = canvasElement.querySelector(
+      '[data-slot="prompt-input-field"]',
+    );
+    if (row === null || token === null || cross === null || field === null)
+      throw new Error("No typing row");
+    await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+    const edge = row.getBoundingClientRect().right;
+    await expect(cross.getBoundingClientRect().right).toBeLessThanOrEqual(edge);
+    await expect(field.getBoundingClientRect().width).toBeGreaterThanOrEqual(
+      token.getBoundingClientRect().width,
+    );
+  },
+};
+
+/** While specialists work, a chip keeps Send in place of Stop. A click sends it, as Enter does. */
+export const ScreenPickWhileWorking: Story = {
+  ...ScreenAsks,
+  args: { dock: working },
+  play: async ({ canvasElement, userEvent }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelector(chip)).not.toBeNull(),
+    );
+    await userEvent.click(submit(canvasElement));
+    await expect(sentPick).toHaveBeenCalledWith("");
+    await expect(working.onStop).not.toHaveBeenCalled();
   },
 };
 

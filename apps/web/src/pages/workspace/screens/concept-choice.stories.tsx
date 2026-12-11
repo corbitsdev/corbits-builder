@@ -1,15 +1,16 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect } from "storybook/test";
 import designer from "@plugins/designer/package.json";
-import { screenPlacement } from "@corbits-builder/plugin";
 import definition from "@plugins/designer/src/choose/definition.ts";
 import View from "@plugins/designer/src/choose/view.tsx";
-import type { ComponentProps } from "react";
 import { wording } from "../../../config.ts";
-import { InBox, useBoxPorts } from "../prompt/box-ports.tsx";
-import { composer } from "../prompt/prompt-box.fixtures.ts";
-import { RoomDockView } from "../prompt/prompt-box.view.tsx";
-import { ScreenStory, storyScreen, storySupplies } from "./screen-story.tsx";
+import { OverTheBox } from "./over-the-box.testing.tsx";
+import {
+  fullHeight,
+  ScreenStory,
+  storyScreen,
+  storySupplies,
+} from "./screen-story.tsx";
 
 // Crisp is picked in the draft, so the forward button names it.
 const SEND = "Use Crisp";
@@ -46,20 +47,7 @@ const meta = {
       comments: [],
     },
   },
-  decorators: [
-    (Story) => (
-      <div
-        style={{
-          height: "100vh",
-          display: "flex",
-          flexDirection: "column",
-          padding: 16,
-        }}
-      >
-        <Story />
-      </div>
-    ),
-  ],
+  decorators: [fullHeight],
 } satisfies Meta<typeof ScreenStory>;
 
 export default meta;
@@ -94,31 +82,6 @@ export const Closed: Story = {
 export const NotInstalled: Story = {
   args: { state: "missing" },
 };
-
-// The picker in the plugin space with the prompt box beside it, sharing the box as the room does.
-function OverTheBox(props: ComponentProps<typeof ScreenStory>) {
-  const ports = useBoxPorts();
-  return (
-    <>
-      <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
-        <InBox ports={ports} as="space">
-          <ScreenStory {...props} />
-        </InBox>
-      </div>
-      <div style={{ width: "min(560px, 100%)", margin: "0 auto" }}>
-        <RoomDockView
-          dock={{
-            ...composer,
-            placeholder:
-              screenPlacement(definition).promptBox?.reply ??
-              composer.placeholder,
-          }}
-          ports={ports}
-        />
-      </div>
-    </>
-  );
-}
 
 /**
  * Over the prompt box with nothing picked: the box asks for a different design if none fits, and

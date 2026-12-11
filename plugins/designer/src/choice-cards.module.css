@@ -1,4 +1,4 @@
-/* Hi-fi components 134:30, 134:31, 134:32 and the layout cards of 105:281 share this card. */
+/* Follows Hi-fi 134:30, 134:31, 134:32 and 105:281. */
 .root {
   --card-min: 260px;
   --card-gap: var(--space-4);
@@ -10,9 +10,17 @@
   max-width: 920px;
 }
 
+/* Three to a row, so the six palettes and pairings sit in two rows as the quick designs do. */
 .root[data-size="small"] {
-  --card-min: 150px;
+  --card-min: 240px;
   --card-gap: 10px;
+}
+
+/* A long pairing name wraps, so the cards in a row share one height. A note stretches no other card. */
+.root[data-size="small"] .item {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
 }
 
 .root[data-size="large"] {
@@ -20,8 +28,7 @@
   --card-gap: var(--space-6);
 }
 
-/* Columns follow the room the pane gives the grid, not the window, since a step sits in a pane
-   that can be far narrower than the screen. */
+/* A step sits in a pane that can be far narrower than the window. */
 .cards {
   display: grid;
   grid-template-columns: repeat(
@@ -32,7 +39,6 @@
   align-items: start;
 }
 
-/* The card's control and note sit in the item, placed against the card. */
 .item {
   position: relative;
   display: flex;
@@ -54,14 +60,12 @@
   font: inherit;
   text-align: left;
   cursor: pointer;
-  box-shadow: var(--wb-shadow);
   transition:
     border-color 100ms ease,
     box-shadow 100ms ease;
 }
 
-/* Only an unchosen card answers hover, so a card just picked shows its ring while the pointer is
-   still over it. */
+/* A card just picked shows its ring while the pointer is still over it. */
 .card:hover:not(:disabled, [aria-checked="true"]) {
   border-color: var(--wb-border-control);
   box-shadow:
@@ -69,15 +73,17 @@
     0 4px 12px color-mix(in srgb, var(--wb-foreground) 7%, transparent);
 }
 
+/* The ring sits outside the card, so the card keeps its size and the ring's outer corner is 14px. */
 .card[aria-checked="true"] {
-  border-color: var(--wb-action);
-  box-shadow: 0 0 0 1px var(--wb-action);
+  border-color: transparent;
+  box-shadow: 0 0 0 2px var(--wb-action);
   transition: none;
 }
 
+/* Clear of the chosen ring, so focus still shows on a chosen card. */
 .card:focus-visible {
   outline: 2px solid var(--wb-ring);
-  outline-offset: 2px;
+  outline-offset: 4px;
 }
 
 /* The global disabled fill would hide what the card shows; dimming it says the same. */

@@ -12,6 +12,7 @@ const BLANK_PAGE = "";
 export const DESIGN_MEDIA_TYPE = "application/vnd.corbits-builder.design+json";
 export const INDEX_PAGE = "index.html";
 const MAX_EXCERPT_CHARS = 160;
+const MAX_PATH_DEPTH = 256;
 const MAX_PIN_NAME_CHARS = 40;
 const MAX_PIN_NAME_WORDS = 4;
 export const MAX_SCREEN_CHARS = 512;
@@ -23,26 +24,26 @@ const PIN_OVERLAY_CSS = [
   "  all: initial;",
   "  position: absolute;",
   "  box-sizing: border-box;",
-  "  min-width: 24px;",
-  "  height: 24px;",
-  "  padding: 0 7px;",
-  "  transform: translate(-50%, -50%);",
+  "  width: 28px;",
+  "  height: 28px;",
+  "  transform: translateY(-100%) scale(var(--pin-scale));",
+  "  transform-origin: bottom left;",
   "  display: flex;",
   "  align-items: center;",
   "  justify-content: center;",
-  "  border-radius: 12px;",
-  "  background: #18181b;",
-  "  color: #fff;",
-  "  font: 600 12px/1 system-ui, sans-serif;",
+  "  border-radius: 50% 50% 50% 0;",
+  "  background: var(--pin-fill);",
+  "  color: var(--pin-text);",
+  "  font: 700 12px/1 system-ui, sans-serif;",
   "  font-variant-numeric: tabular-nums;",
-  "  box-shadow: 0 0 0 2px #fff, 0 2px 6px rgb(0 0 0 / .3);",
+  "  box-shadow: 0 0 0 2px var(--pin-ring), 0 2px 6px rgb(0 0 0 / .18);",
   "  cursor: pointer;",
   "  pointer-events: auto;",
-  "  transition: transform .15s cubic-bezier(.2, .8, .2, 1);",
+  "  transition: transform .15s cubic-bezier(.23, 1, .32, 1), box-shadow .15s ease;",
   "}",
   "button[data-selected] {",
-  "  transform: translate(-50%, -50%) scale(1.2);",
-  "  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #18181b, 0 2px 8px rgb(0 0 0 / .35);",
+  "  transform: translateY(-100%) scale(calc(var(--pin-scale) * 1.143));",
+  "  box-shadow: 0 0 0 2px var(--pin-ring), 0 0 0 5px color-mix(in oklab, var(--pin-fill) 32%, transparent), 0 2px 6px rgb(0 0 0 / .18);",
   "}",
   "button:focus-visible {",
   "  outline: 2px solid #2563eb;",
@@ -71,22 +72,23 @@ const STARTER_HOME_SCREEN = [
 // code, so only plain values of a bounded size are taken.
 const Fraction = type("0 <= number <= 1");
 const Name = type.string.atLeastLength(1).atMostLength(MAX_SCREEN_CHARS);
-const Point = type(["number", "number"]);
-const Spot = type([Fraction, Fraction]);
+export const FramePoint = type([Fraction, Fraction]);
+export type FramePoint = typeof FramePoint.infer;
+const Spot = FramePoint;
 
 export type DesignFiles = Readonly<Record<string, string>>;
 
 /** A numbered pin the page draws over a tagged place, and the name it reads out. */
-export const FramePin = type({
-  number: "number",
-  label: "string",
-  selected: "boolean",
-  "testid?": "string",
-  "id?": "string",
-  spot: Spot,
-  point: Point,
-});
-export type FramePin = typeof FramePin.infer;
+export type FramePin = {
+  number: number;
+  label: string;
+  selected: boolean;
+  testid?: string;
+  id?: string;
+  screen?: string;
+  path?: readonly number[];
+  spot: FrameSpot["spot"];
+};
 
 /** The page's data-screen sections, each with its data-state sections. */
 export const FrameScreens = type({ screen: "string", states: "string[]" })
@@ -99,19 +101,22 @@ export const FrameShown = type({ screen: Name, state: Name.or("null") });
 export type FrameShown = typeof FrameShown.infer;
 
 /**
- * Where in the tagged element the click fell, as fractions of its box, and the click in the page's
- * own coordinates for an element the page cannot find again; with the element's own short name,
- * from its label or heading, when it has one.
+ * Where in the tagged element the click fell, as fractions of its box; with the element's own short
+ * name, from its label or heading, when it has one.
  */
 export const FrameSpot = type({
   "+": "reject",
   spot: Spot,
-  point: Point,
+  "point?": FramePoint,
   "name?": type.string.atLeastLength(1).atMostLength(MAX_PIN_NAME_CHARS),
 });
 export type FrameSpot = typeof FrameSpot.infer;
 
-/** The place a click hit while tagging was on. */
+/**
+ * The place a click hit while tagging was on, its box in the page's own coordinates. An element
+ * with no data-testid or id that only it carries is found again from its screen, or else from the
+ * page, by the child index at each level of its path.
+ */
 export const FrameTag = type({
   "+": "reject",
   page: Name,
@@ -119,6 +124,7 @@ export const FrameTag = type({
   "state?": Name,
   "testid?": Name,
   "id?": Name,
+  "path?": type("number.integer >= 0").array().atMostLength(MAX_PATH_DEPTH),
   tag: Name,
   "excerpt?": type.string.atLeastLength(1).atMostLength(MAX_EXCERPT_CHARS),
   box: ["number", "number", "number", "number"],
@@ -261,6 +267,24 @@ function navigator(pages: readonly string[], screen: MockupScreen): string {
     return Math.min(1, Math.max(0, offset / size));
   };
 
+  const viewportPoint = (x, y) => [
+    clampFraction(x, innerWidth),
+    clampFraction(y, innerHeight),
+  ];
+
+  const anchorOf = (pin) => {
+    if (pin.path === undefined && pin.testid !== undefined) {
+      return '[data-testid="' + CSS.escape(pin.testid) + '"]';
+    }
+    if (pin.path === undefined && pin.id !== undefined) {
+      return "#" + CSS.escape(pin.id);
+    }
+    if (pin.screen !== undefined) {
+      return '[data-screen="' + CSS.escape(pin.screen) + '"]';
+    }
+    return ":root";
+  };
+
   addEventListener("click", (e) => {
     if (!tagging) return;
     if (e.target instanceof Element && e.target.closest("[data-builder-pins]")) return;
@@ -269,11 +293,31 @@ function navigator(pages: readonly string[], screen: MockupScreen): string {
     if (!(e.target instanceof Element)) return;
     const el = targetOf(e.target);
     const rect = el.getBoundingClientRect();
+    let own = null;
+    if (el.matches("[data-testid],[id]")) {
+      own = anchorOf({
+        testid: el.getAttribute("data-testid") ?? undefined,
+        id: el.id || undefined,
+      });
+    }
+    const visibleOwn =
+      own !== null &&
+      [...document.querySelectorAll(own)].filter((node) => node.getClientRects().length > 0)
+        .length === 1;
+    let anchor = e.target.closest("[data-screen]") ?? document.documentElement;
+    if (visibleOwn) anchor = el;
+    const path = [];
+    let node = el;
+    while (node && node !== anchor && node.parentElement) {
+      path.unshift([...node.parentElement.children].indexOf(node));
+      node = node.parentElement;
+    }
     const at = {
       page: cap(here, ${String(MAX_SCREEN_CHARS)}),
       tag: el.tagName.toLowerCase(),
-      box: [rect.left, rect.top, rect.width, rect.height].map(Math.round),
+      box: [rect.left + scrollX, rect.top + scrollY, rect.width, rect.height].map(Math.round),
     };
+    if (node === anchor && path.length > 0) at.path = path;
     const more = {
       screen: cap(e.target.closest("[data-screen]")?.dataset.screen, ${String(MAX_SCREEN_CHARS)}),
       state: cap(e.target.closest("[data-state]")?.dataset.state, ${String(MAX_SCREEN_CHARS)}),
@@ -289,7 +333,7 @@ function navigator(pages: readonly string[], screen: MockupScreen): string {
         clampFraction(e.clientX - rect.left, rect.width),
         clampFraction(e.clientY - rect.top, rect.height),
       ],
-      point: [e.clientX + scrollX, e.clientY + scrollY],
+      point: viewportPoint(e.clientX, e.clientY),
     };
     const rawName =
       el.getAttribute("aria-label") ??
@@ -363,18 +407,12 @@ function navigator(pages: readonly string[], screen: MockupScreen): string {
   });
 
   const pinAt = (pin) => {
-    if (pin.testid === undefined && pin.id === undefined) {
-      return [pin.point[0] - scrollX, pin.point[1] - scrollY];
-    }
-    let selector;
-    if (pin.testid === undefined) {
-      selector = "#" + CSS.escape(pin.id);
-    } else {
-      selector = '[data-testid="' + CSS.escape(pin.testid) + '"]';
-    }
-    const el = [...document.querySelectorAll(selector)].find(
+    let el = [...document.querySelectorAll(anchorOf(pin))].find(
       (node) => node.getClientRects().length > 0,
     );
+    if (pin.path) {
+      for (const index of pin.path) el = el?.children[index];
+    }
     if (!el) return null;
     const rect = el.getBoundingClientRect();
     return [rect.left + pin.spot[0] * rect.width, rect.top + pin.spot[1] * rect.height];
@@ -405,7 +443,17 @@ function navigator(pages: readonly string[], screen: MockupScreen): string {
       if (pin.selected) button.setAttribute("data-selected", "");
       button.addEventListener("click", (e) => {
         e.stopPropagation();
-        parent.postMessage({ designPin: pin.number }, "*");
+        const at = pinAt(pin);
+        let x = e.clientX;
+        let y = e.clientY;
+        if (at) {
+          x = at[0];
+          y = at[1];
+        }
+        parent.postMessage(
+          { designPin: pin.number, designPoint: viewportPoint(x, y) },
+          "*",
+        );
       });
       pinRoot.append(button);
       return [button, pin];
@@ -466,7 +514,17 @@ function navigator(pages: readonly string[], screen: MockupScreen): string {
     if (e.source !== parent) return;
     const go = e.data?.designGoto;
     if (typeof go === "string") location.hash = go;
-    if (Array.isArray(e.data?.designPins)) drawPins(e.data.designPins);
+    if (Array.isArray(e.data?.designPins)) {
+      const look = e.data.designPinLook;
+      if (look && typeof look === "object") {
+        for (const [key, value] of Object.entries(look)) {
+          if (key.startsWith("--pin-") && typeof value === "string") {
+            pinHost.style.setProperty(key, value);
+          }
+        }
+      }
+      drawPins(e.data.designPins);
+    }
     if (typeof e.data?.designTagging === "boolean") {
       tagging = e.data.designTagging;
       if (tagging) {

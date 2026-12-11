@@ -6,9 +6,10 @@ import {
 } from "@plugins/designer/src/design-application/theme-card.tsx";
 import { OneCard, type OneCardProps } from "./choice-card.testing.tsx";
 import { palettes } from "./design-themes.testing.ts";
+import { storyWidth } from "./screen-story.tsx";
 
-const linen = palettes[0];
-const night = palettes[4];
+const quiet = palettes[0];
+const colorField = palettes[4];
 
 function ThemeCardInStep({
   chosen,
@@ -34,39 +35,32 @@ const meta = {
   component: ThemeCardInStep,
   parameters: { layout: "padded" },
   args: {
-    name: linen.name,
-    description: linen.description,
-    swatches: linen.swatches,
+    name: quiet.name,
+    description: quiet.description,
+    swatches: quiet.swatches,
     chosen: false,
     disabled: false,
     onChoose: fn(),
   },
-  decorators: [
-    (Story) => (
-      <div style={{ width: 176 }}>
-        <Story />
-      </div>
-    ),
-  ],
+  decorators: [storyWidth(176)],
 } satisfies Meta<typeof ThemeCardInStep>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Click to choose the card, and again to let it go. */
+/** Click the card to choose it. Click again to clear it. */
 export const Default: Story = {};
 
-/** Chosen (Hi-fi 134:18). */
+/** Hi-fi frame 134:18. */
 export const Selected: Story = {
   args: { chosen: true },
 };
 
-/** A dark palette ("Night"). */
-export const DarkPalette: Story = {
+export const ColoredPage: Story = {
   args: {
-    name: night.name,
-    description: night.description,
-    swatches: night.swatches,
+    name: colorField.name,
+    description: colorField.description,
+    swatches: colorField.swatches,
   },
 };
 

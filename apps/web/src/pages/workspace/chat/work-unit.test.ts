@@ -33,7 +33,7 @@ import {
   type SpecialistUpdate,
 } from "./specialist-updates.ts";
 import { workUnitStanding } from "./work-unit-step.model.ts";
-import { workUnits } from "./work-unit.ts";
+import { workPhrase, workUnits } from "./work-unit.ts";
 
 test("a hand-off answered by the person's screen instead of a run is no piece of work", () => {
   const call = {
@@ -141,6 +141,32 @@ test("a hand-off and its reports join as one piece of work", () => {
   expect(unit?.at).toBe(200);
   // Two designers started together, so this answers no one hand-off.
   expect(work.updates).toEqual([designerReport]);
+});
+
+// The coordinator writes a concept's label in its own words, so a design's row must not repeat it.
+test("a design's row reads the same whatever label the coordinator gave its concept", () => {
+  const phrases = (label: string) => {
+    const [dispatch] = dispatchesOf(
+      {
+        kind: "tool-trace",
+        toolCallId: "call-mockup",
+        name: "execute",
+        status: "output-available",
+        input: {
+          plugin: "designer",
+          action: "mockup",
+          input: { concepts: [{ label, direction: "Warm." }] },
+        },
+      },
+      undefined,
+    );
+    if (dispatch === undefined) throw new Error("no hand-off");
+    return [
+      workPhrase(dispatch, { state: "working", since: "" }),
+      workPhrase(dispatch, { state: "finished" }),
+    ];
+  };
+  expect(phrases("Corner Bakery")).toEqual(phrases("Corner bakery"));
 });
 
 // The coordinator's saved call that started a coder, as its saved conversation keeps it.

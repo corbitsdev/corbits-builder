@@ -9,18 +9,19 @@ export default defineWorkflow({
     "+": "reject",
     instruction: Instruction,
     lookIdeas: "string > 0",
-    concepts: DesignConcept.array().atLeastLength(1).atMostLength(5),
+    concepts: DesignConcept.array().exactlyLength(1),
     "createTheme?": "true",
+    "anotherDesign?": "true",
     "audience?": "string > 0",
     "screens?": type("string > 0").array().atLeastLength(1),
   }),
   describe: {
     says: {
-      doing: "Making the {thing} mockup",
-      done: "Made the {thing} mockup",
+      doing: "Making your design",
+      done: "Made your design",
     },
     summary:
-      "Has a designer make a clickable, responsive HTML mockup of an interface for each concept, such as a web app, a mobile app's screens, a dashboard or a marketing page. Each is filed as a design option for the person to compare and choose from. A designer needs a theme and guidance to start: each concept is one of the themes below, or the project has the person's brand guidelines, fonts or colors saved, or createTheme asks for its theme to be made; and the project has filed requirements or an app, or audience and screens say what to design.",
+      "Has a designer make a clickable, responsive HTML mockup of an interface for one concept, such as a web app, a mobile app's screens, a dashboard or a marketing page. It is filed as a design option for the person to compare with the project's other designs and choose from.",
     when: "The person wants to see how an interface could look: a mockup, design options to compare, or another pass on a design option.",
     unless:
       "They want something already built changed, or to pick fonts or colors on a screen.",
@@ -31,12 +32,16 @@ export default defineWorkflow({
       },
       lookIdeas: {
         about:
-          "The person's own ideas for the look, in their words. When they gave none, say so, such as: The person left the look to the designer.",
+          "What the person said about the look, in their words: what they added on designer design-application, a look they described, or their handing the look over. When they said nothing of it, say so: The person has not described the look.",
       },
       concepts: { about: conceptsAbout(manifest.builder.design.looks) },
       createTheme: {
         about:
           "true when the person asked for a look of their own that none of the themes is, or described their brand in the conversation: a concept that is none of the themes then has its designer create its theme, through the Create a theme skill, from the concept's direction and the person's words. Set it again on a later pass of such a concept. Leave it out otherwise.",
+      },
+      anotherDesign: {
+        about:
+          "true when the person asked for another design to compare with the ones they have: the concept's new label then starts a second design beside them. Leave it out to change a design they have, under its name.",
       },
       audience: {
         about:

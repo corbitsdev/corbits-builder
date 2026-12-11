@@ -1,25 +1,32 @@
-/**
- * The comment pin and the box a comment is written in, as the hi-fi flow draws them. The pin's tip
- * is its bottom-left corner, the spot it points at; the box opens beside it.
- */
 import { Plus } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { COMMENT_MAX_LENGTH, commentKey } from "./comments.ts";
 import styles from "./comment.module.css";
 
-/**
- * Placing: the white pin with a +, before a click. New: blue with no number yet, while its
- * comment is written. Placed: numbered. Open: numbered, its comment showing.
- */
-export type PinState = "placing" | "new" | "placed" | "open";
+type PinState = "placing" | "new" | "placed" | "open";
 
 type PinProps = {
   state: PinState;
   number?: number;
-  /** What the pin says to assistive tech, such as "Comment on Rounded corners". */
   label: string;
   onClick?: () => void;
 };
+
+type BoxProps = {
+  value: string;
+  onChange: (value: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+  label: string;
+  save: string;
+  cancel: string;
+} & (
+  | { onRemove?: undefined; remove?: undefined }
+  | {
+      onRemove: () => void;
+      remove: string;
+    }
+);
 
 export function CommentPin({ state, number, label, onClick }: PinProps) {
   const face =
@@ -52,24 +59,6 @@ export function CommentPin({ state, number, label, onClick }: PinProps) {
   );
 }
 
-type BoxProps = {
-  value: string;
-  onChange: (value: string) => void;
-  onSave: () => void;
-  onCancel: () => void;
-  /** The field's name for assistive tech, such as "Comment on Rounded corners". */
-  label: string;
-  save: string;
-  cancel: string;
-} & (
-  | { onRemove?: undefined; remove?: undefined }
-  | {
-      /** Deletes a placed comment. */
-      onRemove: () => void;
-      remove: string;
-    }
-);
-
 export function CommentBox({
   value,
   onChange,
@@ -83,7 +72,6 @@ export function CommentBox({
 }: BoxProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const empty = value.trim().length === 0;
-  // The box opens to be written in, with the cursor after any words it already has.
   useEffect(() => {
     const element = field.current;
     if (element === null) return;

@@ -56,7 +56,7 @@ export const largeFiles = [
     file("design", "Design"),
     mockup,
     concept("Retro"),
-    concept("Market stall"),
+    concept("Pastel"),
     concept("Clean"),
   ]),
   file("build_plan", "Build plan"),

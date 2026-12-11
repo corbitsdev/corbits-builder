@@ -15,9 +15,13 @@ export const At = type({
   "state?": "0 < string <= 512",
   "testid?": "0 < string <= 512",
   "id?": "0 < string <= 512",
+  // How an element with neither is found again: the child index at each level below its screen.
+  "path?": type("number.integer >= 0").array().atMostLength(256),
   tag: "0 < string <= 512",
   "excerpt?": "0 < string <= 160",
   box: ["number", "number", "number", "number"],
+  // Where in the box the click fell, as fractions, so a pin read back after a reload sits there.
+  "spot?": ["0 <= number <= 1", "0 <= number <= 1"],
 });
 
 export const Comment = type({

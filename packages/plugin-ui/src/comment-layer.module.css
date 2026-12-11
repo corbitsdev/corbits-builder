@@ -2,13 +2,11 @@
   position: relative;
 }
 
-/* What a comment would be on: a blue outline and a light wash, kept while it is written. */
 .area[data-pointed],
 .area[data-writing] {
   box-shadow: 0 0 0 2px var(--wb-action);
 }
 
-/* The surface takes the clicks that place a pin, over the area's own content. */
 .surface {
   position: absolute;
   inset: 0;
@@ -47,7 +45,7 @@
   pointer-events: none;
 }
 
-/* Sized by the box, not by the area it opens from; the layer caps its width. */
+/* The box sizes to its content, not to its area. The layer caps its width. */
 .box {
   position: absolute;
   z-index: 3;

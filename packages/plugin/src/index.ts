@@ -163,12 +163,15 @@ const DesignLook = type({
 // What a plugin that drafts designs brings for the host to show and seed them with: the folder a
 // design workspace starts from, the folder of themes, one sample design per folder named for its
 // id, and the looks the coordinator draws a varied set of design concepts from. Starter and themes
-// are optional: with neither, a designer writes from scratch.
+// are optional: with neither, a designer writes from scratch. tokens names two values of the plugin.
+// sets is a JSON map of W3C design token files by id. use is the id of the set in use. The host
+// writes that set into the stylesheet of a fresh design.
 export const DesignBuilder = type({
   "+": "reject",
   "starter?": "string > 0",
   "themes?": "string > 0",
   looks: DesignLook.array().atLeastLength(1),
+  "tokens?": { "+": "reject", sets: "string > 0", use: "string > 0" },
 });
 export type DesignBuilder = typeof DesignBuilder.infer;
 
@@ -968,13 +971,14 @@ export type StarterProject = {
   // What is true of the project, from what the host stores; the go-ahead facts that the person's own
   // answers made true, not counting approvals left to Builder; whether the person decides approvals
   // rather than leaving them to Builder, the latest record of each check, and how the person chose
-  // to work: each preference's choice by its id.
+  // to work: each preference's choice by its id; and each filed artifact's kind and title.
   state(): Promise<{
     facts: ReadonlySet<Fact>;
     personFacts: ReadonlySet<Fact>;
     asksApprovals: boolean;
     checks: readonly CheckStanding[];
     preferences: Readonly<Record<string, string>>;
+    artifacts?: readonly { readonly kind: string; readonly title: string }[];
   }>;
   // Each named project value as stored, null where the project has none yet.
   values(names: readonly string[]): Promise<Readonly<Record<string, unknown>>>;

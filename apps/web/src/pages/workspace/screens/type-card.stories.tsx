@@ -6,6 +6,7 @@ import {
 } from "@plugins/designer/src/design-application/type-card.tsx";
 import { OneCard, type OneCardProps } from "./choice-card.testing.tsx";
 import { fontPairings } from "./design-themes.testing.ts";
+import { storyWidth } from "./screen-story.tsx";
 
 const warmClassic = fontPairings[0];
 
@@ -38,8 +39,6 @@ const meta = {
     headingFont: warmClassic.headingFont,
     bodyFont: warmClassic.bodyFont,
     headingWeight: warmClassic.headingWeight,
-    headingLineHeight: warmClassic.headingLineHeight,
-    bodyLineHeight: warmClassic.bodyLineHeight,
     specimen: {
       title: "Title",
       subtitle: "Subtitle",
@@ -49,22 +48,16 @@ const meta = {
     disabled: false,
     onChoose: fn(),
   },
-  decorators: [
-    (Story) => (
-      <div style={{ width: 176 }}>
-        <Story />
-      </div>
-    ),
-  ],
+  decorators: [storyWidth(176)],
 } satisfies Meta<typeof TypeCardInStep>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Click to choose the card, and again to let it go. */
+/** Click the card to choose it. Click again to clear it. */
 export const Default: Story = {};
 
-/** Chosen (Hi-fi 134:21). */
+/** Hi-fi frame 134:21. */
 export const Selected: Story = {
   args: { chosen: true },
 };

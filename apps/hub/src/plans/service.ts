@@ -6,6 +6,7 @@ import { isLiveWorkflowRunStatus, principal } from "@intx/db/schema";
 import {
   actionSteps,
   answeredStep,
+  bridgeAfter,
   canDrop,
   cancelSteps,
   giveGoAhead,
@@ -230,17 +231,19 @@ export function createPlanService(
         const actions = actionSteps(saved);
         if (caller?.kind !== "user") {
           const actionIds = new Set(actions.map(({ id }) => id));
-          // Clear inherited after pointers whose target step was removed in this save.
-          for (const step of actions) {
-            if (
-              step.after !== undefined &&
-              before.get(step.id)?.after === step.after &&
-              before.has(step.after) &&
-              !actionIds.has(step.after)
-            ) {
-              delete step.after;
-            }
+          const previousAfter = new Map<string, string | undefined>();
+          const removed = new Set<string>();
+          for (const [id, step] of before) {
+            previousAfter.set(id, step.after);
+            if (!actionIds.has(id)) removed.add(id);
           }
+          // Bridge inherited after pointers across steps removed in this save.
+          const inherited = actions.filter(
+            (step) =>
+              step.after !== undefined &&
+              before.get(step.id)?.after === step.after,
+          );
+          bridgeAfter(inherited, previousAfter, removed);
         }
         const misplaced = actions.find(
           ({ after }, at) =>

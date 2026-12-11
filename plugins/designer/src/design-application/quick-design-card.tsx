@@ -6,10 +6,7 @@ export type QuickDesignCardProps = {
   preview: ReactNode;
 };
 
-/**
- * A quick design's card (Hi-fi component 134:30): a preview of the design over its name. The
- * preview is any node, so a caller can pass a token thumbnail or a live sample frame.
- */
+/** Follows Hi-fi component 134:30. */
 export function QuickDesignCard({ name, preview }: QuickDesignCardProps) {
   return (
     <span className={styles.face} data-slot="quick-design-card">

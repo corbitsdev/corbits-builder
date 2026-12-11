@@ -1,11 +1,11 @@
-/* Lo-fi kit Screens (Figma 246:226): framed 420x258 app wireframes composed from Navigation + Blocks. */
+/* Figma 246:226. */
 .screen {
   display: flex;
   width: 100%;
   min-height: 258px;
   overflow: hidden;
   border: 1px solid var(--wb-border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--wb-card);
   box-shadow: 0 1px 3px color-mix(in srgb, var(--wb-foreground) 6%, transparent);
   box-sizing: border-box;

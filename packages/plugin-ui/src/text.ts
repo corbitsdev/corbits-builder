@@ -17,7 +17,6 @@ export const text = {
     openNamed: (title: string) => `Read the full document: ${title}`,
   },
   screenActions: {
-    anyway: (accept: string) => `${accept} anyway`,
     discard: (accept: string, pending: string) =>
       `${accept} and discard ${pending}?`,
     unsent: (accept: string) => `${accept} without sending what you typed?`,

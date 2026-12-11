@@ -49,6 +49,7 @@ import {
   type Task,
   type DesignBuilder,
   type ValueDeclaration,
+  type ValueType,
   type Workflow,
 } from "@corbits-builder/plugin";
 import {
@@ -146,13 +147,14 @@ type StarterFiles = AppStarter & {
 
 /**
  * What a plugin that drafts designs declares, read: the files a design workspace starts from, each
- * theme's sample design by its id, and the looks; and the look whose theme a concept starts from,
- * by the concept's label.
+ * theme's sample design by its id, the looks, and the values that hold its design tokens; and the
+ * look whose theme a concept starts from, by the concept's label.
  */
 type Design = {
   starter: Readonly<Record<string, string>>;
   themes: ReadonlyMap<string, Readonly<Record<string, string>>>;
   looks: DesignBuilder["looks"];
+  tokens: DesignBuilder["tokens"];
   themeOf(label: string): DesignBuilder["looks"][number] | undefined;
 };
 
@@ -269,6 +271,42 @@ export type Catalog = {
   select(values: Readonly<Record<string, unknown>>): Catalog;
 };
 
+// An action as its folder and manifest entry declare it: its kind, its entry checked against that
+// kind's builder, its definition and, for a screen, the data it ships.
+type Declared =
+  | {
+      kind: "screen";
+      builder: ScreenActionBuilder;
+      definition: Screen<unknown, unknown, unknown, unknown>;
+      data: unknown;
+    }
+  | {
+      kind: "workflow";
+      builder: WorkflowActionBuilder;
+      definition: Workflow<unknown>;
+    }
+  | { kind: "check"; builder: CheckActionBuilder; definition: Check<unknown> }
+  | {
+      kind: "task";
+      builder: TaskActionBuilder;
+      definition: Task<unknown>;
+    };
+
+type Manifested = Awaited<ReturnType<typeof manifested>>;
+
+type Installing = {
+  // Every fact the host works out or a check makes.
+  known: ReadonlySet<Fact>;
+  factText: (fact: Fact) => string;
+  packs: readonly SkillPack[];
+  values: ReadonlyMap<string, ValueDeclaration>;
+  preferences: ReadonlySet<string>;
+  starters: ReadonlyMap<string, Starter>;
+};
+
+// A namespace and a name, such as "brand.guidelines".
+const VALUE_NAME = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
+
 const isShownAction = (action: Action): action is ShownAction =>
   isScreenAction(action) && action.state !== undefined;
 
@@ -310,61 +348,29 @@ export function resolveAgentPrompt(
   return defaultPrompt;
 }
 
-const lines = (
+function lines(
   name: string,
   { when, unless }: { when: string; unless: string },
   summary: string,
-) => [`${name}: ${summary}`, `Use it when: ${when}`, `Not when: ${unless}`];
-
-// An action as its folder and manifest entry declare it: its kind, its entry checked against that
-// kind's builder, its definition and, for a screen, the data it ships.
-type Declared =
-  | {
-      kind: "screen";
-      builder: ScreenActionBuilder;
-      definition: Screen<unknown, unknown, unknown, unknown>;
-      data: unknown;
-    }
-  | {
-      kind: "workflow";
-      builder: WorkflowActionBuilder;
-      definition: Workflow<unknown>;
-    }
-  | { kind: "check"; builder: CheckActionBuilder; definition: Check<unknown> }
-  | {
-      kind: "task";
-      builder: TaskActionBuilder;
-      definition: Task<unknown>;
-    };
-
-type Manifested = Awaited<ReturnType<typeof manifested>>;
-
-type Installing = {
-  // Every fact the host works out or a check makes.
-  known: ReadonlySet<Fact>;
-  factText: (fact: Fact) => string;
-  packs: readonly SkillPack[];
-  values: ReadonlyMap<string, ValueDeclaration>;
-  preferences: ReadonlySet<string>;
-  starters: ReadonlyMap<string, Starter>;
-};
+) {
+  return [`${name}: ${summary}`, `Use it when: ${when}`, `Not when: ${unless}`];
+}
 
 // The value names that no plugin declares, of those an action names.
-const undeclared = (
+function undeclared(
   values: ReadonlyMap<string, ValueDeclaration>,
   named: readonly string[],
-) => named.find((name) => !values.has(name));
+) {
+  return named.find((name) => !values.has(name));
+}
 
-// A namespace and a name, such as "brand.guidelines".
-const VALUE_NAME = /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/;
-
-const sameSends = (
+function sameSends(
   a: CredentialDeclaration["sends"],
   b: CredentialDeclaration["sends"],
-) => {
+) {
   if (typeof a === "string" || typeof b === "string") return a === b;
   return a.header === b.header && a.prefix === b.prefix;
-};
+}
 
 /**
  * Whether a run of the role is offered report_values: it has the document tools, and an action that
@@ -2074,22 +2080,40 @@ async function folderFiles(found: Found, folder: string | undefined) {
   return found.files(folder);
 }
 
+function checkTokenValue(
+  plugin: string,
+  values: Readonly<Record<string, ValueDeclaration>> | undefined,
+  name: string,
+  kind: ValueType,
+  holds: string,
+) {
+  if (values?.[name]?.type === kind) return;
+  throw new Error(
+    `${plugin}'s design keeps ${holds} in ${name}, which it does not declare as a ${kind} value`,
+  );
+}
+
 // The design workspace the one plugin that declares it brings, read: each look starts from one of
-// its themes.
+// its themes, and its tokens entry names values it declares.
 async function declaredDesign(
   manifests: readonly Manifested[],
 ): Promise<Design | undefined> {
   const declaring = [];
   for (const { found, builder, about } of manifests)
     if (builder.runs === "specialist" && builder.design)
-      declaring.push({ found, design: builder.design, about });
+      declaring.push({
+        found,
+        design: builder.design,
+        values: builder.values,
+        about,
+      });
   if (declaring.length > 1)
     throw new Error(
       `${declaring.map(({ about }) => about.package).join(" and ")} each declare a design workspace; at most one may`,
     );
   const [declared] = declaring;
   if (declared === undefined) return undefined;
-  const { found, design, about } = declared;
+  const { found, design, values, about } = declared;
   const themes = byFolder(await folderFiles(found, design.themes));
   const unthemed = design.looks.find(
     ({ theme }) => theme !== undefined && !themes.has(theme),
@@ -2098,10 +2122,16 @@ async function declaredDesign(
     throw new Error(
       `${about.package}'s look ${unthemed.id} starts from ${unthemed.theme}, which is not one of its themes`,
     );
+  if (design.tokens) {
+    const { sets, use } = design.tokens;
+    checkTokenValue(about.package, values, sets, "json", "its token sets");
+    checkTokenValue(about.package, values, use, "text", "the set in use");
+  }
   return {
     starter: await folderFiles(found, design.starter),
     themes,
     looks: design.looks,
+    tokens: design.tokens,
     themeOf: (label) => {
       const look = lookOf(design, label);
       return look && design.looks.find(({ id }) => id === look.theme);

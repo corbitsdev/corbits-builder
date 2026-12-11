@@ -1,0 +1,678 @@
+{
+  "$description": "Glass quick design. Apps for iPhone, iPad and Mac users, and anything that should feel at home on Apple devices.",
+  "$extensions": {
+    "dev.corbits.builder": {
+      "home": "light",
+      "layout": {
+        "navigation": "Floating glass capsule tabs and round buttons",
+        "color": "From the content behind the glass; blue for actions",
+        "surfaces": "Translucent glass with a bright rim, grouped lists inside",
+        "density": "Regular"
+      }
+    }
+  },
+  "color": {
+    "$type": "color",
+    "light": {
+      "background": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.949, 0.949, 0.9686],
+          "hex": "#f2f2f7"
+        }
+      },
+      "nav": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [1, 1, 1],
+          "alpha": 0.5,
+          "hex": "#ffffff"
+        }
+      },
+      "card": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [1, 1, 1],
+          "alpha": 0.9,
+          "hex": "#ffffff"
+        }
+      },
+      "border": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2353, 0.2353, 0.2627],
+          "alpha": 0.18,
+          "hex": "#3c3c43"
+        }
+      },
+      "foreground": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.1098, 0.1098, 0.1176],
+          "hex": "#1c1c1e"
+        }
+      },
+      "muted-foreground": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.3098, 0.3098, 0.3294],
+          "hex": "#4f4f54"
+        }
+      },
+      "primary": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0, 0.4431, 0.8902],
+          "hex": "#0071e3"
+        }
+      },
+      "primary-foreground": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [1, 1, 1],
+          "hex": "#ffffff"
+        }
+      },
+      "success": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2039, 0.7804, 0.349],
+          "alpha": 0.18,
+          "hex": "#34c759"
+        }
+      },
+      "success-foreground": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.0902, 0.3961, 0.1686],
+          "hex": "#17652b"
+        }
+      },
+      "warning": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [1, 0.6235, 0.0392],
+          "alpha": 0.22,
+          "hex": "#ff9f0a"
+        }
+      },
+      "warning-foreground": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.4784, 0.2824, 0],
+          "hex": "#7a4800"
+        }
+      },
+      "glass": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [1, 1, 1],
+          "alpha": 0.5,
+          "hex": "#ffffff"
+        }
+      },
+      "segmented-track": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.4706, 0.4706, 0.502],
+          "alpha": 0.16,
+          "hex": "#787880"
+        }
+      },
+      "segmented-thumb": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [1, 1, 1],
+          "hex": "#ffffff"
+        }
+      },
+      "scene-top": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.9725, 0.8745, 0.7059],
+          "hex": "#f8dfb4"
+        }
+      },
+      "scene-bottom": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.9059, 0.6039, 0.4078],
+          "hex": "#e79a68"
+        }
+      },
+      "scene-counter": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.4784, 0.2431, 0.0902],
+          "hex": "#7a3e17"
+        }
+      }
+    },
+    "dark": {
+      "background": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0, 0, 0],
+          "hex": "#000000"
+        }
+      },
+      "nav": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.1098, 0.1098, 0.1176],
+          "alpha": 0.62,
+          "hex": "#1c1c1e"
+        }
+      },
+      "card": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.1098, 0.1098, 0.1176],
+          "alpha": 0.9,
+          "hex": "#1c1c1e"
+        }
+      },
+      "border": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.3294, 0.3294, 0.3451],
+          "alpha": 0.6,
+          "hex": "#545458"
+        }
+      },
+      "foreground": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.9608, 0.9608, 0.9686],
+          "hex": "#f5f5f7"
+        }
+      },
+      "muted-foreground": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.6824, 0.6824, 0.698],
+          "hex": "#aeaeb2"
+        }
+      },
+      "primary": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.0392, 0.4471, 0.8784],
+          "hex": "#0a72e0"
+        }
+      },
+      "primary-foreground": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [1, 1, 1],
+          "hex": "#ffffff"
+        }
+      },
+      "success": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.1882, 0.8196, 0.3451],
+          "alpha": 0.18,
+          "hex": "#30d158"
+        }
+      },
+      "success-foreground": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.3686, 0.8784, 0.5412],
+          "hex": "#5ee08a"
+        }
+      },
+      "warning": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [1, 0.6235, 0.0392],
+          "alpha": 0.22,
+          "hex": "#ff9f0a"
+        }
+      },
+      "warning-foreground": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [1, 0.7608, 0.4],
+          "hex": "#ffc266"
+        }
+      },
+      "glass": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.1098, 0.1098, 0.1176],
+          "alpha": 0.62,
+          "hex": "#1c1c1e"
+        }
+      },
+      "segmented-track": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.4706, 0.4706, 0.502],
+          "alpha": 0.32,
+          "hex": "#787880"
+        }
+      },
+      "segmented-thumb": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.3882, 0.3882, 0.4],
+          "hex": "#636366"
+        }
+      },
+      "scene-top": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.2902, 0.1804, 0.1098],
+          "hex": "#4a2e1c"
+        }
+      },
+      "scene-bottom": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.1176, 0.0706, 0.0431],
+          "hex": "#1e120b"
+        }
+      },
+      "scene-counter": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [0.0706, 0.0392, 0.0235],
+          "hex": "#120a06"
+        }
+      }
+    }
+  },
+  "font": {
+    "family": {
+      "$type": "fontFamily",
+      "heading": {
+        "$value": [
+          "SF Pro Display",
+          "-apple-system",
+          "BlinkMacSystemFont",
+          "Inter",
+          "sans-serif"
+        ]
+      },
+      "body": {
+        "$value": [
+          "SF Pro Text",
+          "-apple-system",
+          "BlinkMacSystemFont",
+          "Inter",
+          "sans-serif"
+        ]
+      }
+    },
+    "weight": {
+      "$type": "fontWeight",
+      "heading": {
+        "$value": 700
+      },
+      "body": {
+        "$value": 400
+      },
+      "emphasis": {
+        "$value": 600
+      }
+    },
+    "size": {
+      "$type": "dimension",
+      "body": {
+        "$value": {
+          "value": 15,
+          "unit": "px"
+        }
+      },
+      "display": {
+        "$value": {
+          "value": 33,
+          "unit": "px"
+        }
+      }
+    },
+    "lineHeight": {
+      "$type": "number",
+      "heading": {
+        "$value": 1.1
+      },
+      "body": {
+        "$value": 1.35
+      }
+    }
+  },
+  "shadow": {
+    "$type": "shadow",
+    "light": {
+      "card": {
+        "$value": {
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0, 0, 0],
+            "alpha": 0.18
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 8,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 20,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        }
+      }
+    },
+    "dark": {
+      "card": {
+        "$value": {
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0, 0, 0],
+            "alpha": 0.45
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 8,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 24,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        }
+      }
+    }
+  },
+  "material": {
+    "$description": "What floating panels such as bars, sidebars, menus and sheets are made of. Blur and saturation apply to the content behind a panel, as a backdrop filter, and show only where the fill is translucent. Long content sits on color.card inside a panel.",
+    "$extensions": {
+      "dev.corbits.builder": {
+        "blur": "backdrop-filter: blur()",
+        "saturation": "backdrop-filter: saturate()"
+      }
+    },
+    "blur": {
+      "$type": "dimension",
+      "$value": {
+        "value": 20,
+        "unit": "px"
+      }
+    },
+    "saturation": {
+      "$type": "number",
+      "$value": 1.8
+    },
+    "light": {
+      "fill": {
+        "$type": "color",
+        "$value": "{color.light.glass}"
+      },
+      "rim": {
+        "$type": "border",
+        "$value": {
+          "color": {
+            "colorSpace": "srgb",
+            "components": [1, 1, 1],
+            "alpha": 0.75,
+            "hex": "#ffffff"
+          },
+          "width": {
+            "value": 1,
+            "unit": "px"
+          },
+          "style": "solid"
+        }
+      },
+      "highlight": {
+        "$type": "shadow",
+        "$value": {
+          "color": {
+            "colorSpace": "srgb",
+            "components": [1, 1, 1],
+            "alpha": 0.9
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 1,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 0,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          },
+          "inset": true
+        }
+      },
+      "elevation": {
+        "$type": "shadow",
+        "$value": {
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0, 0, 0],
+            "alpha": 0.18
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 8,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 20,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        }
+      }
+    },
+    "dark": {
+      "fill": {
+        "$type": "color",
+        "$value": "{color.dark.glass}"
+      },
+      "rim": {
+        "$type": "border",
+        "$value": {
+          "color": {
+            "colorSpace": "srgb",
+            "components": [1, 1, 1],
+            "alpha": 0.16,
+            "hex": "#ffffff"
+          },
+          "width": {
+            "value": 1,
+            "unit": "px"
+          },
+          "style": "solid"
+        }
+      },
+      "highlight": {
+        "$type": "shadow",
+        "$value": {
+          "color": {
+            "colorSpace": "srgb",
+            "components": [1, 1, 1],
+            "alpha": 0.22
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 1,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 0,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          },
+          "inset": true
+        }
+      },
+      "elevation": {
+        "$type": "shadow",
+        "$value": {
+          "color": {
+            "colorSpace": "srgb",
+            "components": [0, 0, 0],
+            "alpha": 0.45
+          },
+          "offsetX": {
+            "value": 0,
+            "unit": "px"
+          },
+          "offsetY": {
+            "value": 8,
+            "unit": "px"
+          },
+          "blur": {
+            "value": 24,
+            "unit": "px"
+          },
+          "spread": {
+            "value": 0,
+            "unit": "px"
+          }
+        }
+      }
+    }
+  },
+  "radius": {
+    "$type": "dimension",
+    "sm": {
+      "$value": {
+        "value": 10,
+        "unit": "px"
+      }
+    },
+    "md": {
+      "$value": {
+        "value": 24,
+        "unit": "px"
+      }
+    },
+    "control": {
+      "$description": "Buttons and inputs; 999px draws a pill.",
+      "$value": {
+        "value": 999,
+        "unit": "px"
+      }
+    }
+  },
+  "space": {
+    "1": {
+      "$value": {
+        "value": 4,
+        "unit": "px"
+      }
+    },
+    "2": {
+      "$value": {
+        "value": 8,
+        "unit": "px"
+      }
+    },
+    "3": {
+      "$value": {
+        "value": 12,
+        "unit": "px"
+      }
+    },
+    "4": {
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      }
+    },
+    "6": {
+      "$value": {
+        "value": 24,
+        "unit": "px"
+      }
+    },
+    "8": {
+      "$value": {
+        "value": 32,
+        "unit": "px"
+      }
+    },
+    "12": {
+      "$value": {
+        "value": 48,
+        "unit": "px"
+      }
+    },
+    "16": {
+      "$value": {
+        "value": 64,
+        "unit": "px"
+      }
+    },
+    "$type": "dimension"
+  },
+  "motion": {
+    "duration": {
+      "$type": "duration",
+      "micro": {
+        "$value": {
+          "value": 150,
+          "unit": "ms"
+        }
+      },
+      "standard": {
+        "$value": {
+          "value": 200,
+          "unit": "ms"
+        }
+      },
+      "large": {
+        "$value": {
+          "value": 300,
+          "unit": "ms"
+        }
+      }
+    },
+    "easing": {
+      "$type": "cubicBezier",
+      "out": {
+        "$value": [0.23, 1, 0.32, 1]
+      },
+      "in-out": {
+        "$value": [0.65, 0, 0.35, 1]
+      }
+    }
+  }
+}

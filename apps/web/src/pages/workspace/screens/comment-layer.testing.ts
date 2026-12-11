@@ -3,10 +3,7 @@ import type { CommentPoint } from "@corbits-builder/plugin-ui/comments";
 
 type User = ReturnType<typeof userEvent.setup>;
 
-/**
- * Clicks a comment area at a spot and writes in the box that opens. The area and its field share
- * one name, such as "Comment on Photo".
- */
+/** The comment area and its field share one name, such as "Comment on Photo". */
 export async function writeComment(
   canvasElement: HTMLElement,
   user: User,

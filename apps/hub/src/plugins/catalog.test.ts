@@ -409,6 +409,39 @@ test("a design plugin that declares no starter and no themes loads with an empty
   expect(catalog.design?.themeOf("Plain")).toBeUndefined();
 });
 
+async function designerWithTokens(tokens: object) {
+  const { builder } = await Bun.file(
+    join(PLUGINS_FOLDER, "designer", "package.json"),
+  ).json();
+  const design = { ...builder.design, tokens };
+  return loadCatalog(
+    [
+      ...folders.filter(({ folder }) => folder !== "designer"),
+      withBuilder("designer", { ...builder, design }),
+    ],
+    HOST,
+  );
+}
+
+test.each([
+  [
+    "a json value as its sets and a text value in use",
+    "design.tokens",
+    "design.theme",
+    false,
+  ],
+  ["an undeclared value", "design.missing", "design.theme", true],
+  ["a text value as its sets", "layout.navigation", "design.theme", true],
+  ["a json value as its set in use", "design.tokens", "design.tokens", true],
+])(
+  "a design whose tokens entry names %s stops the hub: %p",
+  async (_, sets, use, stops) => {
+    const loaded = designerWithTokens({ sets, use });
+    if (stops) await expect(loaded).rejects.toThrow();
+    else await expect(loaded).resolves.toBeDefined();
+  },
+);
+
 test("the coordinator reads every look the designer declares, by label and direction", () => {
   const mockup = CATALOG.actions.find(({ name }) => name === "designer mockup");
   if (!mockup) throw new Error("designer mockup is not installed");

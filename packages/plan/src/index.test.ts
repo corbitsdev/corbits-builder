@@ -60,9 +60,12 @@ test("taking out a step takes it out of its group, and a group with all it holds
   expect(steps).toMatchObject([{ id: "design" }]);
 });
 
-test("taking out a step clears after pointers to it on surviving steps, including from a removed group", () => {
+test("taking out a step bridges after pointers to surviving earlier steps and clears them when none survive", () => {
   const steps: PlanStepWrite[] = [
     step("req"),
+    step("look"),
+    { ...step("layout"), after: "look" },
+    { ...step("mockup"), after: "layout" },
     step("sign"),
     { ...step("build"), after: "sign" },
     { ...step("verify"), after: "sign" },
@@ -74,9 +77,11 @@ test("taking out a step clears after pointers to it on surviving steps, includin
     { ...step("manual"), after: "inner" },
     { ...step("ship"), after: "req" },
   ];
-  removeSteps(steps, ["sign", "group"]);
+  removeSteps(steps, ["layout", "sign", "group"]);
   expect(steps).toEqual([
     step("req"),
+    step("look"),
+    { ...step("mockup"), after: "look" },
     step("build"),
     step("verify"),
     step("manual"),

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import {
   ChoiceCards,
   type ChoiceCardsProps,
-} from "@plugins/designer/src/design-application/choice-cards.tsx";
+} from "@plugins/designer/src/choice-cards.tsx";
 
 export type OneCardProps = {
   chosen: boolean;
@@ -10,10 +10,7 @@ export type OneCardProps = {
   onChoose?: (() => void) | undefined;
 };
 
-/**
- * One option's card as a design step draws it, for the cards' stories. A card shows chosen or
- * disabled only through the step's own props, so a story of one card goes through them too.
- */
+/** A card shows chosen or disabled only through its step's props, so one card renders through them. */
 export function OneCard({
   label,
   size,

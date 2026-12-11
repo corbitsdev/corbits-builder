@@ -62,7 +62,7 @@ test("comment edits use the current draft, including changes between two events 
       }}
       draft={draft}
       setDraft={setDraft}
-      submit={async () => undefined}
+      submit={async () => true}
       submitting={false}
       fault={undefined}
       place="page"
@@ -70,14 +70,14 @@ test("comment edits use the current draft, including changes between two events 
     />,
   );
   if (tag === undefined) throw new Error("Review did not render its frame");
-  tag(comment.at, { spot: [0.5, 0.5], point: [40, 10] });
+  tag(comment.at, { spot: [0.5, 0.5] });
   setDraft({
     comments: [
       comment,
       { at: comment.at, text: "A new comment from the current draft" },
     ],
   });
-  tag(comment.at, { spot: [0.25, 0.5], point: [20, 10] });
+  tag(comment.at, { spot: [0.25, 0.5] });
   expect(draft.comments?.map((item) => item.text)).toEqual([
     comment.text,
     "A new comment from the current draft",

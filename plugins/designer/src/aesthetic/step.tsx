@@ -13,9 +13,8 @@ type Props<Id extends string> = {
 };
 
 /**
- * The aesthetic step: a title, the suggestion the starting points came from and a card for each
- * slider. `value` holds a stop for every axis, so whoever places the step starts it from
- * `startingValue(axes)` and holds the whole answer even when the person moves nothing.
+ * The value holds a stop for every axis. So the caller starts it from startingValue(axes) and has
+ * the whole answer when the person moves nothing.
  */
 export function AestheticStep<Id extends string>({
   title,

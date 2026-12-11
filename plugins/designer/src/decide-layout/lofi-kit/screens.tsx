@@ -1,8 +1,3 @@
-/**
- * Lo-fi wireframe kit — Screens (Figma 246:226).
- * Composes Navigation (`LofiSidebar` / `LofiTopBar`) and Blocks (`LofiPageHeader`, `LofiList`,
- * `LofiTable`, `LofiCardGrid`, etc.) into ready-to-use wireframe screens.
- */
 import type { ReactNode } from "react";
 import {
   LofiCardGrid,
@@ -11,21 +6,17 @@ import {
   LofiTable,
 } from "./blocks.tsx";
 import { LofiSidebar, LofiTopBar } from "./navigation.tsx";
+import type { LofiNavigation } from "./navigation.types.ts";
 import styles from "./screens.module.css";
 
-export type LofiScreenProps = {
-  navigation: "sidebar" | "top-bar";
-  sections?: number | undefined;
-  currentIndex?: number | undefined;
+type LofiScreenProps = {
+  navigation: LofiNavigation;
   children: ReactNode;
 };
 
-export function LofiScreen({
-  navigation,
-  sections = 4,
-  currentIndex = 0,
-  children,
-}: LofiScreenProps) {
+type LofiRecordsScreenProps = { navigation: LofiNavigation };
+
+function LofiScreen({ navigation, children }: LofiScreenProps) {
   return (
     <div
       className={styles.screen}
@@ -33,11 +24,7 @@ export function LofiScreen({
       data-navigation={navigation}
       aria-hidden="true"
     >
-      {navigation === "sidebar" ? (
-        <LofiSidebar sections={sections} currentIndex={currentIndex} />
-      ) : (
-        <LofiTopBar sections={sections} currentIndex={currentIndex} />
-      )}
+      {navigation === "sidebar" ? <LofiSidebar /> : <LofiTopBar />}
       <div className={styles.content}>{children}</div>
     </div>
   );
@@ -61,20 +48,20 @@ export function LofiTopBarListScreen() {
   );
 }
 
-export function LofiSidebarTableScreen() {
+export function LofiTableScreen({ navigation }: LofiRecordsScreenProps) {
   return (
-    <LofiScreen navigation="sidebar">
+    <LofiScreen navigation={navigation}>
       <LofiPageHeader />
-      <LofiTable rows={6} />
+      <LofiTable />
     </LofiScreen>
   );
 }
 
-export function LofiSidebarCardsScreen() {
+export function LofiCardsScreen({ navigation }: LofiRecordsScreenProps) {
   return (
-    <LofiScreen navigation="sidebar">
+    <LofiScreen navigation={navigation}>
       <LofiPageHeader />
-      <LofiCardGrid count={6} />
+      <LofiCardGrid />
     </LofiScreen>
   );
 }

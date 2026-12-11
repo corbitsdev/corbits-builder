@@ -1,33 +1,26 @@
 import { type } from "arktype";
 
 /**
- * Comments placed on spots of a screen: each on one target, such as a card, numbered in the order
- * they were placed, and the one being written. Pure functions, so the tests need no screen.
- *
- * Every pin on every screen goes through this one reducer. A screen that locates its pins
- * differently, such as the designer's review inside the mockup's frame, passes its own pin shape;
- * the reducer reads only each pin's id.
+ * Every pin on every screen goes through this one reducer. The reducer reads only the id of each
+ * pin, so a screen can pass its own pin shape.
  */
 
-/** Where on its target a comment was placed, as fractions of the target's width and height. */
+/** Fractions of the target's width and height. */
 export const CommentPoint = type({
   x: "0 <= number <= 1",
   y: "0 <= number <= 1",
 });
 export type CommentPoint = typeof CommentPoint.infer;
 
-/** A pin on a part of a screen, before it has words. */
-export const CommentSpot = type({
+const CommentSpot = type({
   id: "string > 0",
-  /** What the comment is on, such as a card's key. */
   target: "string > 0",
-  /** The target's name as the person read it, such as a card's title. */
   label: "string",
   at: CommentPoint,
 });
-export type CommentSpot = typeof CommentSpot.infer;
+type CommentSpot = typeof CommentSpot.infer;
 
-/** The longest a comment can be. Fields cap their input at it too, so nothing typed fails the schema. */
+/** Fields cap their input at this length too, so typed words never fail the schema. */
 export const COMMENT_MAX_LENGTH = 1000;
 
 export const Comment = CommentSpot.and({
@@ -45,7 +38,6 @@ export const Writing = type({
   words: "string",
 });
 
-/** The comments on a screen and the one being written, as a screen's draft stores them. */
 export const Comments = type({
   comments: Comment.array(),
   writing: Writing.or("null"),
@@ -53,7 +45,6 @@ export const Comments = type({
 
 type Pinned = { id: string };
 
-/** The comment being written: a new pin with no words yet, or a placed one opened from its pin. */
 export type Writing<Pin extends Pinned = CommentSpot> =
   | { kind: "new"; pin: Pin; words: string }
   | { kind: "open"; id: string; words: string };
@@ -71,6 +62,11 @@ export type CommentEvent<Pin extends Pinned = CommentSpot> =
   | { kind: "cancel" }
   | { kind: "remove"; id: string };
 
+export type Pin = { id: string; at: CommentPoint } & (
+  | { state: "new" }
+  | { state: "placed" | "open"; number: number }
+);
+
 export const NO_COMMENTS: Comments = { comments: [], writing: null };
 
 function writingId(writing: Writing<Pinned>): string {
@@ -78,7 +74,6 @@ function writingId(writing: Writing<Pinned>): string {
   return writing.id;
 }
 
-/** The comments with the one being written kept, when it has words. */
 export function withWriting<Pin extends Pinned>({
   comments,
   writing,
@@ -93,14 +88,13 @@ export function withWriting<Pin extends Pinned>({
   });
 }
 
-// Blank words are never saved: an empty pin gives the reader nothing to act on.
+// A blank comment is never saved, because an empty pin gives the reader nothing to act on.
 export function commented<Pin extends Pinned>(
   state: Comments<Pin>,
   event: CommentEvent<Pin>,
 ): Comments<Pin> {
   switch (event.kind) {
     case "place":
-      // Placing another pin saves the words written so far, if there are any.
       return {
         comments: withWriting(state),
         writing: { kind: "new", pin: event.pin, words: "" },
@@ -119,7 +113,7 @@ export function commented<Pin extends Pinned>(
     }
     case "type": {
       if (state.writing === null) return state;
-      // Pasted words past the cap would make the draft fail its schema and be dropped whole.
+      // Pasted words past the cap would fail the draft schema, and the whole draft would be lost.
       const words = event.words.slice(0, COMMENT_MAX_LENGTH);
       return { ...state, writing: { ...state.writing, words } };
     }
@@ -138,12 +132,6 @@ export function commented<Pin extends Pinned>(
   }
 }
 
-/** A pin on a target: blue with no number while new, numbered once placed, open while written in. */
-export type Pin = { id: string; at: CommentPoint } & (
-  | { state: "new" }
-  | { state: "placed" | "open"; number: number }
-);
-
 export function pinsOn(state: Comments, target: string): Pin[] {
   const { writing } = state;
   let open: string | null = null;
@@ -160,7 +148,6 @@ export function pinsOn(state: Comments, target: string): Pin[] {
   return pins;
 }
 
-/** The comment being written on a target, if it is there, and whether it was placed before. */
 export function writingOn(
   state: Comments,
   target: string,
@@ -177,7 +164,6 @@ export function writingOn(
   return { id: opened.id, at: opened.at, words: writing.words, placed: true };
 }
 
-/** Enter saves and Escape cancels; Shift+Enter, and Enter that ends an IME composition, add a line. */
 export function commentKey(event: {
   key: string;
   shiftKey: boolean;

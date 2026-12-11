@@ -25,6 +25,26 @@ export const conceptOfTab = (id: string) =>
   id.startsWith(CONCEPT_TAB) ? id.slice(CONCEPT_TAB.length) : undefined;
 
 /**
+ * A review screen shows the option filed last, else the filed design. A person who changed the look
+ * thus sees the new one. The hub lists artifacts by last change, not by filing.
+ */
+export function reviewedArtifact(
+  artifacts: readonly ProjectArtifact[],
+): ProjectArtifact | undefined {
+  let newest: ProjectArtifact | undefined;
+  for (const item of artifacts) {
+    if (item.kind !== DESIGN_OPTION) continue;
+    if (
+      newest !== undefined &&
+      Date.parse(item.filedAt) <= Date.parse(newest.filedAt)
+    )
+      continue;
+    newest = item;
+  }
+  return newest ?? artifacts.find((item) => item.kind === "design");
+}
+
+/**
  * How a design on a review screen can be approved. Only an option is approved there: the hub
  * records the choice from the answer.
  */

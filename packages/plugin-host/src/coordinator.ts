@@ -48,6 +48,7 @@ import {
   insertSteps,
   isDeclined,
   isLeftToDo,
+  isSkipped,
   readyPlanGroups,
   removeSteps,
   stepIds,
@@ -373,20 +374,44 @@ type Gate = {
   approval?: PlanStepApproval;
   after?: string;
 };
-// Each plan step by id, with its title and whether it is finished, for steps that wait on it.
+// Each plan step by id, with its title, whether it is finished or skipped, and its wait target.
 export type StepStanding = ReadonlyMap<
   string,
-  { title: string; finished: boolean }
+  {
+    title: string;
+    finished: boolean;
+    skipped: boolean;
+    after?: string | undefined;
+  }
 >;
 
-/** Each action step of a plan by id, with its title and whether it is finished. */
+/** Each action step of a plan by id, with its title, whether it is finished or skipped, and its wait target. */
 export const standingOf = (steps: readonly PlanViewStep[]): StepStanding =>
   new Map(
-    actionSteps(steps).map(({ id, title, finished }) => [
+    actionSteps(steps).map(({ id, title, finished, state, after }) => [
       id,
-      { title, finished },
+      { title, finished, skipped: isSkipped(state), after },
     ]),
   );
+
+// Walk backward past skipped steps so skipping an intermediate step keeps waiting on its earlier
+// prerequisite.
+function effectiveAfter(
+  after: string | undefined,
+  standing: StepStanding,
+): string | undefined {
+  const seen = new Set<string>();
+  let current = after;
+  while (current !== undefined) {
+    if (seen.has(current)) return undefined;
+    seen.add(current);
+    const entry = standing.get(current);
+    if (entry === undefined) return undefined;
+    if (!entry.skipped) return current;
+    current = entry.after;
+  }
+  return undefined;
+}
 
 type PlannedStep = {
   title: string;
@@ -641,9 +666,13 @@ export function readiness(
     own: unmet(requires, state.facts),
     steps: steps.flatMap((step) => {
       const { goAhead, advice } = gateOf(step, state);
-      const waitsFor = [...standing]
-        .filter(([id, { finished }]) => id === step.after && !finished)
-        .map(([, { title }]) => title);
+      const waitedId = effectiveAfter(step.after, standing);
+      const waitsFor: string[] = [];
+      if (waitedId !== undefined) {
+        const waited = standing.get(waitedId);
+        if (waited !== undefined && !waited.finished)
+          waitsFor.push(waited.title);
+      }
       if (goAhead.length + advice.length + waitsFor.length === 0) return [];
       return [{ step: step.title, goAhead, waitsFor, advice }];
     }),
@@ -1052,7 +1081,11 @@ async function executing(
   raw: unknown,
 ): Promise<
   | { refused: string }
-  | { screen: ScreenAction; input: Record<string, unknown> }
+  | {
+      screen: ScreenAction;
+      input: Record<string, unknown>;
+      waits: PlanViewChild[];
+    }
   | { refused: string; heldBack: { step: string; plugin: string } }
   | {
       plugin: SpecialistPlugin;
@@ -1090,11 +1123,21 @@ async function executing(
     };
   }
   if (isScreenAction(action)) {
-    const matching = stepsForAction((await project.plan()).steps, action);
+    const { steps } = await project.plan();
+    const matching = stepsForAction(steps, action);
     const declined = matching.find(isDeclined);
     if (declined && matching.every(({ finished }) => finished))
       return { refused: stepDeclined(action.name, declined.title) };
-    return { screen: action, input: asked.input ?? {} };
+    const stepStanding = standingOf(steps);
+    const waits = actionSteps(steps).filter(
+      ({ id, finished }) =>
+        !finished &&
+        matching.some(
+          (step) =>
+            !step.finished && effectiveAfter(step.after, stepStanding) === id,
+        ),
+    );
+    return { screen: action, input: asked.input ?? {}, waits };
   }
   const state = await projectState(catalog, project);
   const checked = action.validate(asked.input ?? {});
@@ -1111,15 +1154,12 @@ async function executing(
   // step it would do holds it with its gate, so another step for the same work cannot slip past one.
   let stepId = doing.find(({ id }) => id === asked.step)?.id;
   if (stepId === undefined && open.length === 1) stepId = open[0]?.id;
-  const ready = readiness(
-    action,
-    state,
-    open,
-    standingOf(plan.steps),
-    checked.input,
-  );
+  const stepStanding = standingOf(plan.steps);
+  const ready = readiness(action, state, open, stepStanding, checked.input);
   const waits = actionSteps(plan.steps).filter(
-    ({ id, finished }) => !finished && open.some(({ after }) => after === id),
+    ({ id, finished }) =>
+      !finished &&
+      open.some(({ after }) => effectiveAfter(after, stepStanding) === id),
   );
   return {
     plugin,
@@ -1171,6 +1211,13 @@ async function waitedScreen(
 ) {
   const [step] = waits;
   if (waits.length !== 1 || step === undefined) return undefined;
+  // The waited step's own wait opens first, so the person meets the plan's screens in order.
+  const { steps } = await project.plan();
+  const waitedId = effectiveAfter(step.after, standingOf(steps));
+  const earlier = actionSteps(steps).filter(
+    ({ id, finished }) => !finished && id === waitedId,
+  );
+  if (earlier.length > 0) return waitedScreen(catalog, project, earlier);
   const call = await executing(catalog, project, {
     plugin: step.plugin,
     action: step.action,
@@ -1236,6 +1283,8 @@ export async function executePause(
   if ("refused" in call) return undefined;
   if ("screen" in call) {
     const { screen, input } = call;
+    const earlier = await waitedScreen(catalog, project, call.waits);
+    if (earlier !== undefined) return earlier;
     return (
       (await screenRefusal(catalog, project, screen, input)) ??
       pauseOnScreen(screen, input, "result")

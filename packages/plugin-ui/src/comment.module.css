@@ -1,4 +1,4 @@
-/* A teardrop whose square corner, bottom left, is the tip resting on the spot it points at. */
+/* The square bottom-left corner is the tip that rests on the spot. */
 .pin {
   display: inline-flex;
   flex: none;
@@ -30,7 +30,6 @@ button.pin {
   cursor: pointer;
 }
 
-/* A pin being written on, or open, has a soft ring around it. */
 .pin[data-state="new"],
 .pin[data-state="open"] {
   box-shadow:
@@ -113,7 +112,6 @@ button.pin {
   cursor: pointer;
 }
 
-/* Delete stands apart from Cancel and Comment, at the start of the row. */
 .remove {
   margin-right: auto;
   background: transparent;

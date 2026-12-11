@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./app": "./src/app.ts",
+    "./artifacts/design-tweaks": "./src/artifacts/design-tweaks.ts",
     "./artifacts/service": "./src/artifacts/service.ts",
     "./builds/posix-sandbox": "./src/builds/posix-sandbox.ts",
     "./credentials/refresher": "./src/credentials/refresher.ts",

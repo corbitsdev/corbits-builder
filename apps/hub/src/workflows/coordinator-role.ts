@@ -14,7 +14,6 @@ export const COORDINATOR: Pick<
     "questions",
     "replies",
     "technical",
-    "design_concepts",
     "nitpicky",
     "agent_decides_approvals",
     "ask_open_questions",

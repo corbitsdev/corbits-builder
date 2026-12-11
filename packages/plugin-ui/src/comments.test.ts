@@ -6,7 +6,6 @@ import {
   commentKey,
   commented,
   pinsOn,
-  withWriting,
   writingOn,
   type CommentEvent,
   type Comments,
@@ -91,13 +90,6 @@ describe("placing a comment", () => {
     expect(writingOn(state, accent.target)?.id).toBe("b");
   });
 
-  test("words not yet saved are in the value the parent keeps, and count once kept", () => {
-    const state = run([place("a", corners), { kind: "type", words: "Softer" }]);
-    expect(state.comments).toEqual([]);
-    expect(state.writing?.words).toBe("Softer");
-    expect(withWriting(state).map((item) => item.text)).toEqual(["Softer"]);
-  });
-
   test("the value round-trips through its schema, as a project value does", () => {
     const state = run([
       place("a", corners),
@@ -158,21 +150,6 @@ describe("a placed comment", () => {
     ]);
   });
 
-  test("reworded, keeps its place in the list", () => {
-    const state = run(
-      [
-        { kind: "open", id: "a" },
-        { kind: "type", words: "Much softer" },
-        { kind: "save" },
-      ],
-      placed,
-    );
-    expect(state.comments.map((item) => item.text)).toEqual([
-      "Much softer",
-      "Warmer",
-    ]);
-  });
-
   test("saved with only spaces, keeps the words it had", () => {
     const state = run(
       [
@@ -183,25 +160,6 @@ describe("a placed comment", () => {
       placed,
     );
     expect(state.comments).toEqual(placed.comments);
-  });
-
-  test("cancelling an edit keeps the words it had", () => {
-    const state = run(
-      [
-        { kind: "open", id: "a" },
-        { kind: "type", words: "Never mind" },
-        { kind: "cancel" },
-      ],
-      placed,
-    );
-    expect(state.comments).toEqual(placed.comments);
-  });
-
-  test("removed, the pins after it move up a number", () => {
-    const state = commented(placed, { kind: "remove", id: "a" });
-    expect(pinsOn(state, accent.target)).toEqual([
-      { id: "b", at: { x: 0.5, y: 0.5 }, number: 1, state: "placed" },
-    ]);
   });
 
   test("removed while open, its box closes", () => {

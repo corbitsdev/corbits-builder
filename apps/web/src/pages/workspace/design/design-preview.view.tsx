@@ -1,10 +1,6 @@
-/**
- * The designer's mockup as the person reviews it: a bundle page with its stylesheet inlined, run
- * in a frame that allows scripts (hash navigation and the state switcher) but stays cross-origin,
- * so it cannot reach the workspace or the session.
- */
 import { MenuGroup, MenuItem, MenuLabel } from "@corbits/react-ui/ui/menu";
 import { Check, Layers, Palette, PanelsTopLeft, SunMoon } from "lucide-react";
+import { lookLayer, overrideCss } from "@corbits-builder/schemas/theme-tokens";
 import {
   useCallback,
   useEffect,
@@ -26,10 +22,44 @@ import {
   type MockupScreen,
 } from "./design-bundle.ts";
 import { DevicePreview, type PreviewDevice } from "./device-preview.tsx";
-import { mockupLook, tweakCss, type LookTweaks } from "./mockup-look.ts";
+import { lookTokens, mockupLook, type LookTweaks } from "./mockup-look.ts";
 import type { TweakPanelProps } from "./mockup-tweaks.view.tsx";
 import type { PaneBarAction, PaneBarGroup } from "../pane-bar.tsx";
 import styles from "./design-preview.module.css";
+
+/**
+ * The designer's mockup as the person reviews it: a bundle page with its stylesheet inlined, run
+ * in a frame that allows scripts (hash navigation and the state switcher) but stays cross-origin,
+ * so it cannot reach the workspace or the session.
+ */
+
+export type MockupFrameViewProps = {
+  files: DesignFiles;
+  device: PreviewDevice;
+  onDevice: (device: PreviewDevice) => void;
+  /** Pane bar groups before the mockup's own screens (the draft's badge). */
+  leading?: readonly PaneBarGroup[];
+  trailing?: readonly PaneBarGroup[];
+  /** Fills its container edge to edge, as a pane's whole page. */
+  fill?: boolean;
+  /** The look panel the bar's palette opens over the page, drawn around the frame's live tweaks. */
+  tweakPanel: (panel: TweakPanelProps) => ReactNode;
+};
+
+/** A design bundle is read as two views: its written plan (DESIGN.md) and its clickable mockup. */
+export type DesignPart = "plan" | "mockup";
+
+export type DesignPreviewViewProps = {
+  /** The design's files by path; null when the design cannot be read. */
+  files: DesignFiles | null;
+  part: DesignPart;
+  device: PreviewDevice;
+  onDevice: (device: PreviewDevice) => void;
+  trailing?: readonly PaneBarGroup[];
+  /** The mockup fills its container edge to edge, as a pane's whole page. */
+  fill?: boolean;
+  tweakPanel: (panel: TweakPanelProps) => ReactNode;
+};
 
 const spoken = (name: string) =>
   name.length === 0
@@ -131,19 +161,6 @@ export function screenActionsOf(
   return { showMenu, states };
 }
 
-export type MockupFrameViewProps = {
-  files: DesignFiles;
-  device: PreviewDevice;
-  onDevice: (device: PreviewDevice) => void;
-  /** Pane bar groups before the mockup's own screens (the draft's badge). */
-  leading?: readonly PaneBarGroup[];
-  trailing?: readonly PaneBarGroup[];
-  /** Fills its container edge to edge, as a pane's whole page. */
-  fill?: boolean;
-  /** The look panel the bar's palette opens over the page, drawn around the frame's live tweaks. */
-  tweakPanel: (panel: TweakPanelProps) => ReactNode;
-};
-
 /**
  * The bundle in a frame whose links move between the bundle's own screens. The expanded view
  * opens on the screen the person reached, and closing it brings the inline frame there too.
@@ -182,7 +199,7 @@ export function MockupFrameView({
   const [tweaking, setTweaking] = useState(false);
   const tweakSheet = useRef("");
   useEffect(() => {
-    tweakSheet.current = tweakCss(tweaks);
+    tweakSheet.current = overrideCss(lookLayer(lookTokens(tweaks)));
     const message = { designTweaks: tweakSheet.current };
     frame.current?.contentWindow?.postMessage(message, "*");
     expandedFrame.current?.contentWindow?.postMessage(message, "*");
@@ -366,21 +383,6 @@ export function MockupFrameView({
     />
   );
 }
-
-/** A design bundle is read as two views: its written plan (DESIGN.md) and its clickable mockup. */
-export type DesignPart = "plan" | "mockup";
-
-export type DesignPreviewViewProps = {
-  /** The design's files by path; null when the design cannot be read. */
-  files: DesignFiles | null;
-  part: DesignPart;
-  device: PreviewDevice;
-  onDevice: (device: PreviewDevice) => void;
-  trailing?: readonly PaneBarGroup[];
-  /** The mockup fills its container edge to edge, as a pane's whole page. */
-  fill?: boolean;
-  tweakPanel: (panel: TweakPanelProps) => ReactNode;
-};
 
 // The written plan as the document page reads it: without the file's front matter (its settings
 // block).

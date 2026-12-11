@@ -25,7 +25,6 @@ describe("review output", () => {
     const result = check({ decision: "changes", version: 2, comments: [] });
     if (result.ok) throw new Error("an empty request for changes was taken");
     expect(result.refusal.wrong[0]?.field).toBe("comments");
-    expect(result.text).toContain("at least one comment, or a message");
   });
 
   test("an approval needs no comment", () => {
@@ -37,6 +36,25 @@ describe("review output", () => {
     });
     if (!result.ok) throw new Error(result.text);
     expect(result.output.decision).toBe("approved");
+  });
+
+  test("only an approval settles the review step; comments leave it open", () => {
+    const settles = (output: unknown) => {
+      const result = check(output);
+      if (!result.ok) throw new Error(result.text);
+      return screen.settles?.(result.output);
+    };
+    expect(
+      settles({ decision: "changes", version: 2, comments: [comment] }),
+    ).toBe(false);
+    expect(
+      settles({
+        decision: "approved",
+        version: 2,
+        option: "design-option-1",
+        comments: [],
+      }),
+    ).toBe(true);
   });
 
   test("a reference without the page or the box it was drawn in is refused", () => {

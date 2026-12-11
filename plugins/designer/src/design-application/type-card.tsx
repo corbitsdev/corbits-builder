@@ -9,30 +9,20 @@ export type TypeSpecimen = {
 export type TypeCardProps = {
   name: string;
   fontsLabel: string;
-  /** CSS font-family stack for the specimen heading. */
   headingFont: string;
-  /** CSS font-family stack for the specimen subtitle and paragraph. */
   bodyFont: string;
   headingWeight: number;
-  headingLineHeight?: number | undefined;
-  bodyLineHeight?: number | undefined;
-  /** The sample text the pairing is set in. */
   specimen: TypeSpecimen;
   fontsId?: string | undefined;
 };
 
-/**
- * A font pairing's card (Hi-fi component 134:32): a specimen set in the pairing, with the
- * pairing's name and fonts underneath.
- */
+/** Follows Hi-fi component 134:32. */
 export function TypeCard({
   name,
   fontsLabel,
   headingFont,
   bodyFont,
   headingWeight,
-  headingLineHeight = 1.15,
-  bodyLineHeight = 1.45,
   specimen,
   fontsId,
 }: TypeCardProps) {
@@ -41,11 +31,7 @@ export function TypeCard({
       <span className={styles.specimen} aria-hidden="true">
         <span
           className={styles.specimenTitle}
-          style={{
-            fontFamily: headingFont,
-            fontWeight: headingWeight,
-            lineHeight: headingLineHeight,
-          }}
+          style={{ fontFamily: headingFont, fontWeight: headingWeight }}
         >
           {specimen.title}
         </span>
@@ -55,10 +41,7 @@ export function TypeCard({
         >
           {specimen.subtitle}
         </span>
-        <span
-          className={styles.specimenBody}
-          style={{ fontFamily: bodyFont, lineHeight: bodyLineHeight }}
-        >
+        <span className={styles.specimenBody} style={{ fontFamily: bodyFont }}>
           {specimen.body}
         </span>
       </span>

@@ -1,0 +1,72 @@
+.step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  width: 100%;
+  max-width: 920px;
+}
+
+/* Figma draws no row for Back, so it stands in the stage's top padding, clear of the header. */
+.back {
+  position: absolute;
+  inset-block-start: calc(-1 * var(--space-12));
+  inset-inline-start: 0;
+}
+
+.backButton {
+  gap: var(--space-1);
+  padding-inline-start: 0;
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  text-align: center;
+}
+
+.eyebrow {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1rem;
+  text-transform: uppercase;
+  color: var(--wb-muted-foreground);
+}
+
+.intro {
+  max-width: 44rem;
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+  color: var(--wb-muted-foreground);
+}
+
+/* The sample lays out at a desktop's width, then draws at half size. */
+.preview {
+  position: relative;
+  display: block;
+  aspect-ratio: 920 / 330;
+  overflow: hidden;
+  border-radius: 16px;
+  box-shadow: var(--wb-raised-shadow);
+}
+
+.step[data-step="typography"] .preview {
+  aspect-ratio: 920 / 300;
+}
+
+.page {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  display: flex;
+  flex-direction: column;
+  width: 200%;
+  height: 200%;
+  transform: scale(0.5);
+  transform-origin: 0 0;
+}

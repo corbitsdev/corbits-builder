@@ -60,10 +60,11 @@ When the choice of approach matters, it can lay out two or three with the
 pros, cons and risks of each, and recommend one.
 
 **3. Choose a look.**
-Tell Builder the style you have in mind, or let it show you several design
-concepts side by side. Each concept is a clickable and editable mockup of every
-screen, shown on desktop and phone, in light and dark modes. Adjust the colors,
-fonts and corners until it feels right, then pick one.
+See a preview of each of six ready-made looks, or shape one
+from sliders or what inspires you, and choose the look. The design then made is
+a clickable and editable version of every screen, shown on desktop and phone, in
+light and dark modes. Adjust the colors, fonts and corners until it feels
+right, then choose one.
 
 ![A clickable mockup of the dispatch queue on a desktop: the client's name in the top bar, a warning that two emergency work orders will breach their service level within 22 minutes, and the two work orders listed with their remaining time](images/brochure-design.png)
 
@@ -77,8 +78,8 @@ _The same screen at phone width. Builder checks every page at 1280 px and
 
 ![A second design concept for a different project, a daily habit tracker, in a warm serif style with a summary card and a list of streaks](images/brochure-concept-habits.png)
 
-_Concepts differ in more than color. Builder can start three at once so the
-client sees really different directions._
+_Looks differ in more than color. Each new look shows the client a clearly
+different direction._
 
 **4. Watch it get built.**
 Builder writes a build plan, then builds the app in front of you. A live

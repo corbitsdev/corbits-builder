@@ -48,7 +48,7 @@ const answered: PlanViewChild = {
   id: "ask",
   title: "Choose the look",
   plugin: "designer",
-  action: "looks",
+  action: "choose",
   input: {},
   askFirst: false,
   state: "done",

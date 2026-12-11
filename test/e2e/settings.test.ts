@@ -1,21 +1,16 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { type } from "arktype";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve, sep } from "node:path";
-import {
-  chromium,
-  expect as browserExpect,
-  type Browser,
-  type LaunchOptions,
-  type Page,
-} from "@playwright/test";
+import { sql } from "drizzle-orm";
+import { readFile, rm } from "node:fs/promises";
+import { resolve } from "node:path";
+import { expect as browserExpect, type Page } from "@playwright/test";
 import { PreferenceRegistry } from "@corbits-builder/schemas/preferences";
 import {
   SettingsReceipt,
   SettingsRecord,
 } from "@corbits-builder/schemas/settings";
 import { PANEL_FOLDER } from "./support/panel-plugin.ts";
+import { openWebApp, type WebApp } from "./support/web-app.ts";
 
 const Identified = type({ id: "string > 0" }).array();
 const Workspaces = type({ data: Identified });
@@ -23,37 +18,21 @@ const Workspaces = type({ data: Identified });
 const { startInProcessHub } = await import("./support/in-process-hub.ts");
 
 let hub: Awaited<ReturnType<typeof startInProcessHub>>;
-let browser: Browser;
-let server: ReturnType<typeof Bun.serve>;
+let web: WebApp;
 let path: string;
+let settingsTenantId: string;
 // The workspace the browser opens: the person's oldest, since none is chosen.
 let workspaceId: string;
 let registry: PreferenceRegistry;
-let dist: string;
 
 beforeAll(async () => {
-  dist = await mkdtemp(join(tmpdir(), "builder-settings-ui-"));
-  const build = Bun.spawn(
-    ["bun", "run", "--cwd", "apps/web", "build", "--outDir", dist],
-    {
-      cwd: resolve(import.meta.dir, "../.."),
-      env: { ...process.env, NODE_ENV: "production" },
-      stdout: "pipe",
-      stderr: "pipe",
-    },
-  );
-  const [status, output, errors] = await Promise.all([
-    build.exited,
-    new Response(build.stdout).text(),
-    new Response(build.stderr).text(),
-  ]);
-  if (status !== 0) throw new Error(`Web build failed: ${output}\n${errors}`);
   hub = await startInProcessHub();
   const workspace = type({ id: "string > 0" }).assert(
     await (
       await hub.call("POST", "/api/workspaces", { name: "Settings test" })
     ).json(),
   );
+  settingsTenantId = workspace.id;
   path = `/api/tenants/${workspace.id}/settings`;
   const [oldest] = Workspaces.assert(
     await hub.json(hub.call("GET", "/api/workspaces")),
@@ -64,35 +43,17 @@ beforeAll(async () => {
     await (await hub.call("GET", `${path}/preferences`)).json(),
   );
   // This proxy uses a fixed test session, so sign-out only verifies returning to the sign-in screen.
-  server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    async fetch(request) {
-      const url = new URL(request.url);
-      if (url.pathname.startsWith("/api/")) {
-        if (request.method === "GET")
-          return hub.call("GET", url.pathname + url.search);
-        if (request.method !== "POST")
-          return new Response(null, { status: 405 });
-        return hub.call(
-          "POST",
-          url.pathname + url.search,
-          type("object").assert(await request.json()),
-        );
-      }
-      const filename = resolve(dist, `.${url.pathname}`);
-      if (filename !== dist && !filename.startsWith(dist + sep))
-        return new Response(null, { status: 404 });
-      const file = Bun.file(filename);
-      if (url.pathname !== "/" && (await file.exists()))
-        return new Response(file);
-      return new Response(Bun.file(resolve(dist, "index.html")));
-    },
+  web = await openWebApp(async (request) => {
+    const url = new URL(request.url);
+    if (request.method === "GET")
+      return hub.call("GET", url.pathname + url.search);
+    if (request.method !== "POST") return new Response(null, { status: 405 });
+    return hub.call(
+      "POST",
+      url.pathname + url.search,
+      type("object").assert(await request.json()),
+    );
   });
-  const executablePath = process.env["PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH"];
-  const launch: LaunchOptions = {};
-  if (executablePath) launch.executablePath = executablePath;
-  browser = await chromium.launch(launch);
 }, 120_000);
 
 beforeEach(async () => {
@@ -113,10 +74,8 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
-  await browser?.close();
-  await server?.stop(true);
+  await web?.close();
   await hub?.close();
-  if (dist) await rm(dist, { recursive: true, force: true });
   await rm(PANEL_FOLDER, { recursive: true, force: true });
 });
 
@@ -124,16 +83,27 @@ async function openSettings(page: Page) {
   await page.addInitScript(() =>
     sessionStorage.setItem("sb.model-setup.later", "1"),
   );
-  await page.goto(`${server.url}?view=settings&tab=preferences`);
+  await page.goto(`${web.url}?view=settings&tab=preferences`);
   await browserExpect(
     page.locator("#preference-row-replies button").first(),
   ).toBeEnabled();
 }
 
-async function readPreferences() {
-  return SettingsRecord.assert(
-    await (await hub.call("GET", `${path}/me`)).json(),
-  ).fields.preferences!;
+async function readPreferences(scope = `${path}/me`) {
+  return SettingsRecord.assert(await hub.json(hub.call("GET", scope))).fields
+    .preferences!;
+}
+
+// Saves on the current version, as the Settings page does.
+async function savePreferences(scope: string, value: Record<string, string>) {
+  const before = await readPreferences(scope);
+  const saving = hub.call("POST", `${scope}/save`, {
+    command: "save_settings",
+    idempotencyKey: crypto.randomUUID(),
+    fields: { preferences: { value, baseVersion: before.version } },
+  });
+  const receipt = SettingsReceipt.assert(await hub.json(saving));
+  expect(receipt.conflicts).toEqual([]);
 }
 
 async function choose(page: Page, id: string, choice: string) {
@@ -194,7 +164,7 @@ async function openPanel(page: Page) {
   await page.addInitScript(() =>
     sessionStorage.setItem("sb.model-setup.later", "1"),
   );
-  await page.goto(`${server.url}?view=settings&tab=plugins`);
+  await page.goto(`${web.url}?view=settings&tab=plugins`);
   const group = page.locator('[data-slot="settings-group"]', {
     has: page.getByRole("heading", { name: "Review panel", exact: true }),
   });
@@ -203,7 +173,7 @@ async function openPanel(page: Page) {
 }
 
 test("selected settings choices keep their option names for assistive technology", async () => {
-  const page = await browser.newPage();
+  const page = await web.browser.newPage();
   try {
     await openSettings(page);
     for (const group of await page.getByRole("radiogroup").all()) {
@@ -218,7 +188,7 @@ test("selected settings choices keep their option names for assistive technology
 }, 30_000);
 
 test("settings fit phone, narrow desktop and full desktop widths", async () => {
-  const page = await browser.newPage();
+  const page = await web.browser.newPage();
   try {
     await openSettings(page);
     // Measure the embedded font rather than whichever fallback shows until it swaps in.
@@ -261,7 +231,7 @@ test("settings fit phone, narrow desktop and full desktop widths", async () => {
 }, 30_000);
 
 test("a conflict adopts newer settings even for choices already saved in this tab", async () => {
-  const page = await browser.newPage();
+  const page = await web.browser.newPage();
   try {
     await openSettings(page);
     await choose(page, "replies", "detailed");
@@ -298,7 +268,7 @@ test("a conflict adopts newer settings even for choices already saved in this ta
 }, 30_000);
 
 test("every registered preference option saves through the hub and survives reopening Settings", async () => {
-  const page = await browser.newPage();
+  const page = await web.browser.newPage();
   try {
     await openSettings(page);
     for (const preference of registry.preferences) {
@@ -324,7 +294,7 @@ test("every registered preference option saves through the hub and survives reop
 }, 120_000);
 
 test("a preference changed just before a reload shows the new choice", async () => {
-  const page = await browser.newPage();
+  const page = await web.browser.newPage();
   try {
     await openSettings(page);
     await choose(page, "replies", "detailed");
@@ -354,7 +324,7 @@ test("a preference changed just before a reload shows the new choice", async () 
 }, 30_000);
 
 test("rapid changes save one at a time and keep the most recent choices", async () => {
-  const page = await browser.newPage();
+  const page = await web.browser.newPage();
   try {
     await openSettings(page);
     await choose(page, "replies", "detailed");
@@ -404,7 +374,7 @@ test("rapid changes save one at a time and keep the most recent choices", async 
 }, 30_000);
 
 test("a failed save restores each preference and a later retry can save", async () => {
-  const page = await browser.newPage();
+  const page = await web.browser.newPage();
   try {
     await openSettings(page);
     for (const preference of registry.preferences) {
@@ -453,13 +423,54 @@ test("a failed save restores each preference and a later retry can save", async 
   }
 }, 90_000);
 
+test("dropping the design concepts preference from stored settings lets personal and project preferences save again", async () => {
+  const seeded = await hub.seedProject("Design concepts preference");
+  const scopes = [
+    { path: `${path}/me`, tenantId: settingsTenantId },
+    {
+      path: `/api/tenants/${seeded.person.tenantId}/settings/projects/${seeded.projectId}`,
+      tenantId: seeded.person.tenantId,
+    },
+  ];
+  for (const scope of scopes) {
+    await savePreferences(scope.path, { nitpicky: "yes" });
+    // Stores a pick from the time when the hub offered this preference.
+    await hub.db.execute(
+      sql`update sb_settings set fields = jsonb_set(fields, '{preferences,value,design_concepts}', '"three"') where tenant_id = ${scope.tenantId} and scope_key <> 'tenant'`,
+    );
+    const stored = { nitpicky: "yes", design_concepts: "three" };
+    expect((await readPreferences(scope.path)).value).toEqual(stored);
+    // The interface sends back the whole stored map, so the old pick makes every save fail.
+    await expect(savePreferences(scope.path, stored)).rejects.toThrow(
+      "unknown_preference",
+    );
+  }
+
+  const migration = await readFile(
+    resolve(
+      import.meta.dir,
+      "../../apps/hub/src/db/migrations/0045_drop_design_concepts.sql",
+    ),
+    "utf8",
+  );
+  for (const statement of migration.split("--> statement-breakpoint"))
+    await hub.db.execute(sql.raw(statement));
+
+  for (const scope of scopes) {
+    expect((await readPreferences(scope.path)).value).toEqual({
+      nitpicky: "yes",
+    });
+    await savePreferences(scope.path, { nitpicky: "yes" });
+  }
+});
+
 test("reviewers saved in Settings survive a reload and are the share form's saved reviewers in every project", async () => {
-  const page = await browser.newPage();
+  const page = await web.browser.newPage();
   try {
     await page.addInitScript(() =>
       sessionStorage.setItem("sb.model-setup.later", "1"),
     );
-    await page.goto(`${server.url}?view=settings&tab=plugins`);
+    await page.goto(`${web.url}?view=settings&tab=plugins`);
     const group = page.locator('[data-slot="settings-group"]', {
       has: page.getByRole("heading", {
         name: "Stakeholder approvals",
@@ -504,7 +515,7 @@ test("reviewers saved in Settings survive a reload and are the share form's save
 }, 60_000);
 
 test("an older failed save cannot discard a newer click of the same option", async () => {
-  const page = await browser.newPage();
+  const page = await web.browser.newPage();
   try {
     await openSettings(page);
     await choose(page, "replies", "detailed");
@@ -541,7 +552,7 @@ test("an older failed save cannot discard a newer click of the same option", asy
 }, 30_000);
 
 test("a registry read failure leaves browser settings usable", async () => {
-  const context = await browser.newContext();
+  const context = await web.browser.newContext();
   const page = await context.newPage();
   try {
     await page.route("**/settings/preferences", (route) =>
@@ -550,7 +561,7 @@ test("a registry read failure leaves browser settings usable", async () => {
     await page.addInitScript(() =>
       sessionStorage.setItem("sb.model-setup.later", "1"),
     );
-    await page.goto(`${server.url}?view=settings&tab=preferences`);
+    await page.goto(`${web.url}?view=settings&tab=preferences`);
     await browserExpect(
       page.getByText("Service Unavailable", { exact: true }),
     ).toBeVisible();
@@ -580,7 +591,7 @@ test("a registry read failure leaves browser settings usable", async () => {
 test.each(["preferences", "me"])(
   "an empty cache holds the preferences body until %s loads",
   async (endpoint) => {
-    const context = await browser.newContext();
+    const context = await web.browser.newContext();
     const page = await context.newPage();
     const release = Promise.withResolvers<void>();
     const requested = Promise.withResolvers<void>();
@@ -593,7 +604,7 @@ test.each(["preferences", "me"])(
       await page.addInitScript(() =>
         sessionStorage.setItem("sb.model-setup.later", "1"),
       );
-      await page.goto(`${server.url}?view=settings&tab=preferences`);
+      await page.goto(`${web.url}?view=settings&tab=preferences`);
       await requested.promise;
       await browserExpect(
         page.getByText("Reading your preferences…", { exact: true }),
@@ -618,7 +629,7 @@ test.each(["preferences", "me"])(
 );
 
 test("returning to Preferences keeps cached content during a delayed refresh", async () => {
-  const context = await browser.newContext();
+  const context = await web.browser.newContext();
   const page = await context.newPage();
   const release = Promise.withResolvers<void>();
   const requested = Promise.withResolvers<void>();
@@ -652,7 +663,7 @@ test("returning to Preferences keeps cached content during a delayed refresh", a
 }, 30_000);
 
 test("keyboard choices keep focus and save the selected option", async () => {
-  const page = await browser.newPage();
+  const page = await web.browser.newPage();
   try {
     await openSettings(page);
     const row = page.locator("#preference-row-replies");
@@ -680,7 +691,7 @@ test("keyboard choices keep focus and save the selected option", async () => {
 
 test("plugin settings save from Settings and stay editable while the plugin is off", async () => {
   await savePanel({});
-  const page = await browser.newPage();
+  const page = await web.browser.newPage();
   try {
     const group = await openPanel(page);
     await group
@@ -719,7 +730,7 @@ test("plugin settings save from Settings and stay editable while the plugin is o
 
 test("list rows are added, edited and removed by keyboard", async () => {
   await savePanel({});
-  const page = await browser.newPage();
+  const page = await web.browser.newPage();
   try {
     const group = await openPanel(page);
     const add = group.getByRole("button", {
@@ -777,7 +788,7 @@ test("removing a row keeps focus in the list when the next row is a form", async
   await savePanel({
     reviewers: [{ id: "r-ada", name: "Ada", persona: "CTO" }],
   });
-  const page = await browser.newPage();
+  const page = await web.browser.newPage();
   try {
     const group = await openPanel(page);
     const add = group.getByRole("button", {
@@ -808,7 +819,7 @@ test("removing a row keeps focus in the list when the next row is a form", async
 
 test("a plugin settings conflict shows an error and the newer saved settings", async () => {
   await savePanel({});
-  const page = await browser.newPage();
+  const page = await web.browser.newPage();
   try {
     const group = await openPanel(page);
     const elsewhere = { id: "r-elsewhere", name: "Bo", persona: "CTO" };
@@ -839,7 +850,7 @@ test("a plugin settings conflict shows an error and the newer saved settings", a
 
 test("plugin settings keep the last of rapid changes", async () => {
   await savePanel({});
-  const page = await browser.newPage();
+  const page = await web.browser.newPage();
   try {
     const group = await openPanel(page);
     const strict = group.getByRole("switch", {
@@ -863,7 +874,7 @@ test("plugin settings keep the last of rapid changes", async () => {
 }, 60_000);
 
 test("settings tabs open, and sign-out returns to the sign-in screen even when the hub fails", async () => {
-  const page = await browser.newPage();
+  const page = await web.browser.newPage();
   try {
     await openSettings(page);
     for (const name of [

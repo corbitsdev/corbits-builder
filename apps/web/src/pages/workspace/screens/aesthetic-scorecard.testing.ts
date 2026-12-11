@@ -1,7 +1,6 @@
 import type { Comment } from "@corbits-builder/plugin-ui/comments";
 import type { InspirationCard } from "@plugins/designer/src/aesthetic/schema.ts";
 
-/** One inspiration card from each source, as the design words them. */
 export const inspiration: InspirationCard[] = [
   {
     id: "inspiration-menus",

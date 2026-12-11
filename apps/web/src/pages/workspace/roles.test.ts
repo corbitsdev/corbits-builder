@@ -5,6 +5,6 @@ import { screenWords } from "./roles.ts";
 describe("a screen's words", () => {
   test("say when the screen asks the person to accept something, so typed words ask for changes", () => {
     expect(screenWords("writer", "approve")?.decides).toBe(true);
-    expect(screenWords("designer", "looks")?.decides).toBe(false);
+    expect(screenWords("designer", "choose")?.decides).toBe(false);
   });
 });

@@ -134,7 +134,7 @@ describe.each(screens)("$name", ({ controls: controlsFor }) => {
   test("with words typed, approving takes the confirmation, and keep reviewing approves nothing", () => {
     const accepted: unknown[] = [];
     const controls = controlsFor(true, accepted);
-    expect(labels(controls)).toEqual(["Approve anyway"]);
+    expect(labels(controls)).toEqual(["Approve"]);
     expect(pressed("keep", isPending(controls))).toEqual({
       accepts: false,
       asking: "kept",
@@ -156,7 +156,7 @@ describe("the design review's comments", () => {
     const accepted: unknown[] = [];
     const controls = controlsOf(decision, pending, false, accepted);
     expect(controls.pending).toBe("2 comments");
-    expect(labels(controls)).toEqual(["Approve anyway"]);
+    expect(labels(controls)).toEqual(["Approve"]);
     expect(approveThrough(controls)).toBe(true);
     expect(accepted).toEqual([
       {

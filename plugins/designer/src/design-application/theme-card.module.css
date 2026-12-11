@@ -11,7 +11,7 @@
   height: 40px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--wb-foreground) 9%, transparent);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 
 .swatch {
@@ -21,7 +21,7 @@
 }
 
 .name {
-  margin-top: 8px;
+  margin-top: var(--space-2);
   padding-inline: 2px;
   font-size: 0.875rem;
   font-weight: 600;

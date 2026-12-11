@@ -51,7 +51,7 @@ type Answer = typeof Output.infer;
 type Heard = Decision["choice"];
 type Prepared = ReturnType<NonNullable<typeof signOff.fromProject>>;
 type Props = ScreenViewProps<typeof Input.infer, Answer, Prepared, Resources>;
-type Submit = (output: Answer) => Promise<void>;
+type Submit = Props["submit"];
 
 const HEARD: readonly Heard[] = ["approve", "feedback", "skip"];
 const SKIPPED: Answer = { chose: "skip" };

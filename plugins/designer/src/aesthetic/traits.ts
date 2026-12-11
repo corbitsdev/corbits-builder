@@ -17,7 +17,6 @@ const Px = type("0 <= number <= 200");
 const Percent = type("0 <= number <= 100");
 const Family = type("'geometric' | 'sans' | 'serif'");
 
-/** What a card's picture draws at one stop, by kind. */
 const Look = type.or(
   { "+": "reject", kind: "'corners'", radius: Px },
   {
@@ -62,21 +61,11 @@ const Look = type.or(
 );
 export type Look = typeof Look.infer;
 export type Kind = Look["kind"];
-/** The look of one kind of card, such as corners. */
-export type LookOf<K extends Kind> = Extract<Look, { kind: K }>;
 
 const Stop = type({ "+": "reject", title: Words, not: Words, look: Look });
 
-/**
- * How the design takes a card: a token card sets preset CSS design tokens, and a rule card is
- * handed to the agent as a rule for the copy or the layout.
- */
-const Use = type("'token' | 'rule'");
-export type Use = typeof Use.infer;
-
 const Card = type({
   "+": "reject",
-  use: Use,
   stops: [Stop, Stop, Stop, Stop],
 }).narrow(
   ({ stops }, ctx) =>
@@ -91,11 +80,9 @@ const Slider = type({
   right: "0 < string <= 40",
   // The slider's name for assistive tech.
   label: "0 < string <= 120",
-  // What each stop means for the design, under the slider.
   captions: ["string", "string", "string", "string"],
   start: Position,
   summaries: ["string", "string", "string", "string"],
-  // The cards in the order the section shows them.
   cards: Card.array().exactlyLength(3),
 });
 
@@ -105,40 +92,23 @@ const Sliders = Slider.array().narrow(
     ctx.reject({ expected: `the sliders ${SLIDER_IDS.join(", ")}, in order` }),
 );
 
-/**
- * The four sliders and what the scorecard shows for each at each stop: a summary and three cards.
- * At each stop a card has a title, a "Not" line that says what the design leaves out, and the look
- * its picture draws. All of it lives in sliders.json, so rewording a card or changing a preset
- * value changes no code.
- */
+// All wording and preset values live in sliders.json, so changing them changes no code.
 export const SLIDERS = Sliders.assert(sliders);
 
-/** The step's axes, from the same sliders the scorecard reads. */
-export const AXES: readonly Axis<SliderId>[] = SLIDERS.map(
-  ({ id, label, left, right, captions, start }) => ({
-    id,
-    label,
-    left,
-    right,
-    captions,
-    start,
-  }),
-);
+export const AXES: readonly Axis<SliderId>[] = SLIDERS;
 
 type Side = "left" | "right";
 
 export type Strength = "strongly" | "somewhat";
 
-/** One computed card, keyed by its slider and kind so a comment on it outlasts a moved slider. */
+/** The key holds no stop, so a comment on the card outlasts a moved slider. */
 export type TraitCard = {
   key: string;
-  use: Use;
   title: string;
   not: string;
   look: Look;
 };
 
-/** A slider's section: which side leads, how strongly, the summary and its three cards. */
 export type Section = {
   id: SliderId;
   lead: string;
@@ -207,9 +177,9 @@ export function scorecard(values: SliderValues): Section[] {
       strength: atStop(STRENGTHS, position),
       position,
       summary: atStop(slider.summaries, position),
-      cards: slider.cards.map(({ use, stops }) => {
+      cards: slider.cards.map(({ stops }) => {
         const { title, not, look } = atStop(stops, position);
-        return { key: cardKey(slider.id, look.kind), use, title, not, look };
+        return { key: cardKey(slider.id, look.kind), title, not, look };
       }),
     };
   });

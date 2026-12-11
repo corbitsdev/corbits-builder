@@ -696,7 +696,7 @@ test("legacy stored approval.of values read without 500 and survive unchanged on
   expect(await modified.json()).toEqual({ code: "invalid_plan" });
 });
 
-test("savePlan clears inherited after references when their target step is removed and still rejects invalid after writes", async () => {
+test("savePlan bridges inherited after references across removed steps, clears them when no ancestor survives, and still rejects invalid after writes", async () => {
   const planStep = (id: string, after?: string) => {
     const step: StoredPlanStep = {
       id,
@@ -713,6 +713,9 @@ test("savePlan clears inherited after references when their target step is remov
     {
       steps: [
         planStep("req"),
+        planStep("look"),
+        planStep("layout", "look"),
+        planStep("mockup", "layout"),
         planStep("sign"),
         planStep("build", "sign"),
         planStep("verify", "sign"),
@@ -741,12 +744,14 @@ test("savePlan clears inherited after references when their target step is remov
   );
   const actor = { tenantId: "tenant-1", principalId: "agent-1" };
 
-  // Removing "sign" clears inherited after: "sign" on both dependents while keeping after: "req".
+  // Removing "layout" bridges mockup.after to "look"; removing "sign" clears inherited after: "sign".
   const saved = await service.savePlan(
     actor,
     "project-1",
     [
       planStep("req"),
+      planStep("look"),
+      planStep("mockup"),
       planStep("build"),
       planStep("verify"),
       planStep("manual"),
@@ -755,6 +760,8 @@ test("savePlan clears inherited after references when their target step is remov
   );
   expect(saved.steps).toEqual([
     planStep("req"),
+    planStep("look"),
+    planStep("mockup", "look"),
     planStep("build"),
     planStep("verify"),
     planStep("manual", "req"),

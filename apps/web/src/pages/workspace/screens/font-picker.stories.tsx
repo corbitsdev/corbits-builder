@@ -78,7 +78,7 @@ const meta = {
     prepared: browsing.prepared,
     draft: {},
     setDraft: fn(),
-    submit: fn(() => Promise.resolve()),
+    submit: fn(() => Promise.resolve(true)),
     submitting: false,
     fault: undefined,
     place: "card",

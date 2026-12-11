@@ -6,6 +6,7 @@ import {
   type ColorThemePickerProps,
 } from "@plugins/designer/src/design-application/color-theme.tsx";
 import { palettes } from "./design-themes.testing.ts";
+import { storyWidth } from "./screen-story.tsx";
 import { ThemePreview } from "./theme-preview.testing.tsx";
 
 type Palette = (typeof palettes)[number];
@@ -31,12 +32,12 @@ const meta = {
   component: InteractiveColorTheme,
   parameters: { layout: "padded" },
   args: {
-    words: { label: "Colour themes", recommended: "Recommended" },
+    words: { label: "Colors", recommended: "Recommended" },
     palettes,
-    selectedPaletteId: "linen",
+    selectedPaletteId: "glass",
     recommended: {
-      id: "linen",
-      reason: "Because you chose friendly and classic.",
+      id: "glass",
+      reason: "Goes with your fonts in the Glass design.",
     },
     onSelectPalette: fn(),
     disabled: false,
@@ -53,7 +54,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The chosen palette previewed live above the palettes. Pick another to preview it. */
+/** Pick another palette to preview it above the palettes. */
 export const Picker: Story = {};
 
 /** Nothing chosen yet: no palette is ringed and there is nothing to preview. */
@@ -67,11 +68,5 @@ export const Disabled: Story = {
 
 /** In a pane as narrow as the room's, the preview and the cards fit its width. */
 export const NarrowPane: Story = {
-  decorators: [
-    (Story) => (
-      <div style={{ width: 480 }}>
-        <Story />
-      </div>
-    ),
-  ],
+  decorators: [storyWidth(480)],
 };
