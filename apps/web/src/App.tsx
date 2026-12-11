@@ -12,6 +12,7 @@ import {
   ProjectLoadFailure,
 } from "./App.view.tsx";
 import { FineMode } from "./flourish.tsx";
+import { ProblemReportListener } from "./problem-report/mount.tsx";
 import { Auth } from "./pages/auth.jsx";
 import { InvitationAccept } from "./pages/invite-accept.jsx";
 import { ModelSetup } from "./pages/model-setup.tsx";
@@ -45,8 +46,14 @@ export function App() {
       {/* Outside the .app grid: its section would otherwise take the canvas's row. */}
       <Toaster theme={resolvedMode} richColors closeButton />
       <FineMode />
+      <ProblemReportListener projectId={activeProjectIdOf(app.page)} />
     </>
   );
+}
+
+function activeProjectIdOf(page: ShellPage | null): string | null {
+  if (page !== null && page.name === "project") return page.props.projectId;
+  return null;
 }
 
 function Booting({ offline }: { offline: boolean }) {
