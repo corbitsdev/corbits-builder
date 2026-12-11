@@ -5,12 +5,16 @@ import {
   type Scheme,
 } from "@corbits-builder/schemas/theme-tokens";
 import type { Position, SliderValues } from "../aesthetic/schema.ts";
+import { lookAnswers } from "../look-answers.ts";
+import { GUIDED_START, NO_OVERRIDES, openingOn, pathChange } from "./guided.ts";
+import { homeOf, lookOf } from "./looks.ts";
 import {
   composeSet,
   pairingById,
   paletteById,
   recommendedOn,
   swatchesOf,
+  typefacesOf,
   type Element,
   type Picks,
 } from "./palettes-and-pairings.ts";
@@ -20,6 +24,7 @@ const CARD_TOKENS = new Set([
   "accent",
   "radius",
   "radius-control",
+  "radius-lg",
   "radius-sm",
   "success",
   "warning",
@@ -95,4 +100,87 @@ test.each<[Element, Picks, string | undefined]>([
   const recommended = recommendedOn(element, picks);
   expect(recommended?.id).toBe(id);
   expect(recommended?.design.id).toBe(id);
+});
+
+test("guided slider contract: modern never recommends serif, sharp corners are 0px, inspiration keeps palette corners, and prose omits typeface", () => {
+  const isSerif = (id: string) =>
+    /(^|[,\s])serif\b/i.test(typefacesOf(pairingById(id)).heading) &&
+    !/\bsans-serif\b/i.test(typefacesOf(pairingById(id)).heading);
+
+  // 1. Sweep Modern (1, 2) and Classic (3, 4) across every palette.
+  for (const design of quickDesigns) {
+    for (const stop of [1, 2] as const) {
+      const rec = recommendedOn("pairing", {
+        palette: design.id,
+        sliders: { ...allAt(2), "young-mature": stop },
+      });
+      expect(rec).toBeDefined();
+      expect(isSerif(rec!.id)).toBe(false);
+    }
+    for (const stop of [3, 4] as const) {
+      const rec = recommendedOn("pairing", {
+        palette: design.id,
+        sliders: { ...allAt(2), "young-mature": stop },
+      });
+      expect(rec).toBeDefined();
+      expect(isSerif(rec!.id)).toBe(true);
+    }
+  }
+
+  // 2. Sharp corners stop (friendly-authority = 4) sets 0px across all corner tokens.
+  const sharp = fromTokenFile(
+    composeSet(GLASS, pairingById("quiet"), {
+      ...allAt(2),
+      "friendly-authority": 4,
+    }),
+  );
+  expect(sharp.light["radius"]).toBe("0px");
+  expect(sharp.light["radius-sm"]).toBe("0px");
+  expect(sharp.light["radius-lg"]).toBe("0px");
+  expect(sharp.light["radius-control"]).toBe("0px");
+
+  // 3. Without sliders (inspiration path), sharp palettes preserve their own corners.
+  const editorialCustom = fromTokenFile(
+    composeSet(paletteById("editorial"), pairingById("quiet")),
+  );
+  expect(editorialCustom.light["radius"]).toBe("0px");
+  const consoleCustom = fromTokenFile(
+    composeSet(paletteById("console"), pairingById("quiet")),
+  );
+  expect(consoleCustom.light["radius"]).toBe("2px");
+
+  // 4. Designer prose omits typeface so it cannot contradict saved stylesheet fonts.
+  const prose = lookAnswers({ values: allAt(1) }, NO_OVERRIDES);
+  expect(prose).toBeDefined();
+  expect(prose).not.toContain("Round, modern lettering");
+
+  // 5. Color Theme recommends from sliders on first visit, and homeOf preserves dark palettes.
+  const darkRec = recommendedOn("palette", {
+    sliders: { ...allAt(2), "friendly-authority": 4, "playful-serious": 4 },
+  });
+  expect(darkRec?.id).toBe("console");
+  expect(darkRec?.source).toBe("sliders");
+  expect(homeOf({ palette: "console" })).toBe("dark");
+  expect(homeOf({ palette: "quiet" })).toBe("light");
+
+  // 6. Changing sliders after Back still recommends the new slider match over a stale pick.
+  const afterBack = recommendedOn("palette", {
+    palette: "editorial",
+    sliders: { ...allAt(1), "playful-serious": 1, "young-mature": 1 },
+  });
+  expect(afterBack?.id).toBe("color-field");
+  expect(afterBack?.source).toBe("sliders");
+
+  // 7. Switching from Guided to Inspiration ignores stale draft.sliders in previews and openingOn.
+  const switchedToInspiration = {
+    ...GUIDED_START,
+    ...pathChange("inspiration"),
+    palette: "editorial",
+    pairing: "quiet",
+  };
+  expect(lookOf(switchedToInspiration)?.light["radius"]).toBe("0px");
+  expect(
+    openingOn({ ...GUIDED_START, ...pathChange("inspiration") }, "color")
+      .palette,
+  ).toBe("quiet");
 });

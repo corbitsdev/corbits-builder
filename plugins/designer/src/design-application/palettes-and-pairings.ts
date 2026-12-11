@@ -11,10 +11,12 @@ import {
 } from "@corbits-builder/schemas/theme-tokens";
 import {
   atStop,
+  startingValue,
   type Position,
   type SliderValues,
 } from "../aesthetic/schema.ts";
 import {
+  AXES,
   SLIDERS,
   type Kind,
   type Look as CardLook,
@@ -78,6 +80,8 @@ export type Palette = {
   readonly colors: JsonObject;
   /** The design's card shadow and panel material, the groups that go with its colors. */
   readonly surfaces: Pick<TokenFile, "shadow" | "material">;
+  /** The design's own corners, kept when no sliders set them. */
+  readonly radius?: JsonObject;
   /** The design's own note on how it uses color. */
   readonly description: string;
   /** The scheme its tile shows, the one its design is made to be seen in first. */
@@ -101,14 +105,25 @@ export type Swatches = readonly [string, string, string, string];
 
 export type Element = "palette" | "pairing";
 
-export type Picks = { readonly [Key in Element]?: string };
+export type Picks = {
+  readonly [Key in Element]?: string | undefined;
+} & {
+  readonly sliders?: SliderValues | undefined;
+};
 
 export type Recommended = {
   readonly design: QuickDesign;
   readonly id: string;
+  readonly source: "design" | "sliders";
 };
 
-type TokenKind = "corners" | "status" | "accent" | "motion" | "spacing";
+type TokenKind =
+  | "corners"
+  | "status"
+  | "accent"
+  | "motion"
+  | "spacing"
+  | "typeface";
 
 type LookOf<K extends Kind> = Extract<CardLook, { kind: K }>;
 
@@ -151,7 +166,7 @@ function paletteOf({ id, name, tokens }: QuickDesign): Palette {
   const surfaces: Palette["surfaces"] = {};
   if (file.shadow !== undefined) surfaces.shadow = file.shadow;
   if (file.material !== undefined) surfaces.material = file.material;
-  return {
+  const palette: Palette = {
     id,
     name,
     colors: file.color,
@@ -159,6 +174,8 @@ function paletteOf({ id, name, tokens }: QuickDesign): Palette {
     description: notes.layout.color,
     home: notes.home,
   };
+  if (file.radius !== undefined) return { ...palette, radius: file.radius };
+  return palette;
 }
 
 function pairingOf({ id, name, tokens, look }: QuickDesign): Pairing {
@@ -324,15 +341,103 @@ function optionOf(element: Element, design: QuickDesign) {
   return pairings.find((option) => fits(pairingCss(option), design));
 }
 
-// A step recommends from the other step's pick, so no option is recommended for being the one
-// picked. Once the two picks come from different designs, nothing is recommended.
+function isSerifFont(cssValue: string): boolean {
+  return (
+    /(^|[,\s])serif\b/i.test(cssValue) && !/\bsans-serif\b/i.test(cssValue)
+  );
+}
+
+function pairingMatchesHeading(
+  design: QuickDesign,
+  heading: LookOf<"typeface">["heading"],
+): boolean {
+  const display = design.look.light["font-display"] ?? "";
+  const serif = isSerifFont(display);
+  if (heading === "serif") return serif;
+  return !serif;
+}
+
+function sliderPairingId(heading: LookOf<"typeface">["heading"]): string {
+  if (heading === "serif") return "editorial";
+  if (heading === "geometric") return "color-field";
+  return "quiet";
+}
+
+function sliderPaletteId(values: SliderValues): string {
+  if (values["young-mature"] >= 3) return "editorial";
+  if (values["friendly-authority"] === 4 && values["playful-serious"] >= 3)
+    return "console";
+  if (values["playful-serious"] === 1) {
+    if (values["young-mature"] === 1) return "color-field";
+    return "pastel";
+  }
+  if (values["friendly-authority"] <= 2) {
+    if (values["young-mature"] === 1) return "glass";
+    return "pastel";
+  }
+  return "quiet";
+}
+
+function designRecommendation(
+  element: Element,
+  id: string,
+  source: Recommended["source"],
+  own: Scheme | undefined,
+): Recommended | undefined {
+  const design = quickDesigns.find((candidate) => candidate.id === id);
+  if (design === undefined) return undefined;
+  if (source !== "sliders" && own !== undefined && !fits(own, design))
+    return undefined;
+  const option = optionOf(element, design);
+  if (option === undefined) return undefined;
+  return { design, id: option.id, source };
+}
+
+// A step recommends from the other step's pick when they agree, and respects aesthetic sliders
+// when present so a Modern slider never recommends a serif pairing and first-visit color steps
+// still recommend a fitting palette.
 export function recommendedOn(
   element: Element,
   picks: Picks,
 ): Recommended | undefined {
   const other = pickedCss(OTHER[element], picks);
-  if (other === undefined) return undefined;
   const own = pickedCss(element, picks);
+  if (element === "pairing" && picks.sliders !== undefined) {
+    const { heading } = lookAt("typeface", stopOf(picks.sliders, "typeface"));
+    if (other !== undefined) {
+      const fitting = quickDesigns.filter(
+        (design) =>
+          fits(other, design) &&
+          pairingMatchesHeading(design, heading) &&
+          (own === undefined || fits(own, design)),
+      );
+      const [design] = fitting;
+      if (design !== undefined && fitting.length === 1) {
+        const option = optionOf(element, design);
+        if (option !== undefined)
+          return { design, id: option.id, source: "design" };
+      }
+    }
+    return designRecommendation(
+      element,
+      sliderPairingId(heading),
+      "sliders",
+      own,
+    );
+  }
+  if (
+    element === "palette" &&
+    other === undefined &&
+    picks.sliders !== undefined
+  ) {
+    return designRecommendation(
+      element,
+      sliderPaletteId(picks.sliders),
+      "sliders",
+      own,
+    );
+  }
+  if (other === undefined) return undefined;
   const fitting = quickDesigns.filter(
     (design) => fits(other, design) && (own === undefined || fits(own, design)),
   );
@@ -340,15 +445,18 @@ export function recommendedOn(
   if (design === undefined || fitting.length > 1) return undefined;
   const option = optionOf(element, design);
   if (option === undefined) return undefined;
-  return { design, id: option.id };
+  return { design, id: option.id, source: "design" };
 }
 
 function cornersAt(position: Position): JsonObject {
   const radius = Math.min(lookAt("corners", position).radius, ROUNDEST_PX);
+  let lg = 0;
+  if (radius > 0) lg = Math.min(radius + SMALL_UNDER_PX, ROUNDEST_PX);
   return {
     $type: "dimension",
     md: px(radius),
     sm: px(Math.max(radius - SMALL_UNDER_PX, 0)),
+    lg: px(lg),
     control: px(radius),
   };
 }
@@ -406,11 +514,12 @@ function spacingAt(position: Position): JsonObject {
 export function composeSet(
   palette: Palette,
   pairing: Pairing,
-  values: SliderValues,
+  values?: SliderValues,
 ): TokenFile {
+  const active = values ?? startingValue(AXES);
   const schemes = schemesOf(palette);
-  const status = statusAt(palette, stopOf(values, "status"));
-  const accent = accentAt(palette, stopOf(values, "accent"));
+  const status = statusAt(palette, stopOf(active, "status"));
+  const accent = accentAt(palette, stopOf(active, "accent"));
   const color: JsonObject = { ...palette.colors };
   for (const scheme of SCHEME_NAMES)
     color[scheme] = {
@@ -418,13 +527,17 @@ export function composeSet(
       ...status[scheme],
       ...accent[scheme],
     };
+  // Without sliders (inspiration path), keep the chosen palette's own corners.
+  let radius = cornersAt(stopOf(active, "corners"));
+  if (values === undefined && palette.radius !== undefined)
+    radius = palette.radius;
   return {
     $description: `${palette.name} colors with ${pairing.name} fonts.`,
     color,
     ...palette.surfaces,
     font: pairing.fonts,
-    motion: motionAt(stopOf(values, "motion")),
-    radius: cornersAt(stopOf(values, "corners")),
-    space: spacingAt(stopOf(values, "spacing")),
+    motion: motionAt(stopOf(active, "motion")),
+    radius,
+    space: spacingAt(stopOf(active, "spacing")),
   };
 }

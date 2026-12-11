@@ -21,7 +21,6 @@ const PROSE_KINDS: ReadonlySet<Kind> = new Set<Kind>([
   "empty-states",
   "layout",
   "tone",
-  "typeface",
   "vocabulary",
 ]);
 

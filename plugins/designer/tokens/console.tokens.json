@@ -488,6 +488,12 @@
         "unit": "px"
       }
     },
+    "lg": {
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      }
+    },
     "control": {
       "$description": "Buttons and inputs; 999px draws a pill.",
       "$value": {

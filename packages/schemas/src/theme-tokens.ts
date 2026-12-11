@@ -67,6 +67,7 @@ const SHARED_PROPERTIES: ReadonlyMap<string, string> = new Map([
   ["font.lineHeight.body", "line-height-body"],
   ["radius.md", "radius"],
   ["radius.sm", "radius-sm"],
+  ["radius.lg", "radius-lg"],
   ["radius.control", "radius-control"],
   ["material.blur", "material-blur"],
   ["material.saturation", "material-saturation"],

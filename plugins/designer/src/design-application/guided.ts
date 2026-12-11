@@ -6,6 +6,7 @@ import {
   type DesignOverrides,
   type DesignSliders,
   type InspirationCard,
+  type SliderValues,
 } from "../aesthetic/schema.ts";
 import { AXES } from "../aesthetic/traits.ts";
 import { pairings, palettes, recommendedOn } from "./palettes-and-pairings.ts";
@@ -119,6 +120,12 @@ export function backFrom(draft: Draft): Draft {
   return { step: before[0] };
 }
 
+// Only the guided path uses sliders; switching to inspiration leaves draft.sliders untouched.
+export function guidedSlidersOf(draft: Draft): SliderValues | undefined {
+  if (draft.path !== "guided") return undefined;
+  return draft.sliders?.values;
+}
+
 // A step opens on an option, so a preview shows and Send takes the option it shows.
 export function openingOn(
   draft: Draft,
@@ -131,12 +138,13 @@ export function openingOn(
       sliders: slidersOf(draft),
       overrides: draft.overrides ?? overridesOf(inspiration),
     };
+  const sliders = guidedSlidersOf(draft);
   if (step === "color" && !isPicked(draft.palette)) {
-    const recommended = recommendedOn("palette", draft);
+    const recommended = recommendedOn("palette", { ...draft, sliders });
     return { step, palette: recommended?.id ?? firstId(palettes) };
   }
   if (step === "typography" && !isPicked(draft.pairing)) {
-    const recommended = recommendedOn("pairing", draft);
+    const recommended = recommendedOn("pairing", { ...draft, sliders });
     return { step, pairing: recommended?.id ?? firstId(pairings) };
   }
   return { step };

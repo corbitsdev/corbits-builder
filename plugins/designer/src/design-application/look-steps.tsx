@@ -4,9 +4,9 @@ import type { Recommendation } from "../choice-cards.tsx";
 import type { FrameProps } from "../review/view.tsx";
 import { ColorThemePicker } from "./color-theme.tsx";
 import { text } from "./definition.ts";
-import type { Draft } from "./guided.ts";
+import { guidedSlidersOf, type Draft } from "./guided.ts";
 import { STEP_SAMPLE } from "./look-sample.ts";
-import { lookOf, pairingOptions, paletteOptions } from "./looks.ts";
+import { homeOf, lookOf, pairingOptions, paletteOptions } from "./looks.ts";
 import { pageInQuickDesign } from "./page-look.ts";
 import { recommendedOn, type Element } from "./palettes-and-pairings.ts";
 import { isPicked } from "./schema.ts";
@@ -59,11 +59,16 @@ function recommendationOf(
   draft: Draft,
   element: Element,
 ): Recommendation | undefined {
-  const recommended = recommendedOn(element, draft);
+  const recommended = recommendedOn(element, {
+    ...draft,
+    sliders: guidedSlidersOf(draft),
+  });
   if (recommended === undefined) return undefined;
+  let reason = text.recommendedFor[element](recommended.design.name);
+  if (recommended.source === "sliders") reason = text.recommendedBySliders;
   return {
     id: recommended.id,
-    reason: text.recommendedFor[element](recommended.design.name),
+    reason,
   };
 }
 
@@ -81,7 +86,14 @@ export function ColorStep({ draft, setDraft, disabled, Frame }: LookStepProps) {
       onSelectPalette={(id) => setDraft({ palette: id })}
       disabled={disabled}
       renderPreview={() =>
-        look && <Preview sample={STEP_SAMPLE} look={look} Frame={Frame} />
+        look && (
+          <Preview
+            sample={STEP_SAMPLE}
+            look={look}
+            home={homeOf(draft)}
+            Frame={Frame}
+          />
+        )
       }
     />
   );
@@ -108,7 +120,12 @@ export function TypographyStep({
       onSelectPairing={(id) => setDraft({ pairing: id })}
       disabled={disabled}
       renderPreview={() => (
-        <Preview sample={STEP_SAMPLE} look={look} Frame={Frame} />
+        <Preview
+          sample={STEP_SAMPLE}
+          look={look}
+          home={homeOf(draft)}
+          Frame={Frame}
+        />
       )}
     />
   );

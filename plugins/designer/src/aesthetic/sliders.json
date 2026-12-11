@@ -49,7 +49,7 @@
             "not": "Not rounded shapes",
             "look": {
               "kind": "corners",
-              "radius": 6
+              "radius": 0
             }
           }
         ]

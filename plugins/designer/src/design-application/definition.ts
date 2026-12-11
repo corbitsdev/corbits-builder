@@ -14,7 +14,7 @@ import {
   type InspirationInputCard,
 } from "../aesthetic/schema.ts";
 import type { Strength } from "../aesthetic/traits.ts";
-import { CUSTOM_SET, pathChange, slidersOf, type Draft } from "./guided.ts";
+import { CUSTOM_SET, pathChange, type Draft } from "./guided.ts";
 import {
   composeSet,
   pairingById,
@@ -81,6 +81,7 @@ export const text = {
     },
   },
   recommended: "Recommended",
+  recommendedBySliders: "Matches your aesthetic sliders.",
   recommendedFor: {
     palette: (design: string) => `Goes with your fonts in the ${design} look.`,
     pairing: (design: string) => `Goes with your colors in the ${design} look.`,
@@ -193,7 +194,7 @@ function themeOf(output: Answer): string {
 function tokenFileOf(output: Answer): ThemeTokenFile {
   if (output.path === "quick") return designOf(output).tokens;
   const { palette, pairing } = partsOf(output);
-  return composeSet(palette, pairing, slidersOf(output).values);
+  return composeSet(palette, pairing, output.sliders?.values);
 }
 
 function tokenSetsOf(output: Answer) {
@@ -227,7 +228,7 @@ function customDraft(project: ProjectValues): Draft {
     use: CUSTOM_SET,
   });
   if (!("look" in saved)) return draft;
-  const { values } = slidersOf(draft);
+  const values = draft.sliders?.values;
   for (const palette of palettes)
     for (const pairing of pairings)
       if (

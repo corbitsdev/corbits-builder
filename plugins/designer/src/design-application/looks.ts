@@ -2,7 +2,7 @@ import {
   fromTokenFile,
   type Look,
 } from "@corbits-builder/schemas/theme-tokens";
-import { slidersOf, type Draft } from "./guided.ts";
+import { guidedSlidersOf, type Draft } from "./guided.ts";
 import {
   composeSet,
   pairingById,
@@ -48,7 +48,12 @@ export function lookOf(draft: Draft): Look | undefined {
     composeSet(
       paletteById(draft.palette),
       pairingOf(draft),
-      slidersOf(draft).values,
+      guidedSlidersOf(draft),
     ),
   );
+}
+
+export function homeOf(draft: Draft): "light" | "dark" | undefined {
+  if (!isPicked(draft.palette)) return undefined;
+  return paletteById(draft.palette).home;
 }
