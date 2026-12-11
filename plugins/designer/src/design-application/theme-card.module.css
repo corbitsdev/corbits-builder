@@ -1,0 +1,44 @@
+.face {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 8px 10px;
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  width: 100%;
+  height: 40px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--wb-foreground) 9%, transparent);
+  border-radius: 6px;
+}
+
+.swatch {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.name {
+  margin-top: 8px;
+  padding-inline: 2px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--wb-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.description {
+  margin-top: 2px;
+  padding-inline: 2px;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--wb-muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

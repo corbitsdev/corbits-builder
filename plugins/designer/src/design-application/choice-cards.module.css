@@ -1,0 +1,95 @@
+/* Hi-fi components 134:30, 134:31, 134:32 and the layout cards of 105:281 share this card. */
+.root {
+  --card-min: 260px;
+  --card-gap: var(--space-4);
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 920px;
+}
+
+.root[data-size="small"] {
+  --card-min: 150px;
+  --card-gap: 10px;
+}
+
+.root[data-size="large"] {
+  --card-min: 340px;
+  --card-gap: var(--space-6);
+}
+
+/* Columns follow the room the pane gives the grid, not the window, since a step sits in a pane
+   that can be far narrower than the screen. */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(100%, var(--card-min)), 1fr)
+  );
+  gap: var(--card-gap);
+  align-items: start;
+}
+
+/* The card's control and note sit in the item, placed against the card. */
+.item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--wb-border);
+  border-radius: 12px;
+  background: var(--wb-card);
+  color: var(--wb-foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--wb-shadow);
+  transition:
+    border-color 100ms ease,
+    box-shadow 100ms ease;
+}
+
+/* Only an unchosen card answers hover, so a card just picked shows its ring while the pointer is
+   still over it. */
+.card:hover:not(:disabled, [aria-checked="true"]) {
+  border-color: var(--wb-border-control);
+  box-shadow:
+    0 1px 2px color-mix(in srgb, var(--wb-foreground) 8%, transparent),
+    0 4px 12px color-mix(in srgb, var(--wb-foreground) 7%, transparent);
+}
+
+.card[aria-checked="true"] {
+  border-color: var(--wb-action);
+  box-shadow: 0 0 0 1px var(--wb-action);
+  transition: none;
+}
+
+.card:focus-visible {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: 2px;
+}
+
+/* The global disabled fill would hide what the card shows; dimming it says the same. */
+.card:disabled {
+  background: var(--wb-card);
+  color: var(--wb-foreground);
+  cursor: default;
+  opacity: 0.65;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
+}
