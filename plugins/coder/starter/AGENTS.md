@@ -37,7 +37,7 @@ Use components from `@corbits/react-ui` before writing your own; `client/react-u
 
 - Import root components from `@corbits/react-ui`. Subpath modules (`ui/toast`, `ui/dialog`, `ui/menu`, `ui/tooltip`, `ui/command-palette`, `ui/sidebar-search`) import from `@corbits/react-ui/ui/<name>` (`ui/toast` uses `sonner`, already installed; Radix subpaths need their `@radix-ui/react-*` package installed first).
 - Style with theme token utilities (`bg-background`, `text-foreground`, `text-muted-foreground`, `border-border`, `bg-card`, `bg-primary`). Use `<Button asChild>` with React Router `Link` for links.
-- Theme overrides in `client/src/styles.css`: put light token overrides on `:root, .light` and dark overrides on both `.dark` and `@media (prefers-color-scheme: dark) { :root:not(.dark):not(.light) }`. Override `--font-sans` and `--font-mono` inside an `@theme inline` block after the `theme.css` import.
+- Theme overrides in `client/src/styles.css`: put light token overrides on `:root, .light` and dark overrides on both `.dark` and `@media (prefers-color-scheme: dark) { :root:not(.dark):not(.light) }`. Override `--font-sans` and `--font-mono` inside an `@theme inline` block after the `theme.css` import. Copy any top Google Fonts `@import` lines from `.builder/designs/styles.css` to the top of `client/src/styles.css` before the Tailwind and theme imports so the built app loads the same web fonts as the mockup.
 
 Commands, run from the root:
 

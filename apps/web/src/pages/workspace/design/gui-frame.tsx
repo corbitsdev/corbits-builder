@@ -28,7 +28,7 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
 }
 
 // Scripted pages cannot be srcdoc: that inherits the workspace's script-src 'self' and every
-// inline mockup script is blocked. The host page has its own offline policy and asks for the page.
+// inline mockup script is blocked. The host page has its own policy and asks for the page.
 function ScriptedFrame({
   html,
   frameRef,

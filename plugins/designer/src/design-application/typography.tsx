@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { fontSheetsOf } from "@corbits-builder/schemas/theme-tokens";
 import {
   ChoiceCards,
   type Recommendation,
@@ -48,33 +49,47 @@ export function TypographyPicker<Id extends string = string>({
   if (chosen !== undefined && renderPreview !== undefined) {
     preview = renderPreview();
   }
+  const sheets = fontSheetsOf(
+    pairings.map((pairing) => ({
+      "font-display": pairing.headingFont,
+      "font-sans": pairing.bodyFont,
+      "font-weight-heading": String(pairing.headingWeight),
+    })),
+  );
   return (
-    <ChoiceCards
-      label={words.label}
-      options={pairings.map((pairing) => ({
-        ...pairing,
-        label: pairing.name,
-        description: pairing.fontsLabel,
-      }))}
-      choice={selectedPairingId}
-      onChoose={onSelectPairing}
-      disabled={disabled}
-      size="small"
-      row={words.row}
-      preview={preview}
-      recommended={recommended && { ...recommended, label: words.recommended }}
-    >
-      {(pairing, descriptionId) => (
-        <TypeCard
-          name={pairing.name}
-          fontsLabel={pairing.fontsLabel}
-          headingFont={pairing.headingFont}
-          bodyFont={pairing.bodyFont}
-          headingWeight={pairing.headingWeight}
-          specimen={words.specimen}
-          fontsId={descriptionId}
-        />
-      )}
-    </ChoiceCards>
+    <>
+      {sheets.map((href) => (
+        <link key={href} rel="stylesheet" href={href} precedence="default" />
+      ))}
+      <ChoiceCards
+        label={words.label}
+        options={pairings.map((pairing) => ({
+          ...pairing,
+          label: pairing.name,
+          description: pairing.fontsLabel,
+        }))}
+        choice={selectedPairingId}
+        onChoose={onSelectPairing}
+        disabled={disabled}
+        size="small"
+        row={words.row}
+        preview={preview}
+        recommended={
+          recommended && { ...recommended, label: words.recommended }
+        }
+      >
+        {(pairing, descriptionId) => (
+          <TypeCard
+            name={pairing.name}
+            fontsLabel={pairing.fontsLabel}
+            headingFont={pairing.headingFont}
+            bodyFont={pairing.bodyFont}
+            headingWeight={pairing.headingWeight}
+            specimen={words.specimen}
+            fontsId={descriptionId}
+          />
+        )}
+      </ChoiceCards>
+    </>
   );
 }

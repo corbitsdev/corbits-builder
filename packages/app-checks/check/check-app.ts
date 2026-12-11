@@ -5,6 +5,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import {
   DEAD_CONTROLS_SCRIPT,
   failedScript,
+  isAllowedFontUrl,
   MAX_MOCKUP_SCRIPT_CHARS,
   PAGE_FACTS_SCRIPT,
   uncoveredRequirements,
@@ -85,7 +86,7 @@ const RULES = [
   { kind: "requests", rule: "every request a page makes succeeds" },
   {
     kind: "offline",
-    rule: "the mockup makes no request outside itself",
+    rule: "the mockup makes no request outside itself (except Google Fonts)",
     app: false,
   },
   { kind: "blank", rule: "every page shows text" },
@@ -260,6 +261,7 @@ const visited: string[] = [];
 const queue = ["/"];
 // By request id: a redirect announces the same id again but finishes once.
 const inFlight = new Set<string>();
+const requestUrls = new Map<string, string>();
 
 const where = (p: Problem) =>
   p.page === undefined ? "" : `${p.page} at ${p.width}px: `;
@@ -647,34 +649,44 @@ async function checkPages(chromePath: string): Promise<void> {
   view.addEventListener(
     "Network.requestWillBeSent",
     (event: Cdp<{ requestId: string; request: { url: string } }>) => {
+      const url = event.data.request.url;
+      requestUrls.set(event.data.requestId, url);
       started(event.data.requestId);
-      const url = new URL(event.data.request.url);
       if (
         staticRoot &&
-        url.origin !== origin &&
-        url.protocol.startsWith("http")
+        url.startsWith("http") &&
+        new URL(url).origin !== origin &&
+        !isAllowedFontUrl(url)
       )
-        report("offline", url.href);
+        report("offline", url);
     },
   );
   view.addEventListener(
     "Network.loadingFinished",
-    (event: Cdp<{ requestId: string }>) => finished(event.data.requestId),
+    (event: Cdp<{ requestId: string }>) => {
+      requestUrls.delete(event.data.requestId);
+      finished(event.data.requestId);
+    },
   );
   view.addEventListener(
     "Network.loadingFailed",
     (
       event: Cdp<{ requestId: string; canceled?: boolean; errorText: string }>,
     ) => {
+      const url = requestUrls.get(event.data.requestId);
+      requestUrls.delete(event.data.requestId);
       finished(event.data.requestId);
-      if (!event.data.canceled)
+      if (!event.data.canceled && !(url !== undefined && isAllowedFontUrl(url)))
         report("requests", `failed: ${event.data.errorText}`);
     },
   );
   view.addEventListener(
     "Network.responseReceived",
     (event: Cdp<{ response: { status: number; url: string } }>) => {
-      if (event.data.response.status >= 400)
+      if (
+        event.data.response.status >= 400 &&
+        !isAllowedFontUrl(event.data.response.url)
+      )
         report(
           "requests",
           `HTTP ${event.data.response.status} ${event.data.response.url}`,

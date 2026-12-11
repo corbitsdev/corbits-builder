@@ -1,4 +1,5 @@
 import {
+  fontSheetsOf,
   overrideCss,
   type DesignNotes,
   type Look,
@@ -12,7 +13,16 @@ function intoHead(page: string, markup: string): string {
 }
 
 function pageWithLook(page: string, look: Look): string {
-  return intoHead(page, `<style>${overrideCss(look)}</style>`);
+  const styled = intoHead(page, `<style>${overrideCss(look)}</style>`);
+  const sheets = fontSheetsOf([look.light, look.dark]);
+  if (sheets.length === 0) return styled;
+  const links = sheets
+    .map(
+      (sheet) =>
+        `<link rel="stylesheet" href="${sheet.replaceAll("&", "&amp;")}" />`,
+    )
+    .join("");
+  return intoHead(styled, links);
 }
 
 // The root class that the light and dark switch of a page sets opens a design in its home scheme,
