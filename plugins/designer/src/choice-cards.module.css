@@ -10,9 +10,8 @@
   max-width: 920px;
 }
 
-/* Three to a row, so the six palettes and pairings sit in two rows as the quick designs do. */
 .root[data-size="small"] {
-  --card-min: 240px;
+  --card-min: 160px;
   --card-gap: 10px;
 }
 
@@ -92,6 +91,76 @@
   color: var(--wb-foreground);
   cursor: default;
   opacity: 0.65;
+}
+
+/* One row that scrolls sideways, five near-square cards in view as Figma draws them. */
+.row {
+  --row-bleed: var(--space-2);
+
+  position: relative;
+}
+
+/* The padding keeps the chosen ring and the focus outline inside the scroll box, which would clip them. Cards are sized from the box's width, because the row inside is as wide as its cards. */
+.track {
+  container-type: inline-size;
+  margin: calc(-1 * var(--row-bleed));
+  padding: var(--row-bleed);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: var(--row-bleed);
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.track::-webkit-scrollbar {
+  display: none;
+}
+
+/* As wide as its cards, so the box's end padding falls after the last card rather than under it. */
+.root[data-row] .cards {
+  width: max-content;
+  min-width: 100%;
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: max(
+    min(100cqi, var(--card-min)),
+    calc((100cqi - 4 * var(--card-gap)) / 5)
+  );
+}
+
+/* Each card and the note under it share a column, so a note cannot start a column of its own. */
+.root[data-size="small"][data-row] .cards {
+  grid-template-rows: auto auto;
+}
+
+.root[data-row] .item {
+  scroll-snap-align: start;
+}
+
+/* Half over the row's edge, centered on the cards; ScrollRow measures their middle. */
+.arrow {
+  position: absolute;
+  inset-block-start: var(--arrow-middle, 50%);
+  z-index: 1;
+  border-radius: 999px;
+  background: var(--wb-card);
+  box-shadow: var(--wb-raised-shadow);
+  transform: translateY(-50%);
+}
+
+.arrow[data-side="start"] {
+  inset-inline-start: calc(-1 * var(--space-4));
+}
+
+.arrow[data-side="end"] {
+  inset-inline-end: calc(-1 * var(--space-4));
+}
+
+/* Kept mounted so reaching an edge never unmounts a focused button. */
+.arrow:disabled {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

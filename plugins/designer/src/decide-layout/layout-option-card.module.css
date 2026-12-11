@@ -74,11 +74,16 @@ button.enlarge {
   }
 }
 
-button.close {
-  position: absolute;
-  top: 21px;
-  right: 22px;
-  background: var(--wb-card);
+/* Top left and above the diagram, so the room's close is the only button in the corner and no
+   width puts the button over the diagram. */
+button.back {
+  align-self: flex-start;
+  margin-bottom: 10px;
+  color: var(--wb-muted-foreground);
+}
+
+button.back:hover {
+  color: var(--wb-foreground);
 }
 
 .enlarged > .title {

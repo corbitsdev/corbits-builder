@@ -23,11 +23,19 @@
   display: none;
 }
 
-/* Back sits in the top padding so it stays clear of the header. */
+/* Back sits in the top padding so it stays clear of the header. It looks like the room's close button, as the look steps' Back does. */
 .back {
   position: absolute;
   inset-block-start: var(--space-2);
   inset-inline-start: var(--space-6);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-control);
+  background: var(--wb-background);
+  color: var(--wb-muted-foreground);
+}
+
+.back:hover {
+  color: var(--wb-foreground);
 }
 
 .header {

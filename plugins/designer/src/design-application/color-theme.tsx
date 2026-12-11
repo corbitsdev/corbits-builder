@@ -1,5 +1,9 @@
 import type { ReactNode } from "react";
-import { ChoiceCards, type Recommendation } from "../choice-cards.tsx";
+import {
+  ChoiceCards,
+  type Recommendation,
+  type RowWords,
+} from "../choice-cards.tsx";
 import { ThemeCard, type ThemeCardProps } from "./theme-card.tsx";
 
 type ColorThemeOption = Omit<ThemeCardProps, "descriptionId"> & {
@@ -10,6 +14,7 @@ type ColorThemeWords = {
   /** Names the set of palettes for assistive tech. */
   readonly label: string;
   readonly recommended: string;
+  readonly row: RowWords;
 };
 
 export type ColorThemePickerProps<Palette extends ColorThemeOption> = {
@@ -41,6 +46,7 @@ export function ColorThemePicker<Palette extends ColorThemeOption>({
       onChoose={onSelectPalette}
       disabled={disabled}
       size="small"
+      row={words.row}
       preview={chosen && renderPreview?.(chosen)}
       recommended={recommended && { ...recommended, label: words.recommended }}
     >

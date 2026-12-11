@@ -45,7 +45,6 @@ export function TypeCard({
           {specimen.body}
         </span>
       </span>
-      <span className={styles.divider} aria-hidden="true" />
       <span className={styles.name}>{name}</span>
       <span id={fontsId} className={styles.fonts}>
         {fontsLabel}

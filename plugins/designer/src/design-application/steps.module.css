@@ -7,16 +7,19 @@
   max-width: 920px;
 }
 
-/* Figma draws no row for Back, so it stands in the stage's top padding, clear of the header. */
+/* Figma draws no row for Back, so it stands in the stage's top padding, clear of the header. It looks like the room's close button, its pair in the other corner. */
 .back {
   position: absolute;
   inset-block-start: calc(-1 * var(--space-12));
   inset-inline-start: 0;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-control);
+  background: var(--wb-background);
+  color: var(--wb-muted-foreground);
 }
 
-.backButton {
-  gap: var(--space-1);
-  padding-inline-start: 0;
+.back:hover {
+  color: var(--wb-foreground);
 }
 
 .header {
@@ -45,18 +48,14 @@
   color: var(--wb-muted-foreground);
 }
 
-/* The sample lays out at a desktop's width, then draws at half size. */
+/* The sample lays out at a desktop's width, then draws at half size, wide enough to read as a page and short enough to leave the options in view. */
 .preview {
   position: relative;
   display: block;
-  aspect-ratio: 920 / 330;
+  aspect-ratio: 2 / 1;
   overflow: hidden;
   border-radius: 16px;
   box-shadow: var(--wb-raised-shadow);
-}
-
-.step[data-step="typography"] .preview {
-  aspect-ratio: 920 / 300;
 }
 
 .page {
