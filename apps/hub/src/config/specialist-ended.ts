@@ -43,7 +43,7 @@ export function specialistEndedMessage(ended: {
   action: { plugin: string; action: string };
   status: Outcome;
   reason?: { message: string; code?: string };
-  // What stopped a run that was blocked, which its note leads with however the run ended.
+  // What stopped a run that was blocked, which its note gives however the run ended.
   blocked: RunBlock | null;
   // The run's last tool calls, each with the start of what it returned, oldest first.
   lastCalls: readonly string[];
@@ -52,7 +52,7 @@ export function specialistEndedMessage(ended: {
 }): string {
   const { words, task } = actionNames(ended.action);
   if (ended.blocked)
-    return `${HUB_NOTE_LEAD}${words} is blocked: ${ended.blocked.reason}\n\n${task} in run ${ended.runId} was blocked and ended, so no result is coming from it. What it tried: ${ended.blocked.tried}\n\n${AFTER_BLOCK}`;
+    return `${HUB_NOTE_LEAD}${words} was blocked.\n\n${task} in run ${ended.runId} was blocked and ended, so no result is coming from it. What blocked it: ${ended.blocked.reason} What it tried: ${ended.blocked.tried}\n\n${AFTER_BLOCK}`;
   const how = ended.status === "failed" ? "failed" : "was stopped";
   let line = `${words} was stopped.`;
   if (ended.status === "failed") line = `${words} stopped before finishing.`;
