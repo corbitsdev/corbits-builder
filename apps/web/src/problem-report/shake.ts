@@ -10,16 +10,20 @@ export type ShakeDetector = {
 };
 
 export function createShakeDetector(onTrigger: () => void): ShakeDetector {
+  let anchorTs: number | null = null;
   let anchorX: number | null = null;
   let cooldownUntil = -Infinity;
   let direction: -1 | 1 | null = null;
+  let extremeTs: number | null = null;
   let extremeX: number | null = null;
   let lastTs: number | null = null;
-  let swings: { at: number; distance: number }[] = [];
+  let swings: { distance: number; startedAt: number }[] = [];
 
   const clear = () => {
+    anchorTs = null;
     anchorX = null;
     direction = null;
+    extremeTs = null;
     extremeX = null;
     lastTs = null;
     swings = [];
@@ -29,17 +33,25 @@ export function createShakeDetector(onTrigger: () => void): ShakeDetector {
     if (!Number.isFinite(x) || !Number.isFinite(ts)) return false;
     if (lastTs !== null && ts - lastTs > WINDOW_MS) clear();
     lastTs = ts;
-    if (anchorX === null || extremeX === null) {
+    if (
+      anchorX === null ||
+      anchorTs === null ||
+      extremeX === null ||
+      extremeTs === null
+    ) {
+      anchorTs = ts;
       anchorX = x;
+      extremeTs = ts;
       extremeX = x;
       return false;
     }
 
-    swings = swings.filter((s) => s.at >= ts - WINDOW_MS);
+    swings = swings.filter((s) => s.startedAt >= ts - WINDOW_MS);
     if (direction === null) {
       if (Math.abs(x - anchorX) < MIN_SWING_PX) return false;
       if (x > anchorX) direction = 1;
       else direction = -1;
+      extremeTs = ts;
       extremeX = x;
       return false;
     }
@@ -47,13 +59,21 @@ export function createShakeDetector(onTrigger: () => void): ShakeDetector {
       (direction === 1 && x >= extremeX) ||
       (direction === -1 && x <= extremeX)
     ) {
+      extremeTs = ts;
       extremeX = x;
       return false;
     }
     if (Math.abs(x - extremeX) < MIN_SWING_PX) return false;
 
-    swings.push({ at: ts, distance: Math.abs(extremeX - anchorX) });
+    if (anchorTs >= ts - WINDOW_MS) {
+      swings.push({
+        distance: Math.abs(extremeX - anchorX),
+        startedAt: anchorTs,
+      });
+    }
+    anchorTs = extremeTs;
     anchorX = extremeX;
+    extremeTs = ts;
     extremeX = x;
     if (direction === 1) direction = -1;
     else direction = 1;
@@ -76,10 +96,7 @@ export function createShakeDetector(onTrigger: () => void): ShakeDetector {
 
   return {
     feed,
-    reset: () => {
-      clear();
-      cooldownUntil = -Infinity;
-    },
+    reset: clear,
   };
 }
 

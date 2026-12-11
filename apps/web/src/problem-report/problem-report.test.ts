@@ -12,7 +12,7 @@ import { createShakeDetector } from "./shake.ts";
 describe("problem-report", () => {
   test("redacts secrets, query params, and invite paths while keeping maxTokens", () => {
     const raw =
-      "Bearer secretToken_123 https://app.local/invitations/tok_abc?token=s1&code=s2&key=s3&secret=s4&auth=s5 sk-ant-api03-abcdefghijkl github_pat_11ABCDEF0123456789_abcdef0123456789 postgres://alice:p4ss@db/app";
+      "Bearer secretToken_123 https://app.local/invitations/tok_abc?token=s1&code=s2&key=s3&secret=s4&auth=s5&api_key=s6&refresh_token=s7&client_secret=s8 sk-ant-api03-abcdefghij- github_pat_11ABCDEF0123456789_abcdef0123456789 eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3OCJ9.abcdefg- postgres://alice:p4ss@db/app";
     const cleaned = redactString(raw);
     expect(cleaned).not.toContain("secretToken_123");
     expect(cleaned).not.toContain("tok_abc");
@@ -21,19 +21,27 @@ describe("problem-report", () => {
     expect(cleaned).not.toContain("s3");
     expect(cleaned).not.toContain("s4");
     expect(cleaned).not.toContain("s5");
+    expect(cleaned).not.toContain("s6");
+    expect(cleaned).not.toContain("s7");
+    expect(cleaned).not.toContain("s8");
     expect(cleaned).not.toContain("sk-ant-api03");
     expect(cleaned).not.toContain("github_pat_");
+    expect(cleaned).not.toContain("eyJhbGci");
     expect(cleaned).not.toContain("p4ss");
 
     expect(
       redactValue({
         apiKey: "sk-1234567890abcdef",
+        clientToken: "tok_client",
+        inviteToken: "tok_invite",
         maxOutputTokens: 4096,
         maxTokens: 8192,
         password: "hidden",
       }),
     ).toEqual({
       apiKey: "[REDACTED]",
+      clientToken: "[REDACTED]",
+      inviteToken: "[REDACTED]",
       maxOutputTokens: 4096,
       maxTokens: 8192,
       password: "[REDACTED]",
@@ -75,15 +83,31 @@ describe("problem-report", () => {
     for (const [x, ts] of slow) detector.feed(x, ts);
     expect(fires).toBe(0);
 
+    const drift: [number, number][] = [
+      [100, 10000],
+      [200, 10500],
+      [155, 10540],
+      [255, 11040],
+      [210, 11080],
+      [310, 11580],
+      [170, 11630],
+    ];
+    for (const [x, ts] of drift) detector.feed(x, ts);
+    expect(fires).toBe(0);
+
     const rapid: [number, number][] = [
-      [100, 3000],
-      [250, 3050],
-      [100, 3100],
-      [250, 3150],
-      [100, 3200],
-      [250, 3250],
+      [100, 13000],
+      [250, 13050],
+      [100, 13100],
+      [250, 13150],
+      [100, 13200],
+      [250, 13250],
     ];
     for (const [x, ts] of rapid) detector.feed(x, ts);
+    expect(fires).toBe(1);
+
+    detector.reset();
+    for (const [x, ts] of rapid) detector.feed(x, ts + 500);
     expect(fires).toBe(1);
   });
 
