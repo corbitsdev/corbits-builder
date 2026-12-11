@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import { ArrowLeft } from "lucide-react";
 import { Button } from "@corbits/react-ui";
 import {
   usePromptAsk,
@@ -94,8 +95,10 @@ export function DesignStep(props: Props) {
           type="button"
           size="sm"
           variant="ghost"
+          className={styles.backButton}
           onClick={() => setDraft(backFrom(draft))}
         >
+          <ArrowLeft size={16} aria-hidden="true" />
           {text.back}
         </Button>
       </div>
