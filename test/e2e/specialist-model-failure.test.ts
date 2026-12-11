@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { SIGN_IN_REJECTED_LINE } from "@corbits-builder/hub/config/specialist-ended";
 import { type } from "arktype";
 import { startTestHub } from "./support/hub.ts";
 import {
@@ -67,7 +68,8 @@ function modelWithRejectedWriter() {
   });
   return {
     url: `http://127.0.0.1:${server.port}`,
-    coordinatorTurns: () => coordinatorRequests.length,
+    coordinatorSaw: (text: string) =>
+      coordinatorRequests.some((messages) => messages.includes(text)),
     stop: () => server.stop(true),
   };
 }
@@ -99,10 +101,10 @@ test("a specialist whose model rejects its sign-in fails, and the coordinator is
       ));
     }
     expect(failedSpecialist).toBe("writer");
-    // The hub's notice loop mails the coordinator on a third turn after the specialist ends.
-    for (let i = 0; i < 40 && model.coordinatorTurns() < 3; i++)
+    // The hub's notice loop mails the coordinator after the specialist ends.
+    for (let i = 0; i < 40 && !model.coordinatorSaw(SIGN_IN_REJECTED_LINE); i++)
       await Bun.sleep(500);
-    expect(model.coordinatorTurns()).toBeGreaterThanOrEqual(3);
+    expect(model.coordinatorSaw(SIGN_IN_REJECTED_LINE)).toBe(true);
   } finally {
     await hub.close();
     await model.stop();

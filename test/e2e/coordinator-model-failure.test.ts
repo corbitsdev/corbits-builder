@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { MODEL_FAILURE_REPLIES } from "@corbits-builder/hub/config/models";
 import { startTestHub } from "./support/hub.ts";
 
 // A model endpoint that lists its model but refuses every completion as a bad login, the way a
@@ -66,7 +67,7 @@ test("a person's message gets a plain reply when the coordinator's model rejects
           .slice(asked + 1)
           .find((turn) => turn.role === "assistant")?.text;
     }
-    expect(reply).toBeDefined();
+    expect(reply).toBe(MODEL_FAILURE_REPLIES.sign_in_rejected);
     expect(reply).not.toContain("Incorrect API key");
   } finally {
     await hub.close();

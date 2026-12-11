@@ -19,6 +19,7 @@
     "./workflows/install-for-tenant": "./src/workflows/install-for-tenant.ts",
     "./config/design": "./src/config/design.ts",
     "./config/models": "./src/config/models.ts",
+    "./config/specialist-ended": "./src/config/specialist-ended.ts",
     "./settings/policy": "./src/settings/policy.ts"
   },
   "dependencies": {

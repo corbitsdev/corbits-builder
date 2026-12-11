@@ -34,7 +34,7 @@ const AFTER_FAILURE = {
 const AFTER_BLOCK =
   "Do not start the same work again until its cause is dealt with: fix the cause, take another route, or tell the person what blocks it.";
 
-const SIGN_IN_REJECTED_LINE =
+export const SIGN_IN_REJECTED_LINE =
   "The work stopped because your model provider rejected its sign-in. Reconnect the provider in Settings, Providers, then send your request again.";
 
 export function specialistEndedMessage(ended: {
