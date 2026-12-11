@@ -3,19 +3,90 @@
  * a frame. A page has its stylesheet inlined and its screens spliced in, and carries the script
  * through which the frame and the pane around it talk.
  */
-import { type } from "arktype";
+import { type, type Type } from "arktype";
 import { DesignBundle } from "@corbits-builder/schemas/artifact";
 import { readJson } from "../../../json.ts";
 
-export const MAX_SCREEN_CHARS = 512;
+// A bundle without the page is drawn from its screens alone.
+const BLANK_PAGE = "";
+export const DESIGN_MEDIA_TYPE = "application/vnd.corbits-builder.design+json";
+export const INDEX_PAGE = "index.html";
 const MAX_EXCERPT_CHARS = 160;
 const MAX_PIN_NAME_CHARS = 40;
 const MAX_PIN_NAME_WORDS = 4;
+export const MAX_SCREEN_CHARS = 512;
 const MAX_SCREENS = 100;
+const PIN_HOST_STYLE =
+  "all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647";
+const PIN_OVERLAY_CSS = [
+  "button {",
+  "  all: initial;",
+  "  position: absolute;",
+  "  box-sizing: border-box;",
+  "  min-width: 24px;",
+  "  height: 24px;",
+  "  padding: 0 7px;",
+  "  transform: translate(-50%, -50%);",
+  "  display: flex;",
+  "  align-items: center;",
+  "  justify-content: center;",
+  "  border-radius: 12px;",
+  "  background: #18181b;",
+  "  color: #fff;",
+  "  font: 600 12px/1 system-ui, sans-serif;",
+  "  font-variant-numeric: tabular-nums;",
+  "  box-shadow: 0 0 0 2px #fff, 0 2px 6px rgb(0 0 0 / .3);",
+  "  cursor: pointer;",
+  "  pointer-events: auto;",
+  "  transition: transform .15s cubic-bezier(.2, .8, .2, 1);",
+  "}",
+  "button[data-selected] {",
+  "  transform: translate(-50%, -50%) scale(1.2);",
+  "  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #18181b, 0 2px 8px rgb(0 0 0 / .35);",
+  "}",
+  "button:focus-visible {",
+  "  outline: 2px solid #2563eb;",
+  "  outline-offset: 4px;",
+  "}",
+  "[data-hover-outline] {",
+  "  position: absolute;",
+  "  box-sizing: border-box;",
+  "  border: 2px solid #2563eb;",
+  "  border-radius: 4px;",
+  "  background: rgb(37 99 235 / .08);",
+  "  pointer-events: none;",
+  "  visibility: hidden;",
+  "}",
+].join("\n");
+const SCREEN_PREFIX = "designs/screens/";
+const STARTER_HOME_SCREEN = [
+  '<section data-screen="home" data-testid="screen-home">',
+  '  <div data-state="populated" data-testid="home-populated">',
+  '    <h1 data-testid="home-title">Hello, world</h1>',
+  "  </div>",
+  "</section>",
+].join("\n");
 
 // What the frame's page may send, checked before the parent acts on it: the page is the designer's
 // code, so only plain values of a bounded size are taken.
+const Fraction = type("0 <= number <= 1");
 const Name = type.string.atLeastLength(1).atMostLength(MAX_SCREEN_CHARS);
+const Point = type(["number", "number"]);
+const Spot = type([Fraction, Fraction]);
+
+export type DesignFiles = Readonly<Record<string, string>>;
+
+/** A numbered pin the page draws over a tagged place, and the name it reads out. */
+export const FramePin = type({
+  number: "number",
+  label: "string",
+  selected: "boolean",
+  "testid?": "string",
+  "id?": "string",
+  spot: Spot,
+  point: Point,
+});
+export type FramePin = typeof FramePin.infer;
 
 /** The page's data-screen sections, each with its data-state sections. */
 export const FrameScreens = type({ screen: "string", states: "string[]" })
@@ -26,6 +97,19 @@ export type FrameScreens = typeof FrameScreens.infer;
 /** The screen and state the page left unhidden. */
 export const FrameShown = type({ screen: Name, state: Name.or("null") });
 export type FrameShown = typeof FrameShown.infer;
+
+/**
+ * Where in the tagged element the click fell, as fractions of its box, and the click in the page's
+ * own coordinates for an element the page cannot find again; with the element's own short name,
+ * from its label or heading, when it has one.
+ */
+export const FrameSpot = type({
+  "+": "reject",
+  spot: Spot,
+  point: Point,
+  "name?": type.string.atLeastLength(1).atMostLength(MAX_PIN_NAME_CHARS),
+});
+export type FrameSpot = typeof FrameSpot.infer;
 
 /** The place a click hit while tagging was on. */
 export const FrameTag = type({
@@ -41,62 +125,22 @@ export const FrameTag = type({
 });
 export type FrameTag = typeof FrameTag.infer;
 
-const Fraction = type("0 <= number <= 1");
-
-/**
- * Where in the tagged element the click fell, as fractions of its box, and the click in the page's
- * own coordinates for an element the page cannot find again; with the element's own short name,
- * from its label or heading, when it has one.
- */
-export const FrameSpot = type({
-  "+": "reject",
-  spot: [Fraction, Fraction],
-  point: ["number", "number"],
-  "name?": type.string.atLeastLength(1).atMostLength(MAX_PIN_NAME_CHARS),
-});
-export type FrameSpot = typeof FrameSpot.infer;
-
-/** A numbered pin the page draws over a tagged place, and the name it reads out. */
-export type FramePin = {
-  number: number;
-  label: string;
-  selected: boolean;
-  testid?: string;
-  id?: string;
-  spot: FrameSpot["spot"];
-  point: FrameSpot["point"];
-};
+export const MockupScreen = type({ page: "string", hash: "string" });
+export type MockupScreen = typeof MockupScreen.infer;
 
 /** The value read by a frame message type, or null when the page sent something else. */
-export function fromFrame<T>(
-  parse: (value: unknown) => T | type.errors,
+export function fromFrame<S extends Type>(
+  schema: S,
   value: unknown,
-): T | null {
-  const read = parse(value);
-  return read instanceof type.errors ? null : read;
+): S["infer"] | null {
+  const read = schema(value);
+  if (read instanceof type.errors) return null;
+  return read;
 }
-export const INDEX_PAGE = "index.html";
-
-export const DESIGN_MEDIA_TYPE = "application/vnd.corbits-builder.design+json";
-
-export type DesignFiles = Readonly<Record<string, string>>;
-
-export type MockupScreen = { page: string; hash: string };
 
 export function parseBundle(content: string): Record<string, string> | null {
   return readJson(content, DesignBundle)?.files ?? null;
 }
-
-const SCREEN_PREFIX = "designs/screens/";
-// A bundle without the page is drawn from its screens alone.
-const BLANK_PAGE = "";
-const STARTER_HOME_SCREEN = [
-  '<section data-screen="home" data-testid="screen-home">',
-  '  <div data-state="populated" data-testid="home-populated">',
-  '    <h1 data-testid="home-title">Hello, world</h1>',
-  "  </div>",
-  "</section>",
-].join("\n");
 
 function screenNameOf(path: string, html: string): string {
   const match = html.match(/data-screen=["']([^"']+)["']/);
@@ -115,11 +159,10 @@ function normalizeScreenHtml(path: string, html: string): string {
 }
 
 function screenFragments(files: DesignFiles, page: string): string {
-  const inline = new Set(
-    [...page.matchAll(/data-screen=["']([^"']+)["']/g)].flatMap((m) =>
-      m[1] === undefined ? [] : [m[1]],
-    ),
-  );
+  const inline = new Set<string>();
+  for (const match of page.matchAll(/data-screen=["']([^"']+)["']/g)) {
+    if (match[1] !== undefined) inline.add(match[1]);
+  }
   const raw = Object.entries(files).filter(
     ([path]) => path.startsWith(SCREEN_PREFIX) && path.endsWith(".html"),
   );
@@ -132,12 +175,14 @@ function screenFragments(files: DesignFiles, page: string): string {
       return false;
     return !inline.has(screenNameOf(path, html));
   });
-  const order = [...page.matchAll(/href=["']#\/([^/"'\s]+)/g)].flatMap((m) =>
-    m[1] === undefined ? [] : [m[1]],
-  );
+  const order: string[] = [];
+  for (const match of page.matchAll(/href=["']#\/([^/"'\s]+)/g)) {
+    if (match[1] !== undefined) order.push(match[1]);
+  }
   const rank = (entry: readonly [string, string]) => {
     const index = order.indexOf(screenNameOf(entry[0], entry[1]));
-    return index === -1 ? order.length : index;
+    if (index === -1) return order.length;
+    return index;
   };
   return filtered
     .sort((a, b) => rank(a) - rank(b) || a[0].localeCompare(b[0]))
@@ -158,14 +203,14 @@ function mockupPage(files: DesignFiles, page: string, head: string): string {
     /<link\s+rel="stylesheet"\s+href="([^"]+)"\s*\/?>/g,
     (link, href: string) => {
       const css = files[`designs/${href}`];
-      return css === undefined
-        ? link
-        : `<style>${css.replaceAll("</style", "<\\/style")}</style>`;
+      if (css === undefined) return link;
+      return `<style>${css.replaceAll("</style", "<\\/style")}</style>`;
     },
   );
-  return /<head[^>]*>/i.test(inlined)
-    ? inlined.replace(/<head[^>]*>/i, (tag) => `${tag}${head}`)
-    : head + inlined;
+  if (/<head[^>]*>/i.test(inlined)) {
+    return inlined.replace(/<head[^>]*>/i, (tag) => `${tag}${head}`);
+  }
+  return head + inlined;
 }
 
 function bundlePages(files: DesignFiles): string[] {
@@ -179,34 +224,285 @@ function bundlePages(files: DesignFiles): string[] {
     .map((path) => path.slice("designs/".length));
 }
 
-const scriptJson = (value: unknown) =>
-  JSON.stringify(value).replaceAll("<", "\\u003c");
+function scriptJson(value: unknown): string {
+  return JSON.stringify(value).replaceAll("<", "\\u003c");
+}
 
 // The frame cannot be read across origins, so the page reports its screen (page and hash route)
 // and is rebuilt on the screen the person was looking at. A link to another page of the bundle
 // asks the parent for that page; any other link would leave the offline mockup and blank the
 // frame, so it goes nowhere. The listener captures before the mockup's own script sees the click.
-// Selected text is reported too, so it can be offered to the person's message. Screens and states
-// are read from the page's own data-screen / data-state sections for the pane's Screen menu, which
-// also replaces any in-page mockup bar, so the frame shows only the app. The screen and state the
-// menu marks are the sections the mockup left unhidden, read after its own hashchange routing has
-// run, since a route such as #/home may show a state the hash does not name. Look tweaks arrive as
-// a stylesheet the page keeps over its own tokens. While the parent has tagging on, a click names
-// the place it hit (nearest data-testid, else id, else the element) and the mockup never sees it:
-// the listener is the page's first, on the window, in the capture phase.
+// Screens and states are read from the page's own data-screen / data-state sections for the
+// pane's Screen menu, which also replaces any in-page mockup bar, so the frame shows only the
+// app. Look tweaks arrive as a stylesheet the page keeps over its own tokens. While the parent
+// has tagging on, a click names the place it hit (nearest data-testid, else id, else the
+// element) and the mockup never sees it: the listener is the page's first, on the window, in the
+// capture phase.
 function navigator(pages: readonly string[], screen: MockupScreen): string {
-  return `<script>(()=>{const pages=${scriptJson(pages)},here=${scriptJson(screen.page)},start=${scriptJson(screen.hash)};let tagging=false;const cap=(v,n)=>typeof v==="string"&&v.trim()?v.replace(/\\s+/g," ").trim().slice(0,n):undefined;addEventListener("click",(e)=>{if(!tagging||(e.target instanceof Element&&e.target.closest("[data-builder-pins]")))return;e.preventDefault();e.stopImmediatePropagation();if(!(e.target instanceof Element))return;const el=e.target.closest("[data-testid]")??e.target.closest("[id]")??e.target,r=el.getBoundingClientRect(),at={page:cap(here,${String(MAX_SCREEN_CHARS)}),tag:el.tagName.toLowerCase(),box:[r.left,r.top,r.width,r.height].map(Math.round)},more={screen:cap(e.target.closest("[data-screen]")?.dataset.screen,${String(MAX_SCREEN_CHARS)}),state:cap(e.target.closest("[data-state]")?.dataset.state,${String(MAX_SCREEN_CHARS)}),testid:cap(el.getAttribute("data-testid"),${String(MAX_SCREEN_CHARS)}),id:cap(el.id,${String(MAX_SCREEN_CHARS)}),excerpt:cap(el.textContent,${String(MAX_EXCERPT_CHARS)})};for(const k in more)if(more[k]!==undefined)at[k]=more[k];const within=(v)=>Math.min(1,Math.max(0,v)),spot={spot:[r.width?within((e.clientX-r.left)/r.width):0.5,r.height?within((e.clientY-r.top)/r.height):0.5],point:[e.clientX+scrollX,e.clientY+scrollY]},name=cap(el.getAttribute("aria-label")??el.querySelector("h1,h2,h3,h4,h5,h6")?.textContent??el.textContent,${String(MAX_PIN_NAME_CHARS + 1)});if(name&&name.length<=${String(MAX_PIN_NAME_CHARS)}&&name.split(" ").length<=${String(MAX_PIN_NAME_WORDS)})spot.name=name;parent.postMessage({designTag:at,designSpot:spot},"*");},true);const pinHost=document.createElement("div"),pinRoot=pinHost.attachShadow({mode:"open"}),pinStyle=document.createElement("style");let drawn=[],placing=false;pinHost.setAttribute("data-builder-pins","");pinHost.style.cssText="all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647";pinStyle.textContent="button{all:initial;position:absolute;box-sizing:border-box;min-width:24px;height:24px;padding:0 7px;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center;border-radius:12px;background:#18181b;color:#fff;font:600 12px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;box-shadow:0 0 0 2px #fff,0 2px 6px rgb(0 0 0/.3);cursor:pointer;pointer-events:auto;transition:transform .15s cubic-bezier(.2,.8,.2,1)}button[data-selected]{transform:translate(-50%,-50%) scale(1.2);box-shadow:0 0 0 2px #fff,0 0 0 4px #18181b,0 2px 8px rgb(0 0 0/.35)}button:focus-visible{outline:2px solid #2563eb;outline-offset:4px}";const pinAt=(p)=>{if(p.testid===undefined&&p.id===undefined)return[p.point[0]-scrollX,p.point[1]-scrollY];const el=[...document.querySelectorAll(p.testid===undefined?"#"+CSS.escape(p.id):'[data-testid="'+CSS.escape(p.testid)+'"]')].find((x)=>x.getClientRects().length>0);if(!el)return null;const r=el.getBoundingClientRect();return[r.left+p.spot[0]*r.width,r.top+p.spot[1]*r.height];};const place=()=>{for(const[b,p]of drawn){const at=pinAt(p);b.style.visibility=at?"visible":"hidden";if(at){b.style.left=at[0]+"px";b.style.top=at[1]+"px";}}placing=drawn.length>0;if(placing)requestAnimationFrame(place);};const drawPins=(list)=>{pinRoot.replaceChildren(pinStyle);drawn=list.map((p)=>{const b=document.createElement("button");b.type="button";b.textContent=String(p.number);b.setAttribute("aria-label",p.label);if(p.selected)b.setAttribute("data-selected","");b.addEventListener("click",(e)=>{e.stopPropagation();parent.postMessage({designPin:p.number},"*");});pinRoot.append(b);return[b,p];});if(!pinHost.isConnected)document.documentElement.append(pinHost);if(!placing)place();};addEventListener("click",(e)=>{const a=e.target instanceof Element?e.target.closest("a[href]"):null;if(!a)return;const href=a.getAttribute("href")??"";if(href.startsWith("#"))return;e.preventDefault();const u=new URL(href,"http://mockup/"+here);const page=decodeURIComponent(u.pathname.slice(1));if(u.origin==="http://mockup"&&pages.includes(page))parent.postMessage({designPage:page,designScreen:u.hash},"*");},true);if(start&&!location.hash)location.hash=start;const seen=()=>{const s=[...document.querySelectorAll("[data-screen]")].find((e)=>!e.hidden);if(!s)return null;const st=[...s.querySelectorAll(":scope > [data-state]")].find((e)=>!e.hidden);return{screen:s.dataset.screen,state:st?st.dataset.state:null};};const t=()=>parent.postMessage({designScreen:location.hash,designShown:seen()},"*");addEventListener("hashchange",()=>setTimeout(t));t();const hide=document.createElement("style");hide.textContent=".mock-bar{display:none!important}";document.head.append(hide);addEventListener("DOMContentLoaded",()=>{const designScreens=[...document.querySelectorAll("[data-screen]")].map((s)=>({screen:s.dataset.screen,states:[...s.querySelectorAll(":scope > [data-state]")].map((e)=>e.dataset.state)}));parent.postMessage({designScreens,designTheme:!!document.querySelector("[data-theme-toggle]")},"*");t();});addEventListener("message",(e)=>{if(e.source!==parent)return;const go=e.data?.designGoto;if(typeof go==="string")location.hash=go;if(Array.isArray(e.data?.designPins))drawPins(e.data.designPins);if(typeof e.data?.designTagging==="boolean"){tagging=e.data.designTagging;document.documentElement.style.cursor=tagging?"crosshair":"";}if(e.data?.designToggleTheme===true)document.querySelector("[data-theme-toggle]")?.click();const tw=e.data?.designTweaks;if(typeof tw==="string"){let st=document.getElementById("builder-tweaks");if(!st){st=document.createElement("style");st.id="builder-tweaks";document.head.append(st);}st.textContent=tw;}});})()</script>`;
+  return `<script>(() => {
+  const pages = ${scriptJson(pages)};
+  const here = ${scriptJson(screen.page)};
+  const start = ${scriptJson(screen.hash)};
+  let tagging = false;
+
+  const cap = (value, limit) => {
+    if (typeof value !== "string") return undefined;
+    const text = value.replace(/\\s+/g, " ").trim();
+    if (!text) return undefined;
+    return text.slice(0, limit);
+  };
+
+  const targetOf = (el) => {
+    return el.closest("[data-testid]") ?? el.closest("[id]") ?? el;
+  };
+
+  const clampFraction = (offset, size) => {
+    if (!size) return 0.5;
+    return Math.min(1, Math.max(0, offset / size));
+  };
+
+  addEventListener("click", (e) => {
+    if (!tagging) return;
+    if (e.target instanceof Element && e.target.closest("[data-builder-pins]")) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!(e.target instanceof Element)) return;
+    const el = targetOf(e.target);
+    const rect = el.getBoundingClientRect();
+    const at = {
+      page: cap(here, ${String(MAX_SCREEN_CHARS)}),
+      tag: el.tagName.toLowerCase(),
+      box: [rect.left, rect.top, rect.width, rect.height].map(Math.round),
+    };
+    const more = {
+      screen: cap(e.target.closest("[data-screen]")?.dataset.screen, ${String(MAX_SCREEN_CHARS)}),
+      state: cap(e.target.closest("[data-state]")?.dataset.state, ${String(MAX_SCREEN_CHARS)}),
+      testid: cap(el.getAttribute("data-testid"), ${String(MAX_SCREEN_CHARS)}),
+      id: cap(el.id, ${String(MAX_SCREEN_CHARS)}),
+      excerpt: cap(el.textContent, ${String(MAX_EXCERPT_CHARS)}),
+    };
+    for (const key in more) {
+      if (more[key] !== undefined) at[key] = more[key];
+    }
+    const spot = {
+      spot: [
+        clampFraction(e.clientX - rect.left, rect.width),
+        clampFraction(e.clientY - rect.top, rect.height),
+      ],
+      point: [e.clientX + scrollX, e.clientY + scrollY],
+    };
+    const rawName =
+      el.getAttribute("aria-label") ??
+      el.querySelector("h1,h2,h3,h4,h5,h6")?.textContent ??
+      el.textContent;
+    const name = cap(rawName, ${String(MAX_PIN_NAME_CHARS + 1)});
+    if (
+      name &&
+      name.length <= ${String(MAX_PIN_NAME_CHARS)} &&
+      name.split(" ").length <= ${String(MAX_PIN_NAME_WORDS)}
+    ) {
+      spot.name = name;
+    }
+    parent.postMessage({ designTag: at, designSpot: spot }, "*");
+  }, true);
+
+  const pinHost = document.createElement("div");
+  const pinRoot = pinHost.attachShadow({ mode: "open" });
+  const pinStyle = document.createElement("style");
+  const hoverBox = document.createElement("div");
+  let drawn = [];
+  let placing = false;
+  let pointer = null;
+  pinHost.setAttribute("data-builder-pins", "");
+  pinHost.style.cssText = ${scriptJson(PIN_HOST_STYLE)};
+  pinStyle.textContent = ${scriptJson(PIN_OVERLAY_CSS)};
+  hoverBox.setAttribute("data-hover-outline", "");
+  pinRoot.append(pinStyle, hoverBox);
+
+  const clearHover = () => {
+    hoverBox.style.visibility = "hidden";
+  };
+
+  const updateHover = (target) => {
+    if (!tagging || !(target instanceof Element) || target.closest("[data-builder-pins]")) {
+      clearHover();
+      return;
+    }
+    const rect = targetOf(target).getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      clearHover();
+      return;
+    }
+    if (!pinHost.isConnected) document.documentElement.append(pinHost);
+    hoverBox.style.left = Math.round(rect.left) + "px";
+    hoverBox.style.top = Math.round(rect.top) + "px";
+    hoverBox.style.width = Math.round(rect.width) + "px";
+    hoverBox.style.height = Math.round(rect.height) + "px";
+    hoverBox.style.visibility = "visible";
+  };
+
+  addEventListener("mousemove", (e) => {
+    pointer = [e.clientX, e.clientY];
+    if (!tagging) return;
+    updateHover(e.target);
+  }, true);
+
+  addEventListener("scroll", () => {
+    if (!tagging || !pointer) return;
+    updateHover(document.elementFromPoint(pointer[0], pointer[1]));
+  }, true);
+
+  document.addEventListener("mouseleave", () => {
+    pointer = null;
+    clearHover();
+  });
+
+  addEventListener("blur", () => {
+    pointer = null;
+    clearHover();
+  });
+
+  const pinAt = (pin) => {
+    if (pin.testid === undefined && pin.id === undefined) {
+      return [pin.point[0] - scrollX, pin.point[1] - scrollY];
+    }
+    let selector;
+    if (pin.testid === undefined) {
+      selector = "#" + CSS.escape(pin.id);
+    } else {
+      selector = '[data-testid="' + CSS.escape(pin.testid) + '"]';
+    }
+    const el = [...document.querySelectorAll(selector)].find(
+      (node) => node.getClientRects().length > 0,
+    );
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    return [rect.left + pin.spot[0] * rect.width, rect.top + pin.spot[1] * rect.height];
+  };
+
+  const placePins = () => {
+    for (const [button, pin] of drawn) {
+      const at = pinAt(pin);
+      if (at) {
+        button.style.visibility = "visible";
+        button.style.left = at[0] + "px";
+        button.style.top = at[1] + "px";
+      } else {
+        button.style.visibility = "hidden";
+      }
+    }
+    placing = drawn.length > 0;
+    if (placing) requestAnimationFrame(placePins);
+  };
+
+  const drawPins = (list) => {
+    pinRoot.replaceChildren(pinStyle, hoverBox);
+    drawn = list.map((pin) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = String(pin.number);
+      button.setAttribute("aria-label", pin.label);
+      if (pin.selected) button.setAttribute("data-selected", "");
+      button.addEventListener("click", (e) => {
+        e.stopPropagation();
+        parent.postMessage({ designPin: pin.number }, "*");
+      });
+      pinRoot.append(button);
+      return [button, pin];
+    });
+    if (!pinHost.isConnected) document.documentElement.append(pinHost);
+    if (!placing) placePins();
+  };
+
+  addEventListener("click", (e) => {
+    let link = null;
+    if (e.target instanceof Element) link = e.target.closest("a[href]");
+    if (!link) return;
+    const href = link.getAttribute("href") ?? "";
+    if (href.startsWith("#")) return;
+    e.preventDefault();
+    const url = new URL(href, "http://mockup/" + here);
+    const page = decodeURIComponent(url.pathname.slice(1));
+    if (url.origin === "http://mockup" && pages.includes(page)) {
+      parent.postMessage({ designPage: page, designScreen: url.hash }, "*");
+    }
+  }, true);
+
+  if (start && !location.hash) location.hash = start;
+
+  const seen = () => {
+    const section = [...document.querySelectorAll("[data-screen]")].find((el) => !el.hidden);
+    if (!section) return null;
+    const stateEl = [...section.querySelectorAll(":scope > [data-state]")].find((el) => !el.hidden);
+    let state = null;
+    if (stateEl) state = stateEl.dataset.state;
+    return { screen: section.dataset.screen, state };
+  };
+
+  const reportScreen = () => {
+    parent.postMessage({ designScreen: location.hash, designShown: seen() }, "*");
+  };
+
+  addEventListener("hashchange", () => setTimeout(reportScreen));
+  reportScreen();
+
+  const hideMockBar = document.createElement("style");
+  hideMockBar.textContent = ".mock-bar{display:none!important}";
+  document.head.append(hideMockBar);
+
+  addEventListener("DOMContentLoaded", () => {
+    const designScreens = [...document.querySelectorAll("[data-screen]")].map((section) => ({
+      screen: section.dataset.screen,
+      states: [...section.querySelectorAll(":scope > [data-state]")].map((el) => el.dataset.state),
+    }));
+    parent.postMessage(
+      { designScreens, designTheme: Boolean(document.querySelector("[data-theme-toggle]")) },
+      "*",
+    );
+    reportScreen();
+  });
+
+  addEventListener("message", (e) => {
+    if (e.source !== parent) return;
+    const go = e.data?.designGoto;
+    if (typeof go === "string") location.hash = go;
+    if (Array.isArray(e.data?.designPins)) drawPins(e.data.designPins);
+    if (typeof e.data?.designTagging === "boolean") {
+      tagging = e.data.designTagging;
+      if (tagging) {
+        document.documentElement.style.cursor = "crosshair";
+      } else {
+        document.documentElement.style.cursor = "";
+        clearHover();
+      }
+    }
+    if (e.data?.designToggleTheme === true) {
+      document.querySelector("[data-theme-toggle]")?.click();
+    }
+    const tweaks = e.data?.designTweaks;
+    if (typeof tweaks === "string") {
+      let styleEl = document.getElementById("builder-tweaks");
+      if (!styleEl) {
+        styleEl = document.createElement("style");
+        styleEl.id = "builder-tweaks";
+        document.head.append(styleEl);
+      }
+      styleEl.textContent = tweaks;
+    }
+  });
+})();</script>`;
 }
 
 /** The bundle's first page as it loads, for a still preview that is never navigated. */
-export const firstPage = (files: DesignFiles): string =>
-  mockupPage(files, files[`designs/${INDEX_PAGE}`] ?? BLANK_PAGE, "");
+export function firstPage(files: DesignFiles): string {
+  return mockupPage(files, files[`designs/${INDEX_PAGE}`] ?? BLANK_PAGE, "");
+}
 
 export function screenPage(files: DesignFiles, screen: MockupScreen): string {
-  const at =
-    files[`designs/${screen.page}`] === undefined
-      ? { page: INDEX_PAGE, hash: "" }
-      : screen;
+  let at: MockupScreen = screen;
+  if (files[`designs/${screen.page}`] === undefined) {
+    at = { page: INDEX_PAGE, hash: "" };
+  }
   return mockupPage(
     files,
     files[`designs/${at.page}`] ?? BLANK_PAGE,

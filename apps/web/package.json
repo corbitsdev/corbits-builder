@@ -6,6 +6,7 @@
   "license": "SEE LICENSE IN ../../LICENSE.md",
   "type": "module",
   "exports": {
+    "./design-bundle": "./src/pages/workspace/design/design-bundle.ts",
     "./environment": "./environment.ts"
   },
   "scripts": {
