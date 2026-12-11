@@ -1,7 +1,12 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { ProductApiError } from "@corbits-builder/client";
 import type { RunStep } from "@corbits-builder/schemas/activity";
-import type { LiveApp } from "@corbits-builder/schemas/artifact";
+import {
+  isApproved,
+  type ArtifactListItem,
+  type LiveApp,
+} from "@corbits-builder/schemas/artifact";
+import type { ConversationQuestion } from "@corbits-builder/schemas/conversation";
 import type { ModelCatalog } from "@corbits-builder/schemas/models";
 import type { PlanView, PlanViewStep } from "@corbits-builder/schemas/plan";
 import type { ProjectView } from "@corbits-builder/schemas/project";
@@ -136,16 +141,15 @@ function captureClickAction(event: MouseEvent): void {
   });
 }
 
-type CachedArtifact = {
-  approvedVersion?: number | null | undefined;
-  kind: string;
-  version: number;
-};
+type CachedArtifact = Pick<
+  ArtifactListItem,
+  "approvedVersion" | "kind" | "version" | "writtenFor"
+>;
 
 type CachedRoom = {
   artifacts?: readonly CachedArtifact[] | undefined;
   conversation?: {
-    questions?: readonly { answered?: boolean; id?: string; kind?: string }[];
+    questions?: readonly ConversationQuestion[] | undefined;
   };
   inFlight?: readonly { role: string; runId: string }[] | undefined;
   plan?: PlanView | undefined;
@@ -186,7 +190,8 @@ function readUiState(): UiStateSnapshot {
 }
 
 function formatArtifactLine(item: CachedArtifact): string {
-  const status = item.approvedVersion === item.version ? "approved" : "draft";
+  let status = "draft";
+  if (isApproved(item)) status = "approved";
   return `- ${item.kind} (v${String(item.version)}, ${status})`;
 }
 
@@ -503,7 +508,7 @@ export function collectSummary(
       stateLines.push(`- Coordinator run: ${proj.coordinatorRunId}`);
     if (app) stateLines.push(`- Live app: ${app.state}`);
     const openQs =
-      room?.conversation?.questions?.filter((q) => !q.answered) ?? [];
+      room?.conversation?.questions?.filter((q) => q.status === "open") ?? [];
     if (openQs.length > 0)
       stateLines.push(`- Open questions: ${String(openQs.length)}`);
   }

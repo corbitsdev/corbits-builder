@@ -36,9 +36,9 @@ function triggerJsonDownload(payload: unknown): void {
 }
 
 async function copySummary(projectId: string | null): Promise<void> {
-  // Call clipboard.writeText synchronously before any await to preserve the user gesture.
-  const summary = collectSummary(queryClient, projectId);
   try {
+    // Call clipboard.writeText synchronously before any await to preserve the user gesture.
+    const summary = collectSummary(queryClient, projectId);
     await navigator.clipboard.writeText(summary);
     toast.success(wording.problemReport.copied);
   } catch {

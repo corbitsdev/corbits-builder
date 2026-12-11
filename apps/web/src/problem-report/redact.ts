@@ -7,7 +7,7 @@ const JWT_PATTERN =
 const PEM_PATTERN =
   /-----BEGIN [A-Z0-9 ]+-----[\s\S]*?-----END [A-Z0-9 ]+-----/g;
 const PROVIDER_KEY_PATTERN =
-  /\b(?:sk-ant-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{10,}|sk_(?:live|test)_[A-Za-z0-9]{10,}|pk_(?:live|test)_[A-Za-z0-9]{10,}|whsec_[A-Za-z0-9]{10,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{20,})\b/g;
+  /\b(?:sk-ant-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{10,}|sk_(?:live|test)_[A-Za-z0-9]{10,}|pk_(?:live|test)_[A-Za-z0-9]{10,}|whsec_[A-Za-z0-9]{10,}|AKIA[0-9A-Z]{16}|github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{20,})\b/g;
 const QUERY_SECRET_PATTERN =
   /([?&](?:token|code|ticket|key|secret|sig|signature|access_token|auth|password)=)[^&#\s]+/gi;
 const REDACTED = "[REDACTED]";
@@ -34,15 +34,21 @@ export function redactValue(
   if (typeof value !== "object" || value === null) return value;
   if (seen.has(value)) return "[Circular]";
   seen.add(value);
-  if (Array.isArray(value)) return value.map((item) => redactValue(item, seen));
-
-  const clean: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    if (SENSITIVE_KEY_PATTERN.test(key)) {
-      clean[key] = REDACTED;
-      continue;
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) => redactValue(item, seen));
     }
-    clean[key] = redactValue(entry, seen);
+
+    const clean: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (SENSITIVE_KEY_PATTERN.test(key)) {
+        clean[key] = REDACTED;
+        continue;
+      }
+      clean[key] = redactValue(entry, seen);
+    }
+    return clean;
+  } finally {
+    seen.delete(value);
   }
-  return clean;
 }
