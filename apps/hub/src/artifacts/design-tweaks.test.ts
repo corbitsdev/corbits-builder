@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 import { DesignTweaks } from "@corbits-builder/schemas/artifact";
 import { customProperties, rules } from "@corbits-builder/schemas/stylesheet";
-import { fromTokenFile } from "@corbits-builder/schemas/theme-tokens";
+import {
+  fontSheetsOf,
+  fromTokenFile,
+} from "@corbits-builder/schemas/theme-tokens";
 import {
   continueTokenSet,
   seedTokenSet,
@@ -128,6 +131,46 @@ test.each<[keyof typeof SETS, string | undefined]>([
   },
 );
 
+test("a seeded design imports its set's fonts first, in place of an earlier set's", () => {
+  const quietSeed = seedTokenSet(
+    WORKBENCH,
+    storedTokens(SETS, "quiet"),
+    TOKENS,
+  );
+  const reseeded = seedTokenSet(
+    quietSeed,
+    storedTokens(SETS, "pastel"),
+    TOKENS,
+  );
+  const imports = [...(reseeded.match(/@import url\("([^"]*)"\);/g) ?? [])];
+  const pastelLook = fromTokenFile(SETS.pastel);
+  expect(imports).toEqual(
+    fontSheetsOf([pastelLook.light, pastelLook.dark]).map(
+      (sheet) => `@import url("${sheet}");`,
+    ),
+  );
+  expect(reseeded.indexOf("@import")).toBe(0);
+});
+
+test("re-seeding replaces CRLF font imports cleanly", () => {
+  const quietSeed = seedTokenSet(
+    WORKBENCH,
+    storedTokens(SETS, "quiet"),
+    TOKENS,
+  ).replace(/\n/g, "\r\n");
+  const reseeded = seedTokenSet(
+    quietSeed,
+    storedTokens(SETS, "pastel"),
+    TOKENS,
+  );
+  const pastelLook = fromTokenFile(SETS.pastel);
+  expect([...(reseeded.match(/@import url\("([^"]*)"\);/g) ?? [])]).toEqual(
+    fontSheetsOf([pastelLook.light, pastelLook.dark]).map(
+      (sheet) => `@import url("${sheet}");`,
+    ),
+  );
+});
+
 test("a fresh design with a set in use that is not saved starts from its theme as it is", () => {
   expect(seedTokenSet(WORKBENCH, storedTokens(SETS, "glass"), TOKENS)).toBe(
     WORKBENCH,
@@ -191,4 +234,23 @@ test("continueTokenSet preserves designer edits and tweaks when the token set is
     TOKENS,
   );
   expect(next).toBe(edited);
+});
+
+test("continueTokenSet adds font imports to a pre-seeded stylesheet without losing edits", () => {
+  const seeded = seedTokenSet(WORKBENCH, storedTokens(SETS, "pastel"), TOKENS);
+  const preSeeded = `${seeded.replace(/^(?:@import url\("[^"]*"\);\r?\n)+/, "")}\n.card { padding: 2rem; }\n`;
+  const next = continueTokenSet(
+    preSeeded,
+    storedTokens(SETS, "pastel"),
+    TOKENS,
+  );
+  const pastelLook = fromTokenFile(SETS.pastel);
+  const expectedImports = fontSheetsOf([pastelLook.light, pastelLook.dark])
+    .map((sheet) => `@import url("${sheet}");`)
+    .join("\n");
+  expect(next.startsWith(`${expectedImports}\n`)).toBe(true);
+  expect(next).toContain(".card { padding: 2rem; }");
+  expect(continueTokenSet(next, storedTokens(SETS, "pastel"), TOKENS)).toBe(
+    next,
+  );
 });

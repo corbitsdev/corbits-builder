@@ -20,6 +20,25 @@ test("the step sample draws every token a guided step can change", () => {
     }
 });
 
+// A family a token file adds must be checked on the font service before it joins this list.
+test("the six cards load every face their token files lead with but Apple's", () => {
+  const loaded = new Set<string>();
+  for (const design of quickDesigns)
+    for (const [, family] of pageInQuickDesign(LOOK_SAMPLE, design).matchAll(
+      /family=([^:]+):/g,
+    ))
+      if (family !== undefined) loaded.add(family.replaceAll("+", " "));
+  expect([...loaded].sort()).toEqual([
+    "Bricolage Grotesque",
+    "DM Sans",
+    "Geist",
+    "Instrument Serif",
+    "Inter",
+    "JetBrains Mono",
+    "Plus Jakarta Sans",
+  ]);
+});
+
 test("every quick design card opens in its declared home scheme", () => {
   for (const design of quickDesigns) {
     if (design.home === undefined)

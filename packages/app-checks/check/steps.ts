@@ -1,5 +1,18 @@
+// Matches apps/web/public/mockup-frame.html CSP so mockups and apps can load Google Fonts.
+export const ALLOWED_FONT_ORIGINS = new Set([
+  "https://fonts.googleapis.com",
+  "https://fonts.gstatic.com",
+]);
 export const MAX_MOCKUP_SCRIPT_CHARS = 14_000;
 export const MOBILE_CLIP_MAX_WIDTH = 420;
+
+export function isAllowedFontUrl(requestUrl: string): boolean {
+  try {
+    return ALLOWED_FONT_ORIGINS.has(new URL(requestUrl).origin);
+  } catch {
+    return false;
+  }
+}
 
 interface BrowserRect {
   left: number;

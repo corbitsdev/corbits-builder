@@ -50,6 +50,25 @@ const VALUE_CHECKS: Readonly<Record<TokenType, Type<string>>> = {
   number: type(/^\d{1,4}(\.\d{1,4})?$/),
   shadow: type(new RegExp(`^${SHADOW}(, ${SHADOW}){0,3}$`)),
 };
+/** The font service's stylesheet endpoint. The policies of the pages that draw a design allow it. */
+export const FONT_SERVICE = "https://fonts.googleapis.com/css2";
+// CSS generic keywords and Apple system faces are not served by Google Fonts.
+const SYSTEM_FONTS = new Set([
+  "-apple-system",
+  "blinkmacsystemfont",
+  "cursive",
+  "fantasy",
+  "monospace",
+  "sans-serif",
+  "serif",
+  "sf pro display",
+  "sf pro text",
+  "system-ui",
+  "ui-monospace",
+  "ui-sans-serif",
+  "ui-serif",
+]);
+const REGULAR_WEIGHT = "400";
 
 // The tokens a look reads the same in both schemes, by path, as the custom property each sets.
 // Color and shadow tokens are per scheme: color.light.nav sets nav and shadow.light.card sets
@@ -428,6 +447,48 @@ export function fromTokenFile(file: unknown): Look {
 /** The home scheme and layout a design's file states of itself, when it states them. */
 export function designNotesOf(file: ThemeTokenFile): DesignNotes | undefined {
   return file.$extensions?.["dev.corbits.builder"];
+}
+
+function leadFamily(stack: string | undefined) {
+  const lead = stack?.split(",")[0]?.trim().replaceAll('"', "");
+  if (lead === undefined || lead === "" || SYSTEM_FONTS.has(lead.toLowerCase()))
+    return undefined;
+  return lead;
+}
+
+function addWeight(
+  weights: Map<string, Set<string>>,
+  family: string | undefined,
+  weight: string,
+) {
+  if (family === undefined) return;
+  weights.set(family, (weights.get(family) ?? new Set()).add(weight));
+}
+
+/**
+ * One font-service stylesheet URL per lead heading and body family across the schemes, at its
+ * heading, body, and emphasis weights. Emitting one URL per family lets every valid Google Font
+ * load even if a custom non-Google face returns HTTP 400.
+ */
+export function fontSheetsOf(schemes: readonly Scheme[]): string[] {
+  const weights = new Map<string, Set<string>>();
+  for (const scheme of schemes) {
+    const heading = scheme["font-weight-heading"] ?? REGULAR_WEIGHT;
+    const body = scheme["font-weight-body"] ?? REGULAR_WEIGHT;
+    const emphasis = scheme["font-weight-emphasis"];
+    const bodyFamily = leadFamily(scheme["font-sans"]);
+    addWeight(weights, leadFamily(scheme["font-display"]), heading);
+    addWeight(weights, bodyFamily, body);
+    if (emphasis !== undefined) addWeight(weights, bodyFamily, emphasis);
+  }
+  const sheets: string[] = [];
+  for (const [family, held] of weights) {
+    const sorted = [...held].sort((a, b) => Number(a) - Number(b));
+    sheets.push(
+      `${FONT_SERVICE}?family=${family.replaceAll(" ", "+")}:wght@${sorted.join(";")}&display=swap`,
+    );
+  }
+  return sheets;
 }
 
 function absent(value: unknown) {

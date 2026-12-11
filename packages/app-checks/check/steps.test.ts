@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { MAX_MOCKUP_SCRIPT_CHARS, uncoveredRequirements } from "./steps.ts";
+import {
+  isAllowedFontUrl,
+  MAX_MOCKUP_SCRIPT_CHARS,
+  uncoveredRequirements,
+} from "./steps.ts";
 
 const REQUIREMENTS = [
   "# Requirements",
@@ -29,6 +33,21 @@ test("a design that names every interface requirement passes", () => {
 test("a design made without a requirements document passes", () => {
   expect(uncoveredRequirements(undefined, design("None"))).toEqual([]);
 });
+
+test.each([
+  ["https://fonts.googleapis.com/css2?family=Inter:wght@400", true],
+  ["https://fonts.gstatic.com/s/inter/v18/font.woff2", true],
+  ["http://fonts.googleapis.com/css2?family=Inter", false],
+  ["https://cdn.example.com/app.js", false],
+  ["http://127.0.0.1:4123/styles.css", false],
+  ["data:image/svg+xml,<svg/>", false],
+  ["not-a-url", false],
+])(
+  "isAllowedFontUrl matches only HTTPS Google Fonts origins (%s)",
+  (url, allowed) => {
+    expect(isAllowedFontUrl(url)).toBe(allowed);
+  },
+);
 
 test("check-app skips bun run build when CHECK_APP_SKIP_BUILD=1", async () => {
   const workspace = await mkdtemp(join(tmpdir(), "check-app-skip-build-"));

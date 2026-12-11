@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { DesignTweaks } from "./artifact.ts";
 import {
+  fontSheetsOf,
   fromTokenFile,
   overrideCss,
   readTokenSet,
@@ -235,4 +236,32 @@ test("refuses unsafe or malformed token files, looks, and tweaks", () => {
     () => DesignTweaks.assert({ tokens: { foreground: "#111111" } }),
   ];
   for (const run of bad) expect(run).toThrow();
+});
+
+test("fontSheetsOf emits one stylesheet per lead face at its used weights and skips generic and Apple faces", () => {
+  const editorial = {
+    "font-display": '"Instrument Serif", Georgia, serif',
+    "font-sans": "Inter, sans-serif",
+    "font-weight-heading": "400",
+    "font-weight-emphasis": "600",
+  };
+  const consoleFonts = {
+    "font-display": '"JetBrains Mono", ui-monospace, monospace',
+    "font-sans": '"JetBrains Mono", ui-monospace, monospace',
+    "font-weight-heading": "700",
+  };
+  const glass = {
+    "font-display": '"SF Pro Display", -apple-system, Inter, sans-serif',
+    "font-sans": '"SF Pro Text", -apple-system, Inter, sans-serif',
+  };
+  const genericOnly = {
+    "font-display": "system-ui, sans-serif",
+    "font-sans": "ui-sans-serif, sans-serif",
+  };
+  expect(fontSheetsOf([editorial, consoleFonts, glass, genericOnly])).toEqual([
+    "https://fonts.googleapis.com/css2?family=Instrument+Serif:wght@400&display=swap",
+    "https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap",
+    "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap",
+  ]);
+  expect(fontSheetsOf([glass, genericOnly])).toEqual([]);
 });

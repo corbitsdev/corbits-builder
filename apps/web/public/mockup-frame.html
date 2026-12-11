@@ -2,15 +2,15 @@
 <!--
   A mockup's own document. A srcdoc frame inherits the workspace's policy (script-src 'self'),
   which blocks every inline mockup script, so a sandboxed frame loads this page instead: its
-  own policy allows inline script and no network. The workspace sends the page once; writing it
-  clears this listener, so a new page is a new frame.
+  own policy allows inline script and no network but the font service that serves a design's fonts.
+  The workspace sends the page once; writing it clears this listener, so a new page is a new frame.
 -->
 <html>
   <head>
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; img-src data:; font-src data: https://fonts.gstatic.com; form-action 'none'"
     />
     <script>
       addEventListener("message", (event) => {

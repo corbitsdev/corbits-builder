@@ -1,6 +1,8 @@
 import { getLogger } from "@intx/log";
 import type { DesignBuilder } from "@corbits-builder/plugin";
 import {
+  FONT_SERVICE,
+  fontSheetsOf,
   lookLayer,
   readTokenSet,
   type Look,
@@ -16,6 +18,7 @@ export const COMMENT = /\/\*[\s\S]*?\*\//g;
 export const RULE = /([^{}]*)\{([^{}]*)\}/g;
 const TOKEN_HASH_LENGTH = 16;
 const TOKEN_MARKER = /^\/\* builder-tokens: [a-f0-9]+ \*\/\r?\n?/gm;
+const FONT_IMPORT_PREFIX = `@import url("${FONT_SERVICE}?`;
 const LIGHT_SELECTORS = new Set([":root"]);
 // The system-dark rule only appears inside @media (prefers-color-scheme: dark).
 const DARK_SELECTORS = new Set([".dark", ":root:not(.dark):not(.light)"]);
@@ -116,7 +119,8 @@ export function continueTokenSet(
     use: values[names.use],
   });
   if (!("look" in read)) return css;
-  if (css.includes(tokenMarker(read.look))) return css;
+  if (css.includes(tokenMarker(read.look)))
+    return withFontSheets(css, read.look);
   return setTokenSet(css, read.look);
 }
 
@@ -126,13 +130,40 @@ function withDerived(scheme: Scheme): Scheme {
   return { ...SET_DERIVED, ...scheme };
 }
 
+function stripFontImports(css: string): string {
+  let rest = css;
+  while (rest.startsWith(FONT_IMPORT_PREFIX)) {
+    const end = rest.indexOf('");');
+    if (end === -1) break;
+    let next = end + 3;
+    if (rest[next] === "\r") next += 1;
+    if (rest[next] === "\n") next += 1;
+    rest = rest.slice(next);
+  }
+  return rest;
+}
+
+// CSS ignores an @import after any rule, so the set's font sheets lead the stylesheet, in place of
+// any an earlier set put there.
+function withFontSheets(css: string, look: Look): string {
+  const body = stripFontImports(css);
+  const imports = fontSheetsOf([look.light, look.dark]).map(
+    (sheet) => `@import url("${sheet}");`,
+  );
+  if (imports.length === 0) return body;
+  return `${imports.join("\n")}\n${body}`;
+}
+
 function setTokenSet(css: string, look: Look): string {
   const { light, dark } = look;
-  const styled = setLookTokens(css.replace(TOKEN_MARKER, ""), {
-    light: withDerived(light),
-    dark: withDerived(dark),
-  });
-  return `${tokenMarker(look)}\n${styled}`;
+  const styled = setLookTokens(
+    stripFontImports(css).replace(TOKEN_MARKER, ""),
+    {
+      light: withDerived(light),
+      dark: withDerived(dark),
+    },
+  );
+  return withFontSheets(`${tokenMarker(look)}\n${styled}`, look);
 }
 
 function setLookTokens(css: string, { light, dark }: Look): string {
