@@ -4,6 +4,7 @@ import { MAX_NOTES_LENGTH, type SliderValues } from "../aesthetic/schema.ts";
 import {
   backFrom,
   GUIDED_START,
+  overridesOf,
   pathChange,
   sendOn,
   type Draft,
@@ -140,4 +141,39 @@ test("open scorecard comment is saved on advance and reaches the finished answer
     comments: [{ ...openPin, text: "Softer corners" }],
     writing: null,
   });
+});
+
+test("base64 inspiration images stay out of overrides and finished answers", () => {
+  const card = {
+    id: "mood",
+    source: "inspiration" as const,
+    title: "Warm paper",
+    from: "moodboard.png",
+    materialNames: ["moodboard.png"],
+    images: [`data:image/png;base64,${"A".repeat(1_258_291)}`],
+  };
+  const seeded = overridesOf([card]);
+  expect(seeded.inspiration).toEqual([
+    {
+      id: "mood",
+      source: "inspiration",
+      title: "Warm paper",
+      from: "moodboard.png",
+      materialNames: ["moodboard.png"],
+    },
+  ]);
+  const finished = sendOn(
+    {
+      ...ON_TYPOGRAPHY,
+      overrides: {
+        inspiration: [card],
+        comments: { comments: [], writing: null },
+      },
+    },
+    "",
+  );
+  if (finished === undefined || !("answer" in finished))
+    throw new Error("No answer");
+  expect(finished.answer.overrides?.inspiration).toEqual(seeded.inspiration);
+  expect(JSON.stringify(finished.answer.overrides).length).toBeLessThan(1024);
 });

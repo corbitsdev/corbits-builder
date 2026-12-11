@@ -288,7 +288,6 @@ test("in the room, coordinator inspiration cards render uploaded PNG thumbnails,
         source: "inspiration",
         from: "moodboard.png",
         materialNames: ["moodboard.png"],
-        images: [SAMPLE_PNG_DATA_URL],
       },
       {
         id: "said-handmade",
@@ -303,4 +302,7 @@ test("in the room, coordinator inspiration cards render uploaded PNG thumbnails,
       },
     ],
   });
+  expect(JSON.stringify(saved["design.overrides"])).not.toContain(
+    "data:image/",
+  );
 }, 600_000);

@@ -38,15 +38,29 @@ export const NO_OVERRIDES: DesignOverrides = {
   comments: { comments: [], writing: null },
 };
 
+export function withoutInspirationImages(
+  overrides: DesignOverrides,
+): DesignOverrides {
+  let changed = false;
+  const inspiration = overrides.inspiration.map((card) => {
+    if (card.source !== "inspiration" || card.images === undefined) return card;
+    changed = true;
+    const { images: _images, ...rest } = card;
+    return rest;
+  });
+  if (!changed) return overrides;
+  return { ...overrides, inspiration };
+}
+
 export function overridesOf(
   inspiration?: readonly InspirationCard[],
 ): DesignOverrides {
   if (inspiration === undefined || inspiration.length === 0)
     return NO_OVERRIDES;
-  return {
+  return withoutInspirationImages({
     inspiration: [...inspiration],
     comments: { comments: [], writing: null },
-  };
+  });
 }
 
 export function withInspirationImages(
@@ -159,6 +173,8 @@ function finishedAnswer(draft: Draft): Answer | undefined {
   }
   if ("sliders" in candidate && draft.sliders !== undefined)
     candidate["sliders"] = keptSliders(draft.sliders);
+  if ("overrides" in candidate && draft.overrides !== undefined)
+    candidate["overrides"] = withoutInspirationImages(draft.overrides);
   const answer = Output(candidate);
   if (answer instanceof type.errors) return undefined;
   return answer;

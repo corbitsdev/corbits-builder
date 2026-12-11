@@ -20,6 +20,7 @@ import {
   sendOn,
   slidersOf,
   withInspirationImages,
+  withoutInspirationImages,
   type Draft,
   type Sent,
 } from "./guided.ts";
@@ -74,20 +75,15 @@ export function DesignStep(props: Props) {
   usePromptPlaceholder(box.placeholder);
   usePromptSend((words) => {
     let active = draft;
-    let enriched: Draft | undefined;
-    if (step === "scorecard") {
-      const overrides = withInspirationImages(
-        draft.overrides ?? overridesOf(props.inspiration),
-        props.inspiration,
-      );
-      if (overrides !== draft.overrides) {
-        active = { ...draft, overrides };
-        enriched = { overrides };
-      }
+    let seeded: Draft | undefined;
+    if (step === "scorecard" && draft.overrides === undefined) {
+      const overrides = overridesOf(props.inspiration);
+      active = { ...draft, overrides };
+      seeded = { overrides };
     }
     const sent = sendOn(active, words);
-    if (sent !== undefined && "draft" in sent && enriched !== undefined)
-      return sendTo(props, { draft: { ...enriched, ...sent.draft } });
+    if (sent !== undefined && "draft" in sent && seeded !== undefined)
+      return sendTo(props, { draft: { ...seeded, ...sent.draft } });
     return sendTo(props, sent);
   }, box.label);
 
@@ -154,7 +150,9 @@ function StepBody({
           draft.overrides ?? overridesOf(inspiration),
           inspiration,
         )}
-        onChange={(overrides) => setDraft({ overrides })}
+        onChange={(overrides) =>
+          setDraft({ overrides: withoutInspirationImages(overrides) })
+        }
         disabled={submitting}
       />
     );
