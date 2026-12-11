@@ -307,15 +307,17 @@ function navigator(pages: readonly string[], screen: MockupScreen): string {
     let anchor = e.target.closest("[data-screen]") ?? document.documentElement;
     if (visibleOwn) anchor = el;
     const path = [];
-    for (let node = el; node !== anchor; node = node.parentElement) {
+    let node = el;
+    while (node && node !== anchor && node.parentElement) {
       path.unshift([...node.parentElement.children].indexOf(node));
+      node = node.parentElement;
     }
     const at = {
       page: cap(here, ${String(MAX_SCREEN_CHARS)}),
       tag: el.tagName.toLowerCase(),
       box: [rect.left + scrollX, rect.top + scrollY, rect.width, rect.height].map(Math.round),
     };
-    if (path.length > 0) at.path = path;
+    if (node === anchor && path.length > 0) at.path = path;
     const more = {
       screen: cap(e.target.closest("[data-screen]")?.dataset.screen, ${String(MAX_SCREEN_CHARS)}),
       state: cap(e.target.closest("[data-state]")?.dataset.state, ${String(MAX_SCREEN_CHARS)}),
