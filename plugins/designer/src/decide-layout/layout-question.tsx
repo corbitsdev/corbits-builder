@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@corbits/react-ui";
-import { Maximize2, X } from "lucide-react";
+import { ArrowLeft, Maximize2 } from "lucide-react";
 import {
   CommentArea,
   CommentLayer,
@@ -23,7 +23,8 @@ type LayoutQuestionWords = CommentWords & {
   readonly label: string;
   readonly recommended: string;
   readonly enlarge: (title: string) => string;
-  readonly close: (title: string) => string;
+  /** Leaves the enlarged option for both options again; the room's close stays the only X. */
+  readonly back: string;
 };
 
 type LayoutQuestionProps<Id extends string = string> = {
@@ -141,6 +142,18 @@ function EnlargedOption({
         onClose();
       }}
     >
+      <Button
+        type="button"
+        size="icon"
+        variant="outline"
+        className={styles.back}
+        aria-label={words.back}
+        title={words.back}
+        autoFocus
+        onClick={onClose}
+      >
+        <ArrowLeft size={18} aria-hidden="true" />
+      </Button>
       <CommentLayer value={comments} onChange={onComment} words={words}>
         <div className={styles.panel}>
           {/* Outside the zoom, so the comment box keeps its own size. */}
@@ -149,17 +162,6 @@ function EnlargedOption({
           </CommentArea>
         </div>
       </CommentLayer>
-      <Button
-        type="button"
-        size="icon"
-        variant="outline"
-        className={styles.close}
-        aria-label={words.close(option.title)}
-        autoFocus
-        onClick={onClose}
-      >
-        <X aria-hidden="true" />
-      </Button>
       <h3 className={styles.title}>
         {option.title}
         {isRecommended && (

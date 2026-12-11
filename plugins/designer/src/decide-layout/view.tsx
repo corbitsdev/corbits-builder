@@ -69,7 +69,7 @@ const wordsFor = (ask: string) => ({
   label: ask,
   recommended: text.recommended,
   enlarge: text.enlarge,
-  close: text.close,
+  back: text.back,
   commentOn: text.commentOn,
   pin: text.pin,
   comment: text.comment,

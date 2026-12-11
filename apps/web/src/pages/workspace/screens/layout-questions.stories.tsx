@@ -21,7 +21,7 @@ const words = {
   label: "Layout options",
   recommended: "Recommended",
   enlarge: (title: string) => `Enlarge ${title}`,
-  close: (title: string) => `Close ${title}`,
+  back: "Back",
   commentOn: (title: string) => `Comment on ${title}`,
   pin: (number: number, title: string) =>
     `Comment ${String(number)} on ${title}`,
@@ -118,9 +118,9 @@ export const Navigation: Story = {
     await expect(canvas.queryByRole("region", { name: "Top bar" })).toBeNull();
     await waitFor(() => expect(enlarge).toHaveFocus());
     await userEvent.click(enlarge);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Close Top bar" }),
-    );
+    // The room's close is the only X, so the enlarged option is left by going back.
+    await expect(canvas.queryByRole("button", { name: /close/i })).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Back" }));
     await waitFor(() => expect(enlarge).toHaveFocus());
     await expect(canvas.getByRole("radio", { name: "Sidebar" })).toBeChecked();
     await expect(args.onSelect).not.toHaveBeenCalled();

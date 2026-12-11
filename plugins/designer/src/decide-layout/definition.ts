@@ -81,7 +81,6 @@ export const text = {
   } satisfies Record<NavigationReason | RecordsReason, string>,
   recommended: "Recommended",
   enlarge: (title: string) => `Enlarge ${title}`,
-  close: (title: string) => `Close ${title}`,
   commentOn: (title: string) => `Comment on ${title}`,
   pin: (number: number, title: string) =>
     `Comment ${String(number)} on ${title}`,
