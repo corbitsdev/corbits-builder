@@ -226,8 +226,8 @@
   height: 1.25rem;
   padding-inline: var(--space-1);
   border-radius: 999px;
-  background: var(--foreground);
-  color: var(--background);
+  background: var(--wb-action, var(--foreground));
+  color: var(--wb-action-foreground, var(--background));
   font-size: 0.6875rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;

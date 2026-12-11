@@ -3,6 +3,7 @@ import {
   applyPinEvents,
   EMPTY_LAYOUT,
   framePins,
+  panelPosition,
   readPins,
   saved,
 } from "./view.tsx";
@@ -83,4 +84,28 @@ test("words typed and not saved are in the draft, so a second tag, a reload or S
     { kind: "cancel" },
   ]);
   expect(cancelled.comments).toEqual([{ at: at("search"), text: "Bigger" }]);
+});
+
+test("comment panel anchors near its pin, flips above near the bottom, and clamps bounds", () => {
+  expect(panelPosition(null)).toBeUndefined();
+  expect(panelPosition(undefined)).toBeUndefined();
+
+  const mid = panelPosition([0.35, 0.4]);
+  expect(mid?.right).toBe("auto");
+  expect(mid?.bottom).toBe("auto");
+  expect(String(mid?.left)).toContain("35%");
+  expect(String(mid?.left)).toContain("clamp(");
+  expect(String(mid?.top)).toContain("40%");
+  expect(String(mid?.top)).toContain("clamp(");
+
+  const low = panelPosition([0.9, 0.85]);
+  expect(low?.right).toBe("auto");
+  expect(low?.top).toBe("auto");
+  expect(String(low?.left)).toContain("90%");
+  expect(String(low?.bottom)).toContain("85%");
+  expect(String(low?.bottom)).toContain("clamp(");
+
+  const clamped = panelPosition([-0.2, 1.5]);
+  expect(String(clamped?.left)).toContain("0%");
+  expect(String(clamped?.bottom)).toContain("100%");
 });

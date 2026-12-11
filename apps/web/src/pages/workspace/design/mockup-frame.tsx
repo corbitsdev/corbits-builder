@@ -9,6 +9,7 @@ import {
 } from "react";
 import { wording } from "../../../config.ts";
 import {
+  FramePoint,
   FrameScreens,
   FrameShown,
   FrameSpot,
@@ -44,7 +45,7 @@ export type MockupFrameProps = {
   /** The `#/screen/state` route the page opens on, as the Screen menu moves between them. */
   start?: string;
   pins?: readonly FramePin[];
-  onPin?(pin: number): void;
+  onPin?(pin: number, point?: FramePoint): void;
   /**
    * The design pane's floating bar, for a screen that fills the page: the mockup's screens, the
    * device and expand, then the screen's own actions, and a panel they lay over the page.
@@ -59,6 +60,33 @@ export type MockupFrameProps = {
 };
 
 const NO_PINS: readonly FramePin[] = [];
+
+const clampFraction = (value: number) => Math.min(1, Math.max(0, value));
+
+function toPreviewPoint(
+  iframe: HTMLIFrameElement | null,
+  point: FramePoint,
+): FramePoint {
+  if (iframe === null) return point;
+  const preview = iframe.closest('[data-slot="device-preview"]');
+  if (preview === null) return point;
+  const frameRect = iframe.getBoundingClientRect();
+  const previewRect = preview.getBoundingClientRect();
+  if (
+    frameRect.width <= 0 ||
+    frameRect.height <= 0 ||
+    previewRect.width <= 0 ||
+    previewRect.height <= 0
+  ) {
+    return point;
+  }
+  const x = frameRect.left + point[0] * frameRect.width;
+  const y = frameRect.top + point[1] * frameRect.height;
+  return [
+    clampFraction((x - previewRect.left) / previewRect.width),
+    clampFraction((y - previewRect.top) / previewRect.height),
+  ];
+}
 
 export function MockupFrame({
   files,
@@ -145,15 +173,29 @@ export function MockupFrame({
       }
       if ("designTag" in data) {
         const tag = fromFrame(FrameTag, data.designTag);
-        const spot =
-          "designSpot" in data ? fromFrame(FrameSpot, data.designSpot) : null;
-        if (tag !== null && spot !== null) heard.onTag(tag, spot);
+        let spot: FrameSpot | null = null;
+        if ("designSpot" in data) spot = fromFrame(FrameSpot, data.designSpot);
+        if (tag !== null && spot !== null) {
+          if (spot.point !== undefined) {
+            spot = {
+              ...spot,
+              point: toPreviewPoint(frame.current, spot.point),
+            };
+          }
+          heard.onTag(tag, spot);
+        }
         return;
       }
       if ("designPin" in data) {
         const pin = data.designPin;
-        if (typeof pin === "number" && Number.isInteger(pin))
-          heard.onPin?.(pin);
+        if (typeof pin === "number" && Number.isInteger(pin)) {
+          let point: FramePoint | undefined;
+          if ("designPoint" in data) {
+            const read = fromFrame(FramePoint, data.designPoint);
+            if (read !== null) point = toPreviewPoint(frame.current, read);
+          }
+          heard.onPin?.(pin, point);
+        }
         return;
       }
       if (!("designScreen" in data)) return;

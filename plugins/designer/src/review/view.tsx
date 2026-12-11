@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type ComponentType,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import { ArrowLeft, Info, MapPin } from "lucide-react";
@@ -36,6 +37,7 @@ type Said = typeof Comment.infer;
 /** Where in the tagged element the click fell, and the element's own short name, if it has one. */
 export type Spot = {
   spot: [number, number];
+  point?: [number, number];
   name?: string;
 };
 
@@ -61,7 +63,7 @@ export type FrameProps = {
   onTag(at: Tagged, spot: Spot): void;
   start?: string;
   pins?: readonly FramePin[];
-  onPin?(pin: number): void;
+  onPin?(pin: number, point?: [number, number]): void;
   /** The design pane's floating bar around a frame that fills the page, and a panel over it. */
   bar?:
     | {
@@ -119,6 +121,38 @@ type PinEvent = CommentEvent<ReviewPin>;
 const NEAR_MARGIN = "50%";
 const NO_PINS: Pins = { comments: [], writing: null };
 const PAGE_SLOT = '[data-slot="review-page"]';
+const PANEL_BOTTOM_GUTTER = "calc(var(--box-height, 0px) + var(--space-3))";
+const PANEL_FLIP_Y = 0.65;
+const PANEL_RIGHT_GUTTER = "calc(var(--space-3) + 3.5rem)";
+const PANEL_WIDTH = "min(20rem, calc(100% - 5rem))";
+
+const clampFraction = (value: number) => Math.min(1, Math.max(0, value));
+const percent = (fraction: number) =>
+  `${String(clampFraction(fraction) * 100)}%`;
+
+/** Positions the active comment panel near its pin while keeping it inside the frame. */
+export function panelPosition(
+  point: readonly [number, number] | null | undefined,
+): CSSProperties | undefined {
+  if (point === null || point === undefined) return undefined;
+  const x = percent(point[0]);
+  const y = percent(point[1]);
+  const left = `clamp(var(--space-3), ${x}, max(var(--space-3), calc(100% - ${PANEL_WIDTH} - ${PANEL_RIGHT_GUTTER})))`;
+  if (clampFraction(point[1]) > PANEL_FLIP_Y) {
+    return {
+      left,
+      right: "auto",
+      top: "auto",
+      bottom: `clamp(${PANEL_BOTTOM_GUTTER}, calc(100% - ${y} + 2.25rem), max(${PANEL_BOTTOM_GUTTER}, calc(100% - var(--space-3) - 10rem)))`,
+    };
+  }
+  return {
+    left,
+    right: "auto",
+    top: `clamp(var(--space-3), calc(${y} + var(--space-2)), max(var(--space-3), calc(100% - ${PANEL_BOTTOM_GUTTER} - 10rem)))`,
+    bottom: "auto",
+  };
+}
 
 /** Holds what the draft does not keep, in the draft's order. */
 type PinLayout = {
@@ -407,6 +441,7 @@ function Review({
   const [shown, setShown] = useState<Place | null>(null);
   // The kept comment being reworded in its card, by its pin's number.
   const [editing, setEditing] = useState<number | null>(null);
+  const [anchor, setAnchor] = useState<[number, number] | null>(null);
   // What the designer said of this version, and the last round's comments, open from the bar.
   const [reading, setReading] = useState(false);
   const [screens, setScreens] = useState<readonly ScreenStates[] | null>(null);
@@ -442,13 +477,14 @@ function Review({
   const { writing } = state;
   let opened: string | null = null;
   if (writing?.kind === "open") opened = writing.id;
-  const select = (pin: number) => {
+  const select = (pin: number, point?: [number, number]) => {
     setEditing(null);
     setReading(false);
     // Opening another pin keeps a new pin's typed words as its comment, as a save does.
-    const id = state.comments[pin - 1]?.id;
-    if (id === undefined) return;
-    dispatch({ kind: "open", id });
+    const target = state.comments[pin - 1];
+    if (target === undefined) return;
+    setAnchor(point ?? target.spot.point ?? null);
+    dispatch({ kind: "open", id: target.id });
   };
   const writingPin = state.comments.length + 1;
   const index = state.comments.findIndex((pin) => pin.id === opened);
@@ -469,7 +505,11 @@ function Review({
     const { id } = writing.pin;
     overlay = (
       // The card's field starts from its comment once, so each new pin gets its own card.
-      <div key={`writing:${id}`} className={styles.panel}>
+      <div
+        key={`writing:${id}`}
+        className={styles.panel}
+        style={panelPosition(anchor ?? writing.pin.spot.point)}
+      >
         {label(writingPin, writing.pin.spot.name)}
         <Card
           state="writing"
@@ -486,7 +526,11 @@ function Review({
   } else if (opened !== null && chosen !== undefined) {
     const pin = index + 1;
     overlay = (
-      <div key={`pin:${opened}`} className={styles.panel}>
+      <div
+        key={`pin:${opened}`}
+        className={styles.panel}
+        style={panelPosition(anchor ?? chosen.spot.point)}
+      >
         {label(pin, undefined)}
         <Card
           state={editing === pin ? "writing" : "saved"}
@@ -551,6 +595,7 @@ function Review({
   const back = () => {
     if (opened !== null) dispatch({ kind: "cancel" });
     setEditing(null);
+    setAnchor(null);
     setReading(false);
     setTagging(false);
     setShown(null);
@@ -647,6 +692,7 @@ function Review({
           onTag={(at, spot) => {
             setEditing(null);
             setReading(false);
+            setAnchor(spot.point ?? null);
             dispatch({
               kind: "place",
               pin: {
@@ -657,7 +703,10 @@ function Review({
             });
           }}
           bar={{
-            onDevice: setDevice,
+            onDevice: (next) => {
+              setAnchor(null);
+              setDevice(next);
+            },
             actions: [
               {
                 id: "tag",

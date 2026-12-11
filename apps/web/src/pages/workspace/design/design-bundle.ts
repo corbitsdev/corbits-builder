@@ -72,7 +72,9 @@ const STARTER_HOME_SCREEN = [
 // code, so only plain values of a bounded size are taken.
 const Fraction = type("0 <= number <= 1");
 const Name = type.string.atLeastLength(1).atMostLength(MAX_SCREEN_CHARS);
-const Spot = type([Fraction, Fraction]);
+export const FramePoint = type([Fraction, Fraction]);
+export type FramePoint = typeof FramePoint.infer;
+const Spot = FramePoint;
 
 export type DesignFiles = Readonly<Record<string, string>>;
 
@@ -105,6 +107,7 @@ export type FrameShown = typeof FrameShown.infer;
 export const FrameSpot = type({
   "+": "reject",
   spot: Spot,
+  "point?": FramePoint,
   "name?": type.string.atLeastLength(1).atMostLength(MAX_PIN_NAME_CHARS),
 });
 export type FrameSpot = typeof FrameSpot.infer;
@@ -264,6 +267,11 @@ function navigator(pages: readonly string[], screen: MockupScreen): string {
     return Math.min(1, Math.max(0, offset / size));
   };
 
+  const viewportPoint = (x, y) => [
+    clampFraction(x, innerWidth),
+    clampFraction(y, innerHeight),
+  ];
+
   const anchorOf = (pin) => {
     if (pin.path === undefined && pin.testid !== undefined) {
       return '[data-testid="' + CSS.escape(pin.testid) + '"]';
@@ -323,6 +331,7 @@ function navigator(pages: readonly string[], screen: MockupScreen): string {
         clampFraction(e.clientX - rect.left, rect.width),
         clampFraction(e.clientY - rect.top, rect.height),
       ],
+      point: viewportPoint(e.clientX, e.clientY),
     };
     const rawName =
       el.getAttribute("aria-label") ??
@@ -432,7 +441,17 @@ function navigator(pages: readonly string[], screen: MockupScreen): string {
       if (pin.selected) button.setAttribute("data-selected", "");
       button.addEventListener("click", (e) => {
         e.stopPropagation();
-        parent.postMessage({ designPin: pin.number }, "*");
+        const at = pinAt(pin);
+        let x = e.clientX;
+        let y = e.clientY;
+        if (at) {
+          x = at[0];
+          y = at[1];
+        }
+        parent.postMessage(
+          { designPin: pin.number, designPoint: viewportPoint(x, y) },
+          "*",
+        );
       });
       pinRoot.append(button);
       return [button, pin];
