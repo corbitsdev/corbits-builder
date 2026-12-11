@@ -1,0 +1,64 @@
+.card {
+  min-width: 0;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-2xl);
+  background: var(--wb-card);
+}
+
+.card[data-wide] {
+  grid-column: span 2;
+}
+
+/* One column has no room for a wide card to span. */
+@container (width < 400px) {
+  .card[data-wide] {
+    grid-column: auto;
+  }
+}
+
+/* The area that takes comments is the whole card, outlined at the card's own corners. */
+.card > [data-slot="comment-area"] {
+  height: 100%;
+  border-radius: inherit;
+}
+
+.inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: var(--space-2);
+}
+
+.words {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-1) var(--space-1);
+}
+
+/* A tag on the muted fill, so its words take the darker muted colour that keeps 4.5:1 there. */
+.source {
+  justify-self: start;
+  margin-bottom: var(--space-2);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--wb-border);
+  border-radius: 999px;
+  background: var(--wb-muted);
+  color: var(--wb-muted-on-fill);
+  font-size: var(--text-xs);
+  line-height: 1.25rem;
+}
+
+.title {
+  margin: 0;
+  color: var(--wb-foreground);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+
+.not {
+  margin: 0;
+  color: var(--wb-muted-foreground);
+  font-size: var(--wb-text-control);
+  line-height: var(--wb-text-control--line-height);
+}

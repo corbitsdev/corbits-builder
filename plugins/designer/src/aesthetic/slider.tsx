@@ -1,9 +1,7 @@
 import { useRef, useState, type PointerEvent } from "react";
 import { BoldWidth } from "@corbits-builder/plugin-ui/choice-segments";
-import type { Axis, Position } from "./schema.ts";
+import { STOPS, type Axis, type Position } from "./schema.ts";
 import styles from "./slider.module.css";
-
-export const STOPS: readonly Position[] = [1, 2, 3, 4];
 
 const WEIGHTS = ["bold", "semibold", "medium", "regular"] as const;
 
