@@ -1,12 +1,19 @@
 import {
-  freeElements,
+  CANVAS,
   validateDeck,
   type Block,
+  type Border,
   type Deck,
   type FreeElement,
+  type FreeParagraph,
+  type FreeRun,
   type ListItem,
+  type Paint,
+  type Radius,
   type RichText,
+  type ShapeElement,
   type Slide,
+  type TextElement,
   type Theme,
 } from "@corbits/slidedeck/deck";
 import { Button } from "@corbits/react-ui";
@@ -30,6 +37,24 @@ import { Note } from "./notes.tsx";
 import styles from "./slides.module.css";
 import { text } from "./text.ts";
 
+const ANCHOR_JUSTIFY = {
+  top: "flex-start",
+  middle: "center",
+  bottom: "flex-end",
+} as const;
+
+const BORDER_STYLE = {
+  solid: "solid",
+  dash: "dashed",
+  dot: "dotted",
+} as const;
+
+type PositionedFreeElement = {
+  element: Exclude<FreeElement, { type: "group" }>;
+  key: string;
+  opacity: number;
+};
+
 type StageStyle = CSSProperties & Record<`--${string}`, string>;
 
 type RunStyle = {
@@ -41,7 +66,84 @@ type RunStyle = {
   strike?: boolean;
 };
 
+const pct = (value: number, total: number) =>
+  `${Number(((value / total) * 100).toFixed(4))}%`;
+
+const cqw = (pixels: number) =>
+  `${Number(((pixels / CANVAS.width) * 100).toFixed(4))}cqw`;
+
 const hex = (color: string) => (color.startsWith("#") ? color : `#${color}`);
+
+function themeColor(color: string, theme: Theme): string {
+  switch (color) {
+    case "primary":
+      return hex(theme.colors.primary);
+    case "secondary":
+      return hex(theme.colors.secondary);
+    case "accent":
+      return hex(theme.colors.accent);
+    case "background":
+      return hex(theme.colors.background);
+    case "text":
+      return hex(theme.colors.text);
+    case "muted":
+      return hex(theme.colors.muted);
+    default:
+      return hex(color);
+  }
+}
+
+function cssColorWithOpacity(
+  color: string,
+  opacity: number | undefined,
+  theme: Theme,
+): string {
+  const resolved = themeColor(color, theme);
+  if (opacity === undefined || opacity >= 1) return resolved;
+  const alpha = Math.round(opacity * 100);
+  return `color-mix(in srgb, ${resolved} ${alpha}%, transparent)`;
+}
+
+function cssPaint(paint: Paint, theme: Theme): string {
+  if (typeof paint === "string") return themeColor(paint, theme);
+  const stops = paint.stops
+    .map(
+      (stop) =>
+        `${cssColorWithOpacity(stop.color, stop.opacity, theme)} ${stop.at}%`,
+    )
+    .join(", ");
+  if (paint.type === "radial") return `radial-gradient(circle, ${stops})`;
+  return `linear-gradient(${paint.angle}deg, ${stops})`;
+}
+
+function cssBorder(border: Border, theme: Theme): string {
+  const color = cssColorWithOpacity(border.color, border.opacity, theme);
+  return `max(1px, ${cqw(border.width)}) ${BORDER_STYLE[border.dash]} ${color}`;
+}
+
+function cssRadius(radius: Radius): string {
+  if (typeof radius === "number") return cqw(radius);
+  return radius.map(cqw).join(" ");
+}
+
+function flattenFreeElements(
+  elements: readonly FreeElement[],
+  prefix = "",
+  inheritedOpacity = 1,
+  out: PositionedFreeElement[] = [],
+): PositionedFreeElement[] {
+  for (const [index, element] of elements.entries()) {
+    let key = String(index);
+    if (prefix !== "") key = `${prefix}.${String(index)}`;
+    const opacity = inheritedOpacity * (element.opacity ?? 1);
+    if (element.type === "group") {
+      flattenFreeElements(element.children, key, opacity, out);
+      continue;
+    }
+    out.push({ element, key, opacity });
+  }
+  return out;
+}
 
 function luminance(color: string): number {
   const raw = color.slice(1);
@@ -165,23 +267,225 @@ function SlideColumn({
   );
 }
 
-function FreeText({ elements }: { elements: readonly FreeElement[] }) {
-  const paragraphs: ReactNode[] = [];
-  for (const [element, path] of freeElements(elements, [])) {
-    if (element.type !== "text") continue;
-    for (const [index, paragraph] of element.paragraphs.entries())
-      paragraphs.push(
-        <p key={`${path.join(".")}-${String(index)}`}>
-          {renderRuns(paragraph.runs)}
-        </p>,
-      );
+function boxStyle(
+  element: Pick<TextElement, "x" | "y" | "w" | "h" | "rotation">,
+  opacity: number,
+): CSSProperties {
+  const style: CSSProperties = {
+    left: pct(element.x, CANVAS.width),
+    top: pct(element.y, CANVAS.height),
+    width: pct(element.w, CANVAS.width),
+    height: pct(element.h, CANVAS.height),
+  };
+  if (element.rotation !== undefined && element.rotation !== 0)
+    style.transform = `rotate(${element.rotation}deg)`;
+  if (opacity < 1) style.opacity = opacity;
+  return style;
+}
+
+function freeRunStyle(run: FreeRun, theme: Theme): CSSProperties {
+  const style: CSSProperties = {};
+  if (run.font !== undefined) style.fontFamily = run.font;
+  if (run.size !== undefined) style.fontSize = cqw(run.size);
+  if (run.weight !== undefined) style.fontWeight = run.weight;
+  if (run.italic === true) style.fontStyle = "italic";
+  if (run.color !== undefined && typeof run.color === "string")
+    style.color = themeColor(run.color, theme);
+  if (run.letterSpacing !== undefined)
+    style.letterSpacing = cqw(run.letterSpacing);
+  const decorations: string[] = [];
+  if (run.underline === true) decorations.push("underline");
+  if (run.strike === true) decorations.push("line-through");
+  if (decorations.length > 0) style.textDecoration = decorations.join(" ");
+  return style;
+}
+
+function freeParagraphStyle(paragraph: FreeParagraph): CSSProperties {
+  const style: CSSProperties = { textAlign: paragraph.align };
+  if (paragraph.lineHeight !== undefined)
+    style.lineHeight = cqw(paragraph.lineHeight);
+  if (paragraph.spaceBefore > 0) style.marginTop = cqw(paragraph.spaceBefore);
+  if (paragraph.spaceAfter > 0) style.marginBottom = cqw(paragraph.spaceAfter);
+  return style;
+}
+
+function FreeTextBox({
+  element,
+  opacity,
+  theme,
+}: {
+  element: TextElement;
+  opacity: number;
+  theme: Theme;
+}) {
+  const style: CSSProperties = {
+    ...boxStyle(element, opacity),
+    justifyContent: ANCHOR_JUSTIFY[element.anchor],
+    whiteSpace: "pre-wrap",
+  };
+  if (!element.wrap) style.whiteSpace = "pre";
+  if (element.insets !== undefined) {
+    const { top, right, bottom, left } = element.insets;
+    style.padding = `${cqw(top)} ${cqw(right)} ${cqw(bottom)} ${cqw(left)}`;
   }
-  return paragraphs.length === 0 ? null : (
-    <div className={styles.body}>{paragraphs}</div>
+  if (element.fill !== undefined)
+    style.background = cssPaint(element.fill, theme);
+  if (element.border !== undefined)
+    style.border = cssBorder(element.border, theme);
+  return (
+    <div className={styles.freeBox} style={style} data-free-element="text">
+      {element.paragraphs.map((paragraph, pIndex) => (
+        <p
+          key={pIndex}
+          className={styles.freeParagraph}
+          style={freeParagraphStyle(paragraph)}
+        >
+          {paragraph.runs.map((run, rIndex) => {
+            if (typeof run === "string") return run;
+            return (
+              <span key={rIndex} style={freeRunStyle(run, theme)}>
+                {run.text}
+              </span>
+            );
+          })}
+        </p>
+      ))}
+    </div>
   );
 }
 
-function SlideContent({ slide }: { slide: Slide }) {
+function FreeShapeBox({
+  element,
+  opacity,
+  theme,
+}: {
+  element: ShapeElement;
+  opacity: number;
+  theme: Theme;
+}) {
+  const style = boxStyle(element, opacity);
+  if (element.geometry === "line") {
+    const color = cssColorWithOpacity(
+      element.border.color,
+      element.border.opacity,
+      theme,
+    );
+    if (element.h === 0) {
+      style.borderTop = cssBorder(element.border, theme);
+      return (
+        <div
+          className={styles.freeShape}
+          style={style}
+          data-free-element="shape"
+          aria-hidden="true"
+        />
+      );
+    }
+    if (element.w === 0) {
+      style.borderLeft = cssBorder(element.border, theme);
+      return (
+        <div
+          className={styles.freeShape}
+          style={style}
+          data-free-element="shape"
+          aria-hidden="true"
+        />
+      );
+    }
+    let x1 = 0;
+    let y1 = 0;
+    let x2 = 100;
+    let y2 = 100;
+    if (element.flip === "horizontal") {
+      x1 = 100;
+      x2 = 0;
+    }
+    if (element.flip === "vertical") {
+      y1 = 100;
+      y2 = 0;
+    }
+    return (
+      <div
+        className={styles.freeShape}
+        style={style}
+        data-free-element="shape"
+        aria-hidden="true"
+      >
+        <svg
+          className={styles.freeLineSvg}
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+        >
+          <line
+            x1={x1}
+            y1={y1}
+            x2={x2}
+            y2={y2}
+            stroke={color}
+            strokeWidth={Math.max(1, element.border.width)}
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+      </div>
+    );
+  }
+  if (element.fill !== undefined)
+    style.background = cssPaint(element.fill, theme);
+  if (element.border !== undefined)
+    style.border = cssBorder(element.border, theme);
+  if (element.geometry === "ellipse") style.borderRadius = "50%";
+  if (element.geometry === "roundRect")
+    style.borderRadius = cssRadius(element.radius);
+  return (
+    <div
+      className={styles.freeShape}
+      style={style}
+      data-free-element="shape"
+      aria-hidden="true"
+    />
+  );
+}
+
+function FreeSlide({
+  elements,
+  background,
+  theme,
+}: {
+  elements: readonly FreeElement[];
+  background: Paint | undefined;
+  theme: Theme;
+}) {
+  const items = flattenFreeElements(elements);
+  const style: CSSProperties = {};
+  if (background !== undefined) style.background = cssPaint(background, theme);
+  return (
+    <div className={styles.freeCanvas} style={style} data-slot="free-canvas">
+      {items.map(({ element, key, opacity }) => {
+        if (element.type === "text")
+          return (
+            <FreeTextBox
+              key={key}
+              element={element}
+              opacity={opacity}
+              theme={theme}
+            />
+          );
+        if (element.type === "shape")
+          return (
+            <FreeShapeBox
+              key={key}
+              element={element}
+              opacity={opacity}
+              theme={theme}
+            />
+          );
+        return null;
+      })}
+    </div>
+  );
+}
+
+function SlideContent({ slide, theme }: { slide: Slide; theme: Theme }) {
   if (slide.layout === "content" || slide.layout === "blank")
     return <SlideBlocks blocks={slide.body} />;
   if (slide.layout === "two-column")
@@ -198,7 +502,14 @@ function SlideContent({ slide }: { slide: Slide }) {
         <SlideColumn heading={slide.right.heading} blocks={slide.right.body} />
       </div>
     );
-  if (slide.layout === "free") return <FreeText elements={slide.elements} />;
+  if (slide.layout === "free")
+    return (
+      <FreeSlide
+        elements={slide.elements}
+        background={slide.background}
+        theme={theme}
+      />
+    );
   return null;
 }
 
@@ -220,7 +531,9 @@ function SlideCanvas({
       style={stageStyle(theme)}
       data-slide-layout={slide.layout}
     >
-      <div className={styles.accentBar} aria-hidden="true" />
+      {slide.layout !== "free" && (
+        <div className={styles.accentBar} aria-hidden="true" />
+      )}
       <div className={styles.canvas}>
         {(title !== undefined || subtitle !== undefined) && (
           <header className={styles.heading}>
@@ -233,7 +546,7 @@ function SlideCanvas({
             )}
           </header>
         )}
-        <SlideContent slide={slide} />
+        <SlideContent slide={slide} theme={theme} />
         {caption !== undefined && <p className={styles.caption}>{caption}</p>}
       </div>
       <footer className={styles.stageFooter}>
