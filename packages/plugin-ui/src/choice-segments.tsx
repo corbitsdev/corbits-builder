@@ -99,10 +99,23 @@ export function RadioGroup<Option extends Choice>({
   );
 }
 
-/** A label as wide as it is in bold, so turning bold when chosen moves nothing beside it. */
-export function BoldWidth({ children }: { children: string }) {
+/**
+ * A label as wide as it is in bold, so turning bold when chosen moves nothing beside it. `heaviest`
+ * is the boldest weight the label is drawn in, for a label that grows bolder than semibold.
+ */
+export function BoldWidth({
+  children,
+  heaviest = "semibold",
+}: {
+  children: string;
+  heaviest?: "semibold" | "bold";
+}) {
   return (
-    <span className={styles.boldWidth} data-label={children}>
+    <span
+      className={styles.boldWidth}
+      data-label={children}
+      data-heaviest={heaviest === "bold" ? "bold" : undefined}
+    >
       {children}
     </span>
   );
