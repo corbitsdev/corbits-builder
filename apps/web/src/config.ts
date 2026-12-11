@@ -1740,6 +1740,19 @@ export const wording = {
       `You are now a member of this workspace${role === null ? "" : ` with the ${role} role`}.`,
     openProjects: "Go to your projects",
   },
+  problemReport: {
+    title: "Report a problem",
+    about: "About problem reports",
+    dismiss: "Dismiss",
+    hint: "Copies a short summary or downloads a redacted JSON trace. Never includes secrets.",
+    copySummary: "Copy summary",
+    copied: "Summary copied.",
+    copyFailed: "Could not copy the summary.",
+    downloadTrace: "Download trace",
+    downloading: "Preparing trace…",
+    downloaded: "Trace downloaded.",
+    downloadFailed: "Could not prepare the trace.",
+  },
 } as const;
 
 export type SettingsTab = keyof typeof wording.settings.tab;
