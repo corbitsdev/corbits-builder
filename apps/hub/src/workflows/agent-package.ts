@@ -1,7 +1,6 @@
 // The workflow package of an agent a plugin declares in its manifest: one agent step, its prompt and
 // the role it plays, which build-packages.ts inlines with what the actions that start it name and
 // the workspace it declares, and, for a workspace with a browser, the browser's tools.
-import { mcpTools } from "@corbits/mcp/interchange/client";
 import {
   credentialProvider,
   ROLE_TAG,
@@ -51,6 +50,7 @@ import { createInputFileTools } from "./input-file-tools.ts";
 import { nativePackageName } from "./package-name.ts";
 import { roleInference } from "./role-inference.ts";
 import { savedResultTools } from "./saved-result-tools.ts";
+import { loadWebSearchTools } from "./web-search.ts";
 
 // The longest writer step in stored runs took 276 s; ten minutes leaves room for a slower model.
 const STEP_TIMEOUT_MS = 600_000;
@@ -139,13 +139,12 @@ if (hasDocumentTools(role))
       : createWriterArtifactTools(role, files),
   );
 // Exa's remote MCP server, keyless, its read-only tools without an ask.
-if (tools.includes("web"))
-  factories.push(
-    await mcpTools({
-      servers: [{ name: "exa", url: "https://mcp.exa.ai/mcp" }],
-      allowWithoutAsk: ["exa.web_search_exa", "exa.web_fetch_exa"],
-    }),
-  );
+let webSearchNote = "";
+if (tools.includes("web")) {
+  const web = await loadWebSearchTools();
+  if (web.factory !== undefined) factories.push(web.factory);
+  webSearchNote = web.promptNote;
+}
 let inputs: WorkspaceInputs | undefined;
 // build-packages.ts defines the path, so the bundler inlines the plugin's inputs module here.
 // oxlint-disable-next-line eslint/no-restricted-properties
@@ -215,10 +214,11 @@ if (workspace?.kind === "design") checkBeforeDone = CHECK_DESIGN_TOOL;
 
 const agent = defineAgent({
   id: name,
-  systemPrompt: resolveAgentPrompt(prompt, promptVariants, {
-    provider: providerId,
-    model: source.model,
-  }),
+  systemPrompt:
+    resolveAgentPrompt(prompt, promptVariants, {
+      provider: providerId,
+      model: source.model,
+    }) + webSearchNote,
   tools: factories,
   director: compacting.build({
     contextWindow,
