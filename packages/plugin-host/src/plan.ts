@@ -22,6 +22,7 @@ import {
   isDeclined,
   isFinished,
   isLeftToDo,
+  isSkipped,
 } from "@corbits-builder/plan";
 import type {
   PlanStepStateName,
@@ -513,13 +514,27 @@ export function planState(
   });
   const makers = makersIn(catalog);
   // Filled in plan order, so a step that waits on an earlier one sees whether it is finished.
-  const standing = new Map<string, { title: string; finished: boolean }>();
+  const standing = new Map<
+    string,
+    {
+      title: string;
+      finished: boolean;
+      skipped: boolean;
+      after?: string | undefined;
+    }
+  >();
   // Each group collects what its unfinished steps make in its own set. Steps in no group share one
   // set.
   const resolveIn = (making: Set<string>) => (step: StoredPlanChild) => {
     const resolved = resolveStep(catalog, records, step, standing, making);
-    const finished = isFinished(baseStepState(resolved, records));
-    standing.set(step.id, { title: step.title, finished });
+    const state = baseStepState(resolved, records);
+    const finished = isFinished(state);
+    standing.set(step.id, {
+      title: step.title,
+      finished,
+      skipped: isSkipped(state),
+      after: step.after,
+    });
     if (!finished) for (const kind of resolved.makes) making.add(kind);
     return resolved;
   };

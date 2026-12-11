@@ -70,6 +70,9 @@ export const awaitsGoAhead = (
 export const isFinished = (state: PlanStepStateName) =>
   state === "done" || state === "skipped" || state === "cancelled";
 
+/** Whether a step in this state was skipped without running. */
+export const isSkipped = (state: PlanStepStateName) => state === "skipped";
+
 type StepStanding = Pick<
   PlanViewChild,
   "state" | "finished" | "optional" | "runId" | "goAhead"

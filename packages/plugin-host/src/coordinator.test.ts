@@ -4,6 +4,7 @@ import {
   PlanStepApprovalWrite,
   PlanView,
   PlanWrite,
+  type StoredPlanChild,
 } from "@corbits-builder/schemas/plan";
 import type { Catalog } from "./catalog.ts";
 import {
@@ -282,4 +283,137 @@ test("coordinator Plan tool validates approval.of while preserving legacy approv
   expect(deduped).toBeDefined();
   if (!deduped || "steps" in deduped) throw new Error("expected a child step");
   expect(deduped.needs).toEqual(["approved:build_plan"]);
+});
+
+test("skipping an intermediate step keeps waiting on its earlier prerequisite", async () => {
+  const chooseLook = {
+    kind: "screen",
+    plugin: "designer",
+    action: "choose-look",
+    name: "designer choose-look",
+    heldBack: false,
+    builder: {},
+    refusal: () => undefined,
+  } as unknown as ScreenAction;
+  const decideLayout = {
+    kind: "screen",
+    plugin: "designer",
+    action: "decide-layout",
+    name: "designer decide-layout",
+    heldBack: false,
+    builder: {},
+    refusal: () => undefined,
+  } as unknown as ScreenAction;
+  const craft = {
+    kind: "workflow",
+    plugin: "designer",
+    action: "craft",
+    name: "designer craft",
+    workflow: "designer/craft",
+    builder: { start: { workflow: "craft" } },
+    validate: (input: unknown) => ({ ok: true, input }),
+  };
+  const actions = [chooseLook, decideLayout, craft];
+  const plugin = {
+    builder: { handle: "designer", runs: "specialist", credentials: {} },
+    actions,
+  } as unknown as SpecialistPlugin;
+  const catalog = {
+    plugins: [plugin],
+    actions,
+    screens: [chooseLook, decideLayout],
+    packages: new Map(),
+    installed: (handle: string) => {
+      if (handle === "designer") return plugin;
+      return undefined;
+    },
+    action: (handle: string, name?: string) =>
+      actions.find((each) => each.plugin === handle && each.action === name),
+    makers: () => [],
+    factText: (fact: string) => fact,
+  } as unknown as Catalog;
+
+  const cases = [
+    { asksApprovals: false, declined: undefined },
+    {
+      asksApprovals: true,
+      declined: { by: "person" as const, at: "2026-06-01T12:00:00.000Z" },
+    },
+  ];
+  for (const { asksApprovals, declined } of cases) {
+    const layoutStep: StoredPlanChild = {
+      id: "layout",
+      title: "Decide the layout",
+      plugin: "designer",
+      action: "decide-layout",
+      input: {},
+      askFirst: false,
+      optional: true,
+      after: "look",
+    };
+    if (declined !== undefined) layoutStep.declined = declined;
+    const view = planState(
+      catalog,
+      [
+        {
+          id: "look",
+          title: "Choose the look",
+          plugin: "designer",
+          action: "choose-look",
+          input: {},
+          askFirst: false,
+        },
+        layoutStep,
+        {
+          id: "craft",
+          title: "Craft your design",
+          plugin: "designer",
+          action: "craft",
+          input: {},
+          askFirst: false,
+          after: "layout",
+        },
+      ],
+      {
+        facts: new Set<string>(),
+        personFacts: new Set<string>(),
+        asksApprovals,
+        stepApprovals: new Map(),
+        checks: [],
+        runs: [],
+        questions: [],
+      },
+    );
+    const [, layoutView, craftView] = view;
+    if (!layoutView || "steps" in layoutView)
+      throw new Error("expected layout step");
+    if (!craftView || "steps" in craftView)
+      throw new Error("expected craft step");
+    expect(layoutView.state).toBe("skipped");
+    expect(craftView.state).toBe("waiting");
+    expect(craftView.needs).toEqual(["waits for: Choose the look"]);
+
+    const project = {
+      state: async () => ({
+        facts: new Set<string>(),
+        personFacts: new Set<string>(),
+        asksApprovals,
+        checks: [],
+      }),
+      following: async () => [],
+      plan: async () => ({ steps: view }),
+      workStanding: async () => ({ admitted: true }),
+    } as unknown as Project;
+    expect(
+      await executePause(catalog, project, {
+        plugin: "designer",
+        action: "craft",
+      }),
+    ).toEqual({
+      plugin: "designer",
+      action: "choose-look",
+      input: {},
+      resume: "result",
+    });
+  }
 });
