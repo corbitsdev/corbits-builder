@@ -63,6 +63,24 @@ function serveWithin<T>(
   );
 }
 
+function resolveUpstream(requestUrl: string, target: URL): URL | undefined {
+  const url = new URL(requestUrl);
+  const upstream = URL.parse(url.pathname + url.search, target.href);
+  if (upstream === null || upstream.origin !== target.origin) return undefined;
+  return upstream;
+}
+
+function rewriteUrlOrigin(
+  raw: string | null,
+  fromOrigin: string,
+  toOrigin: string,
+): string | null {
+  if (raw === null) return null;
+  const parsed = URL.parse(raw);
+  if (parsed === null || parsed.origin !== fromOrigin) return null;
+  return `${toOrigin}${parsed.pathname}${parsed.search}${parsed.hash}`;
+}
+
 export function createLiveAppProxy(options: {
   hostname: string;
   /** The range to serve apps from, or undefined to take any free port. */
@@ -90,9 +108,27 @@ export function createLiveAppProxy(options: {
   }
 
   async function forward(request: Request, entry: Exposed) {
-    const url = new URL(request.url);
+    const upstream = resolveUpstream(request.url, entry.target);
+    if (upstream === undefined) return new Response(null, { status: 400 });
     const headers = new Headers(request.headers);
-    for (const name of ["host", ...HOP_BY_HOP]) headers.delete(name);
+    for (const name of [
+      "host",
+      "x-forwarded-host",
+      "x-forwarded-proto",
+      "forwarded",
+      ...HOP_BY_HOP,
+    ])
+      headers.delete(name);
+    // Same-origin requests arrive with the proxy origin; rewrite only matching Origin and Referer
+    // headers so upstream CSRF checks accept them without masking cross-origin requests.
+    if (headers.get("origin") === entry.origin)
+      headers.set("origin", entry.target.origin);
+    const referer = rewriteUrlOrigin(
+      headers.get("referer"),
+      entry.origin,
+      entry.target.origin,
+    );
+    if (referer !== null) headers.set("referer", referer);
     const cookie = (request.headers.get("cookie") ?? "")
       .split(";")
       .filter((pair) => pair.trim() && !hubCookie(pair));
@@ -100,7 +136,7 @@ export function createLiveAppProxy(options: {
     else headers.delete("cookie");
     let response: Response;
     try {
-      response = await fetch(new URL(url.pathname + url.search, entry.target), {
+      response = await fetch(upstream, {
         method: request.method,
         headers,
         body: request.body,
@@ -118,9 +154,12 @@ export function createLiveAppProxy(options: {
     for (const value of response.headers.getSetCookie())
       if (!hubCookie(value.split(";")[0] ?? ""))
         out.append("set-cookie", value);
-    const location = out.get("location");
-    if (location?.startsWith(entry.target.origin))
-      out.set("location", location.slice(entry.target.origin.length) || "/");
+    const location = rewriteUrlOrigin(
+      out.get("location"),
+      entry.target.origin,
+      entry.origin,
+    );
+    if (location !== null) out.set("location", location);
     return new Response(response.body, {
       status: response.status,
       statusText: response.statusText,
@@ -150,8 +189,14 @@ export function createLiveAppProxy(options: {
             server.timeout(request, 0);
             return forward(request, entry);
           }
-          const url = new URL(request.url);
-          const socketUrl = new URL(url.pathname + url.search, entry.target);
+          const origin = request.headers.get("origin");
+          if (origin !== null && origin !== entry.origin)
+            return new Response("Cross-origin WebSocket refused", {
+              status: 403,
+            });
+          const socketUrl = resolveUpstream(request.url, entry.target);
+          if (socketUrl === undefined)
+            return new Response(null, { status: 400 });
           socketUrl.protocol = "ws:";
           const offered = request.headers.get("sec-websocket-protocol");
           const protocols =
