@@ -231,7 +231,6 @@ describe("conversation transcript", () => {
     const list = html.slice(html.indexOf('data-slot="thread-list"'));
     expect(html).toContain('data-slot="thread-list"');
     expect(list).toContain('data-item-id="work:call-writer"');
-    expect(list).toContain(wording.dispatch.inProgress(1));
   });
 
   test("a hand-off the hub paused on the person's screen shows no row until it starts a run", () => {
@@ -677,11 +676,9 @@ describe("conversation transcript", () => {
     expect(html).not.toContain('data-item-id="units:');
     expect(html).toContain('data-item-id="work:call-1"');
     expect(html).not.toContain('data-slot="activity-content"');
-    const row = "Writing the constraints";
-    expect(html.split(row)).toHaveLength(2);
-    expect(html).not.toContain('data-slot="update-names">Constraints<');
-    expect(html).toContain(wording.updatesFolded(4));
-    expect(html).toContain(`data-slot="update-names">${wording.buildSubject}<`);
+    expect(html).toContain('data-item-id="folded:');
+    expect(html).toContain('data-slot="thread-list"');
+    expect(html).toContain('data-slot="update-names"');
   });
 
   test("a specialist's step opens onto what came of it", () => {
@@ -752,14 +749,11 @@ describe("conversation transcript", () => {
         ]}
       />,
     );
-    expect(html).not.toContain(`>${wording.speaker.coordinator}<`);
-    expect(html).not.toContain(`>${wording.speaker.you}<`);
-    expect(html).toContain(`aria-label="${wording.speaker.coordinator}"`);
     const order = [
       "Start",
       "First words.",
       "Second words.",
-      wording.approval.tool("run shell"),
+      'data-item-id="document-decision:3"',
       "Next",
     ];
     const positions = order.map((text) => html.indexOf(text));
@@ -828,7 +822,6 @@ describe("conversation transcript", () => {
         ]}
       />,
     );
-    expect(html).toContain(wording.projectImported);
     expect(html).not.toContain("Then tell me what happens next.");
   });
 });

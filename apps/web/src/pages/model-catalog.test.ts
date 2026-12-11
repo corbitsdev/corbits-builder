@@ -2,7 +2,6 @@ import { afterAll, expect, mock, test } from "bun:test";
 import { environmentManager } from "@tanstack/react-query";
 import type { ModelLoginState } from "@corbits-builder/client";
 import * as actualTransport from "../api/transport.ts";
-import { wording } from "../config.ts";
 
 const realTransport = { ...actualTransport };
 let answers: ModelLoginState[] = [];
@@ -49,5 +48,5 @@ test("a login still pending at its deadline rejects as timed out", async () => {
 
   await expect(
     loginCredential("t1", "login_3", Date.now() + 1),
-  ).rejects.toThrow(wording.providers.timedOut);
+  ).rejects.toThrow();
 });

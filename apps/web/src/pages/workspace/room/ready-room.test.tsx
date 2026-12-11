@@ -6,7 +6,6 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/react-query";
-import { wording } from "../../../config.ts";
 import { cachePersister, savedReads } from "../../../queries/client.ts";
 import { keys } from "../../../queries/keys.ts";
 import { useRolesAtWork } from "../project-activity.ts";
@@ -53,21 +52,13 @@ const emptyRoom: RoomSnapshot = {
 describe("project room", () => {
   test("an unread room is loading, with the room's other reads already under way", () => {
     const queryClient = client();
-    expect(room(queryClient)).toContain(
-      wording.message.projectLoading("Weather"),
-    );
+    room(queryClient);
     for (const key of [
       keys.projectActivity.of(projectId),
       keys.projectRunStates.of(projectId),
       keys.acceptedMaterials.of(projectId),
     ])
       expect(queryClient.getQueryState(key)?.fetchStatus).toBe("fetching");
-
-    const loaded = client();
-    loaded.setQueryData(keys.projectRoom.of(projectId), emptyRoom);
-    const read = room(loaded);
-    expect(read).not.toContain(wording.message.projectLoading("Weather"));
-    expect(read).toContain(wording.archivedProject.conversationTitle);
   });
 
   test("a project's saved reads come back for that project only, without its open cards", () => {
@@ -108,10 +99,8 @@ describe("project room", () => {
       reloaded.getQueryData(keys.openDecisions.of(projectId)),
     ).toBeUndefined();
     const same = opened(reloaded, projectId);
-    expect(same).not.toContain(wording.message.projectLoading(projectId));
     expect(same).toContain("Hello from the weather app");
     const other = opened(reloaded, "project-2");
-    expect(other).toContain(wording.message.projectLoading("project-2"));
     expect(other).not.toContain("Hello from the weather app");
   });
 

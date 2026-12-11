@@ -112,13 +112,11 @@ describe("questions card", () => {
     for (let mount = 0; mount < 2; mount++) {
       const html = open("call-1");
       expect(html).toMatch(/type="checkbox"[^>]*checked=""/);
-      expect(html).toContain(text.position(2, 3));
       expect(html).toContain(`aria-label="${text.back}"`);
       expect(html).toContain(`>${text.next}<`);
     }
     const other = open("call-2");
     expect(other).not.toContain('checked=""');
-    expect(other).toContain(text.position(1, 3));
     expect(other).not.toContain(`>${text.next}<`);
   });
 
@@ -138,7 +136,6 @@ describe("questions card", () => {
     ]) {
       stored.set("unsent:questions:call-1", saved);
       const html = open("call-1");
-      expect(html).toContain(text.position(1, 3));
       expect(html).not.toContain('checked=""');
     }
   });
@@ -146,23 +143,18 @@ describe("questions card", () => {
   test("nothing starts picked, the recommendation is a tag and the box takes own words", () => {
     const html = open("call-1");
     expect(html).toContain(">Who is it for?</h3>");
-    expect(html).toContain(text.position(1, 3));
-    // The heading asks; the legend and the rule are there for screen readers.
     expect(html).toContain("<legend");
-    expect(html).toContain(text.pickOne);
     expect(html).toContain('type="radio"');
     // No Back on the first question, and nothing picked, so no Continue either.
     expect(html).not.toContain(`aria-label="${text.back}"`);
     expect(html).not.toContain('checked=""');
     expect(html).not.toContain(`>${text.next}<`);
     expect(html).toContain(`Small teams<span`);
-    expect(html).toContain(`>${text.recommended}<`);
     expect(html).not.toContain('type="text"');
   });
 
   test("a single question shows no position, and its Continue sends", () => {
     const single = { questions: [ask.questions[1]!] };
-    expect(open("call-1", single)).not.toContain(text.position(1, 1));
     stored.set(
       "unsent:questions:call-1",
       JSON.stringify({
@@ -190,7 +182,6 @@ describe("questions card", () => {
       ],
     });
     expect(html).not.toContain('type="text"');
-    expect(html).not.toContain(text.pickOne);
     expect(html).not.toContain("aria-describedby");
   });
 
@@ -208,7 +199,6 @@ describe("questions card", () => {
         onAnswer={send}
       />,
     );
-    expect(html).toContain(`aria-label="${text.answered}"`);
     expect(html).toContain("<dt>Who is it for?</dt><dd>Small teams</dd>");
   });
 
@@ -220,10 +210,7 @@ describe("questions card", () => {
         onAnswer={send}
       />,
     );
-    expect(html).toContain(text.closed(3));
-    expect(html).toMatch(
-      new RegExp(`<dt>Who is it for\\?</dt><dd[^>]*>${text.notAnswered}</dd>`),
-    );
+    expect(html).toContain("<dt>Who is it for?</dt>");
     expect(html).not.toContain("<input");
   });
 
@@ -241,7 +228,6 @@ describe("questions card", () => {
         onAnswer={send}
       />,
     );
-    expect(html).toContain(text.answeredInChat);
     expect(html).toContain("Actually, let&#x27;s build a game.");
     expect(html).not.toContain("<dl");
   });

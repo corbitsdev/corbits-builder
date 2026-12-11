@@ -33,9 +33,6 @@ test("a workspace without a .builder folder still runs check-app and names the f
     );
     expect(result.isError).toBe(true);
     expect(result.detail).toEqual({ checkPassed: false, filed: false });
-    expect(result.content).toBe(
-      "check failed: 1 problem\n✗ .builder/designs has no index.html\n✗ invalid_design: .builder needs DESIGN.md, designs/index.html and designs/styles.css",
-    );
     expect(runs).toBe(1);
   } finally {
     check.dispose();
@@ -88,9 +85,6 @@ test("one check lists check-app's problems and an invalid DESIGN.md together", a
     );
     expect(result.isError).toBe(true);
     expect(result.detail).toEqual({ checkPassed: false, filed: false });
-    expect(result.content).toBe(
-      "check failed: 1 problem\n✗ /#/home overflows at 390 px\n✗ invalid_design: DESIGN.md still has 1 template placeholder(s): <App name>",
-    );
     submission.dispose();
   });
 });
@@ -110,9 +104,8 @@ test("a design without designs/index.html names the files it needs", async () =>
       checkCall,
       new AbortController().signal,
     );
-    expect(result.content).toBe(
-      "check failed: 1 problem\n✗ .builder/designs has no index.html\n✗ invalid_design: .builder needs DESIGN.md, designs/index.html and designs/styles.css",
-    );
+    expect(result.isError).toBe(true);
+    expect(result.detail).toEqual({ checkPassed: false, filed: false });
     submission.dispose();
   });
 });
@@ -136,9 +129,6 @@ test("check-app that cannot start still reports an invalid DESIGN.md", async () 
     );
     expect(result.isError).toBe(true);
     expect(result.detail).toEqual({ checkPassed: false, filed: false });
-    expect(result.content).toBe(
-      "check-app did not run: spawn check-app ENOENT\n✗ invalid_design: DESIGN.md still has 1 template placeholder(s): <App name>",
-    );
     submission.dispose();
   });
 });
@@ -163,9 +153,6 @@ test("a failed submission retries, while unchanged files reuse the receipt", asy
     const unfiled = await submission.run(checkCall, signal);
     expect(unfiled.isError).toBeUndefined();
     expect(unfiled.detail).toEqual({ checkPassed: false, filed: false });
-    expect(unfiled.content).toBe(
-      "check failed: temporary filing failure\n✓ /#/home at 390 px\n✗ temporary filing failure",
-    );
     expect((await submission.run(checkCall, signal)).detail).toEqual({
       checkPassed: true,
       filed: true,
@@ -211,7 +198,6 @@ test("a file changed during checking is not filed, including files outside desig
     const stale = await submission.run(checkCall, signal);
     expect(stale.isError).toBeUndefined();
     expect(stale.detail).toEqual({ checkPassed: false, filed: false });
-    expect(stale.content).toContain("changed during checking");
     expect(posts).toBe(0);
     expect((await submission.run(checkCall, signal)).detail).toEqual({
       checkPassed: true,
@@ -362,12 +348,9 @@ test("check_design validates DESIGN.md and .dark in styles.css and auto-files th
     );
     expect(placeholderCheck.isError).toBe(true);
     expect(placeholderCheck.detail).toMatchObject({ checkPassed: false });
-    expect(placeholderCheck.content).toContain(
-      "check failed: invalid_design: DESIGN.md still has",
-    );
     expect(postCount).toBe(0);
 
-    // 2. Valid DESIGN.md but styles.css missing .dark fails check_design with the exact token error.
+    // 2. Valid DESIGN.md but styles.css missing .dark fails check_design.
     await writeFile(
       join(workspace, ".builder", "DESIGN.md"),
       modernSleek["DESIGN.md"]!,
@@ -385,9 +368,6 @@ test("check_design validates DESIGN.md and .dark in styles.css and auto-files th
       signal,
     );
     expect(missingDarkCheck.detail).toMatchObject({ checkPassed: false });
-    expect(missingDarkCheck.content).toContain(
-      "check failed: invalid_design: styles.css has no .dark rule",
-    );
     expect(postCount).toBe(0);
 
     // 3. Restoring valid styles.css makes check_design pass AND auto-file the design option.

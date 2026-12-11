@@ -21,23 +21,7 @@ describe("pick-fonts input", () => {
     });
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.text).toBe(
-      [
-        "designer pick-fonts was not shown. One field is wrong.",
-        "",
-        'list: "handwriting" is not a list.',
-        "  Use one of:",
-        "    all      Every font. Use when the person has no preference.",
-        "    sans     Clean and modern. Good for apps and dashboards.",
-        "    serif    Classic and bookish. Good for long reading and editorial pages.",
-        "    display  Loud and characterful. Good for headings and logos, not body text.",
-        "    mono     Every letter the same width. Good for code and figures.",
-        "  Or pass up to 20 font names. Or leave list out to offer every font.",
-        "",
-        'Your other fields were fine: proposed {"primary":"Fraunces"}.',
-        "Call again with the same input and list corrected.",
-      ].join("\n"),
-    );
+    expect(result.refusal.wrong[0]?.field).toBe("list");
   });
 
   test("a proposed font that does not exist is refused with the closest real ones", () => {

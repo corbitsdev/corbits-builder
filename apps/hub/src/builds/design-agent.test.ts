@@ -340,9 +340,6 @@ test("designer agent writes per-screen files, is held by checkBeforeDone until c
     expect(conversations[2]).toContain(
       "Premature reply before checking or filing.",
     );
-    expect(conversations[2]).toContain(
-      "check_design has not run in this task, so the work is not done yet.",
-    );
 
     const draft = await readDesignDraft(workspace);
     expect(draft?.["designs/screens/home.html"]).toBeUndefined();

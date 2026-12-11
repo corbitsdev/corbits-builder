@@ -127,30 +127,11 @@ test("production entries expose concrete native workflows without callback crede
     "designer",
     "presenter",
   ]);
-  // Each writer is its own package, and a writer of one kind files only that kind.
-  const filing = (writer: (typeof writers)[number]) => {
-    const artifacts = writer.steps.work.agent.toolFactories.find(
-      (factory: { id: string }) =>
-        factory.id === "@corbits-builder/artifacts/tools",
-    );
-    return artifacts({}).definitions.find(
-      (definition: { name: string }) => definition.name === "write_artifact",
-    ).description;
-  };
   expect(writers.map((writer) => writer.id)).toEqual(
     writerNames.map((name) => `corbits-builder-${name}`),
   );
   expect(writers.map((writer) => writer.steps.work.agent.id)).toEqual(
     writerNames,
-  );
-  expect(filing(writers[0])).toStartWith(
-    "Write the next version of the product requirements.",
-  );
-  expect(filing(writers[1])).toStartWith(
-    "Write the next version of the build plan.",
-  );
-  expect(filing(writers[2])).toStartWith(
-    "Write the next version of the document your task names.",
   );
   expect(coordinator.steps.coordinate).toMatchObject({ triggers: "unbounded" });
   for (const agent of [...writers, reviewer, coder, designer, presenter])

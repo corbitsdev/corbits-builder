@@ -5,16 +5,110 @@ import type { RoomStatusFacts } from "./room-status.ts";
 
 type Facts = Pick<RoomStatusFacts, "thinking" | "working" | "failed" | "app">;
 
-const atWork = (doing: string) => ({ runId: `run:${doing}`, doing });
-const failure = (doing: string) => ({ doing, endedAt: 1 });
-
-function placeholder(input: {
+type PlaceholderInput = {
   approvalOpen?: boolean;
   questionsOpen?: boolean;
   screenReply?: string;
   nothingFiled?: boolean;
   facts?: Partial<Facts>;
-}): string {
+};
+
+const atWork = (doing: string) => ({ runId: `run:${doing}`, doing });
+const failure = (doing: string) => ({ doing, endedAt: 1 });
+
+const CUSTOM_SCREEN_REPLY = "custom-screen-reply";
+
+const CASES: readonly {
+  name: string;
+  input: PlaceholderInput;
+  expected: string;
+}[] = [
+  {
+    name: "approval beats questions, active work, failure, and empty project",
+    input: {
+      approvalOpen: true,
+      questionsOpen: true,
+      nothingFiled: true,
+      facts: {
+        working: [atWork("build")],
+        app: "failed",
+        failed: [failure("build")],
+      },
+    },
+    expected: wording.approval.composerPlaceholder,
+  },
+  {
+    name: "open questions beat active work",
+    input: {
+      questionsOpen: true,
+      facts: { working: [atWork("build")] },
+    },
+    expected: wording.questions.composerPlaceholder,
+  },
+  {
+    name: "open questions use screenReply when provided",
+    input: {
+      questionsOpen: true,
+      screenReply: CUSTOM_SCREEN_REPLY,
+      facts: { working: [atWork("build")] },
+    },
+    expected: CUSTOM_SCREEN_REPLY,
+  },
+  {
+    name: "active specialist work beats running app and failure",
+    input: {
+      facts: {
+        working: [atWork("brief")],
+        app: "running",
+        failed: [failure("build")],
+      },
+    },
+    expected: wording.composer.reply,
+  },
+  {
+    name: "coordinator thinking beats running app",
+    input: {
+      facts: { thinking: true, app: "running" },
+    },
+    expected: wording.composer.reply,
+  },
+  {
+    name: "running app beats failure and empty project",
+    input: {
+      nothingFiled: true,
+      facts: { app: "running", failed: [failure("brief")] },
+    },
+    expected: wording.composer.change,
+  },
+  {
+    name: "failed app beats empty project",
+    input: {
+      nothingFiled: true,
+      facts: { app: "failed" },
+    },
+    expected: wording.composer.fix,
+  },
+  {
+    name: "failed specialist beats empty project",
+    input: {
+      nothingFiled: true,
+      facts: { app: "stopped", failed: [failure("concepts")] },
+    },
+    expected: wording.composer.fix,
+  },
+  {
+    name: "empty project beats fallback",
+    input: { nothingFiled: true },
+    expected: wording.composer.making,
+  },
+  {
+    name: "fallback asks for a reply",
+    input: { facts: { app: "stopped" } },
+    expected: wording.composer.reply,
+  },
+];
+
+function placeholder(input: PlaceholderInput): string {
   return composerPlaceholder({
     approvalOpen: input.approvalOpen ?? false,
     questionsOpen: input.questionsOpen ?? false,
@@ -30,80 +124,8 @@ function placeholder(input: {
   });
 }
 
-describe("composer placeholder", () => {
-  test("work under way beats a running app and a failure, and names no one", () => {
-    expect(
-      placeholder({
-        facts: {
-          working: [atWork("Writing the brief")],
-          app: "running",
-          failed: [failure("Building the app")],
-        },
-      }),
-    ).toBe("What do you want to say…");
-  });
-
-  test("the coordinator mid-turn is work under way too", () => {
-    expect(placeholder({ facts: { thinking: true, app: "running" } })).toBe(
-      "What do you want to say…",
-    );
-  });
-
-  test("a running app beats a failure", () => {
-    expect(
-      placeholder({
-        nothingFiled: true,
-        facts: { app: "running", failed: [failure("Writing the brief")] },
-      }),
-    ).toBe("What needs to change…");
-  });
-
-  test("a failed app beats an empty project", () => {
-    expect(placeholder({ nothingFiled: true, facts: { app: "failed" } })).toBe(
-      "What needs fixing…",
-    );
-  });
-
-  test("a failed specialist beats an empty project", () => {
-    expect(
-      placeholder({
-        nothingFiled: true,
-        facts: { app: "stopped", failed: [failure("Drawing concepts")] },
-      }),
-    ).toBe("What needs fixing…");
-  });
-
-  test("an empty project beats the fallback", () => {
-    expect(placeholder({ nothingFiled: true })).toBe("What are you making…");
-  });
-
-  test("anything else asks for a reply", () => {
-    expect(placeholder({ facts: { app: "stopped" } })).toBe(
-      "What do you want to say…",
-    );
-  });
-
-  test("an open approval keeps the approval placeholder", () => {
-    expect(
-      placeholder({
-        approvalOpen: true,
-        nothingFiled: true,
-        facts: {
-          working: [atWork("Building the app")],
-          app: "failed",
-          failed: [failure("Building the app")],
-        },
-      }),
-    ).toBe(wording.approval.composerPlaceholder);
-  });
-
-  test("open questions point at the card, after an open approval", () => {
-    const facts = { working: [atWork("Building the app")] };
-    expect(placeholder({ questionsOpen: true, facts })).toBe(
-      wording.questions.composerPlaceholder,
-    );
-    expect(
-      placeholder({ approvalOpen: true, questionsOpen: true, facts }),
-    ).toBe(wording.approval.composerPlaceholder);
+describe("composerPlaceholder", () => {
+  test.each(CASES)("$name", ({ input, expected }) => {
+    expect(placeholder(input)).toBe(expected);
   });
 });

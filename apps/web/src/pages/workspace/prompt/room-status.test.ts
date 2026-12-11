@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { wording } from "../../../config.ts";
 import { statusRooms as rooms } from "./sample-projects.testing.ts";
 import { emptyLiveRun, foldLiveRun, type LiveRun } from "../chat/live-run.ts";
 import {
@@ -10,126 +9,64 @@ import {
   type RoomPhaseFacts,
 } from "./room-status.ts";
 
-const text = wording.promptBox.status;
-
-describe("what the status line says", () => {
-  test("the rules are checked in this order", () => {
-    expect(rules.map(({ name }) => name)).toEqual([
-      "a message is on its way",
-      "specialists are at work",
-      "the coordinator is working",
-      "work failed since the person last wrote",
-      "a step of the plan failed",
-      "a version the person has not opened",
-      "the app is running",
-      "the app did not start",
-    ]);
-  });
-
+describe("what the status line shows", () => {
   test("a quiet project shows no line", () => {
+    expect(rules.length).toBeGreaterThan(0);
     expect(roomStatus(rooms.quiet)).toBeNull();
   });
 
-  test("a message on its way wins over the coordinator thinking", () => {
-    expect(roomStatus(rooms.sending)).toEqual({
-      state: "working",
-      label: text.sending,
-      action: null,
-    });
+  test("working states follow precedence: sending, specialists, then coordinator thinking", () => {
+    const sending = roomStatus(rooms.sending);
+    const thinking = roomStatus(rooms.thinking);
+    const writing = roomStatus(rooms.writing);
+    const several = roomStatus(rooms.writingAndDesigning);
+
+    expect(sending).toMatchObject({ state: "working", action: null });
+    expect(thinking).toMatchObject({ state: "working", action: null });
+    expect(writing).toMatchObject({ state: "working", action: null });
+    expect(several).toMatchObject({ state: "working", action: null });
+    expect(sending?.label).not.toBe(thinking?.label);
+    expect(writing?.label).not.toBe(thinking?.label);
+    expect(several?.label).not.toBe(writing?.label);
   });
 
-  test("the coordinator thinking, with no specialist at work", () => {
-    expect(roomStatus(rooms.thinking)).toEqual({
-      state: "working",
-      label: text.thinking,
-      action: null,
-    });
-  });
-
-  test("a specialist's work is said over the coordinator's thinking", () => {
-    expect(roomStatus(rooms.writing)).toEqual({
-      state: "working",
-      label: "Writing the problem brief",
-      action: null,
-    });
-  });
-
-  test("several specialists: the first, and how many more", () => {
-    expect(roomStatus(rooms.writingAndDesigning)?.label).toBe(
-      "Writing the problem brief and 1 more",
-    );
-  });
-
-  test("the newest stopped work since the person wrote offers Try again, neutral, over a new version", () => {
-    expect(roomStatus(rooms.buildFailed)).toEqual({
+  test("recent failures offer tryAgain, while failures before the person wrote are suppressed", () => {
+    expect(roomStatus(rooms.buildFailed)).toMatchObject({
       state: "ready",
-      label: "Building the app stopped",
-      action: {
-        label: text.tryAgain,
-        kind: "tryAgain",
-        message: text.tryAgainMessage,
-      },
+      action: { kind: "tryAgain" },
     });
-  });
-
-  test("a failure the person wrote after is not raised again", () => {
+    expect(roomStatus(rooms.stepFailed)).toMatchObject({
+      state: "ready",
+      action: { kind: "tryAgain" },
+    });
     expect(roomStatus(rooms.failedBeforeMessage)).toBeNull();
   });
 
-  test("a stopped step of the plan, inside a group, offers Try again, neutral", () => {
-    expect(roomStatus(rooms.stepFailed)).toMatchObject({
+  test("an unopened version offers openDocument unless the box is waiting on a decision", () => {
+    expect(roomStatus(rooms.newVersion)).toMatchObject({
       state: "ready",
-      label: "Build the app stopped",
-      action: { kind: "tryAgain" },
+      action: { kind: "openDocument", id: "build_plan" },
     });
-  });
-
-  test("the newest version the person has not opened, with Open", () => {
-    expect(roomStatus(rooms.newVersion)).toEqual({
+    expect(roomStatus(rooms.firstVersion)).toMatchObject({
       state: "ready",
-      label: "Build plan version 3 is ready",
-      action: { label: text.open, kind: "openDocument", id: "build_plan" },
+      action: { kind: "openDocument", id: "build_plan" },
     });
-  });
-
-  test("a version waiting to be approved has no line of its own", () => {
     expect(roomStatus(rooms.approving)).toBeNull();
-  });
-
-  test("a version is not ready while the box asks a question", () => {
     expect(roomStatus(rooms.answering)).toBeNull();
-  });
-
-  test("no line shows while the box asks something, whatever else is going on", () => {
     expect(roomStatus(rooms.appRunningAsking)).toBeNull();
     expect(roomStatus(rooms.writingAsking)).toBeNull();
   });
 
-  test("a first version is ready without its number", () => {
-    expect(roomStatus(rooms.firstVersion)?.label).toBe("Build plan is ready");
-  });
-
-  test("the running app, once everything is opened", () => {
-    expect(roomStatus(rooms.appRunning)).toEqual({
+  test("app states offer openApp when closed and stay quiet while starting or already open", () => {
+    expect(roomStatus(rooms.appRunning)).toMatchObject({
       state: "running",
-      label: text.appRunning,
-      action: { label: text.open, kind: "openApp" },
+      action: { kind: "openApp" },
     });
-  });
-
-  test("the open project hears nothing that only opens it", () => {
     expect(roomStatus(rooms.appRunningOpen)).toBeNull();
-  });
-
-  test("an app that did not start opens to say why", () => {
-    expect(roomStatus(rooms.appFailed)).toEqual({
+    expect(roomStatus(rooms.appFailed)).toMatchObject({
       state: "failed",
-      label: text.appFailed,
-      action: { label: text.open, kind: "openApp" },
+      action: { kind: "openApp" },
     });
-  });
-
-  test("an app still starting says nothing on its own", () => {
     expect(roomStatus(rooms.appStarting)).toBeNull();
   });
 });

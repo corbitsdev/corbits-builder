@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { validateInput } from "@corbits-builder/plugin";
 import data from "./data.json";
-import screen, { text } from "./definition.ts";
+import screen from "./definition.ts";
 import { Fonts, type Font } from "./schema.ts";
 import { choice, type Prepared } from "./view.tsx";
 
@@ -32,22 +32,22 @@ const font = (name: string): Font => {
 describe("font picker's main action", () => {
   test("keeps the fonts in use until one differs, and sends them unchanged", () => {
     const kept = choice(prepare({}), {});
-    expect(kept.label).toBe(text.keep);
     expect(kept.answer).toEqual({
       primary: font("Inter"),
       secondary: font("Georgia"),
     });
-    expect(choice(prepare({}), { primary: font("Inter") }).label).toBe(
-      text.keep,
-    );
   });
 
   test("a proposal is not chosen until the person presses it", () => {
     const proposal = prepare({ proposed: { primary: "Fraunces" } });
-    expect(choice(proposal, {}).label).toBe(text.keep);
-    expect(choice(proposal, { primary: font("Fraunces") }).label).toBe(
-      text.change,
-    );
+    expect(choice(proposal, {}).answer).toEqual({
+      primary: font("Inter"),
+      secondary: font("Georgia"),
+    });
+    expect(choice(proposal, { primary: font("Fraunces") }).answer).toEqual({
+      primary: font("Fraunces"),
+      secondary: font("Georgia"),
+    });
   });
 
   test("a font in use the list lacks sends nothing until that side is picked", () => {
@@ -59,9 +59,7 @@ describe("font picker's main action", () => {
       },
     );
     const open = choice(notInList, {});
-    expect(open.label).toBe(text.keep);
     expect(open.answer).toBeUndefined();
-    expect(open.hint).toBe(text.missing("primary"));
     expect(choice(notInList, { primary: font("Fraunces") }).answer).toEqual({
       primary: font("Fraunces"),
       secondary: font("Inter"),

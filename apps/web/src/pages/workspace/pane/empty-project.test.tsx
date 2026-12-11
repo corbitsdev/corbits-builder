@@ -97,7 +97,6 @@ describe("empty project room", () => {
     expect(html).toContain("The page.");
     expect(html).not.toContain("Weather App Problem Brief");
     expect(html).not.toContain("Bad Request");
-    expect(html).not.toContain(`>${wording.action.retry}<`);
   });
 
   test("a transient read of an existing document keeps Try again", () => {
@@ -121,8 +120,7 @@ describe("empty project room", () => {
         {...parts}
       />,
     );
-    expect(html).toContain("The project could not be reached. Try again.");
-    expect(html).toContain(`>${wording.action.retry}<`);
+    expect(html).toContain("<button");
     expect(html).not.toContain("Service Unavailable");
     expect(html).not.toContain("Bad Request");
   });

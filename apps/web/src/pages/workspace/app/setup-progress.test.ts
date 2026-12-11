@@ -1,7 +1,40 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import { wording } from "../../../config.ts";
+import { fileLabel } from "../agent-activity.ts";
 import { ago, setupProgressLine } from "./setup-progress.ts";
 
-const progress = {
+const SETUP = wording.liveApp.setup;
+
+const AGO_CASES: readonly { name: string; ms: number; expected: string }[] = [
+  { name: "zero ms is just now", ms: 0, expected: SETUP.justNow },
+  {
+    name: "under five seconds is just now",
+    ms: 4_999,
+    expected: SETUP.justNow,
+  },
+  {
+    name: "five seconds switches to seconds",
+    ms: 5_000,
+    expected: SETUP.secondsAgo(5),
+  },
+  {
+    name: "under two minutes stays in seconds",
+    ms: 119_999,
+    expected: SETUP.secondsAgo(119),
+  },
+  {
+    name: "two minutes switches to minutes",
+    ms: 120_000,
+    expected: SETUP.minutesAgo(2),
+  },
+  {
+    name: "larger durations floor to whole minutes",
+    ms: 200_000,
+    expected: SETUP.minutesAgo(3),
+  },
+];
+
+const PROGRESS = {
   turns: 3,
   recent: ["write_file client/src/pages/routines.tsx"],
   filesWritten: 12,
@@ -9,25 +42,30 @@ const progress = {
   lastActivityAt: "2026-11-02T02:23:22.000Z",
 };
 
-test("the first build's line names the count, the last file in plain words, and the quiet time", () => {
-  expect(setupProgressLine(progress, 20_000)).toBe(
-    "12 files written · last: routines · 20 s ago",
-  );
-  expect(setupProgressLine({ ...progress, filesWritten: 1 }, 2_000)).toBe(
-    "1 file written · last: routines · just now",
-  );
+describe("ago", () => {
+  test.each(AGO_CASES)("$name", ({ ms, expected }) => {
+    expect(ago(ms)).toBe(expected);
+  });
 });
 
-test("before the first write the line still says how long it has been", () => {
-  expect(
-    setupProgressLine({ ...progress, filesWritten: 0, files: [] }, 45_000),
-  ).toBe("No files written yet · last activity 45 s ago");
-  expect(setupProgressLine(undefined, 45_000)).toBeUndefined();
-});
+describe("setupProgressLine", () => {
+  test("returns undefined without progress", () => {
+    expect(setupProgressLine(undefined, 45_000)).toBeUndefined();
+  });
 
-test("quiet time reads in seconds under two minutes, then in minutes", () => {
-  expect(ago(1_000)).toBe("just now");
-  expect(ago(59_000)).toBe("59 s ago");
-  expect(ago(119_000)).toBe("119 s ago");
-  expect(ago(200_000)).toBe("3 min ago");
+  test("uses nothingYet before any file is written", () => {
+    expect(
+      setupProgressLine({ ...PROGRESS, filesWritten: 0, files: [] }, 45_000),
+    ).toBe(SETUP.nothingYet(ago(45_000)));
+  });
+
+  test("uses progress with count, last file label, and quiet time", () => {
+    expect(setupProgressLine(PROGRESS, 20_000)).toBe(
+      SETUP.progress(
+        12,
+        fileLabel("client/src/pages/routines.tsx"),
+        ago(20_000),
+      ),
+    );
+  });
 });

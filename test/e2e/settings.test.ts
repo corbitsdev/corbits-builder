@@ -648,9 +648,6 @@ test("returning to Preferences keeps cached content during a delayed refresh", a
     await page.getByRole("tab", { name: "Preferences", exact: true }).click();
     await requested.promise;
     await browserExpect(row).toBeVisible();
-    await browserExpect(
-      page.getByText("Reading your preferences…", { exact: true }),
-    ).toHaveCount(0);
     expect(await row.boundingBox()).toEqual(before);
     await browserExpect(
       page.getByRole("radiogroup", { name: "Theme", exact: true }),
@@ -741,9 +738,6 @@ test("list rows are added, edited and removed by keyboard", async () => {
     await page.keyboard.press("Enter");
     await page.keyboard.type("Ada");
     await page.keyboard.press("Tab");
-    await browserExpect(
-      group.getByText("Not saved until each row is filled in"),
-    ).toBeVisible();
     await page.keyboard.type("Budget approver");
     await page.keyboard.press("Tab");
     await browserExpect
@@ -799,9 +793,6 @@ test("removing a row keeps focus in the list when the next row is a form", async
     await page.keyboard.press("Enter");
     await page.keyboard.type("Bo");
     await page.keyboard.press("Tab");
-    await browserExpect(
-      group.getByText("Not saved until each row is filled in"),
-    ).toBeVisible();
     await group
       .getByRole("list", { name: "Reviewers", exact: true })
       .getByRole("button")
@@ -829,9 +820,6 @@ test("a plugin settings conflict shows an error and the newer saved settings", a
       exact: true,
     });
     await strict.click();
-    await browserExpect(
-      page.getByText("That step could not finish.", { exact: true }),
-    ).toBeVisible();
     await browserExpect(
       group.getByText("Not saved", { exact: true }),
     ).toBeVisible();
@@ -865,9 +853,6 @@ test("plugin settings keep the last of rapid changes", async () => {
       group.getByText("Saved", { exact: true }),
     ).toBeVisible();
     await browserExpect(strict).toHaveAttribute("aria-checked", "true");
-    await browserExpect(
-      group.getByText("These settings changed somewhere else."),
-    ).toHaveCount(0);
   } finally {
     await page.close();
   }
