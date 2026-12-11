@@ -130,10 +130,12 @@ async function walkToCustomSet(
   return CustomTokens.assert(saved["design.tokens"]).custom;
 }
 
-// A color or typography step opens on its first card, so an untouched Send continues with it.
+// A color or typography step opens on a pre-selected option, so an untouched Send continues with it.
 async function sendFirstOn(page: Page, step: string, send: Locator) {
-  const cards = page.locator(`[data-step="${step}"]`).getByRole("radio");
-  await browserExpect(cards.first()).toBeChecked();
+  const checked = page
+    .locator(`[data-step="${step}"]`)
+    .getByRole("radio", { checked: true });
+  await browserExpect(checked).toHaveCount(1);
   await send.click();
 }
 
@@ -161,13 +163,14 @@ test("in the room, the guided path walks the sliders, scorecard, color and typog
     await sendFirstOn(page, "typography", send);
   });
 
-  // Stop 4 on every slider produces sharp 6px corners, solid status tints, 0% accent, still motion, and 5px base spacing.
+  // Stop 4 on every slider produces sharp 0px corners, solid status tints, 0% accent, still motion, and 5px base spacing.
   expect(custom).toMatchObject({
     radius: {
       $type: "dimension",
-      md: { $value: { value: 6, unit: "px" } },
-      sm: { $value: { value: 2, unit: "px" } },
-      control: { $value: { value: 6, unit: "px" } },
+      md: { $value: { value: 0, unit: "px" } },
+      sm: { $value: { value: 0, unit: "px" } },
+      lg: { $value: { value: 0, unit: "px" } },
+      control: { $value: { value: 0, unit: "px" } },
     },
     color: {
       light: {

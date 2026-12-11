@@ -137,7 +137,7 @@ export function panelPosition(
   if (point === null || point === undefined) return undefined;
   const x = percent(point[0]);
   const y = percent(point[1]);
-  const left = `clamp(var(--space-3), ${x}, max(var(--space-3), calc(100% - ${PANEL_WIDTH} - ${PANEL_RIGHT_GUTTER})))`;
+  const left = `clamp(var(--space-3), calc(${x} + 2rem), max(var(--space-3), calc(100% - ${PANEL_WIDTH} - ${PANEL_RIGHT_GUTTER})))`;
   if (clampFraction(point[1]) > PANEL_FLIP_Y) {
     const bottom = `clamp(${PANEL_BOTTOM_GUTTER}, calc(100% - ${y} + 2.25rem), max(${PANEL_BOTTOM_GUTTER}, calc(100% - var(--space-3) - 10rem)))`;
     return {
