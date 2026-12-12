@@ -7,7 +7,12 @@ test("a state check that throws reports failed, and the next check still reports
   const failures: unknown[] = [];
   const checks = [
     () => Promise.reject(new Error("executor_failed")),
-    () => Promise.resolve<HostReport>({ state: "running", url: "http://app" }),
+    () =>
+      Promise.resolve<HostReport>({
+        state: "running",
+        url: "http://app",
+        revision: 1,
+      }),
   ];
   for (const check of checks)
     await reportState(
@@ -17,7 +22,7 @@ test("a state check that throws reports failed, and the next check still reports
     );
   expect(reported).toEqual([
     { state: "failed", error: liveAppWording.checkFailed, log: [] },
-    { state: "running", url: "http://app" },
+    { state: "running", url: "http://app", revision: 1 },
   ]);
   expect(failures).toHaveLength(1);
 });
@@ -27,7 +32,7 @@ test("a bad state line between two good ones is skipped, and the state ends on t
     '{"state":"starting","phase":"installing","log":[]}\n',
     "not json\n",
     '{"state":"running"}\n',
-    '{"state":"running","url":"http://app"}\n',
+    '{"state":"running","url":"http://app","revision":1}\n',
   ];
   const stdout = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -45,6 +50,10 @@ test("a bad state line between two good ones is skipped, and the state ends on t
   ))
     reports.push(report);
   expect(skipped).toEqual(["not JSON", "not a report"]);
-  expect(reports.at(-1)).toEqual({ state: "running", url: "http://app" });
+  expect(reports.at(-1)).toEqual({
+    state: "running",
+    url: "http://app",
+    revision: 1,
+  });
   expect(reports).toHaveLength(2);
 });

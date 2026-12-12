@@ -2,7 +2,7 @@
 export const liveAppWording = {
   signIn: "Sign in to Builder with access to this project to use its app.",
   unreachable:
-    "The app is not answering. The Live Preview tab in Builder says why.",
+    "The app is not answering. Preview, in the project's sidebar in Builder, says why.",
   partStopped: "The app's server stopped.",
   stopped: "The app stopped.",
   checkFailed: "Checking on the app failed.",

@@ -175,7 +175,8 @@ export function useLiveApp({
         ? { state: "setting_up", url }
         : notRunning(data, unavailable, refused);
     }
-    if (unavailable || !starter) return { state: "running", url };
+    if (unavailable || !starter)
+      return { state: "running", url, revision: data?.revision };
     if (working) return { state: "setting_up", url };
     return {
       state: "held",

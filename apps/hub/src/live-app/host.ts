@@ -132,6 +132,17 @@ let failure: { error: string; log: string[] } | undefined;
 let installing = false;
 // A crashed app is started again once; after that it waits for the next change to its files.
 let restartedSinceChange = false;
+let launch = 0;
+
+async function startApp() {
+  await executor.app(program);
+  launch += 1;
+}
+
+async function restartApp() {
+  await executor.restartApp();
+  launch += 1;
+}
 
 async function apply(files: Readonly<Record<string, string | Uint8Array>>) {
   failure = undefined;
@@ -159,11 +170,10 @@ async function apply(files: Readonly<Record<string, string | Uint8Array>>) {
       return;
     }
     installed = true;
-    if (executor.appState()) await executor.restartApp();
+    if (executor.appState()) await restartApp();
   }
   const app = executor.appState();
-  if (!app || !app.running || app.stopped !== undefined)
-    await executor.app(program);
+  if (!app || !app.running || app.stopped !== undefined) await startApp();
 }
 
 async function runAfter(previous: Promise<void>, work: () => Promise<void>) {
@@ -279,10 +289,13 @@ async function currentState(): Promise<HostReport | undefined> {
   if (failure) return { state: "failed", ...failure };
   const app = executor.appState();
   if (!app) return { state: "starting", phase: "starting", log: [] };
+  if (launch === 0) {
+    return { state: "starting", phase: "starting", log: app.log };
+  }
   if (!app.running || app.stopped !== undefined) {
     if (!restartedSinceChange) {
       restartedSinceChange = true;
-      enqueue(async () => void (await executor.app(program)));
+      enqueue(startApp);
       return undefined;
     }
     return {
@@ -291,9 +304,10 @@ async function currentState(): Promise<HostReport | undefined> {
       log: app.log,
     };
   }
-  return (await answers(app.url))
-    ? { state: "running", url: app.url }
-    : { state: "starting", phase: "starting", log: app.log };
+  if (await answers(app.url)) {
+    return { state: "running", url: app.url, revision: launch };
+  }
+  return { state: "starting", phase: "starting", log: app.log };
 }
 
 setInterval(

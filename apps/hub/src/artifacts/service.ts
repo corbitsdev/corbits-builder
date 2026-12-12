@@ -899,6 +899,7 @@ export function createArtifactService(
         state: "running",
         ...shown,
         url: proxy.expose({ tenantId: routeTenantId, projectId }, run.url),
+        revision: run.revision,
       };
     } catch (error) {
       log.warn("Exposing the live app failed", requestErrorMetadata(error));
