@@ -1,4 +1,13 @@
 vulnerabilities:
+  - id: CVE-2026-140118
+    expired_at: 2026-12-19
+    statement: tar@7.5.22 is only used internally by vendored Interchange; upgrading to tar@8 breaks upstream @intx/tool-packaging APIs. Tracked for upstream Interchange migration.
+  - id: CVE-2026-140119
+    expired_at: 2026-12-19
+    statement: tar@7.5.22 is only used internally by vendored Interchange; upgrading to tar@8 breaks upstream @intx/tool-packaging APIs. Tracked for upstream Interchange migration.
+  - id: CVE-2026-140229
+    expired_at: 2026-12-19
+    statement: tar@7.5.22 is only used internally by vendored Interchange; upgrading to tar@8 breaks upstream @intx/tool-packaging APIs. Tracked for upstream Interchange migration.
   - id: CVE-2026-140230
     expired_at: 2026-12-19
     statement: tar@7.5.22 is only used internally by vendored Interchange; upgrading to tar@8 breaks upstream @intx/tool-packaging APIs. Tracked for upstream Interchange migration.
