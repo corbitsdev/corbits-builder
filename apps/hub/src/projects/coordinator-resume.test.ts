@@ -45,7 +45,9 @@ function fakeDb(options: {
         return { innerJoin: () => ({ where: boundRows }) };
       return {
         innerJoin: () => ({
-          where: () => ({ orderBy: () => Promise.resolve([]) }),
+          leftJoin: () => ({
+            where: () => ({ orderBy: () => Promise.resolve([]) }),
+          }),
         }),
       };
     }

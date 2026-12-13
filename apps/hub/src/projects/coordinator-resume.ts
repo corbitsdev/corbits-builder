@@ -1,7 +1,11 @@
 import { and, asc, eq, ne } from "drizzle-orm";
 import type { MiddlewareHandler } from "hono";
 import type { DB } from "@intx/db";
-import { workflowRun, workflowRunDispatch } from "@intx/db/schema";
+import {
+  workflowRun,
+  workflowRunDispatch,
+  workflowRunLaunchSpec,
+} from "@intx/db/schema";
 import type { RepoStore, WorkflowRunReader } from "@intx/hub-sessions";
 import { createArtifactService } from "../artifacts/service.ts";
 import { resumeContext, resumeMessage } from "../config/resume.ts";
@@ -16,13 +20,19 @@ import { hubRequestSession } from "../mail/hub-mail.ts";
 import type { PluginHint } from "../environment.ts";
 import { withPluginHint } from "../plugins/tools.ts";
 import { projectPluginSettings } from "../plugins/availability.ts";
+import { showsScreen } from "@corbits-builder/schemas/conversation";
 import type { ResolvedPluginSettings } from "@corbits-builder/schemas/plugin-settings";
-import { earlierRunQuestions } from "../mail/earlier-questions.ts";
+import {
+  earlierRunQuestions,
+  isInstalledScreen,
+} from "../mail/earlier-questions.ts";
 import { getLogger } from "@intx/log";
 import { requestErrorMetadata } from "../request-error.ts";
 import { isRecord, readJson } from "../lib/json.ts";
 import { loadSettings } from "../settings/policy.ts";
+import { COORDINATOR_UPGRADED } from "../config/agent-upgrade.ts";
 import { COORDINATOR } from "../workflows/coordinator-role.ts";
+import { pinOf } from "./upgrade-agents.ts";
 
 const log = getLogger(["corbits-builder", "hub", "coordinator-resume"]);
 
@@ -63,6 +73,28 @@ export function createCoordinatorResumeContext(deps: {
     return bound;
   }
 
+  async function isVersionUpgrade(
+    runId: string,
+    latestPrior:
+      | { cancellationReason: string | null; bundle: unknown }
+      | undefined,
+  ): Promise<boolean> {
+    if (!latestPrior) return false;
+    if (latestPrior.cancellationReason === COORDINATOR_UPGRADED) return true;
+    const [currentSpec] = await db
+      .select({ bundle: workflowRunLaunchSpec.frozenApprovalBundle })
+      .from(workflowRunLaunchSpec)
+      .where(eq(workflowRunLaunchSpec.anchorRunId, runId))
+      .limit(1);
+    const currentPin = pinOf(currentSpec?.bundle);
+    const priorPin = pinOf(latestPrior.bundle);
+    return (
+      currentPin !== undefined &&
+      priorPin !== undefined &&
+      priorPin !== currentPin
+    );
+  }
+
   async function heldContext(
     tenantId: string,
     runId: string,
@@ -80,9 +112,18 @@ export function createCoordinatorResumeContext(deps: {
       .limit(1);
     if (mailed) return undefined;
     const prior = await db
-      .select({ runId: workflowRun.id, address: workflowRun.address })
+      .select({
+        runId: workflowRun.id,
+        address: workflowRun.address,
+        cancellationReason: workflowRun.cancellationReason,
+        bundle: workflowRunLaunchSpec.frozenApprovalBundle,
+      })
       .from(projectCoordinator)
       .innerJoin(workflowRun, eq(workflowRun.id, projectCoordinator.runId))
+      .leftJoin(
+        workflowRunLaunchSpec,
+        eq(workflowRunLaunchSpec.anchorRunId, workflowRun.id),
+      )
       .where(
         and(
           eq(projectCoordinator.projectId, bound.projectId),
@@ -101,6 +142,7 @@ export function createCoordinatorResumeContext(deps: {
         preferenceGuidance: preferenceGuidance(preferences, COORDINATOR),
       });
     }
+    const upgraded = await isVersionUpgrade(runId, prior.at(-1));
     const turns = [];
     const addressed = [];
     for (const { runId: priorRunId, address } of prior) {
@@ -114,7 +156,10 @@ export function createCoordinatorResumeContext(deps: {
         })),
       );
     }
-    const questions = await earlierRunQuestions(deps.runs, addressed);
+    // Never inject retired screens (answered or unanswered) into coordinator resume context.
+    const questions = (await earlierRunQuestions(deps.runs, addressed)).filter(
+      (question) => !showsScreen(question) || isInstalledScreen(question.asked),
+    );
     turns.sort((left, right) => left.at - right.at);
     const actor = { tenantId, principalId: bound.principalId };
     const {
@@ -130,6 +175,12 @@ export function createCoordinatorResumeContext(deps: {
       ),
       withApp: filed.some((artifact) => artifact.kind === "app"),
       preferenceGuidance: guidance,
+      upgraded,
+      filedArtifacts: filed.map(({ title, kind, version }) => ({
+        title,
+        kind,
+        version,
+      })),
     });
   }
 

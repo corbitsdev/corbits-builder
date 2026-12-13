@@ -6,12 +6,24 @@ import {
 } from "@intx/hub-sessions";
 import {
   coordinatorQuestions,
+  showsScreen,
   type ConversationQuestion,
 } from "@corbits-builder/schemas/conversation";
 
+import { SCREENS } from "../plugins/catalog.ts";
 import { requestErrorMetadata } from "../request-error.ts";
 
 const log = getLogger(["corbits-builder", "hub", "earlier-questions"]);
+
+/** Whether a screen question names an action still installed in the active catalog. */
+export function isInstalledScreen(asked: {
+  plugin: string;
+  action: string;
+}): boolean {
+  return SCREENS.some(
+    ({ plugin, action }) => plugin === asked.plugin && action === asked.action,
+  );
+}
 
 /**
  * The questions of a project's earlier coordinator runs, in run order, none open. An earlier run that
@@ -43,5 +55,14 @@ export async function earlierRunQuestions(
       }
     }),
   );
-  return perRun.flat();
+  // Omit unanswered retired screens from earlier runs so neither the UI nor resume context
+  // instructs the new coordinator to re-open a screen action that no longer exists.
+  return perRun
+    .flat()
+    .filter(
+      (question) =>
+        question.status === "answered" ||
+        !showsScreen(question) ||
+        isInstalledScreen(question.asked),
+    );
 }

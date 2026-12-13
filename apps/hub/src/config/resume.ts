@@ -30,11 +30,16 @@ const LEGACY_RESUME_OPENING = "I'm picking this project back up.";
 const HANDOFF_LEAD = `${HUB_NOTE_LEAD}Builder moved this project to a new version`;
 export const HANDOFF_OPENING = `${HANDOFF_LEAD} as you were starting a specialist, so it did not start. Check what the project holds and where its plan stands, start what the work needs next, and carry on without mentioning the move.`;
 
+const UPGRADED_CONTEXT_NOTE =
+  "Builder updated to a newer version since the earlier session. Previous workflow steps, screens, and questions may have changed. Treat earlier messages only as product goals and preferences, follow current actions and workflow steps rather than earlier version counts or process instructions, check the project's filed documents and current plan, and carry on without repeating retired flows.";
+
 const TURN_CHARS = 2_000;
 const CONTEXT_CHARS = 16_000;
+// Cap a single multi-question batch below half of CONTEXT_CHARS so it never evicts earlier turns.
+const MAX_QUESTION_BATCH_CHARS = Math.floor(CONTEXT_CHARS / 2);
 
-const clip = (text: string) =>
-  text.length > TURN_CHARS ? text.slice(0, TURN_CHARS) + " [clipped]" : text;
+const clip = (text: string, limit = TURN_CHARS) =>
+  text.length > limit ? text.slice(0, limit) + " [clipped]" : text;
 
 const turnLine = ({ role, text }: ConversationTextTurn): string => {
   if (role === "assistant") return "You: " + clip(text);
@@ -63,8 +68,7 @@ function questionLine(question: ConversationQuestion): string {
           `You asked: ${prompts} / Person replied instead: ${answer.reply}`,
         );
       const { answers } = answer;
-      // Each question is clipped on its own, so a long answer to one never cuts off the next.
-      return asked.questions
+      const joined = asked.questions
         .map(({ id, question: prompt }) => {
           const given = answers[id];
           return clip(
@@ -74,6 +78,7 @@ function questionLine(question: ConversationQuestion): string {
           );
         })
         .join("\n");
+      return clip(joined, MAX_QUESTION_BATCH_CHARS);
     }
     default:
       return question satisfies never;
@@ -92,6 +97,30 @@ function screenLine(question: ScreenQuestion): string {
   return clip(`${shown} / Person answered: ${JSON.stringify(answer.output)}`);
 }
 
+// Across a version upgrade, drop old assistant turns and unanswered questions so the new
+// coordinator never replays retired flows. Once documents are filed, drop prior Q&A too; before
+// any document is filed, keep non-screen answered questions so intake answers are not lost.
+function historyForResume(input: {
+  turns: readonly ConversationTextTurn[];
+  questions: readonly ConversationQuestion[];
+  upgraded: boolean;
+  hasFiledDocs: boolean;
+}) {
+  if (!input.upgraded)
+    return { turns: input.turns, questions: input.questions };
+  return {
+    turns: input.turns.filter(
+      (turn) => turn.role === "person" && !turn.text.startsWith(HUB_NOTE_LEAD),
+    ),
+    questions: input.hasFiledDocs
+      ? []
+      : input.questions.filter(
+          (question) =>
+            question.status === "answered" && !showsScreen(question),
+        ),
+  };
+}
+
 /** The held context for a coordinator's first mail, or undefined when there is nothing to carry. */
 export function resumeContext(state: {
   turns: readonly ConversationTextTurn[];
@@ -99,10 +128,24 @@ export function resumeContext(state: {
   awaiting: readonly string[];
   withApp: boolean;
   preferenceGuidance?: readonly string[];
+  upgraded?: boolean;
+  filedArtifacts?: readonly {
+    title: string;
+    kind: string;
+    version: number;
+  }[];
 }): string | undefined {
+  const upgraded = state.upgraded === true;
+  const filed = upgraded ? (state.filedArtifacts ?? []) : [];
+  const { turns, questions } = historyForResume({
+    turns: state.turns,
+    questions: state.questions,
+    upgraded,
+    hasFiledDocs: filed.length > 0,
+  });
   const said = [
-    ...state.turns.map((turn) => ({ at: turn.at, line: turnLine(turn) })),
-    ...state.questions.map((question) => ({
+    ...turns.map((turn) => ({ at: turn.at, line: turnLine(turn) })),
+    ...questions.map((question) => ({
       at: question.at,
       line: questionLine(question),
     })),
@@ -118,33 +161,40 @@ export function resumeContext(state: {
   const preferenceLines = (state.preferenceGuidance ?? []).map(
     (line) => "- " + line,
   );
-  const resumeParts = [
-    state.awaiting.length
-      ? `Still waiting for the person's approval: ${state.awaiting.join(", ")}.`
-      : "",
-    state.withApp
-      ? "The project's code is already built and filed as the app document; a change to it can be made directly."
-      : "",
-    lines.length
-      ? "Earlier conversation, oldest first:\n\n" + lines.join("\n\n")
-      : "",
-  ].filter(Boolean);
-  if (resumeParts.length > 0) {
-    const parts = [
-      ...(preferenceLines.length
-        ? [
-            "How the person wants to work (what they say in the conversation takes precedence):\n" +
-              preferenceLines.join("\n"),
-          ]
-        : []),
-      ...resumeParts,
-    ];
-    return [RESUME_CONTEXT_LEAD, ...parts].join("\n\n");
+  const sections: string[] = [];
+  if (upgraded) sections.push(UPGRADED_CONTEXT_NOTE);
+  if (filed.length > 0) {
+    const names = filed
+      .map((item) => `${item.title} (${item.kind}, v${item.version})`)
+      .join(", ");
+    sections.push(`Filed documents already in the project: ${names}.`);
+  }
+  if (state.awaiting.length > 0)
+    sections.push(
+      `Still waiting for the person's approval: ${state.awaiting.join(", ")}.`,
+    );
+  if (state.withApp)
+    sections.push(
+      "The project's code is already built and filed as the app document; a change to it can be made directly.",
+    );
+  if (lines.length > 0) {
+    const heading = upgraded
+      ? "Earlier person messages, oldest first:\n\n"
+      : "Earlier conversation, oldest first:\n\n";
+    sections.push(heading + lines.join("\n\n"));
+  }
+  if (sections.length === 0) {
+    return preferenceLines.length > 0
+      ? [PREFERENCE_CONTEXT_LEAD, preferenceLines.join("\n")].join("\n")
+      : undefined;
   }
   if (preferenceLines.length > 0) {
-    return [PREFERENCE_CONTEXT_LEAD, preferenceLines.join("\n")].join("\n");
+    sections.unshift(
+      "How the person wants to work (what they say in the conversation takes precedence):\n" +
+        preferenceLines.join("\n"),
+    );
   }
-  return undefined;
+  return [RESUME_CONTEXT_LEAD, ...sections].join("\n\n");
 }
 
 export const resumeMessage = (context: string | undefined, message: string) =>
@@ -170,7 +220,7 @@ export function withoutResumeContext(text: string): string | undefined {
     text.startsWith(RESUME_CONTEXT_LEAD) ||
     text.startsWith(PREFERENCE_CONTEXT_LEAD)
   ) {
-    const end = text.indexOf(RESUME_CONTEXT_END);
+    const end = text.lastIndexOf(RESUME_CONTEXT_END);
     // Delivered text is trimmed, so a blank new message leaves the marker without its blank line.
     if (end === -1)
       return text.endsWith(RESUME_CONTEXT_END.trimEnd()) ? "" : text;
