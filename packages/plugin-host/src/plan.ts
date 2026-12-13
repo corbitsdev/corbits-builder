@@ -17,7 +17,9 @@ import {
   type StepStanding,
 } from "./coordinator.ts";
 import {
+  actionSteps,
   awaitsGoAhead,
+  bridgeAfter,
   groupEndState,
   isDeclined,
   isFinished,
@@ -476,15 +478,45 @@ function buildGroupView(
   return view;
 }
 
-/** Whether a stored step is optional and its action is no longer installed in the catalog. */
-export function isMissingOptionalStep(
+/** Whether a stored step's action is no longer installed in the catalog. */
+export function isMissingStep(
   catalog: Catalog,
   step: StoredPlanChild,
 ): boolean {
-  return (
-    step.optional === true &&
-    catalog.action(step.plugin, step.action) === undefined
-  );
+  return catalog.action(step.plugin, step.action) === undefined;
+}
+
+/**
+ * Drops action steps matching `shouldDrop`, removes groups that become empty, and bridges
+ * downstream `after` links across dropped steps without mutating the input array.
+ */
+export function prunePlanSteps(
+  steps: readonly StoredPlanStep[],
+  shouldDrop: (step: StoredPlanChild) => boolean,
+): { steps: StoredPlanStep[]; removedCount: number } {
+  const previousAfter = new Map<string, string | undefined>();
+  const droppedIds = new Set<string>();
+  for (const step of actionSteps(steps)) {
+    previousAfter.set(step.id, step.after);
+    if (shouldDrop(step)) droppedIds.add(step.id);
+  }
+  if (droppedIds.size === 0) return { steps: [...steps], removedCount: 0 };
+
+  const pruned: StoredPlanStep[] = [];
+  for (const entry of steps) {
+    if ("steps" in entry) {
+      const children: StoredPlanChild[] = [];
+      for (const child of entry.steps) {
+        if (!droppedIds.has(child.id)) children.push({ ...child });
+      }
+      if (entry.steps.length === 0 || children.length > 0)
+        pruned.push({ ...entry, steps: children });
+      continue;
+    }
+    if (!droppedIds.has(entry.id)) pruned.push({ ...entry });
+  }
+  bridgeAfter(actionSteps(pruned), previousAfter, droppedIds);
+  return { steps: pruned, removedCount: droppedIds.size };
 }
 
 /**
@@ -500,18 +532,9 @@ export function planState(
   steps: readonly StoredPlanStep[],
   records: PlanRecords,
 ): PlanViewStep[] {
-  // Drop removed optional steps before resolving so saved plans still load without failing on them.
-  const keepStep = (step: StoredPlanChild) =>
-    !isMissingOptionalStep(catalog, step);
-  const activeSteps = steps.flatMap((step): StoredPlanStep[] => {
-    if ("steps" in step) {
-      const children = step.steps.filter(keepStep);
-      if (step.steps.length > 0 && children.length === 0) return [];
-      return [{ ...step, steps: children }];
-    }
-    if (keepStep(step)) return [step];
-    return [];
-  });
+  const { steps: activeSteps } = prunePlanSteps(steps, (step) =>
+    isMissingStep(catalog, step),
+  );
   const makers = makersIn(catalog);
   // Filled in plan order, so a step that waits on an earlier one sees whether it is finished.
   const standing = new Map<

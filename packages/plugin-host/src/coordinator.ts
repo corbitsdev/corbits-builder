@@ -414,6 +414,7 @@ function effectiveAfter(
 }
 
 type PlannedStep = {
+  id?: string | undefined;
   title: string;
   plugin: string;
   action: string;
@@ -1032,8 +1033,26 @@ export function selfBlockingGate(
  * Why a plan cannot be saved, naming by its number the first step it cannot hold, such as 2.1 for
  * the first step under the second; undefined when it can.
  */
-export function planRefusal(catalog: Catalog, steps: readonly PlannedEntry[]) {
+export function planRefusal(
+  catalog: Catalog,
+  steps: readonly PlannedEntry[],
+  previous?: ReadonlyMap<
+    string,
+    { plugin: string; action: string; input: unknown }
+  >,
+) {
   for (const { number, step } of numberPlanSteps(steps)) {
+    // Existing steps whose action is still installed keep unchanged legacy inputs across schema
+    // narrowings so a protected historical step never blocks saving the rest of the plan.
+    const prior = step.id !== undefined ? previous?.get(step.id) : undefined;
+    if (
+      prior !== undefined &&
+      prior.plugin === step.plugin &&
+      prior.action === step.action &&
+      isDeepStrictEqual(prior.input, step.input) &&
+      catalog.action(step.plugin, step.action) !== undefined
+    )
+      continue;
     const refused = planStepRefusal(catalog, step);
     if (refused !== undefined) return formatStepRefusal(number, step, refused);
   }
@@ -1679,8 +1698,10 @@ export async function managePlan(
       content: readyPlanDone(readyPlan.builder.handle, ends, catalog.factText),
     };
   let steps = (asked.steps ?? []).map(newStep);
+  let previous: ReadonlyMap<string, PlanViewChild> | undefined;
   if (asked.operation !== "set") {
     const { steps: saved } = await project.plan();
+    previous = new Map(actionSteps(saved).map((step) => [step.id, step]));
     if (
       readyPlan &&
       readyPlanGroups(saved).some(
@@ -1697,7 +1718,7 @@ export async function managePlan(
     else removeSteps(steps, asked.stepIds ?? []);
   }
   const refused =
-    planRefusal(catalog, steps) ??
+    planRefusal(catalog, steps, previous) ??
     selfBlockingGate(catalog, steps, await projectState(catalog, project));
   if (refused) return { content: refused.text, isError: true };
   await project.savePlan(steps);

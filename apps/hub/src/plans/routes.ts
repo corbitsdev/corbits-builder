@@ -12,7 +12,6 @@ import {
   StoredPlan,
 } from "@corbits-builder/schemas/plan";
 import type { Catalog } from "@corbits-builder/plugin-host/catalog";
-import { planRefusal } from "@corbits-builder/plugin-host/coordinator";
 import { resolveFacts, unmet } from "@corbits-builder/plugin-host/facts";
 import { requiresText } from "@corbits-builder/plugin-host/text";
 import { actorOf } from "../projects/authorization.ts";
@@ -499,8 +498,6 @@ export function mountPlanRoutes(
         current,
         projectId,
       );
-      const refused = planRefusal(catalog, input.steps);
-      if (refused) throw new ProjectError(400, "plan_step_refused", refused);
       return c.json(
         await service.savePlan(current, projectId, input.steps, catalog),
       );

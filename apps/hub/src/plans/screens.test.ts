@@ -26,7 +26,7 @@ import { projectFacts } from "../plugins/facts.ts";
 import { projectRead, runTask, shownScreens } from "../plugins/screens.ts";
 import { ProjectError } from "../projects/errors.ts";
 import { mountPlanRoutes } from "./routes.ts";
-import { createPlanService } from "./service.ts";
+import { createPlanService, pruneRetiredPlanSteps } from "./service.ts";
 
 const installed = await readPluginFolder(PLUGINS_FOLDER);
 const fixtures = await readPluginFolder(
@@ -817,7 +817,7 @@ test("savePlan bridges inherited after references across removed steps, clears t
   });
 });
 
-test("saved missing optional steps are hidden on read, survive coordinator savePlan roundtrips, and missing required or new unknown optional steps still fail", async () => {
+test("saved missing steps are hidden on read, survive coordinator savePlan roundtrips, and newly written unknown steps still fail", async () => {
   const missingOptional: StoredPlanStep = {
     id: "old",
     title: "Old optional step",
@@ -900,8 +900,8 @@ test("saved missing optional steps are hidden on read, survive coordinator saveP
     "Grouped removed optional step",
   );
 
-  // Missing required steps must still throw on read.
-  expect(() =>
+  // Retired required steps from older versions are hidden on read so saved plans stay readable.
+  expect(
     planState(
       catalog,
       [
@@ -924,7 +924,7 @@ test("saved missing optional steps are hidden on read, survive coordinator saveP
         questions: [],
       },
     ),
-  ).toThrow("The plan names removed legacy, which is not installed");
+  ).toEqual([]);
 
   // New PUT /plan submissions must still refuse unknown optional steps.
   const refused = await put([
@@ -990,4 +990,96 @@ test("saved missing optional steps are hidden on read, survive coordinator saveP
       askFirst: false,
     },
   ]);
+});
+
+test("pruneRetiredPlanSteps drops retired and unstarted invalid steps while preserving consent and started steps", async () => {
+  const stored: StoredPlanStep[] = [
+    {
+      id: "step-build",
+      title: "Build",
+      plugin: "coder",
+      action: "build",
+      input: {},
+      askFirst: false,
+    },
+    {
+      id: "step-looks",
+      title: "Retired look",
+      plugin: "designer",
+      action: "looks",
+      input: {},
+      after: "step-build",
+      askFirst: false,
+    },
+    {
+      id: "step-mockup-stale",
+      title: "Unstarted stale mockup",
+      plugin: "designer",
+      action: "mockup",
+      input: { concepts: 3 },
+      after: "step-looks",
+      askFirst: false,
+    },
+    {
+      id: "step-mockup-declined",
+      title: "Declined legacy mockup",
+      plugin: "designer",
+      action: "mockup",
+      input: { concepts: 3 },
+      after: "step-mockup-stale",
+      optional: true,
+      askFirst: false,
+      declined: { by: "user-1", at: "2026-11-20T10:00:00.000Z" },
+    },
+    {
+      id: "step-mockup-started",
+      title: "Started legacy mockup",
+      plugin: "designer",
+      action: "mockup",
+      input: { concepts: 3 },
+      after: "step-mockup-declined",
+      askFirst: false,
+    },
+  ];
+  let written: { steps: StoredPlanStep[] } | undefined;
+  const fakeDb = {
+    transaction: async <T>(fn: (tx: unknown) => Promise<T>) =>
+      fn({
+        select: () => ({
+          from: () => ({
+            where: () => {
+              const rows = [
+                {
+                  planStep: "step-mockup-started",
+                  plugin: "designer",
+                  action: "mockup",
+                },
+              ];
+              return Object.assign(Promise.resolve(rows), {
+                for: async () => [{ plan: { steps: stored, updatedAt: null } }],
+              });
+            },
+          }),
+        }),
+        update: () => ({
+          set: (patch: { plan: { steps: StoredPlanStep[] } }) => {
+            written = patch.plan;
+            return { where: async () => {} };
+          },
+        }),
+      }),
+  } as unknown as Parameters<typeof pruneRetiredPlanSteps>[0];
+
+  await pruneRetiredPlanSteps(fakeDb, "project-1", catalog);
+  expect(written?.steps.map((step) => step.id)).toEqual([
+    "step-build",
+    "step-mockup-declined",
+    "step-mockup-started",
+  ]);
+  const declined = written?.steps.find(
+    (step) => step.id === "step-mockup-declined",
+  );
+  expect(declined && "after" in declined ? declined.after : undefined).toBe(
+    "step-build",
+  );
 });

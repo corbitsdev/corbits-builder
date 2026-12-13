@@ -36,9 +36,14 @@ import type { ProjectRun } from "@corbits-builder/schemas/artifact";
 import type { ScreenQuestion } from "@corbits-builder/schemas/conversation";
 import type { Catalog } from "@corbits-builder/plugin-host/catalog";
 import {
-  isMissingOptionalStep,
+  planRefusal,
+  planStepRefusal,
+} from "@corbits-builder/plugin-host/coordinator";
+import {
+  isMissingStep,
   planState,
   protectedSteps,
+  prunePlanSteps,
   runStarted,
   type PlanRecords,
   type ProtectedStep,
@@ -46,7 +51,7 @@ import {
 import type { Checks } from "../plugins/checks.ts";
 import { personFacts, stepApprovals } from "../plugins/facts.ts";
 import { agentDecidesApprovals } from "../config/preferences.ts";
-import { project } from "../db/schema.ts";
+import { project, runAction } from "../db/schema.ts";
 import { activeCoordinator } from "../auth/coordinator-registry.ts";
 import type { Actor } from "../lib/actor.ts";
 import { authorizeProject } from "../projects/authorization.ts";
@@ -116,6 +121,63 @@ async function lockedPlan(
 }
 const writePlan = (tx: DBExecutor, projectId: string, plan: StoredPlan) =>
   tx.update(project).set({ plan }).where(eq(project.id, projectId));
+
+function isProtectedStoredStep(
+  step: StoredPlanChild,
+  startedStepIds: ReadonlySet<string>,
+  startedActions: ReadonlySet<string>,
+): boolean {
+  return (
+    step.answered !== undefined ||
+    step.goAhead !== undefined ||
+    step.askFirst === true ||
+    step.declined !== undefined ||
+    step.cancelled !== undefined ||
+    startedStepIds.has(step.id) ||
+    startedActions.has(`${step.plugin}:${step.action}`)
+  );
+}
+
+/**
+ * Drops stored steps whose actions are no longer installed, or unstarted unprotected steps whose
+ * stored inputs fail the active schema, bridging downstream `after` links.
+ */
+export async function pruneRetiredPlanSteps(
+  rawDB: DB["db"],
+  projectId: string,
+  catalog: Catalog,
+): Promise<void> {
+  await rawDB.transaction(async (tx) => {
+    const current = await lockedPlan(tx, projectId);
+    if (current.steps.length === 0) return;
+    const runs = await tx
+      .select({
+        planStep: runAction.planStep,
+        plugin: runAction.plugin,
+        action: runAction.action,
+      })
+      .from(runAction)
+      .where(eq(runAction.projectId, projectId));
+    const startedStepIds = new Set<string>();
+    const startedActions = new Set<string>();
+    for (const row of runs) {
+      if (row.planStep !== null) startedStepIds.add(row.planStep);
+      else startedActions.add(`${row.plugin}:${row.action}`);
+    }
+    const { steps, removedCount } = prunePlanSteps(
+      current.steps,
+      (step) =>
+        isMissingStep(catalog, step) ||
+        (!isProtectedStoredStep(step, startedStepIds, startedActions) &&
+          planStepRefusal(catalog, step) !== undefined),
+    );
+    if (removedCount === 0) return;
+    await writePlan(tx, projectId, {
+      steps,
+      updatedAt: new Date().toISOString(),
+    });
+  });
+}
 
 export function createPlanService(
   rawDB: DB["db"],
@@ -204,6 +266,8 @@ export function createPlanService(
             step,
           ]),
         );
+        const refused = planRefusal(catalog, steps, before);
+        if (refused) throw new ProjectError(400, "plan_step_refused", refused);
         const stored = (step: PlanChildWrite) => {
           const id = step.id ?? newPlanStepId();
           let previous: StoredPlanChild | undefined;
@@ -255,13 +319,13 @@ export function createPlanService(
             id: misplaced.id,
           });
         // The person's no and their ask to be consulted are remembered on the plan, so only they can
-        // take such a step out of it. A missing optional step is already hidden on read.
+        // take such a step out of it. A retired step is already hidden on read.
         const dropped = [...before.values()].find(
           (step) =>
             (step.declined || step.askFirst) &&
             !step.cancelled &&
             !ids.includes(step.id) &&
-            !isMissingOptionalStep(catalog, step),
+            !isMissingStep(catalog, step),
         );
         if (caller?.kind !== "user" && dropped)
           throw new ProjectError(409, "kept_plan_step_removed", {
