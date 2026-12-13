@@ -166,13 +166,15 @@ type ThreadItem =
   | { kind: "updates"; group: UpdateGroup }
   | { kind: "approval"; approval: DocumentApproval }
   | { kind: "unit"; unit: WorkUnit }
-  | { kind: "questions"; question: ConversationQuestion };
+  | { kind: "questions"; question: ConversationQuestion }
+  | { kind: "upgrade"; at: number };
 
 type Placed =
   | { kind: "update"; at: number; update: SpecialistUpdate }
   | { kind: "approval"; at: number; approval: DocumentApproval }
   | { kind: "unit"; at: number; unit: WorkUnit }
-  | { kind: "questions"; at: number; question: ConversationQuestion };
+  | { kind: "questions"; at: number; question: ConversationQuestion }
+  | { kind: "upgrade"; at: number };
 
 /**
  * The person's and the coordinator's turns in order, with the approvals,
@@ -181,14 +183,23 @@ type Placed =
  * stands at its latest report. Consecutive updates fold into groups. The live
  * turn stays last.
  */
-function threadItems(
-  turns: readonly TranscriptTurn[],
-  threadUpdates: readonly SpecialistUpdate[],
-  approvals: readonly DocumentApproval[],
-  runs: readonly PlacedDispatch[],
-  questions: readonly ConversationQuestion[],
-  results: ReadonlyMap<string, CallResult>,
-): { items: ThreadItem[]; specialists: Map<string, WorkUnit[]> } {
+function threadItems({
+  turns,
+  threadUpdates,
+  approvals,
+  runs,
+  questions,
+  results,
+  upgrades = [],
+}: {
+  turns: readonly TranscriptTurn[];
+  threadUpdates: readonly SpecialistUpdate[];
+  approvals: readonly DocumentApproval[];
+  runs: readonly PlacedDispatch[];
+  questions: readonly ConversationQuestion[];
+  results: ReadonlyMap<string, CallResult>;
+  upgrades?: readonly number[];
+}): { items: ThreadItem[]; specialists: Map<string, WorkUnit[]> } {
   const handoffs = turns.flatMap((turn) =>
     turn.role === "assistant"
       ? partsDispatches(visibleTurnParts(turn), results)
@@ -242,6 +253,7 @@ function threadItems(
         at: question.at,
         question,
       })),
+    ...upgrades.map((at): Placed => ({ kind: "upgrade", at })),
   ].sort((left, right) => left.at - right.at);
   const items: ThreadItem[] = [];
   let next = 0;
@@ -278,17 +290,19 @@ function threadItems(
   return { items, specialists };
 }
 
-function placedItem(entry: Exclude<Placed, { kind: "update" }>): Card {
+function placedItem(entry: Exclude<Placed, { kind: "update" }>): ThreadItem {
   if (entry.kind === "approval")
     return { kind: "approval", approval: entry.approval };
   if (entry.kind === "unit") return { kind: "unit", unit: entry.unit };
+  if (entry.kind === "upgrade") return { kind: "upgrade", at: entry.at };
   return { kind: "questions", question: entry.question };
 }
 
-type Card = Exclude<ThreadItem, { kind: "turn" }>;
+type Card = Exclude<ThreadItem, { kind: "turn" } | { kind: "upgrade" }>;
 
 type Section =
   | { kind: "person"; turn: TranscriptTurn; index: number }
+  | { kind: "upgrade"; at: number }
   | {
       kind: "coordinator";
       turns: { turn: TranscriptTurn; index: number }[];
@@ -305,6 +319,13 @@ function threadSections(items: readonly ThreadItem[]): Section[] {
   const sections: Section[] = [];
   let open: Extract<Section, { kind: "coordinator" }> | null = null;
   for (const item of items) {
+    if (item.kind === "upgrade") {
+      // Collapse consecutive upgrades without intervening turns to the latest divider.
+      if (sections.at(-1)?.kind === "upgrade") sections.pop();
+      sections.push({ kind: "upgrade", at: item.at });
+      open = null;
+      continue;
+    }
     if (item.kind === "turn" && item.turn.role === "person") {
       sections.push({ kind: "person", turn: item.turn, index: item.index });
       open = null;
@@ -597,6 +618,8 @@ export type RoomThreadContent = {
    * answered or closed; the open one waits in the prompt box or the plugin space.
    */
   questions?: readonly ConversationQuestion[];
+  /** Timestamps where Builder upgraded the coordinator, shown as subtle dividers. */
+  upgrades?: readonly number[];
   /** The project's values a plugin's screen reads and saves. */
   projectValues?: ProjectValuesStore;
   /** Finds the screen a question names, among the plugins the project uses. */
@@ -624,6 +647,7 @@ export function RoomThread({
   standing,
   approvals = [],
   questions = [],
+  upgrades = [],
   projectValues,
   screenOf,
   screenSupplies,
@@ -643,14 +667,15 @@ export function RoomThread({
       />
     </MessageFold>
   );
-  const thread = threadItems(
+  const thread = threadItems({
     turns,
-    updates,
-    approvals.filter((approval) => approval.outcome !== undefined),
+    threadUpdates: updates,
+    approvals: approvals.filter((approval) => approval.outcome !== undefined),
     runs,
     questions,
     results,
-  );
+    upgrades,
+  });
   const { specialists } = thread;
   // Several places read a unit's standing on every streamed word, so each render works it out once
   // per unit.
@@ -918,6 +943,20 @@ export function RoomThread({
         className={styles.log}
       >
         {sections.map((section, position) => {
+          if (section.kind === "upgrade") {
+            const itemId = `upgrade:${String(section.at)}:${String(position)}`;
+            const waitingForPerson =
+              position === sections.length - 1 && !thinkingShown;
+            return (
+              <ConversationItem key={itemId} itemId={itemId}>
+                <ConversationDivider>
+                  {waitingForPerson
+                    ? wording.conversation.upgradedContinue
+                    : wording.conversation.upgraded}
+                </ConversationDivider>
+              </ConversationItem>
+            );
+          }
           if (section.kind === "coordinator") {
             const first = section.turns[0];
             const visible = section.turns.flatMap(({ turn }) =>

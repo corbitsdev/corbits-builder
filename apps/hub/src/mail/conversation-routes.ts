@@ -24,6 +24,7 @@ import { project, projectCoordinator } from "../db/schema.ts";
 import { ProjectError, projectResource } from "../projects/errors.ts";
 import { getLogger } from "@intx/log";
 import { requestErrorMetadata } from "../request-error.ts";
+import { COORDINATOR_UPGRADED } from "../config/agent-upgrade.ts";
 import { earlierRunQuestions } from "./earlier-questions.ts";
 import { isRecord } from "../lib/json.ts";
 import {
@@ -136,7 +137,20 @@ export function createConversationRoutes(
               ? []
               : [{ runId: candidate.run.id, address: candidate.run.address }],
           );
-          return { run, prior };
+          const upgrades = runs
+            .filter(
+              (candidate) =>
+                candidate !== found &&
+                candidate.run.cancellationReason === COORDINATOR_UPGRADED,
+            )
+            .map((candidate) =>
+              (
+                candidate.run.cancellationRequestedAt ??
+                candidate.run.endedAt ??
+                candidate.run.createdAt
+              ).getTime(),
+            );
+          return { run, prior, upgrades };
         });
         const repoStore = options?.repoStore;
         const mailDirectory = options?.mailDirectory;
@@ -155,6 +169,8 @@ export function createConversationRoutes(
           (
             await Promise.all(selected.prior.map((run) => read(store, run)))
           ).flatMap((prior) => prior.turns);
+        const upgrades =
+          selected.upgrades.length > 0 ? { upgrades: selected.upgrades } : {};
         // Between one coordinator and the next (an upgrade hands off, a reopened project starts
         // one) the person still reads what was said; only the live run's events wait for a bind.
         if (selected.run === undefined) {
@@ -163,6 +179,7 @@ export function createConversationRoutes(
             return c.json({
               runId: null,
               events: [],
+              ...upgrades,
               questions: await earlierRunQuestions(runReader, selected.prior),
             });
           let turns;
@@ -189,6 +206,7 @@ export function createConversationRoutes(
             runId: null,
             events: [],
             turns: turns.slice(-maxConversationTurns),
+            ...upgrades,
             questions,
           });
         }
@@ -224,6 +242,7 @@ export function createConversationRoutes(
             if (live.threads !== undefined) payload["threads"] = live.threads;
             payload["turns"] = turns.slice(-maxConversationTurns);
           }
+          Object.assign(payload, upgrades);
           payload["questions"] = [
             ...(await earlier),
             ...coordinatorQuestions(events, true),

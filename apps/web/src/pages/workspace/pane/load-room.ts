@@ -32,6 +32,8 @@ export type RoomSnapshot = {
     runId: string | null;
     /** Every coordinator run's questions, answered or not, earlier runs first. */
     questions: ConversationQuestion[];
+    /** Timestamps of prior coordinator runs retired by a Builder upgrade. */
+    upgrades?: number[];
   };
   artifacts: ProjectArtifact[];
   plan: PlanView;
@@ -275,6 +277,9 @@ export async function loadProjectRoom(
         threads: conversation?.threads ?? [],
         runId: conversation?.runId ?? null,
         questions: conversation === null ? [] : conversation.questions,
+        ...(conversation?.upgrades === undefined
+          ? {}
+          : { upgrades: conversation.upgrades }),
       },
       artifacts,
       plan,

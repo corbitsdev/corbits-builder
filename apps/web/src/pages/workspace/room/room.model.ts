@@ -405,6 +405,9 @@ export function useRoom({
           live: (dispatch) => dispatchLive(dispatch, dispatchRoom),
           standing: (unit) => workUnitStanding(unit, dispatchRoom),
           ...(sentId === undefined ? {} : { sentId }),
+          ...(snapshot.conversation.upgrades === undefined
+            ? {}
+            : { upgrades: snapshot.conversation.upgrades }),
           questions,
           projectValues,
           screenOf,

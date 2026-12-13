@@ -789,6 +789,8 @@ export const wording = {
     emptyLead:
       "Replies show here, and each saved document opens from where it was saved.",
     startingCoordinator: "Starting the coordinator…",
+    upgraded: "Builder upgraded",
+    upgradedContinue: "Builder upgraded. Send a message to continue.",
     enableAiFirst: "Enable AI to start the conversation",
     dropFiles: "Drop files to attach them",
     noCoordinator: "This project has no running coordinator.",

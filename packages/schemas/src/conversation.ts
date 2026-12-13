@@ -154,6 +154,7 @@ export const ConversationEvents = type({
   }).array(),
   "turns?": turnList,
   "threads?": conversationThread.array(),
+  "upgrades?": "number[]",
   questions: conversationQuestion.array(),
 });
 export type ConversationEvents = typeof ConversationEvents.infer;

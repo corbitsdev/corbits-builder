@@ -831,4 +831,47 @@ describe("conversation transcript", () => {
     expect(html).toContain(wording.projectImported);
     expect(html).not.toContain("Then tell me what happens next.");
   });
+
+  test("an upgrade boundary shows a continue divider at the end and a plain divider once followed", () => {
+    const waiting = renderToStaticMarkup(
+      <RoomThread
+        standing={standing}
+        turns={[
+          { role: "person", text: "Build an inventory tracker.", at: 10 },
+          { role: "assistant", text: "Preparing 3 concepts.", at: 20 },
+        ]}
+        upgrades={[30]}
+      />,
+    );
+    expect(waiting).toContain(wording.conversation.upgradedContinue);
+
+    const continued = renderToStaticMarkup(
+      <RoomThread
+        standing={standing}
+        turns={[
+          { role: "person", text: "Build an inventory tracker.", at: 10 },
+          { role: "assistant", text: "Preparing 3 concepts.", at: 20 },
+          { role: "person", text: "Continue with the design", at: 40 },
+        ]}
+        upgrades={[30]}
+      />,
+    );
+    expect(continued).toContain(wording.conversation.upgraded);
+    expect(continued).not.toContain(wording.conversation.upgradedContinue);
+
+    const handingOff = renderToStaticMarkup(
+      <RoomThread
+        standing={standing}
+        thinking
+        turns={[
+          { role: "person", text: "Build an inventory tracker.", at: 10 },
+          { role: "assistant", text: "Preparing 3 concepts.", at: 20 },
+        ]}
+        upgrades={[30, 35]}
+      />,
+    );
+    expect(handingOff).toContain(wording.conversation.upgraded);
+    expect(handingOff).not.toContain(wording.conversation.upgradedContinue);
+    expect(handingOff.split(wording.conversation.upgraded).length - 1).toBe(1);
+  });
 });
