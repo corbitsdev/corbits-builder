@@ -76,6 +76,7 @@ import { createWorkflowMailPersistence } from "./projects/report-mail.ts";
 import { createSpecialistEndNotices } from "./projects/specialist-ended.ts";
 import { createCoordinatorResumeContext } from "./projects/coordinator-resume.ts";
 import { createAgentUpgrades } from "./projects/upgrade-agents.ts";
+import { pruneRetiredPlanSteps } from "./plans/service.ts";
 import { agentUpgrade } from "./config/agent-upgrade.ts";
 import { installForTenant } from "./workflows/install-for-tenant.ts";
 import { liveSpecialistRuns } from "./workflows/live-specialists.ts";
@@ -418,6 +419,8 @@ export async function createHubRuntime(
       startup: coordinatorStartup,
       cancel: workflows.services.workflowLifecycleService.requestCancellation,
       mail: hubMail,
+      prunePlan: (projectId) =>
+        pruneRetiredPlanSteps(handle.db, projectId, CATALOG),
     });
     const liveAppProxy = createLiveAppProxy({
       hostname: env.HOST,

@@ -3,6 +3,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { DB } from "@intx/db";
 import { workflowRun, workflowRunLaunchSpec } from "@intx/db/schema";
 import type { WorkflowRunReader } from "@intx/hub-sessions";
+import { COORDINATOR_UPGRADED } from "../config/agent-upgrade.ts";
 import { getLogger } from "@intx/log";
 import { decodeMail } from "@intx/mime";
 import { listMail } from "@intx/storage-isogit/node";
@@ -173,12 +174,15 @@ export function createSpecialistEndNotices(deps: {
                 eq(projectCoordinator.active, true),
               ),
             );
-    // The hub cancels unpicked concept designers itself after the person's pick; nothing is lost.
-    const unpicked = ended.cancellationReason === "design_concept_not_picked";
+    // The hub cancels unpicked concept designers and specialists stopped with an upgraded
+    // coordinator itself; nothing is lost. SPECIALIST_OUTDATED still wakes a current coordinator.
+    const hubStopped =
+      ended.cancellationReason === "design_concept_not_picked" ||
+      ended.cancellationReason === COORDINATOR_UPGRADED;
     if (
       correlationId === undefined ||
       !coordinator ||
-      unpicked ||
+      hubStopped ||
       ended.plugin === null ||
       ended.action === null
     ) {

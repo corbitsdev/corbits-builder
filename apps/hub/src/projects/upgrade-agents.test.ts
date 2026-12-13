@@ -82,3 +82,73 @@ test("a run is stale when its frozen pin is not one installed for its role", () 
     "unreadable",
   ]);
 });
+
+test("createAgentUpgrades hard-cuts over outdated coordinators and keeps going when prunePlan throws", async () => {
+  const { createAgentUpgrades } = await import("./upgrade-agents.ts");
+  const events: string[] = [];
+  const fakeRows = [
+    {
+      runId: "coord-old",
+      active: true,
+      principalId: "user-1",
+      status: "running",
+      address: "addr-coord",
+      cancellationRequestedAt: null,
+      cancellationReason: null,
+      bundle: frozen("@corbits-builder/coordinator-native", "1.0.0-sha-old"),
+    },
+  ];
+  let selectCount = 0;
+  const fakeDb = {
+    select: () => {
+      const idx = selectCount++;
+      const chain = {
+        from: () => chain,
+        innerJoin: () => chain,
+        leftJoin: () => chain,
+        where: () => {
+          const rows = idx === 0 ? fakeRows : [];
+          return Object.assign(Promise.resolve(rows), {
+            orderBy: () =>
+              Object.assign(Promise.resolve(rows), {
+                limit: async () => rows,
+              }),
+          });
+        },
+      };
+      return chain;
+    },
+  } as unknown as Parameters<typeof createAgentUpgrades>[0]["db"];
+
+  const upgrades = createAgentUpgrades({
+    db: fakeDb,
+    runs: {
+      latestRunEvents: async () => new Map(),
+    } as unknown as Parameters<typeof createAgentUpgrades>[0]["runs"],
+    installed: async () => installed,
+    startup: {
+      release: async () => {
+        events.push("release");
+      },
+      ensure: async () => {
+        events.push("ensure");
+      },
+    },
+    cancel: async (_tenantId, runId, reason) => {
+      events.push(`cancel:${runId}:${reason}`);
+    },
+    mail: async () => {},
+    prunePlan: async () => {
+      events.push("prune");
+      throw new Error("transient lock timeout");
+    },
+  });
+
+  await upgrades.open({ tenantId: "t-1", principalId: "user-1" }, "p-1");
+  expect(events).toEqual([
+    "cancel:coord-old:coordinator_upgraded",
+    "release",
+    "prune",
+    "ensure",
+  ]);
+});

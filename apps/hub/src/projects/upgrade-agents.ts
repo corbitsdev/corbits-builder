@@ -1,7 +1,7 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { type } from "arktype";
 import { createWorkflowRunDispatchStore, type DB } from "@intx/db";
-import { approval, workflowRun, workflowRunLaunchSpec } from "@intx/db/schema";
+import { workflowRun, workflowRunLaunchSpec } from "@intx/db/schema";
 import {
   WORKFLOW_RUN_REF,
   workflowRunRepoIdForAddress,
@@ -12,7 +12,10 @@ import type { InstalledWorkflows } from "@corbits-builder/schemas/installed-work
 import { liveSpecialistRuns } from "../workflows/live-specialists.ts";
 import { WORKFLOW_PACKAGES } from "../plugins/catalog.ts";
 import { MODEL_CHOICE_REFUSALS } from "../config/models.ts";
-import { SPECIALIST_OUTDATED } from "../config/agent-upgrade.ts";
+import {
+  COORDINATOR_UPGRADED,
+  SPECIALIST_OUTDATED,
+} from "../config/agent-upgrade.ts";
 import { HANDOFF_OPENING } from "../config/resume.ts";
 import type { HubMail } from "../mail/hub-mail.ts";
 import { project, projectCoordinator } from "../db/schema.ts";
@@ -23,7 +26,6 @@ import { requestErrorMetadata } from "../request-error.ts";
 import { ProjectError } from "./errors.ts";
 
 const log = getLogger(["corbits-builder", "hub", "upgrade-agents"]);
-const COORDINATOR_UPGRADED = "coordinator_upgraded";
 
 // The packaged definition a run was frozen with; its version carries the bundle's content hash.
 const FrozenDefinition = type({
@@ -34,7 +36,9 @@ const FrozenDefinition = type({
   },
 });
 
-const pinOf = (bundle: unknown) => {
+const WaitingPark = type({ parkKind: "'input' | 'signal-relay'" });
+
+export const pinOf = (bundle: unknown) => {
   const frozen = FrozenDefinition(bundle);
   if (frozen instanceof type.errors) return undefined;
   const [top] = frozen.closure.topLevel;
@@ -59,12 +63,11 @@ export function staleRuns<T extends { role: string; bundle: unknown }>(
 }
 
 /**
- * Moves a project's agents onto the installed packages once the project is quiet: every agent
- * waiting for input or not yet started, nothing on its way to it, and no approval pending. Interchange drops mail
- * to a stopping run, so nothing stops while anything could still be sent to it. Runs are cancelled
- * natively, so their history stays. An outdated coordinator is replaced at once and its specialists
- * stop with it; an outdated specialist alone stops, and starts again when the coordinator next
- * needs it.
+ * Moves a project's outdated agents onto the installed packages immediately (hard cutover) so no
+ * project stays pinned on an older version behind an open question, pending approval, or stuck
+ * specialist. Runs are cancelled natively, so filed artifacts and history stay intact. An outdated
+ * coordinator is replaced at once and its specialists stop with it; an outdated specialist alone
+ * stops and restarts on the installed version when the coordinator next needs it.
  *
  * A project with no model choice to run on is left for the person: opening it upgrades as them, so
  * the refusal reaches them and their choice is the one the new coordinator runs on.
@@ -79,6 +82,7 @@ export function createAgentUpgrades(deps: {
   };
   cancel: (tenantId: string, runId: string, reason: string) => Promise<unknown>;
   mail: HubMail;
+  prunePlan?: (projectId: string) => Promise<void>;
 }) {
   const { db } = deps;
   const dispatches = createWorkflowRunDispatchStore(db);
@@ -95,12 +99,13 @@ export function createAgentUpgrades(deps: {
       WORKFLOW_RUN_REF,
       (id) => id === run.runId,
     );
-    // Every turn ends parked on input. A run with no events has never started, so nothing is in
-    // progress and it is as safe to stop as one waiting.
+    // Every turn ends parked on input or a signal-relay screen. A run with no events has never
+    // started, so nothing is in progress and it is as safe to stop as one waiting.
     const latest = events.get(run.runId);
     const waiting =
       !latest ||
-      (latest.type === "SignalAwaited" && latest.body["parkKind"] === "input");
+      (latest.type === "SignalAwaited" &&
+        !(WaitingPark(latest.body) instanceof type.errors));
     return waiting && !(await undelivered(run.runId));
   }
 
@@ -109,26 +114,6 @@ export function createAgentUpgrades(deps: {
   ) {
     for (const run of runs) if (!(await idle(run))) return false;
     return true;
-  }
-
-  // Only the agents' own asks count: one left by a run that has ended can never be decided.
-  async function quiet(
-    runs: readonly { runId: string; address: string | null }[],
-  ) {
-    const [asked] = await db
-      .select({ id: approval.id })
-      .from(approval)
-      .where(
-        and(
-          inArray(
-            approval.runId,
-            runs.map((run) => run.runId),
-          ),
-          eq(approval.status, "pending"),
-        ),
-      )
-      .limit(1);
-    return !asked && (await allIdle(runs));
   }
 
   // The project's active coordinator, or its latest one when none is active, and its live
@@ -182,6 +167,8 @@ export function createAgentUpgrades(deps: {
     ["deployed", "running"].includes(coordinator.status);
 
   // Specialists answer the coordinator that assigned them, so they stop with it.
+  // Cancel runs before releasing the binding so a mid-stop error never leaves active=false
+  // without a COORDINATOR_UPGRADED cancellation reason.
   async function stopCoordinator(
     actor: Actor,
     projectId: string,
@@ -190,10 +177,22 @@ export function createAgentUpgrades(deps: {
   ) {
     // Specialists first, so a stop cut short never leaves one running without its coordinator.
     const stopping = [...specialists, coordinator].map((run) => run.runId);
-    await deps.startup.release(actor, projectId);
     for (const runId of stopping)
       await deps.cancel(actor.tenantId, runId, COORDINATOR_UPGRADED);
+    await deps.startup.release(actor, projectId);
     log.info("Coordinator upgraded", { projectId, runIds: stopping });
+  }
+
+  async function safePrunePlan(projectId: string) {
+    if (!deps.prunePlan) return;
+    try {
+      await deps.prunePlan(projectId);
+    } catch (error) {
+      log.warn("Plan prune skipped during coordinator upgrade", {
+        projectId,
+        ...requestErrorMetadata(error),
+      });
+    }
   }
 
   async function upgrade(projectId: string, tenantId: string, opener?: Actor) {
@@ -202,16 +201,27 @@ export function createAgentUpgrades(deps: {
     const actor = opener ?? { tenantId, principalId: coordinator.principalId };
     // An upgrade that stopped the old coordinator but did not get its successor bound.
     if (!coordinator.active) {
-      if (coordinator.cancellationReason === COORDINATOR_UPGRADED)
+      if (coordinator.cancellationReason === COORDINATOR_UPGRADED) {
+        await safePrunePlan(projectId);
         await deps.startup.ensure(actor, projectId);
+      }
       return;
     }
-    if (!running(coordinator)) return;
+    if (!running(coordinator)) {
+      // Recover an upgrade whose cancel landed before startup.release() succeeded.
+      if (coordinator.cancellationReason === COORDINATOR_UPGRADED) {
+        await deps.startup.release(actor, projectId);
+        await safePrunePlan(projectId);
+        await deps.startup.ensure(actor, projectId);
+      }
+      return;
+    }
     const runs = [coordinator, ...specialists];
     const outdated = staleRuns(runs, await deps.installed(actor, projectId));
-    if (outdated.length === 0 || !(await quiet(runs))) return;
+    if (outdated.length === 0) return;
     if (outdated.includes(coordinator)) {
       await stopCoordinator(actor, projectId, coordinator, specialists);
+      await safePrunePlan(projectId);
       await deps.startup.ensure(actor, projectId);
       return;
     }
@@ -260,6 +270,7 @@ export function createAgentUpgrades(deps: {
     // The old run is stopping, so its deploy is held whatever happens next; the pass starts a
     // successor that failed to start here.
     try {
+      await safePrunePlan(projectId);
       await deps.startup.ensure(actor, projectId);
       const next = await activeCoordinator(db, projectId);
       if (next)

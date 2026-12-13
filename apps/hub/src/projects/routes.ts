@@ -43,10 +43,15 @@ import { readProjectImport } from "@corbits-builder/schemas/project-import";
 import {
   createProjectService,
   ProjectError,
+  projectResource,
   type CreateTenant,
   type ProjectCaller,
 } from "./service.ts";
-import { actorOf, resolveProjectTenant } from "./authorization.ts";
+import {
+  actorOf,
+  grantAuthorization,
+  resolveProjectTenant,
+} from "./authorization.ts";
 import {
   createProjectNextStep,
   mountProjectNextStepRoutes,
@@ -712,7 +717,7 @@ export function createProjectRoutes(
       responses: {
         200: {
           description:
-            "The project's coordinator is running, moved onto the current coordinator first when it is idle on an older one; started says whether this request started it",
+            "The project's coordinator is running, moved onto the current version first if outdated; started says whether this request started it",
           content: {
             "application/json": {
               schema: {
@@ -728,7 +733,7 @@ export function createProjectRoutes(
         404: { description: "Project not found in tenant" },
         409: {
           description:
-            "Project archived, or the coordinator could not start or move onto the caller's model choice; model_provider_missing and model_profile_required carry a message saying what to set up",
+            "Project archived, or the coordinator could not start or move onto the caller's model choice; model_provider_missing, model_profile_required, and model_profile_custom carry a message saying what to set up",
         },
       },
     }),
@@ -739,7 +744,11 @@ export function createProjectRoutes(
         const view = await service.read(actor, projectId);
         if (view.status !== "active")
           throw new ProjectError(409, "project_archived");
-        await startCoordinator?.upgrade?.(actor, projectId);
+        if (c.get("principal").kind === "user") {
+          const allowed = await grantAuthorization(db, actor);
+          if (await allowed(projectResource(projectId), "manage"))
+            await startCoordinator?.upgrade?.(actor, projectId);
+        }
         return c.json({ started: await resumeCoordinator(actor, projectId) });
       } catch (error) {
         if (error instanceof ProjectError)
