@@ -25,6 +25,7 @@ export function useQuestions({
   loaded,
   archived,
   reload,
+  onRetiredScreen,
   onChanged,
   setSending,
 }: {
@@ -34,6 +35,7 @@ export function useQuestions({
   loaded: readonly ConversationQuestion[];
   archived: boolean;
   reload: () => void;
+  onRetiredScreen?: () => void;
   onChanged: () => void;
   setSending: (sending: boolean) => void;
 }): {
@@ -95,6 +97,7 @@ export function useQuestions({
       if (kind === "accepted")
         record(signalName, { kind, answer: deliveredAnswer(answer), fault });
       else record(signalName, { kind, fault });
+      if (kind === "retired") (onRetiredScreen ?? reload)();
       const question = loaded.find(
         (question) => question.signalName === signalName,
       );
@@ -135,8 +138,9 @@ export function answerFailure(
   status: number | undefined,
   code: string | undefined,
   accepted: boolean,
-): "refused" | "unsent" | "unknown" | "accepted" {
+): "refused" | "retired" | "unsent" | "unknown" | "accepted" {
   if (accepted) return "accepted";
+  if (status === 409 && code === "screen_not_installed") return "retired";
   if (
     status === 503 &&
     (code === "question_answer_unavailable" ||

@@ -12,7 +12,7 @@ import {
 export type AnswerOutcome =
   | { kind: "sending" }
   | { kind: "accepted"; answer: QuestionAnswer; fault?: string }
-  | { kind: "refused" | "unsent" | "unknown"; fault: string };
+  | { kind: "refused" | "retired" | "unsent" | "unknown"; fault: string };
 
 export const QuestionOutcomes = createContext<
   ReadonlyMap<string, AnswerOutcome>

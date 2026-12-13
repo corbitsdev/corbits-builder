@@ -87,6 +87,7 @@ test("the model classifies real hub responses, logs context once and releases se
   let answer: ReturnType<typeof useQuestions>["answer"] | undefined;
   let failRefresh = false;
   const sending: boolean[] = [];
+  let retiredCalls = 0;
   function Probe({
     onCapture,
   }: {
@@ -109,6 +110,9 @@ test("the model classifies real hub responses, logs context once and releases se
           if (failRefresh) throw new Error("Refresh failed");
         },
         onChanged: () => undefined,
+        onRetiredScreen: () => {
+          retiredCalls += 1;
+        },
         setSending: (value) => sending.push(value),
       }).answer,
     );
@@ -125,6 +129,7 @@ test("the model classifies real hub responses, logs context once and releases se
     if (answer === undefined) throw new Error("Questions hook did not render");
     for (const scenario of [
       { status: 400, code: "answer_refused", outcome: "refused" },
+      { status: 409, code: "screen_not_installed", outcome: "retired" },
       { status: 503, code: "question_answer_unavailable", outcome: "unsent" },
       { status: 503, code: "conversation_unreadable", outcome: "unsent" },
       { status: 503, code: "question_answer_500", outcome: "unknown" },
@@ -149,6 +154,7 @@ test("the model classifies real hub responses, logs context once and releases se
         code: scenario.code,
       });
     }
+    expect(retiredCalls).toBe(1);
     warning.mockClear();
     request.mockResolvedValueOnce(undefined);
     failRefresh = true;

@@ -42,6 +42,7 @@ import {
 const MODEL_CHOICE_REFUSALS: ReadonlySet<string> = new Set([
   "model_provider_missing",
   "model_profile_required",
+  "model_profile_custom",
 ]);
 
 const ModelRefusalBody = type({ code: "string", message: "string" });

@@ -1377,6 +1377,8 @@ export const wording = {
       accepted:
         "Your answer was accepted, but the conversation could not refresh. Reload to continue.",
       refused: "Your answer was not accepted. Your choice is kept.",
+      retired:
+        "This step changed in a Builder update. Reloading project state.",
       unsent: "Your answer could not be sent. Try again.",
       unknown:
         "Your answer could not be confirmed. Reload to see whether it arrived.",

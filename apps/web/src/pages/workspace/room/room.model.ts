@@ -117,6 +117,7 @@ export function useRoom({
     loaded: snapshot.conversation.questions,
     archived,
     reload,
+    onRetiredScreen: () => void startCoordinator(),
     onChanged,
     setSending,
   });
