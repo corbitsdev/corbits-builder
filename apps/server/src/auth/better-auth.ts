@@ -28,19 +28,24 @@ export function isSingleUserMode(): boolean {
   return env.BUILDER_SINGLE_USER === true;
 }
 
-let localBootToken: string | undefined = isSingleUserMode() ? randomBytes(32).toString("hex") : undefined;
+let localBootToken: string | undefined;
+let localBootTokenConsumed = false;
 
 export function localBootTokenValue(): string | undefined {
+  if (!isSingleUserMode() || localBootTokenConsumed) return undefined;
+  localBootToken ??= randomBytes(32).toString("hex");
   return localBootToken;
 }
 
 export function consumeLocalBootToken(candidate: string): boolean {
-  if (localBootToken === undefined) return false;
+  const active = localBootTokenValue();
+  if (active === undefined) return false;
   if (candidate.length === 0 || candidate.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(candidate)) return false;
   const provided = Buffer.from(candidate, "hex");
-  const expected = Buffer.from(localBootToken, "hex");
+  const expected = Buffer.from(active, "hex");
   if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) return false;
   localBootToken = undefined;
+  localBootTokenConsumed = true;
   return true;
 }
 
