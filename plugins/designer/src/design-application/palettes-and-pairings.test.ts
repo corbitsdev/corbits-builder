@@ -114,16 +114,16 @@ test("guided slider contract: modern never recommends serif, sharp corners are 0
         palette: design.id,
         sliders: { ...allAt(2), "young-mature": stop },
       });
-      expect(rec).toBeDefined();
-      expect(isSerif(rec!.id)).toBe(false);
+      if (rec === undefined) throw new Error(`no modern rec for ${design.id}`);
+      expect(isSerif(rec.id)).toBe(false);
     }
     for (const stop of [3, 4] as const) {
       const rec = recommendedOn("pairing", {
         palette: design.id,
         sliders: { ...allAt(2), "young-mature": stop },
       });
-      expect(rec).toBeDefined();
-      expect(isSerif(rec!.id)).toBe(true);
+      if (rec === undefined) throw new Error(`no classic rec for ${design.id}`);
+      expect(isSerif(rec.id)).toBe(true);
     }
   }
 

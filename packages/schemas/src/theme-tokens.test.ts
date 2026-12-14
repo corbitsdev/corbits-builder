@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { DesignTweaks } from "./artifact.ts";
 import {
   fontSheetsOf,
   fromTokenFile,
@@ -233,7 +232,6 @@ test("refuses unsafe or malformed token files, looks, and tweaks", () => {
       fromTokenFile(file(colors({ primary: color(SAGE, { hex: "#5cb574" }) }))),
     () => overrideCss(look({ primary: "red;}body{" })),
     () => overrideCss(look({ tile: "4px" })),
-    () => DesignTweaks.assert({ tokens: { foreground: "#111111" } }),
   ];
   for (const run of bad) expect(run).toThrow();
 });

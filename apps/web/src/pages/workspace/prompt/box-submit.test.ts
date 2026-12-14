@@ -4,7 +4,6 @@ import { stops, submit, type SendTo } from "./box-submit.ts";
 const nowhere = (): SendTo => ({
   files: false,
   comments: null,
-  shell: undefined,
   screen: undefined,
   message: mock(() => {}),
 });
@@ -25,15 +24,6 @@ describe("submit", () => {
     const comments = mock((_words?: string) => {});
     expect(submit("  ", { ...nowhere(), comments })).toBe("comments");
     expect(comments).toHaveBeenCalledWith();
-  });
-
-  test("the shell's question takes the text before a screen or the comments", () => {
-    const comments = mock((_words?: string) => {});
-    const offer = screen(false);
-    const to = { ...nowhere(), comments, screen: offer, shell: () => true };
-    expect(submit("yes", to)).toBe("shell");
-    expect(offer.take).not.toHaveBeenCalled();
-    expect(comments).not.toHaveBeenCalled();
   });
 
   test("a screen in the box takes the words with its pick", () => {
@@ -60,12 +50,10 @@ describe("submit", () => {
 
   test("with files attached, everything goes as one message", () => {
     const comments = mock((_words?: string) => {});
-    const shell = mock(() => true);
     const offer = screen(true);
-    const to = { ...nowhere(), files: true, comments, shell, screen: offer };
+    const to = { ...nowhere(), files: true, comments, screen: offer };
     expect(submit("", to)).toBe("message");
     expect(comments).not.toHaveBeenCalled();
-    expect(shell).not.toHaveBeenCalled();
     expect(offer.take).not.toHaveBeenCalled();
   });
 });

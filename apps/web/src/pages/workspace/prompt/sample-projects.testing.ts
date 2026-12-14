@@ -1,9 +1,7 @@
-/**
- * Sample projects, as plain data, for the tests of the room's logic files: a project in each state
- * worth telling apart, from one where nothing waits on the person to one where everything does.
- */
-import { isFinished } from "@corbits-builder/plan";
-import type { PlanView } from "@corbits-builder/schemas/plan";
+import type { PlanStepStateName, PlanView } from "@corbits-builder/schemas/plan";
+
+const isFinished = (state: PlanStepStateName) =>
+  state === "done" || state === "skipped" || state === "cancelled";
 import type { WaitingRoom } from "./waiting.ts";
 import type { RoomStatusFacts } from "./room-status.ts";
 
@@ -29,23 +27,6 @@ function step(
   };
 }
 
-const at = (iso: string) => Date.parse(iso);
-
-/** The bakery's plan: the brief done, the plan held for the person's go-ahead, the build to come. */
-const bakeryPlan: PlanView["steps"] = [
-  step("brief", "Write the problem brief", "done"),
-  {
-    id: "build",
-    title: "Build",
-    state: "needs_you",
-    finished: false,
-    steps: [
-      step("plan", "Write the build plan", "needs_you", { askFirst: true }),
-      step("code", "Build the app", "not_started", { askFirst: true }),
-    ],
-  },
-];
-
 const fontScreen = {
   plugin: "designer",
   action: "pick-fonts",
@@ -63,94 +44,53 @@ export const waitingRooms = {
   /** A project just started: nothing asked, nothing to approve. */
   quiet: {
     question: null,
-    approvals: [],
-    plan: [],
     screens: [],
-    restarts: null,
   },
   /** The coordinator asks what people will order. */
   asking: {
     question: { signalName: "orders", screen: null },
-    approvals: [],
-    plan: [],
     screens: [],
-    restarts: null,
   },
   /** Two asks to approve, the later raised first in the read, and one with no time at all. */
   approving: {
     question: null,
-    approvals: [
-      { approvalId: "install-zod", at: at("2026-11-20T10:05:00Z") },
-      { approvalId: "unknown-time" },
-      { approvalId: "run-build", at: at("2026-11-20T10:01:00Z") },
-    ],
-    plan: [],
     screens: [],
-    restarts: null,
   },
   /** The person asked to be consulted before the build plan; the build waits behind it. */
   consulting: {
     question: null,
-    approvals: [],
-    plan: bakeryPlan,
     screens: [],
-    restarts: null,
   },
   /** A step that asked first, given the go-ahead already, or not yet reached, waits on no one. */
   goneAhead: {
     question: null,
-    approvals: [],
-    plan: [
-      step("plan", "Write the build plan", "needs_you", {
-        askFirst: true,
-        goAhead: { by: "person", at: "2026-11-20T10:00:00Z" },
-      }),
-      step("code", "Build the app", "waiting", { askFirst: true }),
-      step("brief", "Write the problem brief", "needs_you"),
-    ],
     screens: [],
-    restarts: null,
   },
   /** The coordinator asks with the designer's font screen, and the tester shows its notes. */
   screens: {
     question: { signalName: "fonts", screen: fontScreen },
-    approvals: [],
-    plan: [],
     screens: [notesScreen],
-    restarts: null,
   },
   /** Only a plugin's own screen, with no question open. */
   pluginScreen: {
     question: null,
-    approvals: [],
-    plan: [],
     screens: [notesScreen],
-    restarts: null,
   },
   /** The words typed would restart the design. */
   restarting: {
     question: null,
-    approvals: [],
-    plan: [],
     screens: [],
-    restarts: "Sending this restarts the design.",
   },
   /** Everything at once, each kind in the order it is read. */
   everything: {
     question: { signalName: "orders", screen: null },
-    approvals: [{ approvalId: "run-build", at: at("2026-11-20T10:01:00Z") }],
-    plan: bakeryPlan,
     screens: [notesScreen],
-    restarts: "Sending this restarts the design.",
   },
 } satisfies Record<string, WaitingRoom>;
 
 const quietFacts: RoomStatusFacts = {
   sending: false,
   thinking: false,
-  working: [],
-  failed: [],
-  lastSentAt: null,
   plan: [],
   documents: [],
   app: null,
@@ -170,27 +110,14 @@ export const statusRooms = {
   writing: {
     ...quietFacts,
     thinking: true,
-    working: [{ runId: "run-writer", doing: "Writing the problem brief" }],
   },
   /** Two specialists at work at once. */
   writingAndDesigning: {
     ...quietFacts,
-    working: [
-      { runId: "run-writer", doing: "Writing the problem brief" },
-      { runId: "run-designer", doing: "Designing the app" },
-    ],
   },
   /** The build stopped after the person's last message, and nothing has run since. */
   buildFailed: {
     ...quietFacts,
-    failed: [
-      {
-        doing: "Writing the problem brief",
-        endedAt: at("2026-11-20T09:00:00Z"),
-      },
-      { doing: "Building the app", endedAt: at("2026-11-20T10:10:00Z") },
-    ],
-    lastSentAt: at("2026-11-20T10:00:00Z"),
     documents: [
       { id: "build_plan", title: "Build plan", version: 1, seen: false },
     ],
@@ -198,10 +125,6 @@ export const statusRooms = {
   /** The build failed before the person wrote again, so they already know. */
   failedBeforeMessage: {
     ...quietFacts,
-    failed: [
-      { doing: "Building the app", endedAt: at("2026-11-20T09:00:00Z") },
-    ],
-    lastSentAt: at("2026-11-20T10:00:00Z"),
   },
   /** A step of the plan failed. */
   stepFailed: {
@@ -268,7 +191,6 @@ export const statusRooms = {
   /** A specialist at work while the box asks the person something it needs. */
   writingAsking: {
     ...quietFacts,
-    working: [{ runId: "run-writer", doing: "Writing the problem brief" }],
     asking: true,
   },
   /** The app could not start. */

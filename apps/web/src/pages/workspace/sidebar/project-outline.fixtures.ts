@@ -1,10 +1,7 @@
-/**
- * Sample projects as the sidebar's outline reads them: one with no plan, a ready-made plan under
- * way, a plan the coordinator wrote whose steps mostly make nothing, and one whose app runs, for the
- * outline's tests and the room's stories.
- */
-import { isFinished } from "@corbits-builder/plan";
-import type { PlanView } from "@corbits-builder/schemas/plan";
+import type { PlanStepStateName, PlanView } from "@corbits-builder/schemas/plan";
+
+const isFinished = (state: PlanStepStateName) =>
+  state === "done" || state === "skipped" || state === "cancelled";
 import type { OutlineInput } from "./project-outline.ts";
 
 type PlanChild = Exclude<PlanView["steps"][number], { steps: unknown }>;

@@ -1,90 +1,89 @@
 import { expect, test } from "bun:test";
-import type {
-  PlanChildWrite,
-  PlanStepWrite,
-} from "@corbits-builder/schemas/plan";
-import { insertSteps, removeSteps } from "./index.ts";
+import {
+  actionSteps,
+  awaitsGoAhead,
+  canDrop,
+  isDeclined,
+  isSkipped,
+  readyPlanGroups,
+  stepIds,
+  stepsForAction,
+} from "./index.ts";
 
-const step = (id: string): PlanChildWrite => ({
+const step = (id: string, plugin = "designer", action = "mockup") => ({
   id,
-  title: id,
-  plugin: "designer",
-  action: "mockup",
-  input: {},
-  askFirst: false,
+  plugin,
+  action,
 });
-const plan = (): PlanStepWrite[] => [
-  step("design"),
-  { id: "publish", title: "Publish", steps: [step("check"), step("deploy")] },
+
+const PLAN = [
+  step("design", "designer", "mockup"),
+  {
+    id: "publish",
+    plan: "publish-to-cloudflare",
+    steps: [
+      step("check", "publish", "check"),
+      step("deploy", "cloudflare", "publish"),
+    ],
+  },
+  {
+    id: "manual",
+    steps: [step("review", "stakeholder-approvals", "sign-off")],
+  },
 ];
-const publish = (...ids: string[]) => ({
-  id: "publish",
-  steps: ids.map((id) => ({ id })),
+
+test("actionSteps and stepIds traverse top-level steps and groups in order", () => {
+  expect(actionSteps(PLAN).map(({ id }) => id)).toEqual([
+    "design",
+    "check",
+    "deploy",
+    "review",
+  ]);
+  expect(stepIds(PLAN)).toEqual([
+    "design",
+    "publish",
+    "check",
+    "deploy",
+    "manual",
+    "review",
+  ]);
 });
 
-test("steps go in at the end, or beside the step named at its level", () => {
-  const ended = plan();
-  insertSteps(ended, [step("new")], {});
-  expect(ended).toMatchObject([
-    { id: "design" },
-    publish("check", "deploy"),
-    { id: "new" },
+test("stepsForAction and readyPlanGroups filter by action and ready-made plan", () => {
+  expect(
+    stepsForAction(PLAN, { plugin: "cloudflare", action: "publish" }).map(
+      ({ id }) => id,
+    ),
+  ).toEqual(["deploy"]);
+  expect(
+    stepsForAction(PLAN, { plugin: "coder", action: "build" }),
+  ).toEqual([]);
+  expect(readyPlanGroups(PLAN).map(({ id, plan }) => ({ id, plan }))).toEqual([
+    { id: "publish", plan: "publish-to-cloudflare" },
   ]);
-  const top = plan();
-  insertSteps(top, [step("new")], { after: "design" });
-  expect(top).toMatchObject([
-    { id: "design" },
-    { id: "new" },
-    publish("check", "deploy"),
-  ]);
-  const grouped = plan();
-  insertSteps(grouped, [step("new")], { before: "deploy" });
-  expect(grouped).toMatchObject([
-    { id: "design" },
-    publish("check", "new", "deploy"),
-  ]);
-  expect(() => insertSteps(plan(), [step("new")], { after: "gone" })).toThrow(
-    "No plan step has the id gone.",
-  );
-  const group = { id: "more", title: "More", steps: [step("new")] };
-  expect(() => insertSteps(plan(), [group], { after: "check" })).toThrow(
-    "A group cannot go inside the group holding check.",
-  );
 });
 
-test("taking out a step takes it out of its group, and a group with all it holds", () => {
-  const steps = plan();
-  removeSteps(steps, ["check"]);
-  expect(steps).toMatchObject([{ id: "design" }, publish("deploy")]);
-  removeSteps(steps, ["publish"]);
-  expect(steps).toMatchObject([{ id: "design" }]);
-});
+test("step state predicates reflect declined, go-ahead, skipped, and droppable rules", () => {
+  expect(isDeclined({ declined: "2026-01-01T00:00:00Z" })).toBe(true);
+  expect(
+    isDeclined({
+      declined: "2026-01-01T00:00:00Z",
+      cancelled: "2026-01-01T00:01:00Z",
+    }),
+  ).toBe(false);
+  expect(isDeclined({})).toBe(false);
 
-test("taking out a step bridges after pointers to surviving earlier steps and clears them when none survive", () => {
-  const steps: PlanStepWrite[] = [
-    step("req"),
-    step("look"),
-    { ...step("layout"), after: "look" },
-    { ...step("mockup"), after: "layout" },
-    step("sign"),
-    { ...step("build"), after: "sign" },
-    { ...step("verify"), after: "sign" },
-    {
-      id: "group",
-      title: "Group",
-      steps: [step("inner")],
-    },
-    { ...step("manual"), after: "inner" },
-    { ...step("ship"), after: "req" },
-  ];
-  removeSteps(steps, ["layout", "sign", "group"]);
-  expect(steps).toEqual([
-    step("req"),
-    step("look"),
-    { ...step("mockup"), after: "look" },
-    step("build"),
-    step("verify"),
-    step("manual"),
-    { ...step("ship"), after: "req" },
-  ]);
+  expect(awaitsGoAhead({ askFirst: true })).toBe(true);
+  expect(
+    awaitsGoAhead({ askFirst: true, goAhead: "2026-01-01T00:00:00Z" }),
+  ).toBe(false);
+  expect(awaitsGoAhead({ askFirst: false })).toBe(false);
+
+  expect(isSkipped("skipped")).toBe(true);
+  expect(isSkipped("done")).toBe(false);
+
+  expect(canDrop("waiting")).toBe(true);
+  expect(canDrop("skipped")).toBe(true);
+  expect(canDrop("done")).toBe(false);
+  expect(canDrop("cancelled")).toBe(false);
 });

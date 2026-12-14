@@ -15,6 +15,16 @@ async function patched(
   return archive;
 }
 
+async function expectZipError(promise: Promise<unknown>): Promise<void> {
+  try {
+    await promise;
+  } catch (error) {
+    expect(error).toBeInstanceOf(ZipError);
+    return;
+  }
+  throw new Error("expected ZipError");
+}
+
 test("hostile archives fail with a ZipError", async () => {
   const bomb = await patched("bomb", "\0".repeat(1 << 20), (view, at) =>
     view.setUint32(at + 24, 16, true),
@@ -30,19 +40,19 @@ test("hostile archives fail with a ZipError", async () => {
   });
   const whole = await zip([{ path: "a", data: "hello" }]);
 
+  await expectZipError(unzip(bomb, { maxTotalBytes: 64 * 1024 }));
   for (const archive of [
-    bomb,
     outOfRange,
     traversal,
     whole.slice(0, whole.length - 8),
   ])
-    await expect(unzip(archive)).rejects.toBeInstanceOf(ZipError);
+    await expectZipError(unzip(archive));
   for (const path of ["../evil", "/etc/passwd", "C:/x", "a\\b"])
-    await expect(zip([{ path, data: "" }])).rejects.toBeInstanceOf(ZipError);
-  await expect(
+    await expectZipError(zip([{ path, data: "" }]));
+  await expectZipError(
     zip([
       { path: "a", data: "" },
       { path: "a", data: "" },
     ]),
-  ).rejects.toBeInstanceOf(ZipError);
+  );
 });

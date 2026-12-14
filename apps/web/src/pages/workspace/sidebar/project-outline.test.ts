@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { wording } from "../../../config.ts";
 import type { PaneDocument } from "../pane/pane-documents.ts";
-import { LIVE_TAB, MOCKUP_TAB } from "../tab-follow.ts";
+import { LIVE_TAB } from "../tab-follow.ts";
 import {
   building,
   coordinatorPlan,
@@ -20,9 +20,9 @@ import {
 } from "./project-outline.ts";
 
 describe("a step's row", () => {
-  test("reads the hub's state as the sidebar marks it", () => {
-    const state = (hub: Parameters<typeof planStep>[1]) =>
-      outlineStep(planStep("step", hub)).state;
+  test("reads the server's state as the sidebar marks it", () => {
+    const state = (server: Parameters<typeof planStep>[1]) =>
+      outlineStep(planStep("step", server)).state;
     expect(state("done")).toBe("done");
     expect(state("running")).toBe("running");
     expect(state("needs_you")).toBe("needs_you");
@@ -33,7 +33,7 @@ describe("a step's row", () => {
     expect(state("cancelled")).toBe("declined");
   });
 
-  test("a declined step reads declined whatever the hub worked out", () => {
+  test("a declined step reads declined whatever the server worked out", () => {
     const step = planStep("research", "not_started", {
       optional: true,
       declined: { by: "person", at: "2026-11-20T10:00:00Z" },
@@ -130,7 +130,9 @@ describe("the plan", () => {
     ]);
     expect(rows[2]!.steps[0]!.declined).toBe(false);
   });
+});
 
+describe("the plan (ordering and opening)", () => {
   test("a ready-made plan's steps are listed in order, with no row for the plan itself", () => {
     const rows = projectOutline(planning).plan;
     expect(rows.map((row) => [row.id, row.state])).toEqual([
@@ -202,11 +204,11 @@ describe("the app", () => {
     expect(projectOutline(planning).app).toBe("not_built");
   });
 
-  test("is starting until the hub says, since keeping the project open starts it", () => {
+  test("is starting until the server says, since keeping the project open starts it", () => {
     expect(outlineApp({ shown: true, state: undefined })).toBe("starting");
   });
 
-  test("reads as the hub says once it has", () => {
+  test("reads as the server says once it has", () => {
     for (const state of [
       "not_built",
       "starting",
@@ -228,19 +230,16 @@ describe("fileRows", () => {
     id,
     title,
     status: wording.documentStatus.drafted(version),
+    approved: false,
     unread: true,
   });
 
-  test("a filed design is two rows, one opening its plan and one its mockup", () => {
+  test("a filed design is a single row opening its design tab", () => {
     const rows = fileRows([
       filedDocument("problem_brief", "Problem brief", 2),
       filedDocument("design", "Friendly", 1),
     ]);
-    expect(rows.map((row) => row.opens)).toEqual([
-      "problem_brief",
-      "design",
-      MOCKUP_TAB,
-    ]);
-    expect(new Set(rows.map((row) => row.name)).size).toBe(3);
+    expect(rows.map((row) => row.opens)).toEqual(["problem_brief", "design"]);
+    expect(new Set(rows.map((row) => row.name)).size).toBe(2);
   });
 });

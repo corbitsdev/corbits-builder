@@ -1,4 +1,3 @@
-/** Comment drafts on a bakery project's documents, as the tests and stories start from. */
 import type { CommentDraft } from "./comments.ts";
 
 export const briefPhone: CommentDraft = {

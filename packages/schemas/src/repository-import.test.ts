@@ -110,7 +110,9 @@ describe("readRepository", () => {
     expect(Object.keys(bundle.files)).not.toContain(".env");
     expect(report.suggested).toEqual([]);
   });
+});
 
+describe("readRepository drafts", () => {
   test("takes drafts over the directory's files, approves named kinds and lays app files over", async () => {
     const drafts = memory({
       "problem_brief.md": "# Brief, revised\n\ntext\n",
@@ -163,21 +165,23 @@ describe("readRepository", () => {
     const byKind = Object.fromEntries(
       file.documents.map((document) => [document.kind, document]),
     );
-    expect(byKind.problem_brief!.content).toBe("# Brief, revised\n\ntext\n");
-    expect(byKind.problem_brief!.approved).toBe(true);
-    expect(byKind.constraints!.approved).toBe(false);
-    expect(byKind.approaches!.approaches?.recommended).toBe("a");
-    expect(byKind.design!.title).toBe("Calm");
-    expect(byKind.design!.approved).toBe(true);
+    expect(byKind.problem_brief.content).toBe("# Brief, revised\n\ntext\n");
+    expect(byKind.problem_brief.approved).toBe(true);
+    expect(byKind.constraints.approved).toBe(false);
+    expect(byKind.approaches.approaches?.recommended).toBe("a");
+    expect(byKind.design.title).toBe("Calm");
+    expect(byKind.design.approved).toBe(true);
     expect(
       Object.keys(
-        DesignBundle.assert(JSON.parse(byKind.design!.content)).files,
+        DesignBundle.assert(JSON.parse(byKind.design.content)).files,
       ).sort(),
     ).toEqual(["DESIGN.md", "designs/index.html", "designs/screens/home.html"]);
-    const bundle = AppBundle.assert(JSON.parse(byKind.app!.content));
+    const bundle = AppBundle.assert(JSON.parse(byKind.app.content));
     expect(bundle.files["bun.lock"]).toBe("{}\n");
   });
+});
 
+describe("readRepository exports and non-app folders", () => {
   test("reads an unpacked Builder export, with the code under build/ standing over the file's app", async () => {
     const exported = ProjectExport.assert({
       format: "corbits-builder.project",
@@ -230,9 +234,9 @@ describe("readRepository", () => {
     const byKind = Object.fromEntries(
       file.documents.map((document) => [document.kind, document]),
     );
-    expect(byKind.problem_brief!.content).toBe("brief");
+    expect(byKind.problem_brief.content).toBe("brief");
     expect(
-      Object.keys(AppBundle.assert(JSON.parse(byKind.app!.content)).files),
+      Object.keys(AppBundle.assert(JSON.parse(byKind.app.content)).files),
     ).toEqual(["main.go"]);
     expect(file.documents.every((document) => document.approved)).toBe(true);
 
@@ -246,7 +250,9 @@ describe("readRepository", () => {
       bytes: again.report.app!.bytes,
     });
   });
+});
 
+describe("readRepository language-agnostic and notes-only folders", () => {
   test("takes a repository's code whatever it is written in", async () => {
     const { file, report } = await readRepository(
       memory({
