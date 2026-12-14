@@ -1,0 +1,425 @@
+import { join } from "node:path";
+import type { AppSnapshotState } from "@corbits-builder/schemas/artifact";
+import { deliveredText } from "@corbits-builder/schemas/conversation";
+import type { PlanView } from "@corbits-builder/schemas/plan";
+import { ProjectId } from "@corbits-builder/schemas/project";
+import { type } from "arktype";
+import { mayChange, personOf } from "../auth/auth.ts";
+import { json, refuse, Refused, type Router } from "../auth/router.ts";
+import type { Forwarder } from "../credentials/forward.ts";
+import type { ProjectRecord, Store } from "../db/store.ts";
+import { askedScreens, projectRead, shownScreens } from "../plugins/screens.ts";
+import { appBundle, appFiles } from "@corbits-builder/isolation/preview-runner";
+import type { Settings } from "../settings/settings.ts";
+import { editFolder } from "./files.ts";
+import { mountArtifactRoutes } from "./artifact-routes.ts";
+import {
+  ACCEPTANCE, appFile, atWork, conversation, MANUAL, manualPictures, mountMaterialAndAnswerRoutes, mountRunRoutes,
+  projectStage, redactGrantUrls, runIdOf, status, type Log, type RouteContext, type RouteHandler,
+} from "./project-routes-helpers.ts";
+import { decidedApprovals, readChanges, readLog, unhandled, type ProjectEvent, type Stamped } from "./project.ts";
+import type { RecordEntry } from "./project-types.ts";
+import { Session } from "./session.ts";
+import { WORDING } from "./wording.ts";
+
+const PROJECT_PREFIX = "/api/tenants/:tenantId/projects/:projectId";
+
+const MutateProjectBody = type({
+  mutationId: "string > 0",
+  command: "'create_project' | 'rename_project' | 'version_project'",
+  payload: { title: "string", "profile?": "string", "problemStatement?": "string", "sourceProjectId?": "string" },
+});
+const PluginActionBody = type({ "input?": "unknown" });
+
+function validateProjectId(projectId: string): string {
+  const parsed = ProjectId(projectId);
+  if (parsed instanceof type.errors) throw new Refused(400, "invalid_project_id", "Invalid project id.");
+  return parsed;
+}
+
+/** The projects of every workspace, each an open session while anyone looks at it. */
+export class Projects {
+  private running = new Map<string, Promise<Session>>();
+  private closing = new Map<string, Promise<void>>();
+
+  constructor(
+    private readonly store: Store,
+    private readonly settings: Settings,
+    private readonly dataDirectory: string,
+    private readonly forwarder: Forwarder,
+  ) {}
+
+  private record(tenantId: string, projectId: string): ProjectRecord {
+    const validId = validateProjectId(projectId);
+    const record = this.store.state.projects.find((candidate) => candidate.projectId === validId && candidate.tenantId === tenantId);
+    if (!record) throw new Refused(404, "project_not_found", WORDING.projectMissing);
+    return record;
+  }
+
+  private open(record: ProjectRecord, userId?: string): Promise<Session> {
+    validateProjectId(record.projectId);
+    const already = this.running.get(record.projectId);
+    if (already) return already;
+    const isArchived = () => record.status === "archived";
+    if (isArchived()) throw new Refused(409, "project_archived", WORDING.archived);
+    const ownerId = userId ?? record.createdBy ?? this.store.state.workspaces.find((workspace) => workspace.id === record.tenantId)?.ownerId;
+    const profile = record.profile ?? this.settings.profileFor(record.tenantId, ownerId);
+    if (!profile) throw new Refused(409, "model_provider_missing", WORDING.noModel);
+    const holder: { current?: Promise<Session> } = {};
+    const opening = (async () => {
+      try {
+        const pendingClose = this.closing.get(record.projectId);
+        if (pendingClose) await pendingClose;
+        if (isArchived()) throw new Refused(409, "project_archived", WORDING.archived);
+        const model = await this.settings.modelFor(record.tenantId, profile, ownerId);
+        if (!model) throw new Refused(409, "model_provider_missing", WORDING.noModel);
+        if (isArchived()) throw new Refused(409, "project_archived", WORDING.archived);
+        const session = await Session.open(record.projectId, {
+          dataDirectory: this.dataDirectory,
+          model,
+          access: this.settings.pluginAccess(record.tenantId),
+          tenantId: record.tenantId,
+          ...(ownerId !== undefined ? { userId: ownerId } : {}),
+          forwarder: this.forwarder,
+        });
+        if (isArchived()) {
+          await session.close();
+          throw new Refused(409, "project_archived", WORDING.archived);
+        }
+        return session;
+      } catch (cause) {
+        if (this.running.get(record.projectId) === holder.current) this.running.delete(record.projectId);
+        throw cause;
+      }
+    })();
+    holder.current = opening;
+    this.running.set(record.projectId, opening);
+    return opening;
+  }
+
+  private async close(projectId: string) {
+    const open = this.running.get(projectId);
+    this.running.delete(projectId);
+    const priorClose = this.closing.get(projectId);
+    const nextClose = (async () => {
+      if (priorClose) await priorClose;
+      if (open) {
+        const session = await open.catch(() => undefined);
+        if (session) await session.close();
+      }
+    })();
+    this.closing.set(projectId, nextClose);
+    try {
+      await nextClose;
+    } finally {
+      if (this.closing.get(projectId) === nextClose) this.closing.delete(projectId);
+    }
+  }
+
+  private async log(record: ProjectRecord): Promise<Log> {
+    const open = this.running.get(record.projectId);
+    if (open) return (await open).project.history();
+    return readLog(record.projectId);
+  }
+
+  private async changeLog(record: ProjectRecord) {
+    const open = this.running.get(record.projectId);
+    if (open) return (await open).project.changeLog();
+    return readChanges(record.projectId);
+  }
+
+  // A member reads the workspace's projects and changes none.
+  private mayChange(request: Request, tenantId: string) {
+    return mayChange(this.store, request, tenantId);
+  }
+
+  /** Whether this person can save the app folder as an app version now. */
+  private async snapshotState(session: Session, request: Request, tenantId: string): Promise<AppSnapshotState> {
+    if (!this.mayChange(request, tenantId)) return { ready: false, code: "forbidden" };
+    if ((await appFiles(join(session.project.root, "app"))).length === 0) return { ready: false, code: "coder_run_not_found" };
+    return { ready: true, runId: runIdOf(session.project.id) };
+  }
+
+  private summary(record: ProjectRecord, log: Log, changes: readonly RecordEntry[]) {
+    return {
+      projectId: record.projectId,
+      tenantId: record.tenantId,
+      title: record.title,
+      status: record.status,
+      stage: projectStage(record, changes),
+      shippedAt: record.shippedAt,
+      coordinatorRunId: record.status === "active" ? runIdOf(record.projectId) : null,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+      lastActivityAt: log.at(-1)?.at ?? record.updatedAt,
+    };
+  }
+
+  private planView(session: Session, includePrivate: boolean): PlanView {
+    const steps = session.planSteps();
+    const pluginSettings = this.settings.pluginSettings(session.options.tenantId);
+    const read = projectRead(session, steps, pluginSettings, undefined, includePrivate);
+    return {
+      steps,
+      updatedAt: session.project.data.plan?.updatedAt ?? null,
+      screens: shownScreens(session, read, pluginSettings),
+      asked: askedScreens(session, read, pluginSettings),
+    };
+  }
+
+  private routeContext(): RouteContext {
+    const guarded = (handler: RouteHandler): RouteHandler => async (request, params, url) => {
+      try {
+        return await handler(request, params, url);
+      } catch (cause) {
+        if (cause instanceof Refused) return refuse(cause.status, cause.code, cause.message);
+        if (
+          cause instanceof Error &&
+          (cause.message.startsWith("question_not_open") || cause.message.includes("refus") || cause.message.includes("is not installed"))
+        )
+          return refuse(409, "answer_refused", cause.message);
+        throw cause;
+      }
+    };
+    const withRecord: RouteContext["withRecord"] = (handler) =>
+      guarded((request, params, url) => handler(this.record(params["tenantId"] ?? "", params["projectId"] ?? ""), request, url, params));
+    const withSession: RouteContext["withSession"] = (handler) =>
+      withRecord(async (record, request, url, params) => {
+        const person = personOf(this.store, request);
+        const canChange = this.mayChange(request, record.tenantId);
+        const session = await this.open(record, canChange ? person?.id : undefined);
+        if (canChange && person) session.setActingUser(person.id);
+        return handler(session, request, url, params);
+      });
+    const changes = (handler: RouteHandler): RouteHandler => async (request, params, url) => {
+      if (!this.mayChange(request, params["tenantId"] ?? ""))
+        return refuse(403, "forbidden", "A member of this workspace can read its projects but not change them.");
+      return handler(request, params, url);
+    };
+    return {
+      guarded,
+      withRecord,
+      withSession,
+      changes,
+      record: (tenantId, projectId) => this.record(tenantId, projectId),
+      open: (record) => this.open(record),
+      log: (record) => this.log(record),
+    };
+  }
+
+  private async mutateProject(request: Request, tenantId: string, projectId: string): Promise<Response> {
+    const validProjectId = validateProjectId(projectId);
+    let raw: unknown;
+    try {
+      raw = await request.json();
+    } catch {
+      return refuse(400, "invalid_json", "Send a JSON request body.");
+    }
+    const body = MutateProjectBody(raw);
+    if (body instanceof type.errors) return refuse(400, "invalid_mutation", body.summary);
+    const now = new Date().toISOString();
+    const person = personOf(this.store, request);
+    if (body.command === "rename_project") {
+      const record = this.record(tenantId, validProjectId);
+      record.title = body.payload.title;
+      record.updatedAt = now;
+    } else {
+      if (this.store.state.projects.some((record) => record.projectId === validProjectId))
+        return refuse(409, "project_already_exists", "A project with this id exists.");
+      const profile = this.settings.profileFor(tenantId, person?.id, body.payload.profile);
+      if (!profile) return refuse(409, "model_provider_missing", WORDING.noModel);
+      const source = body.payload.sourceProjectId ? this.record(tenantId, body.payload.sourceProjectId) : undefined;
+      const record: ProjectRecord = {
+        projectId: validProjectId,
+        tenantId,
+        title: body.payload.title,
+        status: "active",
+        shippedAt: null,
+        profile,
+        ...(person ? { createdBy: person.id } : {}),
+        ...(source ? { versionOf: { projectId: source.projectId, title: source.title } } : {}),
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.store.state.projects.push(record);
+      await this.store.save();
+      const session = await this.open(record, person?.id);
+      const opening = body.payload.problemStatement?.trim();
+      if (opening) await session.tell(deliveredText(opening));
+    }
+    await this.store.save();
+    return json({ ok: true, mutationId: body.mutationId, projectId: validProjectId });
+  }
+
+  private mountLifecycleRoutes(router: Router, ctx: RouteContext) {
+    const P = PROJECT_PREFIX;
+    router.get(
+      "/api/tenants/:tenantId/projects",
+      ctx.guarded(async (_request, { tenantId = "" }, url) => {
+        const wanted = url.searchParams.get("status") ?? "active";
+        const records = this.store.state.projects.filter((record) => record.tenantId === tenantId && (wanted === "all" || record.status === wanted));
+        return json({
+          projects: await Promise.all(
+            records.map(async (record) => {
+              const [log, changes] = await Promise.all([this.log(record), this.changeLog(record)]);
+              return this.summary(record, log, changes);
+            }),
+          ),
+        });
+      }),
+    );
+    router.get(P, ctx.withRecord(async (record) =>
+      json({
+        projectId: record.projectId,
+        tenantId: record.tenantId,
+        title: record.title,
+        status: record.status,
+        coordinatorRunId: record.status === "active" ? runIdOf(record.projectId) : null,
+        ...(record.versionOf ? { versionOf: record.versionOf } : {}),
+      }),
+    ));
+    router.post(`${P}/mutations`, ctx.changes(ctx.guarded((request, { tenantId = "", projectId = "" }) => this.mutateProject(request, tenantId, projectId))));
+    const lifecycle = (change: (record: ProjectRecord) => Promise<void>, receipt: (record: ProjectRecord) => object) =>
+      ctx.changes(
+        ctx.withRecord(async (record) => {
+          await change(record);
+          record.updatedAt = new Date().toISOString();
+          await this.store.save();
+          return json({ ok: true, projectId: record.projectId, ...receipt(record) });
+        }),
+      );
+    router.post(`${P}/archive`, lifecycle(async (record) => {
+      record.status = "archived";
+      await this.close(record.projectId);
+    }, (record) => ({ status: record.status })));
+    router.post(`${P}/restore`, lifecycle(async (record) => {
+      record.status = "active";
+    }, (record) => ({ status: record.status })));
+    router.post(`${P}/ship`, lifecycle(async (record) => {
+      record.shippedAt = new Date().toISOString();
+    }, (record) => ({ shippedAt: record.shippedAt })));
+    router.post(`${P}/unship`, lifecycle(async (record) => {
+      record.shippedAt = null;
+    }, (record) => ({ shippedAt: record.shippedAt })));
+    router.post(`${P}/coordinator`, ctx.changes(ctx.withSession(async () => json({ started: true }))));
+  }
+
+  private mountAppRoutes(router: Router, ctx: RouteContext) {
+    const P = PROJECT_PREFIX;
+    router.get(`${P}/conversation/events`, ctx.withRecord(async (record) => json(conversation(record, await this.log(record)))));
+    router.get(`${P}/next-step`, ctx.withSession(async (session) => json(await status(session))));
+    router.get(`${P}/run-states`, ctx.withSession(async (session, _request, _url, { projectId = "" }) => {
+      const state = atWork(session) ? "working" : session.project.openQuestions().length > 0 ? "question" : "idle";
+      return json({ runs: [{ runId: runIdOf(projectId), role: "coordinator", state }] });
+    }));
+    router.get(
+      `${P}/plan`,
+      ctx.withSession(async (session, request, _url, { tenantId = "" }) => json(this.planView(session, this.mayChange(request, tenantId)))),
+    );
+    router.get(`${P}/app`, ctx.withSession(async (session) => json(await session.preview.state())));
+    router.post(`${P}/app/keep-alive`, ctx.changes(ctx.withSession(async (session) => json(await session.preview.keepAlive()))));
+    router.get(`${P}/app/versions`, ctx.withSession(async (session, request, _url, { tenantId = "" }) => {
+      const app = session.project.artifact("app");
+      const versions = app ? app.versions.toReversed().map(({ version, filedAt }) => ({ version, createdAt: filedAt })) : [];
+      return json({ versions, snapshot: await this.snapshotState(session, request, tenantId) });
+    }));
+    // Main's snapshot: the app folder as it stands, saved as the next app version unless unchanged,
+    // so a download carries the current code.
+    router.post(`${P}/app/snapshot`, ctx.changes(ctx.withSession(async (session) => {
+      const folder = join(session.project.root, "app");
+      const files = await appFiles(folder);
+      if (files.length === 0) return refuse(404, "coder_run_not_found", "The app folder is empty, so there is nothing to save.");
+      const app = session.project.artifact("app");
+      const before = app?.versions.at(-1)?.version;
+      const { artifactId, kind, version, sha256 } = await session.project.file({ kind: "app", title: app?.title ?? "App", content: await appBundle(folder, files) });
+      return json({ artifact: { artifactId, kind, version, sha256 }, filed: version !== before, runId: runIdOf(session.project.id) });
+    })));
+    router.get(`${P}/acceptance`, ctx.withSession(async (session) => {
+      const markdown = await appFile(session, ACCEPTANCE);
+      if (!markdown) return refuse(404, "acceptance_not_found", "The app has no acceptance checklist yet.");
+      return json({ markdown: new TextDecoder().decode(markdown) });
+    }));
+    router.get(`${P}/manual`, ctx.withSession(async (session) => {
+      const bytes = await appFile(session, MANUAL);
+      if (!bytes) return refuse(404, "manual_not_found", "The app has no user manual yet.");
+      const markdown = new TextDecoder().decode(bytes);
+      return json({ markdown, pictures: await manualPictures(session, markdown) });
+    }));
+  }
+
+  private mountActivityAndPluginRoutes(router: Router, ctx: RouteContext) {
+    const P = PROJECT_PREFIX;
+    router.get(`${P}/activity`, ctx.withSession(async (session, _request, _url, { projectId = "" }) => {
+      const log = session.project.history();
+      const agents = session.project.data.runs.filter((each) => each.status === "running");
+      if (!atWork(session)) return json({ agents: [] });
+      const since = unhandled(log)[0]?.at ?? agents[0]?.startedAt ?? new Date().toISOString();
+      const own = log
+        .filter((event): event is Stamped<Extract<ProjectEvent, { type: "shell" }>> => event.type === "shell" && event.at >= since)
+        .map((event) => ({
+          name: event.command.split(/\s/)[0] ?? "shell",
+          subject: redactGrantUrls(event.command).slice(0, 200),
+          running: !log.some((done) => done.type === "shell-done" && done.id === event.id),
+          at: event.at,
+        }));
+      const theirs = agents.flatMap((run) =>
+        run.lastActivity ? [{ name: "shell", subject: redactGrantUrls(run.lastActivity), running: true, at: run.lastActivityAt ?? run.startedAt }] : [],
+      );
+      const tools = [...own, ...theirs].sort((a, b) => a.at.localeCompare(b.at)).slice(-3);
+      return json({ agents: [{ runId: runIdOf(projectId), role: "coordinator", since, tools }] });
+    }));
+    router.get(`${P}/approvals`, ctx.withRecord(async (record) => json({ approvals: decidedApprovals(await this.changeLog(record)) })));
+    router.get(`${P}/values`, ctx.withSession(async (session, request, url, { tenantId = "" }) => {
+      const keys = (url.searchParams.get("keys") ?? "").split(",").filter((key) => key !== "");
+      return json({ values: session.values(keys, { includePrivate: this.mayChange(request, tenantId) }) });
+    }));
+    router.post(`${P}/plugins/:plugin/actions/:action`, ctx.changes(ctx.withSession(async (session, request, _url, { plugin = "", action = "" }) => {
+      const task = session.catalog.tasks.find((each) => each.plugin === plugin && each.action === action);
+      if (!task) return refuse(404, "action_not_found", "No such action.");
+      let raw: unknown;
+      try {
+        raw = await request.json();
+      } catch {
+        return refuse(400, "invalid_json", "Send a JSON request body.");
+      }
+      const body = PluginActionBody(raw);
+      if (body instanceof type.errors) return refuse(400, "invalid_input", body.summary);
+      const checked = task.validate(body.input ?? {});
+      if (!checked.ok) return refuse(400, "invalid_input", checked.text);
+      const pluginSettings = this.settings.pluginSettings(session.options.tenantId);
+      const done = task.definition.run(projectRead(session, session.planSteps(), pluginSettings, plugin), checked.input);
+      if (done.folder !== undefined) {
+        const artifact = session.project.artifact(done.folder.of);
+        const read = artifact && (await session.project.content(artifact));
+        const saved = read?.version.files;
+        if (!artifact || !read || !saved) return refuse(404, "folder_not_found", `${done.folder.of} is not a saved folder.`);
+        const files = await editFolder(session.project.id, saved, done.folder.edit);
+        if (typeof files === "string") return refuse(409, "edit_refused", files);
+        await session.project.file({ kind: artifact.kind, title: artifact.title, content: read.content, files, artifactId: artifact.artifactId });
+      }
+      if (done.saves.length > 0)
+        await session.project.record({ type: "values.saved", values: Object.fromEntries(done.saves.map(({ name, value }) => [name, value])) });
+      if (done.note !== undefined) await session.note(done.note, task.definition.wakes ?? true);
+      return json({ ok: true });
+    })));
+    router.post(`${P}/runs/:runId/stop`, ctx.changes(ctx.withSession(async (session, _request, _url, { projectId = "", runId = "" }) => {
+      if (runId === runIdOf(projectId)) await session.stop();
+      else await session.stopRun(runId, { notify: true });
+      return json({ ok: true });
+    })));
+  }
+
+  mount(router: Router) {
+    const ctx = this.routeContext();
+    this.mountLifecycleRoutes(router, ctx);
+    this.mountAppRoutes(router, ctx);
+    this.mountActivityAndPluginRoutes(router, ctx);
+    mountArtifactRoutes(router, PROJECT_PREFIX, ctx);
+    mountMaterialAndAnswerRoutes(router, PROJECT_PREFIX, ctx);
+    mountRunRoutes(router, ctx);
+  }
+
+  async stop() {
+    await Promise.all([...this.running.keys()].map((projectId) => this.close(projectId)));
+  }
+}
