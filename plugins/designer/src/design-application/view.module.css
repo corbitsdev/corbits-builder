@@ -1,16 +1,16 @@
-/* The page's own ground runs on under the prompt box, so no band shows. The foot pads by the
-   box's height, so the last item scrolls clear of the box. */
+/* The page's own ground runs on under the prompt box, so no band shows. */
 .application {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  padding-block-end: var(--box-height, 0px);
   background: var(--wb-background);
 }
 
-/* The top padding clears the close button over the page's top corner. This scrolls, so the
-   designs pass behind the floating prompt box. */
+/* The top padding clears the close button over the page's top corner. The designs scroll here, so
+   the box's height pads this foot: they run on under the floating prompt box and the last row can
+   still scroll above it. On .application, the same padding would end the scroll at the box's top
+   edge. */
 .stage {
   display: flex;
   flex: 1;
@@ -18,7 +18,8 @@
   align-items: center;
   gap: var(--space-8);
   min-height: 0;
-  padding: calc(var(--space-12) + var(--space-2)) var(--space-6) var(--space-6);
+  padding: calc(var(--space-12) + var(--space-2)) var(--space-6)
+    calc(var(--space-6) + var(--box-height, 0px));
   overflow-y: auto;
 }
 
