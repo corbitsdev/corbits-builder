@@ -173,7 +173,7 @@ export function useExportDialog({
   );
   const available = sectionsQuery.isPending
     ? null
-    : sectionsQuery.isError
+    : sectionsQuery.isError || !Array.isArray(sectionsQuery.data)
       ? PLANNING_ONLY
       : sectionsQuery.data;
   const failure = sectionsQuery.isError

@@ -12,7 +12,7 @@ export const FAKE_MODEL_ID = "smoke-model";
 export const FAKE_DELTAS = ["Hello ", "from smoke E2E!"] as const;
 export const EXPECTED_REPLY = FAKE_DELTAS.join("");
 
-export type EphemeralDb = { name: string; url: string; adminUrl: string };
+type EphemeralDb = { name: string; url: string; adminUrl: string };
 export type ServerHandle = {
   proc: Bun.Subprocess<"ignore", "pipe", "pipe">;
   baseUrl: string;
