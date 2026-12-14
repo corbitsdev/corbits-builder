@@ -1,14 +1,10 @@
-/**
- * What the project conversation shows.
- *
- * The durable turn and the live frame keep every id, hash, and tool payload
- * for logs and devtools. The transcript body does not: a person should see
- * the question, the decision, the document, or a plain failure — not the
- * coordinator's bookkeeping.
- */
+import { type } from "arktype";
 import { wording } from "../../../config.ts";
-import { roleLabel } from "../roles.ts";
 import type { ConversationPart } from "@corbits/react-ui";
+import { attachedFiles } from "@corbits-builder/schemas/conversation";
+import { readJson } from "../../../lib/json.ts";
+
+const JsonContainer = type("object");
 
 const SNAKE = /\b[a-z][a-z0-9]*(?:_[a-z0-9]+){1,}\b/;
 const RUN = /\brun_[A-Za-z0-9_-]+\b/;
@@ -154,15 +150,9 @@ function stripJson(text: string): string {
       continue;
     }
     const slice = text.slice(index, end);
-    try {
-      const value = JSON.parse(slice) as unknown;
-      if (value !== null && typeof value === "object") {
-        index = end - 1;
-        continue;
-      }
-    } catch (cause) {
-      // Not a payload. Keep the brace and keep scanning.
-      if (!(cause instanceof SyntaxError)) throw cause;
+    if (readJson(slice, JsonContainer) !== null) {
+      index = end - 1;
+      continue;
     }
     out += char;
   }
@@ -283,14 +273,11 @@ type TurnBody = {
   parts?: readonly ConversationPart[];
   /** The live turn while its message run is still going. */
   streaming?: boolean;
-  /** The person's words on their way to the hub, not yet received. */
+  /** The person's words on their way to the server, not yet received. */
   sending?: boolean;
 };
 
-export type TranscriptTurn =
-  | (TurnBody & { role: "person" })
-  | (TurnBody & { role: "assistant" })
-  | (TurnBody & { role: "participant"; sender: string });
+export type TranscriptTurn = TurnBody & { role: "person" | "assistant" };
 
 export function turnItemId(turn: TranscriptTurn, index: number): string {
   return `${turn.role}:${String(turn.at)}:${String(index)}`;
@@ -358,12 +345,11 @@ export function sentItemId(
 }
 
 export function turnLabel(turn: {
-  readonly role: "person" | "assistant" | "participant";
-  readonly sender?: string;
+  readonly role: "person" | "assistant";
 }): string {
-  if (turn.role === "person") return wording.speaker.you;
-  if (turn.role === "assistant") return wording.speaker.coordinator;
-  return roleLabel(turn.sender ?? wording.speaker.specialist);
+  return turn.role === "person"
+    ? wording.speaker.you
+    : wording.speaker.coordinator;
 }
 
 /**
@@ -372,10 +358,17 @@ export function turnLabel(turn: {
  * the turn shows one quiet thinking line, so no thought appears and then goes.
  */
 export function visibleTurnParts(turn: {
-  readonly role: "person" | "assistant" | "participant";
+  readonly role: "person" | "assistant";
   readonly text: string;
   readonly parts?: readonly ConversationPart[] | undefined;
 }): readonly ConversationPart[] {
+  if (turn.role === "person" && turn.parts === undefined) {
+    const { names, words } = attachedFiles(turn.text);
+    return [
+      ...names.map((name) => ({ kind: "file" as const, name, mediaType: "" })),
+      ...(words.length === 0 ? [] : [{ kind: "text" as const, text: words }]),
+    ];
+  }
   const parts =
     turn.parts ??
     (turn.text.length === 0

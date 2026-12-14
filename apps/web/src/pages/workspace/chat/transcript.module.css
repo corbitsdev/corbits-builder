@@ -1,5 +1,3 @@
-/* ChatThread brings its own transcript layout, scrolling and message
-   treatment; this only places it in the pane's flexible row. */
 .thread {
   display: flex;
   flex-direction: column;
@@ -154,7 +152,7 @@
   opacity: 1;
 }
 
-/* A note from the hub starts where the messages start and is set at their size, so the eye stays
+/* A note from the server starts where the messages start and is set at their size, so the eye stays
    on one edge and one size down the thread. Only its muted color sets it apart. */
 .notice {
   justify-content: flex-start;
@@ -180,7 +178,9 @@
 }
 
 .thinking {
+  display: inline-flex;
   align-self: start;
+  width: fit-content;
   padding-block: var(--space-1);
   font-size: 0.875rem;
   line-height: 1.25rem;

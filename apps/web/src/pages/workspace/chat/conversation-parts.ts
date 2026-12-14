@@ -1,10 +1,4 @@
-/**
- * Map the project conversation onto the vendored part model.
- *
- * Durable turns from the hub are person and assistant text only. A live
- * inference frame can also carry thinking text and tool calls, which become
- * reasoning and tool parts for MessageParts.
- */
+import { type } from "arktype";
 import type { ConversationPart, PartTool } from "@corbits/react-ui";
 import {
   applyRunStreamEvent,
@@ -28,28 +22,37 @@ type ToolCallSnapshot = {
 type FinishedCall = {
   readonly callId: string;
   readonly name: string;
-  readonly arguments: unknown;
+  readonly arguments: PartTool["input"];
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+const ToolCallEntry = type({
+  id: "string > 0",
+  name: "string > 0",
+});
 
-function toolCallsOf(value: unknown): readonly ToolCallSnapshot[] | undefined {
+const PartialArgumentsField = type({
+  partialArguments: "string",
+});
+
+const FinishedCallData = type({
+  callId: "string > 0",
+  name: "string > 0",
+});
+
+function toolCallsOf(
+  value: NonNullable<ReturnType<typeof partialOf>>["toolCalls"] | undefined,
+): readonly ToolCallSnapshot[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const calls: ToolCallSnapshot[] = [];
   for (const entry of value) {
-    if (!isRecord(entry)) continue;
-    const id = entry["id"];
-    const name = entry["name"];
-    const partialArguments = entry["partialArguments"];
-    if (typeof id !== "string" || id.length === 0) continue;
-    if (typeof name !== "string" || name.length === 0) continue;
+    const call = ToolCallEntry(entry);
+    if (call instanceof type.errors) continue;
+    const partial = PartialArgumentsField(entry);
     calls.push({
-      id,
-      name,
+      id: call.id,
+      name: call.name,
       partialArguments:
-        typeof partialArguments === "string" ? partialArguments : "",
+        partial instanceof type.errors ? "" : partial.partialArguments,
     });
   }
   return calls;
@@ -59,11 +62,9 @@ function toolCallsOf(value: unknown): readonly ToolCallSnapshot[] | undefined {
 export function finishedCallOf(
   data: RunStreamEvent["data"],
 ): FinishedCall | undefined {
-  const callId = data?.callId;
-  const name = data?.name;
-  if (typeof callId !== "string" || callId.length === 0) return undefined;
-  if (typeof name !== "string" || name.length === 0) return undefined;
-  return { callId, name, arguments: data?.arguments };
+  const parsed = FinishedCallData(data);
+  if (parsed instanceof type.errors) return undefined;
+  return { callId: parsed.callId, name: parsed.name, arguments: data?.arguments };
 }
 
 function reasoningText(parts: readonly ConversationPart[]): string | undefined {
@@ -115,10 +116,7 @@ export function foldLiveTurn(
     return { turn: { text: folded.live, parts: [] }, refresh: folded.refresh };
   }
   const partial = partialOf(event);
-  const thinking =
-    typeof partial?.thinking === "string"
-      ? partial.thinking
-      : reasoningText(current.parts);
+  const thinking = partial?.thinking ?? reasoningText(current.parts);
   const calls = toolCallsOf(partial?.toolCalls) ?? runningTools(current.parts);
   const finished = finishedTools(current.parts);
   if (event.type === "inference.tool_call.end") {
