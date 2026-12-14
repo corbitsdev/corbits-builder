@@ -3,7 +3,8 @@ import {
   EXPORT_SECTIONS,
   type ExportSection,
 } from "@corbits-builder/schemas/project";
-import { useEffect, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import {
   archiveProject,
   exportProject as exportProjectArchive,
@@ -12,7 +13,9 @@ import {
   restoreProject,
   shipProject,
 } from "../api/projects.ts";
+import { downloadBlob } from "../lib/download.ts";
 import type { NoticeAction } from "../lib/notice.ts";
+import { keys } from "../queries/keys.ts";
 import type {
   ExportDialogViewProps,
   ProjectMenuViewProps,
@@ -67,12 +70,7 @@ async function exportProject(
     project.id,
     sections,
   );
-  const href = URL.createObjectURL(archive);
-  const link = document.createElement("a");
-  link.href = href;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(href);
+  downloadBlob(archive, filename);
   return note;
 }
 
@@ -154,57 +152,50 @@ export function useProjectMenu({
   };
 }
 
+const PLANNING_ONLY = new Set<ExportSection>(["planning"]);
+
 /** Reads which sections the project has; a failed check leaves the planning documents and says why. */
 export function useExportDialog({
   projectId,
   onClose,
   onExport,
 }: ExportDialogProps): ExportDialogViewProps {
-  const [available, setAvailable] = useState<Set<ExportSection> | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
-  const [chosen, setChosen] = useState<Set<ExportSection>>(() => new Set());
-  useEffect(() => {
-    let current = true;
-    async function loadSections() {
-      try {
-        const sections = await exportSections(projectId);
-        if (!current) return;
-        setAvailable(sections);
-        setChosen(new Set(sections));
-      } catch (cause) {
-        if (!current) return;
-        const planning = new Set<ExportSection>(["planning"]);
-        setFailure(
-          wording.exportProject.sectionsFailed(
-            cause instanceof Error ? cause.message : String(cause),
-          ),
-        );
-        setAvailable(planning);
-        setChosen(new Set(planning));
-      }
-    }
-    void loadSections();
-    return () => {
-      current = false;
-    };
-  }, [projectId]);
+  const sectionsQuery = useQuery({
+    queryKey: keys.exportSections(projectId),
+    queryFn: () => exportSections(projectId),
+    retry: false,
+  });
+  const [overrides, setOverrides] = useState<Map<ExportSection, boolean>>(
+    () => new Map(),
+  );
+  const available = sectionsQuery.isPending
+    ? null
+    : sectionsQuery.isError
+      ? PLANNING_ONLY
+      : sectionsQuery.data;
+  const failure = sectionsQuery.isError
+    ? wording.exportProject.sectionsFailed(
+        sectionsQuery.error instanceof Error
+          ? sectionsQuery.error.message
+          : String(sectionsQuery.error),
+      )
+    : null;
+  const isChosen = (section: ExportSection) =>
+    available !== null &&
+    available.has(section) &&
+    (overrides.get(section) ?? true);
+
   return {
     loading: available === null,
     failure,
     sections: EXPORT_SECTIONS.map((section) => ({
       section,
       available: available !== null && available.has(section),
-      chosen: chosen.has(section),
+      chosen: isChosen(section),
     })),
     onChoose: (section, checked) =>
-      setChosen((current) => {
-        const next = new Set(current);
-        if (checked) next.add(section);
-        else next.delete(section);
-        return next;
-      }),
-    onExport: () =>
-      onExport(EXPORT_SECTIONS.filter((section) => chosen.has(section))),
+      setOverrides((current) => new Map(current).set(section, checked)),
+    onExport: () => onExport(EXPORT_SECTIONS.filter(isChosen)),
     onClose,
   };
 }
@@ -216,36 +207,31 @@ export function useRenameDialog({
   onError,
 }: RenameDialogProps): RenameDialogViewProps {
   const [name, setName] = useState(project.title);
-  const [saving, setSaving] = useState(false);
-
-  const act = async (work: () => Promise<void>) => {
-    try {
-      await work();
+  const rename = useMutation({
+    mutationFn: (title: string) => renameProject(project.id, title),
+    onSuccess: () => {
       onChanged();
-      return true;
-    } catch (cause) {
+      onClose();
+    },
+    onError: (cause) => {
       onError(cause);
-      return false;
-    }
-  };
+    },
+  });
 
   // Edits are explicit: nothing is written until Save, which then closes
   // the dialog. Save is offered only once there is a change to keep.
   const nextTitle = name.trim();
   const dirty = nextTitle.length > 0 && nextTitle !== project.title;
-  const save = async () => {
-    if (!dirty || saving) return;
-    setSaving(true);
-    const ok = await act(() => renameProject(project.id, nextTitle));
-    setSaving(false);
-    if (ok) onClose();
+  const save = () => {
+    if (!dirty || rename.isPending) return;
+    rename.mutate(nextTitle);
   };
   return {
     name,
     onNameChange: setName,
     canSave: dirty,
-    saving,
-    onSave: () => void save(),
+    saving: rename.isPending,
+    onSave: save,
     onClose,
   };
 }

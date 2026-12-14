@@ -18,7 +18,6 @@ import { humanFault, responseCode } from "./lib/human-fault.ts";
 import { projectInUrl, writeProjectUrl } from "./lib/routes.ts";
 import { useSidebar } from "./lib/sidebar-setting.ts";
 import { workspacesQuery } from "./queries/workspaces.ts";
-import { singleFlight } from "./lib/single-flight.ts";
 import type { AppViewProps, BootViewProps } from "./App.types.ts";
 import {
   FOLD_POLL_MS,
@@ -54,9 +53,9 @@ export type AppScreen =
       page: ShellPage | null;
     };
 
-const readProjects = singleFlight(async () => ({
+const readProjects = async () => ({
   projects: await listProjects("all"),
-}));
+});
 
 /** How the boot screen's wait is going; after a while it admits to taking long. */
 export function useBoot(offline: boolean): BootViewProps {

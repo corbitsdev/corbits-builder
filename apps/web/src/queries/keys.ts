@@ -77,4 +77,7 @@ export const keys = {
   collaborators: ["collaborators"] as const,
   /** The workspace's plugin settings, with what each installed plugin declares. */
   pluginSettings: ["pluginSettings"] as const,
+  invitation: (invitationId: string) => ["invitation", invitationId] as const,
+  exportSections: (projectId: string) =>
+    ["exportSections", projectId] as const,
 } as const;

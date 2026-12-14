@@ -61,14 +61,14 @@ async function allPages<
   const rows: S["infer"]["data"] = [];
   let cursor: string | null = null;
   do {
-    const page = pages.assert(
-      await request(
-        cursor === null
-          ? path
-          : `${path}${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}`,
-        signal,
-      ),
-    );
+    let url = path;
+    if (cursor !== null) {
+      const [base, existing = ""] = path.split("?", 2);
+      const params = new URLSearchParams(existing);
+      params.set("cursor", cursor);
+      url = `${base}?${params.toString()}`;
+    }
+    const page = pages.assert(await request(url, signal));
     rows.push(...page.data);
     cursor = page.nextCursor;
   } while (cursor !== null);
@@ -230,9 +230,10 @@ function buildHeldCredentialMethods(deps: ClientDeps): Pick<
       resolveHeldCredential(request, tenantId, name, signal),
     async heldServers(tenantId, signal) {
       const servers: Record<string, string> = {};
+      const params = new URLSearchParams({ inherited: "false" });
       const own = await allPages(
         request,
-        `${tenantPath(tenantId)}/providers?inherited=false`,
+        `${tenantPath(tenantId)}/providers?${params.toString()}`,
         Providers,
         signal,
       );

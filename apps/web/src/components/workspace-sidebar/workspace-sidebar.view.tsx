@@ -1,8 +1,16 @@
-import { Check, Copy, MessageSquare, Plus, Unplug, X } from "lucide-react";
-import { SidebarItem } from "@corbits/react-ui";
+import { Check, Copy, MessageSquare, Plus, Unplug } from "lucide-react";
+import { Button, SidebarItem, useCopy } from "@corbits/react-ui";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@corbits/react-ui/ui/dialog";
 import type { LucideIcon } from "lucide-react";
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { useState, type ReactNode } from "react";
 import { wording } from "../../config.ts";
+import { buildDiagnosticSummary } from "../../lib/diagnostics.ts";
 import { SidebarHeader } from "../sidebar-header/sidebar-header.tsx";
 import {
   SidebarScroll,
@@ -150,37 +158,6 @@ function Row({
   );
 }
 
-function buildDiagnosticSummary(): string {
-  const path =
-    typeof window !== "undefined" ? window.location.pathname : "unknown";
-  const platform =
-    typeof navigator !== "undefined" && String(navigator.platform) !== ""
-      ? navigator.platform
-      : "unknown";
-  const browser =
-    typeof navigator !== "undefined" && navigator.userAgent !== ""
-      ? navigator.userAgent
-      : "unknown";
-  return [
-    `Builder: v${__BUILDER_VERSION__}`,
-    `Path: ${path}`,
-    `Platform: ${platform}`,
-    `Browser: ${browser}`,
-  ].join("\n");
-}
-
-async function copyToClipboard(text: string): Promise<boolean> {
-  if (typeof navigator === "undefined" || navigator.clipboard === undefined) {
-    return false;
-  }
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Quiet version readout and technical feedback entry point at the foot of the sidebar. */
 function SidebarFooter({
   onAbout,
@@ -189,26 +166,18 @@ function SidebarFooter({
   onAbout?: () => void;
   onFeedback?: () => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const [versionCopied, setVersionCopied] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [diagnostics, setDiagnostics] = useState("");
-  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">(
-    "idle",
-  );
+  const [copyFailed, setCopyFailed] = useState(false);
+  const { copied: versionCopied, copy: copyVersion } = useCopy();
+  const { copied: diagnosticsCopied, copy: copyDiagnostics } = useCopy();
 
   const handleVersionClick = () => {
     if (onAbout !== undefined) {
       onAbout();
       return;
     }
-    void copyVersion();
-  };
-
-  const copyVersion = async () => {
-    const ok = await copyToClipboard(`Builder v${__BUILDER_VERSION__}`);
-    if (!ok) return;
-    setVersionCopied(true);
-    window.setTimeout(() => setVersionCopied(false), 2000);
+    void copyVersion(`Builder v${__BUILDER_VERSION__}`);
   };
 
   const handleFeedbackClick = () => {
@@ -217,20 +186,15 @@ function SidebarFooter({
       return;
     }
     setDiagnostics(buildDiagnosticSummary());
-    setCopyState("idle");
-    dialogRef.current?.showModal();
+    setCopyFailed(false);
+    setFeedbackOpen(true);
   };
 
   const handleCopyDiagnostics = () => {
-    void copyDiagnostics();
-  };
-
-  const copyDiagnostics = async () => {
-    const ok = await copyToClipboard(diagnostics);
-    setCopyState(ok ? "copied" : "failed");
-    if (ok) {
-      window.setTimeout(() => setCopyState("idle"), 2000);
-    }
+    void (async () => {
+      const ok = await copyDiagnostics(diagnostics);
+      setCopyFailed(!ok);
+    })();
   };
 
   return (
@@ -257,9 +221,11 @@ function SidebarFooter({
         <span>Feedback</span>
       </button>
       <FeedbackDialog
-        dialogRef={dialogRef}
+        open={feedbackOpen}
+        onOpenChange={setFeedbackOpen}
         diagnostics={diagnostics}
-        copyState={copyState}
+        copied={diagnosticsCopied}
+        copyFailed={copyFailed}
         onCopy={handleCopyDiagnostics}
       />
     </footer>
@@ -267,64 +233,54 @@ function SidebarFooter({
 }
 
 function FeedbackDialog({
-  dialogRef,
+  open,
+  onOpenChange,
   diagnostics,
-  copyState,
+  copied,
+  copyFailed,
   onCopy,
 }: {
-  dialogRef: RefObject<HTMLDialogElement | null>;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   diagnostics: string;
-  copyState: "idle" | "copied" | "failed";
+  copied: boolean;
+  copyFailed: boolean;
   onCopy: () => void;
 }) {
-  const close = () => dialogRef.current?.close();
   return (
-    <dialog
-      ref={dialogRef}
-      className={styles.dialog}
-      aria-labelledby="sidebar-feedback-title"
-      onClick={(event) => {
-        if (event.target === dialogRef.current) close();
-      }}
-    >
-      <div className={styles.dialogHeader}>
-        <h2 id="sidebar-feedback-title" className={styles.dialogTitle}>
-          Share technical feedback
-        </h2>
-        <button
-          type="button"
-          className={styles.dialogClose}
-          aria-label="Close"
-          onClick={close}
-        >
-          <X aria-hidden="true" />
-        </button>
-      </div>
-      <p className={styles.dialogLead}>
-        Copy these details and include what you were trying to do when reporting
-        an issue to the Corbits team.
-      </p>
-      <pre className={styles.diagnostics}>{diagnostics}</pre>
-      {copyState === "failed" ? (
-        <p className={styles.dialogError} role="alert">
-          Clipboard access failed. Select and copy the details above manually.
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className={styles.dialog}>
+        <DialogHeader>
+          <DialogTitle>Share technical feedback</DialogTitle>
+        </DialogHeader>
+        <p className={styles.dialogLead}>
+          Copy these details and include what you were trying to do when
+          reporting an issue to the Corbits team.
         </p>
-      ) : null}
-      <div className={styles.dialogActions}>
-        <button type="button" className={styles.dialogAction} onClick={onCopy}>
-          {copyState === "copied" ? (
-            <Check aria-hidden="true" />
-          ) : (
-            <Copy aria-hidden="true" />
-          )}
-          <span>
-            {copyState === "copied" ? "Copied" : "Copy diagnostics"}
-          </span>
-        </button>
-        <button type="button" className={styles.dialogSecondary} onClick={close}>
-          Close
-        </button>
-      </div>
-    </dialog>
+        <pre className={styles.diagnostics}>{diagnostics}</pre>
+        {copyFailed ? (
+          <p className={styles.dialogError} role="alert">
+            Clipboard access failed. Select and copy the details above manually.
+          </p>
+        ) : null}
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+          >
+            Close
+          </Button>
+          <Button type="button" variant="primary" onClick={onCopy}>
+            {copied ? (
+              <Check aria-hidden="true" />
+            ) : (
+              <Copy aria-hidden="true" />
+            )}
+            <span>{copied ? "Copied" : "Copy diagnostics"}</span>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

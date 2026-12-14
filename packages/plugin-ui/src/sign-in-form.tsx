@@ -124,26 +124,29 @@ async function runDisconnectSignIn(
 function useSavedSignIn(
   name: string,
   credentials: Credentials,
-  current: { current: boolean },
   setFault: (fault: string | undefined) => void,
 ) {
   // Undefined while reading; null when the project has no sign-in.
   const [saved, setSaved] = useState<SavedSignIn | null>();
   useEffect(() => {
+    let cancelled = false;
     const load = async () => {
       try {
         const read = await credentials.signIn.saved(name);
-        if (current.current) setSaved(read ?? null);
+        if (!cancelled) setSaved(read ?? null);
       } catch (cause: unknown) {
         if (!(cause instanceof Error)) throw cause;
-        if (!current.current) return;
+        if (cancelled) return;
         // If the read fails, the form can only offer to sign in.
         setFault(text.readFailed);
         setSaved(null);
       }
     };
     void load();
-  }, [credentials, name, current, setFault]);
+    return () => {
+      cancelled = true;
+    };
+  }, [credentials, name, setFault]);
   return [saved, setSaved] as const;
 }
 
@@ -172,7 +175,7 @@ export function SignInForm({
       abortCurrent(following);
     };
   }, []);
-  const [saved, setSaved] = useSavedSignIn(name, credentials, current, setFault);
+  const [saved, setSaved] = useSavedSignIn(name, credentials, setFault);
 
   const signIn = () => {
     if (starting || waiting !== undefined) return;

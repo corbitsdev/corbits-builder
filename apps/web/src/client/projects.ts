@@ -34,11 +34,12 @@ function buildProjectTransferMethods(
       );
     },
     async importProject(tenantId, { file, profile }, signal) {
-      const query =
-        profile === undefined ? "" : `?profile=${encodeURIComponent(profile)}`;
+      const search = new URLSearchParams();
+      if (profile !== undefined) search.set("profile", profile);
+      const qs = search.toString();
       return ProjectImportReceipt.assert(
         await request(
-          `${tenantPath(tenantId)}/projects/import${query}`,
+          `${tenantPath(tenantId)}/projects/import${qs ? `?${qs}` : ""}`,
           signal,
           ProjectExport.assert(file),
         ),

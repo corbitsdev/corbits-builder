@@ -85,10 +85,10 @@ let pendingSession: Promise<ServerSession> | null = null;
 
 async function fetchServerSession(): Promise<ServerSession> {
   const localToken = takeLocalBootToken();
-  const path =
-    localToken !== null
-      ? `/get-session?local_token=${encodeURIComponent(localToken)}`
-      : "/get-session";
+  const search = new URLSearchParams();
+  if (localToken !== null) search.set("local_token", localToken);
+  const qs = search.toString();
+  const path = `/get-session${qs ? `?${qs}` : ""}`;
   const { response, text } = await serverAuth(path, { method: "GET" });
   if (response.status === 401 || response.status === 403) return null;
   if (!response.ok) {

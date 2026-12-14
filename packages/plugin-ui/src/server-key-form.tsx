@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { Check, Copy } from "lucide-react";
-import { Button, Input, Textarea } from "@corbits/react-ui";
+import { Button, Input, Textarea, useCopy } from "@corbits/react-ui";
 import type { SshCredentialDeclaration } from "@corbits-builder/plugin";
 import type { ServerKeyIssue } from "@corbits-builder/schemas/settings";
 import type { Credentials } from "./screen.ts";
@@ -28,8 +28,6 @@ export type ServerKeyFormProps = {
   onSaved: () => void;
 };
 
-const COPIED_MS = 2_000;
-
 /** A server the project is connected to: its address as the person sees it, and the public key. */
 export type ConnectedServer = { address: string; publicKey: string };
 
@@ -48,18 +46,11 @@ function PublicKey({
   more?: string;
   onFault: (fault: string) => void;
 }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, copy: copyText } = useCopy();
   const copy = async () => {
     if (value === undefined) return;
-    try {
-      await navigator.clipboard.writeText(value);
-    } catch (cause) {
-      if (!(cause instanceof DOMException)) throw cause;
-      onFault(text.copyFailed);
-      return;
-    }
-    setCopied(true);
-    setTimeout(() => setCopied(false), COPIED_MS);
+    const ok = await copyText(value);
+    if (!ok) onFault(text.copyFailed);
   };
   return (
     <div className={form.group}>
@@ -324,10 +315,11 @@ function useHeldServerKey(name: string, serverKey: Credentials["serverKey"]) {
   // Opens on the connected server. Otherwise it shows the key to connect one with, and asks for a
   // new key only when none is waiting.
   useEffect(() => {
+    let cancelled = false;
     const load = async () => {
       try {
         const held = await serverKey.held(name);
-        if (!current.current) return;
+        if (cancelled) return;
         if (held?.state === "bound")
           setSaved({ address: held.address!, publicKey: held.publicKey });
         else if (held?.state === "issued") {
@@ -339,7 +331,7 @@ function useHeldServerKey(name: string, serverKey: Credentials["serverKey"]) {
         }
       } catch (cause: unknown) {
         if (!(cause instanceof Error)) throw cause;
-        if (!current.current) return;
+        if (cancelled) return;
         // If the read fails, the form can only offer to connect a new server.
         setSaved(null);
         void issue({});
@@ -347,6 +339,9 @@ function useHeldServerKey(name: string, serverKey: Credentials["serverKey"]) {
       }
     };
     void load();
+    return () => {
+      cancelled = true;
+    };
   }, [serverKey, name, issue]);
 
   return { saved, publicKey, fault, setFault, current, issue };

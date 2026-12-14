@@ -135,72 +135,18 @@
 }
 
 .dialog {
-  width: min(26rem, calc(100vw - 2 * var(--space-4)));
-  padding: var(--space-4);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-lg);
-  background: var(--wb-card);
-  color: var(--wb-foreground);
-  box-shadow: var(--wb-raised-shadow);
-}
-
-.dialog::backdrop {
-  background: color-mix(in srgb, var(--wb-foreground) 32%, transparent);
-}
-
-.dialogHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin-block-end: var(--space-2);
-}
-
-.dialogTitle {
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  line-height: var(--text-sm--line-height);
-}
-
-.dialogClose {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--wb-muted-foreground);
-  cursor: pointer;
-}
-
-.dialogClose:hover {
-  background: var(--wb-muted);
-  color: var(--wb-foreground);
-}
-
-.dialogClose:focus-visible {
-  outline: 2px solid var(--wb-ring);
-  outline-offset: -2px;
-}
-
-.dialogClose > svg {
-  width: 16px;
-  height: 16px;
+  max-width: 26rem;
 }
 
 .dialogLead {
-  margin: 0 0 var(--space-3);
+  margin: 0;
   color: var(--wb-muted-foreground);
   font-size: var(--wb-text-control);
   line-height: var(--wb-text-control--line-height);
 }
 
 .diagnostics {
-  margin: 0 0 var(--space-3);
+  margin: 0;
   padding: var(--space-2) var(--space-3);
   overflow-x: auto;
   border: 1px solid var(--wb-border);
@@ -215,57 +161,8 @@
 }
 
 .dialogError {
-  margin: 0 0 var(--space-3);
+  margin: 0;
   color: var(--wb-destructive);
   font-size: var(--text-xs);
   line-height: var(--text-xs--line-height);
-}
-
-.dialogActions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-
-.dialogAction,
-.dialogSecondary {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: 2rem;
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-md);
-  font-family: inherit;
-  font-size: var(--wb-text-control);
-  font-weight: 500;
-  line-height: var(--wb-text-control--line-height);
-  cursor: pointer;
-}
-
-.dialogAction {
-  border: 1px solid var(--wb-action);
-  background: var(--wb-action);
-  color: var(--wb-action-foreground);
-}
-
-.dialogAction > svg {
-  width: 14px;
-  height: 14px;
-}
-
-.dialogSecondary {
-  border: 1px solid var(--wb-border-control);
-  background: transparent;
-  color: var(--wb-foreground);
-}
-
-.dialogSecondary:hover {
-  background: var(--wb-muted);
-}
-
-.dialogAction:focus-visible,
-.dialogSecondary:focus-visible {
-  outline: 2px solid var(--wb-ring);
-  outline-offset: 2px;
 }

@@ -3,11 +3,13 @@ import {
   Button as UiButton,
   Section,
   Tabs,
+  useCopy,
   type ThemeMode,
 } from "@corbits/react-ui";
 import { Tooltip } from "@corbits/react-ui/ui/tooltip";
 import { ArrowLeft, Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
+import { buildDiagnosticSummary } from "../../lib/diagnostics.ts";
 import { SettingsRow, SettingsRowValue } from "./settings-row.tsx";
 import {
   SettingsGroup,
@@ -198,37 +200,6 @@ function Account({ account }: { account: AccountProps | null }) {
   );
 }
 
-function buildAboutDiagnostics(): string {
-  const path =
-    typeof window !== "undefined" ? window.location.pathname : "unknown";
-  const platform =
-    typeof navigator !== "undefined" && Boolean(navigator.platform)
-      ? navigator.platform
-      : "unknown";
-  const browser =
-    typeof navigator !== "undefined" && navigator.userAgent !== ""
-      ? navigator.userAgent
-      : "unknown";
-  return [
-    `Builder: v${__BUILDER_VERSION__}`,
-    `Path: ${path}`,
-    `Platform: ${platform}`,
-    `Browser: ${browser}`,
-  ].join("\n");
-}
-
-async function copyAboutText(text: string): Promise<boolean> {
-  if (typeof navigator === "undefined" || navigator.clipboard === undefined) {
-    return false;
-  }
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function About() {
   const copy = wording.settings.about;
 
@@ -262,18 +233,14 @@ function About() {
 
 function AboutFeedback() {
   const copy = wording.settings.about;
-  const [feedbackState, setFeedbackState] = useState<
-    "idle" | "copied" | "failed"
-  >("idle");
-  const diagnostics = buildAboutDiagnostics();
+  const { copied, copy: copyText } = useCopy();
+  const [copyFailed, setCopyFailed] = useState(false);
+  const diagnostics = buildDiagnosticSummary();
 
   const handleCopyDiagnostics = () => {
     void (async () => {
-      const ok = await copyAboutText(diagnostics);
-      setFeedbackState(ok ? "copied" : "failed");
-      if (ok) {
-        window.setTimeout(() => setFeedbackState("idle"), 2000);
-      }
+      const ok = await copyText(diagnostics);
+      setCopyFailed(!ok);
     })();
   };
 
@@ -282,12 +249,8 @@ function AboutFeedback() {
       <SettingsSubhead>{copy.feedback}</SettingsSubhead>
       <SettingsRow label={copy.feedbackLabel} hint={copy.feedbackHint}>
         <Button variant="outline" size="sm" onClick={handleCopyDiagnostics}>
-          {feedbackState === "copied" ? (
-            <Check aria-hidden="true" />
-          ) : (
-            <Copy aria-hidden="true" />
-          )}
-          {feedbackState === "copied" ? copy.copied : copy.copyDiagnostics}
+          {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          {copied ? copy.copied : copy.copyDiagnostics}
         </Button>
       </SettingsRow>
       <details className={styles.diagnosticsDisclosure}>
@@ -296,7 +259,7 @@ function AboutFeedback() {
         </summary>
         <pre className={styles.diagnostics}>{diagnostics}</pre>
       </details>
-      {feedbackState === "failed" ? (
+      {copyFailed ? (
         <p className={styles.copyError} role="alert">
           {copy.copyDiagnosticsFailed}
         </p>

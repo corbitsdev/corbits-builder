@@ -3,6 +3,7 @@ import { createElement, useEffect, useRef } from "react";
 import { Download, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { wording } from "../../../config.ts";
+import { downloadBlob } from "../../../lib/download.ts";
 import type { PaneBarGroup } from "../pane-bar.tsx";
 
 const MARKDOWN_TYPE = "text/markdown";
@@ -27,16 +28,6 @@ export const markdownFile = (stem: string, markdown: string) =>
 
 export const csvFile = (stem: string, csv: string) =>
   new File([csv], `${stem}.csv`, { type: CSV_TYPE });
-
-function save(file: File) {
-  const href = URL.createObjectURL(file);
-  const link = document.createElement("a");
-  link.href = href;
-  link.download = file.name;
-  link.click();
-  // Safari starts the download after click() returns, so an immediate revoke cancels it.
-  setTimeout(() => URL.revokeObjectURL(href));
-}
 
 const failed = (cause: unknown) =>
   toast.error(cause instanceof Error ? cause.message : String(cause));
@@ -163,7 +154,7 @@ export function useFileGroup(
   const download = async (file: PaneFile) => {
     const built = await builtOrReported(prepareFile(prepared, file));
     if (built === null) return;
-    save(built.file);
+    downloadBlob(built.file, built.file.name);
     (built.stale === true ? toast.warning : toast.success)(built.note);
   };
   // The build outlived the press, so sharing needs a press of its own.

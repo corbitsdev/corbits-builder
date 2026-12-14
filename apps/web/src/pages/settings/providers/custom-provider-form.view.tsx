@@ -1,4 +1,4 @@
-import { Input } from "@corbits/react-ui";
+import { Checkbox, Input } from "@corbits/react-ui";
 import { InfoTooltip } from "@corbits/react-ui/ui/tooltip";
 import type { ReactNode } from "react";
 import { wording } from "../../../config.ts";
@@ -80,16 +80,14 @@ function EndpointKeyField({
         </DialogField>
       )}
       <label className={styles.checkboxRow} htmlFor="custom-keyless">
-        <input
+        <Checkbox
           id="custom-keyless"
-          type="checkbox"
-          className={styles.checkbox}
           checked={endpoint.keyless}
           disabled={disabled}
-          onChange={(event) =>
+          onCheckedChange={(checked) =>
             onEndpointChange({
               ...endpoint,
-              keyless: event.target.checked,
+              keyless: checked,
               apiKey: "",
             })
           }

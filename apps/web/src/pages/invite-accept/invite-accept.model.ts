@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { Invitation } from "@corbits-builder/schemas/invitation";
 import { productClient } from "../../api/transport.ts";
 import { readableFailure } from "../../api/artifacts.ts";
-import { getServerSession, type ServerUser } from "../../api/auth.ts";
+import { getServerSession } from "../../api/auth.ts";
 import { navigate } from "../../lib/routes.ts";
+import { keys } from "../../queries/keys.ts";
 import type { InvitationAcceptViewProps } from "./invite-accept.types.ts";
 
 export type InvitationAcceptProps = { invitationId: string };
@@ -26,72 +26,64 @@ async function readRoleName(
 export function useInvitationAccept({
   invitationId,
 }: InvitationAcceptProps): InvitationAcceptViewProps {
-  const [invitation, setInvitation] = useState<Invitation | null>(null);
-  const [roleName, setRoleName] = useState<string | null>(null);
-  const [user, setUser] = useState<ServerUser | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-  const [accepted, setAccepted] = useState<Invitation | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
+  const read = useQuery({
+    queryKey: keys.invitation(invitationId),
+    queryFn: async () => {
       try {
         const [record, session] = await Promise.all([
           productClient().invitation(invitationId),
           getServerSession(),
         ]);
-        if (cancelled) return;
-        setInvitation(record);
-        setUser(session?.user ?? null);
-        const name = await readRoleName(record.tenantId, record.roleId);
-        if (!cancelled) setRoleName(name);
+        const roleName = await readRoleName(record.tenantId, record.roleId);
+        return { record, user: session?.user ?? null, roleName };
       } catch (cause) {
         const failure = await readableFailure(cause);
-        if (!cancelled)
-          setFailed(
-            failure instanceof Error ? failure.message : String(failure),
-          );
+        throw failure instanceof Error ? failure : new Error(String(failure));
       }
-    }
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [invitationId]);
+    },
+    retry: false,
+  });
 
-  const accept = async () => {
-    setBusy(true);
-    try {
-      const result = await productClient().acceptInvitation(invitationId);
-      setAccepted(result);
-    } catch (cause) {
-      const failure = await readableFailure(cause);
-      toast.error(failure instanceof Error ? failure.message : String(failure));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const accept = useMutation({
+    mutationFn: async () => {
+      try {
+        return await productClient().acceptInvitation(invitationId);
+      } catch (cause) {
+        const failure = await readableFailure(cause);
+        throw failure instanceof Error ? failure : new Error(String(failure));
+      }
+    },
+    onError: (cause) => {
+      toast.error(cause.message);
+    },
+  });
 
   const shown = (): InvitationAcceptViewProps["invitation"] => {
-    if (accepted !== null) return { status: "accepted", role: roleName };
-    if (failed !== null) return { status: "unreadable", reason: failed };
-    if (invitation === null) return { status: "opening" };
+    if (accept.isSuccess)
+      return { status: "accepted", role: read.data?.roleName ?? null };
+    if (read.isError)
+      return {
+        status: "unreadable",
+        reason:
+          read.error instanceof Error ? read.error.message : String(read.error),
+      };
+    if (read.data === undefined) return { status: "opening" };
+    const { record, roleName } = read.data;
     return {
       status: "invited",
-      invitedBy: invitation.invitedBy,
-      workspace: invitation.tenantId,
-      role: roleName ?? invitation.roleId,
-      email: invitation.email,
-      state: invitation.state,
+      invitedBy: record.invitedBy,
+      workspace: record.tenantId,
+      role: roleName ?? record.roleId,
+      email: record.email,
+      state: record.state,
     };
   };
 
   return {
     invitation: shown(),
-    signedIn: user !== null,
-    accepting: busy,
-    onAccept: () => void accept(),
+    signedIn: read.data?.user !== null && read.data?.user !== undefined,
+    accepting: accept.isPending,
+    onAccept: () => accept.mutate(),
     onSignIn: () => navigate("/auth"),
     onOpenProjects: () => navigate("/"),
   };

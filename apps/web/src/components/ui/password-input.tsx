@@ -1,9 +1,10 @@
 import { useState, type ComponentProps } from "react";
+import { Button, Input } from "@corbits/react-ui";
 import { clsx } from "clsx";
 import { Eye, EyeOff } from "lucide-react";
 import styles from "./password-input.module.css";
 
-export type PasswordInputProps = Omit<ComponentProps<"input">, "type">;
+export type PasswordInputProps = Omit<ComponentProps<typeof Input>, "type">;
 
 export function PasswordInput({
   className,
@@ -14,14 +15,16 @@ export function PasswordInput({
 
   return (
     <div className={styles.root} data-slot="password-input">
-      <input
+      <Input
         {...props}
         type={visible ? "text" : "password"}
         disabled={disabled}
         className={clsx(styles.input, className)}
       />
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        size="icon"
         className={styles.toggle}
         aria-label={visible ? "Hide password" : "Show password"}
         aria-pressed={visible}
@@ -29,7 +32,7 @@ export function PasswordInput({
         onClick={() => setVisible((prev) => !prev)}
       >
         {visible ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-      </button>
+      </Button>
     </div>
   );
 }
