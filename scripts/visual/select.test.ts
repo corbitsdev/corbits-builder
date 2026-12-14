@@ -1,0 +1,152 @@
+import { expect, test } from "bun:test";
+import {
+  parseChangedFiles,
+  repoPath,
+  selectStories,
+  type Entry,
+  type Index,
+  type Strategy,
+} from "./select.ts";
+
+const entry = (
+  id: string,
+  tags: string[] = [],
+  importPath = "./src/a.stories.tsx",
+): Entry => ({
+  id,
+  type: "story",
+  tags,
+  importPath,
+});
+const index = (...entries: Entry[]): Index => ({
+  v: 5,
+  entries: Object.fromEntries(entries.map((e) => [e.id, e])),
+});
+const byFile: Strategy = (entries, changed) =>
+  entries.filter((e) => changed.includes(repoPath(e) ?? "")).map((e) => e.id);
+
+test("with no strategy only tagged stories are selected", () => {
+  const result = selectStories(
+    [index(entry("a--one", ["visual"]), entry("b--two"))],
+    ["apps/web/src/a.stories.tsx"],
+  );
+  expect(result.ids).toEqual(["a--one"]);
+  expect(result.reasons).toEqual({ "a--one": "tagged" });
+  expect(result.leftOut).toEqual([]);
+});
+
+test("a strategy adds stories on top of the tagged set", () => {
+  const entries = [
+    entry("a--one", ["visual"]),
+    entry("b--two", [], "./src/b.stories.tsx"),
+    entry("c--three", [], "./src/c.stories.tsx"),
+  ];
+  const result = selectStories(
+    [index(...entries)],
+    ["apps/web/src/b.stories.tsx"],
+    byFile,
+  );
+  expect(result.ids).toEqual(["a--one", "b--two"]);
+  expect(result.reasons).toEqual({ "a--one": "tagged", "b--two": "changed" });
+});
+
+test("a tagged story the PR also changed is reported as changed", () => {
+  const result = selectStories(
+    [index(entry("a--one", ["visual"]))],
+    ["apps/web/src/a.stories.tsx"],
+    byFile,
+  );
+  expect(result.reasons).toEqual({ "a--one": "changed" });
+});
+
+test("stories present on only one side are both selected", () => {
+  const base = index(entry("old--gone", [], "./src/old.stories.tsx"));
+  const head = index(entry("new--here", [], "./src/new.stories.tsx"));
+  const result = selectStories(
+    [base, head],
+    ["apps/web/src/old.stories.tsx", "apps/web/src/new.stories.tsx"],
+    byFile,
+  );
+  expect(result.ids).toEqual(["new--here", "old--gone"]);
+});
+
+test("the cap keeps one story per changed file in turn and reports the rest", () => {
+  const entries = [
+    entry("a--one", [], "./src/a.stories.tsx"),
+    entry("a--two", [], "./src/a.stories.tsx"),
+    entry("a--three", [], "./src/a.stories.tsx"),
+    entry("b--one", [], "./src/b.stories.tsx"),
+    entry("c--one", [], "./src/c.stories.tsx"),
+  ];
+  const strategy: Strategy = () => entries.map((e) => e.id);
+  const result = selectStories([index(...entries)], ["x"], strategy, 3);
+  expect(result.ids).toEqual(["a--one", "b--one", "c--one"]);
+  expect(result.leftOut).toEqual(["a--three", "a--two"]);
+});
+
+test("the cap is split between stories on both sides and net new or removed ones", () => {
+  const both = ["a--one", "a--two", "a--three", "a--four"].map((id) =>
+    entry(id, [], "./src/a.stories.tsx"),
+  );
+  const gone = ["g--one", "g--two", "g--three"].map((id) =>
+    entry(id, [], "./src/g.stories.tsx"),
+  );
+  const strategy: Strategy = (entries) => entries.map((e) => e.id);
+  const result = selectStories(
+    [index(...both, ...gone), index(...both)],
+    ["x"],
+    strategy,
+    4,
+  );
+  expect(result.ids).toEqual(["a--four", "a--one", "g--one", "g--three"]);
+  expect(result.leftOut).toEqual(["a--three", "a--two", "g--two"].sort());
+});
+
+test("a side that needs less of the cap gives the rest back", () => {
+  const both = ["a--one", "a--two", "a--three", "a--four"].map((id) =>
+    entry(id, [], "./src/a.stories.tsx"),
+  );
+  const gone = entry("g--one", [], "./src/g.stories.tsx");
+  const strategy: Strategy = (entries) => entries.map((e) => e.id);
+  const result = selectStories(
+    [index(...both, gone), index(...both)],
+    ["x"],
+    strategy,
+    4,
+  );
+  expect(result.ids).toEqual(["a--four", "a--one", "a--three", "g--one"]);
+  expect(result.leftOut).toEqual(["a--two"]);
+});
+
+test("tagged stories never count against the cap", () => {
+  const entries = [
+    entry("t--one", ["visual"]),
+    entry("t--two", ["visual"]),
+    entry("c--s", [], "./src/c.stories.tsx"),
+  ];
+  const result = selectStories(
+    [index(...entries)],
+    ["x"],
+    () => ["t--one", "t--two", "c--s"],
+    1,
+  );
+  expect(result.ids).toEqual(["c--s", "t--one", "t--two"]);
+  expect(result.leftOut).toEqual([]);
+});
+
+test("changed file lists ignore blanks and duplicates", () => {
+  expect(parseChangedFiles("a\n\n b \na\n")).toEqual(["a", "b"]);
+});
+
+test("stories with a play function are never added for a changed file", () => {
+  const entries = [
+    entry("a--plain", [], "./src/a.stories.tsx"),
+    entry("a--played", ["play-fn"], "./src/a.stories.tsx"),
+  ];
+  const result = selectStories(
+    [index(...entries)],
+    ["apps/web/src/a.stories.tsx"],
+    byFile,
+  );
+  expect(result.ids).toEqual(["a--plain"]);
+});

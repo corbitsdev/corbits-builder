@@ -1,0 +1,100 @@
+name: UI visual evidence
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: visual-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      visual: ${{ steps.filter.outputs.visual }}
+    steps:
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            visual:
+              - 'apps/web/**'
+              - 'packages/**'
+              - 'plugins/**'
+              - 'patches/**'
+              - 'vendor/**'
+              - 'bun.lock'
+              - 'bunfig.toml'
+              - 'package.json'
+              - 'tsconfig*.json'
+              - '.github/**'
+              - 'scripts/visual/**'
+
+  capture:
+    name: UI screenshots
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      RUN: ${{ needs.changes.outputs.visual == 'true' }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_URL: ${{ github.event.pull_request.html_url }}
+      STORYBOOK_DISABLE_TELEMETRY: "1"
+    steps:
+      - if: env.RUN == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # Compare against where the branch left the base branch, so commits that landed on the base
+      # since then are not shown as reversed differences.
+      - if: env.RUN == 'true'
+        name: Check out the merge base
+        shell: bash
+        run: |
+          merge_base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          echo "MERGE_BASE_SHA=$merge_base" >> "$GITHUB_ENV"
+          mkdir -p test-results/visual
+          git diff --name-only --no-renames "$merge_base" "$HEAD_SHA" > test-results/visual-changed-files.txt
+          git worktree add --detach .tmp/visual-base "$merge_base"
+      - if: env.RUN == 'true'
+        uses: ./.github/actions/setup
+      - if: env.RUN == 'true'
+        name: Build both exact revisions and capture
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p test-results/visual
+          start=$SECONDS
+          bun run test:visual
+          bun install --cwd .tmp/visual-base --frozen-lockfile
+          bun run --cwd .tmp/visual-base/apps/web build-storybook 2>&1 | tee test-results/visual/base-build.log
+          bun run --cwd apps/web build-storybook 2>&1 | tee test-results/visual/head-build.log
+          bunx --no-install playwright install --with-deps chromium
+          bun scripts/visual/capture.ts .tmp/visual-base/apps/web/storybook-static apps/web/storybook-static test-results/visual "$MERGE_BASE_SHA" "$HEAD_SHA" test-results/visual-changed-files.txt --pr-url="$PR_URL" 2>&1 | tee test-results/visual/capture.log
+          echo "Build, browser setup and capture: $((SECONDS - start)) seconds" >> "$GITHUB_STEP_SUMMARY"
+      - if: ${{ !cancelled() && env.RUN == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-visual-evidence
+          path: test-results/visual/
+          if-no-files-found: error
+          retention-days: 30
+      # Uploaded unzipped, so a reviewer opens the report in the browser in one click.
+      - if: ${{ !cancelled() && env.RUN == 'true' && hashFiles('test-results/visual/report.html') != '' }}
+        id: report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: test-results/visual/report.html
+          archive: false
+          retention-days: 30
+      - if: ${{ !cancelled() && steps.report.outputs.artifact-url != '' }}
+        shell: bash
+        run: echo "[Open the report](${{ steps.report.outputs.artifact-url }})" >> "$GITHUB_STEP_SUMMARY"

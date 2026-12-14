@@ -1,0 +1,574 @@
+import { PNG } from "pngjs";
+import pixelmatch from "pixelmatch";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+
+export const variants = [
+  { name: "desktop-light", width: 1440, height: 1000, mode: "light" },
+  { name: "desktop-dark", width: 1440, height: 1000, mode: "dark" },
+  { name: "mobile-light", width: 390, height: 844, mode: "light" },
+  { name: "mobile-dark", width: 390, height: 844, mode: "dark" },
+] as const;
+
+export type Variant = (typeof variants)[number];
+
+// "desktop-light,mobile-dark" picks variants; nothing picks them all.
+export function parseVariants(text: string | undefined): readonly Variant[] {
+  if (!text) return variants;
+  const picked = text.split(",").map((name) => {
+    const variant = variants.find((v) => v.name === name);
+    if (!variant)
+      throw new Error(
+        `Unknown variant "${name}"; use ${variants.map((v) => v.name).join(", ")}`,
+      );
+    return variant;
+  });
+  return variants.filter((variant) => picked.includes(variant));
+}
+
+// Wording for a reviewer. The stored status stays added, removed, changed or unchanged.
+export const statusLabel = {
+  added: "net new",
+  removed: "removed",
+  changed: "changed",
+  unchanged: "unchanged",
+} as const;
+// Shown where the image would be: Before for a net new screen, After for a removed one.
+const newMark = "<New>";
+const removedMark = "<Removed>";
+
+// Accepts only a GitHub pull request URL, so a report cannot link anywhere else.
+export function parsePullRequest(
+  url: string | undefined,
+): { number: number; url: string } | undefined {
+  if (!url) return undefined;
+  const match = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)$/.exec(
+    url,
+  );
+  if (!match?.[1]) throw new Error(`Not a GitHub pull request URL: ${url}`);
+  return { number: Number(match[1]), url };
+}
+
+// "125,985 differing pixels, 6.1%". The share is of the larger image; small ones keep two digits.
+export function changeSize(pair: Pick<Pair, "pixels" | "area">) {
+  const count = `${pair.pixels.toLocaleString("en-US")} differing pixels`;
+  if (!pair.area) return count;
+  const share = (pair.pixels / pair.area) * 100;
+  const text =
+    share < 0.01 ? "<0.01" : share < 10 ? share.toFixed(2) : share.toFixed(1);
+  return `${count}, ${text}%`;
+}
+
+export function sceneLabel(report: Pick<Report, "scenes">, story: string) {
+  const id = report.scenes?.[story];
+  return id ? `${id} ${story}` : story;
+}
+
+export type Capture = { id: string; variant: string; file: string };
+export type Pair = {
+  id: string;
+  variant: string;
+  status: "added" | "removed" | "changed" | "unchanged";
+  before: string | null;
+  after: string | null;
+  diff: string | null;
+  pixels: number;
+  // Pixels compared (the larger of the two images), so a change can be shown as a share.
+  area?: number;
+  renamed?: { before: string; after: string };
+};
+export type Failure = {
+  revision: "before" | "after";
+  id: string;
+  variant: string;
+  message: string;
+};
+// The version of the report format. Bump it when the report's fields or layout change:
+// the minor for a visible or additive change, the major for a break in report.json.
+export const REPORT_VERSION = "0.3.0";
+
+export type Report = {
+  // Absent in reports made before versioning began.
+  version?: string;
+  base: string;
+  head: string;
+  seconds: number;
+  browser: string;
+  pairs: Pair[];
+  failures: Failure[];
+  warnings: string[];
+  // Present only when a subset of variants was captured (a quick local run).
+  variants?: string[];
+  // The ID of each scene (story) in the report: S-07 for a standing scene, H-3F9A2C otherwise.
+  scenes?: Record<string, string>;
+  // The pull request this report is for, when there is one (CI, or a branch with an open PR).
+  pull?: { number: number; url: string };
+  // How many stories and story files each revision has, so a mass deletion or addition shows.
+  inventory?: { before: Inventory; after: Inventory };
+  // Why each story is captured: always (tagged) or because this PR changed it. leftOut holds
+  // the affected stories that were not captured because of the cap.
+  selection: {
+    reasons: Record<string, "tagged" | "changed">;
+    leftOut: string[];
+  };
+};
+
+export type Inventory = { stories: number; files: number };
+
+// One line for the report header; empty for reports made before it existed.
+export function inventoryNote(report: Pick<Report, "inventory">) {
+  const inventory = report.inventory;
+  if (!inventory) return "";
+  const { before, after } = inventory;
+  const files =
+    before.files === after.files
+      ? "unchanged"
+      : `${before.files} before, ${after.files} after`;
+  const stories =
+    before.stories === after.stories
+      ? `${after.stories}, unchanged`
+      : `${before.stories} before, ${after.stories} after`;
+  return `Stories: ${stories}. Story files: ${files}.`;
+}
+
+export function changedStoryNote(report: Report) {
+  const changed = Object.entries(report.selection.reasons)
+    .filter(([, reason]) => reason === "changed")
+    .map(([id]) => id)
+    .sort();
+  const left = report.selection.leftOut.length;
+  return {
+    changed,
+    left,
+    text: [
+      changed.length
+        ? `${changed.length} stories are included because this PR changed them.`
+        : "No stories were added for this PR's changes; only the always-captured set is shown.",
+      left
+        ? `${left} more affected stories were not captured (limit reached): ${report.selection.leftOut.slice(0, 20).join(", ")}${left > 20 ? ", ..." : ""}.`
+        : "",
+    ].filter(Boolean),
+  };
+}
+
+// A single-colour screenshot is usually a blank render. It is reported, not failed,
+// because a few stories are a flat colour on purpose.
+export function isSingleColour(image: Buffer) {
+  const { data } = PNG.sync.read(image);
+  for (let i = 4; i < data.length; i += 4)
+    if (
+      data[i] !== data[0] ||
+      data[i + 1] !== data[1] ||
+      data[i + 2] !== data[2] ||
+      data[i + 3] !== data[3]
+    )
+      return false;
+  return true;
+}
+
+// Differing pixels use two colours so a moved element is not a double diff: red where content
+// was in Before and is gone in After, green where content appears in After,
+// yellow where both have content and differ. "Content" is the
+// distance from each image's own background (its top-left pixel), so light and dark mode agree.
+const removedColor = [255, 0, 0];
+const addedColor = [0, 190, 0];
+// Both images have content here and the pixel differs: neither side is simply gone or new.
+const overlapColor = [255, 200, 0];
+// Anti-aliased edge pixels are drawn gray so they do not pick up the red or green.
+// Shown in every report next to the highlighted difference images.
+export const diffLegend =
+  "Difference images: red is removed, green is added, yellow is content in both images with a different value, and gray is anti-aliased edge detail (shown, not counted as changed).";
+const edgeColor = [170, 170, 170];
+const contentThreshold = 96;
+
+function ink(image: PNG, offset: number) {
+  if (image.data[offset + 3] === 0) return 0;
+  let total = 0;
+  for (let channel = 0; channel < 3; channel++)
+    total += Math.abs(
+      (image.data[offset + channel] ?? 0) - (image.data[channel] ?? 0),
+    );
+  return total;
+}
+
+export function compare(before: Buffer, after: Buffer) {
+  const a = PNG.sync.read(before);
+  const b = PNG.sync.read(after);
+  const width = Math.max(a.width, b.width);
+  const height = Math.max(a.height, b.height);
+  const left = new PNG({ width, height, fill: true });
+  const right = new PNG({ width, height, fill: true });
+  PNG.bitblt(a, left, 0, 0, a.width, a.height, 0, 0);
+  PNG.bitblt(b, right, 0, 0, b.width, b.height, 0, 0);
+  const diff = new PNG({ width, height });
+  const pixels = pixelmatch(left.data, right.data, diff.data, width, height, {
+    threshold: 0.1,
+    includeAA: false,
+    diffColor: removedColor as [number, number, number],
+    aaColor: edgeColor as [number, number, number],
+  });
+  for (let i = 0; i < diff.data.length; i += 4) {
+    if (
+      diff.data[i] !== removedColor[0] ||
+      diff.data[i + 1] !== removedColor[1] ||
+      diff.data[i + 2] !== removedColor[2]
+    )
+      continue;
+    const was = ink(left, i);
+    const now = ink(right, i);
+    const color =
+      was > contentThreshold && now > contentThreshold
+        ? overlapColor
+        : now > was
+          ? addedColor
+          : removedColor;
+    diff.data[i] = color[0] ?? 0;
+    diff.data[i + 1] = color[1] ?? 0;
+    diff.data[i + 2] = color[2] ?? 0;
+  }
+  return { pixels, area: width * height, image: PNG.sync.write(diff) };
+}
+
+// canonical folds a renamed story onto its scene's one story ID, so a rename pairs up instead of
+// showing as one removed and one net new scene.
+export async function pairCaptures(
+  directory: string,
+  before: Capture[],
+  after: Capture[],
+  canonical: (story: string) => string = (story) => story,
+) {
+  const key = (capture: Capture) =>
+    `${canonical(capture.id)}/${capture.variant}`;
+  const left = new Map(before.map((capture) => [key(capture), capture]));
+  const right = new Map(after.map((capture) => [key(capture), capture]));
+  const pairs: Pair[] = [];
+  await mkdir(join(directory, "diff"), { recursive: true });
+  for (const id of [...new Set([...left.keys(), ...right.keys()])].sort()) {
+    const a = left.get(id);
+    const b = right.get(id);
+    const capture = a ?? b;
+    if (!capture) throw new Error(`Missing capture: ${id}`);
+    const pair: Pair = {
+      id: canonical(capture.id),
+      variant: capture.variant,
+      status: a ? "removed" : "added",
+      before: a ? a.file : null,
+      after: b ? b.file : null,
+      diff: null,
+      pixels: 0,
+    };
+    if (a && b) {
+      const result = compare(
+        Buffer.from(await Bun.file(join(directory, a.file)).arrayBuffer()),
+        Buffer.from(await Bun.file(join(directory, b.file)).arrayBuffer()),
+      );
+      pair.pixels = result.pixels;
+      pair.area = result.area;
+      if (a.id !== b.id) pair.renamed = { before: a.id, after: b.id };
+      pair.status = result.pixels > 0 ? "changed" : "unchanged";
+      if (pair.status === "changed") {
+        pair.diff = `diff/${pair.id}-${capture.variant}.png`;
+        await Bun.write(join(directory, pair.diff), result.image);
+      }
+    }
+    pairs.push(pair);
+  }
+  return pairs;
+}
+
+// One self-contained file for a reviewer to open: every image is embedded as a data URI.
+// An image whose bytes appear more than once (an unchanged scene's before and after are the same
+// picture) is stored once, as a CSS background, and each place that shows it points at that rule.
+export async function standaloneHtml(report: Report, directory: string) {
+  const files = new Map<
+    string,
+    { hash: string; bytes: Buffer; width: number; height: number }
+  >();
+  const counts = new Map<string, number>();
+  for (const pair of report.pairs)
+    for (const path of [pair.before, pair.after, pair.diff]) {
+      if (!path) continue;
+      const known = files.get(path);
+      if (known) {
+        counts.set(known.hash, (counts.get(known.hash) ?? 0) + 1);
+        continue;
+      }
+      const bytes = Buffer.from(
+        await Bun.file(join(directory, path)).arrayBuffer(),
+      );
+      const hash = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+      files.set(path, {
+        hash,
+        bytes,
+        width: bytes.readUInt32BE(16),
+        height: bytes.readUInt32BE(20),
+      });
+      counts.set(hash, (counts.get(hash) ?? 0) + 1);
+    }
+  const uri = (bytes: Buffer) =>
+    `data:image/png;base64,${bytes.toString("base64")}`;
+  const shared = new Map<
+    string,
+    { name: string; width: number; height: number }
+  >();
+  const names = new Map<string, string>();
+  const rules: string[] = [];
+  for (const [path, file] of files) {
+    if ((counts.get(file.hash) ?? 0) < 2) continue;
+    let name = names.get(file.hash);
+    if (!name) {
+      name = `shot${names.size}`;
+      names.set(file.hash, name);
+      rules.push(`.${name}{background-image:url(${uri(file.bytes)})}`);
+    }
+    shared.set(path, { name, width: file.width, height: file.height });
+  }
+  return html(report, {
+    source: (path) => {
+      const file = files.get(path);
+      return file ? uri(file.bytes) : path;
+    },
+    linkImages: false,
+    shared,
+    css: rules.join(""),
+  });
+}
+
+export function markdown(report: Report, imageRoot = ".", changedOnly = false) {
+  const lines = [
+    "<!-- builder-visual-evidence -->",
+    "## UI visual evidence",
+    "",
+    `Report format v${report.version ?? "unversioned"}`,
+    "",
+    `Base: \`${report.base}\``,
+    `Proposed: \`${report.head}\``,
+    ...(report.pull
+      ? [`Pull request: [#${report.pull.number}](${report.pull.url})`]
+      : []),
+    "",
+    `Capture and comparison: ${report.seconds.toFixed(1)} seconds. Browser: ${report.browser}.`,
+    "",
+    "Pixel changes are evidence for review, not an approval gate.",
+    "",
+  ];
+  const counts = report.pairs.reduce(
+    (result, pair) => {
+      result[pair.status]++;
+      return result;
+    },
+    { added: 0, removed: 0, changed: 0, unchanged: 0 },
+  );
+  lines.push(
+    `${counts.changed} changed, ${counts.added} net new, ${counts.removed} removed, ${counts.unchanged} unchanged captures.`,
+    "",
+  );
+  if (report.variants)
+    lines.push(
+      `Partial run: only ${report.variants.join(", ")} captured. This is not the full CI set.`,
+      "",
+    );
+  lines.push(diffLegend, "", ...changedStoryNote(report).text, "");
+  if (inventoryNote(report)) lines.push(inventoryNote(report), "");
+  if (report.failures.length)
+    lines.push(
+      `${report.failures.length} captures failed and are not compared:`,
+      "",
+      ...report.failures.map(
+        (failure) =>
+          `- \`${failure.id}\` / ${failure.variant} (${failure.revision}): ${failure.message}`,
+      ),
+      "",
+    );
+  if (report.warnings.length)
+    lines.push("Warnings:", "", ...report.warnings.map((w) => `- ${w}`), "");
+  for (const pair of report.pairs) {
+    if (changedOnly && pair.status === "unchanged") continue;
+    const image = (path: string | null, label: string) =>
+      `![${label}](${imageRoot}/${path ?? ""})`;
+    lines.push(
+      `### ${sceneLabel(report, pair.id)} / ${pair.variant}: ${statusLabel[pair.status]}${pair.status === "changed" ? ` (${changeSize(pair)})` : ""}`,
+      "",
+    );
+    if (pair.renamed)
+      lines.push(
+        `Renamed: \`${pair.renamed.before}\` is now \`${pair.renamed.after}\`.`,
+        "",
+      );
+    if (pair.status === "added")
+      lines.push(
+        "| Before | After |",
+        "| --- | --- |",
+        `| \`${newMark}\` | ${image(pair.after, "After")} |`,
+        "",
+      );
+    else if (pair.status === "removed")
+      lines.push(
+        "| Before | After |",
+        "| --- | --- |",
+        `| ${image(pair.before, "Before")} | \`${removedMark}\` |`,
+        "",
+      );
+    else if (pair.status === "changed")
+      lines.push(
+        "| Before | After | Difference |",
+        "| --- | --- | --- |",
+        `| ${image(pair.before, "Before")} | ${image(pair.after, "After")} | ${image(pair.diff, "Highlighted difference (red removed, green added, yellow overlap)")} |`,
+        "",
+      );
+    else
+      lines.push(
+        "| Before | After |",
+        "| --- | --- |",
+        `| ${image(pair.before, "Before")} | ${image(pair.after, "After")} |`,
+        "",
+      );
+  }
+  return lines.join("\n");
+}
+
+export type HtmlOptions = {
+  // Maps a capture path to the value of an image's src.
+  source?: (path: string) => string;
+  // Images link to their file, which works for files but not for data: URIs.
+  linkImages?: boolean;
+  // Images stored once as a CSS rule: the class that holds the picture, and its size.
+  shared?: Map<string, { name: string; width: number; height: number }>;
+  // Extra CSS for those rules.
+  css?: string;
+};
+
+export function html(report: Report, options: HtmlOptions = {}) {
+  const source = options.source ?? ((path: string) => path);
+  const linkImages = options.linkImages ?? true;
+  const escape = (value: string) =>
+    value
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#39;");
+  const image = (path: string | null, label: string) => {
+    if (!path) return "";
+    const reuse = options.shared?.get(path);
+    if (reuse)
+      return `<div class="shot ${reuse.name}" role="img" aria-label="${label}" style="aspect-ratio:${reuse.width}/${reuse.height}"></div>`;
+    const src = escape(source(path));
+    const img = `<img loading="lazy" src="${src}" alt="${label}">`;
+    return linkImages ? `<a href="${src}">${img}</a>` : img;
+  };
+  const figure = (caption: string, path: string | null) =>
+    `<figure><figcaption>${caption}</figcaption>${image(path, caption)}</figure>`;
+  const section = (pair: Report["pairs"][number]) => {
+    const moved = pair.renamed
+      ? ` (renamed: ${escape(pair.renamed.before)} to ${escape(pair.renamed.after)})`
+      : "";
+    const name = `${escape(sceneLabel(report, pair.id))} / ${escape(pair.variant)}${moved}`;
+    const anchor = report.scenes?.[pair.id]
+      ? ` id="${escape(report.scenes[pair.id] ?? "")}-${escape(pair.variant)}"`
+      : "";
+    return renderPair(pair, name, anchor);
+  };
+  const renderPair = (
+    pair: Report["pairs"][number],
+    name: string,
+    anchor: string,
+  ) => {
+    if (pair.status === "added")
+      return `<details open${anchor}><summary>${name}: net new</summary><div class="pair two"><figure><figcaption>Before</figcaption><div class="gone">${escape(newMark)}</div></figure>${figure("After", pair.after)}</div></details>`;
+    if (pair.status === "removed")
+      return `<details open${anchor}><summary>${name}: removed</summary><div class="pair two">${figure("Before", pair.before)}<figure><figcaption>After</figcaption><div class="gone">${escape(removedMark)}</div></figure></div></details>`;
+    if (pair.status === "unchanged")
+      return `<details${anchor}><summary>${name}: unchanged</summary><div class="pair">${figure("Before", pair.before)}${figure("After", pair.after)}<figure><figcaption>Difference</figcaption><div class="gone">No difference</div></figure></div></details>`;
+    return `<details open${anchor}><summary>${name}: changed (${changeSize(pair)})</summary><div class="pair">${figure("Before", pair.before)}${figure("After", pair.after)}${figure("Highlighted difference (red removed, green added, yellow overlap)", pair.diff)}</div></details>`;
+  };
+  type PairItem = Report["pairs"][number];
+  const counts = (pairs: PairItem[]) =>
+    (["changed", "added", "removed", "unchanged"] as const)
+      .map(
+        (status) =>
+          [pairs.filter((p) => p.status === status).length, status] as const,
+      )
+      .filter(([count]) => count > 0)
+      .map(([count, status]) => `${count} ${statusLabel[status]}`)
+      .join(", ");
+  // Only Desktop Light is open by default: the view a reviewer looks at first. Every other group
+  // stays closed and its heading counts say whether it needs opening. A run without Desktop
+  // Light falls back to opening groups with a difference.
+  const hasDesktopLight = report.pairs.some(
+    (p) => p.variant === "desktop-light",
+  );
+  const opens = (pairs: PairItem[]) =>
+    hasDesktopLight
+      ? pairs.some((p) => p.variant === "desktop-light")
+      : pairs.some((p) => p.status !== "unchanged");
+  const group = (label: string, pairs: PairItem[], inner: string) =>
+    `<details class="group"${opens(pairs) ? " open" : ""}><summary><strong>${escape(label)}</strong>: ${escape(counts(pairs))}</summary>${inner}</details>`;
+  const present = (values: string[], preferred: string[]) =>
+    [...new Set(values)].sort((a, b) => {
+      const rank = (v: string) =>
+        preferred.includes(v) ? preferred.indexOf(v) : preferred.length;
+      return rank(a) - rank(b) || (a < b ? -1 : 1);
+    });
+  const title = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+  const device = (pair: PairItem) => pair.variant.split("-")[0] ?? pair.variant;
+  const theme = (pair: PairItem) => pair.variant.split("-").slice(1).join("-");
+  // Device, then theme, then the scenes in ID order.
+  const byVariant = (pairs: PairItem[]) =>
+    present(pairs.map(device), ["desktop", "mobile"])
+      .map((d) => {
+        const inDevice = pairs.filter((p) => device(p) === d);
+        const themes = present(inDevice.map(theme), ["light", "dark"]).map(
+          (t) => {
+            const inTheme = inDevice.filter((p) => theme(p) === t);
+            return group(
+              title(t || "Default"),
+              inTheme,
+              inTheme.map(section).join(""),
+            );
+          },
+        );
+        return group(title(d), inDevice, themes.join(""));
+      })
+      .join("");
+  // Reports from before scene IDs existed have no S and H split.
+  const standing = (pair: PairItem) =>
+    report.scenes?.[pair.id]?.startsWith("S-");
+  const sections = report.scenes
+    ? [
+        ["Standing scenes (S-)", report.pairs.filter(standing)],
+        ["Other stories (H-)", report.pairs.filter((p) => !standing(p))],
+      ]
+        .filter(([, pairs]) => (pairs as PairItem[]).length)
+        .map(([label, pairs]) =>
+          group(
+            label as string,
+            pairs as PairItem[],
+            byVariant(pairs as PairItem[]),
+          ),
+        )
+    : [byVariant(report.pairs)];
+  const problems = [
+    ...report.failures.map(
+      (failure) =>
+        `<li><strong>Failed</strong> ${escape(failure.id)} / ${escape(failure.variant)} (${failure.revision}): ${escape(failure.message)}</li>`,
+    ),
+    ...report.warnings.map((w) => `<li>Warning: ${escape(w)}</li>`),
+  ];
+  const pullLine = report.pull
+    ? `<br>Pull request: <a href="${escape(report.pull.url)}">#${report.pull.number}</a>`
+    : "";
+  const partial = report.variants
+    ? `<p><strong>Partial run:</strong> only ${escape(report.variants.join(", "))} captured. This is not the full CI set.</p>`
+    : "";
+  const selectionNote =
+    partial +
+    changedStoryNote(report)
+      .text.map((line) => `<p>${escape(line)}</p>`)
+      .join("") +
+    (inventoryNote(report) ? `<p>${escape(inventoryNote(report))}</p>` : "");
+  const problemList = problems.length
+    ? `<h2>Failures and warnings</h2><ul>${problems.join("")}</ul>`
+    : "";
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'"><title>Builder UI visual evidence v${escape(report.version ?? "unversioned")}${report.pull ? ` (PR #${report.pull.number})` : ""}</title><style>body{font:16px system-ui;margin:24px;color:#222;background:#fff}code{overflow-wrap:anywhere}details{border-top:1px solid #ccc;padding:16px 0}summary{cursor:pointer}.pair{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.pair.two{grid-template-columns:repeat(2,minmax(0,1fr))}.pair.one{grid-template-columns:minmax(0,640px)}.gone{display:flex;align-items:center;justify-content:center;min-height:240px;border:2px dashed #bbb;color:#666;font:600 18px ui-monospace,monospace}figure{margin:12px 0}figcaption{font-weight:bold;margin-bottom:8px}img{width:100%;border:1px solid #ddd}@media(max-width:700px){.pair{grid-template-columns:1fr}}.group{border-top:2px solid #999;padding:12px 0 12px 16px}.group>summary{font-size:18px}.shot{width:100%;border:1px solid #ddd;background-size:100% 100%;box-sizing:border-box}${options.css ?? ""}</style></head><body><h1>UI visual evidence</h1><p><strong>Report format v${escape(report.version ?? "unversioned")}</strong></p><p>Base: <code>${escape(report.base)}</code><br>Proposed: <code>${escape(report.head)}</code>${pullLine}</p><p>${report.pairs.length} captures · ${report.seconds.toFixed(1)} seconds for capture and comparison · Chromium ${escape(report.browser)}</p><p>${escape(diffLegend)}</p><p>Pixel changes are evidence for human review, not an approval gate. Unchanged captures are collapsed; open one to see what the scene looks like.${linkImages ? " Click an image to inspect it at full size." : ""}</p>${selectionNote}${problemList}${sections.join("\n")}</body></html>`;
+}
