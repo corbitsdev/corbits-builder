@@ -63,7 +63,6 @@ const ROUTES_BY_PROFILE: Readonly<Record<string, readonly RoutingTierItem[]>> = 
       id: "high",
       tierLabel: "Strong",
       roles: ["Coordinator"],
-      modelLabel: "Claude Opus 4.5",
       effort: "High",
       providerId: "anthropic",
       providerLabel: "Anthropic",
@@ -72,7 +71,6 @@ const ROUTES_BY_PROFILE: Readonly<Record<string, readonly RoutingTierItem[]>> = 
       id: "medium",
       tierLabel: "Balanced",
       roles: ["Builder", "Writer"],
-      modelLabel: "Claude Sonnet 4.5",
       effort: "Medium",
       providerId: "anthropic",
       providerLabel: "Anthropic",
@@ -81,7 +79,6 @@ const ROUTES_BY_PROFILE: Readonly<Record<string, readonly RoutingTierItem[]>> = 
       id: "low",
       tierLabel: "Fast",
       roles: ["Helper"],
-      modelLabel: "Gemini 2.5 Flash",
       effort: "Low",
       providerId: "google",
       providerLabel: "Google",
@@ -92,7 +89,6 @@ const ROUTES_BY_PROFILE: Readonly<Record<string, readonly RoutingTierItem[]>> = 
       id: "high",
       tierLabel: "Strong",
       roles: ["Coordinator"],
-      modelLabel: "GPT-5",
       effort: "High",
       providerId: "codex",
       providerLabel: "ChatGPT",
@@ -101,7 +97,6 @@ const ROUTES_BY_PROFILE: Readonly<Record<string, readonly RoutingTierItem[]>> = 
       id: "medium",
       tierLabel: "Balanced",
       roles: ["Builder"],
-      modelLabel: "GPT-5 Mini",
       effort: "Medium",
       providerId: "codex",
       providerLabel: "ChatGPT",
@@ -110,7 +105,6 @@ const ROUTES_BY_PROFILE: Readonly<Record<string, readonly RoutingTierItem[]>> = 
       id: "low",
       tierLabel: "Fast",
       roles: ["Helper"],
-      modelLabel: "Gemini 2.5 Flash",
       effort: null,
       providerId: "google",
       providerLabel: "Google",
@@ -121,7 +115,6 @@ const ROUTES_BY_PROFILE: Readonly<Record<string, readonly RoutingTierItem[]>> = 
       id: "high",
       tierLabel: "Strong",
       roles: ["Coordinator"],
-      modelLabel: "Gemini 2.5 Pro",
       effort: "High",
       providerId: "google",
       providerLabel: "Google",
@@ -130,7 +123,6 @@ const ROUTES_BY_PROFILE: Readonly<Record<string, readonly RoutingTierItem[]>> = 
       id: "medium",
       tierLabel: "Balanced",
       roles: ["Builder"],
-      modelLabel: "Gemini 2.5 Flash",
       effort: "Medium",
       providerId: "google",
       providerLabel: "Google",
@@ -316,7 +308,7 @@ const meta = {
     onRoutingOpenChange: fn(),
     profiles: (
       <p style={{ margin: 0 }}>
-        Advanced routing profile editor renders here.
+        Configuration profile editor renders here.
       </p>
     ),
   },

@@ -17,12 +17,11 @@ export type ProviderItem = {
   source: string | null;
 };
 
-/** One model tier route shown in the visual routing map. */
+/** One model tier shown in the provider tier map. */
 export type RoutingTierItem = {
   id: string;
   tierLabel: string;
   roles: readonly string[];
-  modelLabel: string;
   effort: string | null;
   providerId: string;
   providerLabel: string;

@@ -59,8 +59,11 @@ export const settingsWording = {
     memberReadOnly: "Only workspace owners and admins can change app secrets.",
   },
   providers: {
-    section: "Providers",
+    section: "Models",
     lead: "Where the models come from. Keys are kept encrypted and never shown again.",
+    configuration: "Configuration",
+    tiersHeading: "Tiers",
+    autoOptimizeHint: `${productName} automatically optimizes models for each tier.`,
     add: "Add provider",
     connect: "Connect an AI model",
     none: "Connect an AI model to get started",

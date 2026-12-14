@@ -221,7 +221,7 @@ function RoutingDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className={styles.routingDialog}>
         <DialogHeader>
-          <DialogTitle>Advanced routing</DialogTitle>
+          <DialogTitle>{copy.configuration}</DialogTitle>
         </DialogHeader>
         <DialogBody className={styles.routingBody}>{profiles}</DialogBody>
       </DialogContent>
@@ -237,7 +237,7 @@ function ModelRoutingHeader({
   return (
     <header className={styles.header}>
       <div className={styles.headerText}>
-        <h2 className={styles.title}>Model Routing</h2>
+        <h2 className={styles.title}>{copy.section}</h2>
         <p className={styles.lead}>{copy.lead}</p>
       </div>
       <div className={styles.headerActions}>

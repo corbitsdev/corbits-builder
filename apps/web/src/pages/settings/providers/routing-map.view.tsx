@@ -50,8 +50,7 @@ function uniqueProviders(
 }
 
 function tierSubtitle(route: RoutingTierItem): string {
-  if (route.roles.length === 0) return route.tierLabel;
-  return `${route.tierLabel} · ${route.roles.join(", ")}`;
+  return route.roles.join(", ");
 }
 
 function RoutingHeader({ model }: { model: ActiveModelSummary }) {
@@ -63,9 +62,7 @@ function RoutingHeader({ model }: { model: ActiveModelSummary }) {
     <div className={styles.header}>
       <div className={styles.headerMeta}>
         <span className={styles.headerTitle}>{copy.activeModel}</span>
-        {model.activeHint ? (
-          <span className={styles.headerHint}>{model.activeHint}</span>
-        ) : null}
+        <span className={styles.headerHint}>{copy.autoOptimizeHint}</span>
       </div>
       <div className={styles.headerControl}>
         {canPick ? (
@@ -223,13 +220,15 @@ function RouteNodeButton({
       onClick={onClick}
     >
       <span className={styles.routeTop}>
-        <span className={styles.routeModel}>{route.modelLabel}</span>
+        <span className={styles.routeModel}>{route.tierLabel}</span>
         {route.effort ? (
           <span className={styles.effortBadge}>{route.effort}</span>
         ) : null}
       </span>
       <span className={styles.routeSub}>
-        <span className={styles.routeTier}>{tierSubtitle(route)}</span>
+        {route.roles.length > 0 ? (
+          <span className={styles.routeTier}>{tierSubtitle(route)}</span>
+        ) : null}
         <span className={styles.inlineProvider}>
           <span className={styles.inlineProviderLogo} aria-hidden="true">
             <ProviderLogo providerId={route.providerId} />
@@ -303,7 +302,7 @@ function RoutingMapCanvas({
   return (
     <div className={styles.canvas}>
       <div className={styles.colHeads} aria-hidden="true">
-        <p className={styles.colLabel}>Routing</p>
+        <p className={styles.colLabel}>{copy.tiersHeading}</p>
         <p className={`${styles.colLabel} ${styles.colLabelRight}`}>
           Providers
         </p>

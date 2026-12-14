@@ -128,7 +128,6 @@ function routesOf(
         id: tier.id,
         tierLabel: tier.label,
         roles: tier.roles,
-        modelLabel: tier.model,
         effort: tier.effort,
         providerId: target.id,
         providerLabel: target.label,
