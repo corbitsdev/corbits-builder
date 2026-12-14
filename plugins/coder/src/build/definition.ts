@@ -11,18 +11,17 @@ export default defineWorkflow({
   describe: {
     says: { doing: "Building the code", done: "Built the code" },
     summary:
-      "Has the coder build the project's code for the first time from the filed documents and, when one is chosen, the design. The documents are the assignment.",
-    when: "The project has no code yet and its requirements or build plan say what to build.",
-    unless:
-      "The project already has code: use coder change for any change to it.",
+      "Starts the coder on the project's first build. web-app builds read the filed build_plan from .inputs/build-plan.md, while bare or no-starter builds can start from a prompt alone.",
+    when: "The project has no code yet. Use web-app once build_plan is filed, or bare or no starter to start directly from a prompt.",
+    unless: "The project has code: use coder change.",
     fields: {
       instruction: {
         about:
-          "What to build first and anything the person said that the documents do not record. The coder knows nothing of the conversation.",
+          "What to build first and anything the person said beyond the documents. The coder sees only this and the documents.",
       },
       starter: {
         about:
-          "Name a starter only when the project is the kind of thing that starter is for and neither the person nor the build plan names a different stack. Otherwise leave it out, and the code starts from an empty project in the stack the person and the build plan name.",
+          "The starter for this kind of project, when neither the person nor the build plan names another stack. Without one, the coder starts from an empty folder.",
         choices: Object.fromEntries(
           STARTER_NAMES.map((name) => [name, STARTERS[name].about]),
         ),

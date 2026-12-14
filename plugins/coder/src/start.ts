@@ -6,8 +6,6 @@ import {
   defineStarter,
   taskMessage,
   type Kept,
-  type StarterProject,
-  type Working,
 } from "@corbits-builder/plugin";
 import {
   APP_CHANGE_NOTE,
@@ -31,50 +29,38 @@ const CoderStartInput = type({
   "[string]": "unknown",
 });
 
-// One coder works on the code at a time: the project has one app repository, and a second coder
-// would start from the code without the first one's work and overwrite it when it saves. Without
-// live, the other coder is still starting, from another execute in the same turn.
-function coderBusy(project: StarterProject, live?: Working) {
-  let other =
-    "Another coder is starting on the project's code from an execute call in this same turn";
-  let next = `That call returns its run id. ${project.heldBack("its run id")}`;
-  if (live !== undefined) {
-    let doing = "still at work on the code";
-    if (live.state === "waiting")
-      doing =
-        "between turns, just started or saving its last files after its report";
-    other = `The coder in run ${live.runId} is ${doing}`;
-    next = project.heldBack(JSON.stringify(live.runId));
-  }
-  return new StartRefusal(
-    `The coder was not started. ${other}, and one coder works on the code at a time because the project has one repository for it: a second coder would start without that run's work and overwrite it. ${next} Giving each coder its own branch, merged when it finishes, would lift this.`,
-  );
-}
-
 // The project values a first build saves for the starter it names, or for none.
 function startedFrom(name: unknown) {
   if (name === undefined) return starterValues(null);
   const found = STARTER_NAMES.find((each) => each === name);
-  if (found === undefined)
+  if (found === undefined) {
+    const label = typeof name === "string" ? name : JSON.stringify(name);
     throw new StartRefusal(
-      `${String(name)}_not_a_starter: name one of ${STARTER_NAMES.join(", ")}, or none`,
+      `${label}_not_a_starter: name one of ${STARTER_NAMES.join(", ")}, or none`,
     );
+  }
   return starterValues({
     name: found,
     starter: AppStarter.assert(STARTERS[found]),
   });
 }
 
-function withWorkspaceMap(startHere: string | undefined): string {
-  if (startHere === undefined) return NO_DOCUMENTS_NOTE + WORKSPACE_MAP_NOTE;
+function withWorkspaceMap(
+  startHere: string | undefined,
+  hasWorkspaceMap: boolean,
+): string {
+  if (startHere === undefined) {
+    return hasWorkspaceMap
+      ? NO_DOCUMENTS_NOTE + WORKSPACE_MAP_NOTE
+      : NO_DOCUMENTS_NOTE;
+  }
+  if (!hasWorkspaceMap) return startHere;
   return `${startHere.trimEnd()}\n${WORKSPACE_MAP_BULLET}\n\n`;
 }
 
-// A change starts from the code as last saved; a first build's manifest requires that there is
-// none. A first build saves the starter it names, or that it names none, as the project's stack
-// before the run is assigned; the hub writes that starter's files as the project's first code when
-// the coder first asks for push access. A change carries on from what the last coder did, so it
-// need not read the whole workspace again.
+// A change starts from the code as it is; a first build's manifest requires that there is none. A
+// first build saves the starter it names, or that it names none, as the project's stack before the
+// agent is assigned, and the host writes that starter's files as the project's first code.
 export default defineStarter(
   CoderStart,
   CoderStartInput,
@@ -82,20 +68,33 @@ export default defineStarter(
     let changeNote = "";
     let keep: (() => Kept) | undefined;
     if (app === "existing") changeNote = APP_CHANGE_NOTE;
-    if (app === "new") keep = () => ({ values: startedFrom(input["starter"]) });
-    const { runId } = await project.startAlone({
+    if (app === "new") {
+      if (input["starter"] === "web-app") {
+        const { facts } = await project.state();
+        if (!facts.has("filed:build_plan")) {
+          throw new StartRefusal(
+            'coder build with the "web-app" starter requires a filed build_plan so it is seeded at .inputs/build-plan.md. Next: save the build plan with builder files save <path> --kind build_plan, then run builder execute coder build again (or use starter "bare" for a small single-package project).',
+          );
+        }
+      }
+      keep = () => ({ values: startedFrom(input["starter"]) });
+    }
+    const hasWorkspaceMap =
+      app === "existing" || input["starter"] !== undefined;
+    const { runId } = await project.deploy({
       workflow: "coder",
       correlation,
       // The filed documents a coder works from and the chosen design; with none, the note that the
       // instruction is the whole assignment.
       assignment: (filed) =>
-        withWorkspaceMap(filed.startHere(CODER_INPUTS, true)) +
+        withWorkspaceMap(
+          filed.startHere(CODER_INPUTS, true),
+          hasWorkspaceMap,
+        ) +
         skills +
         changeNote +
         taskMessage(input.instruction),
-      busy: (other) => coderBusy(project, other),
       keep,
-      resume: app === "existing",
     });
     return { runs: [{ runId }], notStarted: [] };
   },
