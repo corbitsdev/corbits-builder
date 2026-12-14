@@ -1,0 +1,397 @@
+import { mkdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { agentLoop, searchTools } from "@corbits-builder/ai";
+import type { Concept, Filed, Kept } from "@corbits-builder/plugin";
+import { AgentClosedError } from "@intx/agent";
+import { type } from "arktype";
+import { postgresContextStore } from "../db/context-store.ts";
+import { lookCommand } from "@corbits-builder/isolation/look";
+import type { HostTool, ToolResult } from "@corbits-builder/isolation/tools";
+import { completeRun, failRun, made, pauseRun, workIn } from "./agent-output.ts";
+import { acquireAppWriter, assertAppWriter, releaseAppWriter } from "./app-verify.ts";
+import { usageCommand } from "./command-handlers.ts";
+import { filed, seed, startApp } from "./inputs.ts";
+import type { RunRecord } from "./project.ts";
+import { rulesSection, subagentPrompt } from "./prompt.ts";
+import { kindRefusal } from "./session-files.ts";
+import { AGENTS_FOLDER, json, need, newId, refused, STATUS_WORD, writeBundle, type Live, type SessionContext } from "./shared.ts";
+import { discoverSkills, SKILLS, skillsCommand } from "./skills.ts";
+
+// The agents the coordinator's execute calls and builder agents start: each started in a sandbox of
+// its own on its assignment, put to work, and reported back to the coordinator when it ends or pauses.
+
+export type ActionContext = {
+  plugin: string;
+  action: string;
+  values: string;
+  step: string | undefined;
+  minutes: number | undefined;
+  kind: string | undefined;
+};
+
+type Spawn = {
+  workflow: string;
+  context: ActionContext;
+  concept?: Concept;
+  assignment(filed: Filed): string | Promise<string>;
+  keep?: ((filed: Filed) => Kept | Promise<Kept>) | undefined;
+  // For an agent the coordinator starts itself: the skills it chose and the name of what it makes.
+  skills?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  title?: string;
+};
+
+// An agent's minutes when neither its action nor the coordinator gives any.
+export const DEFAULT_MINUTES = 15;
+
+// An agent the coordinator starts with its own assignment, outside any plugin.
+const GENERIC = { plugin: "builder", action: "agent", workflow: "agent", role: "agent" } as const;
+const GENERIC_PROMPT = "You do one piece of work for Builder's coordinator. Your assignment says what to make and where.";
+
+export { STATUS_WORD };
+
+const AgentsCall = type({
+  operation: "'list' | 'start' | 'continue' | 'stop'",
+  "id?": "string",
+  "skills?": "string | string[]",
+  "kind?": "string",
+  "title?": "string",
+  "minutes?": "number > 0",
+  "note?": "string",
+});
+
+/** What an agent is: one a plugin declares, or the one the coordinator starts with its own assignment. */
+function agentOf(session: SessionContext, workflow: string) {
+  if (workflow === GENERIC.workflow)
+    return { prompt: GENERIC_PROMPT, skills: {}, inputs: null, inApp: false, designs: false, files: undefined, fileBeforeDone: false, presents: null, role: GENERIC.role };
+  const installed = session.catalog.packages.get(workflow);
+  if (!installed) throw new Error(`${workflow} is not an agent this build can start`);
+  const { agent } = installed;
+  return {
+    prompt: agent.prompt,
+    skills: agent.skills,
+    inputs: agent.inputs,
+    inApp: agent.workspace?.kind === "app",
+    designs: agent.workspace?.kind === "design",
+    files: agent.files,
+    fileBeforeDone: agent.fileBeforeDone,
+    presents: agent.presents,
+    role: installed.role,
+  };
+}
+
+function buildRunStart(
+  runId: string,
+  spec: Spawn,
+  role: string,
+  kind: string | undefined,
+  keptRecord: unknown,
+  assignment: string,
+) {
+  return {
+    runId,
+    plugin: spec.context.plugin,
+    action: spec.context.action,
+    workflow: spec.workflow,
+    role,
+    ...(spec.context.step ? { step: spec.context.step } : {}),
+    ...(spec.concept?.label ? { concept: spec.concept.label } : {}),
+    ...(keptRecord !== undefined ? { record: keptRecord } : {}),
+    ...(spec.context.minutes !== undefined ? { minutes: spec.context.minutes } : {}),
+    ...(kind ? { kind } : {}),
+    ...(spec.title ? { title: spec.title } : {}),
+    assignment,
+  };
+}
+
+/**
+ * Starts one agent in a sandbox of its own. An agent with an app workspace works in the project's
+ * app folder; the coordinator decides which agents work at once.
+ */
+export async function spawn(session: SessionContext, spec: Spawn): Promise<{ runId: string }> {
+  const agent = agentOf(session, spec.workflow);
+  const runId = newId("agent");
+  if (agent.inApp) assertAppWriter(session, runId, `start ${spec.context.plugin} ${spec.context.action}`);
+  let started = false;
+  try {
+    // A publisher's result is always its agent's files kind, such as server_publish, so the save hint names it.
+    const kind = spec.context.kind ?? agent.files;
+    const root = join(session.project.root, "runs", runId);
+    const workspace = agent.inApp ? session.appFolder : join(root, "workspace");
+    await mkdir(workspace, { recursive: true });
+    const given = filed(session);
+    const kept = await spec.keep?.(given);
+    if (kept?.values) await session.project.record({ type: "values.saved", values: kept.values });
+    const setUp = agent.inApp ? await startApp(session, root) : "";
+    await seed(session, workspace, agent.designs, spec.concept, agent.inputs, agent.inApp);
+    const assignment = [
+      await spec.assignment(given),
+      setUp,
+      savedAppLine(session, spec.context, agent.inApp),
+      spec.context.values,
+    ]
+      .filter((part) => part.trim() !== "")
+      .join("\n\n");
+    await session.project.record({
+      type: "run.started",
+      run: buildRunStart(runId, spec, agent.role, kind, kept?.record, assignment),
+    });
+    started = true;
+    await writeSkills(workspace, { ...agent.skills, ...spec.skills });
+    await session.linkAgent(runId, workspace);
+    if (session.run(runId).status !== "running") {
+      if (agent.inApp) releaseAppWriter(session, runId);
+      return { runId };
+    }
+    await launch(session, runId, assignment);
+    return { runId };
+  } catch (cause) {
+    if (agent.inApp) releaseAppWriter(session, runId);
+    if (started) {
+      const error = cause instanceof Error ? cause.message : String(cause);
+      await session.project.record({ type: "run.ended", runId, status: "failed", error });
+    }
+    throw cause;
+  }
+}
+
+/** For an action that publishes the app: where the saved app it publishes is. */
+function savedAppLine(session: SessionContext, context: ActionContext, inApp: boolean) {
+  const action = session.catalog.action(context.plugin, context.action);
+  const app = session.project.artifact("app")?.versions.at(-1);
+  const reads = action && "reads" in action.builder ? (action.builder.reads ?? []) : [];
+  if (inApp || !app || !reads.includes("stack.production")) return "";
+  return `The saved app, version ${String(app.version)}, is in .inputs/app.`;
+}
+
+/**
+ * Puts a run's agent to work on a message: its assignment, or what to do next once continued. Its
+ * plugin's credentials reach it only through the forwarder, whose address is new each launch, so
+ * that note goes with the message and not into the stored assignment.
+ */
+async function launch(session: SessionContext, runId: string, message: string) {
+  const record = session.run(runId);
+  const agent = agentOf(session, record.workflow);
+  const root = join(session.project.root, "runs", runId);
+  const usageTool: HostTool = {
+    name: "usage",
+    description: "Shows the model and the tokens and time this project has used: coordinator and each agent.",
+    inputSchema: { type: "object", properties: {} },
+    run: (input) => usageCommand(session, input),
+  };
+  // The look command reads the target only when called, after it exists.
+  const tools = [
+    ...searchTools(session.options.model),
+    lookCommand(() => sandboxed.target),
+    session.previewTool,
+    usageTool,
+    discoverSkills,
+    skillsCommand(session.workspaceOf(record)),
+  ];
+  const sandboxed = await session.sandbox(root, tools, session.workspaceOf(record));
+  let access: ReturnType<typeof session.options.forwarder.grant> | undefined;
+  try {
+    const { target } = sandboxed;
+    access = session.options.forwarder.grant({
+      tenantId: session.options.tenantId,
+      plugin: record.plugin,
+      home: target.paths.home,
+      sockets: dirname(target.paths.socket),
+      record: (values) => session.project.record({ type: "values.saved", values }),
+      values: () => session.project.data.values,
+      modelText: (text) => target.modelText(text),
+    });
+    const close = async () => {
+      await access?.close();
+      await sandboxed.close();
+    };
+    if (access) message = `${message}\n\n${access.note}`;
+    message = target.modelText(message);
+    const loop = agentLoop({
+      id: record.workflow,
+      systemPrompt: subagentPrompt(agent.prompt, tools, session.project.data.rules),
+      target,
+      model: session.options.model,
+      home: join(root, "agent"),
+      storage: postgresContextStore(`${session.project.id}:${runId}`),
+      deadline: () => deadline(session, runId),
+      rules: () => rulesSection(session.project.data.rules),
+      hooks: {
+        shell: (_id, command) => session.project.record({ type: "run.activity", runId, text: `shell ${command.slice(0, 120)}` }),
+      },
+    });
+    let closing: Promise<void> | undefined;
+    const live: Live = {
+      record,
+      loop,
+      close: () => {
+        closing ??= (async () => {
+          await loop.stop();
+          await close();
+        })();
+        return closing;
+      },
+    };
+    if (session.run(runId).status !== "running") {
+      await close();
+      if (agent.inApp) releaseAppWriter(session, runId);
+      return;
+    }
+    session.live.set(runId, live);
+    void work(session, live, message, { fileBeforeDone: agent.fileBeforeDone, presents: agent.presents });
+  } catch (cause) {
+    await access?.close();
+    await sandboxed.close();
+    throw cause;
+  }
+}
+
+function deadline(session: SessionContext, runId: string) {
+  const run = session.run(runId);
+  return run.minutes !== undefined ? Date.parse(run.stretchAt) + run.minutes * 60_000 : undefined;
+}
+
+type WorkOptions = { fileBeforeDone: boolean; presents: string | null };
+
+async function finishWork(
+  session: SessionContext,
+  live: Live,
+  sent: Awaited<ReturnType<Live["loop"]["send"]>>,
+  options: WorkOptions,
+) {
+  const { record } = live;
+  const { runId } = record;
+  const agent = `Agent ${runId} (${record.plugin} ${record.action}${record.concept ? `, ${record.concept}` : ""})`;
+  const again = record.workflow === GENERIC.workflow ? "start another agent with what to fix" : `execute ${record.plugin} ${record.action} again with what to fix`;
+  if (sent.error !== undefined) return await failRun(session, runId, agent, again, sent.error);
+  const wrote = await made(session, record);
+  const minutes = String(session.run(runId).minutes ?? DEFAULT_MINUTES);
+  const pause = sent.outOfTime
+    ? `its ${minutes} minutes ran out`
+    : options.fileBeforeDone && wrote.length === 0
+      ? "it replied without writing its result"
+      : undefined;
+  if (pause) return await pauseRun(session, record, agent, pause, sent.reply.trim() || "(no reply)");
+  await completeRun(session, record, agent, again, { reply: sent.reply.trim() || "(no reply)", wrote, presents: options.presents });
+}
+
+async function work(session: SessionContext, live: Live, message: string, options: WorkOptions) {
+  const { record, loop } = live;
+  const { runId } = record;
+  const inApp = session.inApp(record);
+  const agent = `Agent ${runId} (${record.plugin} ${record.action}${record.concept ? `, ${record.concept}` : ""})`;
+  const again = record.workflow === GENERIC.workflow ? "start another agent with what to fix" : `execute ${record.plugin} ${record.action} again with what to fix`;
+  try {
+    const sent = await loop.send(message);
+    if (session.run(runId).status !== "running") return;
+    await finishWork(session, live, sent, options);
+  } catch (cause) {
+    // The server closing ends the send; the agent stays running, and reopening the project pauses it.
+    if (cause instanceof AgentClosedError) return;
+    await failRun(session, runId, agent, again, cause instanceof Error ? cause.message : String(cause));
+  } finally {
+    if (session.live.get(record.runId) === live) session.live.delete(record.runId);
+    try {
+      await live.close();
+    } finally {
+      if (inApp) releaseAppWriter(session, runId);
+    }
+  }
+}
+
+export async function agentsCommand(session: SessionContext, raw: Record<string, unknown>): Promise<ToolResult> {
+  const call = AgentsCall(raw);
+  if (call instanceof type.errors) return refused(call.summary);
+  const minutes = call.minutes ?? DEFAULT_MINUTES;
+  if (call.operation === "list") {
+    const agents = session.project.data.runs.map((run) => ({
+      id: run.runId,
+      plugin: run.plugin,
+      action: run.action,
+      ...(run.concept ? { concept: run.concept } : {}),
+      status: STATUS_WORD[run.status],
+      minutes: run.minutes ?? DEFAULT_MINUTES,
+      ...(run.step ? { step: run.step } : {}),
+      ...(run.kind ? { kind: run.kind } : {}),
+      workIn: workIn(session, run),
+      ...(run.lastActivity ? { last: run.lastActivity } : {}),
+      ...(run.pausedReason ? { why: run.pausedReason } : {}),
+      ...(run.error ? { why: run.error } : {}),
+    }));
+    return { content: json(agents), data: { agents } };
+  }
+  if (call.operation === "start") {
+    if (!call.id || call.id.trim() === "") return refused('Give the assignment: builder agents start "what to make, from what, and where to write it".');
+    return startAgent(session, call.id, { skills: call.skills, kind: call.kind, title: call.title, minutes });
+  }
+  const run = session.project.data.runs.find((each) => each.runId === call.id);
+  if (!run) return refused(`No agent ${String(call.id)}. builder agents list shows them.`);
+  switch (call.operation) {
+    case "continue": {
+      if (run.status !== "paused") return refused(`${run.runId} is ${STATUS_WORD[run.status]}; only a paused agent continues.`);
+      const inApp = session.inApp(run);
+      if (inApp) {
+        const busy = acquireAppWriter(session, run.runId, `continue ${run.runId}`);
+        if (busy) return refused(busy);
+      }
+      const priorReason = run.pausedReason ?? "Paused.";
+      try {
+        await session.project.record({ type: "run.continued", runId: run.runId, minutes });
+        await launch(session, run.runId, continueMessage(run, minutes, call.note));
+      } catch (cause) {
+        if (inApp) releaseAppWriter(session, run.runId);
+        if (session.run(run.runId).status === "running") {
+          await session.project.record({ type: "run.paused", runId: run.runId, reason: priorReason });
+        }
+        throw cause;
+      }
+      return { content: `${run.runId} is running for ${String(minutes)} more minutes.`, data: { id: run.runId, status: "running", minutes } };
+    }
+    case "stop":
+      if (run.status === "running" || run.status === "paused") await session.stopRun(run.runId);
+      else return { content: `${run.runId} is already ${STATUS_WORD[run.status]}.`, data: { id: run.runId, status: STATUS_WORD[run.status] } };
+      return { content: `${run.runId} is stopped.`, data: { id: run.runId, status: "stopped" } };
+  }
+}
+
+/** Starts an agent on the coordinator's own assignment, with the skills it names. */
+async function startAgent(
+  session: SessionContext,
+  assignment: string,
+  given: { skills: string | readonly string[] | undefined; kind: string | undefined; title: string | undefined; minutes: number },
+): Promise<ToolResult> {
+  if (given.kind !== undefined) {
+    const wrong = kindRefusal(given.kind);
+    if (wrong) return refused(wrong);
+  }
+  const names = typeof given.skills === "string" ? given.skills.split(",").map((name) => name.trim()).filter(Boolean) : (given.skills ?? []);
+  const unknown = names.filter((name) => !SKILLS.has(name));
+  if (unknown.length > 0) return refused(`No skill ${unknown.join(", ")}. builder discover --query "what it needs" finds them.`);
+  const { runId } = await spawn(session, {
+    workflow: GENERIC.workflow,
+    context: { plugin: GENERIC.plugin, action: GENERIC.action, values: "", step: undefined, minutes: given.minutes, kind: given.kind },
+    assignment: () => assignment,
+    skills: Object.fromEntries(names.map((name) => [name, need(SKILLS.get(name)).files])),
+    ...(given.title ? { title: given.title } : {}),
+  });
+  return {
+    content: `Started ${runId}; it reports back when done or paused. Its folder is ${AGENTS_FOLDER}/${runId}/.`,
+    data: { id: runId, status: "running", minutes: given.minutes, skills: names, ...(given.kind ? { kind: given.kind } : {}), ...(given.title ? { title: given.title } : {}) },
+  };
+}
+
+// What a paused agent hears when it continues. Its conversation may end before the pause, so its
+// task comes again; its workspace holds what it did.
+function continueMessage(run: RunRecord, minutes: number, note: string | undefined) {
+  return [
+    `You have ${String(minutes)} more minutes. Your workspace holds what you did so far; carry on from there.`,
+    note ?? "",
+    run.assignment ? `Your task:\n\n${run.assignment}` : "",
+  ]
+    .filter((part) => part !== "")
+    .join("\n\n");
+}
+
+// An agent reads its skills as files: .skills/<skill>/SKILL.md and whatever sits beside it.
+async function writeSkills(workspace: string, skills: Readonly<Record<string, Readonly<Record<string, string>>>>) {
+  for (const [name, files] of Object.entries(skills)) await writeBundle(join(workspace, ".skills", name), files);
+}

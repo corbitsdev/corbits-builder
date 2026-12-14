@@ -1,0 +1,294 @@
+import { mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, extname, join, relative } from "node:path";
+import { isBundleKind, isDocumentKind } from "@corbits-builder/schemas/artifact";
+import { type } from "arktype";
+import type { Catalog } from "../plugins/catalog.ts";
+import { appBundle, appFiles } from "@corbits-builder/isolation/preview-runner";
+import type { ToolResult } from "@corbits-builder/isolation/tools";
+import { fileFolder } from "./files.ts";
+import { DESIGN_INPUTS, writeInputs } from "./inputs.ts";
+import { FILE_KIND, type Artifact, type RunRecord } from "./project.ts";
+import { AGENTS_FOLDER, refused, type SessionContext } from "./shared.ts";
+
+// builder files save: what the coordinator saves from its workspace for the person, as files of the
+// kinds Builder knows, with the project values it hands over.
+
+type Saved = { artifactId: string; kind: string; title: string; version: number };
+
+// The header inputFile puts on a filed document in .inputs, which a copy saved again leaves out.
+const INPUT_HEADER = /^Filed [a-z0-9_]+, version \d+\.\n\n/;
+
+const SaveCall = type({
+  operation: "'save'",
+  path: "string > 0",
+  "id?": "string > 0",
+  "kind?": "string > 0",
+  "title?": "string > 0",
+  "values?": "string > 0",
+});
+
+const isErrnoCode = (cause: unknown, code: string) =>
+  typeof cause === "object" && cause !== null && "code" in cause && cause.code === code;
+
+// Any document slug is a kind; a new one is simply a new document. The folder kinds are saved from
+// their folders.
+export function kindRefusal(kind: string) {
+  if (isDocumentKind(kind) || isBundleKind(kind)) return undefined;
+  return `${kind} is not a kind: use a short lowercase slug such as product_requirements, or leave --kind out.`;
+}
+
+/** The agent whose folder holds this path, read through the coordinator's agents/<id>. */
+function agentAt(session: SessionContext, path: string) {
+  const inside = relative(join(session.coordinatorWorkspace, AGENTS_FOLDER), path);
+  if (inside === "" || inside.startsWith("..")) return undefined;
+  const [runId] = inside.split("/");
+  return session.project.data.runs.find((run) => run.runId === runId);
+}
+
+/**
+ * Resolves `hostPath` through symlinks and ensures it stays inside the coordinator's workspace
+ * or one of its explicitly linked folders (app/ or an agent workspace). Returns undefined if a
+ * symlink escapes outside that boundary or the target does not exist.
+ */
+async function insideReach(session: SessionContext, hostPath: string): Promise<string | undefined> {
+  let real: string;
+  try {
+    real = await realpath(hostPath);
+  } catch (cause) {
+    if (isErrnoCode(cause, "ENOENT")) return undefined;
+    throw cause;
+  }
+  const roots = [session.coordinatorWorkspace, session.appFolder, ...session.project.data.runs.map((run) => session.workspaceOf(run))];
+  for (const candidate of new Set(roots)) {
+    let root: string;
+    try {
+      root = await realpath(candidate);
+    } catch (cause) {
+      if (isErrnoCode(cause, "ENOENT")) continue;
+      throw cause;
+    }
+    if (real === root || real.startsWith(`${root}/`)) return real;
+  }
+  return undefined;
+}
+
+function resolveWantedKind(
+  session: SessionContext,
+  kind: string | undefined,
+  previous: Artifact | undefined,
+  run: RunRecord | undefined,
+): string | undefined {
+  if (kind !== undefined) return kind;
+  if (previous) return previous.kind;
+  if (run && session.catalog.packages.get(run.workflow)?.agent.workspace?.kind === "design") return "design_option";
+  return run?.kind;
+}
+
+async function resolveSaveTarget(session: SessionContext, raw: Record<string, unknown>, cwd: string) {
+  const call = SaveCall(raw);
+  if (call instanceof type.errors) return refused(call.summary);
+  const { path, id, kind, title, values } = call;
+  const target = session.coordinatorTarget.hostPath(path, cwd);
+  if (relative(session.coordinatorWorkspace, target).startsWith("..")) return refused("That path is outside your workspace.");
+  const found = await statOf(target);
+  if (!found) return refused(`Your workspace has no ${path}.`);
+  if (!(await insideReach(session, target))) return refused("That path is outside your workspace.");
+  const previous = id !== undefined ? session.project.data.artifacts.find((artifact) => artifact.artifactId === id) : undefined;
+  if (id !== undefined && !previous) return refused(`No saved file ${id}. .inputs/files.md lists them.`);
+  const run = agentAt(session, target);
+  const wanted = resolveWantedKind(session, kind, previous, run);
+  const wrong = wanted === undefined ? undefined : kindRefusal(wanted);
+  if (wrong) return refused(wrong);
+  if (previous && wanted !== undefined && wanted !== previous.kind) return refused(`${previous.artifactId} is ${previous.kind}, not ${wanted}.`);
+  return { target, found, values, given: { previous, kind: wanted, title: title ?? previous?.title ?? run?.title, run } };
+}
+
+function formatSaveReply(
+  saved: Saved,
+  valued: { saved: string[]; left: string[]; blocked: string[] } | undefined,
+): ToolResult {
+  const said = [`Saved ${saved.kind} "${saved.title}" as ${saved.artifactId} v${String(saved.version)}.`];
+  if (valued && valued.saved.length > 0) said.push(`Saved the values ${valued.saved.join(", ")}.`);
+  if (valued && valued.blocked.length > 0)
+    said.push(`Refused ${valued.blocked.join(", ")}: only a person's decision on screen may record them.`);
+  if (valued && valued.left.length > 0) said.push(`Left out ${valued.left.join(", ")}: no plugin declares them as values a model may save.`);
+  return { content: said.join(" "), data: { id: saved.artifactId, version: saved.version, kind: saved.kind, title: saved.title, ...(valued ? { values: valued } : {}) } };
+}
+
+/** builder files save: a file or folder from the coordinator's workspace, saved for the person. */
+export async function saveCommand(session: SessionContext, input: Record<string, unknown>, cwd: string): Promise<ToolResult> {
+  const resolved = await resolveSaveTarget(session, input, cwd);
+  if ("content" in resolved) return resolved;
+  const { target, found, values, given } = resolved;
+  const saved = found.isDirectory() ? await saveFolder(session, target, given) : await saveFile(session, target, given);
+  if (typeof saved === "string") return refused(saved);
+  // Saving a paused agent's work takes it as it stands.
+  if (given.run?.status === "paused") await session.project.record({ type: "run.ended", runId: given.run.runId, status: "completed" });
+  const valued = values !== undefined ? await saveValues(session, session.coordinatorTarget.hostPath(values, cwd)) : undefined;
+  if (typeof valued === "string") return refused(`Saved ${saved.artifactId} v${String(saved.version)}, but not its values: ${valued}`);
+  await writeInputs(session, session.coordinatorWorkspace, DESIGN_INPUTS, true);
+  return formatSaveReply(saved, valued);
+}
+
+function writtenFor(run: RunRecord | undefined) {
+  return run?.step ? { step: run.step } : undefined;
+}
+
+/** One file: Markdown is a document; any other file is saved as a folder holding it. */
+async function saveFile(
+  session: SessionContext,
+  target: string,
+  given: { previous: Artifact | undefined; kind: string | undefined; title: string | undefined; run: RunRecord | undefined },
+): Promise<Saved | string> {
+  const kind = given.kind ?? FILE_KIND;
+  if (isBundleKind(kind)) return `${kind} is saved from its folder, not one file.`;
+  if (extname(target).toLowerCase() !== ".md") {
+    const holder = await mkdtemp(join(tmpdir(), "builder-save-"));
+    try {
+      await writeFile(join(holder, basename(target)), await readFile(target));
+      return await saveAsFolder(session, holder, { ...given, kind, title: given.title ?? basename(target), content: "" });
+    } finally {
+      await rm(holder, { recursive: true, force: true });
+    }
+  }
+  const content = (await readFile(target, "utf8")).replace(INPUT_HEADER, "");
+  const title = given.title ?? content.match(/^#\s+(.+)$/m)?.[1]?.trim() ?? session.project.artifact(kind)?.title ?? basename(target, ".md");
+  const filed = await session.project.file({ kind, title, content, ...(given.previous ? { artifactId: given.previous.artifactId } : {}) }, writtenFor(given.run));
+  return { artifactId: filed.artifactId, kind, title, version: filed.version };
+}
+
+/**
+ * A folder, kept whole: the app folder is the app, whose files restore a later build; a design's
+ * folder holds its DESIGN.md, which is the design's content.
+ */
+async function saveFolder(
+  session: SessionContext,
+  target: string,
+  given: { previous: Artifact | undefined; kind: string | undefined; title: string | undefined; run: RunRecord | undefined },
+): Promise<Saved | string> {
+  if ((await realpath(target)) === (await realpath(session.appFolder))) {
+    const files = await appFiles(session.appFolder);
+    if (files.length === 0) return "Nothing to save: the app folder is empty.";
+    const title = given.title ?? session.project.artifact("app")?.title ?? "App";
+    const filed = await session.project.file({ kind: "app", title, content: await appBundle(session.appFolder, files) }, writtenFor(given.run));
+    return { artifactId: filed.artifactId, kind: "app", title, version: filed.version };
+  }
+  const kind = given.kind ?? FILE_KIND;
+  if (kind === "design_option" || kind === "design") {
+    const designPath = join(target, "DESIGN.md");
+    const design = Bun.file(designPath);
+    if (!(await design.exists())) return "Nothing to save: a design's folder holds its DESIGN.md, and this one has none.";
+    if (!(await insideReach(session, designPath))) return "That design file is outside your workspace.";
+    const content = await design.text();
+    const title = given.title ?? given.run?.concept ?? content.match(/^#\s+(.+)$/m)?.[1]?.trim() ?? "Design";
+    return saveAsFolder(session, target, { ...given, kind, title, content });
+  }
+  return saveAsFolder(session, target, { ...given, kind, title: given.title ?? basename(target), content: "" });
+}
+
+/** Stores a folder as the next version of the files it saves again, or as new files. */
+async function saveAsFolder(
+  session: SessionContext,
+  folder: string,
+  given: { previous: Artifact | undefined; kind: string; title: string; content: string; run: RunRecord | undefined },
+): Promise<Saved> {
+  const prior =
+    given.previous ??
+    (given.kind === FILE_KIND
+      ? undefined
+      : session.project.data.artifacts.find((each) => each.kind === given.kind && (given.kind !== "design_option" || each.title === given.title)));
+  const files = await fileFolder(session.project.id, folder, prior?.versions.at(-1)?.files?.id);
+  const filed = await session.project.file(
+    { kind: given.kind, title: given.title, content: given.content, files, ...(given.previous ? { artifactId: given.previous.artifactId } : {}) },
+    writtenFor(given.run),
+  );
+  return { artifactId: filed.artifactId, kind: given.kind, title: given.title, version: filed.version };
+}
+
+// Project values that only a person's answer on a screen may record; models and coordinators must
+// never self-grant consent or overwrite screen-owned decisions through builder files save.
+const SCREEN_WRITTEN_VALUES: ReadonlySet<string> = new Set([
+  "publish.plan",
+  "publish.go-ahead",
+  "publish.take-down",
+  "cloudflare.terms",
+  "digitalocean.choice",
+  "stakeholder-approvals.rounds",
+  "layout.navigation",
+  "layout.records",
+  "layout.details",
+  "design.theme",
+  "design.tokens",
+  "design.sliders",
+  "design.overrides",
+]);
+
+// Protected values that deploy skills may clear to null, but never set to a non-null value.
+const NULL_CLEARABLE_VALUES: ReadonlySet<string> = new Set([
+  "publish.keep",
+  "cloudflare.terms",
+  "digitalocean.choice",
+]);
+
+function isProtectedValue(catalog: Catalog, name: string): boolean {
+  return catalog.values.get(name)?.private === true || SCREEN_WRITTEN_VALUES.has(name);
+}
+
+function isBlockedValue(catalog: Catalog, name: string, value: unknown): boolean {
+  if (value === null && NULL_CLEARABLE_VALUES.has(name)) return false;
+  return isProtectedValue(catalog, name);
+}
+
+/** Saves the values in a JSON file that some plugin declares and a model may save. */
+async function saveValues(
+  session: SessionContext,
+  path: string,
+): Promise<{ saved: string[]; left: string[]; blocked: string[] } | string> {
+  if (relative(session.coordinatorWorkspace, path).startsWith("..")) return "that values file is outside your workspace.";
+  const found = await statOf(path);
+  if (!found) return `there is no ${relative(session.coordinatorWorkspace, path)}.`;
+  const realPath = await insideReach(session, path);
+  if (!realPath) return "that values file is outside your workspace.";
+  const file = Bun.file(realPath);
+  let offered: unknown;
+  try {
+    offered = JSON.parse(await file.text());
+  } catch (cause) {
+    return `${relative(session.coordinatorWorkspace, path)} is not JSON: ${cause instanceof Error ? cause.message : String(cause)}`;
+  }
+  if (typeof offered !== "object" || offered === null || Array.isArray(offered)) return "the values file must hold one JSON object keyed by value name.";
+  const entries = Object.entries(offered);
+  const blocked = entries.filter(([name, value]) => isBlockedValue(session.catalog, name, value)).map(([name]) => name);
+  const allowed = (name: string, value: unknown) => session.catalog.values.has(name) && !isBlockedValue(session.catalog, name, value);
+  const values = Object.fromEntries(
+    entries
+      .filter(([name, value]) => allowed(name, value))
+      .map(([name, value]) => [name, asDeclared(session.catalog, name, value)]),
+  );
+  const saved = Object.keys(values);
+  if (saved.length > 0) await session.project.record({ type: "values.saved", values });
+  else if (blocked.length > 0) return `${blocked.join(", ")} can only be recorded by a person's decision on screen.`;
+  const left = entries.map(([name]) => name).filter((name) => !session.catalog.values.has(name));
+  return { saved, left, blocked };
+}
+
+// A model writing JSON through the shell often sends a json value as its own JSON text.
+function asDeclared(catalog: Catalog, name: string, value: unknown): unknown {
+  if (typeof value !== "string" || catalog.values.get(name)?.type !== "json") return value;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return typeof parsed === "object" && parsed !== null ? parsed : value;
+  } catch {
+    return value;
+  }
+}
+
+async function statOf(path: string) {
+  try {
+    return await stat(path);
+  } catch (cause) {
+    if (isErrnoCode(cause, "ENOENT")) return undefined;
+    throw cause;
+  }
+}
