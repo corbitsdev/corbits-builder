@@ -71,7 +71,7 @@ export const text = {
   noTeam:
     "DigitalOcean didn't say which team this sign-in is for. Sign in again to choose the team that pays.",
   warning: (costs: string | undefined) =>
-    `Disconnecting doesn't delete your server${costs === undefined ? "" : `, which costs ${costs}`}. To delete it, take the app down from the Publish tab.`,
+    `Disconnecting doesn't delete your server${costs === undefined ? "" : `, which costs ${costs}`}. To delete it, ask Builder to take the app down.`,
   settled: (output: Output) =>
     "size" in output
       ? `${sizeOf(output.size)?.memory ?? output.size} server in ${cityOf(output.region)}, ${monthlyWords(output.monthly)}${output.team.name === undefined ? "" : `, billed to ${output.team.name}`}`
@@ -136,10 +136,9 @@ export default defineScreen({
       chose: text.settled,
     },
     summary:
-      "Has the person choose the size of the server Builder makes for their app at DigitalOcean and where it runs, each size with its monthly price, and sign in to DigitalOcean, choosing there the team that pays. The answer is { size, region, monthly, team }, saved as digitalocean.choice: what the person agreed to rent. While a server is made already it only signs them in again, and the answer is { signedIn: true }.",
-    when: "The app is to be published to DigitalOcean and the person has not chosen a server there yet, wants to change it before one is made, or a DigitalOcean tool said the price or the team changed, or that they must sign in again.",
-    unless:
-      "The person chose a server here and nothing since said the price, the team or their sign-in changed.",
+      "The person picks the server's size, with its monthly price, and region, then signs in to DigitalOcean and picks the team that pays. The answer is { size, region, monthly, team }, saved as digitalocean.choice. Once a server exists it only signs them in again, answering { signedIn: true }.",
+    when: "The app is to go on DigitalOcean and no server is chosen, the person wants another before one is made, or the agent said the price, the team or the sign-in changed.",
+    unless: "A server is chosen and nothing has changed since.",
     fields: {},
   },
 });
