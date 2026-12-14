@@ -1,5 +1,3 @@
-/* The reading view is its own scroller on the room's ground, so the bar and the contents stay put
-   while the page moves under them. */
 .reader {
   position: relative;
   display: flex;
@@ -45,7 +43,11 @@
   grid-template-columns:
     minmax(0, calc((100% - var(--page-width)) / 2))
     auto minmax(0, 1fr);
-  padding: var(--document-page-inset) 0 96px;
+  padding: var(--document-page-inset) 0
+    max(
+      160px,
+      calc(var(--space-8) + var(--dock-height, var(--box-height, 0px)))
+    );
 }
 
 .side {
@@ -385,9 +387,9 @@
 }
 
 .card {
-  position: fixed;
-  z-index: 60;
-  width: min(var(--card-width), calc(100vw - 16px));
+  position: absolute;
+  z-index: 20;
+  width: min(var(--card-width), calc(100% - 16px));
   transform-origin: top left;
   animation: grow-in var(--duration-micro) var(--ease-out);
 }

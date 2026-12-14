@@ -1,5 +1,4 @@
-/** Which document the reading pane shows, and how its heading is lifted out. */
-import type { ProjectArtifact } from "@corbits-builder/client";
+import type { ProjectArtifact } from "../../../client/index.ts";
 
 export function selectedDeliverable(
   deliverables: readonly ProjectArtifact[],

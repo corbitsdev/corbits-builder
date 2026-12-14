@@ -1,9 +1,3 @@
-/**
- * A written document's sections beside its page, under a thin rail. The section being read is
- * shaded, and a section someone has commented on carries a comment mark. The toggle that folds the
- * list away stands in the row of Download and Share, so the list opens beneath that row and
- * closes up into it.
- */
 import { MessageSquare } from "lucide-react";
 import { wording } from "../../../config.ts";
 import styles from "./document-contents.module.css";

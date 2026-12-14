@@ -1,10 +1,3 @@
-/**
- * A pane's Download and Share actions for the one file it gives away: a document as Markdown, a
- * spreadsheet as its CSV, a design as a zip, the app as the hub's zip. Both actions take the same
- * file, built before the press where it can be, because a share sheet opens only inside the press
- * that asked for it.
- */
-import JSZip from "jszip";
 import { downloadName } from "@corbits-builder/schemas/download-name";
 import { createElement, useEffect, useRef } from "react";
 import { Download, Share2 } from "lucide-react";
@@ -23,7 +16,7 @@ const EXTENSION: Record<string, string> = {
 };
 
 /**
- * A file name a person's system keeps as one name, by the rule the hub names the app's zip with:
+ * A file name a person's system keeps as one name, by the rule the server names the app's zip with:
  * the project's title shrinks to fit, and the parts after it (the document, its version) stay.
  */
 export const fileStem = (project: string, ...kept: readonly string[]) =>
@@ -34,21 +27,6 @@ export const markdownFile = (stem: string, markdown: string) =>
 
 export const csvFile = (stem: string, csv: string) =>
   new File([csv], `${stem}.csv`, { type: CSV_TYPE });
-
-/** The files under one directory named after the zip, as the app's zip is laid out. */
-export async function zipFile(
-  stem: string,
-  files: Readonly<Record<string, string>>,
-) {
-  const zip = new JSZip();
-  for (const [path, data] of Object.entries(files))
-    zip.file(`${stem}/${path}`, data);
-  const archive = await zip.generateAsync({
-    type: "blob",
-    compression: "DEFLATE",
-  });
-  return new File([archive], `${stem}.zip`, { type: ZIP_TYPE });
-}
 
 function save(file: File) {
   const href = URL.createObjectURL(file);

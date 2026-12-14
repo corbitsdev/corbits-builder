@@ -1,7 +1,7 @@
+import { type } from "arktype";
 import { wording } from "../../../config.ts";
 import type { QueryClient } from "@tanstack/react-query";
-import type { ProjectArtifact } from "@corbits-builder/client";
-import type { FailedRun, InFlightRun } from "@corbits-builder/schemas/artifact";
+import type { ProjectArtifact } from "../../../client/index.ts";
 import type { PlanView } from "@corbits-builder/schemas/plan";
 import type { ConversationQuestion } from "@corbits-builder/schemas/conversation";
 import {
@@ -13,14 +13,13 @@ import {
 import {
   readConversationEvents,
   type ConversationEvent,
-  type ConversationThread,
   type ConversationTurn,
 } from "../../../api/conversation.ts";
 import { keys } from "../../../queries/keys.ts";
 import { documentReadFailure } from "./document-read.ts";
-import { DESIGN_MEDIA_TYPE } from "../design/design-bundle.ts";
 import { filedArtifact } from "./pane-documents.ts";
-import { humanFault } from "../../../human-fault.ts";
+import { humanFault } from "../../../lib/human-fault.ts";
+import { readJson } from "../../../lib/json.ts";
 import type { DeliverableState } from "./deliverable-block.tsx";
 import type { LoadedDeliverable } from "../documents/version-reading.ts";
 
@@ -28,21 +27,14 @@ export type RoomSnapshot = {
   conversation: {
     events: ConversationEvent[] | null;
     turns: ConversationTurn[];
-    threads: ConversationThread[];
     runId: string | null;
     /** Every coordinator run's questions, answered or not, earlier runs first. */
     questions: ConversationQuestion[];
   };
   artifacts: ProjectArtifact[];
   plan: PlanView;
-  /** The specialist runs at work, which name the design concept a designer works on. */
-  inFlight: InFlightRun[];
-  /** Specialist runs Interchange settled as failed, with the error their terminal event carries. */
-  failed: FailedRun[];
   documents: Record<string, DeliverableState>;
 };
-
-const DESIGN_KINDS = new Set(["design", "design_option"]);
 
 const MATERIAL_KIND = "material";
 
@@ -105,7 +97,6 @@ export function roomSnapshotReady(
 }
 
 function deliverableMediaType(kind: string, content: string): string {
-  if (DESIGN_KINDS.has(kind)) return DESIGN_MEDIA_TYPE;
   if (kind === "approval_package") return "application/zip";
   if (kind === MATERIAL_KIND) return materialMediaType(content);
   return "text/markdown";
@@ -120,10 +111,12 @@ async function loadDeliverable(
     source.artifactId,
     source.version,
   );
-  const isPackage = source.kind === "approval_package";
+  // A folder is shown from its address, so its earlier version is read only when asked for.
+  const isPackage =
+    current.files === undefined && source.kind === "approval_package";
   let before: LoadedDeliverable["before"] = null;
   let historyError: string | undefined;
-  if (!isPackage && source.version > 1) {
+  if (!isPackage && current.files === undefined && source.version > 1) {
     try {
       const previous = await readArtifact(
         projectId,
@@ -134,9 +127,6 @@ async function loadDeliverable(
         version: previous.version,
         content: previous.content,
         filedAt: previous.filedAt,
-        ...(previous.approaches === undefined
-          ? {}
-          : { approaches: previous.approaches }),
       };
     } catch (cause) {
       historyError = humanFault(cause, wording.versions.earlierUnavailable);
@@ -150,9 +140,7 @@ async function loadDeliverable(
     mediaType,
     content,
     filedAt: current.filedAt,
-    ...(current.approaches === undefined
-      ? {}
-      : { approaches: current.approaches }),
+    ...(current.files === undefined ? {} : { files: current.files }),
     version: source.version,
     sha256: source.sha256,
     before,
@@ -187,14 +175,12 @@ function snapshotFrom(fresh: RoomSnapshot, projectId: string): RoomSnapshot {
     conversation: fresh.conversation,
     artifacts: fresh.artifacts,
     plan: fresh.plan,
-    inFlight: fresh.inFlight,
-    failed: fresh.failed,
     documents,
   };
 }
 
 /**
- * What the browser keeps of a room between visits: all of it but what the hub worked out for its
+ * What the browser keeps of a room between visits: all of it but what the server worked out for its
  * screens, which may hold what works like a password. The room reads them again as it opens.
  */
 export const keptRoom = (room: RoomSnapshot): RoomSnapshot => ({
@@ -244,6 +230,74 @@ function whenReady(
   });
 }
 
+async function fetchRoomBase(
+  projectId: string,
+  withConversation: boolean,
+): Promise<RoomSnapshot> {
+  const [conversation, { artifacts }, plan] = await Promise.all([
+    withConversation ? readConversationEvents(projectId) : null,
+    listProjectArtifacts(projectId),
+    readProjectPlan(projectId),
+  ]);
+  return {
+    conversation: {
+      events:
+        conversation === null || conversation.runId === null
+          ? null
+          : conversation.events,
+      turns: conversation?.turns ?? [],
+      runId: conversation?.runId ?? null,
+      questions: conversation === null ? [] : conversation.questions,
+    },
+    artifacts,
+    plan,
+    documents: {},
+  };
+}
+
+const RoomDocumentKey = type(["string", "string", "string", "number", "string"]);
+
+function pruneStaleDocuments(
+  projectId: string,
+  artifacts: readonly ProjectArtifact[],
+  ticket: number,
+): void {
+  const live = new Set(
+    artifacts.map((item) => roomDocumentKey(projectId, item)),
+  );
+  for (const key of settled.keys()) {
+    if (generation.get(projectId) !== ticket) break;
+    // Every key is a `roomDocumentKey`, written by this loader or restored from the saved cache
+    // it persisted, so it always parses.
+    const owner = readJson(key, RoomDocumentKey);
+    if (owner !== null && owner[0] === projectId && !live.has(key))
+      settled.delete(key);
+  }
+}
+
+async function settleDocument(
+  projectId: string,
+  artifact: ProjectArtifact,
+  key: string,
+  stale: () => boolean,
+): Promise<void> {
+  let state: DeliverableState;
+  try {
+    state = {
+      status: "ready",
+      document: await loadDeliverable(projectId, artifact),
+    };
+  } catch (cause) {
+    const failure = documentReadFailure(cause);
+    state = {
+      status: "error",
+      message: failure.message,
+      retryable: failure.retryable,
+    };
+  }
+  if (!stale()) settled.set(key, state);
+}
+
 /**
  * Loads the room into the shared client. A newer call supersedes an older one.
  * An archived project has no conversation to read, so `withConversation` is false for it.
@@ -259,29 +313,7 @@ export async function loadProjectRoom(
   remember(client, projectId);
   let fresh: RoomSnapshot;
   try {
-    const [conversation, { artifacts, inFlight, failed }, plan] =
-      await Promise.all([
-        withConversation ? readConversationEvents(projectId) : null,
-        listProjectArtifacts(projectId),
-        readProjectPlan(projectId),
-      ]);
-    fresh = {
-      conversation: {
-        events:
-          conversation === null || conversation.runId === null
-            ? null
-            : conversation.events,
-        turns: conversation?.turns ?? [],
-        threads: conversation?.threads ?? [],
-        runId: conversation?.runId ?? null,
-        questions: conversation === null ? [] : conversation.questions,
-      },
-      artifacts,
-      plan,
-      inFlight,
-      failed,
-      documents: {},
-    };
+    fresh = await fetchRoomBase(projectId, withConversation);
   } catch (cause) {
     const saved = currentSnapshot(client, projectId);
     if (roomSnapshotReady(projectId, saved)) return saved;
@@ -291,42 +323,13 @@ export async function loadProjectRoom(
   }
   if (stale()) return whenReady(client, projectId);
 
-  const live = new Set(
-    fresh.artifacts.map((item) => roomDocumentKey(projectId, item)),
-  );
-  for (const key of settled.keys()) {
-    if (generation.get(projectId) !== ticket) break;
-    // Every key is a `roomDocumentKey`, written by this loader or restored from the saved cache
-    // it persisted, so it always parses.
-    const owner: unknown = JSON.parse(key);
-    if (Array.isArray(owner) && owner[0] === projectId && !live.has(key))
-      settled.delete(key);
-  }
-
-  const settleDocument = async (artifact: ProjectArtifact, key: string) => {
-    let state: DeliverableState;
-    try {
-      state = {
-        status: "ready",
-        document: await loadDeliverable(projectId, artifact),
-      };
-    } catch (cause) {
-      const failure = documentReadFailure(cause);
-      state = {
-        status: "error",
-        message: failure.message,
-        retryable: failure.retryable,
-      };
-    }
-    if (stale()) return;
-    settled.set(key, state);
-  };
+  pruneStaleDocuments(projectId, fresh.artifacts, ticket);
   await Promise.all(
     fresh.artifacts.flatMap((artifact) => {
       const key = roomDocumentKey(projectId, artifact);
       const have = settled.get(key);
       if (have !== undefined && have.status !== "loading") return [];
-      return [settleDocument(artifact, key)];
+      return [settleDocument(projectId, artifact, key, stale)];
     }),
   );
 

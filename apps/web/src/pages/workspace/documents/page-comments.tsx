@@ -1,8 +1,3 @@
-/**
- * Comments on a written page: selecting a passage opens a card to write about it in the margin,
- * a saved comment is a draft card level with its passage that can be edited or deleted, and a
- * draft whose passage is not on the version shown heads the margin with its quote above it.
- */
 import {
   useEffect,
   useEffectEvent,
@@ -81,6 +76,81 @@ function copyPassage(event: ClipboardEvent<HTMLElement>, quote: string) {
   event.preventDefault();
 }
 
+type WritingDraft = Passage & { id: string | null };
+
+function buildPassages(
+  drafts: PageComments["drafts"],
+  writing: WritingDraft | null,
+): MarginPassage[] {
+  const passages: MarginPassage[] = drafts.map((draft) =>
+    writing?.id === draft.id
+      ? {
+          id: draft.id,
+          quote: writing.quote,
+          occurrence: writing.occurrence,
+          state: "selected",
+        }
+      : { id: draft.id, quote: draft.quote, occurrence: draft.occurrence },
+  );
+  if (writing !== null && writing.id === null) {
+    passages.push({
+      id: NEW,
+      quote: writing.quote,
+      occurrence: writing.occurrence,
+      state: "selected",
+    });
+  }
+  return passages;
+}
+
+function renderMarginCard(params: {
+  place: PassagePlace;
+  pointed: boolean;
+  comments: PageComments;
+  writing: WritingDraft | null;
+  setWriting: (next: WritingDraft | null) => void;
+}): ReactNode {
+  const { place, pointed, comments, writing, setWriting } = params;
+  const draft = comments.drafts.find((item) => item.id === place.id);
+  const editing =
+    writing !== null &&
+    (place.id === NEW ? writing.id === null : writing.id === place.id);
+  if (draft === undefined && !editing) return null;
+  // A comment being written takes the passage as its handles have left it.
+  const { quote, occurrence } = editing
+    ? (writing ?? place)
+    : (draft ?? place);
+  const card = editing ? (
+    <CommentCard
+      state="writing"
+      // A new comment starts with nothing written.
+      comment={draft === undefined ? "" : draft.comment}
+      paired
+      onCopy={(event) => copyPassage(event, quote)}
+      onSave={(comment) => {
+        comments.onSave({ id: draft?.id ?? null, quote, occurrence, comment });
+        setWriting(null);
+      }}
+      onCancel={() => setWriting(null)}
+    />
+  ) : draft === undefined ? null : (
+    <CommentCard
+      state="saved"
+      comment={draft.comment}
+      paired={pointed}
+      onEdit={() => setWriting({ id: place.id, quote, occurrence })}
+      onDelete={() => comments.onDelete(place.id)}
+    />
+  );
+  if (!draftCard(place.found).showsQuote) return card;
+  return (
+    <div className={styles.away} data-slot="comment-away">
+      <blockquote className={styles.quote}>{quote}</blockquote>
+      {card}
+    </div>
+  );
+}
+
 export function usePageComments(
   comments: PageComments | undefined,
   textRef: RefObject<HTMLElement | null>,
@@ -95,9 +165,7 @@ export function usePageComments(
   resize: ((id: string, range: Range) => void) | undefined;
 } {
   // The comment being written: a new one on a selected passage, or a saved one being edited.
-  const [writing, setWriting] = useState<
-    (Passage & { id: string | null }) | null
-  >(null);
+  const [writing, setWriting] = useState<WritingDraft | null>(null);
 
   const take = () => {
     const text = textRef.current;
@@ -114,11 +182,7 @@ export function usePageComments(
     if (!text.contains(range.commonAncestorContainer)) return;
     const passage = passageOf(text, range);
     if (passage === null) return;
-    setWriting({
-      id: null,
-      quote: passage.quote,
-      occurrence: passage.occurrence,
-    });
+    setWriting({ id: null, ...passage });
     // The passage stays marked as selected while its card is open, in place of the browser's own.
     selection.removeAllRanges();
   };
@@ -140,71 +204,12 @@ export function usePageComments(
       press: undefined,
     };
 
-  const { drafts, onSave, onDelete } = comments;
-  const passages: MarginPassage[] = drafts.map((draft) =>
-    writing?.id === draft.id
-      ? {
-          id: draft.id,
-          quote: writing.quote,
-          occurrence: writing.occurrence,
-          state: "selected",
-        }
-      : { id: draft.id, quote: draft.quote, occurrence: draft.occurrence },
-  );
-  if (writing !== null && writing.id === null)
-    passages.push({
-      id: NEW,
-      quote: writing.quote,
-      occurrence: writing.occurrence,
-      state: "selected",
-    });
-
-  const margin = (place: PassagePlace, pointed: boolean): ReactNode => {
-    const draft = drafts.find((item) => item.id === place.id);
-    const editing =
-      writing !== null &&
-      (place.id === NEW ? writing.id === null : writing.id === place.id);
-    if (draft === undefined && !editing) return null;
-    // A comment being written takes the passage as its handles have left it.
-    const { quote, occurrence } = editing
-      ? (writing ?? place)
-      : (draft ?? place);
-    const card = editing ? (
-      <CommentCard
-        state="writing"
-        // A new comment starts with nothing written.
-        comment={draft === undefined ? "" : draft.comment}
-        paired
-        onCopy={(event) => copyPassage(event, quote)}
-        onSave={(comment) => {
-          onSave({ id: draft?.id ?? null, quote, occurrence, comment });
-          setWriting(null);
-        }}
-        onCancel={() => setWriting(null)}
-      />
-    ) : draft === undefined ? null : (
-      <CommentCard
-        state="saved"
-        comment={draft.comment}
-        paired={pointed}
-        onEdit={() => setWriting({ id: place.id, quote, occurrence })}
-        onDelete={() => onDelete(place.id)}
-      />
-    );
-    if (!draftCard(place.found).showsQuote) return card;
-    return (
-      <div className={styles.away} data-slot="comment-away">
-        <blockquote className={styles.quote}>{quote}</blockquote>
-        {card}
-      </div>
-    );
-  };
-
   return {
-    passages,
-    margin,
+    passages: buildPassages(comments.drafts, writing),
+    margin: (place, pointed) =>
+      renderMarginCard({ place, pointed, comments, writing, setWriting }),
     press: (id) => {
-      const draft = drafts.find((item) => item.id === id);
+      const draft = comments.drafts.find((item) => item.id === id);
       if (draft !== undefined)
         setWriting({ id, quote: draft.quote, occurrence: draft.occurrence });
     },
@@ -212,15 +217,7 @@ export function usePageComments(
       const text = textRef.current;
       const passage = text === null ? null : passageOf(text, range);
       if (passage === null) return;
-      setWriting((was) =>
-        was === null
-          ? was
-          : {
-              id: was.id,
-              quote: passage.quote,
-              occurrence: passage.occurrence,
-            },
-      );
+      setWriting((was) => (was === null ? was : { id: was.id, ...passage }));
     },
     select: {
       // A selection made from the keyboard is taken once the keys that made it are let go.

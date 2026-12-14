@@ -1,14 +1,9 @@
-/** One line of a retained-version diff. Unchanged lines keep a leading space. */
 export type DiffLine = { sign: " " | "+" | "-"; text: string };
 
-/**
- * Line diff of two retained versions. Documents are capped at the artifact
- * write limit, so a straightforward longest-common-subsequence is enough
- * and does not pull in a diff package.
- */
-export function diffLines(before: string, after: string): DiffLine[] {
-  const older = before.replace(/\n$/, "").split("\n");
-  const newer = after.replace(/\n$/, "").split("\n");
+function scoreMatrix(
+  older: readonly string[],
+  newer: readonly string[],
+): number[][] {
   const width = newer.length;
   const scores: number[][] = [];
   for (let row = 0; row <= older.length; row += 1) {
@@ -25,6 +20,14 @@ export function diffLines(before: string, after: string): DiffLine[] {
       current[j] = older[i] === newer[j] ? diagonal + 1 : Math.max(down, right);
     }
   }
+  return scores;
+}
+
+function backtrackDiff(
+  older: readonly string[],
+  newer: readonly string[],
+  scores: readonly (readonly number[])[],
+): DiffLine[] {
   const lines: DiffLine[] = [];
   let i = 0;
   let j = 0;
@@ -57,4 +60,15 @@ export function diffLines(before: string, after: string): DiffLine[] {
     if (right !== undefined) lines.push({ sign: "+", text: right });
   }
   return lines;
+}
+
+/**
+ * Line diff of two retained versions. Documents are capped at the artifact
+ * write limit, so a straightforward longest-common-subsequence is enough
+ * and does not pull in a diff package.
+ */
+export function diffLines(before: string, after: string): DiffLine[] {
+  const older = before.replace(/\n$/, "").split("\n");
+  const newer = after.replace(/\n$/, "").split("\n");
+  return backtrackDiff(older, newer, scoreMatrix(older, newer));
 }

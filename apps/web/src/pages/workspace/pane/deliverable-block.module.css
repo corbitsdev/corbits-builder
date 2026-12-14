@@ -1,4 +1,3 @@
-/* In the pane, the artifact pane lays the body out further; this is all a printed copy keeps. */
 .body {
   display: flex;
   flex-direction: column;

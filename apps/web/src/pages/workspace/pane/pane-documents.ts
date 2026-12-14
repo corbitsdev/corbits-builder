@@ -1,13 +1,10 @@
-import type { ProjectArtifact } from "@corbits-builder/client";
+import type { ProjectArtifact } from "../../../client/index.ts";
 import { isApproved, isDocumentKind } from "@corbits-builder/schemas/artifact";
 import { inShort } from "@corbits-builder/schemas/in-short";
 import { wording } from "../../../config.ts";
 import type { DeliverableState } from "./deliverable-block.tsx";
-import { DESIGN_OPTION } from "../design/design-concept.ts";
-import type { DesignPart } from "../design/design-preview.view.tsx";
 import type { ShownDocument } from "@corbits-builder/plugin-ui/screen";
 import type { SeenVersions } from "./seen-versions.ts";
-import { MOCKUP_TAB } from "../tab-follow.ts";
 
 /** A filed document as the pane shows it. */
 export type PaneDocument = {
@@ -16,6 +13,8 @@ export type PaneDocument = {
   title: string;
   /** Where it stands, in words: drafted at a version, or approved at one. */
   status: string;
+  /** The person approved it. */
+  approved: boolean;
   /** Its current version is one this viewer has not opened. */
   unread: boolean;
   /** A document the person can approve as they read it, with the version approved and when. */
@@ -25,49 +24,37 @@ export type PaneDocument = {
   };
 };
 
-// Every material shares one kind, but each file is its own tab, so the pane names it by its artifact.
+// Attached files share one kind, as can other filed things (a design's options), but each is its
+// own tab, so the pane names it by its artifact.
 const MATERIAL = "material";
 
-const MATERIAL_TAB = `${MATERIAL}:`;
+const ownTab = (item: ProjectArtifact) => `${item.kind}:${item.artifactId}`;
 
-// Each document's panes: one per document, two for the design.
-export function documentViews(
-  item: PaneDocument,
-): { value: string; label: string; part?: DesignPart }[] {
-  const label = wording.documentTab[item.id] ?? item.title;
-  if (item.id !== "design") return [{ value: item.id, label }];
-  return [
-    { value: item.id, label, part: "plan" },
-    { value: MOCKUP_TAB, label: wording.design.mockupTab, part: "mockup" },
-  ];
-}
+/** The name of a document's tab. */
+export const documentLabel = (item: PaneDocument) =>
+  wording.documentTab[item.id] ?? item.title;
 
-/** The filed artifacts as the pane names them, each material by its own file. */
+/** The filed artifacts as the pane names them, each sharing its kind by its own artifact. */
 export function paneArtifacts(
   artifacts: readonly ProjectArtifact[],
 ): ProjectArtifact[] {
+  const shared = (kind: string) =>
+    kind === MATERIAL ||
+    artifacts.filter((item) => item.kind === kind).length > 1;
   // The coder's filed app source is the resume point for a later coder, not a document to read.
   return artifacts
     .filter((item) => item.kind !== "app")
     .map((item) =>
-      item.kind === MATERIAL
-        ? { ...item, kind: `${MATERIAL_TAB}${item.artifactId}` }
-        : item,
+      shared(item.kind) ? { ...item, kind: ownTab(item) } : item,
     );
 }
 
-/** A pane artifact as it was filed, so a material reads the document loaded under its own kind. */
+/** A pane artifact as it was filed, so it reads the document loaded under its own kind. */
 export function filedArtifact(item: ProjectArtifact): ProjectArtifact {
-  return item.kind.startsWith(MATERIAL_TAB)
-    ? { ...item, kind: MATERIAL }
+  const suffix = `:${item.artifactId}`;
+  return item.kind.endsWith(suffix)
+    ? { ...item, kind: item.kind.slice(0, -suffix.length) }
     : item;
-}
-
-/** The filed artifacts that are the pane's documents: a concept's option does not open as a document tab. */
-export function tabbedArtifacts(
-  artifacts: readonly ProjectArtifact[],
-): ProjectArtifact[] {
-  return artifacts.filter((item) => item.kind !== DESIGN_OPTION);
 }
 
 /**
@@ -78,12 +65,14 @@ export function paneDocument(
   item: ProjectArtifact,
   seen: SeenVersions,
 ): PaneDocument {
-  let status = wording.documentStatus.drafted(item.version);
-  if (isApproved(item)) status = wording.documentStatus.approved(item.version);
+  const approved = isApproved(item);
   const doc: PaneDocument = {
     id: item.kind,
     title: item.title,
-    status,
+    status: approved
+      ? wording.documentStatus.approved(item.version)
+      : wording.documentStatus.drafted(item.version),
+    approved,
     unread: seen[item.artifactId] !== item.version,
   };
   if (isDocumentKind(item.kind)) {
@@ -106,6 +95,3 @@ export function shownDocument(
       : undefined;
   return summary === undefined ? item : { ...item, summary };
 }
-
-// A screen that shows more of the design takes the mockup's place.
-export const documentTab = (id: string) => (id === "design" ? MOCKUP_TAB : id);
