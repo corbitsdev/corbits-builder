@@ -58,8 +58,23 @@ export function modelFamily(model: Model): ModelFamily | undefined {
   return undefined;
 }
 
+export type ModelWebCapabilities = {
+  webSearch: boolean;
+  webFetch: boolean;
+};
+
 /** True when the model's provider runs hosted web search inside the model call. */
-export const hasNativeSearch = (model: Model): boolean => adapterFamily(model) !== undefined;
+export const hasNativeSearch = (model: Model): boolean =>
+  model.capabilities?.webSearch !== false && adapterFamily(model) !== undefined;
+
+/** Effective web search and web fetch capabilities for a model, honoring explicit model overrides. */
+export function modelWebCapabilities(model: Model): ModelWebCapabilities {
+  const native = adapterFamily(model) !== undefined;
+  return {
+    webSearch: model.capabilities?.webSearch ?? native,
+    webFetch: model.capabilities?.webFetch ?? native,
+  };
+}
 
 /**
  * Wraps Interchange's adapter with provider-native web tools and image reading for tool results.

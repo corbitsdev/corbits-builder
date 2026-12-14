@@ -89,6 +89,16 @@ const initialPlugins: readonly PluginGroup[] = [
     fields: [],
   },
   {
+    plugin: "exa",
+    label: "Exa Search",
+    description: "Keyless web search fallback for models without native search.",
+    enabled: true,
+    enabledProblem: null,
+    save: null,
+    incomplete: false,
+    fields: [],
+  },
+  {
     plugin: "server",
     label: "Your own server",
     enabled: true,

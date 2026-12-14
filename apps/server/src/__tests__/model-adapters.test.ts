@@ -6,12 +6,15 @@ import {
   gatewayHeaders,
   hasNativeSearch,
   modelFamily,
+  modelWebCapabilities,
   nativeAdapter,
   normalizeCompatSse,
   openaiCompatibleAdapter,
+  searchTools,
   type Model,
   type ModelFamily,
 } from "@corbits-builder/ai";
+import { CATALOG } from "../plugins/catalog.ts";
 import type { ProviderAdapter } from "@intx/inference";
 import { loadAdapterRegistry } from "@intx/inference/providers";
 import type { ConversationTurn, ImageBlock } from "@intx/types/runtime";
@@ -208,5 +211,57 @@ describe("OpenAI-compatible request normalization and gateway headers", () => {
     expect(gatewayHeaders("https://openrouter.ai/api/v1/chat/completions")).toEqual({ "X-Title": "Corbits Builder" });
     expect(gatewayHeaders("https://router.huggingface.co/v1/chat/completions")).toEqual({});
     expect(gatewayHeaders("not-a-url")).toEqual({});
+  });
+});
+
+describe("model web capabilities, searchTools auto-toggle, and exa plugin", () => {
+  test("native models default to webSearch and webFetch true with empty searchTools", () => {
+    for (const [, model] of NATIVE_CASES) {
+      expect(modelWebCapabilities(model)).toEqual({ webSearch: true, webFetch: true });
+      expect(searchTools(model)).toEqual([]);
+    }
+  });
+
+  test("non-native models default to webSearch and webFetch false and auto-enable Exa fallback", () => {
+    const qwen = makeModel("openai-compatible", "https://api.studio.nebius.com/v1", "Qwen/Qwen3-235B-A22B");
+    const deepseek = makeModel("openai-compatible", "https://api.deepseek.com/v1", "deepseek-reasoner");
+    const openRouter = makeModel("openai-compatible", "https://openrouter.ai/api/v1", "anthropic/claude-sonnet-4");
+
+    for (const model of [qwen, deepseek, openRouter]) {
+      expect(modelWebCapabilities(model)).toEqual({ webSearch: false, webFetch: false });
+      expect(searchTools(model).map((tool) => tool.name)).toEqual(["search", "fetch"]);
+    }
+  });
+
+  test("explicit model capabilities toggle Exa fallback per capability and fallbackEnabled disables it", () => {
+    const nativeOpenAI = makeModel("openai-responses", "https://api.openai.com/v1", "gpt-6.2-sol");
+    const searchOff: Model = { ...nativeOpenAI, capabilities: { webSearch: false } };
+    expect(hasNativeSearch(searchOff)).toBe(false);
+    expect(modelWebCapabilities(searchOff)).toEqual({ webSearch: false, webFetch: true });
+    expect(searchTools(searchOff).map((tool) => tool.name)).toEqual(["search"]);
+    expect(searchTools(searchOff, { fallbackEnabled: false })).toEqual([]);
+
+    const fetchOff: Model = { ...nativeOpenAI, capabilities: { webFetch: false } };
+    expect(hasNativeSearch(fetchOff)).toBe(true);
+    expect(modelWebCapabilities(fetchOff)).toEqual({ webSearch: true, webFetch: false });
+    expect(searchTools(fetchOff).map((tool) => tool.name)).toEqual(["fetch"]);
+
+    const qwenWithNativeWeb: Model = {
+      ...makeModel("openai-compatible", "https://api.studio.nebius.com/v1", "Qwen/Qwen3-235B-A22B"),
+      capabilities: { webSearch: true, webFetch: true },
+    };
+    expect(modelWebCapabilities(qwenWithNativeWeb)).toEqual({ webSearch: true, webFetch: true });
+    expect(searchTools(qwenWithNativeWeb)).toEqual([]);
+
+    const qwen = makeModel("openai-compatible", "https://api.studio.nebius.com/v1", "Qwen/Qwen3-235B-A22B");
+    expect(searchTools(qwen, { fallbackEnabled: false })).toEqual([]);
+  });
+
+  test("exa plugin is registered in the catalog with default-enabled settings and web-search skill", () => {
+    const exa = CATALOG.installed("exa");
+    expect(exa).toBeDefined();
+    expect(exa?.label).toBe("Exa Search");
+    expect(CATALOG.pluginSettings.get("exa")?.enabled).toBe(true);
+    expect(CATALOG.skills.get("web-search")?.plugin).toBe("exa");
   });
 });

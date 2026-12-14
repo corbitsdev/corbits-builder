@@ -1,0 +1,11 @@
+{
+  "name": "@corbits-builder/plugin-exa",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Keyless web search fallback for models without native search.",
+  "license": "SEE LICENSE IN ../../LICENSE.md",
+  "type": "module",
+  "dependencies": {
+    "@corbits-builder/plugin": "workspace:*"
+  }
+}

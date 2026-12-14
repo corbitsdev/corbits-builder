@@ -39,7 +39,7 @@ docker compose up --build
 | `apps/server/` | Hono, Drizzle, and Arktype server (`main.ts` plus `core/`, `runtime/`, `session/`, `http/`, `adapters/`, `plugin-host/`, `projects/`). |
 | `apps/web/` | Vite, React 19, TanStack Query, CSS Modules, and Storybook 11 web interface. |
 | `packages/` | Shared workspace packages: `ai`, `isolation`, `plan`, `plugin`, `plugin-ui`, `publish-contract`, `schemas`, and `zip`. |
-| `plugins/` | Nine built-in plugins: `cloudflare`, `coder`, `designer`, `digitalocean`, `presenter`, `product`, `publish`, `server`, and `stakeholder-approvals`. |
+| `plugins/` | Ten built-in plugins: `cloudflare`, `coder`, `designer`, `digitalocean`, `exa`, `presenter`, `product`, `publish`, `server`, and `stakeholder-approvals`. |
 
 ## Self-Hosting & Upgrading
 

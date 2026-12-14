@@ -66,7 +66,7 @@ Builder includes a unified Secrets store under **Settings -> Secrets** so projec
 
 ## 4. Plugins
 
-All nine built-in specialists and integrations live in **Settings -> Plugins**. Each plugin can be inspected, enabled, or configured from the plugins table.
+All ten built-in specialists and integrations live in **Settings -> Plugins**. Each plugin can be inspected, enabled, or configured from the plugins table.
 
 | Plugin | Role |
 | --- | --- |

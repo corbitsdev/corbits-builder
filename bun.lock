@@ -212,6 +212,13 @@
         "@types/react": "19.3.0",
       },
     },
+    "plugins/exa": {
+      "name": "@corbits-builder/plugin-exa",
+      "version": "0.1.0",
+      "dependencies": {
+        "@corbits-builder/plugin": "workspace:*",
+      },
+    },
     "plugins/presenter": {
       "name": "@corbits-builder/presenter",
       "version": "0.2.0",
@@ -420,6 +427,8 @@
     "@corbits-builder/plan": ["@corbits-builder/plan@workspace:packages/plan"],
 
     "@corbits-builder/plugin": ["@corbits-builder/plugin@workspace:packages/plugin"],
+
+    "@corbits-builder/plugin-exa": ["@corbits-builder/plugin-exa@workspace:plugins/exa"],
 
     "@corbits-builder/plugin-ui": ["@corbits-builder/plugin-ui@workspace:packages/plugin-ui"],
 

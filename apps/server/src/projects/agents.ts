@@ -5,6 +5,7 @@ import type { Concept, Filed, Kept } from "@corbits-builder/plugin";
 import { AgentClosedError } from "@intx/agent";
 import { type } from "arktype";
 import { postgresContextStore } from "../db/context-store.ts";
+import { isTurnedOff } from "../plugins/settings.ts";
 import { lookCommand } from "@corbits-builder/isolation/look";
 import type { HostTool, ToolResult } from "@corbits-builder/isolation/tools";
 import { completeRun, failRun, made, pauseRun, workIn } from "./agent-output.ts";
@@ -176,6 +177,14 @@ function savedAppLine(session: SessionContext, context: ActionContext, inApp: bo
   return `The saved app, version ${String(app.version)}, is in .inputs/app.`;
 }
 
+/** Whether the keyless Exa search fallback plugin is installed and enabled in workspace settings. */
+export function isSearchFallbackEnabled(session: SessionContext): boolean {
+  return (
+    session.catalog.installed("exa") !== undefined &&
+    !isTurnedOff(session.options.access.pluginSettings(), "exa")
+  );
+}
+
 /**
  * Puts a run's agent to work on a message: its assignment, or what to do next once continued. Its
  * plugin's credentials reach it only through the forwarder, whose address is new each launch, so
@@ -193,7 +202,7 @@ async function launch(session: SessionContext, runId: string, message: string) {
   };
   // The look command reads the target only when called, after it exists.
   const tools = [
-    ...searchTools(session.options.model),
+    ...searchTools(session.options.model, { fallbackEnabled: isSearchFallbackEnabled(session) }),
     lookCommand(() => sandboxed.target),
     session.previewTool,
     usageTool,

@@ -16,7 +16,7 @@ import { resolveFacts } from "../plugins/facts.ts";
 import { isTurnedOff } from "../plugins/settings.ts";
 import { lookCommand } from "@corbits-builder/isolation/look";
 import type { HostTool, ToolResult } from "@corbits-builder/isolation/tools";
-import { agentsCommand, DEFAULT_MINUTES, spawn, type ActionContext } from "./agents.ts";
+import { agentsCommand, DEFAULT_MINUTES, isSearchFallbackEnabled, spawn, type ActionContext } from "./agents.ts";
 import {
   ENDED,
   FEEDBACK_APPROVE_LABEL,
@@ -315,7 +315,7 @@ export function coordinatorTools(session: SessionContext): HostTool[] {
     ...discoveryTools(session),
     ...projectTools(session),
     ...conversationTools(session),
-    ...searchTools(session.options.model),
+    ...searchTools(session.options.model, { fallbackEnabled: isSearchFallbackEnabled(session) }),
     lookCommand(() => session.coordinatorTarget),
     session.previewTool,
   ];
