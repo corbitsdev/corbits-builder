@@ -1,24 +1,15 @@
-/**
- * What the Collaborators section does: reads the workspace's roles, its open invitations and the
- * caller's own membership from the hub's role, grant and invitation routes, and makes and
- * revokes invitations.
- *
- * The hub reads only the caller's own memberships (`/api/me/principals`), not a member
- * directory, so the section lists you and every open invitation and says that other members
- * are not listed.
- */
-import { wording } from "../../config.ts";
+import { wording } from "../../../config.ts";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { productClient } from "../../api/transport.ts";
-import { workspaceTenantId, type HubUser } from "../../api/auth.ts";
-import { ProductApiError } from "@corbits-builder/client";
-import { responseCode } from "../../human-fault.ts";
-import { keys } from "../../queries/keys.ts";
-import type { CollaboratorsViewProps } from "./collaborators.view.tsx";
+import { productClient } from "../../../api/transport.ts";
+import { workspaceTenantId, type ServerUser } from "../../../api/auth.ts";
+import { ProductApiError } from "../../../client/index.ts";
+import { responseCode } from "../../../lib/human-fault.ts";
+import { keys } from "../../../queries/keys.ts";
+import type { CollaboratorsViewProps } from "./collaborators.types.ts";
 
-export type CollaboratorsProps = { user: HubUser | null };
+export type CollaboratorsProps = { user: ServerUser | null };
 
 const INVITE_TTL_DAYS = 7;
 

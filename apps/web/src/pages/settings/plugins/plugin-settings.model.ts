@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { type } from "arktype";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ProductApiError } from "@corbits-builder/client";
+import { ProductApiError } from "../../../client/index.ts";
 import {
   JsonObject,
   PLUGIN_ENABLED,
@@ -13,23 +13,23 @@ import {
   type PluginSettingsList,
   type PluginSettingsValue,
 } from "@corbits-builder/schemas/plugin-settings";
-import { wording } from "../../config.ts";
-import { productClient, refusalBody } from "../../api/transport.ts";
-import { workspaceTenantId } from "../../api/auth.ts";
-import { humanFault } from "../../human-fault.ts";
-import { pluginSettingsQuery } from "../../queries/plugin-settings.ts";
+import { wording } from "../../../config.ts";
+import { productClient, refusalBody } from "../../../api/transport.ts";
+import { workspaceTenantId } from "../../../api/auth.ts";
+import { humanFault } from "../../../lib/human-fault.ts";
+import { pluginSettingsQuery } from "../../../queries/plugin-settings.ts";
+import type { PluginListRow } from "./plugin-settings-list.tsx";
 import type {
   PluginField,
   PluginFieldControl,
   PluginGroup,
-  PluginListRow,
   PluginSave,
   PluginSettingsViewProps,
-} from "./plugin-settings.view.tsx";
+} from "./plugin-settings.types.ts";
 
 const copy = wording.settings.plugins;
 
-// The hub's refusal of a value its plugin does not accept, naming the setting and where it fails.
+// The server's refusal of a value its plugin does not accept, naming the setting and where it fails.
 const RejectedSetting = type({
   code: "'invalid_plugin_setting'",
   key: "string",
@@ -48,12 +48,12 @@ const CellPath = type(["number", "string"]);
 type Entry = PluginSettingsList["plugins"][number];
 type Saved = Entry["saved"];
 type ListControl = Extract<PluginSettingControl, { kind: "list" }>;
-/** A change the hub does not have yet; an incomplete one waits for its list's required text. */
+/** A change the server does not have yet; an incomplete one waits for its list's required text. */
 type Edit = { value: Json; complete: boolean };
 type Edits = ReadonlyMap<string, ReadonlyMap<string, Edit>>;
 /** A refused value's problems in plain words: on the whole setting, and on each list box by row and property. */
 type Refusal = { setting: string | null; cells: ReadonlyMap<string, string> };
-/** What a list's boxes show: the boxes the hub refused, and whether empty required boxes block the save. */
+/** What a list's boxes show: the boxes the server refused, and whether empty required boxes block the save. */
 type CellProblems = { refused: ReadonlyMap<string, string>; waits: boolean };
 type SaveRecord = {
   save: PluginSave;
@@ -62,11 +62,140 @@ type SaveRecord = {
 
 const NOTHING_REFUSED: Refusal = { setting: null, cells: new Map() };
 
-/** Reads the workspace's plugin settings and saves each plugin's changes in order. */
-export function usePluginSettings(): PluginSettingsViewProps {
+function buildPluginGroup(
+  entry: Entry,
+  edits: Edits,
+  saves: ReadonlyMap<string, SaveRecord>,
+): PluginGroup {
+  const record = saves.get(entry.plugin);
+  const held = edits.get(entry.plugin);
+  const refusedOf = (key: string): Refusal =>
+    record?.refused?.key === key ? record.refused.refusal : NOTHING_REFUSED;
+  const problemOf = (key: string, invalid: string): string | null => {
+    const refused = refusedOf(key);
+    if (refused !== NOTHING_REFUSED) return refused.setting;
+    return entry.invalid.includes(key) && !held?.has(key) ? invalid : null;
+  };
+  return {
+    plugin: entry.plugin,
+    label: entry.label,
+    ...(entry.description !== undefined
+      ? { description: entry.description }
+      : {}),
+    enabled: current(edits, entry, PLUGIN_ENABLED, entry.enabled) === true,
+    enabledProblem: problemOf(PLUGIN_ENABLED, copy.invalid),
+    save: record?.save ?? null,
+    incomplete:
+      held !== undefined && [...held.values()].some((edit) => !edit.complete),
+    fields: entry.fields.map((declared): PluginField => {
+      const value = current(edits, entry, declared.key, declared.default);
+      const problems: CellProblems = {
+        refused: refusedOf(declared.key).cells,
+        waits: held?.get(declared.key)?.complete === false,
+      };
+      const control: PluginFieldControl =
+        declared.control.kind === "toggle"
+          ? { kind: "toggle", on: value === true }
+          : {
+              kind: "list",
+              rows: objects(value).map((row, index) =>
+                listRow(
+                  declared.control as ListControl,
+                  row,
+                  index,
+                  problems,
+                ),
+              ),
+            };
+      const invalid =
+        declared.control.kind === "list" ? copy.invalidList : copy.invalid;
+      return {
+        key: declared.key,
+        label: declared.label,
+        description: declared.description,
+        control,
+        problem: problemOf(declared.key, invalid),
+      };
+    }),
+  };
+}
+
+async function persistPluginSave(params: {
+  plugin: string;
+  entry: Entry;
+  sent: readonly [string, Edit][];
+  adopt: (
+    plugin: string,
+    saved: Saved,
+    cleared: ReadonlySet<string>,
+  ) => Promise<void>;
+  dropSent: (plugin: string, sent: readonly [string, Edit][]) => void;
+  setSave: (plugin: string, record: SaveRecord) => void;
+}) {
+  const { plugin, entry, sent, adopt, dropSent, setSave } = params;
+  const value: PluginSettingsValue = {
+    ...entry.saved.value,
+    ...Object.fromEntries(sent.map(([key, edit]) => [key, edit.value])),
+  };
+  setSave(plugin, { save: "saving" });
+  try {
+    const tenantId = await workspaceTenantId();
+    const receipt = await productClient().saveSettings(tenantId, undefined, {
+      command: "save_settings",
+      idempotencyKey: crypto.randomUUID(),
+      fields: {
+        plugins: { [plugin]: { value, baseVersion: entry.saved.version } },
+      },
+    });
+    const conflict = receipt.conflicts.find(
+      (item) => item.field === "plugins" && item.plugin === plugin,
+    );
+    if (conflict?.field === "plugins") {
+      await adopt(
+        plugin,
+        { value: conflict.currentValue, version: conflict.currentVersion },
+        new Set(),
+      );
+      dropSent(plugin, sent);
+      setSave(plugin, { save: "failed" });
+      toast.error(wording.message.stepFailed);
+      return;
+    }
+    const saved =
+      (receipt.record.fields.plugins &&
+        ownValue(receipt.record.fields.plugins, plugin)) ??
+      entry.saved;
+    const cleared = new Set(
+      sent
+        .filter(
+          ([key, edit]) =>
+            JSON.stringify(entry.saved.value?.[key]) !==
+            JSON.stringify(edit.value),
+        )
+        .map(([key]) => key),
+    );
+    await adopt(plugin, saved, cleared);
+    dropSent(plugin, sent);
+    setSave(plugin, { save: "saved" });
+  } catch (cause) {
+    if (cause instanceof ProductApiError) {
+      const parsed = RejectedSetting(await refusalBody(cause));
+      if (!(parsed instanceof type.errors)) {
+        setSave(plugin, {
+          save: "failed",
+          refused: { key: parsed.key, refusal: refusal(parsed.problems) },
+        });
+        return;
+      }
+    }
+    setSave(plugin, { save: "failed" });
+    dropSent(plugin, sent);
+    toast.error(humanFault(cause, wording.message.stepFailed));
+  }
+}
+
+function usePluginEditStore() {
   const queryClient = useQueryClient();
-  const query = useQuery(pluginSettingsQuery);
-  // Saves read the newest changes from here; drawing reads the copy in state.
   const editsRef = useRef(new Map<string, Map<string, Edit>>());
   const [edits, setEdits] = useState<Edits>(new Map());
   const [saves, setSaves] = useState<ReadonlyMap<string, SaveRecord>>(
@@ -95,7 +224,6 @@ export function usePluginSettings(): PluginSettingsViewProps {
       .getQueryData(pluginSettingsQuery.queryKey)
       ?.plugins.find((entry) => entry.plugin === plugin);
 
-  // Never steps back to an older version, so a slow read cannot undo a newer save.
   const adopt = async (
     plugin: string,
     saved: Saved,
@@ -107,20 +235,19 @@ export function usePluginSettings(): PluginSettingsViewProps {
     queryClient.setQueryData(pluginSettingsQuery.queryKey, (list) => {
       if (list === undefined) return list;
       return {
-        plugins: list.plugins.map((entry) => {
-          if (entry.plugin !== plugin || saved.version < entry.saved.version)
-            return entry;
-          return {
-            ...entry,
-            saved,
-            invalid: entry.invalid.filter((key) => !cleared.has(key)),
-          };
-        }),
+        plugins: list.plugins.map((entry) =>
+          entry.plugin !== plugin || saved.version < entry.saved.version
+            ? entry
+            : {
+                ...entry,
+                saved,
+                invalid: entry.invalid.filter((key) => !cleared.has(key)),
+              },
+        ),
       };
     });
   };
 
-  // Drops the changes a save carried, unless a newer change replaced them meanwhile.
   const dropSent = (plugin: string, sent: readonly [string, Edit][]) => {
     const held = editsOf(plugin);
     for (const [key, edit] of sent)
@@ -128,95 +255,35 @@ export function usePluginSettings(): PluginSettingsViewProps {
     publishEdits();
   };
 
-  const saveToHub = async (plugin: string) => {
-    const entry = entryOf(plugin);
-    const sent = [...editsOf(plugin)].filter(([, edit]) => edit.complete);
-    if (entry === undefined || sent.length === 0) return;
-    const value: PluginSettingsValue = {
-      ...entry.saved.value,
-      ...Object.fromEntries(sent.map(([key, edit]) => [key, edit.value])),
-    };
-    setSave(plugin, { save: "saving" });
-    try {
-      const tenantId = await workspaceTenantId();
-      const receipt = await productClient().saveSettings(tenantId, undefined, {
-        command: "save_settings",
-        idempotencyKey: crypto.randomUUID(),
-        fields: {
-          plugins: { [plugin]: { value, baseVersion: entry.saved.version } },
-        },
-      });
-      const conflict = receipt.conflicts.find(
-        (item) => item.field === "plugins" && item.plugin === plugin,
-      );
-      if (conflict?.field === "plugins") {
-        await adopt(
-          plugin,
-          { value: conflict.currentValue, version: conflict.currentVersion },
-          new Set(),
-        );
-        dropSent(plugin, sent);
-        setSave(plugin, { save: "failed" });
-        toast.error(wording.message.stepFailed);
-        return;
-      }
-      const saved =
-        (receipt.record.fields.plugins &&
-          ownValue(receipt.record.fields.plugins, plugin)) ??
-        entry.saved;
-      // The hub checked each key whose value changed, so none of them holds a value that does not fit.
-      const cleared = new Set(
-        sent
-          .filter(
-            ([key, edit]) =>
-              JSON.stringify(entry.saved.value?.[key]) !==
-              JSON.stringify(edit.value),
-          )
-          .map(([key]) => key),
-      );
-      await adopt(plugin, saved, cleared);
-      dropSent(plugin, sent);
-      setSave(plugin, { save: "saved" });
-    } catch (cause) {
-      let rejected: typeof RejectedSetting.infer | null = null;
-      if (cause instanceof ProductApiError) {
-        const parsed = RejectedSetting(await refusalBody(cause));
-        if (!(parsed instanceof type.errors)) rejected = parsed;
-      }
-      if (rejected !== null) {
-        setSave(plugin, {
-          save: "failed",
-          refused: {
-            key: rejected.key,
-            refusal: refusal(rejected.problems),
-          },
-        });
-        return;
-      }
-      setSave(plugin, { save: "failed" });
-      dropSent(plugin, sent);
-      toast.error(humanFault(cause, wording.message.stepFailed));
-    }
-  };
-
-  const runQueuedSave = async (
-    before: Promise<void>,
-    plugin: string,
-  ): Promise<void> => {
-    await before;
-    await saveToHub(plugin);
-  };
-
-  const enqueue = (plugin: string) => {
-    const before = queues.current.get(plugin) ?? Promise.resolve();
-    queues.current.set(plugin, runQueuedSave(before, plugin));
-  };
-
   const change = (plugin: string, key: string, edit: Edit) => {
     editsOf(plugin).set(key, edit);
     publishEdits();
-    if (edit.complete) enqueue(plugin);
+    if (!edit.complete) return;
+    const before = queues.current.get(plugin) ?? Promise.resolve();
+    const run = async () => {
+      await before;
+      const entry = entryOf(plugin);
+      const sent = [...editsOf(plugin)].filter(([, item]) => item.complete);
+      if (entry === undefined || sent.length === 0) return;
+      await persistPluginSave({
+        plugin,
+        entry,
+        sent,
+        adopt,
+        dropSent,
+        setSave,
+      });
+    };
+    queues.current.set(plugin, run());
   };
+
+  return { editsRef, edits, saves, entryOf, change };
+}
+
+/** Reads the workspace's plugin settings and saves each plugin's changes in order. */
+export function usePluginSettings(): PluginSettingsViewProps {
+  const query = useQuery(pluginSettingsQuery);
+  const { editsRef, edits, saves, entryOf, change } = usePluginEditStore();
 
   const listOf = (plugin: string, key: string) => {
     const entry = entryOf(plugin);
@@ -227,7 +294,6 @@ export function usePluginSettings(): PluginSettingsViewProps {
       rows: objects(current(editsRef.current, entry, key, field.default)),
     };
   };
-
   const changeList = (
     plugin: string,
     key: string,
@@ -235,66 +301,15 @@ export function usePluginSettings(): PluginSettingsViewProps {
     rows: JsonObject[],
   ) => change(plugin, key, { value: rows, complete: filled(control, rows) });
 
-  const group = (entry: Entry): PluginGroup => {
-    const record = saves.get(entry.plugin);
-    const held = edits.get(entry.plugin);
-    const refusedOf = (key: string): Refusal => {
-      if (record?.refused?.key === key) return record.refused.refusal;
-      return NOTHING_REFUSED;
-    };
-    const problemOf = (key: string, invalid: string): string | null => {
-      const refused = refusedOf(key);
-      if (refused !== NOTHING_REFUSED) return refused.setting;
-      if (entry.invalid.includes(key) && !held?.has(key)) return invalid;
-      return null;
-    };
-    return {
-      plugin: entry.plugin,
-      label: entry.label,
-      enabled: current(edits, entry, PLUGIN_ENABLED, entry.enabled) === true,
-      enabledProblem: problemOf(PLUGIN_ENABLED, copy.invalid),
-      save: record?.save ?? null,
-      incomplete:
-        held !== undefined && [...held.values()].some((edit) => !edit.complete),
-      fields: entry.fields.map((declared): PluginField => {
-        const value = current(edits, entry, declared.key, declared.default);
-        const problems: CellProblems = {
-          refused: refusedOf(declared.key).cells,
-          waits: held?.get(declared.key)?.complete === false,
-        };
-        const declaredControl = declared.control;
-        let control: PluginFieldControl;
-        if (declaredControl.kind === "toggle") {
-          control = { kind: "toggle", on: value === true };
-        } else {
-          control = {
-            kind: "list",
-            rows: objects(value).map((row, index) =>
-              listRow(declaredControl, row, index, problems),
-            ),
-          };
-        }
-        let invalid: string = copy.invalid;
-        if (declared.control.kind === "list") invalid = copy.invalidList;
-        return {
-          key: declared.key,
-          label: declared.label,
-          description: declared.description,
-          control,
-          problem: problemOf(declared.key, invalid),
-        };
-      }),
-    };
-  };
-
-  let plugins: readonly PluginGroup[] | null = null;
-  if (query.data !== undefined) plugins = query.data.plugins.map(group);
-  let fault: string | null = null;
-  if (query.error !== null) fault = humanFault(query.error, copy.readFailed);
-
   return {
-    plugins,
-    fault,
+    plugins:
+      query.data === undefined
+        ? null
+        : query.data.plugins.map((entry) =>
+            buildPluginGroup(entry, edits, saves),
+          ),
+    fault:
+      query.error === null ? null : humanFault(query.error, copy.readFailed),
     onRetryRead: () => void query.refetch(),
     onToggle: (plugin, key, on) =>
       change(plugin, key, { value: on, complete: true }),
@@ -309,8 +324,8 @@ export function usePluginSettings(): PluginSettingsViewProps {
         else edited[property] = trimmed;
         return edited;
       });
-      if (JSON.stringify(next) === JSON.stringify(list.rows)) return;
-      changeList(plugin, key, list.control, next);
+      if (JSON.stringify(next) !== JSON.stringify(list.rows))
+        changeList(plugin, key, list.control, next);
     },
     onAddRow: (plugin, key) => {
       const list = listOf(plugin, key);
@@ -368,7 +383,7 @@ function listRow(
   return { id: rowId(control, row, index), cells };
 }
 
-/** Splits the hub's problems into the list boxes they name by row and property, and the rest. */
+/** Splits the server's problems into the list boxes they name by row and property, and the rest. */
 function refusal(problems: readonly PluginSettingIssue[]): Refusal {
   const cells = new Map<string, string>();
   let setting: string | null = null;

@@ -1,73 +1,42 @@
-/**
- * The Secrets tab as it looks: the keys plugins saved, a group for the workspace's and then one
- * for each project's, with which plugins use each. A key is replaced in place or revoked; nothing here
- * shows one.
- */
-import { useId, useState, type FormEvent } from "react";
-import { EmptyState } from "@corbits/react-ui";
+import { useState } from "react";
+import { Badge, EmptyState, Section } from "@corbits/react-ui";
+import { Plus } from "lucide-react";
 import { wording } from "../../config.ts";
-import { Banner, Button, QuietState } from "../../components.jsx";
-import {
-  SettingsInput,
-  SettingsRow,
-  SettingsRowActions,
-  SettingsRowValue,
-} from "./settings-row.tsx";
-import { SettingsGroup, SettingsLead } from "./settings-section.tsx";
+import { Banner, Button, QuietState } from "../../components/ui/components.jsx";
+import { AddSecretDialog, ReplaceSecret } from "./secrets-dialogs.tsx";
+import { SettingsRowActions } from "./settings-row.tsx";
+import { SettingsSectionBody } from "./settings-section.tsx";
+import type {
+  SavedSecret,
+  SecretGroup,
+  SecretsSectionViewProps,
+  UserSecret,
+} from "./secrets.types.ts";
+import styles from "./secrets.module.css";
 
 const copy = wording.secrets;
 
-/** A key a plugin saved. */
-export type SavedSecret = {
-  id: string;
-  label: string;
-  /** The installed plugins that declare it, by title, and the host it may be sent to; null when
-   * none does. */
-  usedBy: { plugins: readonly string[]; host: string | null } | null;
-  /**
-   * Whether a new key can be typed in its place. Only a plugin's declaration says how an API key is
-   * sent, a server key is connected again instead of retyped, and a sign-in is renewed by signing
-   * in again on its plugin's screen.
-   */
-  replaceable: boolean;
-  /**
-   * Where the key came from: typed or connected by the person; a sign-in at the provider, which
-   * revoking also signs out of there; or a key Builder made for a server a plugin rented, which
-   * Builder can no longer reach once the key is revoked.
-   */
-  kind: "key" | "signedIn" | "provisioned";
-  /** The account a sign-in connected, when the provider named one. */
-  account: string | null;
-  /** A sign-in the provider stopped accepting. */
-  signedOut: boolean;
-};
-
-/** The secrets saved in one place: the workspace, or one project. */
-export type SecretGroup = {
-  id: string;
-  /** The project's name; null for the workspace's, which every project can use. */
+type PluginEntry = {
+  secret: SavedSecret;
   project: string | null;
-  secrets: readonly SavedSecret[];
 };
 
-export type SecretsSectionViewProps = {
-  loading: boolean;
-  /** Why the secrets could not be read; what an earlier read found stays under it. */
-  fault: string | null;
-  /** The workspace's group first, then one per project that has a secret. */
-  groups: readonly SecretGroup[];
-  /** The secret whose replacement or revocation is on its way to the hub. */
-  pending: string | null;
-  /** The secret whose key is being replaced, and why the hub refused the last key tried; the
-   * host clears it once a new key is saved. */
-  replacing: { id: string; refused: string | null } | null;
-  /** The person opened or cancelled a replacement. */
-  onReplacing: (id: string | null) => void;
-  onReplace: (id: string, key: string) => void;
-  onRevoke: (id: string) => void;
-};
+function flattenPluginSecrets(groups: readonly SecretGroup[]): PluginEntry[] {
+  return groups.flatMap((group) =>
+    group.secrets.map((secret) => ({ secret, project: group.project })),
+  );
+}
+
+function uniqueFaults(a: string | null, b: string | null): string[] {
+  return [a, b].filter(
+    (message, index, all): message is string =>
+      message !== null && all.indexOf(message) === index,
+  );
+}
 
 export function SecretsSectionView({
+  userSecrets,
+  canManage = true,
   loading,
   fault,
   groups,
@@ -77,160 +46,300 @@ export function SecretsSectionView({
   onReplace,
   onRevoke,
 }: SecretsSectionViewProps) {
-  // The row whose menu opened the last replacement, so its button takes focus back when the row returns.
   const [returnTo, setReturnTo] = useState<string | null>(null);
-  const shown = groups.filter((group) => group.secrets.length > 0);
-  const empty = !loading && fault === null && shown.length === 0;
+  const [dialogOpen, setDialogOpen] = useState(false);
+
+  const pluginEntries = flattenPluginSecrets(groups);
+  const totalCount = userSecrets.items.length + pluginEntries.length;
+  const isLoading = userSecrets.loading || loading;
+  const faults = uniqueFaults(userSecrets.fault, fault);
+  const empty = !isLoading && faults.length === 0 && totalCount === 0;
+
+  const openDialog = () => { userSecrets.onClearAddError(); setDialogOpen(true); };
+  const closeDialog = () => {
+    if (userSecrets.adding) return;
+    userSecrets.onClearAddError();
+    setDialogOpen(false);
+  };
+
   return (
-    <>
-      <SettingsLead>{copy.lead}</SettingsLead>
-      {loading ? (
-        <div role="status">
-          <QuietState tone="loading">{copy.loading}</QuietState>
-        </div>
+    <Section
+      title={wording.settings.tab.secrets}
+      description={copy.lead}
+      action={
+        canManage ? (
+          <Button variant="primary" size="sm" onClick={openDialog}>
+            <Plus aria-hidden="true" />
+            Add secret
+          </Button>
+        ) : undefined
+      }
+    >
+      <SettingsSectionBody>
+        {canManage ? null : (
+          <Banner tone="warning" title={copy.memberReadOnly} />
+        )}
+        {isLoading && totalCount === 0 ? (
+          <div role="status"><QuietState tone="loading">{copy.loading}</QuietState></div>
+        ) : null}
+        {faults.map((message) => <Banner key={message} tone="error" title={message} />)}
+        {empty ? (
+          <EmptyState title={copy.none} description={copy.noneHint} />
+        ) : null}
+        {totalCount > 0 ? (
+          <SecretsTable
+            canManage={canManage}
+            userItems={userSecrets.items}
+            deletingId={userSecrets.deletingId}
+            onDeleteUser={userSecrets.onDelete}
+            pluginEntries={pluginEntries}
+            pending={pending}
+            replacing={replacing}
+            returnTo={returnTo}
+            onStartReplace={(id) => { setReturnTo(id); onReplacing(id); }}
+            onCancelReplace={() => onReplacing(null)}
+            onReplace={onReplace}
+            onRevoke={onRevoke}
+          />
+        ) : null}
+      </SettingsSectionBody>
+      {dialogOpen && canManage ? (
+        <AddSecretDialog
+          adding={userSecrets.adding}
+          error={userSecrets.addError}
+          onSubmit={async (draft) => { if (await userSecrets.onAdd(draft)) setDialogOpen(false); }}
+          onClose={closeDialog}
+        />
       ) : null}
-      {fault === null ? null : <Banner tone="error" title={fault} />}
-      {empty ? (
-        <EmptyState title={copy.none} description={copy.noneHint} />
-      ) : null}
-      {shown.map((group) => (
-        <SettingsGroup
-          key={group.id}
-          title={group.project ?? copy.workspace}
-          lead={group.project === null ? copy.workspaceNote : copy.projectNote}
-        >
-          {group.secrets.map((secret) =>
-            replacing?.id === secret.id ? (
-              <ReplaceSecret
-                key={secret.id}
-                secret={secret}
-                pending={pending}
-                refused={replacing.refused}
-                onSave={(key) => onReplace(secret.id, key)}
-                onCancel={() => onReplacing(null)}
-              />
-            ) : (
-              <SettingsRow
-                key={secret.id}
-                label={secret.label}
-                hint={hint(secret)}
-              >
-                <SettingsRowActions
-                  label={copy.options(secret.label)}
-                  editLabel={copy.replace}
-                  dangerLabel={
-                    secret.kind === "signedIn" ? copy.disconnect : copy.revoke
-                  }
-                  confirmLabel={confirmLabel(secret)}
-                  editable={secret.replaceable}
-                  busy={pending !== null}
-                  autoFocus={returnTo === secret.id}
-                  onEdit={
-                    secret.replaceable
-                      ? () => {
-                          setReturnTo(secret.id);
-                          onReplacing(secret.id);
-                        }
-                      : undefined
-                  }
-                  onConfirm={() => onRevoke(secret.id)}
-                />
-              </SettingsRow>
-            ),
-          )}
-        </SettingsGroup>
-      ))}
-    </>
+    </Section>
   );
 }
 
-function hint(secret: SavedSecret) {
-  const where =
-    secret.usedBy === null
-      ? [copy.unused]
-      : [
-          copy.usedBy(secret.usedBy.plugins),
-          ...(secret.usedBy.host === null ? [] : [secret.usedBy.host]),
-        ];
-  const signedIn = secret.signedOut
-    ? [copy.signedOut]
-    : secret.account === null
-      ? []
-      : [copy.signedInAs(secret.account)];
-  return [...where, ...signedIn].join(" · ");
+function SecretsTable({
+  canManage,
+  userItems,
+  deletingId,
+  onDeleteUser,
+  pluginEntries,
+  pending,
+  replacing,
+  returnTo,
+  onStartReplace,
+  onCancelReplace,
+  onReplace,
+  onRevoke,
+}: {
+  canManage: boolean;
+  userItems: readonly UserSecret[];
+  deletingId: string | null;
+  onDeleteUser: (id: string) => void;
+  pluginEntries: readonly PluginEntry[];
+  pending: string | null;
+  replacing: { id: string; refused: string | null } | null;
+  returnTo: string | null;
+  onStartReplace: (id: string) => void;
+  onCancelReplace: () => void;
+  onReplace: (id: string, key: string) => void;
+  onRevoke: (id: string) => void;
+}) {
+  return (
+    <div className={styles.tableWrap}>
+      <table className={styles.table} aria-label="Secrets">
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Tag</th>
+            <th scope="col">Host / Scope</th>
+            <th scope="col" className={styles.actionsHead}>
+              Actions
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {userItems.map((secret) => (
+            <UserSecretTableRow
+              key={secret.id}
+              secret={secret}
+              canManage={canManage}
+              deletingId={deletingId}
+              onDelete={onDeleteUser}
+            />
+          ))}
+          {pluginEntries.map(({ secret, project }) =>
+            replacing?.id === secret.id ? (
+              <tr key={secret.id} className={styles.replaceRow}>
+                <td colSpan={4}>
+                  <ReplaceSecret
+                    secret={secret}
+                    pending={pending}
+                    refused={replacing.refused}
+                    onSave={(key) => onReplace(secret.id, key)}
+                    onCancel={onCancelReplace}
+                  />
+                </td>
+              </tr>
+            ) : (
+              <PluginSecretTableRow
+                key={secret.id}
+                secret={secret}
+                project={project}
+                pending={pending}
+                autoFocus={returnTo === secret.id}
+                onStartReplace={() => onStartReplace(secret.id)}
+                onRevoke={() => onRevoke(secret.id)}
+              />
+            ),
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
-// The label of the confirming second press, which says what else is lost with the key.
+function userSecretDescription(secret: UserSecret): string | null {
+  const parts = [
+    secret.description,
+    secret.headerName !== "Authorization" ? `Header: ${secret.headerName}` : "",
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+function UserSecretTableRow({
+  secret,
+  canManage,
+  deletingId,
+  onDelete,
+}: {
+  secret: UserSecret;
+  canManage: boolean;
+  deletingId: string | null;
+  onDelete: (id: string) => void;
+}) {
+  const description = userSecretDescription(secret);
+  const host = secret.allowedHost?.trim() ?? "";
+  return (
+    <tr className={styles.tableRow}>
+      <td className={styles.nameCell}>
+        <span className={styles.secretName}>{secret.name}</span>
+        {description !== null ? (
+          <p className={styles.secretDesc}>{description}</p>
+        ) : null}
+      </td>
+      <td className={styles.tagCell}>
+        <Badge tone="neutral">App</Badge>
+      </td>
+      <td className={styles.scopeCell}>
+        {host !== "" ? (
+          <code className={styles.hostCode}>{host}</code>
+        ) : (
+          <span>{copy.noHostConfigured}</span>
+        )}
+      </td>
+      <td className={styles.actionsCell}>
+        {canManage ? (
+          <div className={styles.actionsInner}>
+            <SettingsRowActions
+              label={copy.options(secret.name)}
+              editLabel=""
+              dangerLabel="Delete"
+              confirmLabel="Delete secret"
+              editable={false}
+              busy={deletingId !== null}
+              onConfirm={() => onDelete(secret.id)}
+            />
+          </div>
+        ) : null}
+      </td>
+    </tr>
+  );
+}
+
+function pluginSecretDescription(
+  secret: SavedSecret,
+  project: string | null,
+): string | null {
+  const parts: string[] = [];
+  if (project !== null) parts.push(`Project: ${project}`);
+  if (secret.account !== null && !secret.signedOut) {
+    parts.push(copy.signedInAs(secret.account));
+  }
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 function confirmLabel(secret: SavedSecret) {
   if (secret.kind === "signedIn") return copy.confirmDisconnect;
   if (secret.kind === "provisioned") return copy.confirmRevokeServer;
   return copy.confirmRevoke;
 }
 
-/** The row while its key is being replaced; what is typed stays in this form's state. It waits
- * while any secret's action is on its way, and says it is saving only for its own. */
-function ReplaceSecret({
+function PluginSecretTableRow({
   secret,
+  project,
   pending,
-  refused,
-  onSave,
-  onCancel,
+  autoFocus,
+  onStartReplace,
+  onRevoke,
 }: {
   secret: SavedSecret;
+  project: string | null;
   pending: string | null;
-  refused: string | null;
-  onSave: (key: string) => void;
-  onCancel: () => void;
+  autoFocus: boolean;
+  onStartReplace: () => void;
+  onRevoke: () => void;
 }) {
-  const id = useId();
-  const [key, setKey] = useState("");
-  const saving = pending === secret.id;
-  const waiting = pending !== null;
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!waiting) onSave(key.trim());
-  };
+  const description = pluginSecretDescription(secret, project);
+  const tags =
+    secret.usedBy !== null && secret.usedBy.plugins.length > 0
+      ? secret.usedBy.plugins
+      : [copy.unused];
+  const host = secret.usedBy?.host ?? null;
+
   return (
-    <form onSubmit={submit}>
-      <SettingsRow
-        label={secret.label}
-        htmlFor={id}
-        hint={[
-          hint(secret),
-          refused === null ? null : (
-            <span key="error" role="alert">
-              <QuietState tone="error">{refused}</QuietState>
-            </span>
-          ),
-        ]}
-      >
-        <SettingsRowValue>
-          <SettingsInput
-            id={id}
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            autoFocus
-            value={key}
-            disabled={waiting}
-            onChange={(event) => setKey(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && !waiting) onCancel();
-            }}
+    <tr className={styles.tableRow}>
+      <td className={styles.nameCell}>
+        <span className={styles.secretName}>{secret.label}</span>
+        {description !== null ? (
+          <p className={styles.secretDesc}>{description}</p>
+        ) : null}
+      </td>
+      <td className={styles.tagCell}>
+        <span className={styles.tagList}>
+          {tags.map((tag) => (
+            <Badge key={tag} tone="neutral">
+              {tag}
+            </Badge>
+          ))}
+        </span>
+      </td>
+      <td className={styles.scopeCell}>
+        <div className={styles.scopeStack}>
+          {host !== null ? (
+            <code className={styles.hostCode}>{host}</code>
+          ) : null}
+          {secret.signedOut ? (
+            <QuietState tone="warning">{copy.signedOut}</QuietState>
+          ) : host === null ? (
+            <span>{project ?? copy.workspace}</span>
+          ) : null}
+        </div>
+      </td>
+      <td className={styles.actionsCell}>
+        <div className={styles.actionsInner}>
+          <SettingsRowActions
+            label={copy.options(secret.label)}
+            editLabel={copy.replace}
+            dangerLabel={
+              secret.kind === "signedIn" ? copy.disconnect : copy.revoke
+            }
+            confirmLabel={confirmLabel(secret)}
+            editable={secret.replaceable}
+            busy={pending !== null}
+            autoFocus={autoFocus}
+            onEdit={secret.replaceable ? onStartReplace : undefined}
+            onConfirm={onRevoke}
           />
-          <Button onClick={onCancel} disabled={waiting}>
-            {copy.cancel}
-          </Button>
-          <Button
-            type="submit"
-            variant="primary"
-            loading={saving}
-            disabled={waiting || key.trim() === ""}
-          >
-            {saving ? copy.saving : copy.save}
-          </Button>
-        </SettingsRowValue>
-      </SettingsRow>
-    </form>
+        </div>
+      </td>
+    </tr>
   );
 }

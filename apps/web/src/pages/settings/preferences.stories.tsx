@@ -1,0 +1,115 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
+import { fn } from "storybook/test";
+import type {
+  BuilderPreferencesValue,
+  BuilderPreferencesViewProps,
+} from "./preferences.types.ts";
+import { BuilderPreferencesView } from "./preferences.view.tsx";
+
+const defaultPreferences: BuilderPreferencesValue = {
+  personality: "warm",
+  verbosity: "balanced",
+  technicalSpeak: "plain",
+  askBeforeDesign: true,
+  askBeforeBuild: true,
+};
+
+function Host(args: BuilderPreferencesViewProps) {
+  const [preferences, setPreferences] = useState(args.preferences);
+
+  const patch = (next: Partial<BuilderPreferencesValue>) => {
+    setPreferences((current) =>
+      current === null ? null : { ...current, ...next },
+    );
+  };
+
+  return (
+    <BuilderPreferencesView
+      {...args}
+      preferences={preferences}
+      onChangePersonality={(value) => {
+        patch({ personality: value });
+        args.onChangePersonality(value);
+      }}
+      onChangeVerbosity={(value) => {
+        patch({ verbosity: value });
+        args.onChangeVerbosity(value);
+      }}
+      onChangeTechnicalSpeak={(value) => {
+        patch({ technicalSpeak: value });
+        args.onChangeTechnicalSpeak(value);
+      }}
+      onToggleAskBeforeDesign={(value) => {
+        patch({ askBeforeDesign: value });
+        args.onToggleAskBeforeDesign(value);
+      }}
+      onToggleAskBeforeBuild={(value) => {
+        patch({ askBeforeBuild: value });
+        args.onToggleAskBeforeBuild(value);
+      }}
+    />
+  );
+}
+
+const meta = {
+  title: "Screens/Settings/Preferences",
+  component: BuilderPreferencesView,
+  args: {
+    preferences: defaultPreferences,
+    fault: null,
+    saveState: "idle",
+    saveError: null,
+    onRetryRead: fn(),
+    onChangePersonality: fn(),
+    onChangeVerbosity: fn(),
+    onChangeTechnicalSpeak: fn(),
+    onToggleAskBeforeDesign: fn(),
+    onToggleAskBeforeBuild: fn(),
+  },
+  render: (args) => <Host {...args} />,
+} satisfies Meta<typeof BuilderPreferencesView>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {};
+
+export const DirectTechnicalHandsOff: Story = {
+  args: {
+    preferences: {
+      personality: "direct",
+      verbosity: "terse",
+      technicalSpeak: "technical",
+      askBeforeDesign: false,
+      askBeforeBuild: false,
+    },
+    saveState: "saved",
+  },
+};
+
+export const Saving: Story = {
+  args: {
+    saveState: "saving",
+  },
+};
+
+export const SaveFailed: Story = {
+  args: {
+    saveState: "failed",
+    saveError: "Could not save your preferences. Try again.",
+  },
+};
+
+export const Loading: Story = {
+  args: {
+    preferences: null,
+  },
+};
+
+export const ReadFailed: Story = {
+  args: {
+    preferences: null,
+    fault: "Could not read your preferences.",
+  },
+};

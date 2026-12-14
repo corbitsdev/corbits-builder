@@ -1,14 +1,3 @@
-/**
- * Settings as it looks: Providers (model connections), Profiles (which model and effort
- * each role runs on), Preferences (how Builder works with the person, the
- * look, and their account at the bottom), Plugins (each plugin's own settings),
- * Collaborators (roles and invitations), Secrets (the keys plugins saved),
- * and About (with its open source notices). Only what has a real backing shows.
- *
- * They are grouped into tabs. Preferences and Secrets are a `SettingsGroup` per heading, the
- * other tabs' sections are the library's `Section`; their rows are
- * `SettingsRow`s. The sections that read the hub arrive as slots.
- */
 import { wording, type SettingsTab } from "../../config.ts";
 import {
   Button as UiButton,
@@ -17,33 +6,31 @@ import {
   type ThemeMode,
 } from "@corbits/react-ui";
 import { Tooltip } from "@corbits/react-ui/ui/tooltip";
-import { ArrowLeft } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { ArrowLeft, Check, Copy } from "lucide-react";
+import { useEffect, useState } from "react";
 import { SettingsRow, SettingsRowValue } from "./settings-row.tsx";
 import {
   SettingsGroup,
-  SettingsLead,
   SettingsSectionBody,
   SettingsSubhead,
 } from "./settings-section.tsx";
-import { PictureChoice, ThemePicture } from "./preference-choice.tsx";
-import {
-  Banner,
-  BannerAction,
-  Button,
-  KeyHint,
-  QuietState,
-} from "../../components.jsx";
-import { openSourceNotices } from "../../open-source.ts";
+import { PictureChoice, ThemePicture } from "./profiles/preference-choice.tsx";
+import { Button, KeyHint } from "../../components/ui/components.jsx";
+import { openSourceNotices } from "../../lib/open-source.ts";
+import type {
+  AccountProps,
+  AppearanceProps,
+  SettingsViewProps,
+} from "./settings.types.ts";
 import styles from "./settings.module.css";
 
 const SETTINGS_TABS: readonly { id: SettingsTab; label: string }[] = [
   { id: "providers", label: wording.settings.tab.providers },
-  { id: "profiles", label: wording.settings.tab.profiles },
   { id: "preferences", label: wording.settings.tab.preferences },
   { id: "plugins", label: wording.settings.tab.plugins },
   { id: "collaborators", label: wording.settings.tab.collaborators },
   { id: "secrets", label: wording.settings.tab.secrets },
+  { id: "account", label: wording.settings.tab.account },
   { id: "about", label: wording.settings.tab.about },
 ];
 
@@ -53,107 +40,37 @@ const THEME_OPTIONS = (["light", "system", "dark"] as const).map((mode) => ({
   picture: <ThemePicture mode={mode} />,
 }));
 
-/** The sections that read the hub for themselves, each drawn only while its tab is open. */
-export type SettingsSlots = {
-  providers: ReactNode;
-  profiles: ReactNode;
-  collaborators: ReactNode;
-  secrets: ReactNode;
-  /** The Preferences tab's groups above Appearance and Account. */
-  workingPreferences: ReactNode;
-  plugins: ReactNode;
-};
-
-type AppearanceProps = {
-  theme: ThemeMode;
-  onThemeChange: (theme: ThemeMode) => void;
-};
-
-type AccountProps = {
-  name: string;
-  email: string;
-  signingOut: boolean;
-  /** Null where there is no way to sign out, and the button is left out. */
-  onSignOut: (() => void) | null;
-};
-
-export type SettingsViewProps = SettingsSlots & {
-  /** The open tab. */
-  tab: SettingsTab;
-  onTabChange: (tab: SettingsTab) => void;
-  /** Keep lower sections out of the first paint until the hub-backed groups are known. */
-  preferencesLoad:
-    | { state: "loading" }
-    | { state: "failed"; fault: string; onRetry: () => void }
-    | { state: "ready" };
-  /** The theme kept in this browser. */
-  appearance: AppearanceProps;
-  /** Who is signed in; null when nobody is, and the Account section is left out. */
-  account: AccountProps | null;
-  /** Where Settings was opened; the arrow and Escape return there. */
-  back?: { to: string; onBack: () => void };
-};
-
 export function SettingsView({
   tab,
   onTabChange,
   providers,
-  profiles,
+  preferences,
   collaborators,
   secrets,
-  workingPreferences,
   plugins,
-  preferencesLoad,
   appearance,
   account,
+  showCollaborators = false,
+  showAccount = true,
   back,
 }: SettingsViewProps) {
   useEscapeBack(back?.onBack);
+  const visibleTabs = SETTINGS_TABS.filter((item) => {
+    if (item.id === "collaborators" && !showCollaborators) return false;
+    if (item.id === "account" && !showAccount) return false;
+    return true;
+  });
   const renderTabContent = (active: SettingsTab) => {
-    if (active === "providers") {
-      return providers;
-    }
-    if (active === "profiles") {
-      return profiles;
-    }
-    if (active === "collaborators") {
-      return collaborators;
-    }
-    if (active === "plugins") {
-      return plugins;
-    }
-    if (active === "secrets") {
-      return secrets;
-    }
-    if (active === "about") {
-      return <About />;
-    }
+    if (active === "providers") return providers;
+    if (active === "collaborators") return collaborators;
+    if (active === "plugins") return plugins;
+    if (active === "secrets") return secrets;
+    if (active === "account") return <Account account={account} />;
+    if (active === "about") return <About />;
     return (
       <>
-        <SettingsLead>{wording.settings.preferences.lead}</SettingsLead>
-        {preferencesLoad.state === "loading" ? (
-          <div role="status">
-            <QuietState tone="loading">
-              {wording.settings.preferences.loading}
-            </QuietState>
-          </div>
-        ) : (
-          <>
-            {preferencesLoad.state === "failed" ? (
-              <Banner tone="error" title={preferencesLoad.fault}>
-                <BannerAction>
-                  <Button variant="outline" onClick={preferencesLoad.onRetry}>
-                    {wording.action.retry}
-                  </Button>
-                </BannerAction>
-              </Banner>
-            ) : (
-              workingPreferences
-            )}
-            <Appearance {...appearance} />
-            {account ? <Account {...account} /> : null}
-          </>
-        )}
+        <Appearance {...appearance} />
+        {preferences}
       </>
     );
   };
@@ -185,11 +102,11 @@ export function SettingsView({
         <h1>{wording.settings.title}</h1>
       </header>
       <Tabs
-        tabs={SETTINGS_TABS}
+        tabs={visibleTabs}
         active={tab}
         onChange={onTabChange}
         label={wording.settings.sections}
-        className={styles.tabs}
+        className={styles.tabs ?? ""}
       >
         {renderTabContent}
       </Tabs>
@@ -248,27 +165,85 @@ function Appearance({ theme, onThemeChange }: AppearanceProps) {
   );
 }
 
-/** Who is signed in, and a way out. The hub has no rename or
+/** Who is signed in, and a way out. The server has no rename or
  * password-change endpoints, so there are no controls for them. */
-function Account({ name, email, signingOut, onSignOut }: AccountProps) {
+function Account({ account }: { account: AccountProps | null }) {
+  const copy = wording.settings.account;
+  if (account === null) {
+    return (
+      <SettingsGroup title={copy.section}>
+        <SettingsRow label={copy.signedOut} />
+      </SettingsGroup>
+    );
+  }
   return (
-    <SettingsGroup title={wording.settings.account.section}>
-      <SettingsRow label={name} hint={email}>
-        {onSignOut ? (
-          <Button variant="outline" loading={signingOut} onClick={onSignOut}>
+    <SettingsGroup title={copy.section}>
+      <SettingsRow label={copy.name}>
+        <SettingsRowValue>{account.name}</SettingsRowValue>
+      </SettingsRow>
+      <SettingsRow label={copy.email}>
+        <SettingsRowValue>{account.email}</SettingsRowValue>
+      </SettingsRow>
+      {account.onSignOut ? (
+        <SettingsRow label={copy.session}>
+          <Button
+            variant="outline"
+            loading={account.signingOut}
+            onClick={account.onSignOut}
+          >
             {wording.action.signOut}
           </Button>
-        ) : null}
-      </SettingsRow>
+        </SettingsRow>
+      ) : null}
     </SettingsGroup>
   );
 }
 
+function buildAboutDiagnostics(): string {
+  const path =
+    typeof window !== "undefined" ? window.location.pathname : "unknown";
+  const platform =
+    typeof navigator !== "undefined" && Boolean(navigator.platform)
+      ? navigator.platform
+      : "unknown";
+  const browser =
+    typeof navigator !== "undefined" && navigator.userAgent !== ""
+      ? navigator.userAgent
+      : "unknown";
+  return [
+    `Builder: v${__BUILDER_VERSION__}`,
+    `Path: ${path}`,
+    `Platform: ${platform}`,
+    `Browser: ${browser}`,
+  ].join("\n");
+}
+
+async function copyAboutText(text: string): Promise<boolean> {
+  if (typeof navigator === "undefined" || navigator.clipboard === undefined) {
+    return false;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function About() {
   const copy = wording.settings.about;
+
   return (
     <Section title={copy.section} description={copy.lead}>
       <SettingsSectionBody>
+        <SettingsRow label={copy.version} hint={copy.versionHint}>
+          <SettingsRowValue>
+            <code
+              className={styles.versionBadge}
+            >{`v${__BUILDER_VERSION__}`}</code>
+          </SettingsRowValue>
+        </SettingsRow>
+        <AboutFeedback />
         <SettingsSubhead>{copy.openSource}</SettingsSubhead>
         <p>{copy.openSourceLead}</p>
         {openSourceNotices.map((notice) => (
@@ -283,5 +258,50 @@ function About() {
         ))}
       </SettingsSectionBody>
     </Section>
+  );
+}
+
+function AboutFeedback() {
+  const copy = wording.settings.about;
+  const [feedbackState, setFeedbackState] = useState<
+    "idle" | "copied" | "failed"
+  >("idle");
+  const diagnostics = buildAboutDiagnostics();
+
+  const handleCopyDiagnostics = () => {
+    void (async () => {
+      const ok = await copyAboutText(diagnostics);
+      setFeedbackState(ok ? "copied" : "failed");
+      if (ok) {
+        window.setTimeout(() => setFeedbackState("idle"), 2000);
+      }
+    })();
+  };
+
+  return (
+    <>
+      <SettingsSubhead>{copy.feedback}</SettingsSubhead>
+      <SettingsRow label={copy.feedbackLabel} hint={copy.feedbackHint}>
+        <Button variant="outline" size="sm" onClick={handleCopyDiagnostics}>
+          {feedbackState === "copied" ? (
+            <Check aria-hidden="true" />
+          ) : (
+            <Copy aria-hidden="true" />
+          )}
+          {feedbackState === "copied" ? copy.copied : copy.copyDiagnostics}
+        </Button>
+      </SettingsRow>
+      <details className={styles.diagnosticsDisclosure}>
+        <summary className={styles.diagnosticsSummary}>
+          View diagnostics
+        </summary>
+        <pre className={styles.diagnostics}>{diagnostics}</pre>
+      </details>
+      {feedbackState === "failed" ? (
+        <p className={styles.copyError} role="alert">
+          {copy.copyDiagnosticsFailed}
+        </p>
+      ) : null}
+    </>
   );
 }

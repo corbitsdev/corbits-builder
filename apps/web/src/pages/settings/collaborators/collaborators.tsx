@@ -1,7 +1,3 @@
-/**
- * Collaborators: who this workspace belongs to, its roles, and its open
- * invitations.
- */
 import {
   useCollaborators,
   type CollaboratorsProps,
