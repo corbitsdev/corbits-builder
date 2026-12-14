@@ -1,17 +1,8 @@
-/**
- * Live workflow-run events from the hub SSE route
- * (`GET /api/tenants/:tenantId/workflows/runs/:runId/stream`).
- *
- * `run` frames are native InferenceEvents. A text delta's `partial.text` is
- * the model output so far for that call. `inference.done` means that call
- * finished; the durable conversation mirror is a separate read. `mail` and
- * `status` frames say the room's durable state moved (mail delivered for the
- * run, or its sidecar route lost) without carrying that state.
- */
 import { type } from "arktype";
-import { hubEventSourceCredentials, hubOrigin } from "./origin.ts";
-import { openSharedEventSource } from "../shared-event-source.ts";
-import { readJson } from "../json.ts";
+import { Json } from "@corbits-builder/schemas/plugin-settings";
+import { serverEventSourceCredentials, serverOrigin } from "./origin.ts";
+import { openSharedEventSource } from "../lib/shared-event-source.ts";
+import { readJson } from "../lib/json.ts";
 
 // The fields this interface reads from Interchange's `InferenceEvent` variants; a frame carries
 // more. A tool frame's `partial` is its output text, so it may be a string.
@@ -23,16 +14,16 @@ const RunStreamEvent = type({
       "text?": "string",
       "thinking?": "string",
       toolCalls: type({
-        "id?": "unknown",
-        "name?": "unknown",
-        "partialArguments?": "unknown",
+        "id?": "string",
+        "name?": "string",
+        "partialArguments?": "string",
       })
         .array()
         .default(() => []),
     }).or("string"),
-    "callId?": "unknown",
-    "name?": "unknown",
-    "arguments?": "unknown",
+    "callId?": "string",
+    "name?": "string",
+    "arguments?": Json,
   },
 });
 export type RunStreamEvent = typeof RunStreamEvent.infer;
@@ -113,8 +104,8 @@ export function subscribeWorkflowRun(
 
   const connect = () => {
     if (closed) return;
-    const url = `${hubOrigin()}/api/tenants/${encodeURIComponent(tenantId)}/workflows/runs/${encodeURIComponent(runId)}/stream`;
-    const es = deps.createEventSource(url, hubEventSourceCredentials());
+    const url = `${serverOrigin()}/api/tenants/${encodeURIComponent(tenantId)}/workflows/runs/${encodeURIComponent(runId)}/stream`;
+    const es = deps.createEventSource(url, serverEventSourceCredentials());
     source = es;
     es.addEventListener("open", () => {
       if (closed) return;
@@ -125,10 +116,7 @@ export function subscribeWorkflowRun(
     es.addEventListener("run", (message) => {
       if (closed) return;
       const event = readJson(message.data, RunStreamEvent);
-      if (event === null) {
-        console.warn("A run frame was not a run event.");
-        return;
-      }
+      if (event === null) return;
       handlers.onEvent(event);
     });
     for (const type of ["mail", "status"]) {

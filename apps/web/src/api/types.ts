@@ -1,7 +1,3 @@
-/**
- * The interface's own view types over the hub's responses. Where a field has
- * no hub record, its type says so and it carries an empty value.
- */
 import type { ProjectStage } from "@corbits-builder/schemas/project";
 
 export type ApiErrorDetail = {
@@ -11,7 +7,7 @@ export type ApiErrorDetail = {
   retryable: boolean;
 };
 
-/** A failed call the interface can name: a refusal or a hub it could not reach. */
+/** A failed call the interface can name: a refusal or a server it could not reach. */
 export class ApiFailure extends Error {
   readonly detail: ApiErrorDetail;
   readonly httpStatus: number | undefined;
@@ -27,26 +23,13 @@ export class ApiFailure extends Error {
   }
 }
 
-/** Something a person's move is waiting on: a pending approval or the coordinator's open input park. */
+/** The coordinator's open input park: the person's move in the conversation. */
 export type Wait = {
-  /** The project's own child tenant, where its native approvals live. */
-  tenantId?: string;
   runId: string;
-  /** The native approval this wait resolves, when it is one. */
-  approvalId?: string;
-  /** When the native approval was raised, so its card sits where it happened. */
-  createdAt?: string;
-  /** The tool name the native approval was raised for, when the record names one. */
-  toolName?: string;
-  /** The ask's first text argument, which a card with no wording of its own names. */
-  subject?: string;
-  /** The npm packages a package-install approval names. */
-  packages?: readonly string[];
-  /** The coordinator's open input park: the person's move in the conversation. */
-  park?: { seq: number };
+  park: { seq: number };
 };
 
-/** A project-list summary. `stage` is the hub's, from native state. */
+/** A project-list summary. `stage` is the server's, from native state. */
 export type ProjectSummary = {
   id: string;
   title: string;
@@ -63,11 +46,11 @@ export type ChatMessage = {
   readonly author: "me" | "agent";
   readonly body: string;
   readonly at: string;
-  /** A person turn: the message id the hub minted on its 202 acceptance. */
+  /** A person turn: the message id the server minted on its 202 acceptance. */
   readonly triggerMessageId?: string;
 };
 
-/** One committed conversation event, verbatim from the hub's contract. */
+/** One committed conversation event, verbatim from the server's contract. */
 export type ConversationEvent = {
   seq: number;
   type: string;

@@ -1,12 +1,3 @@
-/**
- * The project conversation over native run mail.
- *
- * The committed event stream (`GET .../conversation/events`) is the
- * coordinator run's own projection, not a rendered transcript, and a send is
- * native run mail that returns Interchange's 202 acceptance receipt. The
- * thread renders `ChatMessage`, so `send` composes its receipt into that
- * shape.
- */
 import type {
   ConversationEvents,
   GivenQuestionAnswer,
@@ -22,15 +13,10 @@ import { workspaceTenantId } from "./auth.ts";
 
 export type { ConversationEvent };
 
-export type ConversationTurn =
-  | { role: "person" | "assistant"; text: string; at: number }
-  | { role: "participant"; sender: string; text: string; at: number };
-
-/** Mail among the coordinator and workflow runs only, kept out of the person's chat. */
-export type ConversationThread = {
-  id: string;
-  participants: string[];
-  turns: ConversationTurn[];
+export type ConversationTurn = {
+  role: "person" | "assistant";
+  text: string;
+  at: number;
 };
 
 /**
@@ -100,10 +86,34 @@ export function isInputPark(event: ConversationEvent): boolean {
   return event.type === "SignalAwaited" && event.body["parkKind"] === "input";
 }
 
+/**
+ * When the person answered a question, as the log orders it: its answer carries a place in the log
+ * but no time, so it is the latest time the log gave anything before it. Undefined while the log
+ * has no answer to it.
+ */
+export function answeredAt(
+  events: readonly ConversationEvent[],
+  signalName: string,
+): number | undefined {
+  const answer = events.find(
+    (event) =>
+      event.type === "SignalReceived" &&
+      event.body["signalName"] === signalName,
+  );
+  if (answer === undefined) return undefined;
+  let latest: number | undefined;
+  for (const event of events) {
+    const at = event.body["at"];
+    if (event.seq >= answer.seq || typeof at !== "string") continue;
+    latest = Math.max(latest ?? 0, Date.parse(at));
+  }
+  return latest;
+}
+
 // --- The coordinator's questions ----------------------------------------------
 
 /**
- * Answers the coordinator's open question through the hub, which saves and records what a screen's
+ * Answers the coordinator's open question through the server, which saves and records what a screen's
  * answer does; the run takes it as the question call's result.
  */
 export async function answerQuestion(

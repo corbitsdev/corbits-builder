@@ -1,46 +1,43 @@
-/**
- * Hub identity: better-auth on the hub's own origin, through the four
- * endpoints the hub composes (`get-session`, `sign-in/email`,
- * `sign-up/email`, `sign-out`), all with the session cookie included.
- */
-import type { Workspace } from "@corbits-builder/client";
+import type { Workspace } from "../client/index.ts";
 import { type } from "arktype";
 import { productName, wording } from "../config.ts";
-import { hubCredentials, hubOrigin } from "./origin.ts";
+import { serverCredentials, serverOrigin } from "./origin.ts";
 import { productClient } from "./transport.ts";
 import { ApiFailure } from "./types.ts";
 import {
   readStoredPreference,
   writeStoredPreference,
-} from "../stored-preference.ts";
+} from "../lib/stored-preference.ts";
 
-export type HubUser = {
+export type ServerUser = {
   id: string;
   name: string;
   email: string;
 };
 
-export type HubSession = { user: HubUser } | null;
+export type ServerSession = { user: ServerUser } | null;
 
 // better-auth answers with `message` or `error.message` on a refusal, and `user` on a session.
-const AuthMessage = type({ message: "string > 0" });
-const AuthErrorMessage = type({ error: { message: "string > 0" } });
-const AuthSession = type({
-  user: { id: "string", email: "string", "name?": "unknown" },
+const AuthMessage = type("string.json.parse").to({ message: "string > 0" });
+const AuthErrorMessage = type("string.json.parse").to({
+  error: { message: "string > 0" },
 });
+const AuthSession = type("string.json.parse").to({
+  user: { id: "string", email: "string", "name?": "string | null" },
+});
+const AuthNull = type("string.json.parse").to("null");
 
-async function hubAuth(
+async function serverAuth(
   path: string,
   init: RequestInit,
-): Promise<{ response: Response; parsed: unknown }> {
-  let response: Response;
-  let text: string;
+): Promise<{ response: Response; text: string }> {
   try {
-    response = await fetch(`${hubOrigin()}/api/auth${path}`, {
+    const response = await fetch(`${serverOrigin()}/api/auth${path}`, {
       ...init,
-      credentials: hubCredentials(),
+      credentials: serverCredentials(),
     });
-    text = await response.text();
+    const text = await response.text();
+    return { response, text };
   } catch (cause) {
     throw new ApiFailure(
       {
@@ -53,26 +50,17 @@ async function hubAuth(
       { cause },
     );
   }
-  let parsed: unknown;
-  try {
-    parsed = text.length === 0 ? undefined : JSON.parse(text);
-  } catch (cause) {
-    // A proxy in front of the hub can answer with a page instead of JSON.
-    if (!(cause instanceof SyntaxError)) throw cause;
-    parsed = undefined;
-  }
-  return { response, parsed };
 }
 
-function messageOf(parsed: unknown, fallback: string): string {
-  const body = AuthMessage(parsed);
+function messageOf(text: string, fallback: string): string {
+  const body = AuthMessage(text);
   if (!(body instanceof type.errors)) return body.message;
-  const nested = AuthErrorMessage(parsed);
+  const nested = AuthErrorMessage(text);
   return nested instanceof type.errors ? fallback : nested.error.message;
 }
 
-function userOf(parsed: unknown): HubUser | null {
-  const session = AuthSession(parsed);
+function userOf(text: string): ServerUser | null {
+  const session = AuthSession(text);
   if (session instanceof type.errors) return null;
   const { id, email, name } = session.user;
   return {
@@ -82,14 +70,32 @@ function userOf(parsed: unknown): HubUser | null {
   };
 }
 
-export async function getHubSession(): Promise<HubSession> {
-  const { response, parsed } = await hubAuth("/get-session", { method: "GET" });
-  if (response.status === 401) return null;
+function takeLocalBootToken(): string | null {
+  if (typeof window === "undefined") return null;
+  const url = new URL(window.location.href);
+  const token = url.searchParams.get("local_token");
+  if (token === null) return null;
+  url.searchParams.delete("local_token");
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  window.history.replaceState(window.history.state, "", next);
+  return token;
+}
+
+let pendingSession: Promise<ServerSession> | null = null;
+
+async function fetchServerSession(): Promise<ServerSession> {
+  const localToken = takeLocalBootToken();
+  const path =
+    localToken !== null
+      ? `/get-session?local_token=${encodeURIComponent(localToken)}`
+      : "/get-session";
+  const { response, text } = await serverAuth(path, { method: "GET" });
+  if (response.status === 401 || response.status === 403) return null;
   if (!response.ok) {
     throw new ApiFailure(
       {
         code: "session_unreadable",
-        message: messageOf(parsed, wording.auth.accountUnreadable),
+        message: messageOf(text, wording.auth.accountUnreadable),
         correlationId: "-",
         retryable: response.status >= 500,
       },
@@ -97,8 +103,8 @@ export async function getHubSession(): Promise<HubSession> {
     );
   }
   // better-auth answers a request with no session with a JSON null.
-  if (parsed === null) return null;
-  const user = userOf(parsed);
+  if (!(AuthNull(text) instanceof type.errors)) return null;
+  const user = userOf(text);
   if (user === null)
     throw new ApiFailure(
       {
@@ -112,58 +118,76 @@ export async function getHubSession(): Promise<HubSession> {
   return { user };
 }
 
+export function getServerSession(): Promise<ServerSession> {
+  if (pendingSession !== null) return pendingSession;
+  const run = (async () => {
+    try {
+      return await fetchServerSession();
+    } finally {
+      pendingSession = null;
+    }
+  })();
+  pendingSession = run;
+  return run;
+}
+
 async function emailAuth(
   path: "/sign-in/email" | "/sign-up/email",
   body: Record<string, string>,
   copy: { failed: string; noUser: string },
-): Promise<HubUser> {
-  const { response, parsed } = await hubAuth(path, {
+): Promise<ServerUser> {
+  const { response, text } = await serverAuth(path, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
   if (!response.ok) {
-    throw new Error(messageOf(parsed, copy.failed));
+    throw new Error(messageOf(text, copy.failed));
   }
-  const user = userOf(parsed);
+  const user = userOf(text);
   if (!user) throw new Error(copy.noUser);
   cachedTenantId = undefined;
   return user;
 }
 
-export function signInHub(input: {
+export function signInServer(input: {
   email: string;
   password: string;
-}): Promise<HubUser> {
+}): Promise<ServerUser> {
   return emailAuth("/sign-in/email", input, wording.auth.signIn);
 }
 
-export function signUpHub({
+export function signUpServer({
   name,
   ...input
 }: {
   name?: string;
   email: string;
   password: string;
-}): Promise<HubUser> {
+}): Promise<ServerUser> {
+  const trimmedName = name?.trim();
+  const fallbackName = input.email.split("@")[0] ?? input.email;
   return emailAuth(
     "/sign-up/email",
     {
       ...input,
-      name: name?.trim() || (input.email.split("@")[0] ?? input.email),
+      name:
+        trimmedName !== undefined && trimmedName.length > 0
+          ? trimmedName
+          : fallbackName,
     },
     wording.auth.signUp,
   );
 }
 
-export async function signOutHub(): Promise<void> {
-  const { response, parsed } = await hubAuth("/sign-out", {
+export async function signOutServer(): Promise<void> {
+  const { response, text } = await serverAuth("/sign-out", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: "{}",
   });
   if (!response.ok && response.status !== 401) {
-    throw new Error(messageOf(parsed, wording.auth.signOutFailed));
+    throw new Error(messageOf(text, wording.auth.signOutFailed));
   }
   cachedTenantId = undefined;
 }
@@ -173,7 +197,7 @@ class NoWorkspaceError extends Error {}
 /** A workspace: one root tenant the person belongs to, with its own projects and credentials. */
 export type { Workspace };
 
-/** Which workspace this browser last chose; the hub's memberships decide whether it still holds. */
+/** Which workspace this browser last chose; the server's memberships decide whether it still holds. */
 const WORKSPACE_KEY = "builder-workspace";
 
 let cachedTenantId: string | undefined;
@@ -204,17 +228,17 @@ export function openWorkspace(tenantId: string): void {
   cachedTenantId = tenantId;
 }
 
-/** A new workspace under the install root; the hub picks its slug and makes the person its owner. */
+/** A new workspace under the install root; the server picks its slug and makes the person its owner. */
 export async function createWorkspace(name: string): Promise<Workspace> {
   const created = await productClient().createWorkspace({ name });
   return { id: created.id, name };
 }
 
 /**
- * Makes sure the signed-in person holds a workspace tenant: on a fresh hub
+ * Makes sure the signed-in person holds a workspace tenant: on a fresh server
  * the first sign-in creates it, later sessions only resolve it. Without this
  * every fold read fails with "not a member of any workspace" and the shell
- * reads as if the hub were down.
+ * reads as if the server were down.
  */
 export async function ensureWorkspace(): Promise<string> {
   try {
@@ -223,5 +247,31 @@ export async function ensureWorkspace(): Promise<string> {
     if (!(error instanceof NoWorkspaceError)) throw error;
     openWorkspace((await createWorkspace(productName)).id);
     return workspaceTenantId();
+  }
+}
+
+const ServerMethods = type("string.json.parse").to({
+  "collaborators?": "boolean",
+  "singleUser?": "boolean",
+});
+
+export type ServerFeatures = {
+  collaborators: boolean;
+  singleUser: boolean;
+};
+
+export async function getServerFeatures(): Promise<ServerFeatures> {
+  try {
+    const { response, text } = await serverAuth("/methods", { method: "GET" });
+    if (!response.ok) return { collaborators: false, singleUser: false };
+    const parsed = ServerMethods(text);
+    if (parsed instanceof type.errors)
+      return { collaborators: false, singleUser: false };
+    return {
+      collaborators: parsed.collaborators === true,
+      singleUser: parsed.singleUser === true,
+    };
+  } catch {
+    return { collaborators: false, singleUser: false };
   }
 }

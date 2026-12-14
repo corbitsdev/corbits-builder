@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import { ProductApiError, type ApiKeySending } from "@corbits-builder/client";
+import { ProductApiError, type ApiKeySending } from "../client/index.ts";
 import type { Credentials } from "@corbits-builder/plugin-ui/screen";
 import { productClient, refusalBody } from "./transport.ts";
 import { workspaceTenantId } from "./auth.ts";
@@ -14,11 +14,11 @@ export async function setCredential(input: {
   return productClient().addModelCredential(tenantId, input);
 }
 
-// Interchange's routes put a refusal's code under `error`; the hub's own routes put it at the top.
+// Interchange's routes put a refusal's code under `error`; the server's own routes put it at the top.
 const InterchangeRefusal = type({
   error: { code: "string", message: "string" },
 });
-const HubRefusal = type({ code: "string" });
+const ServerRefusal = type({ code: "string" });
 
 /** A refused credential call as the plugins' forms and the Secrets tab read it: an error whose
  * message is only the refusal's code, or its status when the body names none. */
@@ -26,7 +26,7 @@ async function refused(cause: unknown): Promise<unknown> {
   if (!(cause instanceof ProductApiError)) return cause;
   const body = await refusalBody(cause);
   if (InterchangeRefusal.allows(body)) return new Error(body.error.code);
-  if (HubRefusal.allows(body)) return new Error(body.code);
+  if (ServerRefusal.allows(body)) return new Error(body.code);
   return new Error(String(cause.response.status));
 }
 

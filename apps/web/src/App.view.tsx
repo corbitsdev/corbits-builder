@@ -1,54 +1,76 @@
-/**
- * The app shell as it looks: outside a project the workspace sidebar on the
- * left, and beside it the canvas with its notices and the page on screen. A
- * project's room draws its own sidebar. The new project page, the Projects
- * page and Settings have none: the product's mark and name sit in their top
- * left corner and Projects and Settings in the top right, so moving between
- * them keeps one header. The page, which reads the hub, arrives as a slot, so
- * any state of the shell can be drawn without one.
- */
-import { useState, type ReactNode } from "react";
 import { FolderOpen, Settings } from "lucide-react";
 import { toast } from "sonner";
-import { BootScreen, Button as UiButton } from "@corbits/react-ui";
+import { Button as UiButton, useCopy } from "@corbits/react-ui";
 import { productName, wording } from "./config.ts";
 import styles from "./App.module.css";
-import { Banner, Button, Mark } from "./components.jsx";
-import {
-  WorkspaceSidebarView,
-  type WorkspaceSidebarViewProps,
-} from "./workspace-sidebar.view.tsx";
+import { Banner, Button, Mark } from "./components/ui/components.jsx";
+import { WorkspaceSidebarView } from "./components/workspace-sidebar/workspace-sidebar.view.tsx";
+import type {
+  AppViewProps,
+  BootViewProps,
+  ServerHealth,
+} from "./App.types.ts";
 
-/** Whether the hub is answering. */
-export type HubHealth = { state: "answering" | "notAnswering" };
+export type {
+  AppViewProps,
+  BootViewProps,
+  ServerHealth,
+} from "./App.types.ts";
 
-export type AppViewProps = {
-  /**
-   * The place on screen: its sidebar row is marked, and an open project fills
-   * the canvas. Null when the address names none of them.
-   */
-  current: "newProject" | "library" | "project" | "settings" | null;
-  /** A project's room is on the page, and its own sidebar stands where the workspace's would. */
-  roomOpen: boolean;
-  /** The sidebar outside a project, all but its marked row, which the shell keeps. */
-  sidebar: Omit<WorkspaceSidebarViewProps, "current"> & {
-    /** The Projects link in the corner of the pages without a sidebar. */
-    onProjects: () => void;
-    /** The Settings link in the new project page's corner. */
-    onSettings: () => void;
-  };
-  hub: HubHealth;
-  /** Why setting up the workspace did not finish. */
-  setupFault: string | null;
-  /** The page on screen. */
-  page: ReactNode;
-};
+function CornerHeader({
+  current,
+  home,
+  sidebar,
+}: Pick<AppViewProps, "current" | "sidebar"> & { home: boolean }) {
+  return (
+    <>
+      <UiButton
+        type="button"
+        variant="ghost"
+        size="sm"
+        className={styles.brand}
+        aria-label={wording.shell.home}
+        aria-current={home ? "page" : undefined}
+        onClick={sidebar.onNewProject}
+      >
+        <Mark size={22} />
+        <span>{productName}</span>
+      </UiButton>
+      <nav className={styles.corner} aria-label={wording.shell.corner}>
+        {sidebar.recent.length > 3 || current === "library" ? (
+          <UiButton
+            type="button"
+            variant="ghost"
+            size="sm"
+            className={styles.cornerLink}
+            aria-current={current === "library" ? "page" : undefined}
+            onClick={sidebar.onProjects}
+          >
+            <FolderOpen aria-hidden="true" />
+            {wording.shell.projects}
+          </UiButton>
+        ) : null}
+        <UiButton
+          type="button"
+          variant="ghost"
+          size="sm"
+          className={styles.cornerLink}
+          aria-current={current === "settings" ? "page" : undefined}
+          onClick={sidebar.onSettings}
+        >
+          <Settings aria-hidden="true" />
+          {wording.projectShell.settings}
+        </UiButton>
+      </nav>
+    </>
+  );
+}
 
 export function AppView({
   current,
   roomOpen,
   sidebar,
-  hub,
+  server,
   setupFault,
   page,
 }: AppViewProps) {
@@ -69,46 +91,9 @@ export function AppView({
 
       <main className={styles.canvas}>
         {/* Floats over the page, so it stands outside the page's own column. */}
-        <HubNotice hub={hub} />
+        <ServerNotice server={server} />
         {corner ? (
-          <UiButton
-            type="button"
-            variant="ghost"
-            size="sm"
-            className={styles.brand}
-            aria-label={wording.shell.home}
-            aria-current={home ? "page" : undefined}
-            onClick={sidebar.onNewProject}
-          >
-            <Mark size={22} />
-            <span>{productName}</span>
-          </UiButton>
-        ) : null}
-        {corner ? (
-          <nav className={styles.corner} aria-label={wording.shell.corner}>
-            <UiButton
-              type="button"
-              variant="ghost"
-              size="sm"
-              className={styles.cornerLink}
-              aria-current={current === "library" ? "page" : undefined}
-              onClick={sidebar.onProjects}
-            >
-              <FolderOpen aria-hidden="true" />
-              {wording.shell.projects}
-            </UiButton>
-            <UiButton
-              type="button"
-              variant="ghost"
-              size="sm"
-              className={styles.cornerLink}
-              aria-current={current === "settings" ? "page" : undefined}
-              onClick={sidebar.onSettings}
-            >
-              <Settings aria-hidden="true" />
-              {wording.projectShell.settings}
-            </UiButton>
-          </nav>
+          <CornerHeader current={current} home={home} sidebar={sidebar} />
         ) : null}
         <div
           className={styles.canvasBody}
@@ -116,7 +101,7 @@ export function AppView({
           // The home page lays itself out around the corner; any other page starts below it.
           data-below-corner={corner && !home ? "" : undefined}
         >
-          {hub.state === "answering" && setupFault ? (
+          {server.state === "answering" && setupFault ? (
             <Banner tone="error" title={wording.workspace.setupIncomplete}>
               {setupFault}
             </Banner>
@@ -130,24 +115,19 @@ export function AppView({
 }
 
 /**
- * While the hub cannot be reached: a small pill floating at the top of the window, a ring turning
+ * While the server cannot be reached: a small pill floating at the top of the window, a ring turning
  * beside its words, over the page rather than in it, so nothing on the page moves when it comes
  * and goes.
  */
-function HubNotice({ hub }: { hub: HubHealth }) {
-  if (hub.state !== "notAnswering") return null;
+function ServerNotice({ server }: { server: ServerHealth }) {
+  if (server.state !== "notAnswering") return null;
   return (
-    <p className={styles.hubNotice} data-slot="hub-notice" role="status">
-      <span className={styles.hubRing} aria-hidden="true" />
-      {wording.hub.notAnswering}
+    <p className={styles.serverNotice} data-slot="server-notice" role="status">
+      <span className={styles.serverRing} aria-hidden="true" />
+      {wording.server.notAnswering}
     </p>
   );
 }
-
-export type BootViewProps = {
-  /** How the wait is going: just begun, taking long, or held up by a hub that is not answering. */
-  wait: "starting" | "slow" | "offline";
-};
 
 const BOOT_MESSAGES = {
   starting: wording.boot.starting,
@@ -156,7 +136,7 @@ const BOOT_MESSAGES = {
 };
 
 /**
- * The first moments, before the hub has said anything.
+ * The first moments, before the server has said anything.
  *
  * Deliberately not a spinner over a half-built layout: there is no layout yet,
  * because which one is right is exactly what is unknown. One line, and after a
@@ -164,15 +144,12 @@ const BOOT_MESSAGES = {
  */
 export function BootView({ wait }: BootViewProps) {
   return (
-    <BootScreen
-      message={BOOT_MESSAGES[wait]}
-      brand={<Mark size={26} />}
-      footer={
-        <a href={wording.builtBy.href} target="_blank" rel="noreferrer">
-          {wording.builtBy.label}
-        </a>
-      }
-    />
+    <div className={styles.bootScreen} role="status" aria-live="polite">
+      <span className={styles.bootMark} aria-hidden="true">
+        <Mark size={44} />
+      </span>
+      <p className={styles.bootMessage}>{BOOT_MESSAGES[wait]}</p>
+    </div>
   );
 }
 
@@ -202,19 +179,11 @@ export function ProjectLoadFailure({
   onRetry,
   onBackToProjects,
 }: ProjectLoadFailureProps) {
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopy({ timeout: 1500 });
   const copyDetail = async () => {
-    try {
-      await navigator.clipboard.writeText(detail);
-    } catch (cause) {
-      // Clipboard access can be denied, or missing outside a secure origin;
-      // the text stays selectable in the disclosure.
-      console.warn("Copying the failure detail failed.", cause);
-      toast.error(wording.message.copyFailed);
-      return;
-    }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    // Clipboard access can be denied, or missing outside a secure origin;
+    // the text stays selectable in the disclosure.
+    if (!(await copy(detail))) toast.error(wording.message.copyFailed);
   };
 
   return (
