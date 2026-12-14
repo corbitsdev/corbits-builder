@@ -1,20 +1,22 @@
-/**
- * What the project's sidebar lists: the plan the coordinator saved, step by step as it stands, each
- * step linked to what it made once the project has it; and how the project's app stands. It takes
- * the plan, what the project view can open and the live app's state as plain data, and returns them
- * as the sidebar's rows. It knows no plan, plugin or kind of document: whatever the coordinator
- * saved is listed as it is.
- */
 import { isDeclined } from "@corbits-builder/plan";
-import type { PlanView } from "@corbits-builder/schemas/plan";
+import type { PlanView, PlanViewChild } from "@corbits-builder/schemas/plan";
 import type { LiveApp } from "@corbits-builder/schemas/artifact";
-import { wording } from "../../../config.ts";
-import type { SidebarFile } from "./files-list.tsx";
-import { documentViews, type PaneDocument } from "../pane/pane-documents.ts";
+import type { PaneDocument } from "../pane/pane-documents.ts";
 import { LIVE_TAB } from "../tab-follow.ts";
 
-type PlanStep = PlanView["steps"][number];
-type PlanChild = Exclude<PlanStep, { steps: unknown }>;
+/**
+ * One of the project's files, named for what it is. Only a row that groups others holds any: an
+ * uploaded folder its files, or the designs where there are many.
+ */
+export type SidebarFile = {
+  id: string;
+  name: string;
+  /** A quiet word after the name, such as the version approved; left out when the name says enough. */
+  detail?: string | undefined;
+  /** The tab the row opens; null for a folder, which only holds its files. */
+  opens: string | null;
+  files: readonly SidebarFile[];
+};
 
 export type OutlineStepState =
   | "to_do"
@@ -63,7 +65,7 @@ export type OutlineInput = {
   app: {
     /** The project has an app the pane can show, built or being built. */
     shown: boolean;
-    /** How the hub says it runs; undefined until it has said. */
+    /** How the server says it runs; undefined until it has said. */
     state: LiveApp["state"] | undefined;
   };
 };
@@ -73,7 +75,7 @@ export type Outline = {
   app: OutlineAppState;
 };
 
-function stepState(step: PlanChild): OutlineStepState {
+function stepState(step: PlanViewChild): OutlineStepState {
   // Finished without being done means it will not happen.
   if (step.declined !== undefined || (step.finished && step.state !== "done"))
     return "declined";
@@ -89,7 +91,7 @@ function stepState(step: PlanChild): OutlineStepState {
 }
 
 /** A step: where it stands, and which of its settings the person can still change. */
-export function outlineStep(step: PlanChild): OutlineStep {
+export function outlineStep(step: PlanViewChild): OutlineStep {
   const declined = isDeclined(step);
   const mayAsk =
     !declined &&
@@ -112,7 +114,7 @@ export function outlineStep(step: PlanChild): OutlineStep {
 /**
  * The plan's steps as the coordinator saved them, in its order, each a row of its own: a ready-made
  * plan's group adds its steps and no row for itself, since the steps say what is happening. A group
- * or a step outside one is listed until the hub marks it finished, so the plan clears as its work
+ * or a step outside one is listed until the server marks it finished, so the plan clears as its work
  * ends. A step links to the first thing it makes that the
  * project has: the app once it can be shown, or a document the project view can open.
  */
@@ -122,7 +124,7 @@ export function outlinePlan(
   appShown = false,
 ): OutlineRow[] {
   const filed = new Set(documents.map((item) => item.id));
-  const stepRow = (step: PlanChild): OutlineRow => {
+  const stepRow = (step: PlanViewChild): OutlineRow => {
     const made = step.makes ?? [];
     const has = (kind: string) => (kind === "app" ? appShown : filed.has(kind));
     const makes = made.find(has) ?? null;
@@ -144,8 +146,8 @@ export function outlinePlan(
 }
 
 /**
- * How the app stands: not built while the project has none to show; starting while the hub has not
- * said, since keeping the project open starts it; else as the hub says.
+ * How the app stands: not built while the project has none to show; starting while the server has not
+ * said, since keeping the project open starts it; else as the server says.
  */
 export function outlineApp(app: OutlineInput["app"]): OutlineAppState {
   if (!app.shown) return "not_built";
@@ -159,17 +161,53 @@ export function projectOutline(input: OutlineInput): Outline {
   };
 }
 
-/** The filed documents as Files rows, one for each pane, so a design gets a row for its mockup. */
-export function fileRows(documents: readonly PaneDocument[]): SidebarFile[] {
-  return documents.flatMap((document) =>
-    documentViews(document).map((view) => ({
-      id: view.value,
-      name:
-        view.part === undefined
-          ? document.title
-          : wording.projectShell.designFile[view.part](document.title),
-      opens: view.value,
-      files: [],
-    })),
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Strips a redundant leading `<Project Title> — ` / `<Project Title>: ` prefix from a file title
+ * when it repeats the active project name.
+ */
+export function stripProjectTitlePrefix(
+  title: string,
+  projectTitle?: string,
+): string {
+  const prefix = projectTitle?.trim();
+  if (prefix === undefined || prefix.length === 0) return title;
+  const pattern = new RegExp(
+    `^${escapeRegExp(prefix)}(?:\\s*[—–\\-|/]\\s+|\\s*:\\s+)(.+)$`,
+    "i",
   );
+  const match = pattern.exec(title.trim());
+  const remainder = match?.[1]?.trim();
+  if (remainder === undefined || remainder.length === 0) return title;
+  return remainder;
+}
+
+/**
+ * The filed documents as Files rows, one for each pane. A row says where its file stands when the
+ * person approved it, so what they decided stays in sight, or when another row has its name, so the
+ * two are told apart.
+ */
+export function fileRows(
+  documents: readonly PaneDocument[],
+  projectTitle?: string,
+): SidebarFile[] {
+  const named = documents.map((document) => ({
+    document,
+    name: stripProjectTitlePrefix(document.title, projectTitle),
+  }));
+  return named.map(({ document, name }) => {
+    const shared = named.some(
+      (other) => other.document !== document && other.name === name,
+    );
+    return {
+      id: document.id,
+      name,
+      ...(document.approved || shared ? { detail: document.status } : {}),
+      opens: document.id,
+      files: [],
+    };
+  });
 }

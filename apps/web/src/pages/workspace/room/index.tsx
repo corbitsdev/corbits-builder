@@ -5,9 +5,7 @@ import { QuestionOutcomes } from "../screens/question-outcome.tsx";
  */
 import { EnableAiDialog } from "../../model-setup.tsx";
 import { ProjectMenu } from "../../project-menu.tsx";
-import { ConceptMockup } from "../design/design-concepts.tsx";
 import { LiveApp } from "../app/live-app.tsx";
-import { TweakPanel } from "../design/mockup-tweaks.tsx";
 import { SpaceScreen } from "../screens/plugin-screens.tsx";
 import { useRoom } from "./room.model.ts";
 import {
@@ -15,8 +13,8 @@ import {
   type ReadyRoomProps,
   type StageWorkspaceProps,
 } from "./room-gate.model.ts";
-import { ROOM_NARROW_QUERY, useSidebar } from "../../../sidebar-setting.ts";
-import { composerKey, useUnsent } from "../../../unsent.ts";
+import { ROOM_NARROW_QUERY, useSidebar } from "../../../lib/sidebar-setting.ts";
+import { composerKey, useUnsent } from "../../../lib/unsent.ts";
 import { RoomFault, RoomSkeleton } from "./room-skeleton.tsx";
 import { RoomView } from "./room.view.tsx";
 import { RoomThread } from "../chat/transcript.tsx";
@@ -47,7 +45,6 @@ export function StageWorkspace(props: StageWorkspaceProps) {
 }
 
 function ReadyRoom(props: ReadyRoomProps) {
-  const { projectId } = props;
   const {
     view,
     projectMenu,
@@ -85,12 +82,6 @@ function ReadyRoom(props: ReadyRoomProps) {
         }
         paneParts={{
           liveApp: liveApp === null ? null : <LiveApp {...liveApp} />,
-          conceptMockup: (concept, frame) => (
-            <ConceptMockup projectId={projectId} concept={concept} {...frame} />
-          ),
-          tweakPanel: (panel) => (
-            <TweakPanel {...panel} design={{ projectId }} />
-          ),
           writtenDocument: (page) => <WrittenDocument {...page} />,
           pluginPane: (pane) => <SpaceScreen {...pane} />,
         }}

@@ -1,5 +1,3 @@
-/* The group gives way to what stands after it, and its list scrolls inside it, without a bar that
-   would narrow its rows. */
 .files {
   display: flex;
   flex: 0 1 auto;
@@ -33,7 +31,7 @@
 }
 
 /* A compact row from the card's own edge: the chevron's space, then the icon and the name, at
-   normal weight. Hover and the file on the page take a faint fill, not a tinted block. */
+   normal weight. Hover and the file on the page match the plan timeline rows. */
 .file:focus-visible {
   outline: none;
 }
@@ -45,7 +43,7 @@
   height: var(--sidebar-row-height);
   box-sizing: border-box;
   padding-inline-end: var(--space-2);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   color: var(--wb-foreground);
   font-size: var(--text-sm);
   line-height: var(--text-sm--line-height);
@@ -57,11 +55,12 @@
 }
 
 .row[data-opens]:hover {
-  background: color-mix(in oklab, var(--wb-foreground) 5%, transparent);
+  background: var(--wb-muted);
 }
 
 .file[aria-current] > .row[data-opens] {
-  background: color-mix(in oklab, var(--wb-foreground) 9%, transparent);
+  background: var(--wb-selected);
+  font-weight: 500;
 }
 
 .file:focus-visible > .row {
@@ -88,4 +87,11 @@
   width: 14px;
   height: 14px;
   color: var(--wb-muted-foreground);
+}
+
+/* The name gives way first, so the word that tells two rows apart stays whole. */
+.detail {
+  flex: none;
+  color: var(--wb-muted-foreground);
+  font-size: var(--text-xs);
 }
