@@ -2,13 +2,18 @@ import { defineWorkflow, Instruction } from "@corbits-builder/plugin";
 import { type } from "arktype";
 
 export default defineWorkflow({
-  input: type({ "+": "reject", instruction: Instruction }),
+  input: type({
+    "+": "reject",
+    instruction: Instruction.default(
+      "Publish the saved app on the person's server, prove it answers, and report its address.",
+    ),
+  }),
   describe: {
     summary:
-      "Has an agent publish the project's saved app to the person's own server so people can open it at the server's address, or say whether it is up there. It readies the server the first time, keeps what people entered from one publish to the next, and goes back to the version before when a new one does not start. It reports the address, or in plain words what stopped it and what the person can do.",
-    when: "The person wants their app put on, updated on or checked on their own server, or the server-publish plan's step says to publish.",
+      "An agent publishes the saved app on the person's own server, readying the server the first time and keeping the data people entered, or says whether it is up. A release that fails to start leaves the previous one running. Its result is a document with the address, to file for the person.",
+    when: "The person wants their app published, updated or checked on their own server.",
     unless:
-      "The project has no saved app yet, the person wants it published somewhere other than a server of their own, or they want it taken down, which is server remove.",
+      "No server is connected yet, which is server connect; or they want it taken down, which is server remove.",
     says: {
       doing: "Publishing to your server",
       done: "Published to your server",
@@ -16,7 +21,7 @@ export default defineWorkflow({
     fields: {
       instruction: {
         about:
-          "What to do: publish the saved app, or say whether it is up; and anything the person said about the server, such as that they opened its firewall. The agent knows nothing of the conversation.",
+          "Publish, or check whether it is up; plus anything the person said that bears on it, such as that they opened the server's firewall. The agent has not seen the conversation.",
       },
     },
   },
