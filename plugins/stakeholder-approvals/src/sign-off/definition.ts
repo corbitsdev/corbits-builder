@@ -37,7 +37,7 @@ export default defineScreen({
         field: "reviewers",
         problem: "Stakeholder sign-off is already settled.",
         otherwise:
-          "Do not open sign-off again; start the waited step instead, or name reviewers if the person asked for a new round.",
+          "Start the waited step instead, or name reviewers if the person asked for a new round.",
       },
     ];
   },
@@ -65,13 +65,13 @@ export default defineScreen({
       chose,
     },
     summary:
-      'Gets stakeholder approval in one screen, and opens before any approval package is filed. The person picks reviewers, from the workspace\'s saved reviewers or typed, or skips. { chose: "skip" } means the person skipped the sign-off step, so carry on with the plan without it. { chose: "reviewers" } names the reviewers picked while no package was filed: have the presenter file an approval_package for each of them, its audience naming them and their persona and its deck tailored to their goal, then open sign-off again. When the person names reviewers in words, open sign-off with them as reviewers so the person confirms them there. Once a package is filed, picking reviewers starts a round for it, and the person records what each reviewer said: Approve, Feedback or Skip, with notes. That answer records every Approve and Feedback on the round and is each reviewer\'s choice and notes.',
+      'The person picks reviewers, from saved ones or typed, or skips. { chose: "skip" } skips the sign-off step. { chose: "reviewers" } while no approval package is filed: have the presenter make one for each reviewer, its audience naming them and their persona (such as Brian Fox, technical CTO), then open sign-off again. Once a package is filed, picking reviewers starts a round, and the person records each reviewer\'s Approve, Feedback or Skip, with notes; the answer is those choices and notes.',
     when: "The plan reaches a stakeholder approval step, or the person wants stakeholders to sign off, or has heard back from them.",
     unless: "The person only wants to look at the package.",
     fields: {
       reviewers: {
         about:
-          "The reviewers the person named in words, each with a name and persona and optionally a goal and email, which the screen shows picked for the person to confirm. Leave it out to let the person pick.",
+          "Reviewers the person named in words, each with a name, a persona and optionally a goal and email, shown picked for the person to confirm. Leave it out to let the person pick.",
       },
     },
   },

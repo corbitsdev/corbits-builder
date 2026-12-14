@@ -1,6 +1,3 @@
-/* Each reviewer offered is a tile led by its checkbox, as the question card's answers are. */
-
-/* The reviewers read as a list: a hairline between them, nothing around them. */
 .reviewers {
   display: flex;
   flex-direction: column;
@@ -100,20 +97,9 @@
   padding: 0 var(--space-2);
 }
 
-/* How many slides there are, said quietly so a long tray's hidden end is expected. */
-.slideTotal {
-  font-variant-numeric: tabular-nums;
-  color: var(--wb-muted-foreground);
-}
-
 .slidesToggle[aria-pressed="true"] {
   background: var(--wb-selected);
   color: var(--wb-foreground);
-}
-
-/* On the selected fill the muted step would fall under 4.5:1, so the count reads in ink. */
-.slidesToggle[aria-pressed="true"] .slideTotal {
-  color: inherit;
 }
 
 .downloadButton {
@@ -130,23 +116,13 @@
   opacity: 0.5;
 }
 
-/* The open slides: a gentle tray that hugs its slides and scrolls sideways when they do not fit. */
+/* The open deck at a slide's shape; the deck's own page scales its slides to fit. */
 .deck {
-  --thumbs-fade: var(--wb-canvas);
-
-  display: flex;
-  align-self: flex-start;
-  min-width: 0;
-  max-width: 100%;
-  padding: var(--space-2);
+  aspect-ratio: 16 / 9;
+  width: 100%;
   overflow: hidden;
   border-radius: var(--radius-lg);
   background: var(--wb-canvas);
-}
-
-/* What sits between the tray and its row of slides gives way too, so only the row scrolls. */
-.deck > * {
-  min-width: 0;
 }
 
 /* Grows with what is typed from two lines to about six, then scrolls inside itself. Where

@@ -1,20 +1,4 @@
-/** What the review steps say, in one place so each part of them words a reviewer the same way. */
 export const text = {
-  package: {
-    slideCount: (index: number, total: number) =>
-      `Slide ${String(index)} of ${String(total)}`,
-    position: (index: number, total: number) =>
-      `${String(index)} / ${String(total)}`,
-    shownOf: (index: number, total: number) =>
-      `${String(index)} of ${String(total)}`,
-    slides: "Slides",
-    previous: "Previous",
-    next: "Next",
-    loadingSlides: "Loading slides…",
-    slidesUnavailable:
-      "The slides could not load. Reload the page to try again.",
-    unreadable: "This approval package could not be read.",
-  },
   signOff: {
     heading: "The approval packages are ready",
     ready: (name: string) => `${name}'s approval package is ready`,
@@ -39,7 +23,6 @@ export const text = {
     deckLabel: (name: string) => `Slides for ${name}`,
     describeChanges: "Or tell Builder what to do instead…",
     readingDecks: "Reading slides…",
-    noDeck: "No slides are filed.",
     decksFailed: "The slides could not be read.",
     proceed: "Proceed to build",
     sendChanges: "Send changes",
