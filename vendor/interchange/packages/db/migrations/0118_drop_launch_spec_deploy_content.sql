@@ -1,1 +1,0 @@
-ALTER TABLE "workflow_run_launch_spec" DROP COLUMN "deploy_content";

@@ -1,1 +1,0 @@
-ALTER TABLE "workflow_run" ADD COLUMN "cancellation_reason" text;
