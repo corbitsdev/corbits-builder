@@ -166,10 +166,9 @@ export default defineScreen({
       chose: (output) => text.settled[output.account],
     },
     summary:
-      'Offers the person two ways to publish the app to Cloudflare: without a Cloudflare account, where they accept Cloudflare\'s Terms of Service and Privacy Policy and then have about an hour to keep the app from the Publish tab; or with their own Cloudflare account, by saving a token for it. The answer is { account: "temporary", accepted: true }, saving their acceptance as cloudflare.terms, or { account: "own", saved: true }, clearing any earlier acceptance; the publish can then start. Once the person agreed on publish take-down to take the app down, it asks only for a token for the account the app is in, saying, for an app in a temporary account they never said they kept, when Cloudflare removes it by itself; the answer is then { account: "own", saved: true, takeDown: true }, and the take-down can start.',
-    when: "The app is to be published to Cloudflare and neither a Cloudflare token is saved nor has the person accepted Cloudflare's terms for a new temporary account within the hour, or they want to change which account it goes to; or they agreed to take it down from Cloudflare and no token is saved.",
-    unless:
-      "A Cloudflare token is saved or cloudflare.terms was set within the hour, and they did not ask to change it.",
+      'The person chooses how to publish on Cloudflare: without an account, accepting Cloudflare\'s terms for a temporary one they keep from the Publish tab within about an hour; or with their own account, saving a token. The answer is { account: "temporary", accepted: true }, saved as cloudflare.terms, or { account: "own", saved: true }. After a take-down go-ahead it asks only for a token for the app\'s account, and answers { account: "own", saved: true, takeDown: true }.',
+    when: "The app is to go on Cloudflare and no token is saved and no acceptance is under an hour old, or the person wants another account; or a take-down needs a token.",
+    unless: "A token or a fresh acceptance is in place and they keep it.",
     fields: {},
   },
 });
