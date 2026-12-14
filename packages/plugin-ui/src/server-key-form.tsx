@@ -296,17 +296,20 @@ function useHeldServerKey(name: string, serverKey: Credentials["serverKey"]) {
   }, []);
 
   const issue = useCallback(
-    async (ask: ServerKeyIssue) => {
+    async (
+      ask: ServerKeyIssue,
+      isCancelled: () => boolean = () => !current.current,
+    ) => {
       setPublicKey(undefined);
       setFault(undefined);
       try {
         const issued = await serverKey.issue(name, ask);
-        if (!current.current) return;
+        if (isCancelled()) return;
         setSaved(null);
         setPublicKey(issued.publicKey);
       } catch (cause: unknown) {
         if (!(cause instanceof Error)) throw cause;
-        if (current.current) setFault(text.keyFailed);
+        if (!isCancelled()) setFault(text.keyFailed);
       }
     },
     [serverKey, name],
@@ -316,6 +319,7 @@ function useHeldServerKey(name: string, serverKey: Credentials["serverKey"]) {
   // new key only when none is waiting.
   useEffect(() => {
     let cancelled = false;
+    const isCancelled = () => cancelled;
     const load = async () => {
       try {
         const held = await serverKey.held(name);
@@ -327,14 +331,14 @@ function useHeldServerKey(name: string, serverKey: Credentials["serverKey"]) {
           setPublicKey(held.publicKey);
         } else {
           setSaved(null);
-          void issue({});
+          void issue({}, isCancelled);
         }
       } catch (cause: unknown) {
         if (!(cause instanceof Error)) throw cause;
         if (cancelled) return;
         // If the read fails, the form can only offer to connect a new server.
         setSaved(null);
-        void issue({});
+        void issue({}, isCancelled);
         setFault(text.readFailed);
       }
     };

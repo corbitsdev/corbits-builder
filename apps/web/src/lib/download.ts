@@ -5,5 +5,5 @@ export function downloadBlob(blob: Blob, filename: string): void {
   link.download = filename;
   link.click();
   // Safari starts the download after click() returns, so an immediate revoke cancels it.
-  setTimeout(() => URL.revokeObjectURL(href));
+  setTimeout(() => URL.revokeObjectURL(href), 60_000);
 }

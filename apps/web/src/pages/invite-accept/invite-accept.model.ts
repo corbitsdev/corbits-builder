@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { productClient } from "../../api/transport.ts";
 import { readableFailure } from "../../api/artifacts.ts";
@@ -26,6 +26,7 @@ async function readRoleName(
 export function useInvitationAccept({
   invitationId,
 }: InvitationAcceptProps): InvitationAcceptViewProps {
+  const queryClient = useQueryClient();
   const read = useQuery({
     queryKey: keys.invitation(invitationId),
     queryFn: async () => {
@@ -41,6 +42,7 @@ export function useInvitationAccept({
         throw failure instanceof Error ? failure : new Error(String(failure));
       }
     },
+    staleTime: 0,
     retry: false,
   });
 
@@ -52,6 +54,13 @@ export function useInvitationAccept({
         const failure = await readableFailure(cause);
         throw failure instanceof Error ? failure : new Error(String(failure));
       }
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.workspaces });
+      void queryClient.invalidateQueries({ queryKey: keys.projects });
+      void queryClient.invalidateQueries({
+        queryKey: keys.invitation(invitationId),
+      });
     },
     onError: (cause) => {
       toast.error(cause.message);

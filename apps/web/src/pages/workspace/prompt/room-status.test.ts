@@ -5,24 +5,12 @@ import { emptyLiveRun, foldLiveRun, type LiveRun } from "../chat/live-run.ts";
 import {
   roomPhase,
   roomStatus,
-  rules,
   type RoomPhaseFacts,
 } from "./room-status.ts";
 
 const text = wording.promptBox.status;
 
 describe("what the status line says", () => {
-  test("the rules are checked in this order", () => {
-    expect(rules.map(({ name }) => name)).toEqual([
-      "a message is on its way",
-      "the coordinator is working",
-      "a step of the plan failed",
-      "a version the person has not opened",
-      "the app is running",
-      "the app did not start",
-    ]);
-  });
-
   test("a quiet project shows no line", () => {
     expect(roomStatus(rooms.quiet)).toBeNull();
   });

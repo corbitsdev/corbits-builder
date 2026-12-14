@@ -2,7 +2,9 @@ import { Check, Copy, MessageSquare, Plus, Unplug } from "lucide-react";
 import { Button, SidebarItem, useCopy } from "@corbits/react-ui";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -252,17 +254,20 @@ function FeedbackDialog({
       <DialogContent className={styles.dialog}>
         <DialogHeader>
           <DialogTitle>Share technical feedback</DialogTitle>
+          <DialogDescription>
+            Copy these details and include what you were trying to do when
+            reporting an issue to the Corbits team.
+          </DialogDescription>
         </DialogHeader>
-        <p className={styles.dialogLead}>
-          Copy these details and include what you were trying to do when
-          reporting an issue to the Corbits team.
-        </p>
-        <pre className={styles.diagnostics}>{diagnostics}</pre>
-        {copyFailed ? (
-          <p className={styles.dialogError} role="alert">
-            Clipboard access failed. Select and copy the details above manually.
-          </p>
-        ) : null}
+        <DialogBody>
+          <pre className={styles.diagnostics}>{diagnostics}</pre>
+          {copyFailed ? (
+            <p className={styles.dialogError} role="alert">
+              Clipboard access failed. Select and copy the details above
+              manually.
+            </p>
+          ) : null}
+        </DialogBody>
         <DialogFooter>
           <Button
             type="button"

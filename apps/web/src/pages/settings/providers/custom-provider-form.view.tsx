@@ -79,9 +79,10 @@ function EndpointKeyField({
           />
         </DialogField>
       )}
-      <label className={styles.checkboxRow} htmlFor="custom-keyless">
+      <div className={styles.checkboxRow}>
         <Checkbox
           id="custom-keyless"
+          label={copy.keyless}
           checked={endpoint.keyless}
           disabled={disabled}
           onCheckedChange={(checked) =>
@@ -92,12 +93,11 @@ function EndpointKeyField({
             })
           }
         />
-        <span className={styles.checkboxLabel}>{copy.keyless}</span>
         <InfoTooltip
           label={copy.keylessHint}
           triggerLabel={copy.custom.about(copy.keyless)}
         />
-      </label>
+      </div>
     </div>
   );
 }
