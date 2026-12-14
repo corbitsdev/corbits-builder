@@ -1,16 +1,14 @@
-import {
-  MAX_LIST_LIMIT,
-  createArtifact,
-  getArtifactVersion,
-  listArtifacts,
-  type ArtifactDb,
-} from "@corbits/artifacts";
+import { createHubRuntime } from "@corbits-builder/hub/app";
 import {
   readHubEnvironment,
   readMigrationEnvironment,
 } from "@corbits-builder/hub/environment";
 import { migrateDatabase } from "@corbits-builder/hub/migrate";
-import { appBuilt } from "@corbits-builder/hub/artifacts/service";
+import type { HubServices } from "@corbits-builder/hub/services";
+import {
+  defaultSettings,
+  scopeKey,
+} from "@corbits-builder/hub/settings/policy";
 import type { ApproachesMeta } from "@corbits-builder/schemas/approaches";
 import {
   AppBundle,
@@ -26,48 +24,37 @@ import {
   type DesignChoiceReceipt,
 } from "@corbits-builder/schemas/artifact";
 import type { ProjectShipReceipt } from "@corbits-builder/schemas/project";
-import { MAIL_SEND_ACTION, mailSendResource } from "@intx/authz";
-import { createEnvKeyCredentialCipher } from "@intx/crypto";
+import { and, asc, eq, sql } from "drizzle-orm";
+// Each is the module the hub itself writes these rows with.
+import { createChildTenant, OWNER_ROLE } from "@corbits-builder/hub/access";
+import { joinInstallRoot } from "@corbits-builder/hub/access/install-root";
 import {
-  createDB,
-  createPrincipalKeyStore,
-  createPrincipalStore,
-  type DB,
-  type PrincipalKeyStore,
-} from "@intx/db";
-import {
-  grant,
-  principal,
-  principalRole,
-  role,
+  artifactApproval,
+  membership,
+  membershipRole,
+  project,
+  settingsRecord,
   tenant,
   user,
-} from "@intx/db/schema";
-import { generateId } from "@intx/hub-common";
-import { hexDecode } from "@intx/types";
-import { and, asc, eq, isNull, ne, or, sql } from "drizzle-orm";
+} from "@corbits-builder/hub/db/schema";
+import { actorKey } from "@corbits-builder/hub/lib/actor";
+import { CATALOG } from "@corbits-builder/hub/plugins/catalog";
+import { starterValues } from "@corbits-builder/plugin";
+import { createProjectService } from "@corbits-builder/hub/projects/service";
 import {
-  integer,
-  jsonb,
-  pgTable,
-  primaryKey,
-  text,
-  timestamp,
-} from "drizzle-orm/pg-core";
-import { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+  MAX_LIST_LIMIT,
+  createArtifact,
+  getArtifactVersion,
+  listArtifacts,
+  type ArtifactDb,
+} from "@corbits-builder/artifact-store";
 import {
   SEED_FIXTURE_IDS,
-  SEED_PROJECT_FIXTURES,
   SEED_STAGES,
   SEED_WORKSPACE_REVIEWERS,
-  getSeedProjectFixture,
-  loadSeedProjectFixture,
   loadSeedProjectFixtures,
-  resolveSeedFixtures,
-  type SeedApprovalPackageFixture,
   type SeedApprovalRound,
   type SeedApprovalRoundMetadata,
-  type SeedDesignOptionFixture,
   type SeedFixtureId,
   type SeedFixtureSelector,
   type SeedProjectFixture,
@@ -75,30 +62,12 @@ import {
   type SeedWorkspaceReviewer,
 } from "../test/seed/index.ts";
 
-export {
-  SEED_FIXTURE_IDS,
-  SEED_PROJECT_FIXTURES,
-  SEED_STAGES,
-  getSeedProjectFixture,
-  loadSeedProjectFixture,
-  loadSeedProjectFixtures,
-  resolveSeedFixtures,
-  type SeedApprovalPackageFixture,
-  type SeedApprovalRoundMetadata,
-  type SeedDesignOptionFixture,
-  type SeedFixtureId,
-  type SeedFixtureSelector,
-  type SeedProjectFixture,
-  type SeedStage,
-};
-
+/** The person a seeded project's writes are recorded as, in the project's own tenant. */
 export interface SeedActor {
   tenantId: string;
-  principalId: string;
+  userId: string;
 }
 
-const INSTALL_ROOT_SLUG = "corbits-builder";
-const SYSTEM_ROLES = ["owner", "admin", "member"] as const;
 const DEFAULT_DEV_USER = {
   email: "dev@corbits.local",
   name: "Local Developer",
@@ -106,64 +75,9 @@ const DEFAULT_DEV_USER = {
   workspaceSlug: "dev-workspace",
 } as const;
 
-const projectTable = pgTable("project", {
-  id: text("id").primaryKey(),
-  tenantId: text("tenant_id").notNull(),
-  title: text("title").notNull(),
-  status: text("status").notNull().default("active"),
-  shippedAt: timestamp("shipped_at", { withTimezone: true }),
-  values: jsonb("values")
-    .$type<Record<string, unknown>>()
-    .notNull()
-    .default({}),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
-
-const outboxTable = pgTable("outbox", {
-  id: text("id").primaryKey(),
-  projectId: text("project_id").notNull(),
-  eventType: text("event_type").notNull(),
-  payload: jsonb("payload").notNull(),
-  occurredAt: timestamp("occurred_at", { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
-
-const artifactImportApprovalTable = pgTable(
-  "sb_artifact_import_approval",
-  {
-    artifactId: text("artifact_id").notNull(),
-    version: integer("version").notNull(),
-    tenantId: text("tenant_id").notNull(),
-    projectId: text("project_id").notNull(),
-    principalId: text("principal_id").notNull(),
-    kind: text("kind").notNull(),
-    sha256: text("sha256").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [primaryKey({ columns: [table.artifactId, table.version] })],
-);
-
-const settingsTable = pgTable(
-  "sb_settings",
-  {
-    tenantId: text("tenant_id").notNull(),
-    scopeKey: text("scope_key").notNull(),
-    fields: jsonb("fields").notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.tenantId, table.scopeKey] })],
-);
-
+/** A workspace and the person who owns it. */
 export interface ResolvedWorkspaceTenant {
   tenantId: string;
-  principalId: string;
   userId: string;
 }
 
@@ -186,6 +100,12 @@ export interface SeedApprovalRoundInput {
   packageSha256: string;
   round: SeedApprovalRoundMetadata;
 }
+
+/** What the seed reports of a project's documents. */
+export type SeedArtifactList = Pick<
+  ArtifactList,
+  "artifacts" | "awaitingApproval"
+>;
 
 export interface SeedDeps {
   resolveWorkspaceTenant(tenantId?: string): Promise<ResolvedWorkspaceTenant>;
@@ -221,8 +141,10 @@ export interface SeedDeps {
     projectId: string,
     input: SeedApprovalRoundInput,
   ): Promise<SeedApprovalRound>;
+  /** Records the starter the project's code began from, as a first build that names one does. */
+  recordStarter(projectId: string, starter: string): Promise<void>;
   shipProject(actor: SeedActor, projectId: string): Promise<ProjectShipReceipt>;
-  listArtifacts(actor: SeedActor, projectId: string): Promise<ArtifactList>;
+  listArtifacts(actor: SeedActor, projectId: string): Promise<SeedArtifactList>;
 }
 
 export interface SeedDevelopmentProjectsOptions {
@@ -237,7 +159,6 @@ export interface SeededProjectSummary {
   complexity: SeedProjectFixture["complexity"];
   projectId: string;
   projectTenantId: string;
-  projectPrincipalId: string;
   workspaceTenantId: string;
   title: string;
   stage: SeedStage;
@@ -429,6 +350,7 @@ export async function seedDevelopmentProjects(
         title: "App",
         content: JSON.stringify(fixture.app),
       });
+      await deps.recordStarter(projectId, fixture.appStarter);
       const shipReceipt = await deps.shipProject(actor, projectId);
       shippedAt = shipReceipt.shippedAt;
     }
@@ -439,7 +361,6 @@ export async function seedDevelopmentProjects(
       complexity: fixture.complexity,
       projectId,
       projectTenantId: actor.tenantId,
-      projectPrincipalId: actor.principalId,
       workspaceTenantId: workspace.tenantId,
       title: fixture.title,
       stage,
@@ -458,249 +379,127 @@ export async function seedDevelopmentProjects(
   };
 }
 
-async function provisionChildTenant(
-  db: DB["db"],
-  principalKeyStore: PrincipalKeyStore,
-  userId: string,
-  body: { name: string; slug: string; parentId: string | null },
-): Promise<{ id: string; principalId: string }> {
-  const principalStore = createPrincipalStore(db, principalKeyStore);
-  const existing = await db.query.tenant.findFirst({
-    where: eq(sql`lower(${tenant.slug})`, body.slug.toLowerCase()),
-  });
-  if (existing) {
-    throw new Error(`Tenant slug already taken: ${body.slug}`);
-  }
-
-  const tenantId = generateId("tenant");
-  const domain = `${body.slug.toLowerCase()}.localhost`;
-  const now = new Date();
-
-  return db.transaction(async (tx) => {
-    await tx.insert(tenant).values({
-      id: tenantId,
-      name: body.name,
-      slug: body.slug,
-      domain,
-      parentId: body.parentId,
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    const roleIds: Record<string, string> = {};
-    for (const roleName of SYSTEM_ROLES) {
-      const roleId = generateId("role");
-      roleIds[roleName] = roleId;
-      await tx.insert(role).values({
-        id: roleId,
-        tenantId,
-        name: roleName,
-        description: `System ${roleName} role`,
-        isSystem: true,
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-
-    const ownerRoleId = roleIds["owner"];
-    if (!ownerRoleId) {
-      throw new Error("Owner role was not created");
-    }
-
-    const ownerPrincipal = await principalStore.create(
-      {
-        id: generateId("principal"),
-        tenantId,
-        kind: "user",
-        refId: userId,
-        status: "active",
-        createdAt: now,
-        updatedAt: now,
-      },
-      tx,
-    );
-
-    await tx.insert(principalRole).values({
-      principalId: ownerPrincipal.id,
-      roleId: ownerRoleId,
-      createdAt: now,
-    });
-
-    // The `*` grant does not reach the `mail.send` namespace, so the owner also needs the send row.
-    await tx.insert(grant).values([
-      {
-        id: generateId("grant"),
-        tenantId,
-        roleId: ownerRoleId,
-        resource: "*",
-        action: "*",
-        effect: "allow",
-        origin: "system",
-        createdAt: now,
-        updatedAt: now,
-      },
-      {
-        id: generateId("grant"),
-        tenantId,
-        roleId: ownerRoleId,
-        resource: mailSendResource("tenant", tenantId),
-        action: MAIL_SEND_ACTION,
-        effect: "allow",
-        origin: "system",
-        createdAt: now,
-        updatedAt: now,
-      },
-    ]);
-
-    return { id: tenantId, principalId: ownerPrincipal.id };
-  });
+// The workspace a person owns, earliest first; with `tenantId`, that workspace's owner.
+async function workspaceOwner(
+  db: HubServices["db"]["db"],
+  tenantId?: string,
+): Promise<ResolvedWorkspaceTenant | undefined> {
+  const [owned] = await db
+    .select({ tenantId: tenant.id, userId: membership.userId })
+    .from(tenant)
+    .innerJoin(membership, eq(membership.tenantId, tenant.id))
+    .innerJoin(
+      membershipRole,
+      and(
+        eq(membershipRole.membershipId, membership.id),
+        eq(membershipRole.roleId, OWNER_ROLE.id),
+      ),
+    )
+    .where(
+      and(
+        eq(tenant.kind, "workspace"),
+        eq(membership.status, "active"),
+        tenantId === undefined ? undefined : eq(tenant.id, tenantId),
+      ),
+    )
+    .orderBy(asc(tenant.createdAt), asc(membership.createdAt))
+    .limit(1);
+  return owned;
 }
 
-async function resolveOrCreateWorkspaceTenant(
-  db: DB["db"],
-  principalKeyStore: PrincipalKeyStore,
+/**
+ * The given workspace, else the first one a person owns, else a new one for the first person who
+ * signed up, or for a local developer account when nobody has.
+ */
+async function resolveOrCreateWorkspace(
+  services: HubServices,
+  installRootId: string,
   requestedTenantId?: string,
 ): Promise<ResolvedWorkspaceTenant> {
+  const db = services.db.db;
   if (requestedTenantId) {
-    const [matched] = await db
-      .select({
-        tenantId: tenant.id,
-        principalId: principal.id,
-        userId: principal.refId,
-      })
-      .from(tenant)
-      .innerJoin(
-        principal,
-        and(
-          eq(principal.tenantId, tenant.id),
-          eq(principal.kind, "user"),
-          eq(principal.status, "active"),
-        ),
-      )
-      .where(eq(tenant.id, requestedTenantId))
-      .orderBy(asc(principal.createdAt))
-      .limit(1);
-    if (!matched) {
+    const owned = await workspaceOwner(db, requestedTenantId);
+    if (!owned)
       throw new Error(
-        `No active user principal found in tenant ${requestedTenantId}`,
+        `No workspace ${requestedTenantId} with an active owner was found`,
       );
-    }
-    return matched;
+    return owned;
   }
+  const existing = await workspaceOwner(db);
+  if (existing) return existing;
 
-  const [rootRow] = await db
-    .select({ id: tenant.id })
-    .from(tenant)
-    .where(eq(tenant.slug, INSTALL_ROOT_SLUG))
-    .limit(1);
-
-  const workspaceScope = rootRow
-    ? or(
-        eq(tenant.parentId, rootRow.id),
-        and(isNull(tenant.parentId), ne(tenant.id, rootRow.id)),
-      )
-    : isNull(tenant.parentId);
-
-  const [existingWorkspace] = await db
-    .select({
-      tenantId: tenant.id,
-      principalId: principal.id,
-      userId: principal.refId,
-    })
-    .from(tenant)
-    .innerJoin(
-      principal,
-      and(
-        eq(principal.tenantId, tenant.id),
-        eq(principal.kind, "user"),
-        eq(principal.status, "active"),
-      ),
-    )
-    .where(and(ne(tenant.slug, INSTALL_ROOT_SLUG), workspaceScope))
-    .orderBy(asc(tenant.createdAt), asc(principal.createdAt))
-    .limit(1);
-
-  if (existingWorkspace) {
-    return existingWorkspace;
-  }
-
-  const [anyUserTenant] = await db
-    .select({
-      tenantId: tenant.id,
-      principalId: principal.id,
-      userId: principal.refId,
-    })
-    .from(tenant)
-    .innerJoin(
-      principal,
-      and(
-        eq(principal.tenantId, tenant.id),
-        eq(principal.kind, "user"),
-        eq(principal.status, "active"),
-      ),
-    )
-    .where(ne(tenant.slug, INSTALL_ROOT_SLUG))
-    .orderBy(asc(tenant.createdAt), asc(principal.createdAt))
-    .limit(1);
-
-  if (anyUserTenant) {
-    return anyUserTenant;
-  }
-
-  const [existingUser] = await db
+  const [firstUser] = await db
     .select({ id: user.id })
     .from(user)
     .orderBy(asc(user.createdAt))
     .limit(1);
-
-  const userId = existingUser?.id ?? crypto.randomUUID();
-  if (!existingUser) {
+  const userId = firstUser?.id ?? crypto.randomUUID();
+  if (!firstUser)
     await db.insert(user).values({
       id: userId,
       email: DEFAULT_DEV_USER.email,
       name: DEFAULT_DEV_USER.name,
       emailVerified: true,
     });
-  }
-
-  const created = await provisionChildTenant(db, principalKeyStore, userId, {
+  await joinInstallRoot(db, installRootId, userId);
+  const workspace = await createChildTenant(db, {
+    kind: "workspace",
+    parentId: installRootId,
     name: DEFAULT_DEV_USER.workspaceName,
     slug: `${DEFAULT_DEV_USER.workspaceSlug}-${crypto.randomUUID().slice(0, 8)}`,
-    parentId: rootRow?.id ?? null,
-  });
-
-  return {
-    tenantId: created.id,
-    principalId: created.principalId,
     userId,
-  };
+  });
+  return { tenantId: workspace.id, userId };
 }
 
-export function createDatabaseSeedDeps(
-  db: DB["db"],
-  principalKeyStore: PrincipalKeyStore,
+/** Seeds through the hub's services: its tenancy, its project service and its documents library. */
+export function createHubSeedDeps(
+  services: HubServices,
+  installRootId: string,
 ): SeedDeps {
-  if (!(db instanceof PostgresJsDatabase)) {
-    throw new Error("Artifacts require postgres-js");
-  }
+  const db = services.db.db;
   const artifactDb: ArtifactDb = db;
+  const projects = createProjectService({
+    db: services.db,
+    access: services.access,
+    coordinators: services.coordinators,
+    codeRoles: [],
+  });
+  const person = (userId: string) => actorKey({ kind: "person", id: userId });
+
+  async function approve(
+    actor: SeedActor,
+    projectId: string,
+    ref: ArtifactRef,
+  ) {
+    await db
+      .insert(artifactApproval)
+      .values({
+        ...ref,
+        tenantId: actor.tenantId,
+        projectId,
+        approvedByUserId: actor.userId,
+      })
+      .onConflictDoNothing();
+  }
 
   return {
-    async resolveWorkspaceTenant(tenantId?: string) {
-      return resolveOrCreateWorkspaceTenant(db, principalKeyStore, tenantId);
-    },
+    resolveWorkspaceTenant: (tenantId) =>
+      resolveOrCreateWorkspace(services, installRootId, tenantId),
 
     async seedWorkspaceReviewers(workspace, reviewers) {
       await db
-        .insert(settingsTable)
+        .insert(settingsRecord)
         .values({
           tenantId: workspace.tenantId,
-          scopeKey: "tenant",
+          scopeKey: scopeKey({ kind: "tenant" }),
           fields: {
-            providerNames: { value: null, version: 0 },
-            title: { value: null, version: 0 },
+            ...defaultSettings(),
             plugins: {
-              "stakeholder-approvals": { value: { reviewers }, version: 1 },
+              "stakeholder-approvals": {
+                value: { reviewers: [...reviewers] },
+                version: 1,
+              },
             },
           },
         })
@@ -709,50 +508,35 @@ export function createDatabaseSeedDeps(
 
     async createProject(workspace, input) {
       const projectId = crypto.randomUUID();
-      const child = await provisionChildTenant(
-        db,
-        principalKeyStore,
-        workspace.userId,
+      await projects.mutate(
+        { kind: "person", id: workspace.userId, tenantId: workspace.tenantId },
+        projectId,
         {
-          name: input.title,
-          slug: `seed-${input.fixtureId}-${projectId.slice(0, 8)}`,
-          parentId: workspace.tenantId,
-        },
-      );
-      const now = new Date();
-      await db.transaction(async (tx) => {
-        await tx.insert(projectTable).values({
-          id: projectId,
-          tenantId: child.id,
-          title: input.title,
-          status: "active",
-          createdAt: now,
-          updatedAt: now,
-        });
-        await tx.insert(outboxTable).values({
-          id: crypto.randomUUID(),
-          projectId,
-          eventType: "project.created",
+          mutationId: crypto.randomUUID(),
+          idempotencyKey: crypto.randomUUID(),
+          command: "create_project",
           payload: {
-            projectId,
-            tenantId: child.id,
-            actorPrincipalId: workspace.principalId,
             title: input.title,
             problemStatement: input.problemStatement,
           },
-          occurredAt: now,
-        });
-      });
+        },
+      );
+      const [created] = await db
+        .select({ tenantId: project.tenantId })
+        .from(project)
+        .where(eq(project.id, projectId));
+      if (!created) throw new Error(`Project ${projectId} was not created`);
       return {
         projectId,
-        actor: {
-          tenantId: child.id,
-          principalId: child.principalId,
-        },
+        actor: { tenantId: created.tenantId, userId: workspace.userId },
       };
     },
 
     async writeArtifact(actor, _projectId, input) {
+      const bundled =
+        input.kind === "design_option" ||
+        input.kind === "design" ||
+        input.kind === "approval_package";
       if (input.kind === "design_option" || input.kind === "design") {
         DesignBundle.assert(JSON.parse(input.content));
       } else if (input.kind === "app") {
@@ -771,27 +555,26 @@ export function createDatabaseSeedDeps(
               source: "check",
               bytes: Buffer.byteLength(input.content),
             })
-          : {
-              ...(input.openQuestions
-                ? { openQuestions: input.openQuestions }
-                : {}),
-              ...(input.approaches ? { approaches: input.approaches } : {}),
-            };
-      const origin =
-        input.kind === "design_option" ||
-        input.kind === "app" ||
-        input.kind === "approval_package"
-          ? "workflow"
-          : "user";
+          : bundled
+            ? undefined
+            : {
+                openQuestions: input.openQuestions ?? [],
+                ...(input.approaches ? { approaches: input.approaches } : {}),
+              };
+      // What a specialist files is a run's work; the documents stand for the person's own.
+      const origin = bundled || input.kind === "app" ? "workflow" : "manual";
 
       const created = await artifactDb.transaction((tx) =>
         createArtifact(tx, {
-          scope: actor,
-          ownerPrincipalId: actor.principalId,
+          scope: {
+            tenantId: actor.tenantId,
+            principalId: person(actor.userId),
+          },
+          ownerPrincipalId: person(actor.userId),
           kind: input.kind,
           title: input.title,
           content: input.content,
-          ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
+          ...(metadata ? { metadata } : {}),
           source: { origin },
         }),
       );
@@ -803,20 +586,7 @@ export function createDatabaseSeedDeps(
       };
     },
 
-    async recordArtifactApproval(actor, projectId, ref) {
-      await db
-        .insert(artifactImportApprovalTable)
-        .values({
-          artifactId: ref.artifactId,
-          version: ref.version,
-          tenantId: actor.tenantId,
-          projectId,
-          principalId: actor.principalId,
-          kind: ref.kind,
-          sha256: ref.sha256,
-        })
-        .onConflictDoNothing();
-    },
+    recordArtifactApproval: approve,
 
     async chooseDesign(actor, projectId, input) {
       const option = await getArtifactVersion(
@@ -829,45 +599,33 @@ export function createDatabaseSeedDeps(
       }
       const created = await artifactDb.transaction((tx) =>
         createArtifact(tx, {
-          scope: actor,
-          ownerPrincipalId: actor.principalId,
+          scope: {
+            tenantId: actor.tenantId,
+            principalId: person(actor.userId),
+          },
+          ownerPrincipalId: person(actor.userId),
           kind: "design",
           title: option.title,
           content: option.content,
-          source: { origin: "user" },
+          source: { origin: "manual" },
         }),
       );
-      const designRef: ArtifactRef = {
+      const design: ArtifactRef = {
         artifactId: created.id,
         kind: created.kind,
         version: created.version,
         sha256: created.contentSha256!,
       };
-      await db
-        .insert(artifactImportApprovalTable)
-        .values({
-          artifactId: designRef.artifactId,
-          version: designRef.version,
-          tenantId: actor.tenantId,
-          projectId,
-          principalId: actor.principalId,
-          kind: designRef.kind,
-          sha256: designRef.sha256,
-        })
-        .onConflictDoNothing();
-      return {
-        concept: option.title,
-        design: designRef,
-      };
+      await approve(actor, projectId, design);
+      return { concept: option.title, design };
     },
 
     async seedApprovalRound(_actor, projectId, input) {
-      const now = new Date();
       const round: SeedApprovalRound = {
         id: crypto.randomUUID(),
         packageVersion: input.packageVersion,
         status: "open",
-        createdAt: now.toISOString(),
+        createdAt: new Date().toISOString(),
         reviewers: input.round.reviewers.map((reviewer) => ({
           id: reviewer.id,
           name: reviewer.name,
@@ -879,31 +637,31 @@ export function createDatabaseSeedDeps(
             : { decision: reviewer.decision }),
         })),
       };
-      const patch = JSON.stringify({
-        "stakeholder-approvals.rounds": [round],
-      });
+      const patch = JSON.stringify({ "stakeholder-approvals.rounds": [round] });
       await db
-        .update(projectTable)
-        .set({
-          values: sql`${projectTable.values} || ${patch}::jsonb`,
-          updatedAt: now,
-        })
-        .where(eq(projectTable.id, projectId));
+        .update(project)
+        .set({ values: sql`${project.values} || ${patch}::jsonb` })
+        .where(eq(project.id, projectId));
       return round;
     },
 
-    async shipProject(_actor, projectId) {
-      const now = new Date();
+    async recordStarter(projectId, name) {
+      const starter = CATALOG.appStarters.get(name);
+      if (starter === undefined)
+        throw new Error(`No installed plugin offers the starter ${name}`);
+      const patch = JSON.stringify(starterValues({ name, starter }));
       await db
-        .update(projectTable)
-        .set({ shippedAt: now, updatedAt: now })
-        .where(eq(projectTable.id, projectId));
-      return {
-        ok: true,
-        projectId,
-        shippedAt: now.toISOString(),
-      };
+        .update(project)
+        .set({ values: sql`${project.values} || ${patch}::jsonb` })
+        .where(eq(project.id, projectId));
     },
+
+    shipProject: (actor, projectId) =>
+      projects.ship(
+        { kind: "person", id: actor.userId, tenantId: actor.tenantId },
+        projectId,
+        true,
+      ),
 
     async listArtifacts(actor, projectId) {
       const page = await listArtifacts(artifactDb, actor.tenantId, {
@@ -911,14 +669,14 @@ export function createDatabaseSeedDeps(
       });
       const approvals = await db
         .select({
-          artifactId: artifactImportApprovalTable.artifactId,
-          version: artifactImportApprovalTable.version,
+          artifactId: artifactApproval.artifactId,
+          version: artifactApproval.version,
         })
-        .from(artifactImportApprovalTable)
+        .from(artifactApproval)
         .where(
           and(
-            eq(artifactImportApprovalTable.tenantId, actor.tenantId),
-            eq(artifactImportApprovalTable.projectId, projectId),
+            eq(artifactApproval.tenantId, actor.tenantId),
+            eq(artifactApproval.projectId, projectId),
           ),
         );
       const approvedByArtifact = new Map<string, number>();
@@ -929,11 +687,11 @@ export function createDatabaseSeedDeps(
         }
       }
 
-      const items: ArtifactListItem[] = [];
+      const artifacts: ArtifactListItem[] = [];
       const awaitingApproval: string[] = [];
       for (const item of page.rows) {
         const approvedVersion = approvedByArtifact.get(item.id);
-        items.push({
+        artifacts.push({
           artifactId: item.id,
           kind: item.kind,
           title: item.title,
@@ -952,16 +710,7 @@ export function createDatabaseSeedDeps(
           awaitingApproval.push(item.kind);
         }
       }
-
-      return {
-        artifacts: items,
-        inFlight: [],
-        failed: [],
-        awaitingApproval,
-        appBuilt: await appBuilt(artifactDb, actor.tenantId),
-        preferences: {},
-        preferenceGuidance: [],
-      };
+      return { artifacts, awaitingApproval };
     },
   };
 }
@@ -1058,25 +807,23 @@ export function parseSeedCliArgs(argv: readonly string[]): ParsedSeedCliArgs {
   return { help, options };
 }
 
-// Reads the hub's environment from `rawEnvironment`, or this process's own when none is given.
+// Reads the hub's environment from `rawEnvironment`, or this process's own when none is given. The
+// hub's runtime is composed as `bun run auth:bootstrap` composes it, and never started: the seed
+// needs its services, not its worker.
 export async function runDevelopmentSeed(
   rawEnvironment?: Record<string, string | undefined>,
   options: SeedDevelopmentProjectsOptions = {},
 ): Promise<SeedDevelopmentProjectsResult> {
   const environment = readHubEnvironment(rawEnvironment);
   await migrateDatabase(readMigrationEnvironment(rawEnvironment));
-  const handle = createDB(environment.database);
+  const runtime = await createHubRuntime(environment);
   try {
-    const principalKeyStore = createPrincipalKeyStore({
-      db: handle.db,
-      cipher: createEnvKeyCredentialCipher(
-        hexDecode(environment.PRINCIPAL_KEY_ENCRYPTION_KEY),
-      ),
-    });
-    const deps = createDatabaseSeedDeps(handle.db, principalKeyStore);
-    return await seedDevelopmentProjects(deps, options);
+    return await seedDevelopmentProjects(
+      createHubSeedDeps(runtime.services, runtime.installRootId),
+      options,
+    );
   } finally {
-    await handle.close();
+    await runtime.close();
   }
 }
 

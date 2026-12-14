@@ -1,10 +1,7 @@
 import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
-import {
-  loadCatalog,
-  manifestFiles,
-} from "@corbits-builder/plugin-host/catalog";
+import { loadCatalog } from "@corbits-builder/plugin-host/catalog";
 import {
   readPluginFolder,
   type Found,
@@ -114,7 +111,7 @@ test("an agent tools module without a proper default export stops the hub, namin
         HOST,
       ),
     ).rejects.toThrow(
-      "presenter's agent presenter tools module ./src/tools.ts has no defineTools factory as its default export",
+      "presenter's agent presenter tools module ./src/tools.ts has no list of tools as its default export",
     );
   }
 });
@@ -168,24 +165,11 @@ test("an agent inputs module outside its plugin, by a path that climbs out or a 
       await expect(loadCatalog([...folders, ...copied], HOST)).rejects.toThrow(
         `tester's agent tester has no inputs module inside plugins/tester at ${inputs}`,
       );
-      for (const found of copied) {
-        const { present, modules } = await manifestFiles(found);
-        expect(present).not.toContain(inputs);
-        expect(modules).not.toContain(inputs);
-      }
     }
     expect("importedOutsideInputs" in globalThis).toBe(false);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-});
-
-test("a plugin's inputs module inside its folder is among the files a bundle has", async () => {
-  const designer = folders.find(({ folder }) => folder === "designer");
-  if (designer === undefined) throw new Error("plugins/designer is missing");
-  const { present, modules } = await manifestFiles(designer);
-  expect(present).toContain("./src/styles-map.ts");
-  expect(modules).toContain("./src/styles-map.ts");
 });
 
 test("an action that still says what kind it is stops the hub, naming the field to remove", async () => {
@@ -306,13 +290,20 @@ test("a workflow action that requires a fact Builder cannot work out, or templat
           groups: ["build"],
           when: "The person wants the app polished.",
           unless: "They want a change of their own.",
+          roles: [
+            {
+              name: "polisher",
+              label: "Polisher",
+              model: "builder",
+              limits: "coding",
+              tools: [],
+              status: { working: "Polishing", done: "Polished" },
+            },
+          ],
+          agents: { polisher: { prompt: "./prompt.md" } },
           actions: {
             change: {
-              start: {
-                workflow: "coder",
-                correlation: "polisher",
-                app: "existing",
-              },
+              start: { agent: "polisher" },
               requires,
               returns: [],
             },
@@ -353,40 +344,13 @@ test("a ready-made plan that names an action that is not installed stops the hub
 
 // The ending goes into the designer's report, which the page shows the person as it is.
 test("a designer's finished report names its screens in plain words, with no tool call", () => {
-  const designer = CATALOG.packages.get("designer");
-  if (designer === undefined || !("agent" in designer))
+  const designer = CATALOG.agents.get("designer");
+  if (designer === undefined)
     throw new Error("the designer declares no agent designer");
-  const ending = designer.agent.presents;
+  const ending = designer.presents;
   expect(ending).toContain("The choose screen, when:");
   expect(ending).toContain("The review screen, when:");
   expect(ending).not.toMatch(/execute|[{}()]/);
-});
-
-test("a workflow package whose entry a symlink leads outside its plugin stops the hub, naming the plugin and the entry", async () => {
-  // Inside the hub, so the copied plugin still resolves its imports.
-  const scratch = join(import.meta.dir, "../../.tmp");
-  await mkdir(scratch, { recursive: true });
-  const root = await mkdtemp(join(scratch, "escaping-entry-"));
-  try {
-    const plugin = join(root, "plugins", "tester");
-    await cp(join(import.meta.dir, "fixtures", "tester"), plugin, {
-      recursive: true,
-    });
-    await writeFile(join(root, "outside.ts"), "export default {};\n");
-    await symlink(join(root, "outside.ts"), join(plugin, "src", "escape.ts"));
-    const manifest = await Bun.file(join(plugin, "package.json")).json();
-    manifest.builder.packages = { probe: { entry: "./src/escape.ts" } };
-    await writeFile(join(plugin, "package.json"), JSON.stringify(manifest));
-    const loading = loadCatalog(
-      [...folders, ...(await readPluginFolder(join(root, "plugins")))],
-      HOST,
-    );
-    await expect(loading).rejects.toThrow(
-      "@corbits-builder/tester's workflow package probe has no entry inside plugins/tester at ./src/escape.ts",
-    );
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
 });
 
 test("a design plugin that declares no starter and no themes loads with an empty theme list", async () => {
@@ -453,11 +417,6 @@ test("the coordinator reads every look the designer declares, by label and direc
 test("a look's label names its theme, and a label that is none of the looks names none", () => {
   expect(CATALOG.design?.themeOf("Workbench")?.id).toBe("workbench");
   expect(CATALOG.design?.themeOf("Quiet ledger")).toBeUndefined();
-});
-
-// A built hub imports a plugin's modules from its bundle, which end-to-end runs from source never read.
-test("a plugin's settings module is bundled with it", async () => {
-  expect((await manifestFiles(panel)).modules).toContain(PANEL_SETTINGS);
 });
 
 test.each([

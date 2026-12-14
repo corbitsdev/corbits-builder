@@ -1,5 +1,6 @@
 import {
   access,
+  chmod,
   mkdir,
   mkdtemp,
   readdir,
@@ -11,9 +12,9 @@ import {
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { hasCode } from "@intx/types";
 import { isWorkflowAction } from "@corbits-builder/plugin-host/catalog";
 import {
+  hasCode,
   WorkspaceInputFiles,
   type Role,
   type WorkspaceInputs,
@@ -22,10 +23,13 @@ import {
   AppBundle,
   type ArtifactContent,
 } from "@corbits-builder/schemas/artifact";
-import { unpackDesign, writeBundle } from "../artifacts/design-tools.ts";
 import { bundleFiles } from "@corbits-builder/schemas/app-files";
-import { workspaceHoldsApp } from "./app-workspace.ts";
-import type { AppRepository } from "./app-repository.ts";
+import type { AppRepository } from "@corbits-builder/app-repository";
+import {
+  unpackDesign,
+  workspaceHoldsApp,
+  writeBundle,
+} from "./app-workspace.ts";
 import {
   INPUTS_DIRECTORY,
   SKILLS_DIRECTORY,
@@ -34,7 +38,6 @@ import {
   isInputKind,
 } from "../config/inputs.ts";
 import { CATALOG } from "../plugins/catalog.ts";
-import type { WorkflowProjectScope } from "@corbits-builder/schemas/installed-workflows";
 
 type ReadFiled = (kind: string) => Promise<ArtifactContent | undefined>;
 type ReadBundle = () => Promise<Readonly<Record<string, string>> | undefined>;
@@ -223,7 +226,7 @@ const exists = (path: string) =>
     () => false,
   );
 
-// Each sidecar process may race to install; every one unpacks into its own folder and the first
+// Each worker process may race to install; every one unpacks into its own folder and the first
 // rename wins.
 async function installBrowser() {
   if (!CHROME_PLATFORM) return undefined;
@@ -270,7 +273,7 @@ const packFiles = (role: string) =>
   Object.fromEntries(
     CATALOG.actions
       .filter(isWorkflowAction)
-      .filter((action) => CATALOG.packages.get(action.workflow)?.role === role)
+      .filter((action) => CATALOG.agents.get(action.agent)?.role.name === role)
       .flatMap((action) => action.packs)
       .flatMap(({ path, files }) =>
         Object.entries(files).map(([file, text]) => [
@@ -333,17 +336,29 @@ async function designSeed(
     : DESIGN_STARTER;
 }
 
+/** Writes the app repository's main into a workspace; false when main holds no version. */
+async function materialise(
+  workspace: string,
+  repository: AppRepository,
+): Promise<boolean> {
+  const main = await repository.read();
+  if (!main || main.files.size === 0) return false;
+  const written = await writeBundle(workspace, Object.fromEntries(main.files));
+  for (const path of main.executable)
+    if (Object.hasOwn(written, path)) await chmod(join(workspace, path), 0o755);
+  return true;
+}
+
 // Seeds a fresh workspace and returns the setup command the sandbox must still run, if any: an app
-// is a checkout of its repository's main, where the hub wrote a first build's starter; while main
-// holds no version, or the repository is unavailable, it starts from the project's filed app when
-// there is one, else empty; a seed made while the repository is unavailable becomes a version on
-// top of main once it is reachable. The setup command is the one the project's stack declares;
-// code that declares none has none. A design starts from the draft an earlier designer left for its
-// concept, else from the design starter in the stylesheet the hub gives its run, its concept's theme's
-// or the starter's own, in the project's design tokens in use; a theme's sample screens and DESIGN.md
-// only preview it. The marker sits beside the workspace, out
-// of the sandbox's reach, and is written only once setup succeeded, so a sidecar that restarts
-// mid-setup runs it again.
+// starts from its repository's main, where the hub wrote a first build's starter; while main holds
+// no version it starts from the project's filed app when there is one, else empty. The setup
+// command is the one the project's stack declares; code that declares none has none. A design
+// starts from the draft an earlier designer left for its concept, or the filed design when it was
+// filed since, else from the design starter in
+// the stylesheet the hub gives its run, its concept's theme's or the starter's own; a theme's sample
+// screens and DESIGN.md only preview it. The marker sits beside the workspace, out of the
+// sandbox's reach, and is written only once setup succeeded, so a workspace opened again mid-setup
+// runs it again.
 export async function prepareWorkspace(
   role: Role,
   workspace: string,
@@ -353,12 +368,14 @@ export async function prepareWorkspace(
   {
     app,
     inputs,
+    fresh,
   }: {
+    /** Whether a new run opens the workspace, rather than its own run opening it again. */
+    fresh?: boolean | undefined;
     app?:
       | {
           repository: AppRepository;
-          signal: AbortSignal;
-          stack: WorkflowProjectScope["stack"];
+          stack: { setup: string; setupFailed: string } | undefined;
         }
       | undefined;
     inputs?: WorkspaceInputs | undefined;
@@ -369,14 +386,21 @@ export async function prepareWorkspace(
     | undefined;
 }> {
   if (role.designs) {
-    if (!(await exists(join(workspace, ".builder", "DESIGN.md"))))
-      await writeBundle(workspace, await designSeed(readTheme, readPrevious));
+    // A new run starts from what stands for its concept, read from the slot before it is emptied:
+    // the draft the last run left, or the filed design when the person saved to it since.
+    if (fresh || !(await exists(join(workspace, ".builder", "DESIGN.md")))) {
+      const seed = await designSeed(readTheme, readPrevious);
+      await rm(join(workspace, ".builder"), { recursive: true, force: true });
+      await writeBundle(workspace, seed);
+    }
     await writeInputs(role, workspace, read, inputs);
     return { setup: undefined };
   }
   if (!app) throw new Error("app_workspace_needs_its_repository");
-  await app.repository.prepare(app.signal);
-  if (!(await workspaceHoldsApp(workspace))) {
+  if (
+    !(await workspaceHoldsApp(workspace)) &&
+    !(await materialise(workspace, app.repository))
+  ) {
     const filedApp = await read("app");
     if (filedApp)
       await writeBundle(

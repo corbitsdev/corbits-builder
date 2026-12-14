@@ -1,27 +1,27 @@
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import {
   getArtifactVersion,
   listArtifacts,
   MAX_LIST_LIMIT,
   type ArtifactDb,
-} from "@corbits/artifacts";
+} from "@corbits-builder/artifact-store";
 import { isDocumentKind } from "@corbits-builder/schemas/artifact";
 import {
   declaredPackages,
   type ApprovedPackages,
 } from "@corbits-builder/schemas/package-install";
-import { artifactApproval, artifactImportApproval } from "../db/schema.ts";
+import { artifactApproval } from "../db/schema.ts";
 
 /**
- * The newest version of an artifact a deploy's approval or the person approved, while it is
- * still stored as approved; undefined when none is.
+ * The newest version of an artifact the person approved, while it is still stored as approved;
+ * undefined when none is.
  */
 export async function approvedVersion(
   db: ArtifactDb,
   tenantId: string,
   artifactId: string,
 ) {
-  const deployed = await db
+  const approved = await db
     .select({
       version: artifactApproval.version,
       sha256: artifactApproval.sha256,
@@ -32,23 +32,9 @@ export async function approvedVersion(
         eq(artifactApproval.tenantId, tenantId),
         eq(artifactApproval.artifactId, artifactId),
       ),
-    );
-  const imported = await db
-    .select({
-      version: artifactImportApproval.version,
-      sha256: artifactImportApproval.sha256,
-    })
-    .from(artifactImportApproval)
-    .where(
-      and(
-        eq(artifactImportApproval.tenantId, tenantId),
-        eq(artifactImportApproval.artifactId, artifactId),
-      ),
-    );
-  const covered = [...deployed, ...imported].sort(
-    (a, b) => b.version - a.version,
-  );
-  for (const row of covered) {
+    )
+    .orderBy(desc(artifactApproval.version));
+  for (const row of approved) {
     const stored = await getArtifactVersion(db, artifactId, row.version);
     if (stored?.contentSha256 === row.sha256) return row.version;
   }
@@ -56,41 +42,25 @@ export async function approvedVersion(
 }
 
 /**
- * The packages a coder run installs without asking, given its install_packages grant.
- *
- * An "allow" grant installs any registry package freely. Each document also adds the packages
- * declared in its approved version. A revision not yet approved adds nothing.
- *
- * A run whose grant is "deny", or that holds no grant, gets nothing. So a document never widens
- * what the run may install.
+ * The packages a coder run installs without asking. With installsFreely, as its install_packages
+ * grant or the project's preferences allow, it installs any registry package freely. Each document
+ * also adds the packages declared in its approved version; a revision not yet approved adds
+ * nothing, so a document never widens what the run may install past what the person approved.
  */
-export async function preapprovedPackages<T extends { kind: string }>(
-  installs: "allow" | "ask" | "deny" | undefined,
-  documents: readonly T[],
-  approved: (document: T) => Promise<string | undefined>,
-): Promise<ApprovedPackages> {
-  if (installs === undefined || installs === "deny")
-    return { installsFreely: false, documents: [] };
-  const declared = [];
-  for (const document of documents) {
-    if (!isDocumentKind(document.kind)) continue;
-    const content = await approved(document);
-    const packages = content === undefined ? [] : declaredPackages(content);
-    if (packages.length) declared.push({ kind: document.kind, packages });
-  }
-  return { installsFreely: installs === "allow", documents: declared };
-}
-
-/** The packages a coder run whose install_packages grant is installs may install without asking. */
 export async function approvedPackages(
   db: ArtifactDb,
   tenantId: string,
-  installs: "allow" | "ask" | "deny" | undefined,
-) {
+  installsFreely: boolean,
+): Promise<ApprovedPackages> {
   const { rows } = await listArtifacts(db, tenantId, { limit: MAX_LIST_LIMIT });
-  return preapprovedPackages(installs, rows, async (row) => {
+  const documents = [];
+  for (const row of rows) {
+    if (!isDocumentKind(row.kind)) continue;
     const version = await approvedVersion(db, tenantId, row.id);
-    if (version === undefined) return undefined;
-    return (await getArtifactVersion(db, row.id, version))?.content;
-  });
+    if (version === undefined) continue;
+    const content = (await getArtifactVersion(db, row.id, version))?.content;
+    const packages = content === undefined ? [] : declaredPackages(content);
+    if (packages.length) documents.push({ kind: row.kind, packages });
+  }
+  return { installsFreely, documents };
 }

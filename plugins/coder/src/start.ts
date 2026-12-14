@@ -21,8 +21,7 @@ import {
 
 const CoderStart = type({
   "+": "reject",
-  workflow: "'coder'",
-  correlation: "string > 0",
+  agent: "'coder'",
   app: type.or("'new'", "'existing'"),
 });
 // The build action may also name a starter, which a change does not.
@@ -78,14 +77,13 @@ function withWorkspaceMap(startHere: string | undefined): string {
 export default defineStarter(
   CoderStart,
   CoderStartInput,
-  async ({ correlation, app }, input, project, skills) => {
+  async ({ app }, input, project, skills) => {
     let changeNote = "";
     let keep: (() => Kept) | undefined;
     if (app === "existing") changeNote = APP_CHANGE_NOTE;
     if (app === "new") keep = () => ({ values: startedFrom(input["starter"]) });
     const { runId } = await project.startAlone({
-      workflow: "coder",
-      correlation,
+      agent: "coder",
       // The filed documents a coder works from and the chosen design; with none, the note that the
       // instruction is the whole assignment.
       assignment: (filed) =>

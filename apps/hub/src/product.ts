@@ -1,25 +1,17 @@
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
-import {
-  createResolveTenant,
-  requireAuth,
-  type TenantEnv,
-} from "@intx/hub-api";
-import type { DB } from "@intx/db";
-import type { createProductConfig } from "./config/index.ts";
+import type { AccessEnv } from "./access/index.ts";
+import type { ProductConfig } from "./config/index.ts";
+import { security } from "./http/route-parts.ts";
 
-export function createProductRoutes(
-  db: DB["db"],
-  config: ReturnType<typeof createProductConfig>,
-) {
-  const product = new Hono<TenantEnv>();
-  product.use("*", requireAuth, createResolveTenant({ db }));
+export function createProductRoutes(config: ProductConfig) {
+  const product = new Hono<AccessEnv>();
   product.get(
     "/hello",
     describeRoute({
       tags: ["Product"],
       operationId: "productHello",
-      security: [{ sessionCookie: [] }, { deviceBearer: [] }],
+      security,
       parameters: [
         {
           name: "tenantId",
@@ -39,7 +31,7 @@ export function createProductRoutes(
                   "productName",
                   "message",
                   "configuredNaming",
-                  "principalId",
+                  "membershipId",
                   "tenantId",
                   "authenticated",
                 ],
@@ -47,7 +39,7 @@ export function createProductRoutes(
                   productName: { type: "string" },
                   message: { type: "string" },
                   configuredNaming: { type: "boolean" },
-                  principalId: { type: "string" },
+                  membershipId: { type: "string" },
                   tenantId: { type: "string" },
                   authenticated: { type: "boolean", const: true },
                 },
@@ -56,7 +48,7 @@ export function createProductRoutes(
           },
         },
         401: { description: "Authentication required" },
-        403: { description: "Active tenant principal required" },
+        403: { description: "Active membership required" },
         404: { description: "Tenant not found" },
       },
     }),
@@ -65,7 +57,7 @@ export function createProductRoutes(
         productName: config.naming.productName,
         message: config.wording.hello,
         configuredNaming: config.features.configuredNaming,
-        principalId: c.get("principal").id,
+        membershipId: c.get("membership").id,
         tenantId: c.get("tenant").id,
         authenticated: true,
       }),

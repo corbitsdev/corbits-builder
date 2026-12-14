@@ -120,7 +120,7 @@ function Box({ dock, waiting, width = 560, overProject = false }: Args) {
   );
 }
 
-const progressKey = `unsent:questions:${question.signalName}`;
+const progressKey = `unsent:questions:${question.gateRef}`;
 
 const meta = {
   title: "Screens/Workspace/Prompt box",

@@ -1,76 +1,207 @@
-import { mkdir, readdir, rename, rm } from "node:fs/promises";
-import { join } from "node:path";
-import { hasCode } from "@intx/types";
-import { HUB_DIRECTORIES } from "./app-workspace.ts";
+// The one owner of where a project's workspaces sit on the data volume, and of their lifecycle:
+//
+//   <dataDir>/workspaces/<projectId>/<slot>/workspace   the tool cwd
+//   <dataDir>/workspaces/<projectId>/<slot>/home        the sandbox's $HOME, also its $TMPDIR
+//   <dataDir>/workspaces/<projectId>/<slot>/saved       left by a run that closed with its work saved,
+//                                                       naming the commit of main its app files are
+//
+// A workspace belongs to a project slot, not to a run, so installed packages stay between runs. The
+// project's saved app, which a session opens its workspace from, is projects/app-repository.ts's.
+import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { join, sep } from "node:path";
+import { openAppRepository } from "@corbits-builder/app-repository";
+import { getLogger } from "@corbits-builder/log";
+import { hasCode, type Role } from "@corbits-builder/plugin";
+import type { SandboxToolchains } from "@corbits-builder/schemas/sandbox";
+import { appRepositoryPath } from "../projects/app-repository.ts";
+import { requestErrorMetadata } from "../request-error.ts";
+import type { WorkspaceHost } from "../services.ts";
+import {
+  createWorkspaceSession,
+  type BuildPorts,
+  type FinishState,
+  type SlotRun,
+  type WorkspacePolicy,
+  type WorkspaceSession,
+} from "./workspace-lifecycle.ts";
 
-const KEPT_WORKSPACES = "project-workspaces";
+const log = getLogger(["corbits-builder", "hub", "workspace"]);
 
-// Keep workspaces under the sidecar data directory so moving between runs is an atomic rename.
-export function keptWorkspacePath(dataDir: string, projectId: string) {
-  return join(dataDir, KEPT_WORKSPACES, encodeURIComponent(projectId));
-}
+// A slot without this mark may hold what its last run left unsaved, even when no process closed that
+// run, as when the hub stopped while the run waited, so the next run starts from the saved app.
+const SAVED = "saved";
+const OPENED_BY = "opened-by";
+// Kept across a re-materialisation, so a run starts with the packages the last one installed.
+const KEPT_ON_RESET = new Set(["node_modules"]);
 
-// Claim the kept workspace into an empty run directory so installed packages stay while git resets unsaved files.
-export async function claimKeptWorkspace(kept: string, workspace: string) {
-  let entries: string[];
+const projectFolder = (dataDir: string, projectId: string) =>
+  join(dataDir, "workspaces", encodeURIComponent(projectId));
+
+export const slotFolder = (dataDir: string, projectId: string, slot: string) =>
+  join(projectFolder(dataDir, projectId), encodeURIComponent(slot));
+
+export const workspaceDirectory = (
+  dataDir: string,
+  projectId: string,
+  slot: string,
+) => join(slotFolder(dataDir, projectId, slot), "workspace");
+
+async function readMark(folder: string, name: string) {
   try {
-    entries = await readdir(kept);
+    return (await readFile(join(folder, name), "utf8")).trim();
   } catch (error) {
-    if (hasCode(error) && error.code === "ENOENT") return;
+    if (hasCode(error) && error.code === "ENOENT") return undefined;
     throw error;
   }
-  await moveEntries(kept, workspace, entries);
-  await rm(kept, { recursive: true, force: true });
 }
 
-// Stage entries beside the target and swap by rename so an interrupted run preserves the previous kept workspace.
-export async function keepWorkspace(workspace: string, kept: string) {
-  const suffix = crypto.randomUUID();
-  const staged = `${kept}.next-${suffix}`;
-  const previous = `${kept}.old-${suffix}`;
-  let movedPrevious = false;
-  let swapped = false;
-  try {
-    await mkdir(staged, { recursive: true });
-    const entries = await readdir(workspace);
-    await moveEntries(workspace, staged, entries);
-    movedPrevious = await moveAside(kept, previous);
-    try {
-      await rename(staged, kept);
-      swapped = true;
-    } catch (error) {
-      if (movedPrevious) {
-        try {
-          await rename(previous, kept);
-        } catch {
-          // Leave the previous workspace on disk if restoration fails and rethrow the swap error.
-        }
+// Empties the workspace but for what `keep` names; the folder itself stays, so its path is stable.
+async function empty(workspace: string, keep: ReadonlySet<string>) {
+  for (const entry of await readdir(workspace))
+    if (!keep.has(entry))
+      await rm(join(workspace, entry), { recursive: true, force: true });
+}
+
+/** The workspace host, with what the coding tools and the browser need of an open slot. */
+export interface ProjectWorkspaces extends WorkspaceHost {
+  /** The session of the slot whose workspace is this directory, while a run has it open. */
+  session(directory: string): WorkspaceSession | undefined;
+  /** The open session of the run's slot, while the run has it open. */
+  sessionOf(runId: string): WorkspaceSession | undefined;
+  /** The finish check's state of the slot's open run. */
+  finish(projectId: string, slot: string): FinishState | undefined;
+  /** Stops every open slot's sandbox. */
+  closeAll(): Promise<void>;
+}
+
+export function createProjectWorkspaces(options: {
+  dataDir: string;
+  ports: BuildPorts;
+  toolchains: SandboxToolchains;
+  /** The roles whose runs open slots. */
+  role: (name: string) => Pick<Role, "workspace"> | undefined;
+  /** What the agent playing a role declares of its workspace. */
+  policy: (role: string) => Promise<WorkspacePolicy | undefined>;
+}): ProjectWorkspaces {
+  const { dataDir } = options;
+  const sessions = new Map<string, WorkspaceSession>();
+
+  const directoryOf = (projectId: string, slot: string) =>
+    workspaceDirectory(dataDir, projectId, slot);
+
+  // Whether an app slot's files are not the project's code as it stands: its last run left work
+  // unsaved, or main moved past the commit the slot's files were last versioned as. A design slot
+  // keeps what its last run left, which the session reseeds from.
+  async function stale(run: SlotRun, folder: string) {
+    if ((await options.policy(run.role))?.workspace.kind !== "app")
+      return false;
+    const saved = await readMark(folder, SAVED);
+    if (saved === undefined) return true;
+    const repository = await openAppRepository(
+      appRepositoryPath(dataDir, run.projectId),
+    );
+    const head = await repository.head();
+    return head !== undefined && head !== saved;
+  }
+
+  async function reset(run: SlotRun, folder: string, workspace: string) {
+    const declared = options.role(run.role)?.workspace ?? "project";
+    if (declared === "run") {
+      await empty(workspace, new Set());
+      await rm(join(folder, ".workspace-ready"), { force: true });
+    } else if (await stale(run, folder)) {
+      // The slot's files may be what the last run left unsaved, or an older tree than main, which
+      // the hub may have written to since; the app repository's main, which the session writes
+      // into an empty workspace, is the project's code.
+      await empty(workspace, KEPT_ON_RESET);
+    }
+    await rm(join(folder, SAVED), { force: true });
+  }
+
+  return {
+    async open(run) {
+      const folder = slotFolder(dataDir, run.projectId, run.slot);
+      const directory = directoryOf(run.projectId, run.slot);
+      const home = join(folder, "home");
+      await mkdir(directory, { recursive: true });
+      await mkdir(home, { recursive: true });
+      const current = sessions.get(directory);
+      if (current?.run.runId === run.runId) return { directory, home };
+      if (current) {
+        sessions.delete(directory);
+        await current.close();
       }
-      throw error;
-    }
-  } finally {
-    await rm(staged, { recursive: true, force: true });
-    if (swapped && movedPrevious) {
-      await rm(previous, { recursive: true, force: true });
-    }
-  }
-}
+      // A run opening its slot again, as after a worker restart, keeps what it already wrote.
+      const fresh = (await readMark(folder, OPENED_BY)) !== run.runId;
+      if (fresh) {
+        await reset(run, folder, directory);
+        await writeFile(join(folder, OPENED_BY), run.runId);
+      }
+      sessions.set(
+        directory,
+        createWorkspaceSession({
+          run,
+          directory,
+          home,
+          repositoryDirectory: appRepositoryPath(dataDir, run.projectId),
+          ports: options.ports,
+          toolchains: options.toolchains,
+          policy: () => options.policy(run.role),
+          fresh,
+        }),
+      );
+      return { directory, home };
+    },
 
-async function moveAside(from: string, to: string) {
-  try {
-    await rename(from, to);
-    return true;
-  } catch (error) {
-    if (hasCode(error) && error.code === "ENOENT") return false;
-    throw error;
-  }
-}
+    async close(run, outcome) {
+      const folder = slotFolder(dataDir, run.projectId, run.slot);
+      const directory = directoryOf(run.projectId, run.slot);
+      const session = sessions.get(directory);
+      let saved = outcome.saved;
+      let matched: string | undefined;
+      if (session?.run.runId === run.runId) {
+        sessions.delete(directory);
+        await session.close();
+        saved &&= session.saved();
+        matched = session.versions()?.matched();
+      }
+      if (!saved) return;
+      try {
+        await writeFile(join(folder, SAVED), matched ?? "");
+      } catch (error) {
+        if (!(hasCode(error) && error.code === "ENOENT")) throw error;
+      }
+    },
 
-// Move entries one by one so the run directory path remains stable for the sandbox and hub.
-async function moveEntries(from: string, to: string, entries: string[]) {
-  for (const entry of entries) {
-    if (HUB_DIRECTORIES.has(entry)) continue;
-    await rm(join(to, entry), { recursive: true, force: true });
-    await rename(join(from, entry), join(to, entry));
-  }
+    directoryOf,
+
+    async remove(projectId) {
+      const folder = projectFolder(dataDir, projectId);
+      for (const [directory, session] of sessions)
+        if (directory.startsWith(folder + sep)) {
+          sessions.delete(directory);
+          await session.close();
+        }
+      await rm(folder, { recursive: true, force: true });
+    },
+
+    session: (directory) => sessions.get(directory),
+
+    sessionOf: (runId) =>
+      [...sessions.values()].find((session) => session.run.runId === runId),
+
+    finish: (projectId, slot) =>
+      sessions.get(directoryOf(projectId, slot))?.finish(),
+
+    async closeAll() {
+      const open = [...sessions.values()];
+      sessions.clear();
+      for (const session of open)
+        try {
+          await session.close();
+        } catch (error) {
+          log.warn("Closing a workspace failed", requestErrorMetadata(error));
+        }
+    },
+  };
 }

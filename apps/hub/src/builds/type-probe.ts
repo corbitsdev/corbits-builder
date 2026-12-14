@@ -1,6 +1,6 @@
 import { access } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
-import type { ToolRunner } from "@intx/types/runtime";
+import type { ToolRunner } from "./tool-call.ts";
 
 const PROBE_TIMEOUT_MS = 15_000;
 const SHOWN_ERRORS = 5;
@@ -50,7 +50,7 @@ async function probeProject(
         name: "run_shell",
         arguments: {
           command: `bun run tsc -p ${quote(project)} --noEmit --pretty false --incremental --tsBuildInfoFile "$HOME"/${quote(`.type-probe/${project.replaceAll("/", "-")}.tsbuildinfo`)}`,
-          timeout: PROBE_TIMEOUT_MS,
+          timeout_ms: PROBE_TIMEOUT_MS,
         },
       },
       signal,
@@ -59,7 +59,7 @@ async function probeProject(
     if (signal.aborted) throw error;
     return "";
   }
-  if (result.isError || typeof result.content !== "string") return "";
+  if (result.isError) return "";
   const errors = result.content
     .split("\n")
     .filter((line) => TYPE_ERROR.test(line));

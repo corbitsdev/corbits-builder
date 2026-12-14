@@ -38,10 +38,7 @@ export function useDelivery({
   >;
   question: {
     openQuestion: ConversationQuestion | undefined;
-    answer: (
-      signalName: string,
-      answer: GivenQuestionAnswer,
-    ) => Promise<boolean>;
+    answer: (gateRef: string, answer: GivenQuestionAnswer) => Promise<boolean>;
   };
   decisions: Pick<
     RoomDecisions,
@@ -76,7 +73,7 @@ export function useDelivery({
     if (body.trim().length === 0 || sending) return false;
     // While the coordinator waits on its question, whatever the person types is their answer.
     if (openQuestion !== undefined) {
-      const sent = await answer(openQuestion.signalName, {
+      const sent = await answer(openQuestion.gateRef, {
         reply: body.trim(),
       });
       if (sent && clearComposer) composer.setText("");

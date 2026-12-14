@@ -1,19 +1,32 @@
-import { migrateDatabase } from "./migrate.ts";
+import { getLogger } from "@corbits-builder/log";
+import { createChildTenant } from "./access/index.ts";
 import { createHubRuntime } from "./app.ts";
-import { bootstrapPrincipal } from "./bootstrap.ts";
+import { bootstrapMembership } from "./bootstrap.ts";
 import { readSetupEnvironment, type SetupEnvironment } from "./environment.ts";
-import { getLogger } from "@intx/log";
 import { setupHubLogging } from "./logging.ts";
+import { migrateDatabase } from "./migrate.ts";
 import { requestErrorMetadata } from "./request-error.ts";
 
 export async function runSetup(environment: SetupEnvironment) {
   await setupHubLogging(environment);
   await migrateDatabase(environment);
+  // The runtime is never started: setup needs its routes and services, not its worker.
   const runtime = await createHubRuntime(environment);
   try {
-    // Setup goes through the authenticated app routes as any HTTP client would.
-    return await bootstrapPrincipal(environment.bootstrap, async (url, init) =>
-      runtime.app.fetch(new Request(url.toString(), init)),
+    // Sign-in goes through the app's routes as any HTTP client would; the workspace is made through
+    // access, as the workspaces route makes one, but with the slug the operator chose.
+    await bootstrapMembership(
+      environment.bootstrap,
+      async ({ userId, name, slug }) => {
+        await createChildTenant(runtime.services.db.db, {
+          kind: "workspace",
+          parentId: runtime.installRootId,
+          name,
+          slug,
+          userId,
+        });
+      },
+      async (url, init) => runtime.app.fetch(new Request(url.toString(), init)),
     );
   } finally {
     await runtime.close();
@@ -29,7 +42,7 @@ if (import.meta.main) {
       JSON.stringify({
         setupReady: true,
         authenticated: true,
-        principalReady: true,
+        membershipReady: true,
       }),
     );
   } catch (error) {

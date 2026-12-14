@@ -3,7 +3,7 @@
  * caller's own membership from the hub's role, grant and invitation routes, and makes and
  * revokes invitations.
  *
- * The hub reads only the caller's own memberships (`/api/me/principals`), not a member
+ * The hub reads only the caller's own memberships (`/api/me/memberships`), not a member
  * directory, so the section lists you and every open invitation and says that other members
  * are not listed.
  */
@@ -51,13 +51,13 @@ async function loadCollaborators() {
   try {
     const client = productClient();
     const tenantId = await workspaceTenantId();
-    const [rolePage, invitePage, principals] = await Promise.all([
+    const [rolePage, invitePage, memberships] = await Promise.all([
       client.tenantRoles(tenantId),
       client.invitations(tenantId),
-      client.mePrincipals(),
+      client.memberships(),
     ]);
-    const mine = principals.data.find(
-      (principal) => principal.tenantId === tenantId,
+    const mine = memberships.data.find(
+      (membership) => membership.tenantId === tenantId,
     );
     return {
       roles: rolePage.data,

@@ -7,9 +7,8 @@ import {
 } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { type } from "arktype";
-import { createPosixTools } from "@intx/tools-posix";
-import { ToolResult, type ToolCall } from "@intx/types/runtime";
 import type { ReplayExecutorFactory } from "@corbits-builder/hub/builds/posix-sandbox";
+import { workspaceTools } from "@corbits-builder/workspace-tools";
 
 /**
  * What a hub's toolReplay is set to for the recordings in folder. The hub imports the value as a
@@ -21,10 +20,16 @@ export const toolReplay = (folder: string) =>
     ? undefined
     : `${import.meta.path}?recordings=${encodeURIComponent(folder)}`;
 
+// What a recorded shell line answered, as the workspace's run_shell answers it.
+const ShellResult = type({
+  content: "string",
+  "isError?": "boolean",
+  "detail?": "unknown",
+});
 const Shell = type({
   "+": "reject",
   shell: "string > 0",
-  result: ToolResult,
+  result: ShellResult,
   "writes?": "Record<string, string>",
 });
 const Recording = Shell.or({
@@ -79,14 +84,19 @@ export const createReplayExecutor: ReplayExecutorFactory = async (
   if (!folder) throw new Error("tool_replay_recordings_required");
   const cwd = await realpath(workspace);
   const replay = await readReplay(folder);
-  const tools = createPosixTools({ cwd });
+  const tools = workspaceTools({ workdir: cwd });
   const unsupported = (member: string) => (): never => {
     throw new Error(`tool_replay_unsupported: ${member}`);
   };
   return {
     version: "replay",
-    async run(call: ToolCall, signal: AbortSignal): Promise<ToolResult> {
-      if (call.name !== "run_shell") return tools.run(call, signal);
+    async run(call, signal) {
+      if (call.name !== "run_shell") {
+        const tool = tools.definitions.find((each) => each.name === call.name);
+        if (!tool) throw new Error(`tool_replay_unsupported: ${call.name}`);
+        const result = await tools.run(tool.name, call.arguments, signal);
+        return { ...result, callId: call.id };
+      }
       const recorded = replay.shell(String(call.arguments["command"]));
       for (const [path, content] of Object.entries(recorded.writes ?? {})) {
         const target = resolve(cwd, path);
@@ -109,6 +119,6 @@ export const createReplayExecutor: ReplayExecutorFactory = async (
     browser: unsupported("browser"),
     appState: () => undefined,
     restartApp: () => undefined,
-    dispose: () => tools.dispose(),
+    dispose: async () => undefined,
   };
 };

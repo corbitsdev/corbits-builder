@@ -48,12 +48,30 @@ function offenders(
   });
 }
 
-export async function verifyPins(root = resolve(import.meta.dir, "..")) {
+/**
+ * Builder's package manifests, relative to the root. Untracked
+ * manifests count too: a new package is pinned and resolved before its first commit.
+ */
+export async function builderManifests(root: string): Promise<string[]> {
   const listed =
-    await $`git ls-files -- package.json '**/package.json' ':!vendor'`
+    await $`git ls-files --cached --others --exclude-standard -- package.json '**/package.json'`
       .cwd(root)
       .text();
-  const files = listed.split("\n").filter((file) => file !== "");
+  // The index still lists a manifest deleted from the working tree until the deletion is committed.
+  return (
+    await Promise.all(
+      listed
+        .split("\n")
+        .filter((file) => file !== "")
+        .map(async (file) =>
+          (await Bun.file(resolve(root, file)).exists()) ? [file] : [],
+        ),
+    )
+  ).flat();
+}
+
+export async function verifyPins(root = resolve(import.meta.dir, "..")) {
+  const files = await builderManifests(root);
   if (files.length === 0) throw new Error("No package.json files are tracked");
   const errors: string[] = [];
   for (const file of files) {

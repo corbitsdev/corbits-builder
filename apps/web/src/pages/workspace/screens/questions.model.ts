@@ -40,7 +40,7 @@ export function useQuestions({
   outcomes: ReadonlyMap<string, AnswerOutcome>;
   questions: ConversationQuestion[];
   openQuestion: ConversationQuestion | undefined;
-  answer: (signalName: string, answer: GivenQuestionAnswer) => Promise<boolean>;
+  answer: (gateRef: string, answer: GivenQuestionAnswer) => Promise<boolean>;
 } {
   const [outcomes, setOutcomes] = useState<ReadonlyMap<string, AnswerOutcome>>(
     () => new Map(),
@@ -57,7 +57,7 @@ export function useQuestions({
   // settles at once and later typing goes to the conversation rather than to an answered question.
   const questions = (archived ? [] : loaded).map(
     (question): ConversationQuestion => {
-      const outcome = outcomes.get(question.signalName);
+      const outcome = outcomes.get(question.gateRef);
       if (question.status !== "open" || outcome?.kind !== "accepted")
         return question;
       return answeredWith(question, outcome.answer);
@@ -65,19 +65,19 @@ export function useQuestions({
   );
   // Every entry point shares this outcome; no view infers delivery from its own callback.
   const deliverAnswer = async (
-    signalName: string,
+    gateRef: string,
     answer: GivenQuestionAnswer,
   ): Promise<boolean> => {
-    if (inFlight.current.has(signalName)) return false;
-    inFlight.current.add(signalName);
-    record(signalName, { kind: "sending" });
+    if (inFlight.current.has(gateRef)) return false;
+    inFlight.current.add(gateRef);
+    record(gateRef, { kind: "sending" });
     setSending(true);
     let accepted = false;
     try {
-      await answerQuestion(projectId, signalName, answer);
+      await answerQuestion(projectId, gateRef, answer);
       accepted = true;
       // The card settles on what the run received, as the hub's next read will show it.
-      record(signalName, {
+      record(gateRef, {
         kind: "accepted",
         answer: deliveredAnswer(answer),
       });
@@ -93,13 +93,11 @@ export function useQuestions({
       const kind = answerFailure(status, code, accepted);
       const fault = wording.questions.answerFault[kind];
       if (kind === "accepted")
-        record(signalName, { kind, answer: deliveredAnswer(answer), fault });
-      else record(signalName, { kind, fault });
-      const question = loaded.find(
-        (question) => question.signalName === signalName,
-      );
+        record(gateRef, { kind, answer: deliveredAnswer(answer), fault });
+      else record(gateRef, { kind, fault });
+      const question = loaded.find((question) => question.gateRef === gateRef);
       console.warn("Question answer failed", {
-        signal: signalName,
+        signal: gateRef,
         plugin:
           question !== undefined && "plugin" in question.asked
             ? question.asked.plugin
@@ -118,7 +116,7 @@ export function useQuestions({
       });
       return accepted;
     } finally {
-      inFlight.current.delete(signalName);
+      inFlight.current.delete(gateRef);
       setSending(inFlight.current.size > 0);
     }
   };

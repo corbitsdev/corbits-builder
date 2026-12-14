@@ -140,7 +140,7 @@ function projectWith(
         return { concept: concept.label, runId: `run-${index}` };
       }),
     startAlone: unused,
-    deploy: unused,
+    startConcurrent: unused,
   };
   return { project, assignments };
 }
@@ -152,7 +152,7 @@ const task = {
   lookIdeas: "Left to us.",
 };
 const start = (input: Record<string, unknown>, project: StarterProject) =>
-  starter.run({ workflow: "designer" }, input, project, "");
+  starter.run({ agent: "designer" }, input, project, "");
 
 async function refusal(promise: Promise<unknown>) {
   try {

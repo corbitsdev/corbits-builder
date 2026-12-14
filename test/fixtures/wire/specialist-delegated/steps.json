@@ -1,0 +1,180 @@
+[
+  {
+    "moment": "after the opening turn",
+    "runs": {
+      "coordinator": {
+        "runId": "run_ddcbf93e3490b380e307b288df378f31",
+        "status": 200,
+        "body": {
+          "status": "running",
+          "steps": []
+        }
+      }
+    }
+  },
+  {
+    "moment": "writer working",
+    "runs": {
+      "coordinator": {
+        "runId": "run_ddcbf93e3490b380e307b288df378f31",
+        "status": 200,
+        "body": {
+          "status": "running",
+          "steps": [
+            {
+              "callId": "c_write",
+              "name": "execute",
+              "arguments": {
+                "plugin": "writer",
+                "action": "write",
+                "input": {
+                  "kind": "constraints",
+                  "title": "Constraints: Team Weather",
+                  "instruction": "Write the constraints for a weather app for our team."
+                }
+              },
+              "at": 1797202620659,
+              "result": {
+                "content": "{\"started\":true,\"plugin\":\"writer\",\"action\":\"write\",\"runs\":[{\"runId\":\"run_ad936553b44f11aa62a10a5cd6f8903c\",\"role\":\"writer\",\"status\":\"pending\"}],\"presents\":[\"writer approve\"]}",
+                "isError": false
+              }
+            }
+          ]
+        }
+      },
+      "specialist": {
+        "runId": "run_ad936553b44f11aa62a10a5cd6f8903c",
+        "status": 200,
+        "body": {
+          "status": "running",
+          "steps": [
+            {
+              "callId": "w_file",
+              "name": "write_artifact",
+              "arguments": {
+                "kind": "constraints",
+                "title": "Constraints: Team Weather",
+                "content": "## In short\n- The app runs in a browser.\n\n## Constraints\nIt shows the forecast for the team's office only."
+              },
+              "at": 1797202623767,
+              "result": {
+                "content": "{\"artifactId\":\"3a79bcd1-a559-4435-bb44-09b14eba6e67\",\"kind\":\"constraints\",\"version\":1,\"sha256\":\"0281404304dd1b03201b821f782adc39666fd2c898334618efbe83a54be81d2f\"}",
+                "isError": false
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "moment": "writer ended",
+    "runs": {
+      "coordinator": {
+        "runId": "run_ddcbf93e3490b380e307b288df378f31",
+        "status": 200,
+        "body": {
+          "status": "running",
+          "steps": [
+            {
+              "callId": "c_write",
+              "name": "execute",
+              "arguments": {
+                "plugin": "writer",
+                "action": "write",
+                "input": {
+                  "kind": "constraints",
+                  "title": "Constraints: Team Weather",
+                  "instruction": "Write the constraints for a weather app for our team."
+                }
+              },
+              "at": 1797202620659,
+              "result": {
+                "content": "{\"started\":true,\"plugin\":\"writer\",\"action\":\"write\",\"runs\":[{\"runId\":\"run_ad936553b44f11aa62a10a5cd6f8903c\",\"role\":\"writer\",\"status\":\"pending\"}],\"presents\":[\"writer approve\"]}",
+                "isError": false
+              }
+            }
+          ]
+        }
+      },
+      "specialist": {
+        "runId": "run_ad936553b44f11aa62a10a5cd6f8903c",
+        "status": 200,
+        "body": {
+          "status": "completed",
+          "steps": [
+            {
+              "callId": "w_file",
+              "name": "write_artifact",
+              "arguments": {
+                "kind": "constraints",
+                "title": "Constraints: Team Weather",
+                "content": "## In short\n- The app runs in a browser.\n\n## Constraints\nIt shows the forecast for the team's office only."
+              },
+              "at": 1797202623767,
+              "result": {
+                "content": "{\"artifactId\":\"3a79bcd1-a559-4435-bb44-09b14eba6e67\",\"kind\":\"constraints\",\"version\":1,\"sha256\":\"0281404304dd1b03201b821f782adc39666fd2c898334618efbe83a54be81d2f\"}",
+                "isError": false
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "moment": "end",
+    "runs": {
+      "coordinator": {
+        "runId": "run_ddcbf93e3490b380e307b288df378f31",
+        "status": 200,
+        "body": {
+          "status": "running",
+          "steps": [
+            {
+              "callId": "c_write",
+              "name": "execute",
+              "arguments": {
+                "plugin": "writer",
+                "action": "write",
+                "input": {
+                  "kind": "constraints",
+                  "title": "Constraints: Team Weather",
+                  "instruction": "Write the constraints for a weather app for our team."
+                }
+              },
+              "at": 1797202620659,
+              "result": {
+                "content": "{\"started\":true,\"plugin\":\"writer\",\"action\":\"write\",\"runs\":[{\"runId\":\"run_ad936553b44f11aa62a10a5cd6f8903c\",\"role\":\"writer\",\"status\":\"pending\"}],\"presents\":[\"writer approve\"]}",
+                "isError": false
+              }
+            }
+          ]
+        }
+      },
+      "specialist": {
+        "runId": "run_ad936553b44f11aa62a10a5cd6f8903c",
+        "status": 200,
+        "body": {
+          "status": "completed",
+          "steps": [
+            {
+              "callId": "w_file",
+              "name": "write_artifact",
+              "arguments": {
+                "kind": "constraints",
+                "title": "Constraints: Team Weather",
+                "content": "## In short\n- The app runs in a browser.\n\n## Constraints\nIt shows the forecast for the team's office only."
+              },
+              "at": 1797202623767,
+              "result": {
+                "content": "{\"artifactId\":\"3a79bcd1-a559-4435-bb44-09b14eba6e67\",\"kind\":\"constraints\",\"version\":1,\"sha256\":\"0281404304dd1b03201b821f782adc39666fd2c898334618efbe83a54be81d2f\"}",
+                "isError": false
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

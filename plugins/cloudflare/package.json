@@ -12,8 +12,6 @@
     "@corbits-builder/schemas": "workspace:*",
     "@corbits/react-ui": "0.5.1",
     "@corbits/zip": "workspace:*",
-    "@intx/agent": "workspace:*",
-    "@intx/types": "workspace:*",
     "arktype": "catalog:",
     "react": "19.3.0"
   },

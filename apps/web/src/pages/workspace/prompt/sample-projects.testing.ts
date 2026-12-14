@@ -70,7 +70,7 @@ export const waitingRooms = {
   },
   /** The coordinator asks what people will order. */
   asking: {
-    question: { signalName: "orders", screen: null },
+    question: { gateRef: "orders", screen: null },
     approvals: [],
     plan: [],
     screens: [],
@@ -113,7 +113,7 @@ export const waitingRooms = {
   },
   /** The coordinator asks with the designer's font screen, and the tester shows its notes. */
   screens: {
-    question: { signalName: "fonts", screen: fontScreen },
+    question: { gateRef: "fonts", screen: fontScreen },
     approvals: [],
     plan: [],
     screens: [notesScreen],
@@ -137,7 +137,7 @@ export const waitingRooms = {
   },
   /** Everything at once, each kind in the order it is read. */
   everything: {
-    question: { signalName: "orders", screen: null },
+    question: { gateRef: "orders", screen: null },
     approvals: [{ approvalId: "run-build", at: at("2026-11-20T10:01:00Z") }],
     plan: bakeryPlan,
     screens: [notesScreen],

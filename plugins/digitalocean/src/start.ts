@@ -34,15 +34,14 @@ function busy(action: string, project: StarterProject, live?: Working) {
 export default defineStarter(
   type({
     "+": "reject",
-    workflow: "'digitalocean-create' | 'digitalocean' | 'digitalocean-remove'",
+    agent: "'digitalocean-create' | 'digitalocean' | 'digitalocean-remove'",
   }),
   type({ instruction: "string", "[string]": "unknown" }),
-  async ({ workflow }, { instruction }, project, skills) => {
+  async ({ agent }, { instruction }, project, skills) => {
     const { runId } = await project.startAlone({
-      workflow,
-      correlation: workflow,
+      agent,
       assignment: () => `${taskMessage(instruction)}\n\n${skills.trim()}`,
-      busy: (live) => busy(ACTIONS[workflow], project, live),
+      busy: (live) => busy(ACTIONS[agent], project, live),
     });
     return { runs: [{ runId }], notStarted: [] };
   },

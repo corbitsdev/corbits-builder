@@ -1,4 +1,4 @@
-export type PackageManifestSource = {
+type PackageManifestSource = {
   kind: string;
   version: number;
   sha256: string;

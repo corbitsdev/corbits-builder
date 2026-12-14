@@ -15,7 +15,7 @@ const STACK = ["stack.starter", "stack.checks"];
 const WEB_CHECKS =
   "bun install --frozen-lockfile\nbun run typecheck\nbun run build";
 
-test("a project in the main line's stored shape gets a coordinator on this code, and its builds check runs the web starter's commands", async () => {
+test("a seeded web app records the web starter it began from, and its builds check runs that starter's commands", async () => {
   const project = await openProject({
     start: { seed: "habit-tracker" },
     toolReplay: TOOL_REPLAY,

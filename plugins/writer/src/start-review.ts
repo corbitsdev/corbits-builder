@@ -4,13 +4,12 @@ import { writerTask } from "./task.ts";
 
 // The reviewer gets the document and, when the project has one, the problem brief.
 export default defineStarter(
-  type({ "+": "reject", workflow: "'reviewer'" }),
+  type({ "+": "reject", agent: "'reviewer'" }),
   type({ kind: "string", instruction: "string" }),
-  async ({ workflow }, { kind, instruction }, project) => ({
+  async ({ agent }, { kind, instruction }, project) => ({
     runs: [
-      await project.deploy({
-        workflow,
-        correlation: "reviewer-" + kind,
+      await project.startConcurrent({
+        agent,
         assignment: ({ versions, document }) => {
           if (!versions.has(kind))
             throw new StartRefusal(

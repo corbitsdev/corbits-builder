@@ -1,21 +1,20 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { cp, rm, symlink } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { Server, utils } from "ssh2";
-import { toolConsumer } from "@intx/authz";
-import { createNoopCredentialCipher } from "@intx/crypto";
-import { createRunTokenStore } from "@intx/db";
-import { grant } from "@intx/db/schema";
-import { CredentialResponse, ProviderResponse } from "@intx/types";
-import type { ServerKeyState } from "@corbits-builder/schemas/settings";
+import {
+  CredentialResponse,
+  type ServerKeyBind,
+} from "@corbits-builder/schemas/settings";
 import { hostKeyPair } from "./support/host-keys.ts";
+import { runRecord, specialistRef } from "./support/runs.ts";
 
-// The provider and the credential the hub saves the key under.
-const NAME = "plugin.hoster-server";
-const KEYS = "/run-credentials/hoster-server";
+// The credential the run's plugin declares, and the name the hub saves the key under.
+const KEY = "hoster-server";
+const NAME = `plugin.${KEY}`;
 
 // The hub reads its plugins once, from the repository's plugins folder, when it loads. The fixture
 // that declares a provisioned server key is copied there, and resolves its imports through the
@@ -31,6 +30,9 @@ await symlink(
   join(INSTALLED, "node_modules"),
 );
 const { startInProcessHub } = await import("./support/in-process-hub.ts");
+const { CATALOG } = await import("@corbits-builder/hub/plugins/catalog");
+const { toolContexts } =
+  await import("@corbits-builder/hub/worker/tool-context");
 
 const hostKeys = hostKeyPair();
 const otherHostKeys = hostKeyPair();
@@ -97,7 +99,7 @@ let server: Awaited<ReturnType<typeof startServer>>;
 beforeAll(async () => {
   // A hub set to reach servers on private addresses, as in development, and one as deployed.
   [local, strict] = await Promise.all([
-    startInProcessHub({ SIDECAR_SSH_ALLOW_PRIVATE_ADDRESSES: "true" }),
+    startInProcessHub({ SSH_ALLOW_PRIVATE_ADDRESSES: "true" }),
     startInProcessHub(),
   ]);
   server = await startServer();
@@ -110,82 +112,108 @@ afterAll(async () => {
 });
 
 type Hub = typeof local;
+type Seeded = Awaited<ReturnType<Hub["seedProject"]>>;
 
-// A project, and a hoster run there the coordinator started for `action`, live unless said, with the
-// project read its package's grant requirements give it and its own hub token.
-async function hosterRun(
+// A live run of the plugin's action in the project, admitted under the project's coordinator as
+// execute admits one, and the hub as the run's tools reach it: its own project, and only what that
+// action may do there. No worker takes the run, so it stays where Core put it.
+async function actionRun(
   hub: Hub,
+  seeded: Seeded,
+  plugin: string,
   action: string,
-  project?: Awaited<ReturnType<Hub["seedProject"]>>,
-  running = true,
 ) {
-  const seeded = project ?? (await hub.seedProject("Hosted"));
-  const run = await hub.seedRun(seeded.person, "hoster", running);
-  await hub.call("POST", `${seeded.path}/run-actions`, {
-    runId: run.id,
-    plugin: "hoster",
-    action,
-  });
-  await hub.db.insert(grant).values({
-    id: randomUUID(),
-    tenantId: seeded.person.tenantId,
-    principalId: run.principalId,
-    resource: `sb-project:${seeded.projectId}`,
-    action: "read",
-    effect: "allow",
-    origin: "system",
-  });
-  const tokens = createRunTokenStore({
-    db: hub.db,
-    cipher: createNoopCredentialCipher(),
-  });
-  await tokens.mintIfAbsent(
-    {
-      principalId: run.principalId,
-      consumers: [toolConsumer("@corbits-builder/hoster/tools")],
-    },
-    hub.db,
+  const listed = CATALOG.actions.find(
+    (each) =>
+      each.kind === "workflow" &&
+      each.plugin === plugin &&
+      each.action === action,
   );
-  const [delivery] = await tokens.loadDelivery(run.principalId);
-  const token = { authorization: `Bearer ${delivery!.token}` };
-  const bodies: string[] = [];
-  // What the run's call answered, or the error naming its status and body; every body kept.
-  const ask = async (step: string, body: object = {}) => {
-    try {
-      const text = await (
-        await hub.call("POST", `${seeded.path}${step}`, body, token)
-      ).text();
-      bodies.push(text);
-      return JSON.parse(text) as unknown;
-    } catch (error) {
-      bodies.push(String(error));
-      throw error;
-    }
-  };
-  // What the run reads, as ask answers it.
-  const look = async (step: string) =>
-    JSON.parse(
-      await (
-        await hub.call("GET", `${seeded.path}${step}`, undefined, token)
-      ).text(),
-    ) as unknown;
-  return { ...seeded, ask, look, bodies };
+  if (listed?.kind !== "workflow")
+    throw new Error(`${plugin} ${action} is not installed`);
+  const agent = listed.agent;
+  const role = CATALOG.agents.get(agent)?.role;
+  if (!role) throw new Error(`${agent} is not an installed agent`);
+  const coordinator = await hub.services.coordinators.active(seeded.projectId);
+  if (!coordinator) throw new Error(`${seeded.projectId} holds no coordinator`);
+  const runId = `r-${crypto.randomUUID().replaceAll("-", "")}`;
+  await hub.db.execute(
+    sql`insert into run_action (run_id, project_id, parent_run_id, plugin, action, agent, role, slot) values (${runId}, ${seeded.projectId}, ${coordinator.runId}, ${plugin}, ${action}, ${agent}, ${role.name}, ${role.slot ?? role.name})`,
+  );
+  const actor = await hub.services.access.actorFor(
+    seeded.person.userId,
+    seeded.person.tenantId,
+  );
+  await hub.services.runs.start(actor, {
+    ref: specialistRef(plugin, agent),
+    labels: actor.scope,
+    content: `Seeded ${plugin} ${action}`,
+    runId,
+  });
+  const record = await runRecord(hub.services.runs, seeded.projectId, runId);
+  const { worker } = hub.features();
+  const contexts = toolContexts(worker, {
+    role: role.name,
+    declared: role,
+    optional: [],
+  });
+  const context = contexts.contextOf({
+    run: {
+      runId,
+      directorRef: record.directorRef,
+      labels: record.labels,
+      ...(record.principal === undefined
+        ? {}
+        : { principal: record.principal }),
+    },
+    call: { id: `call-${crypto.randomUUID()}`, name: "test" },
+    signal: new AbortController().signal,
+  });
+  return context.hub;
 }
 
-const key = async (run: Awaited<ReturnType<typeof hosterRun>>) =>
-  (await run.ask(`${KEYS}/key`)) as ServerKeyState;
-const heldKey = async (run: Awaited<ReturnType<typeof hosterRun>>) =>
-  (await run.look(`${KEYS}/key`)) as ServerKeyState;
-const bind = (
-  run: Awaited<ReturnType<typeof hosterRun>>,
-  body: Record<string, unknown>,
-) => run.ask(`${KEYS}/bind`, body);
-const refusal = (call: Promise<unknown>) =>
-  // oxlint-disable-next-line promise/prefer-await-to-then
-  call.then(
-    () => "answered",
-    (error: unknown) => String(error),
-  );
+// A project, and a hoster run there the coordinator started for `action`.
+async function hosterRun(hub: Hub, action: string, project?: Seeded) {
+  const seeded = project ?? (await hub.seedProject("Hosted"));
+  const run = await actionRun(hub, seeded, "hoster", action);
+  // Every answer the run was given, to look for a private key in.
+  const answers: string[] = [];
+  const kept = async <T>(answer: Promise<T>) => {
+    const given = await answer;
+    answers.push(JSON.stringify(given));
+    return given;
+  };
+  return {
+    ...seeded,
+    answers,
+    key: (name = KEY) => kept(run.serverKey(name)),
+    held: (name = KEY) => kept(run.heldServerKey(name)),
+    bind: (server: ServerKeyBind) => kept(run.bindServerKey(KEY, server)),
+    revoke: () => kept(run.revokeServerKey(KEY)),
+  };
+}
+
+type HosterRun = Awaited<ReturnType<typeof hosterRun>>;
+
+// The key the run was given; it fails on a refusal.
+async function key(run: HosterRun) {
+  const given = await run.key();
+  if ("refused" in given) throw new Error(given.refused);
+  return given;
+}
+
+// The code of the hub's refusal a run's call failed with.
+async function refusal(call: Promise<unknown>) {
+  try {
+    await call;
+  } catch (error) {
+    const cause: unknown = error instanceof Error ? error.cause : undefined;
+    if (typeof cause === "object" && cause !== null && "code" in cause)
+      return cause.code;
+    throw error;
+  }
+  throw new Error("The call was not refused");
+}
 
 // The credential of the name the project itself holds, as the person's session reads it; undefined
 // for none.
@@ -199,34 +227,24 @@ async function held(hub: Hub, tenantId: string) {
   return response && CredentialResponse.assert(await response.json());
 }
 
-// A key a person saved for the name through Interchange, as the server key form does.
+// A credential a person saved under the name in Settings.
 async function personsKey(hub: Hub, tenantId: string) {
-  const provider = ProviderResponse.assert(
-    await hub.json(
-      hub.call("POST", `/api/tenants/${tenantId}/providers`, {
-        name: NAME,
-        plugin: "ssh",
-        apiBaseUrl: "ssh://198.51.100.9:22",
-      }),
-    ),
-  );
   return CredentialResponse.assert(
     await hub.json(
       hub.call("POST", `/api/tenants/${tenantId}/credentials`, {
-        providerId: provider.id,
         name: NAME,
-        type: "api_key",
+        origin: "https://hosting.example",
+        sends: "bearer",
         secret: "the person's own key",
-        metadata: { publicKey: "ssh-ed25519 AAAA the person's" },
       }),
     ),
   );
 }
 
 // The hub's own record of the project's key: its stage, and the private half while it holds one.
-const keyRow = async (tenantId: string) =>
+const keyRow = async (projectId: string) =>
   (await local.db.execute(
-    sql`select stage, sealed_private_key from sb_server_key where tenant_id = ${tenantId}`,
+    sql`select stage, sealed_private_key from server_key where project_id = ${projectId}`,
   )) as unknown as Record<string, unknown>[];
 
 const onServer = (port = server.port) => ({
@@ -238,10 +256,8 @@ const onServer = (port = server.port) => ({
 test("a run whose action provisions the key gets one key and label, the same on every ask, and never its private half", async () => {
   const run = await hosterRun(local, "create");
   // Reading the key before it is asked for makes none.
-  expect(await refusal(heldKey(run))).toBe(
-    'Error: HTTP 404: {"code":"server_key_not_issued"}',
-  );
-  expect(await keyRow(run.person.tenantId)).toEqual([]);
+  expect(await run.held()).toBeUndefined();
+  expect(await keyRow(run.projectId)).toEqual([]);
   const first = await key(run);
   expect(first).toEqual({
     publicKey: expect.stringMatching(
@@ -251,58 +267,45 @@ test("a run whose action provisions the key gets one key and label, the same on 
     state: "issued",
   });
   expect(await key(run)).toEqual(first);
-  expect(await heldKey(run)).toEqual(first);
+  expect(await run.held()).toEqual(first);
   // Another run of an action that provisions it reads the same key.
   const remover = await hosterRun(local, "remove", run);
   expect(await key(remover)).toEqual(first);
 
-  const [row] = await keyRow(run.person.tenantId);
+  const [row] = await keyRow(run.projectId);
   expect(row?.["stage"]).toBe("issued");
   expect(row?.["sealed_private_key"]).not.toContain("PRIVATE KEY");
-  expect(run.bodies.join("\n")).not.toContain("PRIVATE KEY");
+  expect(run.answers.join("\n")).not.toContain("PRIVATE KEY");
 }, 60_000);
 
-test("only a live run of an action that provisions the name may ask for it", async () => {
+test("only a run of an action that provisions the name may ask for it", async () => {
   const publisher = await hosterRun(local, "publish");
-  expect(await refusal(key(publisher))).toContain(
-    'HTTP 403: {"code":"run_credential_not_provisioned"',
-  );
-  expect(await refusal(heldKey(publisher))).toContain(
-    'HTTP 403: {"code":"run_credential_not_provisioned"',
+  expect(await refusal(publisher.key())).toBe("run_credential_not_provisioned");
+  expect(await refusal(publisher.held())).toBe(
+    "run_credential_not_provisioned",
   );
   const creator = await hosterRun(local, "create");
-  expect(await refusal(creator.ask("/run-credentials/hoster/key"))).toContain(
-    'HTTP 403: {"code":"run_credential_not_provisioned"',
+  expect(await refusal(creator.key("hoster"))).toBe(
+    "run_credential_not_provisioned",
   );
-  const ended = await hosterRun(local, "create", undefined, false);
-  expect(await refusal(key(ended))).toContain(
-    'HTTP 403: {"code":"run_not_live"',
-  );
-  // Nor the person, whose session may not make a server key through a run's route.
-  expect(
-    await refusal(local.call("POST", `${creator.path}${KEYS}/key`, {})),
-  ).toContain('HTTP 403: {"code":"run_not_started_for_an_action"');
   expect(await held(local, publisher.person.tenantId)).toBeUndefined();
 }, 60_000);
 
-test("a bind names a public IP address and a host key fingerprint, and a hub as deployed reaches nothing private", async () => {
+test("a bind names a public IP address, and a hub as deployed reaches nothing private", async () => {
   const run = await hosterRun(local, "create");
   await key(run);
-  expect(
-    await refusal(bind(run, { host: "127.0.0.1", port: server.port })),
-  ).toBe('Error: HTTP 400: {"code":"invalid_bind"}');
-  expect(await refusal(bind(run, { ...onServer(), host: "localhost" }))).toBe(
-    'Error: HTTP 400: {"code":"invalid_address"}',
-  );
+  expect(await run.bind({ ...onServer(), host: "localhost" })).toEqual({
+    refused: "invalid_address",
+  });
 
   const deployed = await hosterRun(strict, "create");
   await key(deployed);
-  expect(await refusal(bind(deployed, onServer()))).toBe(
-    'Error: HTTP 422: {"code":"address_refused"}',
-  );
-  expect(
-    await refusal(bind(deployed, { ...onServer(), host: "203.0.113.7" })),
-  ).toBe('Error: HTTP 422: {"code":"address_refused"}');
+  expect(await deployed.bind(onServer())).toEqual({
+    refused: "address_refused",
+  });
+  expect(await deployed.bind({ ...onServer(), host: "203.0.113.7" })).toEqual({
+    refused: "address_refused",
+  });
   expect(await held(local, run.person.tenantId)).toBeUndefined();
   expect(await held(strict, deployed.person.tenantId)).toBeUndefined();
 }, 60_000);
@@ -313,13 +316,11 @@ test("a bind to a server presenting another host key runs nothing there and save
   server.authorize(issued.publicKey);
   const before = server.commands.length;
   expect(
-    await refusal(
-      bind(run, {
-        ...onServer(),
-        hostKey: fingerprintOf(otherHostKeys.public),
-      }),
-    ),
-  ).toBe('Error: HTTP 502: {"code":"server_host_key_mismatch"}');
+    await run.bind({
+      ...onServer(),
+      hostKey: fingerprintOf(otherHostKeys.public),
+    }),
+  ).toEqual({ refused: "server_host_key_mismatch" });
   expect(server.commands.length).toBe(before);
   expect(await held(local, run.person.tenantId)).toBeUndefined();
   expect(await key(run)).toEqual(issued);
@@ -330,7 +331,7 @@ test("a bind the key signs in with saves it as the project's ssh credential to t
   const issued = await key(run);
   server.authorize(issued.publicKey);
   const before = server.commands.length;
-  expect(await bind(run, onServer())).toEqual({
+  expect(await run.bind(onServer())).toEqual({
     ...issued,
     state: "bound",
     address: "127.0.0.1",
@@ -340,59 +341,41 @@ test("a bind the key signs in with saves it as the project's ssh credential to t
   expect(saved).toMatchObject({
     name: NAME,
     tenantId: run.person.tenantId,
-    principalId: null,
+    ownerUserId: null,
+    kind: "ssh",
+    address: `ssh://127.0.0.1:${String(server.port)}`,
     status: "active",
     metadata: { publicKey: issued.publicKey },
   });
-  const provider = ProviderResponse.assert(
-    await local.json(
-      local.call(
-        "GET",
-        `/api/tenants/${run.person.tenantId}/providers/${saved!.providerId}`,
-      ),
-    ),
-  );
-  expect(provider).toMatchObject({
-    name: NAME,
-    tenantId: run.person.tenantId,
-    plugin: "ssh",
-    apiBaseUrl: `ssh://127.0.0.1:${String(server.port)}`,
-  });
-  expect(await keyRow(run.person.tenantId)).toEqual([
+  expect(await keyRow(run.projectId)).toEqual([
     { stage: "bound", sealed_private_key: null },
   ]);
-  expect(run.bodies.join("\n")).not.toContain("PRIVATE KEY");
+  expect(run.answers.join("\n")).not.toContain("PRIVATE KEY");
 }, 60_000);
 
 test("a bound key is refused for another server", async () => {
   const run = await hosterRun(local, "create");
   server.authorize((await key(run)).publicKey);
-  await bind(run, onServer());
+  await run.bind(onServer());
   expect(
-    await refusal(
-      bind(run, {
-        ...onServer(),
-        hostKey: fingerprintOf(otherHostKeys.public),
-      }),
-    ),
-  ).toBe('Error: HTTP 409: {"code":"server_key_bound_elsewhere"}');
+    await run.bind({
+      ...onServer(),
+      hostKey: fingerprintOf(otherHostKeys.public),
+    }),
+  ).toEqual({ refused: "server_key_bound_elsewhere" });
 }, 60_000);
 
 test("a key whose credential a person revoked reads as lost, and the run's revoke removes only its own", async () => {
   const run = await hosterRun(local, "create");
   const issued = await key(run);
   server.authorize(issued.publicKey);
-  await bind(run, onServer());
+  await run.bind(onServer());
   const tenantId = run.person.tenantId;
-  // Revoked in Settings, which takes the server's provider row with the key.
+  // Revoked in Settings.
   const saved = await held(local, tenantId);
   await local.call(
     "DELETE",
     `/api/tenants/${tenantId}/credentials/${saved!.id}`,
-  );
-  await local.call(
-    "DELETE",
-    `/api/tenants/${tenantId}/providers/${saved!.providerId}`,
   );
   expect(await key(run)).toEqual({
     ...issued,
@@ -400,29 +383,23 @@ test("a key whose credential a person revoked reads as lost, and the run's revok
     address: "127.0.0.1",
   });
 
-  // A person connects a server of their own under the name; the run reads it as not its key, and
+  // A person saves a credential of their own under the name; the run reads it as not its key, and
   // its revoke forgets only its own.
   const persons = await personsKey(local, tenantId);
-  expect(await refusal(key(run))).toBe(
-    'Error: HTTP 409: {"code":"server_key_taken"}',
-  );
-  expect(await run.ask(`${KEYS}/revoke`)).toEqual({ revoked: true });
+  expect(await run.key()).toEqual({ refused: "server_key_taken" });
+  expect(await run.revoke()).toEqual({ revoked: true });
   expect(await held(local, tenantId)).toMatchObject({
     id: persons.id,
     status: "active",
   });
-  expect(await refusal(key(run))).toBe(
-    'Error: HTTP 409: {"code":"server_key_taken"}',
-  );
-  expect(await run.ask(`${KEYS}/revoke`)).toEqual({ revoked: false });
+  expect(await run.key()).toEqual({ refused: "server_key_taken" });
+  expect(await run.revoke()).toEqual({ revoked: false });
 }, 60_000);
 
 test("a run never takes over a key a person saved, and its revoke removes the key and server it made", async () => {
   const connected = await hosterRun(local, "create");
   const persons = await personsKey(local, connected.person.tenantId);
-  expect(await refusal(key(connected))).toBe(
-    'Error: HTTP 409: {"code":"server_key_taken"}',
-  );
+  expect(await connected.key()).toEqual({ refused: "server_key_taken" });
   expect(await held(local, connected.person.tenantId)).toMatchObject({
     id: persons.id,
   });
@@ -433,9 +410,9 @@ test("a run never takes over a key a person saved, and its revoke removes the ke
   server.authorize(issued.publicKey);
   const racing = await personsKey(local, raced.person.tenantId);
   const before = server.commands.length;
-  expect(await refusal(bind(raced, onServer()))).toBe(
-    'Error: HTTP 409: {"code":"server_key_taken"}',
-  );
+  expect(await raced.bind(onServer())).toEqual({
+    refused: "server_key_taken",
+  });
   expect(server.commands.length).toBe(before);
   expect(await held(local, raced.person.tenantId)).toMatchObject({
     id: racing.id,
@@ -445,19 +422,10 @@ test("a run never takes over a key a person saved, and its revoke removes the ke
   const made = await hosterRun(local, "create");
   const first = await key(made);
   server.authorize(first.publicKey);
-  await bind(made, onServer());
+  await made.bind(onServer());
   const remover = await hosterRun(local, "remove", made);
-  expect(await remover.ask(`${KEYS}/revoke`)).toEqual({ revoked: true });
+  expect(await remover.revoke()).toEqual({ revoked: true });
   expect(await held(local, made.person.tenantId)).toBeUndefined();
-  const providers = (
-    await local.json<{ data: { name: string }[] }>(
-      local.call(
-        "GET",
-        `/api/tenants/${made.person.tenantId}/providers?inherited=false`,
-      ),
-    )
-  ).data;
-  expect(providers.map(({ name }) => name)).not.toContain(NAME);
   // The next ask makes a new key.
   const next = await key(remover);
   expect(next.state).toBe("issued");

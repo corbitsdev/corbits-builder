@@ -81,15 +81,14 @@ function approvedOnly(
 // approved; a design is in the deck only once the person chose it. The run keeps the assignment,
 // its sources pinned, as its record before it is told about it.
 export default defineStarter(
-  type({ "+": "reject", workflow: "'presenter'" }),
+  type({ "+": "reject", agent: "'presenter'" }),
   Present,
-  async ({ workflow }, input, project) => {
+  async ({ agent }, input, project) => {
     const { facts, asksApprovals } = await project.state();
     return {
       runs: [
-        await project.deploy({
-          workflow,
-          correlation: "presenter-" + input.audience,
+        await project.startConcurrent({
+          agent,
           assignment: async (filed) => {
             if (filed.versions.has("design") && !facts.has("design_chosen"))
               throw new StartRefusal(

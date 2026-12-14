@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test";
-import { composeCoordinatorPrompt } from "./prompt.ts";
+import { COORDINATOR_PROMPT } from "./prompt.ts";
 
 test("coordinator prompt includes discovery interview guidance for all questions preference modes", () => {
-  const prompt = composeCoordinatorPrompt();
-  expect(prompt).toContain("## Asking the person");
-  expect(prompt).toContain("opening context");
-  expect(prompt).toContain('"Every decision"');
-  expect(prompt).toContain('"Only essentials"');
-  expect(prompt).toContain('"Decide for me"');
+  expect(COORDINATOR_PROMPT).toContain("## Asking the person");
+  expect(COORDINATOR_PROMPT).toContain("opening context");
+  expect(COORDINATOR_PROMPT).toContain('"Every decision"');
+  expect(COORDINATOR_PROMPT).toContain('"Only essentials"');
+  expect(COORDINATOR_PROMPT).toContain('"Decide for me"');
 });

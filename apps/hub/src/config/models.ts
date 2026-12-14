@@ -9,8 +9,6 @@ import type {
   Tiers,
   Timeouts,
 } from "@corbits-builder/schemas/models";
-import type { CacheRetention } from "@corbits-builder/agent-compaction";
-import type { InferenceError } from "@intx/types/runtime";
 import {
   customModelLimits,
   modelLimits,
@@ -18,10 +16,6 @@ import {
 } from "../inference/model-limits.ts";
 
 export type { Timeouts };
-
-// The Anthropic adapter marks its cache points ephemeral with no ttl, and no adapter asks a
-// provider for extended retention, so a cached prompt lives for the provider's default time.
-export const PROMPT_CACHE_RETENTION: CacheRetention = "short";
 
 type CommonEntry = {
   // What a role binding names. Kept apart from the plugin so two entries can share a wire protocol.
@@ -31,7 +25,7 @@ type CommonEntry = {
   label: string;
   hint: string;
   baseURL: string;
-  // Overrides of Interchange's per-call caps, for a provider that needs longer reasoning steps: the
+  // Overrides of the default per-call caps, for a provider that needs longer reasoning steps: the
   // whole call, and how long the model may send nothing while it thinks.
   timeouts?: Timeouts;
   // The adapter quirks every offering of this provider carries.
@@ -64,7 +58,7 @@ type CustomEntry = Readonly<
 export type ProviderEntry = ShippedEntry | CustomEntry;
 
 // xAI asks clients to allow at least 15 minutes per call, and Grok can send nothing for minutes while
-// it thinks, so both the whole call and a silent stretch get that long instead of Interchange's
+// it thinks, so both the whole call and a silent stretch get that long instead of the
 // defaults of ten minutes and two. With the two equal, the whole-call limit is the one that fires.
 const XAI_CALL_TIMEOUT_MS = 15 * 60_000;
 const XAI_TIMEOUTS: Timeouts = {
@@ -249,7 +243,7 @@ export function bindingLimits(
   const entry = modelProvider(directory, provider);
   if (entry?.kind !== "custom") return modelLimits(provider, model);
   const offered = entry.models.find((candidate) => candidate.id === model);
-  return offered && customModelLimits(offered);
+  return offered && customModelLimits(offered, entry.plugin);
 }
 
 export const EFFORTS: readonly Readonly<{ id: Effort; label: string }>[] = [
@@ -450,7 +444,7 @@ function chosenProfile(
     : undefined;
 }
 
-export type ModelChoiceRefusal =
+type ModelChoiceRefusal =
   | "model_provider_missing"
   | "model_profile_required"
   | "model_profile_custom";
@@ -465,31 +459,6 @@ export const MODEL_CHOICE_REFUSALS: Readonly<
     "More than one model provider is connected. Choose a model profile in Settings, Profiles, and the coordinator can start.",
   model_profile_custom:
     "Only custom providers are connected, and they have no ready-made profile. Make a profile for your custom models in Settings, Profiles, and the coordinator can start.",
-};
-
-const MODEL_CALL_FAILED =
-  "The model call failed, so I could not answer. Send your message again; if it keeps failing, check the provider in Settings, Providers.";
-
-// What a coordinator replies when its model call fails, in place of the provider's own message.
-export const MODEL_FAILURE_REPLIES: Readonly<
-  Record<InferenceError["category"] | "sign_in_rejected" | "repeated", string>
-> = {
-  repeated:
-    "The model kept repeating itself, so I stopped it. Send your message again.",
-  sign_in_rejected:
-    "Your model provider rejected its sign-in, so I could not answer. Reconnect the provider in Settings, Providers, then send your message again.",
-  credential_failure:
-    "Your model provider refused access to this model. Choose a model your account can use in Settings, then send your message again.",
-  quota_exhausted:
-    "Your model provider says a usage or rate limit is reached, so I could not answer. Wait a moment and send your message again, or check your plan with the provider.",
-  retryable:
-    "The model provider could not be reached or had a problem, so I could not answer. Send your message again; if it keeps failing, check the provider in Settings, Providers.",
-  context_overflow:
-    "This conversation has grown past what the model can read at once, so I could not answer. Start a new project or ask for a shorter task.",
-  fatal: MODEL_CALL_FAILED,
-  aborted: MODEL_CALL_FAILED,
-  timeout: MODEL_CALL_FAILED,
-  protocol_mismatch: MODEL_CALL_FAILED,
 };
 
 /**

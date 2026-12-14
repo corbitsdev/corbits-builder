@@ -1,14 +1,16 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
 import { cp, rm, symlink } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { Server, utils } from "ssh2";
-import { CredentialResponse, ProviderResponse } from "@intx/types";
-import type { PersonServerKeyState } from "@corbits-builder/schemas/settings";
+import {
+  CredentialResponse,
+  type PersonServerKeyState,
+} from "@corbits-builder/schemas/settings";
 import { hostKeyPair } from "./support/host-keys.ts";
 import { runOnServer } from "./support/run-on-server.ts";
+import { specialistRef } from "./support/runs.ts";
 
 // The server plugin's key, which a person connects on its screen, and the hoster fixture's, which
 // its runs make.
@@ -76,7 +78,6 @@ function startServer() {
   );
 }
 
-const CREDENTIAL_KEY = randomBytes(32).toString("hex");
 let local: Awaited<ReturnType<typeof startInProcessHub>>;
 let strict: Awaited<ReturnType<typeof startInProcessHub>>;
 let server: Awaited<ReturnType<typeof startServer>>;
@@ -85,8 +86,7 @@ beforeAll(async () => {
   // A hub set to reach servers on private addresses, as in development, and one as deployed.
   [local, strict] = await Promise.all([
     startInProcessHub({
-      SIDECAR_SSH_ALLOW_PRIVATE_ADDRESSES: "true",
-      CREDENTIAL_ENCRYPTION_KEY: CREDENTIAL_KEY,
+      SSH_ALLOW_PRIVATE_ADDRESSES: "true",
     }),
     startInProcessHub(),
   ]);
@@ -100,6 +100,7 @@ afterAll(async () => {
 });
 
 type Hub = typeof local;
+type Seeded = Awaited<ReturnType<Hub["seedProject"]>>;
 
 const answered = (call: Promise<unknown>) =>
   // oxlint-disable-next-line promise/prefer-await-to-then
@@ -155,14 +156,19 @@ async function held(hub: Hub, tenantId: string, name = SERVER) {
   return response && CredentialResponse.assert(await response.json());
 }
 
-// What one command on the server answers through the key a run of the server plugin binds.
-const runOnServerPlugin = (tenantId: string) =>
-  runOnServer(local.db, CREDENTIAL_KEY, tenantId, {
-    package: "@corbits-builder/server/tools",
-    handle: SERVER,
-    provider: `plugin.${SERVER}`,
-    locator: "tenant",
-  });
+// What one command on the server answers through the key a run of the server plugin in the project
+// is given.
+const runOnServerPlugin = (project: Seeded) =>
+  runOnServer(
+    local.services,
+    {
+      runId: `r-${crypto.randomUUID().replaceAll("-", "")}`,
+      directorRef: specialistRef(SERVER, SERVER),
+      labels: { workspace: project.workspace, project: project.projectId },
+    },
+    SERVER,
+    SERVER,
+  );
 
 test("the person is given a key with no private half, the same one until it is connected, and reading it makes none", async () => {
   const { person: owner } = await local.seedProject("Publish");
@@ -180,7 +186,7 @@ test("the person is given a key with no private half, the same one until it is c
   expect(await form.key()).toEqual(issued);
   expect(await form.held()).toEqual(issued);
   const rows = (await local.db.execute(
-    sql`select issuer, sealed_private_key from sb_server_key where tenant_id = ${owner.tenantId}`,
+    sql`select issuer, sealed_private_key from server_key where tenant_id = ${owner.tenantId}`,
   )) as unknown as Record<string, unknown>[];
   expect(rows).toMatchObject([{ issuer: "person" }]);
   expect(rows[0]?.["sealed_private_key"]).not.toContain("PRIVATE KEY");
@@ -189,7 +195,8 @@ test("the person is given a key with no private half, the same one until it is c
 }, 60_000);
 
 test("connecting saves nothing until the server accepts the key, then saves a key a run of the server plugin reaches it with", async () => {
-  const { person: owner } = await local.seedProject("Publish");
+  const project = await local.seedProject("Publish");
+  const owner = project.person;
   const form = person(local, owner.tenantId);
   const issued = await form.key();
   expect(await answered(form.bind(onServer()))).toBe(
@@ -210,23 +217,12 @@ test("connecting saves nothing until the server accepts the key, then saves a ke
   const saved = await held(local, owner.tenantId);
   expect(saved).toMatchObject({
     tenantId: owner.tenantId,
+    kind: "ssh",
+    address: `ssh://127.0.0.1:${String(server.port)}`,
     status: "active",
     metadata: { publicKey: issued.publicKey },
   });
-  const provider = ProviderResponse.assert(
-    await local.json(
-      local.call(
-        "GET",
-        `/api/tenants/${owner.tenantId}/providers/${saved!.providerId}`,
-      ),
-    ),
-  );
-  expect(provider).toMatchObject({
-    tenantId: owner.tenantId,
-    plugin: "ssh",
-    apiBaseUrl: `ssh://127.0.0.1:${String(server.port)}`,
-  });
-  expect(await runOnServerPlugin(owner.tenantId)).toMatchObject({
+  expect(await runOnServerPlugin(project)).toMatchObject({
     code: 0,
     stdout: "ran",
   });
@@ -234,7 +230,8 @@ test("connecting saves nothing until the server accepts the key, then saves a ke
 }, 60_000);
 
 test("asking for a key for another server leaves the connected one shown and working until that one is connected", async () => {
-  const { person: owner } = await local.seedProject("Publish");
+  const project = await local.seedProject("Publish");
+  const owner = project.person;
   const form = person(local, owner.tenantId);
   const first = await form.key();
   server.authorize(first.publicKey);
@@ -248,7 +245,7 @@ test("asking for a key for another server leaves the connected one shown and wor
     status: "active",
     metadata: { publicKey: first.publicKey },
   });
-  expect(await runOnServerPlugin(owner.tenantId)).toMatchObject({
+  expect(await runOnServerPlugin(project)).toMatchObject({
     stdout: "ran",
   });
 
@@ -284,11 +281,11 @@ test("an address a hub as deployed does not reach saves nothing", async () => {
 test("a member who may not save a key to a server is given none and never has the hub reach one", async () => {
   const { person: owner, projectId } = await local.seedProject("Publish");
   const member = await local.seedMember(owner, projectId, ["read", "manage"]);
-  const form = person(local, owner.tenantId, member);
+  const form = person(local, owner.tenantId, { cookie: member.cookie });
   expect(await answered(form.key())).toContain("HTTP 403");
   expect(await answered(form.bind(onServer()))).toContain("HTTP 403");
   const rows = (await local.db.execute(
-    sql`select id from sb_server_key where tenant_id = ${owner.tenantId}`,
+    sql`select id from server_key where tenant_id = ${owner.tenantId}`,
   )) as unknown as unknown[];
   expect(rows).toEqual([]);
 }, 60_000);

@@ -15,7 +15,7 @@ export type ActivityTool = typeof ActivityTool.infer;
 // What a long command a run is executing last said about itself: a line in the person's words,
 // such as "installing the app's packages" or "checking the mockup: page 7 of 18", and when. The
 // sandbox writes it beside the run's workspace while the command runs and removes it after, and
-// the hub reads it from a sidecar on its own machine.
+// the hub reads it from the workspace on its own disk.
 export const COMMAND_PROGRESS_FILE = "command-progress.json";
 export const CommandProgress = type({
   "+": "reject",
@@ -58,8 +58,10 @@ export const RunBlock = type({
   tried: "0 < string <= 2000",
 });
 export type RunBlock = typeof RunBlock.infer;
+/** The tool a specialist reports a block with, its arguments a RunBlock. */
+export const REPORT_BLOCKED_TOOL = "report_blocked";
 
-// Every call a run made, in the order it made them, and the run's status as Interchange reports
+// Every call a run made, in the order it made them, and the run's status as the hub reports
 // it, with why when it failed and what blocked it when it was blocked.
 export const RunSteps = type({
   "+": "reject",

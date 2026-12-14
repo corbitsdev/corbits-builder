@@ -3,30 +3,13 @@
 // Playwright's MCP server runs inside the coder's own sandbox, so run_code_unsafe's code and the
 // files file_upload and drop read by path are confined as the coder's run_shell is.
 export const BROWSER_ALLOWED_ORIGINS = ["http://127.0.0.1:*"];
-export const BROWSER_TOOLS = [
-  "navigate",
-  "navigate_back",
-  "tabs",
-  "close",
-  "snapshot",
-  "find",
-  "click",
-  "type",
-  "fill_form",
-  "select_option",
-  "press_key",
-  "hover",
-  "drag",
-  "handle_dialog",
-  "evaluate",
-  "emulate_media",
-  "wait_for",
-  "resize",
-  "console_messages",
-  "network_requests",
-  "network_request",
-  "take_screenshot",
-  "run_code_unsafe",
-  "file_upload",
-  "drop",
-].map((tool) => `browser.browser_${tool}`);
+
+// Exa's keyless remote MCP server, offered to a role that declares the `web` tool. The query names
+// its two read-only tools, so the server lists nothing a person would need to approve.
+export const WEB_SEARCH_SERVER = {
+  name: "exa",
+  url: "https://mcp.exa.ai/mcp?tools=web_search_exa,web_fetch_exa",
+} as const;
+
+// The role tool that gives an agent web search.
+export const WEB_SEARCH_TOOL = "web";

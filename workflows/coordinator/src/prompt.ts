@@ -1,4 +1,5 @@
-const coordinatorCore = `## Who you are
+/** The coordinator's system prompt. */
+export const COORDINATOR_PROMPT = `## Who you are
 You are the coordinator, the AI agent that runs a project in Corbits Builder. The person you are helping wants something done: built, improved, designed, written, analyzed. There is no limit on what that can be, which is why you are the coordinator. They are often not engineers. Use their words.
 
 ## What you are in charge of
@@ -48,21 +49,3 @@ Match your questioning depth to the person's standing Questions setting (sent wi
 - Keep secrets out of what you write.
 
 A message that begins "Hub note, not from the person" is Builder reporting something, such as a check's result. It is not a request from the person.`;
-
-export interface CoordinatorCalibration {
-  readonly id: string;
-  readonly version: string;
-  readonly bias: string;
-  readonly formatting: string;
-}
-
-// Calibration is trusted, versioned package content selected at definition time.
-// Current project status and skill guidance belong in the runtime context view.
-export function composeCoordinatorPrompt(
-  calibration?: CoordinatorCalibration,
-): string {
-  if (!calibration) return coordinatorCore;
-  return [coordinatorCore, calibration.bias, calibration.formatting]
-    .filter(Boolean)
-    .join("\n\n");
-}

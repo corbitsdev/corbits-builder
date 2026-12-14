@@ -1,26 +1,16 @@
-import { settingsWording } from "../config/settings.ts";
 import { installRoot } from "../config/install-root.ts";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { describeRoute, resolver } from "hono-openapi";
-import {
-  createResolveTenant,
-  requireAuth,
-  type TenantEnv,
-} from "@intx/hub-api";
-import {
-  listVisibleProviders,
-  resolveTenantOwnedCredentialById,
-  type DB,
-} from "@intx/db";
-import type { CredentialCipher } from "@intx/types";
+import type {
+  CredentialCipher,
+  Vault,
+} from "@corbits-builder/credential-vault";
 import {
   SettingsSave,
   SettingsRecord,
   SettingsReceipt,
-  SettingsProviders,
   PluginCredentials,
-  type ProviderAvailability,
 } from "@corbits-builder/schemas/settings";
 import { PreferenceRegistry } from "@corbits-builder/schemas/preferences";
 import { PluginSettingsList } from "@corbits-builder/schemas/plugin-settings";
@@ -35,7 +25,6 @@ import {
 } from "@corbits-builder/schemas/models";
 import { type } from "arktype";
 import { preferenceRegistry } from "../config/preferences.ts";
-import type { ProductConfig } from "../config/index.ts";
 import {
   CUSTOM_APIS,
   EFFORTS,
@@ -50,38 +39,52 @@ import {
 import {
   createCustomProvider,
   modelDirectory,
-  nativeCatalog,
   removeCustomProvider,
   updateCustomProvider,
 } from "./custom-providers.ts";
 import { readJson } from "../lib/json.ts";
+import { enabledConnections } from "../credentials/model-providers.ts";
+import type { Database } from "../db/index.ts";
 import { connectedProviders } from "../projects/model-choice.ts";
+import {
+  actorOf,
+  allows,
+  assertAllowed,
+  tenantChainIds,
+  type AccessEnv,
+} from "../access/index.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import {
   createAvailabilityProbe,
   probeKey,
   type AvailabilityState,
 } from "../availability.ts";
-import { reportAuthorization } from "../projects/authorization.ts";
-import { createSettingsService } from "./service.ts";
-import { ProjectError } from "../projects/errors.ts";
+import {
+  createSettingsService,
+  TENANT_SETTINGS,
+  type SettingsScope,
+} from "./service.ts";
+import { providerPolicy } from "./policy.ts";
+import { RequestError } from "../http/errors.ts";
+import { requireJson } from "../http/route-parts.ts";
 
 const SETTINGS_SCOPES = [
-  { path: "/tenant", read: "tenantSettings", save: "tenantSettingsSave" },
+  {
+    path: "/tenant",
+    read: "tenantSettings",
+    save: "tenantSettingsSave",
+    scope: (): SettingsScope => ({ kind: "tenant" }),
+  },
   {
     path: "/projects/:projectId",
     read: "projectSettings",
     save: "projectSettingsSave",
+    scope: (c: Context): SettingsScope => ({
+      kind: "project",
+      projectId: c.req.param("projectId") ?? "",
+    }),
   },
 ] as const;
-
-const isJsonRequest = (c: Context<TenantEnv>) =>
-  /^application\/json(?:\s*;|$)/i.test(c.req.header("content-type") ?? "");
-
-const actor = (c: Context<TenantEnv>) => ({
-  tenantId: c.get("tenant").id,
-  principalId: c.get("principal").id,
-});
 
 // A stored row name is the catalog's unique key, not something a person chose.
 function connectionName(label: string, index: number) {
@@ -89,48 +92,19 @@ function connectionName(label: string, index: number) {
   return `${label} ${index + 1}`;
 }
 
-function settingsAvailability(
-  plugin: string,
-  state: AvailabilityState,
-): ProviderAvailability {
-  if (
-    ![
-      "openai",
-      "openai-compatible",
-      "openai-responses",
-      "anthropic",
-      "google-genai",
-    ].includes(plugin)
-  )
-    return { state: "unsupported" };
-  if (state === "connected") return { state: "configured" };
-  if (state === "unconfigured")
-    return {
-      state: "unconfigured",
-      requiredOperatorSetup: settingsWording.operatorSetup,
-    };
-  return {
-    state: "unavailable",
-    detail: settingsWording.unavailable,
-  };
-}
-
-export function createSettingsRoutes(
-  db: DB["db"],
-  cipher: CredentialCipher,
-  config: ProductConfig,
-  installRootId: string,
-  nativeFetch: (request: Request) => Promise<Response>,
-) {
-  const app = new Hono<TenantEnv>();
+export function createSettingsRoutes(deps: {
+  db: Database["db"];
+  vault: Vault;
+  cipher: CredentialCipher;
+  installRootId: string;
+}) {
+  const { db, cipher, installRootId } = deps;
+  const app = new Hono<AccessEnv>();
   const service = createSettingsService(db);
-  const probe = createAvailabilityProbe(db, cipher);
-  const requireManage = async (c: Context<TenantEnv>) => {
-    const allowed = await reportAuthorization(db, actor(c));
-    if (!(await allowed("sb-settings:tenant", "manage")))
-      throw new ProjectError(403, "forbidden");
-  };
-  app.use("*", requireAuth, createResolveTenant({ db }));
+  const probe = createAvailabilityProbe(deps.vault);
+  const actor = actorOf;
+  const require = (c: Context<AccessEnv>, action: string) =>
+    assertAllowed(c, TENANT_SETTINGS, action);
   app.use(
     "*",
     bodyLimit({
@@ -142,61 +116,7 @@ export function createSettingsRoutes(
     c.header("cache-control", "no-store");
     await next();
   });
-  app.onError((error, c) => {
-    if (error instanceof ProjectError)
-      return c.json({ code: error.code, ...error.details }, error.status);
-    throw error;
-  });
-  app.get(
-    "/providers",
-    describeRoute({
-      tags: ["Settings"],
-      operationId: "settingsProviders",
-      responses: {
-        200: {
-          description:
-            "Native provider availability and secret-set booleans; no credential values",
-          content: {
-            "application/json": { schema: resolver(SettingsProviders) },
-          },
-        },
-      },
-    }),
-    async (c) => {
-      const { tenantId } = actor(c);
-      const allowed = await reportAuthorization(db, actor(c));
-      if (!(await allowed("sb-settings:tenant", "read")))
-        throw new ProjectError(403, "forbidden");
-      const directory = await modelDirectory(db, tenantId);
-      const providers = [];
-      for (const { row } of await listVisibleProviders(db, tenantId)) {
-        if (!(await allowed(`model-provider:${row.id}`, "read"))) continue;
-        const set = Boolean(
-          row.credentialId &&
-          (await resolveTenantOwnedCredentialById(
-            db,
-            tenantId,
-            row.credentialId,
-          )),
-        );
-        // A custom endpoint is an address a person typed, so it is probed only when they ask.
-        let availability: ProviderAvailability | undefined;
-        if (providerOfRow(directory, row)?.kind !== "custom")
-          availability = settingsAvailability(
-            row.plugin,
-            await probe(tenantId, row.id),
-          );
-        providers.push({
-          id: row.id,
-          name: row.name,
-          availability,
-          secrets: { credential: { set } },
-        });
-      }
-      return c.json({ providers });
-    },
-  );
-  for (const { path, read, save } of SETTINGS_SCOPES) {
+  for (const { path, read, save, scope } of SETTINGS_SCOPES) {
     app.get(
       path,
       describeRoute({
@@ -211,8 +131,7 @@ export function createSettingsRoutes(
           },
         },
       }),
-      async (c) =>
-        c.json(await service.read(actor(c), c.req.param("projectId"))),
+      async (c) => c.json(await service.read(actor(c), scope(c))),
     );
     app.post(
       `${path}/save`,
@@ -234,12 +153,10 @@ export function createSettingsRoutes(
         },
       }),
       async (c) => {
-        if (!isJsonRequest(c))
-          return c.json({ code: "json_content_type_required" }, 415);
+        const refused = requireJson(c);
+        if (refused) return refused;
         const input = await c.req.json().catch(() => null);
-        return c.json(
-          await service.save(actor(c), c.req.param("projectId"), input),
-        );
+        return c.json(await service.save(actor(c), scope(c), input));
       },
     );
   }
@@ -317,35 +234,34 @@ export function createSettingsRoutes(
       },
     }),
     async (c) => {
-      const allowed = await reportAuthorization(db, actor(c));
-      if (!(await allowed("sb-settings:tenant", "read")))
-        throw new ProjectError(403, "forbidden");
+      require(c, "read");
       const { tenantId } = actor(c);
-      const directory = await modelDirectory(db, tenantId);
-      const visible = [];
-      for (const { row, origin } of await listVisibleProviders(db, tenantId))
-        if (await allowed(`model-provider:${row.id}`, "read"))
-          visible.push({ row, fromServer: origin.tenantId === installRootId });
+      const chain = await tenantChainIds(db, tenantId);
+      const enabled = await enabledConnections(db, chain);
+      const directory = await modelDirectory(db, enabled);
+      const grants = c.get("grants");
       const connections = await Promise.all(
-        visible.map(async ({ row, fromServer }) => {
-          const entry = providerOfRow(directory, row);
-          let keyless: boolean | undefined;
-          let status: AvailabilityState | undefined;
-          if (row.disabled) status = "unavailable";
-          if (entry?.kind === "custom") keyless = entry.keyless;
-          else if (!row.disabled) status = await probe(tenantId, row.id);
-          let note: string | undefined;
-          if (fromServer) note = installRoot.connectionNote;
-          return {
-            entry: entry?.id,
-            id: row.id,
-            name: row.name,
-            keyless,
-            status,
-            credentialSet: row.credentialId !== null,
-            note,
-          };
-        }),
+        enabled
+          .filter((row) => allows(grants, `model-provider:${row.id}`, "read"))
+          .map(async (row) => {
+            const entry = providerOfRow(directory, row);
+            let keyless: boolean | undefined;
+            let status: AvailabilityState | undefined;
+            if (entry?.kind === "custom") keyless = entry.keyless;
+            else status = await probe(row);
+            let note: string | undefined;
+            if (row.tenantId === installRootId)
+              note = installRoot.connectionNote;
+            return {
+              entry: entry?.id,
+              id: row.id,
+              name: row.name,
+              keyless,
+              status,
+              credentialSet: row.credentialId !== null,
+              note,
+            };
+          }),
       );
       const answering = new Set(
         connections
@@ -355,7 +271,7 @@ export function createSettingsRoutes(
       const automatic = resolveModelChoice(
         directory,
         null,
-        await connectedProviders(db, directory, tenantId),
+        connectedProviders(directory, enabled, await providerPolicy(db, chain)),
       );
       let unresolved: { code: string; message: string } | undefined;
       let automaticProfile: string | undefined;
@@ -436,21 +352,19 @@ export function createSettingsRoutes(
       },
     }),
     async (c) => {
-      const allowed = await reportAuthorization(db, actor(c));
-      if (!(await allowed("sb-settings:tenant", "read")))
-        throw new ProjectError(403, "forbidden");
+      require(c, "read");
       const input = ProviderTest(await c.req.json().catch(() => null));
       if (input instanceof type.errors)
-        throw new ProjectError(400, "invalid_provider_test");
+        throw new RequestError(400, "invalid_provider_test");
       const baseURL = input.baseURL?.trim();
       const entry = shippedOfRow({ plugin: input.plugin, baseURL });
       if (!entry && !CustomApi.allows(input.plugin))
-        throw new ProjectError(400, "unknown_provider");
+        throw new RequestError(400, "unknown_provider");
       if (entry?.kind === "login")
-        throw new ProjectError(400, "provider_signs_in");
+        throw new RequestError(400, "provider_signs_in");
       if (entry && !("secret" in input))
-        throw new ProjectError(400, "secret_required");
-      if (!baseURL) throw new ProjectError(400, "base_url_required");
+        throw new RequestError(400, "secret_required");
+      if (!baseURL) throw new RequestError(400, "base_url_required");
       let secret: string | undefined;
       if ("secret" in input) secret = input.secret;
       return c.json({ status: await probeKey(input.plugin, baseURL, secret) });
@@ -478,19 +392,14 @@ export function createSettingsRoutes(
       },
     }),
     async (c) => {
-      await requireManage(c);
-      if (!isJsonRequest(c))
-        return c.json({ code: "json_content_type_required" }, 415);
+      require(c, "manage");
+      const refused = requireJson(c);
+      if (refused) return refused;
       const input = CustomProviderCreate(await readJson(c.req));
       if (input instanceof type.errors)
-        throw new ProjectError(400, "invalid_custom_provider");
+        throw new RequestError(400, "invalid_custom_provider");
       return c.json(
-        await createCustomProvider(
-          db,
-          nativeCatalog(c, nativeFetch),
-          actor(c).tenantId,
-          input,
-        ),
+        await createCustomProvider(db, cipher, actor(c).tenantId, input),
       );
     },
   );
@@ -517,20 +426,14 @@ export function createSettingsRoutes(
       },
     }),
     async (c) => {
-      await requireManage(c);
-      if (!isJsonRequest(c))
-        return c.json({ code: "json_content_type_required" }, 415);
+      require(c, "manage");
+      const refused = requireJson(c);
+      if (refused) return refused;
       const input = CustomProviderUpdate(await readJson(c.req));
       if (input instanceof type.errors)
-        throw new ProjectError(400, "invalid_custom_provider");
-      const id = c.req.param("providerId");
-      await updateCustomProvider(
-        db,
-        nativeCatalog(c, nativeFetch),
-        actor(c).tenantId,
-        id,
-        input,
-      );
+        throw new RequestError(400, "invalid_custom_provider");
+      const id = c.req.param("providerId") ?? "";
+      await updateCustomProvider(db, cipher, actor(c).tenantId, id, input);
       return c.json({ id });
     },
   );
@@ -550,14 +453,9 @@ export function createSettingsRoutes(
       },
     }),
     async (c) => {
-      await requireManage(c);
-      const id = c.req.param("providerId");
-      await removeCustomProvider(
-        db,
-        nativeCatalog(c, nativeFetch),
-        actor(c).tenantId,
-        id,
-      );
+      require(c, "manage");
+      const id = c.req.param("providerId") ?? "";
+      await removeCustomProvider(db, cipher, actor(c).tenantId, id);
       return c.json({ id });
     },
   );
@@ -573,7 +471,7 @@ export function createSettingsRoutes(
         },
       },
     }),
-    async (c) => c.json(await service.readPersonal(actor(c))),
+    async (c) => c.json(await service.read(actor(c), { kind: "personal" })),
   );
   app.post(
     "/me/save",
@@ -595,10 +493,10 @@ export function createSettingsRoutes(
       },
     }),
     async (c) => {
-      if (!isJsonRequest(c))
-        return c.json({ code: "json_content_type_required" }, 415);
+      const refused = requireJson(c);
+      if (refused) return refused;
       const input = await c.req.json().catch(() => null);
-      return c.json(await service.save(actor(c), undefined, input, true));
+      return c.json(await service.save(actor(c), { kind: "personal" }, input));
     },
   );
   return app;

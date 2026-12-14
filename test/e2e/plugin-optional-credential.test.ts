@@ -1,9 +1,8 @@
 import { afterAll, expect, test } from "bun:test";
 import { cp, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { eq } from "drizzle-orm";
-import { workflowRun } from "@intx/db/schema";
-import { CredentialResponse, ProviderResponse } from "@intx/types";
+import { CredentialResponse } from "@corbits-builder/schemas/settings";
+import { projectRuns, runConversation } from "./support/runs.ts";
 import type { ScriptedProject } from "./support/scripted-project.ts";
 
 const KEY = "e2e-only-keeper-key-0123456789";
@@ -69,23 +68,14 @@ const coordinator = {
   ],
 };
 
-// What the person's Settings form saves: the provider in the workspace, the key in the project.
-const saveKey = async ({ hub, tenantId, call }: ScriptedProject) => {
-  const provider = ProviderResponse.assert(
-    (
-      await call("POST", `/api/tenants/${hub.workspaceTenantId}/providers`, {
-        name: NAME,
-        plugin: "http",
-        apiBaseUrl: ORIGIN,
-      })
-    ).body,
-  );
+// What the person's Settings form saves: the key in the project, with how it is sent.
+const saveKey = async ({ tenantId, call }: ScriptedProject) => {
   CredentialResponse.assert(
     (
       await call("POST", `/api/tenants/${tenantId}/credentials`, {
-        providerId: provider.id,
         name: NAME,
-        type: "api_key",
+        origin: ORIGIN,
+        sends: "bearer",
         secret: KEY,
       })
     ).body,
@@ -104,20 +94,10 @@ const kept = async ({ call, path }: ScriptedProject) =>
 
 // Every turn of every run in the project, as one text.
 async function everyTurn(project: ScriptedProject) {
-  const runs = await project.hub.db
-    .select({ id: workflowRun.id })
-    .from(workflowRun)
-    .where(eq(workflowRun.tenantId, project.tenantId));
+  const { runs } = project.hub.services();
+  const records = await projectRuns(runs, project.projectId);
   const turns = await Promise.all(
-    runs.map(
-      async ({ id }) =>
-        (
-          await project.call(
-            "GET",
-            `/api/tenants/${project.tenantId}/workflows/runs/${id}/turns`,
-          )
-        ).body,
-    ),
+    records.map(({ runId }) => runConversation(runs, project.projectId, runId)),
   );
   return JSON.stringify(turns);
 }

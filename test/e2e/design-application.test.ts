@@ -6,7 +6,6 @@ import {
   type Page,
 } from "@playwright/test";
 import { type } from "arktype";
-import { createArtifact } from "@corbits/artifacts";
 import { ThemeTokenFile } from "@corbits-builder/schemas/theme-tokens";
 import {
   execute,
@@ -32,7 +31,7 @@ const quiet: unknown = await Bun.file(
 const designApplication = (id: string, input: Record<string, unknown> = {}) =>
   execute(id, "designer", "design-application", input);
 
-// Valid 1x1 coral PNG, stored as a material data URL just as POST /:projectId/materials stores it.
+// Valid 1x1 coral PNG, stored as a material data URL as the hub stores an uploaded one.
 const SAMPLE_PNG_DATA_URL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
@@ -265,19 +264,15 @@ test("in the room, coordinator inspiration cards render uploaded PNG thumbnails,
       input: { inspiration },
       keys: ["design.theme", "design.sliders", "design.overrides"],
       beforeOpen: async (project) => {
-        const person = {
-          tenantId: project.tenantId,
-          principalId: await projectPerson(project),
-        };
-        await project.hub.db.transaction((tx) =>
-          createArtifact(tx, {
-            scope: person,
-            ownerPrincipalId: person.principalId,
-            kind: "material",
-            title: "moodboard.png",
-            content: SAMPLE_PNG_DATA_URL,
-            source: { origin: "manual" },
-          }),
+        const { artifacts } = project.hub.features();
+        await artifacts.fileMaterial(
+          {
+            kind: "person",
+            id: projectPerson(project),
+            tenantId: project.tenantId,
+          },
+          project.projectId,
+          { title: "moodboard.png", content: SAMPLE_PNG_DATA_URL },
         );
       },
     },

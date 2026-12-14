@@ -3,7 +3,19 @@
 // turns fetching each one.
 import type { SkillPack } from "@corbits-builder/plugin-host/plugins";
 import { INPUTS_DIRECTORY } from "@corbits-builder/schemas/app-files";
+import { MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 export { INPUTS_DIRECTORY };
+
+/** The file a document is written to: one per kind, and one per attached material. */
+export function inputFileName(document: {
+  artifactId: string;
+  kind: string;
+  title: string;
+}): string {
+  if (document.kind !== MATERIAL_KIND) return `${document.kind}.md`;
+  const title = document.title.replace(/[^a-zA-Z0-9._-]/g, "-").slice(0, 100);
+  return `${title}-${document.artifactId}.md`;
+}
 
 const INPUTS = {
   problem_brief: {
@@ -27,7 +39,7 @@ const INPUTS = {
     use: "how it is built, in what phases, and the acceptance checklist",
   },
 } as const;
-export type InputKind = keyof typeof INPUTS;
+type InputKind = keyof typeof INPUTS;
 export const isInputKind = (kind: string): kind is InputKind =>
   Object.hasOwn(INPUTS, kind);
 

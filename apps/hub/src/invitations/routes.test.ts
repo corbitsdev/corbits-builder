@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { Hono } from "hono";
-import type { AppEnv } from "@intx/hub-api";
-import { ProjectError } from "../projects/errors.ts";
+import type { SessionEnv } from "../access/index.ts";
+import { RequestError } from "../http/errors.ts";
 import { invitationSessionGuard } from "./routes.ts";
 
-type Identity = AppEnv["Variables"];
+type Identity = SessionEnv["Variables"];
 const now = new Date();
 const identity: Identity = {
   user: {
@@ -26,11 +26,11 @@ const identity: Identity = {
 };
 
 function probe(current: Identity, device = false) {
-  const app = new Hono<AppEnv>();
+  const app = new Hono<SessionEnv>();
   let mutations = 0;
   let reads = 0;
   app.onError((error, c) => {
-    if (error instanceof ProjectError)
+    if (error instanceof RequestError)
       return c.json({ code: error.code }, error.status);
     throw error;
   });
@@ -65,18 +65,9 @@ function probe(current: Identity, device = false) {
   };
 }
 
-test("invitation routes refuse absent, mismatched, or device sessions before metadata or mutations", async () => {
+test("invitation routes refuse absent or device sessions before metadata or mutations", async () => {
   for (const [current, device] of [
     [{ user: null, session: null }, false],
-    [{ ...identity, user: null }, false],
-    [{ ...identity, session: null }, false],
-    [
-      {
-        ...identity,
-        session: { ...identity.session!, userId: "different-user" },
-      },
-      false,
-    ],
     [identity, true],
   ] satisfies [Identity, boolean][]) {
     const app = probe(current, device);

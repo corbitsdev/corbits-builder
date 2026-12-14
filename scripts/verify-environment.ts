@@ -5,6 +5,7 @@ import {
   readHubEnvironment,
   readMigrationEnvironment,
   readSetupEnvironment,
+  readWorkerEnvironment,
 } from "@corbits-builder/hub/environment";
 import { readWebEnvironment } from "@corbits-builder/web/environment";
 import { readGoogleEmulatorEnvironment } from "./environment.ts";
@@ -26,6 +27,12 @@ const examples: readonly Example[] = [
       ...readHubEnvironment.variables,
       ...readMigrationEnvironment.variables,
       ...readSetupEnvironment.variables,
+      // An external worker reads the hub's file too; where it reaches the hub is set where a
+      // worker is started, so the file documents it without requiring it.
+      ...readWorkerEnvironment.variables.map((variable) => ({
+        ...variable,
+        required: false,
+      })),
       ...readGoogleEmulatorEnvironment.variables,
     ],
     others: {
@@ -34,15 +41,10 @@ const examples: readonly Example[] = [
         "OTEL_EXPORTER_OTLP_PROTOCOL",
         "OTEL_RESOURCE_ATTRIBUTES",
       ],
-      "Docker Compose (deploy/compose*.yml)": [
-        "BUILDER_VERSION",
-        "DOCKER_SOCKET_GID",
-      ],
-      "the end-to-end tests (test/e2e)": [
-        "E2E_DB_HOST",
-        "E2E_DB_PORT",
-        "E2E_DB_USER",
-        "E2E_DB_PASSWORD",
+      "Docker Compose (deploy/compose*.yml)": ["BUILDER_VERSION"],
+      "the tests and their Postgres (deploy/compose.test.yml)": [
+        "TEST_DB_PASSWORD",
+        "PG_TEST_URL",
       ],
     },
   },

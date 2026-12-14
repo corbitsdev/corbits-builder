@@ -1,23 +1,25 @@
-import type { Hono } from "hono";
-import type { TenantEnv } from "@intx/hub-api";
-import type { DB } from "@intx/db";
+import type { Env, Hono } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
 import { ProjectAuditPage } from "@corbits-builder/schemas/audit";
-import { ProjectError } from "../projects/errors.ts";
-import { createProjectAuditService } from "./service.ts";
+import { actorOf } from "../access/index.ts";
+import { RequestError } from "../http/errors.ts";
+import { security } from "../http/route-parts.ts";
+import { renderProjectError } from "../http/refusal.ts";
+import type { createProjectAuditService } from "./service.ts";
 
-export function mountProjectAuditRoutes(app: Hono<TenantEnv>, db: DB["db"]) {
-  const service = createProjectAuditService(db);
+const QUERY_KEYS = ["beforeTime", "beforeId", "limit"];
+
+/** `GET /:projectId/audit`, mounted on the projects router. */
+export function mountProjectAuditRoutes<E extends Env>(
+  app: Hono<E>,
+  service: ReturnType<typeof createProjectAuditService>,
+): void {
   app.get(
     "/:projectId/audit",
     describeRoute({
       tags: ["Projects"],
       operationId: "readProjectAudit",
-      security: [
-        { sessionCookie: [] },
-        { deviceBearer: [] },
-        { coordinatorBearer: [] },
-      ],
+      security,
       parameters: [
         ...["tenantId", "projectId"].map((name) => ({
           name,
@@ -42,36 +44,36 @@ export function mountProjectAuditRoutes(app: Hono<TenantEnv>, db: DB["db"]) {
         },
         400: { description: "Invalid query or incomplete cursor" },
         403: { description: "Current project read authority required" },
-        404: { description: "Project unavailable in this tenant" },
+        404: { description: "Project not found" },
       },
     }),
     async (c) => {
       try {
         const query = c.req.query();
-        if (
-          Object.keys(query).some(
-            (key) => !["beforeTime", "beforeId", "limit"].includes(key),
-          )
-        )
-          throw new ProjectError(400, "invalid_audit_query");
+        if (Object.keys(query).some((key) => !QUERY_KEYS.includes(key)))
+          throw new RequestError(400, "invalid_audit_query");
         const page = await service.read(
-          { tenantId: c.get("tenant").id, principalId: c.get("principal").id },
-          c.req.param("projectId"),
+          actorOf(c).id,
+          c.req.param("projectId") ?? "",
           {
-            ...(query.beforeTime !== undefined || query.beforeId !== undefined
-              ? { before: { occurredAt: query.beforeTime, id: query.beforeId } }
+            ...(query["beforeTime"] !== undefined ||
+            query["beforeId"] !== undefined
+              ? {
+                  before: {
+                    occurredAt: query["beforeTime"],
+                    id: query["beforeId"],
+                  },
+                }
               : {}),
-            ...(query.limit !== undefined
-              ? { limit: Number(query.limit) }
+            ...(query["limit"] !== undefined
+              ? { limit: Number(query["limit"]) }
               : {}),
           },
         );
         c.header("cache-control", "no-store");
         return c.json(page);
       } catch (error) {
-        if (error instanceof ProjectError)
-          return c.json({ code: error.code }, error.status);
-        throw error;
+        return renderProjectError(c, error);
       }
     },
   );

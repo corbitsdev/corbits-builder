@@ -8,7 +8,7 @@ import { useDelivery } from "./delivery.model.ts";
 type Input = Parameters<typeof useDelivery>[0];
 
 const question: ConversationQuestion = {
-  signalName: "signal-1",
+  gateRef: "signal-1",
   at: 1,
   status: "open",
   asked: {
@@ -81,8 +81,8 @@ function room({
         composer,
         question: {
           openQuestion,
-          answer: async (signalName, given) => {
-            answered.push([signalName, given]);
+          answer: async (gateRef, given) => {
+            answered.push([gateRef, given]);
             return true;
           },
         },

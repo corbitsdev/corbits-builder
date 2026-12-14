@@ -1,0 +1,59 @@
+# Runs the agents in worker containers instead of inside the hub:
+#   docker compose --env-file .env.hub --project-directory . -f deploy/compose.yml -f deploy/compose.workers.yml up -d --scale worker=2
+# Set WORKER_TOKEN in .env.hub first (openssl rand -hex 32); the hub accepts only workers that
+# present it. Each worker opens the hub's database and data volume and decides runs through the
+# hub, so live text still streams from the hub.
+# From source, add compose.workers.build.yml so the workers run the image built for the hub.
+# Per-worker limits: WORKER_MEMORY (default 2g), WORKER_PIDS (1024) and WORKER_CPUS (2).
+services:
+  hub:
+    environment:
+      WORKER_MODE: external
+      WORKER_TOKEN: ${WORKER_TOKEN:?Set WORKER_TOKEN in .env.hub}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "const r = await fetch('http://127.0.0.1:${PORT:-8000}/api/auth/ok'); process.exit(r.ok ? 0 : 1)",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+  worker:
+    image: ghcr.io/corbitsdev/corbits-builder-hub:${BUILDER_VERSION:-rc}
+    command: ["bun", "--no-env-file", "apps/hub/src/worker.ts"]
+    env_file: .env.hub
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      HUB_DATA_DIR: /app/data/hub
+      # The worker uses the stack's database, whatever .env.hub points the dev hub at.
+      DATABASE_URL: ""
+      MIGRATION_DATABASE_URL: ""
+      BETTER_AUTH_BASE_URL: ${BETTER_AUTH_BASE_URL:-http://localhost:${PORT:-8000}}
+      WORKER_MODE: external
+      WORKER_TOKEN: ${WORKER_TOKEN:?Set WORKER_TOKEN in .env.hub}
+      HUB_INTERNAL_URL: http://hub:${PORT:-8000}
+      # The hub is reached over the compose network only, which carries no TLS.
+      HUB_INTERNAL_INSECURE: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+      # The hub migrates the database before it serves, and the worker decides through it.
+      hub:
+        condition: service_healthy
+    restart: unless-stopped
+    # The coder's and designer's commands run in the worker under bubblewrap; see the hub service
+    # in deploy/compose.yml for why these three are unconfined.
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+      - systempaths=unconfined
+    mem_limit: ${WORKER_MEMORY:-2g}
+    pids_limit: ${WORKER_PIDS:-1024}
+    cpus: ${WORKER_CPUS:-2}
+    volumes:
+      - hub-data:/app/data/hub

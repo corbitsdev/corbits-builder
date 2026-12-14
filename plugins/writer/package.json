@@ -122,7 +122,7 @@
           "filed:{kind}"
         ],
         "start": {
-          "workflow": "writer-document"
+          "agent": "writer-document"
         },
         "presents": [
           "approve"
@@ -139,7 +139,7 @@
           "filed:product_requirements"
         ],
         "start": {
-          "workflow": "writer-product-requirements"
+          "agent": "writer-product-requirements"
         },
         "presents": [
           "approve"
@@ -161,7 +161,7 @@
           "filed:build_plan"
         ],
         "start": {
-          "workflow": "writer-build-plan"
+          "agent": "writer-build-plan"
         },
         "presents": [
           "approve"
@@ -175,7 +175,7 @@
         ],
         "returns": [],
         "start": {
-          "workflow": "reviewer"
+          "agent": "reviewer"
         }
       },
       "approve": {

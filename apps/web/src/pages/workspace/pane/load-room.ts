@@ -37,7 +37,7 @@ export type RoomSnapshot = {
   plan: PlanView;
   /** The specialist runs at work, which name the design concept a designer works on. */
   inFlight: InFlightRun[];
-  /** Specialist runs Interchange settled as failed, with the error their terminal event carries. */
+  /** Specialist runs that ended failed, with the error their terminal event carries. */
   failed: FailedRun[];
   documents: Record<string, DeliverableState>;
 };

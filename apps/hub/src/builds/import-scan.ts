@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { builtinModules } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
-import { hasCode } from "@intx/types/has-code";
+import { hasCode } from "@corbits-builder/plugin";
 import {
   DEPENDENCY_FIELDS,
   type Manifest,

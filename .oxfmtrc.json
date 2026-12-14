@@ -2,7 +2,6 @@
   "printWidth": 80,
   "trailingComma": "all",
   "ignorePatterns": [
-    "vendor/**",
     "plugins/*/prompt.md",
     "plugins/writer/reviewer.md",
     "**/node_modules/**",

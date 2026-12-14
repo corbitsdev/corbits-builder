@@ -260,7 +260,7 @@ export function ScreenStory({
   /** What the host supplies the screen, where a story shows it without one of them. */
   supplies?: HostSupplies;
 }) {
-  const signalName = `story-${state}`;
+  const gateRef = `story-${state}`;
   // A room story already hosts the screen, in the box or beside it, and gives it its row.
   const hosted = useContext(ActionsSlot) !== null;
   const projectValues = useMemo(
@@ -270,13 +270,12 @@ export function ScreenStory({
     }),
     [loading, project],
   );
-  const seedKey = `${signalName}:${state}:${JSON.stringify(draft)}`;
+  const seedKey = `${gateRef}:${state}:${JSON.stringify(draft)}`;
   // An answer the hub took settles the question, as the room does.
   const [outcomes, setOutcomes] = useState<ReadonlyMap<string, AnswerOutcome>>(
     () => {
       // The room records an answer on its way, so the sending state holds one.
-      if (state === "sending")
-        return new Map([[signalName, { kind: "sending" }]]);
+      if (state === "sending") return new Map([[gateRef, { kind: "sending" }]]);
       return new Map();
     },
   );
@@ -291,7 +290,7 @@ export function ScreenStory({
     <SeededDraft
       key={seedKey}
       unsentKey={unsentScreenKey(
-        signalName,
+        gateRef,
         screen.handle,
         screen.builder,
         supplies.design,
@@ -300,7 +299,7 @@ export function ScreenStory({
       draft={draft}
     >
       <ScreenQuestion
-        signalName={signalName}
+        gateRef={gateRef}
         host={state === "missing" ? undefined : screen.host}
         input={input}
         projectValues={projectValues}
@@ -312,7 +311,7 @@ export function ScreenStory({
             setOutcomes(
               new Map([
                 [
-                  signalName,
+                  gateRef,
                   {
                     kind: "refused",
                     fault: wording.questions.answerFault.refused,
@@ -322,14 +321,14 @@ export function ScreenStory({
             );
             return Promise.resolve(false);
           }
-          setOutcomes(new Map([[signalName, { kind: "accepted", answer }]]));
+          setOutcomes(new Map([[gateRef, { kind: "accepted", answer }]]));
           setGiven(answer);
           return Promise.resolve(true);
         }}
         supplies={{
           ...supplies,
           // Each state is its own project, so stories drawn side by side keep their own drafts.
-          project: signalName,
+          project: gateRef,
           asked: () =>
             loading
               ? undefined
@@ -340,9 +339,7 @@ export function ScreenStory({
   );
   if (inSpace)
     return <QuestionOutcomes value={outcomes}>{question}</QuestionOutcomes>;
-  const entry = (
-    <QuestionEntry signalName={signalName}>{question}</QuestionEntry>
-  );
+  const entry = <QuestionEntry gateRef={gateRef}>{question}</QuestionEntry>;
   return (
     <QuestionOutcomes value={outcomes}>
       {screen.inBox && !inThread && !hosted && WAITING.has(state) ? (

@@ -1,0 +1,69 @@
+{
+  "readings": [
+    {
+      "moment": "after the opening turn",
+      "pending": {
+        "status": 200,
+        "body": {
+          "data": [],
+          "nextCursor": null
+        }
+      },
+      "decided": {
+        "status": 200,
+        "body": {
+          "approvals": []
+        }
+      }
+    },
+    {
+      "moment": "writer working",
+      "pending": {
+        "status": 200,
+        "body": {
+          "data": [],
+          "nextCursor": null
+        }
+      },
+      "decided": {
+        "status": 200,
+        "body": {
+          "approvals": []
+        }
+      }
+    },
+    {
+      "moment": "writer ended",
+      "pending": {
+        "status": 200,
+        "body": {
+          "data": [],
+          "nextCursor": null
+        }
+      },
+      "decided": {
+        "status": 200,
+        "body": {
+          "approvals": []
+        }
+      }
+    },
+    {
+      "moment": "end",
+      "pending": {
+        "status": 200,
+        "body": {
+          "data": [],
+          "nextCursor": null
+        }
+      },
+      "decided": {
+        "status": 200,
+        "body": {
+          "approvals": []
+        }
+      }
+    }
+  ],
+  "decisions": []
+}

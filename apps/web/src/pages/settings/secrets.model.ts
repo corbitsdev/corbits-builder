@@ -1,5 +1,5 @@
 /**
- * What the Secrets tab does: reads the keys plugins saved in Interchange, in the workspace and in
+ * What the Secrets tab does: reads the keys plugins saved in the hub's vault, in the workspace and in
  * each of its projects, through the person's own session; names the installed plugins that declare
  * each from the hub's `/settings/plugin-credentials`; and replaces or revokes a key there. A key the
  * person signed in for is disconnected through the hub instead, which also revokes it at the
@@ -43,12 +43,11 @@ export type Place = {
   credentials: readonly {
     id: string;
     name: string;
-    type: string;
+    kind: string;
     status: string;
-    providerId: string;
     metadata?: Record<string, unknown> | null;
   }[];
-  /** The address of each server this place has a key for, by the id of the key's provider. */
+  /** The address of each server this place has a key for, by the name of the key. */
   servers: Readonly<Record<string, string>>;
 };
 
@@ -95,7 +94,7 @@ function kindOf(
   if (
     declaration?.sends !== "ssh" &&
     declaration?.signIn &&
-    credential.type === "oauth_token"
+    credential.kind === "oauth"
   )
     return "signedIn";
   return "key";
@@ -131,7 +130,7 @@ function savedSecret(
           // A server key is sent to the person's own server, whose address is saved with the key.
           host:
             declaration.sends === "ssh"
-              ? (servers[credential.providerId] ?? null)
+              ? (servers[credential.name] ?? null)
               : new URL(declaration.origin).host,
         }
       : null,
@@ -151,7 +150,7 @@ const listed = (
 ) =>
   credential.name.startsWith(PREFIX) &&
   (credential.status === "active" ||
-    (credential.status === "error" &&
+    (credential.status === "expired" &&
       kindOf(declarationOf(declared, credential.name), credential) ===
         "signedIn"));
 
@@ -214,13 +213,7 @@ export function useSecretsSection(): SecretsSectionViewProps {
       // Only a replaceable row offers a replacement.
       if (declaration === undefined || sending === null)
         throw new Error(`secret_not_replaceable:${id}`);
-      await replaceCredential(
-        { owner, workspace: data.workspace },
-        id,
-        declaration.name,
-        sending,
-        key,
-      );
+      await replaceCredential(owner, id, sending, key);
       setReplacing(null);
       await queryClient.invalidateQueries({ queryKey: keys.secrets });
     } catch (cause) {

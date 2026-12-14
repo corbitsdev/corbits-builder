@@ -161,8 +161,6 @@ export async function currentAppVersion(
   if (!snapshot.ready) {
     if (snapshot.code === "forbidden")
       return { note: versionText.forbidden, current: false };
-    if (snapshot.reason === "not_on_local_sidecar")
-      return { note: versionText.elsewhere, current: false };
     return { note: versionText.saved, current: true };
   }
   const tenantId = await workspaceTenantId();

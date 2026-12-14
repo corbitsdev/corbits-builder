@@ -23,8 +23,7 @@ const BUILT = /(^|\/)(node_modules|dist)\//;
 const HasBuilder = type({ builder: "unknown" });
 
 /**
- * Every folder under plugins whose package.json has a builder block, in folder order. A bundle
- * cannot read a folder when it runs, so bundle.ts swaps this module for one built from the same folder.
+ * Every folder under plugins whose package.json has a builder block, in folder order.
  */
 export async function readPluginFolder(plugins: string): Promise<Found[]> {
   const paths = [

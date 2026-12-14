@@ -1,5 +1,4 @@
 import { type } from "arktype";
-import { base64Decode } from "@intx/types";
 import {
   ApprovalPackageBundle,
   DesignBundle,
@@ -9,7 +8,7 @@ import {
 import { downloadName } from "@corbits-builder/schemas/download-name";
 import { packageReadme } from "../config/approval-rounds.ts";
 import { parseJson } from "../lib/json.ts";
-import { ProjectError, type ProjectErrorIssue } from "../projects/errors.ts";
+import { RequestError, type RequestErrorIssue } from "../http/errors.ts";
 
 export const APPROVAL_PACKAGE_KIND = "approval_package";
 
@@ -95,7 +94,7 @@ export function sealedAssignment(
 ): SealedPackageAssignment {
   const kept = PackageAssignmentRecord(record);
   if (kept instanceof type.errors)
-    throw new ProjectError(403, "approval_package_assignment_mismatch", {
+    throw new RequestError(403, "approval_package_assignment_mismatch", {
       runId,
     });
   return kept.assignment;
@@ -104,8 +103,8 @@ export function sealedAssignment(
 function scanSectionForSecrets(
   path: string,
   text: string,
-): ProjectErrorIssue[] {
-  const issues: ProjectErrorIssue[] = [];
+): RequestErrorIssue[] {
+  const issues: RequestErrorIssue[] = [];
   for (const { label, pattern } of SECRET_PATTERNS) {
     if (pattern.test(text)) issues.push({ path, message: label });
   }
@@ -122,7 +121,7 @@ export function scanApprovalPackageForSecrets(
     bundle.manifest.length,
     ...bundle.manifest.sources.map((source) => source.title),
   ].join("\n");
-  const issues: ProjectErrorIssue[] = [
+  const issues: RequestErrorIssue[] = [
     ...scanSectionForSecrets("manifest", manifestText),
     ...scanSectionForSecrets("deck", JSON.stringify(bundle.deck)),
   ];
@@ -132,7 +131,7 @@ export function scanApprovalPackageForSecrets(
     }
   }
   if (issues.length > 0)
-    throw new ProjectError(422, "package_contains_secret", issues);
+    throw new RequestError(422, "package_contains_secret", issues);
 }
 
 export function parseApprovalPackageBundle(
@@ -140,7 +139,7 @@ export function parseApprovalPackageBundle(
 ): ApprovalPackageBundle {
   const bundle = ApprovalPackageBundle(parseJson(content));
   if (bundle instanceof type.errors)
-    throw new ProjectError(400, "invalid_approval_package", {
+    throw new RequestError(400, "invalid_approval_package", {
       issues: bundle.summary,
     });
   return bundle;
@@ -158,14 +157,14 @@ async function verifySourcePin(
     stored.version !== source.version ||
     stored.sha256 !== source.sha256
   )
-    throw new ProjectError(422, "invalid_package_source", [
+    throw new RequestError(422, "invalid_package_source", [
       {
         path,
         message: `${source.artifactId}@${String(source.version)}`,
       },
     ]);
   if (stored.approved === false)
-    throw new ProjectError(422, "unapproved_package_source", [
+    throw new RequestError(422, "unapproved_package_source", [
       {
         path,
         message: `${source.kind}@${String(source.version)}`,
@@ -178,7 +177,7 @@ function verifySealedAssignment(
   sealed: SealedPackageAssignment,
 ): void {
   if (bundle.manifest.audience.trim() !== sealed.audience.trim()) {
-    throw new ProjectError(422, "package_assignment_mismatch", [
+    throw new RequestError(422, "package_assignment_mismatch", [
       {
         path: "manifest.audience",
         message: `expected ${sealed.audience}`,
@@ -189,7 +188,7 @@ function verifySealedAssignment(
     sealed.decisionNeeded !== undefined &&
     bundle.manifest.decisionNeeded.trim() !== sealed.decisionNeeded.trim()
   ) {
-    throw new ProjectError(422, "package_assignment_mismatch", [
+    throw new RequestError(422, "package_assignment_mismatch", [
       {
         path: "manifest.decisionNeeded",
         message: `expected ${sealed.decisionNeeded}`,
@@ -206,7 +205,7 @@ function verifySealedAssignment(
     actualKeys.length !== expectedKeys.length ||
     actualKeys.some((key, idx) => key !== expectedKeys[idx])
   ) {
-    throw new ProjectError(422, "package_assignment_mismatch", [
+    throw new RequestError(422, "package_assignment_mismatch", [
       {
         path: "manifest.sources",
         message: "sources do not match the approved hand-off selection",
@@ -224,7 +223,7 @@ export async function validateApprovalPackage(
   if (typeof bundle === "string") bundle = parseApprovalPackageBundle(bundle);
   for (const source of bundle.manifest.sources) {
     if (EXCLUDED_PACKAGE_SOURCE_KINDS.has(source.kind))
-      throw new ProjectError(422, "excluded_package_source_kind", [
+      throw new RequestError(422, "excluded_package_source_kind", [
         { path: "manifest.sources", message: source.kind },
       ]);
   }
@@ -265,7 +264,9 @@ function isSafeRelativePath(path: string): boolean {
 }
 
 function decodeBinaryField(value: string): Uint8Array<ArrayBuffer> {
-  const decoded = base64Decode(value.replace(DATA_URL_PREFIX, ""));
+  const decoded = new Uint8Array(
+    Buffer.from(value.replace(DATA_URL_PREFIX, ""), "base64"),
+  );
   const copy = new Uint8Array(new ArrayBuffer(decoded.byteLength));
   copy.set(decoded);
   return copy;

@@ -1,0 +1,21 @@
+event: run
+data: {"type":"reactor.start","seq":1,"data":{}}
+
+event: run
+data: {"type":"message.run.started","seq":3,"data":{"messageRunId":"3fa14300-327b-4e9c-bfe4-6af70516bf11","receivedAt":1797202699054,"messageId":"<f68334c2-f3a9-4bde-8614-44c7d6c3b1b8@zesty-brook-panda.localhost>"}}
+
+event: run
+data: {"type":"inference.start","seq":4,"data":{"model":"recorded-replay"}}
+
+event: run
+data: {"type":"inference.error","seq":5,"data":{"error":{"category":"credential_failure","message":"Incorrect API key provided.","statusCode":401,"raw":{"error":{"message":"Incorrect API key provided.","type":"invalid_request_error","code":"invalid_api_key"}}},"partial":{"text":""}}}
+
+event: run
+data: {"type":"reactor.error","seq":6,"data":{"error":"Director exception: model_credentials_rejected: Incorrect API key provided.","fatal":true}}
+
+event: run
+data: {"type":"message.run.ended","seq":7,"data":{"messageRunId":"3fa14300-327b-4e9c-bfe4-6af70516bf11","status":"failed","messageId":"<f68334c2-f3a9-4bde-8614-44c7d6c3b1b8@zesty-brook-panda.localhost>","error":{"message":"Director exception: model_credentials_rejected: Incorrect API key provided.","kind":"reactor_fatal"}}}
+
+event: ping
+data: 
+

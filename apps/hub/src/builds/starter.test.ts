@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import type { WorkspaceInputs } from "@corbits-builder/plugin";
-import { CATALOG, PLUGINS_FOLDER } from "../plugins/catalog.ts";
+import { dirname, join } from "node:path";
+import { CATALOG } from "../plugins/catalog.ts";
 import {
   prepareWorkspace,
   spliceDesignScreens,
@@ -142,14 +141,8 @@ describe("syncDesignScreensOnDisk", () => {
 });
 
 test("a design workspace gets its plugin's inputs from the stylesheet it holds at each open, for a ready theme and for none", async () => {
-  const designer = CATALOG.packages.get("designer");
-  if (designer === undefined || !("agent" in designer))
-    throw new Error("the designer declares no agent designer");
-  if (designer.agent.inputs === null)
-    throw new Error("the designer declares no inputs");
-  const inputs: WorkspaceInputs = (
-    await import(resolve(PLUGINS_FOLDER, designer.agent.inputs))
-  ).default;
+  const inputs = CATALOG.agents.get("designer")?.inputs;
+  if (!inputs) throw new Error("the designer declares no agent with inputs");
   const role = CATALOG.role("designer")!;
   const root = await mkdtemp(join(tmpdir(), "sb-starter-inputs-"));
   const lastLines = (css: string) =>

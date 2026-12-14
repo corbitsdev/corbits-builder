@@ -29,16 +29,15 @@ function outlineCleared(kind: string): Kept {
 export default defineStarter(
   type({
     "+": "reject",
-    workflow: "'writer-product-requirements' | 'writer-build-plan'",
+    agent: "'writer-product-requirements' | 'writer-build-plan'",
   }),
   type({ instruction: "string" }),
-  async ({ workflow }, { instruction }, project) => {
-    const kind = WRITER_KINDS[workflow];
+  async ({ agent }, { instruction }, project) => {
+    const kind = WRITER_KINDS[agent];
     return {
       runs: [
-        await project.deploy({
-          workflow,
-          correlation: "writer-" + kind,
+        await project.startConcurrent({
+          agent,
           keep: () => outlineCleared(kind),
           assignment: ({ versions, document }) =>
             writerTask(

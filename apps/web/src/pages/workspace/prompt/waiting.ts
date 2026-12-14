@@ -21,7 +21,7 @@ export type WaitingRoom = {
    * one at a time, so there is at most one.
    */
   question: {
-    signalName: string;
+    gateRef: string;
     screen: WaitingScreenSource | null;
   } | null;
   /** The approvals no one has decided yet, each with when it was raised where that is known. */
@@ -35,11 +35,11 @@ export type WaitingRoom = {
 };
 
 export type Waiting =
-  | { kind: "question"; key: string; signalName: string }
+  | { kind: "question"; key: string; gateRef: string }
   | { kind: "approval"; key: string; approvalId: string }
   | { kind: "step"; key: string; stepId: string; title: string }
   | ({ kind: "screen"; key: string } & (
-      | { from: "question"; signalName: string }
+      | { from: "question"; gateRef: string }
       | { from: "plugin" }
     ) &
       WaitingScreenSource)
@@ -65,8 +65,8 @@ export function waitingOn(room: WaitingRoom): Waiting[] {
       : [
           {
             kind: "question",
-            key: `question:${question.signalName}`,
-            signalName: question.signalName,
+            key: `question:${question.gateRef}`,
+            gateRef: question.gateRef,
           },
         ];
   // Raised earliest first; one with no known time after those, in the order read.
@@ -97,9 +97,9 @@ export function waitingOn(room: WaitingRoom): Waiting[] {
       : [
           {
             kind: "screen" as const,
-            key: `screen:${question.signalName}`,
+            key: `screen:${question.gateRef}`,
             from: "question" as const,
-            signalName: question.signalName,
+            gateRef: question.gateRef,
             ...question.screen,
           },
         ]),

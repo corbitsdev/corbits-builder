@@ -72,7 +72,7 @@ export type HostSupplies = {
    * What the hub prepared for the screen of the question by this signal, for a screen that
    * prepares from the project; undefined until the hub has read it.
    */
-  asked: (signalName: string) => unknown;
+  asked: (gateRef: string) => unknown;
   /** Runs a named action of a plugin on the open project, returning a fault message on refusal. */
   act?: (
     plugin: string,
@@ -107,7 +107,7 @@ type Declared<Out> = Pick<
 
 export type ScreenHostProps = {
   /** The question's signal, which keys what was chosen on an answered screen. */
-  signalName: string;
+  gateRef: string;
   input: Record<string, unknown>;
   output: Record<string, unknown> | undefined;
   projectValues: ProjectValuesStore;
@@ -132,7 +132,7 @@ type Click =
   | { is: "failed"; reason: string };
 
 export type ScreenQuestionProps = {
-  signalName: string;
+  gateRef: string;
   host: ComponentType<ScreenHostProps> | undefined;
   input: Record<string, unknown>;
   projectValues: ProjectValuesStore | undefined;
@@ -393,15 +393,15 @@ async function readScreenProject(
 
 function projectReadKey(
   handle: string,
-  signalName: string,
+  gateRef: string,
   reads: readonly string[],
 ): string {
-  return `${handle}\0${signalName}\0${reads.join("\0")}`;
+  return `${handle}\0${gateRef}\0${reads.join("\0")}`;
 }
 
 function cachedProjectRead(
   handle: string,
-  signalName: string,
+  gateRef: string,
   reads: readonly string[],
   read: ProjectValuesStore["read"],
 ): Promise<ScreenProject> {
@@ -410,7 +410,7 @@ function cachedProjectRead(
     byKey = new Map();
     projectReadCache.set(read, byKey);
   }
-  const readsKey = projectReadKey(handle, signalName, reads);
+  const readsKey = projectReadKey(handle, gateRef, reads);
   let pending = byKey.get(readsKey);
   if (pending === undefined) {
     pending = readScreenProject(handle, reads, read);
@@ -421,16 +421,16 @@ function cachedProjectRead(
 
 function evictProjectRead(
   handle: string,
-  signalName: string,
+  gateRef: string,
   reads: readonly string[],
   read: ProjectValuesStore["read"],
 ): void {
-  projectReadCache.get(read)?.delete(projectReadKey(handle, signalName, reads));
+  projectReadCache.get(read)?.delete(projectReadKey(handle, gateRef, reads));
 }
 
 function useScreenProject(
   handle: string,
-  signalName: string,
+  gateRef: string,
   reads: readonly string[],
   projectValues: ProjectValuesStore,
   settled: boolean,
@@ -440,14 +440,14 @@ function useScreenProject(
   const skip = settled || reads.length === 0;
   const result = skip
     ? { shown: EMPTY_PROJECT, unreadable: false }
-    : use(cachedProjectRead(handle, signalName, reads, projectValues.read));
+    : use(cachedProjectRead(handle, gateRef, reads, projectValues.read));
   // Evict a failed read on unmount so a transient network error does not stay cached for the tab's lifetime.
   useEffect(() => {
     if (skip || !result.unreadable) return;
     return () => {
-      evictProjectRead(handle, signalName, reads, projectValues.read);
+      evictProjectRead(handle, gateRef, reads, projectValues.read);
     };
-  }, [skip, result.unreadable, handle, signalName, reads, projectValues.read]);
+  }, [skip, result.unreadable, handle, gateRef, reads, projectValues.read]);
   return result;
 }
 
@@ -490,7 +490,7 @@ export function screenHost<In, Out, Data, Prepared>(
     );
 
   function ScreenHostContent({
-    signalName,
+    gateRef,
     input,
     output,
     projectValues,
@@ -498,18 +498,18 @@ export function screenHost<In, Out, Data, Prepared>(
     onAnswer,
     host,
   }: ScreenHostProps) {
-    const outcome = useQuestionOutcome(signalName);
+    const outcome = useQuestionOutcome(gateRef);
     const slot = useContext(ActionsSlot);
     const action = useContext(PromptAction);
     const actionOnly = useContext(ActionOnly);
     const settled = output !== undefined;
     // An answered screen keeps its own draft, so its view never writes into the open one's.
     let unsentKey = unsentScreenKey(host.project, handle, builder, host.design);
-    if (settled) unsentKey = `unsent:screen:${signalName}`;
+    if (settled) unsentKey = `unsent:screen:${gateRef}`;
     const answering = useAnswer(unsentKey, readDraft, onAnswer);
     const { shown, unreadable } = useScreenProject(
       handle,
-      signalName,
+      gateRef,
       reads,
       projectValues,
       settled,
@@ -534,7 +534,7 @@ export function screenHost<In, Out, Data, Prepared>(
     const prepared =
       screen.fromProject === undefined
         ? valid?.prepared
-        : (host.asked(signalName) as Prepared | undefined);
+        : (host.asked(gateRef) as Prepared | undefined);
     const resources = resourcesOf(host, host.earlierAnswer);
     const draft = answering.draft ?? {};
     const offer =
@@ -734,7 +734,7 @@ export function listedHost(
 
 /** The screen, or a plain notice when it has no view or no project to read. */
 export function ScreenQuestion({
-  signalName,
+  gateRef,
   host: Host,
   input,
   projectValues,
@@ -757,7 +757,7 @@ export function ScreenQuestion({
     );
   return (
     <Host
-      signalName={signalName}
+      gateRef={gateRef}
       input={input}
       output={
         answer !== undefined && "output" in answer ? answer.output : undefined

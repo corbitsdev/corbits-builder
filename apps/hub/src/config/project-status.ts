@@ -1,9 +1,12 @@
-import { runRole } from "../plugins/catalog.ts";
-import { COORDINATOR } from "../workflows/coordinator-role.ts";
+import { CATALOG, COORDINATOR } from "../plugins/catalog.ts";
 
 // What the person reads about where their project stands and what they do next, each role named
 // by its label.
-const who = (name: string) => `the ${runRole(name).label.toLowerCase()}`;
+const label = (name: string) =>
+  name === COORDINATOR.name
+    ? COORDINATOR.label
+    : (CATALOG.role(name)?.label ?? name);
+const who = (name: string) => `the ${label(name).toLowerCase()}`;
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const list = (items: readonly string[]) =>

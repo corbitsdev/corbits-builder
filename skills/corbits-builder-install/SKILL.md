@@ -49,7 +49,7 @@ and `package.json`). If the current folder is not one, ask where it is, or clone
 
 If `.env.hub` exists, keep it. Otherwise `cp .env.hub.example .env.hub` and fill each
 empty secret it marks (`DB_PASSWORD`, `BETTER_AUTH_SECRET`,
-`CREDENTIAL_ENCRYPTION_KEY`, `PRINCIPAL_KEY_ENCRYPTION_KEY`) with its own fresh
+`CREDENTIAL_ENCRYPTION_KEY`) with its own fresh
 random value, such as `openssl rand -hex 32`, written straight into `.env.hub`
 without printing it. Tell the person to keep a copy of `.env.hub` apart from the database: its keys
 decrypt their stored provider keys. On the own-Postgres path, also

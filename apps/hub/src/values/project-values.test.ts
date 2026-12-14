@@ -1,56 +1,65 @@
 import { expect, spyOn, test } from "bun:test";
 import { Hono } from "hono";
-import type { TenantEnv } from "@intx/hub-api";
 import type { ValueDeclaration } from "@corbits-builder/plugin";
-import { ProjectError } from "../projects/errors.ts";
+import { RequestError } from "../http/errors.ts";
 import * as designTokens from "../artifacts/design-tokens.ts";
 import { setThemeTokens } from "../artifacts/design-tweaks.ts";
-import type { createArtifactService } from "../artifacts/service.ts";
+import type { AccessEnv } from "../access/index.ts";
+import type { ProjectRuns } from "../projects/project-runs.ts";
+import type { ArtifactService } from "../artifacts/service.ts";
 import { readProjectValues } from "./project-values.ts";
 import { mountValueRoutes } from "./routes.ts";
+import { createRunValues } from "./run-values.ts";
 
 const STARTER = new URL(
   "../../../../plugins/designer/starter/.builder/designs/styles.css",
   import.meta.url,
 );
 
+const runner = { kind: "run", id: "run-1", tenantId: "tenant-1" } as const;
+
 function harness(
   stored: string | undefined,
   saved: Record<string, string>[] = [],
 ) {
   let styles = stored;
-  const app = new Hono<TenantEnv>();
+  const app = new Hono<AccessEnv>();
   app.onError((error, c) => {
-    if (error instanceof ProjectError)
+    if (error instanceof RequestError)
       return c.json({ code: error.code, ...error.details }, error.status);
     throw error;
   });
   app.use("*", async (c, next) => {
-    c.set("tenant", { id: "tenant-1" } as TenantEnv["Variables"]["tenant"]);
-    c.set("principal", {
-      id: "principal-1",
-    } as TenantEnv["Variables"]["principal"]);
+    c.set("tenant", { id: "tenant-1" } as AccessEnv["Variables"]["tenant"]);
+    c.set("user", { id: "user-1" } as AccessEnv["Variables"]["user"]);
     await next();
   });
-  const service = {
-    projectState: async () => ({ styles, stored: {} }),
-    actionRun: async () => ({ plugin: "coder", action: "build" }),
+  const runs = {
+    actionRun: async () => ({
+      runId: "run-1",
+      plugin: "coder",
+      action: "build",
+      status: "running" as const,
+    }),
+    managesProject: async () => true,
+  } satisfies Pick<ProjectRuns, "actionRun" | "managesProject">;
+  const artifacts = {
+    projectState: async () => ({ styles, stored: {}, materials: [] }),
     // Stands in for the filed design's next version.
     saveStyleTokens: async (
       _actor: unknown,
       _project: string,
-      tokens: Record<string, string>,
+      tokens: Readonly<Record<string, string>>,
     ) => {
-      saved.push(tokens);
+      saved.push({ ...tokens });
       styles = setThemeTokens(styles ?? "", tokens);
+      return { updated: [], notified: [] };
     },
-  } as unknown as ReturnType<typeof createArtifactService>;
-  mountValueRoutes(
-    app,
-    { saveRunValues: async () => {}, saveStoredValues: async () => {} },
-    service,
-  );
-  return app;
+  } satisfies Pick<ArtifactService, "projectState" | "saveStyleTokens">;
+  const merge = async () => {};
+  mountValueRoutes(app, { artifacts, runs, merge });
+  const runValues = createRunValues({ merge, artifacts, runs });
+  return Object.assign(app, { runValues });
 }
 
 const fonts = "keys=look.font-primary,look.font-secondary";
@@ -105,16 +114,17 @@ test("saving a value that is not registered is refused", async () => {
 });
 
 test("a run's misspelt value is refused with the names its action saves", async () => {
-  const response = await harness(undefined).request("/project-1/run-values", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ values: { stack_language: "TypeScript" } }),
-  });
-  expect(response.status).toBe(403);
-  expect(await response.json()).toMatchObject({
-    code: "run_value_not_written",
+  const refused = await harness(undefined)
+    .runValues.save(runner, "project-1", {
+      values: { stack_language: "TypeScript" },
+    })
+    .catch((error: unknown) => error);
+  expect(refused).toBeInstanceOf(RequestError);
+  expect((refused as RequestError).status).toBe(403);
+  expect((refused as RequestError).details).toMatchObject({
     issues: [{ path: "stack_language" }],
   });
+  expect((refused as RequestError).code).toBe("run_value_not_written");
 });
 
 test("saving a value its schema refuses is refused", async () => {

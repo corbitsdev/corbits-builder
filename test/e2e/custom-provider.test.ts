@@ -3,29 +3,27 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import postgres from "postgres";
-import { createDB, listVisibleOfferings } from "@intx/db";
-import { createAgentRepoStore, createAssetService } from "@intx/hub-sessions";
-import { generateKeyPair } from "@intx/crypto";
+import { type } from "arktype";
+import { sql } from "drizzle-orm";
 import { createHubRuntime } from "@corbits-builder/hub/app";
 import {
   readHubEnvironment,
   readMigrationEnvironment,
 } from "@corbits-builder/hub/environment";
 import { migrateDatabase } from "@corbits-builder/hub/migrate";
-import { installForTenant } from "@corbits-builder/hub/workflows/install-for-tenant";
-import { defaultSettings } from "@corbits-builder/hub/settings/policy";
 import type { CustomModel, ModelChoice } from "@corbits-builder/schemas/models";
 import {
   ProductApiError,
   createProductApiClient,
 } from "@corbits-builder/client";
+import { createTestDatabase, openTestDb } from "./support/database.ts";
+import { signUpPerson } from "./support/hub.ts";
 
-function required(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`Missing required e2e environment: ${name}`);
-  return value;
-}
+const CatalogRows = type({
+  credentials: "number",
+  connections: "number",
+  kept: "number",
+});
 
 // A fake endpoint that answers the OpenAI and Anthropic model lists and records each key it is sent.
 function fakeEndpoint() {
@@ -46,91 +44,48 @@ function fakeEndpoint() {
   return { seen, server, origin: `http://127.0.0.1:${server.port}` };
 }
 
-// A person adds their own endpoints, each on the API it speaks, binds a profile to their models,
-// and a project's install pins offerings at those endpoints. A key stays on its origin, edits reach
-// only the workspace that owns the provider, and removing it leaves nothing in the catalog. The
+// A person adds their own endpoints, each on the API it speaks, and binds a profile to their
+// models; a project's runs then call those endpoints. A key stays on its origin, edits reach only
+// the workspace that owns the provider, and removing it leaves nothing in the catalog. The
 // endpoints are local fakes; the keys are fake.
-test("custom providers install on their API, keep each key on its origin, and remove cleanly", async () => {
-  const database = {
-    host: required("E2E_DB_HOST"),
-    port: Number(required("E2E_DB_PORT")),
-    username: required("E2E_DB_USER"),
-    password: required("E2E_DB_PASSWORD"),
-  };
-  const dbName = `sb_custom_${randomUUID().replaceAll("-", "")}`;
-  const admin = postgres({
-    ...database,
-    database: "postgres",
-    max: 1,
-    onnotice: () => undefined,
-  });
-  await admin.unsafe(`create database ${dbName}`);
-  const directory = await mkdtemp(join(tmpdir(), "sb-custom-provider-"));
+test("custom providers bind runs to their API, keep each key on its origin, and remove cleanly", async () => {
+  const database = await createTestDatabase("e2e");
+  const db = openTestDb(database.connection);
+  const directory = await mkdtemp(
+    join(tmpdir(), "builder-e2e-custom-provider-"),
+  );
   const fake = () => `fake-custom-${randomBytes(8).toString("hex")}`;
   const [key, second, replacement] = [fake(), fake(), fake()];
   const home = fakeEndpoint();
   const elsewhere = fakeEndpoint();
   const origin = "http://127.0.0.1:1";
   const environment: Record<string, string> = {
+    ...database.env,
     NODE_ENV: "test",
     HOST: "127.0.0.1",
     // Never bound: requests go straight to the app.
     PORT: "1",
-    DB_HOST: database.host,
-    DB_PORT: String(database.port),
-    DB_USER: database.username,
-    DB_PASSWORD: database.password,
-    DB_NAME: dbName,
-    DB_SSL: "false",
     BETTER_AUTH_BASE_URL: origin,
     BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
     CREDENTIAL_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
-    PRINCIPAL_KEY_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
+    SERVER_PROVIDER_KEYS: "false",
     HUB_DATA_DIR: join(directory, "hub"),
   };
   let runtime: Awaited<ReturnType<typeof createHubRuntime>> | undefined;
-  const sql = postgres({
-    ...database,
-    database: dbName,
-    max: 1,
-    onnotice: () => undefined,
-  });
   try {
     await migrateDatabase(readMigrationEnvironment(environment));
     runtime = await createHubRuntime(readHubEnvironment(environment));
-    const app = runtime.app;
+    const { app, services } = runtime;
     const responses: string[] = [];
-    const signUp = await app.fetch(
-      new Request(`${origin}/api/auth/sign-up/email`, {
-        method: "POST",
-        headers: { origin, "content-type": "application/json" },
-        body: JSON.stringify({
-          email: `custom-${dbName}@example.invalid`,
-          password: randomBytes(16).toString("hex"),
-          name: "Custom e2e",
-        }),
-      }),
+    const { cookie, userId } = await signUpPerson(
+      (request) => app.fetch(request),
+      origin,
+      `custom-${randomUUID()}@example.invalid`,
+      randomBytes(16).toString("hex"),
+      "Custom e2e",
     );
-    expect(signUp.status).toBe(200);
-    const cookie = signUp.headers
-      .getSetCookie()
-      .map((value) => value.split(";")[0])
-      .join("; ");
-    const workspace = async (name: string) => {
-      const created = await app.fetch(
-        new Request(`${origin}/api/tenants`, {
-          method: "POST",
-          headers: { origin, cookie, "content-type": "application/json" },
-          body: JSON.stringify({
-            name,
-            slug: `${name}-${dbName}`.replaceAll("_", "-").toLowerCase(),
-          }),
-        }),
-      );
-      expect(created.status).toBe(201);
-      return ((await created.json()) as { id: string }).id;
-    };
-    const tenantId = await workspace("Custom");
+    const workspace = async (name: string) =>
+      (await client.createWorkspace({ name })).id;
     const client = createProductApiClient({
       baseUrl: origin,
       headers: { cookie, origin },
@@ -140,6 +95,7 @@ test("custom providers install on their API, keep each key on its origin, and re
         return response;
       },
     });
+    const tenantId = await workspace("Custom");
     const refusal = async (work: Promise<unknown>) => {
       try {
         await work;
@@ -153,11 +109,12 @@ test("custom providers install on their API, keep each key on its origin, and re
       throw new Error("expected a refusal");
     };
     const catalogRows = async () => {
-      const [row] = await sql`select
-        (select count(*)::int from provider where name like 'byok-% http%') as providers,
-        (select count(*)::int from credential where name like 'custom-provider %') as credentials,
-        (select count(*)::int from model_provider where name like 'custom-provider %') as connections,
-        (select count(*)::int from sb_custom_model_provider) as kept`;
+      const [row] = CatalogRows.array().assert(
+        await db.execute(sql`select
+          (select count(*)::int from credential where name like 'custom-provider %') as credentials,
+          (select count(*)::int from model_provider where name like 'custom-provider %') as connections,
+          (select count(*)::int from custom_model_provider) as kept`),
+      );
       return { ...row };
     };
 
@@ -182,7 +139,6 @@ test("custom providers install on their API, keep each key on its origin, and re
       connection: { api: "anthropic", baseURL: home.origin, secret: second },
     });
     expect(await catalogRows()).toEqual({
-      providers: 2,
       credentials: 2,
       connections: 2,
       kept: 2,
@@ -255,64 +211,40 @@ test("custom providers install on their API, keep each key on its origin, and re
       ),
     ).toMatchObject({ status: 400, code: "model_profile_unknown" });
 
-    // The install a project start runs, on the project settings row create_project writes. A
-    // second install finds the first current and leaves the workspace config as it was.
-    const handle = createDB(readHubEnvironment(environment).database);
+    // A project on the profile calls each role's tier on the endpoint and with the key of the
+    // provider the tier names.
     const projectId = `p-${randomUUID().replaceAll("-", "")}`;
-    try {
-      const [principal] =
-        await sql`select id from principal where tenant_id = ${tenantId} and kind = 'user'`;
-      await sql`insert into sb_settings (tenant_id, scope_key, fields)
-        values (${tenantId}, ${`project:${projectId}`}, ${sql.json({ ...defaultSettings(), models: { value: choice, version: 1 } })})`;
-      const signingKey = await generateKeyPair();
-      const install = () =>
-        installForTenant(
-          {
-            db: handle.db,
-            assets: createAssetService({
-              db: handle.db,
-              repoStore: createAgentRepoStore({
-                dataDir: join(directory, "repos"),
-                signingKey,
-              }).repoStore,
-            }),
-          },
-          { tenantId, principalId: String(principal!.id) },
-          projectId,
-        );
-      const installed = await install();
-      const config = async () =>
-        (await sql`select config from tenant where id = ${tenantId}`)[0]!
-          .config;
-      const first = await config();
-      await install();
-      expect(await config()).toEqual(first);
-      const visible = await listVisibleOfferings(handle.db, tenantId);
-      const pinned = (role: "coder" | "reviewer") => {
-        const offering = visible.find(
-          (entry) =>
-            entry.offering.id ===
-            installed.packages[role]?.defaultSourceOfferingId,
-        )!;
-        return {
-          model: offering.model.canonicalName,
-          plugin: offering.provider.plugin,
-          baseURL: offering.provider.baseURL,
-        };
+    await client.mutateProject(tenantId, projectId, {
+      mutationId: `mut-create-${projectId}`,
+      idempotencyKey: `idem-create-${projectId}`,
+      command: "create_project",
+      payload: { title: "Custom", profile: "mine" },
+    });
+    const bound = async (role: "coder" | "reviewer") => {
+      const binding = await services.models.bind(
+        projectId,
+        userId,
+        `role/${role}`,
+      );
+      return {
+        model: binding.model,
+        kind: binding.kind,
+        baseUrl: binding.baseUrl,
+        credential: binding.credential,
       };
-      expect(pinned("coder")).toEqual({
-        model: local.id,
-        plugin: "openai-compatible",
-        baseURL: `${home.origin}/v1`,
-      });
-      expect(pinned("reviewer")).toEqual({
-        model: local.id,
-        plugin: "anthropic",
-        baseURL: home.origin,
-      });
-    } finally {
-      await handle.close();
-    }
+    };
+    expect(await bound("coder")).toEqual({
+      model: local.id,
+      kind: "openai-compatible",
+      baseUrl: `${home.origin}/v1`,
+      credential: { type: "api-key", value: key },
+    });
+    expect(await bound("reviewer")).toEqual({
+      model: local.id,
+      kind: "anthropic",
+      baseUrl: home.origin,
+      credential: { type: "api-key", value: second },
+    });
 
     // An edit without a connection renames and replaces models on the same connection.
     const renamed = { ...local, id: "renamed-model", label: "Renamed" };
@@ -326,8 +258,8 @@ test("custom providers install on their API, keep each key on its origin, and re
     expect(edited).toMatchObject({ label: "Local renamed", models: [renamed] });
     expect(edited.connections[0]!.id).toBe(connection);
 
-    // A new origin is a new connection with its own key; the provider keeps its id, the old key
-    // is gone, and neither origin is sent the other's key.
+    // A new origin takes its own key; the provider keeps its id, the old key is gone, and neither
+    // origin is sent the other's key.
     await client.updateCustomProvider(tenantId, keyed.id, {
       name: "Local renamed",
       models: [renamed],
@@ -342,7 +274,6 @@ test("custom providers install on their API, keep each key on its origin, and re
     )!;
     expect(moved.baseURL).toBe(`${elsewhere.origin}/v1`);
     const movedConnection = moved.connections[0]!.id;
-    expect(movedConnection).not.toBe(connection);
     await app.fetch(
       new Request(
         `${origin}/api/tenants/${tenantId}/availability/models/${movedConnection}`,
@@ -352,7 +283,6 @@ test("custom providers install on their API, keep each key on its origin, and re
     expect(elsewhere.seen).toEqual([`Bearer ${replacement}`]);
     expect(home.seen).not.toContain(`Bearer ${replacement}`);
     expect(await catalogRows()).toEqual({
-      providers: 2,
       credentials: 2,
       connections: 2,
       kept: 2,
@@ -406,7 +336,7 @@ test("custom providers install on their API, keep each key on its origin, and re
         {
           id: expect.any(String),
           name: "Keyless",
-          credentialSet: true,
+          credentialSet: false,
           keyless: true,
         },
       ],
@@ -417,7 +347,6 @@ test("custom providers install on their API, keep each key on its origin, and re
     await client.removeCustomProvider(tenantId, messages.id);
     await client.removeCustomProvider(tenantId, keyless.id);
     expect(await catalogRows()).toEqual({
-      providers: 0,
       credentials: 0,
       connections: 0,
       kept: 0,
@@ -426,12 +355,11 @@ test("custom providers install on their API, keep each key on its origin, and re
       for (const secret of [key, second, replacement])
         expect(body.includes(secret)).toBe(false);
   } finally {
-    await sql.end();
     await runtime?.close();
     await home.server.stop(true);
     await elsewhere.server.stop(true);
-    await admin.unsafe(`drop database if exists ${dbName} with (force)`);
-    await admin.end();
+    await db.close();
+    await database.drop();
     await rm(directory, { recursive: true, force: true });
   }
 }, 180_000);

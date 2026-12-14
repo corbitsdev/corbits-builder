@@ -22,7 +22,7 @@ describe("what waits on the person", () => {
   test("the coordinator's question waits, in the box", () => {
     const waiting = waitingOn(rooms.asking);
     expect(waiting).toEqual([
-      { kind: "question", key: "question:orders", signalName: "orders" },
+      { kind: "question", key: "question:orders", gateRef: "orders" },
     ]);
     expect(boxCard(waiting)?.key).toBe("question:orders");
   });
@@ -58,7 +58,7 @@ describe("what waits on the person", () => {
       "plugin",
     ]);
     expect(spaceScreens(waiting)[0]).toMatchObject({
-      signalName: "fonts",
+      gateRef: "fonts",
       title: "Pick the fonts",
     });
     // The box lists the first screen too, with its way to open it.

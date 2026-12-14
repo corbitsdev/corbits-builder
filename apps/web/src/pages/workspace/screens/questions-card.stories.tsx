@@ -57,7 +57,7 @@ const meta = {
   title: "Screens/Workspace/QuestionsCard",
   component: QuestionsCard,
   args: {
-    question: { at: 0, signalName: "call-1", asked: ask, status: "open" },
+    question: { at: 0, gateRef: "call-1", asked: ask, status: "open" },
     disabled: false,
     onAnswer: fn(() => Promise.resolve(true)),
   },
@@ -105,7 +105,7 @@ export const OneQuestion: Story = {
   args: {
     question: {
       at: 0,
-      signalName: "call-1",
+      gateRef: "call-1",
       asked: { questions: [ask.questions[1]!] },
       status: "open",
     },
@@ -121,7 +121,7 @@ export const TypedAnswer: Story = {
   args: {
     question: {
       at: 0,
-      signalName: "call-1",
+      gateRef: "call-1",
       asked: {
         questions: [
           {
@@ -186,7 +186,7 @@ export const NotSent: Story = {
             setOutcomes(
               new Map([
                 [
-                  args.question.signalName,
+                  args.question.gateRef,
                   {
                     kind: "refused",
                     fault: wording.questions.answerFault.refused,
@@ -224,7 +224,7 @@ export const Answered: Story = {
   args: {
     question: {
       at: 0,
-      signalName: "call-1",
+      gateRef: "call-1",
       asked: ask,
       status: "answered",
       answer: {
@@ -243,7 +243,7 @@ export const AnsweredInChat: Story = {
   args: {
     question: {
       at: 0,
-      signalName: "call-1",
+      gateRef: "call-1",
       asked: ask,
       status: "answered",
       answer: { reply: "Actually, let's build a game." },
@@ -253,7 +253,7 @@ export const AnsweredInChat: Story = {
 
 export const Closed: Story = {
   args: {
-    question: { at: 0, signalName: "call-1", asked: ask, status: "closed" },
+    question: { at: 0, gateRef: "call-1", asked: ask, status: "closed" },
   },
 };
 
@@ -262,7 +262,7 @@ export const ClosedOneQuestion: Story = {
   args: {
     question: {
       at: 0,
-      signalName: "call-1",
+      gateRef: "call-1",
       asked: { questions: [ask.questions[0]!] },
       status: "closed",
     },

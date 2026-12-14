@@ -2,7 +2,7 @@ import { readFile, realpath } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import { hasCode } from "@intx/types";
+import { hasCode } from "@corbits-builder/plugin";
 import { rgPath } from "@vscode/ripgrep";
 
 // Resolve with Bun's installed package graph; source closures and npm installs
@@ -40,7 +40,7 @@ export async function buildPackageLayout() {
   const roots = new Set<string>();
   const pending: [string, string][] = [
     ["@anthropic-ai/sandbox-runtime", directory],
-    ["@intx/tools-posix", directory],
+    ["@corbits-builder/workspace-tools", directory],
     ["@playwright/mcp", directory],
     ["arktype", directory],
   ];
@@ -67,8 +67,7 @@ export async function buildPackageLayout() {
     for (const dependency of Object.keys(entry.manifest.dependencies ?? {}))
       pending.push([dependency, entry.directory]);
   }
-  // The run-child env carries no PATH (workflow-host supervisor/spawn-env.ts),
-  // so the hub hands over the installed binary instead of a host lookup.
+  // The sandbox's environment carries a PATH of its own, so the installed binary is named instead.
   const ripgrepPath = await realpath(rgPath);
   return {
     assetDirectory: await realpath(directory),

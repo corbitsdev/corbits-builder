@@ -9,7 +9,6 @@ import {
   type ApprovalPackageSource,
   type DesignBundle as DesignBundleType,
 } from "@corbits-builder/schemas/artifact";
-import { base64Encode } from "@intx/types";
 import {
   checkDeck,
   validateDeck,
@@ -138,7 +137,8 @@ export type SeedProjectMetadata = Readonly<{
     build_plan: Readonly<{ title: string; path: string }>;
   }>;
   designOptions: readonly [SeedDesignOptionMetadata, SeedDesignOptionMetadata];
-  app: Readonly<{ path: string }>;
+  /** The app's folder, and the starter its code began from, as its first build named it. */
+  app: Readonly<{ path: string; starter: string }>;
   approvalPackage?: SeedApprovalPackageMetadata;
   approvalRound?: SeedApprovalRoundMetadata;
 }>;
@@ -179,6 +179,7 @@ export type SeedProjectFixture = Readonly<{
   }>;
   designOptions: readonly [SeedDesignOptionFixture, SeedDesignOptionFixture];
   app: AppBundle;
+  appStarter: string;
   approvalPackage?: SeedApprovalPackageFixture;
   approvalRound?: SeedApprovalRoundMetadata;
 }>;
@@ -323,8 +324,8 @@ async function loadApprovalPackageFixture(
       sources: defaultSources,
     },
     deck: validated.deck as unknown as Record<string, unknown>,
-    pptxBase64: base64Encode(pptxBytes),
-    pdfBase64: base64Encode(pdfBytes),
+    pptxBase64: Buffer.from(pptxBytes).toString("base64"),
+    pdfBase64: Buffer.from(pdfBytes).toString("base64"),
     documents: {
       problem_brief: docs.problem_brief.content,
       constraints: docs.constraints.content,
@@ -443,6 +444,7 @@ export async function loadSeedProjectFixture(
     app: {
       files: appFiles,
     },
+    appStarter: metadata.app.starter,
     ...(approvalPackage === undefined ? {} : { approvalPackage }),
     ...(metadata.approvalRound === undefined
       ? {}

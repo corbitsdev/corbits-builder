@@ -1,8 +1,5 @@
-import { isDeepStrictEqual } from "node:util";
 import { type } from "arktype";
 import { eq } from "drizzle-orm";
-import type { DB, DBExecutor } from "@intx/db";
-import { isLiveWorkflowRunStatus, principal } from "@intx/db/schema";
 import {
   actionSteps,
   answeredStep,
@@ -32,7 +29,6 @@ import {
   type StoredPlanGroup,
   type StoredPlanStep,
 } from "@corbits-builder/schemas/plan";
-import type { ProjectRun } from "@corbits-builder/schemas/artifact";
 import type { ScreenQuestion } from "@corbits-builder/schemas/conversation";
 import type { Catalog } from "@corbits-builder/plugin-host/catalog";
 import {
@@ -46,11 +42,12 @@ import {
 import type { Checks } from "../plugins/checks.ts";
 import { personFacts, stepApprovals } from "../plugins/facts.ts";
 import { agentDecidesApprovals } from "../config/preferences.ts";
+import type { Database, DatabaseExecutor } from "../db/index.ts";
 import { project } from "../db/schema.ts";
-import { activeCoordinator } from "../auth/coordinator-registry.ts";
-import type { Actor } from "../lib/actor.ts";
-import { authorizeProject } from "../projects/authorization.ts";
-import { ProjectError } from "../projects/errors.ts";
+import { actorKey, type Actor } from "../lib/actor.ts";
+import { authorized, type ProjectAccess } from "../projects/project-access.ts";
+import { isLive, type ProjectRuns } from "../projects/project-runs.ts";
+import { RequestError } from "../http/errors.ts";
 import {
   STEP_NOT_ASK_FIRST_TEXT,
   STEP_REQUIRED_TEXT,
@@ -64,47 +61,32 @@ import {
 
 const NO_QUESTIONS: readonly ScreenQuestion["asked"][] = [];
 
-// What the plan service reads and stops of the project's runs.
-type PlanArtifacts = {
-  stepRuns(
-    actor: Actor,
-    projectId: string,
-    steps: readonly string[],
-  ): Promise<ProjectRun[]>;
-  runs(actor: Actor, projectId: string): Promise<ProjectRun[]>;
-  stopRun(
-    actor: Actor,
-    projectId: string,
-    runId: string,
-    stoppedBy: "person",
-  ): Promise<unknown>;
+/** What the plan service reads and stops of the project's runs. */
+export type PlanRuns = Pick<ProjectRuns, "stepRuns" | "runs" | "stopRun">;
+
+export type PlanServiceDeps = {
+  readonly db: Database;
+  readonly grants: ProjectAccess;
+  readonly runs: PlanRuns;
+  readonly checks: Pick<Checks, "latest">;
+  /** Tells the project's coordinator a note as the actor, when one is running. */
+  tell(actor: Actor, projectId: string, note: string): Promise<unknown>;
 };
 
 const newPlanStepId = () => crypto.randomUUID().slice(0, 12);
 
-// Existing steps keep legacy approval.of values unchanged on rewrite; new or edited approvals must be valid.
-function assertStepApprovalWrite(
-  step: StoredPlanChild,
-  previous: StoredPlanChild | undefined,
-) {
+function assertStepApprovalWrite(step: StoredPlanChild) {
   if (step.approval === undefined) return;
-  if (
-    previous !== undefined &&
-    previous.plugin === step.plugin &&
-    previous.action === step.action &&
-    isDeepStrictEqual(previous.approval, step.approval)
-  )
-    return;
   const checked = PlanStepApprovalWrite(step.approval);
   if (checked instanceof type.errors)
-    throw new ProjectError(400, "invalid_plan", { issues: checked });
+    throw new RequestError(400, "invalid_plan", { issues: checked });
 }
 
 // The plan as stored, with its project row locked until the transaction ends so that no other write
 // lands between this read and the write made from it. A project with no plan saved yet has an empty
 // one, whose time the write sets.
 async function lockedPlan(
-  tx: DBExecutor,
+  tx: DatabaseExecutor,
   projectId: string,
 ): Promise<StoredPlan> {
   const [row] = await tx
@@ -114,21 +96,44 @@ async function lockedPlan(
     .for("update");
   return row?.plan ?? { steps: [], updatedAt: new Date().toISOString() };
 }
-const writePlan = (tx: DBExecutor, projectId: string, plan: StoredPlan) =>
+const writePlan = (tx: DatabaseExecutor, projectId: string, plan: StoredPlan) =>
   tx.update(project).set({ plan }).where(eq(project.id, projectId));
 
-export function createPlanService(
-  rawDB: DB["db"],
-  artifacts: PlanArtifacts,
-  checks?: Pick<Checks, "latest">,
-) {
+export function createPlanService(deps: PlanServiceDeps) {
+  const { grants, runs: projectRuns, checks, tell } = deps;
+  const rawDB = deps.db.db;
   return {
+    // The ready-made plans the project is following.
+    async following(actor: Actor, projectId: string) {
+      await authorized(grants, actor, projectId, "read");
+      const [row] = await rawDB
+        .select({ following: project.following })
+        .from(project)
+        .where(eq(project.id, projectId));
+      if (!row) throw new RequestError(404, "project_not_found");
+      return row.following;
+    },
+
+    async setFollowing(
+      actor: Actor,
+      projectId: string,
+      handles: readonly string[],
+    ) {
+      await authorized(grants, actor, projectId, "manage");
+      const followed = [...new Set(handles)];
+      await rawDB
+        .update(project)
+        .set({ following: followed })
+        .where(eq(project.id, projectId));
+      return followed;
+    },
+
     // The plan's steps as stored; where each stands is worked out when it is read.
     async projectPlan(
       actor: Actor,
       projectId: string,
     ): Promise<{ steps: StoredPlanStep[]; updatedAt: string | null }> {
-      await authorizeProject(rawDB, actor, projectId, "read");
+      await authorized(grants, actor, projectId, "read");
       const [row] = await rawDB
         .select({ plan: project.plan })
         .from(project)
@@ -150,7 +155,6 @@ export function createPlanService(
       asking: readonly ScreenQuestion["asked"][];
     }) {
       const plan = await this.projectPlan(actor, projectId);
-      if (!checks) throw new ProjectError(503, "plan_state_unavailable");
       const { records, appVersion, listed, facts } = await checks.latest(
         actor,
         projectId,
@@ -161,7 +165,7 @@ export function createPlanService(
         asksApprovals: !agentDecidesApprovals(listed.preferences),
         stepApprovals: stepApprovals(listed.artifacts),
         checks: records,
-        runs: await artifacts.stepRuns(
+        runs: await projectRuns.stepRuns(
           actor,
           projectId,
           actionSteps(plan.steps).map(({ id }) => id),
@@ -181,13 +185,9 @@ export function createPlanService(
       steps: readonly PlanStepWrite[],
       catalog: Catalog,
     ): Promise<StoredPlan> {
-      await authorizeProject(rawDB, actor, projectId, "manage");
-      const [caller] = await rawDB
-        .select({ kind: principal.kind })
-        .from(principal)
-        .where(eq(principal.id, actor.principalId));
+      await authorized(grants, actor, projectId, "manage");
       let kept: readonly ProtectedStep[] = [];
-      if (caller?.kind !== "user") {
+      if (actor.kind !== "person") {
         // Only a person reads the conversation, so a run's read has no questions in it.
         const { recorded, read } = await this.readPlan({
           actor,
@@ -209,9 +209,9 @@ export function createPlanService(
           let previous: StoredPlanChild | undefined;
           if (step.id !== undefined) previous = before.get(step.id);
           let next: StoredPlanChild;
-          if (caller?.kind === "user") next = toStoredStep(step, id, step);
+          if (actor.kind === "person") next = toStoredStep(step, id, step);
           else next = toStoredStep(step, id, previous);
-          assertStepApprovalWrite(next, previous);
+          assertStepApprovalWrite(next);
           return next;
         };
         const saved = steps.map((step): StoredPlanStep => {
@@ -227,9 +227,9 @@ export function createPlanService(
         const ids = stepIds(saved);
         const repeated = ids.find((id, at) => ids.indexOf(id) !== at);
         if (repeated !== undefined)
-          throw new ProjectError(400, "repeated_plan_step", { id: repeated });
+          throw new RequestError(400, "repeated_plan_step", { id: repeated });
         const actions = actionSteps(saved);
-        if (caller?.kind !== "user") {
+        if (actor.kind !== "person") {
           const actionIds = new Set(actions.map(({ id }) => id));
           const previousAfter = new Map<string, string | undefined>();
           const removed = new Set<string>();
@@ -251,7 +251,7 @@ export function createPlanService(
             !actions.slice(0, at).some(({ id }) => id === after),
         );
         if (misplaced)
-          throw new ProjectError(400, "plan_step_after_not_earlier", {
+          throw new RequestError(400, "plan_step_after_not_earlier", {
             id: misplaced.id,
           });
         // The person's no and their ask to be consulted are remembered on the plan, so only they can
@@ -263,14 +263,14 @@ export function createPlanService(
             !ids.includes(step.id) &&
             !isMissingOptionalStep(catalog, step),
         );
-        if (caller?.kind !== "user" && dropped)
-          throw new ProjectError(409, "kept_plan_step_removed", {
+        if (actor.kind !== "person" && dropped)
+          throw new RequestError(409, "kept_plan_step_removed", {
             id: dropped.id,
             text: stepKeptText(dropped.title, dropped.declined !== undefined),
           });
         const removed = kept.find(({ step }) => !ids.includes(step.id));
         if (removed)
-          throw new ProjectError(409, "protected_plan_step_removed", {
+          throw new RequestError(409, "protected_plan_step_removed", {
             id: removed.step.id,
             hint: stepProtectedText(removed.step.title, removed.reason),
           });
@@ -286,27 +286,19 @@ export function createPlanService(
       actor: Actor,
       projectId: string,
       stepId: string,
-      change: {
-        declined: boolean;
-        mailRun: (runId: string, content: string) => Promise<void>;
-      },
+      change: { declined: boolean },
     ) {
-      await authorizeProject(rawDB, actor, projectId, "manage");
-      const [caller] = await rawDB
-        .select({ kind: principal.kind })
-        .from(principal)
-        .where(eq(principal.id, actor.principalId));
-      if (caller?.kind !== "user")
-        throw new ProjectError(403, "only_a_person_declines");
+      await authorized(grants, actor, projectId, "manage");
+      if (actor.kind !== "person")
+        throw new RequestError(403, "only_a_person_declines");
       if (change.declined) {
         // A run waiting on the person's approval leaves the step needing them, not running.
-        const runs = await artifacts.stepRuns(actor, projectId, [stepId]);
+        const runs = await projectRuns.stepRuns(actor, projectId, [stepId]);
         const working = runs.some(
-          (run) =>
-            isLiveWorkflowRunStatus(run.status) && run.state !== "approval",
+          (run) => isLive(run.status) && run.state !== "approval",
         );
         if (working)
-          throw new ProjectError(409, "plan_step_running", {
+          throw new RequestError(409, "plan_step_running", {
             id: stepId,
             text: STEP_RUNNING_TEXT,
           });
@@ -315,11 +307,11 @@ export function createPlanService(
         const plan = await lockedPlan(tx, projectId);
         const step = stepById(plan.steps, stepId);
         if (!step)
-          throw new ProjectError(404, "plan_step_not_found", { id: stepId });
+          throw new RequestError(404, "plan_step_not_found", { id: stepId });
         if (step.cancelled)
-          throw new ProjectError(409, "plan_step_cancelled", { id: stepId });
+          throw new RequestError(409, "plan_step_cancelled", { id: stepId });
         if (!step.optional)
-          throw new ProjectError(409, "plan_step_required", {
+          throw new RequestError(409, "plan_step_required", {
             id: stepId,
             text: STEP_REQUIRED_TEXT,
           });
@@ -327,7 +319,7 @@ export function createPlanService(
           return { plan, title: step.title, changed: false };
         if (change.declined)
           setDeclined(step, {
-            by: actor.principalId,
+            by: actorKey(actor),
             at: new Date().toISOString(),
           });
         else setDeclined(step, undefined);
@@ -335,13 +327,8 @@ export function createPlanService(
         await writePlan(tx, projectId, plan);
         return { plan, title: step.title, changed: true };
       });
-      if (!changed) return plan;
-      const coordinator = await activeCoordinator(rawDB, projectId);
-      if (coordinator)
-        await change.mailRun(
-          coordinator.runId,
-          stepDeclinedNote(title, change.declined),
-        );
+      if (changed)
+        await tell(actor, projectId, stepDeclinedNote(title, change.declined));
       return plan;
     },
 
@@ -354,13 +341,9 @@ export function createPlanService(
       cancelling: readonly string[],
       catalog: Catalog,
     ) {
-      await authorizeProject(rawDB, actor, projectId, "manage");
-      const [caller] = await rawDB
-        .select({ kind: principal.kind })
-        .from(principal)
-        .where(eq(principal.id, actor.principalId));
-      if (caller?.kind !== "user")
-        throw new ProjectError(403, "only_a_person_cancels");
+      await authorized(grants, actor, projectId, "manage");
+      if (actor.kind !== "person")
+        throw new RequestError(403, "only_a_person_cancels");
       // The screens open in front of the person are left out: an open one only shows a step that has
       // not run as needing them, and that step may be dropped either way.
       const { read } = await this.readPlan({
@@ -374,17 +357,16 @@ export function createPlanService(
       );
       // The jobs stop before the steps are marked, so an answer retried after a failed stop still
       // finds them.
-      const live = (await artifacts.runs(actor, projectId)).filter(
+      const live = (await projectRuns.runs(actor, projectId)).filter(
         (run) =>
-          isLiveWorkflowRunStatus(run.status) &&
-          cancelled.some((each) => each.id === run.step),
+          isLive(run.status) && cancelled.some((each) => each.id === run.step),
       );
       for (const run of live)
         try {
-          await artifacts.stopRun(actor, projectId, run.runId, "person");
+          await projectRuns.stopRun(actor, projectId, run.runId);
         } catch (error) {
           // A job that ended since it was read has stopped already.
-          if (!(error instanceof ProjectError && error.code === "run_ended"))
+          if (!(error instanceof RequestError && error.code === "run_ended"))
             throw error;
         }
       await rawDB.transaction(async (tx) => {
@@ -393,7 +375,7 @@ export function createPlanService(
         const named = cancelSteps(
           plan.steps,
           cancelled.map(({ id }) => id),
-          { by: actor.principalId, at },
+          { by: actorKey(actor), at },
         );
         if (named.length === 0) return;
         plan.updatedAt = at;
@@ -408,11 +390,11 @@ export function createPlanService(
       projectId: string,
       screen: { plugin: string; action: string },
     ) {
-      await authorizeProject(rawDB, actor, projectId, "manage");
+      await authorized(grants, actor, projectId, "manage");
       await rawDB.transaction(async (tx) => {
         const plan = await lockedPlan(tx, projectId);
         const at = new Date().toISOString();
-        if (!markAnswered(plan.steps, screen, { by: actor.principalId, at }))
+        if (!markAnswered(plan.steps, screen, { by: actorKey(actor), at }))
           return;
         plan.updatedAt = at;
         await writePlan(tx, projectId, plan);
@@ -425,17 +407,13 @@ export function createPlanService(
       actor: Actor,
       projectId: string,
       screen: { plugin: string; action: string },
-      mailRun: (runId: string, content: string) => Promise<void>,
     ) {
       const step = answeredStep(
         (await this.projectPlan(actor, projectId)).steps,
         screen,
       );
       if (step === undefined) return;
-      await this.declinePlanStep(actor, projectId, step.id, {
-        declined: true,
-        mailRun,
-      });
+      await this.declinePlanStep(actor, projectId, step.id, { declined: true });
     },
 
     // Whether work may start; for a turned-off plugin's open plan step, ask names that step.
@@ -446,7 +424,7 @@ export function createPlanService(
       catalog: Catalog,
       options?: { includeAsk?: boolean },
     ): Promise<WorkStanding> {
-      await authorizeProject(rawDB, actor, projectId, "manage");
+      await authorized(grants, actor, projectId, "manage");
       const standing = await admitWork(rawDB, projectId, work, catalog);
       if (standing.admitted || options?.includeAsk === false) return standing;
       const { read } = await this.readPlan({
@@ -465,12 +443,12 @@ export function createPlanService(
     },
 
     async pluginSettings(actor: Actor, projectId: string) {
-      await authorizeProject(rawDB, actor, projectId, "read");
+      await authorized(grants, actor, projectId, "read");
       return projectPluginSettings(rawDB, projectId);
     },
 
     async authorizeAction(actor: Actor, projectId: string) {
-      await authorizeProject(rawDB, actor, projectId, "manage");
+      await authorized(grants, actor, projectId, "manage");
     },
 
     // A click gives the go-ahead to the planned steps that already do its work, else adds a step
@@ -479,15 +457,11 @@ export function createPlanService(
       actor: Actor,
       projectId: string,
       step: PlanChildWrite,
-      told: {
-        goAhead: readonly string[] | undefined;
-        note: string;
-        mailRun: (runId: string, content: string) => Promise<void>;
-      },
+      told: { goAhead: readonly string[] | undefined; note: string },
     ) {
-      await authorizeProject(rawDB, actor, projectId, "manage");
+      await authorized(grants, actor, projectId, "manage");
       const at = new Date().toISOString();
-      const mark = { by: actor.principalId, at };
+      const mark = { by: actorKey(actor), at };
       const plan = await rawDB.transaction(async (tx) => {
         const plan = await lockedPlan(tx, projectId);
         if (told.goAhead === undefined) {
@@ -499,28 +473,8 @@ export function createPlanService(
         await writePlan(tx, projectId, plan);
         return plan;
       });
-      await this.tellCoordinator(projectId, told.note, told.mailRun);
+      await tell(actor, projectId, told.note);
       return plan;
-    },
-
-    async tellCoordinator(
-      projectId: string,
-      note: string,
-      mailRun: (runId: string, content: string) => Promise<void>,
-    ) {
-      await (
-        await this.coordinatorTeller(projectId, mailRun)
-      )?.(note);
-    },
-
-    // How to mail the project's coordinator a note, or undefined while none is running.
-    async coordinatorTeller(
-      projectId: string,
-      mailRun: (runId: string, content: string) => Promise<void>,
-    ) {
-      const coordinator = await activeCoordinator(rawDB, projectId);
-      if (!coordinator) return undefined;
-      return (note: string) => mailRun(coordinator.runId, note);
     },
 
     // The person gives the go-ahead on a step they asked to be consulted on, or turns "ask me
@@ -529,34 +483,27 @@ export function createPlanService(
       actor: Actor,
       projectId: string,
       stepId: string,
-      change: {
-        ask: { goAhead: true } | { askFirst: boolean };
-        mailRun: (runId: string, content: string) => Promise<void>;
-      },
+      change: { ask: { goAhead: true } | { askFirst: boolean } },
     ) {
-      await authorizeProject(rawDB, actor, projectId, "manage");
-      const [caller] = await rawDB
-        .select({ kind: principal.kind })
-        .from(principal)
-        .where(eq(principal.id, actor.principalId));
-      if (caller?.kind !== "user")
-        throw new ProjectError(403, "only_a_person_decides");
+      await authorized(grants, actor, projectId, "manage");
+      if (actor.kind !== "person")
+        throw new RequestError(403, "only_a_person_decides");
       const { plan, note } = await rawDB.transaction(async (tx) => {
         const plan = await lockedPlan(tx, projectId);
         const step = stepById(plan.steps, stepId);
         if (!step)
-          throw new ProjectError(404, "plan_step_not_found", { id: stepId });
+          throw new RequestError(404, "plan_step_not_found", { id: stepId });
         if (step.cancelled)
-          throw new ProjectError(409, "plan_step_cancelled", { id: stepId });
+          throw new RequestError(409, "plan_step_cancelled", { id: stepId });
         let note: string;
         if ("goAhead" in change.ask) {
           if (!step.askFirst)
-            throw new ProjectError(409, "plan_step_not_ask_first", {
+            throw new RequestError(409, "plan_step_not_ask_first", {
               id: stepId,
               text: STEP_NOT_ASK_FIRST_TEXT,
             });
           giveGoAhead(plan.steps, [stepId], {
-            by: actor.principalId,
+            by: actorKey(actor),
             at: new Date().toISOString(),
           });
           note = stepGoAheadNote(step.title);
@@ -570,10 +517,9 @@ export function createPlanService(
         await writePlan(tx, projectId, plan);
         return { plan, note };
       });
-      if (note === undefined) return plan;
-      const coordinator = await activeCoordinator(rawDB, projectId);
-      if (coordinator) await change.mailRun(coordinator.runId, note);
+      if (note !== undefined) await tell(actor, projectId, note);
       return plan;
     },
   };
 }
+export type PlanService = ReturnType<typeof createPlanService>;

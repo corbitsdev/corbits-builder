@@ -7,7 +7,7 @@ operation the interface uses, and failed calls throw `ProductApiError`.
 ## Where it fits
 
 It imports only [`packages/schemas`][schemas] and talks HTTP to the
-[hub][hub]; it never touches the database or Interchange. The
+[hub][hub]; it never touches the database or Corbits Core. The
 [interface][ui] and the end-to-end tests both use it, so the interface is
 never the only way to reach an operation.
 

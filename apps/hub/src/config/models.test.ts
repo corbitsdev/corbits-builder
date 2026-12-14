@@ -1,9 +1,6 @@
 import { expect, test } from "bun:test";
 import { type } from "arktype";
-import {
-  ModelProvider,
-  StoredModelChoice,
-} from "@corbits-builder/schemas/models";
+import { ModelChoice, ModelProvider } from "@corbits-builder/schemas/models";
 import {
   MODEL_PROVIDERS,
   frozenModelChoice,
@@ -117,9 +114,7 @@ test("a saved profile keeps role overrides while older projects retain their ass
   const choice = { profile: "xai_default" };
   const selected = resolveModelChoice(MODEL_PROVIDERS, choice, ["xai"]);
   if ("refused" in selected) throw new Error(selected.refused);
-  const saved = StoredModelChoice.assert(
-    JSON.parse(JSON.stringify(selected.choice)),
-  );
+  const saved = ModelChoice.assert(JSON.parse(JSON.stringify(selected.choice)));
   expect(tierBinding(MODEL_PROVIDERS, saved, writer)).toEqual(
     tierBinding(MODEL_PROVIDERS, choice, writer),
   );
@@ -127,7 +122,7 @@ test("a saved profile keeps role overrides while older projects retain their ass
 
   // An older project's shipped id must not opt it into newly introduced overrides.
   const profile = saved.custom![0]!;
-  const older = StoredModelChoice.assert({
+  const older = ModelChoice.assert({
     profile: profile.id,
     custom: [{ id: profile.id, label: profile.label, tiers: profile.tiers }],
   });
@@ -141,13 +136,7 @@ test("a saved profile keeps role overrides while older projects retain their ass
   );
 });
 
-test("StoredModelChoice tolerates partial legacy overrides and ModelProvider preserves custom output-cap constraint", () => {
-  const migrated = StoredModelChoice.assert({
-    profile: "anthropic_high",
-    overrides: { builder: { broken: true } },
-  });
-  expect(migrated).toEqual({ profile: "anthropic_default" });
-
+test("ModelProvider preserves the custom output-cap constraint", () => {
   const invalidProvider = ModelProvider({
     id: "ollama",
     plugin: "openai-compatible",

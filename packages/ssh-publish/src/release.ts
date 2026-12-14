@@ -1,13 +1,11 @@
 import { type, type Type } from "arktype";
-import {
-  sshCredentialFailure,
-  type SshCredentialFailure,
-  type SshMediatedCredential,
-} from "@intx/types";
 import type { RunHub } from "@corbits-builder/plugin/run-hub";
 import {
   failed,
+  sshCredentialFailure,
   type Outcome as PluginOutcome,
+  type SshCredential,
+  type SshCredentialFailure,
 } from "@corbits-builder/plugin/tools";
 import { declaredProduction, parsed } from "@corbits-builder/plugin";
 import {
@@ -55,8 +53,8 @@ export type Code = (typeof CODES)[number];
 // A tool returns ok, or one code with a few typed fields. It never returns what the server printed.
 export type Outcome = PluginOutcome<Code>;
 
-/** The server, as Interchange's ssh credential reaches it: its address and one command at a time. */
-export type Server = Pick<SshMediatedCredential, "address" | "exec">;
+/** The server, as the plugin's ssh credential reaches it: its address and one command at a time. */
+export type Server = Pick<SshCredential, "address" | "exec">;
 
 export type Deps = {
   server(): Promise<Server>;
@@ -90,9 +88,9 @@ const LIMITS = {
   status: MINUTE,
   unpublish: 2 * MINUTE,
 };
-const MAX_OUTPUT_BYTES = 16_384;
-
-const CONNECTION: Readonly<Partial<Record<SshCredentialFailure, Code>>> = {
+// The tool's code for each failure an ssh credential names. A cancelled call or a refused command
+// is not a connection failure, so it has no code here.
+const CONNECTION: Partial<Record<SshCredentialFailure, Code>> = {
   unreachable: "unreachable",
   auth_failed: "auth_failed",
   host_key_changed: "host_key_changed",
@@ -100,15 +98,15 @@ const CONNECTION: Readonly<Partial<Record<SshCredentialFailure, Code>>> = {
   timeout: "server_timeout",
   invalid_secret: "key_invalid",
   invalid_origin: "key_invalid",
-  address_mismatch: "key_invalid",
 };
 
-// The code for an ssh credential failure. Any other error, including a cancelled call, is not a
-// connection failure, so it has no code here.
 function connectionCode(error: unknown): Code | undefined {
   const failure = sshCredentialFailure(error);
   return failure === undefined ? undefined : CONNECTION[failure];
 }
+
+// An IPv6 literal is bracketed wherever a port or path may follow it.
+const bracketed = (host: string) => (host.includes(":") ? `[${host}]` : host);
 
 // The steps a script names where it stopped.
 const Step = type.enumerated(
@@ -291,7 +289,6 @@ async function runScript<Report extends Type>(
       ["/bin/sh", "-c", script.text, "builder", ...args],
       {
         timeoutMs,
-        maxOutputBytes: MAX_OUTPUT_BYTES,
         signal: deps.signal,
         ...(stdin === undefined ? {} : { stdin }),
       },
@@ -410,8 +407,7 @@ async function production(hub: RunHub) {
 
 /** The address people open the app at: plain HTTP on the server's own address. */
 function appUrl(address: Server["address"]) {
-  const host = address.host.includes(":") ? `[${address.host}]` : address.host;
-  return `http://${host}/`;
+  return `http://${bracketed(address.host)}/`;
 }
 
 // Records the release, then checks whether people can open it. By now the release script has
@@ -445,10 +441,10 @@ async function recorded(
  */
 export function publishFolder(
   projectId: string,
-  { host, port }: Server["address"],
+  address: Server["address"],
   runs: Production,
 ): Record<string, string> {
-  const bracketed = host.includes(":") ? `[${host}]` : host;
+  const { host, port } = address;
   const settings: [name: string, value: string, about: string][] = [
     [
       "PUBLISH_APP",
@@ -457,7 +453,7 @@ export function publishFolder(
     ],
     [
       "PUBLISH_SERVER",
-      port === 22 ? `root@${host}` : `ssh://root@${bracketed}:${port}`,
+      port === 22 ? `root@${host}` : `ssh://root@${bracketed(host)}:${port}`,
       "The server, as ssh reaches it: root@ and its address, or ssh://root@address:port when\nSSH listens on a port other than 22.",
     ],
     [

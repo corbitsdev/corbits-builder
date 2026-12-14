@@ -98,7 +98,8 @@
     }
   ],
   "app": {
-    "path": "app"
+    "path": "app",
+    "starter": "web-app"
   },
   "approvalPackage": {
     "title": "IRB & Clinical Operations Approval Package",

@@ -31,8 +31,8 @@ When a setting is missing or wrong, Builder stops at startup and lists every
 variable to fix, without their values.
 
 Behind a proxy or on a public domain, set `BETTER_AUTH_BASE_URL` to the URL
-people open, and `HUB_PUBLIC_URL`, `HUB_API_ORIGIN` and `UI_PUBLIC_URL` when
-they differ from it. A plugin that signs in at a provider, such as a hosting
+people open, and `HUB_PUBLIC_URL` and `UI_PUBLIC_URL` when they differ from
+it. A plugin that signs in at a provider, such as a hosting
 account, registers Builder there with `HUB_PUBLIC_URL` followed by
 `/api/oauth/callback`. The provider sends the person's browser back to that
 address, so it must be where a signed-in person's browser reaches Builder. If
@@ -58,7 +58,7 @@ is saved, the hub reads the server's host key, also only at a public address.
 Builder refuses loopback, private-network and link-local addresses, so a
 credential cannot point at the machine Builder runs on or its network. For
 servers on a private network, or a test server on this machine, set
-`SIDECAR_SSH_ALLOW_PRIVATE_ADDRESSES=true`. Empty means off, and any value
+`SSH_ALLOW_PRIVATE_ADDRESSES=true`. Empty means off, and any value
 other than `true` or `false` stops startup.
 
 `PLUGIN_HINT` has the hub add a note to each message naming the plugin screens
@@ -67,21 +67,20 @@ look for: `triggers` matches each plugin's trigger words, `fields` its handle,
 groups, `when`, examples and descriptions, and `off` (the default) adds
 nothing. Any other value stops startup.
 
-`BUILDER_VERSION` picks the published images
-(`ghcr.io/corbitsdev/corbits-builder-hub` and `-sidecar`): `rc` (default, the
+`BUILDER_VERSION` picks the published image
+(`ghcr.io/corbitsdev/corbits-builder-hub`): `rc` (default, the
 newest release candidate), `latest` (the newest stable release), `main` (every
 merge), an exact version such as `0.1.0-rc.1`, or a full commit sha.
 
-To check that the images were built by Builder's own workflow, verify their
-attestations with the [GitHub CLI](https://cli.github.com) before starting,
+To check that the image was built by Builder's own workflow, verify its
+attestation with the [GitHub CLI](https://cli.github.com) before starting,
 where `<version>` is the release you run:
 
 ```sh
 gh attestation verify oci://ghcr.io/corbitsdev/corbits-builder-hub:<version> -R corbitsdev/corbits-builder
-gh attestation verify oci://ghcr.io/corbitsdev/corbits-builder-sidecar:<version> -R corbitsdev/corbits-builder
 ```
 
-A release re-tags images built on `main` without rebuilding them, so the
+A release re-tags the image built on `main` without rebuilding it, so the
 attestation names `main` as its source, not the release tag.
 
 ## Models
@@ -116,7 +115,7 @@ before starting. With one provider, projects run on its profile; with several, e
 person picks one under **Settings → Profiles**
 ([how the choice works](https://github.com/corbitsdev/corbits-builder/blob/main/docs/DEV.md#model-profile-choice)).
 To update, or to switch channel after changing `BUILDER_VERSION`, pull the
-images and start it again; the hub applies new migrations as it starts:
+image and start it again; the hub applies new migrations as it starts:
 
 ```sh
 docker compose --env-file .env.hub -f compose.yml pull
@@ -150,10 +149,10 @@ docker compose --env-file .env.hub --project-directory . -f deploy/compose.yml -
 
 `bun run docker:up` runs the same.
 
-The plugins are part of the images. The hub reads `plugins/` when it starts,
+The plugins are part of the image. The hub reads `plugins/` when it starts,
 and the interface compiles each plugin's screens in when it is built, so a
 published image runs exactly the plugins it was built with. To add, change or
-remove a plugin, make the change in a clone and build the images from it as
+remove a plugin, make the change in a clone and build the image from it as
 above.
 
 ## Sandboxes
@@ -175,34 +174,39 @@ Without it every designer and coder tool call fails with
 `sandbox_tool_process_failed: bwrap: No permissions to create a new namespace`
 or `bwrap: setting up uid map: Permission denied`.
 
-## Sidecars in Docker
+## Workers
 
-Agents run in sidecars. By default the hub starts them as processes beside
-itself, inside the hub container. With `SIDECAR_IMAGE` set, it can also
-start them as containers on the Docker daemon at `SIDECAR_DOCKER_HOST`.
+The agents run in a worker. By default it runs inside the hub process
+(`WORKER_MODE=embedded`) and decides up to `WORKER_CONCURRENCY` runs at once
+(default `8`). To move that work out of the hub, run worker containers from
+the same image:
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/corbitsdev/corbits-builder/main/deploy/compose.docker-sidecars.yml
-docker compose --env-file .env.hub -f compose.yml -f compose.docker-sidecars.yml up -d
+curl -fsSLO https://raw.githubusercontent.com/corbitsdev/corbits-builder/main/deploy/compose.workers.yml
+docker compose --env-file .env.hub -f compose.yml -f compose.workers.yml up -d --scale worker=2
 ```
 
-- Compose pulls the sidecar image for your `BUILDER_VERSION` before the hub
-  starts, and `docker compose pull` refreshes it with the hub. From source,
-  `bun run docker:sidecar` builds `corbits-builder-sidecar:local`; set
-  `SIDECAR_IMAGE` to it in `.env.hub`.
-- `deploy/compose.docker-sidecars.yml` mounts `/var/run/docker.sock` into the
-  hub and adds the socket's group (`DOCKER_SOCKET_GID`: `0` on Docker Desktop, the
-  host's `docker` group id on Linux). Access to that socket is root on the
-  host.
-- Sidecar containers are not on the Compose network. They reach the hub
-  through `HUB_API_ORIGIN` and its WebSocket; on Docker Desktop the hub maps
-  a loopback origin to `host.docker.internal`. Set `SIDECAR_HUB_WS_URL`
-  when that address is not reachable from them.
-- Per-container limits: `SIDECAR_MEMORY_BYTES`, `SIDECAR_PIDS`,
-  `SIDECAR_NANO_CPUS`.
-- `COORDINATOR_START_TIMEOUT_MS` (default `60000`) is the longest a project's
-  coordinator may take to start; raise it on a slow machine, but keep it under
-  `300000`.
+- Set `WORKER_TOKEN` in `.env.hub` first, at least 32 characters, for example
+  from `openssl rand -hex 32`. The hub accepts only workers that present it.
+  The overlay sets `WORKER_MODE=external` on the hub, so the hub runs no agent
+  of its own.
+- Each worker opens the hub's database and data volume and reaches the hub at
+  `HUB_INTERNAL_URL` (`http://hub:8000` on the Compose network, where
+  `HUB_INTERNAL_INSECURE=true` allows plain http). It takes runs through the
+  hub and posts the model's live output back to it, so people still stream
+  from the hub.
+- Run one hub. Live model output is fanned out in the hub's memory, so a
+  second hub process would not see what workers post to the first.
+- A worker runs the coder's and designer's commands under bubblewrap, so it
+  needs the same unconfined settings as the hub (see [Sandboxes](#sandboxes)).
+- Per-worker limits: `WORKER_MEMORY` (default `2g`), `WORKER_PIDS` (`1024`)
+  and `WORKER_CPUS` (`2`).
+- From source, `bun run docker:up:workers` builds one image from the checkout
+  for the hub and the workers (`deploy/compose.workers.build.yml`), so both run
+  the same code; add `--scale worker=2` for more workers.
+
+Worker code is part of Builder and trusted: while a plugin's tool uses a
+credential, the material is in that worker's memory.
 
 ## Logs
 

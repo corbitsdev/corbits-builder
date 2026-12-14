@@ -41,7 +41,8 @@ type Checked = {
   returns: readonly Fact[];
 };
 
-// Uses design.filedAt from @corbits/artifacts so comparisons with design_option writtenFor.at share one clock.
+// Uses the design's filedAt, the document store's clock, so comparisons with design_option
+// writtenFor.at share one clock.
 function chosenDesignAt(artifacts: readonly Filed[]): string | undefined {
   const design = artifacts.find((item) => item.kind === "design");
   if (design === undefined || design.approvedVersion !== design.version)

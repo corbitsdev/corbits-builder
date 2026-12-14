@@ -6,7 +6,6 @@
   "license": "SEE LICENSE IN ../../LICENSE.md",
   "type": "module",
   "exports": {
-    "./bundle": "./src/bundle.ts",
     "./catalog": "./src/catalog.ts",
     "./checks": "./src/checks.ts",
     "./coordinator": "./src/coordinator.ts",
@@ -24,7 +23,6 @@
     "@corbits-builder/plan": "workspace:*",
     "@corbits-builder/plugin": "workspace:*",
     "@corbits-builder/schemas": "workspace:*",
-    "@intx/types": "workspace:*",
     "arktype": "catalog:"
   }
 }

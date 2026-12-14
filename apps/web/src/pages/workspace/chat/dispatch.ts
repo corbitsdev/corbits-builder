@@ -90,7 +90,7 @@ export type RunPreview =
   | { readonly kind: "writing"; readonly text: string }
   | { readonly kind: "thinking"; readonly text: string };
 
-/** A run's status as Interchange reports it, with why when it failed and what blocked it. */
+/** A run's status as the hub reports it, with why when it failed and what blocked it. */
 export type RunEnd = {
   readonly status: string;
   readonly error?: string;
@@ -351,8 +351,7 @@ export function dispatchStatus(
   if (filed !== undefined && moved.includes(filed) && !atWork)
     return readyOf(filed);
   // The run's own record outlasts the room's short lists of failed runs, and a stop made here
-  // shows before the run has wound down. A blocked run ended on its block however Interchange
-  // settled it.
+  // shows before the run has wound down. A blocked run ended on its block whatever its status.
   const ended =
     dispatch.runId === undefined ? undefined : room.ended?.get(dispatch.runId);
   if (ended?.blocked !== undefined)

@@ -1,10 +1,11 @@
 import { type, type Type } from "arktype";
 import {
   CredentialRefused,
-  WorkflowHttpError,
-  workflowHttpJson,
+  HttpJsonError,
+  signedInHttpJson,
   type HttpMethod,
 } from "@corbits-builder/plugin/http-json";
+import type { HttpCredential } from "@corbits-builder/plugin/tools";
 import { IMAGE } from "./target.ts";
 import {
   ProviderRefused,
@@ -16,9 +17,9 @@ import {
 
 /** The run's access to the person's DigitalOcean sign-in, and how its calls wait and stop. */
 export type Client = {
-  capabilities: Parameters<typeof workflowHttpJson>[0]["capabilities"];
-  // The credential's handle. It adds the person's token to calls to https://api.digitalocean.com.
-  handle: string;
+  // The person's sign-in, which adds their token to calls to https://api.digitalocean.com. It is
+  // asked for afresh on every call, so a token the hub renewed meanwhile is the one sent.
+  credential(): Promise<HttpCredential | undefined>;
   signal: AbortSignal;
   // How the waits after a refused sign-in sleep. Tests pass their own.
   sleep: (ms: number) => Promise<void>;
@@ -40,7 +41,7 @@ const MAX_PAGES = 50;
  */
 export function vendorError(error: unknown): unknown {
   if (error instanceof CredentialRefused) return new SignedOut();
-  if (error instanceof WorkflowHttpError) {
+  if (error instanceof HttpJsonError) {
     const { status } = error;
     if (status === undefined || status < 400 || status >= 500 || status === 429)
       return new ProviderUnavailable({ cause: error });
@@ -52,7 +53,7 @@ export function vendorError(error: unknown): unknown {
   return error;
 }
 
-// One call through the shared client. The client retries only after a refused sign-in, so a create
+// One call with the person's sign-in. It is asked again only after a refused sign-in, so a create
 // that timed out or failed on DigitalOcean's side is never sent twice.
 async function call<T>(
   client: Client,
@@ -63,13 +64,12 @@ async function call<T>(
 ): Promise<T> {
   let answer: unknown;
   try {
-    answer = await workflowHttpJson({
-      capabilities: client.capabilities,
-      handle: client.handle,
+    answer = await signedInHttpJson({
+      credential: client.credential,
       path,
       method,
       ...(body === undefined ? {} : { body }),
-      signedIn: { sleep: client.sleep },
+      sleep: client.sleep,
       timeoutMs: CALL_TIMEOUT_MS,
       maxResponseBytes: MAX_ANSWER_BYTES,
       signal: client.signal,

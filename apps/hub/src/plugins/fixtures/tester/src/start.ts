@@ -3,12 +3,11 @@ import { defineStarter } from "@corbits-builder/plugin";
 
 // The run keeps what it was asked as its record, and saves it as the project's notes.
 export default defineStarter(
-  type({ "+": "reject", workflow: "'tester-probe'" }),
+  type({ "+": "reject", agent: "'tester-probe'" }),
   type({ instruction: "string" }),
-  async ({ workflow }, { instruction }, project) => {
+  async ({ agent }, { instruction }, project) => {
     const { runId } = await project.startAlone({
-      workflow,
-      correlation: workflow,
+      agent,
       assignment: () => instruction,
       busy: () => new Error("Another probe is starting."),
       keep: () => ({

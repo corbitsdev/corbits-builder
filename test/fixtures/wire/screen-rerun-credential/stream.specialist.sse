@@ -1,0 +1,63 @@
+event: run
+data: {"type":"reactor.start","seq":1,"data":{}}
+
+event: run
+data: {"type":"message.run.started","seq":3,"data":{"messageRunId":"dd6037b2-94f2-418f-bf53-d2c2ac7f3cd8","receivedAt":1797202683188,"messageId":"<53cdfc52-b2b0-4c0c-b29f-4ffe935bea33@quiet-fern-heron.localhost>"}}
+
+event: run
+data: {"type":"inference.start","seq":4,"data":{"model":"recorded-replay"}}
+
+event: run
+data: {"type":"inference.tool_call.start","seq":5,"data":{"callId":"k_check","name":"check_keyholder","partial":{"text":"","toolCalls":[{"id":"k_check","name":"check_keyholder","partialArguments":""}]},"index":0}}
+
+event: run
+data: {"type":"inference.tool_call.delta","seq":6,"data":{"callId":"k_check","argumentFragment":"{","partial":{"text":"","toolCalls":[{"id":"k_check","name":"check_keyholder","partialArguments":"{"}]}}}
+
+event: run
+data: {"type":"inference.tool_call.delta","seq":7,"data":{"callId":"k_check","argumentFragment":"}","partial":{"text":"","toolCalls":[{"id":"k_check","name":"check_keyholder","partialArguments":"{}"}]}}}
+
+event: run
+data: {"type":"inference.usage","seq":8,"data":{"usage":{"input":120,"output":60,"cacheRead":0,"cacheWrite":0,"thinking":0},"source":{"sourceId":"mof_97c3ce45a744741e4c0c23296363d0cb","provider":"openai-compatible","model":"recorded-replay"}}}
+
+event: run
+data: {"type":"inference.tool_call.end","seq":9,"data":{"callId":"k_check","name":"check_keyholder","arguments":{},"partial":{"text":"","toolCalls":[{"id":"k_check","name":"check_keyholder","partialArguments":"{}"}]}}}
+
+event: run
+data: {"type":"inference.done","seq":10,"data":{"turn":{"role":"assistant","content":[{"type":"tool_call","id":"k_check","name":"check_keyholder","arguments":{}}],"model":"recorded-replay","timestamp":1797202683194},"usage":{"input":120,"output":60,"cacheRead":0,"cacheWrite":0,"thinking":0},"source":{"sourceId":"mof_97c3ce45a744741e4c0c23296363d0cb","provider":"openai-compatible","model":"recorded-replay"}}}
+
+event: run
+data: {"type":"tool.start","seq":11,"data":{"call":{"id":"k_check","name":"check_keyholder","arguments":{}}}}
+
+event: run
+data: {"type":"tool.done","seq":12,"data":{"result":{"callId":"k_check","content":"{\"status\":200,\"body\":\"Keyholder checked the request.\"}"}}}
+
+event: run
+data: {"type":"inference.start","seq":13,"data":{"model":"recorded-replay"}}
+
+event: run
+data: {"type":"inference.text.delta","seq":14,"data":{"token":"The Keyhol","partial":{"text":"The Keyhol"},"index":0}}
+
+event: run
+data: {"type":"inference.text.delta","seq":15,"data":{"token":"der API an","partial":{"text":"The Keyholder API an"},"index":0}}
+
+event: run
+data: {"type":"inference.text.delta","seq":16,"data":{"token":"swered the","partial":{"text":"The Keyholder API answered the"},"index":0}}
+
+event: run
+data: {"type":"inference.text.delta","seq":17,"data":{"token":" check.","partial":{"text":"The Keyholder API answered the check."},"index":0}}
+
+event: run
+data: {"type":"inference.usage","seq":18,"data":{"usage":{"input":120,"output":60,"cacheRead":0,"cacheWrite":0,"thinking":0},"source":{"sourceId":"mof_97c3ce45a744741e4c0c23296363d0cb","provider":"openai-compatible","model":"recorded-replay"}}}
+
+event: run
+data: {"type":"inference.done","seq":19,"data":{"turn":{"role":"assistant","content":[{"type":"text","text":"The Keyholder API answered the check."}],"model":"recorded-replay","timestamp":1797202683197},"usage":{"input":120,"output":60,"cacheRead":0,"cacheWrite":0,"thinking":0},"source":{"sourceId":"mof_97c3ce45a744741e4c0c23296363d0cb","provider":"openai-compatible","model":"recorded-replay"}}}
+
+event: run
+data: {"type":"connector.reply","seq":20,"data":{"content":"The Keyholder API answered the check.","checkpointHash":"8d9da4ddee0f4675fadff30ada88844c5ce9c694"}}
+
+event: run
+data: {"type":"message.run.ended","seq":21,"data":{"messageRunId":"dd6037b2-94f2-418f-bf53-d2c2ac7f3cd8","status":"completed","messageId":"<53cdfc52-b2b0-4c0c-b29f-4ffe935bea33@quiet-fern-heron.localhost>"}}
+
+event: ping
+data: 
+

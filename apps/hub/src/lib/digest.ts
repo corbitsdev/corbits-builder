@@ -1,6 +1,4 @@
-import { canonicalJsonStringify } from "@intx/types/wire-definition-hash";
+import { canonicalJson } from "./json.ts";
 
 export const digest = (value: unknown) =>
-  new Bun.CryptoHasher("sha256")
-    .update(canonicalJsonStringify(value))
-    .digest("hex");
+  new Bun.CryptoHasher("sha256").update(canonicalJson(value)).digest("hex");

@@ -19,17 +19,17 @@ import {
   SandboxRuntimeConfigSchema,
 } from "@anthropic-ai/sandbox-runtime";
 import { type } from "arktype";
-import { getLogger } from "@intx/log";
-import { hasCode } from "@intx/types/has-code";
-import { type ToolCall, ToolResult } from "@intx/types/runtime";
+import { getLogger } from "@corbits-builder/log";
+import { hasCode } from "@corbits-builder/plugin";
 import { errorCode, requestErrorMetadata } from "../request-error.ts";
+import { type ToolCall, ToolCallResult } from "./tool-call.ts";
 import type { buildPackageLayout } from "./package-layout.ts";
-import { BROWSER_ARGS } from "./browser.ts";
+import { BROWSER_ALLOWED_ORIGINS } from "../config/mcp.ts";
 import { COMMAND_PROGRESS_FILE } from "@corbits-builder/schemas/activity";
 import type {
   AppRun,
   SandboxToolchains,
-} from "@corbits-builder/schemas/installed-workflows";
+} from "@corbits-builder/schemas/sandbox";
 
 type PythonProbeResult =
   | { kind: "found"; runtime: PythonRuntime }
@@ -92,6 +92,17 @@ const log = getLogger(["corbits-builder", "hub", "posix-sandbox"]);
 /** Where a command's latest word about itself sits: beside the workspace, out of the sandbox's reach. */
 const progressFile = (workspace: string) =>
   join(dirname(workspace), COMMAND_PROGRESS_FILE);
+
+// A shell output longer than this is answered trimmed, and kept whole for read_file.
+const SHELL_OUTPUT_CHARS = 9_800;
+const GROUP_KILL_GRACE_MS = 250;
+
+/**
+ * Where a trimmed shell output is kept whole, as `tool-output:///<key>` names it: in the sandbox's
+ * $HOME, the only writable folder beside the workspace, so it never lands in the app.
+ */
+export const spillDirectory = (workspace: string) =>
+  join(dirname(workspace), "home", "tool-output");
 
 /**
  * Records what a long command in the workspace is doing now, for the hub to show the person. A
@@ -234,7 +245,7 @@ const MAX_COMPLAINTS = 5;
 const RESTART_COOLDOWN_MS = 5_000;
 const PageError = type({ detail: "string" });
 
-function parseToolResult(line: string): ToolResult {
+function parseToolResult(line: string): ToolCallResult {
   let parsed: unknown;
   try {
     parsed = JSON.parse(line);
@@ -243,7 +254,7 @@ function parseToolResult(line: string): ToolResult {
       throw new BuildExecutionError("invalid_native_tool_result");
     throw error;
   }
-  const result = ToolResult(parsed);
+  const result = ToolCallResult(parsed);
   if (result instanceof type.errors)
     throw new BuildExecutionError("invalid_native_tool_result");
   return result;
@@ -273,8 +284,8 @@ const allowsLinuxUnixSockets = (
 ) =>
   process.platform === "linux" &&
   (sockets !== undefined || browsers !== undefined);
-// srt's manager is process-global. A second job must use another sidecar
-// process; it cannot silently replace the policy protecting a running job.
+// srt's manager is process-global. A second workspace must use another sandbox host process
+// (sandbox-host.ts); it cannot silently replace the policy protecting a running one.
 let leased = false;
 
 /**
@@ -440,6 +451,20 @@ export function publicHostName(host: string): boolean {
 function isGroupGone(error: unknown) {
   return hasCode(error) && (error.code === "ESRCH" || error.code === "EPERM");
 }
+
+// Playwright's MCP server confined to loopback, where the coder's own dev app runs.
+const BROWSER_ARGS = [
+  "--headless",
+  "--isolated",
+  "--host",
+  "127.0.0.1",
+  "--allowed-origins",
+  BROWSER_ALLOWED_ORIGINS.join(";"),
+  "--allowed-hosts",
+  "*",
+  "--image-responses",
+  "omit",
+];
 
 // Playwright launches Chrome with its own sandbox off; the macOS sandbox profile lets no process
 // register Mach services, so Chrome also runs as one process, as check-app runs it.
@@ -742,7 +767,7 @@ async function cacheEntryStatus(
   }
 }
 
-// Workflow runs use separate processes, so the disk cache persists compiled executables across starts.
+// Each sandbox is a process of its own, so the disk cache persists compiled executables across starts.
 // Atomic hard-links prevent partial reads under concurrent starts and keep running sandboxes intact on prune.
 async function compileCommand(
   name: string,
@@ -859,6 +884,15 @@ export async function createPosixBuildExecutor(
   return createSandboxExecutor(...args);
 }
 
+/** What a sandbox is opened with besides its workspace, limits and layout. */
+export type SandboxOptions = NonNullable<
+  Parameters<typeof createSandboxExecutor>[3]
+>;
+/** One workspace's sandbox, as this process holds it. */
+export type BuildExecutor = Awaited<
+  ReturnType<typeof createPosixBuildExecutor>
+>;
+
 // Non-public IP ranges blocked for DNS-resolved hosts (LAN, CGNAT/Tailscale, cloud metadata, loopback, link-local).
 export const DENIED_RESOLVED_ADDRESSES: readonly string[] = [
   "10.0.0.0/8",
@@ -944,7 +978,6 @@ async function createSandboxExecutor(
       outdir: shimDirectory,
       naming: "posix-child.js",
       target: "bun",
-      conditions: ["intx-src"],
       packages: "bundle",
       minify: true,
     });
@@ -1056,8 +1089,8 @@ async function createSandboxExecutor(
     // every connection through the proxy was reset. Named in allowRead, they are bound back over it.
     await configureLinuxBridgeSockets(policy);
     // SRT's Linux wrapper supports exec composition. The namespace owner
-    // must be a direct child in the workflow group, so parent death and the
-    // native spawner's group cleanup also reach an interrupted tool.
+    // must be a direct child of this process, so parent death and the
+    // group cleanup also reach an interrupted tool.
     const linux = process.platform === "linux";
     // SRT's generateProxyEnvVars sets TMPDIR=/tmp/claude inside the sandbox,
     // which does not exist on a clean Linux host; export the sandbox's own
@@ -1076,10 +1109,17 @@ async function createSandboxExecutor(
       return linux ? `exec ${wrappedCommand}` : wrappedCommand;
     };
     stage = "wrap";
-    const childCommand = `exec ${[executable, "--no-env-file", toolChild, cwd].map(quote).join(" ")}`;
+    const childOptions = JSON.stringify({
+      timeoutMs: limits.commandTimeoutMs,
+      spill: {
+        directory: spillDirectory(cwd),
+        maxResultChars: SHELL_OUTPUT_CHARS,
+      },
+    });
+    const childCommand = `exec ${[executable, "--no-env-file", toolChild, cwd, childOptions].map(quote).join(" ")}`;
     const wrapped = await wrapShell(childCommand);
     // Agent tool calls use `wrapped` above with Unix sockets blocked by seccomp;
-    // sidecar-owned helpers wrapped below (dev app relay, browser, check-app)
+    // hub-owned helpers wrapped below (dev app relay, browser, check-app)
     // need Unix sockets for socat, Playwright and Chrome IPC. srt reads this
     // switch only from its global config and holds the policy given to
     // initialize by reference, so the agent's policy is never edited in place
@@ -1126,16 +1166,26 @@ async function createSandboxExecutor(
     const kill = (child: Bun.Subprocess) => {
       if (linux) {
         // Killing the namespace owner terminates its complete PID namespace;
-        // signaling its inherited group would also kill the workflow host.
+        // signaling its inherited group would also kill the sandbox host.
         child.kill("SIGKILL");
         return;
       }
+      // SIGTERM first: a tool child ends the shell commands it ran in groups of their own, which
+      // the group's SIGKILL would leave running.
       try {
-        process.kill(-child.pid, "SIGKILL");
+        process.kill(-child.pid, "SIGTERM");
       } catch (error) {
         if (!isGroupGone(error)) throw error;
-        child.kill("SIGKILL");
       }
+      const group = child.pid;
+      setTimeout(() => {
+        try {
+          process.kill(-group, "SIGKILL");
+        } catch {
+          // The group is gone; the child itself is killed in case it left it.
+          child.kill("SIGKILL");
+        }
+      }, GROUP_KILL_GRACE_MS);
     };
     const childEnv = {
       PATH: `${shimDirectory}:${dirname(executable)}:/usr/local/bin:/usr/bin:/bin`,
@@ -1171,7 +1221,7 @@ async function createSandboxExecutor(
       // Drained concurrently so a chatty failing child cannot fill the
       // pipe and block before its own exit status is observed.
       const diagnostics = new Response(child.stderr).text();
-      const waiting = new Map<string, PromiseWithResolvers<ToolResult>>();
+      const waiting = new Map<string, PromiseWithResolvers<ToolCallResult>>();
       let alive = true;
       const fail = (error: unknown) => {
         if (!alive) return;
@@ -1227,14 +1277,17 @@ async function createSandboxExecutor(
       void readAnswers();
       return {
         alive: () => alive,
-        async call(call: ToolCall, signal: AbortSignal): Promise<ToolResult> {
+        async call(
+          call: ToolCall,
+          signal: AbortSignal,
+        ): Promise<ToolCallResult> {
           if (!alive) {
             if (disposed) throw new BuildExecutionError("sandbox_closed");
             throw new BuildExecutionError("tool_child_stopped");
           }
           if (waiting.has(call.id))
             throw new BuildExecutionError("duplicate_tool_call_id");
-          const waiter = Promise.withResolvers<ToolResult>();
+          const waiter = Promise.withResolvers<ToolCallResult>();
           waiting.set(call.id, waiter);
           const end = (error: unknown) => {
             waiting.delete(call.id);
@@ -1288,7 +1341,7 @@ async function createSandboxExecutor(
     const execute = async (
       call: ToolCall,
       signal: AbortSignal,
-    ): Promise<ToolResult> => {
+    ): Promise<ToolCallResult> => {
       if (disposed) throw new BuildExecutionError("sandbox_closed");
       signal.throwIfAborted();
       if (FILE_TOOLS.has(call.name)) {
@@ -1302,7 +1355,7 @@ async function createSandboxExecutor(
         await shell.stop();
       }
     };
-    // Interchange runs a turn's tool calls concurrently (INFERENCE.md "Parallel execution"). Reads
+    // A turn's tool calls run concurrently. Reads
     // run together; a write or a shell command waits for every call before it and holds back every
     // call after it, so each call still sees the work of the calls made before it.
     let exclusive: Promise<void> = Promise.resolve();
@@ -1564,7 +1617,7 @@ async function createSandboxExecutor(
     };
     return {
       version: SANDBOX_RUNTIME_VERSION,
-      run(call: ToolCall, signal: AbortSignal): Promise<ToolResult> {
+      run(call: ToolCall, signal: AbortSignal): Promise<ToolCallResult> {
         const isRead = READ_TOOLS.has(call.name);
         let earlier: Promise<unknown>[];
         if (isRead) {

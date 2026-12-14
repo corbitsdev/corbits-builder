@@ -41,7 +41,7 @@ test("an open screen is listed the same after the hub restarts, and answering it
     await project.restart();
     // What the page loads after a reload or a restart: the same questions, the screen still open.
     expect(await project.questions()).toEqual(listedBefore);
-    const answered = await project.answer(before.signalName, {
+    const answered = await project.answer(before.gateRef, {
       output: ARIAL_AND_BITTER,
     });
     expect(answered.status).toBe(200);
@@ -102,14 +102,7 @@ test("a replaced coordinator's conversation keeps the earlier answered question 
       },
       replacement: {
         role: "coordinator",
-        turns: [
-          turn(
-            user(
-              "You asked: Who signs up on it? / Person answered: Teachers, two per class\r\nYou asked: When are the shifts? / Person answered: Mornings\r\n",
-            ),
-            say("Picking up where we left off."),
-          ),
-        ],
+        turns: [turn(user("Carry on."), say("Picking up where we left off."))],
       },
     },
   });
@@ -122,12 +115,12 @@ test("a replaced coordinator's conversation keeps the earlier answered question 
       answers: { [audience!.id]: ["Teachers"], [shifts!.id]: ["Mornings"] },
       details: { [audience!.id]: "two per class" },
     };
-    const unasked = await project.answer(asked.signalName, {
+    const unasked = await project.answer(asked.gateRef, {
       answers: teachers.answers,
       details: { unasked: "two per class" },
     });
     expect(unasked.status).toBe(400);
-    expect((await project.answer(asked.signalName, teachers)).status).toBe(200);
+    expect((await project.answer(asked.gateRef, teachers)).status).toBe(200);
     const screen = await project.until("the font picker open", async () =>
       (await project.questions()).find(
         (each) => each.status === "open" && showsScreen(each),
@@ -137,7 +130,7 @@ test("a replaced coordinator's conversation keeps the earlier answered question 
     await project.replaceCoordinator();
     expect(await project.questions()).toMatchObject([
       {
-        signalName: asked.signalName,
+        gateRef: asked.gateRef,
         status: "answered",
         // The run log holds what the run received: the details as the question's last answer.
         answer: {
@@ -147,9 +140,9 @@ test("a replaced coordinator's conversation keeps the earlier answered question 
           },
         },
       },
-      { signalName: screen.signalName, status: "closed" },
+      { gateRef: screen.gateRef, status: "closed" },
     ]);
-    const late = await project.answer(screen.signalName, {
+    const late = await project.answer(screen.gateRef, {
       output: ARIAL_AND_BITTER,
     });
     expect(late.status).toBe(409);
@@ -159,10 +152,12 @@ test("a replaced coordinator's conversation keeps the earlier answered question 
 
     await project.say("Carry on.");
     await project.heard("Picking up where we left off.");
-    const [briefing] = project.messages("replacement");
-    expect(briefing).toContain(
-      "You showed the person designer pick-fonts / Left unanswered: show it again",
-    );
+    // The new run opens on the replaced one's conversation: the question with the person's answer
+    // and details, and the screen it was showing.
+    const told = project.told("replacement").join("\n");
+    expect(told).toContain("Who signs up on it?");
+    expect(told).toContain('"answer":["Teachers","two per class"]');
+    expect(told).toContain("pick-fonts");
     await project.finish();
   } finally {
     await project.close();

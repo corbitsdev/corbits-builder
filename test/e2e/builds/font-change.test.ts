@@ -36,8 +36,10 @@ test.skipIf(process.platform === "linux")(
                 proposed: { primary: "Arial" },
               }),
             ),
+            // The picker's answer and the hub's note that it saved the look reach the coordinator
+            // in one request: the answer's effects are applied before the run takes the answer.
             turn(
-              results(ok("c_fonts", "execute", "Bitter")),
+              user("Look saved to the design"),
               execute("c_change", "coder", "change", {
                 instruction: INSTRUCTION,
               }),
@@ -45,10 +47,6 @@ test.skipIf(process.platform === "linux")(
             turn(
               results(ok("c_change", "execute")),
               say("A coder is switching the fonts to Arial and Bitter."),
-            ),
-            turn(
-              user("Look saved to the design"),
-              say("The design has your fonts."),
             ),
             // The notice that the coder this test stops has ended.
             turn(user(), say("The coder has stopped.")),
@@ -73,7 +71,7 @@ test.skipIf(process.platform === "linux")(
       await project.say("the font is ugly");
       const picker = await project.question();
       expect(
-        (await project.answer(picker.signalName, { output: ARIAL_AND_BITTER }))
+        (await project.answer(picker.gateRef, { output: ARIAL_AND_BITTER }))
           .status,
       ).toBe(200);
       await project.heard("A coder is switching the fonts");

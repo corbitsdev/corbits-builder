@@ -765,12 +765,12 @@ export function RoomThread({
       return renderUpdates(card.group, updateSubject(card.group.sender));
     if (card.kind === "questions") {
       const { question } = card;
-      const { signalName } = question;
+      const { gateRef } = question;
       if (showsScreen(question)) {
         const shown =
           question.status === "answered" ? (
             <ScreenQuestion
-              signalName={signalName}
+              gateRef={gateRef}
               host={screenOf?.(question.asked)?.host}
               input={question.asked.input}
               projectValues={projectValues}
@@ -783,17 +783,17 @@ export function RoomThread({
             <ClosedQuestions asks={[askedLabel(question.asked)]} />
           );
         return (
-          <ConversationItem key={signalName} itemId={`questions:${signalName}`}>
+          <ConversationItem key={gateRef} itemId={`questions:${gateRef}`}>
             <Message from="agent" aria-label={wording.speaker.coordinator}>
-              <QuestionEntry signalName={signalName}>{shown}</QuestionEntry>
+              <QuestionEntry gateRef={gateRef}>{shown}</QuestionEntry>
             </Message>
           </ConversationItem>
         );
       }
       return (
-        <ConversationItem key={signalName} itemId={`questions:${signalName}`}>
+        <ConversationItem key={gateRef} itemId={`questions:${gateRef}`}>
           <Message from="agent" aria-label={wording.speaker.coordinator}>
-            <QuestionEntry signalName={signalName}>
+            <QuestionEntry gateRef={gateRef}>
               <QuestionsCard question={question} disabled onAnswer={settled} />
             </QuestionEntry>
           </Message>

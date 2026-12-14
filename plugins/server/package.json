@@ -12,7 +12,6 @@
     "@corbits-builder/schemas": "workspace:*",
     "@corbits-builder/ssh-publish": "workspace:*",
     "@corbits/react-ui": "0.5.1",
-    "@intx/agent": "workspace:*",
     "arktype": "catalog:",
     "react": "19.3.0"
   },

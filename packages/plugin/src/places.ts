@@ -134,20 +134,12 @@ export function screenPlacement<In, Out, Prepared, Resources>(
 
 /**
  * Validates where a screen places itself and returns its normalized placement; throws for any
- * placing the room cannot draw or any field from the contract before places.
+ * placing the room cannot draw.
  */
 export function placeScreen<In, Out, Prepared, Resources>(
   name: string,
   screen: PlacedScreen<In, Out, Prepared, Resources>,
 ): ScreenPlacement<Type<In>["infer"], Type<Out>["infer"], Prepared, Resources> {
-  // Each part of the contract before places, which would otherwise install with nothing shown.
-  for (const part of ["render", "status", "decision"])
-    if (part in screen)
-      throw new Error(`${name}'s definition ${part} now goes under places`);
-  if (screen.describe.says !== undefined && "reply" in screen.describe.says)
-    throw new Error(
-      `${name}'s definition says.reply is now the prompt-box's reply under places`,
-    );
   const places = placesOf(screen);
   const stray = Object.keys(places).find((place) => !ScreenPlace.allows(place));
   if (stray !== undefined)

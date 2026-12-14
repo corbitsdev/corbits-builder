@@ -44,7 +44,7 @@ export const working: ComposerDock = {
 /** The coordinator's open question, as the box carries it while it waits on the person. */
 export const question: PromptQuestion = {
   at: 0,
-  signalName: "prompt-box-question",
+  gateRef: "prompt-box-question",
   status: "open",
   asked: {
     questions: [

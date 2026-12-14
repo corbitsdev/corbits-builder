@@ -13,7 +13,7 @@ import type {
   PluginsField,
   SettingsSave,
 } from "@corbits-builder/schemas/settings";
-import { ProjectError } from "../projects/errors.ts";
+import { RequestError } from "../http/errors.ts";
 import { savedPlugin } from "./policy.ts";
 
 type Saved = typeof PluginsField.infer;
@@ -46,14 +46,14 @@ export function checkPluginSave(
   for (const [plugin, change] of Object.entries(save)) {
     const settings = declared.get(plugin);
     if (settings === undefined)
-      throw new ProjectError(400, "unknown_plugin_settings", { plugin });
+      throw new RequestError(400, "unknown_plugin_settings", { plugin });
     const before = savedPlugin(saved, plugin).value;
     for (const [key, value] of Object.entries(change.value)) {
       if (before !== null && isDeepStrictEqual(ownValue(before, key), value))
         continue;
       const problems = settingIssues(settings, key, value);
       if (problems.length > 0)
-        throw new ProjectError(400, "invalid_plugin_setting", {
+        throw new RequestError(400, "invalid_plugin_setting", {
           plugin,
           key,
           problems,

@@ -9,11 +9,16 @@
  */
 import { and, eq, isNotNull } from "drizzle-orm";
 import {
+  createVault,
+  type CredentialCipher,
+} from "@corbits-builder/credential-vault";
+import {
   baseTokensFromResponse,
   buildAuthorizeUrl,
   exchangeCode,
   generatePkce,
   generateState,
+  OAUTH_PROVIDER_METADATA_KEY,
   OAuthMissingRefreshTokenError,
   OAuthTokenEndpointError,
   refreshTokenRequest,
@@ -21,11 +26,8 @@ import {
   type OAuthClientConfig,
   type OAuthLoginProvider,
   type TokenResponse,
-} from "@corbits/oauth-core";
-import type { DB } from "@intx/db";
-import { credential, tenant } from "@intx/db/schema";
-import { getLogger } from "@intx/log";
-import { credentialAad, type CredentialCipher } from "@intx/types";
+} from "@corbits-builder/credential-vault/oauth";
+import { getLogger } from "@corbits-builder/log";
 import { credentialProvider, type SignIn } from "@corbits-builder/plugin";
 import type { PluginCredential } from "@corbits-builder/plugin-host/catalog";
 import type {
@@ -34,15 +36,15 @@ import type {
   PluginSignInStarted,
   PluginSignInState,
 } from "@corbits-builder/schemas/settings";
-import { project, signInClient } from "../db/schema.ts";
+import type { Database } from "../db/index.ts";
+import { project, signInClient, tenant } from "../db/schema.ts";
 import type { Actor } from "../lib/actor.ts";
-import { grantAuthorization } from "../projects/authorization.ts";
-import { ProjectError } from "../projects/errors.ts";
+import { RequestError } from "../http/errors.ts";
 import {
-  dropPluginCredential,
   heldPluginCredential,
-  holdSignedInCredential,
+  holdPluginCredential,
 } from "./plugin-credentials.ts";
+import { ORIGIN_KEY } from "./providers.ts";
 
 const log = getLogger(["corbits-builder", "plugin-sign-in"]);
 
@@ -108,14 +110,14 @@ function answered(response: TokenResponse, path: string | undefined) {
 // The metadata saved with a signed-in credential's tokens. It is strings only, and never an
 // address to send a token to, because anyone who may manage the credential may change it.
 function signInMetadata(
-  name: string,
-  signIn: SignIn,
+  declared: SignInCredential,
   response: TokenResponse,
 ): Record<string, string> {
-  const account = answered(response, signIn.account?.name);
-  const accountId = answered(response, signIn.account?.id);
+  const account = answered(response, declared.signIn.account?.name);
+  const accountId = answered(response, declared.signIn.account?.id);
   return {
-    oauthProvider: credentialProvider(name),
+    [OAUTH_PROVIDER_METADATA_KEY]: credentialProvider(declared.name),
+    [ORIGIN_KEY]: declared.origin,
     ...(account === undefined ? {} : { account }),
     ...(accountId === undefined ? {} : { accountId }),
   };
@@ -125,7 +127,6 @@ type Pending = {
   id: string;
   state: string;
   tenantId: string;
-  principalId: string;
   // The Builder user whose session started the sign-in. Only that session's callback is exchanged.
   userId: string;
   credential: SignInCredential;
@@ -136,19 +137,18 @@ type Pending = {
 };
 
 export function createPluginSignIns(options: {
-  db: DB["db"];
+  db: Database["db"];
   cipher: CredentialCipher;
   credentials: readonly SignInCredential[];
   /** The hub's public address, which the provider sends the person back to. */
   publicURL: URL;
   clientName: string;
-  // Removes a deleted credential from the running runs that have it.
-  pushRevoke: (tenantId: string, credentialId: string) => void;
-  // Gives the running runs that have a credential its new tokens.
-  pushRenewed: (tenantId: string, credentialId: string) => void;
+  /** Whether the person's grants allow `action` on `resource`. */
+  allowed(actor: Actor, resource: string, action: string): Promise<boolean>;
   fetch?: typeof fetch;
 }) {
-  const { db, cipher } = options;
+  const { db } = options;
+  const vault = createVault({ db, cipher: options.cipher });
   const redirectUri = signInCallback(options.publicURL);
   const byName = new Map(options.credentials.map((each) => [each.name, each]));
   const base = options.fetch ?? fetch;
@@ -205,7 +205,7 @@ export function createPluginSignIns(options: {
         credential: declared.name,
         failure: error instanceof Error ? error.name : "unknown",
       });
-      throw new ProjectError(502, "sign_in_unregistered");
+      throw new RequestError(502, "sign_in_unregistered");
     }
     // Two racing first sign-ins each register a client; every later sign-in uses the first saved.
     await db
@@ -242,20 +242,20 @@ export function createPluginSignIns(options: {
     if (
       !entry ||
       entry.tenantId !== actor.tenantId ||
-      entry.principalId !== actor.principalId
+      actor.kind !== "person" ||
+      entry.userId !== actor.id
     )
-      throw new ProjectError(404, "sign_in_not_found");
+      throw new RequestError(404, "sign_in_not_found");
     return entry;
   }
 
   const declaredOf = (name: string) => {
     const declared = byName.get(name);
-    if (!declared) throw new ProjectError(404, "sign_in_unknown");
+    if (!declared) throw new RequestError(404, "sign_in_unknown");
     return declared;
   };
 
-  // The workspace of a project tenant. The workspace has the provider rows the project's keys are
-  // sent through. undefined when the tenant is not a project's.
+  // The workspace of a project tenant; undefined when the tenant is not a project's.
   async function workspaceOf(tenantId: string) {
     const [found] = await db
       .select({ workspace: tenant.parentId })
@@ -265,25 +265,35 @@ export function createPluginSignIns(options: {
     return found?.workspace ?? undefined;
   }
 
+  // Saves the tokens as the project's credential under the declared name, in place of a sign-in
+  // made before or a pasted key of that name, in one transaction so a failure keeps the old one.
   async function save(entry: Pending, response: TokenResponse) {
-    const workspaceTenantId = await workspaceOf(entry.tenantId);
-    if (workspaceTenantId === undefined)
+    if ((await workspaceOf(entry.tenantId)) === undefined)
       throw new Error("sign_in_project_gone");
     const { credential: declared } = entry;
-    const saved = await db.transaction((tx) =>
-      holdSignedInCredential(tx, cipher, {
-        tenantId: entry.tenantId,
-        workspaceTenantId,
-        name: declared.name,
-        origin: declared.origin,
-        tokens: baseTokensFromResponse(response, Date.now(), undefined),
-        scopes: declared.signIn.scopes,
-        metadata: signInMetadata(declared.name, declared.signIn, response),
-      }),
-    );
-    if (saved.replaced !== undefined)
-      options.pushRevoke(entry.tenantId, saved.replaced);
-    else options.pushRenewed(entry.tenantId, saved.id);
+    const tokens = baseTokensFromResponse(response, Date.now(), undefined);
+    const material = {
+      kind: "oauth" as const,
+      accessToken: tokens.access,
+      ...(tokens.refresh === undefined ? {} : { refreshToken: tokens.refresh }),
+      ...(tokens.expiresAt === undefined
+        ? {}
+        : { expiresAt: new Date(tokens.expiresAt) }),
+    };
+    const metadata = signInMetadata(declared, response);
+    await db.transaction(async (tx) => {
+      const inTx = createVault({ db: tx, cipher: options.cipher });
+      await holdPluginCredential(
+        inTx,
+        {
+          tenantId: entry.tenantId,
+          name: declared.name,
+          material,
+          metadata,
+        },
+        await heldPluginCredential(inTx, entry.tenantId, declared.name),
+      );
+    });
   }
 
   // Revokes one token at the provider. The token goes in the form and the access token as a bearer
@@ -317,15 +327,11 @@ export function createPluginSignIns(options: {
      * Starts a sign-in for `name` in `actor`'s project tenant, replacing any sign-in for it that
      * the same tenant has under way.
      */
-    async start(
-      actor: Actor,
-      userId: string,
-      name: string,
-    ): Promise<PluginSignInStarted> {
+    async start(actor: Actor, name: string): Promise<PluginSignInStarted> {
       const declared = declaredOf(name);
       // A token that can spend money belongs to one project and is never shared across a workspace.
       if ((await workspaceOf(actor.tenantId)) === undefined)
-        throw new ProjectError(409, "sign_in_project_only");
+        throw new RequestError(409, "sign_in_project_only");
       const clientId = await clientFor(declared);
       sweep();
       for (const earlier of pending.values())
@@ -339,8 +345,7 @@ export function createPluginSignIns(options: {
         id: crypto.randomUUID(),
         state: generateState(),
         tenantId: actor.tenantId,
-        principalId: actor.principalId,
-        userId,
+        userId: actor.id,
         credential: declared,
         clientId,
         verifier: pkce.verifier,
@@ -433,45 +438,32 @@ export function createPluginSignIns(options: {
 
     /**
      * Revokes the signed-in credential `actor`'s tenant has under `name` at its provider, if the
-     * plugin declares where, then deletes it here, as Interchange's revoke does.
+     * plugin declares where, then deletes it here.
      */
     async disconnect(
       actor: Actor,
       name: string,
     ): Promise<PluginSignInDisconnected> {
       const declared = declaredOf(name);
-      const held = await heldPluginCredential(db, actor.tenantId, name);
-      if (held?.type !== "oauth_token")
-        throw new ProjectError(404, "sign_in_not_found");
-      const allowed = await grantAuthorization(db, actor);
-      if (!(await allowed(`credential:${held.id}`, "manage")))
-        throw new ProjectError(403, "forbidden");
+      const held = await heldPluginCredential(vault, actor.tenantId, name);
+      if (held?.kind !== "oauth")
+        throw new RequestError(404, "sign_in_not_found");
+      if (!(await options.allowed(actor, `credential:${held.id}`, "manage")))
+        throw new RequestError(403, "forbidden");
       let revoked = false;
       const { revoke } = declared.signIn;
       if (revoke !== undefined) {
-        const [row] = await db
-          .select({
-            secret: credential.secret,
-            refreshSecret: credential.refreshSecret,
-          })
-          .from(credential)
-          .where(eq(credential.id, held.id));
-        if (row?.secret) {
-          const access = await cipher.decrypt(
-            row.secret,
-            credentialAad(held.id, "secret"),
-          );
+        const material = await vault.material(held.id);
+        if (material.kind === "oauth") {
+          const access = material.accessToken;
           // Revoking the refresh token ends the grant itself (RFC 7009); revoking only the access
           // token may leave the grant alive. It goes first, while the access token sent with it
           // still works.
           let refreshRevoked = true;
-          if (row.refreshSecret !== null)
+          if (material.refreshToken !== undefined)
             refreshRevoked = await revokeAtProvider(
               revoke,
-              await cipher.decrypt(
-                row.refreshSecret,
-                credentialAad(held.id, "refreshSecret"),
-              ),
+              material.refreshToken,
               access,
               "refresh_token",
             );
@@ -480,10 +472,7 @@ export function createPluginSignIns(options: {
             refreshRevoked;
         }
       }
-      await db.transaction((tx) =>
-        dropPluginCredential(tx, actor.tenantId, held.id),
-      );
-      options.pushRevoke(actor.tenantId, held.id);
+      await vault.remove(held.id);
       return { code: revoked ? "disconnected" : "provider_may_hold_grant" };
     },
 

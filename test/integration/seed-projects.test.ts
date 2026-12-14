@@ -57,7 +57,6 @@ function createInMemorySeedDeps(): SeedDeps {
     async resolveWorkspaceTenant(tenantId?: string) {
       return {
         tenantId: tenantId ?? "tenant-workspace-default",
-        principalId: "principal-workspace-owner",
         userId: "user-dev-1",
       };
     },
@@ -76,9 +75,7 @@ function createInMemorySeedDeps(): SeedDeps {
         projectId,
         actor: {
           tenantId: `tenant-${input.fixtureId}`,
-          principalId: `principal-${input.fixtureId}`,
           userId: workspace.userId,
-          parentTenantId: workspace.tenantId,
         },
       };
     },
@@ -167,6 +164,8 @@ function createInMemorySeedDeps(): SeedDeps {
         })),
       };
     },
+
+    async recordStarter() {},
 
     async shipProject(_actor, projectId) {
       const state = projects.get(projectId);

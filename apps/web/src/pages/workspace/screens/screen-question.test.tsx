@@ -57,7 +57,7 @@ describe("an open screen's unfinished answer", () => {
   const hosts = new Map<string, ReturnType<typeof screenHost>>();
 
   /** The screen as the room draws it for one question, once the project's read has come back. */
-  async function opened(project: string, handle: string, signalName: string) {
+  async function opened(project: string, handle: string, gateRef: string) {
     let Host = hosts.get(handle);
     if (Host === undefined) {
       Host = screenHost(handle, builder, {
@@ -68,7 +68,7 @@ describe("an open screen's unfinished answer", () => {
       hosts.set(handle, Host);
     }
     const props = {
-      signalName,
+      gateRef,
       input: {},
       output: undefined,
       projectValues,
@@ -81,7 +81,7 @@ describe("an open screen's unfinished answer", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     renderToStaticMarkup(<Host {...props} />);
     const view = drawn.at(-1);
-    if (view === undefined) throw new Error(`${signalName} did not draw`);
+    if (view === undefined) throw new Error(`${gateRef} did not draw`);
     return view;
   }
 
@@ -136,9 +136,9 @@ describe("an open screen's unfinished answer", () => {
       },
       data: undefined,
     });
-    const openReview = async (signalName: string, version: number) => {
+    const openReview = async (gateRef: string, version: number) => {
       const props = {
-        signalName,
+        gateRef,
         input: {},
         output: undefined,
         projectValues,
@@ -159,7 +159,7 @@ describe("an open screen's unfinished answer", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       renderToStaticMarkup(<ReviewHost {...props} />);
       const view = drawnReview.at(-1);
-      if (view === undefined) throw new Error(`${signalName} did not draw`);
+      if (view === undefined) throw new Error(`${gateRef} did not draw`);
       return view;
     };
 

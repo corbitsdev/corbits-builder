@@ -18,7 +18,7 @@ async function failed(
 ) {
   const id = randomUUID();
   await hub.db.execute(
-    sql`insert into sb_check_run (id, tenant_id, project_id, plugin, action, input, versions, result, summary, evidence, triggered_by) values (${id}, ${seeded.person.tenantId}, ${seeded.projectId}, 'server', ${action}, '{}'::jsonb, '{}'::jsonb, 'fail', 'It did not pass', '[]'::jsonb, 'hub')`,
+    sql`insert into check_run (id, tenant_id, project_id, plugin, action, input, versions, result, summary, evidence, triggered_by) values (${id}, ${seeded.person.tenantId}, ${seeded.projectId}, 'server', ${action}, '{}'::jsonb, '{}'::jsonb, 'fail', 'It did not pass', '[]'::jsonb, 'hub')`,
   );
   return id;
 }
@@ -39,7 +39,7 @@ test("a check its plugin says may never be skipped stays failed when the person 
     ),
   ).toContain('HTTP 409: {"code":"check_not_skippable"');
   const skipped = (await hub.db.execute(
-    sql`select id from sb_check_run where project_id = ${seeded.projectId} and result = 'skipped'`,
+    sql`select id from check_run where project_id = ${seeded.projectId} and result = 'skipped'`,
   )) as unknown as unknown[];
   expect(skipped).toEqual([]);
 

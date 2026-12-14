@@ -10,11 +10,10 @@
     "./artifact": "./src/artifact.ts",
     "./check-detail": "./src/check-detail.ts",
     "./conversation": "./src/conversation.ts",
-    "./coordinator": "./src/coordinator.ts",
     "./described-schema": "./src/described-schema.ts",
+    "./gate": "./src/gate.ts",
     "./package-install": "./src/package-install.ts",
-    "./installed-workflows": "./src/installed-workflows.ts",
-    "./native-specialist": "./src/native-specialist.ts",
+    "./assignment": "./src/assignment.ts",
     "./plan": "./src/plan.ts",
     "./plugin-settings": "./src/plugin-settings.ts",
     "./project": "./src/project.ts",
@@ -32,10 +31,11 @@
     "./download-name": "./src/download-name.ts",
     "./repository-import": "./src/repository-import.ts",
     "./stylesheet": "./src/stylesheet.ts",
-    "./theme-tokens": "./src/theme-tokens.ts"
+    "./theme-tokens": "./src/theme-tokens.ts",
+    "./sandbox": "./src/sandbox.ts",
+    "./saved-result": "./src/saved-result.ts"
   },
   "dependencies": {
-    "@intx/types": "workspace:*",
     "arktype": "catalog:",
     "ignore": "5.3.2"
   }

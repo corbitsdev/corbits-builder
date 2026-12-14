@@ -90,7 +90,7 @@ const OPERATOR_WORDS = new Set([
   "sha",
   "workflow",
   "native",
-  "deployed",
+  "pending",
   "pending",
   "payload",
   "message",

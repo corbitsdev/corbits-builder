@@ -14,9 +14,9 @@ import {
 const here = "/home/dev/corbits-builder";
 const elsewhere = "/home/dev/corbits-builder-worktree";
 const other = "/home/dev/other-app";
-// The sidecar entry points a hub starts, named as the commands a real one shows.
-const sidecarEntry = `${here}/vendor/interchange/apps/sidecar/src/index.ts`;
-const workflowChild = `${here}/vendor/interchange/apps/sidecar/bin/workflow-child`;
+// The sandbox child a hub starts and a tool it runs, named as the commands a real one shows.
+const sandboxChild = `${here}/apps/hub/src/builds/posix-child.ts`;
+const sandboxTool = `${here}/node_modules/.bin/tsc --noEmit`;
 const checkoutOf = (directory: string) =>
   [here, elsewhere].find(
     (root) => directory === root || directory.startsWith(`${root}/`),
@@ -49,14 +49,9 @@ const processes: ProcessInfo[] = [
   bun(300, 250, "bun run dev", here),
   bun(301, 300, "bun --env-file=.env.web run --parallel dev:hub dev:web", here),
   bun(302, 301, "bun run dev:hub", here),
-  bun(
-    303,
-    302,
-    "bun --env-file=.env.hub --conditions=intx-src apps/hub/src/server.ts",
-    here,
-  ),
-  bun(304, 303, `bun ${sidecarEntry}`, here),
-  bun(305, 304, `bun ${workflowChild}`, here),
+  bun(303, 302, "bun --env-file=.env.hub apps/hub/src/server.ts", here),
+  bun(304, 303, `bun ${sandboxChild}`, here),
+  bun(305, 304, `node ${sandboxTool}`, here),
   bun(306, 301, "bun run dev:web", here),
   bun(
     307,
@@ -83,26 +78,16 @@ const processes: ProcessInfo[] = [
     command: "npm run dev",
     cwd: `${here}/data/hub/live-apps/p1/workspace`,
   },
-  // A sidecar orphaned by an earlier hub, and a hub from another checkout started with `bun run start`.
-  bun(400, 1, `bun ${sidecarEntry}`, here),
-  bun(
-    401,
-    1,
-    "bun --env-file=.env.hub --conditions=intx-src apps/hub/src/server.ts",
-    elsewhere,
-  ),
-  bun(
-    402,
-    1,
-    "bun --env-file=.env.hub --conditions=intx-src apps/hub/src/migrate.ts",
-    elsewhere,
-  ),
+  // An external worker orphaned by an earlier run, and a hub from another checkout started with `bun run start`.
+  bun(400, 1, "bun --env-file=.env.hub apps/hub/src/worker.ts", here),
+  bun(401, 1, "bun --env-file=.env.hub apps/hub/src/server.ts", elsewhere),
+  bun(402, 1, "bun --env-file=.env.hub apps/hub/src/migrate.ts", elsewhere),
   // The shell running `bun run dev:stop` and its ancestors.
   { pid: 250, ppid: 1, command: "-bash", cwd: here },
   bun(500, 250, "bun run dev:stop", here),
   bun(501, 500, "bun scripts/dev-stop.ts", here),
   // Unrelated work in this checkout.
-  bun(600, 250, "bun --conditions=intx-src test ./apps/hub", here),
+  bun(600, 250, "bun test ./apps/hub", here),
   bun(601, 250, "bun run dev:seed", here),
 ];
 

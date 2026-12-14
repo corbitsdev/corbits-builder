@@ -119,7 +119,7 @@
           "filed:design_option"
         ],
         "start": {
-          "workflow": "designer"
+          "agent": "designer"
         },
         "presents": [
           "choose",

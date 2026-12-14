@@ -2,8 +2,7 @@ import { constants, existsSync } from "node:fs";
 import { open, readFile, realpath } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { type } from "arktype";
-import { workflowRunRepoIdForAddress } from "@intx/hub-sessions";
-import { hasCode } from "@intx/types";
+import { hasCode } from "@corbits-builder/plugin";
 import {
   DesignBundle,
   DesignDraft,
@@ -17,7 +16,7 @@ import {
   STARTER_SPLICED_INDEX,
 } from "../builds/starter.ts";
 import { parseJson } from "../lib/json.ts";
-import { ProjectError } from "../projects/errors.ts";
+import { RequestError } from "../http/errors.ts";
 import {
   MAX_DESIGN_BYTES,
   designSizeHint,
@@ -25,7 +24,6 @@ import {
 } from "../config/design.ts";
 import { withDesignTokens } from "./design-tokens.ts";
 import { DESIGN_STYLES } from "./design-tweaks.ts";
-import type { PreparedDesignSubmission } from "./design-tools.ts";
 
 const hasInlineNonHomeScreen = (index: string | undefined) => {
   if (index === undefined) return false;
@@ -37,7 +35,7 @@ const hasInlineNonHomeScreen = (index: string | undefined) => {
 
 // The starter's home.html stays on disk when a designer builds screens with other names; drop it
 // once another screen exists while home.html is still the starter's.
-export function withoutUnusedStarterHome(
+function withoutUnusedStarterHome(
   files: Record<string, string>,
 ): Record<string, string> {
   const screens = Object.fromEntries(
@@ -71,7 +69,7 @@ export function withoutUnusedStarterHome(
   return rest;
 }
 
-export function serializeDesign(files: Record<string, string>) {
+function serializeDesign(files: Record<string, string>) {
   const content = JSON.stringify({ files });
   return { content, bytes: Buffer.byteLength(content) };
 }
@@ -102,6 +100,9 @@ export async function readDesignFiles(workspace: string) {
     files[path] = await readFile(join(builder, path));
   return files;
 }
+
+// A design ready to file as an option: its bundle serialized, and the title its DESIGN.md gives it.
+export type PreparedDesignSubmission = { content: string; title: string };
 
 // Prose in angle brackets, like <App name>; HTML tags carry attributes and code is stripped first.
 const PLACEHOLDER = /<[A-Za-z][^<>=`"]*\s[^<>=`"]*>/g;
@@ -175,24 +176,6 @@ const isStarterPages = (files: Readonly<Record<string, string>>) => {
   return home === undefined || home === STARTER_HOME_SCREEN;
 };
 
-// A warm single-step agent's workspace lives at
-// <SIDECAR_DATA_DIR>/workflow-step-state/<run repo id>/warm/<step id>/workspace
-// (HARNESS_DESIGN.md data layout; substrate-factory.ts warmStepStorageRoot).
-export function warmStepWorkspace(
-  sidecarDataDir: string,
-  address: string,
-  stepId: string,
-) {
-  return join(
-    sidecarDataDir,
-    "workflow-step-state",
-    workflowRunRepoIdForAddress(address).id,
-    "warm",
-    encodeURIComponent(stepId),
-    "workspace",
-  );
-}
-
 // The mockup the designer is writing, keyed as the design bundle keys it (designs/...), or
 // undefined until it has an index.html. Neither .builder nor designs may be a symlink, and
 // packApp reads only regular files, so nothing outside .builder/designs is served.
@@ -225,7 +208,7 @@ export async function readDesignBundle(workspace: string) {
     join(".builder", "DESIGN.md"),
     MAX_DESIGN_BYTES,
   );
-  if (doc === null) throw new ProjectError(409, "design_doc_too_large");
+  if (doc === null) throw new RequestError(409, "design_doc_too_large");
   return doc === undefined ? files : { ...files, "DESIGN.md": doc };
 }
 
@@ -240,7 +223,7 @@ export function designDraftOf(files: Record<string, string>, instead?: string) {
     serializeDesign(draft.files).bytes,
   );
   if (issue)
-    throw new ProjectError(409, "design_draft_too_large", {
+    throw new RequestError(409, "design_draft_too_large", {
       bytes: issue.bytes,
       limit: issue.limit,
       hint: [`The draft cannot be loaded. ${issue.hint}`, instead]
@@ -374,7 +357,7 @@ export async function readUserManual(
     join("docs", "USER-MANUAL.md"),
     MAX_MANUAL_BYTES,
   );
-  if (markdown === null) throw new ProjectError(409, "manual_too_large");
+  if (markdown === null) throw new RequestError(409, "manual_too_large");
   if (markdown === undefined) return undefined;
   const read = new Map<string, Uint8Array>();
   for (const ref of manualPictureRefs(markdown)) {
@@ -398,7 +381,7 @@ export async function readAcceptance(workspace: string) {
     "ACCEPTANCE.md",
     MAX_ACCEPTANCE_BYTES,
   );
-  if (markdown === null) throw new ProjectError(409, "acceptance_too_large");
+  if (markdown === null) throw new RequestError(409, "acceptance_too_large");
   return markdown;
 }
 
@@ -413,10 +396,10 @@ export async function editDesignStyles(
     (await realpath(designs)) !==
     join(await realpath(workspace), ".builder", "designs")
   )
-    throw new ProjectError(409, "design_workspace_unsafe");
+    throw new RequestError(409, "design_workspace_unsafe");
   const path = join(".builder", DESIGN_STYLES);
   const css = await readWorkspaceText(workspace, path, MAX_DESIGN_BYTES);
-  if (css === null) throw new ProjectError(409, "design_styles_too_large");
+  if (css === null) throw new RequestError(409, "design_styles_too_large");
   const file = await open(
     join(workspace, path),
     constants.O_WRONLY |

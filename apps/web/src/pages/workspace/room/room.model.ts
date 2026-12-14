@@ -314,12 +314,10 @@ export function useRoom({
   });
   // Accepting what a screen asks closes the project view on the conversation, where the work
   // carries on; asking for changes keeps the page open until the next version is filed.
-  const answerScreen = async (signalName: string, given: QuestionAnswer) => {
+  const answerScreen = async (gateRef: string, given: QuestionAnswer) => {
     const accepted =
-      screenDecides &&
-      signalName === screenQuestion.signalName &&
-      "output" in given;
-    const sent = await answer(signalName, given);
+      screenDecides && gateRef === screenQuestion.gateRef && "output" in given;
+    const sent = await answer(gateRef, given);
     if (sent && accepted) setProjectOpen(false);
     return sent;
   };

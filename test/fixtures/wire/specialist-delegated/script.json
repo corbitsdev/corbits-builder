@@ -1,0 +1,241 @@
+{
+  "scenario": "specialist-delegated",
+  "description": "The person asks for the constraints; the coordinator starts writer write; the writer streams, files a constraints document and ends; the end notice reaches the coordinator, which answers.",
+  "capturedFrom": {
+    "repository": "corbits-builder main (baseline clone)",
+    "commit": "8e08799a62f027aad82d937f0ba485cae5527ee8",
+    "harness": "test/e2e/support/hub.ts startTestHub, recorded-model.ts startRecordedModelServer"
+  },
+  "start": {
+    "idea": "A weather app for our team.",
+    "title": "Team Weather"
+  },
+  "model": {
+    "provider": "openai-compatible, model recorded-replay",
+    "streaming": {
+      "textPieces": 4,
+      "argumentPieces": 3
+    },
+    "runs": {
+      "coordinator": {
+        "role": "coordinator",
+        "turns": [
+          {
+            "when": {
+              "lastMessageRole": "user",
+              "toolResults": [],
+              "userTextContains": "weather app"
+            },
+            "reply": {
+              "text": "Tell me when you want the constraints written."
+            },
+            "requiredTools": [
+              "execute",
+              "question"
+            ]
+          },
+          {
+            "when": {
+              "lastMessageRole": "user",
+              "toolResults": [],
+              "userTextContains": "Write the constraints"
+            },
+            "reply": {
+              "toolCalls": [
+                {
+                  "id": "c_write",
+                  "name": "execute",
+                  "arguments": {
+                    "plugin": "writer",
+                    "action": "write",
+                    "input": {
+                      "kind": "constraints",
+                      "title": "Constraints: Team Weather",
+                      "instruction": "Write the constraints for a weather app for our team."
+                    }
+                  }
+                }
+              ]
+            },
+            "requiredTools": [
+              "execute",
+              "question"
+            ]
+          },
+          {
+            "when": {
+              "lastMessageRole": "tool",
+              "toolResults": [
+                {
+                  "callId": "c_write",
+                  "toolName": "execute",
+                  "isError": false
+                }
+              ]
+            },
+            "reply": {
+              "text": "The writer is on it."
+            },
+            "requiredTools": [
+              "execute",
+              "question"
+            ]
+          },
+          {
+            "when": {
+              "lastMessageRole": "user",
+              "toolResults": [],
+              "userTextContains": "The constraints are filed."
+            },
+            "reply": {
+              "text": "The constraints are written."
+            },
+            "requiredTools": [
+              "execute",
+              "question"
+            ]
+          }
+        ]
+      },
+      "writer": {
+        "role": "writer",
+        "turns": [
+          {
+            "when": {
+              "lastMessageRole": "user",
+              "toolResults": [],
+              "userTextContains": "weather app"
+            },
+            "reply": {
+              "text": "I will file the constraints now.",
+              "toolCalls": [
+                {
+                  "id": "w_file",
+                  "name": "write_artifact",
+                  "arguments": {
+                    "kind": "constraints",
+                    "title": "Constraints: Team Weather",
+                    "content": "## In short\n- The app runs in a browser.\n\n## Constraints\nIt shows the forecast for the team's office only."
+                  }
+                }
+              ]
+            },
+            "requiredTools": [
+              "write_artifact"
+            ]
+          },
+          {
+            "when": {
+              "lastMessageRole": "tool",
+              "toolResults": [
+                {
+                  "callId": "w_file",
+                  "toolName": "write_artifact",
+                  "isError": false
+                }
+              ]
+            },
+            "reply": {
+              "text": "The constraints are filed."
+            },
+            "requiredTools": [
+              "write_artifact"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "person": [
+    {
+      "action": "mail",
+      "run": "coordinator",
+      "content": "Write the constraints, please."
+    }
+  ],
+  "observed": {
+    "exchanges": [
+      {
+        "at": 1797202620283,
+        "role": "coordinator",
+        "runKey": "coordinator",
+        "index": 0,
+        "received": {
+          "user": "[From: ff5d7bb2a2f34dcd934d801f2b703e72@zesty-dune-quail.localhost]\n\nBackground: the person's standing settings for how they want to work (what they say in the conversation takes precedence).\r\n- Questions: Only essentials. Ask only what you cannot reasonably decide, and record the rest as assumptions they can correct.\r\n- Replies: Concise. Keep what the person reads short: the news and what it means for them.\r\n- Technical detail: Plain. The person is not an engineer: use plain words in anything they read, without code, file names or jargon.\r\n- Document approvals: You approve each. The person approves each document before work that builds on it goes ahead.\r\n- Open questions: Answered first. A document goes to the person for approval once its open questions are answered.\r\n- Nitpicky review: Real problems. Reviews raise real problems, not polish.\r\n\r\nThe person's new message:\r\n\r\nA weather app for our team."
+        }
+      },
+      {
+        "at": 1797202620659,
+        "role": "coordinator",
+        "runKey": "coordinator",
+        "index": 1,
+        "received": {
+          "user": "[From: ff5d7bb2a2f34dcd934d801f2b703e72@zesty-dune-quail.localhost]\n\nWrite the constraints, please."
+        }
+      },
+      {
+        "at": 1797202621954,
+        "role": "coordinator",
+        "runKey": "coordinator",
+        "index": 2,
+        "received": {
+          "toolResults": [
+            {
+              "callId": "c_write",
+              "isError": false,
+              "text": "{\"started\":true,\"plugin\":\"writer\",\"action\":\"write\",\"runs\":[{\"runId\":\"run_ad936553b44f11aa62a10a5cd6f8903c\",\"role\":\"writer\",\"status\":\"pending\"}],\"presents\":[\"writer approve\"]}"
+            }
+          ]
+        }
+      },
+      {
+        "at": 1797202623766,
+        "role": "writer",
+        "runKey": "writer",
+        "index": 0,
+        "received": {
+          "user": "[From: run_ddcbf93e3490b380e307b288df378f31@zesty-dune-quail.localhost]\n\n{\"type\":\"writer.task\",\"task\":\"Title: Constraints: Team Weather\\n\\nWrite the constraints for a weather app for our team.\",\"documents\":[],\"artifact\":\"constraints\"}\r\n\r\nProject values, as the project has them; follow each that is set:\r\n- brand.guidelines: The brand's guidelines: voice, tone, and what to do and avoid, in the person's words, at a link they gave, or in a file they attached. Not set.\r\n\r\nHow the person wants to work:\r\n- Technical detail: Plain. The person is not an engineer: use plain words in anything they read, without code, file names or jargon."
+        }
+      },
+      {
+        "at": 1797202623790,
+        "role": "writer",
+        "runKey": "writer",
+        "index": 1,
+        "received": {
+          "toolResults": [
+            {
+              "callId": "w_file",
+              "isError": false,
+              "text": "{\"artifactId\":\"3a79bcd1-a559-4435-bb44-09b14eba6e67\",\"kind\":\"constraints\",\"version\":1,\"sha256\":\"0281404304dd1b03201b821f782adc39666fd2c898334618efbe83a54be81d2f\"}"
+            }
+          ]
+        }
+      },
+      {
+        "at": 1797202623863,
+        "role": "coordinator",
+        "runKey": "coordinator",
+        "index": 3,
+        "received": {
+          "user": "[From: run_ad936553b44f11aa62a10a5cd6f8903c@zesty-dune-quail.localhost]\n\nThe constraints are filed.\r\n\r\nBuilder's note to the coordinator, not written by the specialist: To show this to the person, open the writer's screen that fits; Builder fills in the newest version itself:\r\n- The approve screen, when: A document the person asked for, or one a plan step waits on, is filed with no open questions left. Open it as soon as it is filed, without asking first and after a sentence or two rather than retelling it, because the screen is how they read it and send it back."
+        }
+      }
+    ],
+    "refusals": [],
+    "specialistRuns": [
+      {
+        "run_id": "run_ad936553b44f11aa62a10a5cd6f8903c",
+        "plugin": "writer",
+        "action": "write"
+      }
+    ],
+    "coordinatorRunId": "run_ddcbf93e3490b380e307b288df378f31",
+    "streams": {
+      "coordinator": "run_ddcbf93e3490b380e307b288df378f31",
+      "specialist": "run_ad936553b44f11aa62a10a5cd6f8903c"
+    },
+    "modelFailure": null,
+    "unconsumed": []
+  }
+}

@@ -1,5 +1,4 @@
 import { type } from "arktype";
-import { schema, type DB } from "@intx/db";
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import {
@@ -15,32 +14,21 @@ import {
   magicLink as magicLinkPlugin,
 } from "better-auth/plugins";
 import { and, eq, lt, ne } from "drizzle-orm";
-import { integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import type { AuthMethods } from "./auth-methods.ts";
+import { authRefusals } from "./config/auth.ts";
+import type { Database } from "./db/index.ts";
+import {
+  account,
+  deviceCode,
+  deviceSession,
+  session,
+  user,
+  verification,
+} from "./db/schema.ts";
 
 const DEVICE_CLIENT_ID = "corbits-builder-cli";
 const MAGIC_LINK_TTL_SECONDS = 15 * 60;
 const VERIFICATION_RESEND_MS = 60_000;
-
-export const deviceCode = pgTable("device_code", {
-  id: text("id").primaryKey(),
-  deviceCode: text("device_code").notNull().unique(),
-  userCode: text("user_code").notNull().unique(),
-  userId: text("user_id"),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  status: text("status").notNull(),
-  lastPolledAt: timestamp("last_polled_at", { withTimezone: true }),
-  pollingInterval: integer("polling_interval"),
-  clientId: text("client_id"),
-  scope: text("scope"),
-});
-
-// Provenance belongs to the real session, not to a caller-controlled HTTP
-// header: a device must not become interactive by replaying its token as a cookie.
-export const deviceSession = pgTable("device_session", {
-  sessionId: text("session_id")
-    .primaryKey()
-    .references(() => schema.session.id, { onDelete: "cascade" }),
-});
 
 export type HubAuthConfig = {
   baseURL: string;
@@ -50,32 +38,19 @@ export type HubAuthConfig = {
   allowedEmails?: string[];
   /** Where a person approves a device sign-in; unset leaves the device flow off. */
   device?: { verificationUri: string };
-  verifyEmail?: (to: string, link: string) => Promise<void>;
-  resetPassword?: (to: string, link: string) => Promise<void>;
-  magicLink?: (to: string, link: string) => Promise<void>;
+  /** The mail the hub sends to prove an address; unset, no method that needs mail is offered. */
+  email?: AuthEmail;
   onUserCreated?: (userId: string) => Promise<void>;
 };
 
-export type AuthMethods = {
-  google: boolean;
-  emailPassword: boolean;
-  magicLink: boolean;
-  passwordReset: boolean;
-  verificationEmail: boolean;
-};
+/** Sends one kind of sign-in email to `to` with the link it carries. */
+type SendLink = (to: string, link: string) => Promise<void>;
 
-export function authMethods(
-  config: { google: boolean; allowedEmails?: string[] | undefined },
-  sendsEmail: boolean,
-): AuthMethods {
-  return {
-    google: config.google,
-    emailPassword: config.allowedEmails === undefined || sendsEmail,
-    magicLink: sendsEmail,
-    passwordReset: sendsEmail,
-    verificationEmail: sendsEmail,
-  };
-}
+export type AuthEmail = {
+  readonly verifyEmail: SendLink;
+  readonly resetPassword: SendLink;
+  readonly magicLink: SendLink;
+};
 
 /** Entries are exact addresses or `@domain`. */
 export function isEmailAllowed(
@@ -122,7 +97,7 @@ function isDeviceToken(body: unknown): body is { access_token: string } {
 }
 
 export async function isDeviceSession(
-  db: DB["db"],
+  db: Database["db"],
   sessionId: string,
 ): Promise<boolean> {
   const rows = await db
@@ -141,19 +116,18 @@ export const GOOGLE_EMULATE_DEFAULT_CLIENT = {
   clientSecret: "GOCSPX-dev-emulate-not-a-secret",
 } as const;
 
-export function createHubAuth(db: DB["db"], config: HubAuthConfig) {
-  const {
-    allowedEmails,
-    google,
-    verifyEmail,
-    resetPassword,
-    magicLink,
-    onUserCreated,
-  } = config;
-  const sendsEmail =
-    verifyEmail !== undefined &&
-    resetPassword !== undefined &&
-    magicLink !== undefined;
+/** better-auth as the hub configures it, with the sign-in methods it can complete. */
+export function createHubAuth(db: Database["db"], config: HubAuthConfig) {
+  const { allowedEmails, google, email, onUserCreated } = config;
+  const sendsEmail = email !== undefined;
+  // An allowlist without mail leaves no way to prove an address a password was set for.
+  const methods: AuthMethods = {
+    google: google !== undefined,
+    emailPassword: allowedEmails === undefined || sendsEmail,
+    magicLink: sendsEmail,
+    passwordReset: sendsEmail,
+    verificationEmail: sendsEmail,
+  };
 
   // When the hub sends verification email, an unverified allowed address may sign in and is held at the verify screen.
   function requireAllowed(
@@ -166,7 +140,7 @@ export function createHubAuth(db: DB["db"], config: HubAuthConfig) {
       !isEmailAllowed(user.email, allowedEmails)
     ) {
       throw new APIError("FORBIDDEN", {
-        message: "This email is not allowed to sign in.",
+        message: authRefusals.emailNotAllowed,
       });
     }
   }
@@ -179,7 +153,7 @@ export function createHubAuth(db: DB["db"], config: HubAuthConfig) {
       !isEmailAllowed(user.email, allowedEmails)
     ) {
       throw new APIError("FORBIDDEN", {
-        message: "This email is not allowed to sign in.",
+        message: authRefusals.emailNotAllowed,
       });
     }
   }
@@ -197,13 +171,13 @@ export function createHubAuth(db: DB["db"], config: HubAuthConfig) {
       typeof ctx.body?.email !== "string"
     )
       return;
-    const session = await getSessionFromCtx(ctx);
-    const key = session
-      ? `user:${session.user.id}`
+    const current = await getSessionFromCtx(ctx);
+    const key = current
+      ? `user:${current.user.id}`
       : `email:${ctx.body.email.toLowerCase()}`;
     if (recentResends.has(key))
       throw new APIError("TOO_MANY_REQUESTS", {
-        message: "Wait a minute before asking for another link.",
+        message: authRefusals.resendTooSoon,
       });
     recentResends.add(key);
     setTimeout(() => recentResends.delete(key), VERIFICATION_RESEND_MS).unref();
@@ -216,9 +190,9 @@ export function createHubAuth(db: DB["db"], config: HubAuthConfig) {
     const body = ctx.context.returned;
     if (ctx.path !== "/device/token" || !isDeviceToken(body)) return;
     const rows = await db
-      .select({ id: schema.session.id })
-      .from(schema.session)
-      .where(eq(schema.session.token, body.access_token))
+      .select({ id: session.id })
+      .from(session)
+      .where(eq(session.token, body.access_token))
       .limit(1);
     // Fail closed: if the backing session cannot be found or provenance cannot
     // be persisted, no usable token may leave the hub — otherwise a device
@@ -241,32 +215,21 @@ export function createHubAuth(db: DB["db"], config: HubAuthConfig) {
     });
   }
 
-  async function sendMagicLink({ email, url }: { email: string; url: string }) {
-    if (!magicLink)
-      throw new APIError("INTERNAL_SERVER_ERROR", {
-        message: "Magic-link email is not configured.",
-      });
-    await magicLink(email, url);
-  }
-
-  return betterAuth({
+  const auth = betterAuth({
     baseURL: config.baseURL,
     secret: config.secret,
     trustedOrigins: config.trustedOrigins,
-    // The user id becomes the person's mail local part, and mail routing matches addresses exactly, so ids must already be lowercase.
+    // A user id is a Core principal and a run label's value, so it stays in their alphabet.
     advanced: {
       database: { generateId: () => crypto.randomUUID().replaceAll("-", "") },
     },
     database: drizzleAdapter(db, {
       provider: "pg",
-      schema: { ...schema, deviceCode },
+      schema: { user, session, account, verification, deviceCode },
     }),
     emailAndPassword: {
-      enabled: authMethods(
-        { google: google !== undefined, allowedEmails },
-        sendsEmail,
-      ).emailPassword,
-      ...(resetPassword && {
+      enabled: methods.emailPassword,
+      ...(email && {
         revokeSessionsOnPasswordReset: true,
         async sendResetPassword({
           user,
@@ -275,31 +238,31 @@ export function createHubAuth(db: DB["db"], config: HubAuthConfig) {
           user: { email: string };
           url: string;
         }) {
-          await resetPassword(user.email, url);
+          await email.resetPassword(user.email, url);
         },
         // The reset link proves the mailbox, like a magic link: verify the address and drop provider links nobody proved.
         async onPasswordReset({
-          user,
+          user: person,
         }: {
           user: { id: string; emailVerified: boolean };
         }) {
-          if (user.emailVerified) return;
+          if (person.emailVerified) return;
           await db
-            .delete(schema.account)
+            .delete(account)
             .where(
               and(
-                eq(schema.account.userId, user.id),
-                ne(schema.account.providerId, "credential"),
+                eq(account.userId, person.id),
+                ne(account.providerId, "credential"),
               ),
             );
           await db
-            .update(schema.user)
+            .update(user)
             .set({ emailVerified: true, updatedAt: new Date() })
-            .where(eq(schema.user.id, user.id));
+            .where(eq(user.id, person.id));
         },
       }),
     },
-    ...(verifyEmail && {
+    ...(email && {
       emailVerification: {
         sendOnSignUp: true,
         autoSignInAfterVerification: false,
@@ -311,7 +274,7 @@ export function createHubAuth(db: DB["db"], config: HubAuthConfig) {
           user: { email: string };
           url: string;
         }) {
-          await verifyEmail(user.email, url);
+          await email.verifyEmail(user.email, url);
         },
       },
     }),
@@ -342,12 +305,12 @@ export function createHubAuth(db: DB["db"], config: HubAuthConfig) {
             }),
           ]
         : []),
-      ...(magicLink
+      ...(email
         ? [
             magicLinkPlugin({
               expiresIn: MAGIC_LINK_TTL_SECONDS,
               storeToken: "hashed",
-              sendMagicLink,
+              sendMagicLink: ({ email: to, url }) => email.magicLink(to, url),
             }),
           ]
         : []),
@@ -408,4 +371,5 @@ export function createHubAuth(db: DB["db"], config: HubAuthConfig) {
       },
     },
   });
+  return Object.assign(auth, { methods });
 }

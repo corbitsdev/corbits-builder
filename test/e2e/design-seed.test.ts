@@ -1,9 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { sql } from "drizzle-orm";
-import { grant } from "@intx/db/schema";
-import type { DesignDraft } from "@corbits-builder/schemas/artifact";
 import { customProperties } from "@corbits-builder/schemas/stylesheet";
 import { startInProcessHub } from "./support/in-process-hub.ts";
 
@@ -45,24 +42,13 @@ async function runDesign(label: string, set: string | undefined) {
     });
   const designer = await hub.seedRun(person, "designer", true);
   await hub.db.execute(
-    sql`insert into sb_design_concept (run_id, tenant_id, project_id, label, direction) values (${designer.id}, ${person.tenantId}, ${projectId}, ${label}, 'Warm paper')`,
+    sql`update run_action set concept = ${label} where run_id = ${designer.id}`,
   );
-  await hub.db.insert(grant).values({
-    id: randomUUID(),
-    tenantId: person.tenantId,
-    principalId: designer.principalId,
-    resource: `sb-project:${projectId}`,
-    action: "read",
-    effect: "allow",
-    origin: "system",
-  });
-  return hub.json<DesignDraft>(
-    hub.call(
-      "GET",
-      `${path}/design-themes/run`,
-      undefined,
-      await hub.runHeaders(designer.principalId),
-    ),
+  // The sample design the run's workspace is seeded from, as the hub reads it for the run.
+  const { artifacts } = hub.features();
+  return artifacts.runDesignTheme(
+    { kind: "run", id: designer.id, tenantId: person.tenantId },
+    projectId,
   );
 }
 

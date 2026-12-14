@@ -237,7 +237,7 @@ describe("conversation transcript", () => {
   test("a hand-off the hub paused on the person's screen shows no row until it starts a run", () => {
     const signOff = {
       at: 3,
-      signalName: "sign-off",
+      gateRef: "sign-off",
       asked: { plugin: "stakeholder-approvals", action: "sign-off", input: {} },
       status: "open" as const,
     };
@@ -782,7 +782,7 @@ describe("conversation transcript", () => {
       "artifactId: artifact-sb-ly2mtlm1x-constraints",
       "projectId: sb-ly2mtlm1x",
       "blocker: specialist_project_mismatch",
-      '{"status":"deployed","revision":"4","eventCount":2,"assignmentReady":false,"runId":"run_01HSPECIALIST"}',
+      '{"status":"pending","revision":"4","eventCount":2,"assignmentReady":false,"runId":"run_01HSPECIALIST"}',
     ].join("\n");
     const html = renderToStaticMarkup(
       <RoomThread

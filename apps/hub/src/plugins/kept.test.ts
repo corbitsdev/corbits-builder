@@ -42,7 +42,7 @@ test("what a plugin's start keeps for its run is checked against its action alon
     state: unused,
     values: unused,
     working: unused,
-    deploy: unused,
+    startConcurrent: unused,
     startConcepts: unused,
     startAlone: async ({ keep }) => {
       const kept = (await keep?.(nothingFiled)) ?? {};

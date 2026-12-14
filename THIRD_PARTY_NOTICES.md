@@ -5,25 +5,30 @@ texts follow the list, copied verbatim from the files named in each section.
 
 | Work | Copyright | License | Use |
 | --- | --- | --- | --- |
-| Interchange (`vendor/interchange`) | no copyright line in the upstream LICENSE; https://github.com/faremeter/interchange | LGPL-2.1-only | Vendored at `19d89be64de634ea6e0ecfbfa7036d3ced6f8bef` with local changes |
-| @corbits/mcp 0.4.1 | none stated in the package; author Sawyer Cutler | LGPL-2.1-only | Dependency, modified by `patches/@corbits%2Fmcp@0.4.1.patch` |
+| @corbits/openai-responses 0.2.4 | none stated in the package; author Sawyer Cutler | LGPL-2.1-only | Re-expressed in `packages/inference-providers` (the Responses dialect) |
+| @corbits/codex-provider 0.1.5 | none stated in the package; author Sawyer Cutler | LGPL-2.1-only | Re-expressed in `packages/inference-providers` (the Codex provider kind) |
+| @corbits/xai-provider 0.1.6 | none stated in the package; author Sawyer Cutler | LGPL-2.1-only | Re-expressed in `packages/inference-providers` (the xAI provider kind) |
+| @corbits/oauth-core 0.3.4 | none stated in the package; author Sawyer Cutler | LGPL-2.1-only | Re-expressed in `packages/credential-vault` (`./oauth`) |
+| @corbits/artifacts 0.3.0 | none stated in the package; author Sawyer Cutler | LGPL-2.1-only | Its published interface is followed by `packages/artifact-store` |
 | @anthropic-ai/sandbox-runtime | Copyright 2025 Anthropic | Apache-2.0 | Build sandbox fencing |
 | @playwright/mcp | Copyright (c) Microsoft Corporation | Apache-2.0 | Browser driving for agents |
 | ripgrep | Copyright (c) 2015 Andrew Gallant | MIT | Fetched binary |
 | @vscode/ripgrep | Copyright (c) Microsoft Corporation | MIT | Wrapper that fetches ripgrep |
 
-Modifications: Interchange carries local changes, each its own `(vendor)`
-commit recorded in `vendor/interchange.manifest.json`, and `@corbits/mcp` is
-changed by a local patch under `patches/`; both are offered under
-LGPL-2.1-only.
+Re-expression: the files named above carry no copy of those packages; they
+re-state the packages' behaviour in Builder's own code, which is distributed
+under GPLv2 as section 3 of LGPL-2.1 permits. The opening comments of
+`packages/inference-providers/src/responses/dialect.ts`,
+`packages/credential-vault/src/oauth.ts` and
+`packages/artifact-store/src/index.ts` name the packages and versions.
 
 Pending: the Chrome for Testing headless shell is listed on the interface's
 open-source page, but no license text has been obtained for it from a primary
 source.
 
-## LGPL-2.1-only (Interchange, @corbits/mcp)
+## LGPL-2.1-only (@corbits/openai-responses, @corbits/codex-provider, @corbits/xai-provider, @corbits/oauth-core, @corbits/artifacts)
 
-Source: vendor/interchange/LICENSE; byte-identical to the file in @corbits/mcp
+Source: the LICENSE file of @corbits/openai-responses 0.2.4; the same text is in each of the other four packages
 
 ```text
 GNU LESSER GENERAL PUBLIC LICENSE

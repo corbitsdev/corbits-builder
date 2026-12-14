@@ -1,6 +1,4 @@
-import type { createPosixBuildExecutor } from "./posix-sandbox.ts";
-
-type Executor = Awaited<ReturnType<typeof createPosixBuildExecutor>>;
+import type { ToolRunner } from "./tool-call.ts";
 
 export const INSTALL_TIMEOUT_MS = 280_000;
 
@@ -11,14 +9,14 @@ export type SandboxCommand = {
   timedOut: boolean;
 };
 
-// run_shell heads a failed command's output with its exit code, and reports one it stopped as an
-// error naming the timeout.
+// run_shell heads a failed command's output with its exit code, and answers one it stopped as an
+// error that says it timed out ("command timed out after <n>ms").
 const EXIT_HEAD = /^exit code (\d+)\n/;
 const TIMED_OUT = "command timed out";
 
 /** Runs one shell command line in the sandbox's workspace. signal stops it early, which throws. */
 export async function runInSandbox(
-  executor: Executor,
+  executor: ToolRunner,
   command: string,
   timeoutMs: number,
   signal?: AbortSignal,
@@ -32,7 +30,7 @@ export async function runInSandbox(
       {
         id: crypto.randomUUID(),
         name: "run_shell",
-        arguments: { command, timeout: timeoutMs },
+        arguments: { command, timeout_ms: timeoutMs },
       },
       AbortSignal.any([late, ...(signal ? [signal] : [])]),
     );
@@ -40,7 +38,7 @@ export async function runInSandbox(
     if (late.aborted) return { exitCode: null, output: "", timedOut: true };
     throw error;
   }
-  const output = String(result.content);
+  const output = result.content;
   if (result.isError)
     return { exitCode: null, output, timedOut: output.includes(TIMED_OUT) };
   const head = EXIT_HEAD.exec(output);
@@ -54,7 +52,7 @@ export async function runInSandbox(
 
 /** Installs the workspace's packages, as the live app does before it starts. */
 export const installPackages = (
-  executor: Executor,
+  executor: ToolRunner,
   timeoutMs: number,
   signal?: AbortSignal,
 ) => runInSandbox(executor, "bun install", timeoutMs, signal);

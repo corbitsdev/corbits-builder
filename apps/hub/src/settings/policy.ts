@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
-import { and, eq } from "drizzle-orm";
-import type { DBExecutor } from "@intx/db";
+import { and, eq, inArray } from "drizzle-orm";
+import type { DatabaseExecutor } from "../db/index.ts";
 import { settingsRecord } from "../db/schema.ts";
-import { ProjectError } from "../projects/errors.ts";
+import { RequestError } from "../http/errors.ts";
 import {
   type ProviderNames,
   type PreferencesField,
@@ -30,20 +30,36 @@ export const defaultSettings = (): ResolvedSettings => ({
   models: { value: null, version: 0 },
   plugins: {},
 });
-export const personalScopeKey = (principalId: string) =>
-  `principal:${principalId}`;
-export function settingsScopeKey(projectId?: string) {
-  if (projectId) return `project:${projectId}`;
-  return "tenant";
+/** Whose settings a record holds: the tenant's, one of its projects', or the person's own in it. */
+export type SettingsScope =
+  | { readonly kind: "tenant" }
+  | { readonly kind: "project"; readonly projectId: string }
+  | { readonly kind: "personal" };
+
+/** The record's key within its tenant; a personal record is keyed by the person it belongs to. */
+export function scopeKey(
+  scope: SettingsScope,
+  person?: { readonly id: string },
+): string {
+  switch (scope.kind) {
+    case "tenant":
+      return "tenant";
+    case "project":
+      return `project:${scope.projectId}`;
+    case "personal":
+      if (person === undefined)
+        throw new Error("a personal settings scope names its person");
+      return `user:${person.id}`;
+  }
 }
-export function validateProviderOverride(
+
+/** Whether a project's provider list stays within its tenant's; either unset leaves it within. */
+export function withinTenantPolicy(
   override: ProviderNames,
   tenant: ProviderNames,
-) {
-  if (override === null || tenant === null) return undefined;
-  if (override.some((name) => !tenant.includes(name)))
-    return "provider_override_exceeds_tenant_policy";
-  return undefined;
+): boolean {
+  if (override === null || tenant === null) return true;
+  return override.every((name) => tenant.includes(name));
 }
 /** A plugin's saved settings and their version; none saved yet is version 0. */
 export function savedPlugin(
@@ -80,7 +96,7 @@ export function reduceSettings(current: SettingsFields, save: SettingsSave) {
     if (JSON.stringify(change.value) === JSON.stringify(resolved[field].value))
       continue;
     if (resolved[field].version >= Number.MAX_SAFE_INTEGER)
-      throw new ProjectError(409, "settings_version_limit");
+      throw new RequestError(409, "settings_version_limit");
     Object.assign(fields, {
       [field]: { value: change.value, version: resolved[field].version + 1 },
     });
@@ -102,7 +118,7 @@ export function reduceSettings(current: SettingsFields, save: SettingsSave) {
       }
       if (isDeepStrictEqual(change.value, current.value)) continue;
       if (current.version >= Number.MAX_SAFE_INTEGER)
-        throw new ProjectError(409, "settings_version_limit");
+        throw new RequestError(409, "settings_version_limit");
       fields.plugins[plugin] = {
         value: change.value,
         version: current.version + 1,
@@ -113,28 +129,35 @@ export function reduceSettings(current: SettingsFields, save: SettingsSave) {
   return { fields, savedFields, conflicts };
 }
 
-// Caller holds the project lock. This policy constrains new owner admission;
-// it never rewrites a native run's already approved model bindings.
-export async function assertProjectProviderAllowed(
-  tx: DBExecutor,
-  tenantId: string,
-  projectId: string,
-  providerName: string,
-) {
-  const rows = await tx
-    .select()
+/**
+ * Whether the provider policies of the tenant chain and of the project let a run call the model
+ * connection of this name: every `providerNames` saved for a tenant along the chain, or for the
+ * project, that is not null must list it.
+ */
+export async function providerPolicy(
+  db: DatabaseExecutor,
+  chain: readonly string[],
+  projectId?: string,
+): Promise<(name: string) => boolean> {
+  if (chain.length === 0) return () => true;
+  const scopes = [scopeKey({ kind: "tenant" })];
+  if (projectId) scopes.push(scopeKey({ kind: "project", projectId }));
+  const rows = await db
+    .select({ fields: settingsRecord.fields })
     .from(settingsRecord)
-    .where(eq(settingsRecord.tenantId, tenantId));
-  for (const scopeKey of [settingsScopeKey(), settingsScopeKey(projectId)]) {
-    const row = rows.find((row) => row.scopeKey === scopeKey);
-    if (!row) continue;
-    const names = SettingsFields.assert(row.fields).providerNames.value;
-    if (names && !names.includes(providerName))
-      throw new ProjectError(409, "provider_refused_by_settings");
-  }
+    .where(
+      and(
+        inArray(settingsRecord.tenantId, [...chain]),
+        inArray(settingsRecord.scopeKey, scopes),
+      ),
+    );
+  const lists = rows
+    .map((row) => SettingsFields.assert(row.fields).providerNames.value)
+    .filter((names) => names !== null);
+  return (name) => lists.every((names) => names.includes(name));
 }
 export async function loadSettingsAt(
-  tx: DBExecutor,
+  tx: DatabaseExecutor,
   tenantId: string,
   scopeKey: string,
 ): Promise<ResolvedSettings> {
@@ -153,10 +176,15 @@ export async function loadSettingsAt(
     ...SettingsFields.assert(structuredClone(row.fields)),
   };
 }
+/** The project's settings record, or the tenant's own without a project. */
 export function loadSettings(
-  tx: DBExecutor,
+  tx: DatabaseExecutor,
   tenantId: string,
   projectId?: string,
 ) {
-  return loadSettingsAt(tx, tenantId, settingsScopeKey(projectId));
+  return loadSettingsAt(
+    tx,
+    tenantId,
+    scopeKey(projectId ? { kind: "project", projectId } : { kind: "tenant" }),
+  );
 }

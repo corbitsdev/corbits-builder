@@ -1,24 +1,23 @@
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
+import type { Vault } from "@corbits-builder/credential-vault";
+import { getLogger } from "@corbits-builder/log";
 import {
-  createGrantStore,
-  listVisibleProviders,
-  resolveTenantOwnedCredentialById,
-  resolveInferenceMaterials,
-  type DB,
-} from "@intx/db";
-import {
-  createRequireGrant,
-  createResolveTenant,
-  idResource,
-  requireAuth,
-  type TenantEnv,
-} from "@intx/hub-api";
-import { timeWindowEvaluator } from "@intx/authz";
-import { getLogger } from "@intx/log";
-import type { CredentialCipher } from "@intx/types";
+  enabledConnections,
+  pinnedOrigin,
+  type ModelConnection,
+} from "./credentials/model-providers.ts";
+import type { Database } from "./db/index.ts";
+import { tenantRefusal } from "./http/refusal.ts";
+import { security } from "./http/route-parts.ts";
 import { requestContext } from "./middleware/correlation.ts";
 import { requestErrorMetadata } from "./request-error.ts";
+import {
+  actorOf,
+  allows,
+  tenantChainIds,
+  type AccessEnv,
+} from "./access/index.ts";
 
 export type AvailabilityState =
   | "connected"
@@ -27,8 +26,8 @@ export type AvailabilityState =
   | "refused";
 const log = getLogger(["corbits-builder", "availability"]);
 
-// These are wire-protocol adapters, not a provider/model registry. Identity,
-// endpoints, shadowing and credential authority all come from the native catalog.
+// These are wire-protocol probes, not a provider or model registry: which connection, at which
+// address, with which key, comes from the tenant's model connections.
 function probeRequest(
   plugin: string,
   baseURL: string,
@@ -98,48 +97,33 @@ async function validModelList(
   }
 }
 
-export function createAvailabilityProbe(
-  db: DB["db"],
-  cipher: CredentialCipher,
-) {
-  return async (
-    tenantId: string,
-    providerId: string,
-  ): Promise<AvailabilityState> => {
-    const provider = (await listVisibleProviders(db, tenantId)).find(
-      ({ row }) => row.id === providerId,
-    )?.row;
-    if (!provider) return "unconfigured";
-    if (!provider.credentialId) return "unavailable"; // Native wallet transport has no probe here.
-    const credential = await resolveTenantOwnedCredentialById(
-      db,
-      tenantId,
-      provider.credentialId,
-    );
-    if (!credential) return "unconfigured";
+/** Whether a connection's model list answers its key: what a person sees as its status. */
+export function createAvailabilityProbe(vault: Vault) {
+  return async (connection: ModelConnection): Promise<AvailabilityState> => {
+    if (!connection.credentialId) return "unavailable";
+    const stored = await vault.get(connection.credentialId);
+    if (!stored) return "unconfigured";
     if (
-      credential.status !== "active" ||
-      (credential.expiresAt && credential.expiresAt <= new Date())
+      stored.status !== "active" ||
+      (stored.expiresAt && stored.expiresAt <= new Date())
     )
       return "refused";
-    // A login's token was issued by the provider's token endpoint and oauth-core's refresher
-    // renews it; these backends expose no model list to probe it against.
-    if (credential.type === "oauth_token") return "connected";
-    if (credential.type !== "api_key") return "unavailable";
-    // Decryption/database failures propagate as a correlated 500, not a false
-    // assertion that the remote service refused a request that was never sent.
-    const [material] = await resolveInferenceMaterials(
-      db,
-      tenantId,
-      [credential.id],
-      cipher,
-    );
-    if (!material) return "unconfigured";
+    // A login's token was issued by the provider's token endpoint and the refresher renews it;
+    // these backends expose no model list to probe it against.
+    if (stored.kind === "oauth") return "connected";
+    if (stored.kind !== "api-key") return "unavailable";
+    // Decryption and database failures propagate as a correlated 500, not a false assertion that
+    // the remote service refused a request that was never sent.
+    const material = await vault.material(stored.id);
+    if (material.kind !== "api-key") return "unavailable";
+    // A key with no recorded origin reaches nowhere, so its probe sends nothing.
+    const origin = pinnedOrigin(stored);
+    if (origin === undefined) return "refused";
     return probeKey(
-      provider.plugin,
-      provider.baseURL,
-      material.secret,
-      material.origin,
+      connection.plugin,
+      connection.baseURL,
+      material.value,
+      origin,
     );
   };
 }
@@ -188,24 +172,18 @@ export async function probeKey(
   }
 }
 
-export function createAvailabilityRoutes(
-  db: DB["db"],
-  cipher: CredentialCipher,
-) {
-  const app = new Hono<TenantEnv>();
-  const probe = createAvailabilityProbe(db, cipher);
-  const requireGrant = createRequireGrant({
-    grantStore: createGrantStore(db),
-    conditionRegistry: { time_window: timeWindowEvaluator },
-  });
-  app.use("*", requireAuth, createResolveTenant({ db }));
+export function createAvailabilityRoutes(deps: {
+  db: Database["db"];
+  vault: Vault;
+}) {
+  const app = new Hono<AccessEnv>();
+  const probe = createAvailabilityProbe(deps.vault);
   app.get(
     "/models/:providerId",
-    requireGrant(idResource("model-provider", "providerId"), "read"),
     describeRoute({
       tags: ["Availability"],
       operationId: "modelProviderAvailability",
-      security: [{ sessionCookie: [] }, { deviceBearer: [] }],
+      security,
       description:
         "Probes only the requested visible native model provider. Connected means its model-list API responded, not that inference or workflow execution is qualified. No redirects or fallback. Unsupported probe protocols return unavailable.",
       parameters: ["tenantId", "providerId"].map((name) => ({
@@ -253,8 +231,17 @@ export function createAvailabilityRoutes(
     }),
     async (c) => {
       c.header("cache-control", "no-store");
-      const provider = c.req.param("providerId");
-      const state = await probe(c.get("tenant").id, provider);
+      const provider = c.req.param("providerId") ?? "";
+      const actor = actorOf(c);
+      if (!allows(c.get("grants"), `model-provider:${provider}`, "read"))
+        return tenantRefusal(c, 403, "forbidden", "Not allowed");
+      const connection = (
+        await enabledConnections(
+          deps.db,
+          await tenantChainIds(deps.db, actor.tenantId),
+        )
+      ).find(({ id }) => id === provider);
+      const state = connection ? await probe(connection) : "unconfigured";
       log.info("Provider availability {provider} {state}", { provider, state });
       return c.json({ provider, state });
     },

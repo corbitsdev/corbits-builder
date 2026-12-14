@@ -370,6 +370,10 @@ function hub(options: {
       revokeServerKey: async () => {
         throw new Error("Cloudflare never asks the hub for a server key");
       },
+      savedResult: async () => undefined,
+      fileArtifact: async () => {
+        throw new Error("Cloudflare never files an artifact");
+      },
       saveFolder: async (folder: Readonly<Record<string, string>>) => {
         folders.push({ ...folder });
         if (options.folder === "refused")

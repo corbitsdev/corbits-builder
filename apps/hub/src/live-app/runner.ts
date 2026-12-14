@@ -1,11 +1,11 @@
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { getLogger } from "@intx/log";
+import { getLogger } from "@corbits-builder/log";
 import { errorCode, requestErrorMetadata } from "../request-error.ts";
 import { liveAppWording } from "../config/live-app.ts";
-import type { AppRun } from "@corbits-builder/schemas/installed-workflows";
-import { hostEnv } from "../plugins/command-runner.ts";
+import type { AppRun } from "@corbits-builder/schemas/sandbox";
+import { hostEnv, stderrTail, stopChild } from "../builds/host-process.ts";
 import type { HostSource } from "./host.ts";
 import { hostReports, type HostReport } from "./host-report.ts";
 import type { createLiveAppProxy } from "./proxy.ts";
@@ -15,6 +15,8 @@ const HOST = fileURLToPath(new URL("./host.ts", import.meta.url));
 // The workspace page says it is open every few seconds; an app no one has opened for this long stops.
 const GRACE_MS = 60_000;
 const SWEEP_MS = 5_000;
+// A host asked to stop is killed if it has not stopped this much later.
+const STOP_MS = 10_000;
 
 // A source the host already follows is not sent again: a directory by its path, a bundle by its hash.
 export type LiveAppSource = { key: string; source: HostSource };
@@ -44,8 +46,7 @@ export function createLiveAppRunner(options: {
     if (!run) return;
     runs.delete(projectId);
     options.onStop(projectId);
-    run.child.kill("SIGTERM");
-    setTimeout(() => run.child.kill("SIGKILL"), 10_000).unref();
+    void stopChild(run.child, STOP_MS);
   }
 
   const sweep = setInterval(() => {
@@ -69,21 +70,6 @@ export function createLiveAppRunner(options: {
         run.state = report;
     } catch (error) {
       log.warn("Reading the live app host's state failed for {projectId}", {
-        projectId,
-        ...errorCode(error),
-        ...requestErrorMetadata(error),
-      });
-    }
-  }
-
-  async function collect(projectId: string, run: Run) {
-    const decoder = new TextDecoder();
-    try {
-      for await (const chunk of run.child.stderr)
-        for (const line of decoder.decode(chunk, { stream: true }).split("\n"))
-          if (line.trim() && run.stderr.push(line) > 40) run.stderr.shift();
-    } catch (error) {
-      log.warn("Reading the live app host's stderr failed for {projectId}", {
         projectId,
         ...errorCode(error),
         ...requestErrorMetadata(error),
@@ -138,12 +124,17 @@ export function createLiveAppRunner(options: {
       key,
       child,
       state: { state: "starting", phase: "starting", log: [] },
-      stderr: [],
+      stderr: stderrTail(child.stderr, (error) =>
+        log.warn("Reading the live app host's stderr failed for {projectId}", {
+          projectId,
+          ...errorCode(error),
+          ...requestErrorMetadata(error),
+        }),
+      ),
       lastSeen: Date.now(),
     };
     runs.set(projectId, run);
     const reading = follow(projectId, run);
-    void collect(projectId, run);
     void failOnExit(projectId, run, reading);
     return run;
   }

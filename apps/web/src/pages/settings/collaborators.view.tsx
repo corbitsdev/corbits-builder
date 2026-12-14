@@ -31,9 +31,7 @@ export type CollaboratorsViewProps = {
   /** The names of their roles here; null until they are known. */
   yourRoles: readonly string[] | null;
   /** The roles an invitation can grant; null until they are known. */
-  roles:
-    | readonly { id: string; name: string; description: string | null }[]
-    | null;
+  roles: readonly { id: string; name: string }[] | null;
   /** The invitation being written: who it goes to and the role it grants. */
   email: string;
   onEmailChange: (email: string) => void;
@@ -118,7 +116,6 @@ export function CollaboratorsView({
                   {roles.map((role) => (
                     <option key={role.id} value={role.id}>
                       {role.name}
-                      {role.description ? ` — ${role.description}` : ""}
                     </option>
                   ))}
                 </QuietSelect>

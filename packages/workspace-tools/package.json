@@ -1,0 +1,17 @@
+{
+  "name": "@corbits-builder/workspace-tools",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The file and shell tools that run inside a workspace's sandbox child.",
+  "license": "SEE LICENSE IN ../../LICENSE.md",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@corbits-builder/schemas": "workspace:*",
+    "@corbits-experimental/core-adapter-kit": "catalog:",
+    "@corbits-experimental/core-adapter-tools-posix": "catalog:",
+    "arktype": "catalog:"
+  }
+}

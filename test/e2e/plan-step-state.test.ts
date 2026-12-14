@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
-import { findOrVersionArtifact, type ArtifactDb } from "@corbits/artifacts";
 import { sql } from "drizzle-orm";
-import { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import { PlanView } from "@corbits-builder/schemas/plan";
+import type { HubServices } from "@corbits-builder/hub/services";
+import { PlanView, type PlanStepWrite } from "@corbits-builder/schemas/plan";
+import type { HubFeatures } from "./support/hub.ts";
 import { PANEL_FOLDER } from "./support/panel-plugin.ts";
+import type { ScriptedProject } from "./support/scripted-project.ts";
+import type { RunRecord } from "@corbits-builder/run-control";
+import { runRecord } from "./support/runs.ts";
 
 const { startInProcessHub } = await import("./support/in-process-hub.ts");
 const { execute, ok, openProject, results, say, turn, user } =
@@ -12,8 +15,24 @@ const { execute, ok, openProject, results, say, turn, user } =
 
 let hub: Awaited<ReturnType<typeof startInProcessHub>>;
 
+// What the hub's RunControl reports of the runs named, in place of what Core holds. No worker serves
+// this hub, so Core never completes a run, and a run's start and end are the times it was seeded at;
+// a test that needs other outcomes says so here.
+const reported = new Map<string, Partial<RunRecord>>();
+
 beforeAll(async () => {
   hub = await startInProcessHub();
+  const { runs } = hub.services;
+  const { status, list } = runs;
+  const shown = (record: RunRecord): RunRecord => ({
+    ...record,
+    ...reported.get(record.runId),
+  });
+  runs.status = async (actor, runId) => shown(await status(actor, runId));
+  runs.list = async (actor, query) => {
+    const page = await list(actor, query);
+    return { ...page, runs: page.runs.map(shown) };
+  };
 }, 120_000);
 
 afterAll(async () => {
@@ -21,29 +40,94 @@ afterAll(async () => {
   await rm(PANEL_FOLDER, { recursive: true, force: true });
 });
 
-async function seedReviewPlan() {
-  const { projectId, person, path } = await hub.seedProject("Plan");
-  await hub.call("PUT", `${path}/plan`, {
-    steps: [
-      {
-        id: "review",
-        title: "Review the manual",
-        plugin: "writer",
-        action: "review",
-        input: {
-          kind: "manual",
-          instruction: "Check the manual reads well for a first-time reader.",
-        },
-        askFirst: false,
-      },
-    ],
+const minutesAgo = (minutes: number) =>
+  new Date(Date.now() - minutes * 60_000).toISOString();
+
+// The run ends with the outcome given, at the time given or now.
+function ends(
+  runId: string,
+  status: "completed" | "cancelled",
+  times: { startedAt?: string; endedAt?: string } = {},
+) {
+  reported.set(runId, {
+    status,
+    waiting: "idle",
+    endedAt: times.endedAt ?? new Date().toISOString(),
+    ...(times.startedAt === undefined ? {} : { startedAt: times.startedAt }),
+    ...(status === "cancelled" ? { cancelReason: "stopped" } : {}),
   });
+}
+
+/** The project's coordinator saving a plan through the feature its plan tool calls. */
+async function planTool(
+  hub: { features: () => HubFeatures },
+  services: Pick<HubServices, "runs" | "access">,
+  project: { projectId: string; runId: string },
+) {
+  const { projectId, runId } = project;
+  const record = await runRecord(services.runs, projectId, runId);
+  const run = {
+    runId,
+    directorRef: record.directorRef,
+    labels: record.labels,
+    ...(record.principal === undefined ? {} : { principal: record.principal }),
+  };
+  const coordinator = hub
+    .features()
+    .worker.host.projects.coordinatorProject(
+      { run, actor: services.access.actorForRun(run), projectId },
+      `call-${crypto.randomUUID()}`,
+    );
+  // The steps go as the model wrote them; the save checks them.
+  return (steps: readonly object[]) =>
+    coordinator.savePlan(steps as readonly PlanStepWrite[]);
+}
+
+// The coordinator of a scripted project saving a plan through the feature its plan tool calls.
+const scriptedPlan = async (
+  project: ScriptedProject,
+  steps: readonly object[],
+) =>
+  (
+    await planTool(project.hub, project.hub.services(), {
+      projectId: project.projectId,
+      runId: project.coordinatorRunId(),
+    })
+  )(steps);
+
+// A project of the in-process hub, with its coordinator's plan tool.
+async function plannedProject(title: string) {
+  const seeded = await hub.seedProject(title);
+  const { runId } = await hub.seedCoordinator(seeded);
+  const savePlan = await planTool(hub, hub.services, {
+    projectId: seeded.projectId,
+    runId,
+  });
+  return { ...seeded, savePlan };
+}
+
+async function seedReviewPlan() {
+  const { projectId, person, path, savePlan } = await plannedProject("Plan");
+  await savePlan([
+    {
+      id: "review",
+      title: "Review the manual",
+      plugin: "writer",
+      action: "review",
+      input: {
+        kind: "manual",
+        instruction: "Check the manual reads well for a first-time reader.",
+      },
+      askFirst: false,
+    },
+  ]);
   return {
-    // The run ended stopped unless it is still running.
-    async run(step: string | null, running = false) {
-      const run = await hub.seedRun(person, "writer", running);
+    projectId,
+    // A writer run for the step, still running.
+    async run(step: string | null) {
+      const run = await hub.seedRun(person, "writer", true);
       await hub.db.execute(
-        sql`insert into sb_run_action (run_id, tenant_id, project_id, plugin, action, plan_step) values (${run.id}, ${person.tenantId}, ${projectId}, 'writer', 'review', ${step})`,
+        sql`update run_action set action = 'review', plan_step = ${step} where run_id = ${run.id}`,
       );
       return run;
     },
@@ -58,12 +142,8 @@ async function seedReviewPlan() {
 
 test("a finished step stays done however many runs end after it", async () => {
   const project = await seedReviewPlan();
-  const finished = async (step: string | null) => {
-    const run = await project.run(step);
-    await hub.db.execute(
-      sql`update workflow_run set status = 'completed', cancellation_reason = null where id = ${run.id}`,
-    );
-  };
+  const finished = async (step: string | null) =>
+    ends((await project.run(step)).id, "completed");
   await finished("review");
   expect(await project.state()).toBe("done");
   for (let each = 0; each < 11; each++) await finished(null);
@@ -72,24 +152,20 @@ test("a finished step stays done however many runs end after it", async () => {
 
 test("a step is at work while one of its runs is, though runs started after it were stopped", async () => {
   const project = await seedReviewPlan();
-  const working = await project.run("review", true);
-  await project.run("review");
-  await project.run("review");
+  const working = await project.run("review");
+  ends((await project.run("review")).id, "cancelled");
+  ends((await project.run("review")).id, "cancelled");
   expect(await project.state()).toBe("running");
-  await hub.db.execute(
-    sql`update workflow_run set status = 'cancelled', cancellation_reason = 'stopped', ended_at = now() where id = ${working.id}`,
-  );
+  ends(working.id, "cancelled");
   expect(await project.state()).toBe("failed");
 });
 
 test("a step is done once one of its runs completes, though runs started after it were stopped", async () => {
   const project = await seedReviewPlan();
-  const working = await project.run("review", true);
-  await project.run("review");
-  await project.run("review");
-  await hub.db.execute(
-    sql`update workflow_run set status = 'completed', ended_at = now() where id = ${working.id}`,
-  );
+  const working = await project.run("review");
+  ends((await project.run("review")).id, "cancelled");
+  ends((await project.run("review")).id, "cancelled");
+  ends(working.id, "completed");
   expect(await project.state()).toBe("done");
 });
 
@@ -98,64 +174,72 @@ test("a step is done when the run that outlasted its stopped newest run is not t
   const first = await project.run("review");
   const second = await project.run("review");
   const newest = await project.run("review");
-  await hub.db.execute(
-    sql`update workflow_run set status = 'completed', cancellation_reason = null, created_at = now() - interval '10 minutes', ended_at = now() - interval '5 minutes' where id = ${first.id}`,
-  );
-  await hub.db.execute(
-    sql`update workflow_run set status = 'completed', cancellation_reason = null, created_at = now() - interval '9 minutes', ended_at = now() - interval '8 minutes' where id = ${second.id}`,
-  );
-  await hub.db.execute(
-    sql`update workflow_run set created_at = now() - interval '7 minutes', ended_at = now() - interval '6 minutes' where id = ${newest.id}`,
-  );
+  ends(first.id, "completed", {
+    startedAt: minutesAgo(10),
+    endedAt: minutesAgo(5),
+  });
+  ends(second.id, "completed", {
+    startedAt: minutesAgo(9),
+    endedAt: minutesAgo(8),
+  });
+  ends(newest.id, "cancelled", {
+    startedAt: minutesAgo(7),
+    endedAt: minutesAgo(6),
+  });
+  for (const [run, minutes] of [
+    [first, 10],
+    [second, 9],
+    [newest, 7],
+  ] as const)
+    await hub.db.execute(
+      sql`update run_action set created_at = now() - make_interval(mins => ${minutes}) where run_id = ${run.id}`,
+    );
   expect(await project.state()).toBe("done");
 });
 
 test("a filing step waits in needs_you until approved, keeps pre-approval rewrites on that step, and re-gates when a later step rewrites it", async () => {
-  if (!(hub.db instanceof PostgresJsDatabase))
-    throw new Error("expected postgres-js db");
-  const artifactDb: ArtifactDb = hub.db;
-  const { projectId, person, path } = await hub.seedProject("Step Approval");
-  await hub.call("PUT", `${path}/plan`, {
-    steps: [
-      {
-        id: "req-1",
-        title: "Write the requirements",
-        plugin: "writer",
-        action: "write-requirements",
-        input: {},
-        askFirst: false,
-      },
-      {
-        id: "design",
-        title: "Design the look",
-        plugin: "designer",
-        action: "mockup",
-        input: {},
-        askFirst: false,
-        approval: { of: ["product_requirements"], when: "optional" },
-      },
-    ],
-  });
+  const { projectId, person, path, savePlan } =
+    await plannedProject("Step Approval");
+  await savePlan([
+    {
+      id: "req-1",
+      title: "Write the requirements",
+      plugin: "writer",
+      action: "write-requirements",
+      input: {},
+      askFirst: false,
+    },
+    {
+      id: "design",
+      title: "Design the look",
+      plugin: "designer",
+      action: "mockup",
+      input: {},
+      askFirst: false,
+      approval: { of: ["product_requirements"], when: "optional" },
+    },
+  ]);
 
-  const completeStepRun = async (step: string | null) => {
-    const run = await hub.seedRun(person, "writer", false);
+  const { artifacts } = hub.features();
+  // A writer run for the step, or for none, files the requirements as write_artifact files them,
+  // then completes.
+  const filedByRun = async (step: string | null, body: string) => {
+    const run = await hub.seedRun(person, "writer", true);
     await hub.db.execute(
-      sql`update workflow_run set status = 'completed', cancellation_reason = null, ended_at = now() where id = ${run.id}`,
+      sql`update run_action set action = 'write-requirements', plan_step = ${step} where run_id = ${run.id}`,
     );
-    await hub.db.execute(
-      sql`insert into sb_run_action (run_id, tenant_id, project_id, plugin, action, plan_step) values (${run.id}, ${person.tenantId}, ${projectId}, 'writer', 'write-requirements', ${step})`,
+    const { artifact } = await artifacts.write(
+      { kind: "run", id: run.id, tenantId: person.tenantId },
+      projectId,
+      {
+        kind: "product_requirements",
+        title: "Requirements",
+        content: `## In short\n- ${body}\n\n## Detail\n${body}`,
+      },
     );
-    return run;
+    ends(run.id, "completed");
+    return artifact;
   };
-  const writeReq = (principalId: string, body: string) =>
-    findOrVersionArtifact(artifactDb, {
-      scope: { tenantId: person.tenantId, principalId },
-      ownerPrincipalId: principalId,
-      kind: "product_requirements",
-      title: "Requirements",
-      content: `## In short\n- ${body}\n\n## Detail\n${body}`,
-      source: { origin: "agent" },
-    });
   const planStates = async () => {
     const plan = await hub.json<{ steps: { id: string; state: string }[] }>(
       hub.call("GET", `${path}/plan`),
@@ -174,8 +258,7 @@ test("a filing step waits in needs_you until approved, keeps pre-approval rewrit
     }>(hub.call("GET", `${path}/artifacts`));
 
   // Step req-1 files v1 and completes: req-1 waits on user approval.
-  const run1 = await completeStepRun("req-1");
-  const v1 = await writeReq(run1.principalId, "Initial draft");
+  const v1 = await filedByRun("req-1", "Initial draft");
   expect(await planStates()).toEqual({
     "req-1": "needs_you",
     design: "waiting",
@@ -189,8 +272,7 @@ test("a filing step waits in needs_you until approved, keeps pre-approval rewrit
   expect(req1?.writtenFor?.version).toBe(1);
 
   // Pre-approval unplanned rewrite files v2: stays on req-1 and awaitingApproval.
-  const unplannedPre = await completeStepRun(null);
-  await writeReq(unplannedPre.principalId, "Tweaked before approval");
+  await filedByRun(null, "Tweaked before approval");
   expect(await planStates()).toEqual({
     "req-1": "needs_you",
     design: "waiting",
@@ -207,7 +289,7 @@ test("a filing step waits in needs_you until approved, keeps pre-approval rewrit
   // Approving v2 marks req-1 done and unlocks design.
   const approveV2 = await hub.call(
     "POST",
-    `${path}/artifacts/${v1.artifact.id}/approval`,
+    `${path}/artifacts/${v1.artifactId}/approval`,
     { version: 2 },
   );
   expect(approveV2.status).toBe(200);
@@ -218,8 +300,7 @@ test("a filing step waits in needs_you until approved, keeps pre-approval rewrit
   expect((await listArtifacts()).awaitingApproval).toEqual([]);
 
   // Small unplanned rewrite after approval keeps req-1 done and awaitingApproval empty.
-  const unplannedPost = await completeStepRun(null);
-  await writeReq(unplannedPost.principalId, "Small typo fix");
+  await filedByRun(null, "Small typo fix");
   expect(await planStates()).toEqual({
     "req-1": "done",
     design: "not_started",
@@ -227,37 +308,34 @@ test("a filing step waits in needs_you until approved, keeps pre-approval rewrit
   expect((await listArtifacts()).awaitingApproval).toEqual([]);
 
   // A later plan step rewrites product_requirements: re-opens the gate on req-2 only.
-  await hub.call("PUT", `${path}/plan`, {
-    steps: [
-      {
-        id: "req-1",
-        title: "Write the requirements",
-        plugin: "writer",
-        action: "write-requirements",
-        input: {},
-        askFirst: false,
-      },
-      {
-        id: "req-2",
-        title: "Revise the requirements",
-        plugin: "writer",
-        action: "write-requirements",
-        input: {},
-        askFirst: false,
-      },
-      {
-        id: "design",
-        title: "Design the look",
-        plugin: "designer",
-        action: "mockup",
-        input: {},
-        askFirst: false,
-        approval: { of: ["product_requirements"], when: "optional" },
-      },
-    ],
-  });
-  const run2 = await completeStepRun("req-2");
-  await writeReq(run2.principalId, "Major scope revision");
+  await savePlan([
+    {
+      id: "req-1",
+      title: "Write the requirements",
+      plugin: "writer",
+      action: "write-requirements",
+      input: {},
+      askFirst: false,
+    },
+    {
+      id: "req-2",
+      title: "Revise the requirements",
+      plugin: "writer",
+      action: "write-requirements",
+      input: {},
+      askFirst: false,
+    },
+    {
+      id: "design",
+      title: "Design the look",
+      plugin: "designer",
+      action: "mockup",
+      input: {},
+      askFirst: false,
+      approval: { of: ["product_requirements"], when: "optional" },
+    },
+  ]);
+  await filedByRun("req-2", "Major scope revision");
   expect(await planStates()).toEqual({
     "req-1": "done",
     "req-2": "needs_you",
@@ -275,7 +353,7 @@ test("a filing step waits in needs_you until approved, keeps pre-approval rewrit
   // Approving v4 marks req-2 done and unlocks design.
   const approveV4 = await hub.call(
     "POST",
-    `${path}/artifacts/${v1.artifact.id}/approval`,
+    `${path}/artifacts/${v1.artifactId}/approval`,
     { version: 4 },
   );
   expect(approveV4.status).toBe(200);
@@ -319,9 +397,7 @@ test("a screen's answer finishes its step only when the screen says it settles i
   try {
     const { path } = project;
     await project.heard("Tell me when to start.");
-    await project.call("PUT", `${path}/plan`, {
-      steps: [step("sign"), step("note")],
-    });
+    await scriptedPlan(project, [step("sign"), step("note")]);
     const stateOf = async (id: string) =>
       PlanView.assert(
         (await project.call("GET", `${path}/plan`)).body,
@@ -333,7 +409,7 @@ test("a screen's answer finishes its step only when the screen says it settles i
     ) => {
       await project.say(said);
       const asked = await project.question();
-      expect((await project.answer(asked.signalName, { output })).status).toBe(
+      expect((await project.answer(asked.gateRef, { output })).status).toBe(
         200,
       );
       await project.heard(heard);
@@ -360,8 +436,8 @@ test("a screen's answer that declines its optional step leaves it skipped and re
         turns: [
           turn(user("panel"), say("Tell me when to start.")),
           turn(user("skip"), execute("c_skip", "panel", "sign", {})),
-          turn(results(ok("c_skip", "execute")), say("Skipped the sign-off.")),
-          turn(user("declined the plan step"), say("Left it out.")),
+          // The answer's decline is told before the answer is given, so both reach the model at once.
+          turn(user("declined the plan step"), say("Skipped the sign-off.")),
           turn(user("restored the plan step"), say("Put it back.")),
         ],
       },
@@ -370,28 +446,26 @@ test("a screen's answer that declines its optional step leaves it skipped and re
   try {
     const { path } = project;
     await project.heard("Tell me when to start.");
-    await project.call("PUT", `${path}/plan`, {
-      steps: [
-        {
-          id: "sign",
-          title: "Ask sign",
-          plugin: "panel",
-          action: "sign",
-          input: {},
-          askFirst: false,
-          optional: true,
-        },
-        {
-          id: "note",
-          title: "Ask note",
-          plugin: "panel",
-          action: "note",
-          input: {},
-          askFirst: false,
-          after: "sign",
-        },
-      ],
-    });
+    await scriptedPlan(project, [
+      {
+        id: "sign",
+        title: "Ask sign",
+        plugin: "panel",
+        action: "sign",
+        input: {},
+        askFirst: false,
+        optional: true,
+      },
+      {
+        id: "note",
+        title: "Ask note",
+        plugin: "panel",
+        action: "note",
+        input: {},
+        askFirst: false,
+        after: "sign",
+      },
+    ]);
     const stateOf = async (id: string) =>
       PlanView.assert(
         (await project.call("GET", `${path}/plan`)).body,
@@ -402,13 +476,12 @@ test("a screen's answer that declines its optional step leaves it skipped and re
     const asked = await project.question();
     expect(
       (
-        await project.answer(asked.signalName, {
+        await project.answer(asked.gateRef, {
           output: { verdict: "skip" },
         })
       ).status,
     ).toBe(200);
     await project.heard("Skipped the sign-off.");
-    await project.heard("Left it out.");
     expect(await stateOf("sign")).toBe("skipped");
     expect(await stateOf("note")).not.toBe("waiting");
 
@@ -442,8 +515,8 @@ test("a screen's answer that declines its step, from a screen that says nothing 
         turns: [
           turn(user("panel"), say("Tell me when to start.")),
           turn(user("pass"), execute("c_pass", "panel", "pass", {})),
-          turn(results(ok("c_pass", "execute")), say("Passed on it.")),
-          turn(user("declined the plan step"), say("Left it out.")),
+          // The answer's decline is told before the answer is given, so both reach the model at once.
+          turn(user("declined the plan step"), say("Passed on it.")),
         ],
       },
     },
@@ -451,9 +524,7 @@ test("a screen's answer that declines its step, from a screen that says nothing 
   try {
     const { path } = project;
     await project.heard("Tell me when to start.");
-    await project.call("PUT", `${path}/plan`, {
-      steps: [step("first"), step("second")],
-    });
+    await scriptedPlan(project, [step("first"), step("second")]);
     const states = async () =>
       PlanView.assert(
         (await project.call("GET", `${path}/plan`)).body,
@@ -467,13 +538,12 @@ test("a screen's answer that declines its step, from a screen that says nothing 
     const asked = await project.question();
     expect(
       (
-        await project.answer(asked.signalName, {
+        await project.answer(asked.gateRef, {
           output: { verdict: "pass" },
         })
       ).status,
     ).toBe(200);
     await project.heard("Passed on it.");
-    await project.heard("Left it out.");
     expect(await states()).toEqual(["first: skipped", "second: not_started"]);
     await project.finish();
   } finally {
@@ -481,10 +551,9 @@ test("a screen's answer that declines its step, from a screen that says nothing 
   }
 }, 600_000);
 
-test("PUT /plan validates approval.of kinds and keeps the last valid plan", async () => {
-  const { path } = await hub.seedProject("Approval Kind Validation");
+test("the plan tool's save checks approval.of kinds and keeps the last valid plan", async () => {
+  const { path, savePlan } = await plannedProject("Approval Kind Validation");
   const step = (of: string[]) => ({
-    id: "build",
     title: "Build the app",
     plugin: "coder",
     action: "build",
@@ -496,19 +565,13 @@ test("PUT /plan validates approval.of kinds and keeps the last valid plan", asyn
     askFirst: false,
     approval: { of, when: "required" },
   });
-  expect(
-    (
-      await hub.call("PUT", `${path}/plan`, {
-        steps: [step(["product_requirements", "design"])],
-      })
-    ).status,
-  ).toBe(200);
+  await savePlan([step(["product_requirements", "design"])]);
 
-  for (const invalid of ["product-requirements", "app"]) {
-    await expect(
-      hub.call("PUT", `${path}/plan`, { steps: [step([invalid])] }),
-    ).rejects.toThrow(/HTTP 400.*invalid_plan/);
-  }
+  for (const invalid of ["product-requirements", "app"])
+    await expect(savePlan([step([invalid])])).rejects.toMatchObject({
+      status: 400,
+      code: "invalid_plan",
+    });
 
   const plan = await hub.json<{
     steps: { id: string; approval?: { of: string[]; when: string } }[];

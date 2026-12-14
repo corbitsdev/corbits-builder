@@ -99,7 +99,7 @@ test("the model classifies real hub responses, logs context once and releases se
         archived: false,
         loaded: [
           {
-            signalName: "signal",
+            gateRef: "signal",
             at: 1,
             status: "open",
             asked: { plugin: "designer", action: "pick-colours", input: {} },

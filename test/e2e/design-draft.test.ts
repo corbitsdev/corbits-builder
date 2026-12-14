@@ -1,11 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { type } from "arktype";
 import { sql } from "drizzle-orm";
-import { createArtifact } from "@corbits/artifacts";
-import { grant } from "@intx/db/schema";
-import type { DesignDraft } from "@corbits-builder/schemas/artifact";
 import { seedTokenSet } from "@corbits-builder/hub/artifacts/design-tweaks";
 import { MAX_DESIGN_BYTES } from "@corbits-builder/hub/config/design";
 import { customProperties } from "@corbits-builder/schemas/stylesheet";
@@ -47,27 +44,53 @@ beforeAll(async () => {
 
 afterAll(() => hub?.close());
 
+// Records the concept a designer run works on, as execute records it on the run's action row.
+const conceive = (runId: string, label: string) =>
+  hub.db.execute(
+    sql`update run_action set concept = ${label} where run_id = ${runId}`,
+  );
+
+const Refusal = type({ code: "string", details: "object" });
+
+// The code and details of the hub's refusal the work ends in.
+async function refusal(work: Promise<unknown>) {
+  try {
+    await work;
+  } catch (error) {
+    const { code, details } = Refusal.assert(error);
+    return { code, details: JSON.stringify(details) };
+  }
+  throw new Error("expected a refusal");
+}
+
 // The draft a running designer run of concept Calm reads as its previous one, in a project whose
 // concept option is filed with a look the person saved, and whose earlier Calm designer runs are
-// given oldest first, each with the draft it left on disk, if any. An ended run ended a minute
-// ago, so the option was filed after it unless it is moved further back. The option was made in a
-// set of design tokens with card #aaaaaa, as was each earlier draft. card, when given, is the card
-// of the set in use now. label is the running designer's concept.
+// given oldest first, each with the draft it left on disk, if any. The option is filed a minute
+// after the earlier runs ended, or with optionFiled "before", a minute before. The option was made
+// in a set of design tokens with card #aaaaaa, as was each earlier draft. card, when given, is the
+// card of the set in use now. label is the running designer's concept.
 async function previousDraft(
   earlier: readonly { running?: boolean; left?: string }[],
-  optionMinutes = 0,
+  optionFiled: "after" | "before" = "after",
   card?: string,
   label = "Calm",
 ) {
-  const { projectId, person, path } = await hub.seedProject("Design draft");
+  const seeded = await hub.seedProject("Design draft");
+  const { projectId, person, path } = seeded;
+  // The coordinator the hub tells of the saved look.
+  await hub.seedCoordinator(seeded);
+  const { artifacts } = hub.features();
   if (card)
     await hub.call("POST", `${path}/values`, {
       values: tokenValues(card),
     });
-  const option = await hub.db.transaction((tx) =>
-    createArtifact(tx, {
-      scope: person,
-      ownerPrincipalId: person.principalId,
+  // The Calm designer run that filed the option, as its submission files one.
+  const filer = await hub.seedRun(person, "designer", true);
+  await conceive(filer.id, "Calm");
+  const { artifact: option } = await artifacts.write(
+    { kind: "run", id: filer.id, tenantId: person.tenantId },
+    projectId,
+    {
       kind: "design_option",
       title: "Calm",
       content: JSON.stringify({
@@ -77,20 +100,18 @@ async function previousDraft(
           "designs/styles.css": MADE_IN,
         },
       }),
-      source: { origin: "manual" },
-    }),
+    },
   );
   await hub.call("POST", `${path}/design-tweaks`, {
     concept: "Calm",
     tokens: { primary: "#336699" },
   });
-  await hub.db.execute(
-    sql`update artifacts.artifact_version set created_at = created_at + ${optionMinutes} * interval '1 minute' where artifact_id = ${option.id}`,
-  );
   const runs = [];
   for (const { running, left } of earlier) {
     const run = await hub.seedRun(person, "designer", running);
     if (left) {
+      if (run.workspace === undefined)
+        throw new Error("a designer run has no workspace");
       const builder = join(run.workspace, ".builder");
       await mkdir(join(builder, "designs"), { recursive: true });
       await writeFile(join(builder, "DESIGN.md"), `# ${left}\n`);
@@ -102,30 +123,16 @@ async function previousDraft(
     }
     runs.push(run);
   }
-  const designer = await hub.seedRun(person, "designer", true);
-  for (const run of runs)
-    await hub.db.execute(
-      sql`insert into sb_design_concept (run_id, tenant_id, project_id, label, direction) values (${run.id}, ${person.tenantId}, ${projectId}, 'Calm', 'Soft and quiet')`,
-    );
+  const shift = optionFiled === "after" ? 1 : -1;
   await hub.db.execute(
-    sql`insert into sb_design_concept (run_id, tenant_id, project_id, label, direction) values (${designer.id}, ${person.tenantId}, ${projectId}, ${label}, 'Soft and quiet')`,
+    sql`update artifact_version set created_at = now() + ${shift} * interval '1 minute' where artifact_id = ${option.artifactId}`,
   );
-  await hub.db.insert(grant).values({
-    id: randomUUID(),
-    tenantId: person.tenantId,
-    principalId: designer.principalId,
-    resource: `sb-project:${projectId}`,
-    action: "read",
-    effect: "allow",
-    origin: "system",
-  });
-  return hub.json<DesignDraft>(
-    hub.call(
-      "GET",
-      `${path}/design-draft/previous`,
-      undefined,
-      await hub.runHeaders(designer.principalId),
-    ),
+  const designer = await hub.seedRun(person, "designer", true);
+  for (const run of runs) await conceive(run.id, "Calm");
+  await conceive(designer.id, label);
+  return artifacts.previousDesignDraft(
+    { kind: "run", id: designer.id, tenantId: person.tenantId },
+    projectId,
   );
 }
 
@@ -135,33 +142,32 @@ test.each([
   {
     scenario: "the newest earlier run's draft while that run is live",
     earlier: [{ running: true, left: "Live" }],
-    optionMinutes: 0,
+    optionFiled: "after" as const,
     expected: { "DESIGN.md": "# Live\n", saved: false },
   },
   {
     scenario:
       "the newest earlier run's draft over an option filed before it ended",
     earlier: [{ left: "Closed" }],
-    optionMinutes: -2,
+    optionFiled: "before" as const,
     expected: { "DESIGN.md": "# Closed\n", saved: false },
   },
   {
     scenario: "the option filed after the newest earlier run ended",
     earlier: [{ left: "Closed" }],
-    optionMinutes: 0,
+    optionFiled: "after" as const,
     expected: optionWithSavedLook,
   },
   {
-    scenario:
-      "the option once the newest earlier run's workspace is gone, over an older run's draft",
-    earlier: [{ left: "Stale" }, {}],
-    optionMinutes: 0,
+    scenario: "the option when the newest earlier run left no draft",
+    earlier: [{}],
+    optionFiled: "after" as const,
     expected: optionWithSavedLook,
   },
 ])(
   "a design dispatched again continues from $scenario",
-  async ({ earlier, optionMinutes, expected }) => {
-    const draft = await previousDraft(earlier, optionMinutes);
+  async ({ earlier, optionFiled, expected }) => {
+    const draft = await previousDraft(earlier, optionFiled);
     expect({
       "DESIGN.md": draft.files["DESIGN.md"],
       saved: Boolean(
@@ -169,6 +175,7 @@ test.each([
       ),
     }).toEqual(expected);
   },
+  60_000,
 );
 
 test.each([
@@ -196,7 +203,7 @@ test.each([
 ])(
   "a design continued in $scenario keeps the $screens screens with primary $primary",
   async ({ earlier, card, screens, primary }) => {
-    const draft = await previousDraft(earlier, -2, card);
+    const draft = await previousDraft(earlier, "before", card);
     expect(draft.files["designs/index.html"]).toBe(`<main>${screens}</main>\n`);
     expect(
       customProperties(draft.files["designs/styles.css"]!, ":root")?.get(
@@ -204,24 +211,35 @@ test.each([
       ),
     ).toBe(primary);
   },
+  60_000,
 );
 
 test("with Calm filed, a Bold concept to compare continues no draft", async () => {
-  await expect(previousDraft([], 0, "#bbbbbb", "Bold")).rejects.toThrow(
+  await expect(previousDraft([], "after", "#bbbbbb", "Bold")).rejects.toThrow(
     "design_draft_not_found",
   );
 });
 
-test("the hub files a design at the byte limit,rejects one byte more, and keeps the text-document cap", async () => {
-  const continued = await previousDraft([{ left: "é".repeat(160_000) }], -2);
+test("the hub files a design at the byte limit, rejects one byte more, and keeps the text-document cap", async () => {
+  const continued = await previousDraft(
+    [{ left: "é".repeat(160_000) }],
+    "before",
+  );
   expect(Buffer.byteLength(continued.files["DESIGN.md"]!)).toBeGreaterThan(
     256 * 1024,
   );
   // Two files of half the limit each, so their markup tips the draft over it.
   await expect(
-    previousDraft([{ left: "é".repeat(MAX_DESIGN_BYTES / 4) }], -2),
+    previousDraft([{ left: "é".repeat(MAX_DESIGN_BYTES / 4) }], "before"),
   ).rejects.toThrow("design_draft_too_large");
-  const { path } = await hub.seedProject("Design size");
+  const { projectId, person } = await hub.seedProject("Design size");
+  const { artifacts } = hub.features();
+  const write = (kind: string, title: string, content: string) =>
+    artifacts.write(
+      { kind: "person", id: person.userId, tenantId: person.tenantId },
+      projectId,
+      { kind, title, content },
+    );
   const files = {
     "DESIGN.md": "# Design",
     "designs/index.html": "<main>Design</main>",
@@ -231,38 +249,34 @@ test("the hub files a design at the byte limit,rejects one byte more, and keeps 
     MAX_DESIGN_BYTES - Buffer.byteLength(JSON.stringify({ files }));
   files["designs/data.txt"] =
     "é".repeat(Math.floor(remaining / 2)) + "x".repeat(remaining % 2);
-  const content = JSON.stringify({ files });
-  const written = await hub.call("POST", `${path}/artifacts`, {
-    kind: "design",
-    title: "Large",
-    content,
-  });
-  expect(written.ok).toBe(true);
+  const written = await write("design", "Large", JSON.stringify({ files }));
+  expect(written.artifact.version).toBe(1);
   files["designs/data.txt"] += "x";
-  const refused = hub.call("POST", `${path}/artifacts`, {
-    kind: "design",
-    title: "Too large",
-    content: JSON.stringify({ files }),
-  });
-  await expect(refused).rejects.toThrow("design_too_large");
-  await expect(refused).rejects.toThrow(
+  const refused = await refusal(
+    write("design", "Too large", JSON.stringify({ files })),
+  );
+  expect(refused.code).toBe("design_too_large");
+  expect(refused.details).toContain(
     `designs/data.txt (${remaining + 1} bytes)`,
   );
-  await expect(
-    hub.call("POST", `${path}/artifacts`, {
-      kind: "problem_brief",
-      title: "Too long",
-      content: "x".repeat(256 * 1024 + 1),
-    }),
-  ).rejects.toThrow("invalid_artifact_write");
-});
+  expect(
+    (
+      await refusal(
+        write("problem_brief", "Too long", "x".repeat(256 * 1024 + 1)),
+      )
+    ).code,
+  ).toBe("invalid_artifact_write");
+}, 60_000);
 
 test("the hub files a design again only when its content changed", async () => {
-  const { path } = await hub.seedProject("Design versions");
+  const { projectId, person } = await hub.seedProject("Design versions");
+  const { artifacts } = hub.features();
   const file = async (heading: string) =>
     (
-      await hub.json<{ artifact: { version: number } }>(
-        hub.call("POST", `${path}/artifacts`, {
+      await artifacts.write(
+        { kind: "person", id: person.userId, tenantId: person.tenantId },
+        projectId,
+        {
           kind: "design",
           title: "Design",
           content: JSON.stringify({
@@ -271,7 +285,7 @@ test("the hub files a design again only when its content changed", async () => {
               "designs/index.html": "<main>Design</main>",
             },
           }),
-        }),
+        },
       )
     ).artifact.version;
   const first = await file("# One");

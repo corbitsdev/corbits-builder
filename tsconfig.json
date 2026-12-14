@@ -4,7 +4,6 @@
     "target": "ESNext",
     "module": "Preserve",
     "moduleResolution": "bundler",
-    "customConditions": ["intx-src"],
     "moduleDetection": "force",
     "types": ["bun"],
     "strict": true,
@@ -28,7 +27,6 @@
   ],
   "exclude": [
     "node_modules",
-    "vendor",
     "plugins/*/src/**/*.tsx",
     "packages/plugin-ui",
     "plugins/coder/starter",

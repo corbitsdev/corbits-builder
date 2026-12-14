@@ -1,4 +1,4 @@
-import { getLogger } from "@intx/log";
+import { getLogger } from "@corbits-builder/log";
 import type { DesignBuilder } from "@corbits-builder/plugin";
 import {
   FONT_SERVICE,

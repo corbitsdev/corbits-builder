@@ -63,7 +63,7 @@ import { LIVE_TAB } from "../tab-follow.ts";
 export type PromptBoxRoom = {
   /** The coordinator's open question, if any. */
   openQuestion: ConversationQuestion | undefined;
-  onAnswer: (signalName: string, answer: QuestionAnswer) => Promise<boolean>;
+  onAnswer: (gateRef: string, answer: QuestionAnswer) => Promise<boolean>;
   /** A message or an answer is on its way. */
   sending: boolean;
   /** The approvals no one has decided yet, and deciding one. */
@@ -201,7 +201,7 @@ export function usePromptBox(
       openQuestion === undefined
         ? null
         : {
-            signalName: openQuestion.signalName,
+            gateRef: openQuestion.gateRef,
             screen:
               questionScreen === undefined
                 ? null
@@ -244,8 +244,7 @@ export function usePromptBox(
               kind: "question",
               question: openQuestion,
               disabled: room.sending || session.archived,
-              onAnswer: (answer) =>
-                room.onAnswer(openQuestion.signalName, answer),
+              onAnswer: (answer) => room.onAnswer(openQuestion.gateRef, answer),
             };
       case "approval": {
         const approval = room.decisions.pendingApprovals?.find(
@@ -310,13 +309,13 @@ export function usePromptBox(
       return {
         kind: "question",
         question: {
-          signalName: openQuestion.signalName,
+          gateRef: openQuestion.gateRef,
           host: screenOf(openQuestion.asked)?.host,
           input: openQuestion.asked.input,
           projectValues: room.projectValues,
           answer: undefined,
           disabled: room.sending || session.archived,
-          onAnswer: (answer) => room.onAnswer(openQuestion.signalName, answer),
+          onAnswer: (answer) => room.onAnswer(openQuestion.gateRef, answer),
           supplies: room.supplies,
         },
       };

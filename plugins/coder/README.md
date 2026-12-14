@@ -12,9 +12,7 @@ This folder is the whole coder plugin. The `builder` block of its
 builds and installs from its prompt and role (`agents`); and the starter
 module that starts its runs (`starters`). Its `appStarters` names what a
 first build can start from: `web-app` (`starter/`) and `bare`
-(`starters/bare/`). `web-app` is the `legacyDefault`: a project that has code
-but no recorded starter, because it was built before projects recorded one,
-is taken to have started from it.
+(`starters/bare/`).
 
 Every coder run is finished by `check-stack`, which runs the commands the
 project's `CHECKS.txt` lists. Each starter ships a `CHECKS.txt` equal to its
@@ -58,7 +56,7 @@ workspace, `install_packages`, `install_planned_packages`, Exa search,
 - `prompt.md`: the system prompt, the same for every project. What a starter
   adds is in its `AGENTS.md` and, for the web-app starter, the
   `web-app-starter-skills` pack. The hub builds the agent from the prompt and
-  the role: a coder works in a workspace on a posix sidecar, and its reply
+  the role: a coder works in a workspace in its own sandbox, and its reply
   waits until `check-stack` passes and then on the `builds` check.
 - `src/contract.ts`: the documents a coder reads, the starters, and its
   assignment text.

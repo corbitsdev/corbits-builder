@@ -1,7 +1,5 @@
 // The caller observes the failure; the queue only needs ordering.
-export async function settle(
-  operation: Promise<unknown> | undefined,
-): Promise<void> {
+async function settle(operation: Promise<unknown> | undefined): Promise<void> {
   await Promise.allSettled([operation]);
 }
 

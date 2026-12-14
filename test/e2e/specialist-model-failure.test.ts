@@ -40,8 +40,8 @@ function modelWithRejectedWriter() {
           { status: 401 },
         );
       }
-      coordinatorRequests.push(JSON.stringify(body.messages));
       const last = body.messages.at(-1);
+      coordinatorRequests.push(JSON.stringify(last?.content ?? ""));
       const reply = (turn: Parameters<typeof formatOpenAISseResponse>[0]) =>
         new Response(formatOpenAISseResponse(turn), {
           headers: { "content-type": "text/event-stream; charset=utf-8" },
@@ -67,8 +67,8 @@ function modelWithRejectedWriter() {
   });
   return {
     url: `http://127.0.0.1:${server.port}`,
-    coordinatorSaw: (text: string) =>
-      coordinatorRequests.some((messages) => messages.includes(text)),
+    // The last message the coordinator was sent.
+    coordinatorTold: () => coordinatorRequests.at(-1) ?? "",
     stop: () => server.stop(true),
   };
 }
@@ -100,14 +100,14 @@ test("a specialist whose model rejects its sign-in fails, and the coordinator is
       ));
     }
     expect(failedSpecialist).toBe("writer");
-    // The hub's notice loop mails the coordinator after the specialist ends.
+    // The writer's end reaches the coordinator as the hub's note.
     for (
       let i = 0;
-      i < 40 && !model.coordinatorSaw("Reconnect the provider");
+      i < 40 && !model.coordinatorTold().includes("Reconnect the provider");
       i++
     )
       await Bun.sleep(500);
-    expect(model.coordinatorSaw("Reconnect the provider")).toBe(true);
+    expect(model.coordinatorTold()).toContain("Reconnect the provider");
   } finally {
     await hub.close();
     await model.stop();

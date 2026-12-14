@@ -1,147 +1,125 @@
 import { type } from "arktype";
-import { and, desc, eq, sql } from "drizzle-orm";
-import {
-  createGrantStore,
-  createPrincipalStore,
-  type DB,
-  type DBExecutor,
-  pgErrorCode,
-  PG_UNIQUE_VIOLATION,
-  type PrincipalKeyStore,
-} from "@intx/db";
-import {
-  account,
-  grant,
-  principal,
-  principalRole,
-  role,
-  user,
-} from "@intx/db/schema";
-import { canonicalJsonStringify } from "@intx/types/wire-definition-hash";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { CreateInvitation } from "@corbits-builder/schemas/invitation";
-import { invitation } from "../db/schema.ts";
-import { reportAuthorization } from "../projects/authorization.ts";
-import { ProjectError } from "../projects/errors.ts";
+import {
+  addMember,
+  allows,
+  resolveAccess,
+  tenantChain,
+  type Grant,
+} from "../access/index.ts";
+import { orderedGrantsOfRoles, rolesOffered } from "../access/tenancy.ts";
+import type { Database, DatabaseExecutor } from "../db/index.ts";
+import { account, invitation, membership, role, user } from "../db/schema.ts";
+import type { Actor } from "../lib/actor.ts";
+import { digest } from "../lib/digest.ts";
+import { canonicalJson } from "../lib/json.ts";
+import { RequestError } from "../http/errors.ts";
 import {
   assertInvitationDelegation,
   invitationDeadline,
   invitationState,
 } from "./policy.ts";
-import type { Actor as BaseActor } from "../lib/actor.ts";
 
-type Actor = BaseActor & { userId: string };
 type InvitationRow = typeof invitation.$inferSelect;
 
-async function databaseTime(tx: DBExecutor): Promise<Date> {
+// Inviting is creating a membership; managing invitations of others is managing memberships.
+const MEMBERSHIPS = "membership:*";
+const roleResource = (roleId: string) => `role:${roleId}`;
+
+async function databaseTime(tx: DatabaseExecutor): Promise<Date> {
   const rows = type({ now: "string" })
     .array()
     .assert(await tx.execute(sql`select clock_timestamp()::text as now`));
   return new Date(rows[0]!.now);
 }
+
 function invitationResponse(row: InvitationRow, now: Date) {
   return {
     id: row.id,
     tenantId: row.tenantId,
     email: row.email,
     roleId: row.roleId,
-    invitedBy: row.invitedBy,
+    invitedBy: row.invitedByUserId,
     state: invitationState(row, now),
     expiresAt: row.expiresAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
     acceptedAt: row.acceptedAt?.toISOString() ?? null,
-    principalId: row.acceptedPrincipalId,
+    membershipId: row.acceptedMembershipId,
     revokedAt: row.revokedAt?.toISOString() ?? null,
   };
 }
 
-const sha256Hex = (value: string) =>
-  new Bun.CryptoHasher("sha256").update(value).digest("hex");
-
-export function createInvitationService(db: DB["db"], keys: PrincipalKeyStore) {
-  const principals = createPrincipalStore(db, keys);
-  const nativeGrants = createGrantStore(db);
-
-  async function issuer(actor: Actor) {
-    const allowed = await reportAuthorization(db, actor);
-    const [member] = await db
-      .select({ id: principal.id })
-      .from(principal)
-      .where(
-        and(
-          eq(principal.id, actor.principalId),
-          eq(principal.tenantId, actor.tenantId),
-          eq(principal.kind, "user"),
-          eq(principal.refId, actor.userId),
-          eq(principal.status, "active"),
-        ),
-      );
-    if (!member || !(await allowed("principal:*", "create")))
-      throw new ProjectError(403, "invitation_management_refused");
-    return allowed;
-  }
-  async function lockIssuer(
-    tx: DBExecutor,
-    principalId: string,
+export function createInvitationService(db: Database["db"]) {
+  /** The issuer's grants in the tenant, once they may invite at all. */
+  async function issuerGrants(
+    tx: DatabaseExecutor,
     tenantId: string,
-  ) {
-    const [member] = await tx
-      .select({ id: principal.id })
-      .from(principal)
+    userId: string,
+  ): Promise<readonly Grant[]> {
+    const access = await resolveAccess(tx, tenantId, userId);
+    if (access.kind !== "ok" || !allows(access.grants, MEMBERSHIPS, "create"))
+      throw new RequestError(403, "invitation_management_refused");
+    return access.grants;
+  }
+
+  /**
+   * The issuer's grants read under a share lock on their memberships, so a suspension or a role
+   * change cannot land between the delegation check and the write it allows.
+   */
+  async function lockedIssuerGrants(
+    tx: DatabaseExecutor,
+    tenantId: string,
+    userId: string,
+  ): Promise<readonly Grant[]> {
+    const chain = await tenantChain(tx, tenantId);
+    await tx
+      .select({ id: membership.id })
+      .from(membership)
       .where(
         and(
-          eq(principal.id, principalId),
-          eq(principal.tenantId, tenantId),
-          eq(principal.kind, "user"),
-          eq(principal.status, "active"),
+          eq(membership.userId, userId),
+          inArray(
+            membership.tenantId,
+            chain.map((row) => row.id),
+          ),
         ),
       )
       .for("share");
-    if (!member) throw new ProjectError(403, "invitation_delegation_refused");
+    const access = await resolveAccess(tx, tenantId, userId);
+    if (access.kind !== "ok")
+      throw new RequestError(403, "invitation_delegation_refused");
+    return access.grants;
   }
+
+  /** The role's grants and their digest; the role must be one the tenant offers. */
   async function roleSnapshot(
-    tx: DBExecutor,
+    tx: DatabaseExecutor,
     tenantId: string,
     roleId: string,
   ) {
+    const [current] = await tenantChain(tx, tenantId);
+    if (!current) throw new RequestError(404, "invitation_role_not_found");
     const [found] = await tx
       .select({ id: role.id })
       .from(role)
-      .where(and(eq(role.id, roleId), eq(role.tenantId, tenantId)))
+      .where(and(eq(role.id, roleId), rolesOffered(current)))
       .for("share");
-    if (!found) throw new ProjectError(404, "invitation_role_not_found");
-    const rows = await tx
-      .select()
-      .from(grant)
-      .where(and(eq(grant.roleId, roleId), eq(grant.tenantId, tenantId)))
-      .orderBy(grant.id)
-      .limit(1001);
+    if (!found) throw new RequestError(404, "invitation_role_not_found");
+    const rows = await orderedGrantsOfRoles(tx, [roleId]).limit(1001);
     if (rows.length > 1000)
-      throw new ProjectError(403, "invitation_role_too_large");
-    const digest = sha256Hex(
-      canonicalJsonStringify(
-        rows.map((row) => ({
-          id: row.id,
-          resource: row.resource,
-          action: row.action,
-          effect: row.effect,
-          origin: row.origin,
-          roleId: row.roleId,
-          principalId: row.principalId,
-          conditions: row.conditions,
-          expiresAt: row.expiresAt?.toISOString() ?? null,
-        })),
-      ),
-    );
-    return { rows, digest };
+      throw new RequestError(403, "invitation_role_too_large");
+    return { grants: rows, digest: digest(rows) };
   }
-  async function currentRecipient(tx: DBExecutor, userId: string) {
+
+  async function currentRecipient(tx: DatabaseExecutor, userId: string) {
     const [person] = await tx
       .select({ id: user.id, email: user.email, verified: user.emailVerified })
       .from(user)
       .where(eq(user.id, userId))
       .for("share");
     if (!person?.verified)
-      throw new ProjectError(403, "verified_email_required");
+      throw new RequestError(403, "verified_email_required");
     const [password] = await tx
       .select({ id: account.id })
       .from(account)
@@ -153,56 +131,44 @@ export function createInvitationService(db: DB["db"], keys: PrincipalKeyStore) {
         ),
       )
       .limit(1);
-    if (!password) throw new ProjectError(403, "password_account_required");
+    if (!password) throw new RequestError(403, "password_account_required");
     return person;
   }
-  async function invitedIssuer(row: InvitationRow) {
-    const [member] = await db
-      .select({ userId: principal.refId })
-      .from(principal)
-      .where(
-        and(
-          eq(principal.id, row.invitedBy),
-          eq(principal.tenantId, row.tenantId),
-          eq(principal.kind, "user"),
-          eq(principal.status, "active"),
-        ),
-      );
-    if (!member) throw new ProjectError(403, "invitation_delegation_refused");
-    const actor = {
-      tenantId: row.tenantId,
-      principalId: row.invitedBy,
-      userId: member.userId,
-    };
-    const allowed = await issuer(actor);
-    if (!(await allowed(`role:${row.roleId}`, "read")))
-      throw new ProjectError(403, "invitation_delegation_refused");
-    return nativeGrants.collectGrants(row.invitedBy, row.tenantId);
+
+  async function readForRecipient(id: string, userId: string) {
+    return db.transaction(async (tx) => {
+      const person = await currentRecipient(tx, userId);
+      const [row] = await tx
+        .select()
+        .from(invitation)
+        .where(
+          and(
+            eq(invitation.id, id),
+            eq(invitation.email, person.email.trim().toLowerCase()),
+          ),
+        );
+      if (!row) throw new RequestError(404, "invitation_not_found");
+      return invitationResponse(row, await databaseTime(tx));
+    });
   }
 
   return {
     async create(actor: Actor, value: unknown) {
       const body = CreateInvitation(value);
       if (body instanceof type.errors)
-        throw new ProjectError(400, "invalid_invitation");
+        throw new RequestError(400, "invalid_invitation");
       const email = body.email.trim().toLowerCase();
-      const allowed = await issuer(actor);
-      if (!(await allowed(`role:${body.roleId}`, "read")))
-        throw new ProjectError(403, "invitation_management_refused");
-      const grants = await nativeGrants.collectGrants(
-        actor.principalId,
-        actor.tenantId,
-      );
-      const payloadSha256 = sha256Hex(
-        canonicalJsonStringify({
-          email,
-          roleId: body.roleId,
-          expiresAt: body.expiresAt,
-        }),
-      );
+      const grants = await issuerGrants(db, actor.tenantId, actor.id);
+      if (!allows(grants, roleResource(body.roleId), "read"))
+        throw new RequestError(403, "invitation_management_refused");
+      const payloadSha256 = digest({
+        email,
+        roleId: body.roleId,
+        expiresAt: body.expiresAt,
+      });
       return db.transaction(async (tx) => {
         await tx.execute(
-          sql`select pg_advisory_xact_lock(hashtextextended(${canonicalJsonStringify(["invitation", actor.tenantId, actor.principalId, body.idempotencyKey])},0))`,
+          sql`select pg_advisory_xact_lock(hashtextextended(${canonicalJson(["invitation", actor.tenantId, actor.id, body.idempotencyKey])},0))`,
         );
         const now = await databaseTime(tx);
         const [prior] = await tx
@@ -211,19 +177,19 @@ export function createInvitationService(db: DB["db"], keys: PrincipalKeyStore) {
           .where(
             and(
               eq(invitation.tenantId, actor.tenantId),
-              eq(invitation.invitedBy, actor.principalId),
+              eq(invitation.invitedByUserId, actor.id),
               eq(invitation.idempotencyKey, body.idempotencyKey),
             ),
           );
         if (prior) {
           if (prior.payloadSha256 !== payloadSha256)
-            throw new ProjectError(409, "idempotency_key_reuse");
+            throw new RequestError(409, "idempotency_key_reuse");
           return { invitation: invitationResponse(prior, now), created: false };
         }
-        await lockIssuer(tx, actor.principalId, actor.tenantId);
+        const locked = await lockedIssuerGrants(tx, actor.tenantId, actor.id);
         const expiresAt = invitationDeadline(body.expiresAt, now);
         const preset = await roleSnapshot(tx, actor.tenantId, body.roleId);
-        await assertInvitationDelegation(grants, preset.rows);
+        assertInvitationDelegation(locked, preset.grants);
         const [row] = await tx
           .insert(invitation)
           .values({
@@ -232,7 +198,7 @@ export function createInvitationService(db: DB["db"], keys: PrincipalKeyStore) {
             email,
             roleId: body.roleId,
             roleSha256: preset.digest,
-            invitedBy: actor.principalId,
+            invitedByUserId: actor.id,
             idempotencyKey: body.idempotencyKey,
             payloadSha256,
             expiresAt,
@@ -242,10 +208,11 @@ export function createInvitationService(db: DB["db"], keys: PrincipalKeyStore) {
         return { invitation: invitationResponse(row!, now), created: true };
       });
     },
+
     async list(actor: Actor) {
-      const allowed = await issuer(actor);
-      if (!(await allowed("principal:*", "read")))
-        throw new ProjectError(403, "invitation_management_refused");
+      const grants = await issuerGrants(db, actor.tenantId, actor.id);
+      if (!allows(grants, MEMBERSHIPS, "read"))
+        throw new RequestError(403, "invitation_management_refused");
       const now = new Date();
       const rows = await db
         .select()
@@ -258,32 +225,13 @@ export function createInvitationService(db: DB["db"], keys: PrincipalKeyStore) {
         limit: 100,
       };
     },
-    async readForRecipient(id: string, userId: string) {
-      return db.transaction(async (tx) => {
-        const person = await currentRecipient(tx, userId);
-        const [row] = await tx
-          .select()
-          .from(invitation)
-          .where(
-            and(
-              eq(invitation.id, id),
-              eq(invitation.email, person.email.trim().toLowerCase()),
-            ),
-          );
-        if (!row) throw new ProjectError(404, "invitation_not_found");
-        return invitationResponse(row, await databaseTime(tx));
-      });
-    },
+
+    readForRecipient,
+
     async accept(id: string, userId: string) {
-      // Read recipient binding before loading issuer authority, masking unrelated ids.
-      const visible = await this.readForRecipient(id, userId);
-      const [record] = await db
-        .select()
-        .from(invitation)
-        .where(eq(invitation.id, visible.id));
-      if (!record) throw new ProjectError(404, "invitation_not_found");
-      // Replays return the recorded result; they must never recreate removed access.
-      const grants = record.acceptedAt ? [] : await invitedIssuer(record);
+      // The recipient binding is checked before anything else, so an id meant for someone else
+      // answers as unknown.
+      await readForRecipient(id, userId);
       return db.transaction(async (tx) => {
         const [row] = await tx
           .select()
@@ -292,75 +240,50 @@ export function createInvitationService(db: DB["db"], keys: PrincipalKeyStore) {
           .for("update");
         const person = await currentRecipient(tx, userId);
         if (!row || row.email !== person.email.trim().toLowerCase())
-          throw new ProjectError(404, "invitation_not_found");
+          throw new RequestError(404, "invitation_not_found");
         const now = await databaseTime(tx);
         const state = invitationState(row, now);
+        // A replay answers with the recorded result and never restores access removed since.
         if (state === "activated") return invitationResponse(row, now);
         if (state !== "pending")
-          throw new ProjectError(409, "invitation_" + state);
-        await lockIssuer(tx, row.invitedBy, row.tenantId);
+          throw new RequestError(409, "invitation_" + state);
+        const grants = await lockedIssuerGrants(
+          tx,
+          row.tenantId,
+          row.invitedByUserId,
+        );
+        if (
+          !allows(grants, MEMBERSHIPS, "create") ||
+          !allows(grants, roleResource(row.roleId), "read")
+        )
+          throw new RequestError(403, "invitation_delegation_refused");
         const preset = await roleSnapshot(tx, row.tenantId, row.roleId);
         if (preset.digest !== row.roleSha256)
-          throw new ProjectError(409, "invitation_role_changed");
-        await assertInvitationDelegation(grants, preset.rows);
-        const member = async () => {
-          const [found] = await tx
-            .select()
-            .from(principal)
-            .where(
-              and(
-                eq(principal.tenantId, row.tenantId),
-                eq(principal.kind, "user"),
-                eq(principal.refId, person.id),
-              ),
-            )
-            .for("update");
-          return found;
-        };
-        const enroll = async () => {
-          // A concurrent acceptance into the same tenant may insert first; the
-          // savepoint keeps this transaction usable to read that member back.
-          try {
-            return await tx.transaction((savepoint) =>
-              principals.create(
-                {
-                  id: crypto.randomUUID(),
-                  tenantId: row.tenantId,
-                  kind: "user",
-                  refId: person.id,
-                  status: "active",
-                  createdAt: now,
-                  updatedAt: now,
-                },
-                savepoint,
-              ),
-            );
-          } catch (error) {
-            if (pgErrorCode(error) !== PG_UNIQUE_VIOLATION) throw error;
-            const found = await member();
-            if (found === undefined) throw error;
-            return found;
-          }
-        };
-        const existing = (await member()) ?? (await enroll());
-        if (existing.status !== "active")
-          throw new ProjectError(409, "invitation_membership_conflict");
-        // Native membership creation and row locks may wait past the deadline.
-        // Reject inside this transaction so a newly created principal/key rolls back too.
+          throw new RequestError(409, "invitation_role_changed");
+        assertInvitationDelegation(grants, preset.grants);
+        const [existing] = await tx
+          .select()
+          .from(membership)
+          .where(
+            and(
+              eq(membership.tenantId, row.tenantId),
+              eq(membership.userId, person.id),
+            ),
+          )
+          .for("update");
+        if (existing && existing.status !== "active")
+          throw new RequestError(409, "invitation_membership_conflict");
+        const joined = await addMember(tx, {
+          tenantId: row.tenantId,
+          userId: person.id,
+          roleId: row.roleId,
+        });
+        // Locks may have waited past the deadline; refusing inside the transaction rolls the new
+        // membership back too.
         const activatedAt = await databaseTime(tx);
-        if (invitationState(row, activatedAt) !== "pending")
-          throw new ProjectError(409, "invitation_expired");
-        await tx
-          .insert(principalRole)
-          .values({
-            principalId: existing.id,
-            roleId: row.roleId,
-            createdAt: activatedAt,
-          })
-          .onConflictDoNothing();
         const [accepted] = await tx
           .update(invitation)
-          .set({ acceptedAt: activatedAt, acceptedPrincipalId: existing.id })
+          .set({ acceptedAt: activatedAt, acceptedMembershipId: joined.id })
           .where(
             and(
               eq(invitation.id, row.id),
@@ -368,12 +291,13 @@ export function createInvitationService(db: DB["db"], keys: PrincipalKeyStore) {
             ),
           )
           .returning();
-        if (!accepted) throw new ProjectError(409, "invitation_expired");
+        if (!accepted) throw new RequestError(409, "invitation_expired");
         return invitationResponse(accepted, activatedAt);
       });
     },
+
     async revoke(actor: Actor, id: string) {
-      const allowed = await issuer(actor);
+      const grants = await issuerGrants(db, actor.tenantId, actor.id);
       return db.transaction(async (tx) => {
         const [row] = await tx
           .select()
@@ -382,20 +306,20 @@ export function createInvitationService(db: DB["db"], keys: PrincipalKeyStore) {
             and(eq(invitation.id, id), eq(invitation.tenantId, actor.tenantId)),
           )
           .for("update");
-        if (!row) throw new ProjectError(404, "invitation_not_found");
+        if (!row) throw new RequestError(404, "invitation_not_found");
         const now = await databaseTime(tx);
         if (
-          row.invitedBy !== actor.principalId &&
-          !(await allowed("principal:*", "manage"))
+          row.invitedByUserId !== actor.id &&
+          !allows(grants, MEMBERSHIPS, "manage")
         )
-          throw new ProjectError(403, "invitation_management_refused");
+          throw new RequestError(403, "invitation_management_refused");
         if (row.acceptedAt)
-          throw new ProjectError(409, "invitation_already_activated");
+          throw new RequestError(409, "invitation_already_activated");
         if (row.revokedAt) return invitationResponse(row, now);
-        await lockIssuer(tx, actor.principalId, actor.tenantId);
+        await lockedIssuerGrants(tx, actor.tenantId, actor.id);
         const [revoked] = await tx
           .update(invitation)
-          .set({ revokedAt: now, revokedBy: actor.principalId })
+          .set({ revokedAt: now, revokedByUserId: actor.id })
           .where(eq(invitation.id, id))
           .returning();
         return invitationResponse(revoked!, now);

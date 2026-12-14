@@ -246,7 +246,7 @@ export function pendingLiveTurn(
 
 /**
  * The run closed with text the mirror has not committed yet, or an inference
- * call finished with tool work whose sidecar park can land just after
+ * call finished with tool work whose results can land just after
  * `inference.done`.
  */
 export function awaitingCommit(

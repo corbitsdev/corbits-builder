@@ -3,61 +3,39 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import postgres from "postgres";
-import {
-  createDB,
-  listVisibleOfferings,
-  resolveInferenceMaterials,
-  resolveSourcesByOfferingIds,
-} from "@intx/db";
-import { createAgentRepoStore, createAssetService } from "@intx/hub-sessions";
-import { createEnvKeyCredentialCipher, generateKeyPair } from "@intx/crypto";
-import { hexDecode } from "@intx/types";
+import { type } from "arktype";
+import { sql } from "drizzle-orm";
+import { createProductApiClient } from "@corbits-builder/client";
 import { createHubRuntime } from "@corbits-builder/hub/app";
 import {
   readHubEnvironment,
   readMigrationEnvironment,
 } from "@corbits-builder/hub/environment";
 import { migrateDatabase } from "@corbits-builder/hub/migrate";
-import { installForTenant } from "@corbits-builder/hub/workflows/install-for-tenant";
-import {
-  MODEL_PROVIDERS,
-  frozenModelChoice,
-} from "@corbits-builder/hub/config/models";
-import { defaultSettings } from "@corbits-builder/hub/settings/policy";
 import type { ModelChoice } from "@corbits-builder/schemas/models";
-import { createProductApiClient } from "@corbits-builder/client";
-
-function required(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`Missing required e2e environment: ${name}`);
-  return value;
-}
+import { createTestDatabase, openTestDb } from "./support/database.ts";
+import { signUpPerson } from "./support/hub.ts";
 
 const jwt = (claims: object) =>
   [{ alg: "none" }, claims]
     .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
     .join(".") + ".signature";
 
+const CredentialRow = type({
+  id: "string",
+  owner_user_id: "string | null",
+  kind: "string",
+  sealed_material: "string",
+  metadata: "Record<string, unknown>",
+});
+
 // Everything a "Sign in with ChatGPT" / "Sign in with xAI" does after the person approves on the
 // provider's consent screen, through the real hub API on real Postgres. Only the two token
 // endpoints are faked; the redirect is the request the browser makes to the loopback callback.
-test("ChatGPT and xAI logins are providers a profile binds roles to, and installs resolve them", async () => {
-  const database = {
-    host: required("E2E_DB_HOST"),
-    port: Number(required("E2E_DB_PORT")),
-    username: required("E2E_DB_USER"),
-    password: required("E2E_DB_PASSWORD"),
-  };
-  const dbName = `sb_oauth_${randomUUID().replaceAll("-", "")}`;
-  const admin = postgres({
-    ...database,
-    database: "postgres",
-    max: 1,
-    onnotice: () => undefined,
-  });
-  await admin.unsafe(`create database ${dbName}`);
-  const directory = await mkdtemp(join(tmpdir(), "sb-oauth-login-"));
+test("ChatGPT and xAI logins are providers a profile binds roles to, and a project's runs call them with the login's token", async () => {
+  const database = await createTestDatabase("e2e");
+  const db = openTestDb(database.connection);
+  const directory = await mkdtemp(join(tmpdir(), "builder-e2e-oauth-login-"));
   const tokens = {
     codex: jwt({
       sub: "codex-user",
@@ -65,23 +43,17 @@ test("ChatGPT and xAI logins are providers a profile binds roles to, and install
     }),
     xai: jwt({ sub: "xai-user-e2e" }),
   };
-  const credentialKey = randomBytes(32).toString("hex");
   const origin = "http://127.0.0.1:1";
   const environment: Record<string, string> = {
+    ...database.env,
     NODE_ENV: "test",
     HOST: "127.0.0.1",
     // Never bound: requests go straight to the app.
     PORT: "1",
-    DB_HOST: database.host,
-    DB_PORT: String(database.port),
-    DB_USER: database.username,
-    DB_PASSWORD: database.password,
-    DB_NAME: dbName,
-    DB_SSL: "false",
     BETTER_AUTH_BASE_URL: origin,
     BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
-    CREDENTIAL_ENCRYPTION_KEY: credentialKey,
-    PRINCIPAL_KEY_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
+    CREDENTIAL_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
+    SERVER_PROVIDER_KEYS: "false",
     HUB_DATA_DIR: join(directory, "hub"),
   };
   const realFetch = globalThis.fetch;
@@ -90,6 +62,7 @@ test("ChatGPT and xAI logins are providers a profile binds roles to, and install
     xai: "https://auth.x.ai/oauth2/token",
   } as const;
   const exchanges: string[] = [];
+  // Replaced before the hub starts, which takes the fetch its logins exchange codes with.
   globalThis.fetch = (async (
     input: Request | URL | string,
     init?: RequestInit,
@@ -114,52 +87,27 @@ test("ChatGPT and xAI logins are providers a profile binds roles to, and install
   try {
     await migrateDatabase(readMigrationEnvironment(environment));
     runtime = await createHubRuntime(readHubEnvironment(environment));
+    const app = runtime.app;
     const responses: string[] = [];
-    const call = async (path: string, init: RequestInit = {}) => {
-      const response = await runtime!.app.fetch(
-        new Request(`${origin}${path}`, {
-          ...init,
-          headers: {
-            origin,
-            "content-type": "application/json",
-            ...init.headers,
-          },
-        }),
-      );
+    const send = async (request: Request) => {
+      const response = await app.fetch(request);
       responses.push(await response.clone().text());
       return response;
     };
-    const signUp = await call("/api/auth/sign-up/email", {
-      method: "POST",
-      body: JSON.stringify({
-        email: `oauth-${dbName}@example.invalid`,
-        password: randomBytes(16).toString("hex"),
-        name: "OAuth e2e",
-      }),
-    });
-    expect(signUp.status).toBe(200);
-    const cookie = signUp.headers
-      .getSetCookie()
-      .map((value) => value.split(";")[0])
-      .join("; ");
-    const created = await call("/api/tenants", {
-      method: "POST",
-      headers: { cookie },
-      body: JSON.stringify({
-        name: "OAuth e2e",
-        slug: dbName.replaceAll("_", "-"),
-      }),
-    });
-    expect(created.status).toBe(201);
-    const tenantId = ((await created.json()) as { id: string }).id;
+    const { cookie, userId } = await signUpPerson(
+      send,
+      origin,
+      `oauth-${randomUUID()}@example.invalid`,
+      randomBytes(16).toString("hex"),
+      "OAuth e2e",
+    );
     const client = createProductApiClient({
       baseUrl: origin,
       headers: { cookie, origin },
-      fetch: async (request) => {
-        const response = await runtime!.app.fetch(request);
-        responses.push(await response.clone().text());
-        return response;
-      },
+      fetch: send,
+    });
+    const { id: tenantId } = await client.createWorkspace({
+      name: "OAuth e2e",
     });
     const authorize = {
       codex: {
@@ -206,40 +154,21 @@ test("ChatGPT and xAI logins are providers a profile binds roles to, and install
       "xai:authorization_code:xai-code:true",
     ]);
 
-    const sql = postgres({
-      ...database,
-      database: dbName,
-      max: 1,
-      onnotice: () => undefined,
-    });
-    let principalId: string;
-    try {
-      const [principal] =
-        await sql`select id from principal where tenant_id = ${tenantId} and kind = 'user'`;
-      principalId = String(principal!.id);
-      const rows = await sql`
-        select id, principal_id, type, secret, refresh_secret, metadata from credential
-        where id in ${sql(Object.values(credentialIds))}`;
-      expect(rows).toHaveLength(2);
-      for (const row of rows) {
-        expect(row.principal_id).toBeNull();
-        expect(row.type).toBe("oauth_token");
-        expect(String(row.secret)).not.toContain(".");
-        expect(String(row.secret)).not.toBe(tokens.codex);
-      }
-      const metadata = Object.fromEntries(
-        rows.map((row) => [row.id, row.metadata]),
-      );
-      expect(metadata[credentialIds.codex!]).toMatchObject({
-        accountId: "acct-e2e",
-        oauthProvider: "codex",
-      });
-      expect(metadata[credentialIds.xai!]).toMatchObject({
-        userId: "xai-user-e2e",
-        oauthProvider: "xai",
-      });
-    } finally {
-      await sql.end();
+    // The tenant holds each login, sealed.
+    const rows = CredentialRow.array().assert(
+      await db.execute(
+        sql`select id, owner_user_id, kind, sealed_material, metadata from credential where id in (${sql.join(
+          Object.values(credentialIds).map((id) => sql`${id}`),
+          sql`, `,
+        )})`,
+      ),
+    );
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.owner_user_id).toBeNull();
+      expect(row.kind).toBe("oauth");
+      for (const token of Object.values(tokens))
+        expect(row.sealed_material).not.toContain(token);
     }
 
     const catalog = await client.modelCatalog(tenantId);
@@ -264,17 +193,16 @@ test("ChatGPT and xAI logins are providers a profile binds roles to, and install
     expect(listed.xai!.models.map((entry) => entry.id)).toContain("grok-4.7");
     // Two logins and no choice: the person picks a profile before a coordinator starts.
     expect(catalog.unresolved?.code).toBe("model_profile_required");
-    const keyTest = await call(
-      `/api/tenants/${tenantId}/settings/providers/test`,
-      {
+    const keyTest = await send(
+      new Request(`${origin}/api/tenants/${tenantId}/settings/providers/test`, {
         method: "POST",
-        headers: { cookie },
+        headers: { cookie, origin, "content-type": "application/json" },
         body: JSON.stringify({
           plugin: "codex",
           baseURL: listed.codex!.baseURL,
           secret: "not-a-key",
         }),
-      },
+      }),
     );
     expect(keyTest.status).toBe(400);
     expect(((await keyTest.json()) as { code: string }).code).toBe(
@@ -308,114 +236,41 @@ test("ChatGPT and xAI logins are providers a profile binds roles to, and install
       },
     });
     expect(saved.savedFields).toEqual(["models"]);
-    const chosen =
-      (await client.personalSettings(tenantId)).fields.models?.value ?? null;
-    expect(chosen).toEqual(logins);
+    expect(
+      (await client.personalSettings(tenantId)).fields.models?.value ?? null,
+    ).toEqual(logins);
 
-    // The install a project start runs: each role pins an offering serving its bound source.
-    // Starting a real project would launch its coordinator's sidecar, so the project's settings
-    // row is the one create_project writes: the creator's choice, frozen.
-    const handle = createDB(readHubEnvironment(environment).database);
-    try {
-      const actor = { tenantId, principalId };
-      const projectId = `p-${randomUUID().replaceAll("-", "")}`;
-      const fields = {
-        ...defaultSettings(),
-        models: {
-          value: frozenModelChoice(MODEL_PROVIDERS, chosen),
-          version: 1,
-        },
-      };
-      const projectSql = postgres({
-        ...database,
-        database: dbName,
-        max: 1,
-        onnotice: () => undefined,
-      });
-      try {
-        await projectSql`insert into sb_settings (tenant_id, scope_key, fields)
-          values (${tenantId}, ${`project:${projectId}`}, ${projectSql.json(fields)})`;
-      } finally {
-        await projectSql.end();
-      }
-      const repoStore = createAgentRepoStore({
-        dataDir: join(directory, "repos"),
-        signingKey: await generateKeyPair(),
-      });
-      const installed = await installForTenant(
-        {
-          db: handle.db,
-          assets: createAssetService({
-            db: handle.db,
-            repoStore: repoStore.repoStore,
-          }),
-        },
-        actor,
-        projectId,
-      );
-      const visible = await listVisibleOfferings(handle.db, tenantId);
-      const served = (role: "coder" | "coordinator") => {
-        const row = visible.find(
-          (entry) =>
-            entry.offering.id ===
-            installed.packages[role]?.defaultSourceOfferingId,
-        )!;
-        return {
-          plugin: row.provider.plugin,
-          model: row.model.canonicalName,
-          quirks: row.offering.quirks,
-        };
-      };
-      expect(served("coder")).toEqual({
-        plugin: "codex",
-        model: "gpt-5.6-sol",
-        quirks: {
-          productName: "Builder",
-          environmentTagName: "builder_environment",
-          accountId: "acct-e2e",
-        },
-      });
-      expect(served("coordinator")).toEqual({
-        plugin: "xai",
-        model: "grok-4.7",
-        quirks: { userId: "xai-user-e2e" },
-      });
-      const cipher = createEnvKeyCredentialCipher(hexDecode(credentialKey));
-      const sources = await resolveSourcesByOfferingIds(
-        handle.db,
-        tenantId,
-        [
-          installed.packages["coder"]!.defaultSourceOfferingId,
-          installed.packages["coordinator"]!.defaultSourceOfferingId,
-        ],
-        cipher,
-      );
-      if (!sources.ok)
-        throw new Error(`sources did not resolve: ${sources.reason}`);
-      expect(
-        sources.sources.map((source) => [
-          source.provider,
-          source.model,
-          source.baseURL,
-        ]),
-      ).toEqual([
-        ["codex", "gpt-5.6-sol", "https://chatgpt.com/backend-api"],
-        ["xai", "grok-4.7", "https://cli-chat-proxy.grok.com/v1"],
-      ]);
-      // The secret each source's credential delivers to a sidecar is the login's access token.
-      const materials = await resolveInferenceMaterials(
-        handle.db,
-        tenantId,
-        sources.sources.map((source) => source.credentialId),
-        cipher,
-      );
-      expect(materials.map((material) => material.secret)).toEqual([
-        tokens.codex,
-        tokens.xai,
-      ]);
-    } finally {
-      await handle.close();
-    }
+    // A project created on the profile: each role's model call goes to the login its tier names,
+    // with the login's access token and the account its backend wants named.
+    const projectId = `p-${randomUUID().replaceAll("-", "")}`;
+    await client.mutateProject(tenantId, projectId, {
+      mutationId: `mut-create-${projectId}`,
+      idempotencyKey: `idem-create-${projectId}`,
+      command: "create_project",
+      payload: { title: "OAuth e2e", profile: "logins" },
+    });
+    const { models } = runtime.services;
+    expect(await models.bind(projectId, userId, "role/coder")).toMatchObject({
+      kind: "codex",
+      model: "gpt-5.6-sol",
+      baseUrl: "https://chatgpt.com/backend-api",
+      credential: {
+        type: "bearer",
+        value: tokens.codex,
+        accountId: "acct-e2e",
+      },
+    });
+    expect(await models.bind(projectId, userId, "coordinator")).toMatchObject({
+      kind: "xai",
+      model: "grok-4.7",
+      baseUrl: "https://cli-chat-proxy.grok.com/v1",
+      credential: {
+        type: "bearer",
+        value: tokens.xai,
+        accountId: "xai-user-e2e",
+      },
+    });
+
     for (const body of responses)
       for (const secret of [
         ...Object.values(tokens),
@@ -426,8 +281,8 @@ test("ChatGPT and xAI logins are providers a profile binds roles to, and install
   } finally {
     globalThis.fetch = realFetch;
     await runtime?.close();
-    await admin.unsafe(`drop database if exists ${dbName} with (force)`);
-    await admin.end();
+    await db.close();
+    await database.drop();
     await rm(directory, { recursive: true, force: true });
   }
 }, 180_000);

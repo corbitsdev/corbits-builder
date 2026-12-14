@@ -1,7 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "ignorePatterns": [
-    "vendor/**",
     "**/dist/**",
     "**/generated/**",
     "tmp/**",
@@ -16,7 +15,8 @@
   "rules": {
     "corbits-builder/no-tool-replay": "error",
     "corbits-builder/no-plan-state-check": "error",
-    "corbits-builder/no-vendor-interchange-path": "error",
+    "corbits-builder/core-by-name": "error",
+    "corbits-builder/core-only-through-seam": "error",
     "eslint/eqeqeq": "error",
     "eslint/no-empty": "error",
     "eslint/prefer-const": "error",
@@ -68,20 +68,6 @@
       {
         "max": 5
       }
-    ],
-    "eslint/no-restricted-imports": [
-      "error",
-      {
-        "patterns": [
-          {
-            "group": [
-              "@corbits-builder/plugin-host",
-              "@corbits-builder/plugin-host/**"
-            ],
-            "message": "Only the hub imports the plugin host; a plugin author's types live in @corbits-builder/plugin."
-          }
-        ]
-      }
     ]
   },
   "overrides": [
@@ -130,7 +116,6 @@
     },
     {
       "files": [
-        "apps/hub/src/auth/agent-token-bridge.ts",
         "apps/web/src/pages/workspace/pane/deliverable-block.tsx",
         "apps/web/src/pages/workspace/room/room.model.ts"
       ],
@@ -145,12 +130,6 @@
       ],
       "rules": {
         "eslint/max-params": "off"
-      }
-    },
-    {
-      "files": ["apps/hub/**"],
-      "rules": {
-        "eslint/no-restricted-imports": "off"
       }
     },
     {
@@ -216,8 +195,7 @@
     {
       "files": ["plugins/**"],
       "rules": {
-        "corbits-builder/no-plugin-boundary-escape": "error",
-        "eslint/no-restricted-imports": "off"
+        "corbits-builder/no-plugin-boundary-escape": "error"
       }
     },
     {
@@ -241,13 +219,6 @@
               {
                 "group": ["**/api/*", "**/queries/*"],
                 "message": "A view or a story never reaches the hub. Take what it shows as props; the page's model reads it."
-              },
-              {
-                "group": [
-                  "@corbits-builder/plugin-host",
-                  "@corbits-builder/plugin-host/**"
-                ],
-                "message": "Only the hub imports the plugin host; a plugin author's types live in @corbits-builder/plugin."
               },
               {
                 "group": ["**/*.model", "**/*.model.ts", "**/*.model.js"],
@@ -289,13 +260,6 @@
           "error",
           {
             "patterns": [
-              {
-                "group": [
-                  "@corbits-builder/plugin-host",
-                  "@corbits-builder/plugin-host/**"
-                ],
-                "message": "Only the hub imports the plugin host; a plugin author's types live in @corbits-builder/plugin."
-              },
               {
                 "group": ["**/*.module.css"],
                 "message": "A model holds no look. Styles belong to the view."

@@ -153,7 +153,7 @@ export function useScreenSupplies({
       packageZip,
       open: (id) => {
         if (screenQuestion !== undefined)
-          setOpenedFromScreen({ signal: screenQuestion.signalName, id });
+          setOpenedFromScreen({ signal: screenQuestion.gateRef, id });
         openDocument(id);
       },
     }),
@@ -167,7 +167,7 @@ export function useScreenSupplies({
   } | null>(null);
   const waitsOn =
     openedFromScreen !== null &&
-    screenQuestion?.signalName === openedFromScreen.signal
+    screenQuestion?.gateRef === openedFromScreen.signal
       ? openedFromScreen.id
       : null;
   // Each concept's option is its own tab beside the others, never an ordinary document.
@@ -261,7 +261,7 @@ export function useScreenSupplies({
         ? undefined
         : questions
             .flatMap((question) =>
-              question.signalName !== screenQuestion.signalName &&
+              question.gateRef !== screenQuestion.gateRef &&
               showsScreen(question) &&
               question.asked.plugin === screenQuestion.asked.plugin &&
               question.asked.action === screenQuestion.asked.action &&
@@ -274,8 +274,8 @@ export function useScreenSupplies({
     documents,
     reply: { drafted },
     credentials,
-    asked: (signalName) =>
-      snapshot.plan.asked.find((each) => each.signalName === signalName)?.data,
+    asked: (gateRef) =>
+      snapshot.plan.asked.find((each) => each.gateRef === gateRef)?.data,
     act: actFromScreen,
   };
   const pluginScreens = pluginTabs({

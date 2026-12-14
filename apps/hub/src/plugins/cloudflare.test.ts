@@ -83,7 +83,7 @@ async function ran(
     summary: outcome.summary,
     evidence: [...outcome.evidence],
     triggeredBy: "hub",
-    skippedBy: null,
+    skippedByUserId: null,
     createdAt: new Date(),
   };
 }

@@ -579,8 +579,6 @@ export const wording = {
     saved: "Downloaded the saved code.",
     forbidden:
       "Downloaded the saved code. You can view this project but not save a new version of its code.",
-    elsewhere:
-      "Downloaded the saved code. The coder's working copy cannot be read from here, so its current code is not in it.",
     failed:
       "Downloaded the saved code. The latest changes could not be included.",
     refused: "Request failed. Try again.",
@@ -1616,9 +1614,8 @@ export const wording = {
       openSourceLead:
         "Work from others this product carries beyond its npm packages, whose licenses ship with them.",
       kind: {
-        vendored: "Copied in",
+        reexpressed: "Re-expressed",
         binary: "Binary",
-        patched: "Patched",
       },
       unconfirmed: "License: see the original project",
     },

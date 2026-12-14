@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
+import { catalogFor } from "@corbits-builder/hub/plugins/catalog";
+import { PlanWrite } from "@corbits-builder/schemas/plan";
 import {
   call,
   calls,
   execute,
-  fileAs,
   ok,
   openProject,
   refused,
@@ -116,6 +118,45 @@ const openReadingList = (coordinator: readonly Turn[], outline: object) =>
     },
   });
 
+// Files a design option as a designer run started for the concept files its submission.
+async function fileOption(
+  project: ScriptedProject,
+  concept: string,
+  files: Record<string, string>,
+) {
+  const runId = `r-${crypto.randomUUID().replaceAll("-", "")}`;
+  await project.hub.db.execute(
+    sql`insert into run_action (run_id, project_id, parent_run_id, plugin, action, agent, role, slot, concept) values (${runId}, ${project.projectId}, ${project.coordinatorRunId()}, 'designer', 'mockup', 'designer', 'designer', ${`designer-${concept}`}, ${concept})`,
+  );
+  const { artifacts } = project.hub.features();
+  const { artifact } = await artifacts.write(
+    { kind: "run", id: runId, tenantId: project.tenantId },
+    project.projectId,
+    {
+      kind: "design_option",
+      title: concept,
+      content: JSON.stringify({ files }),
+    },
+  );
+  return artifact;
+}
+
+// Saves the project's plan as the coordinator's plan tool saves it.
+async function savePlan(project: ScriptedProject, plan: unknown) {
+  const { artifacts, plans } = project.hub.features();
+  const caller = {
+    kind: "run",
+    id: project.coordinatorRunId(),
+    tenantId: project.tenantId,
+  } as const;
+  return plans.savePlan(
+    caller,
+    project.projectId,
+    PlanWrite.assert(plan).steps,
+    catalogFor(await artifacts.projectState(caller, project.projectId)),
+  );
+}
+
 async function saveOutline(project: ScriptedProject, outline: object) {
   const saved = await project.call("POST", `${project.path}/values`, {
     values: { "requirements.outline": outline },
@@ -149,14 +190,12 @@ test("decide-layout opens only while the outline asks something, and saves the p
   );
   try {
     await project.heard(PLAN_SET);
-    expect(
-      (await project.call("PUT", `${project.path}/plan`, PLAN)).status,
-    ).toBe(200);
+    await savePlan(project, PLAN);
     await project.say("Write the requirements.");
     const asked = await project.question();
     // The picks of the person win over the recommended sidebar and table.
     expect(
-      (await project.answer(asked.signalName, { output: PICKS })).status,
+      (await project.answer(asked.gateRef, { output: PICKS })).status,
     ).toBe(200);
     await project.heard(SAVED);
     expect(
@@ -188,16 +227,10 @@ test("decide-layout still opens the question once a design option is filed", asy
   });
   try {
     await project.heard(PLAN_SET);
-    await fileAs(
-      project,
-      "design_option",
-      JSON.stringify({
-        files: {
-          "DESIGN.md": "# Reading list",
-          "designs/index.html": "<h1>Reading list</h1>",
-        },
-      }),
-    );
+    await fileOption(project, "Reading list", {
+      "DESIGN.md": "# Reading list",
+      "designs/index.html": "<h1>Reading list</h1>",
+    });
     await saveOutline(project, BOTH);
     await project.say("Lay it out.");
     const asked = await project.question();
@@ -206,7 +239,7 @@ test("decide-layout still opens the question once a design option is filed", asy
       action: "decide-layout",
     });
     expect(
-      (await project.answer(asked.signalName, { output: PICKS })).status,
+      (await project.answer(asked.gateRef, { output: PICKS })).status,
     ).toBe(200);
     await project.heard(SAVED);
     await project.finish();
@@ -236,7 +269,7 @@ test("on the web app plan, an outline with nothing to ask refuses the layout ste
     });
     expect(
       (
-        await project.answer(look.signalName, {
+        await project.answer(look.gateRef, {
           output: { path: "quick", design: "quiet" },
         })
       ).status,

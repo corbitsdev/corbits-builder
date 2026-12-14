@@ -1,6 +1,4 @@
-import type { Context } from "hono";
-import type { TenantEnv } from "@intx/hub-api";
-import { getLogger } from "@intx/log";
+import { getLogger } from "@corbits-builder/log";
 import type {
   Fact,
   ProjectRead,
@@ -28,9 +26,8 @@ import {
   readProjectValues,
   type ProjectState,
 } from "../values/project-values.ts";
-import { saveValues, type ValueStores } from "../values/save.ts";
 import { COORDINATOR_NOT_RUNNING_TEXT } from "../config/answers.ts";
-import { ProjectError } from "../projects/errors.ts";
+import { RequestError } from "../http/errors.ts";
 
 const log = getLogger(["corbits-builder", "hub", "screens"]);
 
@@ -188,7 +185,7 @@ export function askedScreens(
     const scoped = projectForPlugin(project, pluginSettings, plugin);
     try {
       const data = screen.fromProject(input, scoped);
-      return [{ signalName: question.signalName, data }];
+      return [{ gateRef: question.gateRef, data }];
     } catch (error) {
       log.error("A question's screen could not be prepared", {
         plugin,
@@ -200,20 +197,21 @@ export function askedScreens(
   });
 }
 
-export async function runTask(
-  c: Context<TenantEnv>,
-  projectId: string,
-  catalog: Catalog,
-  ran: {
-    task: Catalog["tasks"][number];
-    read: ProjectRead;
-    input: unknown;
-    // How to tell the project's coordinator a note, or undefined while none is running.
-    teller: () => Promise<((note: string) => Promise<void>) | undefined>;
-  },
-  stores: ValueStores,
-  nativeFetch?: (request: Request) => Promise<Response>,
-) {
+/**
+ * Runs a screen's task: works out what it saves and what it tells the coordinator, saves the values
+ * through `save`, then tells the note.
+ */
+export async function runTask(ran: {
+  task: Catalog["tasks"][number];
+  read: ProjectRead;
+  input: unknown;
+  // Whether the project's coordinator is running to take a note.
+  coordinatorRunning: () => Promise<boolean>;
+  // Tells the project's coordinator a note.
+  tell: (note: string) => Promise<void>;
+  // Saves project values by name, as the person's own save does.
+  save: (values: Readonly<Record<string, unknown>>) => Promise<void>;
+}) {
   const { name, definition } = ran.task;
   const done = definition.run(ran.read, ran.input);
   const unwritten = done.saves.find(
@@ -222,18 +220,12 @@ export async function runTask(
   if (unwritten !== undefined)
     throw new Error(`${name} saves ${unwritten.name}, which it does not write`);
   // A press whose note no coordinator can take would be saved and then go unheard.
-  const tell = done.note === undefined ? undefined : await ran.teller();
-  if (done.note !== undefined && tell === undefined)
-    throw new ProjectError(409, "coordinator_not_running", {
+  if (done.note !== undefined && !(await ran.coordinatorRunning()))
+    throw new RequestError(409, "coordinator_not_running", {
       text: COORDINATOR_NOT_RUNNING_TEXT,
     });
-  await saveValues(
-    c,
-    projectId,
+  await ran.save(
     Object.fromEntries(done.saves.map((save) => [save.name, save.value])),
-    catalog.values,
-    stores,
-    nativeFetch,
   );
-  if (done.note !== undefined) await tell?.(done.note);
+  if (done.note !== undefined) await ran.tell(done.note);
 }

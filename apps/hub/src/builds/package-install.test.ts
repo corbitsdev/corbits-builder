@@ -3,14 +3,14 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ToolCall } from "@intx/types/runtime";
 import {
+  declaredPackages,
   PACKAGE_INSTALL_TOOL,
   PLANNED_INSTALL_TOOL,
 } from "@corbits-builder/schemas/package-install";
-import { preapprovedPackages } from "../artifacts/approvals.ts";
 import { createPackageGate } from "./package-install.ts";
-import { createSidecarCodingTools } from "./coding-tool-dispatch.ts";
+import { codingTools } from "./coding-tool-dispatch.ts";
+import type { ToolCall } from "./tool-call.ts";
 
 const plan = (packages: string[]) =>
   [
@@ -23,17 +23,9 @@ const plan = (packages: string[]) =>
     "- `not-a-package-line` is not in the Packages section.",
   ].join("\n");
 
-// A build plan approved at version 1 and revised to version 2, not yet approved.
-const documents = [
-  { kind: "build_plan", approvedVersion: 1 },
-  { kind: "design", approvedVersion: 1 },
-];
-const versions: Record<number, string> = {
-  1: plan(["xlsx@0.18.5", "date-fns"]),
-  2: plan(["xlsx@0.18.5", "date-fns", "lodash@4.17.21"]),
-};
-const approved = async (document: { kind: string; approvedVersion: number }) =>
-  document.kind === "design" ? "{}" : versions[document.approvedVersion];
+// A build plan approved at a version that names two packages; a later revision adding lodash is
+// not approved, so only the approved version's packages are pre-approved.
+const approvedPlan = plan(["xlsx@0.18.5", "date-fns"]);
 
 const workspaces: string[] = [];
 afterAll(() =>
@@ -43,7 +35,7 @@ afterAll(() =>
 );
 
 // Each gate gets its own workspace, holding packageJson when one is given.
-function gate(installs: "allow" | "ask" | "deny", packageJson?: object) {
+function gate(installs: "allow" | "ask", packageJson?: object) {
   const workspace = mkdtempSync(join(tmpdir(), "package-gate-"));
   workspaces.push(workspace);
   if (packageJson)
@@ -57,7 +49,12 @@ function gate(installs: "allow" | "ask" | "deny", packageJson?: object) {
         return { callId: call.id, content: "installed" };
       },
     },
-    () => preapprovedPackages(installs, documents, approved),
+    async () => ({
+      installsFreely: installs === "allow",
+      documents: [
+        { kind: "build_plan", packages: declaredPackages(approvedPlan) },
+      ],
+    }),
   );
   const install = (packages: string[], tool = PLANNED_INSTALL_TOOL) =>
     packageGate.run(
@@ -80,22 +77,25 @@ function gate(installs: "allow" | "ask" | "deny", packageJson?: object) {
 }
 
 test("only install_packages waits for the person; the approved plan's install does not", () => {
-  const declared = createSidecarCodingTools({
-    role: "coder",
-    approval: "allow",
-    workspace: {
-      kind: "app",
-      commands: {},
-      commandModules: {},
-      pageWatcher: "",
-    },
-    packageInstall: "ask",
-  }).definitions;
-  expect(declared).toContainEqual({
-    name: PACKAGE_INSTALL_TOOL,
-    approval: "ask",
-  });
-  expect(declared).toContainEqual({ name: PLANNED_INSTALL_TOOL });
+  const approvals = new Map(
+    codingTools(
+      { session: () => undefined },
+      {
+        role: "coder",
+        workspace: {
+          kind: "app",
+          commands: {},
+          commandModules: {},
+          pageWatcher: "",
+          browser: false,
+          packageInstall: "ask",
+        },
+      },
+    ).map((tool) => [tool.name, tool.approval]),
+  );
+  expect(approvals.get(PACKAGE_INSTALL_TOOL)).toBe("ask");
+  expect(approvals.has(PLANNED_INSTALL_TOOL)).toBe(true);
+  expect(approvals.get(PLANNED_INSTALL_TOOL)).toBeUndefined();
 });
 
 test("packages the approved plan names install at its pin without asking, and say so", async () => {
@@ -127,28 +127,10 @@ test("a package the plan does not name, or another version than it pins, waits f
   );
 });
 
-test("a run whose installs are denied installs nothing the plan names", async () => {
-  const { commands, install } = gate("deny");
-  expect((await install(["xlsx"])).isError).toBe(true);
-  expect(commands).toEqual([]);
-  expect(await preapprovedPackages(undefined, documents, approved)).toEqual({
-    installsFreely: false,
-    documents: [],
-  });
-});
-
 test("the list is the approved version's, so a revision not yet approved pre-approves nothing new", async () => {
-  expect(await preapprovedPackages("ask", documents, approved)).toEqual({
-    installsFreely: false,
-    documents: [{ kind: "build_plan", packages: ["xlsx@0.18.5", "date-fns"] }],
-  });
   const { commands, install } = gate("ask");
   expect((await install(["lodash@4.17.21"])).isError).toBe(true);
   expect(commands).toEqual([]);
-  // A document with no approved version declares nothing.
-  expect(
-    await preapprovedPackages("ask", documents, async () => undefined),
-  ).toEqual({ installsFreely: false, documents: [] });
 });
 
 test("a bare bun install takes a hand-added package only while the run installs freely", async () => {
@@ -175,11 +157,8 @@ test("installsFreely allows unplanned packages via install_planned_packages and 
   ).toBeUndefined();
   expect(await free.shellRefusal("cd server && bun add zod")).toBeUndefined();
 
-  // Ask and deny still block shell registry adds.
+  // Asking still blocks shell registry adds.
   expect(await gate("ask").shellRefusal("bun add date-fns")).toBe(
-    "package_install_refused",
-  );
-  expect(await gate("deny").shellRefusal("bun add date-fns")).toBe(
     "package_install_refused",
   );
 });

@@ -109,7 +109,7 @@ describe("corbits-builder/no-plugin-boundary-escape", () => {
       "@corbits-builder/app-checks",
       "@corbits-builder/publish-contract",
       "@corbits-builder/ssh-publish",
-      "@intx/agent",
+      "arktype",
       "node:path",
     ]) {
       expect(check(pkg)).toEqual([]);

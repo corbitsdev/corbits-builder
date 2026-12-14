@@ -16,7 +16,6 @@ const TOOLS: Record<string, FixedTool<Deps>> = {
 // The remove action's agent gets only these tools. It can take the app down and check the address
 // but cannot publish, so a removal the person agreed to cannot turn into a release.
 export default fixedTools<Deps>({
-  id: "@corbits-builder/cloudflare/remove-tools",
   credentials: [CREDENTIAL],
   tools: TOOLS,
   deps: cloudflareDeps,

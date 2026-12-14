@@ -135,7 +135,7 @@ test("words typed in a review comment survive a second tag, a reload and Send", 
     const answer = await project.until("the review's answer", async () => {
       for (const question of await project.questions())
         if (
-          question.signalName === asked.signalName &&
+          question.gateRef === asked.gateRef &&
           question.status === "answered"
         )
           return question.answer;

@@ -71,7 +71,7 @@ function Asking({
     {
       openQuestion: {
         at: 0,
-        signalName: "signal-1",
+        gateRef: "signal-1",
         asked: { plugin: screen.plugin, action: screen.action, input: {} },
         status: "open",
       },

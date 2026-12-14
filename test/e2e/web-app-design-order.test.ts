@@ -77,7 +77,7 @@ async function approvedRequirements(project: ScriptedProject) {
   );
   const approved = await project.call(
     "POST",
-    `${project.path}/artifacts/${filed.id}/approval`,
+    `${project.path}/artifacts/${filed.artifactId}/approval`,
     { version: filed.version },
   );
   expect(approved.status).toBe(200);
@@ -140,7 +140,7 @@ test("on the web app plan, the look opens before the design, and the design wait
     });
     expect(await project.actionsRun()).toEqual([]);
 
-    const answered = await project.answer(asked.signalName, {
+    const answered = await project.answer(asked.gateRef, {
       output: { path: "quick", design: "quiet" },
     });
     expect(answered.status).toBe(200);
@@ -231,7 +231,7 @@ test("on the web app plan, a design started before the look opens the look, then
     });
     expect(
       (
-        await project.answer(look.signalName, {
+        await project.answer(look.gateRef, {
           output: { path: "quick", design: "quiet" },
         })
       ).status,
@@ -239,8 +239,7 @@ test("on the web app plan, a design started before the look opens the look, then
 
     const layout = await project.until("the next open question", async () =>
       (await project.questions()).find(
-        (asked) =>
-          asked.status === "open" && asked.signalName !== look.signalName,
+        (asked) => asked.status === "open" && asked.gateRef !== look.gateRef,
       ),
     );
     expect(layout.asked).toMatchObject({
@@ -249,7 +248,7 @@ test("on the web app plan, a design started before the look opens the look, then
     });
     expect(await project.actionsRun()).toEqual([]);
     expect(
-      (await project.answer(layout.signalName, { output: PICKS })).status,
+      (await project.answer(layout.gateRef, { output: PICKS })).status,
     ).toBe(200);
 
     await project.heard("The designer stopped.");

@@ -14,7 +14,7 @@ export const AuditQuery = type({
 });
 export type AuditQuery = typeof AuditQuery.infer;
 export const AuditEventType = type(
-  "'project.created' | 'project.updated' | 'project.archived' | 'project.restored' | 'project.coordinator.bound' | 'artifact.version.created' | 'artifact.sources.declared' | 'artifact.write.refused' | 'artifact.decision.recorded' | 'artifact.review.issued' | 'artifact.review.revoked' | 'writer.report.received' | 'settings.saved' | 'upload.text.delivered' | 'upload.read.acknowledged' | 'upload.classification.proposed' | 'upload.classification.accepted' | 'upload.classifier.bound' | 'upload.recipient.delegated' | 'build.gate.reserved' | 'build.gate.observed' | 'unclassified'",
+  "'project.created' | 'project.updated' | 'project.archived' | 'project.restored' | 'artifact.version.created' | 'artifact.sources.declared' | 'artifact.write.refused' | 'artifact.decision.recorded' | 'artifact.review.issued' | 'artifact.review.revoked' | 'writer.report.received' | 'settings.saved' | 'upload.text.delivered' | 'upload.read.acknowledged' | 'upload.classification.proposed' | 'upload.classification.accepted' | 'upload.classifier.bound' | 'upload.recipient.delegated' | 'build.gate.reserved' | 'build.gate.observed' | 'unclassified'",
 );
 export const ProjectAuditPage = type({
   "+": "reject",

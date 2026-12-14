@@ -50,7 +50,7 @@ describe("screen placement", () => {
     expect(() => placeScreen("test screen", screen)).toThrow();
   });
 
-  test("refuses invalid place combinations and legacy fields", () => {
+  test("refuses invalid place combinations", () => {
     expect(() => placeScreen("test screen", { ...base(), places: {} })).toThrow(
       "places the screen nowhere",
     );
@@ -86,11 +86,5 @@ describe("screen placement", () => {
         places: { "top-right": { status: () => ({ label: "x" }) } },
       }),
     ).toThrow("needs a state and a main-pane");
-    expect(() =>
-      placeScreen("test screen", {
-        ...base(),
-        render: "inline-chat",
-      } as never),
-    ).toThrow("now goes under places");
   });
 });

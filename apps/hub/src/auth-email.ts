@@ -1,5 +1,5 @@
 import { createTransport } from "nodemailer";
-import { getLogger } from "@intx/log";
+import { getLogger } from "@corbits-builder/log";
 import {
   verificationEmail,
   invitationEmail,

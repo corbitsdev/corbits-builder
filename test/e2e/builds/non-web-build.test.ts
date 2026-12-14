@@ -6,6 +6,7 @@ import {
   calls,
   CHECK_STACK_MS,
   execute,
+  fileAs,
   ok,
   openProject,
   results,
@@ -112,13 +113,13 @@ test("a command-line tool built from the bare starter finishes on the checks its
   });
   try {
     await project.heard("Tell me when the plan is filed.");
-    const plan = await project.call("POST", `${project.path}/artifacts`, {
-      kind: "build_plan",
-      title: "Build plan",
-      content:
-        "## In short\nA TypeScript command-line tool on Bun that prints back the words it is given, with tests.",
-    });
-    expect(plan.status).toBe(200);
+    const plan = await fileAs(
+      project,
+      "build_plan",
+      "## In short\nA TypeScript command-line tool on Bun that prints back the words it is given, with tests.",
+      "manual",
+    );
+    expect(plan.version).toBe(1);
     await project.say("The plan is filed, build it.");
     await project.filed("app", 1);
     await project.heard("Your echo tool is built.");

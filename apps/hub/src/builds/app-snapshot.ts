@@ -2,24 +2,13 @@ import ignore, { type Ignore } from "ignore";
 import { constants } from "node:fs";
 import { open, readdir, realpath } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
-import { HUB_CREDENTIAL_HANDLE } from "@intx/types/credential-delivery";
-import type { RuntimeCapabilities } from "@intx/types/runtime-capabilities";
-import {
-  AppBundle,
-  ArtifactContent,
-  ArtifactReceipt,
-  DesignDraft,
-} from "@corbits-builder/schemas/artifact";
+import type { AppBundle } from "@corbits-builder/schemas/artifact";
 import {
   EXCLUDED_DIRECTORIES,
   addBundleFile,
   bundleContent,
   excludedFile,
 } from "@corbits-builder/schemas/app-files";
-import {
-  WorkflowHttpError,
-  workflowHttpJson,
-} from "@corbits-builder/plugin/http-json";
 import { spliceDesignScreens } from "./starter.ts";
 import { linkOrGone } from "./app-workspace.ts";
 
@@ -159,106 +148,4 @@ export async function collectApp(
 // The workspace as app document content, checked against the app limit.
 export async function appContent(workspace: string) {
   return bundleContent(await collectApp(workspace)).content;
-}
-
-const projectPath = (scope: { tenantId: string; projectId: string }) =>
-  "/api/tenants/" +
-  encodeURIComponent(scope.tenantId) +
-  "/projects/" +
-  encodeURIComponent(scope.projectId);
-
-async function unlessNotFound<T>(read: Promise<T>) {
-  try {
-    return await read;
-  } catch (error) {
-    if (error instanceof WorkflowHttpError && error.status === 404)
-      return undefined;
-    throw error;
-  }
-}
-
-// Files the workspace as the next version of the project's app document, so an export carries the
-// app and an imported project's coder starts from it. The hub files nothing when its main line
-// already holds exactly this content; the result names the version that holds it.
-export async function fileApp(
-  capabilities: RuntimeCapabilities,
-  scope: { tenantId: string; projectId: string },
-  workspace: string,
-  signal: AbortSignal,
-) {
-  const content = await appContent(workspace);
-  const { artifact } = ArtifactReceipt.assert(
-    await workflowHttpJson({
-      capabilities,
-      handle: HUB_CREDENTIAL_HANDLE,
-      path: projectPath(scope) + "/artifacts",
-      body: { kind: "app", title: "App", content },
-      maxResponseBytes: 16384,
-      signal,
-    }),
-  );
-  return artifact.version;
-}
-
-// The current version of the project's document of one kind, or undefined when none is filed yet.
-export async function readFiledDocument(
-  capabilities: RuntimeCapabilities,
-  scope: { tenantId: string; projectId: string },
-  kind: string,
-  signal: AbortSignal,
-) {
-  const body = await unlessNotFound(
-    workflowHttpJson({
-      capabilities,
-      handle: HUB_CREDENTIAL_HANDLE,
-      path: projectPath(scope) + "/artifacts/" + encodeURIComponent(kind),
-      // The app is as large as it is; memory is what bounds the read.
-      maxResponseBytes: Number.POSITIVE_INFINITY,
-      signal,
-    }),
-  );
-  return body === undefined ? undefined : ArtifactContent.assert(body);
-}
-
-const readDesignFiles = async (
-  capabilities: RuntimeCapabilities,
-  path: string,
-  signal: AbortSignal,
-) => {
-  const body = await unlessNotFound(
-    workflowHttpJson({
-      capabilities,
-      handle: HUB_CREDENTIAL_HANDLE,
-      path,
-      maxResponseBytes: Number.POSITIVE_INFINITY,
-      signal,
-    }),
-  );
-  return body === undefined ? undefined : DesignDraft.assert(body).files;
-};
-
-// The draft an earlier designer run left for this run's concept, if any.
-export async function readPreviousDesignDraft(
-  capabilities: RuntimeCapabilities,
-  scope: { tenantId: string; projectId: string },
-  signal: AbortSignal,
-) {
-  return readDesignFiles(
-    capabilities,
-    projectPath(scope) + "/design-draft/previous",
-    signal,
-  );
-}
-
-// The design theme this designer run's concept starts from, if it names one.
-export async function readRunDesignTheme(
-  capabilities: RuntimeCapabilities,
-  scope: { tenantId: string; projectId: string },
-  signal: AbortSignal,
-) {
-  return readDesignFiles(
-    capabilities,
-    projectPath(scope) + "/design-themes/run",
-    signal,
-  );
 }

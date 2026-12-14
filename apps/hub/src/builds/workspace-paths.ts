@@ -1,14 +1,13 @@
 import { stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { getLogger } from "@intx/log";
-import type { ToolCall, ToolResult } from "@intx/types/runtime";
-import { WorkflowHttpError } from "@corbits-builder/plugin/http-json";
+import { getLogger } from "@corbits-builder/log";
+import type { CheckDetail } from "@corbits-builder/schemas/check-detail";
 import { INPUTS_DIRECTORY } from "../config/inputs.ts";
 import { requestErrorMetadata } from "../request-error.ts";
-import type { AppRepository } from "./app-repository.ts";
-import type { CheckDetail } from "@corbits-builder/schemas/check-detail";
+import type { WorkspaceVersions } from "./workspace-versions.ts";
+import type { ToolCall, ToolCallResult } from "./tool-call.ts";
 
-const log = getLogger(["corbits-builder", "hub", "sidecar-coding-tools"]);
+const log = getLogger(["corbits-builder", "hub", "coding-tools"]);
 
 const WORKSPACE_ROOT = "/workspace";
 const OUTSIDE_APP = /(^|\/)\.scratch\/|\.(test|spec)\.[cm]?[jt]sx?$/;
@@ -69,19 +68,18 @@ export function designPath(raw: string): string {
 }
 
 // run_shell reports a failed command as its output headed by its exit code.
-export function toolSucceeded(result: ToolResult): boolean {
-  return !result.isError && !String(result.content).startsWith("exit code ");
+export function toolSucceeded(result: ToolCallResult): boolean {
+  return !result.isError && !result.content.startsWith("exit code ");
 }
 
-export function filingFailure(error: unknown): string {
-  if (error instanceof WorkflowHttpError) return error.message;
+function filingFailure(error: unknown): string {
   if (error instanceof Error) return `${error.name}: ${error.message}`;
   return String(error);
 }
 
-// Files a passing app only after its push reaches the project's app repository.
+// Files a passing app only after its version reaches the project's app repository.
 export async function fileCheckedApp(
-  repository: Pick<AppRepository, "versionChecked"> | undefined,
+  repository: Pick<WorkspaceVersions, "versionChecked"> | undefined,
   file: () => Promise<number>,
   signal: AbortSignal,
 ): Promise<string> {
@@ -109,7 +107,7 @@ export async function fileCheckedApp(
 // Extracts a finish-check verdict from check-stack output; other commands return undefined.
 export function appCheckDetail(
   call: ToolCall,
-  result: ToolResult,
+  result: ToolCallResult,
 ): CheckDetail | undefined {
   const command = call.arguments["command"];
   if (
@@ -119,7 +117,7 @@ export function appCheckDetail(
   ) {
     return undefined;
   }
-  const output = String(result.content);
+  const output = result.content;
   if (!CHECK_VERDICT.test(output)) return undefined;
   return { checkPassed: toolSucceeded(result) && CHECK_PASSED.test(output) };
 }

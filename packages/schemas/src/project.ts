@@ -173,7 +173,7 @@ export type ReadyPlanOffer = typeof ReadyPlanOffer.infer;
 // What the hub prepared for the screen a question opened, as its view draws it.
 export const AskedScreen = type({
   "+": "reject",
-  signalName: "string > 0",
+  gateRef: "string > 0",
   data: "unknown",
 });
 export type AskedScreen = typeof AskedScreen.infer;
@@ -186,7 +186,7 @@ const ProjectExportDocument = ArtifactKindWrite.merge({
   approved: "boolean",
 });
 // A file is filed as a base64 data: URL, as an uploaded one is, up to the bytes an upload takes per
-// file (Interchange PER_ATTACHMENT_LIMIT_BYTES); a text material keeps a document's limit.
+// file; a text material keeps a document's limit.
 const MATERIAL_FILE_MAX_BYTES = 10 * 1024 * 1024;
 const fileBytes = (content: string) => {
   const base64 = content.slice(content.indexOf(",") + 1);

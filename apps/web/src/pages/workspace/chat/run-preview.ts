@@ -262,9 +262,9 @@ export function savedTurnSteps(
   return byReply;
 }
 
-/** Interchange's statuses of a run that has not ended. */
+/** The hub's statuses of a run that has not ended. */
 export const runLive = (status: string | undefined) =>
-  status === "deployed" || status === "running";
+  status === "pending" || status === "running";
 
 /**
  * The calls one run saved and its status, read again while it is watched and has not ended: its

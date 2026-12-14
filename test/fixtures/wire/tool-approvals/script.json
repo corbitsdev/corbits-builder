@@ -1,0 +1,338 @@
+{
+  "scenario": "tool-approvals",
+  "description": "On the seeded habit-tracker app the person asks for two packages; the coordinator starts coder change; the coder calls install_packages (left-pad), which waits on a tool approval the person approves once; then install_packages (is-odd), which the person rejects with a note; the coder replies after the refusal; the change's builds check fails on the seeded app (it has no typecheck script) and holds its replies until the run ends as not finished; its end notice reaches the coordinator.",
+  "capturedFrom": {
+    "repository": "corbits-builder main (baseline clone)",
+    "commit": "8e08799a62f027aad82d937f0ba485cae5527ee8",
+    "harness": "test/e2e/support/hub.ts startTestHub, recorded-model.ts startRecordedModelServer"
+  },
+  "start": {
+    "seed": "habit-tracker"
+  },
+  "model": {
+    "provider": "openai-compatible, model recorded-replay",
+    "streaming": {
+      "textPieces": 4,
+      "argumentPieces": 3
+    },
+    "runs": {
+      "coordinator": {
+        "role": "coordinator",
+        "turns": [
+          {
+            "when": {
+              "lastMessageRole": "user",
+              "toolResults": [],
+              "userTextContains": "left-pad"
+            },
+            "reply": {
+              "text": "Starting a coder for the packages.",
+              "toolCalls": [
+                {
+                  "id": "c_change",
+                  "name": "execute",
+                  "arguments": {
+                    "plugin": "coder",
+                    "action": "change",
+                    "input": {
+                      "instruction": "Add the left-pad and is-odd packages to the app so the streak counter can use them."
+                    }
+                  }
+                }
+              ]
+            },
+            "requiredTools": [
+              "execute",
+              "question"
+            ]
+          },
+          {
+            "when": {
+              "lastMessageRole": "tool",
+              "toolResults": [
+                {
+                  "callId": "c_change",
+                  "toolName": "execute"
+                }
+              ]
+            },
+            "reply": {
+              "text": "A coder is adding the packages."
+            },
+            "requiredTools": [
+              "execute",
+              "question"
+            ]
+          },
+          {
+            "when": {
+              "lastMessageRole": "user",
+              "toolResults": []
+            },
+            "reply": {
+              "text": "The coder added left-pad and left is-odd out, as you asked."
+            },
+            "requiredTools": [
+              "execute",
+              "question"
+            ]
+          }
+        ]
+      },
+      "coder": {
+        "role": "coder",
+        "turns": [
+          {
+            "when": {
+              "lastMessageRole": "user",
+              "toolResults": [],
+              "userTextContains": "left-pad"
+            },
+            "reply": {
+              "text": "I will install left-pad first.",
+              "toolCalls": [
+                {
+                  "id": "k_install_1",
+                  "name": "install_packages",
+                  "arguments": {
+                    "workspace": ".",
+                    "packages": [
+                      "left-pad"
+                    ]
+                  }
+                }
+              ]
+            },
+            "requiredTools": [
+              "install_packages"
+            ]
+          },
+          {
+            "when": {
+              "lastMessageRole": "tool",
+              "toolResults": [
+                {
+                  "callId": "k_install_1",
+                  "toolName": "install_packages"
+                }
+              ]
+            },
+            "reply": {
+              "text": "Now is-odd.",
+              "toolCalls": [
+                {
+                  "id": "k_install_2",
+                  "name": "install_packages",
+                  "arguments": {
+                    "workspace": ".",
+                    "packages": [
+                      "is-odd"
+                    ]
+                  }
+                }
+              ]
+            },
+            "requiredTools": [
+              "install_packages"
+            ]
+          },
+          {
+            "when": {
+              "lastMessageRole": "tool",
+              "toolResults": [
+                {
+                  "callId": "k_install_2",
+                  "toolName": "install_packages"
+                }
+              ]
+            },
+            "reply": {
+              "text": "Installed left-pad; is-odd was declined, so I left it out."
+            },
+            "requiredTools": [
+              "install_packages"
+            ]
+          },
+          {
+            "when": {
+              "lastMessageRole": "user",
+              "toolResults": [],
+              "userTextContains": "Builder held your reply"
+            },
+            "reply": {
+              "text": "The builds check cannot pass: the app has no typecheck script, and this change adds none."
+            },
+            "requiredTools": [
+              "install_packages"
+            ]
+          },
+          {
+            "when": {
+              "lastMessageRole": "user",
+              "toolResults": [],
+              "userTextContains": "Builder held your reply"
+            },
+            "reply": {
+              "text": "The builds check cannot pass: the app has no typecheck script, and this change adds none."
+            },
+            "requiredTools": [
+              "install_packages"
+            ]
+          },
+          {
+            "when": {
+              "lastMessageRole": "user",
+              "toolResults": [],
+              "userTextContains": "Builder held your reply"
+            },
+            "reply": {
+              "text": "The builds check cannot pass: the app has no typecheck script, and this change adds none."
+            },
+            "requiredTools": [
+              "install_packages"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "person": [
+    {
+      "action": "save-project-settings",
+      "preferences": {
+        "install_any_package": "no"
+      }
+    },
+    {
+      "action": "mail",
+      "run": "coordinator",
+      "content": "Please add the left-pad and is-odd packages to the app."
+    },
+    {
+      "action": "approve",
+      "approval": "the pending approval whose toolArguments.packages is [left-pad]",
+      "approvalId": "apr_dc383c69ed33988747dee3007accc1f3",
+      "body": {
+        "scope": "once"
+      }
+    },
+    {
+      "action": "reject",
+      "approval": "the pending approval whose toolArguments.packages is [is-odd]",
+      "approvalId": "apr_f032935687d24b329b489b35e96e5213",
+      "body": {
+        "scope": "once",
+        "message": "Not is-odd, please; write that check by hand."
+      }
+    }
+  ],
+  "observed": {
+    "exchanges": [
+      {
+        "at": 1797202653241,
+        "role": "coordinator",
+        "runKey": "coordinator",
+        "index": 0,
+        "received": {
+          "user": "[From: 2343448f481c413b8d4d5a8b89bf345e@seed-habit-tracker-0ab1665a.localhost]\n\nBackground: the person's standing settings for how they want to work (what they say in the conversation takes precedence).\r\n- Questions: Only essentials. Ask only what you cannot reasonably decide, and record the rest as assumptions they can correct.\r\n- Replies: Concise. Keep what the person reads short: the news and what it means for them.\r\n- Technical detail: Plain. The person is not an engineer: use plain words in anything they read, without code, file names or jargon.\r\n- Document approvals: You approve each. The person approves each document before work that builds on it goes ahead.\r\n- Open questions: Answered first. A document goes to the person for approval once its open questions are answered.\r\n- Nitpicky review: Real problems. Reviews raise real problems, not polish.\r\n\r\nThe person's new message:\r\n\r\nPlease add the left-pad and is-odd packages to the app."
+        }
+      },
+      {
+        "at": 1797202655731,
+        "role": "coordinator",
+        "runKey": "coordinator",
+        "index": 1,
+        "received": {
+          "toolResults": [
+            {
+              "callId": "c_change",
+              "isError": false,
+              "text": "{\"started\":true,\"plugin\":\"coder\",\"action\":\"change\",\"runs\":[{\"runId\":\"run_07ec97624a938b08a047043532b17005\"}]}"
+            }
+          ]
+        }
+      },
+      {
+        "at": 1797202658930,
+        "role": "coder",
+        "runKey": "coder",
+        "index": 0,
+        "received": {
+          "user": "[From: run_b94726d07bda6e283b1dc32c45ba6e0d@seed-habit-tracker-0ab1665a.localhost]\n\nStart here, read-only in your workspace:\r\n- .inputs/brief.md: the problem, who has it and what success looks like (version 1)\r\n- .inputs/constraints.md: the bounds the project works within and why (version 1)\r\n- .inputs/approaches.md: the chosen way to build it and the alternatives set aside (version 1)\r\n- .inputs/requirements.md: what the project must do and for whom (version 1)\r\n- .inputs/build-plan.md: how it is built, in what phases, and the acceptance checklist (version 1)\r\n- .builder/DESIGN.md and the mockup in .builder/designs/: the approved design: its tokens (exact CSS in .builder/designs/styles.css), screens, states and flows (version 1)\r\n- .inputs/workspace-map.md: workspace files, package scripts and dependencies, and CSS :root and .dark tokens (when present)\r\n\r\nSkill packs, read-only in your workspace: short guides for one kind of work each; a pack indented under another narrows it. Open a pack only when your work calls for it, and leave the rest unread:\r\n- chat-bot-skills (.inputs/skills/chat-bot-skills/): For a bot or app that lives in a team chat workspace; any other project ignores it.\r\n- desktop-app-skills (.inputs/skills/desktop-app-skills/): For a program with its own window on the person's computer, a desktop app; any other project ignores it.\r\n- publish-skills (.inputs/skills/publish-skills/): The app is being made ready to publish, or a publish was held back because the app does not install, build or start the way the project's stack.production says.\r\n  - serverless-skills (.inputs/skills/publish-skills/serverless-skills/): The app is being made ready for a serverless host, one with no disk and no long-running process, such as Cloudflare Workers.\r\n    - workers-skills (.inputs/skills/publish-skills/serverless-skills/workers-skills/): The app is being made ready for Cloudflare Workers, or it has a wrangler.jsonc at its root.\r\n- rust-skills (.inputs/skills/rust-skills/): The project is written in Rust, or the work adds Rust code.\r\n- web-app-skills (.inputs/skills/web-app-skills/): The work adds or changes pages, navigation, data loading or forms in a web app.\r\n  - react-router-skills (.inputs/skills/web-app-skills/react-router-skills/): The client routes with React Router, as the starter app does.\r\n  - sveltekit-skills (.inputs/skills/web-app-skills/sveltekit-skills/): The app is built with SvelteKit: it has svelte.config.js and routes under src/routes.\r\n- web-app-starter-skills (.inputs/skills/web-app-starter-skills/): For a project started from the web-app starter, with client/, server/ and packages/shared at its root; any other project ignores it.\r\n\r\nThe project's code is already built: your workspace holds it as last saved. This is a change to it, not a new build.\r\n\r\nAdd the left-pad and is-odd packages to the app so the streak counter can use them.\r\n\r\nProject values, as the project has them; follow each that is set:\r\n- brand.guidelines: The brand's guidelines: voice, tone, and what to do and avoid, in the person's words, at a link they gave, or in a file they attached. Not set.\r\n- stack.language: The programming language the project's code is written in, such as TypeScript. Not set.\r\n\r\nWhen you learn any of these about the project, save it with report_values, giving its name and value; it saves only these:\r\n- stack.language (text): The programming language the project's code is written in, such as TypeScript.\r\n- stack.checks (text): The commands, in order, that prove the project's saved code installs, builds and passes its tests, one per line.\r\n- stack.run (json): How the project's program starts so a person can open it in a browser, as { \"command\": the command that starts it, \"port\": the environment variable naming the port it answers on, \"waitFor\": a line it prints once it is ready, if any, \"extraPorts\": any other variables it needs a free port in }. A project without one serves nothing to open.\r\n- stack.production (json): How the project's program runs where people use it, as { \"install\": the command that installs its dependencies, \"build\": the command that builds it, \"start\": the command that starts it, \"port\": the environment variable naming the port it answers on, \"data\": the folders, from the project's root, that hold what people entered and must survive from one release to the next }. A project without one says nothing about how to publish it.\r\n\r\nHow the person wants to work:\r\n- Replies: Concise. Keep what the person reads short: the news and what it means for them.\r\n- Technical detail: Plain. The person is not an engineer: use plain words in anything they read, without code, file names or jargon."
+        }
+      },
+      {
+        "at": 1797202660196,
+        "role": "coder",
+        "runKey": "coder",
+        "index": 1,
+        "received": {
+          "toolResults": [
+            {
+              "callId": "k_install_1",
+              "isError": false,
+              "text": "bun add v1.4.4 (38afee6c8)\nResolving dependencies\nResolved, downloaded and extracted [4]\nwarn: deprecated left-pad@1.3.0: use String.prototype.padStart()\nSaved lockfile\n\ninstalled left-pad@1.3.0\n\n1 package installed [337.00ms]\n"
+            }
+          ]
+        }
+      },
+      {
+        "at": 1797202660493,
+        "role": "coder",
+        "runKey": "coder",
+        "index": 2,
+        "received": {
+          "toolResults": [
+            {
+              "callId": "k_install_2",
+              "isError": true,
+              "text": "denied by approver: Not is-odd, please; write that check by hand."
+            }
+          ]
+        }
+      },
+      {
+        "at": 1797202662089,
+        "role": "coder",
+        "runKey": "coder",
+        "index": 3,
+        "received": {
+          "user": "Builder held your reply, so no one has read it yet: Builder ran the checks the work must pass on the app as saved at commit c7dcbedc2ced77cd0b1b05983fd20ace3bedcde3, and coder builds failed: bun run typecheck exited 1, so bun run build did not run\nEvidence:\nfailed: bun run typecheck exited 1, so bun run build did not run\n  command: bun run typecheck\n  exit code: 1\n  error: Script not found \"typecheck\"\n\nFix the app so they pass; they run again on your next reply. Do that, then reply. If it cannot be done, reply saying why; after 3 held replies the run ends as not finished, with your last reply as the reason."
+        }
+      },
+      {
+        "at": 1797202663748,
+        "role": "coder",
+        "runKey": "coder",
+        "index": 4,
+        "received": {
+          "user": "Builder held your reply, so no one has read it yet: Builder ran the checks the work must pass on the app as saved at commit c7dcbedc2ced77cd0b1b05983fd20ace3bedcde3, and coder builds failed: bun run typecheck exited 1, so bun run build did not run\nEvidence:\nfailed: bun run typecheck exited 1, so bun run build did not run\n  command: bun run typecheck\n  exit code: 1\n  error: Script not found \"typecheck\"\n\nFix the app so they pass; they run again on your next reply. Do that, then reply. If it cannot be done, reply saying why; after 3 held replies the run ends as not finished, with your last reply as the reason."
+        }
+      },
+      {
+        "at": 1797202666436,
+        "role": "coordinator",
+        "runKey": "coordinator",
+        "index": 2,
+        "received": {
+          "user": "[From: 2343448f481c413b8d4d5a8b89bf345e@seed-habit-tracker-0ab1665a.localhost]\n\nHub note, not from the person: The coder's change stopped before finishing.\r\n\r\nThe coder change action in run run_07ec97624a938b08a047043532b17005 failed before finishing, so no result is coming from it. Recorded reason: reactor error: Doom loop detected: an identical tool batch (run_done_checks) executed 3 times consecutively\r\n\r\nIts last calls, oldest first, show where it went wrong:\r\n- install_packages {\"workspace\":\".\",\"packages\":[\"left-pad\"]}\r\n  returned: bun add v1.4.4 (38afee6c8)\r\nResolving dependencies\r\nResolved, downloaded and extracted [4]\r\nwarn: deprecated left-pad@1.3.0: use String.prototype.padStart()\r\nSaved lockfile\r\n\r\ninstalled left-pad@1.3.0\r\n\r\n1 package installed [337.00ms]\r\n\r\n- install_packages {\"workspace\":\".\",\"packages\":[\"is-odd\"]}\r\n  returned: error: denied by approver: Not is-odd, please; write that check by hand.\r\n\r\nTell the person what failed and what fixing it involves, and ask them before starting it again."
+        }
+      }
+    ],
+    "refusals": [],
+    "specialistRuns": [
+      {
+        "run_id": "run_07ec97624a938b08a047043532b17005",
+        "plugin": "coder",
+        "action": "change"
+      }
+    ],
+    "coordinatorRunId": "run_b94726d07bda6e283b1dc32c45ba6e0d",
+    "streams": {
+      "coordinator": "run_b94726d07bda6e283b1dc32c45ba6e0d",
+      "specialist": "run_07ec97624a938b08a047043532b17005"
+    },
+    "modelFailure": null,
+    "unconsumed": []
+  }
+}

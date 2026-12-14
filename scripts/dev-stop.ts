@@ -2,11 +2,12 @@ import { existsSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { readDevStopEnvironment } from "./environment.ts";
 
-// Stops every process of this app on this machine: hubs, migrations, UI dev
-// servers and the sidecars, live-app hosts and build tools they spawned, from
-// this checkout or any other checkout of the same package. Other projects'
-// `bun run dev` processes are left alone, as is a Docker Compose stack; when
-// one of those holds a port `bun run dev` needs, it is named instead.
+// Stops every process of this app on this machine: hubs, external workers,
+// migrations, UI dev servers and the sandbox children, live-app hosts and build
+// tools they spawned, from this checkout or any other checkout of the same
+// package. Other projects' `bun run dev` processes are left alone, as is a
+// Docker Compose stack; when one of those holds a port `bun run dev` needs, it
+// is named instead.
 
 export const APP_NAME = "corbits-builder";
 
@@ -26,21 +27,15 @@ export type Selection = {
 };
 
 const entryPatterns = [
-  // The hub (`bun run start` execs it) and the migration runner.
-  /(^|\s)apps\/hub\/src\/(server|migrate)\.ts(\s|$)/,
+  // The hub (`bun run start` execs it), an external worker and the migration runner.
+  /(^|\s)apps\/hub\/src\/(server|worker|migrate)\.ts(\s|$)/,
   // The package.json wrappers: `bun run dev`, `bun run --parallel dev:hub dev:web`, `bun run start`.
   /(^|\s)run\s+(--\S+\s+)*(dev|dev:hub|dev:web|start)(\s|$)/,
   // The UI dev server.
   /(^|\/)vite(\s|$)/,
 ];
 
-const checkoutSubpaths = [
-  "apps",
-  "vendor",
-  "node_modules",
-  "packages",
-  "workflows",
-];
+const checkoutSubpaths = ["apps", "node_modules", "packages", "workflows"];
 
 function executableOf(command: string) {
   return command.split(" ", 1).join("");
@@ -109,7 +104,7 @@ export function selectAppProcesses(
     );
     if (byEntry || byPath) selected.add(info.pid);
   }
-  // Children inherit the selection: sidecars, workflow children, esbuild services, sandboxed builds.
+  // Children inherit the selection: sandbox children, live apps, esbuild services, sandboxed builds.
   let grew = true;
   while (grew) {
     grew = false;

@@ -11,14 +11,14 @@
  * A project is its own child tenant, so every pending approval in that tenant
  * is the project's: the coordinator's deploys and the coder's package requests.
  */
-import type { ApprovalScope, NativeApproval } from "@corbits-builder/client";
+import type { ApprovalScope, ToolApproval } from "@corbits-builder/client";
 import { productClient } from "./transport.ts";
 import type { Wait } from "./types.ts";
 import { askOf } from "./ask.ts";
 import { isInputPark, readConversationEvents } from "./conversation.ts";
 import { workspaceTenantId } from "./auth.ts";
 
-function approvalWait(approval: NativeApproval, tenantId: string): Wait {
+function approvalWait(approval: ToolApproval, tenantId: string): Wait {
   const toolName =
     typeof approval.toolDefinition["name"] === "string"
       ? approval.toolDefinition["name"]
@@ -45,7 +45,7 @@ export async function openDecisions(projectId: string): Promise<Wait[]> {
 
   const [conversation, { data: approvals }] = await Promise.all([
     readConversationEvents(projectId),
-    client.nativeApprovals(record.tenantId),
+    client.toolApprovals(record.tenantId),
   ]);
   if (conversation.runId === null) return [];
   const waits = approvals
@@ -74,7 +74,7 @@ export async function decideApproval(input: {
   scope?: ApprovalScope;
   message?: string;
 }): Promise<void> {
-  await productClient().decideNativeApproval(
+  await productClient().decideToolApproval(
     input.tenantId,
     input.approvalId,
     input.decision,

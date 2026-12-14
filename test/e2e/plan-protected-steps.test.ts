@@ -1,12 +1,30 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
-import type { StoredPlan } from "@corbits-builder/schemas/plan";
+import { CATALOG } from "@corbits-builder/hub/plugins/catalog";
+import { PlanWrite, type StoredPlan } from "@corbits-builder/schemas/plan";
 import { startInProcessHub } from "./support/in-process-hub.ts";
+import type { RunRecord } from "@corbits-builder/run-control";
+import { runRecord } from "./support/runs.ts";
 
 let hub: Awaited<ReturnType<typeof startInProcessHub>>;
 
+// What the hub's RunControl reports of the runs named, in place of what Core holds. No worker serves
+// this hub, so Core never completes a run; a test that needs a completed run says so here.
+const reported = new Map<string, Partial<RunRecord>>();
+
 beforeAll(async () => {
   hub = await startInProcessHub();
+  const { runs } = hub.services;
+  const { status, list } = runs;
+  const shown = (record: RunRecord): RunRecord => ({
+    ...record,
+    ...reported.get(record.runId),
+  });
+  runs.status = async (actor, runId) => shown(await status(actor, runId));
+  runs.list = async (actor, query) => {
+    const page = await list(actor, query);
+    return { ...page, runs: page.runs.map(shown) };
+  };
 }, 120_000);
 
 afterAll(() => hub?.close());
@@ -58,23 +76,53 @@ const approval = {
   approval: approved.approval,
 };
 
-// A project with the person's plan saved, and the credentials its coordinator calls the hub with.
+// A project whose coordinator saved the plan, with its coordinator's save of a plan through the
+// feature its plan tool calls.
 async function planned(steps: object[]) {
   const seeded = await hub.seedProject("Plan");
   const { projectId, person, path } = seeded;
-  const { headers: run } = await hub.seedCoordinator(seeded);
-  await hub.call("PUT", `${path}/plan`, { steps });
-  // A specialist's run for the step that has finished.
-  const finished = async (step: string) => {
-    const writer = await hub.seedRun(person, "writer");
-    await hub.db.execute(
-      sql`update workflow_run set status = 'completed', cancellation_reason = null where id = ${writer.id}`,
-    );
-    await hub.db.execute(
-      sql`insert into sb_run_action (run_id, tenant_id, project_id, plugin, action, plan_step) values (${writer.id}, ${person.tenantId}, ${projectId}, 'writer', 'write', ${step})`,
-    );
+  const { runId } = await hub.seedCoordinator(seeded);
+  const record = await runRecord(hub.services.runs, projectId, runId);
+  const run = {
+    runId,
+    directorRef: record.directorRef,
+    labels: record.labels,
+    ...(record.principal === undefined ? {} : { principal: record.principal }),
   };
-  return { path, finished, run };
+  const coordinator = hub.features().worker.host.projects.coordinatorProject(
+    {
+      run,
+      actor: hub.services.access.actorForRun(run),
+      projectId,
+    },
+    `call-${crypto.randomUUID()}`,
+  );
+  // A specialist's run for the step that has completed.
+  const finished = async (step: string) => {
+    const writer = await hub.seedRun(person, "writer", true);
+    await hub.db.execute(
+      sql`update run_action set plan_step = ${step} where run_id = ${writer.id}`,
+    );
+    reported.set(writer.id, {
+      status: "completed",
+      waiting: "idle",
+      endedAt: new Date().toISOString(),
+    });
+  };
+  const saves = (saved: readonly object[]) =>
+    coordinator.savePlan(PlanWrite.assert({ steps: saved }).steps);
+  await saves(steps);
+  // The person's answer to a screen that cancels the step.
+  const cancel = async (step: string) =>
+    hub
+      .features()
+      .plans.cancelPlanSteps(
+        { kind: "person", id: person.userId, tenantId: person.tenantId },
+        projectId,
+        [step],
+        CATALOG,
+      );
+  return { path, finished, saves, cancel };
 }
 
 const storedIds = async (path: string) =>
@@ -82,50 +130,41 @@ const storedIds = async (path: string) =>
     ({ id }) => id,
   );
 
-test("the coordinator cannot remove or replace a step waiting for the person's approval", async () => {
-  const { path, run } = await planned([write, approved]);
-  for (const steps of [[write], [], [write, approval]])
-    await expect(
-      hub.call("PUT", `${path}/plan`, { steps }, run),
-    ).rejects.toThrow("HTTP 409");
-  expect(await storedIds(path)).toEqual(["write", "approved"]);
+const refused = (save: Promise<unknown>) =>
+  expect(save).rejects.toMatchObject({ status: 409 });
 
-  await hub.call("PUT", `${path}/plan`, { steps: [write] });
-  expect(await storedIds(path)).toEqual(["write"]);
+test("the coordinator cannot remove or replace a step waiting for the person's approval", async () => {
+  const { path, saves } = await planned([write, approved]);
+  for (const steps of [[write], [], [write, approval]])
+    await refused(saves(steps));
+  expect(await storedIds(path)).toEqual(["write", "approved"]);
 });
 
 test("before any step has run, the coordinator can remove a required step", async () => {
-  const { path, run } = await planned([write, review]);
-  await hub.call("PUT", `${path}/plan`, { steps: [write] }, run);
+  const { path, saves } = await planned([write, review]);
+  await saves([write]);
   expect(await storedIds(path)).toEqual(["write"]);
 });
 
 test("once a plan is under way, the coordinator keeps its required unfinished steps", async () => {
-  const { path, run, finished } = await planned([write, review, extra]);
+  const { path, saves, finished } = await planned([write, review, extra]);
   await finished("write");
 
-  await expect(
-    hub.call("PUT", `${path}/plan`, { steps: [write, extra] }, run),
-  ).rejects.toThrow("HTTP 409");
+  await refused(saves([write, extra]));
   expect(await storedIds(path)).toEqual(["write", "review", "extra"]);
 
-  await hub.call("PUT", `${path}/plan`, { steps: [write, review] }, run);
+  await saves([write, review]);
   expect(await storedIds(path)).toEqual(["write", "review"]);
-  await hub.call("PUT", `${path}/plan`, { steps: [write, review, extra] }, run);
+  await saves([write, review, extra]);
   expect(await storedIds(path)).toEqual(["write", "review", "extra"]);
 });
 
 test("the coordinator can remove a step the person cancelled, even one they asked to be consulted on", async () => {
-  const consulted = {
-    id: review.id,
-    title: review.title,
-    plugin: review.plugin,
-    action: review.action,
-    input: review.input,
+  const { path, saves, cancel } = await planned([write, review]);
+  await hub.call("POST", `${path}/plan/steps/review/ask-first`, {
     askFirst: true,
-    cancelled: { by: "person", at: new Date().toISOString() },
-  };
-  const { path, run } = await planned([write, consulted]);
-  await hub.call("PUT", `${path}/plan`, { steps: [write] }, run);
+  });
+  await cancel("review");
+  await saves([write]);
   expect(await storedIds(path)).toEqual(["write"]);
 });

@@ -1,22 +1,25 @@
-import { mcpTools } from "@corbits/mcp/interchange/client";
-import { BROWSER_ALLOWED_ORIGINS, BROWSER_TOOLS } from "../config/mcp.ts";
+import type { McpServerSpec } from "@corbits-builder/worker-host";
+import type { CodingWorkspaces } from "./coding-tool-dispatch.ts";
 
-// Playwright's MCP server confined to loopback, where the coder's own dev app runs.
-export const BROWSER_ARGS = [
-  "--headless",
-  "--isolated",
-  "--host",
-  "127.0.0.1",
-  "--allowed-origins",
-  BROWSER_ALLOWED_ORIGINS.join(";"),
-  "--allowed-hosts",
-  "*",
-  "--image-responses",
-  "omit",
-];
+/** The name the browser's tools are offered under, as `browser__<tool>`. */
+export const BROWSER_SERVER = "browser";
 
-export const browserTools = (url: string) =>
-  mcpTools({
-    servers: [{ name: "browser", url, confined: true }],
-    allowWithoutAsk: BROWSER_TOOLS,
-  });
+/**
+ * The coder's browser as an MCP server for one open workspace slot: Playwright's, started inside
+ * that slot's own sandbox so it reaches the dev app the coder runs there and nothing else, and
+ * served to the worker over HTTP on loopback.
+ */
+export const browserServer =
+  (workspaces: CodingWorkspaces) =>
+  async (slot: { readonly directory: string }): Promise<McpServerSpec> => {
+    const session = workspaces.session(slot.directory);
+    if (!session)
+      throw new Error(
+        `workspace_unprepared: no run has ${slot.directory} open`,
+      );
+    const sandbox = await session.open(AbortSignal.timeout(BROWSER_OPEN_MS));
+    return { name: BROWSER_SERVER, url: await sandbox.browser() };
+  };
+
+// Opening the sandbox may run the workspace's setup first.
+const BROWSER_OPEN_MS = 180_000;

@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { catalogFor } from "@corbits-builder/hub/plugins/catalog";
+import { PlanWrite } from "@corbits-builder/schemas/plan";
 import {
   call,
   execute,
@@ -15,9 +17,14 @@ import {
 const IDEA = "A reading list where I track the books my book club picks.";
 const CHANGE = "Forget the web app, make it a phone app.";
 const PROTECTED = "protected_plan_step_removed";
-const UNDER_WAY = '"Write the user manual" is part of a plan that is under way';
-const AWAITS_APPROVAL =
-  '"Design the look" is waiting for the person\'s approval';
+// A refusal reaches the model as JSON, so a hint's quoted step name reads escaped.
+const asRead = (hint: string) => JSON.stringify(hint).slice(1, -1);
+const UNDER_WAY = asRead(
+  '"Write the user manual" is part of a plan that is under way',
+);
+const AWAITS_APPROVAL = asRead(
+  '"Design the look" is waiting for the person\'s approval',
+);
 const DROPPED = ["report", "build-plan", "build"];
 const FILED = "The requirements are filed.";
 
@@ -80,6 +87,22 @@ const propose = (id: string) =>
     stepIds: DROPPED,
     instead: "Plan and build a phone app instead.",
   });
+
+// Saves the project's plan as the coordinator's plan tool saves it.
+async function savePlan(project: ScriptedProject, plan: unknown) {
+  const { artifacts, plans } = project.hub.features();
+  const caller = {
+    kind: "run",
+    id: project.coordinatorRunId(),
+    tenantId: project.tenantId,
+  } as const;
+  return plans.savePlan(
+    caller,
+    project.projectId,
+    PlanWrite.assert(plan).steps,
+    catalogFor(await artifacts.projectState(caller, project.projectId)),
+  );
+}
 
 // Each plan step's id and where it stands, as the person reads the plan.
 const steps = async ({ hub, tenantId, projectId }: ScriptedProject) =>
@@ -163,10 +186,7 @@ test("on a plan under way, a change of direction the person turns down leaves th
   });
   try {
     await project.heard("Tell me what to change.");
-    const saved = await project.call("PUT", `${project.path}/plan`, {
-      steps: [WEB_APP],
-    });
-    expect(saved.status).toBe(200);
+    await savePlan(project, { steps: [WEB_APP] });
     await project.say("Write the requirements.");
     await project.heard("The requirements are written.");
     const before = await steps(project);
@@ -177,7 +197,7 @@ test("on a plan under way, a change of direction the person turns down leaves th
     const declined = await project.question();
     expect(await steps(project)).toEqual(before);
     expect(
-      (await project.answer(declined.signalName, { output: { agreed: null } }))
+      (await project.answer(declined.gateRef, { output: { agreed: null } }))
         .status,
     ).toBe(200);
 
@@ -185,7 +205,7 @@ test("on a plan under way, a change of direction the person turns down leaves th
     const agreed = await project.until("the proposal opened again", async () =>
       (await project.questions()).find(
         (asked) =>
-          asked.status === "open" && asked.signalName !== declined.signalName,
+          asked.status === "open" && asked.gateRef !== declined.gateRef,
       ),
     );
     expect(JSON.parse(project.resultOf("c_no").text)).toEqual({
@@ -194,7 +214,7 @@ test("on a plan under way, a change of direction the person turns down leaves th
     expect(await steps(project)).toEqual(before);
 
     expect(
-      (await project.answer(agreed.signalName, { output: { agreed: DROPPED } }))
+      (await project.answer(agreed.gateRef, { output: { agreed: DROPPED } }))
         .status,
     ).toBe(200);
     await project.heard("Say go and I drop them.");

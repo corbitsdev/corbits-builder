@@ -3,11 +3,7 @@ import { fileURLToPath } from "node:url";
 
 test("a failed migration prints its error code and never the database URL", async () => {
   const child = Bun.spawn(
-    [
-      process.execPath,
-      "--conditions=intx-src",
-      fileURLToPath(new URL("./migrate.ts", import.meta.url)),
-    ],
+    [process.execPath, fileURLToPath(new URL("./migrate.ts", import.meta.url))],
     {
       // Nothing listens on port 1, so the connection is refused.
       env: {

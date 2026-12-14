@@ -1,0 +1,25 @@
+{
+  "name": "@corbits-builder/run-control",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Corbits Core node in the hub process, and RunControl, the only thing hub feature code knows about runs.",
+  "license": "SEE LICENSE IN ../../LICENSE.md",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@corbits-builder/schemas": "workspace:*",
+    "@corbits-experimental/core-adapter-blobs-postgres": "catalog:",
+    "@corbits-experimental/core-adapter-inbox-postgres": "catalog:",
+    "@corbits-experimental/core-adapter-lease-postgres": "catalog:",
+    "@corbits-experimental/core-adapter-log-store-postgres": "catalog:",
+    "@corbits-experimental/core-client": "catalog:",
+    "@corbits-experimental/core-hub": "catalog:",
+    "@corbits-experimental/core-protocol": "catalog:",
+    "postgres": "4.1.0"
+  },
+  "devDependencies": {
+    "@corbits-experimental/core-executor": "catalog:"
+  }
+}
