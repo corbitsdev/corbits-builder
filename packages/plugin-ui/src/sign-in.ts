@@ -1,11 +1,7 @@
-/**
- * Follows a sign-in at a plugin's provider until it ends. The hub keeps every secret of a sign-in;
- * this side reads only its status.
- */
 import type { PluginSignInState } from "@corbits-builder/schemas/settings";
 
 const POLL_MS = 1_000;
-// The hub keeps a sign-in open for fifteen minutes.
+// The server keeps a sign-in open for fifteen minutes.
 export const SIGN_IN_DEADLINE_MS = 15 * 60 * 1000;
 
 /** How a followed sign-in ended; "late" when the deadline passed while it was still open. */

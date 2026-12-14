@@ -82,6 +82,33 @@ export function firstRowLength(tops: readonly number[]): number {
   return below;
 }
 
+type RadioGroupProps<Option extends Choice> = Omit<
+  ChoiceProps<Option>,
+  "choice" | "onChoose"
+> & {
+  choice: string | null;
+  onChoose: (id: Option["id"]) => void;
+  /**
+   * Columns are counted from the layout at each press, because the space the group gets sets the
+   * column count.
+   */
+  grid?: boolean | undefined;
+  look: {
+    slot: string;
+    group?: string | undefined;
+    option?: string | undefined;
+    item?: string | undefined;
+  };
+  /**
+   * Drawn outside the option button, for a control that cannot go in a button. The option and this
+   * content share one element with the item class of the look.
+   */
+  beside?: ((option: Option) => ReactNode) | undefined;
+  /** The ids of the elements that describe an option, read after its name. */
+  description?: ((option: Option) => string | undefined) | undefined;
+  children: (option: Option) => ReactNode;
+};
+
 /**
  * Options as a radio group: one tab stop, on the chosen option, and arrow keys move the choice. A
  * null choice, or one that is none of the options, means nothing is chosen: nothing is checked,
@@ -100,24 +127,7 @@ export function RadioGroup<Option extends Choice>({
   beside,
   description,
   children,
-}: Omit<ChoiceProps<Option>, "choice" | "onChoose"> & {
-  choice: string | null;
-  onChoose: (id: Option["id"]) => void;
-  /**
-   * Columns are counted from the layout at each press, because the space the group gets sets the
-   * column count.
-   */
-  grid?: boolean | undefined;
-  look: { slot: string; group: string; option: string; item?: string };
-  /**
-   * Drawn outside the option button, for a control that cannot go in a button. The option and this
-   * content share one element with the item class of the look.
-   */
-  beside?: ((option: Option) => ReactNode) | undefined;
-  /** The ids of the elements that describe an option, read after its name. */
-  description?: ((option: Option) => string | undefined) | undefined;
-  children: (option: Option) => ReactNode;
-}) {
+}: RadioGroupProps<Option>) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const chosen = options.findIndex((option) => option.id === choice);
   const stop = Math.max(0, chosen);
@@ -130,8 +140,10 @@ export function RadioGroup<Option extends Choice>({
   const move = (event: KeyboardEvent, index: number) => {
     const next = arrowTarget(event.key, index, options.length, columns());
     if (next === undefined) return;
+    const option = options[next];
+    if (option === undefined) return;
     event.preventDefault();
-    onChoose(options[next]!.id);
+    onChoose(option.id);
     buttons.current[next]?.focus();
   };
   return (

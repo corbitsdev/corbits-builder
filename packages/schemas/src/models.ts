@@ -25,21 +25,24 @@ export const ProviderTestResult = type({
 });
 export type ProviderTestResult = typeof ProviderTestResult.infer;
 
-const tokens = type("number.integer > 0").atMost(100_000_000);
+const tokens = type("number.integer > 0");
 
 const customModelFields = {
   "+": "reject",
   id: name,
   // The name a person gave it; without one it is shown by its id.
   "label?": name,
-  contextWindow: tokens,
-  maxOutputTokens: tokens,
+  "contextWindow?": tokens,
+  "maxOutputTokens?": tokens,
+  "efforts?": type("'low' | 'medium' | 'high' | 'max'").array(),
 } as const;
 
 const belowContextWindow = (
-  model: { contextWindow: number; maxOutputTokens: number },
+  model: { contextWindow?: number; maxOutputTokens?: number },
   ctx: { mustBe(expected: string): false },
 ) =>
+  model.contextWindow === undefined ||
+  model.maxOutputTokens === undefined ||
   model.maxOutputTokens < model.contextWindow ||
   ctx.mustBe("an output cap below the context window");
 
@@ -47,8 +50,10 @@ const belowContextWindow = (
 export const CustomModel = type(customModelFields).narrow(belowContextWindow);
 export type CustomModel = typeof CustomModel.infer;
 
-// The subscriptions a person signs in to through the hub instead of pasting a key.
-export const ModelLoginPlugin = type("'codex' | 'xai'");
+// The providers a person signs in to through the server instead of pasting a key.
+export const ModelLoginPlugin = type(
+  "'codex' | 'xai' | 'openrouter' | 'huggingface'",
+);
 export type ModelLoginPlugin = typeof ModelLoginPlugin.infer;
 
 // The wire API a custom provider speaks, named by the native adapter plugin that serves it.
@@ -108,11 +113,6 @@ const CatalogShippedModel = type({
   label: name,
   "efforts?": Effort.array(),
 });
-const CatalogCustomModel = type({
-  ...customModelFields,
-  "efforts?": Effort.array(),
-}).narrow(belowContextWindow);
-
 export const ModelProvider = type({
   "+": "reject",
   id: name,
@@ -121,7 +121,7 @@ export const ModelProvider = type({
   label: name,
   hint: name,
   baseURL: "string",
-  models: CatalogShippedModel.or(CatalogCustomModel).array(),
+  models: CatalogShippedModel.or(CustomModel).array(),
   connections: type({
     "+": "reject",
     id: name,
@@ -209,9 +209,23 @@ export const StoredModelChoice = type("Record<string, unknown>").pipe(
   ModelChoice,
 );
 
+export const ModelPreset = type({
+  "+": "reject",
+  id: name,
+  label: name,
+  family: name,
+  api: CustomApi,
+  contextWindow: tokens,
+  "maxOutputTokens?": tokens,
+  "efforts?": Effort.array(),
+});
+export type ModelPreset = typeof ModelPreset.infer;
+
 export const ModelCatalog = type({
   "+": "reject",
   providers: ModelProvider.array(),
+  // Curated open-weight and hosted model presets a person can apply to any custom endpoint.
+  "modelPresets?": ModelPreset.array(),
   // Each model setting the installed roles run on, and the tier of the profile it runs on.
   roles: type({
     "+": "reject",

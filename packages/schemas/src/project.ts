@@ -170,7 +170,7 @@ export const ReadyPlanOffer = type({
   },
 });
 export type ReadyPlanOffer = typeof ReadyPlanOffer.infer;
-// What the hub prepared for the screen a question opened, as its view draws it.
+// What the server prepared for the screen a question opened, as its view draws it.
 export const AskedScreen = type({
   "+": "reject",
   signalName: "string > 0",

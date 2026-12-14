@@ -15,17 +15,15 @@ export type ActivityTool = typeof ActivityTool.infer;
 // What a long command a run is executing last said about itself: a line in the person's words,
 // such as "installing the app's packages" or "checking the mockup: page 7 of 18", and when. The
 // sandbox writes it beside the run's workspace while the command runs and removes it after, and
-// the hub reads it from a sidecar on its own machine.
-export const COMMAND_PROGRESS_FILE = "command-progress.json";
-export const CommandProgress = type({
+// the server reads it from the local workspace.
+const CommandProgress = type({
   "+": "reject",
   line: "string > 0",
   at: "string > 0",
 });
-export type CommandProgress = typeof CommandProgress.infer;
 
-// A run at work in the project, with what its own inference events last showed. A run the hub
-// has seen no event from since the hub started has no tools and no text.
+// A run at work in the project, with what its own inference events last showed. A run the server
+// has seen no event from since the server started has no tools and no text.
 export const AgentActivity = type({
   "+": "reject",
   runId: "string > 0",
@@ -70,21 +68,11 @@ export const RunSteps = type({
 });
 export type RunSteps = typeof RunSteps.infer;
 
-// What the hub's run of the checks a finished reply waits on came to: each check's result and the
-// commit the saved app was at, or why the checks could not be run.
-export const DoneChecks = type({
-  "commit?": "string > 0",
-  results: type({
-    check: "string > 0",
-    result: "'pass' | 'fail'",
-    summary: "string",
-    evidence: "string[]",
-  }).array(),
-}).or({ unrun: "string > 0" });
-export type DoneChecks = typeof DoneChecks.infer;
-
 export const ProjectActivity = type({
   "+": "reject",
   agents: AgentActivity.array(),
 });
 export type ProjectActivity = typeof ProjectActivity.infer;
+
+// What a specialist's assignment may say it is to do.
+export const SpecialistInstruction = type("string > 0").atMostLength(16384);

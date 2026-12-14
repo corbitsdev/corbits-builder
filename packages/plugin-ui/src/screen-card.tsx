@@ -1,9 +1,3 @@
-/**
- * The states every question the person answers in the conversation takes, so screens and question
- * cards read as one family. Open, the ask heads a framed card over the view's own body and its row
- * of actions; settled, a quieter frame of the same width says how it ended, then what was asked and
- * what was answered.
- */
 import { useEffect, useRef, type ReactNode } from "react";
 import { CircleHelp, CirclePause } from "lucide-react";
 import { GateBlock } from "@corbits/react-ui";
@@ -30,7 +24,9 @@ export function ScreenCard({
   return (
     <GateBlock
       className={
-        className === undefined ? styles.card : `${styles.card} ${className}`
+        className === undefined
+          ? (styles.card ?? "")
+          : `${styles.card ?? ""} ${className}`
       }
       gate={
         hint === undefined

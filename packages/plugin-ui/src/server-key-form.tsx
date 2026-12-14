@@ -1,9 +1,3 @@
-/**
- * A form that connects a person's own server to a project. The hub makes the server's key and keeps
- * the private key. The form shows the public key for the person to put on their server, takes the
- * server's address, and asks the hub to connect. The hub proves the key signs in to that server
- * before saving it, so "connected" is true when shown. No private key reaches the browser.
- */
 import {
   useCallback,
   useEffect,
@@ -11,6 +5,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import { Check, Copy } from "lucide-react";
 import { Button, Input, Textarea } from "@corbits/react-ui";
@@ -114,7 +109,7 @@ export type ServerKeyStage =
     }
   | {
       step: "new";
-      /** Undefined while the hub makes the key. */
+      /** Undefined while the server makes the key. */
       publicKey: string | undefined;
       address: string;
       onAddress: (address: string) => void;
@@ -131,59 +126,63 @@ export type ServerKeyFormViewProps = {
   onFault: (fault: string) => void;
 };
 
-/** How the form looks in each stage, drawn from its props alone. */
-export function ServerKeyFormView({
+function SavedServerView({
+  id,
   about,
   stage,
-  fault,
+  faultLine,
   onFault,
-}: ServerKeyFormViewProps) {
-  const id = useId();
-  const faultLine =
-    fault === undefined ? null : (
-      <p className={form.fault} role="alert">
-        {fault}
-      </p>
-    );
-  if (stage.step === "reading")
-    return (
-      <div className={form.group} data-slot="server-key-form">
-        <p className={form.hint} role="status">
-          {text.reading}
-        </p>
-        {faultLine}
+}: {
+  id: string;
+  about: string;
+  stage: Extract<ServerKeyStage, { step: "saved" }>;
+  faultLine: ReactNode;
+  onFault: (fault: string) => void;
+}) {
+  return (
+    <section
+      className={form.form}
+      data-slot="server-key-form"
+      aria-label={about}
+    >
+      <div className={form.group}>
+        <p className={styles.label}>{text.savedServer}</p>
+        <p className={styles.server}>{stage.saved.address}</p>
       </div>
-    );
-  if (stage.step === "saved")
-    return (
-      <section
-        className={form.form}
-        data-slot="server-key-form"
-        aria-label={about}
-      >
-        <div className={form.group}>
-          <p className={styles.label}>{text.savedServer}</p>
-          <p className={styles.server}>{stage.saved.address}</p>
+      <PublicKey
+        id={id}
+        value={stage.saved.publicKey}
+        hint={text.onServer}
+        onFault={onFault}
+      />
+      <div className={form.group}>
+        {faultLine}
+        <div className={form.actions}>
+          <Button type="button" onClick={stage.onUse}>
+            {text.useSaved}
+          </Button>
+          <Button type="button" variant="outline" onClick={stage.onAnother}>
+            {text.another}
+          </Button>
         </div>
-        <PublicKey
-          id={id}
-          value={stage.saved.publicKey}
-          hint={text.onServer}
-          onFault={onFault}
-        />
-        <div className={form.group}>
-          {faultLine}
-          <div className={form.actions}>
-            <Button type="button" onClick={stage.onUse}>
-              {text.useSaved}
-            </Button>
-            <Button type="button" variant="outline" onClick={stage.onAnother}>
-              {text.another}
-            </Button>
-          </div>
-        </div>
-      </section>
-    );
+      </div>
+    </section>
+  );
+}
+
+function NewServerForm({
+  id,
+  about,
+  stage,
+  faultLine,
+  onFault,
+}: {
+  id: string;
+  about: string;
+  stage: Extract<ServerKeyStage, { step: "new" }>;
+  faultLine: ReactNode;
+  onFault: (fault: string) => void;
+}) {
   return (
     <form
       className={form.form}
@@ -249,17 +248,53 @@ export function ServerKeyFormView({
   );
 }
 
-export function ServerKeyForm({
-  name,
-  declaration,
-  credentials,
-  onSaved,
-}: ServerKeyFormProps) {
-  const { serverKey } = credentials;
+/** How the form looks in each stage, drawn from its props alone. */
+export function ServerKeyFormView({
+  about,
+  stage,
+  fault,
+  onFault,
+}: ServerKeyFormViewProps) {
+  const id = useId();
+  const faultLine =
+    fault === undefined ? null : (
+      <p className={form.fault} role="alert">
+        {fault}
+      </p>
+    );
+  if (stage.step === "reading")
+    return (
+      <div className={form.group} data-slot="server-key-form">
+        <p className={form.hint} role="status">
+          {text.reading}
+        </p>
+        {faultLine}
+      </div>
+    );
+  if (stage.step === "saved")
+    return (
+      <SavedServerView
+        id={id}
+        about={about}
+        stage={stage}
+        faultLine={faultLine}
+        onFault={onFault}
+      />
+    );
+  return (
+    <NewServerForm
+      id={id}
+      about={about}
+      stage={stage}
+      faultLine={faultLine}
+      onFault={onFault}
+    />
+  );
+}
+
+function useHeldServerKey(name: string, serverKey: Credentials["serverKey"]) {
   const [saved, setSaved] = useState<ConnectedServer | null>();
   const [publicKey, setPublicKey] = useState<string>();
-  const [address, setAddress] = useState("");
-  const [saving, setSaving] = useState(false);
   const [fault, setFault] = useState<string>();
   const current = useRef(true);
   useEffect(() => {
@@ -313,6 +348,21 @@ export function ServerKeyForm({
     };
     void load();
   }, [serverKey, name, issue]);
+
+  return { saved, publicKey, fault, setFault, current, issue };
+}
+
+export function ServerKeyForm({
+  name,
+  declaration,
+  credentials,
+  onSaved,
+}: ServerKeyFormProps) {
+  const { serverKey } = credentials;
+  const { saved, publicKey, fault, setFault, current, issue } =
+    useHeldServerKey(name, serverKey);
+  const [address, setAddress] = useState("");
+  const [saving, setSaving] = useState(false);
 
   const connect = async () => {
     if (saving || publicKey === undefined) return;

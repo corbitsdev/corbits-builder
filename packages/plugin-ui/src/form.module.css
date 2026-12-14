@@ -1,7 +1,3 @@
-/* The look the kit's forms and every card's body share; each form's own module holds only what
-   differs. One rhythm, set by gaps so no view drifts from it: a lead and its help are one thought
-   at 4px, the parts of a group (label, control, help, a fault, the buttons that act on it) sit 8px
-   apart, and groups stand 20px from each other. */
 .form {
   display: flex;
   flex-direction: column;

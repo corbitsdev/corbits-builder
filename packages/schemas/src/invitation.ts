@@ -24,22 +24,13 @@ export const Invitation = type({
 });
 export type Invitation = typeof Invitation.infer;
 
-const creationResponse = {
+export const InvitationCreation = type({
   "+": "reject",
   invitation: Invitation,
   invitationPath: "string > 0",
-} as const;
-export const InvitationCreation = type({
-  ...creationResponse,
   delivery: "'sent' | 'unconfigured' | 'not_attempted'",
 });
 export type InvitationCreation = typeof InvitationCreation.infer;
-export const InvitationDeliveryFailure = type({
-  ...creationResponse,
-  delivery: "'failed'",
-  code: "'invitation_email_delivery_failed'",
-});
-export type InvitationDeliveryFailure = typeof InvitationDeliveryFailure.infer;
 export const InvitationList = type({
   "+": "reject",
   invitations: Invitation.array().atMostLength(100),

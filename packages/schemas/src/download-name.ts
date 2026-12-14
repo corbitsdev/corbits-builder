@@ -1,10 +1,3 @@
-// The name a download is saved and unpacked under: the app's zip and its one top directory, a
-// project export, an approval package, a document or design a pane gives away. The hub and the
-// interface both name files with it, so a person's system meets one rule.
-
-// The longest name, in UTF-8 bytes, before what follows it (`-<version>.zip`, the ` (2)` a
-// browser adds to a repeat). Counted in bytes so a title in any script stays far under the 255
-// bytes macOS, Linux and Windows allow one path component, and short enough to read in a list.
 export const DOWNLOAD_NAME_BYTES = 64;
 
 const encoder = new TextEncoder();

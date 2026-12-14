@@ -49,7 +49,7 @@ export type Offer<Output> = {
   sendBack?: Output;
 };
 
-// A line saying where a screen shown on its own stands, from its state, worked out in the hub;
+// A line saying where a screen shown on its own stands, from its state, worked out in the server;
 // undefined to show none. Pressing it opens the screen in the main pane.
 export type ScreenEntry<Prepared> = {
   status: (state: Prepared) => ScreenStatus | undefined;
@@ -132,14 +132,10 @@ export function screenPlacement<In, Out, Prepared, Resources>(
   };
 }
 
-/**
- * Validates where a screen places itself and returns its normalized placement; throws for any
- * placing the room cannot draw or any field from the contract before places.
- */
-export function placeScreen<In, Out, Prepared, Resources>(
+function assertNoLegacyFields<In, Out, Prepared, Resources>(
   name: string,
   screen: PlacedScreen<In, Out, Prepared, Resources>,
-): ScreenPlacement<Type<In>["infer"], Type<Out>["infer"], Prepared, Resources> {
+): void {
   // Each part of the contract before places, which would otherwise install with nothing shown.
   for (const part of ["render", "status", "decision"])
     if (part in screen)
@@ -148,6 +144,48 @@ export function placeScreen<In, Out, Prepared, Resources>(
     throw new Error(
       `${name}'s definition says.reply is now the prompt-box's reply under places`,
     );
+}
+
+function assertValidPromptBox<In, Out, Prepared, Resources>(
+  name: string,
+  box: PromptBoxPlacement<Type<In>["infer"], Type<Out>["infer"], Prepared, Resources> | undefined,
+  hasMainPane: boolean,
+  hasState: boolean,
+): void {
+  if (box === undefined) {
+    if (!hasState)
+      throw new Error(
+        `${name}'s definition asks a question, which waits in the prompt box, but places none there`,
+      );
+    return;
+  }
+  if (!PromptBoxSize.allows(box.size))
+    throw new Error(`${name}'s definition prompt-box size must be sm or md`);
+  if (box.size === "sm" && !hasMainPane)
+    throw new Error(
+      `${name}'s definition draws only a decision in the prompt box, so its view needs a main-pane`,
+    );
+  if (box.size === "sm" && hasState)
+    throw new Error(
+      `${name}'s definition prompt-box size sm draws a question's decision, which a screen with a state never asks`,
+    );
+  if (box.size === "md" && hasMainPane)
+    throw new Error(
+      `${name}'s definition draws its view in the main pane and as a card in the prompt box`,
+    );
+  if (box.decision !== undefined && !OfferFunction.allows(box.decision.offer))
+    throw new Error(`${name}'s definition decision offer must be a function`);
+}
+
+/**
+ * Validates where a screen places itself and returns its normalized placement; throws for any
+ * placing the room cannot draw or any field from the contract before places.
+ */
+export function placeScreen<In, Out, Prepared, Resources>(
+  name: string,
+  screen: PlacedScreen<In, Out, Prepared, Resources>,
+): ScreenPlacement<Type<In>["infer"], Type<Out>["infer"], Prepared, Resources> {
+  assertNoLegacyFields(name, screen);
   const places = placesOf(screen);
   const stray = Object.keys(places).find((place) => !ScreenPlace.allows(place));
   if (stray !== undefined)
@@ -159,27 +197,8 @@ export function placeScreen<In, Out, Prepared, Resources>(
       `${name}'s definition places the screen nowhere; leave places out for a card in the prompt box`,
     );
   const box = places["prompt-box"];
-  if (box === undefined && screen.state === undefined)
-    throw new Error(
-      `${name}'s definition asks a question, which waits in the prompt box, but places none there`,
-    );
-  if (box?.size === "sm" && places["main-pane"] === undefined)
-    throw new Error(
-      `${name}'s definition draws only a decision in the prompt box, so its view needs a main-pane`,
-    );
-  if (box?.size === "sm" && screen.state !== undefined)
-    throw new Error(
-      `${name}'s definition prompt-box size sm draws a question's decision, which a screen with a state never asks`,
-    );
-  if (box !== undefined && !PromptBoxSize.allows(box.size))
-    throw new Error(`${name}'s definition prompt-box size must be sm or md`);
-  if (box?.size === "md" && places["main-pane"] !== undefined)
-    throw new Error(
-      `${name}'s definition draws its view in the main pane and as a card in the prompt box`,
-    );
-  if (box?.decision !== undefined && !OfferFunction.allows(box.decision.offer))
-    throw new Error(`${name}'s definition decision offer must be a function`);
   const mainPane = places["main-pane"];
+  assertValidPromptBox(name, box, mainPane !== undefined, screen.state !== undefined);
   if (mainPane !== undefined && !MainPanePlace.allows(mainPane))
     throw new Error(
       `${name}'s definition main-pane opensOverProject must be true or false`,
@@ -187,7 +206,7 @@ export function placeScreen<In, Out, Prepared, Resources>(
   const entries = ENTRY_PLACES.flatMap((place) => {
     const status = places[place]?.status;
     if (status === undefined) return [];
-    if (screen.state === undefined || places["main-pane"] === undefined)
+    if (screen.state === undefined || mainPane === undefined)
       throw new Error(
         `${name}'s definition ${place} opens a screen shown on its own, so it needs a state and a main-pane`,
       );

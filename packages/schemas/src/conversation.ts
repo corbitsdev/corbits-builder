@@ -49,10 +49,28 @@ function withoutTrailingBlanks(line: string) {
   return line.slice(0, end);
 }
 
-// Every note the hub mails a run on the person's behalf starts with this, so neither the coordinator
+// Every note the server mails a run on the person's behalf starts with this, so neither the coordinator
 // nor the conversation takes it for words the person wrote. A note the person sees has its plain
 // line first and the coordinator's detail after a blank line, as the conversation shows only the line.
-export const HUB_NOTE_LEAD = "Hub note, not from the person: ";
+export const BUILDER_NOTE_LEAD = "Builder note, not from the person: ";
+
+// The server tells the coordinator where the person's attached files are on a line before their
+// words. The model reads the line; the conversation shows the files, not the line.
+const ATTACHED_LEAD = "[The person attached ";
+
+export const attachedNote = (paths: readonly string[]) =>
+  `${ATTACHED_LEAD}${paths.join(", ")}]`;
+
+/** A person's turn split into the files the server's line names, by file name, and their own words. */
+export function attachedFiles(text: string): { names: string[]; words: string } {
+  const end = text.indexOf("]");
+  if (!text.startsWith(ATTACHED_LEAD) || end === -1) return { names: [], words: text };
+  const names = text
+    .slice(ATTACHED_LEAD.length, end)
+    .split(", ")
+    .map((path) => path.slice(path.lastIndexOf("/") + 1));
+  return { names, words: text.slice(end + 1).trim() };
+}
 
 export const maxTurnText = 20000;
 
@@ -69,31 +87,17 @@ export const ConversationReceipt = type({
 });
 export type ConversationReceipt = typeof ConversationReceipt.infer;
 const turnText = type("string > 0").atMostLength(maxTurnText);
-// A participant turn is mail from a workflow run other than the coordinator;
-// `sender` names its role or run.
 const conversationTextTurn = type({
   role: "'person' | 'assistant'",
   text: turnText,
   at: "number",
-}).or({
-  role: "'participant'",
-  sender: "string > 0",
-  text: turnText,
-  at: "number",
 });
 export const maxConversationTurns = 2000;
-/** The hub's refusal of a deploy from a coordinator it is replacing; the replacement redoes it. */
+/** The server's refusal of a deploy from a coordinator it is replacing; the replacement redoes it. */
 export const coordinatorUpgrading = "coordinator_upgrading";
 const turnList = conversationTextTurn
   .array()
   .atMostLength(maxConversationTurns);
-// A mail thread between the coordinator and workflow runs only, keyed by its
-// References root. Threads that include a person are folded into `turns`.
-const conversationThread = type({
-  id: "string > 0",
-  participants: type("string > 0").array(),
-  turns: turnList,
-});
 /**
  * What the coordinator paused on, as prompt questions or a screen, each answered in its own way;
  * `coordinatorQuestions` decides its status.
@@ -153,12 +157,9 @@ export const ConversationEvents = type({
     body: "Record<string, unknown>",
   }).array(),
   "turns?": turnList,
-  "threads?": conversationThread.array(),
   questions: conversationQuestion.array(),
 });
 export type ConversationEvents = typeof ConversationEvents.infer;
-export type ConversationTextTurn = typeof conversationTextTurn.infer;
-export type ConversationThread = typeof conversationThread.infer;
 
 const runEnds = new Set(["RunCompleted", "RunFailed", "RunCancelled"]);
 

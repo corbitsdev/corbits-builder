@@ -38,6 +38,7 @@ export const PluginSettingsDescriptor = type({
   "+": "reject",
   plugin: "string > 0",
   label: "string > 0",
+  "description?": "string",
   enabled: "boolean",
   fields: type({
     "+": "reject",

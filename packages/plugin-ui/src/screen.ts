@@ -1,4 +1,5 @@
 import type { HttpCredentialDeclaration } from "@corbits-builder/plugin";
+import type { FilesAddress } from "@corbits-builder/schemas/artifact";
 import type {
   PersonServerKeyState,
   PluginSignInDisconnected,
@@ -19,7 +20,7 @@ export type SavedSignIn = {
 
 /**
  * The host's `credentials` supply: saving and reading a plugin's credentials in the open project
- * and its workspace, so a view never calls the hub or learns a tenant. Each call names the
+ * and its workspace, so a view never calls the server or learns a tenant. Each call names the
  * credential as its plugin declares it. Nothing it returns holds a secret.
  *
  * A refused call rejects with an `Error` whose `message` is the refusal's code, which the forms
@@ -52,7 +53,7 @@ export type Credentials = {
      * Undefined when there is neither. Reading does not make a key. */
     held(name: string): Promise<PersonServerKeyState | undefined>;
     issue(name: string, ask?: ServerKeyIssue): Promise<PersonServerKeyState>;
-    /** Has the hub prove the issued key on `server` and save it for the project. */
+    /** Has the server prove the issued key on `server` and save it for the project. */
     connect(name: string, server: ServerAddress): Promise<PersonServerKeyState>;
   };
 };
@@ -69,14 +70,14 @@ export type ScreenViewProps<Input, Output, Prepared, Resources = unknown> = {
   setDraft(
     change: Partial<Output> | ((current: Partial<Output>) => Partial<Output>),
   ): void;
-  /** Resolves to whether the hub accepted the answer. */
+  /** Resolves to whether the server accepted the answer. */
   submit(output: Output): Promise<boolean>;
   submitting: boolean;
   fault: string | undefined;
   place: "card" | "page";
   answer: Output | undefined;
   act?:
-    | ((action: string, input?: Record<string, unknown>) => Promise<void>)
+    | ((action: string, input?: Record<string, unknown>) => Promise<boolean | void>)
     | undefined;
   /** Writer's document approval opens a filed document by kind. */
   openDocument?: ((kind: string) => void) | undefined;
@@ -93,28 +94,32 @@ export type ShownDocument = {
   summary?: string;
 };
 
-/** The project's filed documents, a read of one's content at a filed version, and a zip of a filed package. */
+/**
+ * The project's filed documents, a read of one's content at a filed version, where a version filed
+ * as a folder is served, and a zip of a filed package.
+ */
 export type ProjectDocuments = {
   list: readonly ShownDocument[];
   read(kind: string, version: number, signal?: AbortSignal): Promise<string>;
+  files(kind: string, version: number): Promise<FilesAddress>;
   packageZip(
     version: number,
     options?: { name?: string; persona?: string },
   ): Promise<File>;
 };
 
-/** The design a screen reviews, and the design option an approval of it chooses, if any. */
+/** The design a screen reviews, where its folder is served, and the design option an approval of it chooses, if any. */
 export type ReviewedDesign = {
-  files: Readonly<Record<string, string>>;
+  files: FilesAddress;
   version: number;
   approval: { option: string } | { unavailable: string };
 };
 
-/** A filed design concept, and the design option choosing it approves, if any. */
+/** A filed design concept, where its folder is served, and the design option choosing it approves, if any. */
 export type ChoosableConcept = {
   label: string;
   direction: string | undefined;
-  files: Readonly<Record<string, string>>;
+  files: FilesAddress;
   version: number;
   approval: ReviewedDesign["approval"];
 };
