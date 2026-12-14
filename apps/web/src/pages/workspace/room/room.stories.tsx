@@ -1043,6 +1043,7 @@ export const ScreenWaiting: Story = {
         input={{}}
         project={{}}
         draft={{ concept: "Crisp", version: 1, comments: [] }}
+        inSpace
       />
     ),
   },
@@ -1108,22 +1109,42 @@ export const ScreenUnderPromptBox: Story = {
     ),
   },
   play: async ({ canvasElement }) => {
-    const space = await waitFor(() => {
+    const screen = await waitFor(() => {
       const found = canvasElement.querySelector<HTMLElement>(
-        '[data-slot="plugin-space"]',
+        '[data-slot="design-application"]',
       );
-      if (found === null) throw new Error("No plugin space");
+      if (found === null) throw new Error("No quick designs");
       return found;
     });
-    const sheet = space.closest('[data-slot="room-space-sheet"]');
+    const sheet = screen.closest('[data-slot="room-space-sheet"]');
     const main = canvasElement.querySelector('[data-slot="room-main"]');
-    if (sheet === null || main === null) throw new Error("No room page");
+    const dock = canvasElement.querySelector('[data-slot="room-dock"]');
+    if (sheet === null || main === null || dock === null)
+      throw new Error("No room page");
     await Promise.all(sheet.getAnimations().map((each) => each.finished));
-    await expect(Math.round(space.getBoundingClientRect().bottom)).toBe(
+    // The space around the screen reaches the foot however the screen lays out, so this measures
+    // what scrolls inside it.
+    const scroller = scrollerIn(screen);
+    await expect(Math.round(scroller.getBoundingClientRect().bottom)).toBe(
       Math.round(main.getBoundingClientRect().bottom),
     );
+    const last = within(scroller).getAllByRole("radio").at(-1);
+    if (last === undefined) throw new Error("No designs");
+    last.focus();
+    await expect(
+      Math.round(last.getBoundingClientRect().bottom),
+    ).toBeLessThanOrEqual(Math.round(dock.getBoundingClientRect().top));
   },
 };
+
+/** The first element inside that scrolls up and down. */
+function scrollerIn(root: HTMLElement): HTMLElement {
+  for (const each of root.querySelectorAll<HTMLElement>("*")) {
+    const { overflowY } = getComputedStyle(each);
+    if (overflowY === "auto" || overflowY === "scroll") return each;
+  }
+  throw new Error("Nothing scrolls");
+}
 
 // Shuts the screen over the conversation, which leaves its card waiting in the box.
 async function closeScreen(canvasElement: HTMLElement) {
