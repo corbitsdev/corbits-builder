@@ -117,8 +117,14 @@ export function startFakeLlmServer(): FakeLlmHandle {
   return { server, baseUrl: `http://127.0.0.1:${String(server.port)}/v1`, requests: () => count };
 }
 
-function childEnv(port: number, filesPort: number, dataDir: string, databaseUrl: string): Record<string, string> {
-  return {
+function childEnv(
+  port: number,
+  filesPort: number,
+  dataDir: string,
+  databaseUrl: string,
+  singleUser: boolean,
+): Record<string, string> {
+  const env: Record<string, string> = {
     PATH: readEnv("PATH") ?? "/usr/local/bin:/usr/bin:/bin",
     HOME: readEnv("HOME") ?? tmpdir(),
     TMPDIR: readEnv("TMPDIR") ?? tmpdir(),
@@ -126,13 +132,22 @@ function childEnv(port: number, filesPort: number, dataDir: string, databaseUrl:
     PORT: String(port),
     FILES_PORT: String(filesPort),
     SERVER_PUBLIC_URL: `http://127.0.0.1:${String(port)}`,
-    BUILDER_SINGLE_USER: "1",
     BUILDER_DATA: dataDir,
     DATABASE_URL: databaseUrl,
   };
+  if (singleUser) {
+    env.BUILDER_SINGLE_USER = "1";
+  } else {
+    env.BETTER_AUTH_SECRET = "e2e-multi-user-test-secret-at-least-32-chars";
+  }
+  return env;
 }
 
-async function readBootToken(stdout: ReadableStream<Uint8Array>, stderrRef: () => string): Promise<string> {
+async function readBootToken(
+  stdout: ReadableStream<Uint8Array>,
+  stderrRef: () => string,
+  singleUser: boolean,
+): Promise<string> {
   const reader = stdout.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -142,16 +157,22 @@ async function readBootToken(stdout: ReadableStream<Uint8Array>, stderrRef: () =
       const next = await Promise.race([reader.read(), timeoutAfter(Math.max(50, deadline - Date.now()))]);
       if (next === "timeout" || next.done) break;
       buffer += decoder.decode(next.value, { stream: true });
-      const match = /\?local_token=([0-9a-f]+)/i.exec(buffer);
-      if (match?.[1] !== undefined) return match[1];
+      if (singleUser) {
+        const match = /\?local_token=([0-9a-f]+)/i.exec(buffer);
+        if (match?.[1] !== undefined) return match[1];
+      } else if (buffer.includes("Builder server is at http://")) {
+        return "";
+      }
     }
-    throw new Error(`Timed out waiting for local_token. stdout=${buffer} stderr=${stderrRef()}`);
+    const label = singleUser ? "local_token" : "Builder server ready line";
+    throw new Error(`Timed out waiting for ${label}. stdout=${buffer} stderr=${stderrRef()}`);
   } finally {
     reader.releaseLock();
   }
 }
 
-export async function startBuilderServer(): Promise<ServerHandle> {
+export async function startBuilderServer(options: { singleUser?: boolean } = {}): Promise<ServerHandle> {
+  const singleUser = options.singleUser ?? true;
   const [port, filesPort, dataDir, db] = await Promise.all([
     reservePort(),
     reservePort(),
@@ -160,7 +181,7 @@ export async function startBuilderServer(): Promise<ServerHandle> {
   ]);
   const proc = Bun.spawn(["bun", "run", "apps/server/src/main.ts"], {
     cwd: REPO_ROOT,
-    env: childEnv(port, filesPort, dataDir, db.url),
+    env: childEnv(port, filesPort, dataDir, db.url, singleUser),
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -179,7 +200,7 @@ export async function startBuilderServer(): Promise<ServerHandle> {
     }
   })();
   try {
-    const bootToken = await readBootToken(proc.stdout, () => stderrText);
+    const bootToken = await readBootToken(proc.stdout, () => stderrText, singleUser);
     return { proc, baseUrl: `http://127.0.0.1:${String(port)}`, bootToken, dataDir, db };
   } catch (cause) {
     proc.kill("SIGKILL");
