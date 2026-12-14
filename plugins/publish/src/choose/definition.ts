@@ -24,10 +24,10 @@ export default defineScreen({
       label: () => text.title,
     },
     summary:
-      "Lists the ready-made plans in the publish group that are installed, each in its own words, and asks the person where the app should be published. Builder lists the plans itself; pass nothing. The answer is { plan }, the chosen plan's handle, saved as the project value publish.plan; that plan is how the app is published from then on. If they write back instead, what they wrote is their answer.",
-    when: "The person wants the app published, more than one ready-made publish plan is installed, and they have not chosen one yet or want it published somewhere else.",
+      "Asks the person where to publish the app, listing the installed publish plans itself; pass nothing. The answer { plan } is saved as publish.plan, the way the app is published from then on. If they write back instead, what they wrote is their answer.",
+    when: "The app is to be published, several publish plans are installed, and the person has yet to choose or wants another place.",
     unless:
-      "Only one publish plan is installed, which is then where the app goes; or publish.plan already names their choice and they did not ask to change it.",
+      "Only one publish plan is installed, or publish.plan already names the place they keep.",
     fields: {},
   },
 });

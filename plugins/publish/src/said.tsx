@@ -1,4 +1,3 @@
-// What a publish question tells the person, and the app's address, opened in a new tab.
 import { Fragment, type ReactNode } from "react";
 import styles from "./said.module.css";
 
