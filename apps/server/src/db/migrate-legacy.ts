@@ -294,7 +294,11 @@ async function migrateLegacyVaultKey(
     if (isErrnoCode(cause, "EEXIST")) return "unchanged";
     throw cause;
   } finally {
-    await unlink(tmpPath).catch(() => {});
+    try {
+      await unlink(tmpPath);
+    } catch {
+      // Temporary file already linked or removed.
+    }
   }
   await chmod(targetKeyPath, 0o600);
   log(`Migrated legacy vault key from ${legacyKeyPath} to ${targetKeyPath} (0600).`);

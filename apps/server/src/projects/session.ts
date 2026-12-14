@@ -55,6 +55,8 @@ export class Session implements SessionContext {
   private stopCutoffSeq = 0;
   // Once closed, the session refuses further turns, notes, and messages.
   private closed = false;
+  get isClosed(): boolean { return this.closed; }
+  get isStopping(): boolean { return this.stopping !== undefined; }
   // Question IDs currently being answered, preventing concurrent double-answer or double-rerun.
   private answering = new Set<string>();
   private lastSentMapHash = "";
@@ -312,22 +314,10 @@ export class Session implements SessionContext {
 
   // ---- What the plugin host reads of the project -------------------------------------------
 
-  listed() {
-    return listedArtifacts(this.project.data);
-  }
-
-  facts() {
-    return factsOf(this.project.data, this.options.access.preferences(this.actingUserId));
-  }
-
-  /** The plan as the person and the coordinator see it, worked out from what the project records. */
-  planSteps(cards: Cards = this.cards()) {
-    return planFor(this.catalog, this.project.data, cards);
-  }
-
-  openScreens() {
-    return this.project.openQuestions().flatMap(({ asked }) => ("plugin" in asked ? [{ plugin: asked.plugin, action: asked.action }] : []));
-  }
+  listed() { return listedArtifacts(this.project.data); }
+  facts() { return factsOf(this.project.data, this.options.access.preferences(this.actingUserId)); }
+  planSteps(cards: Cards = this.cards()) { return planFor(this.catalog, this.project.data, cards); }
+  openScreens() { return this.project.openQuestions().flatMap(({ asked }) => ("plugin" in asked ? [{ plugin: asked.plugin, action: asked.action }] : [])); }
 
   cards(): Cards {
     const answered = new Set(this.project.history().flatMap((event) => (event.type === "answer" ? [event.id] : [])));

@@ -19,7 +19,7 @@ type Reviewer = { name: string; persona: string };
 
 const APPROVAL_PACKAGE_KIND = "approval_package";
 const PackageManifest = type("string.json.parse").to(ApprovalPackageManifest.onDeepUndeclaredKey("ignore"));
-// A package summarizes planning and design documents; main never packs the app or another package.
+// A package summarizes planning and design documents; it never packs the app or another package.
 const UNPACKED_KINDS: ReadonlySet<string> = new Set(["app", APPROVAL_PACKAGE_KIND]);
 
 const isErrnoCode = (cause: unknown, code: string) =>
@@ -48,7 +48,7 @@ async function attached(dataDirectory: string, projectId: string): Promise<{ nam
   }
 }
 
-/** A material's content as main files it: its text, or a base64 data: URL when it is not short text. */
+/** A material's stored content: UTF-8 text when short enough, or a base64 data: URL otherwise. */
 export function materialContent(bytes: Uint8Array, mimeType: string): string {
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -66,7 +66,7 @@ const materialBytes = (content: string) => {
   return Buffer.from(content.slice(comma + 1), "base64");
 };
 
-/** The project as main's project.json: filed documents and materials in the chosen sections. */
+/** The project as project.json: filed documents and materials in the chosen sections. */
 async function projectFile(
   record: ProjectRecord,
   project: Project,
@@ -95,7 +95,7 @@ async function projectFile(
   return ProjectExport.assert({ format: "corbits-builder.project", version: 1, title: record.title, documents, materials });
 }
 
-/** Main's project zip: project.json, then planning/, design/ and build/ as the sections ask. */
+/** Project zip archive: project.json, then planning/, design/ and build/ as the sections ask. */
 async function projectArchive(
   record: ProjectRecord,
   project: Project,
@@ -133,7 +133,7 @@ async function projectArchive(
   return files;
 }
 
-/** One approval package version as main's zip holds it, or why its folder cannot be packed. */
+/** One approval package version as a zip archive, or why its folder cannot be packed. */
 async function packageArchive(
   project: Project,
   projectTitle: string,
@@ -325,7 +325,7 @@ async function importProjectResponse(
   return json(ProjectImportReceipt.assert({ projectId, omitted: read.omitted }));
 }
 
-/** Export a project as main's project.json or zip, and import one as a new project. */
+/** Export a project as project.json or zip, and import one as a new project. */
 export function mountTransfer(router: Router, store: Store, settings: Settings, dataDirectory: string) {
   const P = "/api/tenants/:tenantId/projects/:projectId";
   const recordOf = (params: Record<string, string>) =>
@@ -346,7 +346,7 @@ export function mountTransfer(router: Router, store: Store, settings: Settings, 
     return exportArchiveResponse(record, url, dataDirectory);
   });
 
-  // Main's downloadApp: one filed app version, the latest without ?version, under one folder named
+  // App archive download: one filed app version, the latest without ?version, under one folder named
   // after the project.
   router.get(`${P}/app/archive`, async (_request, params, url) => {
     const record = recordOf(params);
@@ -354,7 +354,7 @@ export function mountTransfer(router: Router, store: Store, settings: Settings, 
     return appArchiveResponse(record, url, dataDirectory);
   });
 
-  // Main's approval package zip: the presenter's saved folder at that version, the documents its
+  // Approval package zip: the presenter's saved folder at that version, the documents its
   // manifest names at the versions it names, and a README; for one reviewer, named for them.
   router.get(`${P}/packages/:version/zip`, async (_request, params, url) => {
     const record = recordOf(params);

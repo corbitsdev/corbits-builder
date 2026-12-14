@@ -218,11 +218,15 @@ async function importLegacyProjectContent(
     }
   }
 
-  // Extract the latest (created_at desc) authoritative app bundle first so v1 never
-  // overwrites newer app files.
+  // Extract only the single latest (created_at desc) authoritative app bundle so
+  // historical older bundles never restore deleted files.
   const appDir = join(root, "app");
+  let unpackedLatestApp = false;
   for (const files of validatedBundlesDesc) {
-    filesImported += await unpackAppBundleIfMissing(files, appDir);
+    if (!unpackedLatestApp) {
+      filesImported += await unpackAppBundleIfMissing(files, appDir);
+      unpackedLatestApp = true;
+    }
   }
 
   // File artifacts in chronological order so latest versions carry the highest version numbers.
@@ -243,6 +247,33 @@ async function importLegacyProjectContent(
   }
 
   return { artifactsImported, filesImported };
+}
+
+function buildLegacyProjectRecord(legacy: LegacyProject, titlesById: ReadonlyMap<string, string>): ProjectRecord {
+  const archivedAt = parseOptionalIso(legacy.archived_at);
+  const status: "active" | "archived" = legacy.status === "archived" || archivedAt !== null ? "archived" : "active";
+  const workspaceTenantId =
+    legacy.workspace_tenant_id !== undefined &&
+    legacy.workspace_tenant_id !== null &&
+    legacy.workspace_tenant_id.length > 0
+      ? legacy.workspace_tenant_id
+      : legacy.tenant_id;
+  const versionOfId = legacy.version_of_project_id;
+  const versionOfTitle = versionOfId !== undefined && versionOfId !== null ? titlesById.get(versionOfId) : undefined;
+  return {
+    projectId: legacy.id,
+    tenantId: workspaceTenantId,
+    title: legacy.title,
+    status,
+    ...(archivedAt !== null ? { archivedAt } : {}),
+    shippedAt: parseOptionalIso(legacy.shipped_at),
+    profile: null,
+    ...(versionOfId !== undefined && versionOfId !== null && versionOfTitle !== undefined
+      ? { versionOf: { projectId: versionOfId, title: versionOfTitle } }
+      : {}),
+    createdAt: toIsoTimestamp(legacy.created_at),
+    updatedAt: toIsoTimestamp(legacy.updated_at),
+  };
 }
 
 /** Migrates legacy `public.project` rows, their `artifacts.artifact` records, and `app/` files idempotently. */
@@ -270,33 +301,15 @@ export async function migrateLegacyProjects(
 
   for (const legacy of legacyProjects) {
     if (store.state.projects.some((existing) => existing.projectId === legacy.id)) continue;
-    const archivedAt = parseOptionalIso(legacy.archived_at);
-    const status: "active" | "archived" = legacy.status === "archived" || archivedAt !== null ? "archived" : "active";
-    const workspaceTenantId =
-      legacy.workspace_tenant_id !== undefined &&
-      legacy.workspace_tenant_id !== null &&
-      legacy.workspace_tenant_id.length > 0
-        ? legacy.workspace_tenant_id
-        : legacy.tenant_id;
-    const versionOfId = legacy.version_of_project_id;
-    const versionOfTitle = versionOfId !== undefined && versionOfId !== null ? titlesById.get(versionOfId) : undefined;
-
-    const record: ProjectRecord = {
-      projectId: legacy.id,
-      tenantId: workspaceTenantId,
-      title: legacy.title,
-      status,
-      ...(archivedAt !== null ? { archivedAt } : {}),
-      shippedAt: parseOptionalIso(legacy.shipped_at),
-      profile: null,
-      ...(versionOfId !== undefined && versionOfId !== null && versionOfTitle !== undefined
-        ? { versionOf: { projectId: versionOfId, title: versionOfTitle } }
-        : {}),
-      createdAt: toIsoTimestamp(legacy.created_at),
-      updatedAt: toIsoTimestamp(legacy.updated_at),
-    };
-
-    const imported = await importLegacyProjectContent(legacy, dataDir, legacyDataDirs);
+    const record = buildLegacyProjectRecord(legacy, titlesById);
+    let imported: { artifactsImported: number; filesImported: number };
+    try {
+      imported = await importLegacyProjectContent(legacy, dataDir, legacyDataDirs);
+    } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      process.stderr.write(`Warning: skipped corrupt legacy project ${legacy.id}: ${reason}\n`);
+      continue;
+    }
     artifactsImported += imported.artifactsImported;
     filesImported += imported.filesImported;
     store.state.projects.push(record);

@@ -103,11 +103,21 @@ function buildRunStart(
   };
 }
 
+function assertSessionActive(session: SessionContext) {
+  if (session.isClosed) throw new Error("session_closed");
+  if (session.isStopping) throw new Error("session_stopping");
+}
+
+function isRunHalted(session: SessionContext, runId: string) {
+  return session.isClosed || session.isStopping || session.run(runId).status !== "running";
+}
+
 /**
  * Starts one agent in a sandbox of its own. An agent with an app workspace works in the project's
  * app folder; the coordinator decides which agents work at once.
  */
 export async function spawn(session: SessionContext, spec: Spawn): Promise<{ runId: string }> {
+  assertSessionActive(session);
   const agent = agentOf(session, spec.workflow);
   const runId = newId("agent");
   if (agent.inApp) assertAppWriter(session, runId, `start ${spec.context.plugin} ${spec.context.action}`);
@@ -138,8 +148,11 @@ export async function spawn(session: SessionContext, spec: Spawn): Promise<{ run
     started = true;
     await writeSkills(workspace, { ...agent.skills, ...spec.skills });
     await session.linkAgent(runId, workspace);
-    if (session.run(runId).status !== "running") {
+    if (isRunHalted(session, runId)) {
       if (agent.inApp) releaseAppWriter(session, runId);
+      if (session.run(runId).status === "running") {
+        await session.project.record({ type: "run.ended", runId, status: "cancelled" });
+      }
       return { runId };
     }
     await launch(session, runId, assignment);
@@ -231,7 +244,7 @@ async function launch(session: SessionContext, runId: string, message: string) {
         return closing;
       },
     };
-    if (session.run(runId).status !== "running") {
+    if (session.isClosed || session.isStopping || session.run(runId).status !== "running") {
       await close();
       if (agent.inApp) releaseAppWriter(session, runId);
       return;
@@ -298,6 +311,28 @@ async function work(session: SessionContext, live: Live, message: string, option
   }
 }
 
+async function continueAgent(session: SessionContext, run: RunRecord, minutes: number, note: string | undefined): Promise<ToolResult> {
+  if (session.isClosed || session.isStopping) return refused("The session is stopping.");
+  if (run.status !== "paused") return refused(`${run.runId} is ${STATUS_WORD[run.status]}; only a paused agent continues.`);
+  const inApp = session.inApp(run);
+  if (inApp) {
+    const busy = acquireAppWriter(session, run.runId, `continue ${run.runId}`);
+    if (busy) return refused(busy);
+  }
+  const priorReason = run.pausedReason ?? "Paused.";
+  try {
+    await session.project.record({ type: "run.continued", runId: run.runId, minutes });
+    await launch(session, run.runId, continueMessage(run, minutes, note));
+  } catch (cause) {
+    if (inApp) releaseAppWriter(session, run.runId);
+    if (session.run(run.runId).status === "running") {
+      await session.project.record({ type: "run.paused", runId: run.runId, reason: priorReason });
+    }
+    throw cause;
+  }
+  return { content: `${run.runId} is running for ${String(minutes)} more minutes.`, data: { id: run.runId, status: "running", minutes } };
+}
+
 export async function agentsCommand(session: SessionContext, raw: Record<string, unknown>): Promise<ToolResult> {
   const call = AgentsCall(raw);
   if (call instanceof type.errors) return refused(call.summary);
@@ -325,32 +360,10 @@ export async function agentsCommand(session: SessionContext, raw: Record<string,
   }
   const run = session.project.data.runs.find((each) => each.runId === call.id);
   if (!run) return refused(`No agent ${String(call.id)}. builder agents list shows them.`);
-  switch (call.operation) {
-    case "continue": {
-      if (run.status !== "paused") return refused(`${run.runId} is ${STATUS_WORD[run.status]}; only a paused agent continues.`);
-      const inApp = session.inApp(run);
-      if (inApp) {
-        const busy = acquireAppWriter(session, run.runId, `continue ${run.runId}`);
-        if (busy) return refused(busy);
-      }
-      const priorReason = run.pausedReason ?? "Paused.";
-      try {
-        await session.project.record({ type: "run.continued", runId: run.runId, minutes });
-        await launch(session, run.runId, continueMessage(run, minutes, call.note));
-      } catch (cause) {
-        if (inApp) releaseAppWriter(session, run.runId);
-        if (session.run(run.runId).status === "running") {
-          await session.project.record({ type: "run.paused", runId: run.runId, reason: priorReason });
-        }
-        throw cause;
-      }
-      return { content: `${run.runId} is running for ${String(minutes)} more minutes.`, data: { id: run.runId, status: "running", minutes } };
-    }
-    case "stop":
-      if (run.status === "running" || run.status === "paused") await session.stopRun(run.runId);
-      else return { content: `${run.runId} is already ${STATUS_WORD[run.status]}.`, data: { id: run.runId, status: STATUS_WORD[run.status] } };
-      return { content: `${run.runId} is stopped.`, data: { id: run.runId, status: "stopped" } };
-  }
+  if (call.operation === "continue") return continueAgent(session, run, minutes, call.note);
+  if (run.status === "running" || run.status === "paused") await session.stopRun(run.runId);
+  else return { content: `${run.runId} is already ${STATUS_WORD[run.status]}.`, data: { id: run.runId, status: STATUS_WORD[run.status] } };
+  return { content: `${run.runId} is stopped.`, data: { id: run.runId, status: "stopped" } };
 }
 
 /** Starts an agent on the coordinator's own assignment, with the skills it names. */

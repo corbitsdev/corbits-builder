@@ -110,35 +110,28 @@ async function encryptLegacyAead(
 
 const createdLegacyRelations = new Set<string>();
 
-async function assertSafeForLegacyFixture(): Promise<void> {
+async function currentDatabaseName(): Promise<string> {
   const dbRows: unknown = await db`select current_database() as name`;
-  const dbName =
-    Array.isArray(dbRows) && typeof dbRows[0] === "object" && dbRows[0] !== null && "name" in dbRows[0]
-      ? String((dbRows[0] as { name: unknown }).name)
-      : "";
-  if (dbName.toLowerCase().includes("test")) return;
-  const checks = [
-    "artifacts.artifact",
-    "public.model_provider",
-    "public.credential",
-    "public.provider",
-    "public.project",
-    "public.tenant",
-  ];
-  for (const relation of checks) {
-    if (createdLegacyRelations.has(relation)) continue;
-    const rows: unknown = await db`select to_regclass(${relation}) as reg`;
-    const exists =
-      Array.isArray(rows) &&
-      typeof rows[0] === "object" &&
-      rows[0] !== null &&
-      "reg" in rows[0] &&
-      (rows[0] as { reg: unknown }).reg !== null;
-    if (exists) {
-      throw new Error(
-        `Refusing to drop pre-existing legacy relation "${relation}" on non-test database "${dbName}". Point DATABASE_URL at a database whose name contains "test".`,
-      );
-    }
+  return Array.isArray(dbRows) && typeof dbRows[0] === "object" && dbRows[0] !== null && "name" in dbRows[0]
+    ? String((dbRows[0] as { name: unknown }).name)
+    : "";
+}
+
+function isTestDbName(dbName: string): boolean {
+  const lower = dbName.toLowerCase();
+  return lower.includes("test") || lower.includes("ci") || lower.includes("builder_test");
+}
+
+async function isTestDb(): Promise<boolean> {
+  return isTestDbName(await currentDatabaseName());
+}
+
+async function assertSafeForLegacyFixture(): Promise<void> {
+  const dbName = await currentDatabaseName();
+  if (!isTestDbName(dbName)) {
+    throw new Error(
+      `Refusing to mutate non-test database "${dbName}". Point DATABASE_URL at a database whose name contains "test" or "ci".`,
+    );
   }
 }
 
@@ -166,6 +159,7 @@ async function deleteArtifactBlobs(projectId: string): Promise<void> {
 }
 
 async function cleanProjectRecords(): Promise<void> {
+  await assertSafeForLegacyFixture();
   for (const projectId of [TEST_PROJECT_ID_1, TEST_PROJECT_ID_2]) {
     await deleteArtifactBlobs(projectId);
     await db`delete from records where project_id = ${projectId}`;
@@ -193,7 +187,7 @@ async function seedLegacyProjectFixture(): Promise<{ legacyDataDir: string; targ
       (${TEST_PROJECT_ID_1}, ${TEST_PROJECT_TENANT_1}, 'Legacy Storefront', 'active', null, ${SHIPPED_AT}, array['build'], ${JSON.stringify({ domain: "shop.example" })}::jsonb, ${CREATED_AT}, ${UPDATED_AT}),
       (${TEST_PROJECT_ID_2}, ${TEST_PROJECT_TENANT_2}, 'Legacy Storefront v2', 'archived', ${TEST_PROJECT_ID_1}, null, '{}', '{}'::jsonb, ${CREATED_AT}, ${UPDATED_AT})
   `;
-  const appBundleV1 = JSON.stringify({ files: { "index.html": "<h1>Old V1 App</h1>" } });
+  const appBundleV1 = JSON.stringify({ files: { "index.html": "<h1>Old V1 App</h1>", "obsolete.txt": "deleted in v2" } });
   const appBundleV2 = JSON.stringify({ files: { "index.html": "<h1>Legacy App</h1>" } });
   await db`
     insert into artifacts.artifact (id, tenant_id, kind, title, content, archived_at, created_at) values
@@ -241,8 +235,10 @@ async function seedLegacyCredentialFixture(secrets: { apiKey: string; access: st
 }
 
 afterAll(async () => {
-  await cleanProjectRecords();
-  await dropLegacyTestTables();
+  if (await isTestDb()) {
+    await cleanProjectRecords();
+    await dropLegacyTestTables();
+  }
   for (const dir of tempDirs) {
     await rm(dir, { recursive: true, force: true });
   }
@@ -308,6 +304,7 @@ describe("legacy project migration", () => {
     if (prd !== undefined) expect((await opened.content(prd))?.content).toBe("# Legacy PRD");
 
     expect(await readFile(join(targetDataDir, "projects", TEST_PROJECT_ID_1, "app", "index.html"), "utf8")).toBe("<h1>Legacy App</h1>");
+    expect(await Bun.file(join(targetDataDir, "projects", TEST_PROJECT_ID_1, "app", "obsolete.txt")).exists()).toBe(false);
     expect(await readFile(join(targetDataDir, "projects", TEST_PROJECT_ID_1, "app", "src", "main.ts"), "utf8")).toBe("export const migrated = true;\n");
     expect(await Bun.file(join(targetDataDir, "projects", TEST_PROJECT_ID_1, "app", "escape-link")).exists()).toBe(false);
 

@@ -13,6 +13,7 @@ import { queryClient } from "../queries/client.ts";
 import { keys } from "../queries/keys.ts";
 import { productClient } from "../api/transport.ts";
 import { workspaceTenantId } from "../api/auth.ts";
+import { humanFault } from "../lib/human-fault.ts";
 
 // The picker's tile for a person's own endpoint; no catalog provider has this id.
 export const CUSTOM_ENDPOINT_TILE_ID = "custom-endpoint";
@@ -27,7 +28,8 @@ export function message(cause: unknown): string {
   if (raw === "invalid_model_login_response") return copy.loginResponseInvalid;
   if (raw === "invalid_model_provider_response")
     return copy.providerResponseInvalid;
-  return raw;
+  if (/^Request failed \(\d+\)$/.test(raw)) return humanFault(cause, copy.loginResponseInvalid);
+  return humanFault(cause, raw);
 }
 
 export function isConnectionReady(connection: {

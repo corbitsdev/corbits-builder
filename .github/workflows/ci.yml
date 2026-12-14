@@ -41,7 +41,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+      - uses: ./.github/actions/postgres
+      - name: create test database
+        run: sudo -u postgres psql -c "CREATE DATABASE builder_ci;"
       - name: test
+        env:
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/builder_ci
         run: bun run test
 
   web-build:

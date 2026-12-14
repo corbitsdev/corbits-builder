@@ -184,6 +184,7 @@ export async function stopProcess(child: Subprocess): Promise<void> {
     await child.exited;
   } finally {
     clearTimeout(killTimer);
+    signalGroup(child.pid, "SIGKILL");
   }
 }
 

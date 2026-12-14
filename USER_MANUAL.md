@@ -148,14 +148,20 @@ Run Corbits Builder with Docker Compose (`compose.yaml`) or directly with Bun an
 | Variable | Required | Description |
 | --- | --- | --- |
 | `DATABASE_URL` | Yes | Postgres 17 connection URL (for example `postgres://builder:builder@postgres:5432/builder`). |
+| `HOST` | No | Bind address for `apps/server` (default `127.0.0.1`; `0.0.0.0` in Docker). |
 | `PORT` | No | HTTP port for `apps/server` (default `8100`). |
-| `BUILDER_DATA` | No | Directory for project files, artifacts, and local storage (default `./data`, `/data` in Docker). |
+| `FILES_PORT` | No | Local HTTP port for preview/file serving (default `PORT + 1`). |
+| `SERVER_PUBLIC_URL` | Reverse proxy | Public base URL of `apps/server` behind a reverse proxy (used for trusted origins and OAuth callbacks). |
+| `UI_PUBLIC_URL` | Reverse proxy | Public base URL of `apps/web` behind a reverse proxy (added to trusted origins). |
+| `FILES_ORIGIN` | Reverse proxy | Public origin serving built preview files behind a reverse proxy. |
+| `BUILDER_DATA` | No | Directory for project files, artifacts, and local storage (defaults to an OS-native user data folder; `/data` in Docker). |
+| `BUILDER_ISOLATION` | No | Sandbox target backend (`seatbelt`, `docker`, `apple-container`, or `smolvm`). |
 | `BUILDER_SINGLE_USER` | No | Set to `1` for local single-user boot-token mode. Leave unset for Better-Auth multi-user mode. |
 | `BETTER_AUTH_SECRET` | Multi-user | Secret signing Better-Auth sessions when `BUILDER_SINGLE_USER` is unset. |
-| `CREDENTIAL_ENCRYPTION_KEY` | Recommended | 32-byte hex key encrypting stored provider keys and secrets at rest. Keep it stable across restarts. |
-| `BUILDER_MIGRATE_LEGACY` | Upgrading | Set to `1` once when upgrading from an `origin/main` database to migrate existing projects and credentials. |
-| `BUILDER_COLLABORATORS` | No | Comma-separated email list permitted for shared workspace collaboration. |
-| `HF_OAUTH_CLIENT_ID` | No | Hugging Face OAuth client ID enabling PKCE login in Settings -> Providers. |
+| `CREDENTIAL_ENCRYPTION_KEY` | Upgrading | 32-byte hex key from an existing `origin/main` install so legacy encrypted credentials decrypt and re-seal into the vault. |
+| `BUILDER_MIGRATE_LEGACY` | Upgrading | Set to `1` on first boot to also copy a legacy `vault.key` into `BUILDER_DATA`. Database project and credential migration runs idempotently on startup whenever legacy tables exist. |
+| `BUILDER_COLLABORATORS` | No | Boolean flag (`1`/`true` or `0`/`false`, default off) enabling multi-user collaborator invitations in Settings. |
+| `HF_OAUTH_CLIENT_ID` | No | Hugging Face OAuth client ID enabling PKCE login in Settings -> Models. |
 
 ### Upgrading from `origin/main`
 

@@ -4,6 +4,9 @@
     "vendor/**",
     "plugins/*/starters/**"
   ],
+  "ignoreDependencies": [
+    "@swc/core"
+  ],
   "workspaces": {
     "apps/web": {
       "entry": ["src/main.tsx"]
@@ -22,6 +25,7 @@
         "src/prompt.ts",
         "src/deck.ts",
         "src/*/definition.ts",
+        "src/*/view.tsx",
         "skills/**/*.ts",
         "scripts/*.ts"
       ]

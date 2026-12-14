@@ -92,9 +92,7 @@ function toIsoTimestamp(value: unknown): string {
 
 function decodeHexKey(hex: string): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(new ArrayBuffer(32));
-  for (let i = 0; i < 32; i += 1) {
-    bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  }
+  for (let i = 0; i < 32; i += 1) bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
   return bytes;
 }
 
@@ -103,9 +101,7 @@ async function computeKeyId(keyBytes: Uint8Array<ArrayBuffer>): Promise<string> 
   return Array.from(digest.subarray(0, 4), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function credentialAad(id: string, column: "secret" | "refreshSecret"): string {
-  return JSON.stringify(["credential-secret", id, column]);
-}
+const credentialAad = (id: string, column: "secret" | "refreshSecret") => JSON.stringify(["credential-secret", id, column]);
 
 async function decryptLegacyAead(
   cryptoKey: CryptoKey,
@@ -164,11 +160,8 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 
 async function readMigrationMarker(): Promise<MigrationMarker> {
   const raw = await readDoc<unknown>(LEGACY_CREDENTIAL_MIGRATION_DOC);
-  if (raw === undefined) {
-    return { completed: false, migratedProviderIds: [], migratedCredentialIds: [], migratedCatalogIds: [] };
-  }
-  const parsed = LegacyCredentialMigrationMarker(raw);
-  if (parsed instanceof type.errors) {
+  const parsed = raw === undefined ? undefined : LegacyCredentialMigrationMarker(raw);
+  if (parsed === undefined || parsed instanceof type.errors) {
     return { completed: false, migratedProviderIds: [], migratedCredentialIds: [], migratedCatalogIds: [] };
   }
   return parsed;
@@ -182,19 +175,24 @@ async function legacyCredentialTableHasRows(): Promise<boolean> {
 async function stageLegacyProviders(
   existingIds: ReadonlySet<string>,
   migratedIds: ReadonlySet<string>,
-): Promise<ProviderRow[]> {
-  if (!(await relationExists("public.provider"))) return [];
+): Promise<{ staged: ProviderRow[]; seenIds: string[] }> {
+  if (!(await relationExists("public.provider"))) return { staged: [], seenIds: [] };
   const rows: unknown = await db`
     select id, tenant_id, name, plugin, api_base_url, created_at, updated_at
     from public.provider
     order by created_at asc, id asc
   `;
-  if (!Array.isArray(rows)) return [];
+  if (!Array.isArray(rows)) return { staged: [], seenIds: [] };
   const staged: ProviderRow[] = [];
+  const seenIds: string[] = [];
   for (const row of rows) {
     const parsed = LegacyProviderRow(row);
     if (parsed instanceof type.errors) continue;
-    if (existingIds.has(parsed.id) || migratedIds.has(parsed.id)) continue;
+    if (existingIds.has(parsed.id)) {
+      seenIds.push(parsed.id);
+      continue;
+    }
+    if (migratedIds.has(parsed.id)) continue;
     staged.push({
       id: parsed.id,
       tenantId: parsed.tenant_id,
@@ -204,8 +202,9 @@ async function stageLegacyProviders(
       createdAt: toIsoTimestamp(parsed.created_at),
       updatedAt: toIsoTimestamp(parsed.updated_at),
     });
+    seenIds.push(parsed.id);
   }
-  return staged;
+  return { staged, seenIds };
 }
 
 async function stageLegacyCatalog(
@@ -213,19 +212,24 @@ async function stageLegacyCatalog(
   migratedIds: ReadonlySet<string>,
   knownCredentialIds: ReadonlySet<string>,
   log: (line: string) => void,
-): Promise<CatalogRow[]> {
-  if (!(await relationExists("public.model_provider"))) return [];
+): Promise<{ staged: CatalogRow[]; seenIds: string[] }> {
+  if (!(await relationExists("public.model_provider"))) return { staged: [], seenIds: [] };
   const rows: unknown = await db`
     select id, tenant_id, name, plugin, base_url, credential_id, disabled, created_at, updated_at
     from public.model_provider
     order by created_at asc, id asc
   `;
-  if (!Array.isArray(rows)) return [];
+  if (!Array.isArray(rows)) return { staged: [], seenIds: [] };
   const staged: CatalogRow[] = [];
+  const seenIds: string[] = [];
   for (const row of rows) {
     const parsed = LegacyModelProviderRow(row);
     if (parsed instanceof type.errors) continue;
-    if (existingIds.has(parsed.id) || migratedIds.has(parsed.id)) continue;
+    if (existingIds.has(parsed.id)) {
+      seenIds.push(parsed.id);
+      continue;
+    }
+    if (migratedIds.has(parsed.id)) continue;
     const credentialId = parsed.credential_id ?? null;
     if (credentialId !== null && !knownCredentialIds.has(credentialId)) {
       log(`Skipped legacy model provider ${parsed.id}: referenced credential ${credentialId} is not available.`);
@@ -242,8 +246,9 @@ async function stageLegacyCatalog(
       createdAt: toIsoTimestamp(parsed.created_at),
       updatedAt: toIsoTimestamp(parsed.updated_at),
     });
+    seenIds.push(parsed.id);
   }
-  return staged;
+  return { staged, seenIds };
 }
 
 type StageCredentialOptions = {
@@ -258,21 +263,26 @@ type StageCredentialOptions = {
 
 async function stageLegacyCredentialRows(
   options: StageCredentialOptions,
-): Promise<{ staged: CredentialRow[]; skipped: number }> {
+): Promise<{ staged: CredentialRow[]; seenIds: string[]; skipped: number }> {
   const { vault, existingIds, migratedIds, knownProviderIds, cryptoKey, expectedKeyId, log } = options;
   const rows: unknown = await db`
     select id, tenant_id, provider_id, name, type, description, secret, refresh_secret, expires_at, status, metadata, created_at, updated_at
     from public.credential
     order by created_at asc, id asc
   `;
-  if (!Array.isArray(rows)) return { staged: [], skipped: 0 };
+  if (!Array.isArray(rows)) return { staged: [], seenIds: [], skipped: 0 };
 
   const staged: CredentialRow[] = [];
+  const seenIds: string[] = [];
   let skipped = 0;
   for (const row of rows) {
     const parsed = LegacyCredentialRow(row);
     if (parsed instanceof type.errors) continue;
-    if (existingIds.has(parsed.id) || migratedIds.has(parsed.id)) continue;
+    if (existingIds.has(parsed.id)) {
+      seenIds.push(parsed.id);
+      continue;
+    }
+    if (migratedIds.has(parsed.id)) continue;
     if (!knownProviderIds.has(parsed.provider_id)) {
       skipped += 1;
       log(`Skipped legacy credential ${parsed.id}: referenced provider ${parsed.provider_id} is not available.`);
@@ -302,18 +312,27 @@ async function stageLegacyCredentialRows(
         createdAt: toIsoTimestamp(parsed.created_at),
         updatedAt: toIsoTimestamp(parsed.updated_at),
       });
+      seenIds.push(parsed.id);
     } catch {
       skipped += 1;
       log(`Skipped legacy credential ${parsed.id}: could not decrypt with CREDENTIAL_ENCRYPTION_KEY.`);
     }
   }
-  return { staged, skipped };
+  return { staged, seenIds, skipped };
 }
 
 async function commitStagedMigration(
   vault: Vault,
   marker: MigrationMarker,
-  staged: { providers: ProviderRow[]; credentials: CredentialRow[]; catalog: CatalogRow[]; skipped: number },
+  staged: {
+    providers: ProviderRow[];
+    credentials: CredentialRow[];
+    catalog: CatalogRow[];
+    seenProviderIds: string[];
+    seenCredentialIds: string[];
+    seenCatalogIds: string[];
+    skipped: number;
+  },
   log: (line: string) => void,
 ): Promise<LegacyCredentialMigrationResult> {
   const providersMigrated = staged.providers.length;
@@ -329,14 +348,21 @@ async function commitStagedMigration(
       `Legacy credential migration complete: ${String(providersMigrated)} provider(s), ${String(credentialsMigrated)} credential(s), ${String(catalogMigrated)} catalog entry(s) migrated.`,
     );
   }
+  const nextProviderIds = [...new Set([...marker.migratedProviderIds, ...staged.seenProviderIds])];
+  const nextCredentialIds = [...new Set([...marker.migratedCredentialIds, ...staged.seenCredentialIds])];
+  const nextCatalogIds = [...new Set([...marker.migratedCatalogIds, ...staged.seenCatalogIds])];
+  const markerChanged =
+    nextProviderIds.length !== marker.migratedProviderIds.length ||
+    nextCredentialIds.length !== marker.migratedCredentialIds.length ||
+    nextCatalogIds.length !== marker.migratedCatalogIds.length;
   const completed = staged.skipped === 0;
-  if (completed || changed) {
+  if (completed || changed || markerChanged) {
     await writeDoc(LEGACY_CREDENTIAL_MIGRATION_DOC, {
       completed,
       ...(completed ? { completedAt: new Date().toISOString() } : {}),
-      migratedProviderIds: [...new Set([...marker.migratedProviderIds, ...staged.providers.map((row) => row.id)])],
-      migratedCredentialIds: [...new Set([...marker.migratedCredentialIds, ...staged.credentials.map((row) => row.id)])],
-      migratedCatalogIds: [...new Set([...marker.migratedCatalogIds, ...staged.catalog.map((row) => row.id)])],
+      migratedProviderIds: nextProviderIds,
+      migratedCredentialIds: nextCredentialIds,
+      migratedCatalogIds: nextCatalogIds,
     } satisfies MigrationMarker);
   }
   return { providersMigrated, credentialsMigrated, catalogMigrated, skipped: staged.skipped };
@@ -376,9 +402,9 @@ export async function migrateLegacyCredentials(
   const existingCredentialIds = new Set(vault.data.credentials.map((row) => row.id));
   const existingCatalogIds = new Set(vault.data.catalog.map((row) => row.id));
 
-  const providers = await stageLegacyProviders(existingProviderIds, new Set(marker.migratedProviderIds));
+  const { staged: providers, seenIds: seenProviderIds } = await stageLegacyProviders(existingProviderIds, new Set(marker.migratedProviderIds));
   const knownProviderIds = new Set([...existingProviderIds, ...providers.map((row) => row.id)]);
-  const { staged: credentials, skipped } = await stageLegacyCredentialRows({
+  const { staged: credentials, seenIds: seenCredentialIds, skipped } = await stageLegacyCredentialRows({
     vault,
     existingIds: existingCredentialIds,
     migratedIds: new Set(marker.migratedCredentialIds),
@@ -388,7 +414,7 @@ export async function migrateLegacyCredentials(
     log,
   });
   const knownCredentialIds = new Set([...existingCredentialIds, ...credentials.map((row) => row.id)]);
-  const catalog = await stageLegacyCatalog(existingCatalogIds, new Set(marker.migratedCatalogIds), knownCredentialIds, log);
+  const { staged: catalog, seenIds: seenCatalogIds } = await stageLegacyCatalog(existingCatalogIds, new Set(marker.migratedCatalogIds), knownCredentialIds, log);
 
-  return commitStagedMigration(vault, marker, { providers, credentials, catalog, skipped }, log);
+  return commitStagedMigration(vault, marker, { providers, credentials, catalog, seenProviderIds, seenCredentialIds, seenCatalogIds, skipped }, log);
 }

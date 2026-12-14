@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -6,7 +6,7 @@ import { unzip, zip, ZipError } from "@corbits/zip";
 import type { ServerAuth } from "../auth/better-auth.ts";
 import { Router } from "../auth/router.ts";
 import { Vault, type CredentialRow, type UserSecretRow } from "../credentials/vault.ts";
-import { appendEvent, db } from "../db/db.ts";
+import { appendEvent, db, migrate } from "../db/db.ts";
 import { env } from "../db/environment.ts";
 import { Store, type ProjectRecord, type State } from "../db/store.ts";
 import { CATALOG } from "../plugins/catalog.ts";
@@ -26,6 +26,10 @@ const { mountVault } = await import("../credentials/vault-routes.ts");
 const { mountTransfer } = await import("../projects/transfer.ts");
 
 const TENANT_ID = "ws-sec-test";
+
+beforeAll(async () => {
+  await migrate();
+});
 
 function makeMemoryStore(projects: ProjectRecord[] = []): Store {
   const state: State = {
