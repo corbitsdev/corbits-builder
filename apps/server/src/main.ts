@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { startServer } from "./app.ts";
-import { isSingleUserMode, localBootTokenValue } from "./auth/better-auth.ts";
+import { isSingleUserMode, localBootTokenValue } from "./auth/local-session.ts";
 import { mountMembers } from "./auth/members.ts";
 import { Forwarder } from "./credentials/forward.ts";
 import { CodexKeys, mountLogins } from "./credentials/logins.ts";

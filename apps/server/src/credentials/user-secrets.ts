@@ -5,7 +5,10 @@ import { mayChange } from "../auth/auth.ts";
 import { json, readJsonBody, refuse, requireParam, type Router } from "../auth/router.ts";
 import { readEvents } from "../db/db.ts";
 import type { Store } from "../db/store.ts";
+import { isBlockedHost, isBlockedIp, unwrapHostname } from "./private-ip.ts";
 import { currentVault, type UserSecretRow, type Vault } from "./vault.ts";
+
+export { isBlockedHost, isBlockedIp };
 
 export const SECRET_APPROVE_LABEL = "Approve proxy access (Recommended)";
 export const SECRET_DENY_LABEL = "Deny access";
@@ -14,7 +17,8 @@ const USER_SECRETS_PREFIX = "/api/tenants/:tenantId/user-secrets";
 const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const AUTH_SCHEME_PATTERN = /^[A-Za-z]+ /;
 
-const HOP_HEADERS = [
+// Headers that belong to one hop, which fetch sets again for the next.
+export const HOP_HEADERS: readonly string[] = [
   "host",
   "connection",
   "keep-alive",
@@ -27,7 +31,15 @@ const HOP_HEADERS = [
   "content-length",
 ];
 
-const DECODED_HEADERS = ["content-encoding", "content-length", "transfer-encoding", "connection", "set-cookie"];
+// fetch hands back the body decoded, so these no longer describe it.
+export const DECODED_HEADERS: readonly string[] = [
+  "content-encoding",
+  "content-length",
+  "transfer-encoding",
+  "connection",
+];
+
+const PROXY_DECODED_HEADERS: readonly string[] = [...DECODED_HEADERS, "set-cookie"];
 
 export const UserSecretCreate = type({
   name: "string > 0",
@@ -123,100 +135,6 @@ function denySecretChange(store: Store | undefined, request: Request, tenantId: 
 
 function isAllowedProtocol(url: URL): boolean {
   return url.protocol === "https:";
-}
-
-function unwrapHostname(hostname: string): string {
-  const lowered = hostname.trim().toLowerCase().replace(/\.+$/, "");
-  return lowered.startsWith("[") && lowered.endsWith("]") ? lowered.slice(1, -1) : lowered;
-}
-
-const BLOCKED_IPV4_CIDRS: readonly (readonly [number, number])[] = [
-  [0x00000000, 0xff000000], // 0.0.0.0/8
-  [0x0a000000, 0xff000000], // 10.0.0.0/8
-  [0x64400000, 0xffc00000], // 100.64.0.0/10 (CGNAT)
-  [0x7f000000, 0xff000000], // 127.0.0.0/8
-  [0xa9fe0000, 0xffff0000], // 169.254.0.0/16
-  [0xac100000, 0xfff00000], // 172.16.0.0/12
-  [0xc0000000, 0xffffff00], // 192.0.0.0/24
-  [0xc0a80000, 0xffff0000], // 192.168.0.0/16
-  [0xc6120000, 0xfffe0000], // 198.18.0.0/15
-  [0xe0000000, 0xe0000000], // 224.0.0.0/4 and 240.0.0.0/4
-];
-
-function isBlockedIpv4(address: string): boolean {
-  const parts = address.split(".").map(Number);
-  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return true;
-  const [a = 0, b = 0, c = 0, d = 0] = parts;
-  const value = ((a << 24) | (b << 16) | (c << 8) | d) >>> 0;
-  return BLOCKED_IPV4_CIDRS.some(([network, mask]) => ((value & mask) >>> 0) === network);
-}
-
-function parseIpv6Groups(address: string): number[] | undefined {
-  const withoutZone = address.split("%")[0] ?? "";
-  const halves = withoutZone.split("::");
-  if (halves.length > 2) return undefined;
-  const parseSide = (side: string): number[] | undefined => {
-    if (!side) return [];
-    const groups: number[] = [];
-    const tokens = side.split(":");
-    for (let i = 0; i < tokens.length; i++) {
-      const token = tokens[i] ?? "";
-      if (token.includes(".")) {
-        if (i !== tokens.length - 1 || isIP(token) !== 4) return undefined;
-        const octets = token.split(".").map(Number);
-        groups.push(((octets[0] ?? 0) << 8) | (octets[1] ?? 0), ((octets[2] ?? 0) << 8) | (octets[3] ?? 0));
-      } else {
-        if (!/^[0-9a-f]{1,4}$/i.test(token)) return undefined;
-        groups.push(Number.parseInt(token, 16));
-      }
-    }
-    return groups;
-  };
-  const left = parseSide(halves[0] ?? "");
-  const right = halves.length === 2 ? parseSide(halves[1] ?? "") : [];
-  if (!left || !right) return undefined;
-  if (halves.length === 1) return left.length === 8 ? left : undefined;
-  const missing = 8 - left.length - right.length;
-  if (missing < 1) return undefined;
-  return [...left, ...Array.from<number>({ length: missing }).fill(0), ...right];
-}
-
-function isBlockedIpv6Prefix(groups: readonly number[]): boolean {
-  const g0 = groups[0] ?? 0;
-  const g1 = groups[1] ?? 0;
-  const isNat64 = g0 === 0x0064 && g1 === 0xff9b && groups.slice(2, 6).every((group) => group === 0);
-  return isNat64 || (g0 & 0xfe00) === 0xfc00 || (g0 & 0xffc0) === 0xfe80 || (g0 & 0xff00) === 0xff00;
-}
-
-function isBlockedIpv6(address: string): boolean {
-  const groups = parseIpv6Groups(address);
-  if (!groups || groups.length !== 8) return true;
-  const allZeroPrefix = groups.slice(0, 5).every((group) => group === 0);
-  const g5 = groups[5] ?? 0;
-  const g6 = groups[6] ?? 0;
-  const g7 = groups[7] ?? 0;
-  // Unspecified (::) and loopback (::1)
-  if (allZeroPrefix && g5 === 0 && g6 === 0 && g7 <= 1) return true;
-  // IPv4-mapped IPv6 (::ffff:a.b.c.d)
-  if (allZeroPrefix && g5 === 0xffff) {
-    return isBlockedIpv4(`${String(g6 >> 8)}.${String(g6 & 0xff)}.${String(g7 >> 8)}.${String(g7 & 0xff)}`);
-  }
-  // NAT64 (64:ff9b::/96), unique local (fc00::/7), link-local (fe80::/10), and multicast (ff00::/8)
-  return isBlockedIpv6Prefix(groups);
-}
-
-export function isBlockedIp(address: string): boolean {
-  const clean = unwrapHostname(address);
-  const version = isIP(clean);
-  if (version === 4) return isBlockedIpv4(clean);
-  if (version === 6) return isBlockedIpv6(clean);
-  return false;
-}
-
-export function isBlockedHost(hostname: string): boolean {
-  const clean = unwrapHostname(hostname);
-  if (!clean || clean === "localhost" || clean.endsWith(".localhost")) return true;
-  return isBlockedIp(clean);
 }
 
 /** Returns public secret summaries for a tenant without ever exposing secret values. */
@@ -328,7 +246,7 @@ export function secretProxy(
       return refuse(502, "upstream_unreachable", cause instanceof Error ? cause.message : "Upstream request failed.");
     }
     const responseHeaders = new Headers(upstream.headers);
-    for (const decoded of DECODED_HEADERS) responseHeaders.delete(decoded);
+    for (const decoded of PROXY_DECODED_HEADERS) responseHeaders.delete(decoded);
     return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
   };
 }

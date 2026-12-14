@@ -4,7 +4,7 @@ import * as dbModule from "../db/db.ts";
 import { env } from "../db/environment.ts";
 import { Store } from "../db/store.ts";
 import { isLoopbackHost, mountAuth } from "./auth.ts";
-import { consumeLocalBootToken, createServerAuth, localBootTokenValue, SINGLE_USER } from "./better-auth.ts";
+import { consumeLocalBootToken, localBootTokenValue, SINGLE_USER } from "./local-session.ts";
 import { Router } from "./router.ts";
 
 const TENANT_ID = "ws-auth-test";
@@ -42,7 +42,7 @@ describe("boot token and loopback host validation", () => {
   test("consumeLocalBootToken succeeds once and rejects replay", () => {
     const repoRoot = resolve(import.meta.dir, "..", "..", "..", "..");
     const script = [
-      'import { consumeLocalBootToken, localBootTokenValue } from "./apps/server/src/auth/better-auth.ts";',
+      'import { consumeLocalBootToken, localBootTokenValue } from "./apps/server/src/auth/local-session.ts";',
       "const token = localBootTokenValue();",
       "const first = typeof token === 'string' && consumeLocalBootToken(token);",
       "const replay = typeof token === 'string' && consumeLocalBootToken(token);",
@@ -77,13 +77,8 @@ describe("boot token and loopback host validation", () => {
 describe("single-user mountAuth lockdown", () => {
   test("blocks same-origin without token, blocks sign-up, accepts valid local_token once, and clears cookie on sign-out", async () => {
     const store = await makeIsolatedStore();
-    const auth = createServerAuth(store, {
-      baseURL: "http://localhost:8100",
-      secret: "0123456789abcdef0123456789abcdef",
-      trustedOrigins: ["http://localhost:8100"],
-    });
     const router = new Router(store);
-    mountAuth(router, store, auth);
+    mountAuth(router, store);
 
     const sameOriginRes = await router.fetch(
       new Request("http://localhost:8100/api/auth/get-session", {

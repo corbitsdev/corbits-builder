@@ -90,12 +90,6 @@ function toIsoTimestamp(value: unknown): string {
   return parseOptionalIso(value) ?? new Date().toISOString();
 }
 
-function decodeHexKey(hex: string): Uint8Array<ArrayBuffer> {
-  const bytes = new Uint8Array(new ArrayBuffer(32));
-  for (let i = 0; i < 32; i += 1) bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return bytes;
-}
-
 async function computeKeyId(keyBytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", keyBytes));
   return Array.from(digest.subarray(0, 4), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -394,7 +388,7 @@ export async function migrateLegacyCredentials(
     return { providersMigrated: 0, credentialsMigrated: 0, catalogMigrated: 0, skipped: 0 };
   }
 
-  const keyBytes = decodeHexKey(trimmedKey);
+  const keyBytes = new Uint8Array(Buffer.from(trimmedKey, "hex"));
   const expectedKeyId = await computeKeyId(keyBytes);
   const cryptoKey = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["decrypt"]);
 

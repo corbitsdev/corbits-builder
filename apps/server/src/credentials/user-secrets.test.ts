@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mountAuth } from "../auth/auth.ts";
-import { createLocalSessionCookie, createServerAuth, SINGLE_USER } from "../auth/better-auth.ts";
+import { createLocalSessionCookie, SINGLE_USER } from "../auth/local-session.ts";
 import { Router } from "../auth/router.ts";
 import * as dbModule from "../db/db.ts";
 import { appendEvent, db, migrate } from "../db/db.ts";
@@ -152,13 +152,8 @@ describe("user-secret provider isolation", () => {
     expect(vault.isUserSecretCredential(TENANT_ID, "cred-regular-provider")).toBe(false);
 
     const store = await makeIsolatedStore();
-    const auth = createServerAuth(store, {
-      baseURL: "http://localhost:8100",
-      secret: "0123456789abcdef0123456789abcdef",
-      trustedOrigins: ["http://localhost:8100"],
-    });
     const router = new Router(store);
-    mountAuth(router, store, auth);
+    mountAuth(router, store);
     mountVault(router, vault, store);
 
     const cookie = createLocalSessionCookie(new Request("http://localhost:8100/")).split(";")[0] ?? "";

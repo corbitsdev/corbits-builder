@@ -4,11 +4,11 @@ import { serveStatic } from "@hono/bun";
 import { mountAuth } from "./auth/auth.ts";
 import {
   createServerAuth,
-  ensureSingleUser,
-  isSingleUserMode,
   resolveAuthSecret,
   trustedOriginsFor,
+  type ServerAuth,
 } from "./auth/better-auth.ts";
+import { ensureSingleUser, isSingleUserMode } from "./auth/local-session.ts";
 import { refuse, Router } from "./auth/router.ts";
 import { mountUserSecrets } from "./credentials/user-secrets.ts";
 import { currentVault, Vault } from "./credentials/vault.ts";
@@ -60,12 +60,16 @@ export async function startServer(options: ServerOptions, mount: (router: Router
   const store = options.store ?? (await Store.open());
   const baseURL = readEnv("SERVER_PUBLIC_URL") ?? `http://localhost:${String(options.port)}`;
   const trustedOrigins = trustedOriginsFor(options.port, baseURL);
-  const auth = createServerAuth(store, {
-    baseURL,
-    secret: await resolveAuthSecret(),
-    trustedOrigins,
-  });
-  if (isSingleUserMode()) await ensureSingleUser(store);
+  let auth: ServerAuth | undefined;
+  if (isSingleUserMode()) {
+    await ensureSingleUser(store);
+  } else {
+    auth = createServerAuth(store, {
+      baseURL,
+      secret: await resolveAuthSecret(),
+      trustedOrigins,
+    });
+  }
   const router = new Router(store);
   mountAuth(router, store, auth, trustedOrigins);
   const vault = currentVault() ?? (await Vault.open(join(options.dataDirectory, "vault.key")));

@@ -1,4 +1,3 @@
-import { createServer } from "node:http";
 import {
   buildAuthorizeUrl,
   exchangeCode,
@@ -96,72 +95,48 @@ function presetModels(preset: ProviderPreset) {
   }));
 }
 
-async function startOpenRouterCallbackServer(): Promise<LoopbackCodeServer> {
-  let outcome: { code: string } | { error: Error } | undefined;
-  let waiter: { resolve: (code: string) => void; reject: (error: Error) => void } | undefined;
-  let wait: Promise<string> | undefined;
-  let settled = false;
+function startOpenRouterCallbackServer(): LoopbackCodeServer {
+  const { promise, resolve, reject } = Promise.withResolvers<string>();
 
-  const finish = (next: { code: string } | { error: Error }) => {
-    if (settled) return;
-    settled = true;
-    outcome = next;
-    if (!waiter) return;
-    if ("error" in next) waiter.reject(next.error);
-    else waiter.resolve(next.code);
-  };
-
-  const server = createServer((req, res) => {
-    const url = new URL(req.url ?? "/", "http://127.0.0.1");
-    if (url.pathname !== "/callback") {
-      res.statusCode = 404;
-      res.end("Not found");
-      return;
-    }
-    const error = url.searchParams.get("error");
-    const code = url.searchParams.get("code");
-    if (error !== null || code === null || code.length === 0) {
-      res.statusCode = 400;
-      res.setHeader("content-type", "text/html; charset=utf-8");
-      res.end("<!doctype html><meta charset=utf-8><title>Sign-in failed</title><p>The OpenRouter sign-in failed.");
-      finish({ error: new Error(error !== null ? `OpenRouter error: ${error}` : "OpenRouter returned no code.") });
-      return;
-    }
-    res.statusCode = 200;
-    res.setHeader("content-type", "text/html; charset=utf-8");
-    res.end("<!doctype html><meta charset=utf-8><title>Signed in</title><p>Signed in to OpenRouter. You can close this tab.");
-    finish({ code });
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const url = new URL(request.url);
+      if (url.pathname !== "/callback") return new Response("Not found", { status: 404 });
+      const error = url.searchParams.get("error");
+      const code = url.searchParams.get("code");
+      if (error !== null || code === null || code.length === 0) {
+        reject(new Error(error !== null ? `OpenRouter error: ${error}` : "OpenRouter returned no code."));
+        return new Response(
+          "<!doctype html><meta charset=utf-8><title>Sign-in failed</title><p>The OpenRouter sign-in failed.",
+          { status: 400, headers: { "content-type": "text/html; charset=utf-8" } },
+        );
+      }
+      resolve(code);
+      return new Response(
+        "<!doctype html><meta charset=utf-8><title>Signed in</title><p>Signed in to OpenRouter. You can close this tab.",
+        { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
+      );
+    },
   });
 
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const address = server.address();
-  if (address === null || typeof address === "string") {
-    server.close();
+  const { port } = server;
+  if (port === undefined) {
+    void server.stop(true);
     throw new Error("OpenRouter callback server did not expose a bound port.");
   }
 
   return {
-    port: address.port,
+    port,
     waitForCode: (signal) => {
-      if (signal.aborted) finish({ error: new Error("OpenRouter sign-in timed out.") });
-      else signal.addEventListener("abort", () => finish({ error: new Error("OpenRouter sign-in timed out.") }), { once: true });
-      if (wait !== undefined) return wait;
-      wait = new Promise<string>((resolve, reject) => {
-        if (outcome !== undefined) {
-          if ("error" in outcome) reject(outcome.error);
-          else resolve(outcome.code);
-          return;
-        }
-        waiter = { resolve, reject };
-      });
-      return wait;
+      if (signal.aborted) reject(new Error("OpenRouter sign-in timed out."));
+      else signal.addEventListener("abort", () => reject(new Error("OpenRouter sign-in timed out.")), { once: true });
+      return promise;
     },
     close: () => {
-      server.close();
-      finish({ error: new Error("OpenRouter callback server closed.") });
+      void server.stop();
+      reject(new Error("OpenRouter callback server closed."));
     },
   };
 }
@@ -235,7 +210,7 @@ export async function startOpenRouterLogin(
 ): Promise<Response> {
   const preset = presetFor(OPENROUTER_PROVIDER);
   const pkce = generatePkce();
-  const server = await startOpenRouterCallbackServer();
+  const server = startOpenRouterCallbackServer();
   const callbackUrl = `http://127.0.0.1:${String(server.port)}/callback`;
   const authorizeUrl = `${OPENROUTER_AUTH_URL}?callback_url=${encodeURIComponent(callbackUrl)}&code_challenge=${pkce.challenge}&code_challenge_method=S256`;
   const loginId = crypto.randomUUID();

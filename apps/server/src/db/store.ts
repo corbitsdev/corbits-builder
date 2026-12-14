@@ -81,40 +81,32 @@ export class Store {
 
   private writing: Promise<void> = Promise.resolve();
 
-  /** Saves after a change. Writes are queued so two never interleave. */
-  save(): Promise<void> {
+  private enqueue(task: () => Promise<void>): Promise<void> {
     const previous = this.writing;
-    let release!: () => void;
-    this.writing = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.writing = promise;
     return (async () => {
       await previous;
       try {
-        await writeDoc(KEY, this.state);
+        await task();
       } finally {
-        release();
+        resolve();
       }
     })();
   }
 
+  /** Saves after a change. Writes are queued so two never interleave. */
+  save(): Promise<void> {
+    return this.enqueue(() => writeDoc(KEY, this.state));
+  }
+
   /** Persists a staged mutation before applying it in memory so a failed write never grants access. */
   saveState(mutate: (state: State) => void): Promise<void> {
-    const previous = this.writing;
-    let release!: () => void;
-    this.writing = new Promise<void>((resolve) => {
-      release = resolve;
+    return this.enqueue(async () => {
+      const draft = structuredClone(this.state);
+      mutate(draft);
+      await writeDoc(KEY, draft);
+      mutate(this.state);
     });
-    return (async () => {
-      await previous;
-      try {
-        const draft = structuredClone(this.state);
-        mutate(draft);
-        await writeDoc(KEY, draft);
-        mutate(this.state);
-      } finally {
-        release();
-      }
-    })();
   }
 }

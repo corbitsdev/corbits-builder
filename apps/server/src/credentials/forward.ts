@@ -10,6 +10,7 @@ import type { Subprocess } from "bun";
 import { readEnv } from "../db/environment.ts";
 import { CATALOG, isReadyPlan, isSpecialist } from "../plugins/catalog.ts";
 import { pinnedHostKey, Refused, serverAddress, type PluginCredentials } from "./plugin-credentials.ts";
+import { DECODED_HEADERS, HOP_HEADERS } from "./user-secrets.ts";
 
 type Declaration = CredentialDeclaration & { name: string };
 type Credentials = Pick<PluginCredentials, "resolve" | "has" | "runKey" | "bindRunKey" | "forgetRunKey">;
@@ -31,21 +32,6 @@ type HttpDeclaration = Extract<Declaration, { origin: string }>;
 type Declared = (plugin: string) => Readonly<Record<string, CredentialDeclaration>>;
 type Access = { note: string; close(): Promise<void> };
 
-// Headers that belong to one hop, which fetch sets again for the next.
-const HOP_HEADERS = [
-  "host",
-  "connection",
-  "keep-alive",
-  "proxy-authorization",
-  "proxy-connection",
-  "te",
-  "trailer",
-  "transfer-encoding",
-  "upgrade",
-  "content-length",
-];
-// fetch hands back the body decoded, so these no longer describe it.
-const DECODED_HEADERS = ["content-encoding", "content-length", "transfer-encoding", "connection"];
 // The person's go-ahead to publish, as the publish plugin's confirm screen records it.
 const PUBLISH_GO_AHEAD = "publish.go-ahead";
 const READS = new Set(["GET", "HEAD", "OPTIONS"]);

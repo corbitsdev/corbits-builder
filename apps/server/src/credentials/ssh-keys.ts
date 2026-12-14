@@ -1,10 +1,11 @@
 import { lookup } from "node:dns/promises";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { BlockList, isIP } from "node:net";
+import { isIP } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Refused } from "../auth/router.ts";
 import { readEnv } from "../db/environment.ts";
+import { isBlockedIp } from "./private-ip.ts";
 
 // A server a person rents gives Builder all of it, so its key signs in as root.
 export const SERVER_USER = "root";
@@ -16,24 +17,6 @@ const HOST_KEY_TYPES = ["ssh-ed25519", "ecdsa-sha2-nistp256", "rsa-sha2-512", "s
 // agent binds is on SSH's own port at an IP address. A server that may reach private addresses, as in
 // development, sets BUILDER_SSH_ALLOW_PRIVATE_ADDRESSES=1.
 export const ALLOW_PRIVATE_ADDRESSES = readEnv("BUILDER_SSH_ALLOW_PRIVATE_ADDRESSES") === "1";
-
-const DENIED_IPV4_SUBNETS: readonly (readonly [string, number])[] = [
-  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16],
-  ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.0.2.0", 24], ["192.88.99.0", 24], ["192.168.0.0", 16],
-  ["198.18.0.0", 15], ["198.51.100.0", 24], ["203.0.113.0", 24], ["224.0.0.0", 4], ["240.0.0.0", 4],
-];
-
-const DENIED_IPV6_SUBNETS: readonly (readonly [string, number])[] = [
-  ["::", 96], ["::ffff:0:0", 96], ["64:ff9b::", 96], ["64:ff9b:1::", 48], ["100::", 64], ["2001::", 32],
-  ["2001:db8::", 32], ["2002::", 16], ["fc00::", 7], ["fe80::", 10], ["fec0::", 10], ["ff00::", 8],
-];
-
-// Two lists, because one BlockList also matches an IPv4 address against ::ffff:0:0/96 and ::/96,
-// which would refuse every IPv4 address.
-const DENIED_IPV4 = new BlockList();
-const DENIED_IPV6 = new BlockList();
-for (const [network, prefix] of DENIED_IPV4_SUBNETS) DENIED_IPV4.addSubnet(network, prefix, "ipv4");
-for (const [network, prefix] of DENIED_IPV6_SUBNETS) DENIED_IPV6.addSubnet(network, prefix, "ipv6");
 
 async function run(argv: string[]) {
   const child = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
@@ -71,9 +54,7 @@ export async function serverAddress(host: string): Promise<string> {
       throw new Refused(502, "server_unreachable");
     }
   }
-  const denied = addresses.some((address) =>
-    isIP(address) === 6 ? DENIED_IPV6.check(address, "ipv6") : DENIED_IPV4.check(address, "ipv4"),
-  );
+  const denied = addresses.some((address) => isBlockedIp(address));
   if (denied && !ALLOW_PRIVATE_ADDRESSES) throw new Refused(422, "address_refused");
   const [first] = addresses;
   if (first === undefined) throw new Refused(502, "server_unreachable");

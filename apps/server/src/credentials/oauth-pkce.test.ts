@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MODEL_PRESETS, PROVIDER_PRESETS } from "@corbits-builder/ai/catalog";
 import { mountAuth } from "../auth/auth.ts";
-import { createLocalSessionCookie, createServerAuth, SINGLE_USER } from "../auth/better-auth.ts";
+import { createLocalSessionCookie, SINGLE_USER } from "../auth/local-session.ts";
 import { Router } from "../auth/router.ts";
 import * as dbModule from "../db/db.ts";
 import { env } from "../db/environment.ts";
@@ -55,13 +55,8 @@ async function makeIsolatedEnv(): Promise<{
     const vault = await Vault.open(join(dir, "vault.key"));
     vault.save = async () => {};
     const pluginCredentials = await PluginCredentials.open(vault, new URL("http://127.0.0.1:8100"));
-    const auth = createServerAuth(store, {
-      baseURL: "http://127.0.0.1:8100",
-      secret: "0123456789abcdef0123456789abcdef",
-      trustedOrigins: ["http://127.0.0.1:8100"],
-    });
     const router = new Router(store);
-    mountAuth(router, store, auth);
+    mountAuth(router, store);
     const settings = new Settings(store, vault, new CodexKeys(vault), pluginCredentials);
     mountLogins(router, vault, store);
     const cookie = createLocalSessionCookie(new Request("http://127.0.0.1/")).split(";")[0] ?? "";
