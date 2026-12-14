@@ -7,10 +7,9 @@
   background: var(--wb-background);
 }
 
-/* The top padding clears the close button over the page's top corner. The designs scroll here, so
-   the box's height pads this foot: they run on under the floating prompt box and the last row can
-   still scroll above it. On .application, the same padding would end the scroll at the box's top
-   edge. */
+/* The top padding clears the close button over the page's top corner. The designs scroll here and
+   run on under the floating prompt box, so the box's height pads the foot and the scroll's edge:
+   the last row scrolls above the box, and so does a design that takes focus. */
 .stage {
   display: flex;
   flex: 1;
@@ -21,6 +20,7 @@
   padding: calc(var(--space-12) + var(--space-2)) var(--space-6)
     calc(var(--space-6) + var(--box-height, 0px));
   overflow-y: auto;
+  scroll-padding-bottom: var(--box-height, 0px);
 }
 
 .intro {
