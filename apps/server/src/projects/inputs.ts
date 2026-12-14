@@ -1,5 +1,5 @@
 import { rm } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { join, resolve } from "node:path";
 import { appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { Concept, Filed, FiledVersion } from "@corbits-builder/plugin";
 import { bundleFiles } from "@corbits-builder/schemas/app-files";
@@ -8,7 +8,7 @@ import { type } from "arktype";
 import { readFiled, unpackFolder } from "./files.ts";
 import { inputFile, inputPath, isInputKind, startHere } from "./input-paths.ts";
 import { FILE_KIND } from "./project.ts";
-import { materialBytes, need, safeMkdirInside, writeBundle, writeInside, type SessionContext } from "./shared.ts";
+import { isLexicallyInside, materialBytes, need, safeMkdirInside, safeWriteInside, writeBundle, type SessionContext } from "./shared.ts";
 
 // Where an agent finds the chosen design's files, and each filed document. An agent working in the
 // app finds the design in .builder, as its assignment and the starter's notes say.
@@ -29,10 +29,8 @@ export function clearInputsCache(workspace: string) {
 }
 
 async function removeStalePath(workspace: string, relPath: string) {
-  const root = resolve(workspace);
-  const target = resolve(root, relPath);
-  const rel = relative(root, target);
-  if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return;
+  const target = resolve(workspace, relPath);
+  if (!isLexicallyInside(workspace, target)) return;
   await rm(target, { recursive: true, force: true });
 }
 
@@ -127,17 +125,17 @@ export async function writeInputs(session: SessionContext, workspace: string, de
       if (!read) return;
       if (item.kind === "design") {
         if (read.version.files) await unpackFolder(read.version.files, await safeMkdirInside(workspace, designAt));
-        else await writeInside(workspace, join(designAt, "DESIGN.md"), read.content);
+        else await safeWriteInside(workspace, join(designAt, "DESIGN.md"), read.content);
       } else if (read.version.files) {
         await unpackFolder(read.version.files, await safeMkdirInside(workspace, item.path));
       } else if (item.kind === "app") {
         const appDir = await safeMkdirInside(workspace, item.path);
         const files = Object.entries(bundleFiles(AppBundle.assert(JSON.parse(read.content))));
-        await Promise.all(files.map(([file, data]) => writeInside(appDir, file, data)));
+        await Promise.all(files.map(([file, data]) => safeWriteInside(appDir, file, data)));
       } else if (item.kind === MATERIAL_KIND) {
-        await writeInside(workspace, item.path, await materialBytes(read.content));
+        await safeWriteInside(workspace, item.path, materialBytes(read.content));
       } else {
-        await writeInside(workspace, item.path, inputFile({ kind: item.kind, version: read.version.version, content: read.content }));
+        await safeWriteInside(workspace, item.path, inputFile({ kind: item.kind, version: read.version.version, content: read.content }));
       }
       cache.set(item.artifactId, { sha256: item.sha256, path: item.path });
       written.add(item.artifactId);
@@ -151,7 +149,7 @@ export async function writeInputs(session: SessionContext, workspace: string, de
   if (lines.length > 0) {
     const manifest = `# Saved files\n\nThe latest version of each: id, kind, title, and where it is here.\n\n${lines.join("\n")}\n`;
     if (writtenFilesManifest.get(workspace) !== manifest) {
-      await writeInside(workspace, ".inputs/files.md", manifest);
+      await safeWriteInside(workspace, ".inputs/files.md", manifest);
       writtenFilesManifest.set(workspace, manifest);
     }
   } else if (writtenFilesManifest.has(workspace)) {
@@ -195,7 +193,7 @@ export async function startApp(session: SessionContext, root: string): Promise<s
   const app = session.project.artifact("app");
   const read = app && (await session.project.content(app));
   if (read) {
-    for (const [path, data] of Object.entries(bundleFiles(AppBundle.assert(JSON.parse(read.content))))) await writeInside(session.appFolder, path, data);
+    for (const [path, data] of Object.entries(bundleFiles(AppBundle.assert(JSON.parse(read.content))))) await safeWriteInside(session.appFolder, path, data);
     return "";
   }
   const name = session.project.data.values["stack.starter"];
@@ -213,4 +211,4 @@ export async function startApp(session: SessionContext, root: string): Promise<s
   }
 }
 
-export { materialBytes, writeBundle, writeInside } from "./shared.ts";
+export { materialBytes, writeBundle } from "./shared.ts";

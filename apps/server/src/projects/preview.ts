@@ -18,7 +18,7 @@ const PreviewCall = type({
   "stop?": "boolean",
 });
 
-const isDigits = (text: string) => text.length > 0 && text.split("").every((ch) => ch >= "0" && ch <= "9");
+const isDigits = (text: string) => /^\d+$/.test(text);
 
 function hostPorts(): readonly number[] {
   const serverPort = readPort("PORT", 8100);

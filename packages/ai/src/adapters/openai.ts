@@ -10,14 +10,31 @@ export function openaiApi(model: Model) {
   return model.provider === CODEX_PROVIDER || (model.provider === "openai-responses" && host === "api.openai.com");
 }
 
-const RequestBody = type({ "input?": "unknown[]", "tools?": "unknown[]" });
+export const ResponsesRequestBody = type({ "input?": "unknown[]", "tools?": "unknown[]" });
 const CallOutput = type({ type: "'function_call_output'", call_id: "string", output: "string" });
 
 const UrlCitation = type({ type: "'url_citation'", start_index: "number", end_index: "number", url: "string", "title?": "string" });
-const CodexPartDone = type({
+export const ResponsesContentPartDone = type({
   type: "'response.content_part.done'",
   part: { type: "'output_text'", text: "string", "annotations?": type({ type: "string" }).array() },
 });
+
+export function urlCitationEvent(
+  text: string,
+  citation: { url: string; title?: string },
+  span?: { start: number; end: number },
+): InferenceEvent {
+  const source = citation.title === undefined ? { uri: citation.url } : { uri: citation.url, title: citation.title };
+  return {
+    type: "inference.citation",
+    seq: 0,
+    data: {
+      citation: span
+        ? { type: "citation", citedText: text.slice(span.start, span.end), source, textOffset: span }
+        : { type: "citation", citedText: citation.title ?? citation.url, source },
+    },
+  };
+}
 
 // @corbits/openai-responses drops the url_citation annotations Interchange's own Responses adapter
 // reads, so the Codex stream's citations are read here. They carry no block index: the harness
@@ -29,42 +46,31 @@ function codexCitations(sseData: string): InferenceEvent[] {
   } catch {
     return [];
   }
-  const done = CodexPartDone(parsed);
+  const done = ResponsesContentPartDone(parsed);
   if (done instanceof type.errors) return [];
   return (done.part.annotations ?? []).flatMap((raw) => {
     if (raw.type !== "url_citation") return [];
     const annotation = UrlCitation(raw);
     if (annotation instanceof type.errors) throw new ProtocolMismatchError(`codex url_citation: ${annotation.summary}`, raw);
     const { start_index: start, end_index: end, url, title } = annotation;
-    return [
-      {
-        type: "inference.citation" as const,
-        seq: 0,
-        data: {
-          citation: {
-            type: "citation" as const,
-            citedText: done.part.text.slice(start, end),
-            source: title === undefined ? { uri: url } : { uri: url, title },
-            textOffset: { start, end },
-          },
-        },
-      },
-    ];
+    return [urlCitationEvent(done.part.text, title === undefined ? { url } : { url, title }, { start, end })];
   });
 }
 
 function inputImage({ source }: ImageBlock) {
   if (source.kind === "base64") return { type: "input_image", image_url: `data:${source.mimeType};base64,${source.data}` };
   if (source.kind === "url") return { type: "input_image", image_url: source.url };
-  return { type: "input_image", file_id: source.reference };
+  if (source.kind === "file-reference") return { type: "input_image", file_id: source.reference };
+  source satisfies never;
+  throw new Error("Responses adapter: unsupported image source kind");
 }
 
 // The Responses API takes a function_call_output's output as text or as a list of input parts.
-function withImages(item: unknown, shown: ReadonlyMap<string, readonly ImageBlock[]>): unknown {
+export function withResponsesImages(item: unknown, shown: ReadonlyMap<string, readonly ImageBlock[]>): unknown {
   const output = CallOutput(item);
   if (output instanceof type.errors) return item;
   const images = shown.get(output.call_id);
-  if (!images) return item;
+  if (!images || images.length === 0) return item;
   return { ...output, output: [{ type: "input_text", text: output.output }, ...images.map(inputImage)] };
 }
 
@@ -75,8 +81,8 @@ export function openaiAdapter(adapter: ProviderAdapter, shown: ReadonlyMap<strin
     ...(codex ? { parseResponse: (sseData: string) => [...adapter.parseResponse(sseData), ...codexCitations(sseData)] } : {}),
     buildRequest(messages, model, options) {
       const request = adapter.buildRequest(messages, model, options);
-      const body = RequestBody.assert(JSON.parse(request.body));
-      const input = body.input?.map((item) => withImages(item, shown));
+      const body = ResponsesRequestBody.assert(JSON.parse(request.body));
+      const input = body.input?.map((item) => withResponsesImages(item, shown));
       return { ...request, body: JSON.stringify({ ...body, input, tools: [...(body.tools ?? []), { type: "web_search" }] }) };
     },
   };
@@ -135,14 +141,19 @@ function fallbackReasoningText(delta: typeof ChunkDelta.infer): string | undefin
   return nonEmptyString(delta.thinking) ?? nonEmptyString(delta.reasoning_text);
 }
 
+type NormalizedCompatSse = {
+  normalized: string;
+  chunk?: typeof ChatChunk.infer;
+};
+
 // Self-hosted and gateway OpenAI-compatible servers (vLLM, SGLang, Nebius, Fireworks, HF) emit
 // `"role": null` or `"tool_calls": null` on streaming delta chunks, and some emit `thinking` or
 // `reasoning_text` instead of `reasoning_content`. Normalize before handing to Interchange.
-export function normalizeCompatSse(sseData: string): string {
+function normalizeCompatChunk(sseData: string): NormalizedCompatSse {
   const parsed = JsonText(sseData);
-  if (parsed instanceof type.errors) return sseData;
+  if (parsed instanceof type.errors) return { normalized: sseData };
   const chunk = ChatChunk(parsed);
-  if (chunk instanceof type.errors) return sseData;
+  if (chunk instanceof type.errors) return { normalized: sseData };
   let changed = false;
   const choices = chunk.choices.map((choice) => {
     const delta = choice.delta;
@@ -163,15 +174,17 @@ export function normalizeCompatSse(sseData: string): string {
       },
     };
   });
-  return changed ? JSON.stringify({ ...chunk, choices }) : sseData;
+  if (!changed) return { normalized: sseData, chunk };
+  const nextChunk = { ...chunk, choices };
+  return { normalized: JSON.stringify(nextChunk), chunk: nextChunk };
 }
 
-function extractReasoningDelta(sseData: string): InferenceEvent[] {
-  const parsed = JsonText(sseData);
-  if (parsed instanceof type.errors) return [];
-  const chunk = ChatChunk(parsed);
-  if (chunk instanceof type.errors) return [];
-  const delta = chunk.choices[0]?.delta;
+export function normalizeCompatSse(sseData: string): string {
+  return normalizeCompatChunk(sseData).normalized;
+}
+
+function extractReasoningDelta(chunk: typeof ChatChunk.infer | undefined): InferenceEvent[] {
+  const delta = chunk?.choices[0]?.delta;
   if (!delta) return [];
   const token = nonEmptyString(delta.reasoning_content) ?? nonEmptyString(delta.reasoning);
   if (token === undefined) return [];
@@ -193,10 +206,10 @@ export function openaiCompatibleAdapter(adapter: ProviderAdapter, baseURL?: stri
   return {
     ...adapter,
     parseResponse(sseData) {
-      const normalized = normalizeCompatSse(sseData);
+      const { normalized, chunk } = normalizeCompatChunk(sseData);
       const events = adapter.parseResponse(normalized);
       if (events.some((event) => event.type === "inference.thinking.delta")) return events;
-      const reasoningEvents = extractReasoningDelta(normalized);
+      const reasoningEvents = extractReasoningDelta(chunk);
       return reasoningEvents.length > 0 ? [...reasoningEvents, ...events] : events;
     },
     buildRequest(messages, model, options) {

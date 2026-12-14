@@ -2,6 +2,7 @@ import { ProtocolMismatchError, type ProviderAdapter } from "@intx/inference";
 import type { ImageBlock, InferenceEvent } from "@intx/types/runtime";
 import { type } from "arktype";
 import type { Model } from "../models.ts";
+import { ResponsesContentPartDone, ResponsesRequestBody, urlCitationEvent, withResponsesImages } from "./openai.ts";
 
 const XAI_PROVIDER = "xai";
 
@@ -15,8 +16,6 @@ export function xaiApi(model: Model): boolean {
 }
 
 const ToolEntry = type({ "type?": "string" });
-const RequestBody = type({ "input?": "unknown[]", "tools?": "unknown[]" });
-const CallOutput = type({ type: "'function_call_output'", call_id: "string", output: "string" });
 
 const XaiUrlCitation = type({
   type: "'url_citation'",
@@ -25,32 +24,6 @@ const XaiUrlCitation = type({
   "start_index?": "number",
   "end_index?": "number",
 });
-
-const ContentPartDone = type({
-  type: "'response.content_part.done'",
-  part: {
-    type: "'output_text'",
-    text: "string",
-    "annotations?": type({ type: "string" }).array(),
-  },
-});
-
-function inputImage({ source }: ImageBlock) {
-  if (source.kind === "base64") return { type: "input_image", image_url: `data:${source.mimeType};base64,${source.data}` };
-  if (source.kind === "url") return { type: "input_image", image_url: source.url };
-  if (source.kind === "file-reference") return { type: "input_image", file_id: source.reference };
-  source satisfies never;
-  throw new Error("xAI adapter: unsupported image source kind");
-}
-
-// xAI's Responses API takes a function_call_output's output as text or as a list of input parts.
-function withImages(item: unknown, shown: ReadonlyMap<string, readonly ImageBlock[]>): unknown {
-  const output = CallOutput(item);
-  if (output instanceof type.errors) return item;
-  const images = shown.get(output.call_id);
-  if (!images || images.length === 0) return item;
-  return { ...output, output: [{ type: "input_text", text: output.output }, ...images.map(inputImage)] };
-}
 
 function hasToolType(tools: readonly unknown[], toolType: string): boolean {
   return tools.some((entry) => {
@@ -87,7 +60,7 @@ function parseXaiResponse(adapter: ProviderAdapter): ProviderAdapter["parseRespo
       // Malformed JSON is the base adapter's to reject with ProtocolMismatchError.
       return adapter.parseResponse(sseData);
     }
-    const done = ContentPartDone(parsed);
+    const done = ResponsesContentPartDone(parsed);
     if (done instanceof type.errors || !done.part.annotations || done.part.annotations.length === 0) {
       return adapter.parseResponse(sseData);
     }
@@ -107,35 +80,13 @@ function parseXaiResponse(adapter: ProviderAdapter): ProviderAdapter["parseRespo
     }
     if (!needsSpanlessHandling) return adapter.parseResponse(sseData);
 
-    return citations.map((annotation) => {
-      const source = annotation.title === undefined ? { uri: annotation.url } : { uri: annotation.url, title: annotation.title };
-      const span = validSpan(annotation, done.part.text.length);
-      if (span) {
-        return {
-          type: "inference.citation" as const,
-          seq: 0,
-          data: {
-            citation: {
-              type: "citation" as const,
-              citedText: done.part.text.slice(span.start, span.end),
-              source,
-              textOffset: span,
-            },
-          },
-        };
-      }
-      return {
-        type: "inference.citation" as const,
-        seq: 0,
-        data: {
-          citation: {
-            type: "citation" as const,
-            citedText: annotation.title ?? annotation.url,
-            source,
-          },
-        },
-      };
-    });
+    return citations.map((annotation) =>
+      urlCitationEvent(
+        done.part.text,
+        annotation.title === undefined ? { url: annotation.url } : { url: annotation.url, title: annotation.title },
+        validSpan(annotation, done.part.text.length),
+      ),
+    );
   };
 }
 
@@ -146,8 +97,8 @@ export function xaiAdapter(adapter: ProviderAdapter, shown: ReadonlyMap<string, 
     parseResponse: parseXaiResponse(adapter),
     buildRequest(messages, model, options) {
       const request = adapter.buildRequest(messages, model, options);
-      const body = RequestBody.assert(JSON.parse(request.body));
-      const input = body.input?.map((item) => withImages(item, shown));
+      const body = ResponsesRequestBody.assert(JSON.parse(request.body));
+      const input = body.input?.map((item) => withResponsesImages(item, shown));
       const tools = body.tools ?? [];
       const nextTools = hasToolType(tools, "web_search") ? tools : [...tools, { type: "web_search" }];
       return { ...request, body: JSON.stringify({ ...body, input, tools: nextTools }) };

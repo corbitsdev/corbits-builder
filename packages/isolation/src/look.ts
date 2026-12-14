@@ -1,7 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { lstatSync } from "node:fs";
 import { mkdir, realpath } from "node:fs/promises";
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
 import { dirname } from "node:path";
 import { type } from "arktype";
 import type { Target } from "./target.ts";
@@ -70,18 +70,30 @@ const TELEMETRY_JS =
   "({overflow:document.documentElement.scrollWidth>window.innerWidth,scrollWidth:document.documentElement.scrollWidth,innerWidth:window.innerWidth,brokenImages:Array.from(document.images).filter(i=>!i.complete||i.naturalWidth===0).length})";
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "localhost", "::1"]);
 
-const BLOCKED_IPV4_CIDRS: readonly (readonly [number, number])[] = [
-  [0x00000000, 0xff000000],
-  [0x0a000000, 0xff000000],
-  [0x64400000, 0xffc00000],
-  [0x7f000000, 0xff000000],
-  [0xa9fe0000, 0xffff0000],
-  [0xac100000, 0xfff00000],
-  [0xc0000000, 0xffffff00],
-  [0xc0a80000, 0xffff0000],
-  [0xc6120000, 0xfffe0000],
-  [0xe0000000, 0xe0000000],
-];
+const BLOCKED_IPS = new BlockList();
+for (const [address, prefix] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["224.0.0.0", 3],
+] as const) {
+  BLOCKED_IPS.addSubnet(address, prefix, "ipv4");
+}
+for (const [address, prefix] of [
+  ["::", 127],
+  ["64:ff9b::", 96],
+  ["fc00::", 7],
+  ["fe80::", 10],
+  ["ff00::", 8],
+] as const) {
+  BLOCKED_IPS.addSubnet(address, prefix, "ipv6");
+}
 
 function blockedLoopbackPorts(): Set<number> {
   const blocked = new Set<number>([8100, 8101]);
@@ -99,70 +111,11 @@ function unwrapHostname(hostname: string): string {
   return lowered.startsWith("[") && lowered.endsWith("]") ? lowered.slice(1, -1) : lowered;
 }
 
-function isBlockedIpv4(address: string): boolean {
-  const parts = address.split(".").map(Number);
-  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return true;
-  const [a = 0, b = 0, c = 0, d = 0] = parts;
-  const value = ((a << 24) | (b << 16) | (c << 8) | d) >>> 0;
-  return BLOCKED_IPV4_CIDRS.some(([network, mask]) => ((value & mask) >>> 0) === network);
-}
-
-function parseIpv6Groups(address: string): number[] | undefined {
-  const withoutZone = address.split("%")[0] ?? "";
-  const halves = withoutZone.split("::");
-  if (halves.length > 2) return undefined;
-  const parseSide = (side: string): number[] | undefined => {
-    if (!side) return [];
-    const groups: number[] = [];
-    const tokens = side.split(":");
-    for (let i = 0; i < tokens.length; i++) {
-      const token = tokens[i] ?? "";
-      if (token.includes(".")) {
-        if (i !== tokens.length - 1 || isIP(token) !== 4) return undefined;
-        const octets = token.split(".").map(Number);
-        groups.push(((octets[0] ?? 0) << 8) | (octets[1] ?? 0), ((octets[2] ?? 0) << 8) | (octets[3] ?? 0));
-      } else {
-        if (!/^[0-9a-f]{1,4}$/i.test(token)) return undefined;
-        groups.push(Number.parseInt(token, 16));
-      }
-    }
-    return groups;
-  };
-  const left = parseSide(halves[0] ?? "");
-  const right = halves.length === 2 ? parseSide(halves[1] ?? "") : [];
-  if (!left || !right) return undefined;
-  if (halves.length === 1) return left.length === 8 ? left : undefined;
-  const missing = 8 - left.length - right.length;
-  if (missing < 1) return undefined;
-  return [...left, ...Array.from<number>({ length: missing }).fill(0), ...right];
-}
-
-function isBlockedIpv6Prefix(groups: readonly number[]): boolean {
-  const g0 = groups[0] ?? 0;
-  const g1 = groups[1] ?? 0;
-  const isNat64 = g0 === 0x0064 && g1 === 0xff9b && groups.slice(2, 6).every((group) => group === 0);
-  return isNat64 || (g0 & 0xfe00) === 0xfc00 || (g0 & 0xffc0) === 0xfe80 || (g0 & 0xff00) === 0xff00;
-}
-
-function isBlockedIpv6(address: string): boolean {
-  const groups = parseIpv6Groups(address);
-  if (!groups || groups.length !== 8) return true;
-  const allZeroPrefix = groups.slice(0, 5).every((group) => group === 0);
-  const g5 = groups[5] ?? 0;
-  const g6 = groups[6] ?? 0;
-  const g7 = groups[7] ?? 0;
-  if (allZeroPrefix && g5 === 0 && g6 === 0 && g7 <= 1) return true;
-  if (allZeroPrefix && g5 === 0xffff) {
-    return isBlockedIpv4(`${String(g6 >> 8)}.${String(g6 & 0xff)}.${String(g7 >> 8)}.${String(g7 & 0xff)}`);
-  }
-  return isBlockedIpv6Prefix(groups);
-}
-
 function isBlockedIp(address: string): boolean {
-  const clean = unwrapHostname(address);
-  const version = isIP(clean);
-  if (version === 4) return isBlockedIpv4(clean);
-  if (version === 6) return isBlockedIpv6(clean);
+  const withoutZone = unwrapHostname(address).split("%")[0] ?? "";
+  const version = isIP(withoutZone);
+  if (version === 4) return BLOCKED_IPS.check(withoutZone, "ipv4");
+  if (version === 6) return BLOCKED_IPS.check(withoutZone, "ipv6");
   return false;
 }
 

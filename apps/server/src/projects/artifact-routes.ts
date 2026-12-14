@@ -1,10 +1,10 @@
 import type { ArtifactListItem, FailedRun, InFlightRun } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
-import { json, refuse, type Router } from "../auth/router.ts";
+import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
 import { filesAddress } from "./files.ts";
 import { FILE_KIND } from "./project.ts";
 import type { Session } from "./session.ts";
-import { readJsonBody, redactGrantUrls, type RouteContext } from "./project-routes-helpers.ts";
+import { redactGrantUrls, type RouteContext } from "./project-routes-helpers.ts";
 
 const ApprovalBody = type({
   version: "number.integer >= 1",
@@ -82,9 +82,7 @@ export function mountArtifactRoutes(router: Router, prefix: string, ctx: RouteCo
     });
   }));
   router.post(`${prefix}/artifacts/:artifactId/approval`, ctx.changes(ctx.withSession(async (session, request, _url, { artifactId = "" }) => {
-    const parsed = await readJsonBody(request);
-    if (!parsed.ok) return parsed.response;
-    const body = ApprovalBody(parsed.value);
+    const body = ApprovalBody(await readJsonBody(request));
     if (body instanceof type.errors) return refuse(400, "invalid_approval", body.summary);
     const artifact = session.project.artifact(artifactId);
     if (!artifact) return refuse(404, "artifact_not_found", "No such document.");

@@ -99,8 +99,21 @@ const INLINE_OUTPUT_CHARS = 12_000;
 const INLINE_HEAD_CHARS = 4_000;
 const INLINE_TAIL_CHARS = INLINE_OUTPUT_CHARS - INLINE_HEAD_CHARS;
 
-const isErrnoCode = (cause: unknown, code: string) =>
+export const isErrnoCode = (cause: unknown, code: string) =>
   typeof cause === "object" && cause !== null && "code" in cause && cause.code === code;
+
+export const longestFirst = (map: Map<string, string>) => [...map].sort(([a], [b]) => b.length - a.length);
+
+export function modelText(text: string, inWorkspace: Map<string, string>, inHome: Map<string, string>): string {
+  let shown = text;
+  for (const [host, name] of [...longestFirst(inWorkspace), ...longestFirst(inHome)]) {
+    // A path ends where its name does; a full stop after it ends the sentence.
+    shown = shown.replace(new RegExp(`${RegExp.escape(host)}(?:/|(?![\\w-]|\\.[\\w-]))`, "g"), (match) =>
+      match.endsWith("/") ? (name === "" ? "" : `${name}/`) : name || ".",
+    );
+  }
+  return shown;
+}
 
 function signalGroup(pid: number, signal: NodeJS.Signals) {
   try {
@@ -122,10 +135,8 @@ async function fitOutput(output: string, home: string): Promise<string> {
   return `${output.slice(0, INLINE_HEAD_CHARS)}\n[... ${String(output.length - INLINE_OUTPUT_CHARS)} more characters; the whole output is in $TMPDIR/${name} ...]\n${output.slice(-INLINE_TAIL_CHARS)}`;
 }
 
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 /** Where the link at `path` points; undefined when nothing is there. */
-async function linkTarget(path: string): Promise<string | undefined> {
+export async function linkTarget(path: string): Promise<string | undefined> {
   try {
     return await readlink(path);
   } catch (cause) {
@@ -252,7 +263,6 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
   const register = async (into: Map<string, string>, host: string, name: string) => {
     for (const form of [host, await realpath(host)]) if (!into.has(form)) into.set(form, name);
   };
-  const longestFirst = (map: Map<string, string>) => [...map].sort(([a], [b]) => b.length - a.length);
   await register(inWorkspace, paths.workspace, "");
   await register(inHome, paths.home, "~");
 
@@ -307,15 +317,7 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
         if (at === host || at.startsWith(`${host}/`)) return join(paths.workspace, name, relative(host, at));
       return at;
     },
-    modelText(text) {
-      let shown = text;
-      for (const [host, name] of [...longestFirst(inWorkspace), ...longestFirst(inHome)])
-        // A path ends where its name does; a full stop after it ends the sentence.
-        shown = shown.replace(new RegExp(`${escapeRegExp(host)}(?:/|(?![\\w-]|\\.[\\w-]))`, "g"), (match) =>
-          match.endsWith("/") ? (name === "" ? "" : `${name}/`) : name || ".",
-        );
-      return shown;
-    },
+    modelText: (text) => modelText(text, inWorkspace, inHome),
     start,
     stop: stopProcess,
     exec: (command, execOptions) => execCommand(start, paths.home, command, execOptions),

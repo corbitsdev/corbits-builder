@@ -1,13 +1,14 @@
 import { mkdtemp, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import type { FilesAddress } from "@corbits-builder/schemas/artifact";
+import { downloadName } from "@corbits-builder/schemas/download-name";
 import { zip } from "@corbits/zip";
 import { type } from "arktype";
 import { and, desc, eq } from "drizzle-orm";
 import { drizzleDb, folderVersions, getBlobs, readBlob, writeBlobIfMissing } from "../db/db.ts";
 import { env, readEnv, readPort } from "../db/environment.ts";
-import { safeReadInside, safeWriteInside } from "./shared.ts";
+import { attachment, isLexicallyInside, safeReadInside, safeWriteInside } from "./shared.ts";
 
 /** One version of a filed folder. */
 export type FiledFolder = { id: string; version: number };
@@ -163,9 +164,7 @@ export async function editFolder(
   try {
     await unpackFolder(saved, scratch);
     for (const [path, change] of Object.entries(edit)) {
-      const target = resolve(scratch, path);
-      const rel = relative(scratch, target);
-      if (path.includes("\0") || rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+      if (path.includes("\0") || !isLexicallyInside(scratch, resolve(scratch, path))) {
         return `${path} is outside the folder.`;
       }
       const existing = await safeReadInside(scratch, path);
@@ -197,7 +196,7 @@ export async function serveFiles() {
   });
 }
 
-const isDigits = (text: string) => text.length > 0 && text.split("").every((ch) => ch >= "0" && ch <= "9");
+const isDigits = (text: string) => /^\d+$/.test(text);
 
 function decodeSegment(raw: string): string | undefined {
   try {
@@ -248,34 +247,18 @@ function contentType(path: string) {
   return type.startsWith("text/") && !type.includes("charset") ? `${type};charset=utf-8` : type;
 }
 
-const escape = (text: string) =>
-  text.replace(/[&<>"']/g, (char) => `&#${String(char.charCodeAt(0))};`);
-
 // A folder with no index.html opens on the list of its files.
 function listPage(listing: Record<string, string>) {
   const items = Object.keys(listing)
     .sort()
-    .map((path) => `<li><a href="${escape(path.split("/").map(encodeURIComponent).join("/"))}">${escape(path)}</a></li>`)
+    .map(
+      (path) =>
+        `<li><a href="${Bun.escapeHTML(path.split("/").map(encodeURIComponent).join("/"))}">${Bun.escapeHTML(path)}</a></li>`,
+    )
     .join("");
   return new Response(`<!doctype html><meta charset="utf-8"><ul>${items}</ul>`, {
     headers: { ...FILED, "content-type": "text/html;charset=utf-8" },
   });
-}
-
-function sanitizeStem(text: string): string {
-  let out = "";
-  let inBad = false;
-  for (const ch of text) {
-    const bad = ch.charCodeAt(0) <= 0x1f || ch === '"' || ch === "\\" || ch === "/";
-    if (bad) {
-      if (!inBad) out += " ";
-      inBad = true;
-    } else {
-      out += ch;
-      inBad = false;
-    }
-  }
-  return out.trim();
 }
 
 async function zipOf(filed: FiledFolder, name: string | null) {
@@ -283,12 +266,12 @@ async function zipOf(filed: FiledFolder, name: string | null) {
   if (!listing) return notFound();
   const files = await readListingFiles(listing);
   const archive = await zip(Object.entries(files).map(([path, data]) => ({ path, data })));
-  const stem = `${sanitizeStem(name ?? filed.id) || filed.id} v${String(filed.version)}`;
+  const stem = downloadName(name ?? filed.id, [`v${String(filed.version)}`], filed.id);
   return new Response(archive, {
     headers: {
       ...FILED,
       "content-type": "application/zip",
-      "content-disposition": `attachment; filename="${stem.replace(/[^\x20-\x7e]/g, "_")}.zip"; filename*=UTF-8''${encodeURIComponent(stem)}.zip`,
+      "content-disposition": attachment(`${stem}.zip`),
     },
   });
 }

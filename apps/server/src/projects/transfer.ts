@@ -1,5 +1,5 @@
 import { mkdir, readdir } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { APP_VERSION_HEADER, bundleFiles } from "@corbits-builder/schemas/app-files";
 import { AppBundle, ApprovalPackageManifest, DocumentContent, MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import { downloadName } from "@corbits-builder/schemas/download-name";
@@ -13,6 +13,7 @@ import type { ProjectRecord, Store } from "../db/store.ts";
 import type { Settings } from "../settings/settings.ts";
 import { readFiled } from "./files.ts";
 import { Project, projectRoot, type Artifact, type ArtifactVersion } from "./project.ts";
+import { attachment, isErrorCode, materialBytes, materialName } from "./shared.ts";
 import { WORDING } from "./wording.ts";
 
 type Reviewer = { name: string; persona: string };
@@ -21,9 +22,6 @@ const APPROVAL_PACKAGE_KIND = "approval_package";
 const PackageManifest = type("string.json.parse").to(ApprovalPackageManifest.onDeepUndeclaredKey("ignore"));
 // A package summarizes planning and design documents; it never packs the app or another package.
 const UNPACKED_KINDS: ReadonlySet<string> = new Set(["app", APPROVAL_PACKAGE_KIND]);
-
-const isErrnoCode = (cause: unknown, code: string) =>
-  typeof cause === "object" && cause !== null && "code" in cause && cause.code === code;
 
 // Where the materials route keeps the person's attached files; they are the project's materials.
 const inputsOf = (dataDirectory: string, projectId: string) => join(projectRoot(dataDirectory, projectId), "coordinator", "workspace", "inputs");
@@ -43,7 +41,7 @@ async function attached(dataDirectory: string, projectId: string): Promise<{ nam
     const entries = await readdir(folder, { withFileTypes: true });
     return entries.filter((entry) => entry.isFile()).map((entry) => ({ name: entry.name, path: join(folder, entry.name) }));
   } catch (cause) {
-    if (isErrnoCode(cause, "ENOENT")) return [];
+    if (isErrorCode(cause, "ENOENT")) return [];
     throw cause;
   }
 }
@@ -58,13 +56,6 @@ export function materialContent(bytes: Uint8Array, mimeType: string): string {
   }
   return `data:${mimeType || "application/octet-stream"};base64,${Buffer.from(bytes).toString("base64")}`;
 }
-
-const materialBytes = (content: string) => {
-  if (!content.startsWith("data:")) return content;
-  const comma = content.indexOf(",");
-  if (comma === -1 || !content.slice(0, comma).endsWith(";base64")) return content;
-  return Buffer.from(content.slice(comma + 1), "base64");
-};
 
 /** The project as project.json: filed documents and materials in the chosen sections. */
 async function projectFile(
@@ -197,7 +188,7 @@ async function fileImport(project: Project, inputs: string, file: ProjectExport)
   }
   const names = [];
   for (const material of file.materials ?? []) {
-    const name = basename(material.title).replace(/[^\w.-]+/g, "_") || "file";
+    const name = materialName(material.title);
     await mkdir(inputs, { recursive: true });
     await Bun.write(join(inputs, name), materialBytes(material.content));
     await project.file({ kind: MATERIAL_KIND, title: name, content: material.content });
@@ -365,9 +356,4 @@ export function mountTransfer(router: Router, store: Store, settings: Settings, 
   router.post("/api/tenants/:tenantId/projects/import", (request, { tenantId = "" }, url) =>
     importProjectResponse({ router, store, settings, dataDirectory }, request, tenantId, url),
   );
-}
-
-function attachment(filename: string) {
-  const ascii = filename.replace(/[^\x20-\x7e]|["\\]/g, "_");
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
 }

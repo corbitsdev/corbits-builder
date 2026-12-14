@@ -71,6 +71,34 @@ const USAGE =
   "Shows the model you run on and the tokens and time this project has used on it: yours, and each agent's. When estimating time and cost, always report both agent time and token counts from builder usage; on subscription sign-ins like ChatGPT, state that the plan covers tokens and give the token count.";
 const QUESTION =
   "Asks the person questions on one card; their answer comes as your next message. Use it as new work starts, for the choices only they can settle that change what gets made, such as who it is for and what it must do. When an action has a card for the choice, open it with execute.\n  --questions '[{question, header (2 or 3 words), options: [{label, description}], multiple?}]'\nPut your recommendation first, its label ending (Recommended).";
+const QUESTION_INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    questions: {
+      type: "array",
+      description: "The questions to ask the person on one card.",
+      items: {
+        type: "object",
+        properties: {
+          question: { type: "string" },
+          header: { type: "string" },
+          options: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: { label: { type: "string" }, description: { type: "string" } },
+              required: ["label", "description"],
+            },
+          },
+          multiple: { type: "boolean" },
+          custom: { type: "boolean" },
+        },
+        required: ["question"],
+      },
+    },
+  },
+  required: ["questions"],
+};
 const SECRETS =
   "Lists tenant secrets available for proxy access, requests the person's approval, or sends an HTTP request through the host proxy with an approved secret injected. Secret values are never revealed.\n" +
   "  list\n" +
@@ -286,6 +314,7 @@ function conversationTools(session: SessionContext): HostTool[] {
     {
       name: "question",
       description: QUESTION,
+      inputSchema: QUESTION_INPUT_SCHEMA,
       run: (input) => questionCommand(session, input),
     },
     {

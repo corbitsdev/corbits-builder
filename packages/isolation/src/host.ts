@@ -123,6 +123,37 @@ function tokenMatches(header: string | null, expected: string): boolean {
   return given.length === want.length && timingSafeEqual(given, want);
 }
 
+function createTargetFetchHandler(options: {
+  expectedAuth: string;
+  tools: () => readonly HostTool[];
+  shown: (text: string) => string;
+  requirePostRoot?: boolean;
+}) {
+  const { expectedAuth, tools, shown, requirePostRoot = false } = options;
+  return async (request: Request, bun: { timeout(req: Request, seconds: number): void }): Promise<Response> => {
+    // A tool such as starting a preview may hold its call open for minutes.
+    bun.timeout(request, 0);
+    if (!tokenMatches(request.headers.get("authorization"), expectedAuth))
+      return Response.json({ err: "not allowed", code: 1 }, { status: 401 });
+    if (requirePostRoot && (request.method !== "POST" || new URL(request.url).pathname !== "/"))
+      return Response.json({ err: "method not allowed", code: 1 }, { status: 405 });
+    let raw: unknown;
+    try {
+      raw = await request.json();
+    } catch {
+      return Response.json({ err: "invalid JSON body", code: 2 }, { status: 400 });
+    }
+    const call = CallSchema(raw);
+    if (call instanceof type.errors) return Response.json({ err: call.summary, code: 2 }, { status: 400 });
+    const { out, err, code } = await runCall(tools(), call);
+    return Response.json({
+      ...(out === undefined ? {} : { out: shown(out) }),
+      ...(err === undefined ? {} : { err: shown(err) }),
+      code: code ?? 0,
+    });
+  };
+}
+
 /** Listens on a target's socket for calls from the tool executables in it; `shown` writes each answer as the model sees paths. */
 export async function serveTarget(
   socket: string,
@@ -134,25 +165,9 @@ export async function serveTarget(
   await mkdir(socketDir, { recursive: true });
   await chmod(socketDir, 0o700);
   await rm(socket, { force: true });
-  const expectedAuth = `Bearer ${token}`;
   const server = Bun.serve({
     unix: socket,
-    async fetch(request, bun) {
-      // A tool such as starting a preview may hold its call open for minutes.
-      bun.timeout(request, 0);
-      if (!tokenMatches(request.headers.get("authorization"), expectedAuth))
-        return Response.json({ err: "not allowed", code: 1 }, { status: 401 });
-      let raw: unknown;
-      try {
-        raw = await request.json();
-      } catch {
-        return Response.json({ err: "invalid JSON body", code: 2 }, { status: 400 });
-      }
-      const call = CallSchema(raw);
-      if (call instanceof type.errors) return Response.json({ err: call.summary, code: 2 }, { status: 400 });
-      const { out, err, code } = await runCall(tools(), call);
-      return Response.json({ ...(out === undefined ? {} : { out: shown(out) }), ...(err === undefined ? {} : { err: shown(err) }), code: code ?? 0 });
-    },
+    fetch: createTargetFetchHandler({ expectedAuth: `Bearer ${token}`, tools, shown }),
   });
   return {
     stop: async () => {
@@ -187,32 +202,15 @@ export function serveTargetHttp(
   const shown = options?.shown ?? ((text: string) => text);
   const resolveTools = typeof tools === "function" ? tools : () => tools;
   const token = randomBytes(32).toString("hex");
-  const expectedAuth = `Bearer ${token}`;
   const server = Bun.serve({
     hostname,
     port: 0,
-    async fetch(request, bun) {
-      // A tool such as starting a preview may hold its call open for minutes.
-      bun.timeout(request, 0);
-      if (!tokenMatches(request.headers.get("authorization"), expectedAuth))
-        return Response.json({ err: "not allowed", code: 1 }, { status: 401 });
-      if (request.method !== "POST" || new URL(request.url).pathname !== "/")
-        return Response.json({ err: "method not allowed", code: 1 }, { status: 405 });
-      let raw: unknown;
-      try {
-        raw = await request.json();
-      } catch {
-        return Response.json({ err: "invalid JSON body", code: 2 }, { status: 400 });
-      }
-      const call = CallSchema(raw);
-      if (call instanceof type.errors) return Response.json({ err: call.summary, code: 2 }, { status: 400 });
-      const { out, err, code } = await runCall(resolveTools(), call);
-      return Response.json({
-        ...(out === undefined ? {} : { out: shown(out) }),
-        ...(err === undefined ? {} : { err: shown(err) }),
-        code: code ?? 0,
-      });
-    },
+    fetch: createTargetFetchHandler({
+      expectedAuth: `Bearer ${token}`,
+      tools: resolveTools,
+      shown,
+      requirePostRoot: true,
+    }),
   });
   const port = server.port;
   if (port === undefined) {

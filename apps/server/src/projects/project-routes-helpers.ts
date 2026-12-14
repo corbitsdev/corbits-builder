@@ -1,5 +1,5 @@
 import { mkdir } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { bundleFiles } from "@corbits-builder/schemas/app-files";
 import { AppBundle, MATERIAL_KIND, type UserManual } from "@corbits-builder/schemas/artifact";
 import {
@@ -12,13 +12,13 @@ import {
 import type { ProjectStage } from "@corbits-builder/schemas/project";
 import type { ProjectStatus } from "@corbits-builder/schemas/project-status";
 import { type } from "arktype";
-import { json, readJsonBody as readBoundedJsonBody, refuse, Refused, type Router } from "../auth/router.ts";
+import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
 import type { ProjectRecord } from "../db/store.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import { unhandled, type ProjectEvent, type Stamped } from "./project.ts";
 import type { RecordEntry } from "./project-types.ts";
 import type { Session } from "./session.ts";
-import { safeMkdirInside, safeReadInside, safeRemoveInside, safeWriteInside } from "./shared.ts";
+import { materialName, safeMkdirInside, safeReadInside, safeRemoveInside, safeWriteInside } from "./shared.ts";
 import { materialContent } from "./transfer.ts";
 import { WORDING } from "./wording.ts";
 
@@ -60,7 +60,6 @@ export const MANUAL = "docs/USER-MANUAL.md";
 
 const projectIdOfRun = (runId: string) => (runId.startsWith("run-") ? runId.slice(4) : runId);
 const ms = (iso: string) => Date.parse(iso);
-const materialName = (name: string) => basename(name).replace(/[^\w.-]+/g, "_") || "file";
 
 export const runIdOf = (projectId: string) => `run-${projectId}`;
 
@@ -240,15 +239,6 @@ function eventStream(request: Request, start: (send: (event: string, data: unkno
   return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" } });
 }
 
-export async function readJsonBody(request: Request): Promise<{ ok: true; value: unknown } | { ok: false; response: Response }> {
-  try {
-    return { ok: true, value: await readBoundedJsonBody(request) };
-  } catch (error) {
-    if (error instanceof Refused) return { ok: false, response: refuse(error.status, error.code, error.message) };
-    return { ok: false, response: refuse(400, "invalid_json", "Send a JSON request body.") };
-  }
-}
-
 export function mountMaterialAndAnswerRoutes(router: Router, prefix: string, ctx: RouteContext) {
   router.get(`${prefix}/materials/accepted`, ctx.withRecord(async () => json(MATERIALS)));
   router.post(`${prefix}/materials`, ctx.changes(ctx.withSession(async (session, request) => {
@@ -287,9 +277,7 @@ export function mountMaterialAndAnswerRoutes(router: Router, prefix: string, ctx
     return json({ artifactId, title: material.title, told: true });
   })));
   router.post(`${prefix}/answers`, ctx.changes(ctx.withSession(async (session, request) => {
-    const parsed = await readJsonBody(request);
-    if (!parsed.ok) return parsed.response;
-    const body = AnswerBody(parsed.value);
+    const body = AnswerBody(await readJsonBody(request));
     if (body instanceof type.errors) return refuse(400, "invalid_answer", body.summary);
     const given = GivenQuestionAnswer(body.answer);
     if (given instanceof type.errors) return refuse(400, "invalid_answer", given.summary);
@@ -340,9 +328,7 @@ export function mountRunRoutes(router: Router, ctx: RouteContext) {
   const R = "/api/tenants/:tenantId/workflows/runs/:runId";
   const runRecord = (params: Record<string, string>) => ctx.record(params["tenantId"] ?? "", projectIdOfRun(params["runId"] ?? ""));
   router.post(`${R}/mail`, ctx.changes(ctx.guarded(async (request, params) => {
-    const parsed = await readJsonBody(request);
-    if (!parsed.ok) return parsed.response;
-    const body = MailBody(parsed.value);
+    const body = MailBody(await readJsonBody(request));
     if (body instanceof type.errors) return refuse(400, "invalid_message", body.summary);
     const text = deliveredText(body.content);
     if (text === "") return refuse(400, "empty_message", "The message is empty.");

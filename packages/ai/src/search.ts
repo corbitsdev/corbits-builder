@@ -20,23 +20,32 @@ const McpAnswer = type({
   "error?": { message: "string" },
 });
 
-// Exa's server answers one JSON-RPC message, as plain JSON or as one server-sent event.
-function parseMcpAnswer(text: string): typeof McpAnswer.infer | undefined {
-  const data = text.trimStart().startsWith("{")
-    ? text
-    : text
-        .split("\n")
-        .filter((line) => line.startsWith("data:"))
-        .map((line) => line.slice("data:".length))
-        .join("\n");
+function parseJsonRpcAnswer(raw: string): typeof McpAnswer.infer | undefined {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(data);
+    parsed = JSON.parse(raw);
   } catch {
     return undefined;
   }
   const answer = McpAnswer(parsed);
-  return answer instanceof type.errors ? undefined : answer;
+  if (answer instanceof type.errors) return undefined;
+  return answer.result !== undefined || answer.error !== undefined ? answer : undefined;
+}
+
+// Exa's server answers a JSON-RPC message as plain JSON or as server-sent events.
+function parseMcpAnswer(text: string): typeof McpAnswer.infer | undefined {
+  if (text.trimStart().startsWith("{")) return parseJsonRpcAnswer(text);
+  for (const event of text.split(/\r?\n\r?\n/)) {
+    const data = event
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice("data:".length).trimStart())
+      .join("\n");
+    if (data === "") continue;
+    const answer = parseJsonRpcAnswer(data);
+    if (answer !== undefined) return answer;
+  }
+  return undefined;
 }
 
 async function callExaTool(

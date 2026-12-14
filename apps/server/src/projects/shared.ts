@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { lstat, mkdir, open, realpath, unlink } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AgentLoop, Model } from "@corbits-builder/ai";
 import type { Working } from "@corbits-builder/plugin";
 import type { PlanViewStep } from "@corbits-builder/schemas/plan";
@@ -81,17 +81,26 @@ export function need<T>(value: T | undefined | null): T {
   return value;
 }
 
-// A material is its text, or a data: URL of its bytes when it is not text.
-export async function materialBytes(content: string): Promise<string | Uint8Array> {
+// A material is its text, or a base64 data: URL of its bytes when it is not text.
+export function materialBytes(content: string): string | Uint8Array {
   if (!content.startsWith("data:")) return content;
-  return new Uint8Array(await (await fetch(content)).arrayBuffer());
+  const comma = content.indexOf(",");
+  if (comma === -1 || !content.slice(0, comma).endsWith(";base64")) return content;
+  return Buffer.from(content.slice(comma + 1), "base64");
 }
 
-function isErrorCode(cause: unknown, code: string): boolean {
-  return cause instanceof Error && "code" in cause && cause.code === code;
+export const materialName = (name: string) => basename(name).replace(/[^\w.-]+/g, "_") || "file";
+
+export function attachment(filename: string) {
+  const ascii = filename.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
 }
 
-function isLexicallyInside(root: string, target: string): boolean {
+export function isErrorCode(cause: unknown, code: string): boolean {
+  return typeof cause === "object" && cause !== null && "code" in cause && cause.code === code;
+}
+
+export function isLexicallyInside(root: string, target: string): boolean {
   const rel = relative(resolve(root), resolve(target));
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
@@ -284,31 +293,10 @@ export async function safeWriteInside(root: string, target: string, content: str
   }
 }
 
-export async function writeInside(root: string, path: string, data: string | Uint8Array) {
-  await safeWriteInside(root, path, data);
-}
-
 // Writes text files under root; a path that leads outside it is skipped.
 export async function writeBundle(root: string, files: Readonly<Record<string, string>>) {
   for (const [path, data] of Object.entries(files)) {
     if (path.includes("\0") || !isLexicallyInside(root, resolve(root, path))) continue;
     await safeWriteInside(root, path, data);
   }
-}
-
-/** Validates that named CLI array flags received arrays, returning an actionable example otherwise. */
-export function checkArrayFlags(
-  raw: Readonly<Record<string, unknown>>,
-  specs: readonly { field: string; example: string; csv?: boolean }[],
-): string | undefined {
-  for (const { field, example, csv } of specs) {
-    const value = raw[field];
-    if (value === undefined || Array.isArray(value)) continue;
-    if (csv && typeof value === "string") {
-      const parts = value.split(",").map((part) => part.trim()).filter(Boolean);
-      if (parts.length > 0) return `${field} must be a JSON array, for example: --${field} '${JSON.stringify(parts)}'`;
-    }
-    return `${field} must be a JSON array, for example: --${field} '${example}'`;
-  }
-  return undefined;
 }

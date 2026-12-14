@@ -9,7 +9,7 @@ import type { ToolResult } from "@corbits-builder/isolation/tools";
 import { fileFolder } from "./files.ts";
 import { DESIGN_INPUTS, writeInputs } from "./inputs.ts";
 import { FILE_KIND, type Artifact, type RunRecord } from "./project.ts";
-import { AGENTS_FOLDER, refused, type SessionContext } from "./shared.ts";
+import { AGENTS_FOLDER, isErrorCode, isLexicallyInside, refused, type SessionContext } from "./shared.ts";
 
 // builder files save: what the coordinator saves from its workspace for the person, as files of the
 // kinds Builder knows, with the project values it hands over.
@@ -27,9 +27,6 @@ const SaveCall = type({
   "title?": "string > 0",
   "values?": "string > 0",
 });
-
-const isErrnoCode = (cause: unknown, code: string) =>
-  typeof cause === "object" && cause !== null && "code" in cause && cause.code === code;
 
 // Any document slug is a kind; a new one is simply a new document. The folder kinds are saved from
 // their folders.
@@ -56,7 +53,7 @@ async function insideReach(session: SessionContext, hostPath: string): Promise<s
   try {
     real = await realpath(hostPath);
   } catch (cause) {
-    if (isErrnoCode(cause, "ENOENT")) return undefined;
+    if (isErrorCode(cause, "ENOENT")) return undefined;
     throw cause;
   }
   const roots = [session.coordinatorWorkspace, session.appFolder, ...session.project.data.runs.map((run) => session.workspaceOf(run))];
@@ -65,7 +62,7 @@ async function insideReach(session: SessionContext, hostPath: string): Promise<s
     try {
       root = await realpath(candidate);
     } catch (cause) {
-      if (isErrnoCode(cause, "ENOENT")) continue;
+      if (isErrorCode(cause, "ENOENT")) continue;
       throw cause;
     }
     if (real === root || real.startsWith(`${root}/`)) return real;
@@ -90,7 +87,7 @@ async function resolveSaveTarget(session: SessionContext, raw: Record<string, un
   if (call instanceof type.errors) return refused(call.summary);
   const { path, id, kind, title, values } = call;
   const target = session.coordinatorTarget.hostPath(path, cwd);
-  if (relative(session.coordinatorWorkspace, target).startsWith("..")) return refused("That path is outside your workspace.");
+  if (!isLexicallyInside(session.coordinatorWorkspace, target)) return refused("That path is outside your workspace.");
   const found = await statOf(target);
   if (!found) return refused(`Your workspace has no ${path}.`);
   if (!(await insideReach(session, target))) return refused("That path is outside your workspace.");
@@ -245,7 +242,7 @@ async function saveValues(
   session: SessionContext,
   path: string,
 ): Promise<{ saved: string[]; left: string[]; blocked: string[] } | string> {
-  if (relative(session.coordinatorWorkspace, path).startsWith("..")) return "that values file is outside your workspace.";
+  if (!isLexicallyInside(session.coordinatorWorkspace, path)) return "that values file is outside your workspace.";
   const found = await statOf(path);
   if (!found) return `there is no ${relative(session.coordinatorWorkspace, path)}.`;
   const realPath = await insideReach(session, path);
@@ -288,7 +285,7 @@ async function statOf(path: string) {
   try {
     return await stat(path);
   } catch (cause) {
-    if (isErrnoCode(cause, "ENOENT")) return undefined;
+    if (isErrorCode(cause, "ENOENT")) return undefined;
     throw cause;
   }
 }

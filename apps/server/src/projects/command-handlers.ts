@@ -8,7 +8,7 @@ import { currentVault, type Vault } from "../credentials/vault.ts";
 import type { ToolResult } from "@corbits-builder/isolation/tools";
 import { PlanStep, planText, preservedStepMeta, readyPlanSteps } from "./plan.ts";
 import type { RecordEntry } from "./project.ts";
-import { checkArrayFlags, newId, now, refused, STATUS_WORD, type SessionContext } from "./shared.ts";
+import { newId, now, refused, STATUS_WORD, type SessionContext } from "./shared.ts";
 
 type Tokens = { input: number; cached: number; cacheWritten: number; output: number };
 
@@ -232,19 +232,9 @@ function planAnswer(session: SessionContext, guidance = ""): ToolResult {
   return { content: `${planText(steps)}${guidance}`, data: planData(steps) };
 }
 
-function parsePlanCall(raw: Record<string, unknown>): typeof PlanCall.infer | ToolResult {
-  const arrayError = checkArrayFlags(raw, [
-    { field: "stepIds", example: '["s-1","s-2"]', csv: true },
-    { field: "steps", example: '[{"title":"...","kind":"..."}]' },
-  ]);
-  if (arrayError !== undefined) return refused(arrayError);
-  const call = PlanCall(raw);
-  return call instanceof type.errors ? refused(call.summary) : call;
-}
-
 export async function planCommand(session: SessionContext, raw: Record<string, unknown>): Promise<ToolResult> {
-  const call = parsePlanCall(raw);
-  if ("content" in call) return call;
+  const call = PlanCall(raw);
+  if (call instanceof type.errors) return refused(call.summary);
   const steps = session.project.data.plan?.steps ?? [];
   const named = new Set(call.stepIds ?? []);
   const unknown = [...named].filter((id) => !steps.some((step) => step.id === id));
@@ -306,8 +296,6 @@ export async function planCommand(session: SessionContext, raw: Record<string, u
 }
 
 export async function questionCommand(session: SessionContext, raw: Record<string, unknown>): Promise<ToolResult> {
-  const arrayError = checkArrayFlags(raw, [{ field: "questions", example: '[{"question":"...","header":"..."}]' }]);
-  if (arrayError !== undefined) return refused(arrayError);
   const call = QuestionCall(raw);
   if (call instanceof type.errors) return refused(call.summary);
   const asked = await session.project.ask({

@@ -1,7 +1,16 @@
-import { chmod, copyFile, cp, lstat, mkdir, readlink, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, copyFile, cp, lstat, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { Subprocess } from "bun";
-import { execCommand, stopProcess, type Target, type TargetOptions } from "../target.ts";
+import {
+  execCommand,
+  isErrnoCode,
+  linkTarget,
+  longestFirst,
+  modelText,
+  stopProcess,
+  type Target,
+  type TargetOptions,
+} from "../target.ts";
 
 export const CONTAINER_WORKSPACE = "/workspace";
 export const CONTAINER_BIN = "/builder-bin";
@@ -35,20 +44,6 @@ export type ContainerTarget = Target & {
 
 const SHIM_SOURCE = join(import.meta.dir, "..", "shim.ts");
 const SHIM_NAME = ".builder-shim.ts";
-
-const isErrnoCode = (cause: unknown, code: string) =>
-  typeof cause === "object" && cause !== null && "code" in cause && cause.code === code;
-
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-async function linkTarget(path: string): Promise<string | undefined> {
-  try {
-    return await readlink(path);
-  } catch (cause) {
-    if (isErrnoCode(cause, "ENOENT")) return undefined;
-    throw cause;
-  }
-}
 
 const WORKSPACE_LINK_ENTRIES = [".skills", ".inputs", "app"] as const;
 
@@ -229,8 +224,6 @@ export type ContainerRuntimeHooks = {
   stopContainer: () => Promise<boolean>;
 };
 
-const longestFirst = (map: Map<string, string>) => [...map].sort(([a], [b]) => b.length - a.length);
-
 function resolveContainerHostPath(
   path: string,
   from: string,
@@ -313,15 +306,7 @@ export async function buildContainerTarget(
     },
     hostPath: (path, from) =>
       resolveContainerHostPath(path, from, paths.workspace, mounts, linkedHosts, inWorkspace),
-    modelText(text) {
-      let shown = text;
-      for (const [host, name] of [...longestFirst(inWorkspace), ...longestFirst(inHome)]) {
-        shown = shown.replace(new RegExp(`${escapeRegExp(host)}(?:/|(?![\\w-]|\\.[\\w-]))`, "g"), (match) =>
-          match.endsWith("/") ? (name === "" ? "" : `${name}/`) : name || ".",
-        );
-      }
-      return shown;
-    },
+    modelText: (text) => modelText(text, inWorkspace, inHome),
     start: hooks.spawnExec,
     stop: stopProcess,
     exec: (command, execOptions) => execCommand(hooks.spawnExec, paths.home, command, execOptions),

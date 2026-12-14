@@ -129,6 +129,51 @@ export function customProviders(store: Store, tenantId: string): CustomProvider[
   return fresh;
 }
 
+export function liveCatalogRows(vault: Vault, tenantId: string): CatalogRow[] {
+  return vault.data.catalog.filter(
+    (row) => row.tenantId === tenantId && !row.disabled && (row.credentialId === null || !vault.isUserSecretCredential(tenantId, row.credentialId)),
+  );
+}
+
+export function baseProfiles(store: Store, tenantId: string): Profile[] {
+  return [...PROFILES, ...customProviders(store, tenantId).map(customProfile)];
+}
+
+export function allProfiles(store: Store, tenantId: string, userId?: string): Profile[] {
+  const base = baseProfiles(store, tenantId);
+  const seen = new Set(base.map((profile) => profile.id));
+  const saved = savedCustomProfiles(store, tenantId, userId).filter((entry) => {
+    if (seen.has(entry.id)) return false;
+    seen.add(entry.id);
+    return true;
+  });
+  return [...base, ...saved];
+}
+
+export function connectedProviderIds(store: Store, vault: Vault, tenantId: string): Set<string> {
+  const rows = liveCatalogRows(vault, tenantId);
+  const customs = customProviders(store, tenantId);
+  const customCatalogIds = new Set(customs.map((custom) => custom.catalogId));
+  const shippedRows = rows.filter((row) => !customCatalogIds.has(row.id));
+  const ids = new Set<string>();
+  for (const entry of MODEL_PROVIDERS) if (shippedRows.some((row) => row.plugin === entry.plugin)) ids.add(entry.id);
+  for (const custom of customs) if (rows.some((row) => row.id === custom.catalogId)) ids.add(custom.id);
+  return ids;
+}
+
+export function isRunnableProfile(store: Store, vault: Vault, tenantId: string, id: string | undefined, userId?: string): boolean {
+  if (id === undefined) return false;
+  const connected = connectedProviderIds(store, vault, tenantId);
+  const profile = allProfiles(store, tenantId, userId).find((candidate) => candidate.id === id);
+  return profile !== undefined && Object.values(profile.tiers).every((binding) => connected.has(binding.provider));
+}
+
+export function selectDefaultProfile(store: Store, vault: Vault, tenantId: string, profileId: string, userId?: string) {
+  setDefaultProfileInScope(store, tenantId, "tenant", profileId, (id) => isRunnableProfile(store, vault, tenantId, id));
+  if (userId !== undefined)
+    setDefaultProfileInScope(store, tenantId, `personal:${userId}`, profileId, (id) => isRunnableProfile(store, vault, tenantId, id, userId));
+}
+
 export async function registerOAuthProvider(
   store: Store,
   vault: Vault,
@@ -157,18 +202,7 @@ export async function registerOAuthProvider(
   }
   await vault.save();
   const profileId = customProfile(entry).id;
-  const connected = new Set<string>(list.filter((c) => vault.data.catalog.some((r) => r.tenantId === input.tenantId && !r.disabled && r.id === c.catalogId)).map((c) => c.id));
-  const customCatalogIds = new Set(list.map((c) => c.catalogId));
-  for (const shipped of MODEL_PROVIDERS) {
-    if (vault.data.catalog.some((r) => r.tenantId === input.tenantId && !r.disabled && !customCatalogIds.has(r.id) && r.plugin === shipped.plugin)) connected.add(shipped.id);
-  }
-  const allProfiles = [...PROFILES, ...list.map(customProfile), ...savedCustomProfiles(store, input.tenantId, input.userId)];
-  const isRunnable = (id: string | undefined) => {
-    const profile = id !== undefined ? allProfiles.find((candidate) => candidate.id === id) : undefined;
-    return profile !== undefined && Object.values(profile.tiers).every((binding) => connected.has(binding.provider));
-  };
-  setDefaultProfileInScope(store, input.tenantId, "tenant", profileId, isRunnable);
-  if (input.userId !== undefined) setDefaultProfileInScope(store, input.tenantId, `personal:${input.userId}`, profileId, isRunnable);
+  selectDefaultProfile(store, vault, input.tenantId, profileId, input.userId);
   await store.save();
   return { providerId: entry.id, profileId };
 }
@@ -190,27 +224,11 @@ export function choiceOf(store: Store, tenantId: string, scope: string): ModelCh
 }
 
 export function savedCustomProfiles(store: Store, tenantId: string, userId?: string): Profile[] {
-  const scopes: string[] = [];
-  if (userId !== undefined) {
-    scopes.push(`personal:${userId}`, "tenant");
-  } else {
-    scopes.push("tenant");
-    const tenantSettings = store.state.settings[tenantId];
-    if (tenantSettings) {
-      for (const scope of Object.keys(tenantSettings)) {
-        if (scope.startsWith("personal:")) scopes.push(scope);
-      }
-    }
-  }
-  const result: Profile[] = [];
-  for (const scope of scopes) {
-    const choice = choiceOf(store, tenantId, scope);
-    if (!choice?.custom) continue;
-    for (const entry of choice.custom) {
-      result.push({ id: entry.id, label: entry.label, hint: "", tiers: entry.tiers });
-    }
-  }
-  return result;
+  const personalScopes = Object.keys(store.state.settings[tenantId] ?? {}).filter((scope) => scope.startsWith("personal:"));
+  const scopes = userId !== undefined ? [`personal:${userId}`, "tenant"] : ["tenant", ...personalScopes];
+  return scopes.flatMap((scope) =>
+    (choiceOf(store, tenantId, scope)?.custom ?? []).map(({ id, label, tiers }) => ({ id, label, hint: "", tiers })),
+  );
 }
 
 export function setDefaultProfileInScope(
@@ -374,9 +392,8 @@ export async function probeProvider(plugin: string, baseURL: string | undefined,
   if (!chosen) return "unavailable";
   const base = chosen.endsWith("/") ? chosen.slice(0, -1) : chosen;
   const anthropic = plugin === "anthropic";
-  const anthropicBase = base.endsWith("/v1") ? base.slice(0, -3) : base;
   let url = `${base}/models`;
-  if (anthropic) url = `${anthropicBase}/v1/models`;
+  if (anthropic) url = `${stripAnthropicVersion(chosen)}/v1/models`;
   else if (plugin === "google-genai") url = `${base}/v1beta/models`;
   const headers: Record<string, string> = {};
   if (secret && anthropic) Object.assign(headers, { "x-api-key": secret, "anthropic-version": "2023-06-01" });

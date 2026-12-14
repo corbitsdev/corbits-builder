@@ -29,27 +29,30 @@ import {
   DEFAULT_MAX_OUTPUT_TOKENS,
   EFFORTS,
   MODEL_PROVIDERS,
-  PROFILES,
   ROLES,
   TIERS,
   type Effort,
   type Profile,
 } from "@corbits-builder/ai/catalog";
 import {
+  allProfiles,
+  baseProfiles,
   catalogModelPresets,
   catalogProviders,
+  connectedProviderIds,
   customProfile,
   customProviders,
+  isRunnableProfile,
+  liveCatalogRows,
   parseBuilderPreferences,
   parsePluginSettingsValue,
   pluginsOf,
   probeProvider,
   recordView,
   resolveBaseURL,
-  savedCustomProfiles,
   saveSettingsRecord,
   scopeRecord,
-  setDefaultProfileInScope,
+  selectDefaultProfile,
   type BuilderPreferences,
 } from "./settings-records.ts";
 
@@ -113,47 +116,19 @@ export class Settings {
   }
 
   private liveRows(tenantId: string): CatalogRow[] {
-    return this.vault.data.catalog.filter(
-      (row) =>
-        row.tenantId === tenantId &&
-        !row.disabled &&
-        (row.credentialId === null || !this.vault.isUserSecretCredential(tenantId, row.credentialId)),
-    );
-  }
-
-  private baseProfiles(tenantId: string): Profile[] {
-    return [...PROFILES, ...customProviders(this.store, tenantId).map(customProfile)];
+    return liveCatalogRows(this.vault, tenantId);
   }
 
   /** The profiles this workspace can run: shipped, custom-provider defaults, and saved custom profiles. */
   profiles(tenantId: string, userId?: string): Profile[] {
-    const base = this.baseProfiles(tenantId);
-    const seen = new Set(base.map((profile) => profile.id));
-    const saved: Profile[] = [];
-    for (const entry of savedCustomProfiles(this.store, tenantId, userId)) {
-      if (seen.has(entry.id)) continue;
-      seen.add(entry.id);
-      saved.push(entry);
-    }
-    return [...base, ...saved];
-  }
-
-  private connected(tenantId: string): Set<string> {
-    const rows = this.liveRows(tenantId);
-    const customs = customProviders(this.store, tenantId);
-    const customCatalogIds = new Set(customs.map((custom) => custom.catalogId));
-    const shippedRows = rows.filter((row) => !customCatalogIds.has(row.id));
-    const ids = new Set<string>();
-    for (const entry of MODEL_PROVIDERS) if (shippedRows.some((row) => row.plugin === entry.plugin)) ids.add(entry.id);
-    for (const custom of customs) if (rows.some((row) => row.id === custom.catalogId)) ids.add(custom.id);
-    return ids;
+    return allProfiles(this.store, tenantId, userId);
   }
 
   catalog(tenantId: string): ModelCatalog {
     const rows = this.liveRows(tenantId);
-    const connected = this.connected(tenantId);
+    const connected = connectedProviderIds(this.store, this.vault, tenantId);
     const providers = catalogProviders(this.store, tenantId, rows);
-    const profiles = this.baseProfiles(tenantId).map((profile) => ({
+    const profiles = baseProfiles(this.store, tenantId).map((profile) => ({
       ...profile,
       available: Object.values(profile.tiers).every((binding) => connected.has(binding.provider)),
     }));
@@ -183,10 +158,7 @@ export class Settings {
   }
 
   private isRunnableProfile(tenantId: string, id: string | undefined, userId?: string): boolean {
-    if (id === undefined) return false;
-    const connected = this.connected(tenantId);
-    const profile = this.profiles(tenantId, userId).find((candidate) => candidate.id === id);
-    return profile !== undefined && Object.values(profile.tiers).every((binding) => connected.has(binding.provider));
+    return isRunnableProfile(this.store, this.vault, tenantId, id, userId);
   }
 
   /** The profile a new project starts on: the person's choice when it can run, else the first one that can. */
@@ -346,7 +318,7 @@ export class Settings {
         models: body.models,
       };
       customProviders(store, tenantId).push(created);
-      this.selectDefaultProfile(tenantId, customProfile(created).id, personOf(store, request)?.id);
+      selectDefaultProfile(this.store, this.vault, tenantId, customProfile(created).id, personOf(store, request)?.id);
       await store.save();
       return json({ id });
     });
@@ -387,15 +359,6 @@ export class Settings {
       await store.save();
       return json({ id: providerId });
     });
-  }
-
-  private selectDefaultProfile(tenantId: string, profileId: string, userId: string | undefined) {
-    setDefaultProfileInScope(this.store, tenantId, "tenant", profileId, (id) => this.isRunnableProfile(tenantId, id));
-    if (userId !== undefined) {
-      setDefaultProfileInScope(this.store, tenantId, `personal:${userId}`, profileId, (id) =>
-        this.isRunnableProfile(tenantId, id, userId),
-      );
-    }
   }
 
   private async disconnect(tenantId: string, catalogId: string) {

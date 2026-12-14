@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unzip, zip, ZipError } from "@corbits/zip";
-import { SINGLE_USER } from "../auth/better-auth.ts";
+import { SINGLE_USER } from "../auth/local-session.ts";
 import { Router } from "../auth/router.ts";
 import { CodexKeys } from "../credentials/logins.ts";
 import { PluginCredentials } from "../credentials/plugin-credentials.ts";
