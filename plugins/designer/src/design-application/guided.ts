@@ -8,7 +8,7 @@ import {
   type InspirationCard,
   type SliderValues,
 } from "../aesthetic/schema.ts";
-import { AXES } from "../aesthetic/traits.ts";
+import { SLIDERS } from "../aesthetic/traits.ts";
 import { pairings, palettes, recommendedOn } from "./palettes-and-pairings.ts";
 import {
   CLEARED,
@@ -238,5 +238,5 @@ export function sendOn(draft: Draft, words: string): Sent | undefined {
 // The sliders start at their suggested stops until the person moves one.
 export function slidersOf({ sliders }: Draft): DesignSliders {
   if (sliders !== undefined) return sliders;
-  return { values: startingValue(AXES) };
+  return { values: startingValue(SLIDERS) };
 }

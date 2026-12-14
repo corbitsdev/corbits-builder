@@ -1,4 +1,3 @@
-/* Laid out as the theme card is: a tile on top, then the name and one line under it, so both steps' rows match. */
 .face {
   display: flex;
   flex-direction: column;

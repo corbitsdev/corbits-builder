@@ -1,5 +1,3 @@
-/* The whole page the host gives it, on the backdrop a document under approval lies on: the
-   concepts side by side as cards above, the bar beneath. */
 .choose {
   display: flex;
   flex-direction: column;
@@ -31,12 +29,40 @@
 
 /* Tall enough to see a concept's first screen; each frame scrolls inside itself. */
 .frame {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: min(36rem, 60vh);
   border: 1px solid var(--wb-border);
   border-radius: var(--radius-panel);
   overflow: hidden;
+}
+
+.frame > [data-slot="page-frame"] {
+  flex: 1;
+}
+
+.links {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-block-start: 1px solid var(--wb-border);
+  font-size: 0.8125rem;
+  color: var(--wb-muted-foreground);
+}
+
+.download {
+  color: inherit;
+}
+
+.tweak {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .note,

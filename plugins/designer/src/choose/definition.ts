@@ -10,6 +10,7 @@ export const text = {
   /** The prompt box once a concept is picked: words sent now go with it. */
   addDetails: (concept: string) => `Add details for ${concept}…`,
   noConcepts: "There are no designs to choose from yet.",
+  download: "Download",
   asked: "Which design?",
   chosen: (concept: string, comments: number) => {
     if (comments === 0) return concept;
@@ -34,18 +35,15 @@ export default defineScreen({
       chose: (output) => `Chose ${output.concept}`,
     },
     summary:
-      "Opens the filed design concepts side by side over the whole page, where the person tries each one, picks the one they want and may comment on any of them. Builder shows every filed concept itself; do not pass them. The answer is { concept, version, comments }, and Builder has then filed the chosen concept's option as the design; each comment names the concept it is about.",
-    when: "Several design concepts are filed and the person is to pick the one they want.",
+      "Opens every filed design side by side over the whole page, where the person tries each, picks one and may comment on any. Builder shows them, so the call takes only an optional note. The answer is { concept, option, version, comments }, each comment naming the design it is about. Picking is not approving: the person approves the design they picked on designer review.",
+    when: "Several designs or ideas are filed and the person is to pick one.",
     unless:
       "Only one design is filed, which review shows, or the person only asked a question about the designs.",
     fields: {
       note: {
         about:
-          "A short line to help the person choose, such as what sets the concepts apart or which you recommend. Leave out when there is nothing to add.",
+          "A short line to help the person choose, such as what sets the designs apart or which you recommend. It is shown above the designs, so your reply need not describe them or repeat it. Leave it out when there is nothing to add.",
       },
     },
   },
-  approves: (output) => [
-    { artifactId: output.option, version: output.version },
-  ],
 });

@@ -7,8 +7,8 @@ areas, booking and ordering sites, analytics a customer opens once a day.
 It should feel polished, light and confident, like a well-funded product:
 plenty of air, a few large figures that answer the first question, and
 nothing that looks like an admin screen. This page is the theme's
-foundations: read all of it before you draw, and follow it unless the task
-says otherwise.
+foundations: read all of it before you draw, and follow it unless the
+assignment says otherwise.
 
 ## Direction
 
@@ -175,5 +175,5 @@ case everywhere. Dates as "Nov 18", times as "9:42 AM".
 
 ## Tokens
 
-The exact values are in `designs/styles.css` (`:root` and `.dark`), with the
+The exact values are in `tokens.css` (`:root` and `.dark`), with the
 names the kit uses.

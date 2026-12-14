@@ -6,7 +6,7 @@ A theme for internal business tools that people keep open all day: stock and
 inventory, orders, dispatch, bookings, records. It should feel dependable,
 dense and calm, like a well-made ledger: the figures are the interface, and
 everything else stays out of their way. This page is the theme's foundations:
-read all of it before you draw, and follow it unless the task says otherwise.
+read all of it before you draw, and follow it unless the assignment says otherwise.
 
 ## Direction
 
@@ -142,5 +142,5 @@ when they have them.
 
 ## Tokens
 
-The exact values are in `designs/styles.css` (`:root` and `.dark`), with the
+The exact values are in `tokens.css` (`:root` and `.dark`), with the
 names the kit uses.

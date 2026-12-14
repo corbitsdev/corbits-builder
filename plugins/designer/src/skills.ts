@@ -45,14 +45,29 @@ export const createThemeSkill = (): string =>
     "utf8",
   );
 
-// The design themes a person can preview and pick before any design exists, keyed by the
-// catalog's concept id: each a design bundle (DESIGN.md and designs/) of one sample app.
-export const designThemes = (): Record<string, Record<string, string>> =>
-  Object.fromEntries(
-    designThemeIds().map((id) => [
-      id,
-      Object.fromEntries(
-        files(join(THEMES, id)).sort(([a], [b]) => a.localeCompare(b)),
-      ),
-    ]),
+// The script a designer runs on its page before it replies.
+export const linksScript = (): string =>
+  readFileSync(join(import.meta.dir, "..", "scripts", "links.ts"), "utf8");
+
+// The design themes a concept can start from, keyed by the catalog's concept id: each its
+// DESIGN.md, tokens.css, styles.css and an example.html of one sample app. Every theme shares the
+// styles.css and example.html at the root of themes/; a theme's own styles.css adds its rules after
+// the shared ones.
+export const designThemes = (): Record<string, Record<string, string>> => {
+  const styles = readFileSync(join(THEMES, "styles.css"), "utf8");
+  const example = readFileSync(join(THEMES, "example.html"), "utf8");
+  return Object.fromEntries(
+    designThemeIds().map((id) => {
+      const own = Object.fromEntries(files(join(THEMES, id)));
+      const extra = own["styles.css"];
+      return [
+        id,
+        {
+          ...own,
+          "styles.css": extra === undefined ? styles : `${styles}\n${extra}`,
+          "example.html": example,
+        },
+      ];
+    }),
   );
+};

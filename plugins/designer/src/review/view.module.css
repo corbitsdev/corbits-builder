@@ -1,260 +1,59 @@
-.root {
-  position: relative;
+.review {
   display: flex;
   flex: 1;
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  padding-block-end: var(--box-height, 0px);
 }
 
-/* Scrolls the whole page, clear of the prompt box floating over its foot. */
-.page {
+/* The look panel lies over the design, so the design keeps its size while the panel is open. */
+.stage {
+  position: relative;
+  display: flex;
   flex: 1;
   min-height: 0;
-  padding: var(--space-12) var(--space-6)
-    calc(var(--space-6) + var(--box-height, 0px));
-  overflow-y: auto;
-  container-type: inline-size;
 }
 
-.page > * {
-  max-width: 920px;
-  margin-inline: auto;
+.stage > [data-slot="page-frame"] {
+  flex: 1;
 }
 
-.title {
-  margin-block: 0 var(--space-3);
-  font-size: 2rem;
-  font-weight: 600;
-  color: var(--wb-foreground);
-}
-
-.intro {
-  margin-block: 0 var(--space-8);
-  font-size: 0.9375rem;
-  color: var(--wb-muted-foreground);
-}
-
-.screen + .screen {
-  margin-block-start: var(--space-8);
-}
-
-.screenName {
+/* Clear of the close button over the page's top corner. */
+.header {
   display: flex;
   align-items: baseline;
-  gap: var(--space-2);
-  margin-block: 0 var(--space-3);
-  font-size: 1.375rem;
-  font-weight: 600;
-  color: var(--wb-foreground);
-}
-
-.count {
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--wb-muted-foreground);
-}
-
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-@container (width < 40rem) {
-  .tiles {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.tile {
-  position: relative;
-  display: flex;
-  flex-direction: column;
+  justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-2) var(--space-3);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-tile);
-  background: var(--wb-card);
-}
-
-.tile:hover {
-  border-color: var(--wb-border-strong);
-}
-
-.tile:has(.open:focus-visible) {
-  outline: 2px solid var(--wb-ring);
-  outline-offset: 2px;
-}
-
-.shot {
-  position: relative;
-  aspect-ratio: 342 / 188;
-  overflow: hidden;
-  border-radius: calc(var(--radius-tile) - var(--space-1));
-}
-
-.shotPage {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-start: 0;
-  display: flex;
-  flex-direction: column;
-  width: 400%;
-  height: 400%;
-  transform: scale(0.25);
-  transform-origin: 0 0;
-}
-
-.open {
-  all: unset;
-  padding-inline: var(--space-2);
-  font-size: 0.9375rem;
-  font-weight: 600;
-  color: var(--wb-foreground);
-  cursor: pointer;
-}
-
-.open::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-}
-
-.review {
-  position: relative;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.enlarged {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-}
-
-.enlargedName {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 500;
-  color: var(--wb-foreground);
-}
-
-.back {
-  display: inline-grid;
-  place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-control, 0.5rem);
-  background: var(--wb-background);
-  color: var(--wb-foreground);
-  cursor: pointer;
-}
-
-.back:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-
-/* Over the mockup's top corner, clear of the bar floating at its edge: a pin's comment, or what
-   the designer said of this version. */
-.panel {
-  position: absolute;
-  top: var(--space-3);
-  right: calc(var(--space-3) + 3.5rem);
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  width: min(20rem, calc(100% - 5rem));
-  max-height: calc(100% - var(--box-height, 0px) - 2 * var(--space-3));
-  overflow-y: auto;
-  padding: var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-panel, 0.75rem);
-  background: var(--background);
-  box-shadow: var(--wb-shadow, 0 4px 16px rgb(0 0 0 / 0.08));
-  font-size: 0.875rem;
-}
-
-/* While tagging, a line in the same corner says what a click does. */
-.hint {
-  position: absolute;
-  top: var(--space-3);
-  right: calc(var(--space-3) + 3.5rem);
-  z-index: 3;
-  margin: 0;
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--background);
-  font-size: 0.8125rem;
-  color: var(--muted-foreground);
-}
-
-.label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  margin: 0;
-  font-weight: 600;
-}
-
-/* The place's own short name, as quiet context beside the pin's number. */
-.name {
-  overflow: hidden;
-  font-weight: 400;
-  color: var(--muted-foreground);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* Matches the pin the frame draws, so a number reads as the same mark in both places. */
-.badge {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  min-width: 1.25rem;
-  height: 1.25rem;
-  padding-inline: var(--space-1);
-  border-radius: 999px;
-  background: var(--wb-action, var(--foreground));
-  color: var(--wb-action-foreground, var(--background));
-  font-size: 0.6875rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
+  padding: var(--space-3) calc(var(--space-6) + 2.5rem) var(--space-3)
+    var(--space-6);
+  border-block-end: 1px solid var(--wb-border);
 }
 
 .note {
   margin: 0;
-  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  color: var(--wb-muted-foreground);
 }
 
-.heading {
-  margin: var(--space-1) 0 0;
-  font-size: 0.8125rem;
-  font-weight: 600;
-}
-
-.list {
+.links {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  flex: none;
+  gap: var(--space-3);
 }
 
-.past {
-  color: var(--muted-foreground);
-  overflow-wrap: anywhere;
+.download {
+  flex: none;
+  font-size: 0.875rem;
+}
+
+.tweak {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  text-decoration: underline;
+  cursor: pointer;
 }

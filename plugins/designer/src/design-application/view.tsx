@@ -2,7 +2,7 @@ import type {
   ProjectDocuments,
   ScreenViewProps,
 } from "@corbits-builder/plugin-ui/screen";
-import { useEffect, useMemo, useState, type ComponentType } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   usePromptAsk,
   usePromptPlaceholder,
@@ -15,7 +15,6 @@ import type {
   InspirationCard,
   InspirationInputCard,
 } from "../aesthetic/schema.ts";
-import type { FrameProps } from "../review/view.tsx";
 import { chosenOf, text, type Prepared } from "./definition.ts";
 import { pathChange, stepOf } from "./guided.ts";
 import { answerOf, askingOf, pickedOf } from "./inspiration.ts";
@@ -28,7 +27,6 @@ import { DesignStep, sendTo, type Part } from "./steps.tsx";
 import styles from "./view.module.css";
 
 export type Host = {
-  mockupFrame: ComponentType<FrameProps>;
   documents?: ProjectDocuments;
 };
 
@@ -123,11 +121,10 @@ function useResolvedInspiration(
   }, [cards, imagesByCard]);
 }
 
-export function DesignApplication(props: Props) {
+function DesignApplication(props: Props) {
   const {
     answer,
     draft,
-    setDraft,
     prepared: { data, resources },
   } = props;
   const { saved } = data;
@@ -136,18 +133,17 @@ export function DesignApplication(props: Props) {
     resources.documents,
   );
   let active = draft;
-  let set: Part["setDraft"] = setDraft;
+  let set: Part["setDraft"] = (change) => props.setDraft(change);
   if (draft.path === undefined && saved !== null) {
     active = saved;
-    set = (change) => setDraft({ ...saved, ...change });
+    set = (change) => props.setDraft({ ...saved, ...change });
   }
   if (answer !== undefined) return <LookSettled answer={answer} />;
   const part: Part = {
     inspiration,
-    Frame: resources.mockupFrame,
     draft: active,
     setDraft: set,
-    submit: props.submit,
+    submit: (value) => props.submit(value),
     submitting: props.submitting,
   };
   const step = stepOf(active);
@@ -166,7 +162,7 @@ export function DesignApplication(props: Props) {
 }
 
 function QuickDesigns(part: Part) {
-  const { Frame, draft, setDraft, submitting } = part;
+  const { draft, setDraft, submitting } = part;
   // Each card's page is built once, so a pick never reloads the frames.
   const designs = useMemo(
     () =>
@@ -178,12 +174,11 @@ function QuickDesigns(part: Part) {
             sample={LOOK_SAMPLE}
             look={design.look}
             home={design.home}
-            Frame={Frame}
             classes={styles}
           />
         ),
       })),
-    [Frame],
+    [],
   );
   const picked = pickedOf(draft);
   const asking = askingOf(draft);

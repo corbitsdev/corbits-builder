@@ -8,7 +8,7 @@ encouraging, like an app a person is glad to open on their phone: big
 soft shapes, larger type, plain kind words. It is designed for the phone
 first; the desk is the same cards in a wider grid. This page is the
 theme's foundations: read all of it before you draw, and follow it unless
-the task says otherwise.
+the assignment says otherwise.
 
 ## Direction
 
@@ -167,5 +167,5 @@ codes in headings. Times as "Today, 9:14".
 
 ## Tokens
 
-The exact values are in `designs/styles.css` (`:root` and `.dark`), with the
+The exact values are in `tokens.css` (`:root` and `.dark`), with the
 names the kit uses.

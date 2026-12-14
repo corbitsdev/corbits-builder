@@ -27,7 +27,7 @@ export type Advice = {
   readonly records: Recommended<RecordsLayout, RecordsReason> | null;
 };
 
-// The writer may repeat a name with other spacing or case. The first one stays.
+// The outline may repeat a name with other spacing or case. The first one stays.
 function distinct<Item>(
   items: readonly Item[],
   nameOf: (item: Item) => string,

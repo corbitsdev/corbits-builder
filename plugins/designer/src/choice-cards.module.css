@@ -1,4 +1,3 @@
-/* Follows Hi-fi 134:30, 134:31, 134:32 and 105:281. */
 .root {
   --card-min: 260px;
   --card-gap: var(--space-4);

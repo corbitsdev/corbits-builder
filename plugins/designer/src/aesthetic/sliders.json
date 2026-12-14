@@ -371,7 +371,7 @@
       {
         "stops": [
           {
-            "title": "Bright, glowing color",
+            "title": "Bold tinted panels",
             "not": "Not plain, flat panels",
             "look": {
               "kind": "decoration",
@@ -379,7 +379,7 @@
             }
           },
           {
-            "title": "A soft wash of color",
+            "title": "Soft tinted surfaces",
             "not": "Not glowing effects",
             "look": {
               "kind": "decoration",
@@ -387,7 +387,7 @@
             }
           },
           {
-            "title": "Restrained decoration",
+            "title": "Restrained dividers",
             "not": "Not gradients and glows",
             "look": {
               "kind": "decoration",

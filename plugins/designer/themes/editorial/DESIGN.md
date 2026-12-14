@@ -6,8 +6,8 @@ A theme for reading and reference: guides, catalogs, journals, field
 manuals, collections, a club's records. It should feel like a well-set
 printed reference book: serif type does the work, rules replace boxes, and
 the page reads before it is operated. This page is the theme's
-foundations: read all of it before you draw, and follow it unless the task
-says otherwise.
+foundations: read all of it before you draw, and follow it unless the
+assignment says otherwise.
 
 ## Direction
 
@@ -175,5 +175,5 @@ Dates as "Wednesday the 18th" in prose and "Nov 18" in tables.
 
 ## Tokens
 
-The exact values are in `designs/styles.css` (`:root` and `.dark`), with the
+The exact values are in `tokens.css` (`:root` and `.dark`), with the
 names the kit uses.

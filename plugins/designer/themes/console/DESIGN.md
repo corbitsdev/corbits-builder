@@ -7,8 +7,8 @@ queues, pipelines, logs, fleet and sensor views, anything a specialist
 watches as it changes. It should feel like a dark operations screen: high
 contrast, every figure in monospace, color spent only on state, and one
 acid accent for the action and the live signal. This page is the theme's
-foundations: read all of it before you draw, and follow it unless the task
-says otherwise.
+foundations: read all of it before you draw, and follow it unless the
+assignment says otherwise.
 
 ## Direction
 
@@ -179,5 +179,5 @@ it matters; amounts always with a sign when they change something.
 
 ## Tokens
 
-The exact values are in `designs/styles.css` (`:root` and `.dark`), with the
+The exact values are in `tokens.css` (`:root` and `.dark`), with the
 names the kit uses.

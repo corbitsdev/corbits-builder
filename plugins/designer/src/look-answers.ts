@@ -25,7 +25,7 @@ const PROSE_KINDS: ReadonlySet<Kind> = new Set<Kind>([
 ]);
 
 const LEAD =
-  "The person's answers on the look, which this mockup follows. Each slider, where they left it, and what its cards ask beyond designs/styles.css:";
+  "The person's answers on the look, which this mockup follows: each slider where they left it, and what its cards ask beyond tokens.css.";
 
 const quoted = (words: string) => JSON.stringify(words);
 
@@ -69,8 +69,7 @@ export function lookAnswers(
   const comments = withWriting(added.comments);
   if (comments.length > 0) lines.push("Their comments on the cards:");
   for (const { target, label, text } of comments) {
-    let card = titles.get(target);
-    if (card === undefined) card = label;
+    const card = titles.get(target) ?? label;
     lines.push(`- On ${quoted(card)}: ${quoted(text)}`);
   }
   return lines.join("\n");

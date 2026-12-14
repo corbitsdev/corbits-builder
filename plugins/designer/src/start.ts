@@ -1,24 +1,19 @@
 import { type } from "arktype";
-import {
-  StartRefusal,
-  defineStarter,
-  type StarterProject,
-} from "@corbits-builder/plugin";
+import { StartRefusal, defineStarter } from "@corbits-builder/plugin";
 import { DesignConcept } from "@corbits-builder/schemas/artifact";
 import { readTokenSet } from "@corbits-builder/schemas/theme-tokens";
-import manifest from "../package.json";
+import plugin from "../plugin.ts";
 import {
   conceptAssignment,
   DESIGNER_INPUTS,
-  designerBusy,
   fullTheme,
 } from "./contract.ts";
 import { lookAnswers } from "./look-answers.ts";
 
-const { design, actions } = manifest.builder;
+const { design, actions } = plugin;
 
-// The hub writes the set in use into a mockup's stylesheet, so the mockup run does not read these.
-// The start reads them to refuse a set the hub's seed would skip.
+// The inputs module writes the set in use into the design's tokens.css. The start reads them to
+// refuse a set it could not write.
 const THEME = "design.theme";
 const TOKENS = "design.tokens";
 
@@ -35,22 +30,18 @@ const BRAND = actions.mockup.reads.filter(
 );
 
 const malformedTokens = (reason: string) =>
-  `No designer was started. The project's ${TOKENS} and ${THEME} are not a set of design tokens with the one in use (${reason}), so the design the person chose cannot go into the mockup's stylesheet. Have the person choose their design again with designer design-application.`;
-
-// A design concept is one designer's: the hub files that run's design as the concept's option.
-const conceptBusy = (project: StarterProject, concept: string, runId: string) =>
-  `the ${concept} designer in run ${runId} is still at work, and a concept is one designer's because its design is filed as that concept's option. ${project.heldBack(JSON.stringify(runId))} A new concept label starts alongside it.`;
+  `No designer was started: the project's ${TOKENS} and ${THEME} do not form a readable set of design tokens with one in use (${reason}). Have the person choose their design again with designer design-application.`;
 
 const NO_GUIDANCE =
-  "Nothing tells the designer what to design: the project has no filed product requirements and no app, and this call gives no audience and screens. Supply one of these: start writer write-requirements and design once the requirements are filed; or, when the person wants a mockup without requirements, pass audience (who uses it and what for) and screens (each screen and what it is for), asking the person for what the conversation has not said.";
+  "Nothing says what to design: the project has no filed product requirements and no app, and the call has no audience and screens. Save the product requirements first, or pass audience (who uses it and what for) and screens (each screen and what it is for), asking the person what the conversation has not said.";
 
 const noTheme = (label: string) =>
-  `No theme for ${label}: a designer starts only from a full theme, and none of the designer's themes has that label, the project has none of the person's brand guidelines, fonts or colors saved, and this call does not set createTheme. Supply one of these: use one of the themes by its exact label (${design.looks.map(({ label }) => label).join(", ")}); save the person's brand on the project first, such as with designer pick-fonts or pick-colours; or, when the person asked for a look of their own, call again with createTheme: true.`;
+  `${label} has no theme. Use one of the themes by its exact label (${design.looks.map(({ label }) => label).join(", ")}), have the person choose their look with designer design-application, save their brand guidelines, fonts or colors on the project, or set createTheme: true when they asked for a look of their own.`;
 
 // A label that is none of the filed designs starts a second design the person must compare with
-// them, so it starts only when the call says the person asked for one.
+// them, so it starts only when the call says the person asked for one, as an idea always is.
 const notOnFile = (label: string, onFile: readonly string[]) =>
-  `No designer was started: ${JSON.stringify(label)} is not a design on file, and the project has ${onFile.map((name) => JSON.stringify(name)).join(", ")}. To change a design on file, call again with its name as the concept's label. To start another design to compare, only when the person asked for one, call again with anotherDesign: true.`;
+  `No designer was started: ${JSON.stringify(label)} is a new name, and the project's designs are ${onFile.map((name) => JSON.stringify(name)).join(", ")}. To change one, use its name as the label. When the person asked for another design to compare, set anotherDesign: true.`;
 
 const saved = (value: unknown) =>
   value !== null && value !== undefined && value !== "";
@@ -61,6 +52,7 @@ const Input = type({
   concepts: DesignConcept.array().exactlyLength(1),
   "createTheme?": "true",
   "anotherDesign?": "true",
+  "idea?": "true",
   "audience?": "string",
   "screens?": "string[]",
 });
@@ -109,7 +101,7 @@ function designChosen(values: Readonly<Record<string, unknown>>) {
 }
 
 // One designer for the call's concept, from whatever documents the project has filed, once the call
-// has a theme and guidance. A concept whose designer is still at work is refused at once.
+// has a theme and guidance.
 export default defineStarter(
   type({ "+": "reject", workflow: "'designer'" }),
   Input,
@@ -140,11 +132,6 @@ export default defineStarter(
     const working = (await project.working()).filter(
       (run) => run.role === "designer",
     );
-    const busy = working.find((run) => run.concept === concept.label);
-    if (busy !== undefined)
-      throw new StartRefusal(
-        `No designer was started: ${conceptBusy(project, concept.label, busy.runId)}`,
-      );
     const onFile = new Set<string>();
     if (artifacts !== undefined) {
       for (const { kind, title } of artifacts) {
@@ -157,6 +144,7 @@ export default defineStarter(
     if (
       onFile.size > 0 &&
       input.anotherDesign !== true &&
+      input.idea !== true &&
       !onFile.has(concept.label)
     )
       throw new StartRefusal(notOnFile(concept.label, [...onFile]));
@@ -168,7 +156,6 @@ export default defineStarter(
         (filed.startHere(DESIGNER_INPUTS, false) ?? "") +
         skills +
         conceptAssignment(item, input, chosen),
-      busy: designerBusy,
     });
     if (outcome === undefined)
       throw new StartRefusal("No designer was started.");

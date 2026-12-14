@@ -1,0 +1,25 @@
+---
+name: visual-qa
+description: Visual craft and layout checklist to run before handing off any design or screen.
+---
+# Visual QA
+
+Run this checklist on every screen before handoff.
+
+## Layout and alignment
+- Keep button heights uniform within each toolbar, form, and card row.
+- Check optical alignment across icons, labels, inputs, and table columns.
+- Eliminate text clipping, awkward line wraps, and horizontal overflow at every width.
+
+## Typography and numbers
+- Apply `tabular-nums` (`font-variant-numeric: tabular-nums`) to metrics, counters, prices, dates, and table columns.
+- Maintain clear visual hierarchy so the primary action and key data stand out first.
+
+## Color and surfaces
+- Drive every color, border, and surface from `tokens.css` in both light and dark modes.
+- Keep the palette restrained. Reserve accent colors for primary actions and real status indicators.
+- Remove decorative badges, filler pills, and nested card inception.
+
+## Live verification before handoff
+- Inspect every screen live with `builder look` at desktop (`--width 1280 --height 800`) and mobile (`--width 390 --height 540`).
+- Check both light and dark modes where supported, and fix every visual flaw before replying.

@@ -1,5 +1,3 @@
-/* The page's own ground runs on under the prompt box, so no band shows. The foot pads by the
-   box's height, so the last item scrolls clear of the box. */
 .application {
   display: flex;
   flex-direction: column;
