@@ -9,7 +9,7 @@
 }
 
 /* Scrolls the whole page, clear of the close button over its top corner and of the prompt box
-   floating over its foot. */
+   floating over its foot, a concept that takes focus included. */
 .stage {
   display: flex;
   flex: 1;
@@ -19,6 +19,7 @@
   padding: var(--space-12) var(--space-6)
     calc(var(--space-6) + var(--box-height, 0px));
   overflow-y: auto;
+  scroll-padding-bottom: var(--box-height, 0px);
 }
 
 /* The concepts at a reading width in the middle, however wide the window. */

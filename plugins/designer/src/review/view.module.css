@@ -7,13 +7,15 @@
   min-height: 0;
 }
 
-/* Scrolls the whole page, clear of the prompt box floating over its foot. */
+/* Scrolls the whole page, clear of the prompt box floating over its foot, whatever takes focus
+   included. */
 .page {
   flex: 1;
   min-height: 0;
   padding: var(--space-12) var(--space-6)
     calc(var(--space-6) + var(--box-height, 0px));
   overflow-y: auto;
+  scroll-padding-bottom: var(--box-height, 0px);
   container-type: inline-size;
 }
 
