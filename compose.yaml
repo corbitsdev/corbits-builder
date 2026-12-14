@@ -1,0 +1,46 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: builder
+      POSTGRES_PASSWORD: builder
+      POSTGRES_DB: builder
+    volumes:
+      - builder-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U builder -d builder"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  builder:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${PORT:-8100}:8100"
+      - "${FILES_PORT:-8101}:8101"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8100"
+      FILES_PORT: "8101"
+      DATABASE_URL: "postgres://builder:builder@postgres:5432/builder"
+      BUILDER_DATA: "/data"
+      SERVER_PUBLIC_URL: "${SERVER_PUBLIC_URL:-http://localhost:8100}"
+      UI_PUBLIC_URL: "${UI_PUBLIC_URL:-http://localhost:8100}"
+      # Opt-in single-user local mode; leave unset to default to Better-Auth.
+      # BUILDER_SINGLE_USER: "1"
+      BUILDER_ISOLATION: "${BUILDER_ISOLATION:-auto}"
+      CREDENTIAL_ENCRYPTION_KEY: "${CREDENTIAL_ENCRYPTION_KEY:-}"
+      BUILDER_MIGRATE_LEGACY: "${BUILDER_MIGRATE_LEGACY:-}"
+    volumes:
+      - builder-data:/data
+    restart: unless-stopped
+
+volumes:
+  builder-pgdata:
+  builder-data:
