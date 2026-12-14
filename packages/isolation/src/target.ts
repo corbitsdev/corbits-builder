@@ -1,0 +1,322 @@
+import { chmod, mkdir, readlink, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { dirname, join, relative, resolve } from "node:path";
+import type { Subprocess } from "bun";
+
+export type FilesystemPolicy = Readonly<{
+  denyRead: readonly string[];
+  allowRead: readonly string[];
+  allowWrite: readonly string[];
+  denyWrite: readonly string[];
+}>;
+
+export type TargetPaths = {
+  /** The only folder commands may change, and where they start. */
+  workspace: string;
+  /** HOME and TMPDIR inside the target. */
+  home: string;
+  /** The plugin executables, readable but never writable from inside. */
+  bin: string;
+  /** Host-only folder that holds the sandbox settings. */
+  state: string;
+  /** The host's socket inside a per-target directory, which the plugin executables call. */
+  socket: string;
+};
+
+export type TargetOptions = {
+  paths: TargetPaths;
+  /** Names of the executables to put on PATH; each calls the host with its own name. */
+  commands: readonly string[];
+  token: string;
+  /** Host folders commands may read but never change; the model reaches them through links. */
+  readable?: readonly string[];
+  /** Host folders outside the workspace that commands may also change, such as the project's app. */
+  writable?: readonly string[];
+  /** Host folders commands may not read, supplied by the caller's access policy. */
+  denyRead?: readonly string[];
+  /**
+   * Per-project package cache root, never shared across projects. Both `bun install` and
+   * `npm install` fail with `EACCES` on a read-only cache directory, so each project gets its own
+   * writable cache (`<cacheDir>/bun` and `<cacheDir>/npm`) shared only by targets in that project.
+   */
+  cacheDir?: string;
+  /** "none" runs commands unsandboxed, for tests on machines without the sandbox's tools. */
+  isolation?: "sandbox" | "none";
+  /** Optional host URL for container/microVM targets that call the host over HTTP instead of a Unix socket. */
+  hostUrl?: string;
+  /** Optional ephemeral host HTTP port from serveTargetHttp, combined with the target's bridge hostname. */
+  hostPort?: number;
+  /** Optional bearer token for authenticating HTTP tool-host calls (defaults to `token`). */
+  hostToken?: string;
+  /** Allow processes in this target to bind loopback ports. Defaults to false for agent sandboxes. */
+  allowLocalBinding?: boolean;
+};
+
+export type ExecOptions = {
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  onOutput?: (chunk: string) => void;
+  /** Extra environment variables for this command only. */
+  env?: Record<string, string>;
+};
+
+export type ExecResult = { code: number; output: string; timedOut: boolean };
+
+/**
+ * Where commands run. The agent loop stays on the host; only its commands come here. The target owns
+ * how the model sees the filesystem: `paths` are host paths for host code only, and every path the
+ * model gives or reads goes through hostPath or modelText, so a target may show the model any layout.
+ */
+export type Target = {
+  paths: TargetPaths;
+  /** Shows the model a host folder at `name` inside its workspace, such as agents/<id> or app. */
+  link(name: string, host: string): Promise<void>;
+  /** The host path a model's path names, read from the folder `from` the model gave it in. */
+  hostPath(path: string, from: string): string;
+  /** Text for the model with every host path it can reach written as it sees it, never absolute. */
+  modelText(text: string): string;
+  exec(command: string, options?: ExecOptions): Promise<ExecResult>;
+  /** Starts a command that keeps running, such as a dev server. The caller owns its lifetime. */
+  start(command: string, env?: Record<string, string>): Subprocess<"ignore", "pipe", "pipe">;
+  /** Ends a started command with every process it started, and waits for it to exit. */
+  stop(child: Subprocess): Promise<void>;
+  /** Optional cleanup hook to stop and remove an underlying container or microVM. */
+  close?(): Promise<void>;
+};
+
+/** Pluggable port for constructing an isolation target (local Seatbelt, remote cloud, etc.). */
+export type TargetFactory = (options: TargetOptions) => Promise<Target>;
+
+/** Builds an isolated per-target socket path so sibling targets never share a socket directory. */
+export const targetSocketPath = (socketsRoot: string, targetId: string): string =>
+  join(socketsRoot, targetId, "s.sock");
+
+const RUNNER = join(import.meta.dir, "sandbox-run.ts");
+const SHIM = join(import.meta.dir, "shim.ts");
+const DEFAULT_TIMEOUT_MS = 120_000;
+const DRAIN_MS = 500;
+const STOP_GRACE_MS = 5_000;
+const INLINE_OUTPUT_CHARS = 12_000;
+const INLINE_HEAD_CHARS = 4_000;
+const INLINE_TAIL_CHARS = INLINE_OUTPUT_CHARS - INLINE_HEAD_CHARS;
+
+const isErrnoCode = (cause: unknown, code: string) =>
+  typeof cause === "object" && cause !== null && "code" in cause && cause.code === code;
+
+function signalGroup(pid: number, signal: NodeJS.Signals) {
+  try {
+    process.kill(-pid, signal);
+  } catch (cause) {
+    // The group is already gone.
+    if (!isErrnoCode(cause, "ESRCH")) throw cause;
+  }
+}
+
+/**
+ * Long output is kept whole in a file the agent can read, and its reply shows the start and the
+ * end, where errors usually are, so one big log never fills the conversation.
+ */
+async function fitOutput(output: string, home: string): Promise<string> {
+  if (output.length <= INLINE_OUTPUT_CHARS) return output;
+  const name = `output-${crypto.randomUUID().slice(0, 8)}.log`;
+  await writeFile(join(home, name), output);
+  return `${output.slice(0, INLINE_HEAD_CHARS)}\n[... ${String(output.length - INLINE_OUTPUT_CHARS)} more characters; the whole output is in $TMPDIR/${name} ...]\n${output.slice(-INLINE_TAIL_CHARS)}`;
+}
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Where the link at `path` points; undefined when nothing is there. */
+async function linkTarget(path: string): Promise<string | undefined> {
+  try {
+    return await readlink(path);
+  } catch (cause) {
+    if (isErrnoCode(cause, "ENOENT")) return undefined;
+    throw cause;
+  }
+}
+
+async function installCommands(bin: string, commands: readonly string[]) {
+  await mkdir(bin, { recursive: true });
+  for (const name of commands) {
+    const path = join(bin, name);
+    await writeFile(
+      path,
+      `#!/bin/sh\nexec bun --no-env-file ${JSON.stringify(SHIM)} ${JSON.stringify(name)} "$@"\n`,
+    );
+    await chmod(path, 0o755);
+  }
+}
+
+function sandboxSettings(options: TargetOptions, bunDirectory: string) {
+  const { workspace, home, bin, socket } = options.paths;
+  // Isolate each target to its own socket directory so sibling targets cannot reach each other's sockets.
+  const socketDir = dirname(socket);
+  const readable = options.readable ?? [];
+  const writable = options.writable ?? [];
+  const denyRead = [...new Set(options.denyRead ?? [])];
+  const caches = options.cacheDir ? [options.cacheDir] : [];
+  const filesystem: FilesystemPolicy = {
+    denyRead,
+    allowRead: [workspace, home, bin, socketDir, bunDirectory, dirname(SHIM), ...readable, ...writable, ...caches],
+    allowWrite: [workspace, home, ...writable, ...caches],
+    denyWrite: [bin, ...readable],
+  };
+  return {
+    filesystem,
+    // The runtime requires both lists; sandbox-run allows every host neither names.
+    network: {
+      allowedDomains: [],
+      deniedDomains: [],
+      allowUnixSockets: [socketDir],
+      // Seccomp on Linux cannot filter sockets by path, so the host's socket needs them all open.
+      allowAllUnixSockets: process.platform === "linux",
+      allowLocalBinding: options.allowLocalBinding === true,
+      // File watchers (dev servers, bun --watch) hear changes through FSEvents on macOS; without it
+      // they never reload.
+      allowMachLookup: ["com.apple.FSEvents"],
+    },
+  };
+}
+
+export async function stopProcess(child: Subprocess): Promise<void> {
+  signalGroup(child.pid, "SIGTERM");
+  const killTimer = setTimeout(() => signalGroup(child.pid, "SIGKILL"), STOP_GRACE_MS);
+  try {
+    await child.exited;
+  } finally {
+    clearTimeout(killTimer);
+  }
+}
+
+export async function execCommand(
+  start: Target["start"],
+  home: string,
+  command: string,
+  execOptions: ExecOptions = {},
+): Promise<ExecResult> {
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, signal, onOutput } = execOptions;
+  const extraEnv = Reflect.get<ExecOptions, "env">(execOptions, "env");
+  if (signal?.aborted) return { code: 143, output: "", timedOut: false };
+  const child = start(command, extraEnv);
+  let output = "";
+  let timedOut = false;
+  const readers = [child.stdout.getReader(), child.stderr.getReader()];
+  const read = async (reader: ReadableStreamDefaultReader<Uint8Array>) => {
+    const decoder = new TextDecoder();
+    for (let next = await reader.read(); !next.done; next = await reader.read()) {
+      const chunk = decoder.decode(next.value, { stream: true });
+      output += chunk;
+      onOutput?.(chunk);
+    }
+  };
+  const drained = Promise.all(readers.map(read));
+  let stopping: Promise<void> | undefined;
+  const stop = () => {
+    stopping ??= stopProcess(child);
+  };
+  const timer = setTimeout(() => {
+    timedOut = true;
+    stop();
+  }, timeoutMs);
+  signal?.addEventListener("abort", stop, { once: true });
+  try {
+    const code = await child.exited;
+    // A process the command left running in the background can hold its output open; the
+    // command is done when its own process exits, so its output gets a moment to drain.
+    await Promise.race([drained, Bun.sleep(DRAIN_MS)]);
+    await Promise.all(readers.map((reader) => reader.cancel()));
+    return { code, output: await fitOutput(output, home), timedOut };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
+export async function createTarget(options: TargetOptions): Promise<Target> {
+  const { paths } = options;
+  const socketDir = dirname(paths.socket);
+  const cacheFolders = options.cacheDir ? [join(options.cacheDir, "bun"), join(options.cacheDir, "npm")] : [];
+  for (const folder of [paths.workspace, paths.home, paths.state, socketDir, ...cacheFolders])
+    await mkdir(folder, { recursive: true });
+  await chmod(socketDir, 0o700);
+  await installCommands(paths.bin, options.commands);
+  const bunDirectory = dirname(await realpath(process.execPath));
+  const settingsPath = join(paths.state, "sandbox.json");
+  await writeFile(settingsPath, JSON.stringify(sandboxSettings(options, bunDirectory)));
+
+  // Seatbelt cannot move folders, so the model sees host paths; Builder's text names them relative
+  // to the workspace (`inWorkspace`, host path to name there) or HOME (`inHome`), both forms of each
+  // since a shell reports the physical one.
+  const inWorkspace = new Map<string, string>();
+  const inHome = new Map<string, string>();
+  const register = async (into: Map<string, string>, host: string, name: string) => {
+    for (const form of [host, await realpath(host)]) if (!into.has(form)) into.set(form, name);
+  };
+  const longestFirst = (map: Map<string, string>) => [...map].sort(([a], [b]) => b.length - a.length);
+  await register(inWorkspace, paths.workspace, "");
+  await register(inHome, paths.home, "~");
+
+  const environment = (extra: Record<string, string> = {}) => ({
+    PATH: `${paths.bin}:${join(paths.home, ".local", "bin")}:${join(paths.home, ".bun", "bin")}:${bunDirectory}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`,
+    HOME: paths.home,
+    TMPDIR: paths.home,
+    // The shell keeps PWD as the path walked, through links, which the builder command sends.
+    PWD: paths.workspace,
+    NO_COLOR: "1",
+    ...(options.cacheDir
+      ? {
+          BUN_INSTALL_CACHE_DIR: join(options.cacheDir, "bun"),
+          npm_config_cache: join(options.cacheDir, "npm"),
+        }
+      : {}),
+    ...(options.commands.length > 0 ? { BUILDER_SOCKET: paths.socket, BUILDER_TOKEN: options.token } : {}),
+    ...extra,
+  });
+  const argv = (command: string) =>
+    options.isolation === "none"
+      ? ["/bin/sh", "-c", command]
+      : [process.execPath, "--no-env-file", RUNNER, settingsPath, command];
+  const start = (command: string, env?: Record<string, string>) =>
+    Bun.spawn(argv(command), {
+      cwd: paths.workspace,
+      env: environment(env),
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      // Its own process group, so stop reaches what it starts, such as a dev server's workers.
+      detached: true,
+    });
+
+  return {
+    paths,
+    async link(name, host) {
+      const at = join(paths.workspace, name);
+      // Relative, so listing the link shows no host path.
+      const to = relative(dirname(at), host);
+      await mkdir(dirname(at), { recursive: true });
+      if ((await linkTarget(at)) !== to) {
+        await rm(at, { force: true });
+        await symlink(to, at);
+      }
+      await register(inWorkspace, host, name);
+    },
+    hostPath(path, from) {
+      const at = resolve(from, path);
+      // A folder behind a link is read through the link, as the model named it.
+      for (const [host, name] of longestFirst(inWorkspace))
+        if (at === host || at.startsWith(`${host}/`)) return join(paths.workspace, name, relative(host, at));
+      return at;
+    },
+    modelText(text) {
+      let shown = text;
+      for (const [host, name] of [...longestFirst(inWorkspace), ...longestFirst(inHome)])
+        // A path ends where its name does; a full stop after it ends the sentence.
+        shown = shown.replace(new RegExp(`${escapeRegExp(host)}(?:/|(?![\\w-]|\\.[\\w-]))`, "g"), (match) =>
+          match.endsWith("/") ? (name === "" ? "" : `${name}/`) : name || ".",
+        );
+      return shown;
+    },
+    start,
+    stop: stopProcess,
+    exec: (command, execOptions) => execCommand(start, paths.home, command, execOptions),
+  };
+}

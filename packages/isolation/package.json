@@ -1,0 +1,22 @@
+{
+  "name": "@corbits-builder/isolation",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./target": "./src/target.ts",
+    "./targets": "./src/targets/index.ts",
+    "./host": "./src/host.ts",
+    "./shim": "./src/shim.ts",
+    "./preview-runner": "./src/preview-runner.ts",
+    "./look": "./src/look.ts",
+    "./tools": "./src/tools.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sandbox-runtime": "0.0.83",
+    "@corbits-builder/ai": "workspace:*",
+    "@corbits-builder/plugin": "workspace:*",
+    "@corbits-builder/schemas": "workspace:*",
+    "arktype": "catalog:"
+  }
+}
