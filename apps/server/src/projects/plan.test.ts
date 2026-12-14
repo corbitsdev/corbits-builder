@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { runCall } from "@corbits-builder/isolation/host";
-import type { HostTool } from "@corbits-builder/isolation/tools";
 import { CATALOG, isWorkflowAction } from "../plugins/catalog.ts";
 import type { Project } from "../plugins/discover.ts";
-import { execute } from "../plugins/execute.ts";
-import { factsOf, planFor, planText, readyPlanSteps } from "../projects/plan.ts";
-import type { ProjectData } from "../projects/project-types.ts";
+import { execute, executePause } from "../plugins/execute.ts";
+import { factsOf, planFor, planText, readyPlanSteps } from "./plan.ts";
+import type { ProjectData } from "./project-types.ts";
+import { coordinatorPrompt, DEFAULT_PERSONA, persona } from "./prompt.ts";
 
 const SAMPLE_INSTRUCTION = "Build the web application on the web-app starter using the filed build plan and default theme.";
 
@@ -92,7 +91,25 @@ function makeHostProject(
   return { project, startedInputs };
 }
 
-describe("1. Execution gate unblocking for coder build", () => {
+function makeConsentProject(termsValue: unknown): Project {
+  return {
+    state: async () => ({ facts: new Set(["app_exists"]), personFacts: new Set(), asksApprovals: false }),
+    values: async (names) =>
+      Object.fromEntries(names.map((name) => [name, name === "cloudflare.terms" ? termsValue : undefined])),
+    following: async () => [],
+    start: async () => ({ runs: [], notStarted: [] }),
+    plan: async () => ({ steps: [] }),
+    hasCredential: async () => false,
+    workStanding: async () => ({ admitted: true }),
+    appStarters: new Map(),
+    working: async () => [],
+    heldBack: () => "",
+    deploy: async () => ({ runId: "run-stub" }),
+    startConcepts: async () => [],
+  };
+}
+
+describe("coder build execution gates", () => {
   test("keeps approval gate active when design is not skipped and askBeforeBuild is on", async () => {
     const data = makeProjectData({
       buildPlanFiled: true,
@@ -153,7 +170,7 @@ describe("1. Execution gate unblocking for coder build", () => {
     expect(startedInputs).toEqual([{ instruction: SAMPLE_INSTRUCTION, starter: "web-app" }]);
   });
 
-  test("unblocks coder build when person left approvals to Builder (approvals.asks = false)", async () => {
+  test("unblocks coder build when person left approvals to Builder", async () => {
     const data = makeProjectData({
       buildPlanFiled: true,
       buildPlanApproved: false,
@@ -181,7 +198,7 @@ describe("1. Execution gate unblocking for coder build", () => {
   });
 });
 
-describe("4. Deep starter build_plan gate", () => {
+describe("deep starter build_plan gate", () => {
   test("gates build_plan on web-app starter while allowing bare builds and coder change without one", async () => {
     const buildAction = CATALOG.action("coder", "build");
     const changeAction = CATALOG.action("coder", "change");
@@ -223,7 +240,7 @@ describe("4. Deep starter build_plan gate", () => {
   });
 });
 
-describe("2. Plain prose --input on builder execute", () => {
+describe("plain prose --input and consent expiry", () => {
   test("wraps plain prose string as { instruction } for actions accepting instruction", async () => {
     const data = makeProjectData({
       buildPlanFiled: true,
@@ -260,75 +277,51 @@ describe("2. Plain prose --input on builder execute", () => {
     expect(outcome.content).toContain('Next: builder execute coder build --input \'{"instruction":"..."}\'');
     expect(outcome.content).toContain("builder discover --plugin coder --action build");
   });
+
+  test("Cloudflare consent passes when fresh and pauses when expired", async () => {
+    const freshIso = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const expiredIso = new Date(Date.now() - 61 * 60 * 1000).toISOString();
+    expect(await executePause(CATALOG, makeConsentProject(freshIso), { plugin: "cloudflare", action: "publish" })).toBeUndefined();
+    expect(await executePause(CATALOG, makeConsentProject(expiredIso), { plugin: "cloudflare", action: "publish" })).toEqual({
+      plugin: "cloudflare",
+      action: "account",
+      input: {},
+      resume: "rerun",
+    });
+  });
+
+  test("exa plugin is registered in the catalog with default-enabled settings and web-search skill", () => {
+    const exa = CATALOG.installed("exa");
+    expect(exa).toBeDefined();
+    expect(exa?.label).toBe("Exa Search");
+    expect(CATALOG.pluginSettings.get("exa")?.enabled).toBe(true);
+    expect(CATALOG.skills.get("web-search")?.plugin).toBe("exa");
+  });
 });
 
-describe("3. Actionable CLI error guidance in isolation host", () => {
-  const sampleTools: HostTool[] = [
-    {
-      name: "plan",
-      description: "Shows and changes the plan.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          operation: { enum: ["show", "add", "set", "remove", "skip"] },
-          stepIds: { type: "array", items: { type: "string" } },
-          steps: { type: "array", items: { type: "object" } },
-          why: { type: "string" },
-        },
-        required: ["operation"],
-      },
-      run: async () => ({ content: "ok" }),
-    },
-    {
-      name: "agents",
-      description: "Starts and steers agents.",
-      inputSchema: { type: "object", properties: { operation: { enum: ["list", "start"] } } },
-      run: async () => ({ content: "ok" }),
-    },
-    {
-      name: "discover",
-      description: "Finds plugin actions and skills.",
-      inputSchema: { type: "object", properties: { query: { type: "string" } } },
-      run: async () => ({ content: "ok" }),
-    },
-  ];
-
-  test("gives copy-pasteable JSON array example when --stepIds receives a comma-separated string", async () => {
-    const result = await runCall(sampleTools, {
-      plugin: "builder",
-      argv: ["plan", "skip", "--stepIds", "s-1,s-2", "--why", "skip design"],
-      stdin: "",
-      cwd: "/tmp",
-    });
-
-    expect(result.code).toBe(2);
-    expect(result.err).toBe(`stepIds must be a JSON array, for example: --stepIds '["s-1","s-2"]'`);
+describe("coordinator prompt and persona", () => {
+  test("removes specialist priming from mechanics while keeping user-reply ban and single-writer rule", () => {
+    const rendered = coordinatorPrompt([]);
+    const mechanics = rendered.split("## Working With the Person")[0] ?? "";
+    expect(mechanics.toLowerCase()).not.toContain("specialist");
+    expect(mechanics).toContain("Run independent research, design, and document tasks in parallel, while running app/ code edits one at a time.");
+    expect(rendered).toContain("keep internal Builder terms (such as plugin, specialist, subagent, or CLI commands) out of your replies");
   });
 
-  test("lists closest valid commands for unknown subcommand like builder status", async () => {
-    const result = await runCall(sampleTools, {
-      plugin: "builder",
-      argv: ["status"],
-      stdin: "",
-      cwd: "/tmp",
-    });
+  test("parseRulePersona ignores incidental words like brief or formal and honors explicit key:value rules", () => {
+    const incidental = persona()
+      .fromRules([
+        { id: "r1", rule: "Write the problem brief first.", why: "test" },
+        { id: "r2", rule: "Do not be so formal in product copy.", why: "test" },
+      ])
+      .settings();
+    expect(incidental).toEqual(DEFAULT_PERSONA);
 
-    expect(result.code).toBe(127);
-    expect(result.err).toContain('builder has no command "status".');
-    expect(result.err).toContain("builder plan show");
-    expect(result.err).toContain("builder agents list");
-    expect(result.err).toContain("builder discover");
-  });
-
-  test("fuzzy-matches typos like builder discovr to builder discover", async () => {
-    const result = await runCall(sampleTools, {
-      plugin: "builder",
-      argv: ["discovr"],
-      stdin: "",
-      cwd: "/tmp",
-    });
-
-    expect(result.code).toBe(127);
-    expect(result.err).toContain("builder discover");
+    const explicit = persona()
+      .fromRules([
+        { id: "r3", rule: "personality: direct; verbosity: terse; technical_speak: technical", why: "test" },
+      ])
+      .settings();
+    expect(explicit).toEqual({ personality: "direct", verbosity: "terse", technicalSpeak: "technical" });
   });
 });

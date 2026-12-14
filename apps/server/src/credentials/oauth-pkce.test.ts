@@ -1,23 +1,25 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { MODEL_PRESETS, PROVIDER_PRESETS } from "@corbits-builder/ai/catalog";
-import type { ServerAuth } from "../auth/better-auth.ts";
+import { mountAuth } from "../auth/auth.ts";
+import { createLocalSessionCookie, createServerAuth, SINGLE_USER } from "../auth/better-auth.ts";
 import { Router } from "../auth/router.ts";
-import type { PluginCredentials } from "../credentials/plugin-credentials.ts";
-import { Vault } from "../credentials/vault.ts";
+import * as dbModule from "../db/db.ts";
 import { env } from "../db/environment.ts";
-import { Store, type State } from "../db/store.ts";
-
-env.BUILDER_SINGLE_USER = true;
-
-const { createLocalSessionCookie, SINGLE_USER } = await import("../auth/better-auth.ts");
-const { mountAuth } = await import("../auth/auth.ts");
-const { CodexKeys, mountLogins } = await import("../credentials/logins.ts");
-const { Settings } = await import("../settings/settings.ts");
+import { Store } from "../db/store.ts";
+import { Settings } from "../settings/settings.ts";
+import { CodexKeys, mountLogins } from "./logins.ts";
+import { PluginCredentials } from "./plugin-credentials.ts";
+import { Vault } from "./vault.ts";
 
 const TENANT_ID = "ws-oauth-test";
 const originalFetch = globalThis.fetch;
 const originalHfClientId = env.HF_OAUTH_CLIENT_ID;
+const originalSingleUser = env.BUILDER_SINGLE_USER;
+const tempDirs: string[] = [];
 
 function sha256Base64Url(input: string): string {
   return createHash("sha256")
@@ -28,58 +30,45 @@ function sha256Base64Url(input: string): string {
     .replace(/=+$/, "");
 }
 
-function makeMemoryStore(): Store {
-  const state: State = {
-    workspaces: [{ id: TENANT_ID, name: "OAuth Test", ownerId: SINGLE_USER.id, createdAt: new Date().toISOString() }],
-    members: [],
-    invitations: [],
-    projects: [],
-    settings: {},
-  };
-  const instance = Object.create(Store.prototype) as {
-    state: State;
-    save: () => Promise<void>;
-    saveState: (mutate: (draft: State) => void) => Promise<void>;
-  };
-  instance.state = state;
-  instance.save = async () => {};
-  instance.saveState = async (mutate) => {
-    mutate(state);
-  };
-  return instance as unknown as Store;
-}
-
-async function makeMemoryVault(): Promise<Vault> {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    crypto.getRandomValues(new Uint8Array(32)),
-    "AES-GCM",
-    false,
-    ["encrypt", "decrypt"],
-  );
-  const instance = Object.create(Vault.prototype) as {
-    key: CryptoKey;
-    data: Vault["data"];
-    save: () => Promise<void>;
-  };
-  instance.key = key;
-  instance.data = { providers: [], credentials: [], catalog: [], userSecrets: [] };
-  instance.save = async () => {};
-  return instance as unknown as Vault;
-}
-
-function fakePluginCredentials(): PluginCredentials {
-  return {
-    has: async () => false,
-    resolve: async () => undefined,
-  } as unknown as PluginCredentials;
-}
-
-const fakeServerAuth = (): ServerAuth => ({ api: {} }) as unknown as ServerAuth;
-
-function localCookieHeader(): string {
-  const setCookie = createLocalSessionCookie(new Request("http://127.0.0.1/"));
-  return setCookie.split(";")[0] ?? "";
+async function makeIsolatedEnv(): Promise<{
+  store: Store;
+  vault: Vault;
+  router: Router;
+  settings: Settings;
+  cookie: string;
+}> {
+  const dir = await mkdtemp(join(tmpdir(), "builder-oauth-pkce-"));
+  tempDirs.push(dir);
+  const readSpy = spyOn(dbModule, "readDoc").mockResolvedValue(undefined);
+  try {
+    const store = await Store.open();
+    store.state.workspaces.push({
+      id: TENANT_ID,
+      name: "OAuth Test",
+      ownerId: SINGLE_USER.id,
+      createdAt: new Date().toISOString(),
+    });
+    store.save = async () => {};
+    store.saveState = async (mutate) => {
+      mutate(store.state);
+    };
+    const vault = await Vault.open(join(dir, "vault.key"));
+    vault.save = async () => {};
+    const pluginCredentials = await PluginCredentials.open(vault, new URL("http://127.0.0.1:8100"));
+    const auth = createServerAuth(store, {
+      baseURL: "http://127.0.0.1:8100",
+      secret: "0123456789abcdef0123456789abcdef",
+      trustedOrigins: ["http://127.0.0.1:8100"],
+    });
+    const router = new Router(store);
+    mountAuth(router, store, auth);
+    const settings = new Settings(store, vault, new CodexKeys(vault), pluginCredentials);
+    mountLogins(router, vault, store);
+    const cookie = createLocalSessionCookie(new Request("http://127.0.0.1/")).split(";")[0] ?? "";
+    return { store, vault, router, settings, cookie };
+  } finally {
+    readSpy.mockRestore();
+  }
 }
 
 async function pollLogin(
@@ -87,7 +76,7 @@ async function pollLogin(
   cookie: string,
   loginId: string,
 ): Promise<{ status: string; credentialId?: string; providerId?: string; profileId?: string; message?: string }> {
-  for (let attempt = 0; attempt < 40; attempt++) {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
     const res = await router.handle(
       new Request(`http://127.0.0.1/api/tenants/${TENANT_ID}/oauth-logins/${loginId}`, {
         headers: { cookie },
@@ -107,21 +96,26 @@ async function pollLogin(
   throw new Error("Timed out waiting for OAuth login completion.");
 }
 
+beforeAll(() => {
+  env.BUILDER_SINGLE_USER = true;
+});
+
 afterEach(() => {
   globalThis.fetch = originalFetch;
   if (originalHfClientId === undefined) delete env.HF_OAUTH_CLIENT_ID;
   else env.HF_OAUTH_CLIENT_ID = originalHfClientId;
 });
 
+afterAll(async () => {
+  env.BUILDER_SINGLE_USER = originalSingleUser;
+  for (const dir of tempDirs.splice(0)) {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 describe("OpenRouter OAuth PKCE login", () => {
   test("exchanges code with S256 verifier, seals key in Vault, and auto-creates default profile", async () => {
-    const store = makeMemoryStore();
-    const vault = await makeMemoryVault();
-    const router = new Router(store);
-    mountAuth(router, store, fakeServerAuth());
-    const settings = new Settings(store, vault, new CodexKeys(vault), fakePluginCredentials());
-    mountLogins(router, vault, store);
-    const cookie = localCookieHeader();
+    const { router, settings, cookie } = await makeIsolatedEnv();
 
     let capturedExchange: { code?: string; code_verifier?: string; code_challenge_method?: string } | undefined;
     globalThis.fetch = (async (input, init) => {
@@ -185,12 +179,7 @@ describe("OpenRouter OAuth PKCE login", () => {
 describe("Hugging Face OAuth PKCE login", () => {
   test("returns a clear error when HF_OAUTH_CLIENT_ID is unset", async () => {
     delete env.HF_OAUTH_CLIENT_ID;
-    const store = makeMemoryStore();
-    const vault = await makeMemoryVault();
-    const router = new Router(store);
-    mountAuth(router, store, fakeServerAuth());
-    mountLogins(router, vault, store);
-    const cookie = localCookieHeader();
+    const { router, cookie } = await makeIsolatedEnv();
 
     const res = await router.handle(
       new Request(`http://127.0.0.1/api/tenants/${TENANT_ID}/oauth-logins`, {
@@ -205,15 +194,9 @@ describe("Hugging Face OAuth PKCE login", () => {
     expect(payload.message).toContain("HF_OAUTH_CLIENT_ID");
   });
 
-  test("Hugging Face OAuth PKCE succeeds when HF_OAUTH_CLIENT_ID is set and creates huggingface_default profile", async () => {
+  test("succeeds when HF_OAUTH_CLIENT_ID is set and creates huggingface_default profile", async () => {
     env.HF_OAUTH_CLIENT_ID = "hf-client-test-id";
-    const store = makeMemoryStore();
-    const vault = await makeMemoryVault();
-    const router = new Router(store);
-    mountAuth(router, store, fakeServerAuth());
-    const settings = new Settings(store, vault, new CodexKeys(vault), fakePluginCredentials());
-    mountLogins(router, vault, store);
-    const cookie = localCookieHeader();
+    const { router, settings, cookie } = await makeIsolatedEnv();
 
     let tokenForm: URLSearchParams | undefined;
     globalThis.fetch = (async (input, init) => {
@@ -270,7 +253,7 @@ describe("Hugging Face OAuth PKCE login", () => {
   });
 });
 
-describe("Curated catalog presets", () => {
+describe("curated catalog presets", () => {
   test("exports curated provider presets and model presets", () => {
     const byId = new Map(PROVIDER_PRESETS.map((preset) => [preset.id, preset]));
     expect(byId.get("openrouter")?.baseURL).toBe("https://openrouter.ai/api/v1");

@@ -1,22 +1,20 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Router } from "../auth/router.ts";
+import { Forwarder } from "../credentials/forward.ts";
+import { CodexKeys } from "../credentials/logins.ts";
+import { PluginCredentials } from "../credentials/plugin-credentials.ts";
 import { Vault } from "../credentials/vault.ts";
-import { db, migrate } from "../db/db.ts";
-import { LEGACY_CREDENTIAL_MIGRATION_DOC, migrateLegacyCredentials } from "../db/migrate-legacy-credentials.ts";
-import { migrateLegacyProjects } from "../db/migrate-legacy-projects.ts";
-import { Store, type State } from "../db/store.ts";
 import { Project, projectRoot } from "../projects/project.ts";
 import { Projects } from "../projects/projects.ts";
-import type { Settings } from "../settings/settings.ts";
-import type { Forwarder } from "../credentials/forward.ts";
-
-async function expectReject(promise: Promise<unknown>, expectedSubstring: string): Promise<void> {
-  let caught: unknown;
-  try { await promise; } catch (cause) { caught = cause; }
-  expect(caught instanceof Error ? caught.message : String(caught)).toContain(expectedSubstring);
-}
+import { Settings } from "../settings/settings.ts";
+import * as dbModule from "./db.ts";
+import { db, migrate } from "./db.ts";
+import { LEGACY_CREDENTIAL_MIGRATION_DOC, migrateLegacyCredentials } from "./migrate-legacy-credentials.ts";
+import { migrateLegacyProjects } from "./migrate-legacy-projects.ts";
+import { Store } from "./store.ts";
 
 const TEST_WORKSPACE_ID = "ws-mig-legacy-1";
 const TEST_PROJECT_TENANT_1 = "tenant-proj-mig-1";
@@ -37,46 +35,44 @@ const SHIPPED_AT = "2026-02-03T15:45:00.000Z";
 
 const tempDirs: string[] = [];
 
-function makeMemoryStore(): { store: Store; saveCount: () => number } {
+async function makeMemoryStore(): Promise<{ store: Store; saveCount: () => number }> {
   let saves = 0;
-  const state: State = {
-    workspaces: [{ id: TEST_WORKSPACE_ID, name: "Legacy Workspace", ownerId: "user-mig-1", createdAt: CREATED_AT }],
-    members: [],
-    invitations: [],
-    projects: [],
-    settings: {},
-  };
-  const instance = Object.create(Store.prototype) as {
-    state: State;
-    save: () => Promise<void>;
-    saveState: (mutate: (draft: State) => void) => Promise<void>;
-  };
-  instance.state = state;
-  instance.save = async () => {
-    saves += 1;
-  };
-  instance.saveState = async (mutate) => {
-    mutate(state);
-    saves += 1;
-  };
-  return { store: instance as unknown as Store, saveCount: () => saves };
+  const readSpy = spyOn(dbModule, "readDoc").mockResolvedValue(undefined);
+  try {
+    const store = await Store.open();
+    store.state.workspaces.push({
+      id: TEST_WORKSPACE_ID,
+      name: "Legacy Workspace",
+      ownerId: "user-mig-1",
+      createdAt: CREATED_AT,
+    });
+    store.save = async () => {
+      saves += 1;
+    };
+    store.saveState = async (mutate) => {
+      mutate(store.state);
+      saves += 1;
+    };
+    return { store, saveCount: () => saves };
+  } finally {
+    readSpy.mockRestore();
+  }
 }
 
 async function makeTempVault(): Promise<{ vault: Vault; saveCount: () => number }> {
-  const keyBytes = crypto.getRandomValues(new Uint8Array(32));
-  const cryptoKey = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["encrypt", "decrypt"]);
+  const dir = await mkdtemp(join(tmpdir(), "builder-mig-vault-"));
+  tempDirs.push(dir);
   let saves = 0;
-  const instance = Object.create(Vault.prototype) as {
-    key: CryptoKey;
-    data: Vault["data"];
-    save: () => Promise<void>;
-  };
-  instance.key = cryptoKey;
-  instance.data = { providers: [], credentials: [], catalog: [], userSecrets: [] };
-  instance.save = async () => {
-    saves += 1;
-  };
-  return { vault: instance as unknown as Vault, saveCount: () => saves };
+  const readSpy = spyOn(dbModule, "readDoc").mockResolvedValue(undefined);
+  try {
+    const vault = await Vault.open(join(dir, "vault.key"));
+    vault.save = async () => {
+      saves += 1;
+    };
+    return { vault, saveCount: () => saves };
+  } finally {
+    readSpy.mockRestore();
+  }
 }
 
 function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
@@ -120,10 +116,6 @@ async function currentDatabaseName(): Promise<string> {
 function isTestDbName(dbName: string): boolean {
   const lower = dbName.toLowerCase();
   return lower.includes("test") || lower.includes("ci") || lower.includes("builder_test");
-}
-
-async function isTestDb(): Promise<boolean> {
-  return isTestDbName(await currentDatabaseName());
 }
 
 async function assertSafeForLegacyFixture(): Promise<void> {
@@ -234,12 +226,46 @@ async function seedLegacyCredentialFixture(secrets: { apiKey: string; access: st
   `;
 }
 
+async function verifyDefaultProfileFallback(store: Store, targetDataDir: string): Promise<void> {
+  const { vault } = await makeTempVault();
+  const readSpy = spyOn(dbModule, "readDoc").mockResolvedValue(undefined);
+  let pluginCreds: PluginCredentials;
+  try {
+    pluginCreds = await PluginCredentials.open(vault, new URL("http://127.0.0.1:8100"));
+  } finally {
+    readSpy.mockRestore();
+  }
+  const settings = new Settings(store, vault, new CodexKeys(vault), pluginCreds);
+  let resolvedProfile: string | undefined;
+  settings.profileFor = () => "default-profile";
+  settings.modelFor = async (_tenantId: string, profile: string) => {
+    resolvedProfile = profile;
+    return undefined;
+  };
+  const forwarder = new Forwarder(pluginCreds);
+  const projects = new Projects(store, settings, targetDataDir, forwarder);
+  const router = new Router(store);
+  projects.mount(router);
+  try {
+    const res = await router.fetch(
+      new Request(`http://127.0.0.1/api/tenants/${TEST_WORKSPACE_ID}/projects/${TEST_PROJECT_ID_1}/activity`),
+    );
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { message?: string };
+    expect(body.message).toContain("Connect an AI provider");
+    expect(resolvedProfile).toBe("default-profile");
+  } finally {
+    await projects.stop();
+    forwarder.stop();
+  }
+}
+
 afterAll(async () => {
-  if (await isTestDb()) {
+  if (isTestDbName(await currentDatabaseName())) {
     await cleanProjectRecords();
     await dropLegacyTestTables();
   }
-  for (const dir of tempDirs) {
+  for (const dir of tempDirs.splice(0)) {
     await rm(dir, { recursive: true, force: true });
   }
 });
@@ -248,7 +274,7 @@ describe("legacy fresh install no-op", () => {
   test("does nothing when legacy tables do not exist", async () => {
     await migrate();
     await dropLegacyTestTables();
-    const { store, saveCount } = makeMemoryStore();
+    const { store, saveCount } = await makeMemoryStore();
     const { vault, saveCount: vaultSaves } = await makeTempVault();
     const dataDir = await mkdtemp(join(tmpdir(), "builder-mig-fresh-"));
     tempDirs.push(dataDir);
@@ -274,7 +300,7 @@ describe("legacy project migration", () => {
     await cleanProjectRecords();
     await dropLegacyTestTables();
     const { legacyDataDir, targetDataDir } = await seedLegacyProjectFixture();
-    const { store } = makeMemoryStore();
+    const { store } = await makeMemoryStore();
 
     const first = await migrateLegacyProjects(store, targetDataDir, { legacyDataDirs: [legacyDataDir] });
     expect(first).toEqual({ projectsMigrated: 2, artifactsImported: 3, filesImported: 2 });
@@ -312,25 +338,7 @@ describe("legacy project migration", () => {
     expect(second).toEqual({ projectsMigrated: 0, artifactsImported: 0, filesImported: 0 });
     expect(await db`select count(*)::int as c from public.project`).toEqual([{ c: 2 }]);
 
-    // Verify a migrated project with profile: null resolves the workspace's default profile cleanly.
-    let resolvedProfile: string | undefined;
-    const settingsStub = {
-      profileFor: () => "default-profile",
-      modelFor: async (_tenantId: string, profile: string) => {
-        resolvedProfile = profile;
-        return undefined;
-      },
-      pluginAccess: () => ({}),
-      pluginSettings: () => ({}),
-    } as unknown as Settings;
-    const projects = new Projects(store, settingsStub, targetDataDir, {} as Forwarder);
-    if (active !== undefined) {
-      await expectReject(
-        (projects as unknown as { open: (record: typeof active) => Promise<unknown> }).open(active),
-        "Connect an AI provider",
-      );
-      expect(resolvedProfile).toBe("default-profile");
-    }
+    await verifyDefaultProfileFallback(store, targetDataDir);
   });
 });
 
@@ -382,7 +390,6 @@ describe("legacy credential migration", () => {
     expect(saveCount()).toBe(1);
     expect(await db`select count(*)::int as c from public.credential`).toEqual([{ c: 3 }]);
 
-    // Deleting a migrated credential must NEVER resurrect it on restart.
     vault.data.credentials = vault.data.credentials.filter((cred) => cred.id !== TEST_CRED_ID_1);
     const afterDelete = await migrateLegacyCredentials(vault, {
       encryptionKeyHex: TEST_KEY_HEX,
@@ -391,7 +398,6 @@ describe("legacy credential migration", () => {
     expect(afterDelete).toEqual({ providersMigrated: 0, credentialsMigrated: 0, catalogMigrated: 0, skipped: 1 });
     expect(vault.data.credentials.some((cred) => cred.id === TEST_CRED_ID_1)).toBe(false);
 
-    // Unset CREDENTIAL_ENCRYPTION_KEY warns clearly when public.credential has rows.
     const warnLogs: string[] = [];
     const unsetResult = await migrateLegacyCredentials(vault, {
       encryptionKeyHex: "",

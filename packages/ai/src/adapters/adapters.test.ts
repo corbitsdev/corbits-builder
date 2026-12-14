@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import type { ProviderAdapter } from "@intx/inference";
+import { loadAdapterRegistry } from "@intx/inference/providers";
+import type { ConversationTurn, ImageBlock } from "@intx/types/runtime";
+import { type } from "arktype";
 import {
   adapterFamily,
   anthropicMaxTokensAdapter,
@@ -13,12 +17,7 @@ import {
   searchTools,
   type Model,
   type ModelFamily,
-} from "@corbits-builder/ai";
-import { CATALOG } from "../plugins/catalog.ts";
-import type { ProviderAdapter } from "@intx/inference";
-import { loadAdapterRegistry } from "@intx/inference/providers";
-import type { ConversationTurn, ImageBlock } from "@intx/types/runtime";
-import { type } from "arktype";
+} from "../index.ts";
 
 const JsonObject = type("Record<string, unknown>");
 
@@ -30,7 +29,9 @@ const SAMPLE_TURNS: ConversationTurn[] = [
   { role: "user", content: [{ type: "text", text: "Hello" }], timestamp: 1 },
 ];
 
-const NATIVE_CASES: readonly [label: string, model: Model, family: ModelFamily][] = [
+type NativeFamily = NonNullable<ReturnType<typeof adapterFamily>>;
+
+const NATIVE_CASES: readonly [label: string, model: Model, family: NativeFamily][] = [
   ["native OpenAI Responses", makeModel("openai-responses", "https://api.openai.com/v1", "gpt-6.2-sol"), "openai"],
   ["native ChatGPT Codex", makeModel("codex", "https://chatgpt.com/backend-api", "gpt-6.2-sol"), "openai"],
   ["native Anthropic", makeModel("anthropic", "https://api.anthropic.com", "claude-opus-5-5"), "anthropic"],
@@ -39,45 +40,38 @@ const NATIVE_CASES: readonly [label: string, model: Model, family: ModelFamily][
 ];
 
 const GATEWAY_CASES: readonly [label: string, model: Model, family: ModelFamily | undefined][] = [
-  // Qwen across gateways
   ["Nebius Qwen3", makeModel("openai-compatible", "https://api.studio.nebius.com/v1", "Qwen/Qwen3-235B-A22B"), "qwen"],
   ["OpenRouter Qwen3-Coder", makeModel("openai-compatible", "https://openrouter.ai/api/v1", "qwen/qwen3-coder"), "qwen"],
   ["Fireworks Qwen3", makeModel("openai-compatible", "https://api.fireworks.ai/inference/v1", "accounts/fireworks/models/qwen3-235b-a22b"), "qwen"],
   ["Hugging Face Qwen2.5", makeModel("openai-compatible", "https://router.huggingface.co/v1", "Qwen/Qwen2.5-Coder-32B-Instruct"), "qwen"],
   ["Ollama QwQ", makeModel("openai-compatible", "http://127.0.0.1:11434/v1", "qwq:32b"), "qwen"],
   ["OpenCode Go Qwen3", makeModel("openai-compatible", "https://opencode.ai/zen/go/v1", "qwen3-coder-480b"), "qwen"],
-  // DeepSeek across gateways
   ["DeepSeek API", makeModel("openai-compatible", "https://api.deepseek.com/v1", "deepseek-reasoner"), "deepseek"],
   ["OpenRouter DeepSeek R1", makeModel("openai-compatible", "https://openrouter.ai/api/v1", "deepseek/deepseek-r1"), "deepseek"],
   ["Fireworks DeepSeek V3", makeModel("openai-compatible", "https://api.fireworks.ai/inference/v1", "accounts/fireworks/models/deepseek-v3"), "deepseek"],
   ["Hugging Face DeepSeek V3", makeModel("openai-compatible", "https://router.huggingface.co/v1", "deepseek-ai/DeepSeek-V3-0324"), "deepseek"],
-  // Kimi / Moonshot across gateways
   ["Moonshot Kimi K2", makeModel("openai-compatible", "https://api.moonshot.ai/v1", "kimi-k2-thinking"), "kimi"],
   ["OpenRouter Kimi K2", makeModel("openai-compatible", "https://openrouter.ai/api/v1", "moonshotai/kimi-k2"), "kimi"],
   ["OpenCode Go Kimi K2", makeModel("openai-compatible", "https://opencode.ai/zen/go/v1", "kimi-k2"), "kimi"],
-  // GLM across gateways
   ["OpenRouter Z.ai GLM-4.6", makeModel("openai-compatible", "https://openrouter.ai/api/v1", "z-ai/glm-4.6"), "glm"],
   ["OpenCode Go GLM-4.6", makeModel("openai-compatible", "https://opencode.ai/zen/go/v1", "glm-4.6"), "glm"],
   ["Hugging Face ChatGLM", makeModel("openai-compatible", "https://router.huggingface.co/v1", "THUDM/chatglm3-6b"), "glm"],
-  // Llama across gateways
   ["Fireworks Llama 4", makeModel("openai-compatible", "https://api.fireworks.ai/inference/v1", "accounts/fireworks/models/llama4-maverick-instruct-basic"), "llama"],
   ["Hugging Face Meta-Llama", makeModel("openai-compatible", "https://router.huggingface.co/v1", "meta-llama/Llama-3.3-70B-Instruct"), "llama"],
   ["Ollama Llama 3.3", makeModel("openai-compatible", "http://127.0.0.1:11434/v1", "llama3.3:70b"), "llama"],
-  // Commercial models via gateways must never get fake native search
   ["OpenRouter Claude", makeModel("openai-compatible", "https://openrouter.ai/api/v1", "anthropic/claude-sonnet-4"), "anthropic"],
   ["OpenRouter GPT-4.1", makeModel("openai-compatible", "https://openrouter.ai/api/v1", "openai/gpt-4.1"), "openai"],
   ["OpenCode Zen Claude", makeModel("openai-compatible", "https://opencode.ai/zen/v1", "claude-sonnet-4"), "anthropic"],
   ["OpenCode Zen GPT-4.1", makeModel("openai-compatible", "https://opencode.ai/zen/v1", "gpt-4.1"), "openai"],
   ["OpenRouter Gemini", makeModel("openai-compatible", "https://openrouter.ai/api/v1", "google/gemini-2.5-pro"), "google"],
   ["OpenRouter Grok", makeModel("openai-compatible", "https://openrouter.ai/api/v1", "x-ai/grok-4"), "xai"],
-  // Unknown model falls back to openaiCompatibleAdapter
   ["Unknown OpenAI-compatible", makeModel("openai-compatible", "https://example.invalid/v1", "devstral-medium-2"), undefined],
 ];
 
 describe("model family detection and native search isolation", () => {
   for (const [label, model, family] of NATIVE_CASES) {
     test(`${label} resolves native search and family`, () => {
-      expect(adapterFamily(model)).toBe(family as ReturnType<typeof adapterFamily>);
+      expect(adapterFamily(model)).toBe(family);
       expect(modelFamily(model)).toBe(family);
       expect(hasNativeSearch(model)).toBe(true);
       expect(nativeAdapter(model, new Map<string, readonly ImageBlock[]>())).toBeDefined();
@@ -214,7 +208,7 @@ describe("OpenAI-compatible request normalization and gateway headers", () => {
   });
 });
 
-describe("model web capabilities, searchTools auto-toggle, and exa plugin", () => {
+describe("model web capabilities and searchTools fallback", () => {
   test("native models default to webSearch and webFetch true with empty searchTools", () => {
     for (const [, model] of NATIVE_CASES) {
       expect(modelWebCapabilities(model)).toEqual({ webSearch: true, webFetch: true });
@@ -255,13 +249,5 @@ describe("model web capabilities, searchTools auto-toggle, and exa plugin", () =
 
     const qwen = makeModel("openai-compatible", "https://api.studio.nebius.com/v1", "Qwen/Qwen3-235B-A22B");
     expect(searchTools(qwen, { fallbackEnabled: false })).toEqual([]);
-  });
-
-  test("exa plugin is registered in the catalog with default-enabled settings and web-search skill", () => {
-    const exa = CATALOG.installed("exa");
-    expect(exa).toBeDefined();
-    expect(exa?.label).toBe("Exa Search");
-    expect(CATALOG.pluginSettings.get("exa")?.enabled).toBe(true);
-    expect(CATALOG.skills.get("web-search")?.plugin).toBe("exa");
   });
 });

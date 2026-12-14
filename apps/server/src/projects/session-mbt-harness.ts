@@ -1,12 +1,12 @@
-import { expect } from "bun:test";
-import { join } from "node:path";
-import { AgentClosedError } from "@intx/agent";
+import { expect, spyOn } from "bun:test";
+import * as aiModule from "@corbits-builder/ai";
 import type { Target } from "@corbits-builder/isolation/target";
-import { CATALOG } from "../plugins/catalog.ts";
-import { acquireAppWriter, activeAppWriter } from "../projects/app-verify.ts";
-import { fold, type Project } from "../projects/project.ts";
-import { Session } from "../projects/session.ts";
-import type { Live } from "../projects/shared.ts";
+import type { WorkStanding } from "@corbits-builder/schemas/plugin-settings";
+import { AgentClosedError } from "@intx/agent";
+import type { Forwarder } from "../credentials/forward.ts";
+import { acquireAppWriter, activeAppWriter } from "./app-verify.ts";
+import { fold, type Project } from "./project.ts";
+import { Session } from "./session.ts";
 
 export type ShadowModel = {
   closed: boolean;
@@ -31,7 +31,7 @@ export function sha256(content: string): string {
   return new Bun.CryptoHasher("sha256").update(content).digest("hex");
 }
 
-function makeStubTarget(): Target {
+export function makeStubTarget(): Target {
   return {
     paths: { workspace: "/tmp/w", home: "/tmp/h", bin: "/tmp/b", state: "/tmp/s", socket: "/tmp/s.sock" },
     modelText: (text: string) => text,
@@ -46,29 +46,26 @@ function makeStubTarget(): Target {
   };
 }
 
-/** Builds a Session using the real Session.prototype.deliver/take/stop/close/answer state machine. */
-export function makeRealDeliverSession(project: Project, workspaceRoot: string): Session {
-  const session = Object.create(Session.prototype) as Record<string, unknown>;
+export async function openTestSession(options: {
+  projectId: string;
+  dataDirectory: string;
+  forwarder: Forwarder;
+  workStanding?: () => Promise<WorkStanding>;
+  delayMs?: number;
+}): Promise<{ session: Session; sendCount: () => number }> {
+  let sends = 0;
   let rejectInflight: ((reason: Error) => void) | undefined;
   let resolveInflight: ((value: { reply: string; outOfTime: boolean }) => void) | undefined;
+  const delayMs = options.delayMs ?? 2;
 
-  session["project"] = project;
-  session["catalog"] = CATALOG;
-  session["live"] = new Map<string, Live>();
-  session["taken"] = new Set<number>();
-  session["answering"] = new Set<string>();
-  session["stopping"] = undefined;
-  session["stopCutoffSeq"] = 0;
-  session["closed"] = false;
-  session["lastSentMapHash"] = "";
-  session["appFolder"] = join(workspaceRoot, "app");
-  session["cacheDir"] = join(workspaceRoot, ".cache");
-  session["coordinatorWorkspace"] = join(workspaceRoot, "coordinator", "workspace");
-  session["coordinatorTarget"] = makeStubTarget();
-  session["preview"] = { close: async () => {}, state: async () => ({ state: "not_built" }) };
-  session["coordinator"] = {
-    send: async () =>
-      new Promise<{ reply: string; outOfTime: boolean }>((resolve, reject) => {
+  const sandboxSpy = spyOn(Session.prototype, "sandbox").mockResolvedValue({
+    target: makeStubTarget(),
+    close: async () => {},
+  });
+  const loopSpy = spyOn(aiModule, "agentLoop").mockImplementation(() => ({
+    send: async () => {
+      sends += 1;
+      return new Promise<{ reply: string; outOfTime: boolean }>((resolve, reject) => {
         resolveInflight = resolve;
         rejectInflight = reject;
         setTimeout(() => {
@@ -77,8 +74,9 @@ export function makeRealDeliverSession(project: Project, workspaceRoot: string):
             rejectInflight = undefined;
             resolve({ reply: "ok", outOfTime: false });
           }
-        }, 2);
-      }),
+        }, delayMs);
+      });
+    },
     stop: async () => {
       if (rejectInflight) {
         const reject = rejectInflight;
@@ -87,21 +85,32 @@ export function makeRealDeliverSession(project: Project, workspaceRoot: string):
         reject(new AgentClosedError());
       }
     },
-  };
-  session["closeCoordinator"] = async () => {};
-  session["options"] = {
-    dataDirectory: workspaceRoot,
-    tenantId: "ws-mbt",
-    model: { provider: "openai", model: "gpt-test" },
-    forwarder: { grant: () => undefined },
-    access: {
-      preferences: () => ({}),
-      pluginSettings: () => ({}),
-      hasCredential: async () => true,
-      workStanding: async () => ({ admitted: true }),
-    },
-  };
-  return session as unknown as Session;
+  }));
+
+  try {
+    const session = await Session.open(options.projectId, {
+      dataDirectory: options.dataDirectory,
+      tenantId: "ws-session-test",
+      model: {
+        provider: "openai",
+        model: "gpt-test",
+        baseURL: "https://api.openai.com/v1",
+        key: "test-key",
+      },
+      forwarder: options.forwarder,
+      access: {
+        hasCredential: async () => true,
+        credential: async () => undefined,
+        preferences: () => ({}),
+        pluginSettings: () => ({}),
+        workStanding: options.workStanding ?? (async () => ({ admitted: true })),
+      },
+    });
+    return { session, sendCount: () => sends };
+  } finally {
+    sandboxSpy.mockRestore();
+    loopSpy.mockRestore();
+  }
 }
 
 export async function assertStateMachineInvariants(project: Project, session: Session, shadow: ShadowModel, step: number) {
@@ -234,13 +243,13 @@ async function stepArtifactOps(ctx: MbtContext, roll: number) {
 
 async function stepRunAndLifecycleOps(ctx: MbtContext, roll: number) {
   const { project, session, shadow, rng, nextRunId } = ctx;
-  if (roll < 0.90) {
+  if (roll < 0.9) {
     if (shadow.closed) return;
     if (shadow.activeInAppRunId === undefined) {
       const runId = nextRunId();
       await project.record({
         type: "run.started",
-        run: { runId, plugin: "coder", action: "build", workflow: "coder.build", role: "coder", assignment: "Build." },
+        run: { runId, plugin: "coder", action: "build", workflow: "coder", role: "coder", assignment: "Build." },
       });
       expect(acquireAppWriter(session, runId, "start coder build")).toBeUndefined();
       shadow.activeInAppRunId = runId;
