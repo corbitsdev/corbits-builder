@@ -3,7 +3,6 @@
     "target": "ESNext",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "customConditions": ["intx-src"],
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
@@ -19,5 +18,5 @@
     "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "types": ["bun"]
   },
-  "include": ["apps/server/src", "plugins/*/commands.ts", "scripts", "test"]
+  "include": ["apps/server/src", "plugins/*/commands.ts", "test"]
 }

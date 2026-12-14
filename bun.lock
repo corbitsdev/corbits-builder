@@ -27,9 +27,9 @@
         "@corbits/oauth-core": "0.3.4",
         "@corbits/zip": "workspace:*",
         "@hono/bun": "^1.0.1",
-        "@intx/agent": "workspace:*",
-        "@intx/inference": "workspace:*",
-        "@intx/types": "workspace:*",
+        "@intx/agent": "0.5.0",
+        "@intx/inference": "0.5.0",
+        "@intx/types": "0.5.0",
         "arktype": "catalog:",
         "better-auth": "1.7.14",
         "drizzle-orm": "^0.45.4",
@@ -45,7 +45,7 @@
         "@corbits-builder/plugin-ui": "workspace:*",
         "@corbits-builder/schemas": "workspace:*",
         "@corbits/react-ui": "0.5.1",
-        "@intx/types": "workspace:*",
+        "@intx/types": "0.5.0",
         "@radix-ui/react-dialog": "1.3.1",
         "@radix-ui/react-dropdown-menu": "2.2.1",
         "@radix-ui/react-slot": "1.5.0",
@@ -80,9 +80,9 @@
       "name": "@corbits-builder/ai",
       "dependencies": {
         "@corbits/codex-provider": "0.1.5",
-        "@intx/agent": "workspace:*",
-        "@intx/inference": "workspace:*",
-        "@intx/types": "workspace:*",
+        "@intx/agent": "0.5.0",
+        "@intx/inference": "0.5.0",
+        "@intx/types": "0.5.0",
         "arktype": "catalog:",
       },
     },
@@ -109,8 +109,8 @@
       "dependencies": {
         "@corbits-builder/plan": "workspace:*",
         "@corbits-builder/schemas": "workspace:*",
-        "@intx/agent": "workspace:*",
-        "@intx/types": "workspace:*",
+        "@intx/agent": "0.5.0",
+        "@intx/types": "0.5.0",
         "arktype": "catalog:",
       },
     },
@@ -143,7 +143,6 @@
       "name": "@corbits-builder/schemas",
       "version": "0.3.0",
       "dependencies": {
-        "@intx/types": "workspace:*",
         "arktype": "catalog:",
         "ignore": "5.3.2",
       },
@@ -282,66 +281,6 @@
         "@types/react": "19.3.0",
         "@types/react-dom": "19.3.0",
         "react-dom": "19.3.0",
-      },
-    },
-    "vendor/intx/agent": {
-      "name": "@intx/agent",
-      "version": "0.5.0",
-      "dependencies": {
-        "@intx/inference": "workspace:*",
-        "@intx/log": "workspace:*",
-        "@intx/mime": "workspace:*",
-        "@intx/types": "workspace:*",
-        "arktype": "catalog:",
-      },
-    },
-    "vendor/intx/crypto": {
-      "name": "@intx/crypto",
-      "version": "0.5.0",
-      "dependencies": {
-        "@intx/types": "workspace:*",
-      },
-    },
-    "vendor/intx/inference": {
-      "name": "@intx/inference",
-      "version": "0.5.0",
-      "dependencies": {
-        "@intx/log": "workspace:*",
-        "@intx/types": "workspace:*",
-        "arktype": "catalog:",
-      },
-      "devDependencies": {
-        "@intx/mime": "workspace:*",
-      },
-    },
-    "vendor/intx/log": {
-      "name": "@intx/log",
-      "version": "0.5.0",
-      "dependencies": {
-        "@logtape/hono": "^2.0.2",
-        "@logtape/logtape": "^2.0.2",
-      },
-      "peerDependencies": {
-        "hono": "^4.0.0",
-      },
-      "optionalPeers": [
-        "hono",
-      ],
-    },
-    "vendor/intx/mime": {
-      "name": "@intx/mime",
-      "version": "0.5.0",
-      "dependencies": {
-        "@intx/crypto": "workspace:*",
-        "@intx/types": "workspace:*",
-        "arktype": "catalog:",
-      },
-    },
-    "vendor/intx/types": {
-      "name": "@intx/types",
-      "version": "0.5.0",
-      "dependencies": {
-        "arktype": "catalog:",
       },
     },
   },
@@ -532,11 +471,11 @@
 
     "@hono/standard-validator": ["@hono/standard-validator@0.2.3", "", { "peerDependencies": { "@standard-schema/spec": "^1.0.0", "hono": ">=3.9.0" } }, "sha512-bp9vHu6Va6SfMHC3D4ZLBbT/woi+AZ9CRdTXQu3kLJuLh2W/Gb9UO4hijS+BQAGFXi4EGpXdetxpzwTAawSVeg=="],
 
-    "@intx/agent": ["@intx/agent@workspace:vendor/intx/agent"],
+    "@intx/agent": ["@intx/agent@0.5.0", "", { "dependencies": { "@intx/inference": "0.5.0", "@intx/log": "0.5.0", "@intx/mime": "0.5.0", "@intx/types": "0.5.0", "arktype": "^2.1.29" } }, "sha512-EWkRfduYJii67goq0cdO6qgRtV0aLe2jGk2aZJhurOivluy3tx0SlhiO2YaQmA4du+qBNzlMV9MMfKkmQ/zs+Q=="],
 
     "@intx/authz": ["@intx/authz@0.5.0", "", { "dependencies": { "@intx/types": "0.5.0" } }, "sha512-LJgm1H6oJ3lQTWc2jzzLpMNvMqmYBRUNHjUAcgTJEe2NdtUrrXUhvDT3hvJGljaslu/hSvcsdtamvY0d4wzpvw=="],
 
-    "@intx/crypto": ["@intx/crypto@workspace:vendor/intx/crypto"],
+    "@intx/crypto": ["@intx/crypto@0.5.0", "", { "dependencies": { "@intx/types": "0.5.0" } }, "sha512-EX5dAQuazYbsqc51d9e9BkIxUEhGf4+9U3S91XHOg+OrHcjYRxZoFzgcrAHIJVK8Mqh0WzKhGTsY1g2r3iW9nw=="],
 
     "@intx/db": ["@intx/db@0.5.0", "", { "dependencies": { "@intx/authz": "0.5.0", "@intx/crypto": "0.5.0", "@intx/hub-common": "0.5.0", "@intx/log": "0.5.0", "@intx/types": "0.5.0", "arktype": "^2.1.29", "drizzle-orm": "^0.45.1", "postgres": "^3.4.8" } }, "sha512-WIyWnUfNEchuhqAYqCma6ZZdRiRBxvcNyGkdZiGl4Vb1288BrFIjtok+VRA5wftWkFJ4aRpqyfgKcWWseW1G4w=="],
 
@@ -546,11 +485,11 @@
 
     "@intx/hub-sessions": ["@intx/hub-sessions@0.5.0", "", { "dependencies": { "@intx/agent": "0.5.0", "@intx/crypto": "0.5.0", "@intx/db": "0.5.0", "@intx/hub-common": "0.5.0", "@intx/log": "0.5.0", "@intx/mime": "0.5.0", "@intx/pack-transport": "0.5.0", "@intx/storage-isogit": "0.5.0", "@intx/tool-packaging": "0.5.0", "@intx/types": "0.5.0", "@intx/workflow": "0.5.0", "@intx/workflow-deploy": "0.5.0", "arktype": "^2.1.29", "drizzle-orm": "^0.45.1", "isomorphic-git": "^1.27.2", "tar": "^7.5.1" } }, "sha512-CgcXHnGtIw/Rjdhnry2TOSVvKeUh2x+XXvLJ/hrw86hBocvROUOFOykJ3/63Uft0OHPGKXf1D5AFPyc71P2arQ=="],
 
-    "@intx/inference": ["@intx/inference@workspace:vendor/intx/inference"],
+    "@intx/inference": ["@intx/inference@0.5.0", "", { "dependencies": { "@intx/log": "0.5.0", "@intx/types": "0.5.0", "arktype": "^2.1.29" } }, "sha512-Dr4HwV1RH+tlPjH5DqL5buymt3NdbX/v7gG1zEwSqUvQ044V8NBPJA7u7+o+w3zMrRwyUiW+n4d+lUooCVv3JA=="],
 
-    "@intx/log": ["@intx/log@workspace:vendor/intx/log"],
+    "@intx/log": ["@intx/log@0.5.0", "", { "dependencies": { "@logtape/hono": "^2.0.2", "@logtape/logtape": "^2.0.2" }, "peerDependencies": { "hono": "^4.0.0" }, "optionalPeers": ["hono"] }, "sha512-SxS1WM/wsxzWgAUBDE8RcBpoZSxNnVoRm21YnHr+uZeGzS1bkqc7zW41PzVAW9p6+EsoSZFN6dr5R3jcs4k9RA=="],
 
-    "@intx/mime": ["@intx/mime@workspace:vendor/intx/mime"],
+    "@intx/mime": ["@intx/mime@0.5.0", "", { "dependencies": { "@intx/crypto": "0.5.0", "@intx/types": "0.5.0", "arktype": "^2.1.29" } }, "sha512-8uVYEltQJD0/8FFQ6ilzruJ0ZOPLHWCKkyKz1srat3DrbiCsUE1V1YNYHSOCjhL/Htf6FmHuqm94ZmfwPZT8Yg=="],
 
     "@intx/pack-transport": ["@intx/pack-transport@0.5.0", "", { "dependencies": { "@intx/types": "0.5.0" } }, "sha512-Ogxl3oeDEUDsers5lekhVzw2UyhAVrVAVBYZW3UVy7qBzICTFDBD2trAVkeswdBzVaHnvAx0GCwOrfl6Ji19gA=="],
 
@@ -558,7 +497,7 @@
 
     "@intx/tool-packaging": ["@intx/tool-packaging@0.5.0", "", { "dependencies": { "@intx/agent": "0.5.0", "@intx/log": "0.5.0", "@intx/storage-isogit": "0.5.0", "@intx/types": "0.5.0", "arktype": "^2.1.29", "isomorphic-git": "^1.27.2", "npm-package-arg": "^12.0.2", "npm-pick-manifest": "^10.0.0", "npm-registry-fetch": "^19.0.0", "semver": "^7.7.2", "ssri": "^12.0.0", "tar": "^7.5.1" } }, "sha512-Jf1XskGsN41q2/mBQNQaf410YeqAXNdXI9+hEP3aq3vmjtSUpNr4juRoRdd9p6otDxMcP9oLLZd8FdfP/dYCrA=="],
 
-    "@intx/types": ["@intx/types@workspace:vendor/intx/types"],
+    "@intx/types": ["@intx/types@0.5.0", "", { "dependencies": { "arktype": "^2.1.29", "semver": "^7.7.2" } }, "sha512-FZu96zH9XqEgpOahXbXUPkg8qAV0TG4JggrE5A4ZN0jdiEB6n06YM6CPv+REuoKoYF9UIHviwltV9ZbT2D1rdQ=="],
 
     "@intx/workflow": ["@intx/workflow@0.5.0", "", { "dependencies": { "@intx/agent": "0.5.0", "@intx/inference": "0.5.0", "@intx/types": "0.5.0", "arktype": "^2.1.29" } }, "sha512-yEIrIWxZ3okiGCXt99MkHdarhVff8fhA90ynrRcaJoLXCYU5zFsmhooLcEzmKUHRWosLalnuhJvpnJIdWed/GA=="],
 
@@ -1641,8 +1580,6 @@
     "@intx/hub-api/hono": ["hono@4.13.26", "", {}, "sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ=="],
 
     "@intx/hub-api/hono-openapi": ["hono-openapi@1.6.0", "", { "dependencies": { "@hono/standard-validator": "^0.4.0", "@standard-community/standard-json": "^0.4.1", "@standard-community/standard-openapi": "^0.2.12", "@standard-schema/spec": "^1.0.0", "@types/json-schema": "^7.0.15", "openapi-types": "^12.1.3" }, "peerDependencies": { "hono": "^4.11.2" } }, "sha512-KeJlG8IcpLk0jDFFbHUBrTs4v4fom1dCYpD5O3gPwJ1Sga63e6NOtT5Gmm0oVfNOLtwwHXcHBpk91MksLm0qZw=="],
-
-    "@intx/log/hono": ["hono@4.13.26", "", {}, "sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ=="],
 
     "@isaacs/cliui/string-width": ["string-width@5.1.2", "", { "dependencies": { "eastasianwidth": "^0.2.0", "emoji-regex": "^9.2.2", "strip-ansi": "^7.0.1" } }, "sha512-HnLOCR3vjcY8beoNLtcjZ5/nxn2afmME6lhrDrebokqMap+XbeW8n9TXpPDOqdGK5qcI3oT0GKTW6wC7EMiVqA=="],
 

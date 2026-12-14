@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "bun --conditions=intx-src src/main.ts"
+    "start": "bun src/main.ts"
   },
   "dependencies": {
     "@corbits-builder/ai": "workspace:*",
@@ -16,9 +16,9 @@
     "@corbits/oauth-core": "0.3.4",
     "@corbits/zip": "workspace:*",
     "@hono/bun": "^1.0.1",
-    "@intx/agent": "workspace:*",
-    "@intx/inference": "workspace:*",
-    "@intx/types": "workspace:*",
+    "@intx/agent": "0.5.0",
+    "@intx/inference": "0.5.0",
+    "@intx/types": "0.5.0",
     "arktype": "catalog:",
     "better-auth": "1.7.14",
     "drizzle-orm": "^0.45.4",

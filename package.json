@@ -4,7 +4,6 @@
   "type": "module",
   "workspaces": {
     "packages": [
-      "vendor/intx/*",
       "apps/*",
       "packages/*",
       "plugins/*"
@@ -19,8 +18,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "bun --bun run oxlint --type-aware --deny-warnings",
     "boundaries": "depcruise apps packages plugins",
-    "test": "bun --conditions=intx-src test ./apps ./packages ./plugins",
-    "test:e2e": "bun --conditions=intx-src test test/e2e",
+    "test": "bun test ./apps ./packages ./plugins",
+    "test:e2e": "bun test test/e2e",
     "knip": "knip --no-progress",
     "check": "s=0; bun run typecheck || s=1; bun run lint || s=1; bun run boundaries || s=1; exit $s"
   },

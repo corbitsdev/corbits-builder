@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
-import { defaultClientConditions, defineConfig } from "vite";
+import { defineConfig } from "vite";
 import { readWebEnvironment } from "./environment.ts";
 import { productName } from "./src/config.ts";
 import packageJson from "./package.json" with { type: "json" };
@@ -18,8 +18,6 @@ export default defineConfig({
   ],
   define: { __BUILDER_VERSION__: JSON.stringify(packageJson.version) },
   resolve: {
-    // Interchange ships its packages as source; the server and tests read them the same way.
-    conditions: ["intx-src", ...defaultClientConditions],
     alias: {
       "@plugins": fileURLToPath(new URL("../../plugins", import.meta.url)),
     },

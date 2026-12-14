@@ -13,4 +13,4 @@ Each contract is a subpath export (for example, `@corbits-builder/schemas/projec
 
 ## Connection
 
-Depends only on `arktype`, `ignore`, and `@intx/types`. `apps/server` validates requests and stored data with it, and `apps/web` and `plugins/*` share the same types. Run `bun run typecheck` at the root after any schema change.
+Depends only on `arktype` and `ignore`. `apps/server` validates requests and stored data with it, and `apps/web` and `plugins/*` share the same types. Run `bun run typecheck` at the root after any schema change.

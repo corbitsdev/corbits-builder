@@ -143,7 +143,7 @@ async function startBuilderServer(): Promise<ServerHandle> {
     mkdtemp(join(tmpdir(), "builder-e2e-")),
     createEphemeralDb(),
   ]);
-  const proc = Bun.spawn(["bun", "--conditions=intx-src", "run", "apps/server/src/main.ts"], {
+  const proc = Bun.spawn(["bun", "run", "apps/server/src/main.ts"], {
     cwd: REPO_ROOT,
     env: childEnv(port, filesPort, dataDir, db.url),
     stdout: "pipe",

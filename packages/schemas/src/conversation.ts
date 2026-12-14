@@ -1,25 +1,155 @@
 import { type } from "arktype";
-import {
-  AskedQuestion,
-  QUESTION_TOOL_NAME,
-  QuestionScreen,
-  runQuestions,
-} from "@intx/types/runtime-core";
-import {
-  GivenQuestionAnswer,
-  QuestionAnswer,
-  deliveredAnswer,
-} from "@intx/types/signals";
 
-// The one place Builder names Interchange's question tool and its shapes; the app imports them here.
-export {
-  AskedQuestion,
-  GivenQuestionAnswer,
-  QUESTION_TOOL_NAME,
-  QuestionAnswer,
-  QuestionScreen,
-  deliveredAnswer,
-};
+const QuestionPrompt = type({
+  question: "0 < string <= 500",
+  header: "0 < string <= 100",
+  options: type({
+    "+": "reject",
+    label: "0 < string <= 200",
+    description: "string <= 500",
+  })
+    .array()
+    .atMostLength(8),
+  multiple: "boolean = false",
+  custom: "boolean = true",
+}).narrow((prompt, ctx) => {
+  if (prompt.options.length === 0 && !prompt.custom) {
+    return ctx.mustBe("a question with options or a typed answer");
+  }
+  const labels = prompt.options.map((option) => option.label);
+  const repeated = labels.find((label, i) => labels.indexOf(label) !== i);
+  if (repeated !== undefined) {
+    return ctx.mustBe(
+      `a question whose option labels differ; "${repeated}" appears more than once`,
+    );
+  }
+  return true;
+});
+
+/** The name of the tool an agent calls to ask a person questions. */
+export const QUESTION_TOOL_NAME = "question";
+
+/**
+ * A screen the host parks a call on instead of prompts: a plugin, one of its
+ * actions, and the input the person's interface draws. `questions` is ruled out
+ * so the union with prompts, whose defaults are morphs, can tell the two apart.
+ */
+export const QuestionScreen = type({
+  "+": "reject",
+  plugin: "string > 0",
+  action: "string > 0",
+  input: "Record<string, unknown>",
+  "questions?": "never",
+});
+export type QuestionScreen = typeof QuestionScreen.infer;
+
+/**
+ * A paused `question` call as people see it: each prompt carries the id the
+ * runtime gave it, and the person's answer names those ids.
+ * A screen is kept as the host asked it.
+ */
+export const AskedQuestion = type({
+  "+": "reject",
+  questions: QuestionPrompt.and({ id: "string > 0" })
+    .onUndeclaredKey("reject")
+    .array()
+    .atLeastLength(1)
+    .atMostLength(5),
+}).or(QuestionScreen);
+export type AskedQuestion = typeof AskedQuestion.infer;
+
+/**
+ * What a person sends back to a parked question: an answer per question id,
+ * or a reply they typed instead. A screen is answered with its output, or a reply.
+ */
+export const QuestionAnswer = type({
+  "+": "reject",
+  answers: "Record<string, (string > 0)[]>",
+})
+  .or({ "+": "reject", reply: "string > 0" })
+  .or({ "+": "reject", output: "Record<string, unknown>" });
+export type QuestionAnswer = typeof QuestionAnswer.infer;
+
+/**
+ * What a person gives the server for a parked question: a {@link QuestionAnswer},
+ * whose answers may come with `details`, their own words beside the answer to
+ * a question, by the same id.
+ */
+export const GivenQuestionAnswer = QuestionAnswer.or({
+  "+": "reject",
+  answers: "Record<string, (string > 0)[]>",
+  details: "Record<string, string > 0>",
+});
+export type GivenQuestionAnswer = typeof GivenQuestionAnswer.infer;
+
+/**
+ * The answer a run receives for what a person gave: each question's details
+ * follow what was picked for it, as the last of its answers.
+ */
+export function deliveredAnswer(given: GivenQuestionAnswer): QuestionAnswer {
+  if (!("details" in given)) return given;
+  const { answers, details } = given;
+  return {
+    answers: Object.fromEntries(
+      Object.entries(answers).map(([id, picked]) => {
+        const added = Object.hasOwn(details, id)
+          ? (details[id]?.trim() ?? "")
+          : "";
+        return [id, added === "" ? picked : [...picked, added]];
+      }),
+    ),
+  };
+}
+
+type RunQuestion = {
+  signalName: string;
+  at: string;
+  asked: AskedQuestion;
+} & (
+  | { status: "open" }
+  | { status: "answered"; answer: QuestionAnswer }
+  | { status: "closed" }
+);
+
+const QuestionAwaited = type({
+  stepId: "string",
+  signalName: "string",
+  at: "string",
+  parkKind: "'question'",
+  question: AskedQuestion,
+});
+
+function runQuestions(
+  events: readonly { type: string; body: Record<string, unknown> }[],
+): RunQuestion[] {
+  const questions: RunQuestion[] = [];
+  for (const event of events) {
+    if (event.type !== "SignalAwaited") continue;
+    const awaited = QuestionAwaited(event.body);
+    if (awaited instanceof type.errors) continue;
+    const { stepId, signalName, at, question: asked } = awaited;
+    if (questions.some((q) => q.signalName === signalName)) continue;
+    const received = events.find(
+      (e) => e.type === "SignalReceived" && e.body["signalName"] === signalName,
+    );
+    if (received !== undefined) {
+      const answer = QuestionAnswer(received.body["payload"]);
+      questions.push(
+        answer instanceof type.errors
+          ? { signalName, at, asked, status: "closed" }
+          : { signalName, at, asked, status: "answered", answer },
+      );
+      continue;
+    }
+    const last = events.findLast(
+      (e) => e.body["stepId"] === stepId && e.type !== "TimerSet",
+    );
+    const open =
+      last?.type === "SignalAwaited" && last.body["signalName"] === signalName;
+    questions.push({ signalName, at, asked, status: open ? "open" : "closed" });
+  }
+  return questions;
+}
 
 // These are the native mail request/acceptance and committed-event wire shapes.
 // No client-side principal, target run or trigger identity is accepted.

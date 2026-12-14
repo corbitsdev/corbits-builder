@@ -146,7 +146,7 @@ describe("1a. Boot token and loopback host validation", () => {
       "const malformed = consumeLocalBootToken('not-hex');",
       "process.stdout.write(JSON.stringify({ hasToken: typeof token === 'string', first, replay, malformed }));",
     ].join(" ");
-    const result = Bun.spawnSync([process.execPath, "--conditions=intx-src", "-e", script], {
+    const result = Bun.spawnSync([process.execPath, "-e", script], {
       cwd: repoRoot,
       env: { BUILDER_SINGLE_USER: "1" },
       stdout: "pipe",
