@@ -47,7 +47,9 @@ jobs:
       - name: test
         env:
           DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/builder_ci
-        run: bun run test
+        run: |
+          bun run test
+          bun run test:e2e
 
   web-build:
     runs-on: ubuntu-24.04

@@ -12,7 +12,7 @@ import {
 import type { ProjectStage } from "@corbits-builder/schemas/project";
 import type { ProjectStatus } from "@corbits-builder/schemas/project-status";
 import { type } from "arktype";
-import { json, refuse, type Router } from "../auth/router.ts";
+import { json, readJsonBody as readBoundedJsonBody, refuse, Refused, type Router } from "../auth/router.ts";
 import type { ProjectRecord } from "../db/store.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import { unhandled, type ProjectEvent, type Stamped } from "./project.ts";
@@ -239,8 +239,9 @@ function eventStream(request: Request, start: (send: (event: string, data: unkno
 
 export async function readJsonBody(request: Request): Promise<{ ok: true; value: unknown } | { ok: false; response: Response }> {
   try {
-    return { ok: true, value: await request.json() };
-  } catch {
+    return { ok: true, value: await readBoundedJsonBody(request) };
+  } catch (error) {
+    if (error instanceof Refused) return { ok: false, response: refuse(error.status, error.code, error.message) };
     return { ok: false, response: refuse(400, "invalid_json", "Send a JSON request body.") };
   }
 }

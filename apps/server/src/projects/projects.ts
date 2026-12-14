@@ -5,7 +5,7 @@ import type { PlanView } from "@corbits-builder/schemas/plan";
 import { ProjectId } from "@corbits-builder/schemas/project";
 import { type } from "arktype";
 import { mayChange, personOf } from "../auth/auth.ts";
-import { json, refuse, Refused, type Router } from "../auth/router.ts";
+import { json, readJsonBody, refuse, Refused, type Router } from "../auth/router.ts";
 import type { Forwarder } from "../credentials/forward.ts";
 import type { ProjectRecord, Store } from "../db/store.ts";
 import { askedScreens, projectRead, shownScreens } from "../plugins/screens.ts";
@@ -209,12 +209,7 @@ export class Projects {
 
   private async mutateProject(request: Request, tenantId: string, projectId: string): Promise<Response> {
     const validProjectId = validateProjectId(projectId);
-    let raw: unknown;
-    try {
-      raw = await request.json();
-    } catch {
-      return refuse(400, "invalid_json", "Send a JSON request body.");
-    }
+    const raw = await readJsonBody(request);
     const body = MutateProjectBody(raw);
     if (body instanceof type.errors) return refuse(400, "invalid_mutation", body.summary);
     const now = new Date().toISOString();
@@ -376,12 +371,7 @@ export class Projects {
     router.post(`${P}/plugins/:plugin/actions/:action`, ctx.changes(ctx.withSession(async (session, request, _url, { plugin = "", action = "" }) => {
       const task = session.catalog.tasks.find((each) => each.plugin === plugin && each.action === action);
       if (!task) return refuse(404, "action_not_found", "No such action.");
-      let raw: unknown;
-      try {
-        raw = await request.json();
-      } catch {
-        return refuse(400, "invalid_json", "Send a JSON request body.");
-      }
+      const raw = await readJsonBody(request);
       const body = PluginActionBody(raw);
       if (body instanceof type.errors) return refuse(400, "invalid_input", body.summary);
       const checked = task.validate(body.input ?? {});
