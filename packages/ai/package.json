@@ -1,0 +1,22 @@
+{
+  "name": "@corbits-builder/ai",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./adapters": "./src/adapters/index.ts",
+    "./agent": "./src/agent.ts",
+    "./catalog": "./src/catalog.ts",
+    "./compaction": "./src/compaction.ts",
+    "./models": "./src/models.ts",
+    "./search": "./src/search.ts",
+    "./tools": "./src/tools.ts"
+  },
+  "dependencies": {
+    "@corbits/codex-provider": "0.1.5",
+    "@intx/agent": "workspace:*",
+    "@intx/inference": "workspace:*",
+    "@intx/types": "workspace:*",
+    "arktype": "catalog:"
+  }
+}
