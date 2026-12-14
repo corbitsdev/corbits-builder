@@ -330,16 +330,14 @@ function createSerialQueue() {
   let tail: Promise<void> = Promise.resolve();
   return <T>(run: () => Promise<T>): Promise<T> => {
     const previous = tail;
-    let release!: () => void;
-    tail = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise, resolve } = Promise.withResolvers<void>();
+    tail = promise;
     return (async () => {
       await previous;
       try {
         return await run();
       } finally {
-        release();
+        resolve();
       }
     })();
   };

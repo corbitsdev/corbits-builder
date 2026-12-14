@@ -5,7 +5,7 @@ type Params = Record<string, string>;
 type Handler = (request: Request, params: Params, url: URL) => Response | Promise<Response>;
 type Guard = (request: Request, params: Params) => Response | undefined | Promise<Response | undefined>;
 
-const NOT_FOUND = new Response(null, { status: 404 });
+const notFoundResponses = new WeakSet<Response>();
 
 export const json = (value: unknown, status = 200, headers?: HeadersInit) => {
   const merged = new Headers(headers);
@@ -80,7 +80,11 @@ export class Router {
   private readonly app = new Hono();
 
   constructor(readonly store?: Store) {
-    this.app.notFound(() => NOT_FOUND);
+    this.app.notFound(() => {
+      const response = new Response(null, { status: 404 });
+      notFoundResponses.add(response);
+      return response;
+    });
     this.app.onError((cause) => {
       if (cause instanceof Refused) return refuse(cause.status, cause.code, cause.message);
       throw cause;
@@ -106,7 +110,7 @@ export class Router {
       if (result?.response) return result.response;
       await next();
       const cookies = result?.headers?.getSetCookie() ?? [];
-      if (cookies.length > 0) {
+      if (cookies.length > 0 && !notFoundResponses.has(c.res)) {
         try {
           for (const cookie of cookies) c.res.headers.append("set-cookie", cookie);
         } catch {
@@ -144,6 +148,6 @@ export class Router {
 
   async handle(request: Request): Promise<Response | undefined> {
     const response = await this.app.fetch(request);
-    return response === NOT_FOUND ? undefined : response;
+    return notFoundResponses.has(response) ? undefined : response;
   }
 }

@@ -14,6 +14,7 @@ export const SINGLE_USER: AuthUser = {
 const LOCAL_SESSION_COOKIE = "builder_local_session";
 const LOCAL_SESSION_SECRET = randomBytes(32);
 const LOCAL_SESSION_TTL_SECONDS = 24 * 60 * 60;
+const MAX_REVOKED_LOCAL_NONCES = 1_024;
 const revokedLocalNonces = new Map<string, number>();
 
 export function isSingleUserMode(): boolean {
@@ -107,6 +108,12 @@ export function clearLocalSessionCookie(request: Request): string {
       parsed.expiresAtSec <= nowSec + LOCAL_SESSION_TTL_SECONDS &&
       verifyLocalSession(parsed)
     ) {
+      revokedLocalNonces.delete(parsed.nonce);
+      while (revokedLocalNonces.size >= MAX_REVOKED_LOCAL_NONCES) {
+        const oldest = revokedLocalNonces.keys().next().value;
+        if (oldest === undefined) break;
+        revokedLocalNonces.delete(oldest);
+      }
       revokedLocalNonces.set(parsed.nonce, parsed.expiresAtSec);
     }
   }

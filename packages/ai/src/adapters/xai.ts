@@ -2,7 +2,7 @@ import { ProtocolMismatchError, type ProviderAdapter } from "@intx/inference";
 import type { ImageBlock, InferenceEvent } from "@intx/types/runtime";
 import { type } from "arktype";
 import type { Model } from "../models.ts";
-import { ResponsesContentPartDone, ResponsesRequestBody, urlCitationEvent, withResponsesImages } from "./openai.ts";
+import { hasToolType, ResponsesContentPartDone, ResponsesRequestBody, urlCitationEvent, withResponsesImages } from "./openai.ts";
 
 const XAI_PROVIDER = "xai";
 
@@ -15,8 +15,6 @@ export function xaiApi(model: Model): boolean {
   return host === "api.x.ai" || host.endsWith(".x.ai");
 }
 
-const ToolEntry = type({ "type?": "string" });
-
 const XaiUrlCitation = type({
   type: "'url_citation'",
   url: "string",
@@ -24,13 +22,6 @@ const XaiUrlCitation = type({
   "start_index?": "number",
   "end_index?": "number",
 });
-
-function hasToolType(tools: readonly unknown[], toolType: string): boolean {
-  return tools.some((entry) => {
-    const parsed = ToolEntry(entry);
-    return !(parsed instanceof type.errors) && parsed.type === toolType;
-  });
-}
 
 function validSpan(annotation: typeof XaiUrlCitation.infer, textLength: number): { start: number; end: number } | undefined {
   const { start_index: start, end_index: end } = annotation;
@@ -65,10 +56,11 @@ function parseXaiResponse(adapter: ProviderAdapter): ProviderAdapter["parseRespo
       return adapter.parseResponse(sseData);
     }
     const citations: (typeof XaiUrlCitation.infer)[] = [];
+    const otherAnnotations: unknown[] = [];
     let needsSpanlessHandling = false;
     for (const raw of done.part.annotations) {
       if (raw.type !== "url_citation") {
-        needsSpanlessHandling = true;
+        otherAnnotations.push(raw);
         continue;
       }
       const annotation = XaiUrlCitation(raw);
@@ -80,13 +72,16 @@ function parseXaiResponse(adapter: ProviderAdapter): ProviderAdapter["parseRespo
     }
     if (!needsSpanlessHandling) return adapter.parseResponse(sseData);
 
-    return citations.map((annotation) =>
+    const citationEvents = citations.map((annotation) =>
       urlCitationEvent(
         done.part.text,
         annotation.title === undefined ? { url: annotation.url } : { url: annotation.url, title: annotation.title },
         validSpan(annotation, done.part.text.length),
       ),
     );
+    if (otherAnnotations.length === 0) return citationEvents;
+    const basePayload = { ...done, part: { ...done.part, annotations: otherAnnotations } };
+    return [...adapter.parseResponse(JSON.stringify(basePayload)), ...citationEvents];
   };
 }
 

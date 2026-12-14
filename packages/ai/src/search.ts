@@ -6,7 +6,14 @@ import type { HostTool } from "./tools.ts";
 const EXA_MCP_URL = "https://mcp.exa.ai/mcp";
 const EXA_TIMEOUT_MS = 15_000;
 const DEFAULT_RESULTS = 5;
+const MAX_RESULTS = 20;
 const DEFAULT_MAX_CHARACTERS = 12_000;
+const MAX_CHARACTERS_LIMIT = 50_000;
+
+function boundedInt(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return fallback;
+  return Math.min(Math.max(Math.round(value), min), max);
+}
 
 export type SearchToolsOptions = {
   /** Whether to expose Exa fallback tools when the active model lacks native web capabilities. Default true. */
@@ -104,7 +111,7 @@ function createSearchTool(apiKey?: string): HostTool {
     async run(input) {
       const query = typeof input["query"] === "string" ? input["query"].trim() : "";
       if (query === "") return { content: "Say what to search for: builder search \"<query>\".", isError: true };
-      const results = typeof input["results"] === "number" && input["results"] > 0 ? Math.round(input["results"]) : DEFAULT_RESULTS;
+      const results = boundedInt(input["results"], DEFAULT_RESULTS, 1, MAX_RESULTS);
       return callExaTool(
         "web_search_exa",
         { query, objective: query, numResults: results },
@@ -141,10 +148,7 @@ function createFetchTool(apiKey?: string): HostTool {
       if (parsed.protocol !== "https:") {
         return { content: "Only public https:// URLs can be fetched.", isError: true };
       }
-      const maxCharacters =
-        typeof input["maxCharacters"] === "number" && input["maxCharacters"] > 0
-          ? Math.round(input["maxCharacters"])
-          : DEFAULT_MAX_CHARACTERS;
+      const maxCharacters = boundedInt(input["maxCharacters"], DEFAULT_MAX_CHARACTERS, 1, MAX_CHARACTERS_LIMIT);
       return callExaTool(
         "crawling_exa",
         { url: parsed.toString(), maxCharacters },

@@ -73,6 +73,47 @@ describe("single-user mountAuth lockdown", () => {
       }),
     );
     expect(signUpRes.status).toBe(403);
+
+    const externalSignOutRes = await router.fetch(
+      new Request("http://localhost:8100/api/auth/sign-out", {
+        method: "POST",
+        headers: { host: "evil.example" },
+      }),
+    );
+    expect(externalSignOutRes.status).toBe(403);
+
+    const protocolMismatchCsrfRes = await router.fetch(
+      new Request("https://localhost:8100/api/workspaces", {
+        method: "POST",
+        headers: { host: "localhost:8100", origin: "http://localhost:8100" },
+      }),
+    );
+    expect(protocolMismatchCsrfRes.status).toBe(403);
+  });
+
+  test("router does not mutate or leak Set-Cookie across 404 responses", async () => {
+    const router = new Router();
+    let call = 0;
+    router.useWithHeaders("/api/*", async () => {
+      call += 1;
+      if (call === 1) {
+        const headers = new Headers();
+        headers.append("set-cookie", "session=secret-a; Path=/");
+        return { headers };
+      }
+      return undefined;
+    });
+
+    const first = await router.fetch(new Request("http://localhost:8100/api/missing-1"));
+    expect(first.status).toBe(404);
+    expect(first.headers.get("set-cookie")).toBeNull();
+
+    const second = await router.fetch(new Request("http://localhost:8100/api/missing-2"));
+    expect(second.status).toBe(404);
+    expect(second.headers.get("set-cookie")).toBeNull();
+
+    const handled = await router.handle(new Request("http://localhost:8100/api/missing-3"));
+    expect(handled).toBeUndefined();
   });
 });
 

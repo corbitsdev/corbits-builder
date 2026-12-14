@@ -11,7 +11,15 @@ export function openaiApi(model: Model) {
 }
 
 export const ResponsesRequestBody = type({ "input?": "unknown[]", "tools?": "unknown[]" });
+const ToolEntry = type({ "type?": "string" });
 const CallOutput = type({ type: "'function_call_output'", call_id: "string", output: "string" });
+
+export function hasToolType(tools: readonly unknown[], toolType: string): boolean {
+  return tools.some((entry) => {
+    const parsed = ToolEntry(entry);
+    return !(parsed instanceof type.errors) && parsed.type === toolType;
+  });
+}
 
 const UrlCitation = type({ type: "'url_citation'", start_index: "number", end_index: "number", url: "string", "title?": "string" });
 export const ResponsesContentPartDone = type({
@@ -75,7 +83,12 @@ export function withResponsesImages(item: unknown, shown: ReadonlyMap<string, re
 }
 
 /** `shown` holds the images each shell call showed, by call id. */
-export function openaiAdapter(adapter: ProviderAdapter, shown: ReadonlyMap<string, readonly ImageBlock[]>, codex: boolean): ProviderAdapter {
+export function openaiAdapter(
+  adapter: ProviderAdapter,
+  shown: ReadonlyMap<string, readonly ImageBlock[]>,
+  codex: boolean,
+  webSearch = true,
+): ProviderAdapter {
   return {
     ...adapter,
     ...(codex ? { parseResponse: (sseData: string) => [...adapter.parseResponse(sseData), ...codexCitations(sseData)] } : {}),
@@ -83,7 +96,16 @@ export function openaiAdapter(adapter: ProviderAdapter, shown: ReadonlyMap<strin
       const request = adapter.buildRequest(messages, model, options);
       const body = ResponsesRequestBody.assert(JSON.parse(request.body));
       const input = body.input?.map((item) => withResponsesImages(item, shown));
-      return { ...request, body: JSON.stringify({ ...body, input, tools: [...(body.tools ?? []), { type: "web_search" }] }) };
+      const tools = body.tools ?? [];
+      const nextTools = webSearch && !hasToolType(tools, "web_search") ? [...tools, { type: "web_search" }] : tools;
+      return {
+        ...request,
+        body: JSON.stringify({
+          ...body,
+          input,
+          ...(nextTools.length > 0 || body.tools !== undefined ? { tools: nextTools } : {}),
+        }),
+      };
     },
   };
 }
@@ -136,8 +158,8 @@ function nonEmptyString(value: string | null | undefined): string | undefined {
 }
 
 function fallbackReasoningText(delta: typeof ChunkDelta.infer): string | undefined {
-  if (delta.reasoning_content !== undefined && delta.reasoning_content !== null) return undefined;
-  if (delta.reasoning !== undefined && delta.reasoning !== null) return undefined;
+  if (nonEmptyString(delta.reasoning_content) !== undefined) return undefined;
+  if (nonEmptyString(delta.reasoning) !== undefined) return undefined;
   return nonEmptyString(delta.thinking) ?? nonEmptyString(delta.reasoning_text);
 }
 

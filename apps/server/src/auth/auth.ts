@@ -49,9 +49,13 @@ function requireTrustedOrigin(trustedOrigins: readonly string[]) {
     const origin = request.headers.get("origin")?.trim();
     if (origin !== undefined && origin !== "") {
       if (allowed.has(origin)) return undefined;
-      const requestHost = (request.headers.get("host") ?? new URL(request.url).host).trim().toLowerCase();
+      const requestUrl = new URL(request.url);
+      const requestHost = (request.headers.get("host") ?? requestUrl.host).trim().toLowerCase();
       try {
-        if (new URL(origin).host.toLowerCase() === requestHost) return undefined;
+        const originUrl = new URL(origin);
+        if (originUrl.protocol === requestUrl.protocol && originUrl.host.toLowerCase() === requestHost) {
+          return undefined;
+        }
       } catch {
         // Malformed Origin header is rejected below.
       }
@@ -61,9 +65,17 @@ function requireTrustedOrigin(trustedOrigins: readonly string[]) {
   };
 }
 
+function decodePathname(pathname: string): string {
+  try {
+    return decodeURIComponent(pathname);
+  } catch {
+    return pathname;
+  }
+}
+
 function attachSession(auth: ServerAuth | undefined) {
   return async (request: Request) => {
-    const { pathname } = new URL(request.url);
+    const pathname = decodePathname(new URL(request.url).pathname);
     if (pathname.startsWith("/api/auth/")) return undefined;
     if (isSingleUserMode()) {
       if (isLoopbackHost(request) && hasValidLocalSession(request)) {
@@ -195,9 +207,12 @@ export function mountAuth(router: Router, store: Store, auth?: ServerAuth, trust
       return json({ user: SINGLE_USER }, 200, { "set-cookie": createLocalSessionCookie(request) });
     });
 
-    router.post("/api/auth/sign-out", (request) =>
-      json({ success: true }, 200, { "set-cookie": clearLocalSessionCookie(request) }),
-    );
+    router.post("/api/auth/sign-out", (request) => {
+      if (!isLoopbackHost(request)) {
+        return refuse(403, "forbidden", "Single-user mode requires a loopback Host header.");
+      }
+      return json({ success: true }, 200, { "set-cookie": clearLocalSessionCookie(request) });
+    });
 
     router.all("/api/auth/*", () =>
       refuse(403, "forbidden", "Single-user mode does not allow sign-up or external auth routes."),

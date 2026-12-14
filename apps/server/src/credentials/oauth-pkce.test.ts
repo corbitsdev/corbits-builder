@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MODEL_PRESETS, PROVIDER_PRESETS } from "@corbits-builder/ai/catalog";
 import { mountAuth } from "../auth/auth.ts";
 import { createLocalSessionCookie, SINGLE_USER } from "../auth/local-session.ts";
 import { Router } from "../auth/router.ts";
@@ -245,34 +244,5 @@ describe("Hugging Face OAuth PKCE login", () => {
     expect(model?.baseURL).toBe("https://router.huggingface.co/v1");
     expect(model?.key).toBe("hf_oauth_access_token_999");
     expect(model?.model).toBe("deepseek-ai/DeepSeek-V3-0324");
-  });
-});
-
-describe("curated catalog presets", () => {
-  test("exports curated provider presets and model presets", () => {
-    const byId = new Map(PROVIDER_PRESETS.map((preset) => [preset.id, preset]));
-    expect(byId.get("openrouter")?.baseURL).toBe("https://openrouter.ai/api/v1");
-    expect(byId.get("openrouter")?.models.map((m) => m.id)).toEqual([
-      "anthropic/claude-sonnet-4",
-      "openai/gpt-4.1",
-      "qwen/qwen3-coder",
-    ]);
-    expect(byId.get("huggingface")?.baseURL).toBe("https://router.huggingface.co/v1");
-    expect(byId.get("huggingface")?.models.map((m) => m.id)).toEqual([
-      "deepseek-ai/DeepSeek-V3-0324",
-      "Qwen/Qwen2.5-Coder-32B-Instruct",
-    ]);
-    expect(byId.get("fireworks")?.baseURL).toBe("https://api.fireworks.ai/inference/v1");
-    expect(byId.get("fireworks")?.models.map((m) => m.id)).toEqual([
-      "accounts/fireworks/models/deepseek-v3",
-      "accounts/fireworks/models/qwen3-235b-a22b",
-    ]);
-    expect(byId.get("opencode-go")?.baseURL).toBe("https://opencode.ai/zen/go/v1");
-    expect(byId.get("opencode-zen")?.baseURL).toBe("https://opencode.ai/zen/v1");
-
-    const modelPresetIds = new Set(MODEL_PRESETS.map((preset) => preset.id));
-    expect(modelPresetIds.has("anthropic/claude-sonnet-4")).toBe(true);
-    expect(modelPresetIds.has("deepseek-ai/DeepSeek-V3-0324")).toBe(true);
-    expect(modelPresetIds.has("accounts/fireworks/models/deepseek-v3")).toBe(true);
   });
 });

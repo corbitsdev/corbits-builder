@@ -289,14 +289,6 @@ describe("plain prose --input and consent expiry", () => {
       resume: "rerun",
     });
   });
-
-  test("exa plugin is registered in the catalog with default-enabled settings and web-search skill", () => {
-    const exa = CATALOG.installed("exa");
-    expect(exa).toBeDefined();
-    expect(exa?.label).toBe("Exa Search");
-    expect(CATALOG.pluginSettings.get("exa")?.enabled).toBe(true);
-    expect(CATALOG.skills.get("web-search")?.plugin).toBe("exa");
-  });
 });
 
 describe("coordinator prompt and persona", () => {

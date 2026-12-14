@@ -94,7 +94,7 @@ export function nativeAdapter(
     case "xai":
       return (adapter) => xaiAdapter(adapter, shown);
     case "openai":
-      return (adapter) => openaiAdapter(adapter, shown, model.provider === CODEX_PROVIDER);
+      return (adapter) => openaiAdapter(adapter, shown, model.provider === CODEX_PROVIDER, model.capabilities?.webSearch !== false);
   }
 }
 

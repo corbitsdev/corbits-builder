@@ -13,8 +13,10 @@ import {
   modelWebCapabilities,
   nativeAdapter,
   normalizeCompatSse,
+  openaiAdapter,
   openaiCompatibleAdapter,
   searchTools,
+  xaiAdapter,
   type Model,
   type ModelFamily,
 } from "../index.ts";
@@ -146,6 +148,13 @@ describe("OpenAI-compatible SSE normalization and reasoning extraction", () => {
     });
     expect(normalizeCompatSse(altChunk)).toContain("reasoning_content");
     expect(wrapped.parseResponse(altChunk).filter((event) => event.type === "inference.thinking.delta")).toHaveLength(1);
+
+    const emptyReasoningChunk = JSON.stringify({
+      id: "chatcmpl-4",
+      object: "chat.completion.chunk",
+      choices: [{ index: 0, delta: { reasoning_content: "", thinking: "fallback thought" }, finish_reason: null }],
+    });
+    expect(normalizeCompatSse(emptyReasoningChunk)).toContain('"reasoning_content":"fallback thought"');
   });
 
   test("falls back to extracting reasoning_content when an underlying adapter ignores it", () => {
@@ -249,5 +258,77 @@ describe("model web capabilities and searchTools fallback", () => {
 
     const qwen = makeModel("openai-compatible", "https://api.studio.nebius.com/v1", "Qwen/Qwen3-235B-A22B");
     expect(searchTools(qwen, { fallbackEnabled: false })).toEqual([]);
+  });
+});
+
+describe("native Responses adapter guards", () => {
+  test("openaiAdapter respects webSearch capability and avoids duplicate web_search tools", () => {
+    const base: ProviderAdapter = {
+      buildRequest: () => ({
+        url: "https://api.openai.com/v1/responses",
+        headers: {},
+        body: JSON.stringify({ input: [], tools: [{ type: "web_search" }] }),
+      }),
+      parseResponse: () => [],
+      parseJSONResponse: () => [],
+    };
+    const deduped = JsonObject.assert(
+      JSON.parse(openaiAdapter(base, new Map(), false, true).buildRequest(SAMPLE_TURNS, "gpt-6.2-sol", { systemPrompt: "", tools: [] }).body),
+    );
+    expect(deduped["tools"]).toEqual([{ type: "web_search" }]);
+
+    const noWebBase: ProviderAdapter = {
+      buildRequest: () => ({
+        url: "https://api.openai.com/v1/responses",
+        headers: {},
+        body: JSON.stringify({ input: [] }),
+      }),
+      parseResponse: () => [],
+      parseJSONResponse: () => [],
+    };
+    const searchOffModel: Model = {
+      ...makeModel("openai-responses", "https://api.openai.com/v1", "gpt-6.2-sol"),
+      capabilities: { webSearch: false },
+    };
+    const wrap = nativeAdapter(searchOffModel, new Map());
+    if (!wrap) throw new Error("expected nativeAdapter for OpenAI Responses");
+    const built = JsonObject.assert(
+      JSON.parse(wrap(noWebBase).buildRequest(SAMPLE_TURNS, searchOffModel.model, { systemPrompt: "", tools: [] }).body),
+    );
+    expect(built["tools"]).toBeUndefined();
+  });
+
+  test("xaiAdapter preserves base events for non-url_citation annotations", () => {
+    const seenPayloads: string[] = [];
+    const base: ProviderAdapter = {
+      buildRequest: () => ({ url: "https://api.x.ai/v1/responses", headers: {}, body: JSON.stringify({ input: [] }) }),
+      parseResponse: (sseData) => {
+        seenPayloads.push(sseData);
+        return [{ type: "inference.text.delta", seq: 0, data: { token: "base", partial: { text: "base" }, index: 0 } }];
+      },
+      parseJSONResponse: () => [],
+    };
+    const wrapped = xaiAdapter(base, new Map());
+
+    const fileOnly = JSON.stringify({
+      type: "response.content_part.done",
+      part: { type: "output_text", text: "hello", annotations: [{ type: "file_citation", file_id: "f1" }] },
+    });
+    expect(wrapped.parseResponse(fileOnly).map((e) => e.type)).toEqual(["inference.text.delta"]);
+
+    const mixed = JSON.stringify({
+      type: "response.content_part.done",
+      part: {
+        type: "output_text",
+        text: "hello",
+        annotations: [
+          { type: "file_citation", file_id: "f1" },
+          { type: "url_citation", url: "https://example.com" },
+        ],
+      },
+    });
+    expect(wrapped.parseResponse(mixed).map((e) => e.type)).toEqual(["inference.text.delta", "inference.citation"]);
+    expect(seenPayloads.at(-1)).toContain("file_citation");
+    expect(seenPayloads.at(-1)).not.toContain("url_citation");
   });
 });

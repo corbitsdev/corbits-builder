@@ -20,6 +20,7 @@ const DENIED_IPV4_SUBNETS: readonly (readonly [string, number])[] = [
 const DENIED_IPV6_SUBNETS: readonly (readonly [string, number])[] = [
   ["::", 96],
   ["::ffff:0:0", 96],
+  ["::ffff:0:0:0", 96],
   ["64:ff9b::", 96],
   ["64:ff9b:1::", 48],
   ["100::", 64],
