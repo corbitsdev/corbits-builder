@@ -61,7 +61,6 @@ Corbits Builder runs as a single container (`deploy/Dockerfile`) paired with Pos
 | `BUILDER_SINGLE_USER` | No | Set to `1` for local single-user mode with a one-time boot token. Leave unset for multi-user Better-Auth. |
 | `BETTER_AUTH_SECRET` | Multi-user | Random secret signing Better-Auth sessions when `BUILDER_SINGLE_USER` is unset. |
 | `CREDENTIAL_ENCRYPTION_KEY` | Upgrading | 32-byte hex key from an existing `origin/main` install so legacy encrypted credentials decrypt and re-seal into the vault. |
-| `BUILDER_MIGRATE_LEGACY` | Upgrading | Set to `1` on first boot to also copy a legacy `vault.key` into `BUILDER_DATA`. Database project and credential migration runs idempotently on startup whenever legacy tables exist. |
 | `BUILDER_COLLABORATORS` | No | Boolean flag (`1`/`true` or `0`/`false`, default off) enabling multi-user collaborator invitations in Settings. |
 | `HF_OAUTH_CLIENT_ID` | No | Hugging Face OAuth client ID for PKCE sign-in in Settings -> Models. |
 
@@ -69,9 +68,7 @@ Corbits Builder runs as a single container (`deploy/Dockerfile`) paired with Pos
 
 1. Back up your Postgres database and data volume before upgrading.
 2. Set `CREDENTIAL_ENCRYPTION_KEY` to your existing encryption key so stored credentials remain readable.
-3. Set `BUILDER_MIGRATE_LEGACY=1` in your environment or `.env` file for `deploy/compose.yaml`.
-4. Start the new server image. It applies schema migrations and migrates legacy records on startup.
-5. Remove `BUILDER_MIGRATE_LEGACY` after the upgrade succeeds.
+3. Start the new server image. It applies schema migrations and migrates legacy records on startup.
 
 ## Contributing and license
 

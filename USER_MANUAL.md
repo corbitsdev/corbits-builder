@@ -159,7 +159,6 @@ Run Corbits Builder with Docker Compose (`deploy/compose.yaml`) or directly with
 | `BUILDER_SINGLE_USER` | No | Set to `1` for local single-user boot-token mode. Leave unset for Better-Auth multi-user mode. |
 | `BETTER_AUTH_SECRET` | Multi-user | Secret signing Better-Auth sessions when `BUILDER_SINGLE_USER` is unset. |
 | `CREDENTIAL_ENCRYPTION_KEY` | Upgrading | 32-byte hex key from an existing `origin/main` install so legacy encrypted credentials decrypt and re-seal into the vault. |
-| `BUILDER_MIGRATE_LEGACY` | Upgrading | Set to `1` on first boot to also copy a legacy `vault.key` into `BUILDER_DATA`. Database project and credential migration runs idempotently on startup whenever legacy tables exist. |
 | `BUILDER_COLLABORATORS` | No | Boolean flag (`1`/`true` or `0`/`false`, default off) enabling multi-user collaborator invitations in Settings. |
 | `HF_OAUTH_CLIENT_ID` | No | Hugging Face OAuth client ID enabling PKCE login in Settings -> Models. |
 
@@ -167,6 +166,5 @@ Run Corbits Builder with Docker Compose (`deploy/compose.yaml`) or directly with
 
 1. Back up your Postgres 17 database and data volume.
 2. Keep your existing `CREDENTIAL_ENCRYPTION_KEY` so encrypted provider credentials decrypt cleanly.
-3. Set `BUILDER_MIGRATE_LEGACY=1` in your environment or `deploy/compose.yaml` environment file.
-4. Start the new `apps/server` build. Startup runs database migrations and imports legacy `origin/main` data automatically.
-5. Verify your projects and connected providers in the browser, then remove `BUILDER_MIGRATE_LEGACY`.
+3. Start the new `apps/server` build. Startup runs database migrations and imports legacy `origin/main` data automatically.
+4. Verify your projects and connected providers in the browser.

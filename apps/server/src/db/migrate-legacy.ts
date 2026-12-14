@@ -1,10 +1,7 @@
-import { constants } from "node:fs";
-import { chmod, link, mkdir, open, readFile, unlink } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { type } from "arktype";
 import { user as userTable } from "./auth-schema.ts";
 import { db, drizzleDb, readDoc } from "./db.ts";
-import { env } from "./environment.ts";
 import { migrateLegacyProjects } from "./migrate-legacy-projects.ts";
 import { rolesIn, type Member, type Role, type Store, type Workspace } from "./store.ts";
 
@@ -42,9 +39,6 @@ type LegacyTenantData = {
   members: Member[];
 };
 
-const isErrnoCode = (cause: unknown, code: string) =>
-  typeof cause === "object" && cause !== null && "code" in cause && cause.code === code;
-
 function normalizeRole(roleName: string | null | undefined): Role | undefined {
   if (roleName === null || roleName === undefined) return undefined;
   const normalized = roleName.trim().toLowerCase();
@@ -58,7 +52,7 @@ export type LegacyMigrationResult = {
   projectsMigrated: number;
   artifactsImported: number;
   filesImported: number;
-  vaultKeyStatus: "unchanged" | "hinted" | "copied";
+  vaultKeyStatus: "unchanged" | "hinted";
 };
 
 function defaultLog(line: string): void {
@@ -262,7 +256,7 @@ function ensureWorkspaces(
   return { workspacesEnsured, membersAdded };
 }
 
-async function migrateLegacyVaultKey(
+async function checkLegacyVaultKey(
   dataDir: string,
   log: (line: string) => void,
 ): Promise<LegacyMigrationResult["vaultKeyStatus"]> {
@@ -271,38 +265,10 @@ async function migrateLegacyVaultKey(
   if (targetKeyPath === legacyKeyPath) return "unchanged";
   if (await Bun.file(targetKeyPath).exists()) return "unchanged";
   if (!(await Bun.file(legacyKeyPath).exists())) return "unchanged";
-  if (env.BUILDER_MIGRATE_LEGACY !== true) {
-    log(
-      `Found legacy vault key at ${legacyKeyPath}, but none at ${targetKeyPath}. Re-run with BUILDER_MIGRATE_LEGACY=1 to copy it with 0600 permissions, or set BUILDER_DATA=${dirname(legacyKeyPath)}.`,
-    );
-    return "hinted";
-  }
-  await mkdir(dirname(targetKeyPath), { recursive: true });
-  const keyBytes = await readFile(legacyKeyPath);
-  const tmpPath = join(dirname(targetKeyPath), `.vault.key.${crypto.randomUUID()}.tmp`);
-  const handle = await open(tmpPath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
-  try {
-    await handle.writeFile(keyBytes);
-    await handle.chmod(0o600);
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-  try {
-    await link(tmpPath, targetKeyPath);
-  } catch (cause) {
-    if (isErrnoCode(cause, "EEXIST")) return "unchanged";
-    throw cause;
-  } finally {
-    try {
-      await unlink(tmpPath);
-    } catch {
-      // Temporary file already linked or removed.
-    }
-  }
-  await chmod(targetKeyPath, 0o600);
-  log(`Migrated legacy vault key from ${legacyKeyPath} to ${targetKeyPath} (0600).`);
-  return "copied";
+  log(
+    `Found legacy vault key at ${legacyKeyPath}, but none at ${targetKeyPath}. Copy it with 0600 permissions or set BUILDER_DATA=${dirname(legacyKeyPath)}.`,
+  );
+  return "hinted";
 }
 
 /** Migrates legacy hub/table users, workspaces, projects, artifacts, and vault.key without overwriting existing state. */
@@ -321,7 +287,7 @@ export async function migrateLegacyData(
   const { workspacesEnsured, membersAdded } = ensureWorkspaces(store, mergedUsers, legacyTenants);
   if (workspacesEnsured > 0 || membersAdded > 0) await store.save();
   const { projectsMigrated, artifactsImported, filesImported } = await migrateLegacyProjects(store, dataDir);
-  const vaultKeyStatus = await migrateLegacyVaultKey(dataDir, log);
+  const vaultKeyStatus = await checkLegacyVaultKey(dataDir, log);
   if (usersMigrated > 0 || workspacesEnsured > 0 || membersAdded > 0 || projectsMigrated > 0) {
     log(
       `Legacy data migration complete: ${String(usersMigrated)} user(s) inserted, ${String(workspacesEnsured)} workspace(s) ensured, ${String(projectsMigrated)} project(s) migrated (${String(artifactsImported)} artifact(s), ${String(filesImported)} file(s)).`,

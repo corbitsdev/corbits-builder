@@ -36,7 +36,6 @@ services:
       # BUILDER_SINGLE_USER: "1"
       BUILDER_ISOLATION: "${BUILDER_ISOLATION:-auto}"
       CREDENTIAL_ENCRYPTION_KEY: "${CREDENTIAL_ENCRYPTION_KEY:-}"
-      BUILDER_MIGRATE_LEGACY: "${BUILDER_MIGRATE_LEGACY:-}"
     volumes:
       - builder-data:/data
     restart: unless-stopped
