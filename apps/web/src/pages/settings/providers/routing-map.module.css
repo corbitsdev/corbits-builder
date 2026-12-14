@@ -1,0 +1,352 @@
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-lg);
+  background: var(--wb-card);
+  overflow: hidden;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--wb-divider);
+}
+
+.headerMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.headerTitle {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--wb-foreground);
+}
+
+.headerHint {
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--wb-muted-foreground);
+}
+
+.headerControl {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.canvas {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+}
+
+.colHeads {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) 88px minmax(0, 1fr);
+  align-items: center;
+}
+
+.colLabel {
+  margin: 0;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--wb-muted-foreground);
+}
+
+.colLabelRight {
+  grid-column: 3;
+}
+
+.mapGrid {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) 88px minmax(0, 1fr);
+  align-items: center;
+}
+
+.svgLayer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.curve {
+  fill: none;
+  stroke: var(--wb-border-strong);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.75;
+  transition:
+    stroke 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    stroke-width 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.curve[data-active="true"] {
+  stroke: var(--wb-action);
+  stroke-width: 2;
+  opacity: 1;
+}
+
+.curve[data-dimmed="true"] {
+  opacity: 0.22;
+}
+
+.anchorDot {
+  fill: var(--wb-border-strong);
+  transition:
+    fill 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.anchorDot[data-active="true"] {
+  fill: var(--wb-action);
+  opacity: 1;
+}
+
+.anchorDot[data-dimmed="true"] {
+  opacity: 0.22;
+}
+
+.leftCol {
+  grid-column: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.rightCol {
+  grid-column: 3;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.routeNode {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-md);
+  background: var(--wb-card);
+  color: var(--wb-foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.routeNode:hover,
+.routeNode[data-active="true"] {
+  border-color: color-mix(in srgb, var(--wb-action) 65%, var(--wb-border));
+  background: color-mix(in srgb, var(--wb-action) 5%, var(--wb-card));
+}
+
+.routeNode:active {
+  transform: scale(0.99);
+}
+
+.routeNode:focus-visible {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: 2px;
+}
+
+.routeTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.routeModel {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--wb-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.effortBadge {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
+  background: var(--wb-canvas);
+  color: var(--wb-muted-foreground);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.routeNode[data-active="true"] .effortBadge {
+  border-color: color-mix(in srgb, var(--wb-action) 35%, var(--wb-border));
+  color: var(--wb-foreground);
+}
+
+.routeSub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--wb-muted-foreground);
+}
+
+.routeTier {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inlineProvider {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  color: var(--wb-muted-foreground);
+  font-size: 0.75rem;
+}
+
+.inlineProviderLogo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: var(--wb-foreground);
+}
+
+.inlineProviderLogo > [data-slot="provider-logo"] {
+  width: 14px;
+  height: 14px;
+}
+
+.providerNode {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 46px;
+  padding: 9px 12px;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-md);
+  background: var(--wb-card);
+  color: var(--wb-foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.providerNode:hover,
+.providerNode[data-highlighted="true"] {
+  border-color: color-mix(in srgb, var(--wb-action) 65%, var(--wb-border));
+  background: color-mix(in srgb, var(--wb-action) 5%, var(--wb-card));
+}
+
+.providerNode:active {
+  transform: scale(0.99);
+}
+
+.providerNode:focus-visible {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: 2px;
+}
+
+.providerIdentity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.providerLogo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--wb-foreground);
+}
+
+.providerLogo > [data-slot="provider-logo"] {
+  width: 18px;
+  height: 18px;
+}
+
+.providerLabel {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--wb-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.providerCount {
+  flex: none;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--wb-muted-foreground);
+}
+
+.banners {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+@media (max-width: 639px) {
+  .colHeads,
+  .svgLayer,
+  .rightCol {
+    display: none;
+  }
+
+  .mapGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .inlineProvider {
+    display: inline-flex;
+  }
+}

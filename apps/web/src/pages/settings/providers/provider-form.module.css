@@ -1,0 +1,17 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.form[data-rows] {
+  gap: 0;
+}
+
+.form[data-rows] > [data-slot="settings-row"] {
+  padding: var(--space-2) 0;
+}
