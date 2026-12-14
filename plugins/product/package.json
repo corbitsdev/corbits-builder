@@ -1,0 +1,11 @@
+{
+  "name": "@corbits-builder/product",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Product planning, research, estimating, and document writing skills, plus the curated build-web-app plan.",
+  "license": "SEE LICENSE IN ../../LICENSE.md",
+  "type": "module",
+  "dependencies": {
+    "@corbits-builder/plugin": "workspace:*"
+  }
+}
