@@ -10,6 +10,7 @@
     "./shim": "./src/shim.ts",
     "./preview-runner": "./src/preview-runner.ts",
     "./look": "./src/look.ts",
+    "./private-ip": "./src/private-ip.ts",
     "./tools": "./src/tools.ts"
   },
   "dependencies": {

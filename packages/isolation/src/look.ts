@@ -1,9 +1,10 @@
 import { lookup } from "node:dns/promises";
 import { lstatSync } from "node:fs";
 import { mkdir, realpath } from "node:fs/promises";
-import { BlockList, isIP } from "node:net";
+import { isIP } from "node:net";
 import { dirname } from "node:path";
 import { type } from "arktype";
+import { isBlockedIp, unwrapHostname } from "./private-ip.ts";
 import type { Target } from "./target.ts";
 import type { HostTool, ToolResult } from "./tools.ts";
 
@@ -70,31 +71,6 @@ const TELEMETRY_JS =
   "({overflow:document.documentElement.scrollWidth>window.innerWidth,scrollWidth:document.documentElement.scrollWidth,innerWidth:window.innerWidth,brokenImages:Array.from(document.images).filter(i=>!i.complete||i.naturalWidth===0).length})";
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "localhost", "::1"]);
 
-const BLOCKED_IPS = new BlockList();
-for (const [address, prefix] of [
-  ["0.0.0.0", 8],
-  ["10.0.0.0", 8],
-  ["100.64.0.0", 10],
-  ["127.0.0.0", 8],
-  ["169.254.0.0", 16],
-  ["172.16.0.0", 12],
-  ["192.0.0.0", 24],
-  ["192.168.0.0", 16],
-  ["198.18.0.0", 15],
-  ["224.0.0.0", 3],
-] as const) {
-  BLOCKED_IPS.addSubnet(address, prefix, "ipv4");
-}
-for (const [address, prefix] of [
-  ["::", 127],
-  ["64:ff9b::", 96],
-  ["fc00::", 7],
-  ["fe80::", 10],
-  ["ff00::", 8],
-] as const) {
-  BLOCKED_IPS.addSubnet(address, prefix, "ipv6");
-}
-
 function blockedLoopbackPorts(): Set<number> {
   const blocked = new Set<number>([8100, 8101]);
   const runtimeEnv = Reflect.get<NodeJS.Process, "env">(process, "env");
@@ -104,19 +80,6 @@ function blockedLoopbackPorts(): Set<number> {
     if (Number.isInteger(port) && port > 0 && port <= 65535) blocked.add(port);
   }
   return blocked;
-}
-
-function unwrapHostname(hostname: string): string {
-  const lowered = hostname.trim().toLowerCase().replace(/\.+$/, "");
-  return lowered.startsWith("[") && lowered.endsWith("]") ? lowered.slice(1, -1) : lowered;
-}
-
-function isBlockedIp(address: string): boolean {
-  const withoutZone = unwrapHostname(address).split("%")[0] ?? "";
-  const version = isIP(withoutZone);
-  if (version === 4) return BLOCKED_IPS.check(withoutZone, "ipv4");
-  if (version === 6) return BLOCKED_IPS.check(withoutZone, "ipv6");
-  return false;
 }
 
 async function validateLookUrl(url: URL): Promise<string | undefined> {

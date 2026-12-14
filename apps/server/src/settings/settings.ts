@@ -115,17 +115,13 @@ export class Settings {
     };
   }
 
-  private liveRows(tenantId: string): CatalogRow[] {
-    return liveCatalogRows(this.vault, tenantId);
-  }
-
   /** The profiles this workspace can run: shipped, custom-provider defaults, and saved custom profiles. */
   profiles(tenantId: string, userId?: string): Profile[] {
     return allProfiles(this.store, tenantId, userId);
   }
 
   catalog(tenantId: string): ModelCatalog {
-    const rows = this.liveRows(tenantId);
+    const rows = liveCatalogRows(this.vault, tenantId);
     const connected = connectedProviderIds(this.store, this.vault, tenantId);
     const providers = catalogProviders(this.store, tenantId, rows);
     const profiles = baseProfiles(this.store, tenantId).map((profile) => ({
@@ -157,15 +153,11 @@ export class Settings {
     return parsed instanceof type.errors ? undefined : parsed;
   }
 
-  private isRunnableProfile(tenantId: string, id: string | undefined, userId?: string): boolean {
-    return isRunnableProfile(this.store, this.vault, tenantId, id, userId);
-  }
-
   /** The profile a new project starts on: the person's choice when it can run, else the first one that can. */
   profileFor(tenantId: string, userId: string | undefined, requested?: string): string | undefined {
-    if (requested && this.isRunnableProfile(tenantId, requested, userId)) return requested;
+    if (requested && isRunnableProfile(this.store, this.vault, tenantId, requested, userId)) return requested;
     const chosen = this.choice(tenantId, userId)?.profile;
-    if (this.isRunnableProfile(tenantId, chosen, userId)) return chosen;
+    if (isRunnableProfile(this.store, this.vault, tenantId, chosen, userId)) return chosen;
     return this.catalog(tenantId).automaticProfile;
   }
 
@@ -192,7 +184,7 @@ export class Settings {
     const custom = customs.find((candidate) => candidate.id === binding.provider);
     const customCatalogIds = new Set(customs.map((entry) => entry.catalogId));
     const shipped = MODEL_PROVIDERS.find((entry) => entry.id === binding.provider);
-    const matching = this.liveRows(tenantId).filter(
+    const matching = liveCatalogRows(this.vault, tenantId).filter(
       (candidate) =>
         (custom
           ? candidate.id === custom.catalogId
@@ -274,7 +266,7 @@ export class Settings {
       return json({ plugins });
     });
     router.get(`${SETTINGS_BASE}/providers`, (_request, params) => {
-      const rows = this.liveRows(requireParam(params, "tenantId"));
+      const rows = liveCatalogRows(this.vault, requireParam(params, "tenantId"));
       return json({
         providers: MODEL_PROVIDERS.map((entry) => ({
           id: entry.id,

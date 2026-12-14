@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isBlockedHost } from "@corbits-builder/isolation/private-ip";
 import { mountAuth } from "../auth/auth.ts";
 import { createLocalSessionCookie, SINGLE_USER } from "../auth/local-session.ts";
 import { Router } from "../auth/router.ts";
@@ -9,7 +10,7 @@ import * as dbModule from "../db/db.ts";
 import { appendEvent, db, migrate } from "../db/db.ts";
 import { env } from "../db/environment.ts";
 import { Store } from "../db/store.ts";
-import { isBlockedHost, SECRET_APPROVE_LABEL, secretProxy } from "./user-secrets.ts";
+import { SECRET_APPROVE_LABEL, secretProxy } from "./user-secrets.ts";
 import { mountVault } from "./vault-routes.ts";
 import { Vault, type CredentialRow, type UserSecretRow } from "./vault.ts";
 

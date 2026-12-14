@@ -3,7 +3,7 @@ import { user as userTable } from "../db/auth-schema.ts";
 import { drizzleDb } from "../db/db.ts";
 import { env } from "../db/environment.ts";
 import type { Store } from "../db/store.ts";
-import { ensurePersonalWorkspace, type AuthUser } from "./better-auth.ts";
+import { ensurePersonalWorkspace, type AuthUser } from "./workspace.ts";
 
 export const SINGLE_USER: AuthUser = {
   id: "local-owner",
@@ -68,6 +68,12 @@ function parseLocalSession(value: string): { nonce: string; expiresAtSec: number
   return { nonce, expiresAtSec, signatureHex };
 }
 
+function verifyLocalSession(parsed: { nonce: string; expiresAtSec: number; signatureHex: string }): boolean {
+  const provided = Buffer.from(parsed.signatureHex, "hex");
+  const expected = signLocalSession(parsed.nonce, parsed.expiresAtSec);
+  return provided.length === expected.length && timingSafeEqual(provided, expected);
+}
+
 function isDirectHttps(request: Request): boolean {
   try {
     return new URL(request.url).protocol === "https:";
@@ -95,7 +101,12 @@ export function clearLocalSessionCookie(request: Request): string {
     const parsed = parseLocalSession(value);
     const nowSec = Math.floor(Date.now() / 1000);
     pruneRevokedLocalNonces(nowSec);
-    if (parsed && parsed.expiresAtSec > nowSec) {
+    if (
+      parsed &&
+      parsed.expiresAtSec > nowSec &&
+      parsed.expiresAtSec <= nowSec + LOCAL_SESSION_TTL_SECONDS &&
+      verifyLocalSession(parsed)
+    ) {
       revokedLocalNonces.set(parsed.nonce, parsed.expiresAtSec);
     }
   }
@@ -117,9 +128,7 @@ export function hasValidLocalSession(request: Request): boolean {
   if (parsed.expiresAtSec <= nowSec) return false;
   pruneRevokedLocalNonces(nowSec);
   if (revokedLocalNonces.has(parsed.nonce)) return false;
-  const provided = Buffer.from(parsed.signatureHex, "hex");
-  const expected = signLocalSession(parsed.nonce, parsed.expiresAtSec);
-  return provided.length === expected.length && timingSafeEqual(provided, expected);
+  return verifyLocalSession(parsed);
 }
 
 /** Ensures the default self-hosted owner exists in Postgres and holds a workspace. */

@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { resolve } from "node:path";
 import * as dbModule from "../db/db.ts";
 import { env } from "../db/environment.ts";
 import { Store } from "../db/store.ts";
@@ -38,33 +37,7 @@ async function makeIsolatedStore(): Promise<Store> {
   }
 }
 
-describe("boot token and loopback host validation", () => {
-  test("consumeLocalBootToken succeeds once and rejects replay", () => {
-    const repoRoot = resolve(import.meta.dir, "..", "..", "..", "..");
-    const script = [
-      'import { consumeLocalBootToken, localBootTokenValue } from "./apps/server/src/auth/local-session.ts";',
-      "const token = localBootTokenValue();",
-      "const first = typeof token === 'string' && consumeLocalBootToken(token);",
-      "const replay = typeof token === 'string' && consumeLocalBootToken(token);",
-      "const malformed = consumeLocalBootToken('not-hex');",
-      "process.stdout.write(JSON.stringify({ hasToken: typeof token === 'string', first, replay, malformed }));",
-    ].join(" ");
-    const result = Bun.spawnSync([process.execPath, "-e", script], {
-      cwd: repoRoot,
-      env: { BUILDER_SINGLE_USER: "1" },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    expect(result.exitCode).toBe(0);
-    const parsed = JSON.parse(new TextDecoder().decode(result.stdout)) as {
-      hasToken: boolean;
-      first: boolean;
-      replay: boolean;
-      malformed: boolean;
-    };
-    expect(parsed).toEqual({ hasToken: true, first: true, replay: false, malformed: false });
-  });
-
+describe("loopback host validation", () => {
   test("isLoopbackHost accepts loopback hosts and rejects external hosts", () => {
     expect(isLoopbackHost(new Request("http://localhost:8100/api/auth/get-session"))).toBe(true);
     expect(isLoopbackHost(new Request("http://127.0.0.1:8100/api/auth/get-session"))).toBe(true);
@@ -75,7 +48,7 @@ describe("boot token and loopback host validation", () => {
 });
 
 describe("single-user mountAuth lockdown", () => {
-  test("blocks same-origin without token, blocks sign-up, accepts valid local_token once, and clears cookie on sign-out", async () => {
+  test("blocks same-origin without token, external host, and sign-up routes", async () => {
     const store = await makeIsolatedStore();
     const router = new Router(store);
     mountAuth(router, store);
@@ -100,6 +73,14 @@ describe("single-user mountAuth lockdown", () => {
       }),
     );
     expect(signUpRes.status).toBe(403);
+  });
+});
+
+describe("single-user session lifecycle", () => {
+  test("exchanges local_token once, ignores forged sign-out, and revokes session on real sign-out", async () => {
+    const store = await makeIsolatedStore();
+    const router = new Router(store);
+    mountAuth(router, store);
 
     const token = localBootTokenValue();
     expect(typeof token).toBe("string");
@@ -111,6 +92,7 @@ describe("single-user mountAuth lockdown", () => {
     expect(bootRes.status).toBe(200);
     const cookie = bootRes.headers.get("set-cookie") ?? "";
     expect(cookie).toContain("builder_local_session=");
+    const sessionCookie = cookie.split(";")[0] ?? "";
     expect(consumeLocalBootToken(String(token))).toBe(false);
 
     const replayRes = await router.fetch(
@@ -120,15 +102,48 @@ describe("single-user mountAuth lockdown", () => {
     );
     expect(replayRes.status).toBe(403);
 
+    const beforeSignOutRes = await router.fetch(
+      new Request("http://localhost:8100/api/workspaces", {
+        headers: { host: "localhost:8100", cookie: sessionCookie },
+      }),
+    );
+    expect(beforeSignOutRes.status).toBe(200);
+
+    // Forging a sign-out cookie with the same nonce and a bad signature must not poison the valid session.
+    const [, rawValue = ""] = sessionCookie.split("=");
+    const [nonce = "", expiresRaw = ""] = rawValue.split(".");
+    const forgedCookie = `builder_local_session=${nonce}.${expiresRaw}.${"00".repeat(32)}`;
+    const forgedSignOutRes = await router.fetch(
+      new Request("http://localhost:8100/api/auth/sign-out", {
+        method: "POST",
+        headers: { host: "localhost:8100", cookie: forgedCookie },
+      }),
+    );
+    expect(forgedSignOutRes.status).toBe(200);
+
+    const afterForgedSignOutRes = await router.fetch(
+      new Request("http://localhost:8100/api/workspaces", {
+        headers: { host: "localhost:8100", cookie: sessionCookie },
+      }),
+    );
+    expect(afterForgedSignOutRes.status).toBe(200);
+
     const signOutRes = await router.fetch(
       new Request("http://localhost:8100/api/auth/sign-out", {
         method: "POST",
-        headers: { host: "localhost:8100", cookie: cookie.split(";")[0] ?? "" },
+        headers: { host: "localhost:8100", cookie: sessionCookie },
       }),
     );
     expect(signOutRes.status).toBe(200);
     const cleared = signOutRes.headers.get("set-cookie") ?? "";
     expect(cleared).toContain("builder_local_session=;");
     expect(cleared).toContain("Max-Age=0");
+
+    const afterSignOutRes = await router.fetch(
+      new Request("http://localhost:8100/api/workspaces", {
+        headers: { host: "localhost:8100", cookie: sessionCookie },
+      }),
+    );
+    expect(afterSignOutRes.status).toBe(401);
   });
 });

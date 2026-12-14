@@ -63,7 +63,7 @@ export function toolList(tools: readonly HostTool[]): string {
 
 function arrayExample(field: Field, value: unknown): string {
   if (field.items?.type === "object") {
-    return typeof value === "object" && value !== null ? JSON.stringify([value]) : '[{"title":"...","kind":"..."}]';
+    return typeof value === "object" && value !== null ? JSON.stringify([value]) : "[{}]";
   }
   if (typeof value === "string") {
     const parts = value

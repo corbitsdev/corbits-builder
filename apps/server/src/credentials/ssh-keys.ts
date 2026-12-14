@@ -3,9 +3,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { isIP } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isBlockedIp } from "@corbits-builder/isolation/private-ip";
 import { Refused } from "../auth/router.ts";
 import { readEnv } from "../db/environment.ts";
-import { isBlockedIp } from "./private-ip.ts";
 
 // A server a person rents gives Builder all of it, so its key signs in as root.
 export const SERVER_USER = "root";

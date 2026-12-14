@@ -6,8 +6,8 @@ import { drizzleDb } from "../db/db.ts";
 import { invitationState, join, rolesIn, type Invitation, type Role, type Store } from "../db/store.ts";
 import { WORDING } from "../projects/wording.ts";
 import { personOf } from "./auth.ts";
-import type { AuthUser } from "./better-auth.ts";
 import { json, readJsonBody, refuse, requireParam, type Router } from "./router.ts";
+import type { AuthUser } from "./workspace.ts";
 
 /** Who may hand out a role: owners any, admins all but owner, members none. */
 const INVITES: Record<Role, Role[]> = { owner: ["owner", "admin", "member"], admin: ["admin", "member"], member: [] };

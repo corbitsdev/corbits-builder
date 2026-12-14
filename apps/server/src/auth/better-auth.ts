@@ -4,13 +4,8 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { authSchema } from "../db/auth-schema.ts";
 import { drizzleDb, readDoc, writeDoc } from "../db/db.ts";
 import { env } from "../db/environment.ts";
-import { rolesIn, type Store, type Workspace } from "../db/store.ts";
-
-export type AuthUser = {
-  id: string;
-  name: string;
-  email: string;
-};
+import type { Store } from "../db/store.ts";
+import { ensurePersonalWorkspace } from "./workspace.ts";
 
 const AUTH_SECRET_KEY = "auth_secret";
 
@@ -36,21 +31,6 @@ export function trustedOriginsFor(port: number, baseURL: string): string[] {
     origins.add("http://127.0.0.1:5174");
   }
   return [...origins];
-}
-
-/** Creates a personal workspace on first sign-up without auto-accepting pending invitations. */
-export async function ensurePersonalWorkspace(store: Store, userId: string): Promise<Workspace> {
-  const existing = store.state.workspaces.find((workspace) => rolesIn(store.state, workspace.id, userId).length > 0);
-  if (existing) return existing;
-  const workspace: Workspace = {
-    id: `ws-${crypto.randomUUID().slice(0, 8)}`,
-    name: "Workspace",
-    ownerId: userId,
-    createdAt: new Date().toISOString(),
-  };
-  store.state.workspaces.push(workspace);
-  await store.save();
-  return workspace;
 }
 
 export type ServerAuthOptions = {

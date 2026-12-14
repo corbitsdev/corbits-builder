@@ -1,6 +1,6 @@
 import { mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, extname, join, relative } from "node:path";
+import { basename, extname, join, relative, resolve } from "node:path";
 import { isBundleKind, isDocumentKind } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
 import type { Catalog } from "../plugins/catalog.ts";
@@ -87,7 +87,9 @@ async function resolveSaveTarget(session: SessionContext, raw: Record<string, un
   if (call instanceof type.errors) return refused(call.summary);
   const { path, id, kind, title, values } = call;
   const target = session.coordinatorTarget.hostPath(path, cwd);
-  if (!isLexicallyInside(session.coordinatorWorkspace, target)) return refused("That path is outside your workspace.");
+  if (resolve(target) !== resolve(session.coordinatorWorkspace) && !isLexicallyInside(session.coordinatorWorkspace, target)) {
+    return refused("That path is outside your workspace.");
+  }
   const found = await statOf(target);
   if (!found) return refused(`Your workspace has no ${path}.`);
   if (!(await insideReach(session, target))) return refused("That path is outside your workspace.");

@@ -1,14 +1,12 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { isBlockedHost, isBlockedIp, unwrapHostname } from "@corbits-builder/isolation/private-ip";
 import { type } from "arktype";
 import { mayChange } from "../auth/auth.ts";
 import { json, readJsonBody, refuse, requireParam, type Router } from "../auth/router.ts";
 import { readEvents } from "../db/db.ts";
 import type { Store } from "../db/store.ts";
-import { isBlockedHost, isBlockedIp, unwrapHostname } from "./private-ip.ts";
 import { currentVault, type UserSecretRow, type Vault } from "./vault.ts";
-
-export { isBlockedHost, isBlockedIp };
 
 export const SECRET_APPROVE_LABEL = "Approve proxy access (Recommended)";
 export const SECRET_DENY_LABEL = "Deny access";

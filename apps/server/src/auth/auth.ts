@@ -1,7 +1,7 @@
 import { type } from "arktype";
 import { env } from "../db/environment.ts";
 import { rolesIn, type Store, type Workspace } from "../db/store.ts";
-import type { AuthUser, ServerAuth } from "./better-auth.ts";
+import type { ServerAuth } from "./better-auth.ts";
 import {
   clearLocalSessionCookie,
   consumeLocalBootToken,
@@ -11,6 +11,7 @@ import {
   SINGLE_USER,
 } from "./local-session.ts";
 import { json, readJsonBody, refuse, type Router } from "./router.ts";
+import type { AuthUser } from "./workspace.ts";
 
 const WorkspaceBody = type({
   "name?": "string",
@@ -156,11 +157,12 @@ function mountWorkspaces(router: Router, store: Store) {
 
 /** Mounts better-auth endpoints, session resolution middleware, and workspace routes. */
 export function mountAuth(router: Router, store: Store, auth?: ServerAuth, trustedOrigins: readonly string[] = []) {
-  if (!isSingleUserMode() && !auth) {
+  const serverAuth = isSingleUserMode() ? undefined : auth;
+  if (!isSingleUserMode() && !serverAuth) {
     throw new Error("ServerAuth is required when single-user mode is disabled.");
   }
   router.use("/api/*", requireTrustedOrigin(trustedOrigins));
-  router.useWithHeaders("/api/*", attachSession(auth));
+  router.useWithHeaders("/api/*", attachSession(serverAuth));
   router.use("/api/tenants/:tenantId/*", requireWorkspaceMember(store));
 
   router.get("/api/auth/methods", () =>
@@ -175,7 +177,9 @@ export function mountAuth(router: Router, store: Store, auth?: ServerAuth, trust
     }),
   );
 
-  if (isSingleUserMode()) {
+  if (serverAuth) {
+    router.all("/api/auth/*", (request) => serverAuth.handler(request));
+  } else {
     router.get("/api/auth/get-session", (request) => {
       if (!isLoopbackHost(request)) {
         return refuse(403, "forbidden", "Single-user mode requires a loopback Host header.");
@@ -198,9 +202,6 @@ export function mountAuth(router: Router, store: Store, auth?: ServerAuth, trust
     router.all("/api/auth/*", () =>
       refuse(403, "forbidden", "Single-user mode does not allow sign-up or external auth routes."),
     );
-  } else {
-    if (!auth) throw new Error("ServerAuth is required when single-user mode is disabled.");
-    router.all("/api/auth/*", (request) => auth.handler(request));
   }
   mountWorkspaces(router, store);
 }
