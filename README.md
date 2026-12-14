@@ -1,85 +1,74 @@
-<p align="center">
-  <img src="https://github.com/corbitsdev/corbits-builder/raw/main/apps/web/src/assets/corbits-mark.svg" alt="Builder" width="96">
-</p>
-<h1 align="center">Builder</h1>
-<p align="center">Build, write, edit or improve anything by talking to one assistant, without being a developer.</p>
-<p align="center">
-  <a href="https://github.com/corbitsdev/corbits-builder/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/corbitsdev/corbits-builder/actions/workflows/ci.yml/badge.svg"></a>
-</p>
-<p align="center">
-  <a href="https://github.com/corbitsdev/corbits-builder/blob/main/docs/USER_MANUAL.md">User manual</a> ·
-  <a href="https://github.com/corbitsdev/corbits-builder/blob/main/docs/SELF_HOST.md">Self-hosting</a> ·
-  <a href="https://github.com/corbitsdev/corbits-builder/blob/main/CONTRIBUTING.md">Contributing</a> ·
-  <a href="https://github.com/corbitsdev/corbits-builder/blob/main/SECURITY.md">Security</a>
-</p>
+# Corbits Builder
 
-![Builder](https://github.com/corbitsdev/corbits-builder/raw/main/docs/images/builder.png)
+Corbits Builder is an app where a person talks to one coordinator that directs sandboxed specialists to build, write, design, test, and publish software and documents.
 
-## How it works
-
-1. **Say what you want.** Tell the coordinator what to build, write, edit or
-   improve: an app, a command-line tool, a library, a document, research, an
-   analysis, or a small change to something that exists. It asks what a
-   careful colleague would.
-2. **It brings in the help.** The coordinator composes specialists (a writer, a
-   designer, a coder, a presenter, a worker, an analyst and any others
-   installed) into a plan you can follow beside the conversation. There is no
-   fixed path, and a small change stays small.
-3. **Steer it.** Approve documents and designs on screens made for them, pick
-   fonts and colors, answer questions, or type what you want instead at any
-   point, including while something is being built. Say "just build it" to let
-   it go ahead without asking.
-4. **Take it.** Download the code, the design and every document.
+See [USER_MANUAL.md](USER_MANUAL.md) for the complete user guide, provider setup, and plugin reference.
 
 ## Quick start
 
-**With your coding agent.** In the folder where you want Builder, run
-
-```bash
-bunx skills add corbitsdev/corbits-builder
+```sh
+bun install
+bun run start   # starts apps/server on PORT (default 8100)
+bun run web     # starts apps/web and proxies /api to UI_SERVER_ORIGIN
 ```
 
-then tell your agent:
-
-```text
-Set up Builder on this machine with the corbits-builder-install skill. Use Docker if I have it, otherwise my own Postgres. Tell me when you need me to do something.
-```
-
-**With Docker.**
+Or run the full stack with Docker Compose:
 
 ```sh
-mkdir builder && cd builder
-base=https://raw.githubusercontent.com/corbitsdev/corbits-builder/main
-curl -fsSLO "$base/deploy/compose.yml"
-curl -fsSL "$base/.env.hub.example" -o .env.hub   # fill in each line marked Secret
-docker compose --env-file .env.hub -f compose.yml up -d
+docker compose up --build
 ```
 
-Open http://localhost:8000. Ports, logs and running on a server are in
-[SELF_HOST.md](https://github.com/corbitsdev/corbits-builder/blob/main/docs/SELF_HOST.md).
+## Scripts
 
-**From source**, with [Bun](https://bun.sh) 1.4.4 and Postgres 17: see
-[CONTRIBUTING.md](https://github.com/corbitsdev/corbits-builder/blob/main/CONTRIBUTING.md#setup).
+| Command | Description |
+| --- | --- |
+| `bun run start` | Start `apps/server` on `PORT` (default `8100`). |
+| `bun run web` | Start the `apps/web` Vite dev server. |
+| `bun run lint` | Run `oxlint --type-aware --deny-warnings`. |
+| `bun run boundaries` | Verify module and plugin import boundaries with `dependency-cruiser`. |
+| `bun run typecheck` | Run TypeScript typechecking (`tsc --noEmit`). |
+| `bun run test` | Run unit and integration tests across `apps/`, `packages/`, and `plugins/`. |
+| `bun run check` | Run `typecheck`, `lint`, and `boundaries`. |
+| `bun run --cwd apps/web build` | Build the production web bundle. |
+| `bun run --cwd apps/web build-storybook` | Build Storybook 11 static docs for `apps/web`. |
 
-Then create an account and connect a model provider: log in with a ChatGPT or
-xAI subscription, or add an Anthropic, OpenAI, Google Gemini or xAI API key in
-the app or in `.env.hub`
-([models](https://github.com/corbitsdev/corbits-builder/blob/main/docs/SELF_HOST.md#models)).
+## Repository layout
 
-## Docs
+| Path | Role |
+| --- | --- |
+| `apps/server/` | Hono, Drizzle, and Arktype server (`main.ts` plus `core/`, `runtime/`, `session/`, `http/`, `adapters/`, `plugin-host/`, `projects/`). |
+| `apps/web/` | Vite, React 19, TanStack Query, CSS Modules, and Storybook 11 web interface. |
+| `packages/` | Shared workspace packages: `ai`, `isolation`, `plan`, `plugin`, `plugin-ui`, `publish-contract`, `schemas`, and `zip`. |
+| `plugins/` | Nine built-in plugins: `cloudflare`, `coder`, `designer`, `digitalocean`, `presenter`, `product`, `publish`, `server`, and `stakeholder-approvals`. |
 
-- [User manual](https://github.com/corbitsdev/corbits-builder/blob/main/docs/USER_MANUAL.md): using Builder.
-- [Self-hosting](https://github.com/corbitsdev/corbits-builder/blob/main/docs/SELF_HOST.md): running it with Docker.
-- [Development](https://github.com/corbitsdev/corbits-builder/blob/main/docs/DEV.md) and [Contributing](https://github.com/corbitsdev/corbits-builder/blob/main/CONTRIBUTING.md): working on the code.
-- [Architecture: layers](https://github.com/corbitsdev/corbits-builder/blob/main/docs/ARCHITECTURE.md#layers-and-what-may-import-what): which parts of the repository may import which.
-- [AGENTS.md](https://github.com/corbitsdev/corbits-builder/blob/main/AGENTS.md): conventions for coding agents.
-- [skills/](https://github.com/corbitsdev/corbits-builder/tree/main/skills): agent skills to install Builder, drive it through its API and import a repository as a project.
+## Self-Hosting & Upgrading
 
-Builder runs on [Interchange](https://github.com/faremeter/interchange), which
-runs the agents and handles their messages, approvals and credentials.
+Corbits Builder runs as a single container (`Dockerfile`) paired with Postgres 17 (`compose.yaml`).
 
-## License
+### Environment variables
 
-GPLv2 with the [AI Exception](https://github.com/corbitsdev/corbits-builder/blob/main/GPLv2-AI-Exception.md)
-([LICENSE.md](https://github.com/corbitsdev/corbits-builder/blob/main/LICENSE.md)).
-Contributions require the [CLA](https://github.com/corbitsdev/corbits-builder/blob/main/CLA.md).
+| Variable | Required | Description |
+| --- | --- | --- |
+| `DATABASE_URL` | Yes | Postgres 17 connection string (for example `postgres://builder:builder@postgres:5432/builder`). |
+| `PORT` | No | Main HTTP port for `apps/server` (default `8100`). |
+| `BUILDER_DATA` | No | Directory for project files, artifacts, and local state (default `./data`, `/data` in Docker). |
+| `BUILDER_SINGLE_USER` | No | Set to `1` for local single-user mode with a one-time boot token. Leave unset for multi-user Better-Auth. |
+| `BETTER_AUTH_SECRET` | Multi-user | Random secret signing Better-Auth sessions when `BUILDER_SINGLE_USER` is unset. |
+| `CREDENTIAL_ENCRYPTION_KEY` | Recommended | 32-byte hex key encrypting stored provider keys and secrets at rest. Keep this stable across restarts. |
+| `BUILDER_MIGRATE_LEGACY` | Upgrading | Set to `1` on first boot when upgrading an existing `origin/main` database to import legacy projects and credentials. |
+| `BUILDER_COLLABORATORS` | No | Comma-separated email list allowed to access shared workspace collaboration features. |
+| `HF_OAUTH_CLIENT_ID` | No | Hugging Face OAuth client ID for PKCE sign-in in Settings -> Providers. |
+
+### Upgrading from `origin/main`
+
+1. Back up your Postgres database and data volume before upgrading.
+2. Set `CREDENTIAL_ENCRYPTION_KEY` to your existing encryption key so stored credentials remain readable.
+3. Set `BUILDER_MIGRATE_LEGACY=1` in your environment or `.env` file for `compose.yaml`.
+4. Start the new server image. It applies schema migrations and migrates legacy records on startup.
+5. Remove `BUILDER_MIGRATE_LEGACY` after the upgrade succeeds.
+
+## Contributing and license
+
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) before opening a pull request.
+- Report security issues through [SECURITY.md](SECURITY.md).
+- Licensed under [GPLv2 with the AI Exception](LICENSE.md).
