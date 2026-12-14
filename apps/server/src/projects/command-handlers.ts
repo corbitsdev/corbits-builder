@@ -1,0 +1,432 @@
+import { promptTokens, type Model } from "@corbits-builder/ai";
+import type { PlanViewStep } from "@corbits-builder/schemas/plan";
+import type { TokenUsage } from "@intx/types/runtime";
+import { type } from "arktype";
+import { savedUsage } from "../db/context-store.ts";
+import { findUserSecret, listUserSecrets, SECRET_APPROVE_LABEL, SECRET_DENY_LABEL, secretProxy } from "../credentials/user-secrets.ts";
+import { currentVault, type Vault } from "../credentials/vault.ts";
+import type { ToolResult } from "@corbits-builder/isolation/tools";
+import { PlanStep, planText, preservedStepMeta, readyPlanSteps } from "./plan.ts";
+import type { RecordEntry } from "./project.ts";
+import { checkArrayFlags, newId, now, refused, STATUS_WORD, type SessionContext } from "./shared.ts";
+
+type Tokens = { input: number; cached: number; cacheWritten: number; output: number };
+
+export const ENDED = "Asked. Their answer comes as your next message.";
+export const FEEDBACK_APPROVE_LABEL = "Submit report (Recommended)";
+export const FEEDBACK_CANCEL_LABEL = "Do not submit";
+
+const RulesCall = type({
+  operation: "'add' | 'list' | 'remove'",
+  "rule?": "string",
+  "why?": "string",
+  "id?": "string",
+});
+
+const FeedbackCall = type({
+  title: "string",
+  body: "string",
+  "kind?": "'bug' | 'feedback'",
+});
+
+const UsageCall = type({ "+": "reject" });
+
+const PlanCall = type({
+  operation: "'show' | 'add' | 'set' | 'remove' | 'skip'",
+  "plan?": "string",
+  "steps?": type({ "id?": "string", title: "string", plugin: "string", action: "string", "input?": "Record<string, unknown>" })
+    .or({ "id?": "string", title: "string", kind: "string" })
+    .array(),
+  "stepIds?": "string[]",
+  "why?": "string",
+});
+
+const QuestionOption = type({
+  label: "string",
+  description: "string",
+});
+
+const QuestionItem = type({
+  question: "string > 0",
+  "header?": "string",
+  "options?": QuestionOption.array(),
+  "multiple?": "boolean",
+  "custom?": "boolean",
+});
+
+const QuestionCall = type({
+  questions: QuestionItem.array().atLeastLength(1),
+});
+
+const SecretsCall = type({
+  operation: "'list' | 'request' | 'proxy'",
+  "name?": "string",
+  "url?": "string",
+  "method?": "string",
+  "header?": "string | string[]",
+  "headers?": "Record<string, string>",
+  "body?": "unknown",
+  "reason?": "string",
+});
+
+/** The rules as the coordinator reads them, and the same as data. */
+function rulesAnswer(session: SessionContext): ToolResult {
+  const { rules } = session.project.data;
+  const content = rules.length === 0 ? "No rules yet." : rules.map(({ id, rule, why }) => `- ${id}: ${rule} (${why})`).join("\n");
+  return { content, data: { rules } };
+}
+
+export async function rulesCommand(session: SessionContext, raw: Record<string, unknown>): Promise<ToolResult> {
+  const call = RulesCall(raw);
+  if (call instanceof type.errors) return refused(call.summary);
+  switch (call.operation) {
+    case "list":
+      return rulesAnswer(session);
+    case "add": {
+      const rule = call.rule?.trim();
+      const why = call.why?.trim();
+      if (!rule || !why) return refused('Give the rule and the reason: builder rules add --rule "<rule>" --why "<reason>".');
+      await session.project.record({ type: "rule.added", rule: { id: newId("r"), rule, why } });
+      return rulesAnswer(session);
+    }
+    case "remove": {
+      const kept = session.project.data.rules.find((rule) => rule.id === call.id);
+      if (!kept) return refused(`No rule ${String(call.id)}. builder rules list shows them.`);
+      await session.project.record({ type: "rule.removed", id: kept.id });
+      return rulesAnswer(session);
+    }
+  }
+}
+
+export async function feedbackCommand(session: SessionContext, raw: Record<string, unknown>): Promise<ToolResult> {
+  const call = FeedbackCall(raw);
+  if (call instanceof type.errors) return refused(call.summary);
+  const title = call.title.trim();
+  const body = call.body.trim();
+  if (!title || !body) return refused('Give both --title and --body: builder feedback --title "..." --body "..." [--kind bug|feedback].');
+  const kind = call.kind ?? "feedback";
+  const label = kind === "bug" ? "bug report" : "feedback";
+  const asked = await session.project.ask({
+    asked: {
+      questions: [
+        {
+          id: "confirm",
+          header: kind === "bug" ? "Bug report" : "Feedback",
+          question: `Approve and submit this ${label}?\n\nTitle: ${title}\n\n${body}`,
+          options: [
+            { label: FEEDBACK_APPROVE_LABEL, description: `Record and submit this ${label}.` },
+            { label: FEEDBACK_CANCEL_LABEL, description: "Discard this draft without submitting." },
+          ],
+          multiple: false,
+          custom: true,
+        },
+      ],
+    },
+    resume: { mode: "result", call: { command: "feedback", kind, title, body } },
+  });
+  return {
+    content: `Drafted ${label} "${title}" and opened a confirmation card for the person. ${ENDED}`,
+    data: { card: asked.id, status: "pending_approval", kind, title, body },
+  };
+}
+
+/** input counts every token the model read, cached ones included, whichever way the provider reports them. */
+const tokensOf = (model: Model, usage: TokenUsage): Tokens => ({
+  input: promptTokens(model.provider, usage),
+  cached: usage.cacheRead,
+  cacheWritten: usage.cacheWrite,
+  output: usage.output,
+});
+
+const addTokens = (a: Tokens, b: Tokens): Tokens => ({
+  input: a.input + b.input,
+  cached: a.cached + b.cached,
+  cacheWritten: a.cacheWritten + b.cacheWritten,
+  output: a.output + b.output,
+});
+
+/** Milliseconds an agent has worked: from each start or continue to the pause or end after it, the current one until now. */
+function workedMs(changes: readonly RecordEntry[], runId: string): number {
+  let since: number | undefined;
+  let worked = 0;
+  for (const { at, change } of changes) {
+    const id = change.type === "run.started" ? change.run.runId : "runId" in change ? change.runId : undefined;
+    if (id !== runId) continue;
+    if (change.type === "run.started" || change.type === "run.continued") since ??= Date.parse(at);
+    else if ((change.type === "run.paused" || change.type === "run.ended") && since !== undefined) {
+      worked += Date.parse(at) - since;
+      since = undefined;
+    }
+  }
+  return since === undefined ? worked : worked + Date.now() - since;
+}
+
+const count = (value: number) => value.toLocaleString("en-US");
+const tokensText = ({ input, cached, cacheWritten, output }: Tokens) =>
+  `input ${count(input)} (${count(cached)} cached${cacheWritten > 0 ? `, ${count(cacheWritten)} written to cache` : ""}), output ${count(output)}`;
+const durationText = (seconds: number) => (seconds < 60 ? `${String(seconds)}s` : `${String(Math.floor(seconds / 60))}m ${String(seconds % 60)}s`);
+
+export async function usageCommand(session: SessionContext, raw: Record<string, unknown>): Promise<ToolResult> {
+  const call = UsageCall(raw);
+  if (call instanceof type.errors) return refused(`builder usage takes no fields: ${call.summary}`);
+  const { model } = session.options;
+  const { id } = session.project;
+  const coordinator = tokensOf(model, await savedUsage(`${id}:coordinator`));
+  const changes = session.project.changeLog();
+  const agents = await Promise.all(
+    session.project.data.runs.map(async (run) => ({
+      id: run.runId,
+      title: run.title ?? run.workflow,
+      status: STATUS_WORD[run.status],
+      startedAt: run.startedAt,
+      ...(run.endedAt ? { endedAt: run.endedAt } : {}),
+      seconds: Math.round(workedMs(changes, run.runId) / 1000),
+      ...tokensOf(model, await savedUsage(`${id}:${run.runId}`)),
+    })),
+  );
+  const total = agents.reduce<Tokens>(addTokens, coordinator);
+  const window = model.contextWindow === undefined ? "context window unknown" : `context window ${count(model.contextWindow)} tokens`;
+  const content = [
+    `Model: ${model.provider} ${model.model}, ${window}.`,
+    `You: ${tokensText(coordinator)}.`,
+    agents.length === 0 ? "No agents yet." : "Agents:",
+    ...agents.map((agent) => `- ${agent.id} ${agent.title}, ${agent.status}, worked ${durationText(agent.seconds)}: ${tokensText(agent)}.`),
+    `Total: ${tokensText(total)}.`,
+  ].join("\n");
+  const data = {
+    model: { provider: model.provider, model: model.model, contextWindow: model.contextWindow ?? null },
+    coordinator,
+    agents,
+    total,
+  };
+  return { content, data };
+}
+
+export async function savePlan(session: SessionContext, steps: readonly PlanStep[]) {
+  await session.project.record({ type: "plan.saved", plan: { steps: [...steps], updatedAt: now() } });
+  const following = [...new Set(steps.flatMap((step) => (step.plan ? [step.plan] : [])))];
+  if (following.join() !== session.project.data.following.join()) await session.project.record({ type: "following.set", handles: following });
+}
+
+/** The plan as data: every step in order, with the ready-made plan it came from and its agent. */
+function planData(steps: readonly PlanViewStep[]) {
+  const children = steps.flatMap((step) => ("steps" in step ? step.steps.map((child) => ({ child, plan: step.plan })) : [{ child: step, plan: undefined }]));
+  return {
+    steps: children.map(({ child, plan }) => ({
+      id: child.id,
+      title: child.title,
+      plugin: child.plugin,
+      action: child.action,
+      state: child.state,
+      ...(plan ? { plan } : {}),
+      ...(child.makes ? { makes: child.makes } : {}),
+      ...(child.runId ? { agent: child.runId } : {}),
+    })),
+  };
+}
+
+/** The plan as the coordinator reads it, and the same as data. */
+function planAnswer(session: SessionContext, guidance = ""): ToolResult {
+  const steps = session.planSteps();
+  return { content: `${planText(steps)}${guidance}`, data: planData(steps) };
+}
+
+function parsePlanCall(raw: Record<string, unknown>): typeof PlanCall.infer | ToolResult {
+  const arrayError = checkArrayFlags(raw, [
+    { field: "stepIds", example: '["s-1","s-2"]', csv: true },
+    { field: "steps", example: '[{"title":"...","kind":"..."}]' },
+  ]);
+  if (arrayError !== undefined) return refused(arrayError);
+  const call = PlanCall(raw);
+  return call instanceof type.errors ? refused(call.summary) : call;
+}
+
+export async function planCommand(session: SessionContext, raw: Record<string, unknown>): Promise<ToolResult> {
+  const call = parsePlanCall(raw);
+  if ("content" in call) return call;
+  const steps = session.project.data.plan?.steps ?? [];
+  const named = new Set(call.stepIds ?? []);
+  const unknown = [...named].filter((id) => !steps.some((step) => step.id === id));
+  if (unknown.length > 0) return refused(`No step ${unknown.join(", ")}. builder plan show lists them.`);
+  const given = (call.steps ?? []).map((step): PlanStep => {
+    const kept = steps.find((each) => each.id === step.id);
+    const unchanged =
+      kept !== undefined &&
+      ("kind" in step
+        ? "kind" in kept && kept.kind === step.kind
+        : !("kind" in kept) && kept.plugin === step.plugin && kept.action === step.action);
+    const marks = {
+      ...(unchanged ? preservedStepMeta(kept) : {}),
+      id: step.id ?? newId("s"),
+      title: step.title,
+      ...(kept?.plan ? { plan: kept.plan } : {}),
+      ...(kept?.skipped ? { skipped: kept.skipped } : {}),
+    };
+    if (!("kind" in step)) return { ...marks, plugin: step.plugin, action: step.action, input: step.input ?? {} };
+    // A kept step of the same kind keeps when it was added, so a file saved since still finishes it.
+    return { ...marks, kind: step.kind, added: unchanged && "kind" in kept ? kept.added : now() };
+  });
+  const missing = given.flatMap((step) => ("plugin" in step && !session.catalog.action(step.plugin, step.action) ? [`${step.plugin} ${step.action}`] : []));
+  if (missing.length > 0) return refused(`No action ${missing.join(", ")}. builder discover lists them.`);
+  let guidance = "";
+  switch (call.operation) {
+    case "show":
+      return planAnswer(session);
+    case "add": {
+      if (call.plan === undefined) {
+        await savePlan(session, [...steps, ...given]);
+        break;
+      }
+      if (steps.some((step) => step.plan === call.plan)) {
+        const plan = planAnswer(session);
+        return { ...plan, content: `${call.plan} is already on the plan.\n\n${plan.content}` };
+      }
+      const ready = readyPlanSteps(session.catalog, call.plan, () => newId("s"));
+      if (!ready) return refused(`No ready-made plan ${call.plan}. builder discover lists them.`);
+      await savePlan(session, [...steps, ...ready]);
+      const plugin = session.catalog.installed(call.plan);
+      guidance = plugin && "guidance" in plugin && typeof plugin.guidance === "string" ? `\n\n${plugin.guidance}` : "";
+      break;
+    }
+    case "set":
+      await savePlan(session, given);
+      break;
+    case "remove":
+      await savePlan(session, steps.filter((step) => !named.has(step.id)));
+      break;
+    case "skip": {
+      if (!call.why) return refused("Say why with --why; the person reads it.");
+      const skipped = { by: "coordinator" as const, why: call.why, at: now() };
+      await savePlan(session, steps.map((step) => (named.has(step.id) ? { ...step, skipped } : step)));
+      break;
+    }
+  }
+  return planAnswer(session, guidance);
+}
+
+export async function questionCommand(session: SessionContext, raw: Record<string, unknown>): Promise<ToolResult> {
+  const arrayError = checkArrayFlags(raw, [{ field: "questions", example: '[{"question":"...","header":"..."}]' }]);
+  if (arrayError !== undefined) return refused(arrayError);
+  const call = QuestionCall(raw);
+  if (call instanceof type.errors) return refused(call.summary);
+  const asked = await session.project.ask({
+    asked: {
+      questions: call.questions.map((question, index) => ({
+        id: `q${String(index + 1)}`,
+        question: question.question,
+        header: (question.header ?? "Question").slice(0, 30),
+        options: question.options ?? [],
+        multiple: question.multiple === true,
+        custom: question.custom !== false,
+      })),
+    },
+  });
+  return { content: ENDED, data: { card: asked.id } };
+}
+
+function parseProxyHeaders(
+  header: string | readonly string[] | undefined,
+  extra: Readonly<Record<string, string>> | undefined,
+): Record<string, string> | string {
+  const headers: Record<string, string> = { ...extra };
+  const list = header === undefined ? [] : typeof header === "string" ? [header] : header;
+  for (const entry of list) {
+    const colon = entry.indexOf(":");
+    const key = colon > 0 ? entry.slice(0, colon).trim() : "";
+    if (!key) return `Invalid --header "${entry}". Expected "Key: Value".`;
+    headers[key] = entry.slice(colon + 1).trim();
+  }
+  return headers;
+}
+
+async function proxySecretCall(
+  session: SessionContext,
+  vault: Vault,
+  call: typeof SecretsCall.infer,
+): Promise<ToolResult> {
+  const name = call.name?.trim();
+  const url = call.url?.trim();
+  if (!name || !url) {
+    return refused('Give the secret name and URL: builder secrets proxy <name> <url> [--method POST] [--header "Key: Value"] [--body \'...\'].');
+  }
+  const headers = parseProxyHeaders(call.header, call.headers);
+  if (typeof headers === "string") return refused(headers);
+  const method = (call.method?.trim() ?? "GET").toUpperCase();
+  const body = call.body === undefined ? undefined : typeof call.body === "string" ? call.body : JSON.stringify(call.body);
+  if (body !== undefined && typeof call.body !== "string" && !Object.keys(headers).some((k) => k.toLowerCase() === "content-type")) {
+    headers["content-type"] = "application/json";
+  }
+  const forward = secretProxy(session.options.tenantId, session.project.id, name, vault);
+  const response = await forward(url, {
+    method,
+    ...(Object.keys(headers).length > 0 ? { headers } : {}),
+    ...(body !== undefined ? { body } : {}),
+  });
+  const responseText = await response.text();
+  const data = { status: response.status, headers: Object.fromEntries(response.headers.entries()), body: responseText };
+  const content = responseText ? `HTTP ${String(response.status)}\n\n${responseText}` : `HTTP ${String(response.status)}`;
+  return response.status >= 400 ? { content, data, isError: true } : { content, data };
+}
+
+export async function secretsCommand(session: SessionContext, raw: Record<string, unknown>): Promise<ToolResult> {
+  const call = SecretsCall(raw);
+  if (call instanceof type.errors) return refused(call.summary);
+  const vault = currentVault();
+  if (!vault) return refused("Secrets vault is not available.");
+  switch (call.operation) {
+    case "proxy":
+      return proxySecretCall(session, vault, call);
+    case "list": {
+      const secrets = listUserSecrets(vault, session.options.tenantId);
+      const content =
+        secrets.length === 0
+          ? "No secrets configured for this workspace. The person can add them in Settings -> Secrets."
+          : secrets
+              .map(({ name, description, allowedHost }) => {
+                const host = allowedHost ? ` [host: ${allowedHost}]` : "";
+                const desc = description ? `: ${description}` : "";
+                return `- ${name}${host}${desc}`;
+              })
+              .join("\n");
+      return { content, data: { secrets } };
+    }
+    case "request": {
+      const name = call.name?.trim();
+      const reason = call.reason?.trim();
+      if (!name || !reason) {
+        return refused('Give both --name and --reason: builder secrets request --name "<name>" --reason "<reason>".');
+      }
+      const secret = findUserSecret(vault, session.options.tenantId, name);
+      if (!secret) return refused(`No secret named "${name}". builder secrets list shows the available secrets.`);
+      const hostNote = secret.allowedHost ? ` (allowed host: ${secret.allowedHost})` : "";
+      const asked = await session.project.ask({
+        asked: {
+          questions: [
+            {
+              id: "approve",
+              header: "Secret access",
+              question: `Allow this project to use secret "${secret.name}"${hostNote} through the Builder proxy?\n\nReason: ${reason}`,
+              options: [
+                {
+                  label: SECRET_APPROVE_LABEL,
+                  description: `Approve proxied access to "${secret.name}" for this project. The raw secret value stays hidden.`,
+                },
+                {
+                  label: SECRET_DENY_LABEL,
+                  description: `Deny access to "${secret.name}" for this project.`,
+                },
+              ],
+              multiple: false,
+              custom: false,
+            },
+          ],
+        },
+        resume: { mode: "result", call: { command: "secrets.request", secretId: secret.id, name: secret.name, reason } },
+      });
+      return {
+        content: `Requested approval to proxy secret "${secret.name}" for this project. ${ENDED}`,
+        data: { card: asked.id, status: "pending_approval", name: secret.name, allowedHost: secret.allowedHost, reason },
+      };
+    }
+  }
+}
