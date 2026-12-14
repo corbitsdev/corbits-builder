@@ -1,43 +1,4 @@
-# Dependencies and build output
-node_modules/
-dist/
-storybook-static/
-coverage/
-*.tsbuildinfo
-.cache/
-
-# Local state: databases, run data, scratch and logs
-/data/
-.data/
-.postgres/
-.local/
-.tmp/
-/tmp/
-*.log
-*.db
-*.sqlite
-*.sqlite3
-
-# Test output
-playwright-report/
-test-results/
-
-# Environment files; only the examples are tracked
-.env
-.env.*
-!.env.example
-!/.env.*.example
-
-# Editor, OS and agent state
-.DS_Store
-.claude/
-.amp/
-.worktrees/
-
-# Generated from each CSS module by `bun run --cwd apps/web css-types`
-*.module.css.d.ts
-
-# Common IDE
-.vscode/
-.idea/
-.zed/
+node_modules
+data
+dist
+storybook-static

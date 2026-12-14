@@ -15,8 +15,32 @@ const WORKSPACE_AREAS = {
   prompt: ["approvals", "chat", "design", "documents", "pane", "screens"],
 };
 
+// What a plugin may stand on besides its own folder: the plugin API, the plugin UI kit, the shared
+// schemas and the shared packages. Everything else under packages/ belongs to the host.
+const PLUGIN_PACKAGES = [
+  "plugin",
+  "plugin-ui",
+  "schemas",
+  "plan",
+  "publish-contract",
+  "zip",
+];
+
+// The server's top-level folders, so a plugin's domain never grows its own folder in the host.
+const SERVER_FOLDERS = ["auth", "credentials", "db", "plugins", "projects", "sandbox", "settings"];
+
+const HOST = "^(apps|packages)/";
 const WORKSPACE = "^apps/web/src/pages/workspace/";
 const TESTS_AND_STORIES = "\\.(test|stories|testing)\\.tsx?$";
+// Files that run only at build time or describe types, never at run time.
+const BUILD_ONLY = [
+  TESTS_AND_STORIES,
+  "\\.d\\.ts$",
+  "(^|/)vite\\.config\\.ts$",
+  "(^|/)\\.storybook/",
+  "^scripts/",
+  "^plugins/[^/]+/scripts/",
+];
 
 const workspaceAreaRules = Object.entries(WORKSPACE_AREAS).map(
   ([area, below]) => ({
@@ -44,33 +68,113 @@ module.exports = {
       to: { circular: true },
     },
     {
+      name: "no-orphans",
+      comment:
+        "A module nothing imports and that imports nothing is dead, unless the host loads it by convention or a tool reads it.",
+      severity: "error",
+      from: {
+        orphan: true,
+        pathNot: [
+          ...BUILD_ONLY,
+          "(^|/)\\.[^/]+\\.(c|m)?js$",
+          "\\.json$",
+          // Entry points the server or the sandbox starts as processes, and scripts an agent runs.
+          "^apps/server/src/(main|sandbox/(shim|sandbox-run))\\.ts$",
+          "^packages/isolation/src/(shim|sandbox-run)\\.ts$",
+          "^plugins/[^/]+/skills/",
+        ],
+      },
+      to: {},
+    },
+    {
       name: "plugin-isolation",
       comment:
-        "A plugin must run without the hub, the host or any other plugin, so it may only depend on shared packages.",
+        "A plugin must run without the server, the interface, the host's packages or any other plugin, so it stands only on its own folder and the shared packages.",
       severity: "error",
       from: { path: "^plugins/([^/]+)/" },
       to: {
-        path: ["^apps/", "^packages/plugin-host/", "^plugins/([^/]+)/"],
-        pathNot: "^plugins/$1/",
+        path: [
+          "^(apps|scripts)/",
+          "^packages/",
+          "^plugins/([^/]+)/",
+        ],
+        pathNot: [
+          "^plugins/$1/",
+          `^packages/(${PLUGIN_PACKAGES.join("|")})/`,
+        ],
       },
     },
     {
-      name: "apps-and-workflows-do-not-import-plugins",
-      // A plugin can be added, renamed or removed without touching an app.
+      name: "host-does-not-import-plugins",
+      // A plugin can be added, renamed or removed without touching the host.
       severity: "error",
-      from: { path: "^(apps|workflows)/" },
+      from: { path: HOST, pathNot: TESTS_AND_STORIES },
       to: { path: "^plugins/" },
     },
     {
-      name: "apps-and-workflows-do-not-import-plugins-by-alias",
+      name: "host-does-not-import-plugins-by-alias",
       comment:
-        "Only the interface resolves the @plugins alias, so these imports reach a plugin unresolved by the rule above; tests and stories may load a real plugin as a fixture.",
+        "Only the interface resolves the @plugins alias, and only through import.meta.glob, so a static import of it reaches a plugin unresolved by the rule above.",
       severity: "error",
-      from: {
-        path: "^(apps|workflows)/",
-        pathNot: "\\.(test|stories|testing)\\.tsx?$",
-      },
+      from: { path: HOST, pathNot: TESTS_AND_STORIES },
       to: { path: "^@plugins/" },
+    },
+    {
+      name: "workspace-packages-by-name",
+      comment:
+        "A shared package is reached by its name, through what its package.json exports, never by a relative path into its folder.",
+      severity: "error",
+      from: { path: "^(apps|plugins|scripts)/" },
+      // A relative path is "local" and not "aliased"; a package name resolves "aliased" or, where
+      // the importer's package.json has no workspaces, "undetermined".
+      to: {
+        path: "^packages/",
+        dependencyTypes: ["local"],
+        dependencyTypesNot: ["aliased"],
+      },
+    },
+    {
+      name: "packages-apart-by-name",
+      comment:
+        "One package reaches another by its name, so each package can move without breaking the others' paths.",
+      severity: "error",
+      from: { path: "^packages/([^/]+)/" },
+      to: {
+        path: "^packages/",
+        pathNot: "^packages/$1/",
+        dependencyTypes: ["local"],
+        dependencyTypesNot: ["aliased"],
+      },
+    },
+    {
+      name: "not-to-unresolvable",
+      comment:
+        "An import that does not resolve is a missing package, a typo or a path past what a package exports.",
+      severity: "error",
+      from: {},
+      to: {
+        couldNotResolve: true,
+        pathNot: ["^@plugins/", "\\.module\\.css$", "^virtual:", "^bun(:|$)"],
+      },
+    },
+    {
+      name: "not-to-undeclared",
+      comment:
+        "Every package a module imports is declared in its own package.json, so it installs and runs on its own.",
+      severity: "error",
+      from: {},
+      to: { dependencyTypes: ["npm-no-pkg", "npm-unknown"] },
+    },
+    {
+      name: "not-to-dev-dependency",
+      comment:
+        "Code that runs in the server, the interface or a plugin does not import a devDependency, which a production install leaves out.",
+      severity: "error",
+      from: { path: "^(apps|packages|plugins)/", pathNot: BUILD_ONLY },
+      to: {
+        dependencyTypes: ["npm-dev"],
+        dependencyTypesNot: ["type-only"],
+      },
     },
     {
       name: "web-shell-below-pages",
@@ -81,7 +185,7 @@ module.exports = {
         path: "^apps/web/src/[^/]+$",
         pathNot: [
           "^apps/web/src/(App\\.tsx|App\\.model\\.ts|main\\.tsx)$",
-          "\\.(test|stories|testing)\\.tsx?$",
+          TESTS_AND_STORIES,
         ],
       },
       to: { path: "^apps/web/src/pages/" },
@@ -93,7 +197,7 @@ module.exports = {
       severity: "error",
       from: {
         path: "^apps/web/src/pages/([^/]+)/",
-        pathNot: "\\.(test|stories|testing)\\.tsx?$",
+        pathNot: TESTS_AND_STORIES,
       },
       to: {
         path: "^apps/web/src/pages/[^/]+/",
@@ -132,93 +236,31 @@ module.exports = {
       to: { path: "\\.tsx$", dependencyTypesNot: ["type-only"] },
     },
     {
-      name: "plugin-host-only-from-hub",
+      name: "no-model-importing-view",
       comment:
-        "The plugin host is the hub's loader; anything else importing it would couple itself to how plugins load.",
+        "Dependencies flow strictly one way from view to model; a model never imports a view, not even for types.",
       severity: "error",
-      from: { pathNot: "^(apps/hub/|packages/plugin-host/)" },
-      to: { path: "^packages/plugin-host/" },
+      from: { path: "^apps/web/src/.*\\.model\\.ts$" },
+      to: { path: "^apps/web/src/.*\\.view\\.tsx$" },
     },
     {
-      name: "agent-director-no-compaction",
+      name: "server-top-level-folders-allowlisted",
       comment:
-        "The agent director accepts compaction as a pluggable policy and must not import agent-compaction directly.",
-      severity: "error",
-      from: { path: "^packages/agent-director/", pathNot: "\\.test\\.tsx?$" },
-      to: { path: "^packages/agent-compaction/" },
-    },
-    {
-      name: "agent-compaction-no-director",
-      comment:
-        "Agent compaction strategies are standalone and must not depend on the agent director.",
-      severity: "error",
-      from: { path: "^packages/agent-compaction/" },
-      to: { path: "^packages/agent-director/" },
-    },
-    {
-      name: "approval-package-assembly-stands-alone",
-      comment:
-        "Approval-package validation and assembly takes everything it reads as arguments, so it can move into a plugin: in the hub it reaches only wording, JSON parsing and the error it throws, and it reaches no route, database or artifact storage.",
-      severity: "error",
-      from: { path: "^apps/hub/src/artifacts/approval-package\\.ts$" },
-      to: {
-        path: [
-          "^apps/hub/src/",
-          "(^|/)node_modules/(hono|hono-openapi|drizzle-orm|@corbits/artifacts)/",
-          "^vendor/interchange/packages/(db|hub-api)/",
-        ],
-        pathNot:
-          "^apps/hub/src/(config/approval-rounds|lib/json|projects/errors)\\.ts$",
-      },
-    },
-    {
-      name: "environment-read-in-environment-ts",
-      comment:
-        "Each process holds every variable it reads in one environment.ts, so only those files read through the environment package.",
+        "The server's folders are allowlisted so a plugin's domain does not grow its own backend folder in the host.",
       severity: "error",
       from: {
+        path: "^apps/server/src/[^/]+/",
         pathNot: [
-          "(^|/)environment\\.ts$",
-          "^packages/environment/",
-          "\\.test\\.tsx?$",
+          `^apps/server/src/(${SERVER_FOLDERS.join("|")})/`,
+          TESTS_AND_STORIES,
         ],
       },
-      to: {
-        path: "^packages/environment/src/",
-        dependencyTypesNot: ["type-only"],
-      },
+      to: {},
     },
     {
-      name: "environment-not-in-browser",
+      name: "packages-stay-below-host-and-plugins",
       comment:
-        "The environment package reads process.env, so neither the interface's browser code nor a package it bundles imports it; apps/web/environment.ts and vite.config.ts run in Node and may.",
-      severity: "error",
-      from: {
-        path: "^(apps/web/src|packages/(client|plugin|plugin-ui|schemas))/",
-      },
-      to: { path: "^packages/environment/" },
-    },
-    {
-      name: "hub-environment-read-by-entry-points",
-      comment:
-        "The hub's entry points read the environment once and pass it down; any other module takes the settings it needs as arguments, so it imports only the environment's types.",
-      severity: "error",
-      from: {
-        path: "^apps/hub/src/",
-        pathNot: [
-          "^apps/hub/src/(server|migrate|setup)\\.ts$",
-          "\\.test\\.ts$",
-        ],
-      },
-      to: {
-        path: "^apps/hub/src/environment\\.ts$",
-        dependencyTypesNot: ["type-only"],
-      },
-    },
-    {
-      name: "packages-stay-below-apps-and-plugins",
-      comment:
-        "Packages are shared building blocks, so they must not depend on the apps or plugins that use them.",
+        "Packages are shared building blocks, so they must not depend on the server, the interface or the plugins that use them.",
       severity: "error",
       from: { path: "^packages/" },
       to: { path: "^(apps|plugins)/" },
@@ -230,7 +272,7 @@ module.exports = {
       severity: "error",
       from: { path: "^packages/schemas/" },
       to: {
-        path: "^(apps|packages|plugins|workflows)/",
+        path: "^(apps|packages|plugins)/",
         pathNot: "^packages/schemas/",
       },
     },
@@ -241,18 +283,18 @@ module.exports = {
       severity: "error",
       from: { path: "^packages/plan/" },
       to: {
-        path: "^(apps|packages|plugins|workflows)/",
+        path: "^(apps|packages|plugins)/",
         pathNot: "^packages/(plan|schemas)/",
       },
     },
     {
       name: "plugin-sdk-above-schemas-only",
       comment:
-        "The plugin SDK holds shared plugin contracts and screen-placement rules read by both the hub and the web interface, so it stays below plugin-host, plugin-ui, apps and plugins.",
+        "The plugin SDK holds shared plugin contracts and screen-placement rules read by both the server and the web interface, so it stays below plugin-ui, the host and plugins.",
       severity: "error",
       from: { path: "^packages/plugin/" },
       to: {
-        path: "^(apps|packages|plugins|workflows)/",
+        path: "^(apps|packages|plugins)/",
         pathNot: "^packages/(plugin|plan|schemas|zip)/",
       },
     },
@@ -275,16 +317,16 @@ module.exports = {
       severity: "error",
       from: { path: "^packages/plugin-ui/" },
       to: {
-        path: "^(apps|packages|plugins|workflows)/",
+        path: "^(apps|packages|plugins)/",
         pathNot: "^packages/(plugin-ui|plugin|schemas)/",
       },
     },
     {
       name: "client-core-schemas-only",
       comment:
-        "The hub client speaks only core host schemas and never plugin-domain schemas.",
+        "The server client speaks only core host schemas and never plugin-domain schemas.",
       severity: "error",
-      from: { path: "^packages/client/" },
+      from: { path: "^apps/web/src/client/" },
       to: {
         path: "^packages/schemas/src/",
         pathNot:
@@ -292,15 +334,15 @@ module.exports = {
       },
     },
     {
-      name: "packages-client-no-ui-or-server",
+      name: "web-client-no-ui-or-server",
       comment:
-        "The hub client is a transport layer and never depends on apps, plugins, workflows, UI kits, or server-only packages.",
+        "The server client is a transport layer and never depends on plugins, UI kits, or other web areas.",
       severity: "error",
-      from: { path: "^packages/client/" },
+      from: { path: "^apps/web/src/client/" },
       to: {
         path: [
-          "^(apps|plugins|workflows)/",
-          "^packages/(plugin-host|plugin-ui|environment|agent-director|agent-compaction)/",
+          "^plugins/",
+          "^packages/plugin-ui/",
         ],
       },
     },
@@ -320,38 +362,6 @@ module.exports = {
       },
     },
     {
-      name: "hub-top-level-folders-allowlisted",
-      comment:
-        "Top-level folders under apps/hub/src/ are allowlisted so plugins do not add new domain backend directories to the hub.",
-      severity: "error",
-      from: {
-        path: "^apps/hub/src/[^/]+/",
-        pathNot:
-          "^apps/hub/src/(answers|artifacts|audit|auth|builds|config|credentials|db|http|inference|invitations|lib|live-app|mail|middleware|plans|plugins|projects|provisioning|settings|sidecar|skills|telemetry|values|workflows)/",
-      },
-      to: {},
-    },
-    {
-      name: "hub-plugins-loader-stays-domain-free",
-      comment:
-        "The hub's plugin loader stays free of domain-specific backend modules.",
-      severity: "error",
-      from: { path: "^apps/hub/src/plugins/", pathNot: "\\.test\\.ts$" },
-      to: { path: "^apps/hub/src/(live-app|invitations|provisioning)/" },
-    },
-    {
-      name: "no-orphan-schemas",
-      comment:
-        "Every schema module under packages/schemas/src/ must be imported somewhere so dead plugin-domain schemas do not linger.",
-      severity: "error",
-      from: {
-        path: "^packages/schemas/src/",
-        pathNot: "\\.test\\.ts$|index\\.ts$",
-        orphan: true,
-      },
-      to: {},
-    },
-    {
       name: "browser-files-stay-off-node",
       comment:
         "The interface bundles each plugin's definitions and views, so nothing they reach may need Node or Bun; a browser build only externalizes those modules and the page fails when it loads.",
@@ -361,7 +371,7 @@ module.exports = {
           "^plugins/[^/]+/src/[^/]+/(definition\\.ts|view\\.tsx)$",
           "^apps/web/src/",
         ],
-        pathNot: "\\.(test|stories|testing)\\.tsx?$",
+        pathNot: TESTS_AND_STORIES,
       },
       to: {
         // Core modules resolve by bare name, without the node: prefix. Each module has its own
@@ -375,10 +385,13 @@ module.exports = {
     doNotFollow: { path: "(^|/)(node_modules|vendor)/" },
     exclude: {
       path: [
-        "^(apps|packages|plugins|workflows)/(dist|storybook-static)/",
-        "^(apps|packages|plugins|workflows)/.*/(dist|storybook-static)/",
+        "(^|/)(dist|storybook-static)/",
+        // A starter is the template a project's own code grows from, with its own packages.
+        "^plugins/[^/]+/starters?/",
       ],
     },
+    // dependency-cruiser's tsc parser needs TypeScript below 7, and the spike runs 7.
+    parser: "swc",
     tsConfig: { fileName: "tsconfig.json" },
     tsPreCompilationDeps: true,
     enhancedResolveOptions: {

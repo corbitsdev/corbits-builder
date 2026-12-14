@@ -15,7 +15,7 @@ runs:
         path: |
           node_modules
           */*/node_modules
-          vendor/interchange/*/*/node_modules
+          vendor/intx/*/node_modules
         key: ${{ steps.key.outputs.modules }}
     - run: bun install --frozen-lockfile
       shell: bash
@@ -26,5 +26,5 @@ runs:
         path: |
           node_modules
           */*/node_modules
-          vendor/interchange/*/*/node_modules
+          vendor/intx/*/node_modules
         key: ${{ steps.key.outputs.modules }}

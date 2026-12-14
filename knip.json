@@ -1,0 +1,30 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignore": [
+    "vendor/**",
+    "plugins/*/starters/**"
+  ],
+  "workspaces": {
+    "apps/web": {
+      "entry": ["src/main.tsx"]
+    },
+    "packages/isolation": {
+      "entry": ["src/sandbox-run.ts"]
+    },
+    "plugins/*": {
+      "entry": [
+        "plugin.ts",
+        "src/start.ts",
+        "src/inputs.ts",
+        "src/workspace.ts",
+        "src/workspace-map.ts",
+        "src/settings.ts",
+        "src/prompt.ts",
+        "src/deck.ts",
+        "src/*/definition.ts",
+        "skills/**/*.ts",
+        "scripts/*.ts"
+      ]
+    }
+  }
+}

@@ -4,6 +4,10 @@
     "vendor/**",
     "**/dist/**",
     "**/generated/**",
+    "data/**",
+    // A starter is the template a project's own code grows from, checked by that project's tools.
+    "plugins/*/starter/**",
+    "plugins/*/starters/**",
     "tmp/**",
     ".worktrees/**",
     ".claude/worktrees/**"
@@ -12,23 +16,29 @@
     "denyWarnings": true
   },
   "plugins": ["typescript", "unicorn", "oxc", "import", "promise", "react"],
-  "jsPlugins": ["./lint/plugin.ts"],
+  "jsPlugins": ["./.oxlint-builder.ts"],
   "rules": {
-    "corbits-builder/no-tool-replay": "error",
-    "corbits-builder/no-plan-state-check": "error",
-    "corbits-builder/no-vendor-interchange-path": "error",
+    "builder/no-top-comment": "error",
     "eslint/eqeqeq": "error",
     "eslint/no-empty": "error",
     "eslint/prefer-const": "error",
     "eslint/no-var": "error",
     "eslint/no-else-return": "error",
+    "eslint/no-unused-vars": "error",
+    "eslint/no-console": "error",
+    "eslint/no-useless-catch": "error",
     "promise/prefer-await-to-then": "error",
     "promise/no-callback-in-promise": "off",
     "typescript/no-explicit-any": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
     "typescript/no-unnecessary-type-assertion": "error",
     "typescript/no-confusing-non-null-assertion": "error",
     "typescript/prefer-nullish-coalescing": "error",
     "typescript/no-import-type-side-effects": "error",
+    "typescript/no-wrapper-object-types": "error",
+    "typescript/no-unsafe-function-type": "error",
+    "typescript/no-empty-object-type": "error",
     "unicorn/require-module-specifiers": "error",
     "import/no-cycle": "error",
     "import/no-duplicates": "error",
@@ -39,118 +49,84 @@
     "react/jsx-no-duplicate-props": "error",
     "react/no-unstable-nested-components": ["error", { "allowAsProps": true }],
     // Any `.env` read: process.env, Bun.env, import.meta.env (Bun's alias), through globalThis or
-    // destructured. `key.env` names a variable in config/install-root.ts and install-root.ts, and a
-    // Hono handler's `c.env` is its server, not the environment. This one entry stands in for a
-    // custom lint plugin or ast-grep rule; an object named `key` or `c`, or an alias, gets past it,
-    // and that is accepted.
+    // destructured; `key.env` and a Hono handler's `c.env` are not the environment.
     "eslint/no-restricted-properties": [
       "error",
       {
         "property": "env",
         "allowObjects": ["key", "c"],
-        "message": "Read the environment through the hub's environment.ts, which validates it."
+        "message": "Read the environment through one environment.ts, which validates it."
       }
     ],
-    "eslint/complexity": [
+    // Thresholds to tighten as the spike shrinks.
+    "eslint/max-lines": [
       "error",
-      {
-        "max": 40
-      }
+      { "max": 400, "skipBlankLines": true, "skipComments": true }
     ],
-    "eslint/max-params": [
+    "eslint/max-lines-per-function": [
       "error",
-      {
-        "max": 6
-      }
+      { "max": 80, "skipBlankLines": true, "skipComments": true, "IIFEs": true }
     ],
-    "eslint/max-nested-callbacks": [
-      "error",
-      {
-        "max": 5
-      }
-    ],
-    "eslint/no-restricted-imports": [
-      "error",
-      {
-        "patterns": [
-          {
-            "group": [
-              "@corbits-builder/plugin-host",
-              "@corbits-builder/plugin-host/**"
-            ],
-            "message": "Only the hub imports the plugin host; a plugin author's types live in @corbits-builder/plugin."
-          }
-        ]
-      }
-    ]
+    "eslint/complexity": ["error", { "max": 20 }],
+    "eslint/max-depth": ["error", { "max": 4 }],
+    "eslint/max-params": ["error", { "max": 6 }],
+    "eslint/max-nested-callbacks": ["error", { "max": 5 }]
   },
   "overrides": [
-    // The environment package, the only code that reads the environment, and tests, which set and
-    // restore it.
+    // The hub's own log lines, the sandbox's builder command, and scripts a person or an agent runs
+    // from a terminal, whose output is the console.
     {
       "files": [
-        "packages/environment/src/**",
-        "**/*.test.ts",
-        "**/*.test.tsx",
-        "test/**"
+        "apps/server/src/main.ts",
+        "apps/server/src/app.ts",
+        "apps/server/src/sandbox/shim.ts",
+        "packages/isolation/src/shim.ts",
+        "plugins/*/scripts/**",
+        "plugins/*/skills/**"
+      ],
+      "rules": {
+        "eslint/no-console": "off"
+      }
+    },
+    // The environment module, the only code that reads the environment, and the interface's only
+    // reader of Vite's build mode.
+    {
+      "files": [
+        "apps/server/src/db/environment.ts",
+        "apps/server/src/sandbox/shim.ts",
+        "packages/isolation/src/shim.ts",
+        "apps/web/environment.ts",
+        "apps/web/src/lib/build-mode.ts"
       ],
       "rules": {
         "eslint/no-restricted-properties": "off"
       }
     },
     {
-      "files": ["test/**"],
+      "files": [".dependency-cruiser.cjs"],
       "rules": {
-        "corbits-builder/no-tool-replay": "off"
-      }
-    },
-    // The plan package defines the rule this check guards, and the check names the states it looks for.
-    {
-      "files": ["packages/plan/src/**", "lint/rules/no-plan-state-check.ts"],
-      "rules": {
-        "corbits-builder/no-plan-state-check": "off"
-      }
-    },
-    // Not Builder's processes. The starter is the template a generated app grows from. The app
-    // checks are compiled alone from their source text in a project's sandbox, where no workspace
-    // package resolves. Both run with the project's environment.
-    {
-      "files": ["plugins/coder/starter/**", "packages/app-checks/check/**"],
-      "rules": {
-        "eslint/no-restricted-properties": "off"
-      }
-    },
-    // The interface's only reader of Vite's build mode, which browser code cannot get from the
-    // environment package.
-    {
-      "files": ["apps/web/src/build-mode.ts"],
-      "rules": {
-        "eslint/no-restricted-properties": "off"
+        "eslint/max-lines": "off"
       }
     },
     {
-      "files": [
-        "apps/hub/src/auth/agent-token-bridge.ts",
-        "apps/web/src/pages/workspace/pane/deliverable-block.tsx",
-        "apps/web/src/pages/workspace/room/room.model.ts"
-      ],
+      "files": ["packages/ai/**", "apps/server/**", "plugins/**"],
       "rules": {
-        "eslint/complexity": "off"
+        "typescript/no-non-null-assertion": "error"
       }
     },
     {
-      "files": [
-        "apps/hub/src/artifacts/service.ts",
-        "apps/hub/src/projects/routes.ts"
-      ],
+      "files": ["packages/ai/**"],
       "rules": {
-        "eslint/max-params": "off"
-      }
-    },
-    {
-      "files": ["apps/hub/**"],
-      "rules": {
-        "eslint/no-restricted-imports": "off"
+        "eslint/no-nested-ternary": "error",
+        "typescript/consistent-type-imports": [
+          "error",
+          { "prefer": "type-imports", "fixStyle": "inline-type-imports" }
+        ],
+        "typescript/no-unsafe-argument": "error",
+        "typescript/no-unsafe-assignment": "error",
+        "typescript/no-unsafe-call": "error",
+        "typescript/no-unsafe-member-access": "error",
+        "typescript/no-unsafe-return": "error"
       }
     },
     {
@@ -202,26 +178,13 @@
       }
     },
     {
-      "files": [
-        "apps/web/src/shared-event-source.ts",
-        "apps/web/**/*.test.ts",
-        "apps/web/**/*.test.tsx",
-        "packages/plugin-ui/src/**/*.test.ts",
-        "packages/plugin-ui/src/**/*.test.tsx"
-      ],
+      "files": ["apps/web/src/shared-event-source.ts"],
       "rules": {
         "eslint/no-restricted-globals": "off"
       }
     },
     {
-      "files": ["plugins/**"],
-      "rules": {
-        "corbits-builder/no-plugin-boundary-escape": "error",
-        "eslint/no-restricted-imports": "off"
-      }
-    },
-    {
-      "files": ["apps/web/src/**/*.view.tsx", "apps/web/src/**/*.stories.tsx"],
+      "files": ["apps/web/src/**/*.view.tsx"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
@@ -229,57 +192,26 @@
             "paths": [
               {
                 "name": "@tanstack/react-query",
-                "message": "A view or a story never reads the hub. The page's model does."
+                "message": "A view never reads the hub. The page's model does."
               },
               {
                 "name": "@corbits-builder/client",
                 "allowTypeImports": true,
-                "message": "A view or a story never calls the hub. The page's model does."
+                "message": "A view never calls the hub. The page's model does."
               }
             ],
             "patterns": [
               {
                 "group": ["**/api/*", "**/queries/*"],
-                "message": "A view or a story never reaches the hub. Take what it shows as props; the page's model reads it."
-              },
-              {
-                "group": [
-                  "@corbits-builder/plugin-host",
-                  "@corbits-builder/plugin-host/**"
-                ],
-                "message": "Only the hub imports the plugin host; a plugin author's types live in @corbits-builder/plugin."
+                "message": "A view never reaches the hub. Take what it shows as props; the page's model reads it."
               },
               {
                 "group": ["**/*.model", "**/*.model.ts", "**/*.model.js"],
-                "message": "A view owns its props and a story draws the view; neither runs the page's model."
+                "message": "A view owns its props; it never runs the page's model."
               }
             ]
           }
         ]
-      }
-    },
-    {
-      "files": ["apps/hub/src/**", "apps/web/src/**"],
-      "rules": {
-        "corbits-builder/no-host-capability-probe": "error"
-      }
-    },
-    {
-      "files": [
-        "apps/web/src/pages/workspace/screens/screen-question.tsx",
-        "**/*.test.ts",
-        "**/*.test.tsx",
-        "**/*.stories.tsx",
-        "**/*.testing.ts"
-      ],
-      "rules": {
-        "corbits-builder/no-host-capability-probe": "off"
-      }
-    },
-    {
-      "files": ["apps/web/src/pages/workspace/screens/screen-question.tsx"],
-      "rules": {
-        "corbits-builder/supplied-host-allowlist": "error"
       }
     },
     {
@@ -289,13 +221,6 @@
           "error",
           {
             "patterns": [
-              {
-                "group": [
-                  "@corbits-builder/plugin-host",
-                  "@corbits-builder/plugin-host/**"
-                ],
-                "message": "Only the hub imports the plugin host; a plugin author's types live in @corbits-builder/plugin."
-              },
               {
                 "group": ["**/*.module.css"],
                 "message": "A model holds no look. Styles belong to the view."

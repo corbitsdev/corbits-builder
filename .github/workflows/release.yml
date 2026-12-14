@@ -19,17 +19,16 @@ jobs:
       contents: write
       packages: write
     env:
-      HUB_IMAGE: ghcr.io/corbitsdev/corbits-builder-hub
-      SIDECAR_IMAGE: ghcr.io/corbitsdev/corbits-builder-sidecar
+      BUILDER_IMAGE: ghcr.io/corbitsdev/corbits-builder
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - id: version
         run: |
-          version=$(jq -r .version package.json)
+          version=$(jq -r .version apps/web/package.json)
           if [[ ! "$GITHUB_REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-rc\.[1-9][0-9]*)?$ ]] || [[ "${BASH_REMATCH[1]}" != "$version" ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME must be v$version or v$version-rc.N for package.json version $version"
+            echo "::error::Tag $GITHUB_REF_NAME must be v$version or v$version-rc.N for apps/web/package.json version $version"
             exit 1
           fi
           echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
@@ -49,27 +48,22 @@ jobs:
           if [[ "$VERSION" == *-* ]]; then
             channel=rc
           fi
-          for image in "$HUB_IMAGE" "$SIDECAR_IMAGE"; do
-            if ! docker buildx imagetools inspect "$image:$SHA" > /dev/null; then
-              echo "::error::$image images for $SHA are not published yet; wait for the publish workflow on main"
-              exit 1
-            fi
-          done
-          for image in "$HUB_IMAGE" "$SIDECAR_IMAGE"; do
-            docker buildx imagetools create -t "$image:$VERSION" -t "$image:$channel" "$image:$SHA"
-          done
+          if ! docker buildx imagetools inspect "$BUILDER_IMAGE:$SHA" > /dev/null; then
+            echo "::error::$BUILDER_IMAGE image for $SHA is not published yet; wait for the publish workflow on main"
+            exit 1
+          fi
+          docker buildx imagetools create -t "$BUILDER_IMAGE:$VERSION" -t "$BUILDER_IMAGE:$channel" "$BUILDER_IMAGE:$SHA"
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           notes="$RUNNER_TEMP/notes.md"
           cat > "$notes" <<EOF
-          Images:
+          Image:
 
-          - \`$HUB_IMAGE:$VERSION\`
-          - \`$SIDECAR_IMAGE:$VERSION\`
+          - \`$BUILDER_IMAGE:$VERSION\`
 
-          Choose a channel with \`BUILDER_VERSION\`: \`$VERSION\` pins this release, \`rc\` follows the newest release candidate, \`latest\` the newest stable release and \`main\` every merge. [docs/SELF_HOST.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/SELF_HOST.md) covers self-hosting.
+          See [README.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md) and [USER_MANUAL.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/USER_MANUAL.md) for self-hosting and upgrading instructions.
           EOF
           prerelease=()
           if [[ "$VERSION" == *-* ]]; then

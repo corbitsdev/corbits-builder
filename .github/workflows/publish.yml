@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main
-  # Builds and scans both images without pushing them.
+  # Builds and scans the server image without pushing it.
   workflow_dispatch:
 
 permissions: {}
@@ -36,141 +36,65 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # Scan both amd64 and arm64 before publishing; RUNTIME_CACHE_ID refreshes Debian packages once
-      # per workflow attempt and reuses both architectures' layers across the scan and multi-arch builds.
-      - name: Sidecar image to scan (amd64)
+      - name: Builder image to scan (amd64)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: deploy/Dockerfile
-          target: sidecar
+          file: Dockerfile
           platforms: linux/amd64
           load: true
-          tags: corbits-builder-sidecar:scan-amd64
-          cache-from: type=gha,scope=sidecar
-          build-args: RUNTIME_CACHE_ID=${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Sidecar image to scan (arm64)
+          tags: corbits-builder:scan-amd64
+          cache-from: type=gha,scope=builder
+      - name: Builder image to scan (arm64)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: deploy/Dockerfile
-          target: sidecar
+          file: Dockerfile
           platforms: linux/arm64
           load: true
-          tags: corbits-builder-sidecar:scan-arm64
-          cache-from: type=gha,scope=sidecar
-          build-args: RUNTIME_CACHE_ID=${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Hub image to scan (amd64)
+          tags: corbits-builder:scan-arm64
+          cache-from: type=gha,scope=builder
+      - name: Scan builder image (amd64)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: corbits-builder:scan-amd64
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          trivyignores: .trivyignore.yaml
+          exit-code: 1
+      - name: Scan builder image (arm64)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: corbits-builder:scan-arm64
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          trivyignores: .trivyignore.yaml
+          exit-code: 1
+      - name: Builder image
+        id: builder
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: deploy/Dockerfile
-          target: hub
-          platforms: linux/amd64
-          load: true
-          tags: corbits-builder-hub:scan-amd64
-          cache-from: type=gha,scope=hub
-          build-args: RUNTIME_CACHE_ID=${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Hub image to scan (arm64)
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: deploy/Dockerfile
-          target: hub
-          platforms: linux/arm64
-          load: true
-          tags: corbits-builder-hub:scan-arm64
-          cache-from: type=gha,scope=hub
-          build-args: RUNTIME_CACHE_ID=${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Scan sidecar image (amd64)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: corbits-builder-sidecar:scan-amd64
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          trivyignores: .trivyignore.yaml
-          exit-code: 1
-      - name: Scan sidecar image (arm64)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: corbits-builder-sidecar:scan-arm64
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          trivyignores: .trivyignore.yaml
-          exit-code: 1
-      - name: Scan hub image (amd64)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: corbits-builder-hub:scan-amd64
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          trivyignores: .trivyignore.yaml
-          exit-code: 1
-      - name: Scan hub image (arm64)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          image-ref: corbits-builder-hub:scan-arm64
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          trivyignores: .trivyignore.yaml
-          exit-code: 1
-      - name: Sidecar image
-        id: sidecar
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: deploy/Dockerfile
-          target: sidecar
+          file: Dockerfile
           platforms: linux/amd64,linux/arm64
           push: ${{ env.PUSH }}
           provenance: mode=max
           sbom: true
           tags: |
-            ghcr.io/corbitsdev/corbits-builder-sidecar:main
-            ghcr.io/corbitsdev/corbits-builder-sidecar:${{ github.sha }}
+            ghcr.io/corbitsdev/corbits-builder:main
+            ghcr.io/corbitsdev/corbits-builder:${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/corbitsdev/corbits-builder
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.version=main
-            org.opencontainers.image.title=corbits-builder-sidecar
+            org.opencontainers.image.title=corbits-builder
             org.opencontainers.image.licenses=GPL-2.0-only
-          cache-from: type=gha,scope=sidecar
-          cache-to: type=gha,scope=sidecar,mode=max
-          build-args: RUNTIME_CACHE_ID=${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Hub image
-        id: hub
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: deploy/Dockerfile
-          target: hub
-          platforms: linux/amd64,linux/arm64
-          push: ${{ env.PUSH }}
-          provenance: mode=max
-          sbom: true
-          tags: |
-            ghcr.io/corbitsdev/corbits-builder-hub:main
-            ghcr.io/corbitsdev/corbits-builder-hub:${{ github.sha }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/corbitsdev/corbits-builder
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.version=main
-            org.opencontainers.image.title=corbits-builder-hub
-            org.opencontainers.image.licenses=GPL-2.0-only
-          cache-from: type=gha,scope=hub
-          cache-to: type=gha,scope=hub,mode=max
-          build-args: RUNTIME_CACHE_ID=${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Attest sidecar image
+          cache-from: type=gha,scope=builder
+          cache-to: type=gha,scope=builder,mode=max
+      - name: Attest builder image
         if: env.PUSH == 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-name: ghcr.io/corbitsdev/corbits-builder-sidecar
-          subject-digest: ${{ steps.sidecar.outputs.digest }}
-          push-to-registry: true
-      - name: Attest hub image
-        if: env.PUSH == 'true'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ghcr.io/corbitsdev/corbits-builder-hub
-          subject-digest: ${{ steps.hub.outputs.digest }}
+          subject-name: ghcr.io/corbitsdev/corbits-builder
+          subject-digest: ${{ steps.builder.outputs.digest }}
           push-to-registry: true
