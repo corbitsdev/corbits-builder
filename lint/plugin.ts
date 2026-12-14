@@ -29,6 +29,21 @@ interface ProgramNode {
   body: readonly StatementNode[];
 }
 
+interface ExpressionNode {
+  type: string;
+  name?: string;
+  value?: unknown;
+  computed?: boolean;
+  object?: ExpressionNode;
+  property?: ExpressionNode;
+}
+
+interface CallExpressionNode {
+  type: "CallExpression";
+  callee: ExpressionNode;
+  loc: SourceLocation;
+}
+
 interface SourceCode {
   text: string;
   getAllComments(): readonly CommentNode[];
@@ -45,6 +60,23 @@ function isShebang(comment: CommentNode, text: string): boolean {
     return true;
   }
   return text.startsWith("#!", comment.range[0]);
+}
+
+function isMockModuleCallee(callee: ExpressionNode): boolean {
+  if (callee.type !== "MemberExpression") {
+    return false;
+  }
+  const { object, property, computed } = callee;
+  if (!object || object.type !== "Identifier" || object.name !== "mock") {
+    return false;
+  }
+  if (!property) {
+    return false;
+  }
+  if (!computed) {
+    return property.type === "Identifier" && property.name === "module";
+  }
+  return property.type === "Literal" && property.value === "module";
 }
 
 export default {
@@ -85,6 +117,29 @@ export default {
                 message: "Leading top-of-file comments are disallowed.",
               });
             }
+          },
+        };
+      },
+    },
+    "no-bare-mock-module": {
+      meta: {
+        type: "problem",
+        docs: {
+          description:
+            "Disallow bare mock.module() calls in tests because Bun leaks module mocks across test files in the same process.",
+        },
+      },
+      create(context: RuleContext) {
+        return {
+          CallExpression(node: CallExpressionNode) {
+            if (!isMockModuleCallee(node.callee)) {
+              return;
+            }
+            context.report({
+              loc: node.loc,
+              message:
+                "Avoid bare mock.module() in tests; Bun leaks module mocks across test files in the same process. Use spyOn or dependency injection instead.",
+            });
           },
         };
       },

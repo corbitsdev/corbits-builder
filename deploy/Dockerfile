@@ -4,7 +4,6 @@ WORKDIR /app
 
 COPY package.json bun.lock tsconfig.json ./
 COPY patches ./patches
-COPY vendor ./vendor
 COPY packages ./packages
 COPY plugins ./plugins
 COPY apps ./apps
@@ -21,7 +20,6 @@ WORKDIR /app
 
 COPY --from=build /app/package.json /app/bun.lock /app/tsconfig.json ./
 COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/vendor ./vendor
 COPY --from=build /app/packages ./packages
 COPY --from=build /app/plugins ./plugins
 COPY --from=build /app/apps/server ./apps/server

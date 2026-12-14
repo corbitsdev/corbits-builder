@@ -15,7 +15,7 @@ bun run web     # starts apps/web and proxies /api to UI_SERVER_ORIGIN
 Or run the full stack with Docker Compose:
 
 ```sh
-docker compose up --build
+docker compose -f deploy/compose.yaml up --build
 ```
 
 ## Scripts
@@ -43,7 +43,7 @@ docker compose up --build
 
 ## Self-Hosting & Upgrading
 
-Corbits Builder runs as a single container (`Dockerfile`) paired with Postgres 17 (`compose.yaml`).
+Corbits Builder runs as a single container (`deploy/Dockerfile`) paired with Postgres 17 (`deploy/compose.yaml`).
 
 ### Environment variables
 
@@ -69,7 +69,7 @@ Corbits Builder runs as a single container (`Dockerfile`) paired with Postgres 1
 
 1. Back up your Postgres database and data volume before upgrading.
 2. Set `CREDENTIAL_ENCRYPTION_KEY` to your existing encryption key so stored credentials remain readable.
-3. Set `BUILDER_MIGRATE_LEGACY=1` in your environment or `.env` file for `compose.yaml`.
+3. Set `BUILDER_MIGRATE_LEGACY=1` in your environment or `.env` file for `deploy/compose.yaml`.
 4. Start the new server image. It applies schema migrations and migrates legacy records on startup.
 5. Remove `BUILDER_MIGRATE_LEGACY` after the upgrade succeeds.
 

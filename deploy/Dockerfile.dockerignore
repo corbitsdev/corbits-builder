@@ -1,0 +1,5 @@
+node_modules
+.git
+data
+apps/web/dist
+apps/web/storybook-static

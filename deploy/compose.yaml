@@ -16,8 +16,8 @@ services:
 
   builder:
     build:
-      context: .
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: deploy/Dockerfile
     depends_on:
       postgres:
         condition: service_healthy

@@ -292,13 +292,9 @@ export const settingsWording = {
       copyDiagnosticsFailed:
         "Could not copy. Copy the summary above manually.",
       openSource: "Open source",
-      openSourceLead: "Third-party software bundled outside npm packages.",
-      kind: {
-        vendored: "Bundled",
-        binary: "Binary",
-        patched: "Patched",
-      },
-      unconfirmed: "See project license",
+      openSourceLabel: "Third-party notices",
+      openSourceLead: "Licenses and notices for open-source packages used by Builder.",
+      openSourceLink: "THIRD_PARTY_NOTICES.md",
     },
     preferences: {
       saving: "Saving…",

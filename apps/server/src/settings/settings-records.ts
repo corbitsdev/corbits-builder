@@ -375,7 +375,9 @@ export async function probeProvider(plugin: string, baseURL: string | undefined,
   const base = chosen.endsWith("/") ? chosen.slice(0, -1) : chosen;
   const anthropic = plugin === "anthropic";
   const anthropicBase = base.endsWith("/v1") ? base.slice(0, -3) : base;
-  const url = anthropic ? `${anthropicBase}/v1/models` : plugin === "google-genai" ? `${base}/v1beta/models` : `${base}/models`;
+  let url = `${base}/models`;
+  if (anthropic) url = `${anthropicBase}/v1/models`;
+  else if (plugin === "google-genai") url = `${base}/v1beta/models`;
   const headers: Record<string, string> = {};
   if (secret && anthropic) Object.assign(headers, { "x-api-key": secret, "anthropic-version": "2023-06-01" });
   else if (secret && plugin === "google-genai") headers["x-goog-api-key"] = secret;

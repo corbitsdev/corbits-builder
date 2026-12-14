@@ -141,7 +141,7 @@ Use the project menu (**...**) to rename, export (documents, designs, and code a
 
 ## 9. Self-Hosting & Upgrading
 
-Run Corbits Builder with Docker Compose (`compose.yaml`) or directly with Bun and Postgres 17.
+Run Corbits Builder with Docker Compose (`deploy/compose.yaml`) or directly with Bun and Postgres 17.
 
 ### Environment variables
 
@@ -167,6 +167,6 @@ Run Corbits Builder with Docker Compose (`compose.yaml`) or directly with Bun an
 
 1. Back up your Postgres 17 database and data volume.
 2. Keep your existing `CREDENTIAL_ENCRYPTION_KEY` so encrypted provider credentials decrypt cleanly.
-3. Set `BUILDER_MIGRATE_LEGACY=1` in your environment or `compose.yaml` environment file.
+3. Set `BUILDER_MIGRATE_LEGACY=1` in your environment or `deploy/compose.yaml` environment file.
 4. Start the new `apps/server` build. Startup runs database migrations and imports legacy `origin/main` data automatically.
 5. Verify your projects and connected providers in the browser, then remove `BUILDER_MIGRATE_LEGACY`.

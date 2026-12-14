@@ -125,7 +125,7 @@ describe("OpenRouter OAuth PKCE login", () => {
 
     let capturedExchange: { code?: string; code_verifier?: string; code_challenge_method?: string } | undefined;
     globalThis.fetch = (async (input, init) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url = typeof input === "string" ? input : String(input instanceof URL ? input : input.url);
       if (url === "https://openrouter.ai/api/v1/auth/keys") {
         const rawBody = typeof init?.body === "string" ? init.body : "{}";
         capturedExchange = JSON.parse(rawBody) as {
@@ -217,7 +217,7 @@ describe("Hugging Face OAuth PKCE login", () => {
 
     let tokenForm: URLSearchParams | undefined;
     globalThis.fetch = (async (input, init) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url = typeof input === "string" ? input : String(input instanceof URL ? input : input.url);
       if (url === "https://huggingface.co/oauth/token") {
         tokenForm = new URLSearchParams(typeof init?.body === "string" ? init.body : "");
         return new Response(

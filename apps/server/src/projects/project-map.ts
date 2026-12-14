@@ -108,7 +108,9 @@ function renderArtifacts(data: ProjectData, compact: boolean): string[] {
 }
 
 function formatRun(run: RunRecord): string {
-  const detail = run.status === "paused" && run.pausedReason ? `paused (${clipChars(run.pausedReason, 48)})` : run.status === "failed" && run.error ? `failed (${clipChars(run.error, 48)})` : run.status;
+  let detail: string = run.status;
+  if (run.status === "paused" && run.pausedReason) detail = `paused (${clipChars(run.pausedReason, 48)})`;
+  else if (run.status === "failed" && run.error) detail = `failed (${clipChars(run.error, 48)})`;
   return `- ${run.runId} (${run.plugin} ${run.action}): ${detail}${run.lastActivity ? ` | last: ${clipChars(run.lastActivity, 48)}` : ""}`;
 }
 

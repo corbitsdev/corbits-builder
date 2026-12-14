@@ -304,7 +304,9 @@ export class Projects {
     router.get(`${P}/conversation/events`, ctx.withRecord(async (record) => json(conversation(record, await this.log(record)))));
     router.get(`${P}/next-step`, ctx.withSession(async (session) => json(await status(session))));
     router.get(`${P}/run-states`, ctx.withSession(async (session, _request, _url, { projectId = "" }) => {
-      const state = atWork(session) ? "working" : session.project.openQuestions().length > 0 ? "question" : "idle";
+      let state: "working" | "question" | "idle" = "idle";
+      if (atWork(session)) state = "working";
+      else if (session.project.openQuestions().length > 0) state = "question";
       return json({ runs: [{ runId: runIdOf(projectId), role: "coordinator", state }] });
     }));
     router.get(

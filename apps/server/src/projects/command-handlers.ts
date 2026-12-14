@@ -150,7 +150,8 @@ function workedMs(changes: readonly RecordEntry[], runId: string): number {
   let since: number | undefined;
   let worked = 0;
   for (const { at, change } of changes) {
-    const id = change.type === "run.started" ? change.run.runId : "runId" in change ? change.runId : undefined;
+    let id = "runId" in change ? change.runId : undefined;
+    if (change.type === "run.started") id = change.run.runId;
     if (id !== runId) continue;
     if (change.type === "run.started" || change.type === "run.continued") since ??= Date.parse(at);
     else if ((change.type === "run.paused" || change.type === "run.ended") && since !== undefined) {
@@ -329,7 +330,7 @@ function parseProxyHeaders(
   extra: Readonly<Record<string, string>> | undefined,
 ): Record<string, string> | string {
   const headers: Record<string, string> = { ...extra };
-  const list = header === undefined ? [] : typeof header === "string" ? [header] : header;
+  const list: readonly string[] = typeof header === "string" ? [header] : (header ?? []);
   for (const entry of list) {
     const colon = entry.indexOf(":");
     const key = colon > 0 ? entry.slice(0, colon).trim() : "";
@@ -352,7 +353,7 @@ async function proxySecretCall(
   const headers = parseProxyHeaders(call.header, call.headers);
   if (typeof headers === "string") return refused(headers);
   const method = (call.method?.trim() ?? "GET").toUpperCase();
-  const body = call.body === undefined ? undefined : typeof call.body === "string" ? call.body : JSON.stringify(call.body);
+  const body = typeof call.body === "string" || call.body === undefined ? call.body : JSON.stringify(call.body);
   if (body !== undefined && typeof call.body !== "string" && !Object.keys(headers).some((k) => k.toLowerCase() === "content-type")) {
     headers["content-type"] = "application/json";
   }

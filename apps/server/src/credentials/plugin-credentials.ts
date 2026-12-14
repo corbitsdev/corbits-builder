@@ -89,8 +89,9 @@ function answered(response: TokenResponse, path: string | undefined) {
     if (record instanceof type.errors) return undefined;
     at = record[key];
   }
-  const value = typeof at === "string" ? at : typeof at === "number" ? String(at) : undefined;
-  return value === undefined || value === "" || value.includes("@") ? undefined : value;
+  if (typeof at !== "string" && typeof at !== "number") return undefined;
+  const value = String(at);
+  return value === "" || value.includes("@") ? undefined : value;
 }
 
 export class PluginCredentials {
@@ -285,7 +286,9 @@ export class PluginCredentials {
     try {
       response = await exchangeCode(this.config(entry.credential, entry.clientId), code, entry.verifier, noRedirects);
     } catch (error) {
-      const failure = error instanceof OAuthTokenEndpointError ? `status ${String(error.status)}` : error instanceof Error ? error.name : "unknown";
+      let failure = "unknown";
+      if (error instanceof OAuthTokenEndpointError) failure = `status ${String(error.status)}`;
+      else if (error instanceof Error) failure = error.name;
       process.stderr.write(`Exchanging a code at ${entry.credential.name}'s provider failed: ${failure}\n`);
       this.fail(entry, "sign_in_failed");
       return false;

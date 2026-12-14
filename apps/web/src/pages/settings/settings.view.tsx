@@ -16,7 +16,6 @@ import {
 } from "./settings-section.tsx";
 import { PictureChoice, ThemePicture } from "./profiles/preference-choice.tsx";
 import { Button, KeyHint } from "../../components/ui/components.jsx";
-import { openSourceNotices } from "../../lib/open-source.ts";
 import type {
   AccountProps,
   AppearanceProps,
@@ -245,17 +244,17 @@ function About() {
         </SettingsRow>
         <AboutFeedback />
         <SettingsSubhead>{copy.openSource}</SettingsSubhead>
-        <p>{copy.openSourceLead}</p>
-        {openSourceNotices.map((notice) => (
-          <SettingsRow key={notice.name} label={notice.name} hint={notice.use}>
-            <SettingsRowValue>
-              {copy.kind[notice.kind]}
-              <a href={notice.link} target="_blank" rel="noreferrer">
-                {notice.license ?? copy.unconfirmed}
-              </a>
-            </SettingsRowValue>
-          </SettingsRow>
-        ))}
+        <SettingsRow label={copy.openSourceLabel} hint={copy.openSourceLead}>
+          <SettingsRowValue>
+            <a
+              href="https://github.com/corbitsdev/corbits-builder/blob/main/THIRD_PARTY_NOTICES.md"
+              target="_blank"
+              rel="noreferrer"
+            >
+              {copy.openSourceLink}
+            </a>
+          </SettingsRowValue>
+        </SettingsRow>
       </SettingsSectionBody>
     </Section>
   );

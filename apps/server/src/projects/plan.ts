@@ -65,7 +65,10 @@ function stepState(step: ActionStep, outcome: readonly Fact[], facts: ReadonlySe
   if (step.skipped) return "skipped";
   if (run?.status === "running" || run?.status === "paused") return "running";
   if (cards.open.some((open) => same(open, step))) return "needs_you";
-  if (outcome.length > 0) return outcome.every((fact) => holds(fact, facts)) ? "done" : run?.status === "failed" ? "failed" : "not_started";
+  if (outcome.length > 0) {
+    if (outcome.every((fact) => holds(fact, facts))) return "done";
+    return run?.status === "failed" ? "failed" : "not_started";
+  }
   if (cards.answered.some((answered) => same(answered, step)) || run?.status === "completed") return "done";
   return run?.status === "failed" ? "failed" : "not_started";
 }
@@ -149,8 +152,13 @@ function stepView(
   const outcome = outcomeOf(catalog, step);
   const run = runs.findLast((each) => each.step === step.id);
   const state: PlanStepStateName = stepState(step, outcome, facts, run, cards);
-  const makes = outcome.flatMap((fact) => (fact.startsWith("filed:") ? [fact.slice("filed:".length)] : fact === "app_exists" ? ["app"] : []));
-  const summary = run?.status === "failed" ? run.error : run?.status === "running" ? run.lastActivity : undefined;
+  const makes = outcome.flatMap((fact) => {
+    if (fact.startsWith("filed:")) return [fact.slice("filed:".length)];
+    return fact === "app_exists" ? ["app"] : [];
+  });
+  let summary: string | undefined;
+  if (run?.status === "failed") summary = run.error;
+  else if (run?.status === "running") summary = run.lastActivity;
   const meta = mergedStepMeta(declaredStepMeta(catalog, step, priorByAction), storedMeta(step));
   return {
     id: step.id,

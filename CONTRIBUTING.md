@@ -8,7 +8,7 @@ This guide takes you from a fresh clone to a running app, then through sending a
 | --- | --- | --- |
 | [Bun](https://bun.sh) | 1.4.4+ | Runs install, `apps/server`, `apps/web`, and all checks. |
 | Postgres | 17 | Builder's database. Bring your own or run via Docker Compose. |
-| Docker | any recent | Optional: runs Postgres and the server container via `compose.yaml`. |
+| Docker | any recent | Optional: runs Postgres and the server container via `deploy/compose.yaml`. |
 | git | any recent | Cloning and commit hooks. |
 
 You also need an API key, OAuth login, or local model server for at least one model provider to run a project.
@@ -23,7 +23,7 @@ You also need an API key, OAuth login, or local model server for at least one mo
    bun install
    ```
 
-2. Start Postgres 17 (or run `docker compose up -d postgres`) and set `DATABASE_URL`:
+2. Start Postgres 17 (or run `docker compose -f deploy/compose.yaml up -d postgres`) and set `DATABASE_URL`:
 
    ```sh
    export DATABASE_URL=postgres://builder:builder@127.0.0.1:5432/builder

@@ -2,7 +2,7 @@
 
 Corbits Builder is an app where a person talks to one coordinator that directs sandboxed specialists to build, write, or change what they ask for. Start with [README.md](README.md), [USER_MANUAL.md](USER_MANUAL.md), and [CONTRIBUTING.md](CONTRIBUTING.md).
 
-The scripts in [CONTRIBUTING.md](CONTRIBUTING.md#making-a-change) and the [Corbits Triage policy](.corbits-triage.yml) enforce most code conventions. Run `bun run lint`, `bun run boundaries`, `bun run typecheck`, `bun run test`, and `bun run --cwd apps/web build-storybook` before saying the tree passes.
+The scripts in [CONTRIBUTING.md](CONTRIBUTING.md#making-a-change) enforce most code conventions. Run `bun run lint`, `bun run boundaries`, `bun run typecheck`, `bun run test`, and `bun run --cwd apps/web build-storybook` before saying the tree passes.
 
 Follow these conventions on every change:
 

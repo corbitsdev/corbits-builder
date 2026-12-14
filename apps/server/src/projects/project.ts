@@ -278,12 +278,12 @@ export class Project {
   ): Promise<{ artifactId: string; kind: string; version: number; sha256: string }> {
     return this.enqueueWrite(async () => {
       const byTitle = entry.kind === "design_option" || entry.kind === MATERIAL_KIND;
-      const artifact =
-        entry.artifactId !== undefined
-          ? this.data.artifacts.find((candidate) => candidate.artifactId === entry.artifactId)
-          : entry.kind === FILE_KIND
-            ? undefined
-            : this.data.artifacts.find((candidate) => candidate.kind === entry.kind && (!byTitle || candidate.title === entry.title));
+      let artifact: (typeof this.data.artifacts)[number] | undefined;
+      if (entry.artifactId !== undefined) {
+        artifact = this.data.artifacts.find((candidate) => candidate.artifactId === entry.artifactId);
+      } else if (entry.kind !== FILE_KIND) {
+        artifact = this.data.artifacts.find((candidate) => candidate.kind === entry.kind && (!byTitle || candidate.title === entry.title));
+      }
       if (entry.artifactId !== undefined && !artifact) throw new Error(`${entry.artifactId} is not filed`);
       const artifactId = artifact?.artifactId ?? `a-${crypto.randomUUID().slice(0, 12)}`;
       const hash = sha256(entry.files ? `${entry.files.id}:${String(entry.files.version)}:${entry.content}` : entry.content);

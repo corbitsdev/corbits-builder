@@ -1,7 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "ignorePatterns": [
-    "vendor/**",
     "**/dist/**",
     "**/generated/**",
     "data/**",
@@ -13,10 +12,11 @@
     ".claude/worktrees/**"
   ],
   "options": {
-    "denyWarnings": true
+    "denyWarnings": true,
+    "reportUnusedDisableDirectives": "error"
   },
   "plugins": ["typescript", "unicorn", "oxc", "import", "promise", "react"],
-  "jsPlugins": ["./.oxlint-builder.ts"],
+  "jsPlugins": ["./lint/plugin.ts"],
   "rules": {
     "builder/no-top-comment": "error",
     "eslint/eqeqeq": "error",
@@ -29,9 +29,13 @@
     "eslint/no-useless-catch": "error",
     "promise/prefer-await-to-then": "error",
     "promise/no-callback-in-promise": "off",
+    "typescript/ban-ts-comment": "error",
     "typescript/no-explicit-any": "error",
+    "typescript/no-extra-non-null-assertion": "error",
     "typescript/no-floating-promises": "error",
     "typescript/no-misused-promises": "error",
+    "typescript/no-non-null-asserted-optional-chain": "error",
+    "typescript/no-non-null-asserted-nullish-coalescing": "error",
     "typescript/no-unnecessary-type-assertion": "error",
     "typescript/no-confusing-non-null-assertion": "error",
     "typescript/prefer-nullish-coalescing": "error",
@@ -58,7 +62,6 @@
         "message": "Read the environment through one environment.ts, which validates it."
       }
     ],
-    // Thresholds to tighten as the spike shrinks.
     "eslint/max-lines": [
       "error",
       { "max": 400, "skipBlankLines": true, "skipComments": true }
@@ -79,7 +82,6 @@
       "files": [
         "apps/server/src/main.ts",
         "apps/server/src/app.ts",
-        "apps/server/src/sandbox/shim.ts",
         "packages/isolation/src/shim.ts",
         "plugins/*/scripts/**",
         "plugins/*/skills/**"
@@ -93,7 +95,6 @@
     {
       "files": [
         "apps/server/src/db/environment.ts",
-        "apps/server/src/sandbox/shim.ts",
         "packages/isolation/src/shim.ts",
         "apps/web/environment.ts",
         "apps/web/src/lib/build-mode.ts"
@@ -115,9 +116,14 @@
       }
     },
     {
+      "files": ["packages/ai/**", "apps/server/**"],
+      "rules": {
+        "eslint/no-nested-ternary": "error"
+      }
+    },
+    {
       "files": ["packages/ai/**"],
       "rules": {
-        "eslint/no-nested-ternary": "error",
         "typescript/consistent-type-imports": [
           "error",
           { "prefer": "type-imports", "fixStyle": "inline-type-imports" }
@@ -178,9 +184,9 @@
       }
     },
     {
-      "files": ["apps/web/src/shared-event-source.ts"],
+      "files": ["**/*.test.ts"],
       "rules": {
-        "eslint/no-restricted-globals": "off"
+        "builder/no-bare-mock-module": "error"
       }
     },
     {
@@ -193,11 +199,6 @@
               {
                 "name": "@tanstack/react-query",
                 "message": "A view never reads the hub. The page's model does."
-              },
-              {
-                "name": "@corbits-builder/client",
-                "allowTypeImports": true,
-                "message": "A view never calls the hub. The page's model does."
               }
             ],
             "patterns": [

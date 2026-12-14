@@ -176,21 +176,24 @@ export function conversation(record: ProjectRecord, log: Log): ConversationEvent
   };
 }
 
+function appStatus(live: Awaited<ReturnType<Session["preview"]["state"]>>): ProjectStatus["app"] {
+  if (live.state === "running") return { state: "running" };
+  if (live.state === "starting") return { state: "starting" };
+  if (live.state === "failed") return { state: "failed", ...(live.error ? { reason: live.error } : {}) };
+  return { state: "not_started" };
+}
+
 export async function status(session: Session): Promise<ProjectStatus> {
   const busy = atWork(session);
   const asking = session.project.openQuestions().length > 0;
   const live = await session.preview.state();
-  const app: ProjectStatus["app"] =
-    live.state === "running"
-      ? { state: "running" }
-      : live.state === "starting"
-        ? { state: "starting" }
-        : live.state === "failed"
-          ? { state: "failed", ...(live.error ? { reason: live.error } : {}) }
-          : { state: "not_started" };
+  const app = appStatus(live);
+  let now: string = WORDING.now.idle;
+  if (busy) now = WORDING.now.working;
+  else if (asking) now = WORDING.now.question;
   return {
     working: busy ? [{ role: "coordinator", state: "working" as const }] : [],
-    now: busy ? WORDING.now.working : asking ? WORDING.now.question : WORDING.now.idle,
+    now,
     ...(asking && !busy ? { waiting: { kind: "reply" as const } } : {}),
     app,
     next: asking ? { text: WORDING.next.question, action: "reply" } : { text: WORDING.next.reply, action: "reply" },

@@ -382,7 +382,7 @@ module.exports = {
     },
   ],
   options: {
-    doNotFollow: { path: "(^|/)(node_modules|vendor)/" },
+    doNotFollow: { path: "(^|/)node_modules/" },
     exclude: {
       path: [
         "(^|/)(dist|storybook-static)/",
@@ -390,13 +390,13 @@ module.exports = {
         "^plugins/[^/]+/starters?/",
       ],
     },
-    // dependency-cruiser's tsc parser needs TypeScript below 7, and the spike runs 7.
+    // dependency-cruiser's tsc parser needs TypeScript below 7, and the repo runs 7.
     parser: "swc",
     tsConfig: { fileName: "tsconfig.json" },
     tsPreCompilationDeps: true,
     enhancedResolveOptions: {
       exportsFields: ["exports"],
-      conditionNames: ["intx-src", "import", "default", "types"],
+      conditionNames: ["import", "default", "types"],
       extensions: [".ts", ".tsx", ".js", ".mjs", ".json"],
     },
   },

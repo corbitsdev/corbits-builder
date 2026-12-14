@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Target } from "@corbits-builder/isolation/target";
+import * as dbModule from "../db/db.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import { inputPath } from "../projects/input-paths.ts";
 import { clearInputsCache, DESIGN_INPUTS, writeInputs } from "../projects/inputs.ts";
@@ -23,28 +24,36 @@ const recordsByProject = new Map<string, { seq: number; at: string; change: unkn
 const eventsByProject = new Map<string, unknown[]>();
 let injectedDelay: (() => Promise<void>) | undefined;
 
-await mock.module("../db/db.ts", () => ({
-  readRecords: async (projectId: string) => [...(recordsByProject.get(projectId) ?? [])],
-  appendRecord: async (projectId: string, seq: number, change: unknown) => {
-    if (injectedDelay) await injectedDelay();
-    const list = recordsByProject.get(projectId) ?? [];
-    if (list.some((row) => row.seq === seq)) throw new Error(`duplicate record seq ${String(seq)}`);
-    list.push({ seq, at: new Date().toISOString(), change });
-    recordsByProject.set(projectId, list);
-  },
-  readEvents: async (projectId: string) => [...(eventsByProject.get(projectId) ?? [])],
-  appendEvent: async (projectId: string, seq: number, event: unknown) => {
-    const list = eventsByProject.get(projectId) ?? [];
-    if (list.length + 1 !== seq) throw new Error(`out-of-order event seq ${String(seq)}`);
-    list.push(event);
-    eventsByProject.set(projectId, list);
-  },
-  writeBlob: async (key: string, bytes: Uint8Array) => {
-    if (injectedDelay) await injectedDelay();
-    blobs.set(key, new Uint8Array(bytes));
-  },
-  readBlob: async (key: string) => blobs.get(key),
-}));
+const dbSpies: { mockRestore(): void }[] = [];
+
+beforeAll(() => {
+  dbSpies.push(
+    spyOn(dbModule, "readRecords").mockImplementation(async (projectId: string) => [...(recordsByProject.get(projectId) ?? [])]),
+    spyOn(dbModule, "appendRecord").mockImplementation(async (projectId: string, seq: number, change: unknown) => {
+      if (injectedDelay) await injectedDelay();
+      const list = recordsByProject.get(projectId) ?? [];
+      if (list.some((row) => row.seq === seq)) throw new Error(`duplicate record seq ${String(seq)}`);
+      list.push({ seq, at: new Date().toISOString(), change });
+      recordsByProject.set(projectId, list);
+    }),
+    spyOn(dbModule, "readEvents").mockImplementation(async <E,>(projectId: string) => [...((eventsByProject.get(projectId) ?? []) as E[])]),
+    spyOn(dbModule, "appendEvent").mockImplementation(async (projectId: string, seq: number, event: unknown) => {
+      const list = eventsByProject.get(projectId) ?? [];
+      if (list.length + 1 !== seq) throw new Error(`out-of-order event seq ${String(seq)}`);
+      list.push(event);
+      eventsByProject.set(projectId, list);
+    }),
+    spyOn(dbModule, "writeBlob").mockImplementation(async (key: string, bytes: Uint8Array) => {
+      if (injectedDelay) await injectedDelay();
+      blobs.set(key, new Uint8Array(bytes));
+    }),
+    spyOn(dbModule, "readBlob").mockImplementation(async (key: string) => blobs.get(key) as Uint8Array<ArrayBuffer> | undefined),
+  );
+});
+
+afterAll(() => {
+  for (const spy of dbSpies.splice(0)) spy.mockRestore();
+});
 
 function mulberry32(seed: number): () => number {
   let state = seed >>> 0;

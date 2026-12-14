@@ -45,17 +45,18 @@ async function shown(session: SessionContext, lead = "", liveState?: LiveApp): P
   const { values } = session.project.data;
   const address = values[ADDRESS_VALUE];
   const run = declaredRun(values);
-  const declared =
-    typeof address === "string" ? `the app running at ${address}` : run && !(run instanceof type.errors) ? `\`${run.command}\` run from app/, its port in $${run.port}` : undefined;
+  let declared: string | undefined;
+  if (typeof address === "string") declared = `the app running at ${address}`;
+  else if (run && !(run instanceof type.errors)) declared = `\`${run.command}\` run from app/, its port in $${run.port}`;
   if (declared === undefined)
     return { content: `${lead}Nothing is declared, so the person has no preview.`.trim(), data: { address: null, run: null, state: "not_built" } };
   const state = liveState ?? (await session.preview.state());
-  const how =
-    state.state === "running"
-      ? `running at ${String(state.url)}, the address the person's Preview shows; builder look can open it`
-      : state.state === "failed"
-        ? `failed: ${String(state.error)}${state.log?.length ? `\n${state.log.join("\n")}` : ""}`
-        : state.state;
+  let how: string = state.state;
+  if (state.state === "running") {
+    how = `running at ${String(state.url)}, the address the person's Preview shows; builder look can open it`;
+  } else if (state.state === "failed") {
+    how = `failed: ${String(state.error)}${state.log?.length ? `\n${state.log.join("\n")}` : ""}`;
+  }
   return {
     content: `${lead}Declared: ${declared}.\nPreview: ${how}`,
     data: { address: typeof address === "string" ? address : null, run: run ?? null, ...state },

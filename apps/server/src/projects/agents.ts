@@ -287,11 +287,9 @@ async function finishWork(
   if (sent.error !== undefined) return await failRun(session, runId, agent, again, sent.error);
   const wrote = await made(session, record);
   const minutes = String(session.run(runId).minutes ?? DEFAULT_MINUTES);
-  const pause = sent.outOfTime
-    ? `its ${minutes} minutes ran out`
-    : options.fileBeforeDone && wrote.length === 0
-      ? "it replied without writing its result"
-      : undefined;
+  let pause: string | undefined;
+  if (sent.outOfTime) pause = `its ${minutes} minutes ran out`;
+  else if (options.fileBeforeDone && wrote.length === 0) pause = "it replied without writing its result";
   if (pause) return await pauseRun(session, record, agent, pause, sent.reply.trim() || "(no reply)");
   await completeRun(session, record, agent, again, { reply: sent.reply.trim() || "(no reply)", wrote, presents: options.presents });
 }
