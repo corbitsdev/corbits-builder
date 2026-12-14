@@ -4,12 +4,7 @@ import {
   defineStarter,
   type Filed,
 } from "@corbits-builder/plugin";
-import {
-  buildPackageAssignment,
-  presenterAssignmentMessage,
-  type PackageAssignment,
-  type PresenterAssignmentInput,
-} from "./personas.ts";
+import type { ApprovalPackageManifest } from "@corbits-builder/schemas/artifact";
 
 const Present = type({
   audience: "string",
@@ -19,94 +14,57 @@ const Present = type({
   length: "string",
   instruction: "string",
 });
+type Present = typeof Present.infer;
 
-// The documents the deck covers, each at its current version by the path its read_file reads, and
-// the chosen design's tokens.
-async function presented(
-  input: typeof Present.infer,
-  { versions, document, design }: Filed,
-): Promise<PresenterAssignmentInput> {
-  const documents = [...new Set(input.kinds)].map((kind) => {
-    const version = versions.get(kind);
+// Who the deck is for and the versions it was made from, the chosen design among them. The
+// stakeholder-approvals screens match reviewers to decks by it.
+function manifest(input: Present, filed: Filed): ApprovalPackageManifest {
+  const kinds = [...new Set(input.kinds)];
+  if (filed.versions.has("design")) kinds.push("design");
+  const sources = kinds.map((kind) => {
+    const version = filed.versions.get(kind);
     if (!version)
       throw new StartRefusal(
         `${kind}_not_filed: write and file the ${kind} first`,
       );
-    const { title, path } = document(version);
-    return { ...version, kind, title, path };
+    return { ...version, kind, title: filed.document(version).title };
   });
-  const chosen = versions.get("design");
-  const tokens = chosen && (await design(chosen));
-  return {
-    audience: input.audience,
-    decisionNeeded: input.decisionNeeded,
-    tone: input.tone,
-    length: input.length,
-    instruction: input.instruction,
-    documents,
-    ...(chosen && tokens
-      ? {
-          design: {
-            ...chosen,
-            kind: "design",
-            title: tokens.title,
-            designMd: tokens.tokens,
-            ...(tokens.styles === undefined
-              ? {}
-              : { stylesCss: tokens.styles }),
-          },
-        }
-      : {}),
-  };
+  const { audience, decisionNeeded, tone, length } = input;
+  return { audience, decisionNeeded, tone, length, sources };
 }
 
-// A package is filed only from sources at the version the person approved, the chosen design's
-// included, unless they leave document approvals to Builder.
-function approvedOnly(
-  { sources }: PackageAssignment,
-  filed: Filed,
-  asksApprovals: boolean,
-) {
-  const unapproved = sources.find(
-    ({ kind, version }) =>
-      (kind === "design" || asksApprovals) && filed.approved(kind) !== version,
-  );
-  if (unapproved)
-    throw new StartRefusal(
-      `${unapproved.kind}_not_approved: the person approves the current ${unapproved.kind} before a deck shows it`,
-    );
+function assignment(input: Present, filed: Filed) {
+  const made = manifest(input, filed);
+  const covered = made.sources
+    .filter(({ kind }) => kind !== "design")
+    .map((source) => `- ${filed.document(source).path}: ${source.title}`);
+  const theme = filed.versions.has("design")
+    ? "Take the theme from the chosen design: .inputs/design/DESIGN.md and .inputs/design/tokens.css."
+    : "No design is chosen yet, so pick a plain theme that suits the audience.";
+  return [
+    `Make a deck for ${input.audience}. The decision you need from them: ${input.decisionNeeded}`,
+    `Tone: ${input.tone}. Length: ${input.length}.`,
+    `What the person asked for, in the coordinator's words:\n${input.instruction.trim()}`,
+    `Make the case from these filed documents:\n${covered.join("\n")}`,
+    theme,
+    "Write the deck to out/deck.json, then run bun .inputs/deck.js. It checks the deck and, when it passes, writes out/index.html (what the person sees), out/deck.pptx and out/deck.pdf. Fix what it reports and run it again until it passes.",
+    `Also write this to out/manifest.json exactly as it is:\n${JSON.stringify(made, null, 1)}`,
+  ].join("\n\n");
 }
 
 // One presenter per audience. The manifest holds the deck back until each document it covers is
-// approved; a design is in the deck only once the person chose it. The run keeps the assignment,
-// its sources pinned, as its record before it is told about it.
+// approved.
 export default defineStarter(
   type({ "+": "reject", workflow: "'presenter'" }),
   Present,
-  async ({ workflow }, input, project) => {
-    const { facts, asksApprovals } = await project.state();
-    return {
-      runs: [
-        await project.deploy({
-          workflow,
-          correlation: "presenter-" + input.audience,
-          assignment: async (filed) => {
-            if (filed.versions.has("design") && !facts.has("design_chosen"))
-              throw new StartRefusal(
-                "design_not_chosen: the person chooses the design before a deck shows it",
-              );
-            return presenterAssignmentMessage(await presented(input, filed));
-          },
-          keep: async (filed) => {
-            const assignment = buildPackageAssignment(
-              await presented(input, filed),
-            );
-            approvedOnly(assignment, filed, asksApprovals);
-            return { record: { assignment } };
-          },
-        }),
-      ],
-      notStarted: [],
-    };
-  },
+  async ({ workflow }, input, project) => ({
+    runs: [
+      await project.deploy({
+        workflow,
+        correlation: "presenter-" + input.audience,
+        assignment: (filed) => assignment(input, filed),
+      }),
+    ],
+    notStarted: [],
+  }),
 );
