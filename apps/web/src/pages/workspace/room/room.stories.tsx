@@ -1103,6 +1103,7 @@ export const ScreenUnderPromptBox: Story = {
         input={{}}
         project={{}}
         draft={{}}
+        inSpace
       />
     ),
   },
