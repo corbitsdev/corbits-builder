@@ -4,28 +4,42 @@ import type {
   ModelCatalog,
   ModelChoice,
 } from "@corbits-builder/schemas/models";
-import { wording } from "../config.ts";
-import { useModelChoiceField } from "../queries/model-choice.ts";
-import { available } from "./settings/profiles.model.ts";
-import { useModelCatalog } from "./model-catalog.ts";
+import { wording } from "../../config.ts";
+import { useModelChoiceField } from "../../queries/model-choice.ts";
+import { available, useModelCatalog } from "../model-catalog.ts";
 
 const copy = wording.profiles;
 const NO_OPTIONS: readonly PromptInputModelOption[] = [];
 
 type Shipped = ModelCatalog["profiles"][number];
 
+function modelDetail(
+  catalog: ModelCatalog,
+  profile: Shipped | CustomProfile,
+): string | undefined {
+  const binding = profile.tiers.high;
+  const provider = catalog.providers.find(
+    (entry) => entry.id === binding.provider,
+  );
+  const model = provider?.models.find((entry) => entry.id === binding.model);
+  if (model !== undefined) return model.label ?? model.id;
+  if (binding.model !== "") return binding.model;
+  return "hint" in profile ? undefined : copy.yours;
+}
+
 function option(
   catalog: ModelCatalog,
   profile: Shipped | CustomProfile,
 ): PromptInputModelOption {
-  const provider = profile.tiers.medium.provider;
+  const provider = profile.tiers.high.provider;
   const group = catalog.providers.find((entry) => entry.id === provider)?.label;
-  let detail: string | undefined = copy.yours;
-  if ("hint" in profile) detail = profile.hint;
-  if (group !== undefined) {
-    return { id: profile.id, name: profile.label, detail, group };
-  }
-  return { id: profile.id, name: profile.label, detail };
+  const detail = modelDetail(catalog, profile);
+  return {
+    id: profile.id,
+    name: profile.label,
+    ...(detail === undefined ? {} : { detail }),
+    ...(group === undefined ? {} : { group }),
+  };
 }
 
 function profileOptions(

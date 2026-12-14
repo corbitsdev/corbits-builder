@@ -1,11 +1,7 @@
-/**
- * Signing up or in against the hub directly; every session belongs to a real
- * account.
- */
 import { useState } from "react";
-import { wording } from "../config.ts";
-import { signInHub, signUpHub } from "../api/auth.ts";
-import type { AuthMode, AuthViewProps, Credentials } from "./auth.view.tsx";
+import { wording } from "../../config.ts";
+import { signInServer, signUpServer } from "../../api/auth.ts";
+import type { AuthMode, AuthViewProps } from "./auth.types.ts";
 
 export type AuthProps = { onSignedIn: () => void };
 
@@ -14,29 +10,30 @@ const text = wording.auth;
 
 export function useAuth({ onSignedIn }: AuthProps): AuthViewProps {
   const [mode, setMode] = useState<AuthMode>("sign-in");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const submit = async (credentials: Credentials) => {
+  const submit = async () => {
     if (busy) return;
-    if (credentials.password.length < PASSWORD_MIN) {
+    if (password.length < PASSWORD_MIN) {
       setError(text.passwordTooShort(PASSWORD_MIN));
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      const email = credentials.email.trim();
+      const trimmedEmail = email.trim();
       if (mode === "sign-up") {
-        await signUpHub({
-          email,
-          password: credentials.password,
-          ...(credentials.name === undefined
-            ? {}
-            : { name: credentials.name.trim() }),
+        await signUpServer({
+          email: trimmedEmail,
+          password,
+          name: name.trim(),
         });
       } else {
-        await signInHub({ email, password: credentials.password });
+        await signInServer({ email: trimmedEmail, password });
       }
       onSignedIn();
     } catch (cause) {
@@ -49,10 +46,18 @@ export function useAuth({ onSignedIn }: AuthProps): AuthViewProps {
     mode,
     onModeChange: (next) => {
       setMode(next);
+      setPassword("");
       setError(null);
     },
+    name,
+    onNameChange: setName,
+    email,
+    onEmailChange: setEmail,
+    password,
+    onPasswordChange: setPassword,
+    passwordMin: PASSWORD_MIN,
     busy,
     error,
-    onSubmit: (credentials) => void submit(credentials),
+    onSubmit: () => void submit(),
   };
 }

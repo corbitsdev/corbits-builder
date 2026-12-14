@@ -1,5 +1,3 @@
-/* Each cover mixes two theme colors into the card's own surface, so it stays
-   soft in light mode and does not glare in dark mode. */
 .cover {
   --cover-1: color-mix(in oklab, var(--cover-a) 65%, var(--wb-card));
   --cover-2: color-mix(in oklab, var(--cover-b) 45%, var(--wb-card));
@@ -16,6 +14,18 @@
 .cover[data-mockup] {
   position: relative;
   overflow: hidden;
+}
+
+/* Four times the cover's width, as a desktop lays the page out, scaled down to fit. A still
+   picture, so it takes no pointer. */
+.cover > [data-slot="page-frame"] {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 400%;
+  height: 400%;
+  transform: scale(0.25);
+  transform-origin: 0 0;
+  pointer-events: none;
 }
 
 .cover[data-pattern="radial"] {

@@ -1,28 +1,34 @@
-/**
- * The invitation accept screen's logic. The hub mints an invitation path on
- * creation; the person who accepts arrives there. This reads the invitation
- * record, then accepts, or reports the invitation's state (expired, revoked,
- * already activated). The hub has no decline endpoint; an unaccepted link
- * expires or is revoked.
- */
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ProductApiError } from "@corbits-builder/client";
 import type { Invitation } from "@corbits-builder/schemas/invitation";
-import { productClient } from "../api/transport.ts";
-import { readableFailure } from "../api/artifacts.ts";
-import { getHubSession, type HubUser } from "../api/auth.ts";
-import { navigate } from "../routes.ts";
-import type { InvitationAcceptViewProps } from "./invite-accept.view.tsx";
+import { productClient } from "../../api/transport.ts";
+import { readableFailure } from "../../api/artifacts.ts";
+import { getServerSession, type ServerUser } from "../../api/auth.ts";
+import { navigate } from "../../lib/routes.ts";
+import type { InvitationAcceptViewProps } from "./invite-accept.types.ts";
 
 export type InvitationAcceptProps = { invitationId: string };
+
+async function readRoleName(
+  tenantId: string,
+  roleId: string,
+): Promise<string | null> {
+  try {
+    const roles = await productClient().tenantRoles(tenantId);
+    return roles.data.find((role) => role.id === roleId)?.name ?? null;
+  } catch {
+    // The role name is a courtesy the invitee may not be allowed to read;
+    // accepting the invitation does not depend on it.
+    return null;
+  }
+}
 
 export function useInvitationAccept({
   invitationId,
 }: InvitationAcceptProps): InvitationAcceptViewProps {
   const [invitation, setInvitation] = useState<Invitation | null>(null);
   const [roleName, setRoleName] = useState<string | null>(null);
-  const [user, setUser] = useState<HubUser | null>(null);
+  const [user, setUser] = useState<ServerUser | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [accepted, setAccepted] = useState<Invitation | null>(null);
   const [busy, setBusy] = useState(false);
@@ -31,34 +37,15 @@ export function useInvitationAccept({
     let cancelled = false;
     async function load() {
       try {
-        const client = productClient();
         const [record, session] = await Promise.all([
-          client.invitation(invitationId),
-          getHubSession(),
+          productClient().invitation(invitationId),
+          getServerSession(),
         ]);
         if (cancelled) return;
         setInvitation(record);
         setUser(session?.user ?? null);
-        try {
-          const tenantId = record.tenantId;
-          const roles = await client.tenantRoles(tenantId);
-          if (!cancelled)
-            setRoleName(
-              roles.data.find((role) => role.id === record.roleId)?.name ??
-                null,
-            );
-        } catch (cause) {
-          // The role name is a courtesy the invitee may not be allowed to
-          // read; the accept does not depend on it.
-          if (
-            !(cause instanceof ProductApiError) ||
-            (cause.response.status !== 403 && cause.response.status !== 404)
-          )
-            console.warn(
-              "The invitation's role name could not be read.",
-              cause,
-            );
-        }
+        const name = await readRoleName(record.tenantId, record.roleId);
+        if (!cancelled) setRoleName(name);
       } catch (cause) {
         const failure = await readableFailure(cause);
         if (!cancelled)

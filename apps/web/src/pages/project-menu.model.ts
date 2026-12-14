@@ -1,8 +1,3 @@
-/**
- * What a project's options menu does, matching the project operations the
- * hub offers: rename, export, the shipped mark, and archive. The hub has no
- * delete, so neither does the menu.
- */
 import { wording } from "../config.ts";
 import {
   EXPORT_SECTIONS,
@@ -17,12 +12,12 @@ import {
   restoreProject,
   shipProject,
 } from "../api/projects.ts";
-import type { NoticeAction } from "../notice.ts";
+import type { NoticeAction } from "../lib/notice.ts";
 import type {
   ExportDialogViewProps,
-  RenameDialogViewProps,
   ProjectMenuViewProps,
-} from "./project-menu.view.tsx";
+  RenameDialogViewProps,
+} from "./project-menu.types.ts";
 
 /** What the menu needs of a project: the summaries (rail, top bar) both have it. */
 export type MenuProject = {
@@ -106,7 +101,7 @@ export function useProjectMenu({
   // Export asks which parts to put in the zip.
   const [exporting, setExporting] = useState(false);
 
-  const act = async (work: () => Promise<unknown>) => {
+  const act = async (work: () => Promise<void>) => {
     try {
       await work();
       onChanged();
@@ -223,7 +218,7 @@ export function useRenameDialog({
   const [name, setName] = useState(project.title);
   const [saving, setSaving] = useState(false);
 
-  const act = async (work: () => Promise<unknown>) => {
+  const act = async (work: () => Promise<void>) => {
     try {
       await work();
       onChanged();

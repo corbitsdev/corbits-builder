@@ -1,4 +1,3 @@
-/** The invitation accept screen, at the invitation's own URL. */
 import {
   useInvitationAccept,
   type InvitationAcceptProps,

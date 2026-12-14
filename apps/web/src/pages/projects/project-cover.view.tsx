@@ -1,9 +1,7 @@
-/**
- * A project tile's cover: the first page of the project's design as a still
- * picture, or its pattern while there is no mockup to show.
- */
 import { useEffect, useEffectEvent, useRef, type CSSProperties } from "react";
-import { GuiFrame } from "./workspace/design/gui-frame.tsx";
+import type { FilesAddress } from "@corbits-builder/schemas/artifact";
+import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
+import { wording } from "../../config.ts";
 import styles from "./project-cover.module.css";
 
 // A tile a screen's height away says it is near, so its mockup is there by the time it scrolls in.
@@ -39,7 +37,7 @@ export type ProjectCoverViewProps = {
   pattern: string;
   style: CSSProperties;
   /** The page to show as a still picture; null shows the pattern only. */
-  mockup: string | null;
+  mockup: FilesAddress | null;
   /** The cover has come within a screen of the viewport, which is when its mockup is worth reading. */
   onNear: () => void;
 };
@@ -64,7 +62,9 @@ export function ProjectCoverView({
       aria-hidden="true"
       inert
     >
-      {mockup === null ? null : <GuiFrame html={mockup} scripts thumbnail />}
+      {mockup === null ? null : (
+        <PageFrame files={mockup} title={wording.design.frameTitle} />
+      )}
     </span>
   );
 }

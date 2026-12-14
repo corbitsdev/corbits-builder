@@ -1,5 +1,3 @@
-/* The New project page: a centered prompt. */
-
 .homePage {
   display: grid;
   align-content: start;
@@ -15,6 +13,22 @@
 /* The page's prompt box is carried into the room as the project starts; see the room skeleton. */
 .newProject [data-slot="composer-box"] {
   view-transition-name: prompt-box;
+}
+
+/* On the home page the prompt sits under the title and subtitle, so the model list opens downward
+   instead of covering them. */
+.newProject [data-slot="prompt-input-select-list"] {
+  top: 100%;
+  bottom: auto;
+  margin-top: var(--space-2);
+  margin-bottom: 0;
+}
+
+.attachments {
+  max-height: 160px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3) var(--space-3) var(--space-1);
 }
 
 /* Starting a project, the page is the room it is opening, filling the window. */
@@ -69,6 +83,19 @@
 .actions [data-slot="button"] {
   font-size: 0.75rem;
   color: var(--wb-muted-foreground);
+  text-decoration-color: color-mix(
+    in srgb,
+    var(--wb-muted-foreground) 45%,
+    transparent
+  );
+  transition:
+    color 150ms var(--wb-ease-out),
+    text-decoration-color 150ms var(--wb-ease-out);
+}
+
+.actions [data-slot="button"]:hover:not(:disabled) {
+  color: var(--wb-foreground);
+  text-decoration-color: var(--wb-foreground);
 }
 
 .actions [role="status"] {

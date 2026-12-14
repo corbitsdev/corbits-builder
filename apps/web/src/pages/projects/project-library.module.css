@@ -1,5 +1,3 @@
-/* The Projects page: the title, a row of controls under it, then a grid of cards. */
-
 .page {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

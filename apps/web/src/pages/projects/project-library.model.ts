@@ -1,20 +1,12 @@
-/**
- * Projects: every project the person can see, filtered by stage. The stage
- * is the hub's, from native state; archived projects show only under their
- * own filter, where they can be restored.
- */
 import { formatRelativeTime } from "@corbits/react-ui";
 import { useEffect, useRef, useState } from "react";
-import { useLibraryView, writeLibraryView } from "../library-view-setting.ts";
-import type { ProjectSummary } from "../api/types.ts";
-import type { NoticeAction } from "../notice.ts";
+import { useLibraryView, writeLibraryView } from "../../lib/library-view-setting.ts";
+import type { ProjectSummary } from "../../api/types.ts";
+import type { NoticeAction } from "../../lib/notice.ts";
 import { useCoverPages } from "./project-cover.model.ts";
-import type { ProjectMenuHost } from "./project-menu.model.ts";
-import type {
-  LibraryFilter,
-  LibraryProject,
-  ProjectLibraryViewProps,
-} from "./project-library.view.tsx";
+import type { ProjectMenuHost } from "../project-menu.model.ts";
+import type { LibraryFilter, LibraryProject } from "./project-cards.tsx";
+import type { ProjectLibraryViewProps } from "./project-library.types.ts";
 
 export type ProjectLibraryProps = {
   projects: readonly ProjectSummary[];
@@ -35,7 +27,7 @@ export type ProjectLibraryProps = {
 /** A project as its card shows it, with the cover page read for it so far. */
 export const libraryProject = (
   project: ProjectSummary,
-  mockup: string | null,
+  mockup: LibraryProject["mockup"],
 ): LibraryProject => ({
   id: project.id,
   title: project.title,
