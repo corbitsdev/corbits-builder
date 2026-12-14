@@ -61,7 +61,7 @@ export function useInvitationAccept({
   const shown = (): InvitationAcceptViewProps["invitation"] => {
     if (accept.isSuccess)
       return { status: "accepted", role: read.data?.roleName ?? null };
-    if (read.isError)
+    if (read.isError && read.data === undefined)
       return {
         status: "unreadable",
         reason:

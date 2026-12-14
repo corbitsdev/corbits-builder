@@ -152,7 +152,7 @@ export function useProjectMenu({
   };
 }
 
-const PLANNING_ONLY = new Set<ExportSection>(["planning"]);
+const PLANNING_ONLY: readonly ExportSection[] = ["planning"];
 
 /** Reads which sections the project has; a failed check leaves the planning documents and says why. */
 export function useExportDialog({
@@ -162,7 +162,10 @@ export function useExportDialog({
 }: ExportDialogProps): ExportDialogViewProps {
   const sectionsQuery = useQuery({
     queryKey: keys.exportSections(projectId),
-    queryFn: () => exportSections(projectId),
+    queryFn: async (): Promise<ExportSection[]> => [
+      ...(await exportSections(projectId)),
+    ],
+    meta: { persist: false },
     retry: false,
   });
   const [overrides, setOverrides] = useState<Map<ExportSection, boolean>>(
@@ -182,7 +185,7 @@ export function useExportDialog({
     : null;
   const isChosen = (section: ExportSection) =>
     available !== null &&
-    available.has(section) &&
+    available.includes(section) &&
     (overrides.get(section) ?? true);
 
   return {
@@ -190,7 +193,7 @@ export function useExportDialog({
     failure,
     sections: EXPORT_SECTIONS.map((section) => ({
       section,
-      available: available !== null && available.has(section),
+      available: available !== null && available.includes(section),
       chosen: isChosen(section),
     })),
     onChoose: (section, checked) =>
