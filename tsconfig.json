@@ -1,37 +1,22 @@
 {
   "compilerOptions": {
-    "lib": ["ESNext"],
     "target": "ESNext",
-    "module": "Preserve",
+    "module": "ESNext",
     "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
     "moduleDetection": "force",
-    "types": ["bun"],
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
-    "noFallthroughCasesInSwitch": true,
-    "exactOptionalPropertyTypes": true,
-    "verbatimModuleSyntax": true,
     "noEmit": true,
-    "skipLibCheck": true,
-    "allowImportingTsExtensions": true
+    "jsx": "react-jsx",
+    "lib": ["ESNext"],
+    "types": ["bun"]
   },
-  "include": [
-    "apps/hub",
-    "lint",
-    "scripts",
-    "packages",
-    "plugins",
-    "workflows",
-    "test"
-  ],
-  "exclude": [
-    "node_modules",
-    "plugins/*/src/**/*.tsx",
-    "packages/plugin-ui",
-    "plugins/coder/starter",
-    "plugins/coder/starters",
-    "test/seed/**/app",
-    "packages/client"
-  ]
+  "include": ["apps/server/src", "plugins/*/commands.ts", "test"]
 }

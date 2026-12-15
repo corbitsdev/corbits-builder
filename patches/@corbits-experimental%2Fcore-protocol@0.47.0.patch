@@ -1,0 +1,35 @@
+diff --git a/src/internal/projections/run-state.ts b/src/internal/projections/run-state.ts
+index 10f824c4c12d2e630d14ebb7a33881d6a6c5f427..3200803afb357a9ca962a2e6ea2cc891b8379aed 100644
+--- a/src/internal/projections/run-state.ts
++++ b/src/internal/projections/run-state.ts
+@@ -55,7 +55,11 @@ function fold(events: readonly Event[], from: RunState = init()): RunState {
+     head = event.seq;
+     // Only input events carry an `inputId`; a refusal's names an input the
+     // run did not take, so it spends no id.
+-    if ("inputId" in event.data && event.kind !== "input.refused") {
++    if (
++      "inputId" in event.data &&
++      event.data.inputId !== undefined &&
++      event.kind !== "input.refused"
++    ) {
+       inputIds = inputIds.with(event.data.inputId);
+     }
+     if (event.kind.startsWith("intent.") && "intentId" in event.data) {
+diff --git a/src/internal/transition.ts b/src/internal/transition.ts
+index 6bf211ba325bf5063108c0f764aa251bb0eb609d..b8c296d8cca95a9bc4c912b538ff5ca980580a75 100644
+--- a/src/internal/transition.ts
++++ b/src/internal/transition.ts
+@@ -186,7 +186,12 @@ export function signalNameProblem(input: {
+ 
+ function checkInput(state: RunState, event: Event): Verdict {
+   // A refusal records an input the run did not take; it spends no id.
+-  if (event.kind === "input.refused" || !("inputId" in event.data)) return OK;
++  if (
++    event.kind === "input.refused" ||
++    !("inputId" in event.data) ||
++    event.data.inputId === undefined
++  )
++    return OK;
+   const { inputId } = event.data;
+   if (state.inputIds.has(inputId)) {
+     return reject("input-id-unused", `input ${inputId} already appended`);

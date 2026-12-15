@@ -1,0 +1,171 @@
+# Corbits Builder User Manual
+
+Corbits Builder lets you build, write, design, test, and publish software or documents. You talk to one assistant, the coordinator. The coordinator talks the work through with you and brings in subagents running in isolation as needed. You approve each important step before the work continues.
+
+This manual follows what you see in the browser, then explains self-hosting and upgrading.
+
+## 1. Sign in
+
+Builder supports two authentication modes:
+
+### Multi-user mode (default)
+
+When `BUILDER_SINGLE_USER` is unset, Builder uses Better-Auth accounts.
+
+1. Open the app in your browser.
+2. On **Welcome back**, sign in or choose **Create an account**.
+3. Enter your name, email, and a password of at least eight characters.
+
+### Single-user local mode
+
+When `BUILDER_SINGLE_USER=1`, Builder runs for one local user with no email or password form.
+
+1. Start `apps/server`.
+2. Open the one-time boot URL printed in the server logs (containing a boot token).
+3. Your browser exchanges the boot token for a non-expiring local session cookie that persists across server restarts.
+
+## 2. Connect model providers and configure model routing
+
+Builder runs on AI models from providers you connect. Until a provider is connected, Builder prompts you to connect one before starting a project.
+
+Manage providers in **Settings -> Providers**. Stored keys are encrypted at rest and never shown again.
+
+### Supported providers
+
+Choose **Add provider** to connect any of the following:
+
+- **OAuth / PKCE logins**:
+  - **ChatGPT (Subscription)** and **xAI (Subscription)**: sign in through your browser tab.
+  - **OpenRouter (PKCE)**: click to authorize through OpenRouter with PKCE; Builder exchanges the code automatically.
+  - **Hugging Face (PKCE)**: sign in with Hugging Face when `HF_OAUTH_CLIENT_ID` is configured.
+- **API key providers**:
+  - **OpenAI**, **Anthropic**, **Google**, **xAI API**, **OpenRouter**, **Fireworks**, and **OpenCode**.
+  - Paste your key and test the connection. Builder saves the key only after the test passes.
+- **Custom OpenAI-compatible servers**:
+  - Add a custom provider with a **Base URL** (such as Ollama, vLLM, or LiteLLM) and an optional API key.
+
+Each provider shows its live status: **Connected**, **Key refused**, **Not reachable**, or **No key**.
+
+### Model routing
+
+Builder maps roles and effort tiers to connected providers and models. Open **Settings -> Model routing** (or **Settings -> Profiles**) to view and edit the routing map:
+
+- The routing diagram shows how each tier (Low, Medium, High, Max) routes to your active provider and model.
+- Each connected provider includes a default profile. Choose **Use** to make a profile active.
+- Choose **New profile** to mix providers and models per tier, then save.
+- Each project keeps the profile selected when it started.
+
+## 3. Unified Secrets proxy
+
+Builder includes a unified Secrets store under **Settings -> Secrets** so projects can call external APIs without exposing raw secret values to model prompts or logs.
+
+- Add a secret with a name, value, and allowed host pattern.
+- Builder encrypts values at rest using `CREDENTIAL_ENCRYPTION_KEY`.
+- The interface displays only whether a secret is set, never the stored value.
+- At runtime, Builder injects credentials through its host proxy only for requests matching the allowed hosts.
+
+## 4. Plugins
+
+All ten built-in specialists and integrations live in **Settings -> Plugins**. Each plugin can be inspected, enabled, or configured from the plugins table.
+
+| Plugin                  | Role                                                                        |
+| ----------------------- | --------------------------------------------------------------------------- |
+| `product`               | Writes requirements, briefs, constraints, approaches, and build plans.      |
+| `designer`              | Creates interactive UI mockups, themes, fonts, and color palettes.          |
+| `coder`                 | Builds and edits apps, libraries, and CLI tools inside an isolated sandbox. |
+| `presenter`             | Produces user manuals, summaries, and presentation documents.               |
+| `publish`               | Coordinates publishing workflows and target selection.                      |
+| `cloudflare`            | Publishes and manages apps on Cloudflare Workers.                           |
+| `digitalocean`          | Provisions and manages DigitalOcean droplets for published apps.            |
+| `search`                | Provides keyless Exa MCP web search for models without native search.       |
+| `server`                | Deploys and updates apps on your own Debian or Ubuntu server over SSH.      |
+| `stakeholder-approvals` | Shares review packages with external stakeholders for sign-off.             |
+
+## 5. Preferences
+
+Open **Settings -> Preferences** to set defaults for new projects. What you say inside a project always overrides these defaults.
+
+- **Conversation**: control question frequency (**Only essentials**, **Every decision**, or **Decide for me**), reply length (**Concise** or **Detailed**), language (**Plain** or **Technical**), and the next-step status line.
+- **Reviews and approvals**: choose whether you approve each document or let Builder proceed automatically, whether open questions must be answered first, and whether reviews raise real problems only or polish as well.
+- **Building the app**: control whether new packages install freely or require approval, and whether sandbox internet access allows any host or npm registry only.
+- **Appearance and account**: switch between **Light**, **System**, and **Dark** themes, or sign out.
+
+## 6. Start a project
+
+Open **New project** from the sidebar:
+
+1. Type what you want to make or change in the prompt box.
+2. Click the **+** attach button to include reference files, or use the microphone button for dictation.
+3. Choose a model profile if you want to override your default.
+4. Press Enter or click **Send** to start the project.
+
+You can also choose **Import project** (from a `project.json` export) or **Import a folder** (from an existing repository) on the home screen.
+
+## 7. Workspace: chat, plan, approvals, and live preview
+
+Inside a project, the workspace centers on your conversation with the coordinator.
+
+### Conversation and approvals
+
+- The coordinator lays out a plan and delegates tasks to specialists.
+- When Builder needs a decision, it opens an inline question card or a dedicated decision screen (document approval, design review, font/color picker, or package install approval).
+- Approvals bind to exact document versions. You can approve directly or type requested changes in the message box.
+- Attach additional files at any time using the **+** button in the composer.
+
+### Plan timeline
+
+Open the plan panel beside the conversation to track every step:
+
+- Steps show their live state: pending, running, done, optional, or **Stopped · Review needed** when a run stops and needs your review.
+- Toggle **Ask me first** on upcoming steps to pause before they begin, or **Skip** optional steps.
+
+### Documents and design
+
+Open **Project** to browse documents, mockups, and the live app:
+
+- **Documents**: read versioned Markdown documents, compare versions, or highlight passages to leave inline comments.
+- **Design mockups**: preview desktop and phone layouts, switch light/dark themes, tweak primary colors and fonts, and pin tagged comments before approving.
+
+### Live app preview
+
+When the coder builds a web app, the **Live Preview** tab runs it for you:
+
+- Shows **Loading preview…** while dependencies install and the dev server boots.
+- Displays a clear error state with a **Retry** action if startup fails.
+- Lets you interact with the running app, open it in a new tab, inspect the acceptance checklist, and download the code as a zip archive.
+
+## 8. Publishing and exporting
+
+Once your app is built, open the **Publish** tab to deploy to **Cloudflare**, **DigitalOcean**, or **Your own server**. Builder walks you through connecting credentials, confirming costs, publishing updates, and taking the app down cleanly.
+
+Use the project menu (**...**) to rename, export (documents, designs, and code as a zip), mark as shipped, archive, or delete a project.
+
+## 9. Self-Hosting & Upgrading
+
+Run Corbits Builder as a single container with Docker Compose (`deploy/compose.yaml`) or directly with Bun. All application state (`builder.db`) and Corbits Core run logs (`core.db`) are stored locally in embedded SQLite inside `BUILDER_DATA` (no external database service is required).
+
+### Environment variables
+
+| Variable                    | Required      | Description                                                                                                                                                       |
+| --------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BUILDER_DATA`              | No            | Directory for SQLite databases (`builder.db`, `core.db`), vault key, project files, and artifacts (defaults to an OS-native user data folder; `/data` in Docker). |
+| `BUILDER_DB_PATH`           | No            | Optional override for the `builder.db` SQLite file path (defaults to `<BUILDER_DATA>/builder.db`).                                                                |
+| `HOST`                      | No            | Bind address for `apps/server` (default `127.0.0.1`; `0.0.0.0` in Docker).                                                                                        |
+| `PORT`                      | No            | HTTP port for `apps/server` (default `8100`).                                                                                                                     |
+| `FILES_PORT`                | No            | Local HTTP port for preview/file serving (default `PORT + 1`).                                                                                                    |
+| `SERVER_PUBLIC_URL`         | Reverse proxy | Public base URL of `apps/server` behind a reverse proxy (used for trusted origins and OAuth callbacks).                                                           |
+| `UI_PUBLIC_URL`             | Reverse proxy | Public base URL of `apps/web` behind a reverse proxy (added to trusted origins).                                                                                  |
+| `FILES_ORIGIN`              | Reverse proxy | Public origin serving built preview files behind a reverse proxy.                                                                                                 |
+| `BUILDER_ISOLATION`         | No            | Sandbox target backend (`auto`, `seatbelt`, `docker`, `apple-container`, or `smolvm`).                                                                            |
+| `BUILDER_SINGLE_USER`       | No            | Set to `1` for local single-user boot-token mode. Leave unset for Better-Auth multi-user mode.                                                                    |
+| `BETTER_AUTH_SECRET`        | Multi-user    | Secret signing Better-Auth sessions when `BUILDER_SINGLE_USER` is unset.                                                                                          |
+| `CREDENTIAL_ENCRYPTION_KEY` | Upgrading     | 32-byte hex key from an existing `origin/main` install so legacy encrypted credentials decrypt and re-seal into the vault.                                        |
+| `BUILDER_COLLABORATORS`     | No            | Boolean flag (`1`/`true` or `0`/`false`, default off) enabling multi-user collaborator invitations in Settings.                                                   |
+| `HF_OAUTH_CLIENT_ID`        | No            | Hugging Face OAuth client ID enabling PKCE login in Settings -> Models.                                                                                           |
+
+### Upgrading from `origin/main`
+
+1. Back up your `BUILDER_DATA` directory (including `builder.db`, `core.db`, and `vault.key`).
+2. Keep your existing `CREDENTIAL_ENCRYPTION_KEY` so encrypted provider credentials decrypt cleanly.
+3. Start the new `apps/server` build. Startup applies SQLite schema migrations automatically.
+4. Verify your projects and connected providers in the browser.
