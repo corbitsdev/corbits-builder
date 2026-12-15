@@ -85,7 +85,7 @@ export type Failure = {
 };
 // The version of the report format. Bump it when the report's fields or layout change:
 // the minor for a visible or additive change, the major for a break in report.json.
-export const REPORT_VERSION = "0.3.0";
+export const REPORT_VERSION = "0.4.0";
 
 export type Report = {
   // Absent in reports made before versioning began.
@@ -178,6 +178,8 @@ const overlapColor = [255, 200, 0];
 // Shown in every report next to the highlighted difference images.
 export const diffLegend =
   "Difference images: red is removed, green is added, yellow is content in both images with a different value, and gray is anti-aliased edge detail (shown, not counted as changed).";
+export const diffCaption =
+  "Highlighted difference (red removed, green added, yellow overlap, gray edge detail only, not counted)";
 const edgeColor = [170, 170, 170];
 const contentThreshold = 96;
 
@@ -413,7 +415,7 @@ export function markdown(report: Report, imageRoot = ".", changedOnly = false) {
       lines.push(
         "| Before | After | Difference |",
         "| --- | --- | --- |",
-        `| ${image(pair.before, "Before")} | ${image(pair.after, "After")} | ${image(pair.diff, "Highlighted difference (red removed, green added, yellow overlap)")} |`,
+        `| ${image(pair.before, "Before")} | ${image(pair.after, "After")} | ${image(pair.diff, diffCaption)} |`,
         "",
       );
     else
@@ -480,7 +482,7 @@ export function html(report: Report, options: HtmlOptions = {}) {
       return `<details open${anchor}><summary>${name}: removed</summary><div class="pair two">${figure("Before", pair.before)}<figure><figcaption>After</figcaption><div class="gone">${escape(removedMark)}</div></figure></div></details>`;
     if (pair.status === "unchanged")
       return `<details${anchor}><summary>${name}: unchanged</summary><div class="pair">${figure("Before", pair.before)}${figure("After", pair.after)}<figure><figcaption>Difference</figcaption><div class="gone">No difference</div></figure></div></details>`;
-    return `<details open${anchor}><summary>${name}: changed (${changeSize(pair)})</summary><div class="pair">${figure("Before", pair.before)}${figure("After", pair.after)}${figure("Highlighted difference (red removed, green added, yellow overlap)", pair.diff)}</div></details>`;
+    return `<details open${anchor}><summary>${name}: changed (${changeSize(pair)})</summary><div class="pair">${figure("Before", pair.before)}${figure("After", pair.after)}${figure(diffCaption, pair.diff)}</div></details>`;
   };
   type PairItem = Report["pairs"][number];
   const counts = (pairs: PairItem[]) =>

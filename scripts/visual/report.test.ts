@@ -8,6 +8,7 @@ import {
   REPORT_VERSION,
   inventoryNote,
   compare,
+  diffCaption,
   diffLegend,
   html,
   isSingleColour,
@@ -399,6 +400,7 @@ test("both report formats explain the difference colors", () => {
   };
   expect(markdown(report)).toContain(diffLegend);
   expect(html(report)).toContain("gray is anti-aliased edge detail");
+  expect(diffCaption).toContain("gray edge detail only");
 });
 
 test("the inventory line shows a mass deletion and stays quiet without data", () => {
@@ -434,13 +436,13 @@ test("the report carries its format version at the top and in the tab title", ()
     selection: { reasons: {}, leftOut: [] },
     pull: { number: 501, url: "https://github.com/o/r/pull/501" },
   };
-  expect(REPORT_VERSION).toBe("0.3.0");
-  expect(markdown(report)).toContain("Report format v0.3.0");
+  expect(REPORT_VERSION).toBe("0.4.0");
+  expect(markdown(report)).toContain("Report format v0.4.0");
   const page = html(report);
   expect(page).toContain(
-    "<title>Builder UI visual evidence v0.3.0 (PR #501)</title>",
+    "<title>Builder UI visual evidence v0.4.0 (PR #501)</title>",
   );
-  expect(page).toContain("Report format v0.3.0");
+  expect(page).toContain("Report format v0.4.0");
   const { version: _version, ...old } = report;
   expect(html(old)).toContain("unversioned");
 });
