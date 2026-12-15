@@ -38,7 +38,7 @@
     "test:e2e": "bun test test/e2e",
     "knip": "knip --no-progress",
     "visual:local": "bun scripts/visual/local.ts",
-    "test:visual": "bun test ./scripts/visual/report.test.ts ./scripts/visual/capture.test.ts ./scripts/visual/select.test.ts ./scripts/visual/scenes.test.ts ./scripts/visual/strategy.test.ts ./scripts/visual/screens.test.ts ./scripts/visual/worktree.test.ts ./scripts/visual/pages.test.ts ./scripts/visual/imports.test.ts && python3 -B -m unittest discover -s scripts/visual -p \"*_test.py\"",
+    "test:visual": "bun test ./scripts/visual/report.test.ts ./scripts/visual/capture.test.ts ./scripts/visual/select.test.ts ./scripts/visual/scenes.test.ts ./scripts/visual/strategy.test.ts ./scripts/visual/screens.test.ts ./scripts/visual/worktree.test.ts ./scripts/visual/pages.test.ts ./scripts/visual/imports.test.ts ./scripts/visual/roles.test.ts && python3 -B -m unittest discover -s scripts/visual -p \"*_test.py\"",
     "check": "s=0; bun run typecheck || s=1; bun run lint || s=1; bun run boundaries || s=1; exit $s"
   },
   "devDependencies": {

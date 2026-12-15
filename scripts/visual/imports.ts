@@ -6,6 +6,8 @@ import { dirname, join, normalize } from "node:path";
 export type Graph = {
   files: Set<string>;
   importers: Map<string, Set<string>>;
+  // Files that only re-export. A change passes through them, but they are not components.
+  barrels: Set<string>;
 };
 
 // Folders that hold source, and the package names and path aliases that point into them.
@@ -20,7 +22,7 @@ export const LAYOUT: Layout = {
   aliases: { "@plugins/": "plugins/" },
 };
 
-const SOURCE = /\.(ts|tsx)$/;
+const SOURCE = /\.(ts|tsx|css)$/;
 const SKIPPED = /(^|\/)(node_modules|dist|storybook-static)\//;
 
 function withoutComments(source: string) {
@@ -28,6 +30,12 @@ function withoutComments(source: string) {
     .replace(/\/\*[\s\S]*?\*\//g, " ")
     .replace(/(^|[\s;{}()])\/\/.*$/gm, "$1");
 }
+
+const REEXPORTS =
+  /^(\s*export\s+(?:type\s+)?(?:\*(?:\s+as\s+\w+)?|\{[^}]*\})\s+from\s+["'][^"'\n]+["'];?\s*)+$/;
+
+export const isBarrel = (source: string) =>
+  REEXPORTS.test(withoutComments(source));
 
 // Every module specifier a file imports, re-exports or loads with a string-literal `import()`.
 // Type-only imports count: a changed type can change what a component renders.
@@ -122,7 +130,7 @@ export async function buildGraph(
 ): Promise<Graph> {
   const files = new Set<string>();
   for (const base of layout.roots.filter((dir) => existsSync(join(root, dir))))
-    for await (const file of new Bun.Glob("**/*.{ts,tsx}").scan({
+    for await (const file of new Bun.Glob("**/*.{ts,tsx,css}").scan({
       cwd: join(root, base),
     })) {
       const path = join(base, file);
@@ -143,9 +151,12 @@ export async function buildGraph(
   }
   const resolve = makeResolver(files, layout, workspace);
   const importers = new Map<string, Set<string>>();
+  const barrels = new Set<string>();
   await Promise.all(
     [...files].map(async (file) => {
+      if (file.endsWith(".css")) return;
       const source = await Bun.file(join(root, file)).text();
+      if (isBarrel(source)) barrels.add(file);
       for (const specifier of parseSpecifiers(source)) {
         const target = resolve(file, specifier);
         if (target === undefined || target === file) continue;
@@ -153,7 +164,7 @@ export async function buildGraph(
       }
     }),
   );
-  return { files, importers };
+  return { files, importers, barrels };
 }
 
 // The seeds and every file that imports one of them, directly or through other files.
