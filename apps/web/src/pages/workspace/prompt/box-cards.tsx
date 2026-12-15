@@ -37,6 +37,15 @@ export function ScreenCard({
   );
 }
 
+function approvalDocumentName(approval: PendingDocumentApproval): string {
+  const known =
+    wording.deliverableFileLabels[approval.kind] ??
+    wording.documentTab[approval.kind];
+  if (known !== undefined) return known;
+  const trimmed = approval.title.split(/\s*(?::|—|–)\s*/u)[0]?.trim();
+  return trimmed !== undefined && trimmed !== "" ? trimmed : approval.title;
+}
+
 export function ApprovalCard({
   approval,
   approving,
@@ -46,8 +55,9 @@ export function ApprovalCard({
   approving: boolean;
   onApprove: () => void;
 }) {
-  const label = approval.gated ? `Approve ${approval.title}` : "Looks good";
-  const ask = `${approval.title} v${String(approval.version)}`;
+  const docName = approvalDocumentName(approval);
+  const label = approval.gated ? `Approve ${docName}` : "Looks good";
+  const ask = `${docName} v${String(approval.version)}`;
   return (
     <section
       className={styles.card}

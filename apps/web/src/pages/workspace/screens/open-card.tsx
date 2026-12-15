@@ -140,6 +140,7 @@ export type OpenCardProps = {
   onAnswer: (at: number, answer: Answer) => void;
   focusFollows: boolean;
   onFocusFollows: () => void;
+  onSetAside?: (() => void) | undefined;
 };
 
 function useOpenCardState(
@@ -249,7 +250,7 @@ function OpenCardNextButton({
 }
 
 export function OpenCard(props: OpenCardProps) {
-  const { id, ask, sending, fault, step, onAnswer } = props;
+  const { id, ask, sending, fault, step, onAnswer, onSetAside } = props;
   const slot = useComposerBridge()?.renderActions ?? null;
   const card = useRef<HTMLElement>(null);
   const choices = useRef<HTMLDivElement>(null);
@@ -287,13 +288,28 @@ export function OpenCard(props: OpenCardProps) {
       choose,
     });
   };
-  const stepBar = (
-    <StepProgress
-      questions={ask.questions}
-      step={step}
-      onBack={() => st.go(step - 1)}
-    />
-  );
+  const headerControls =
+    ask.questions.length <= 1 && onSetAside === undefined ? undefined : (
+      <div className={styles.headerControls}>
+        <StepProgress
+          questions={ask.questions}
+          step={step}
+          onBack={() => st.go(step - 1)}
+        />
+        {onSetAside === undefined ? null : (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={st.disabled}
+            onClick={onSetAside}
+            data-slot="skip-question"
+          >
+            {wording.questions.hide}
+          </Button>
+        )}
+      </div>
+    );
   const nextSlot = slot?.(
     <OpenCardNextButton
       ready={st.ready}
@@ -319,7 +335,7 @@ export function OpenCard(props: OpenCardProps) {
         chosen={positionsOf(question, st.picked)}
         rule={pickRule(question, st.picked.length, `${id}-${question.id}-rule`)}
         recommends
-        step={stepBar}
+        step={headerControls}
         onPick={choose}
       />
       {fault !== undefined ? (

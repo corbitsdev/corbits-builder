@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
-import type {
-  PendingDocumentApproval,
-  QuestionAnswer,
+import {
+  showsScreen,
+  type ConversationQuestion,
+  type PendingDocumentApproval,
+  type QuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
 import { toast } from "sonner";
 import { stopRun } from "../../../api/activity.ts";
@@ -33,6 +35,18 @@ import {
 } from "./room-view-builders.ts";
 import type { RoomContent } from "./room.types.ts";
 import { useScreenSupplies } from "./screen-supplies.model.ts";
+
+/** Whether the current non-screen question has been temporarily set aside so the person can chat normally. */
+export function isQuestionSetAside(
+  openQuestion: ConversationQuestion | undefined,
+  setAsideQuestionId: string | null,
+): boolean {
+  return (
+    openQuestion !== undefined &&
+    !showsScreen(openQuestion) &&
+    setAsideQuestionId === openQuestion.questionId
+  );
+}
 
 function useRoomDocumentsAndDelivery(
   props: ReadyRoomProps,
@@ -80,9 +94,24 @@ function useRoomDocumentsAndDelivery(
     else if (sent && targetTab !== null) openProject(targetTab);
     return sent;
   };
+  const [setAsideQuestionId, setSetAsideQuestionId] = useState<string | null>(
+    null,
+  );
+  const questionSetAside = isQuestionSetAside(
+    conv.openQuestion,
+    setAsideQuestionId,
+  );
+  const onSetAsideQuestion = () => {
+    if (conv.openQuestion !== undefined && !showsScreen(conv.openQuestion))
+      setSetAsideQuestionId(conv.openQuestion.questionId);
+  };
+  const onRestoreQuestion = () => setSetAsideQuestionId(null);
   const { deliver, send } = useDelivery({
     composer: conv.composer,
-    question: { openQuestion: conv.openQuestion, answer: answerScreen },
+    question: {
+      openQuestion: questionSetAside ? undefined : conv.openQuestion,
+      answer: answerScreen,
+    },
   });
   const approvePendingDocument = async (approval: PendingDocumentApproval) => {
     try {
@@ -119,6 +148,9 @@ function useRoomDocumentsAndDelivery(
     approvePendingDocument,
     deliver,
     send,
+    questionSetAside,
+    onSetAsideQuestion,
+    onRestoreQuestion,
     screenData,
     liveApp,
     userManual,
@@ -152,7 +184,6 @@ function useRoomWorkspace(
     reload: conv.reload,
   };
   const commentDrafts = useCommentDrafts(session, {
-    question: conv.openQuestion !== undefined && !conv.screenDecides,
     sending: conv.phase.busy,
     mail: (message, clearBox) =>
       conv.screenDecides
@@ -161,6 +192,9 @@ function useRoomWorkspace(
   });
   const promptBox = usePromptBox(session, {
     openQuestion: conv.openQuestion,
+    questionSetAside: base.questionSetAside,
+    onSetAsideQuestion: base.onSetAsideQuestion,
+    onRestoreQuestion: base.onRestoreQuestion,
     onAnswer: base.answerScreen,
     pendingDocumentApproval: conv.pendingDocumentApproval,
     onApprovePending: base.approvePendingDocument,
@@ -238,7 +272,7 @@ function assembleRoomDock(args: {
       onEnableAi: () => args.setEnablingAi(true),
       suggestedReplies: conv.replies,
       onReply: (reply) => void ws.deliver(reply),
-      questionOpen: conv.openQuestion !== undefined,
+      questionOpen: conv.openQuestion !== undefined && !ws.questionSetAside,
       screenReply: conv.screenAsks?.reply,
       nothingFiled: ws.nothingYet,
       promptBox: ws.promptBox,

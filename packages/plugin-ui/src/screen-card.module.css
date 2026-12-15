@@ -179,7 +179,7 @@
    aligned to the trailing edge. */
 .settled[data-ended="answered"] {
   width: fit-content;
-  min-width: 220px;
+  min-width: min(100%, 220px);
   max-width: min(100%, 52ch);
   margin-inline-start: auto;
   border: 1px solid var(--wb-border);

@@ -33,10 +33,11 @@ import styles from "./device-preview.module.css";
 
 export type PreviewDevice = "desktop" | "phone";
 
-/** The running app at its own origin, or a filed folder's page. */
+/** The running app at its own origin, a filed folder's page, or a standalone HTML document. */
 export type PreviewPage =
   | { app: string; title: string }
-  | { files: FilesAddress; title: string };
+  | { files: FilesAddress; title: string }
+  | { html: string; title: string };
 
 type PreviewPermissions = {
   media: boolean;
@@ -87,7 +88,9 @@ function AppFrame({
 function Page({ page, allow }: { page: PreviewPage; allow: string }) {
   if ("app" in page)
     return <AppFrame src={page.app} title={page.title} allow={allow} />;
-  return <PageFrame files={page.files} title={page.title} />;
+  if ("files" in page)
+    return <PageFrame files={page.files} title={page.title} />;
+  return <PageFrame html={page.html} title={page.title} />;
 }
 
 const POPOVER_EDGE_PX = 12;

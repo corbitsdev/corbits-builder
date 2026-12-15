@@ -54,6 +54,12 @@ import { LIVE_TAB } from "../tab-follow.ts";
 export type PromptBoxRoom = {
   /** The coordinator's open question, if any. */
   openQuestion: ConversationQuestion | undefined;
+  /** Whether the open question is temporarily set aside into a collapsed bar. */
+  questionSetAside?: boolean | undefined;
+  /** Sets aside the open question so the person can chat normally. */
+  onSetAsideQuestion?: (() => void) | undefined;
+  /** Restores a set-aside question card. */
+  onRestoreQuestion?: (() => void) | undefined;
   onAnswer: (
     questionId: string,
     answer: QuestionAnswer,
@@ -112,8 +118,6 @@ const at = (iso: string | undefined) =>
 
 /** What the room knows that the comment drafts and their sending need. */
 export type CommentsRoom = {
-  /** The coordinator's question is open, so a message would answer it. */
-  question: boolean;
   /** A message or an answer is on its way. */
   sending: boolean;
   /**
@@ -155,6 +159,13 @@ function buildBoxWaiting(
     question: openQuestion,
     disabled: room.sending || session.archived,
     onAnswer: (answer) => room.onAnswer(openQuestion.questionId, answer),
+    ...(room.questionSetAside === true ? { setAside: true } : {}),
+    ...(room.onSetAsideQuestion === undefined
+      ? {}
+      : { onSetAside: room.onSetAsideQuestion }),
+    ...(room.onRestoreQuestion === undefined
+      ? {}
+      : { onRestore: room.onRestoreQuestion }),
   };
 }
 
@@ -386,7 +397,6 @@ export function useCommentDrafts(
   const send = commentsSend({
     drafts,
     sending: room.sending || going,
-    question: room.question,
   });
 
   const sendAll = async (words = "") => {
@@ -415,7 +425,6 @@ export function useCommentDrafts(
   };
 
   if (session.archived) return { comments: undefined, box: null };
-  const words = wording.promptBox;
   return {
     comments: {
       drafts,
@@ -427,8 +436,7 @@ export function useCommentDrafts(
         ? null
         : {
             count: drafts.length,
-            blocked:
-              send.state === "blocked" ? words.commentsAfterQuestion : null,
+            blocked: null,
             sending: send.state === "sending",
             onSend: (typed) => void sendAll(typed),
             onShow: () => {

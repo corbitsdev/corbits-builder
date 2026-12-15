@@ -7,10 +7,8 @@ const FLICK_PX_PER_MS = 0.55;
 const FLICK_WINDOW_MS = 90;
 const MAX_PX_PER_MS = 3;
 const RUBBER_PX = 72;
-const FADE_START_PX = 8;
-const FADE_SPAN_PX = 56;
-const HANDLE_START_PX = 40;
-const HANDLE_SPAN_PX = 48;
+const FADE_PX = 32;
+const EDGE_PX = 32;
 const SPRING = { stiffness: 260, damping: 32 };
 const STEP_S = 1 / 120;
 
@@ -46,38 +44,35 @@ export function measureOpenHeight(history: HTMLDivElement | null): number {
   return measured;
 }
 
+const historyOverflow = (history: HTMLElement, messages: HTMLElement | null) =>
+  history.getBoundingClientRect().top -
+  (messages?.getBoundingClientRect().top ?? 0);
+
 export function paintSheetFrame(refs: SheetRefs, next: number) {
   const history = refs.historyRef.current;
+  if (history === null) return;
   const messages = refs.messagesRef.current;
-  if (history !== null) {
-    history.style.height = `${String(next)}px`;
-    const fade = Math.max(
-      0,
-      Math.min(1, (next - FADE_START_PX) / FADE_SPAN_PX),
-    );
-    history.style.setProperty("--fade", String(fade));
+  // The fade stops short of the newest line unless that line is only partly in. Measured before the
+  // new height is set so no frame forces a layout.
+  const newestTop =
+    messages?.lastElementChild?.getBoundingClientRect().top ?? 0;
+  const room = newestTop - history.getBoundingClientRect().top;
+  const fade = Math.max(
+    0,
+    Math.min(
+      FADE_PX,
+      historyOverflow(history, messages),
+      room > 0 ? room : FADE_PX,
+    ),
+  );
+  history.style.height = `${String(next)}px`;
+  history.style.setProperty("--fade", `${String(fade)}px`);
+  const presence = Math.min(1, Math.max(0, next) / EDGE_PX) ** 2;
+  refs.edgeRef.current?.style.setProperty("opacity", String(presence));
+  if (refs.gripRef.current !== null) {
+    refs.gripRef.current.style.opacity = String(1 - presence);
+    refs.handleRef.current?.style.setProperty("opacity", String(presence));
   }
-  const edge = refs.edgeRef.current;
-  if (edge !== null) {
-    const fade = Math.max(
-      0,
-      Math.min(1, (next - FADE_START_PX) / FADE_SPAN_PX),
-    );
-    edge.style.opacity = String(fade);
-  }
-  const grip = refs.gripRef.current;
-  if (grip !== null) {
-    grip.style.opacity = String(Math.max(0, 1 - next / FADE_SPAN_PX));
-  }
-  const handle = refs.handleRef.current;
-  if (handle !== null) {
-    const shown = Math.max(
-      0,
-      Math.min(1, (next - HANDLE_START_PX) / HANDLE_SPAN_PX),
-    );
-    handle.style.opacity = String(shown);
-  }
-  if (messages !== null) messages.scrollTop = messages.scrollHeight;
 }
 
 export function clearSheetFrame(refs: SheetRefs) {

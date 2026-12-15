@@ -243,6 +243,23 @@
   height: 14px;
 }
 
+.fileNote {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 1.75rem;
+  padding-inline: var(--space-2);
+  color: var(--wb-muted-foreground);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.fileNote > svg {
+  width: 14px;
+  height: 14px;
+}
+
 /* The document set on the page: the sheet sets the measure, and every block keeps the same small
    step from the next, as on a typeset page. */
 .sheet [data-slot="prose"] {

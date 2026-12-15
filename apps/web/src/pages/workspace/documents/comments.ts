@@ -116,26 +116,21 @@ export function restoreDrafts(
   ];
 }
 
-/** Whether Send comments can send now, and what to deal with first when it cannot. */
+/** Whether Send comments can send now. */
 export type CommentsSend =
   | { state: "none" }
   | { state: "ready" }
-  | { state: "sending" }
-  /** A message sent now would answer the question. */
-  | { state: "blocked" };
+  | { state: "sending" };
 
 export function commentsSend({
   drafts,
   sending,
-  question,
 }: {
   drafts: readonly CommentDraft[];
   sending: boolean;
-  question: boolean;
 }): CommentsSend {
   if (drafts.length === 0) return { state: "none" };
   if (sending) return { state: "sending" };
-  if (question) return { state: "blocked" };
   return { state: "ready" };
 }
 

@@ -105,8 +105,8 @@
 }
 
 /* Filling the pane or the expanded view, the page takes the whole bezel. */
-.preview[data-fill] > .bezel > .stage > *,
-.expanded .bezel > .stage > * {
+.preview[data-fill] > .bezel > .stage > :is(.frame, [data-slot="page-frame"]),
+.expanded .bezel > .stage > :is(.frame, [data-slot="page-frame"]) {
   flex: 1;
   height: auto;
   min-height: 0;

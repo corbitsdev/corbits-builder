@@ -297,7 +297,7 @@ export function PageMarginColumn({
   );
 }
 
-/** Download and Share, each an outlined button named in words beside its icon. */
+/** Download, Share, and approval controls beside the page; status notes stay non-interactive. */
 function FileActions({ files }: { files: PaneBarGroup }) {
   if (files.length === 0) return null;
   return (
@@ -306,25 +306,41 @@ function FileActions({ files }: { files: PaneBarGroup }) {
       role="group"
       aria-label={wording.documentViewer.file}
     >
-      {files.map((action) => (
-        <Button
-          key={action.id}
-          type="button"
-          variant="outline"
-          size="sm"
-          className={styles.file}
-          title={action.label}
-          aria-label={action.label}
-          disabled={action.disabled}
-          onClick={action.onSelect}
-          {...(action.onPrepare === undefined
-            ? {}
-            : { onPointerEnter: action.onPrepare, onFocus: action.onPrepare })}
-        >
-          {action.icon}
-          <span>{action.text}</span>
-        </Button>
-      ))}
+      {files.map((action) =>
+        action.note === true || action.onSelect === undefined ? (
+          <span
+            key={action.id}
+            className={styles.fileNote}
+            role="status"
+            aria-label={action.label}
+            title={action.label}
+          >
+            {action.icon}
+            {action.text === undefined ? null : <span>{action.text}</span>}
+          </span>
+        ) : (
+          <Button
+            key={action.id}
+            type="button"
+            variant="outline"
+            size="sm"
+            className={styles.file}
+            title={action.label}
+            aria-label={action.label}
+            disabled={action.disabled}
+            onClick={action.onSelect}
+            {...(action.onPrepare === undefined
+              ? {}
+              : {
+                  onPointerEnter: action.onPrepare,
+                  onFocus: action.onPrepare,
+                })}
+          >
+            {action.icon}
+            <span>{action.text}</span>
+          </Button>
+        ),
+      )}
     </div>
   );
 }

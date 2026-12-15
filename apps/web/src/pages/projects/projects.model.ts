@@ -1,11 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { type AttachmentItem, useAttachments } from "@corbits/react-ui";
+import {
+  type AttachmentItem,
+  type AttachmentRejection,
+  useAttachments,
+} from "@corbits/react-ui";
 import { toast } from "sonner";
 import { wording, type SettingsTab } from "../../config.ts";
 import { attachMaterials } from "../../api/artifacts.ts";
-import { ApiFailure, type ProjectSummary } from "../../api/types.ts";
+import { ProductApiError, refusalBody } from "../../api/transport.ts";
+import {
+  ApiFailure,
+  parseRefusal,
+  type ProjectSummary,
+} from "../../api/types.ts";
 import { createProject } from "../../api/projects.ts";
+import { humanFault } from "../../lib/human-fault.ts";
 import { ROOM_NARROW_QUERY, useSidebar } from "../../lib/sidebar-setting.ts";
 import { composerKey, moveUnsent, useUnsent } from "../../lib/unsent.ts";
 import { useNewProjectProfiles } from "./new-project-profiles.model.ts";
@@ -43,31 +53,83 @@ const RECENT_CARDS = 3;
 // fails leaves it here for the next.
 const STARTING_KEY = "unsent:composer:starting";
 
-const failure = (cause: unknown) =>
-  cause instanceof ApiFailure ? cause.detail.message : String(cause);
+// Matches the server's /materials upload limits so oversized picks are refused before creating a project.
+export const HOME_ATTACH_LIMITS = {
+  maxFiles: 1000,
+  maxFileBytes: 120 * 1024 * 1024,
+  maxTotalBytes: 120 * 1024 * 1024,
+} as const;
 
-async function uploadStagedMaterials(
-  projectId: string,
-  attachments: readonly AttachmentItem[],
-): Promise<void> {
-  const files = attachments.flatMap((item) =>
-    item.file === undefined ? [] : [item.file],
-  );
-  if (files.length === 0) return;
-  try {
-    await attachMaterials(projectId, files);
-  } catch (cause) {
-    toast.error(failure(cause));
+export async function failure(cause: unknown): Promise<string> {
+  if (cause instanceof ApiFailure) return cause.detail.message;
+  if (cause instanceof ProductApiError) {
+    const { code, message } = parseRefusal(await refusalBody(cause));
+    if (message !== undefined && message.trim().length > 0) return message;
+    if (code !== undefined) {
+      const mapped = wording.attach.fault[code] ?? wording.fault.refused[code];
+      if (mapped !== undefined) return mapped;
+    }
+    return humanFault(cause, wording.newProject.createFailed);
   }
+  return humanFault(cause, wording.newProject.createFailed);
+}
+
+function rejectionText(
+  rejection: AttachmentRejection<File>,
+  limits: { maxFiles: number; maxFileBytes: number },
+): string {
+  if (rejection.reason === "too-many")
+    return wording.attach.tooMany(limits.maxFiles);
+  if (rejection.reason === "too-large")
+    return wording.attach.tooLarge(rejection.file.name, limits.maxFileBytes);
+  return wording.attach.duplicate(rejection.file.name);
+}
+
+export function stagedFilesLimitError(
+  files: readonly Pick<File, "name" | "size">[],
+  limits: {
+    maxFiles: number;
+    maxFileBytes: number;
+    maxTotalBytes: number;
+  } = HOME_ATTACH_LIMITS,
+): string | null {
+  if (files.length > limits.maxFiles)
+    return wording.attach.tooMany(limits.maxFiles);
+  let total = 0;
+  for (const file of files) {
+    if (file.size > limits.maxFileBytes)
+      return wording.attach.tooLarge(file.name, limits.maxFileBytes);
+    total += file.size;
+    if (total > limits.maxTotalBytes)
+      return wording.attach.tooLargeTotal(limits.maxTotalBytes);
+  }
+  return null;
 }
 
 function useStagedAttachments() {
   const [files, setFiles] = useState<readonly AttachmentItem[]>([]);
-  const intake = useAttachments({ attachments: files });
+  const intake = useAttachments({
+    attachments: files,
+    maxFiles: HOME_ATTACH_LIMITS.maxFiles,
+    maxFileBytes: HOME_ATTACH_LIMITS.maxFileBytes,
+  });
   const addFiles = (picked: ArrayLike<File>) => {
     if (picked.length === 0) return;
-    const { accepted } = intake.add(picked);
-    if (accepted.length > 0) setFiles((current) => [...current, ...accepted]);
+    const { accepted: taken, rejected } = intake.add(picked);
+    let total = files.reduce((sum, item) => sum + item.size, 0);
+    const fitting = taken.filter((item) => {
+      if (total + item.size > HOME_ATTACH_LIMITS.maxTotalBytes) return false;
+      total += item.size;
+      return true;
+    });
+    const refused = rejected[0];
+    if (refused !== undefined)
+      toast.error(rejectionText(refused, HOME_ATTACH_LIMITS));
+    else if (fitting.length < taken.length)
+      toast.error(
+        wording.attach.tooLargeTotal(HOME_ATTACH_LIMITS.maxTotalBytes),
+      );
+    if (fitting.length > 0) setFiles((current) => [...current, ...fitting]);
   };
   const removeFile = (id: string) => {
     setFiles((current) => current.filter((item) => item.id !== id));
@@ -120,6 +182,14 @@ function useProjectStart(params: ProjectStartParams) {
       toast.error(wording.message.projectEmpty);
       return;
     }
+    const stagedFiles = params.attachments.flatMap((item) =>
+      item.file === undefined ? [] : [item.file],
+    );
+    const limitError = stagedFilesLimitError(stagedFiles);
+    if (limitError !== null) {
+      toast.error(limitError);
+      return;
+    }
     const shown = Symbol("start");
     shownStart.current = shown;
     const glide =
@@ -131,13 +201,29 @@ function useProjectStart(params: ProjectStartParams) {
       );
     else params.setActivity("starting");
     const opening = params.idea.trim();
-    const staged = params.attachments;
+    const hasStagedFiles = stagedFiles.length > 0;
+    const firstLine = opening.split("\n")[0]?.trim() ?? "";
+    const title = firstLine.length > 0 ? firstLine : opening;
+    let createdProject = false;
     try {
-      const created = await createProject({
-        problemStatement: opening,
-        ...(params.profile === undefined ? {} : { profile: params.profile }),
-      });
-      await uploadStagedMaterials(created.projectId, staged);
+      const created = await createProject(
+        hasStagedFiles
+          ? {
+              title,
+              ...(params.profile === undefined
+                ? {}
+                : { profile: params.profile }),
+            }
+          : {
+              problemStatement: opening,
+              ...(params.profile === undefined
+                ? {}
+                : { profile: params.profile }),
+            },
+      );
+      createdProject = true;
+      if (hasStagedFiles)
+        await attachMaterials(created.projectId, stagedFiles, opening);
       moveUnsent(STARTING_KEY, composerKey(created.projectId));
       params.onChanged();
       if (shownStart.current !== shown) return;
@@ -145,7 +231,8 @@ function useProjectStart(params: ProjectStartParams) {
       params.clearAttachments();
       params.onOpen(created.projectId, opening);
     } catch (cause) {
-      toast.error(failure(cause));
+      if (createdProject) params.onChanged();
+      toast.error(await failure(cause));
       if (shownStart.current !== shown)
         params.setIdea((now) => (now === "" ? opening : now));
     } finally {

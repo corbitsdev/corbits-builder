@@ -7,6 +7,7 @@ import { useDesignComments } from "../design/design-comments.model.ts";
 import {
   DevicePreview,
   type PreviewDevice,
+  type PreviewPage,
 } from "../design/device-preview.tsx";
 import { versionGroup } from "../documents/version-menu.tsx";
 import {
@@ -30,9 +31,17 @@ import {
 import type { DocumentComments } from "../documents/document-page.model.ts";
 import styles from "./deliverable-block.module.css";
 
-export type MediaKind = "json" | "prose" | "sheet" | "text" | "image" | "file";
+export type MediaKind =
+  | "html"
+  | "json"
+  | "prose"
+  | "sheet"
+  | "text"
+  | "image"
+  | "file";
 
 export function mediaKind(mediaType: string, title: string): MediaKind {
+  if (mediaType === "text/html") return "html";
   if (mediaType === "application/json") return "json";
   if (mediaType === "text/markdown") return "prose";
   if (mediaType === "text/plain")
@@ -208,22 +217,28 @@ function ReadyDocumentReading({
   onStopComparing: () => void;
 }) {
   const fill = folder !== undefined || kind === "sheet";
+  const previewPage: PreviewPage | null =
+    folder !== undefined
+      ? { files: folder, title }
+      : kind === "html" && afterText !== null
+        ? { html: afterText, title }
+        : null;
   return (
     <div
       className={styles.reading}
       data-slot="document-reading"
       data-fill={fill ? "" : undefined}
     >
-      {folder !== undefined ? (
+      {previewPage !== null ? (
         <DevicePreview
-          page={{ files: folder, title }}
+          page={previewPage}
           device={device}
           onDevice={onDevice}
           trailing={barGroups}
           stageRef={stageRef}
           designComments={designComments}
           updating={updating}
-          fill
+          fill={folder !== undefined}
         />
       ) : (
         <NonFolderContent kind={kind} afterText={afterText} title={title} />
@@ -292,6 +307,7 @@ export function ReadyDocument(props: ReadyDocumentProps) {
     comparing,
   });
   const fill = folder !== undefined || kind === "sheet";
+  const visual = folder !== undefined || kind === "html";
   const notes = (
     <VersionNotes
       viewing={viewing}
@@ -328,7 +344,7 @@ export function ReadyDocument(props: ReadyDocumentProps) {
         viewing={viewing}
         onStopComparing={reading.stopComparing}
       />
-      {folder !== undefined ? null : (
+      {visual ? null : (
         <PaneBar label={wording.documentBar} groups={barGroups} floating />
       )}
     </div>

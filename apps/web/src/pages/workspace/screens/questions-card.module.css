@@ -65,6 +65,13 @@
   gap: var(--space-2);
 }
 
+.headerControls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /* One segment per question: those answered and the one open in the action blue, those ahead
    faint. */
 .progress {

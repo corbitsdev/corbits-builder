@@ -11,6 +11,9 @@ export type BoxWaiting =
       question: PromptQuestion;
       disabled: boolean;
       onAnswer: (answer: QuestionAnswer) => Promise<boolean>;
+      setAside?: boolean | undefined;
+      onSetAside?: (() => void) | undefined;
+      onRestore?: (() => void) | undefined;
     }
   | {
       kind: "screen";

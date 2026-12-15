@@ -22,11 +22,22 @@ import {
 type Running = {
   child: Subprocess<"ignore", "pipe", "pipe">;
   port: number;
+  portName: string;
+  command: string;
   declared: string;
   log: string[];
+  logsDrained: Promise<[void, void]>;
   answers: boolean;
+  startedAt: number;
+  baselineChangeAt: number;
+  startupTimer: Timer | undefined;
 };
-type Ended = { error: string; log: string[]; at: number };
+type Ended = {
+  error: string;
+  log: string[];
+  at: number;
+  declared: string;
+};
 type Socket = ServerWebSocket<{
   url: string;
   protocol: string | undefined;
@@ -48,12 +59,17 @@ export type PreviewOptions = {
   cacheDir?: string;
   /** Optional custom target factory; defaults to the local sandbox target. */
   createTarget?: TargetFactory;
+  /** How long a started preview has to bind its port before failing. Defaults to 45_000 ms. */
+  startupTimeoutMs?: number;
 };
 
 // An agent's skills sit beside its inputs; neither is part of the app.
 const SKILLS = ".skills";
 // The page keeps the app alive every 15 seconds; a minute without that means no one is looking.
 const IDLE_MS = 60_000;
+// A started app that never binds its port is wedged; fail and stop it instead of spinning forever.
+const STARTUP_TIMEOUT_MS = 45_000;
+const LOG_DRAIN_MS = 200;
 const LOG_LINES = 40;
 const BUILDER_FOLDERS: ReadonlySet<string> = new Set([
   INPUTS_DIRECTORY,
@@ -169,6 +185,7 @@ export class Preview {
   private proxy: Server<Socket["data"]> | undefined;
   private target: Target | undefined;
   private idle: Timer | undefined;
+  private closed = false;
   private lock: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: PreviewOptions) {}
@@ -189,10 +206,15 @@ export class Preview {
 
   /** How the app stands. A starting app is asked once whether it answers yet. */
   state(): Promise<LiveApp> {
-    return this.serialized(() => this.readState());
+    if (this.closed) return Promise.resolve({ state: "stopped" });
+    return this.serialized(() => {
+      if (this.closed) return Promise.resolve({ state: "stopped" });
+      return this.readState();
+    });
   }
 
   private async readState(): Promise<LiveApp> {
+    if (this.closed) return { state: "stopped" };
     const address = declaredAddress(
       this.options.values(),
       this.options.blockedPorts,
@@ -200,11 +222,14 @@ export class Preview {
     if (address) {
       this.proxy ??= this.serve();
       if (!(await answers(address)))
-        return {
-          state: "failed",
-          error: `Nothing answers at ${address.href}.`,
-          log: [],
-        };
+        return this.closed
+          ? { state: "stopped" }
+          : {
+              state: "failed",
+              error: `Nothing answers at ${address.href}.`,
+              log: [],
+            };
+      if (this.closed || !this.proxy) return { state: "stopped" };
       return {
         state: "running",
         url: `http://127.0.0.1:${String(this.proxy.port)}${address.pathname}${address.search}`,
@@ -212,13 +237,24 @@ export class Preview {
     }
     const app = this.app;
     if (app) {
-      app.answers ||= await answers(localAddress(app.port));
-      return app.answers && this.proxy
-        ? {
+      if (!app.answers && (await answers(localAddress(app.port)))) {
+        if (!this.closed && this.app === app) this.markAnswering(app);
+      }
+      if (this.closed) return { state: "stopped" };
+      if (this.app === app) {
+        if (app.answers && this.proxy) {
+          return {
             state: "running",
             url: `http://127.0.0.1:${String(this.proxy.port)}`,
-          }
-        : { state: "starting", phase: "starting", log: app.log };
+          };
+        }
+        if (Date.now() - app.startedAt >= this.startupTimeoutMs()) {
+          await this.failStartup(app);
+          if (this.closed) return { state: "stopped" };
+        } else {
+          return { state: "starting", phase: "starting", log: app.log };
+        }
+      }
     }
     if (this.ended)
       return { state: "failed", error: this.ended.error, log: this.ended.log };
@@ -230,13 +266,15 @@ export class Preview {
         log: [],
       };
     if (run === undefined || (await appFiles(this.options.folder)).length === 0)
-      return { state: "not_built" };
+      return this.closed ? { state: "stopped" } : { state: "not_built" };
     return { state: "stopped" };
   }
 
   /** Someone is looking: run the app as declared, and keep it running another minute. */
   keepAlive(): Promise<LiveApp> {
+    if (this.closed) return Promise.resolve({ state: "stopped" });
     return this.serialized(async () => {
+      if (this.closed) return { state: "stopped" };
       clearTimeout(this.idle);
       this.idle = setTimeout(() => void this.stopLocked(), IDLE_MS);
       const values = this.options.values();
@@ -247,21 +285,31 @@ export class Preview {
         run instanceof type.errors
       )
         await this.stop();
-      else if (
-        this.app
-          ? this.app.declared !== JSON.stringify(run)
-          : await this.changedSinceEnd()
-      ) {
-        await this.stop();
-        await this.start(run);
+      else {
+        const declared = JSON.stringify(run);
+        if (
+          this.app
+            ? this.app.declared !== declared
+            : await this.changedSinceEnd(declared)
+        ) {
+          if (this.closed) return { state: "stopped" };
+          await this.stop();
+          if (this.closed) return { state: "stopped" };
+          await this.start(run);
+        }
       }
+      if (this.closed) return { state: "stopped" };
       return this.readState();
     });
   }
 
   close(): Promise<void> {
+    this.closed = true;
+    clearTimeout(this.idle);
+    this.idle = undefined;
     return this.serialized(async () => {
       clearTimeout(this.idle);
+      this.idle = undefined;
       await this.stop();
       const socketDir = this.target
         ? dirname(this.target.paths.socket)
@@ -276,20 +324,71 @@ export class Preview {
     });
   }
 
+  private startupTimeoutMs(): number {
+    const value = this.options.startupTimeoutMs;
+    return value !== undefined && Number.isFinite(value) && value > 0
+      ? value
+      : STARTUP_TIMEOUT_MS;
+  }
+
+  private markAnswering(app: Running) {
+    app.answers = true;
+    clearTimeout(app.startupTimer);
+    app.startupTimer = undefined;
+  }
+
+  private timeoutStartup(app: Running): Promise<void> {
+    return this.serialized(async () => {
+      if (this.closed || this.app !== app || app.answers) return;
+      if (await answers(localAddress(app.port))) {
+        if (!this.closed && this.app === app) this.markAnswering(app);
+        return;
+      }
+      if (this.closed) return;
+      await this.failStartup(app);
+    });
+  }
+
+  private async failStartup(app: Running): Promise<void> {
+    if (this.closed || this.app !== app || app.answers) return;
+    clearTimeout(app.startupTimer);
+    app.startupTimer = undefined;
+    this.app = undefined;
+    if (this.target) await this.target.stop(app.child);
+    await Promise.race([app.logsDrained, Bun.sleep(LOG_DRAIN_MS)]);
+    if (this.closed) return;
+    this.ended = {
+      error: startupTimeoutMessage(
+        app.command,
+        app.portName,
+        this.startupTimeoutMs(),
+      ),
+      log: app.log,
+      at: app.baselineChangeAt,
+      declared: app.declared,
+    };
+  }
+
   private stopLocked(): Promise<void> {
     return this.serialized(() => this.stop());
   }
 
-  private async changedSinceEnd() {
+  private async changedSinceEnd(declared: string) {
     const files = await appFiles(this.options.folder);
     if (files.length === 0) return false;
     return (
       this.ended === undefined ||
+      this.ended.declared !== declared ||
       files.some((file) => file.changedAt > (this.ended?.at ?? 0))
     );
   }
 
   private async start(run: AppRun) {
+    if (this.closed) return;
+    const baselineChangeAt = latestChangeAt(
+      await appFiles(this.options.folder),
+    );
+    if (this.closed) return;
     const ports: Record<string, string> = {};
     for (const name of [run.port, ...run.extraPorts])
       ports[name] = String(freePort());
@@ -311,32 +410,58 @@ export class Preview {
       allowLocalBinding: true,
       ...(this.options.cacheDir ? { cacheDir: this.options.cacheDir } : {}),
     });
+    if (this.closed) return;
+    const child = this.target.start(run.command, ports);
+    const log: string[] = [];
+    const logsDrained = Promise.all([
+      keepLog(child.stdout, log),
+      keepLog(child.stderr, log),
+    ]);
     const app: Running = {
-      child: this.target.start(run.command, ports),
+      child,
       port: Number(ports[run.port]),
+      portName: run.port,
+      command: run.command,
       declared: JSON.stringify(run),
-      log: [],
+      log,
+      logsDrained,
       answers: false,
+      startedAt: Date.now(),
+      baselineChangeAt,
+      startupTimer: undefined,
     };
+    app.startupTimer = setTimeout(
+      () => void this.timeoutStartup(app),
+      this.startupTimeoutMs(),
+    );
     this.app = app;
     this.ended = undefined;
-    void keepLog(app.child.stdout, app.log);
-    void keepLog(app.child.stderr, app.log);
     void (async () => {
       const code = await app.child.exited;
-      if (this.app !== app) return;
-      this.app = undefined;
-      this.ended = {
-        error: `${run.command} exited with code ${String(code)}.`,
-        log: app.log,
-        at: Date.now(),
-      };
+      await this.serialized(async () => {
+        if (this.closed || this.app !== app) return;
+        clearTimeout(app.startupTimer);
+        app.startupTimer = undefined;
+        this.app = undefined;
+        await Promise.race([app.logsDrained, Bun.sleep(LOG_DRAIN_MS)]);
+        if (this.closed) return;
+        this.ended = {
+          error: `${run.command} exited with code ${String(code)}.`,
+          log: app.log,
+          at: Date.now(),
+          declared: app.declared,
+        };
+      });
     })();
     this.proxy ??= this.serve();
   }
 
   private async stop() {
     const app = this.app;
+    if (app) {
+      clearTimeout(app.startupTimer);
+      app.startupTimer = undefined;
+    }
     this.app = undefined;
     this.ended = undefined;
     if (app && this.target) await this.target.stop(app.child);
@@ -457,6 +582,10 @@ export class Preview {
 
 const localAddress = (port: number) => `http://127.0.0.1:${String(port)}/`;
 
+function latestChangeAt(files: readonly { changedAt: number }[]): number {
+  return files.reduce((latest, file) => Math.max(latest, file.changedAt), 0);
+}
+
 /** Whether anything answers HTTP at the address, as Builder's host reaches it. */
 export async function answers(address: string | URL) {
   try {
@@ -482,15 +611,36 @@ function freePort() {
   return port;
 }
 
+function startupTimeoutMessage(
+  command: string,
+  portName: string,
+  timeoutMs: number,
+): string {
+  const duration =
+    timeoutMs >= 1_000 && timeoutMs % 1_000 === 0
+      ? `${String(timeoutMs / 1_000)}s`
+      : `${String(timeoutMs)}ms`;
+  return `${command} did not listen on $${portName} within ${duration}.`;
+}
+
 async function keepLog(stream: ReadableStream<Uint8Array>, log: string[]) {
   const decoder = new TextDecoder();
   let partial = "";
-  for await (const bytes of stream) {
-    const lines = (partial + decoder.decode(bytes, { stream: true })).split(
-      "\n",
-    );
-    partial = lines.pop() ?? "";
-    log.push(...lines.filter((line) => line.trim() !== ""));
-    if (log.length > LOG_LINES) log.splice(0, log.length - LOG_LINES);
+  try {
+    for await (const bytes of stream) {
+      const lines = (partial + decoder.decode(bytes, { stream: true })).split(
+        "\n",
+      );
+      partial = lines.pop() ?? "";
+      log.push(...lines.filter((line) => line.trim() !== ""));
+      if (log.length > LOG_LINES) log.splice(0, log.length - LOG_LINES);
+    }
+    const tail = (partial + decoder.decode()).trim();
+    if (tail !== "") {
+      log.push(tail);
+      if (log.length > LOG_LINES) log.splice(0, log.length - LOG_LINES);
+    }
+  } catch {
+    // Stream closed while stopping the process; keep whatever was buffered.
   }
 }

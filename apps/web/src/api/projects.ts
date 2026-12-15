@@ -229,22 +229,6 @@ export async function renameProject(
   });
 }
 
-/** Versions a project (a fork of its current state). */
-export async function versionProject(
-  projectId: string,
-  title: string,
-): Promise<{ projectId: string }> {
-  const tenantId = await workspaceTenantId();
-  const resolvedTitle = title.trim() || (await getProject(projectId)).title;
-  const receipt = await mutateProject(tenantId, projectId, {
-    mutationId: crypto.randomUUID(),
-    idempotencyKey: crypto.randomUUID(),
-    command: "version_project",
-    payload: { sourceProjectId: projectId, title: resolvedTitle },
-  });
-  return { projectId: receipt.projectId };
-}
-
 /** The project as a zip of the given sections (all when absent), always with project.json. */
 export async function exportProject(
   projectId: string,
@@ -304,12 +288,78 @@ const invalidImport = (cause?: unknown) =>
 const startsWithZipSignature = (bytes: Uint8Array) =>
   bytes[0] === 0x50 && bytes[1] === 0x4b;
 
+const MAX_IMPORT_JSON_BYTES = 128 * 1024 * 1024;
+
+type ZipEntryInternals = JSZip.JSZipObject & {
+  _data?: { uncompressedSize?: unknown };
+  internalStream?: (type: "uint8array") => JSZip.JSZipStreamHelper<Uint8Array>;
+};
+
+function declaredUncompressedSize(
+  entry: ZipEntryInternals,
+): number | undefined {
+  const size = entry._data?.uncompressedSize;
+  return typeof size === "number" && Number.isFinite(size) ? size : undefined;
+}
+
+function readBoundedEntryText(
+  entry: ZipEntryInternals,
+  maxBytes: number,
+): Promise<string> {
+  const declared = declaredUncompressedSize(entry);
+  if (declared !== undefined && (declared < 0 || declared > maxBytes)) {
+    return Promise.reject(invalidImport());
+  }
+  const stream =
+    typeof entry.internalStream === "function"
+      ? entry.internalStream("uint8array")
+      : undefined;
+  if (!stream) return Promise.reject(invalidImport());
+  return new Promise<string>((resolve, reject) => {
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    let settled = false;
+    const fail = (cause?: unknown) => {
+      if (settled) return;
+      settled = true;
+      stream.pause();
+      chunks.length = 0;
+      reject(cause instanceof ApiFailure ? cause : invalidImport(cause));
+    };
+    stream
+      .on("data", (chunk) => {
+        if (settled) return;
+        total += chunk.byteLength;
+        if (total > maxBytes) {
+          fail();
+          return;
+        }
+        chunks.push(chunk);
+      })
+      .on("error", (cause) => {
+        fail(cause);
+      })
+      .on("end", () => {
+        if (settled) return;
+        settled = true;
+        const combined = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) {
+          combined.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        resolve(new TextDecoder().decode(combined));
+      })
+      .resume();
+  });
+}
+
 async function projectJsonOf(archive: Uint8Array): Promise<string> {
   try {
     const entry = (await JSZip.loadAsync(archive)).file("project.json");
-    if (entry === null) throw invalidImport();
-    // JSZip inflates lazily, so a damaged entry only fails here.
-    return await entry.async("string");
+    if (entry === null || entry.dir) throw invalidImport();
+    // JSZip inflates lazily, so stream under a byte cap to stop zip bombs before decoding.
+    return await readBoundedEntryText(entry, MAX_IMPORT_JSON_BYTES);
   } catch (cause) {
     // JSZip rejects only an archive it cannot read.
     if (cause instanceof ApiFailure) throw cause;
@@ -319,6 +369,7 @@ async function projectJsonOf(archive: Uint8Array): Promise<string> {
 
 /** The project.json text of an export's zip, or the file itself when it is that JSON. */
 async function importText(file: Blob): Promise<string> {
+  if (file.size > MAX_IMPORT_JSON_BYTES) throw invalidImport();
   const bytes = new Uint8Array(await file.arrayBuffer());
   return startsWithZipSignature(bytes)
     ? projectJsonOf(bytes)

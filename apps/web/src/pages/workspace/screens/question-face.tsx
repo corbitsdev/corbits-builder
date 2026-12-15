@@ -185,11 +185,15 @@ export function QuestionFace({
     : styles.boxQuestion;
   return (
     <>
-      {!lone && (
+      {(!lone || step !== undefined) && (
         <header className={styles.boxHeader}>
           <p className={styles.topic}>
-            <MessageCircleQuestionMark aria-hidden="true" />
-            {question.header}
+            {!lone && (
+              <>
+                <MessageCircleQuestionMark aria-hidden="true" />
+                {question.header}
+              </>
+            )}
           </p>
           {step}
         </header>
