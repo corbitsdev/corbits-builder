@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   aliasProblems,
+  aliasedStories,
   byScene,
   canonicalStories,
   loadAliases,
@@ -66,6 +67,12 @@ test("an alias can name a scene without a number by its current story", () => {
   expect(aliasProblems(registry, { "a--one": ["c--old"] })).toContain(
     "a--one has a number, so key its aliases by that",
   );
+});
+
+test("a scene without a number is captured under its current story too", () => {
+  expect(
+    aliasedStories({ "S-01": ["b--uno"], "c--new": ["c--old"] }).sort(),
+  ).toEqual(["b--uno", "c--new", "c--old"]);
 });
 
 test("alias problems are named", () => {

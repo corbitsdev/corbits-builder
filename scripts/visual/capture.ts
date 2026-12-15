@@ -25,6 +25,7 @@ import {
 } from "./select.ts";
 import {
   byScene,
+  aliasedStories,
   canonicalStories,
   loadAliases,
   loadRegistry,
@@ -297,9 +298,9 @@ export async function run(
     const selection = selectStories(indexes, changedFiles, strategy);
     const registry = await loadRegistry();
     const aliases = await loadAliases();
-    // Renamed stories are captured too, so a standing scene is found under either name.
+    // Renamed stories are captured too, so a scene is found under either name.
     const ids = [
-      ...new Set([...selection.ids, ...Object.values(aliases).flat()]),
+      ...new Set([...selection.ids, ...aliasedStories(aliases)]),
     ].filter((id) => indexes.some((index) => index.entries[id]));
     const scenes = sceneIds(registry, ids, aliases);
     if (!ids.length) throw new Error("No visual stories registered");

@@ -34,6 +34,14 @@ export function canonicalStories(registry: Registry, aliases: Aliases) {
   return (story: string) => canonical.get(story) ?? story;
 }
 
+// Every story an alias involves: the earlier names, and the current story of a scene with no
+// number, whose primary is not otherwise registered.
+export function aliasedStories(aliases: Aliases) {
+  return Object.entries(aliases).flatMap(([scene, others]) =>
+    REGISTERED.test(scene) ? others : [scene, ...others],
+  );
+}
+
 export function aliasProblems(registry: Registry, aliases: Aliases) {
   const problems: string[] = [];
   const primaries = new Set(Object.values(registry));
