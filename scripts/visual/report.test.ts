@@ -19,6 +19,7 @@ import {
   standaloneHtml,
   labelKey,
   coverageLine,
+  tagMarkup,
   dropFailed,
   duplicateScenes,
   themePinChanges,
@@ -373,7 +374,7 @@ test("every tag a pair can carry is explained in a key, in the markdown and the 
     ...Object.values(screenLabel),
   ]) {
     expect(markdown(report)).toContain(`| **${tag}** |`);
-    expect(html(report)).toContain(`<td><strong>${tag}</strong></td>`);
+    expect(html(report)).toContain(`<td>${tagMarkup(tag, plain)}</td>`);
   }
   expect(Object.values(screenLabel)).toEqual(
     labelKey.map(([tag]) => tag).slice(4),
@@ -598,13 +599,13 @@ test("the report carries its format version at the top and in the tab title", ()
     selection: { reasons: {}, leftOut: [] },
     pull: { number: 501, url: "https://github.com/o/r/pull/501" },
   };
-  expect(REPORT_VERSION).toBe("0.11.0");
-  expect(markdown(report)).toContain("Report format v0.11.0");
+  expect(REPORT_VERSION).toBe("0.12.0");
+  expect(markdown(report)).toContain("Report format v0.12.0");
   const page = html(report);
   expect(page).toContain(
-    "<title>Builder UI visual evidence v0.11.0 (PR #501)</title>",
+    "<title>Builder UI visual evidence v0.12.0 (PR #501)</title>",
   );
-  expect(page).toContain("Report format v0.11.0");
+  expect(page).toContain("Report format v0.12.0");
   const { version: _version, ...old } = report;
   expect(html(old)).toContain("unversioned");
 });
@@ -899,4 +900,15 @@ test("a story missing from one revision stays added or removed when nothing fail
   } finally {
     await rm(directory, { recursive: true });
   }
+});
+
+const plain = (value: string) => value;
+test("the key shows each tag the way the results do", () => {
+  expect(tagMarkup("story added", plain)).toBe(
+    '<strong class="flag new">story added</strong>',
+  );
+  expect(tagMarkup(screenLabel.possible, plain)).toBe(
+    `<strong class="flag removed">${screenLabel.possible}</strong>`,
+  );
+  expect(tagMarkup("changed", plain)).toBe("changed");
 });
