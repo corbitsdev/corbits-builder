@@ -10,6 +10,7 @@ import {
   parseVariants,
   dropFailed,
   duplicateScenes,
+  type Skip,
   pairCaptures,
   REPORT_VERSION,
   standaloneHtml,
@@ -355,6 +356,7 @@ export async function run(
     if (ids.some((id) => !/^[a-z0-9][a-z0-9-]*$/.test(id)))
       throw new Error("Unsafe story ID");
     const failures: Failure[] = [];
+    const skipped: Skip[] = [];
     const warnings = runWarnings(workingTree);
     const tagged = indexes.flatMap((index) =>
       Object.values(index.entries)
@@ -421,6 +423,12 @@ export async function run(
           console.log(
             `${revision}: ${id} / ${variant.name} skipped, pinned to dark`,
           );
+          skipped.push({
+            revision,
+            id,
+            variant: variant.name,
+            reason: "pinned-dark",
+          });
           continue;
         }
         if (result.singleColour)
@@ -432,6 +440,11 @@ export async function run(
     };
     await Promise.all(Array.from({ length: Math.max(1, workers) }, worker));
     failures.sort((a, b) =>
+      `${a.revision}/${a.id}/${a.variant}`.localeCompare(
+        `${b.revision}/${b.id}/${b.variant}`,
+      ),
+    );
+    skipped.sort((a, b) =>
       `${a.revision}/${a.id}/${a.variant}`.localeCompare(
         `${b.revision}/${b.id}/${b.variant}`,
       ),
@@ -475,6 +488,7 @@ export async function run(
       version: REPORT_VERSION,
       pairs,
       failures,
+      skipped,
       warnings,
       inventory: {
         before: inventoryOf(indexes[0]),

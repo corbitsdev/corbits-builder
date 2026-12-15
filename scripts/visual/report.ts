@@ -143,9 +143,20 @@ export type Failure = {
   variant: string;
   message: string;
 };
+// A capture that was not taken on purpose, such as a light variant of a story pinned to dark.
+export type Skip = {
+  revision: "before" | "after";
+  id: string;
+  variant: string;
+  reason: "pinned-dark";
+};
+export const skipReasons: Record<Skip["reason"], string> = {
+  "pinned-dark":
+    "the story pins the dark theme, so its light variant repeats the dark image",
+};
 // The version of the report format. Bump it when the report's fields or layout change:
 // the minor for a visible or additive change, the major for a break in report.json.
-export const REPORT_VERSION = "0.8.0";
+export const REPORT_VERSION = "0.9.0";
 
 export type Report = {
   // Absent in reports made before versioning began.
@@ -156,6 +167,8 @@ export type Report = {
   browser: string;
   pairs: Pair[];
   failures: Failure[];
+  // Captures left out on purpose. Absent in reports made before 0.9.0.
+  skipped?: Skip[];
   warnings: string[];
   // Present only when a subset of variants was captured (a quick local run).
   variants?: string[];
@@ -443,6 +456,13 @@ export async function standaloneHtml(report: Report, directory: string) {
   });
 }
 
+// How many captures were compared, skipped, failed and left out by the cap, so a reader can tell
+// a clean run from one that quietly covered less.
+export function coverageLine(report: Report) {
+  const capped = report.selection.leftOut.length;
+  return `${report.pairs.length} compared, ${(report.skipped ?? []).length} skipped, ${report.failures.length} failed, ${capped} stories left out by the cap.`;
+}
+
 export function markdown(report: Report, imageRoot = ".", changedOnly = false) {
   const lines = [
     "<!-- builder-visual-evidence -->",
@@ -493,6 +513,17 @@ export function markdown(report: Report, imageRoot = ".", changedOnly = false) {
       ...report.failures.map(
         (failure) =>
           `- \`${failure.id}\` / ${failure.variant} (${failure.revision}): ${failure.message}`,
+      ),
+      "",
+    );
+  lines.push(coverageLine(report), "");
+  if (report.skipped?.length)
+    lines.push(
+      `${report.skipped.length} captures were skipped on purpose and are not compared:`,
+      "",
+      ...report.skipped.map(
+        (skip) =>
+          `- \`${skip.id}\` / ${skip.variant} (${skip.revision}): ${skipReasons[skip.reason]}`,
       ),
       "",
     );
@@ -683,6 +714,9 @@ export function html(report: Report, options: HtmlOptions = {}) {
     ),
     ...report.warnings.map((w) => `<li>Warning: ${escape(w)}</li>`),
   ];
+  const skippedList = report.skipped?.length
+    ? `<details><summary>${report.skipped.length} captures skipped on purpose</summary><ul>${report.skipped.map((skip) => `<li>${escape(skip.id)} / ${escape(skip.variant)} (${skip.revision}): ${escape(skipReasons[skip.reason])}</li>`).join("")}</ul></details>`
+    : "";
   const pullLine = report.pull
     ? `<br>Pull request: <a href="${escape(report.pull.url)}">#${report.pull.number}</a>`
     : "";
@@ -698,5 +732,5 @@ export function html(report: Report, options: HtmlOptions = {}) {
   const problemList = problems.length
     ? `<h2>Failures and warnings</h2><ul>${problems.join("")}</ul>`
     : "";
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'"><title>Builder UI visual evidence v${escape(report.version ?? "unversioned")}${report.pull ? ` (PR #${report.pull.number})` : ""}</title><style>body{font:16px system-ui;margin:24px;color:#222;background:#fff}code{overflow-wrap:anywhere}details{border-top:1px solid #ccc;padding:16px 0}summary{cursor:pointer}.pair{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.pair.two{grid-template-columns:repeat(2,minmax(0,1fr))}.pair.one{grid-template-columns:minmax(0,640px)}.gone{display:flex;align-items:center;justify-content:center;min-height:240px;border:2px dashed #bbb;color:#666;font:600 18px ui-monospace,monospace}figure{margin:12px 0}figcaption{font-weight:bold;margin-bottom:8px}img{width:100%;border:1px solid #ddd}@media(max-width:700px){.pair{grid-template-columns:1fr}}.group{border-top:2px solid #999;padding:12px 0 12px 16px}.group>summary{font-size:18px}.flag{font-weight:800;text-transform:uppercase;letter-spacing:.05em;padding:2px 8px;border:2px solid #222;border-radius:4px}.flag.new{background:#222;color:#fff}.flag.removed{background:#fff;color:#222}.key{border-collapse:collapse;margin:8px 0}.key th,.key td{border:1px solid #ccc;padding:4px 10px;text-align:left;vertical-align:top}.key th{background:#f2f2f2}.shot{width:100%;border:1px solid #ddd;background-size:100% 100%;box-sizing:border-box}${options.css ?? ""}</style></head><body><h1>UI visual evidence</h1><p><strong>Report format v${escape(report.version ?? "unversioned")}</strong></p><p>Base: <code>${escape(report.base)}</code><br>Proposed: <code>${escape(report.head)}</code>${pullLine}</p><p>${report.pairs.length} captures · ${report.seconds.toFixed(1)} seconds for capture and comparison · Chromium ${escape(report.browser)}</p><p>${escape(diffLegend)}</p><p>${escape(storyDefinition)}</p><table class="key"><thead><tr><th>Tag</th><th>Meaning</th></tr></thead><tbody>${labelKey.map(([tag, meaning]) => `<tr><td><strong>${escape(tag)}</strong></td><td>${escape(meaning)}</td></tr>`).join("")}</tbody></table>${screenSummary(report.pairs) ? `<p>${escape(screenSummary(report.pairs))}</p>` : ""}<p>Pixel changes are evidence for human review, not an approval gate. Unchanged captures are collapsed; open one to see what the scene looks like.${linkImages ? " Click an image to inspect it at full size." : ""}</p>${selectionNote}${problemList}${sections.join("\n")}</body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'"><title>Builder UI visual evidence v${escape(report.version ?? "unversioned")}${report.pull ? ` (PR #${report.pull.number})` : ""}</title><style>body{font:16px system-ui;margin:24px;color:#222;background:#fff}code{overflow-wrap:anywhere}details{border-top:1px solid #ccc;padding:16px 0}summary{cursor:pointer}.pair{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.pair.two{grid-template-columns:repeat(2,minmax(0,1fr))}.pair.one{grid-template-columns:minmax(0,640px)}.gone{display:flex;align-items:center;justify-content:center;min-height:240px;border:2px dashed #bbb;color:#666;font:600 18px ui-monospace,monospace}figure{margin:12px 0}figcaption{font-weight:bold;margin-bottom:8px}img{width:100%;border:1px solid #ddd}@media(max-width:700px){.pair{grid-template-columns:1fr}}.group{border-top:2px solid #999;padding:12px 0 12px 16px}.group>summary{font-size:18px}.flag{font-weight:800;text-transform:uppercase;letter-spacing:.05em;padding:2px 8px;border:2px solid #222;border-radius:4px}.flag.new{background:#222;color:#fff}.flag.removed{background:#fff;color:#222}.key{border-collapse:collapse;margin:8px 0}.key th,.key td{border:1px solid #ccc;padding:4px 10px;text-align:left;vertical-align:top}.key th{background:#f2f2f2}.shot{width:100%;border:1px solid #ddd;background-size:100% 100%;box-sizing:border-box}${options.css ?? ""}</style></head><body><h1>UI visual evidence</h1><p><strong>Report format v${escape(report.version ?? "unversioned")}</strong></p><p>Base: <code>${escape(report.base)}</code><br>Proposed: <code>${escape(report.head)}</code>${pullLine}</p><p>${report.pairs.length} captures · ${report.seconds.toFixed(1)} seconds for capture and comparison · Chromium ${escape(report.browser)}</p><p>${escape(diffLegend)}</p><p>${escape(storyDefinition)}</p><table class="key"><thead><tr><th>Tag</th><th>Meaning</th></tr></thead><tbody>${labelKey.map(([tag, meaning]) => `<tr><td><strong>${escape(tag)}</strong></td><td>${escape(meaning)}</td></tr>`).join("")}</tbody></table>${screenSummary(report.pairs) ? `<p>${escape(screenSummary(report.pairs))}</p>` : ""}<p>Pixel changes are evidence for human review, not an approval gate. Unchanged captures are collapsed; open one to see what the scene looks like.${linkImages ? " Click an image to inspect it at full size." : ""}</p>${selectionNote}<p>${escape(coverageLine(report))}</p>${problemList}${skippedList}${sections.join("\n")}</body></html>`;
 }

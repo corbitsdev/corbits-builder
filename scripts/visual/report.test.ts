@@ -18,6 +18,7 @@ import {
   parseVariants,
   standaloneHtml,
   labelKey,
+  coverageLine,
   dropFailed,
   duplicateScenes,
   pairCaptures,
@@ -579,13 +580,13 @@ test("the report carries its format version at the top and in the tab title", ()
     selection: { reasons: {}, leftOut: [] },
     pull: { number: 501, url: "https://github.com/o/r/pull/501" },
   };
-  expect(REPORT_VERSION).toBe("0.8.0");
-  expect(markdown(report)).toContain("Report format v0.8.0");
+  expect(REPORT_VERSION).toBe("0.9.0");
+  expect(markdown(report)).toContain("Report format v0.9.0");
   const page = html(report);
   expect(page).toContain(
-    "<title>Builder UI visual evidence v0.8.0 (PR #501)</title>",
+    "<title>Builder UI visual evidence v0.9.0 (PR #501)</title>",
   );
-  expect(page).toContain("Report format v0.8.0");
+  expect(page).toContain("Report format v0.9.0");
   const { version: _version, ...old } = report;
   expect(html(old)).toContain("unversioned");
 });
@@ -796,4 +797,34 @@ test("two stories on one side that fold onto one scene are a failure, not an ove
     "other",
   ]);
   expect(duplicateScenes(captures.slice(1), "after", renamed)).toEqual([]);
+});
+
+test("skipped captures are listed and counted in the markdown and the HTML", () => {
+  const report: Report = {
+    version: REPORT_VERSION,
+    base: "a".repeat(40),
+    head: "b".repeat(40),
+    seconds: 1,
+    browser: "156",
+    pairs: [],
+    failures: [],
+    skipped: [
+      {
+        revision: "after",
+        id: "dark--only",
+        variant: "desktop-light",
+        reason: "pinned-dark",
+      },
+    ],
+    warnings: [],
+    selection: { reasons: {}, leftOut: ["x", "y"] },
+  };
+  expect(coverageLine(report)).toBe(
+    "0 compared, 1 skipped, 0 failed, 2 stories left out by the cap.",
+  );
+  expect(markdown(report)).toContain("`dark--only` / desktop-light (after)");
+  expect(html(report)).toContain("1 captures skipped on purpose");
+  const { skipped: _skipped, ...old } = report;
+  expect(coverageLine(old)).toContain("0 skipped");
+  expect(markdown(old)).not.toContain("skipped on purpose");
 });
