@@ -321,6 +321,9 @@ test("a removed story says whether its screen is still in the app", () => {
     '<strong class="flag removed">no longer checked</strong>',
   );
   expect(page).toContain("apps/web/src/model-setup.tsx");
+  expect(page).toContain(
+    "<strong>Light</strong>: 1 story removed, 1 no longer checked, 1 screen removed, 1 screen unknown",
+  );
   expect(markdown({ ...report, pairs: [pair("four")] })).not.toContain(
     "Of 1 story removed",
   );

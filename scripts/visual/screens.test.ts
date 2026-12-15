@@ -106,23 +106,25 @@ test("plugin alias imports and imports that carry an extension resolve", () => {
     componentCandidates(
       "apps/web/src/x/plugin-ui.stories.tsx",
       `import { A } from "@plugins/ui/plugin-ui.tsx";`,
-    ),
+    ).paths,
   ).toContain("plugins/ui/plugin-ui.tsx");
   expect(
-    componentCandidates(story, `import { A } from "./model-setup.tsx";`),
+    componentCandidates(story, `import { A } from "./model-setup.tsx";`).paths,
   ).toContain(component);
   expect(
     componentCandidates(
       story,
       `import { a } from "./model-setup.fixtures"; import { b } from "react";`,
-    ),
+    ).paths,
   ).toEqual([]);
   // No import carries the story's name: the plugin views it imports stand in for the screen.
   const plugin = "plugins/publish/src/choose/view.tsx";
   const publishStory =
     "apps/web/src/pages/workspace/screens/publish-screens.stories.tsx";
   const publishSource = `import { Choose } from "@plugins/publish/src/choose/view.tsx"; import { x } from "./screen-story.tsx";`;
-  expect(componentCandidates(publishStory, publishSource)).toContain(plugin);
+  expect(componentCandidates(publishStory, publishSource).paths).toContain(
+    plugin,
+  );
   expect(
     classifyStory({
       storyPath: publishStory,
@@ -144,9 +146,25 @@ test("plugin alias imports and imports that carry an extension resolve", () => {
 });
 
 test("rename lines are read from name-status output", () => {
-  expect([
-    ...parseRenames("R072\ta/old.tsx\tb/new.tsx\nM\tc.ts\nD\td.ts"),
-  ]).toEqual([["a/old.tsx", "b/new.tsx"]]);
+  const output = [
+    "R072",
+    "a/old name.tsx",
+    "b/new name.tsx",
+    "M",
+    "c.ts",
+    "C100",
+    "e.ts",
+    "f.ts",
+    "D",
+    "d.ts",
+    "R100",
+    "h/é.tsx",
+    "i/é.tsx",
+  ].join("\0");
+  expect([...parseRenames(`${output}\0`)]).toEqual([
+    ["a/old name.tsx", "b/new name.tsx"],
+    ["h/é.tsx", "i/é.tsx"],
+  ]);
 });
 
 test("the pinned rename settings find a move git's default threshold misses", async () => {
@@ -227,4 +245,72 @@ test("each story ID gets a verdict, and a story file that cannot be read is unkn
   expect(verdicts.get("pages-model-setup--default")?.screen).toBe("present");
   expect(verdicts.get("gone--default")?.screen).toBe("unknown");
   expect(verdicts.get("no-file--default")?.screen).toBe("unknown");
+});
+
+test("a same-named file elsewhere only counts when it is new, unique and not an index file", () => {
+  const other = "apps/web/src/z/model-setup.tsx";
+  // The same name already existed in the base, so it is another component.
+  expect(
+    classifyStory(
+      input({ baseFiles: set(story, component, other), headFiles: set(other) }),
+    ).screen,
+  ).toBe("removed");
+  // Two new files share the name, so neither can be taken as the moved one.
+  expect(
+    classifyStory(
+      input({ headFiles: set(other, "apps/web/src/y/model-setup.tsx") }),
+    ).screen,
+  ).toBe("removed");
+});
+
+test("another import that starts with the story's name does not keep the screen alive", () => {
+  const helpers = "apps/web/src/pages/model-setup-helpers.tsx";
+  const both = `import { A } from "./model-setup"; import { B } from "./model-setup-helpers";`;
+  expect(
+    classifyStory(
+      input({
+        source: both,
+        baseFiles: set(story, component, helpers),
+        headFiles: set(helpers),
+      }),
+    ).screen,
+  ).toBe("removed");
+});
+
+test("plugin views must agree: one gone and one kept is unknown, never present", () => {
+  const publishStory =
+    "apps/web/src/pages/workspace/screens/publish-screens.stories.tsx";
+  const gone = "plugins/p/view.tsx";
+  const kept = "plugins/common/panel.tsx";
+  const source = `import { A } from "@plugins/p/view.tsx"; import { B } from "@plugins/common/panel.tsx";`;
+  const verdict = (headFiles: Set<string>) =>
+    classifyStory({
+      storyPath: publishStory,
+      source,
+      renames: new Map(),
+      baseFiles: set(gone, kept),
+      headFiles,
+    }).screen;
+  expect(verdict(set(kept))).toBe("unknown");
+  expect(verdict(set(gone, kept))).toBe("present");
+  expect(verdict(set())).toBe("removed");
+});
+
+test("only scaffolding imports are skipped, not names that merely contain test or story", () => {
+  const latest = "apps/web/src/pages/Latest.stories.tsx";
+  expect(
+    componentCandidates(latest, `import { A } from "./Latest";`).paths,
+  ).toContain("apps/web/src/pages/Latest.tsx");
+  expect(
+    componentCandidates(
+      "apps/web/src/a/foo.stories.tsx",
+      `import { A } from "../contest/foo";`,
+    ).paths,
+  ).toContain("apps/web/src/contest/foo.tsx");
+  expect(
+    componentCandidates(
+      "apps/web/src/a/foo.stories.tsx",
+      `import { A } from "./foo.test";`,
+    ).paths,
+  ).toEqual([]);
 });

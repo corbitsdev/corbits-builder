@@ -535,15 +535,24 @@ export function html(report: Report, options: HtmlOptions = {}) {
     return `<details open${anchor}><summary>${name}: changed (${changeSize(pair)})</summary><div class="pair">${figure("Before", pair.before)}${figure("After", pair.after)}${figure(diffCaption, pair.diff)}</div></details>`;
   };
   type PairItem = Report["pairs"][number];
-  const counts = (pairs: PairItem[]) =>
-    (["changed", "added", "removed", "unchanged"] as const)
-      .map(
-        (status) =>
-          [pairs.filter((p) => p.status === status).length, status] as const,
-      )
-      .filter(([count]) => count > 0)
-      .map(([count, status]) => `${count} ${statusLabel[status]}`)
+  const counts = (pairs: PairItem[]) => {
+    const order = [
+      "changed",
+      "story added",
+      "story removed",
+      screenLabel.present,
+      screenLabel.removed,
+      screenLabel.unknown,
+      "unchanged",
+    ];
+    const tally = new Map<string, number>();
+    for (const pair of pairs)
+      tally.set(pairLabel(pair), (tally.get(pairLabel(pair)) ?? 0) + 1);
+    return order
+      .filter((label) => tally.has(label))
+      .map((label) => `${tally.get(label)} ${label}`)
       .join(", ");
+  };
   // Only Desktop Light is open by default: the view a reviewer looks at first. Every other group
   // stays closed and its heading counts say whether it needs opening. A run without Desktop
   // Light falls back to opening groups with a difference.
