@@ -11,4 +11,4 @@ Subpath exports from `src/`:
 
 ## Intent
 
-Keeps provider details and loop controls behind one shared package. `apps/server` uses this package to run the coordinator and specialist agents.
+Keeps provider details and loop controls behind one shared package. `apps/server` uses this package to run the coordinator and child director agents.

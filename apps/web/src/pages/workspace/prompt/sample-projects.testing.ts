@@ -102,14 +102,14 @@ export const statusRooms = {
   quiet: quietFacts,
   /** A message on its way to the coordinator. */
   sending: { ...quietFacts, sending: true, thinking: true },
-  /** The coordinator works on its reply, with no specialist at work. */
+  /** The coordinator works on its reply, with no child director at work. */
   thinking: { ...quietFacts, thinking: true },
   /** The writer drafts the brief while the coordinator thinks. */
   writing: {
     ...quietFacts,
     thinking: true,
   },
-  /** Two specialists at work at once. */
+  /** Two child directors at work at once. */
   writingAndDesigning: {
     ...quietFacts,
   },
@@ -186,7 +186,7 @@ export const statusRooms = {
   },
   /** The app running while the box asks to publish it. */
   appRunningAsking: { ...quietFacts, app: "running", asking: true },
-  /** A specialist at work while the box asks the person something it needs. */
+  /** A child director at work while the box asks the person something it needs. */
   writingAsking: {
     ...quietFacts,
     asking: true,

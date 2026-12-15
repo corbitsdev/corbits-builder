@@ -143,7 +143,7 @@ export const CoordinatorThinking: Story = {
   },
 };
 
-export const SpecialistWorking: Story = { args: { dock: working } };
+export const DirectorWorking: Story = { args: { dock: working } };
 
 export const NewVersionReady: Story = {
   args: {

@@ -1,6 +1,6 @@
 # Presenter plugin
 
-Owns the Presenter specialist agent and slide deck generation workflow.
+Owns the Presenter director agent and slide deck generation workflow.
 
 ## Actions
 

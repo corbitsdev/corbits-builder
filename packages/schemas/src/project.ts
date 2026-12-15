@@ -12,7 +12,7 @@ export const ProjectMutation = type.or(
     idempotencyKey: ProjectId,
     command: "'create_project'",
     // The model profile the project runs on; the creator's active one when absent. The opening
-    // idea is not stored: it becomes the coordinator's first mail.
+    // idea is not stored: it becomes the coordinator's first message when present.
     payload: {
       "+": "reject",
       title: text,

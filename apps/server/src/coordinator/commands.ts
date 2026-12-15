@@ -2,7 +2,7 @@ import { searchTools } from "@corbits-builder/ai";
 import type { Started } from "@corbits-builder/plugin";
 import type { ResolvedPluginSettings } from "@corbits-builder/schemas/plugin-settings";
 import { type } from "arktype";
-import { isSpecialist, type Catalog } from "../plugins/catalog.ts";
+import { isDirectorPlugin, type Catalog } from "../plugins/catalog.ts";
 import {
   checkedDiscover,
   discoverFor,
@@ -615,7 +615,7 @@ function discoverData(
       .map((plugin) => ({
         plugin: plugin.builder.handle,
         label: plugin.label,
-        ...(isSpecialist(plugin)
+        ...(isDirectorPlugin(plugin)
           ? {
               actions: plugin.actions
                 .filter(

@@ -25,8 +25,8 @@ import {
 } from "@corbits-builder/schemas/plugin-settings";
 import { type } from "arktype";
 import {
+  isDirectorPlugin,
   isReadyPlan,
-  isSpecialist,
   isSurfaceAction,
   type Action,
   type Catalog,
@@ -262,7 +262,7 @@ function searchPlugins(query: string, plugins: readonly Plugin[]) {
   return plugins
     .map((plugin) => {
       const { builder, description } = plugin;
-      const actions = isSpecialist(plugin) ? plugin.actions : [];
+      const actions = isDirectorPlugin(plugin) ? plugin.actions : [];
       const weighted: [number, string[]][] = [
         [3, [builder.handle.replaceAll("-", " ")]],
         [3, [builder.when, ...actions.map((action) => action.when)]],
@@ -418,7 +418,7 @@ function status(
       standing,
     ];
   }
-  if (!isSpecialist(plugin)) return [];
+  if (!isDirectorPlugin(plugin)) return [];
   return [
     "",
     "Now:",
@@ -460,7 +460,7 @@ function guidanceOf(
       ...status(catalog, plugin, state),
     ].join("\n");
   }
-  const actions = isSpecialist(plugin) ? plugin.actions : [];
+  const actions = isDirectorPlugin(plugin) ? plugin.actions : [];
   const action = catalog.action(plugin.builder.handle, asked.action);
   if (!action) {
     if (actions.length === 0)
@@ -476,7 +476,7 @@ function guidanceOf(
 
 function listing(catalog: Catalog, plugin: Plugin, state: ProjectState) {
   const { handle } = plugin.builder;
-  if (isSpecialist(plugin)) {
+  if (isDirectorPlugin(plugin)) {
     return [
       `${handle}: ${plugin.description}`,
       ...plugin.actions.map(

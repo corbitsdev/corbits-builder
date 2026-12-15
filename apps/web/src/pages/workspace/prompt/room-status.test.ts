@@ -18,7 +18,7 @@ describe("what the status line says", () => {
     });
   });
 
-  test("the coordinator thinking, with no specialist at work", () => {
+  test("the coordinator thinking, with no child director at work", () => {
     expect(roomStatus(rooms.thinking)).toEqual({
       state: "working",
       label: text.thinking,

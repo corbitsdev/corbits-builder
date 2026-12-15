@@ -4,8 +4,8 @@ import type { PlanViewStep } from "../../packages/schemas/src/plan.ts";
 import {
   CATALOG,
   isDirectorAction,
+  isDirectorPlugin,
   isReadyPlan,
-  isSpecialist,
   isSurfaceAction,
   loadCatalog,
   PLUGINS_FOLDER,
@@ -119,7 +119,7 @@ type DispatchSnapshot = {
   readonly violations: readonly string[];
   readonly protectedValuesValid: boolean;
   readonly actionPartitionValid: boolean;
-  readonly specialistCount: number;
+  readonly directorPluginCount: number;
   readonly checks: DispatchApp["checks"];
 };
 
@@ -230,7 +230,7 @@ function verifyActionPartition(): boolean {
 
 const PROTECTED_VALUES_VALID = verifyProtectedValues();
 const ACTION_PARTITION_VALID = verifyActionPartition();
-const SPECIALIST_COUNT = CATALOG.plugins.filter(isSpecialist).length;
+const DIRECTOR_PLUGIN_COUNT = CATALOG.plugins.filter(isDirectorPlugin).length;
 
 async function probeSurface(app: DispatchApp, project: Project, index: number) {
   const target = SURFACE_ACTIONS[index % SURFACE_ACTIONS.length];
@@ -559,7 +559,7 @@ const catalogHost = host<
       violations: [...app.violations],
       protectedValuesValid: PROTECTED_VALUES_VALID,
       actionPartitionValid: ACTION_PARTITION_VALID,
-      specialistCount: SPECIALIST_COUNT,
+      directorPluginCount: DIRECTOR_PLUGIN_COUNT,
       checks: { ...app.checks },
     };
   },
@@ -673,9 +673,9 @@ export default test<DispatchAction, undefined, { catalog: typeof catalogHost }>(
     check(w) {
       const snap = w.snapshots.catalog;
       assert(
-        snap.specialistCount === 10,
+        snap.directorPluginCount === 10,
         "ten-real-plugins-loaded",
-        `Expected 10 real specialist plugins, found ${String(snap.specialistCount)}`,
+        `Expected 10 real director plugins, found ${String(snap.directorPluginCount)}`,
       );
       assert(
         snap.protectedValuesValid,

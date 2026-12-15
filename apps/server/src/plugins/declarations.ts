@@ -7,8 +7,8 @@ import {
   isSurface,
   notNeededWhileOf,
   DirectorActionBuilder,
+  DirectorPlugin,
   IntentActionBuilder,
-  SpecialistBuilder,
   SurfaceActionBuilder,
   Workspace,
   type AgentBuilder,
@@ -261,7 +261,7 @@ async function declaredAction(
 
 async function declaredSettings(
   found: Found,
-  builder: SpecialistBuilder,
+  builder: DirectorPlugin,
   label: string,
 ): Promise<Settings | undefined> {
   const path = builder.pluginSettings;
@@ -283,7 +283,7 @@ async function declaredSettings(
 }
 
 function checkProvisions(
-  builder: SpecialistBuilder,
+  builder: DirectorPlugin,
   actions: ReadonlyMap<string, Declared>,
 ) {
   const provisioned = new Set<string>();
@@ -309,7 +309,7 @@ function checkProvisions(
 }
 
 export async function manifested(found: Found) {
-  const builder = SpecialistBuilder(found.manifest);
+  const builder = DirectorPlugin(found.manifest);
   if (builder instanceof type.errors)
     throw new Error(`plugins/${found.folder}/plugin.ts: ${builder.summary}`);
   const about = {
@@ -620,7 +620,7 @@ async function agentPrompt(
 
 async function loadAgent(
   found: Found,
-  builder: SpecialistBuilder,
+  builder: DirectorPlugin,
   actions: Manifested["actions"],
   name: string,
   declared: AgentBuilder,

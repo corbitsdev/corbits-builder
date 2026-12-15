@@ -256,8 +256,8 @@ export const workspaceWording = {
     projectEmpty: "Describe what you want to build to start a project.",
     stepFailed: "That step could not finish.",
     notSent: "That message was not sent.",
-    specialistReady: "Builder is ready for the next step.",
-    specialistNotReady: "Builder is not ready yet.",
+    directorReady: "Builder is ready for the next step.",
+    directorNotReady: "Builder is not ready yet.",
   },
   dictation: {
     refused: {
@@ -273,6 +273,8 @@ export const workspaceWording = {
   },
   questions: {
     title: "A question for you",
+    setAsideTitle: "Question",
+    hide: "Hide",
     position: (at: number, count: number) =>
       `${String(at)} of ${String(count)}`,
     pickOne: "Pick one",

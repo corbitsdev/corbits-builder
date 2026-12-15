@@ -1,6 +1,6 @@
 # Coder plugin
 
-Owns the Coder specialist agent, app starters, and build or change workflows.
+Owns the Coder director agent, app starters, and build or change workflows.
 
 ## Actions
 

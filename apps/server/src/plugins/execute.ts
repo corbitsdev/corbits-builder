@@ -30,7 +30,7 @@ import {
   type Action,
   type Catalog,
   type DirectorAction,
-  type SpecialistPlugin,
+  type InstalledDirectorPlugin,
   type SurfaceAction,
 } from "./catalog.ts";
 import {
@@ -75,7 +75,7 @@ type ExecuteCall =
       waits: PlanViewChild[];
     }
   | {
-      plugin: SpecialistPlugin;
+      plugin: InstalledDirectorPlugin;
       action: DirectorAction;
       checked: unknown;
       stepId: string | undefined;
@@ -247,7 +247,7 @@ function resolveAction(
   catalog: Catalog,
   handle: string,
   name: string | undefined,
-): { refused: string } | { plugin: SpecialistPlugin; action: Action } {
+): { refused: string } | { plugin: InstalledDirectorPlugin; action: Action } {
   const plugin = catalog.installed(handle);
   if (!plugin) {
     return {
@@ -319,7 +319,7 @@ async function resolveScreenCall(
 async function resolveWorkflowCall(
   catalog: Catalog,
   project: Project,
-  plugin: SpecialistPlugin,
+  plugin: InstalledDirectorPlugin,
   action: DirectorAction,
   asked: typeof Execute.infer,
   settings: ResolvedPluginSettings | undefined,
@@ -482,7 +482,7 @@ function notNeededValueActive(
 async function credentialPause(
   catalog: Catalog,
   project: Project,
-  plugin: SpecialistPlugin,
+  plugin: InstalledDirectorPlugin,
   action: DirectorAction,
 ): Promise<ExecutePause | string | undefined> {
   const provisioned = new Set(action.builder.provisions ?? []);

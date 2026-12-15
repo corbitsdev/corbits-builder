@@ -73,7 +73,7 @@ const FUNCTION_WORDS = new Set([
 ]);
 
 const OPERATOR_WORDS = new Set([
-  "specialist",
+  "director",
   "run",
   "revision",
   "revisions",
@@ -219,9 +219,9 @@ export function visibleChatText(text: string): string {
   )
     return wording.message.stepFailed;
   if (/\bassignmentReady\b[^.\n]{0,80}\btrue\b/.test(text))
-    return wording.message.specialistReady;
+    return wording.message.directorReady;
   if (/\bassignmentReady\b[^.\n]{0,80}\bfalse\b/.test(text))
-    return wording.message.specialistNotReady;
+    return wording.message.directorNotReady;
   return "";
 }
 

@@ -52,7 +52,7 @@
 
 /* A turn arriving. The newest row rises into place. The reserve under a
    settled turn is not a turn; animating it moves the measurement the
-   reserve is computed from. A specialist's row is an item too, but rises only with the turn
+   reserve is computed from. A child director's row is an item too, but rises only with the turn
    that holds it. */
 .log
   > [data-slot="conversation-column"]

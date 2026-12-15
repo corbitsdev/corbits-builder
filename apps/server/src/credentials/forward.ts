@@ -17,7 +17,7 @@ import { ServerAddress } from "@corbits-builder/schemas/settings";
 import { type } from "arktype";
 import type { Subprocess } from "bun";
 import { readEnv } from "../db/environment.ts";
-import { CATALOG, isReadyPlan, isSpecialist } from "../plugins/catalog.ts";
+import { CATALOG, isDirectorPlugin, isReadyPlan } from "../plugins/catalog.ts";
 import {
   pinnedHostKey,
   Refused,
@@ -73,7 +73,7 @@ const answer = (status: number, body: Record<string, unknown>) =>
 
 const installedCredentials: Declared = (plugin) => {
   const installed = CATALOG.installed(plugin);
-  return installed && isSpecialist(installed)
+  return installed && isDirectorPlugin(installed)
     ? installed.builder.credentials
     : {};
 };
