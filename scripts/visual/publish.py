@@ -63,7 +63,11 @@ def read_report(archive):
 STORY_ID = r"[a-z0-9][a-z0-9-]{0,199}"
 
 
-LABELS = {"added": "net new"}
+LABELS = {"added": "story added", "removed": "story removed"}
+# "Removed" is easy to read as "the screen is gone"; the pipeline only knows the story is.
+DEFINITION = ('A story is an example file that shows one screen in one fixed state. "Story added" and '
+              '"story removed" describe that file only: a removed story means this screen is no longer '
+              'photographed, and the screen itself may still be in the app.')
 
 
 def validate_selection(selection):
@@ -177,13 +181,16 @@ def comment_body(run, pr, artifact, report, repository, report_page=None):
         counts = {status: sum(pair["status"] == status for pair in pairs) for status in ("changed", "added", "removed", "unchanged")}
         lines.extend([", ".join(f"{count} {LABELS.get(status, status)}" for status, count in counts.items()) + " captures.",
                       f"Capture and comparison: {report['seconds']:.1f} seconds. Full job timing is on the run.", "",
+                      DEFINITION, "",
                       "Pixel changes are evidence for human review, not an approval gate.", ""])
         failures = report.get("failures", [])
         if failures:
             lines.extend([f"**{len(failures)} captures failed and are not compared:**"] +
                          [f"- `{failure['id']}` / {failure['variant']} ({failure['revision']})" for failure in failures[:50]] + [""])
         selection = report.get("selection") or {"reasons": {}, "leftOut": []}
-        extra = sum(reason == "changed" for reason in selection["reasons"].values())
+        scenes = report.get("scenes") or {}
+        extra = sum(reason == "changed" and not str(scenes.get(story, "")).startswith("S-")
+                    for story, reason in selection["reasons"].items())
         if extra:
             lines.extend([f"{extra} stories are included because this PR changed them.", ""])
         if selection["leftOut"]:

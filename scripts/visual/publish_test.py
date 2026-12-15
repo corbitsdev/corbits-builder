@@ -96,9 +96,10 @@ class PublishingTests(unittest.TestCase):
         report = {**self.report, "pairs": [{"id": "story--one", "variant": "desktop-light", "status": "added", "pixels": 0,
                                             "before": None, "after": "after/story--one-desktop-light.png", "diff": None}]}
         body = publish.comment_body(self.run, self.pr, None, report, "owner/repo")
-        self.assertIn("1 net new", body)
-        self.assertIn("**net new**", body)
-        self.assertNotIn("added", body)
+        self.assertIn("1 story added", body)
+        self.assertIn("**story added**", body)
+        self.assertNotIn("net new", body)
+        self.assertIn("no longer photographed", body)
 
     def test_scene_ids_are_validated_and_shown(self):
         pair = {"id": "story--one", "variant": "desktop-light", "status": "changed", "pixels": 3,

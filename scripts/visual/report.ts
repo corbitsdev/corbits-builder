@@ -28,14 +28,19 @@ export function parseVariants(text: string | undefined): readonly Variant[] {
 
 // Wording for a reviewer. The stored status stays added, removed, changed or unchanged.
 export const statusLabel = {
-  added: "net new",
-  removed: "removed",
+  added: "story added",
+  removed: "story removed",
   changed: "changed",
   unchanged: "unchanged",
 } as const;
-// Shown where the image would be: Before for a net new screen, After for a removed one.
-const newMark = "<New>";
-const removedMark = "<Removed>";
+// Shown where the image would be: Before when the story is new, After when the story is gone.
+const newMark = "<No story before>";
+const removedMark = "<No story after>";
+
+// Said once in every report and comment, because "removed" is easy to read as "the screen is
+// gone", and the pipeline cannot tell that from "nothing photographs the screen any more".
+export const storyDefinition =
+  'A story is an example file that shows one screen in one fixed state; the pipeline photographs stories, not the running app. "Story added" and "story removed" describe that file only: a removed story means this screen is no longer photographed, and the screen itself may still be in the app.';
 
 // Accepts only a GitHub pull request URL, so a report cannot link anywhere else.
 export function parsePullRequest(
@@ -88,7 +93,7 @@ export type Failure = {
 };
 // The version of the report format. Bump it when the report's fields or layout change:
 // the minor for a visible or additive change, the major for a break in report.json.
-export const REPORT_VERSION = "0.5.1";
+export const REPORT_VERSION = "0.6.0";
 
 export type Report = {
   // Absent in reports made before versioning began.
@@ -135,8 +140,13 @@ export function inventoryNote(report: Pick<Report, "inventory">) {
 }
 
 export function changedStoryNote(report: Report) {
+  // Standing scenes are always captured; the selector tags them as changed, but this PR did not
+  // pick them, so they are not counted here.
   const changed = Object.entries(report.selection.reasons)
-    .filter(([, reason]) => reason === "changed")
+    .filter(
+      ([id, reason]) =>
+        reason === "changed" && !report.scenes?.[id]?.startsWith("S-"),
+    )
     .map(([id]) => id)
     .sort();
   const left = report.selection.leftOut.length;
@@ -366,7 +376,9 @@ export function markdown(report: Report, imageRoot = ".", changedOnly = false) {
     { added: 0, removed: 0, changed: 0, unchanged: 0 },
   );
   lines.push(
-    `${counts.changed} changed, ${counts.added} net new, ${counts.removed} removed, ${counts.unchanged} unchanged captures.`,
+    `${counts.changed} changed, ${counts.added} ${statusLabel.added}, ${counts.removed} ${statusLabel.removed}, ${counts.unchanged} unchanged captures.`,
+    "",
+    storyDefinition,
     "",
   );
   if (report.variants)
@@ -481,9 +493,9 @@ export function html(report: Report, options: HtmlOptions = {}) {
     anchor: string,
   ) => {
     if (pair.status === "added")
-      return `<details${anchor}><summary>${name}: <strong class="flag new">net new</strong></summary><div class="pair two"><figure><figcaption>Before</figcaption><div class="gone">${escape(newMark)}</div></figure>${figure("After", pair.after)}</div></details>`;
+      return `<details${anchor}><summary>${name}: <strong class="flag new">story added</strong></summary><div class="pair two"><figure><figcaption>Before</figcaption><div class="gone">${escape(newMark)}</div></figure>${figure("After", pair.after)}</div></details>`;
     if (pair.status === "removed")
-      return `<details${anchor}><summary>${name}: <strong class="flag removed">removed</strong></summary><div class="pair two">${figure("Before", pair.before)}<figure><figcaption>After</figcaption><div class="gone">${escape(removedMark)}</div></figure></div></details>`;
+      return `<details${anchor}><summary>${name}: <strong class="flag removed">story removed</strong></summary><div class="pair two">${figure("Before", pair.before)}<figure><figcaption>After</figcaption><div class="gone">${escape(removedMark)}</div></figure></div></details>`;
     if (pair.status === "unchanged")
       return `<details${anchor}><summary>${name}: unchanged</summary><div class="pair">${figure("Before", pair.before)}${figure("After", pair.after)}<figure><figcaption>Difference</figcaption><div class="gone">No difference</div></figure></div></details>`;
     return `<details open${anchor}><summary>${name}: changed (${changeSize(pair)})</summary><div class="pair">${figure("Before", pair.before)}${figure("After", pair.after)}${figure(diffCaption, pair.diff)}</div></details>`;
@@ -576,5 +588,5 @@ export function html(report: Report, options: HtmlOptions = {}) {
   const problemList = problems.length
     ? `<h2>Failures and warnings</h2><ul>${problems.join("")}</ul>`
     : "";
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'"><title>Builder UI visual evidence v${escape(report.version ?? "unversioned")}${report.pull ? ` (PR #${report.pull.number})` : ""}</title><style>body{font:16px system-ui;margin:24px;color:#222;background:#fff}code{overflow-wrap:anywhere}details{border-top:1px solid #ccc;padding:16px 0}summary{cursor:pointer}.pair{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.pair.two{grid-template-columns:repeat(2,minmax(0,1fr))}.pair.one{grid-template-columns:minmax(0,640px)}.gone{display:flex;align-items:center;justify-content:center;min-height:240px;border:2px dashed #bbb;color:#666;font:600 18px ui-monospace,monospace}figure{margin:12px 0}figcaption{font-weight:bold;margin-bottom:8px}img{width:100%;border:1px solid #ddd}@media(max-width:700px){.pair{grid-template-columns:1fr}}.group{border-top:2px solid #999;padding:12px 0 12px 16px}.group>summary{font-size:18px}.flag{font-weight:800;text-transform:uppercase;letter-spacing:.05em;padding:2px 8px;border:2px solid #222;border-radius:4px}.flag.new{background:#222;color:#fff}.flag.removed{background:#fff;color:#222}.shot{width:100%;border:1px solid #ddd;background-size:100% 100%;box-sizing:border-box}${options.css ?? ""}</style></head><body><h1>UI visual evidence</h1><p><strong>Report format v${escape(report.version ?? "unversioned")}</strong></p><p>Base: <code>${escape(report.base)}</code><br>Proposed: <code>${escape(report.head)}</code>${pullLine}</p><p>${report.pairs.length} captures · ${report.seconds.toFixed(1)} seconds for capture and comparison · Chromium ${escape(report.browser)}</p><p>${escape(diffLegend)}</p><p>Pixel changes are evidence for human review, not an approval gate. Unchanged captures are collapsed; open one to see what the scene looks like.${linkImages ? " Click an image to inspect it at full size." : ""}</p>${selectionNote}${problemList}${sections.join("\n")}</body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'"><title>Builder UI visual evidence v${escape(report.version ?? "unversioned")}${report.pull ? ` (PR #${report.pull.number})` : ""}</title><style>body{font:16px system-ui;margin:24px;color:#222;background:#fff}code{overflow-wrap:anywhere}details{border-top:1px solid #ccc;padding:16px 0}summary{cursor:pointer}.pair{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.pair.two{grid-template-columns:repeat(2,minmax(0,1fr))}.pair.one{grid-template-columns:minmax(0,640px)}.gone{display:flex;align-items:center;justify-content:center;min-height:240px;border:2px dashed #bbb;color:#666;font:600 18px ui-monospace,monospace}figure{margin:12px 0}figcaption{font-weight:bold;margin-bottom:8px}img{width:100%;border:1px solid #ddd}@media(max-width:700px){.pair{grid-template-columns:1fr}}.group{border-top:2px solid #999;padding:12px 0 12px 16px}.group>summary{font-size:18px}.flag{font-weight:800;text-transform:uppercase;letter-spacing:.05em;padding:2px 8px;border:2px solid #222;border-radius:4px}.flag.new{background:#222;color:#fff}.flag.removed{background:#fff;color:#222}.shot{width:100%;border:1px solid #ddd;background-size:100% 100%;box-sizing:border-box}${options.css ?? ""}</style></head><body><h1>UI visual evidence</h1><p><strong>Report format v${escape(report.version ?? "unversioned")}</strong></p><p>Base: <code>${escape(report.base)}</code><br>Proposed: <code>${escape(report.head)}</code>${pullLine}</p><p>${report.pairs.length} captures · ${report.seconds.toFixed(1)} seconds for capture and comparison · Chromium ${escape(report.browser)}</p><p>${escape(diffLegend)}</p><p>${escape(storyDefinition)}</p><p>Pixel changes are evidence for human review, not an approval gate. Unchanged captures are collapsed; open one to see what the scene looks like.${linkImages ? " Click an image to inspect it at full size." : ""}</p>${selectionNote}${problemList}${sections.join("\n")}</body></html>`;
 }

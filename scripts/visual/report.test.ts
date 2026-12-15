@@ -145,7 +145,9 @@ test("stable IDs pair captures and added/removed stories stay explicit", async (
       warnings: [],
       selection: { reasons: {}, leftOut: [] },
     };
-    expect(markdown(report)).toContain("1 changed, 1 net new, 1 removed");
+    expect(markdown(report)).toContain(
+      "1 changed, 1 story added, 1 story removed",
+    );
     expect(html(report)).toContain('src="diff/kept-desktop-light.png"');
     expect(html(report)).toContain(report.base);
   } finally {
@@ -249,6 +251,30 @@ test("reports say which stories were added for the PR and which were left out", 
   expect(markdown(none)).toContain("No stories were added for this PR");
 });
 
+test("standing scenes are not counted as stories this PR changed, and the story definition is always shown", () => {
+  const report: Report = {
+    base: "a".repeat(40),
+    head: "b".repeat(40),
+    seconds: 1,
+    browser: "x",
+    pairs: [],
+    failures: [],
+    warnings: [],
+    selection: {
+      reasons: { "a--one": "changed", "b--two": "changed" },
+      leftOut: [],
+    },
+    scenes: { "a--one": "S-01", "b--two": "H-3F9A2C" },
+  };
+  expect(markdown(report)).toContain(
+    "1 stories are included because this PR changed them.",
+  );
+  for (const text of [markdown(report), html(report)]) {
+    expect(text).toContain("A story is an example file");
+    expect(text).toContain("the screen itself may still be in the app");
+  }
+});
+
 test("variants are picked by name, in the usual order, or all by default", () => {
   expect(parseVariants(undefined)).toHaveLength(4);
   expect(parseVariants("mobile-dark,desktop-light").map((v) => v.name)).toEqual(
@@ -275,7 +301,7 @@ test("a partial run is labelled in the markdown and html", () => {
   expect(html(report)).toContain("Partial run:");
 });
 
-test("net new and removed screens show their one image and a note, never an empty cell", () => {
+test("story added and story removed pairs show their one image and a note, never an empty cell", () => {
   const report: Report = {
     base: "a".repeat(40),
     head: "b".repeat(40),
@@ -306,22 +332,24 @@ test("net new and removed screens show their one image and a note, never an empt
     selection: { reasons: {}, leftOut: [] },
   };
   const text = markdown(report);
-  expect(text).toContain("### new / desktop-light: net new");
-  expect(text).toContain("| `<New>` | ![After](./after/new.png) |");
-  expect(text).toContain("### gone / desktop-light: removed");
-  expect(text).toContain("| ![Before](./before/gone.png) | `<Removed>` |");
+  expect(text).toContain("### new / desktop-light: story added");
+  expect(text).toContain("| `<No story before>` | ![After](./after/new.png) |");
+  expect(text).toContain("### gone / desktop-light: story removed");
+  expect(text).toContain(
+    "| ![Before](./before/gone.png) | `<No story after>` |",
+  );
   expect(text).not.toContain("—");
   const page = html(report);
   expect(page).toContain(
-    'new / desktop-light: <strong class="flag new">net new</strong>',
+    'new / desktop-light: <strong class="flag new">story added</strong>',
   );
   expect(page).toContain(
-    'gone / desktop-light: <strong class="flag removed">removed</strong>',
+    'gone / desktop-light: <strong class="flag removed">story removed</strong>',
   );
   expect(page).not.toMatch(/<details open[^>]*><summary>[^<]*(new|gone) \//);
-  expect(page).toContain("&lt;Removed&gt;");
+  expect(page).toContain("&lt;No story after&gt;");
   expect(page).not.toContain("—");
-  expect(page).toContain("&lt;New&gt;");
+  expect(page).toContain("&lt;No story before&gt;");
   expect(page.match(/<figure>/g)).toHaveLength(4);
 });
 
@@ -389,13 +417,13 @@ test("a scene's ID leads its name in the markdown and the page", () => {
     scenes: { "a--one": "S-07", "b--two": "H-3F9A2C" },
   };
   expect(markdown(report)).toContain(
-    "### S-07 a--one / desktop-light: net new",
+    "### S-07 a--one / desktop-light: story added",
   );
   expect(markdown(report)).toContain(
-    "### H-3F9A2C b--two / desktop-light: net new",
+    "### H-3F9A2C b--two / desktop-light: story added",
   );
   expect(html(report)).toContain(
-    'S-07 a--one / desktop-light: <strong class="flag new">net new</strong>',
+    'S-07 a--one / desktop-light: <strong class="flag new">story added</strong>',
   );
   expect(sceneLabel({}, "a--one")).toBe("a--one");
 });
@@ -465,13 +493,13 @@ test("the report carries its format version at the top and in the tab title", ()
     selection: { reasons: {}, leftOut: [] },
     pull: { number: 501, url: "https://github.com/o/r/pull/501" },
   };
-  expect(REPORT_VERSION).toBe("0.5.1");
-  expect(markdown(report)).toContain("Report format v0.5.1");
+  expect(REPORT_VERSION).toBe("0.6.0");
+  expect(markdown(report)).toContain("Report format v0.6.0");
   const page = html(report);
   expect(page).toContain(
-    "<title>Builder UI visual evidence v0.5.1 (PR #501)</title>",
+    "<title>Builder UI visual evidence v0.6.0 (PR #501)</title>",
   );
-  expect(page).toContain("Report format v0.5.1");
+  expect(page).toContain("Report format v0.6.0");
   const { version: _version, ...old } = report;
   expect(html(old)).toContain("unversioned");
 });
