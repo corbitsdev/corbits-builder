@@ -1,0 +1,415 @@
+import { isFinished } from "@corbits-builder/plan";
+import { isActionStep, type Fact } from "@corbits-builder/plugin";
+import {
+  PlanStepApproval,
+  type PlanStepStateName,
+  type PlanViewChild,
+  type PlanViewStep,
+} from "@corbits-builder/schemas/plan";
+import { type } from "arktype";
+import { isReadyPlan, type Catalog } from "../plugins/catalog.ts";
+import {
+  holds,
+  personFacts,
+  projectFacts,
+  resolveFacts,
+  stepApprovals,
+} from "../plugins/facts.ts";
+import {
+  Plan,
+  PlanStep,
+  type ActionStep,
+  type OutcomeStep,
+  type ProjectData,
+  type RunRecord,
+} from "./project-types.ts";
+
+/** The screens a step's card was opened or answered on, by plugin and action. */
+export type Cards = { open: readonly Screen[]; answered: readonly Screen[] };
+type Screen = { plugin: string; action: string };
+
+// The interface and plugins read every step as an action. A step the coordinator does itself reads
+// as builder save of its kind, since saving that file is what finishes it.
+const OWN = { plugin: "builder", action: "save" } as const;
+
+/** Each artifact at its latest version, as the plugin host lists filed work. */
+export function listedArtifacts(data: ProjectData) {
+  return data.artifacts.flatMap((artifact) => {
+    const latest = artifact.versions.at(-1);
+    if (!latest) return [];
+    return [
+      {
+        artifactId: artifact.artifactId,
+        kind: artifact.kind,
+        title: artifact.title,
+        version: latest.version,
+        sha256: latest.sha256,
+        filedAt: latest.filedAt,
+        ...(artifact.approvedVersion
+          ? {
+              approvedVersion: artifact.approvedVersion,
+              approvedAt: artifact.approvedAt,
+            }
+          : {}),
+        ...(latest.writtenFor ? { writtenFor: latest.writtenFor } : {}),
+      },
+    ];
+  });
+}
+
+export function factsOf(
+  data: ProjectData,
+  prefs?: Readonly<Record<string, unknown>>,
+) {
+  const artifacts = listedArtifacts(data);
+  return {
+    facts: projectFacts({ artifacts }),
+    personFacts: personFacts(artifacts),
+    // The person's choice when the project was made, on the hand-over screen, or in preferences; asked until they opt out.
+    asksApprovals:
+      data.values["approvals.asks"] !== false &&
+      prefs?.["askBeforeBuild"] !== false,
+    stepApprovals: stepApprovals(artifacts),
+  };
+}
+
+// The plugin host knows no paused agent. A paused agent's work is still Builder's until the
+// coordinator stops it, so its step reads as running.
+export const hostStatus = (status: RunRecord["status"]) =>
+  status === "paused" ? "running" : status;
+
+const same = (a: Screen, b: Screen) =>
+  a.plugin === b.plugin && a.action === b.action;
+
+/** What a step drives toward: its action's returns, for its input. */
+function outcomeOf(
+  catalog: Catalog,
+  step: Screen & { input: Record<string, unknown> },
+) {
+  const action = catalog.action(step.plugin, step.action);
+  return action ? resolveFacts(action.builder.returns ?? [], step.input) : [];
+}
+
+function stepState(
+  step: ActionStep,
+  outcome: readonly Fact[],
+  facts: ReadonlySet<Fact>,
+  run: RunRecord | undefined,
+  cards: Cards,
+) {
+  if (step.skipped) return "skipped";
+  if (run?.status === "running" || run?.status === "paused") return "running";
+  if (cards.open.some((open) => same(open, step))) return "needs_you";
+  if (outcome.length > 0) {
+    if (outcome.every((fact) => holds(fact, facts))) return "done";
+    return run?.status === "failed" ? "failed" : "not_started";
+  }
+  if (
+    cards.answered.some((answered) => same(answered, step)) ||
+    run?.status === "completed"
+  )
+    return "done";
+  return run?.status === "failed" ? "failed" : "not_started";
+}
+
+const PlanMark = type({ by: "string > 0", at: "string > 0" });
+const StepMeta = type({
+  "askFirst?": "boolean",
+  "goAhead?": PlanMark,
+  "cancelled?": PlanMark,
+  "optional?": "boolean",
+  "approval?": PlanStepApproval,
+  "requires?": "string[]",
+  "after?": "string > 0",
+  "answered?": PlanMark,
+});
+type StepMeta = typeof StepMeta.infer;
+
+const actionKey = ({ plugin, action }: Screen) => `${plugin}\0${action}`;
+
+function storedMeta(step: PlanStep): StepMeta {
+  const parsed = StepMeta(step);
+  return parsed instanceof type.errors ? {} : parsed;
+}
+
+/** Extracts approval and scheduling metadata from a stored step so plan replacements preserve it. */
+export function preservedStepMeta(step: PlanStep | undefined): StepMeta {
+  if (!step) return {};
+  const meta = storedMeta(step);
+  return {
+    ...(meta.askFirst !== undefined ? { askFirst: meta.askFirst } : {}),
+    ...(meta.goAhead ? { goAhead: meta.goAhead } : {}),
+    ...(meta.cancelled ? { cancelled: meta.cancelled } : {}),
+    ...(meta.optional !== undefined ? { optional: meta.optional } : {}),
+    ...(meta.approval ? { approval: meta.approval } : {}),
+    ...(meta.requires ? { requires: meta.requires } : {}),
+    ...(meta.after !== undefined ? { after: meta.after } : {}),
+    ...(meta.answered ? { answered: meta.answered } : {}),
+  };
+}
+
+function declaredStepMeta(
+  catalog: Catalog,
+  step: ActionStep,
+  priorByAction: ReadonlyMap<string, string>,
+): StepMeta {
+  if (step.plan === undefined) return {};
+  const plugin = catalog.installed(step.plan);
+  if (!plugin || typeof plugin.builder !== "object" || !isReadyPlan(plugin))
+    return {};
+  const declared = plugin.builder.steps.find(
+    (each) => isActionStep(each) && same(each, step),
+  );
+  if (!declared || !isActionStep(declared)) return {};
+  const after = declared.after
+    ? priorByAction.get(actionKey(declared.after))
+    : undefined;
+  return {
+    ...(declared.optional ? { optional: true } : {}),
+    ...(declared.approval ? { approval: declared.approval } : {}),
+    ...(declared.requires.length > 0 ? { requires: declared.requires } : {}),
+    ...(after !== undefined ? { after } : {}),
+  };
+}
+
+function mergedStepMeta(declared: StepMeta, stored: StepMeta) {
+  const optional = stored.optional ?? declared.optional;
+  const approval = stored.approval ?? declared.approval;
+  const requires = stored.requires ?? declared.requires;
+  const after = stored.after ?? declared.after;
+  return {
+    askFirst: stored.askFirst ?? false,
+    ...(stored.goAhead ? { goAhead: stored.goAhead } : {}),
+    ...(stored.cancelled ? { cancelled: stored.cancelled } : {}),
+    ...(optional ? { optional } : {}),
+    ...(approval ? { approval } : {}),
+    ...(requires && requires.length > 0 ? { requires } : {}),
+    ...(after !== undefined ? { after } : {}),
+    ...(stored.answered ? { answered: stored.answered } : {}),
+  };
+}
+
+function stepView(
+  catalog: Catalog,
+  step: ActionStep,
+  facts: ReadonlySet<Fact>,
+  runs: readonly RunRecord[],
+  cards: Cards,
+  priorByAction: ReadonlyMap<string, string>,
+): PlanViewChild {
+  const outcome = outcomeOf(catalog, step);
+  const run = runs.findLast((each) => each.step === step.id);
+  const state: PlanStepStateName = stepState(step, outcome, facts, run, cards);
+  const makes = outcome.flatMap((fact) => {
+    if (fact.startsWith("filed:")) return [fact.slice("filed:".length)];
+    return fact === "app_exists" ? ["app"] : [];
+  });
+  let summary: string | undefined;
+  if (run?.status === "failed") summary = run.error;
+  else if (run?.status === "running") summary = run.lastActivity;
+  const meta = mergedStepMeta(
+    declaredStepMeta(catalog, step, priorByAction),
+    storedMeta(step),
+  );
+  return {
+    id: step.id,
+    title: step.title,
+    plugin: step.plugin,
+    action: step.action,
+    input: step.input,
+    ...meta,
+    state,
+    finished: isFinished(state),
+    kind: catalog.action(step.plugin, step.action)?.kind ?? "workflow",
+    ...(step.skipped
+      ? { declined: { by: step.skipped.by, at: step.skipped.at } }
+      : {}),
+    ...(makes.length > 0 ? { makes } : {}),
+    ...(run
+      ? {
+          runId: run.runId,
+          startedAt: run.startedAt,
+          ...(run.endedAt ? { endedAt: run.endedAt } : {}),
+        }
+      : {}),
+    ...(summary ? { summary } : {}),
+  };
+}
+
+function ownState(step: OutcomeStep, data: ProjectData): PlanStepStateName {
+  if (step.skipped) return "skipped";
+  if (
+    data.artifacts.some(
+      (artifact) =>
+        artifact.kind === step.kind &&
+        artifact.versions.some(({ filedAt }) => filedAt > step.added),
+    )
+  )
+    return "done";
+  const working = data.runs.some(
+    (run) =>
+      run.kind === step.kind &&
+      (run.status === "running" || run.status === "paused"),
+  );
+  return working ? "running" : "not_started";
+}
+
+function ownView(step: OutcomeStep, data: ProjectData): PlanViewChild {
+  const state = ownState(step, data);
+  const stored = storedMeta(step);
+  return {
+    id: step.id,
+    title: step.title,
+    ...OWN,
+    input: { kind: step.kind },
+    askFirst: stored.askFirst ?? false,
+    state,
+    finished: isFinished(state),
+    kind: "workflow",
+    makes: [step.kind],
+    ...(stored.optional ? { optional: true } : {}),
+    ...(stored.goAhead ? { goAhead: stored.goAhead } : {}),
+    ...(stored.cancelled ? { cancelled: stored.cancelled } : {}),
+    ...(step.skipped
+      ? { declined: { by: step.skipped.by, at: step.skipped.at } }
+      : {}),
+  };
+}
+
+function groupState(steps: readonly PlanViewChild[]): PlanStepStateName {
+  for (const state of ["failed", "needs_you", "running"] as const)
+    if (steps.some((step) => step.state === state)) return state;
+  return steps.find((step) => !step.finished)?.state ?? "done";
+}
+
+/**
+ * The plan as the interface and the plugin host read it, from the project's records and its cards.
+ * Pure, so the plan as it stood after any recorded change is this over the records folded to it.
+ */
+export function planFor(
+  catalog: Catalog,
+  data: ProjectData,
+  cards: Cards,
+): PlanViewStep[] {
+  const { facts } = factsOf(data);
+  const priorByPlan = new Map<string, Map<string, string>>();
+  const children = (data.plan?.steps ?? []).map((step) => {
+    if ("kind" in step) return { step, view: ownView(step, data) };
+    const key = step.plan ?? "";
+    let prior = priorByPlan.get(key);
+    if (!prior) {
+      prior = new Map<string, string>();
+      priorByPlan.set(key, prior);
+    }
+    const view = stepView(catalog, step, facts, data.runs, cards, prior);
+    prior.set(actionKey(step), step.id);
+    return { step, view };
+  });
+  const viewed: PlanViewStep[] = [];
+  const planGroups = new Map<string, number>();
+  for (const { step, view } of children) {
+    const group = viewed.at(-1);
+    if (step.plan && group && "steps" in group && group.plan === step.plan)
+      group.steps.push(view);
+    else if (step.plan) {
+      const seen = (planGroups.get(step.plan) ?? 0) + 1;
+      planGroups.set(step.plan, seen);
+      const id =
+        seen === 1 ? `g-${step.plan}` : `g-${step.plan}-${String(seen)}`;
+      viewed.push({
+        id,
+        title: readyPlanTitle(catalog, step.plan),
+        plan: step.plan,
+        state: "done",
+        finished: true,
+        steps: [view],
+      });
+    } else viewed.push(view);
+  }
+  for (const group of viewed)
+    if ("steps" in group) {
+      group.state = groupState(group.steps);
+      group.finished = group.steps.every((step) => step.finished);
+    }
+  return viewed;
+}
+
+/** The steps of one ready-made plan, as they go on the plan. */
+export function readyPlanSteps(
+  catalog: Catalog,
+  handle: string,
+  newId: () => string,
+): PlanStep[] | undefined {
+  const plugin = catalog.installed(handle);
+  if (!plugin || !isReadyPlan(plugin)) return undefined;
+  const added = new Date().toISOString();
+  const ids = new Map<string, string>();
+  return plugin.builder.steps.map((step): PlanStep => {
+    if ("kind" in step) {
+      const outcomeStep: OutcomeStep & StepMeta = {
+        id: newId(),
+        title: step.title,
+        kind: step.kind,
+        added,
+        plan: handle,
+        ...(step.optional ? { optional: true } : {}),
+      };
+      return outcomeStep;
+    }
+    const id = newId();
+    ids.set(actionKey(step), id);
+    const after = step.after ? ids.get(actionKey(step.after)) : undefined;
+    const actionStep: ActionStep & StepMeta = {
+      id,
+      title: step.title ?? `${step.plugin} ${step.action}`,
+      plugin: step.plugin,
+      action: step.action,
+      input: step.input ?? {},
+      plan: handle,
+      ...(step.optional ? { optional: true } : {}),
+      ...(step.approval ? { approval: step.approval } : {}),
+      ...(step.requires.length > 0 ? { requires: step.requires } : {}),
+      ...(after !== undefined ? { after } : {}),
+    };
+    return actionStep;
+  });
+}
+
+function readyPlanTitle(catalog: Catalog, handle: string) {
+  const plugin = catalog.installed(handle);
+  return plugin?.description ?? handle;
+}
+
+/** The plan as the coordinator reads it: one line a step, and the step to take next. */
+export function planText(steps: readonly PlanViewStep[]): string {
+  const children = steps.flatMap((step) =>
+    "steps" in step ? step.steps : [step],
+  );
+  if (children.length === 0)
+    return "The plan is empty. Adopt a ready-made plan with builder set_plan --plan <handle>, or pass your own steps with builder set_plan --steps '[...]'.";
+  const next = children.find(
+    (step) =>
+      !step.finished && step.state !== "running" && step.state !== "needs_you",
+  );
+  const own = (step: PlanViewChild) =>
+    step.plugin === OWN.plugin && step.action === OWN.action
+      ? step.makes?.[0]
+      : undefined;
+  const lines = children.map((step) => {
+    const state = step === next ? "next" : step.state.replace("_", " ");
+    const why = step.summary ? `: ${step.summary.slice(0, 120)}` : "";
+    const kind = own(step);
+    const by = kind ? `you save ${kind}` : `${step.plugin} ${step.action}`;
+    return `${step.id}  ${state.padEnd(11)} ${step.title} (${by})${why}`;
+  });
+  const kind = next && own(next);
+  const how = kind
+    ? `write it yourself and save it with builder files save <path> --kind ${kind}`
+    : next && `builder execute ${next.plugin} ${next.action} --step ${next.id}`;
+  const after = next
+    ? `\n\nNext: ${how}, or skip it with builder set_plan by setting skipped: { why: "…" } on step "${next.id}" when the person's request does not need it.`
+    : "";
+  return `${lines.join("\n")}${after}`;
+}
+
+export { Plan, PlanStep };

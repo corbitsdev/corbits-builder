@@ -1,0 +1,324 @@
+import { rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { appFiles } from "@corbits-builder/isolation/preview-runner";
+import type { Concept, Filed, FiledVersion } from "@corbits-builder/plugin";
+import { bundleFiles } from "@corbits-builder/schemas/app-files";
+import { AppBundle, MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
+import { type } from "arktype";
+import { readFiled, unpackFolder } from "./files.ts";
+import { inputFile, inputPath, isInputKind, startHere } from "./input-paths.ts";
+import { FILE_KIND } from "./project.ts";
+import {
+  isLexicallyInside,
+  materialBytes,
+  need,
+  safeMkdirInside,
+  safeWriteInside,
+  writeBundle,
+  type SessionContext,
+} from "./shared.ts";
+
+// Where an agent finds the chosen design's files, and each filed document. An agent working in the
+// app finds the design in .builder, as its assignment and the starter's notes say.
+export const DESIGN_INPUTS = ".inputs/design";
+const APP_DESIGN = ".builder";
+const InputsModule = type({ default: "Function" });
+const StringRecord = type.Record("string", "string");
+
+const documentPath = (kind: string) =>
+  isInputKind(kind) ? inputPath(kind) : `.inputs/${kind}.md`;
+
+type CachedArtifact = { sha256: string; path: string };
+const writtenArtifacts = new Map<string, Map<string, CachedArtifact>>();
+const writtenFilesManifest = new Map<string, string>();
+
+export function clearInputsCache(workspace: string) {
+  writtenArtifacts.delete(workspace);
+  writtenFilesManifest.delete(workspace);
+}
+
+async function removeStalePath(workspace: string, relPath: string) {
+  const target = resolve(workspace, relPath);
+  if (!isLexicallyInside(workspace, target)) return;
+  await rm(target, { recursive: true, force: true });
+}
+
+function artifactInputPath(
+  artifact: {
+    artifactId: string;
+    kind: string;
+    title: string;
+    hasFiles: boolean;
+  },
+  designAt: string,
+): string {
+  if (artifact.kind === "design") return designAt;
+  if (artifact.hasFiles) return `.inputs/saved/${artifact.artifactId}`;
+  if (artifact.kind === "app") return ".inputs/app";
+  if (artifact.kind === MATERIAL_KIND) return `.inputs/files/${artifact.title}`;
+  return artifact.kind === FILE_KIND
+    ? `.inputs/saved/${artifact.artifactId}.md`
+    : documentPath(artifact.kind);
+}
+
+export function filed(session: SessionContext): Filed {
+  const latest = new Map(
+    session.listed().map(
+      (item) =>
+        [
+          item.kind,
+          {
+            artifactId: item.artifactId,
+            version: item.version,
+            sha256: item.sha256,
+          },
+        ] as const,
+    ),
+  );
+  return {
+    versions: latest,
+    approved: (kind) => session.project.artifact(kind)?.approvedVersion,
+    document: ({ artifactId }: FiledVersion) => {
+      const artifact = need(session.project.artifact(artifactId));
+      const path =
+        artifact.kind === "design"
+          ? join(DESIGN_INPUTS, "DESIGN.md")
+          : documentPath(artifact.kind);
+      return { kind: artifact.kind, title: artifact.title, path };
+    },
+    // A design's content is its DESIGN.md; its tokens.css is among its saved files.
+    design: async (version) => {
+      const artifact = need(session.project.artifact(version.artifactId));
+      const read = need(
+        await session.project.content(artifact, version.version),
+      );
+      const styles = read.version.files
+        ? (await readFiled(read.version.files))["tokens.css"]
+        : undefined;
+      return {
+        title: artifact.title,
+        tokens: read.content,
+        ...(styles ? { styles: new TextDecoder().decode(styles) } : {}),
+      };
+    },
+    startHere: (kinds, design) => {
+      const staged = kinds.filter(isInputKind).flatMap((kind) => {
+        const version = latest.get(kind);
+        return version ? [{ kind, version: version.version }] : [];
+      });
+      const designVersion = design ? latest.get("design")?.version : undefined;
+      if (staged.length === 0 && designVersion === undefined) return undefined;
+      return startHere(staged, designVersion);
+    },
+  };
+}
+
+/**
+ * Writes the latest version of every saved file into a workspace's .inputs, with files.md listing
+ * them: documents as Markdown, the chosen design at designAt, the person's attachments as their
+ * own bytes in .inputs/files, the app's files in .inputs/app unless the workspace has the app
+ * itself, and any other folder in .inputs/saved.
+ */
+export async function writeInputs(
+  session: SessionContext,
+  workspace: string,
+  designAt: string,
+  hasApp: boolean,
+) {
+  let cache = writtenArtifacts.get(workspace);
+  if (!cache) {
+    cache = new Map();
+    writtenArtifacts.set(workspace, cache);
+  }
+  const items = session
+    .listed()
+    .filter(
+      ({ kind }) => kind !== "design_option" && !(kind === "app" && hasApp),
+    )
+    .map((listed) => {
+      const artifact = need(session.project.artifact(listed.artifactId));
+      const hasFiles = artifact.versions.at(-1)?.files !== undefined;
+      const path = artifactInputPath({ ...listed, hasFiles }, designAt);
+      return { ...listed, artifact, path };
+    });
+
+  const currentIds = new Set(items.map((item) => item.artifactId));
+  const activePaths = new Set(items.map((item) => item.path));
+  const stalePaths = new Set<string>();
+  for (const [artifactId, cached] of cache) {
+    if (!currentIds.has(artifactId)) {
+      if (!activePaths.has(cached.path)) stalePaths.add(cached.path);
+      cache.delete(artifactId);
+    }
+  }
+  for (const item of items) {
+    const cached = cache.get(item.artifactId);
+    if (cached && cached.path !== item.path && !activePaths.has(cached.path))
+      stalePaths.add(cached.path);
+  }
+  if (stalePaths.size > 0)
+    await Promise.all(
+      [...stalePaths].map((stale) => removeStalePath(workspace, stale)),
+    );
+
+  const changed = items.filter((item) => {
+    const cached = cache.get(item.artifactId);
+    return (
+      !cached || cached.sha256 !== item.sha256 || cached.path !== item.path
+    );
+  });
+
+  const written = new Set<string>();
+  await Promise.all(
+    changed.map(async (item) => {
+      const read = await session.project.content(item.artifact);
+      if (!read) return;
+      if (item.kind === "design") {
+        if (read.version.files)
+          await unpackFolder(
+            read.version.files,
+            await safeMkdirInside(workspace, designAt),
+          );
+        else
+          await safeWriteInside(
+            workspace,
+            join(designAt, "DESIGN.md"),
+            read.content,
+          );
+      } else if (read.version.files) {
+        await unpackFolder(
+          read.version.files,
+          await safeMkdirInside(workspace, item.path),
+        );
+      } else if (item.kind === "app") {
+        const appDir = await safeMkdirInside(workspace, item.path);
+        const files = Object.entries(
+          bundleFiles(AppBundle.assert(JSON.parse(read.content))),
+        );
+        await Promise.all(
+          files.map(([file, data]) => safeWriteInside(appDir, file, data)),
+        );
+      } else if (item.kind === MATERIAL_KIND) {
+        await safeWriteInside(
+          workspace,
+          item.path,
+          materialBytes(read.content),
+        );
+      } else {
+        await safeWriteInside(
+          workspace,
+          item.path,
+          inputFile({
+            kind: item.kind,
+            version: read.version.version,
+            content: read.content,
+          }),
+        );
+      }
+      cache.set(item.artifactId, { sha256: item.sha256, path: item.path });
+      written.add(item.artifactId);
+    }),
+  );
+
+  const lines = items
+    .filter(
+      (item) => cache.has(item.artifactId) || written.has(item.artifactId),
+    )
+    .map(
+      (item) =>
+        `- ${item.artifactId} v${String(item.version)}, ${item.kind}, "${item.title}": ${item.path}`,
+    );
+
+  if (lines.length > 0) {
+    const manifest = `# Saved files\n\nThe latest version of each: id, kind, title, and where it is here.\n\n${lines.join("\n")}\n`;
+    if (writtenFilesManifest.get(workspace) !== manifest) {
+      await safeWriteInside(workspace, ".inputs/files.md", manifest);
+      writtenFilesManifest.set(workspace, manifest);
+    }
+  } else if (writtenFilesManifest.has(workspace)) {
+    await removeStalePath(workspace, ".inputs/files.md");
+    writtenFilesManifest.delete(workspace);
+  }
+}
+
+/**
+ * Puts what an agent works from into its workspace: every saved file in .inputs, the skill packs
+ * its action lists, what its plugin's inputs module makes, and for a designer whose concept is
+ * already saved, that design in out/ to carry on from.
+ */
+export async function seed(
+  session: SessionContext,
+  workspace: string,
+  designs: boolean,
+  concept: Concept | undefined,
+  inputsModule: string | null,
+  inApp: boolean,
+) {
+  await writeInputs(
+    session,
+    workspace,
+    inApp ? APP_DESIGN : DESIGN_INPUTS,
+    inApp,
+  );
+  if (inputsModule) {
+    const rawModule: unknown = await import(
+      join(import.meta.dir, "..", "..", "..", "..", "plugins", inputsModule)
+    );
+    const made = InputsModule.assert(rawModule);
+    const result: unknown = await Reflect.apply(made.default, undefined, [
+      workspace,
+      { values: session.project.data.values, ...(concept ? { concept } : {}) },
+    ]);
+    await writeBundle(
+      await safeMkdirInside(workspace, ".inputs"),
+      StringRecord.assert(result),
+    );
+  }
+  const option =
+    designs && concept
+      ? session.project.data.artifacts.find(
+          (each) =>
+            each.kind === "design_option" && each.title === concept.label,
+        )
+      : undefined;
+  const saved = option?.versions.at(-1)?.files;
+  if (saved) await unpackFolder(saved, await safeMkdirInside(workspace, "out"));
+}
+
+const SETUP_MS = 300_000;
+
+export async function startApp(
+  session: SessionContext,
+  root: string,
+): Promise<string> {
+  if ((await appFiles(session.appFolder)).length > 0) return "";
+  const app = session.project.artifact("app");
+  const read = app && (await session.project.content(app));
+  if (read) {
+    for (const [path, data] of Object.entries(
+      bundleFiles(AppBundle.assert(JSON.parse(read.content))),
+    ))
+      await safeWriteInside(session.appFolder, path, data);
+    return "";
+  }
+  const name = session.project.data.values["stack.starter"];
+  const starterName = typeof name === "string" ? name : undefined;
+  const starter =
+    starterName !== undefined
+      ? session.catalog.appStarters.get(starterName)
+      : undefined;
+  if (!starter || starterName === undefined) return "";
+  await writeBundle(session.appFolder, starter.files);
+  const { target, close } = await session.sandbox(root, [], session.appFolder);
+  try {
+    const { code, output } = await target.exec(starter.setup, {
+      timeoutMs: SETUP_MS,
+    });
+    if (code === 0) return "";
+    return `Builder wrote the ${starterName} starter into your workspace, but \`${starter.setup}\` failed with exit code ${String(code)}:\n${output.slice(-2000)}`;
+  } finally {
+    await close();
+  }
+}
+
+export { materialBytes, writeBundle } from "./shared.ts";
