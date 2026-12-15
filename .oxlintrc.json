@@ -3,22 +3,20 @@
   "ignorePatterns": [
     "**/dist/**",
     "**/generated/**",
-    "data/**",
-    "plugins/*/assets/**",
-    "tmp/**",
+    ".claude/worktrees/**",
     ".worktrees/**",
-    ".claude/worktrees/**"
+    "plugins/*/assets/**",
+    "tmp/**"
   ],
   "options": {
     "denyWarnings": true,
     "reportUnusedDisableDirectives": "error"
   },
-  "plugins": ["typescript", "unicorn", "oxc", "import", "promise", "react"],
+  "plugins": ["import", "oxc", "promise", "react", "typescript", "unicorn"],
   "jsPlugins": ["./lint/plugin.ts", "eslint-plugin-storybook"],
   "rules": {
     "corbits-builder/core-by-name": "error",
     "corbits-builder/core-only-through-seam": "error",
-    "corbits-builder/no-json-clone": "error",
     "corbits-builder/no-plan-state-check": "error",
     "corbits-builder/no-tool-replay": "error",
     "eslint/complexity": [
@@ -66,12 +64,30 @@
     "oxc/no-const-enum": "error",
     "promise/no-callback-in-promise": "off",
     "promise/prefer-await-to-then": "error",
+    "react/button-has-type": "error",
+    "react/capitalized-calls": "error",
+    "react/checked-requires-onchange-or-readonly": "error",
     "react/exhaustive-deps": "error",
+    "react/jsx-boolean-value": "error",
+    "react/jsx-fragments": "error",
     "react/jsx-key": "error",
+    "react/jsx-no-comment-textnodes": "error",
     "react/jsx-no-duplicate-props": "error",
+    "react/jsx-no-script-url": "error",
+    "react/jsx-no-target-blank": "error",
+    "react/jsx-pascal-case": "error",
+    "react/no-clone-element": "error",
+    "react/no-danger": "error",
+    "react/no-deriving-state-in-effects": "error",
+    "react/no-namespace": "error",
+    "react/no-react-children": "error",
+    "react/no-unknown-property": "error",
     "react/no-unstable-nested-components": ["error", { "allowAsProps": true }],
+    "react/prefer-function-component": "error",
     "react/rules-of-hooks": "error",
+    "react/self-closing-comp": "error",
     "react/set-state-in-render": "error",
+    "react/style-prop-object": "error",
     "typescript/ban-ts-comment": "error",
     "typescript/no-confusing-non-null-assertion": "error",
     "typescript/no-explicit-any": "error",
@@ -81,6 +97,7 @@
     "typescript/no-unsafe-function-type": "error",
     "typescript/prefer-nullish-coalescing": "error",
     "typescript/return-await": "error",
+    "unicorn/prefer-structured-clone": "error",
     "unicorn/require-module-specifiers": "error"
   },
   "overrides": [
@@ -88,12 +105,11 @@
     // restore it.
     {
       "files": [
-        "apps/server/src/db/environment.ts",
-        "packages/isolation/src/shim.ts",
-        "apps/web/environment.ts",
-        "apps/web/src/lib/build-mode.ts",
         "**/*.test.ts",
         "**/*.test.tsx",
+        "apps/server/src/db/environment.ts",
+        "apps/web/environment.ts",
+        "packages/isolation/src/shim.ts",
         "test/**"
       ],
       "rules": {
@@ -108,17 +124,9 @@
     },
     // The plan package defines the rule this check guards, and the check names the states it looks for.
     {
-      "files": ["packages/plan/src/**", "lint/rules/no-plan-state-check.ts"],
+      "files": ["lint/rules/no-plan-state-check.ts", "packages/plan/src/**"],
       "rules": {
         "corbits-builder/no-plan-state-check": "off"
-      }
-    },
-    // The interface's only reader of Vite's build mode, which browser code cannot get from the
-    // environment package.
-    {
-      "files": ["apps/web/src/build-mode.ts"],
-      "rules": {
-        "eslint/no-restricted-properties": "off"
       }
     },
     {
@@ -189,7 +197,6 @@
     },
     {
       "files": [
-        "apps/web/src/shared-event-source.ts",
         "apps/web/**/*.test.ts",
         "apps/web/**/*.test.tsx",
         "packages/plugin-ui/src/**/*.test.ts",
@@ -212,7 +219,7 @@
       }
     },
     {
-      "files": ["apps/web/src/**/*.view.tsx", "apps/web/src/**/*.stories.tsx"],
+      "files": ["apps/web/src/**/*.stories.tsx", "apps/web/src/**/*.view.tsx"],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",
@@ -270,11 +277,11 @@
     },
     {
       "files": [
-        "apps/web/src/pages/workspace/screens/screen-question.tsx",
+        "**/*.stories.tsx",
         "**/*.test.ts",
         "**/*.test.tsx",
-        "**/*.stories.tsx",
-        "**/*.testing.ts"
+        "**/*.testing.ts",
+        "apps/web/src/pages/workspace/screens/screen-question.tsx"
       ],
       "rules": {
         "corbits-builder/no-host-capability-probe": "off"

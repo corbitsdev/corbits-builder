@@ -39,6 +39,10 @@ export type Rule = {
   create: (context: Context) => Record<string, (node: Node) => void>;
 };
 
+export const IN_TEST = /(^|\/)[^/]+\.test\.tsx?$|^test\//;
+
+export const toPosix = (filePath: string) => filePath.replaceAll("\\", "/");
+
 export const onImportSpecifier = (
   visit: (node: Node, specifier: string) => void,
 ): Record<string, (node: Node) => void> => {

@@ -64,6 +64,30 @@ describe("corbits-builder/require-view-story", () => {
     expect(runRule(path.join(dir, "picker.view.tsx"))).toHaveLength(1);
   });
 
+  test("ignores type-only and commented-out imports from sibling views", () => {
+    const dir = createPage({
+      "page.view.tsx": [
+        'import type { PickerProps } from "./picker.view.tsx";',
+        'import { type OtherProps } from "./picker.view";',
+        '// import { Picker } from "./picker.view.tsx";',
+        '/* import Picker from "./picker.view"; */',
+      ].join("\n"),
+      "page.stories.tsx": "",
+      "picker.view.tsx": "",
+    });
+    expect(runRule(path.join(dir, "picker.view.tsx"))).toHaveLength(1);
+  });
+
+  test("allows mixed type and value imports from a sibling view", () => {
+    const dir = createPage({
+      "page.view.tsx":
+        'import { type PickerProps, Picker } from "./picker.view.tsx";',
+      "page.stories.tsx": "",
+      "picker.view.tsx": "",
+    });
+    expect(runRule(path.join(dir, "picker.view.tsx"))).toEqual([]);
+  });
+
   test("ignores files that are not views", () => {
     const dir = createPage({ "page.tsx": "" });
     expect(runRule(path.join(dir, "page.tsx"))).toEqual([]);

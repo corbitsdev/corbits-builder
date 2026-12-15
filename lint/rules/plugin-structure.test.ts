@@ -65,6 +65,15 @@ describe("corbits-builder/plugin-structure", () => {
     expect(runRule(pluginFile, root)).toEqual([]);
   });
 
+  test("ignores dotfiles at plugin root", () => {
+    const { root, pluginFile } = createPluginFixture("macos", [
+      "package.json",
+      "plugin.ts",
+      ".DS_Store",
+    ]);
+    expect(runRule(pluginFile, root)).toEqual([]);
+  });
+
   test("reports missing package.json", () => {
     const { root, pluginFile } = createPluginFixture("no-pkg", ["plugin.ts"]);
     const reports = runRule(pluginFile, root);

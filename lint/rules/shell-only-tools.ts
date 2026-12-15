@@ -1,11 +1,10 @@
 import path from "node:path";
-import type { Rule } from "../rule.ts";
+import { IN_TEST, toPosix, type Rule } from "../rule.ts";
 
 // Every agent capability in Builder runs through the sandbox `builder` CLI via the single `shell`
 // tool registered inside packages/ai/src/agent.ts. Adding extra native LLM tools creates split
 // contracts between sandboxed CLI commands and direct tool calls.
 const ALLOWED_FILES = new Set(["packages/ai/src/agent.ts"]);
-const IN_TEST = /(^|\/)[^/]+\.test\.tsx?$|^test\//;
 const FORBIDDEN_CALLS = new Set(["defineTool", "createToolsFromHandlers"]);
 
 type CalleeNode = {
@@ -66,7 +65,6 @@ const importedName = (specifier: ImportSpecifierNode): string | undefined => {
 
 const isAllowed = (filename: string | undefined, cwd: string | undefined) => {
   if (!filename) return false;
-  const toPosix = (value: string) => value.replaceAll("\\", "/");
   const root = cwd ? toPosix(cwd) : "/";
   const relative = path.posix.relative(
     root,

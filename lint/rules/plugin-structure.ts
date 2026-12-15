@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import type { Rule } from "../rule.ts";
+import { toPosix, type Rule } from "../rule.ts";
 
 const ALLOWED_ENTRIES = new Set([
   "package.json",
@@ -14,8 +14,6 @@ const ALLOWED_ENTRIES = new Set([
 
 const ALLOWED_LIST =
   "package.json, plugin.ts, prompt.md, skills/, assets/, src/";
-
-const toPosix = (filePath: string) => filePath.replaceAll("\\", "/");
 
 const pluginDirFor = (
   filename: string | undefined,
@@ -58,6 +56,7 @@ const rule: Rule = {
           });
         }
         for (const entry of entries) {
+          if (entry.startsWith(".")) continue;
           if (!ALLOWED_ENTRIES.has(entry)) {
             context.report({
               node,

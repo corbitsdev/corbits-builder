@@ -1,5 +1,5 @@
 import path from "node:path";
-import { onImportSpecifier, type Rule } from "../rule.ts";
+import { onImportSpecifier, toPosix, type Rule } from "../rule.ts";
 
 const HOST_PACKAGES = new Set([
   "@corbits-builder/server-app",
@@ -21,8 +21,6 @@ export const OTHER_PLUGIN_MESSAGE =
   "A plugin never imports another plugin; what plugins share belongs in @corbits-builder/plugin, @corbits-builder/plugin-ui, @corbits-builder/schemas, @corbits-builder/plan, @corbits-builder/publish-contract or @corbits-builder/zip.";
 export const ESCAPE_MESSAGE =
   "A plugin imports only its own files; a relative path never leaves its folder.";
-
-const toPosix = (filePath: string) => filePath.replaceAll("\\", "/");
 
 const pluginRootFor = (
   filename: string | undefined,
@@ -62,10 +60,12 @@ const escapesRoot = (
   fileDir: string,
   pluginRoot: string,
   specifier: string,
-) => {
+): boolean => {
   const resolved = path.posix.resolve(fileDir, specifier);
   const rel = path.posix.relative(pluginRoot, resolved);
-  return rel === ".." || rel.startsWith("../") || path.posix.isAbsolute(rel);
+  if (rel === "..") return true;
+  if (rel.startsWith("../")) return true;
+  return path.posix.isAbsolute(rel);
 };
 
 // Enforces plugin isolation at any folder depth without repeating depth-specific overrides.
