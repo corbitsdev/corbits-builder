@@ -325,6 +325,34 @@ export function dropFailed(
   );
 }
 
+// A variant skipped in one revision but captured in the other means the story's theme pin
+// changed. Pairing what is left would show it as added or removed, so it is a failure instead.
+export function themePinChanges(
+  before: Capture[],
+  after: Capture[],
+  skipped: Skip[],
+  canonical: (story: string) => string,
+): Failure[] {
+  const key = (item: { id: string; variant: string }) =>
+    `${canonical(item.id)}/${item.variant}`;
+  const captured = {
+    before: new Set(before.map(key)),
+    after: new Set(after.map(key)),
+  };
+  const found = new Map<string, Failure>();
+  for (const skip of skipped) {
+    const other = skip.revision === "before" ? "after" : "before";
+    if (!captured[other].has(key(skip))) continue;
+    found.set(key(skip), {
+      revision: skip.revision,
+      id: canonical(skip.id),
+      variant: skip.variant,
+      message: `Theme pin changed: skipped in ${skip.revision} (${skipReasons[skip.reason]}) but captured in ${other}`,
+    });
+  }
+  return [...found.values()];
+}
+
 // Two stories on one side that fold onto the same scene would overwrite each other when paired,
 // so the scene is reported as a failure naming both.
 export function duplicateScenes(

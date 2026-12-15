@@ -21,6 +21,7 @@ import {
   coverageLine,
   dropFailed,
   duplicateScenes,
+  themePinChanges,
   pairCaptures,
   screenLabel,
   type Report,
@@ -827,4 +828,25 @@ test("skipped captures are listed and counted in the markdown and the HTML", () 
   const { skipped: _skipped, ...old } = report;
   expect(coverageLine(old)).toContain("0 skipped");
   expect(markdown(old)).not.toContain("skipped on purpose");
+});
+
+test("a variant skipped on one side but captured on the other is a theme pin failure", () => {
+  const captured = [
+    { id: "dark--only", variant: "desktop-light", file: "x.png" },
+  ];
+  const skip = (revision: "before" | "after") => ({
+    revision,
+    id: "dark--only",
+    variant: "desktop-light",
+    reason: "pinned-dark" as const,
+  });
+  const failures = themePinChanges(captured, [], [skip("after")], (id) => id);
+  expect(failures).toHaveLength(1);
+  expect(failures[0]?.message).toContain("Theme pin changed");
+  expect(dropFailed(captured, failures)).toEqual([]);
+  // Skipped on both sides, or the other side has no such story: nothing to report.
+  expect(
+    themePinChanges([], [], [skip("before"), skip("after")], (id) => id),
+  ).toEqual([]);
+  expect(themePinChanges([], [], [skip("after")], (id) => id)).toEqual([]);
 });

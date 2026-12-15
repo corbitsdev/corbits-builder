@@ -10,6 +10,7 @@ import {
   parseVariants,
   dropFailed,
   duplicateScenes,
+  themePinChanges,
   type Skip,
   pairCaptures,
   REPORT_VERSION,
@@ -458,6 +459,12 @@ export async function run(
     const [before, after] = captures;
     if (!before || !after) throw new Error("Missing revision captures");
     const canonical = canonicalStories(registry, aliases);
+    for (const failure of themePinChanges(before, after, skipped, canonical)) {
+      console.error(
+        `FAILED ${failure.revision}: ${failure.id} / ${failure.variant}: ${failure.message}`,
+      );
+      failures.push(failure);
+    }
     for (const [revision, items] of [
       ["before", before],
       ["after", after],
