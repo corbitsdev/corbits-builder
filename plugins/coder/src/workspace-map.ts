@@ -20,7 +20,7 @@ const MAX_ENTRIES = 2000;
 const MAX_PACKAGES = 8;
 const MAX_CSS_FILES = 6;
 const MAP = "workspace-map.md";
-const DESIGN_STYLES = ".builder/designs/styles.css";
+const DESIGN_STYLES = ".builder/tokens.css";
 const SCHEMES = [":root", ".dark"];
 
 const StringRecord = type({ "[string]": "string" });
@@ -182,7 +182,7 @@ function formatWorkspaceMap(
   tokenSources: readonly TokenSource[],
 ): string {
   const lines = [
-    "# Workspace map when this task opened",
+    "# Workspace map when this work started",
     "",
     "Paths are relative to the workspace root.",
   ];

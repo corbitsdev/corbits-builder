@@ -1,0 +1,42 @@
+import { definePlan, definePlugin, includePlan } from "@corbits-builder/plugin";
+
+export const buildWebAppPlan = definePlan({
+  handle: "build-web-app",
+  description:
+    "A ready-made plan for a new site or app people open in a browser, from the person's idea to a working app: brief, requirements, design, build plan, optional stakeholder sign-off, then the build and a user manual.",
+  when: "The person has an idea for a new site or app that people open in a browser.",
+  guidance: `# Build a web app from an idea
+
+The person ends with a working web app and a user manual. The brief, requirements, design and build plan come first so they can steer; the coder builds from those filed documents, so each is saved even when approvals are left to Builder. Save requirements.outline alongside product requirements so guided-design can run decide-layout (otherwise skip decide-layout). The manual shows a first-time user each task in plain words. It lives in the app as docs/USER-MANUAL.md, with its pictures in docs/manual/, which is where the Manual tab reads it; save it with kind user_manual.`,
+  steps: [
+    { title: "Write the brief", kind: "problem_brief", optional: true },
+    { title: "Write the requirements", kind: "product_requirements" },
+    includePlan("guided-design"),
+    { title: "Write the build plan", kind: "build_plan" },
+    {
+      plugin: "stakeholder-approvals",
+      action: "sign-off",
+      title: "Get stakeholder approval",
+      optional: true,
+      requires: [],
+    },
+    {
+      plugin: "coder",
+      action: "build",
+      title: "Build the app",
+      requires: [],
+      after: { plugin: "stakeholder-approvals", action: "sign-off" },
+      approval: { of: ["build_plan", "design"], when: "optional" },
+    },
+    { title: "Write the user manual", kind: "user_manual" },
+  ],
+});
+
+export default definePlugin({
+  handle: "product",
+  label: "Product",
+  description:
+    "Product planning, research, estimating, and document writing skills, plus the 0-to-1 web app plan.",
+  when: "The person wants to plan a new product, write a brief or requirements, research options, or estimate time and cost.",
+  plans: [buildWebAppPlan],
+});

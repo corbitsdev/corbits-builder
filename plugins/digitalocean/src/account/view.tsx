@@ -1,9 +1,3 @@
-/**
- * The person picks a size for the server Builder makes at DigitalOcean, each size with its monthly
- * price, and a region, then signs in and picks the team that pays. Signing in answers the screen
- * with the choice and the sign-in's team. Once a server exists and costs money, the screen only
- * signs them in again, with a warning that disconnecting does not stop the server.
- */
 import { useId, useState } from "react";
 import type { HttpCredentialDeclaration } from "@corbits-builder/plugin";
 import { Select } from "@corbits/react-ui";
@@ -19,7 +13,7 @@ import {
   ScreenSettled,
 } from "@corbits-builder/plugin-ui/screen-card";
 import { SignInForm } from "@corbits-builder/plugin-ui/sign-in-form";
-import manifest from "../../package.json";
+import plugin from "../../plugin.ts";
 import { CREDENTIAL, REGIONS } from "../target.ts";
 import { text, type Output, type Prepared } from "./definition.ts";
 import styles from "./view.module.css";
@@ -32,11 +26,11 @@ type Props = ScreenViewProps<
 >;
 
 const declaration: HttpCredentialDeclaration = {
-  ...manifest.builder.credentials[CREDENTIAL],
+  ...plugin.credentials[CREDENTIAL],
   sends: "bearer",
 };
 
-// The team the project's sign-in bills, as the hub stored it from DigitalOcean's answer.
+// The team the project's sign-in bills, as the server stored it from DigitalOcean's answer.
 async function signedInTeam(credentials: Credentials) {
   const saved = await credentials.signIn.saved(CREDENTIAL);
   const id = saved?.accountId;
@@ -45,12 +39,87 @@ async function signedInTeam(credentials: Credentials) {
   return name !== undefined && name !== "" ? { id, name } : { id };
 }
 
-export function AccountScreen({
-  prepared: { data, resources },
-  submit,
-  submitting,
-  answer,
-}: Props) {
+async function trySignedInTeam(credentials: Credentials) {
+  try {
+    return await signedInTeam(credentials);
+  } catch (cause: unknown) {
+    if (!(cause instanceof Error)) throw cause;
+    return undefined;
+  }
+}
+
+function RegionField({
+  id,
+  value,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <ScreenGroup>
+      <label htmlFor={`${id}-region`} className={styles.heading}>
+        {text.region}
+      </label>
+      {/* Seven cities would wrap as segments, so they take one select at its own width. */}
+      <div className={styles.region}>
+        <Select
+          id={`${id}-region`}
+          value={value}
+          aria-describedby={`${id}-region-help`}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          {REGIONS.map((each) => (
+            <option key={each.slug} value={each.slug}>
+              {each.city}
+            </option>
+          ))}
+        </Select>
+      </div>
+      <ScreenHelp id={`${id}-region-help`}>{text.regionHint}</ScreenHelp>
+    </ScreenGroup>
+  );
+}
+
+function SizeField({
+  sizes,
+  choice,
+  disabled,
+  onChoose,
+}: {
+  sizes: Extract<Prepared, { mode: "choose" }>["sizes"];
+  choice: string;
+  disabled: boolean;
+  onChoose: (size: string) => void;
+}) {
+  return (
+    <ScreenGroup>
+      <h3 className={styles.heading}>{text.size}</h3>
+      <ChoiceRows
+        label={text.size}
+        options={sizes.map((offer) => ({
+          id: offer.slug,
+          label: text.sizeLabel(offer),
+        }))}
+        choice={choice}
+        onChoose={onChoose}
+        disabled={disabled}
+      />
+      <ScreenHelp>{text.smallest}</ScreenHelp>
+    </ScreenGroup>
+  );
+}
+
+export function AccountScreen(props: Props) {
+  const {
+    prepared: { data, resources },
+    submitting,
+    answer,
+  } = props;
   const [size, setSize] = useState(data.mode === "choose" ? data.size : "");
   const [region, setRegion] = useState(
     data.mode === "choose" ? data.region : "",
@@ -68,24 +137,22 @@ export function AccountScreen({
           declaration={declaration}
           credentials={credentials}
           warning={text.warning(data.costs)}
-          onSaved={() => void submit({ signedIn: true })}
+          onSaved={() => void props.submit({ signedIn: true })}
         />
       </ScreenCard>
     );
   const sizes = data.sizes;
-  const chosen = sizes.find((offer) => offer.slug === size) ?? sizes[0]!;
+  const chosen = sizes.find((offer) => offer.slug === size) ?? sizes[0];
+  if (chosen === undefined) return null;
   const place = REGIONS.find((each) => each.slug === region) ?? REGIONS[0];
   const signedIn = async () => {
     setFault(undefined);
-    const team = await signedInTeam(credentials).catch((cause: unknown) => {
-      if (!(cause instanceof Error)) throw cause;
-      return undefined;
-    });
+    const team = await trySignedInTeam(credentials);
     if (team === undefined) {
       setFault(text.noTeam);
       return;
     }
-    await submit({
+    await props.submit({
       size: chosen.slug,
       region: place.slug,
       monthly: chosen.monthly,
@@ -96,42 +163,18 @@ export function AccountScreen({
     <ScreenCard title={text.title} hint={text.lead}>
       {/* What it costs is what the person reads to decide, so it stays the body's text. */}
       <p>{text.bills}</p>
-      <ScreenGroup>
-        <h3 className={styles.heading}>{text.size}</h3>
-        <ChoiceRows
-          label={text.size}
-          options={sizes.map((offer) => ({
-            id: offer.slug,
-            label: text.sizeLabel(offer),
-          }))}
-          choice={chosen.slug}
-          onChoose={setSize}
-          disabled={submitting}
-        />
-        <ScreenHelp>{text.smallest}</ScreenHelp>
-      </ScreenGroup>
-      <ScreenGroup>
-        <label htmlFor={`${id}-region`} className={styles.heading}>
-          {text.region}
-        </label>
-        {/* Seven cities would wrap as segments, so they take one select at its own width. */}
-        <div className={styles.region}>
-          <Select
-            id={`${id}-region`}
-            value={place.slug}
-            aria-describedby={`${id}-region-help`}
-            disabled={submitting}
-            onChange={(event) => setRegion(event.target.value)}
-          >
-            {REGIONS.map((each) => (
-              <option key={each.slug} value={each.slug}>
-                {each.city}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <ScreenHelp id={`${id}-region-help`}>{text.regionHint}</ScreenHelp>
-      </ScreenGroup>
+      <SizeField
+        sizes={sizes}
+        choice={chosen.slug}
+        disabled={submitting}
+        onChoose={setSize}
+      />
+      <RegionField
+        id={id}
+        value={place.slug}
+        disabled={submitting}
+        onChange={setRegion}
+      />
       {/* A team that could not be read is about signing in, so it stands with that form. */}
       <ScreenGroup>
         {fault === undefined ? null : (

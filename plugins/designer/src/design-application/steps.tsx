@@ -1,4 +1,3 @@
-import type { ComponentType } from "react";
 import { Button } from "@corbits/react-ui";
 import { ArrowLeft } from "lucide-react";
 import {
@@ -12,8 +11,7 @@ import {
 import type { InspirationCard } from "../aesthetic/schema.ts";
 import { Scorecard } from "../aesthetic/scorecard.tsx";
 import { AestheticStep } from "../aesthetic/step.tsx";
-import { AXES } from "../aesthetic/traits.ts";
-import type { FrameProps } from "../review/view.tsx";
+import { SLIDERS } from "../aesthetic/traits.ts";
 import { text } from "./definition.ts";
 import {
   backFrom,
@@ -34,10 +32,9 @@ import viewStyles from "./view.module.css";
 export type Part = {
   inspiration?: readonly InspirationCard[] | undefined;
   draft: Draft;
-  setDraft(change: Draft): void;
-  submit(answer: typeof Output.infer): Promise<boolean>;
+  setDraft: (change: Draft) => void;
+  submit: (answer: typeof Output.infer) => Promise<boolean>;
   submitting: boolean;
-  Frame: ComponentType<FrameProps>;
 };
 type Props = Part & { step: Step };
 
@@ -120,15 +117,8 @@ function Heading({
   );
 }
 
-function StepBody({
-  inspiration,
-  step,
-  draft,
-  setDraft,
-  submitting,
-  Frame,
-}: Props) {
-  const look = { draft, setDraft, disabled: submitting, Frame };
+function StepBody({ inspiration, step, draft, setDraft, submitting }: Props) {
+  const look = { draft, setDraft, disabled: submitting };
   if (step === "color")
     return (
       <>
@@ -165,7 +155,7 @@ function StepBody({
       <AestheticStep
         title={words.feel}
         suggestion={words.suggestion}
-        axes={AXES}
+        axes={SLIDERS}
         value={sliders.values}
         onChange={(values) => setDraft({ sliders: { ...sliders, values } })}
         disabled={submitting}

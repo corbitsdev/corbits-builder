@@ -1,4 +1,3 @@
-/* The prompt box floats over the page foot. The bottom padding lets the last cards scroll clear of it. */
 .page {
   position: relative;
   box-sizing: border-box;

@@ -6,7 +6,7 @@ import {
   PublishKeep,
   PublishRelease,
 } from "@corbits-builder/publish-contract";
-import { PUBLISH_ASKED, PUBLISH_GO_AHEAD, PUBLISH_GROUP } from "../go-ahead.ts";
+import { PUBLISH_GO_AHEAD, PUBLISH_GROUP } from "../go-ahead.ts";
 import { Input, Output } from "./schema.ts";
 
 // A publish replaces what people open only when a plugin of the chosen plan recorded the release
@@ -53,17 +53,12 @@ export default defineScreen({
       firstRun: offered?.firstRun,
     };
   },
-  // The go-ahead is for the plan the person agreed to, from the time they agreed. The hub's clock
-  // dates it, so it allows the next publish recorded after it, and the Publish tab shows the publish
-  // under way from then. Publishing again ends any go-ahead to take the app down, so a later
-  // take-down asks again.
+  // The go-ahead is for the plan the person agreed to, from the time they agreed. The server's clock
+  // dates it, so it allows the next publish recorded after it. Publishing again ends any go-ahead
+  // to take the app down, so a later take-down asks again.
   writes: {
     [PUBLISH_GO_AHEAD]: ({ plan }) => ({
       plan,
-      at: new Date().toISOString(),
-    }),
-    [PUBLISH_ASKED]: () => ({
-      kind: "publish",
       at: new Date().toISOString(),
     }),
     [PUBLISH_TAKE_DOWN]: () => null,
@@ -74,10 +69,10 @@ export default defineScreen({
       chose: () => text.go(false),
     },
     summary:
-      "Asks the person for their go-ahead to publish, saying only what they need to decide: for a first publish, where the app goes in the chosen plan's own words and that anyone with its address can open it; for changes, that the address people use now will show the version saved last; and, where this publish cannot update what people open now, that it gets a new address. The answer { go: true, plan } is their go-ahead, saved as publish.go-ahead, and publish agreed then passes until the app is published by it. If they write back instead, what they wrote is their answer, and nothing is published on it.",
-    when: "The person asked to publish the app, or its changes, and publish agreed does not pass: they have not given their go-ahead for this publish yet.",
+      "Asks the person for their go-ahead to publish: where the app goes and who can open it, or for changes, that the current address will show the latest saved version, and when it gets a new address. The answer { go: true, plan } is saved as publish.go-ahead and stands until a release is recorded after it. If they write back instead, what they wrote is their answer, and nothing is published on it.",
+    when: "The person asked to publish the app or its changes, and publish.go-ahead is unset, names another plan, or is older than publish.release.",
     unless:
-      "publish agreed passes. The go-ahead is for the publish the person asked for, not for each attempt: when an attempt fails, is blocked or needs another step first, such as a screen, a new server or a change to the app so it can be published, carry on under the same go-ahead. Open this again only when the person asks to publish anew, or the app changed at their request since they agreed.",
+      "Their go-ahead for this publish stands. It covers every attempt and every step the publish needs, such as a new server or a fix to the app, until the person asks to publish anew or changes the app.",
     fields: {
       plan: {
         about:

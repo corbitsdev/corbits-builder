@@ -1,16 +1,13 @@
-/* The page's own ground runs on under the prompt box, so no band shows. The foot pads by the
-   box's height, so the last item scrolls clear of the box. */
 .application {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  padding-block-end: var(--box-height, 0px);
   background: var(--wb-background);
 }
 
-/* The top padding clears the close button over the page's top corner. This scrolls, so the
-   designs pass behind the floating prompt box. */
+/* The top padding clears the close button over the page's top corner, and the bottom padding
+   clears the floating prompt box so the last row of cards can always scroll above it. */
 .stage {
   display: flex;
   flex: 1;
@@ -18,8 +15,23 @@
   align-items: center;
   gap: var(--space-8);
   min-height: 0;
-  padding: calc(var(--space-12) + var(--space-2)) var(--space-6) var(--space-6);
+  padding-block-start: calc(var(--space-12) + var(--space-2));
+  padding-inline: var(--space-6);
+  padding-block-end: calc(var(--box-height, 0px) + var(--space-8));
+  overflow-x: clip;
   overflow-y: auto;
+}
+
+@media (max-width: 768px) {
+  .stage {
+    gap: var(--space-5);
+    padding-block-start: var(--space-6);
+    padding-inline: var(--space-4);
+  }
+
+  .heading {
+    font-size: 1.5rem;
+  }
 }
 
 .intro {
@@ -28,6 +40,21 @@
   gap: var(--space-2);
   width: 100%;
   max-width: 920px;
+}
+
+.introRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.introCopy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
 .heading {

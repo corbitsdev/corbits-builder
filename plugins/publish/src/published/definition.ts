@@ -1,84 +1,26 @@
 import { defineScreen, type ScreenStatus } from "@corbits-builder/plugin";
 import { type } from "arktype";
-import {
-  changesAt,
-  publishState,
-  type Publishing,
-  type PublishState,
-} from "./state.ts";
+import { changesAt, publishState, type Publishing } from "./state.ts";
 
 const minutesText = (count: number) =>
   count === 1 ? "1 minute" : `${String(count)} minutes`;
 
-// Words said in more than one place, each kept once.
-const PUBLISH = "Publish";
-const CARRY_ON = "Continue publishing";
-const PUBLISH_CHANGES = "Publish changes";
-const TAKING_DOWN = "Taking it down…";
-const UNDER_WAY =
-  "This can take a few minutes, and Builder may ask you some questions.";
-const TRY_AGAIN = "Try again";
 const KEEP_YOUR_APP = "Keep your app";
 
 // What the person reads in the Publish tab and at the top right of the room.
 export const text = {
-  tab: PUBLISH,
-  // At the top right of the room, in each state of publishing.
+  tab: "Publish",
   status: {
-    unpublished: PUBLISH,
-    publishing: "Publishing…",
-    stalled: "Publishing paused",
-    needsYou: "Publishing needs you",
     published: "Published",
-    changes: PUBLISH_CHANGES,
-    failed: "Publish failed",
-    takingDown: TAKING_DOWN,
-    takeDownFailed: "Take-down failed",
-    // While the link to keep an app on a temporary account works, whatever the state.
+    hosting: "Hosting",
+    // While the link to keep an app on a temporary account works.
     keep: KEEP_YOUR_APP,
-    // Replaces Published once the deadline to keep the app passed: it may have been removed, and
-    // only the person can say whether they kept it.
+    // Once the deadline to keep the app passed: it may have been removed, and only the person can
+    // say whether they kept it.
     keepPassed: "Check your app",
-  } satisfies Record<PublishState["state"] | "keep" | "keepPassed", string>,
-  unpublished: {
-    title: "Publish your app",
-    lead: "Put your app online so people can open it. You choose where, and nothing goes out until you say so.",
-    action: PUBLISH,
   },
-  publishing: { title: "Publishing your app…", lead: UNDER_WAY },
-  // A publish under way that nothing is working on and nothing asks about.
-  stalled: {
-    title: "Publishing is paused",
-    lead: "If Builder asked you something, answer it in the conversation. If not, continue from where it stopped.",
-    action: CARRY_ON,
-  },
-  needsYou: {
-    title: "Publishing needs your answer",
-    lead: "Builder asked you something. Publishing continues once you answer.",
-  },
-  published: { title: "Your app is published" },
-  changes: {
-    title: "You have changes to publish",
-    lead: "People still see the version from before your latest changes.",
-    action: PUBLISH_CHANGES,
-  },
-  failed: {
-    title: "Publishing didn't finish",
-    lead: "Nothing new went out. You can try again, or ask Builder what happened.",
-    action: TRY_AGAIN,
-  },
-  takingDown: { title: TAKING_DOWN, lead: UNDER_WAY },
-  takeDownFailed: {
-    title: "Taking it down didn't finish",
-    lead: "Your app may still be online. You can try again, or ask Builder what happened.",
-    action: TRY_AGAIN,
-    // For an app the person removed themselves, as by cancelling their server, which no take-down
-    // can reach.
-    options: "More options for taking it down",
-    gone: "I already removed it myself…",
-    // Asked again in the menu, because saying it by mistake forgets an app still online.
-    sure: "Yes, it's gone",
-  },
+  published: "Your app is published",
+  hosting: "Hosting for your app",
   // An app on a temporary account, which the person keeps by signing in at the place.
   keep: {
     heading: KEEP_YOUR_APP,
@@ -115,15 +57,7 @@ export const text = {
       which: "Did you keep it?",
       // Says the app was not kept, so Builder no longer counts it as published.
       gone: "I didn't keep it",
-      again:
-        "Publishing again makes a new copy at a new address, unless you connect your own account first.",
-      action: "Publish again",
     },
-  },
-  // Asks the coordinator to take the app down; the question it opens asks the person first.
-  takeDown: {
-    note: "No longer need it online?",
-    action: "Take it down",
   },
   // Where the app is hosted and what that costs, as one more fact beside its address: "Hosted on
   // Example Host · $6 a month". A place that does not state its price still bills for it.
@@ -139,7 +73,6 @@ export const text = {
     // Asked again in the menu, because saying it by mistake hides a real cost.
     sure: (place: string) => `Yes, it's gone from ${place}`,
   },
-  // The address people open the app at, and when it went out, in plain words.
   // The address as a screen reader hears its link.
   addressLabel: (url: string) => `Address: ${url}`,
   open: "Open",
@@ -147,50 +80,25 @@ export const text = {
     `Published ${new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`,
 };
 
-// The plan's mark for a state that needs a look, and done once published.
-const MARK: Partial<Record<PublishState["state"], ScreenStatus["mark"]>> = {
-  needsYou: "needs_you",
-  stalled: "needs_you",
-  failed: "failed",
-  takeDownFailed: "failed",
-  published: "done",
-};
-
-// What leads the word and the dot after it: going up, up to date, out of date, in trouble or coming
-// down. A state that needs the person, or failed, has no tone, so its mark speaks for it.
-const LOOK: Record<
-  PublishState["state"],
-  {
-    icon: NonNullable<ScreenStatus["icon"]>;
-    tone?: NonNullable<ScreenStatus["tone"]>;
-  }
-> = {
-  unpublished: { icon: "cloud-upload", tone: "neutral" },
-  publishing: { icon: "cloud-upload", tone: "neutral" },
-  stalled: { icon: "cloud-upload" },
-  needsYou: { icon: "cloud-upload" },
-  published: { icon: "cloud-check", tone: "success" },
-  changes: { icon: "cloud-sync", tone: "warning" },
-  failed: { icon: "cloud-alert" },
-  takingDown: { icon: "cloud-off", tone: "neutral" },
-  takeDownFailed: { icon: "cloud-alert" },
-};
-
-// A keep link with time left needs the person whatever the state, and after its deadline a
-// published app may have been removed; either keeps the state's icon and drops its tone.
-const statusOf = ({ state, keep }: Publishing): ScreenStatus => {
-  const { icon, tone } = LOOK[state.state];
+// A keep link with time left needs the person, and after its deadline a published app may have been
+// removed.
+const statusOf = ({ release, keep }: Publishing): ScreenStatus => {
   if (keep !== null && !keep.passed)
-    return { label: text.status.keep, mark: "needs_you", icon };
-  if (keep !== null && state.state === "published")
-    return { label: text.status.keepPassed, mark: "needs_you", icon };
-  const mark = MARK[state.state];
-  return {
-    label: text.status[state.state],
-    ...(mark === undefined ? {} : { mark }),
-    icon,
-    ...(tone === undefined ? {} : { tone }),
-  };
+    return { label: text.status.keep, mark: "needs_you", icon: "cloud-upload" };
+  if (keep !== null)
+    return {
+      label: text.status.keepPassed,
+      mark: "needs_you",
+      icon: "cloud-alert",
+    };
+  if (release !== null)
+    return {
+      label: text.status.published,
+      mark: "done",
+      icon: "cloud-check",
+      tone: "success",
+    };
+  return { label: text.status.hosting, icon: "cloud-check", tone: "neutral" };
 };
 
 export default defineScreen({
@@ -202,10 +110,9 @@ export default defineScreen({
   describe: {
     says: { label: () => text.tab },
     summary:
-      "Shows the person where the app is published, with the way to publish it, publish its changes or take it down.",
-    when: "The project has an app filed after its checks passed and a ready-made plan in the publish group is installed.",
-    unless:
-      "No app has been filed yet, as while the first build is under way, or there is nowhere to publish it.",
+      "Shows the person where the app is published and when, what a publish target holds for it and what that costs, and the link to keep an app published on a temporary account.",
+    when: "Something is published or held for the project, or an app waits to be kept.",
+    unless: "Nothing is published or held for the project.",
     fields: {},
   },
 });

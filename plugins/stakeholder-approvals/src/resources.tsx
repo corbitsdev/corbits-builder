@@ -1,7 +1,7 @@
-import type { ApprovalPackageBundle } from "@corbits-builder/schemas/artifact";
 import type { ProjectDocuments } from "@corbits-builder/plugin-ui/screen";
+import type { FilesAddress } from "@corbits-builder/schemas/artifact";
 import { use } from "react";
-import { parseApprovalPackage } from "./bundle.ts";
+import { packageFromZip, type ApprovalPackageBundle } from "./bundle.ts";
 import type { Round } from "./rounds.ts";
 import { text } from "./text.ts";
 
@@ -18,13 +18,11 @@ export type Packages =
   | { is: "failed"; fault: string };
 
 const NO_BUNDLES: ReadonlyMap<number, ApprovalPackageBundle> = new Map();
-const cache = new WeakMap<
-  ProjectDocuments["read"],
-  Map<number, Promise<Packages>>
->();
+const cache = new WeakMap<ProjectDocuments, Map<number, Promise<Packages>>>();
 
-async function readPackages(
-  read: ProjectDocuments["read"],
+/** Packages 1 to `to`, each read from its zip, since the package is a saved folder. */
+export async function readPackages(
+  packageZip: ProjectDocuments["packageZip"],
   to: number,
 ): Promise<Packages> {
   try {
@@ -33,7 +31,7 @@ async function readPackages(
         const version = index + 1;
         return [
           version,
-          parseApprovalPackage(await read(PACKAGE_KIND, version)),
+          await packageFromZip(await packageZip(version)),
         ] as const;
       }),
     );
@@ -41,27 +39,65 @@ async function readPackages(
     for (const [version, bundle] of parsed)
       if (bundle !== null) bundles.set(version, bundle);
     return { is: "read", bundles };
-  } catch (cause) {
-    console.error("The approval packages could not be read.", cause);
+  } catch {
     return { is: "failed", fault: text.signOff.decksFailed };
   }
 }
 
 function cachedRead(
-  read: ProjectDocuments["read"],
+  documents: ProjectDocuments,
   to: number,
 ): Promise<Packages> {
-  let byVersion = cache.get(read);
+  let byVersion = cache.get(documents);
   if (byVersion === undefined) {
     byVersion = new Map();
-    cache.set(read, byVersion);
+    cache.set(documents, byVersion);
   }
   let pending = byVersion.get(to);
   if (pending === undefined) {
-    pending = readPackages(read, to);
+    pending = readPackages((version) => documents.packageZip(version), to);
     byVersion.set(to, pending);
   }
   return pending;
+}
+
+/** Where one package version is served: read or failed. */
+export type PackageFiles =
+  | { is: "read"; files: FilesAddress }
+  | { is: "failed"; fault: string };
+
+const addresses = new WeakMap<
+  ProjectDocuments,
+  Map<number, Promise<PackageFiles>>
+>();
+
+async function readFiles(
+  documents: ProjectDocuments,
+  version: number,
+): Promise<PackageFiles> {
+  try {
+    return { is: "read", files: await documents.files(PACKAGE_KIND, version) };
+  } catch {
+    return { is: "failed", fault: text.signOff.decksFailed };
+  }
+}
+
+/** Where a package version's folder is served, whose index.html is the deck the presenter made. */
+export function usePackageFiles(
+  documents: ProjectDocuments,
+  version: number,
+): PackageFiles {
+  let byVersion = addresses.get(documents);
+  if (byVersion === undefined) {
+    byVersion = new Map();
+    addresses.set(documents, byVersion);
+  }
+  let pending = byVersion.get(version);
+  if (pending === undefined) {
+    pending = readFiles(documents, version);
+    byVersion.set(version, pending);
+  }
+  return use(pending);
 }
 
 /**
@@ -75,5 +111,5 @@ export function usePackages(
   const filed = documents.list.find((item) => item.kind === PACKAGE_KIND);
   const to = Math.max(round?.packageVersion ?? 0, filed?.version ?? 0);
   if (to === 0) return { is: "read", bundles: NO_BUNDLES };
-  return use(cachedRead(documents.read, to));
+  return use(cachedRead(documents, to));
 }

@@ -148,6 +148,101 @@ function focusFallback(track: HTMLElement): void {
   track.focus({ preventScroll: true });
 }
 
+function shiftArrowFocus(
+  nextEnds: Ends,
+  element: HTMLElement,
+  previous: HTMLButtonElement | null,
+  next: HTMLButtonElement | null,
+): "start" | "end" | null {
+  if (nextEnds.atStart && document.activeElement === previous) {
+    if (!nextEnds.atEnd && next !== null) {
+      if (next.disabled) return "end";
+      next.focus({ preventScroll: true });
+      return null;
+    }
+    focusFallback(element);
+    return null;
+  }
+  if (nextEnds.atEnd && document.activeElement === next) {
+    if (!nextEnds.atStart && previous !== null) {
+      if (previous.disabled) return "start";
+      previous.focus({ preventScroll: true });
+      return null;
+    }
+    focusFallback(element);
+  }
+  return null;
+}
+
+function revealChosen(element: HTMLElement) {
+  const chosen = element.querySelector('[aria-checked="true"]');
+  if (chosen === null) return;
+  const box = element.getBoundingClientRect();
+  const card = chosen.getBoundingClientRect();
+  if (card.right > box.right) element.scrollLeft += card.left - box.left;
+}
+
+function scrollTrack(element: HTMLElement | null, direction: 1 | -1) {
+  if (element === null) return;
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  element.scrollBy({
+    left: direction * element.clientWidth,
+    behavior: still ? "auto" : "smooth",
+  });
+}
+
+function RowArrow({
+  buttonRef,
+  side,
+  label,
+  disabled,
+  onClick,
+}: {
+  buttonRef: React.RefObject<HTMLButtonElement | null>;
+  side: "start" | "end";
+  label: string;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      ref={buttonRef}
+      type="button"
+      size="icon"
+      variant="outline"
+      className={styles.arrow}
+      data-side={side}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {side === "start" ? (
+        <ChevronLeft aria-hidden />
+      ) : (
+        <ChevronRight aria-hidden />
+      )}
+    </Button>
+  );
+}
+
+function restoreArrowFocus(
+  target: "start" | "end",
+  ends: Ends,
+  previous: HTMLButtonElement | null,
+  next: HTMLButtonElement | null,
+  track: HTMLElement | null,
+) {
+  if (target === "start" && !ends.atStart && previous !== null) {
+    previous.focus({ preventScroll: true });
+    return;
+  }
+  if (target === "end" && !ends.atEnd && next !== null) {
+    next.focus({ preventScroll: true });
+    return;
+  }
+  if (track !== null) focusFallback(track);
+}
+
 /** Each arrow shows only while there are cards out of sight on its side. */
 function ScrollRow({
   words,
@@ -168,42 +263,17 @@ function ScrollRow({
     const rowElement = container.current;
     if (element === null || rowElement === null) return;
     // A chosen card past the first few would start out of sight.
-    const chosen = element.querySelector('[aria-checked="true"]');
-    if (chosen !== null) {
-      const box = element.getBoundingClientRect();
-      const card = chosen.getBoundingClientRect();
-      if (card.right > box.right) element.scrollLeft += card.left - box.left;
-    }
+    revealChosen(element);
     const measure = () => {
       const nextEnds = endsOf(element);
       // Move focus before disabling the active arrow so keyboard focus never drops to document.body.
-      if (
-        nextEnds.atStart &&
-        document.activeElement === previousButton.current
-      ) {
-        if (!nextEnds.atEnd && nextButton.current !== null) {
-          if (nextButton.current.disabled) {
-            pendingFocus.current = "end";
-          } else {
-            nextButton.current.focus({ preventScroll: true });
-          }
-        } else {
-          focusFallback(element);
-        }
-      } else if (
-        nextEnds.atEnd &&
-        document.activeElement === nextButton.current
-      ) {
-        if (!nextEnds.atStart && previousButton.current !== null) {
-          if (previousButton.current.disabled) {
-            pendingFocus.current = "start";
-          } else {
-            previousButton.current.focus({ preventScroll: true });
-          }
-        } else {
-          focusFallback(element);
-        }
-      }
+      const pending = shiftArrowFocus(
+        nextEnds,
+        element,
+        previousButton.current,
+        nextButton.current,
+      );
+      if (pending !== null) pendingFocus.current = pending;
       setEnds(nextEnds);
       // Measured from .row (the arrows' containing block) rather than .track, which bleeds above it.
       const card = element.querySelector('[role="radio"]');
@@ -225,62 +295,35 @@ function ScrollRow({
     const target = pendingFocus.current;
     if (target === null) return;
     pendingFocus.current = null;
-    if (
-      target === "start" &&
-      !ends.atStart &&
-      previousButton.current !== null
-    ) {
-      previousButton.current.focus({ preventScroll: true });
-      return;
-    }
-    if (target === "end" && !ends.atEnd && nextButton.current !== null) {
-      nextButton.current.focus({ preventScroll: true });
-      return;
-    }
-    if (track.current !== null) focusFallback(track.current);
-  }, [ends.atStart, ends.atEnd]);
-  let rowStyle: RowStyle | undefined;
-  if (middle !== undefined) rowStyle = { "--arrow-middle": `${middle}px` };
-  const page = (direction: 1 | -1) => {
-    const element = track.current;
-    if (element === null) return;
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    element.scrollBy({
-      left: direction * element.clientWidth,
-      behavior: still ? "auto" : "smooth",
-    });
-  };
+    restoreArrowFocus(
+      target,
+      ends,
+      previousButton.current,
+      nextButton.current,
+      track.current,
+    );
+  }, [ends]);
+  const rowStyle: RowStyle | undefined =
+    middle === undefined ? undefined : { "--arrow-middle": `${middle}px` };
   return (
     <div ref={container} className={styles.row} style={rowStyle}>
       <div ref={track} tabIndex={-1} className={styles.track}>
         {children}
       </div>
-      <Button
-        ref={previousButton}
-        type="button"
-        size="icon"
-        variant="outline"
-        className={styles.arrow}
-        data-side="start"
-        aria-label={words.previous}
+      <RowArrow
+        buttonRef={previousButton}
+        side="start"
+        label={words.previous}
         disabled={ends.atStart}
-        onClick={() => page(-1)}
-      >
-        <ChevronLeft aria-hidden />
-      </Button>
-      <Button
-        ref={nextButton}
-        type="button"
-        size="icon"
-        variant="outline"
-        className={styles.arrow}
-        data-side="end"
-        aria-label={words.next}
+        onClick={() => scrollTrack(track.current, -1)}
+      />
+      <RowArrow
+        buttonRef={nextButton}
+        side="end"
+        label={words.next}
         disabled={ends.atEnd}
-        onClick={() => page(1)}
-      >
-        <ChevronRight aria-hidden />
-      </Button>
+        onClick={() => scrollTrack(track.current, 1)}
+      />
     </div>
   );
 }

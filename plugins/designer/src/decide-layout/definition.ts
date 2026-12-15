@@ -71,9 +71,9 @@ export const text = {
     nestedPages:
       "Some of your sections have pages of their own, and a sidebar keeps those pages in view.",
     fewSections:
-      "Your app has a few sections and none has pages of its own, so a top bar holds them all and leaves the full width for your content.",
+      "Your app has only a few top-level sections. A top bar fits them cleanly and leaves full width for your content.",
     manySections:
-      "Your app has enough sections that a top bar could run out of room across the top as you add more, and a sidebar has room for them all.",
+      "A sidebar fits all your sections cleanly and leaves room to grow without crowding the top bar.",
     compared:
       "Most of your lists are for finding or comparing items, so a table fits.",
     browsed:
@@ -96,25 +96,25 @@ export const text = {
     `On the ${title} diagram: ${words}`,
   back: "Back",
   placeholder: "Add more details…",
-  asked: "Which layout?",
+  asked: "App layout",
   added: "You added",
   refused: {
     noOutline: {
       problem:
         "The product requirements hold no outline of the app, so there is nothing to base the layout questions on.",
       otherwise:
-        "Do not open decide-layout; start the mockups without it, or have the writer revise the product requirements so they save an outline.",
+        "Start the mockups without decide-layout, or save the product requirements again with their outline as requirements.outline.",
     },
     unfit: {
       problem: (summary: string) =>
         `The outline saved with the product requirements does not fit: ${summary}`,
       otherwise:
-        "Do not open decide-layout; start the mockups without it, or have the writer revise the product requirements with what does not fit so they save an outline that does.",
+        "Start the mockups without decide-layout, or save the product requirements again with an outline as requirements.outline that fits.",
     },
     nothingToAsk: {
       problem:
         "The app's outline leaves no layout question worth asking the person.",
-      otherwise: "Do not open decide-layout; start the mockups instead.",
+      otherwise: "Start the mockups without decide-layout.",
     },
   },
 };
@@ -149,9 +149,8 @@ function asking(project: ProjectValues): Advice | WrongField {
 }
 
 function heldOnPlan(project: ProjectValues) {
-  // planStepRefusal in packages/plugin-host/src/coordinator.ts checks a plan's step with no project
-  // values. screenRefusal there passes every declared read, saved or not. So only a plan step
-  // leaves the outline out.
+  // Plan step checks run with no project values, while screen checks pass every declared read
+  // (saved or not). So only a plan step leaves the outline out.
   return !Object.hasOwn(project, OUTLINE);
 }
 
@@ -315,10 +314,10 @@ export default defineScreen({
       chose: chosen,
     },
     summary:
-      'Asks the person how the app\'s screens are laid out before its mockups: a sidebar or a top bar to move between its sections, and a table or cards for its lists of records, each with a recommendation drawn from the requirements\' outline. It asks only the questions the outline makes worth asking. The answer is { navigation: "sidebar" | "top-bar", records: "table" | "cards", details }, holding only the questions asked, and details only when the person added words beside their picks.',
-    when: "The product requirements are filed and mockups are about to start, the first ones or new ones after a design is filed. An answer shapes only the mockups started after it, not the designs already filed.",
+      'Asks the person how the app\'s screens are laid out, before its mockups: a sidebar or a top bar between its sections, and a table or cards for its lists of records, each with a recommendation from the requirements\' outline. It asks only what the outline leaves open. The answer is { navigation: "sidebar" | "top-bar", records: "table" | "cards", details }, holding only the questions asked, with details when the person added words.',
+    when: "The product requirements are filed and mockups are about to start, first or new ones. The answer shapes the mockups started after it; filed designs keep their layout.",
     unless:
-      "The person already said how the app's screens are laid out and has not asked to change it, they asked for mockups straight away, or the app is one screen with no lists, as many phone apps are.",
+      "The person already settled the layout and has not asked to change it, wants mockups straight away, or the app is one screen with no lists.",
     fields: {},
   },
   writes: {

@@ -15,7 +15,7 @@ export const Decision = type({
 export const Input = type({ "+": "reject", "reviewers?": ReviewersList });
 
 // The person skips sign-off, which declines the plan step it was opened for, if any. The view may
-// still send a step, which the hub ignores.
+// still send a step, which the server ignores.
 const Skipped = type({
   "+": "reject",
   chose: "'skip'",

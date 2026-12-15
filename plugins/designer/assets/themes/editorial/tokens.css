@@ -1,0 +1,102 @@
+:root {
+  --background: #f5f0e6;
+  --foreground: #1d1a16;
+  --card: #fbf8f2;
+  --card-foreground: #1d1a16;
+  --popover: #fbf8f2;
+  --popover-foreground: #1d1a16;
+  --primary: #1d1a16;
+  --primary-foreground: #f5f0e6;
+  --primary-active: #38322a;
+  --secondary: #ebe3d4;
+  --secondary-foreground: #1d1a16;
+  --muted: #ede6d8;
+  --muted-foreground: #6c6355;
+  --accent: #f1e2dc;
+  --accent-foreground: #8b2a1b;
+  --destructive: #8b2a1b;
+  --destructive-foreground: #f5f0e6;
+  --success: #e4ead9;
+  --success-foreground: #3f5a26;
+  --warning: #f3e6c9;
+  --warning-foreground: #7a4f0e;
+  --border: #d6cbb6;
+  --input: #8f8574;
+  --ring: #8b2a1b;
+  --shadow-card: none;
+  --shadow-popover: 0 0 0 1px #d6cbb6, 0 12px 32px rgb(29 26 22 / 0.14);
+  --radius: 0;
+  --radius-sm: 0;
+  --radius-lg: 0;
+  --font-sans:
+    "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Charter,
+    Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-display: Didot, "Bodoni 72", "Bodoni MT", Georgia, serif;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --duration-micro: 150ms;
+  --duration-standard: 200ms;
+  --duration-large: 300ms;
+  color-scheme: light;
+}
+.dark {
+  --background: #16130f;
+  --foreground: #ece5d8;
+  --card: #1e1a15;
+  --card-foreground: #ece5d8;
+  --popover: #25201a;
+  --popover-foreground: #ece5d8;
+  --primary: #ece5d8;
+  --primary-foreground: #16130f;
+  --primary-active: #d6cdbd;
+  --secondary: #2a251e;
+  --secondary-foreground: #ece5d8;
+  --muted: #25201a;
+  --muted-foreground: #a89e8d;
+  --accent: #3a1f19;
+  --accent-foreground: #f0a898;
+  --destructive: #e8907f;
+  --destructive-foreground: #16130f;
+  --success: #1f2a17;
+  --success-foreground: #a9c68a;
+  --warning: #2f240f;
+  --warning-foreground: #e2b866;
+  --border: #3a342b;
+  --input: #6f6656;
+  --ring: #e8907f;
+  --shadow-card: none;
+  --shadow-popover: 0 0 0 1px #3a342b, 0 12px 32px rgb(0 0 0 / 0.6);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(.dark):not(.light) {
+    --background: #16130f;
+    --foreground: #ece5d8;
+    --card: #1e1a15;
+    --card-foreground: #ece5d8;
+    --popover: #25201a;
+    --popover-foreground: #ece5d8;
+    --primary: #ece5d8;
+    --primary-foreground: #16130f;
+    --primary-active: #d6cdbd;
+    --secondary: #2a251e;
+    --secondary-foreground: #ece5d8;
+    --muted: #25201a;
+    --muted-foreground: #a89e8d;
+    --accent: #3a1f19;
+    --accent-foreground: #f0a898;
+    --destructive: #e8907f;
+    --destructive-foreground: #16130f;
+    --success: #1f2a17;
+    --success-foreground: #a9c68a;
+    --warning: #2f240f;
+    --warning-foreground: #e2b866;
+    --border: #3a342b;
+    --input: #6f6656;
+    --ring: #e8907f;
+    --shadow-card: none;
+    --shadow-popover: 0 0 0 1px #3a342b, 0 12px 32px rgb(0 0 0 / 0.6);
+    color-scheme: dark;
+  }
+}

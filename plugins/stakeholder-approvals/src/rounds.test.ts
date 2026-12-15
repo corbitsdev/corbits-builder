@@ -18,8 +18,7 @@ function fakeProject(options: {
   now?: number;
 }): ProjectRead {
   return {
-    value: (name: string) =>
-      (options.values?.[name] ?? null) as ReturnType<ProjectRead["value"]>,
+    value: (name: string) => options.values?.[name] ?? null,
     setting: (key: string) => options.settings?.[key],
     facts: new Set(),
     plan: [],
@@ -96,7 +95,9 @@ describe("stakeholder-approvals rounds", () => {
     expect(openRound([olderOpen, newerOpen])?.id).toBe("r2");
     expect(openRound([olderOpen, newerOpen, newerSettled])).toBeUndefined();
   });
+});
 
+describe("stakeholder-approvals decisions", () => {
   test("applyRoundDecisions settles on approve/skip and marks changes_requested on feedback", () => {
     const round = createRound(
       1,
@@ -106,8 +107,8 @@ describe("stakeholder-approvals rounds", () => {
       ],
       Date.parse("2026-06-01T10:00:00.000Z"),
     );
-    const danaId = round.reviewers[0]!.id;
-    const samId = round.reviewers[1]!.id;
+    const danaId = round.reviewers[0].id;
+    const samId = round.reviewers[1].id;
     const decidedAt = "2026-06-01T14:00:00.000Z";
 
     const settled = applyRoundDecisions(
@@ -149,7 +150,9 @@ describe("stakeholder-approvals rounds", () => {
       decidedAt,
     });
   });
+});
 
+describe("stakeholder-approvals start-round", () => {
   test("start-round task appends a new open round to stakeholder-approvals.rounds", () => {
     const existing = createRound(
       1,
@@ -207,7 +210,9 @@ describe("stakeholder-approvals rounds", () => {
       }),
     ).toThrow("Stored approval rounds are invalid");
   });
+});
 
+describe("stakeholder-approvals sign-off", () => {
   test("sign-off fromProject reads rounds and workspaceReviewers and writes updated rounds", () => {
     const round = createRound(
       1,
@@ -232,7 +237,7 @@ describe("stakeholder-approvals rounds", () => {
     const settledRounds = applyRoundDecisions(
       [round],
       round.id,
-      [{ reviewerId: round.reviewers[0]!.id, choice: "approve" }],
+      [{ reviewerId: round.reviewers[0].id, choice: "approve" }],
       "2026-06-01T12:00:00.000Z",
     );
     const writeRounds = signOff.writes?.[ROUNDS_VALUE];
@@ -243,7 +248,7 @@ describe("stakeholder-approvals rounds", () => {
         packageVersion: 1,
         reviewers: [
           {
-            reviewerId: round.reviewers[0]!.id,
+            reviewerId: round.reviewers[0].id,
             name: "Dana Chen",
             persona: "CEO",
             choice: "approve",

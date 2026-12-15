@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import manifest from "../package.json";
+import plugin from "../plugin.ts";
 
 // The documents a person accepts before Builder creates a temporary account for them. The request
 // that creates it names them.
@@ -11,14 +11,11 @@ export const TARGET = "cloudflare";
 
 // The key the person saves for their own Cloudflare account, as the manifest declares it.
 export const CREDENTIAL =
-  "cloudflare" satisfies keyof typeof manifest.builder.credentials;
+  "cloudflare" satisfies keyof typeof plugin.credentials;
 
 // The project value for the person's acceptance of Cloudflare's terms for one temporary account:
 // the ISO time they accepted. Cleared once that account is created.
 export const TERMS = "cloudflare.terms";
-
-// How long an acceptance lasts. One given long ago does not show the person wants to publish today.
-export const TERMS_STAND_MS = 60 * 60_000;
 
 // The project value that records what a publish created on Cloudflare, so the next publish updates
 // it.

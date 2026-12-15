@@ -109,25 +109,40 @@ function Settled({ answer }: { answer: Answer }) {
   return <SettledAnswers answers={answers} />;
 }
 
-export function DecideLayout({
-  prepared: { data: asked },
-  draft,
-  setDraft,
-  submit,
-  submitting,
-  answer,
-}: Props) {
+function BackButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button
+      type="button"
+      size="icon"
+      variant="ghost"
+      className={styles.back}
+      aria-label={text.back}
+      title={text.back}
+      onClick={onClick}
+    >
+      <ArrowLeft size={18} aria-hidden="true" />
+    </Button>
+  );
+}
+
+function DecideLayout(props: Props) {
+  const {
+    prepared: { data: asked },
+    draft,
+    submitting,
+    answer,
+  } = props;
   if (answer !== undefined) return <Settled answer={answer} />;
   const send = (pick: Partial<Answer>, words: string) => {
     const sent = sendOn(asked, draft, pick, words);
-    if ("answer" in sent) return submit(sent.answer);
-    setDraft(sent.draft);
+    if ("answer" in sent) return props.submit(sent.answer);
+    props.setDraft(sent.draft);
     return true;
   };
   const commenting = (question: Question, shown: Partial<Answer>) => ({
     comments: draft.comments?.[question] ?? NO_COMMENTS,
     onComment: (next: Comments) =>
-      setDraft((current) => {
+      props.setDraft((current) => {
         // The host keeps no draft without a pick, so a comment made before any pick keeps the
         // recommended one the cards show.
         let pick: Partial<Answer> = {};
@@ -150,8 +165,8 @@ export function DecideLayout({
         recommended={recommendation(asked.navigation)}
         picked={shownPick(draft.navigation, asked.navigation.id)}
         submitting={submitting}
-        onPick={(navigation) => setDraft(pickedOn(draft, { navigation }))}
-        onRemove={() => setDraft({ navigation: REMOVED })}
+        onPick={(navigation) => props.setDraft(pickedOn(draft, { navigation }))}
+        onRemove={() => props.setDraft({ navigation: REMOVED })}
         onSend={(navigation, words) => send({ navigation }, words)}
         {...commenting("navigation", { navigation: asked.navigation.id })}
       />
@@ -160,17 +175,7 @@ export function DecideLayout({
     question = (
       <>
         {asked.navigation !== null && (
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            className={styles.back}
-            aria-label={text.back}
-            title={text.back}
-            onClick={() => setDraft({ step: "navigation" })}
-          >
-            <ArrowLeft size={18} aria-hidden="true" />
-          </Button>
+          <BackButton onClick={() => props.setDraft({ step: "navigation" })} />
         )}
         <Ask
           key="records"
@@ -179,8 +184,8 @@ export function DecideLayout({
           recommended={recommendation(asked.records)}
           picked={shownPick(draft.records, asked.records.id)}
           submitting={submitting}
-          onPick={(records) => setDraft(pickedOn(draft, { records }))}
-          onRemove={() => setDraft({ records: REMOVED })}
+          onPick={(records) => props.setDraft(pickedOn(draft, { records }))}
+          onRemove={() => props.setDraft({ records: REMOVED })}
           onSend={(records, words) => send({ records }, words)}
           {...commenting("records", { records: asked.records.id })}
         />

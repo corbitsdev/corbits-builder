@@ -11,8 +11,18 @@ export const STOPS: readonly Position[] = [1, 2, 3, 4];
 
 export type AtEachStop<T> = readonly [T, T, T, T];
 
-export const atStop = <T>(values: AtEachStop<T>, position: Position) =>
-  values[position - 1]!;
+export function atStop<T>(values: AtEachStop<T>, position: Position): T {
+  switch (position) {
+    case 1:
+      return values[0];
+    case 2:
+      return values[1];
+    case 3:
+      return values[2];
+    case 4:
+      return values[3];
+  }
+}
 
 export type Axis<Id extends string = string> = {
   id: Id;

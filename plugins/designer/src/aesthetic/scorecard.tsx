@@ -83,7 +83,7 @@ function Section({
       <p className={styles.summary}>{summary}</p>
       <div className={styles.cards}>
         {cards.map((card, index) => (
-          <TraitCard key={card.target} {...card} wide={wide[index]!} />
+          <TraitCard key={card.target} {...card} wide={wide[index] ?? false} />
         ))}
       </div>
     </section>

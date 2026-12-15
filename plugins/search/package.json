@@ -1,0 +1,11 @@
+{
+  "name": "@corbits-builder/plugin-search",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Web search plugin with Exa keyless MCP as the default search target.",
+  "license": "SEE LICENSE IN ../../LICENSE.md",
+  "type": "module",
+  "dependencies": {
+    "@corbits-builder/plugin": "workspace:*"
+  }
+}

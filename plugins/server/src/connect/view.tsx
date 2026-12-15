@@ -9,7 +9,7 @@ import {
   ScreenSettled,
 } from "@corbits-builder/plugin-ui/screen-card";
 import { ServerKeyForm } from "@corbits-builder/plugin-ui/server-key-form";
-import manifest from "../../package.json";
+import plugin from "../../plugin.ts";
 import { text } from "./definition.ts";
 
 type Props = ScreenViewProps<
@@ -21,11 +21,15 @@ type Props = ScreenViewProps<
 
 const NAME = "server";
 const declaration: SshCredentialDeclaration = {
-  ...manifest.builder.credentials[NAME],
+  ...plugin.credentials[NAME],
   sends: "ssh",
 };
 
-export function Connect({ prepared: { resources }, submit, answer }: Props) {
+export function Connect(props: Props) {
+  const {
+    prepared: { resources },
+    answer,
+  } = props;
   if (answer !== undefined)
     return <ScreenSettled asked={text.title} answer={text.settled} />;
   return (
@@ -38,7 +42,7 @@ export function Connect({ prepared: { resources }, submit, answer }: Props) {
         name={NAME}
         declaration={declaration}
         credentials={resources.credentials}
-        onSaved={() => void submit({ saved: true })}
+        onSaved={() => void props.submit({ saved: true })}
       />
     </ScreenCard>
   );

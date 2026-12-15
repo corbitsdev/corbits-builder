@@ -1,4 +1,3 @@
-// Asks for the person's go-ahead to publish, showing only what they need to decide.
 import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
 import {
@@ -16,12 +15,12 @@ type Props = ScreenViewProps<
   ReturnType<NonNullable<typeof confirm.fromProject>>
 >;
 
-export function ConfirmPublish({
-  prepared: { data },
-  submit,
-  submitting,
-  answer,
-}: Props) {
+export function ConfirmPublish(props: Props) {
+  const {
+    prepared: { data },
+    submitting,
+    answer,
+  } = props;
   const { plan, url, changes, firstRun } = data;
   // An answered go-ahead reads the same whatever was published since.
   if (answer !== undefined)
@@ -35,7 +34,7 @@ export function ConfirmPublish({
             type="button"
             size="sm"
             disabled={submitting}
-            onClick={() => void submit({ go: true, plan })}
+            onClick={() => void props.submit({ go: true, plan })}
           >
             {text.go(changes)}
           </Button>

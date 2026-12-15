@@ -1,56 +1,42 @@
 import { describe, expect, test } from "bun:test";
 import type { ProjectRead } from "@corbits-builder/plugin";
-import { PUBLISH_RELEASE } from "@corbits-builder/publish-contract";
-import { PUBLISH_GROUP } from "../go-ahead.ts";
-import { publishState } from "./state.ts";
+import {
+  PUBLISH_HOLDING,
+  PUBLISH_KEEP,
+  PUBLISH_RELEASE,
+} from "@corbits-builder/publish-contract";
+import { changesAt, publishState } from "./state.ts";
 
 const NOW = Date.parse("2026-11-26T12:00:00.000Z");
 
 function project(input: {
-  facts?: readonly string[];
   values?: Record<string, unknown>;
+  now?: number;
 }): ProjectRead {
   return {
     value: (name) => input.values?.[name] ?? null,
     setting: () => undefined,
-    facts: new Set(input.facts ?? []),
+    facts: new Set(),
     plan: [],
     planned: [],
-    now: NOW,
+    now: input.now ?? NOW,
     app: { version: "abc1234" },
     coordinator: { working: false, since: undefined },
     runs: [],
     asking: [],
-    plans: (group) =>
-      group === PUBLISH_GROUP
-        ? [
-            {
-              handle: "publish-to-host",
-              about: "Publishes the app.",
-              groups: [PUBLISH_GROUP],
-              plugins: ["host"],
-              ends: "published",
-            },
-          ]
-        : [],
+    plans: () => [],
   };
 }
 
 describe("publish state", () => {
-  test("a saved app the coder is still building offers no publish", () => {
+  test("returns undefined while nothing is published, held, or waiting to be kept", () => {
     expect(publishState(project({}))).toBeUndefined();
+    expect(changesAt(project({}))).toBeUndefined();
   });
 
-  test("an app filed after its checks offers to publish it", () => {
-    expect(publishState(project({ facts: ["app_exists"] }))?.state).toEqual({
-      state: "unpublished",
-    });
-  });
-
-  test("an app already released keeps its status while nothing is filed", () => {
-    const shown = publishState(
+  test("reports release, holding, and ticking or expired keep notices", () => {
+    const released = publishState(
       project({
-        facts: ["published"],
         values: {
           [PUBLISH_RELEASE]: {
             target: "host",
@@ -58,9 +44,54 @@ describe("publish state", () => {
             version: "abc1234",
             at: "2026-11-26T11:00:00.000Z",
           },
+          [PUBLISH_HOLDING]: {
+            target: "host",
+            place: "my-app",
+            since: "2026-11-26T10:30:00.000Z",
+          },
         },
       }),
     );
-    expect(shown?.state.state).toBe("published");
+    expect(released).toEqual({
+      release: { url: "https://example.test", at: "2026-11-26T11:00:00.000Z" },
+      keep: null,
+      holding: {
+        target: "host",
+        place: "my-app",
+        since: "2026-11-26T10:30:00.000Z",
+      },
+    });
+
+    const ticking = project({
+      values: {
+        [PUBLISH_KEEP]: {
+          place: "temp-host",
+          link: "https://keep.example.test",
+          until: new Date(NOW + 125_000).toISOString(),
+        },
+      },
+    });
+    expect(publishState(ticking)?.keep).toEqual({
+      link: "https://keep.example.test",
+      place: "temp-host",
+      passed: false,
+      minutesLeft: 2,
+    });
+    expect(changesAt(ticking)).toBe(NOW + 5_001);
+
+    const expired = project({
+      values: {
+        [PUBLISH_KEEP]: {
+          place: "temp-host",
+          link: "https://keep.example.test",
+          until: new Date(NOW - 1_000).toISOString(),
+        },
+      },
+    });
+    expect(publishState(expired)?.keep).toEqual({
+      place: "temp-host",
+      passed: true,
+    });
+    expect(changesAt(expired)).toBeUndefined();
   });
 });

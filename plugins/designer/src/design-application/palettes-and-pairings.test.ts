@@ -5,6 +5,7 @@ import {
   type Scheme,
 } from "@corbits-builder/schemas/theme-tokens";
 import type { Position, SliderValues } from "../aesthetic/schema.ts";
+import { scorecard } from "../aesthetic/traits.ts";
 import { lookAnswers } from "../look-answers.ts";
 import { GUIDED_START, NO_OVERRIDES, openingOn, pathChange } from "./guided.ts";
 import { homeOf, lookOf } from "./looks.ts";
@@ -114,16 +115,16 @@ test("guided slider contract: modern never recommends serif, sharp corners are 0
         palette: design.id,
         sliders: { ...allAt(2), "young-mature": stop },
       });
-      expect(rec).toBeDefined();
-      expect(isSerif(rec!.id)).toBe(false);
+      if (rec === undefined) throw new Error(`no modern rec for ${design.id}`);
+      expect(isSerif(rec.id)).toBe(false);
     }
     for (const stop of [3, 4] as const) {
       const rec = recommendedOn("pairing", {
         palette: design.id,
         sliders: { ...allAt(2), "young-mature": stop },
       });
-      expect(rec).toBeDefined();
-      expect(isSerif(rec!.id)).toBe(true);
+      if (rec === undefined) throw new Error(`no classic rec for ${design.id}`);
+      expect(isSerif(rec.id)).toBe(true);
     }
   }
 
@@ -152,7 +153,13 @@ test("guided slider contract: modern never recommends serif, sharp corners are 0
   // 4. Designer prose omits typeface so it cannot contradict saved stylesheet fonts.
   const prose = lookAnswers({ values: allAt(1) }, NO_OVERRIDES);
   expect(prose).toBeDefined();
-  expect(prose).not.toContain("Round, modern lettering");
+  const typefaceCards = scorecard(allAt(1))
+    .flatMap((section) => section.cards)
+    .filter((card) => card.look.kind === "typeface");
+  expect(typefaceCards.length).toBeGreaterThan(0);
+  for (const card of typefaceCards) {
+    expect(prose).not.toContain(card.title);
+  }
 
   // 5. Color Theme recommends from sliders on first visit, and homeOf preserves dark palettes.
   const darkRec = recommendedOn("palette", {

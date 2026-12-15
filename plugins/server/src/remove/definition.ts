@@ -7,15 +7,14 @@ export default defineWorkflow({
   input: type({
     "+": "reject",
     instruction: Instruction.default(
-      "Take the project's app down from the person's own server, keeping what people entered, and report that it no longer answers.",
+      "Take the app down from the person's server, keeping what people entered, and report that its address stopped answering.",
     ),
   }),
   describe: {
     summary:
-      "Has an agent take the project's app down from the person's own server: it stops answering at its address, what people entered is kept on the server, and Builder no longer counts it as published. Its agent can only take the app down and look, never publish. It reports that the app is down, or in plain words what stopped it and what the person can do.",
-    when: "The person agreed on publish take-down to take the app down from their own server, and server removable passes.",
-    unless:
-      "The person has not agreed on publish take-down, or the app is not published on their own server.",
+      "An agent stops the app on the person's own server. The address stops answering; what people entered stays on the server for a later publish. Its result is a document saying so, to file for the person.",
+    when: "The person agreed on publish take-down to take the app off their own server.",
+    unless: "Nothing is published on their server.",
     says: {
       doing: "Taking it down from your server",
       done: "Taken down from your server",
@@ -27,8 +26,7 @@ export default defineWorkflow({
     },
     fields: {
       instruction: {
-        about:
-          "Leave it out: the take-down is what the person agreed to, and the agent knows what to do.",
+        about: "Leave it out; the take-down is what the person agreed to.",
       },
     },
   },

@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.scratch/
+server/data/
+.env
+.env.*
+!.env.example
+.npmrc
+.dev.vars
+*.pem
+*.key
+*.p12
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*

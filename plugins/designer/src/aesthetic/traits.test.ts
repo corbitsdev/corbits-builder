@@ -6,7 +6,7 @@ import {
   type Position,
   type SliderValues,
 } from "./schema.ts";
-import { commentsOnCards, scorecard } from "./traits.ts";
+import { commentsOnCards, scorecard, SLIDERS } from "./traits.ts";
 
 const at = (position: Position): SliderValues => ({
   "friendly-authority": position,
@@ -17,14 +17,15 @@ const at = (position: Position): SliderValues => ({
 
 describe("scorecard", () => {
   test("the left side leads at the first two stops and the right at the last two", () => {
-    const friendly = STOPS.map((position) => scorecard(at(position))[0]!);
+    const { left, right } = SLIDERS[0];
+    const friendly = STOPS.map((position) => scorecard(at(position))[0]);
     expect(
       friendly.map(({ lead, other, strength }) => ({ lead, other, strength })),
     ).toEqual([
-      { lead: "Friendly", other: "Authority", strength: "strongly" },
-      { lead: "Friendly", other: "Authority", strength: "somewhat" },
-      { lead: "Authority", other: "Friendly", strength: "somewhat" },
-      { lead: "Authority", other: "Friendly", strength: "strongly" },
+      { lead: left, other: right, strength: "strongly" },
+      { lead: left, other: right, strength: "somewhat" },
+      { lead: right, other: left, strength: "somewhat" },
+      { lead: right, other: left, strength: "strongly" },
     ]);
   });
 
@@ -35,7 +36,7 @@ describe("scorecard", () => {
       ),
     );
     expect(new Set(keys.map((list) => list.join())).size).toBe(1);
-    expect(new Set(keys[0]).size).toBe(keys[0]!.length);
+    expect(new Set(keys[0]).size).toBe(keys[0].length);
   });
 });
 

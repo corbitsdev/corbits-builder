@@ -1,12 +1,13 @@
-import { lookOf, StartRefusal, taskMessage } from "@corbits-builder/plugin";
+import { lookOf, taskMessage } from "@corbits-builder/plugin";
 import type { DesignNotes } from "@corbits-builder/schemas/theme-tokens";
-import manifest from "../package.json";
+import plugin from "../plugin.ts";
 import { designThemeDocs } from "./skills.ts" with { type: "macro" };
 
 /** What a mockup call gives each of its designers besides its concept. */
 export type DesignTask = {
   instruction: string;
   lookIdeas: string;
+  idea?: true | undefined;
   audience?: string | undefined;
   screens?: readonly string[] | undefined;
 };
@@ -21,7 +22,6 @@ const THEME_DOCS = designThemeDocs();
 // The filed documents a designer works from, read-only in its workspace.
 export const DESIGNER_INPUTS = [
   "problem_brief",
-  "constraints",
   "approaches",
   "product_requirements",
 ] as const;
@@ -32,34 +32,47 @@ export const DESIGNER_INPUTS = [
  * look without concrete layout rules comes out as a wireframe.
  */
 export function fullTheme(label: string) {
-  const look = lookOf(manifest.builder.design, label);
+  const look = lookOf(plugin.design, label);
   if (look === undefined || look.id !== look.theme) return undefined;
   const foundations = THEME_DOCS[look.id];
   if (foundations === undefined) return undefined;
   return { label: look.label, foundations };
 }
 
-// It names the look, not what the workspace starts from, since a later pass continues the draft an
-// earlier one left. A concept with no theme behind it is told so, since its workspace starts on the
-// starter's kit tokens, which hold the person's chosen design when they chose one.
+// The design is a folder the browser opens as it is, so the page's own script does what a mockup
+// needs: the hash picks the screen and its state, and data attributes open dialogs and toasts.
+const FOLDER = `Your design is the folder out/. If it is empty, copy .inputs/start/ into it; otherwise change the design it holds.
+- index.html: inside <main class="app-main">, one <section data-screen="name"> per screen, holding a <div data-state="populated">, its other states, then its dialogs and toasts. The page's script, which stays, shows #/name and #/name/state; a button's data-open or data-toast names the id of the dialog or toast it opens, and data-close closes its dialog. The header navigation links the top-level screens as <a href="#/name">.
+- tokens.css: the design tokens, under the names the kit's components read; the coder copies them into the app by name. Blocks marked as the person's look tweaks are their own changes and stay.
+- styles.css: the kit's component rules, with this product's rules added at the end.
+- DESIGN.md: a template to fill in last.
+bun .inputs/links.ts lists every button and link that opens nothing.`;
+
+// An idea is compared side by side with others to pick a direction, and is worth only the minutes
+// that takes; the picked one grows into the full design on a later pass.
+const IDEA = `This design is an idea the person compares side by side with others to pick a direction, so it is one static screen: the one a person sees first, as the only <section data-screen> in index.html, with its populated state alone and no dialogs or toasts. Nothing needs to work, so its buttons and links may open nothing. bun .inputs/links.ts --idea checks that it is one screen.`;
+
+// It names the look, not what out/ starts from, since a later pass changes the design an earlier
+// one left. A concept with no theme behind it is told so, since it starts on the starter's kit
+// tokens, which hold the person's chosen design when they chose one.
 function look(concept: { label: string; direction: string }, chosen: boolean) {
   if (chosen)
-    return `No theme is ready for this look: designs/styles.css starts with the starter's kit in the person's chosen design. Create its theme first with the Create a theme skill, from this direction and the person's ideas below, keeping the colors, corners and fonts its :root and .dark variables already hold: ${concept.direction}`;
+    return `It takes a theme of its own, built on the person's chosen design in tokens.css. Make the theme first with .inputs/create-a-theme.md, from this direction and the person's ideas below: ${concept.direction}`;
   const theme = fullTheme(concept.label);
   if (theme)
-    return `Its look is the ${theme.label} theme. The theme's foundations, which you follow:\n\n${theme.foundations}`;
-  return `No theme is ready for this look: designs/styles.css starts with the starter's plain kit tokens. Create its theme first with the Create a theme skill, from this direction, the person's ideas below and any brand values the project has: ${concept.direction}`;
+    return `It builds on the ${theme.label} theme: .inputs/theme/DESIGN.md holds its foundations and .inputs/theme/example.html a sample app in it.`;
+  return `It takes a theme of its own; tokens.css starts with the kit's plain defaults. Make the theme first with .inputs/create-a-theme.md, from this direction, the person's ideas below and the project's brand values: ${concept.direction}`;
 }
 
 // A quick design's tokens alone would make six recolors of one page, so its layout goes with it.
 const layoutOf = ({ home, layout }: DesignNotes) =>
-  `The design has a layout of its own, which this mockup follows: navigation: ${layout.navigation}; where color lives: ${layout.color}; surfaces: ${layout.surfaces}; density: ${layout.density}. It is made to be seen first in its ${home} scheme.`;
+  `The chosen design comes with a layout, which this mockup follows: navigation: ${layout.navigation}; where color lives: ${layout.color}; surfaces: ${layout.surfaces}; density: ${layout.density}. It is seen first in its ${home} scheme.`;
 
-// The hub already seeds the stylesheet with the chosen design. The designer only builds on it.
+// The inputs module already puts the chosen design in tokens.css. The designer only builds on it.
 function chosenDesign(chosen: ChosenDesign | undefined) {
   if (chosen === undefined) return [];
   const seeded =
-    "The person chose a design for their app: designs/styles.css already holds their colors, corners, fonts, spacing and motion in its :root and .dark variables, so build on those variables and use its spacing and motion variables in new rules.";
+    "The person chose a design for their app. Its tokens end tokens.css, after the comment /* The person's chosen design. */. Its colors, corners, fonts, spacing and motion stay as they are; add only role tokens it lacks.";
   const said = [seeded];
   if (chosen.notes !== undefined) said.push(layoutOf(chosen.notes));
   if (chosen.answers !== undefined) said.push(chosen.answers);
@@ -67,17 +80,19 @@ function chosenDesign(chosen: ChosenDesign | undefined) {
 }
 
 /**
- * What a designer's assignment says after its documents: the concept it designs, the design the
- * person chose when they chose one and its layout, the person's own ideas for the look in their
+ * What a designer's assignment says after its documents: the concept it designs, that it is one
+ * screen when it is an idea, the design the person chose when they chose one and its layout, the person's own ideas for the look in their
  * words, who it is for and its screens when the call names them, and what to design or change.
  */
 export function conceptAssignment(
   concept: { label: string; direction: string },
-  { instruction, lookIdeas, audience, screens }: DesignTask,
+  { instruction, lookIdeas, idea, audience, screens }: DesignTask,
   chosen: ChosenDesign | undefined,
 ) {
   return [
-    `Design concept: ${concept.label}. ${look(concept, chosen !== undefined)}\ncheck_design validates and saves it as this concept's design option, which the person tries and chooses.`,
+    `The design: ${concept.label}. ${look(concept, chosen !== undefined)}`,
+    FOLDER,
+    ...(idea === true ? [IDEA] : []),
     ...chosenDesign(chosen),
     `The person's ideas for the look, in their words: ${lookIdeas.trim()}`,
     ...(audience === undefined ? [] : [`Who it is for: ${audience.trim()}`]),
@@ -89,16 +104,3 @@ export function conceptAssignment(
     taskMessage(instruction),
   ].join("\n\n");
 }
-
-// Each pass on a concept is its own designer, one at a time. Without live, the other is still
-// starting, from another call in the same turn.
-export const designerBusy = (concept: string, live?: { runId: string }) =>
-  new StartRefusal(
-    live === undefined
-      ? "designer_starting: a designer is already starting for this project"
-      : "designer_running: the " +
-          concept +
-          " designer is still working in run " +
-          live.runId +
-          "; its design arrives as a message, and the next pass on it can start after",
-  );
