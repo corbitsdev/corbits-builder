@@ -11,6 +11,7 @@
     "./comment-layer": "./src/comment-layer.tsx",
     "./comments": "./src/comments.ts",
     "./comparison": "./src/comparison.tsx",
+    "./composer-bridge": "./src/composer-bridge.tsx",
     "./credential-form": "./src/credential-form.tsx",
     "./markdown": "./src/markdown.tsx",
     "./page-frame": "./src/page-frame.tsx",
