@@ -33,6 +33,11 @@ import {
 } from "./scenes.ts";
 import { changedStories } from "./strategy.ts";
 
+// Font previews ask the font service for a stylesheet. Whether that request lands before the
+// screenshot is a race, so it is answered with an empty stylesheet: text falls back to the same
+// font in both revisions and nothing leaves the machine.
+const fontService = "https://fonts.googleapis.com";
+
 // The injected fixed clock cannot run inside a sandboxed srcdoc frame (no allow-scripts), and
 // Chromium logs that as a console error. The frame is meant to be inert, so only this exact
 // message is ignored; every other console error still fails the capture.
@@ -147,6 +152,8 @@ export async function capture(
       const url = new URL(route.request().url());
       if (url.origin === origin || ["data:", "blob:"].includes(url.protocol))
         await route.continue();
+      else if (url.origin === fontService)
+        await route.fulfill({ contentType: "text/css", body: "" });
       else {
         errors.push(`External request: ${url.origin}${url.pathname}`);
         await route.abort();
