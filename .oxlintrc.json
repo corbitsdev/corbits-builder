@@ -19,6 +19,7 @@
     "corbits-builder/core-only-through-seam": "error",
     "corbits-builder/no-plan-state-check": "error",
     "corbits-builder/no-tool-replay": "error",
+    "eslint/array-callback-return": "error",
     "eslint/complexity": [
       "error",
       {
@@ -42,6 +43,7 @@
     "eslint/no-array-constructor": "error",
     "eslint/no-else-return": "error",
     "eslint/no-empty": "error",
+    "eslint/no-lonely-if": "error",
     "eslint/no-new-wrappers": "error",
     // Any `.env` read: process.env, Bun.env, import.meta.env (Bun's alias), through globalThis or
     // destructured. `key.env` names a variable in config/install-root.ts and install-root.ts, and a
@@ -57,12 +59,15 @@
       }
     ],
     "eslint/no-unneeded-ternary": "error",
+    "eslint/no-useless-return": "error",
     "eslint/no-var": "error",
     "eslint/prefer-const": "error",
     "import/no-cycle": "error",
     "import/no-duplicates": "error",
+    "import/no-self-import": "error",
     "oxc/no-const-enum": "error",
     "promise/no-callback-in-promise": "off",
+    "promise/no-multiple-resolved": "error",
     "promise/prefer-await-to-then": "error",
     "react/button-has-type": "error",
     "react/capitalized-calls": "error",
@@ -90,13 +95,20 @@
     "react/style-prop-object": "error",
     "typescript/ban-ts-comment": "error",
     "typescript/no-confusing-non-null-assertion": "error",
+    "typescript/no-empty-object-type": "error",
     "typescript/no-explicit-any": "error",
     "typescript/no-import-type-side-effects": "error",
+    "typescript/no-misused-promises": "error",
     "typescript/no-namespace": "error",
+    "typescript/no-unnecessary-template-expression": "error",
+    "typescript/no-unnecessary-type-arguments": "error",
     "typescript/no-unnecessary-type-assertion": "error",
     "typescript/no-unsafe-function-type": "error",
+    "typescript/only-throw-error": "error",
     "typescript/prefer-nullish-coalescing": "error",
     "typescript/return-await": "error",
+    "unicorn/no-abusive-eslint-disable": "error",
+    "unicorn/prefer-optional-catch-binding": "error",
     "unicorn/prefer-structured-clone": "error",
     "unicorn/require-module-specifiers": "error"
   },

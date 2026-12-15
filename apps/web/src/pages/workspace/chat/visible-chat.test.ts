@@ -134,4 +134,18 @@ describe("visibleChatText", () => {
     expect(output).toContain("Done.");
     expect(elapsed).toBeLessThan(250);
   });
+
+  test("handles deeply nested invalid brackets in linear time while still stripping following JSON", () => {
+    const nested = `${"[".repeat(20_000)}x${"]".repeat(20_000)}`;
+    const started = performance.now();
+    const output = visibleChatText(nested);
+    const elapsed = performance.now() - started;
+    expect(output).toBe(nested);
+    expect(elapsed).toBeLessThan(200);
+
+    expect(visibleChatText('prose [not json] {"ok":1}')).toBe(
+      "prose [not json]",
+    );
+    expect(visibleChatText('note {"ok":1}')).toBe("note");
+  });
 });

@@ -129,19 +129,21 @@ function stripJson(text: string): string {
     }
   }
 
-  let out = "";
+  const chunks: string[] = [];
+  let cursor = 0;
   for (let index = 0; index < text.length; index += 1) {
     const end = matchEnd[index] ?? -1;
-    if (
-      end !== -1 &&
-      readJson(text.slice(index, end), JsonContainer) !== null
-    ) {
-      index = end - 1;
-      continue;
+    if (end === -1) continue;
+    if (readJson(text.slice(index, end), JsonContainer) !== null) {
+      if (index > cursor) chunks.push(text.slice(cursor, index));
+      cursor = end;
     }
-    out += text[index] ?? "";
+    // Skip past the entire matched bracket range whether it parsed or failed
+    // so deeply nested invalid brackets cannot trigger quadratic JSON.parse slices.
+    index = end - 1;
   }
-  return out;
+  if (cursor < text.length) chunks.push(text.slice(cursor));
+  return chunks.join("");
 }
 
 function scrubSentence(sentence: string): string | null {
