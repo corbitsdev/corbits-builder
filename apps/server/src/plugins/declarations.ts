@@ -84,6 +84,7 @@ type AgentPackage = {
   inputs: string | null;
   fileBeforeDone: boolean;
   presents: string | null;
+  offline: boolean;
 };
 
 export type PluginPackage = { role: string; agent: AgentPackage };
@@ -696,6 +697,7 @@ async function loadAgent(
         }),
       ),
     presents: [...presentsSet][0] ?? null,
+    offline: declared.network === "none",
   };
   return [name, { role: name, agent }] as const;
 }

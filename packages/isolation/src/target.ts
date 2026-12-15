@@ -59,6 +59,8 @@ export type TargetOptions = {
   allowLocalBinding?: boolean;
   /** Specific loopback TCP ports this target may dial outbound without enabling broad local binding. */
   allowLocalPorts?: readonly number[];
+  /** No outbound network from commands; the host socket and `allowLocalPorts` still work. */
+  network?: "none";
 };
 
 export type ExecOptions = {
@@ -222,13 +224,22 @@ function sandboxSettings(options: TargetOptions, bunDirectory: string) {
     denyWrite: [bin, ...readable],
   };
   const allowLocalPorts = options.allowLocalPorts ?? [];
+  const offline = options.network === "none";
   return {
     ...(allowLocalPorts.length > 0 ? { allowLocalPorts } : {}),
     filesystem,
     // The runtime requires both lists; sandbox-run filters egress against private/loopback/IMDS hosts.
     network: {
       allowedDomains: [],
-      deniedDomains: [],
+      deniedDomains: offline ? ["*"] : [],
+      ...(offline
+        ? {
+            deniedDomainReasons: {
+              "*": "This agent works offline. Use builder search for references and builder look to see your pages.",
+            },
+            strictAllowlist: true,
+          }
+        : {}),
       // Block DNS hostnames that resolve into private/intranet/CGNAT/ULA ranges.
       deniedResolvedAddresses: [
         "10.0.0.0/8",

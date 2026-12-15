@@ -22,4 +22,4 @@ A folder a browser opens as it is, holding every screen of the product in one lo
 - Every primary surface, button, card, border, corner radius, and text color MUST use the theme's CSS custom properties (var(--background), var(--foreground), var(--card), var(--primary), var(--border), var(--radius)) rather than hardcoded hex colors or opaque body gradients, so live tweaks in Change the look update every screen at once. Icons are SVG or words.
 
 ## Checking it
-Look at each screen with builder look at 390x540 (the compare frame), 1280x800, and in dark mode, and improve what you see before you reply.`;
+Look at each screen's file with builder look, such as builder look index.html, at 390x540 (the compare frame), 1280x800, and in dark mode, and improve what you see before you reply.`;

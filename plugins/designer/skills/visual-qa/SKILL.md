@@ -27,5 +27,5 @@ Run this checklist on every screen before handoff.
 
 ## Live verification before handoff
 
-- Inspect every screen live with `builder look` at desktop (`--width 1280 --height 800`) and mobile (`--width 390 --height 540`).
+- Inspect every screen with `builder look out/index.html` (or any screen's file) at desktop (`--width 1280 --height 800`) and mobile (`--width 390 --height 540`); look serves your folder itself, so never upload a page to get an address.
 - Check both light and dark modes where supported, and fix every visual flaw before replying.

@@ -564,7 +564,7 @@ export class Session implements SessionContext {
     workspace = join(root, "workspace"),
     reach: Pick<
       TargetOptions,
-      "writable" | "readable" | "allowLocalPorts"
+      "writable" | "readable" | "allowLocalPorts" | "network"
     > = {},
   ): Promise<{ target: Target; close: () => Promise<void> }> {
     const mode = env.BUILDER_ISOLATION ?? "seatbelt";

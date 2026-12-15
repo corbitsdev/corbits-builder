@@ -138,6 +138,7 @@ export const AgentBuilder = type({
   "workspace?": "string > 0",
   "inputs?": "string > 0",
   "tools?": "string > 0",
+  "network?": "'none'",
 });
 export type AgentBuilder = typeof AgentBuilder.infer;
 

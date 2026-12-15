@@ -97,6 +97,7 @@ function agentOf(session: SessionContext, workflow: string) {
       files: undefined,
       fileBeforeDone: false,
       presents: null,
+      offline: false,
       role: GENERIC.role,
     };
   const installed = session.catalog.packages.get(workflow);
@@ -112,6 +113,7 @@ function agentOf(session: SessionContext, workflow: string) {
     files: agent.files,
     fileBeforeDone: agent.fileBeforeDone,
     presents: agent.presents,
+    offline: agent.offline,
     role: installed.role,
   };
 }
@@ -300,7 +302,10 @@ async function launch(session: SessionContext, runId: string, message: string) {
     root,
     tools,
     session.workspaceOf(record),
-    allowLocalPorts.length > 0 ? { allowLocalPorts } : {},
+    {
+      ...(allowLocalPorts.length > 0 ? { allowLocalPorts } : {}),
+      ...(agent.offline ? { network: "none" } : {}),
+    },
   );
   let access: ReturnType<typeof session.options.forwarder.grant> | undefined;
   try {

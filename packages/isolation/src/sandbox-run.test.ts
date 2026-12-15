@@ -85,6 +85,22 @@ describe("parseSandboxSettings", () => {
     expect(parsed.allowLocalPorts).toEqual([]);
   });
 
+  test("accepts offline network settings with wildcard deny, reason, and strictAllowlist", () => {
+    const parsed = parseSandboxSettings({
+      ...BASE_SETTINGS,
+      network: {
+        ...BASE_SETTINGS.network,
+        deniedDomains: ["*"],
+        deniedDomainReasons: {
+          "*": "This agent works offline.",
+        },
+        strictAllowlist: true,
+      },
+    });
+    expect(parsed.config.network?.deniedDomains).toEqual(["*"]);
+    expect(parsed.config.network?.strictAllowlist).toBe(true);
+  });
+
   test("fails closed on invalid allowLocalPorts entries", () => {
     for (const invalid of [
       "43210",
@@ -263,6 +279,49 @@ describeMacSeatbelt(
       const siblingUnix = await target.exec(`nc -U '${siblingUnixPath}'`);
       expect(siblingUnix.code).not.toBe(0);
       expect(siblingUnix.output).not.toContain("sibling-should-not-reach");
+    }, 30_000);
+
+    test("blocks outbound internet when network is 'none' while keeping allowLocalPorts and per-target Unix socket open", async () => {
+      const allowedPort = allowedServer.port;
+      if (allowedPort === undefined) {
+        throw new Error("Expected ephemeral loopback port for test server");
+      }
+
+      const offlineTarget = await createTarget({
+        paths: {
+          workspace: join(root, "offline-workspace"),
+          home: join(root, "offline-home"),
+          bin: join(root, "offline-bin"),
+          state: join(root, "offline-state"),
+          socket: targetSocketPath(socketsRoot, "t1"),
+        },
+        commands: [],
+        token: "test-token",
+        isolation: "sandbox",
+        allowLocalBinding: false,
+        allowLocalPorts: [allowedPort],
+        network: "none",
+      });
+
+      // 1. Outbound internet fails closed.
+      const egress = await offlineTarget.exec(
+        "curl -sf --max-time 5 https://example.com",
+      );
+      expect(egress.code).not.toBe(0);
+
+      // 2. Allowed loopback port still succeeds.
+      const allowedCurl = await offlineTarget.exec(
+        `curl -sf --max-time 5 http://127.0.0.1:${String(allowedPort)}/ping`,
+      );
+      expect(allowedCurl.code).toBe(0);
+      expect(allowedCurl.output.trim()).toBe("allowed-ok");
+
+      // 3. Per-target Unix socket still succeeds.
+      const allowedUnix = await offlineTarget.exec(
+        `nc -U '${allowedUnixPath}'`,
+      );
+      expect(allowedUnix.code).toBe(0);
+      expect(allowedUnix.output.trim()).toBe("unix-relay-ok");
     }, 30_000);
   },
 );

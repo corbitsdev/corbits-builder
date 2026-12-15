@@ -54,6 +54,7 @@ export default definePlugin({
       workspace: "./src/workspace.ts",
       inputs: "./src/inputs.ts",
       files: "design",
+      network: "none",
     },
   },
   starters: {

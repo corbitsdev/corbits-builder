@@ -1,11 +1,16 @@
-import { lookup } from "node:dns/promises";
-import { lstatSync } from "node:fs";
-import { mkdir, realpath } from "node:fs/promises";
-import { isIP } from "node:net";
-import { dirname } from "node:path";
+import { constants, lstatSync, realpathSync } from "node:fs";
+import {
+  type FileHandle,
+  lstat,
+  mkdir,
+  open,
+  realpath,
+  stat,
+} from "node:fs/promises";
+import { dirname, extname, join, relative } from "node:path";
 import { type } from "arktype";
-import { isBlockedIp, unwrapHostname } from "./private-ip.ts";
-import type { Target } from "./target.ts";
+import { unwrapHostname } from "./private-ip.ts";
+import { isErrnoCode, type Target } from "./target.ts";
 import type { HostTool, ToolResult } from "./tools.ts";
 
 type PageTelemetry = typeof PageTelemetrySchema.infer;
@@ -71,11 +76,25 @@ const BROWSER = "agent-browser";
 const DEFAULT_OUT = ".scratch/look.png";
 const TELEMETRY_JS =
   "({overflow:document.documentElement.scrollWidth>window.innerWidth,scrollWidth:document.documentElement.scrollWidth,innerWidth:window.innerWidth,brokenImages:Array.from(document.images).filter(i=>!i.complete||i.naturalWidth===0).length})";
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set([
-  "127.0.0.1",
-  "localhost",
-  "::1",
-]);
+const LOOPBACK_HOSTS: readonly string[] = ["127.0.0.1", "localhost", "::1"];
+const LOOPBACK_HOST_SET: ReadonlySet<string> = new Set(LOOPBACK_HOSTS);
+const ALLOWED_BROWSER_DOMAINS = LOOPBACK_HOSTS.join(",");
+const HTML_EXTENSIONS: ReadonlySet<string> = new Set([".html", ".htm"]);
+const LOOK_PAGE_HINT =
+  "Look opens only your own pages: a loopback preview such as http://127.0.0.1:5173/ or an HTML file in your workspace such as out/index.html.";
+const WORKSPACE_CSP =
+  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none';";
+const NOT_FOUND_ERRNO_CODES: readonly string[] = [
+  "ENOENT",
+  "ENOTDIR",
+  "ELOOP",
+  "EMLINK",
+  "EISDIR",
+];
+
+function isInsideRoot(path: string, root: string): boolean {
+  return path === root || path.startsWith(`${root}/`);
+}
 
 function blockedLoopbackPorts(): Set<number> {
   const blocked = new Set<number>([8100, 8101]);
@@ -88,46 +107,184 @@ function blockedLoopbackPorts(): Set<number> {
   return blocked;
 }
 
-async function validateLookUrl(url: URL): Promise<string | undefined> {
+function validateLookUrl(url: URL): string | undefined {
   if (url.protocol !== "http:" && url.protocol !== "https:") {
-    return "Give the page's http or https address: builder look <url>.";
+    return LOOK_PAGE_HINT;
   }
   const host = unwrapHostname(url.hostname);
   if (!host) return "The look URL must include a valid host.";
-  if (LOOPBACK_HOSTS.has(host)) {
-    const port =
-      url.port === ""
-        ? url.protocol === "https:"
-          ? 443
-          : 80
-        : Number(url.port);
-    if (blockedLoopbackPorts().has(port)) {
-      return `Port ${String(port)} on loopback is reserved for Builder and cannot be opened with look.`;
-    }
-    return undefined;
-  }
-  if (url.protocol !== "https:") {
-    return "Non-loopback look URLs must use https://.";
-  }
-  if (host.endsWith(".localhost")) {
-    return "Non-loopback look URLs cannot target localhost domains.";
-  }
-  if (isIP(host) !== 0) {
-    return isBlockedIp(host)
-      ? "Look cannot open private, loopback, link-local, or metadata addresses."
-      : undefined;
-  }
-  let resolved: { address: string }[];
-  try {
-    resolved = await lookup(host, { all: true });
-  } catch {
-    return `Could not resolve host "${url.hostname}".`;
-  }
-  if (resolved.length === 0) return `Could not resolve host "${url.hostname}".`;
-  if (resolved.some((record) => isBlockedIp(record.address))) {
-    return `Host "${url.hostname}" resolves to a private, loopback, link-local, or metadata address.`;
+  if (!LOOPBACK_HOST_SET.has(host)) return LOOK_PAGE_HINT;
+  const port =
+    url.port === "" ? (url.protocol === "https:" ? 443 : 80) : Number(url.port);
+  if (blockedLoopbackPorts().has(port)) {
+    return `Port ${String(port)} on loopback is reserved for Builder and cannot be opened with look.`;
   }
   return undefined;
+}
+
+type ResolvedLookPage =
+  | { ok: true; href: string }
+  | { ok: true; root: string; page: string }
+  | { ok: false; error: string };
+
+async function resolveLookPage(
+  currentTarget: Target,
+  raw: string,
+  cwd: string,
+): Promise<ResolvedLookPage> {
+  const input = raw.trim();
+  if (URL.canParse(input)) {
+    const url = new URL(input);
+    if (url.protocol === "http:" || url.protocol === "https:") {
+      if (url.href.startsWith("-")) {
+        return { ok: false, error: "The look URL must not start with '-'." };
+      }
+      const error = validateLookUrl(url);
+      return error !== undefined
+        ? { ok: false, error }
+        : { ok: true, href: url.href };
+    }
+    return { ok: false, error: LOOK_PAGE_HINT };
+  }
+  const host = currentTarget.hostPath(input, cwd);
+  const root = await realpath(currentTarget.paths.workspace);
+  let resolved: string;
+  try {
+    resolved = await realpath(host);
+  } catch (cause) {
+    if (isErrnoCode(cause, "ENOENT") || isErrnoCode(cause, "ENOTDIR")) {
+      return { ok: false, error: `${raw} does not exist in your workspace.` };
+    }
+    throw cause;
+  }
+  if (!isInsideRoot(resolved, root)) {
+    return { ok: false, error: `${raw} is not in your workspace.` };
+  }
+  let info = await stat(resolved);
+  if (info.isDirectory()) {
+    try {
+      resolved = await realpath(join(resolved, "index.html"));
+    } catch (cause) {
+      if (isErrnoCode(cause, "ENOENT") || isErrnoCode(cause, "ENOTDIR")) {
+        return {
+          ok: false,
+          error: `${raw} has no index.html in your workspace.`,
+        };
+      }
+      throw cause;
+    }
+    if (!isInsideRoot(resolved, root)) {
+      return { ok: false, error: `${raw} is not in your workspace.` };
+    }
+    info = await stat(resolved);
+  }
+  if (!info.isFile() || !HTML_EXTENSIONS.has(extname(resolved).toLowerCase())) {
+    return {
+      ok: false,
+      error: `${raw} is not an HTML file. Give an .html or .htm file in your workspace.`,
+    };
+  }
+  return { ok: true, root, page: relative(root, resolved) };
+}
+
+function isNotFoundErrno(cause: unknown): boolean {
+  return NOT_FOUND_ERRNO_CODES.some((code) => isErrnoCode(cause, code));
+}
+
+async function resolveContainedFile(
+  canonicalRoot: string,
+  decodedPath: string,
+): Promise<string | undefined> {
+  if (decodedPath.includes("\0")) return undefined;
+  let current = canonicalRoot;
+  let isDirectory = true;
+  for (const segment of decodedPath.split("/")) {
+    if (segment === "" || segment === ".") continue;
+    if (segment === "..") return undefined;
+    const next = join(current, segment);
+    let entry;
+    try {
+      entry = await lstat(next);
+    } catch (cause) {
+      if (isNotFoundErrno(cause)) return undefined;
+      throw cause;
+    }
+    if (entry.isSymbolicLink()) return undefined;
+    current = next;
+    isDirectory = entry.isDirectory();
+  }
+  if (isDirectory) {
+    const indexFile = join(current, "index.html");
+    let entry;
+    try {
+      entry = await lstat(indexFile);
+    } catch (cause) {
+      if (isNotFoundErrno(cause)) return undefined;
+      throw cause;
+    }
+    if (entry.isSymbolicLink() || !entry.isFile()) return undefined;
+    current = indexFile;
+  }
+  return isInsideRoot(current, canonicalRoot) ? current : undefined;
+}
+
+/** Serves a workspace folder on loopback for host-side `look`, walking segments with `lstat` and opening files with `O_NOFOLLOW`. */
+export function serveWorkspace(root: string): ReturnType<typeof Bun.serve> {
+  const canonicalRoot = realpathSync(root);
+  return Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        return new Response("Method Not Allowed", {
+          status: 405,
+          headers: { allow: "GET, HEAD" },
+        });
+      }
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(new URL(request.url).pathname);
+      } catch {
+        return new Response("Bad Request", { status: 400 });
+      }
+      const targetPath = await resolveContainedFile(canonicalRoot, decoded);
+      if (targetPath === undefined) {
+        return new Response("Not Found", { status: 404 });
+      }
+      let fh: FileHandle;
+      try {
+        fh = await open(targetPath, constants.O_RDONLY | constants.O_NOFOLLOW);
+      } catch (cause) {
+        if (isNotFoundErrno(cause)) {
+          return new Response("Not Found", { status: 404 });
+        }
+        throw cause;
+      }
+      try {
+        const info = await fh.stat();
+        if (!info.isFile()) {
+          return new Response("Not Found", { status: 404 });
+        }
+        const headers = {
+          "content-security-policy": WORKSPACE_CSP,
+          "x-content-type-options": "nosniff",
+          "content-type": Bun.file(targetPath).type,
+        };
+        if (request.method === "HEAD") {
+          return new Response(null, {
+            headers: {
+              ...headers,
+              "content-length": String(info.size),
+            },
+          });
+        }
+        const body = await fh.readFile();
+        return new Response(body, { headers });
+      } finally {
+        await fh.close();
+      }
+    },
+  });
 }
 
 function validateStepFlags(steps: readonly LookStep[]): string | undefined {
@@ -154,11 +311,21 @@ function parseTelemetry(raw: string): PageTelemetry | undefined {
 }
 
 async function browser(session: string, args: readonly string[]) {
-  const child = Bun.spawn([BROWSER, "--session", session, ...args], {
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  const child = Bun.spawn(
+    [
+      BROWSER,
+      "--session",
+      session,
+      "--allowed-domains",
+      ALLOWED_BROWSER_DOMAINS,
+      ...args,
+    ],
+    {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
   const [out, err, code] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
@@ -310,14 +477,14 @@ export function lookCommand(target: () => Target): HostTool {
   return {
     name: "look",
     description:
-      "Your way to see a web page, such as a running app or a saved design: a browser cannot start inside your sandbox, so look opens the page in one on the host, saves a screenshot into your workspace and prints the page's console messages and errors. Pass the saved file in shell's show input to see the picture.",
+      "Your way to see a web page, a running preview or an HTML file you wrote: a browser cannot start inside your sandbox, so look opens the page in one on the host, saves a screenshot into your workspace and prints the page's console messages and errors. Pass the saved file in shell's show input to see the picture.",
     inputSchema: {
       type: "object",
       properties: {
         url: {
           type: "string",
           description:
-            "The page's http or https address, such as http://127.0.0.1:5173/.",
+            "A loopback preview address such as http://127.0.0.1:5173/, or an HTML file or folder in your workspace such as out/index.html.",
         },
         out: {
           type: "string",
@@ -368,19 +535,18 @@ export function lookCommand(target: () => Target): HostTool {
           content: "The look URL must not start with '-'.",
           isError: true,
         };
-      const url = URL.canParse(parsed.url) ? new URL(parsed.url) : undefined;
-      if (!url || url.href.startsWith("-"))
-        return {
-          content: "Give the page's http or https address: builder look <url>.",
-          isError: true,
-        };
-      const urlError = await validateLookUrl(url);
-      if (urlError !== undefined) return { content: urlError, isError: true };
+      const currentTarget = target();
+      const page = await resolveLookPage(currentTarget, parsed.url, call.cwd);
+      if (!page.ok) return { content: page.error, isError: true };
       const steps = parsed.steps ?? [];
       const stepFlagError = validateStepFlags(steps);
       if (stepFlagError !== undefined)
         return { content: stepFlagError, isError: true };
-      const resolved = await resolveLookOutput(target(), parsed.out, call.cwd);
+      const resolved = await resolveLookOutput(
+        currentTarget,
+        parsed.out,
+        call.cwd,
+      );
       if (!resolved.ok) return { content: resolved.error, isError: true };
       if ((parsed.width === undefined) !== (parsed.height === undefined))
         return {
@@ -391,7 +557,20 @@ export function lookCommand(target: () => Target): HostTool {
         parsed.width !== undefined && parsed.height !== undefined
           ? ([parsed.width, parsed.height] as const)
           : undefined;
-      return look(url.href, resolved.saved, size, parsed.scheme, steps);
+      if ("href" in page) {
+        return look(page.href, resolved.saved, size, parsed.scheme, steps);
+      }
+      const server = serveWorkspace(page.root);
+      try {
+        const encodedPath = page.page
+          .split("/")
+          .map(encodeURIComponent)
+          .join("/");
+        const href = `http://127.0.0.1:${String(server.port)}/${encodedPath}`;
+        return await look(href, resolved.saved, size, parsed.scheme, steps);
+      } finally {
+        await server.stop(true);
+      }
     },
   };
 }
