@@ -3,12 +3,15 @@
   "ignorePatterns": [
     "**/dist/**",
     "**/generated/**",
+    "data/**",
+    "plugins/*/assets/**",
     "tmp/**",
     ".worktrees/**",
     ".claude/worktrees/**"
   ],
   "options": {
-    "denyWarnings": true
+    "denyWarnings": true,
+    "reportUnusedDisableDirectives": "error"
   },
   "plugins": ["typescript", "unicorn", "oxc", "import", "promise", "react"],
   "jsPlugins": ["./lint/plugin.ts"],
@@ -24,6 +27,7 @@
     "eslint/no-else-return": "error",
     "promise/prefer-await-to-then": "error",
     "promise/no-callback-in-promise": "off",
+    "typescript/ban-ts-comment": "error",
     "typescript/no-explicit-any": "error",
     "typescript/no-unnecessary-type-assertion": "error",
     "typescript/no-confusing-non-null-assertion": "error",
@@ -48,7 +52,7 @@
       {
         "property": "env",
         "allowObjects": ["key", "c"],
-        "message": "Read the environment through the hub's environment.ts, which validates it."
+        "message": "Read the environment through the server's environment.ts, which validates it."
       }
     ],
     "eslint/complexity": [
@@ -75,7 +79,10 @@
     // restore it.
     {
       "files": [
-        "packages/environment/src/**",
+        "apps/server/src/db/environment.ts",
+        "packages/isolation/src/shim.ts",
+        "apps/web/environment.ts",
+        "apps/web/src/lib/build-mode.ts",
         "**/*.test.ts",
         "**/*.test.tsx",
         "test/**"
@@ -97,15 +104,6 @@
         "corbits-builder/no-plan-state-check": "off"
       }
     },
-    // Not Builder's processes. The starter is the template a generated app grows from. The app
-    // checks are compiled alone from their source text in a project's sandbox, where no workspace
-    // package resolves. Both run with the project's environment.
-    {
-      "files": ["plugins/coder/starter/**", "packages/app-checks/check/**"],
-      "rules": {
-        "eslint/no-restricted-properties": "off"
-      }
-    },
     // The interface's only reader of Vite's build mode, which browser code cannot get from the
     // environment package.
     {
@@ -125,8 +123,8 @@
     },
     {
       "files": [
-        "apps/hub/src/artifacts/service.ts",
-        "apps/hub/src/projects/routes.ts"
+        "apps/server/src/projects/artifact-routes.ts",
+        "apps/server/src/projects/projects.ts"
       ],
       "rules": {
         "eslint/max-params": "off"
@@ -155,27 +153,27 @@
           "error",
           {
             "name": "fetch",
-            "message": "A plugin's view and the plugin UI kit never reach the hub or the browser's storage themselves; the host supplies what they need, such as credentials."
+            "message": "A plugin's view and the plugin UI kit never reach the server or the browser's storage themselves; the host supplies what they need, such as credentials."
           },
           {
             "name": "XMLHttpRequest",
-            "message": "A plugin's view and the plugin UI kit never reach the hub or the browser's storage themselves; the host supplies what they need, such as credentials."
+            "message": "A plugin's view and the plugin UI kit never reach the server or the browser's storage themselves; the host supplies what they need, such as credentials."
           },
           {
             "name": "EventSource",
-            "message": "A plugin's view and the plugin UI kit never reach the hub or the browser's storage themselves; the host supplies what they need, such as credentials."
+            "message": "A plugin's view and the plugin UI kit never reach the server or the browser's storage themselves; the host supplies what they need, such as credentials."
           },
           {
             "name": "WebSocket",
-            "message": "A plugin's view and the plugin UI kit never reach the hub or the browser's storage themselves; the host supplies what they need, such as credentials."
+            "message": "A plugin's view and the plugin UI kit never reach the server or the browser's storage themselves; the host supplies what they need, such as credentials."
           },
           {
             "name": "localStorage",
-            "message": "A plugin's view and the plugin UI kit never reach the hub or the browser's storage themselves; the host supplies what they need, such as credentials."
+            "message": "A plugin's view and the plugin UI kit never reach the server or the browser's storage themselves; the host supplies what they need, such as credentials."
           },
           {
             "name": "sessionStorage",
-            "message": "A plugin's view and the plugin UI kit never reach the hub or the browser's storage themselves; the host supplies what they need, such as credentials."
+            "message": "A plugin's view and the plugin UI kit never reach the server or the browser's storage themselves; the host supplies what they need, such as credentials."
           }
         ]
       }
@@ -199,6 +197,12 @@
       }
     },
     {
+      "files": ["plugins/*/plugin.ts"],
+      "rules": {
+        "corbits-builder/plugin-structure": "error"
+      }
+    },
+    {
       "files": ["apps/web/src/**/*.view.tsx", "apps/web/src/**/*.stories.tsx"],
       "rules": {
         "eslint/no-restricted-imports": [
@@ -207,18 +211,13 @@
             "paths": [
               {
                 "name": "@tanstack/react-query",
-                "message": "A view or a story never reads the hub. The page's model does."
-              },
-              {
-                "name": "@corbits-builder/client",
-                "allowTypeImports": true,
-                "message": "A view or a story never calls the hub. The page's model does."
+                "message": "A view or a story never reads the server. The page's model does."
               }
             ],
             "patterns": [
               {
                 "group": ["**/api/*", "**/queries/*"],
-                "message": "A view or a story never reaches the hub. Take what it shows as props; the page's model reads it."
+                "message": "A view or a story never reaches the server. Take what it shows as props; the page's model reads it."
               },
               {
                 "group": ["**/*.model", "**/*.model.ts", "**/*.model.js"],
@@ -229,8 +228,33 @@
         ]
       }
     },
+    // Plugin views join this list once Storybook collects plugin stories.
     {
-      "files": ["apps/hub/src/**", "apps/web/src/**"],
+      "files": ["apps/web/src/**/*.view.tsx"],
+      "rules": {
+        "corbits-builder/require-view-story": "error"
+      }
+    },
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx"],
+      "rules": {
+        "corbits-builder/no-bare-mock-module": "error",
+        "corbits-builder/test-quality": "error"
+      }
+    },
+    {
+      "files": [
+        "apps/server/src/**",
+        "apps/web/src/**",
+        "packages/**",
+        "plugins/**"
+      ],
+      "rules": {
+        "corbits-builder/shell-only-tools": "error"
+      }
+    },
+    {
+      "files": ["apps/server/src/**", "apps/web/src/**"],
       "rules": {
         "corbits-builder/no-host-capability-probe": "error"
       }

@@ -1,4 +1,10 @@
 #!/bin/sh
 set -eu
-bun_bin=$(command -v bun || printf '%s' "$HOME/.bun/bin/bun")
-"$bun_bin" scripts/check-commit.ts "$1"
+first_line=$(head -n 1 "$1")
+case "$first_line" in
+  Merge\ *|Revert\ *) exit 0 ;;
+esac
+if ! printf '%s\n' "$first_line" | grep -Eq '^(feat|fix|chore|docs|style|refactor|perf|test|build|ci|revert)(\([a-zA-Z0-9,./_-]+\))?(!)?: .+'; then
+  printf 'Commit message must follow Conventional Commits: <type>(<scope>): <description>\n' >&2
+  exit 1
+fi

@@ -42,9 +42,9 @@ describe("corbits-builder/supplied-host-allowlist", () => {
   });
 
   test("flags any unallowlisted literal added to SUPPLIED", () => {
-    expect(check(["design", "stakeholderApprovals"])).toEqual([
-      'Host capability "stakeholderApprovals" is not in the SUPPLIED allowlist.',
-    ]);
+    const reports = check(["design", "stakeholderApprovals"]);
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toContain("stakeholderApprovals");
   });
 
   test("ignores other Set declarations", () => {

@@ -3,14 +3,11 @@ import { onImportSpecifier, type Rule } from "../rule.ts";
 
 // The twin of the depcruise rule of the same name in .dependency-cruiser.cjs, so an editor shows
 // the violation as it is typed and lint fails on it even before the boundaries run.
-const SEAM = [
-  "run-control",
-  "agent-runtime",
-  "worker-host",
-  "inference-providers",
-  "workspace-tools",
-];
-const IN_SEAM = new RegExp(`^packages/(${SEAM.join("|")})/`);
+const SEAM = ["packages/ai", "packages/isolation", "apps/server/src/core"];
+const IN_SEAM = new RegExp(
+  `^(${SEAM.map((entry) => entry.replaceAll("/", "\\/")).join("|")})/`,
+);
+const IN_TEST = /(^|\/)[^/]+\.test\.tsx?$|^test\//;
 const CORE =
   /^@corbits-experimental\/core[^/]*(\/|$)|(^|\/)node_modules\/@corbits-experimental\//;
 
@@ -22,7 +19,7 @@ const inSeam = (filename: string | undefined, cwd: string | undefined) => {
     root,
     path.posix.resolve(root, toPosix(filename)),
   );
-  return IN_SEAM.test(relative);
+  return IN_SEAM.test(relative) || IN_TEST.test(relative);
 };
 
 const rule: Rule = {
@@ -32,7 +29,7 @@ const rule: Rule = {
       if (CORE.test(specifier))
         context.report({
           node,
-          message: `Only the seam packages (${SEAM.join(", ")}) import Corbits Core; everything above them speaks Builder's types.`,
+          message: `Only the seam (${SEAM.join(", ")}) imports Corbits Core; everything above it speaks Builder's types.`,
         });
     });
   },

@@ -15,33 +15,40 @@ const WORKSPACE_AREAS = {
   prompt: ["approvals", "chat", "design", "documents", "pane", "screens"],
 };
 
-// The seam: the only packages that import Corbits Core. Core resolves to
-// node_modules/@corbits-experimental/, and stays a bare name when the importer
-// does not declare it.
-const SEAM = [
-  "run-control",
-  "agent-runtime",
-  "worker-host",
-  "inference-providers",
-  "workspace-tools",
-];
-const WORKER_SIDE = SEAM.filter((name) => name !== "run-control");
-const seam = (names) => `^packages/(${names.join("|")})/`;
-// As an import target a seam package may also stay a bare name: an importer that does not declare
-// it leaves it unresolved, and a rule matching only the path would let that through.
-const seamTarget = (names) => [
-  seam(names),
-  `(^|/)node_modules/@corbits-builder/(${names.join("|")})/`,
-  `^@corbits-builder/(${names.join("|")})(/|$)`,
-];
-// Core's packages by package name; with none, all of Core.
-const core = (names = "core[^/]*") => [
-  `(^|/)node_modules/@corbits-experimental/(${names})/`,
-  `^@corbits-experimental/(${names})(/|$)`,
+// What a plugin may stand on besides its own folder: the plugin API, the plugin UI kit, the shared
+// schemas and the shared packages. Everything else under packages/ belongs to the host.
+const PLUGIN_PACKAGES = [
+  "plugin",
+  "plugin-ui",
+  "schemas",
+  "plan",
+  "publish-contract",
+  "zip",
 ];
 
+// The server's top-level folders, so a plugin's domain never grows its own folder in the host.
+const SERVER_FOLDERS = [
+  "auth",
+  "coordinator",
+  "core",
+  "credentials",
+  "db",
+  "plugins",
+  "projects",
+  "settings",
+];
+
+const HOST = "^(apps|packages)/";
 const WORKSPACE = "^apps/web/src/pages/workspace/";
 const TESTS_AND_STORIES = "\\.(test|stories|testing)\\.tsx?$";
+// Files that run only at build time or describe types, never at run time.
+const BUILD_ONLY = [
+  TESTS_AND_STORIES,
+  "\\.d\\.ts$",
+  "(^|/)vite\\.config\\.ts$",
+  "(^|/)\\.storybook/",
+  "^scripts/",
+];
 
 const workspaceAreaRules = Object.entries(WORKSPACE_AREAS).map(
   ([area, below]) => ({
@@ -69,33 +76,107 @@ module.exports = {
       to: { circular: true },
     },
     {
+      name: "no-orphans",
+      comment:
+        "A module nothing imports and that imports nothing is dead, unless the host loads it by convention or a tool reads it.",
+      severity: "error",
+      from: {
+        orphan: true,
+        pathNot: [
+          ...BUILD_ONLY,
+          "(^|/)\\.[^/]+\\.(c|m)?js$",
+          "\\.json$",
+          // Entry points the server or the sandbox starts as processes, and scripts an agent runs.
+          "^apps/server/src/main\\.ts$",
+          "^packages/isolation/src/(shim|sandbox-run)\\.ts$",
+          "^plugins/[^/]+/skills/",
+          "^plugins/[^/]+/src/links\\.ts$",
+        ],
+      },
+      to: {},
+    },
+    {
       name: "plugin-isolation",
       comment:
-        "A plugin must run without the hub, the host or any other plugin, so it may only depend on shared packages.",
+        "A plugin must run without the server, the interface, the host's packages or any other plugin, so it stands only on its own folder and the shared packages.",
       severity: "error",
       from: { path: "^plugins/([^/]+)/" },
       to: {
-        path: ["^apps/", "^packages/plugin-host/", "^plugins/([^/]+)/"],
-        pathNot: "^plugins/$1/",
+        path: ["^(apps|scripts)/", "^packages/", "^plugins/([^/]+)/"],
+        pathNot: ["^plugins/$1/", `^packages/(${PLUGIN_PACKAGES.join("|")})/`],
       },
     },
     {
-      name: "apps-and-workflows-do-not-import-plugins",
-      // A plugin can be added, renamed or removed without touching an app.
+      name: "host-does-not-import-plugins",
+      // A plugin can be added, renamed or removed without touching the host.
       severity: "error",
-      from: { path: "^(apps|workflows)/" },
+      from: { path: HOST, pathNot: TESTS_AND_STORIES },
       to: { path: "^plugins/" },
     },
     {
-      name: "apps-and-workflows-do-not-import-plugins-by-alias",
+      name: "host-does-not-import-plugins-by-alias",
       comment:
-        "Only the interface resolves the @plugins alias, so these imports reach a plugin unresolved by the rule above; tests and stories may load a real plugin as a fixture.",
+        "Only the interface resolves the @plugins alias, and only through import.meta.glob, so a static import of it reaches a plugin unresolved by the rule above.",
       severity: "error",
-      from: {
-        path: "^(apps|workflows)/",
-        pathNot: TESTS_AND_STORIES,
-      },
+      from: { path: HOST, pathNot: TESTS_AND_STORIES },
       to: { path: "^@plugins/" },
+    },
+    {
+      name: "workspace-packages-by-name",
+      comment:
+        "A shared package is reached by its name, through what its package.json exports, never by a relative path into its folder.",
+      severity: "error",
+      from: { path: "^(apps|plugins|scripts)/" },
+      // A relative path is "local" and not "aliased"; a package name resolves "aliased" or, where
+      // the importer's package.json has no workspaces, "undetermined".
+      to: {
+        path: "^packages/",
+        dependencyTypes: ["local"],
+        dependencyTypesNot: ["aliased"],
+      },
+    },
+    {
+      name: "packages-apart-by-name",
+      comment:
+        "One package reaches another by its name, so each package can move without breaking the others' paths.",
+      severity: "error",
+      from: { path: "^packages/([^/]+)/" },
+      to: {
+        path: "^packages/",
+        pathNot: "^packages/$1/",
+        dependencyTypes: ["local"],
+        dependencyTypesNot: ["aliased"],
+      },
+    },
+    {
+      name: "not-to-unresolvable",
+      comment:
+        "An import that does not resolve is a missing package, a typo or a path past what a package exports.",
+      severity: "error",
+      from: {},
+      to: {
+        couldNotResolve: true,
+        pathNot: ["^@plugins/", "\\.module\\.css$", "^virtual:", "^bun(:|$)"],
+      },
+    },
+    {
+      name: "not-to-undeclared",
+      comment:
+        "Every package a module imports is declared in its own package.json, so it installs and runs on its own.",
+      severity: "error",
+      from: {},
+      to: { dependencyTypes: ["npm-no-pkg", "npm-unknown"] },
+    },
+    {
+      name: "not-to-dev-dependency",
+      comment:
+        "Code that runs in the server, the interface or a plugin does not import a devDependency, which a production install leaves out.",
+      severity: "error",
+      from: { path: "^(apps|packages|plugins)/", pathNot: BUILD_ONLY },
+      to: {
+        dependencyTypes: ["npm-dev"],
+        dependencyTypesNot: ["type-only"],
+      },
     },
     {
       name: "web-shell-below-pages",
@@ -157,177 +238,56 @@ module.exports = {
       to: { path: "\\.tsx$", dependencyTypesNot: ["type-only"] },
     },
     {
-      name: "plugin-host-only-from-hub",
+      name: "no-model-importing-view",
       comment:
-        "The plugin host is the hub's loader; anything else importing it would couple itself to how plugins load.",
+        "Dependencies flow strictly one way from view to model; a model never imports a view, not even for types.",
       severity: "error",
-      from: { pathNot: "^(apps/hub/|packages/plugin-host/)" },
-      // The bare name is what an importer that does not declare the plugin host leaves.
-      to: {
-        path: ["^packages/plugin-host/", "^@corbits-builder/plugin-host(/|$)"],
-      },
+      from: { path: "^apps/web/src/.*\\.model\\.ts$" },
+      to: { path: "^apps/web/src/.*\\.view\\.tsx$" },
     },
     {
       name: "core-only-through-seam",
       comment:
-        "Only the seam packages import Corbits Core, so everything above them speaks Builder's types and Core can change behind five packages.",
-      severity: "error",
-      from: { pathNot: seam(SEAM) },
-      // The bare name is what an undeclared, so unresolved, import leaves.
-      to: { path: core() },
-    },
-    {
-      name: "hub-features-name-run-control-only",
-      comment:
-        "Hub feature code knows runs only through run-control; the worker side is composed by the entry points and apps/hub/src/worker/, and the sandbox child's entry alone runs the workspace tools.",
+        "Only packages/ai, packages/isolation, and apps/server/src/core import Corbits Core; everything above them speaks Builder's types.",
       severity: "error",
       from: {
-        path: "^apps/hub/src/",
+        path: "^(apps|packages|plugins)/",
         pathNot: [
-          "^apps/hub/src/worker/",
-          "^apps/hub/src/(server|worker)\\.ts$",
-          "^apps/hub/src/builds/posix-child\\.ts$",
+          "^packages/(ai|isolation)/",
+          "^apps/server/src/core/",
+          TESTS_AND_STORIES,
         ],
       },
-      // A type import runs nothing, and the hub implements contracts whose shapes the worker
-      // side owns (SpawnRequest, RunRef, ProviderBinding, InferenceDeltaSink).
-      to: { path: seamTarget(WORKER_SIDE), dependencyTypesNot: ["type-only"] },
-    },
-    {
-      name: "sandbox-child-runs-workspace-tools-only",
-      comment:
-        "The sandbox child's entry runs the workspace tools and nothing else of the worker side.",
-      severity: "error",
-      from: { path: "^apps/hub/src/builds/posix-child\\.ts$" },
       to: {
-        path: seamTarget([
-          "agent-runtime",
-          "worker-host",
-          "inference-providers",
-        ]),
-        dependencyTypesNot: ["type-only"],
+        path: "(^|/)node_modules/@corbits-experimental/core",
       },
     },
     {
-      name: "plugin-api-is-framework-free",
+      name: "server-top-level-folders-allowlisted",
       comment:
-        "The plugin API, plugins and the coordinator stay free of the agent framework; the seam packages are the hub's and the worker's.",
+        "The server's folders are allowlisted so a plugin's domain does not grow its own backend folder in the host.",
       severity: "error",
       from: {
-        path: "^(packages/(plugin|plugin-ui|plugin-host|schemas|client)|plugins|workflows/coordinator)/",
-      },
-      to: { path: seamTarget(SEAM) },
-    },
-    {
-      name: "seam-does-not-know-the-host",
-      comment:
-        "A seam package does not know the host: no app, plugin, plugin host, database or HTTP framework.",
-      severity: "error",
-      from: { path: seam(SEAM) },
-      to: {
-        path: [
-          "^apps/",
-          "^plugins/",
-          "^packages/plugin-host/",
-          "(^|/)node_modules/(drizzle-orm|hono)/",
-          "(^|/)node_modules/@corbits-builder/(hub|web|plugin-host)/",
-          "^(drizzle-orm|hono)(/|$)",
-          "^@corbits-builder/(hub|web|plugin-host)(/|$)",
-        ],
-      },
-    },
-    {
-      name: "hub-side-and-worker-side-are-disjoint",
-      comment:
-        "run-control is the hub side: it imports neither the worker-side seam packages nor Core's agent SDK or worker.",
-      severity: "error",
-      // A test may compose both sides to drive a run end to end.
-      from: { path: seam(["run-control"]), pathNot: "\\.test\\.tsx?$" },
-      to: {
-        path: [
-          ...seamTarget([
-            "agent-runtime",
-            "worker-host",
-            "inference-providers",
-          ]),
-          ...core("core|core-worker"),
-        ],
-      },
-    },
-    {
-      name: "worker-side-and-hub-side-are-disjoint",
-      comment:
-        "The worker-side seam packages import neither run-control nor Core's hub or client.",
-      severity: "error",
-      from: { path: seam(WORKER_SIDE), pathNot: "\\.test\\.tsx?$" },
-      to: {
-        path: [...seamTarget(["run-control"]), ...core("core-hub|core-client")],
-      },
-    },
-    {
-      name: "approval-package-assembly-stands-alone",
-      comment:
-        "Approval-package validation and assembly takes everything it reads as arguments, so it can move into a plugin: in the hub it reaches only wording, JSON parsing and the error it throws, and it reaches no route, database or artifact storage.",
-      severity: "error",
-      from: { path: "^apps/hub/src/artifacts/approval-package\\.ts$" },
-      to: {
-        path: [
-          "^apps/hub/src/",
-          "(^|/)node_modules/(hono|hono-openapi|drizzle-orm)/",
-          "^packages/artifact-store/",
-        ],
-        pathNot:
-          "^apps/hub/src/(config/approval-rounds|lib/json|http/errors)\\.ts$",
-      },
-    },
-    {
-      name: "environment-read-in-environment-ts",
-      comment:
-        "Each process holds every variable it reads in one environment.ts, so only those files read through the environment package.",
-      severity: "error",
-      from: {
+        path: "^apps/server/src/[^/]+/",
         pathNot: [
-          "(^|/)environment\\.ts$",
-          "^packages/environment/",
-          "\\.test\\.tsx?$",
+          `^apps/server/src/(${SERVER_FOLDERS.join("|")})/`,
+          TESTS_AND_STORIES,
         ],
       },
-      to: {
-        path: "^packages/environment/src/",
-        dependencyTypesNot: ["type-only"],
-      },
+      to: {},
     },
     {
-      name: "environment-not-in-browser",
+      name: "isolation-does-not-import-ai",
       comment:
-        "The environment package reads process.env, so neither the interface's browser code nor a package it bundles imports it; apps/web/environment.ts and vite.config.ts run in Node and may.",
+        "Isolation and AI are peer L1 packages; shared tool types live in @corbits-builder/schemas so isolation stays independent of AI.",
       severity: "error",
-      from: {
-        path: "^(apps/web/src|packages/(client|plugin|plugin-ui|schemas))/",
-      },
-      to: { path: "^packages/environment/" },
+      from: { path: "^packages/isolation/" },
+      to: { path: "^packages/ai/" },
     },
     {
-      name: "hub-environment-read-by-entry-points",
+      name: "packages-stay-below-host-and-plugins",
       comment:
-        "The hub's entry points read the environment once and pass it down; any other module takes the settings it needs as arguments, so it imports only the environment's types.",
-      severity: "error",
-      from: {
-        path: "^apps/hub/src/",
-        pathNot: [
-          "^apps/hub/src/(server|worker|migrate|setup)\\.ts$",
-          "\\.test\\.ts$",
-        ],
-      },
-      to: {
-        path: "^apps/hub/src/environment\\.ts$",
-        dependencyTypesNot: ["type-only"],
-      },
-    },
-    {
-      name: "packages-stay-below-apps-and-plugins",
-      comment:
-        "Packages are shared building blocks, so they must not depend on the apps or plugins that use them.",
+        "Packages are shared building blocks, so they must not depend on the server, the interface or the plugins that use them.",
       severity: "error",
       from: { path: "^packages/" },
       to: { path: "^(apps|plugins)/" },
@@ -339,7 +299,7 @@ module.exports = {
       severity: "error",
       from: { path: "^packages/schemas/" },
       to: {
-        path: "^(apps|packages|plugins|workflows)/",
+        path: "^(apps|packages|plugins)/",
         pathNot: "^packages/schemas/",
       },
     },
@@ -350,18 +310,18 @@ module.exports = {
       severity: "error",
       from: { path: "^packages/plan/" },
       to: {
-        path: "^(apps|packages|plugins|workflows)/",
+        path: "^(apps|packages|plugins)/",
         pathNot: "^packages/(plan|schemas)/",
       },
     },
     {
       name: "plugin-sdk-above-schemas-only",
       comment:
-        "The plugin SDK holds shared plugin contracts and screen-placement rules read by both the hub and the web interface, so it stays below plugin-host, plugin-ui, apps and plugins.",
+        "The plugin SDK holds shared plugin contracts and screen-placement rules read by both the server and the web interface, so it stays below plugin-ui, the host and plugins.",
       severity: "error",
       from: { path: "^packages/plugin/" },
       to: {
-        path: "^(apps|packages|plugins|workflows)/",
+        path: "^(apps|packages|plugins)/",
         pathNot: "^packages/(plugin|plan|schemas|zip)/",
       },
     },
@@ -384,16 +344,16 @@ module.exports = {
       severity: "error",
       from: { path: "^packages/plugin-ui/" },
       to: {
-        path: "^(apps|packages|plugins|workflows)/",
+        path: "^(apps|packages|plugins)/",
         pathNot: "^packages/(plugin-ui|plugin|schemas)/",
       },
     },
     {
       name: "client-core-schemas-only",
       comment:
-        "The hub client speaks only core host schemas and never plugin-domain schemas.",
+        "The server client speaks only core host schemas and never plugin-domain schemas.",
       severity: "error",
-      from: { path: "^packages/client/" },
+      from: { path: "^apps/web/src/client/" },
       to: {
         path: "^packages/schemas/src/",
         pathNot:
@@ -401,16 +361,13 @@ module.exports = {
       },
     },
     {
-      name: "packages-client-no-ui-or-server",
+      name: "web-client-no-ui-or-server",
       comment:
-        "The hub client is a transport layer and never depends on apps, plugins, workflows, UI kits, or server-only packages.",
+        "The server client is a transport layer and never depends on plugins, UI kits, or other web areas.",
       severity: "error",
-      from: { path: "^packages/client/" },
+      from: { path: "^apps/web/src/client/" },
       to: {
-        path: [
-          "^(apps|plugins|workflows)/",
-          "^packages/(plugin-host|plugin-ui|environment)/",
-        ],
+        path: ["^plugins/", "^packages/plugin-ui/"],
       },
     },
     {
@@ -429,36 +386,40 @@ module.exports = {
       },
     },
     {
-      name: "hub-top-level-folders-allowlisted",
+      name: "l0-packages-stay-pure",
       comment:
-        "Top-level folders under apps/hub/src/ are allowlisted so plugins do not add new domain backend directories to the hub.",
+        "Architecture: L0 (Core) -> L0.5 (schemas, plan, zip) -> L1 (ai, isolation, plugin, plugin-ui, publish-contract) -> L2 (core, coordinator, plugins) -> L3 (server, web). L0.5 packages hold pure types and helpers; they never import L1 adapters/contracts, L2 directors/plugins, L3 apps, or L0 Corbits Core.",
       severity: "error",
       from: {
-        path: "^apps/hub/src/[^/]+/",
-        pathNot:
-          "^apps/hub/src/(access|answers|artifacts|audit|builds|config|credentials|db|http|inference|invitations|lib|live-app|middleware|plans|plugins|projects|runs|settings|telemetry|values|worker)/",
+        path: "^packages/(schemas|plan|zip)/",
+        pathNot: TESTS_AND_STORIES,
       },
-      to: {},
+      to: {
+        path: [
+          "^packages/(ai|isolation|plugin|plugin-ui|publish-contract)/",
+          "^plugins/",
+          "^apps/",
+          "@corbits-experimental/core",
+        ],
+      },
     },
     {
-      name: "hub-plugins-loader-stays-domain-free",
+      name: "l1-packages-no-sideways-imports",
       comment:
-        "The hub's plugin loader stays free of domain-specific backend modules.",
-      severity: "error",
-      from: { path: "^apps/hub/src/plugins/", pathNot: "\\.test\\.ts$" },
-      to: { path: "^apps/hub/src/(live-app|invitations)/" },
-    },
-    {
-      name: "no-orphan-schemas",
-      comment:
-        "Every schema module under packages/schemas/src/ must be imported somewhere so dead plugin-domain schemas do not linger.",
+        "Architecture: L0 (Core) -> L0.5 (schemas, plan, zip) -> L1 (ai, isolation, plugin, plugin-ui, publish-contract) -> L2 (core, coordinator, plugins) -> L3 (server, web). L1 packages ai and isolation stand only on L0 and L0.5 and never import each other, plugin, plugin-ui, publish-contract, L2 plugins, or L3 apps.",
       severity: "error",
       from: {
-        path: "^packages/schemas/src/",
-        pathNot: "\\.test\\.ts$|index\\.ts$",
-        orphan: true,
+        path: "^packages/(ai|isolation)/",
+        pathNot: TESTS_AND_STORIES,
       },
-      to: {},
+      to: {
+        path: [
+          "^packages/(ai|isolation|plugin|plugin-ui|publish-contract)/",
+          "^apps/",
+          "^plugins/",
+        ],
+        pathNot: "^packages/$1/",
+      },
     },
     {
       name: "browser-files-stay-off-node",
@@ -484,10 +445,15 @@ module.exports = {
     doNotFollow: { path: "(^|/)node_modules/" },
     exclude: {
       path: [
-        "^(apps|packages|plugins|workflows)/(dist|storybook-static)/",
-        "^(apps|packages|plugins|workflows)/.*/(dist|storybook-static)/",
+        "(^|/)(dist|storybook-static)/",
+        // Plugin assets hold templates, themes, and token files, including starters with their own packages.
+        "^plugins/[^/]+/assets/",
+        // dependency-cruiser's swc AST walker does not yet support Explicit Resource Management (`await using`).
+        "^packages/isolation/src/core-isolation\\.test\\.ts$",
       ],
     },
+    // dependency-cruiser's tsc parser needs TypeScript below 7, and the repo runs 7.
+    parser: "swc",
     tsConfig: { fileName: "tsconfig.json" },
     tsPreCompilationDeps: true,
     enhancedResolveOptions: {

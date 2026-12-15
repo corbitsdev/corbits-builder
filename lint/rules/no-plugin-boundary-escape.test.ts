@@ -1,13 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { Context, Node } from "../rule.ts";
-import rule from "./no-plugin-boundary-escape.ts";
-
-const HOST_MESSAGE =
-  "A plugin reaches the host only through @corbits-builder/plugin, never the hub's or the plugin host's own modules.";
-const OTHER_PLUGIN_MESSAGE =
-  "A plugin never imports another plugin; what plugins share belongs in @corbits-builder/plugin, @corbits-builder/plugin-ui, @corbits-builder/schemas, @corbits-builder/app-checks, @corbits-builder/publish-contract or @corbits-builder/ssh-publish.";
-const ESCAPE_MESSAGE =
-  "A plugin imports only its own files; a relative path never leaves its folder.";
+import rule, {
+  ESCAPE_MESSAGE,
+  HOST_MESSAGE,
+  OTHER_PLUGIN_MESSAGE,
+} from "./no-plugin-boundary-escape.ts";
 
 const check = (
   specifier: string,
@@ -71,19 +68,19 @@ describe("corbits-builder/no-plugin-boundary-escape", () => {
     ).toEqual([ESCAPE_MESSAGE]);
     expect(
       check(
-        "../../../../apps/hub/src/app.ts",
+        "../../../../apps/server/src/app.ts",
         "/repo/plugins/coder/src/actions/run.ts",
       ),
     ).toEqual([ESCAPE_MESSAGE]);
   });
 
-  test("flags importing hub or plugin-host packages and subpaths", () => {
-    expect(check("@corbits-builder/hub")).toEqual([HOST_MESSAGE]);
-    expect(check("@corbits-builder/hub/src/app")).toEqual([HOST_MESSAGE]);
-    expect(check("@corbits-builder/plugin-host")).toEqual([HOST_MESSAGE]);
-    expect(check("@corbits-builder/plugin-host/registry")).toEqual([
+  test("flags importing server or runtime adapter packages and subpaths", () => {
+    expect(check("@corbits-builder/server-app")).toEqual([HOST_MESSAGE]);
+    expect(check("@corbits-builder/server-app/src/app")).toEqual([
       HOST_MESSAGE,
     ]);
+    expect(check("@corbits-builder/ai")).toEqual([HOST_MESSAGE]);
+    expect(check("@corbits-builder/isolation/target")).toEqual([HOST_MESSAGE]);
   });
 
   test("flags importing another plugin or unapproved @corbits-builder/* package", () => {
@@ -106,9 +103,9 @@ describe("corbits-builder/no-plugin-boundary-escape", () => {
       "@corbits-builder/plugin-ui/button",
       "@corbits-builder/schemas",
       "@corbits-builder/schemas/plan",
-      "@corbits-builder/app-checks",
+      "@corbits-builder/plan",
       "@corbits-builder/publish-contract",
-      "@corbits-builder/ssh-publish",
+      "@corbits-builder/zip",
       "arktype",
       "node:path",
     ]) {
