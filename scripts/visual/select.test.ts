@@ -195,10 +195,18 @@ test("role scenes carry their reason and the changed file, and unknown stories a
   expect(result.leftOut).toEqual([]);
 });
 
-test("the cap goes to pages first, then components, parents and changed story files", () => {
+test("the cap goes to pages first, then components, changed story files and parents", () => {
   const result = withRoles(2, () => ["own--one"]);
   expect(result.ids).toEqual(["leaf--one", "page--one", "tagged--one"]);
   expect(result.leftOut).toEqual(["own--one", "parent--one"]);
+  const third = withRoles(3, () => ["own--one"]);
+  expect(third.ids).toEqual([
+    "leaf--one",
+    "own--one",
+    "page--one",
+    "tagged--one",
+  ]);
+  expect(third.leftOut).toEqual(["parent--one"]);
   expect(Object.keys(result.because).sort()).toEqual([
     "leaf--one",
     "page--one",

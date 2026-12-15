@@ -94,8 +94,9 @@ const ROLE_REASON = {
   page: "page",
 } as const;
 // Scenes are added in this order until the cap is spent: pages first, since a page is what a
-// reviewer recognises, then the changed components, their parents, and the changed story files.
-const TIERS = ["page", "component", "parent", "changed"] as const;
+// reviewer recognises, then the changed components, then the changed story files (which hold the
+// net new and removed stories that always differ), and last the parents of changed components.
+const TIERS = ["page", "component", "changed", "parent"] as const;
 
 export function selectStories(
   indexes: Index[],
