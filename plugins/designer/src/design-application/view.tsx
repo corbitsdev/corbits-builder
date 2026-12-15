@@ -5,12 +5,9 @@ import type {
 import { useEffect, useMemo, useState } from "react";
 import { ChoiceSegments } from "@corbits-builder/plugin-ui/choice-segments";
 import {
-  usePromptAsk,
-  usePromptPlaceholder,
-  usePromptSend,
-  usePromptToken,
+  useComposerBridge,
   type PromptToken,
-} from "@corbits-builder/plugin-ui/screen-actions";
+} from "@corbits-builder/plugin-ui/composer-bridge";
 import { SettledAnswers } from "@corbits-builder/plugin-ui/screen-card";
 import type {
   InspirationCard,
@@ -197,22 +194,22 @@ function QuickDesigns(part: Part) {
     if (way === "quick" || way === "guided" || way === "inspiration")
       setDraft(pathChange(way));
   };
-  usePromptAsk({
-    ...text.ask,
-    options: asking.options,
-    chosen: asking.chosen,
-    disabled: submitting,
-    onPick: choose,
-  });
   const chips: PromptToken[] = [];
   if (asking.chip !== undefined)
     chips.push({ label: asking.chip, disabled: submitting, onRemove: clear });
-  usePromptToken(chips);
-  usePromptPlaceholder(asking.placeholder);
-  usePromptSend(
-    (words) => sendTo(part, answerOf(draft, words, part.inspiration)),
-    asking.label,
-  );
+  useComposerBridge({
+    ask: {
+      ...text.ask,
+      options: asking.options,
+      chosen: asking.chosen,
+      disabled: submitting,
+      onPick: choose,
+    },
+    tokens: chips,
+    placeholder: asking.placeholder,
+    send: (words) => sendTo(part, answerOf(draft, words, part.inspiration)),
+    sendLabel: asking.label,
+  });
 
   return (
     <>

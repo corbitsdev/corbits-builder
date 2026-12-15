@@ -28,13 +28,13 @@ import {
 import { type } from "arktype";
 import {
   isReadyPlan,
-  isScreenAction,
   isSpecialist,
+  isSurfaceAction,
   type Action,
   type Catalog,
+  type DirectorAction,
   type Plugin,
   type ReadyPlanPlugin,
-  type WorkflowAction,
 } from "./catalog.ts";
 import {
   gatingSteps,
@@ -51,7 +51,7 @@ import { isTurnedOff, settingsGuidance } from "./settings.ts";
 export type Project = StarterProject & {
   following(): Promise<readonly string[]>;
   start(
-    action: WorkflowAction,
+    action: DirectorAction,
     input: unknown,
     values: string,
     step: string | undefined,
@@ -513,7 +513,7 @@ function listing(catalog: Catalog, plugin: Plugin, state: ProjectState) {
       `${handle}: ${plugin.description}`,
       ...plugin.actions.map(
         (action) =>
-          `  ${action.action}${isScreenAction(action) ? " (screen)" : ""}: ${action.when} Now: ${now(catalog, action, state)}.`,
+          `  ${action.action}${isSurfaceAction(action) ? " (screen)" : ""}: ${action.when} Now: ${now(catalog, action, state)}.`,
       ),
     ].join("\n");
   }

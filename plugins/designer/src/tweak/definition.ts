@@ -1,4 +1,4 @@
-import { defineTask } from "@corbits-builder/plugin";
+import { defineIntent } from "@corbits-builder/plugin";
 import { quickDesignById } from "../design-application/quick-designs.ts";
 import { Input, type Tweaks } from "./schema.ts";
 import { tweakedTokens } from "./tokens.ts";
@@ -47,7 +47,7 @@ function changed(tweaks: Tweaks): string[] {
   return said;
 }
 
-export default defineTask({
+export default defineIntent({
   says: "The person changed the look of a design.",
   input: Input,
   describe: {

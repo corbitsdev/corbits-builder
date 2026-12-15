@@ -944,7 +944,7 @@ export class Session implements SessionContext {
       if (answer === undefined) continue;
       let settled = false;
       if ("output" in answer) {
-        const screen = this.catalog.screens.find(
+        const screen = this.catalog.surfaces.find(
           (each) =>
             each.plugin === asked.plugin && each.action === asked.action,
         );
@@ -1018,7 +1018,7 @@ export class Session implements SessionContext {
       let heard = "";
       let shouldResume = true;
       if ("plugin" in asked && "output" in given) {
-        const screen = this.catalog.screens.find(
+        const screen = this.catalog.surfaces.find(
           (each) =>
             each.plugin === asked.plugin && each.action === asked.action,
         );

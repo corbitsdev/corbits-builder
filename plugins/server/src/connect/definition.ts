@@ -1,4 +1,4 @@
-import { defineScreen } from "@corbits-builder/plugin";
+import { defineSurface } from "@corbits-builder/plugin";
 import { type } from "arktype";
 
 // The server saves the server only once Builder's key has signed in to it, so the settled line can say
@@ -13,7 +13,9 @@ export const text = {
   settled: "Server connected",
 };
 
-export default defineScreen({
+export default defineSurface({
+  slot: "modal",
+  persistence: "turn",
   input: type({ "+": "reject" }),
   output: type({ "+": "reject", saved: "true" }),
   // The form needs nothing prepared, but the host shows a screen only once it is prepared.

@@ -1,4 +1,4 @@
-import { defineTask, parsed } from "@corbits-builder/plugin";
+import { defineIntent, parsed } from "@corbits-builder/plugin";
 import {
   PUBLISH_HOLDING,
   PUBLISH_KEEP,
@@ -15,7 +15,7 @@ import { type } from "arktype";
  * - holding: they removed what a target held for them themselves. An app published on that target
  *   went with it, so that target's release goes too.
  */
-export default defineTask({
+export default defineIntent({
   says: "The person said something Builder published or holds is gone.",
   input: type({ "+": "reject", what: "'keep' | 'holding'" }),
   describe: {

@@ -1,4 +1,4 @@
-import { defineScreen, parsed } from "@corbits-builder/plugin";
+import { defineSurface, parsed } from "@corbits-builder/plugin";
 import {
   PUBLISH_HOLDING,
   PUBLISH_KEEP,
@@ -126,7 +126,9 @@ function agreedToTakeDown(project: Readonly<Record<string, unknown>>) {
   );
 }
 
-export default defineScreen({
+export default defineSurface({
+  slot: "modal",
+  persistence: "turn",
   input: type({ "+": "reject" }),
   output: Output,
   // When the person agreed to take the app down, the screen shows only that. Otherwise what they
@@ -135,7 +137,7 @@ export default defineScreen({
   // recorded too, and changes nothing here. The screen checks only whether a keep link is
   // recorded, not the link itself. Once the person cleared it, because they kept the app or saw it
   // gone, the screen does not say that Cloudflare removes the app by itself.
-  prepare: (_input, _data, project): Prepared => {
+  prepare: (_input, project): Prepared => {
     const site = parsed(CloudflareSite(project[SITE]));
     const release = parsed(PublishRelease(project[PUBLISH_RELEASE]));
     const onTemporary = site?.temporary === true && release?.target === TARGET;

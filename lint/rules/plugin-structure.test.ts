@@ -59,7 +59,7 @@ describe("corbits-builder/plugin-structure", () => {
   test("allows all permitted top-level entries", () => {
     const { root, pluginFile } = createPluginFixture(
       "full",
-      ["package.json", "plugin.ts", "prompt.md"],
+      ["package.json", "plugin.ts", "README.md", "prompt.md"],
       ["skills", "assets", "src", "node_modules"],
     );
     expect(runRule(pluginFile, root)).toEqual([]);
@@ -84,7 +84,7 @@ describe("corbits-builder/plugin-structure", () => {
 
   test("rejects stray files and folders at plugin root", () => {
     const stray = [
-      "README.md",
+      "NOTES.md",
       "scripts",
       "starter",
       "starters",
@@ -93,7 +93,7 @@ describe("corbits-builder/plugin-structure", () => {
     ];
     const { root, pluginFile } = createPluginFixture(
       "messy",
-      ["package.json", "plugin.ts", "README.md"],
+      ["package.json", "plugin.ts", "NOTES.md"],
       ["scripts", "starter", "starters", "themes", "tokens"],
     );
     const reports = runRule(pluginFile, root);

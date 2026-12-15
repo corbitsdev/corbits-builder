@@ -222,7 +222,7 @@ function stepView(
     ...meta,
     state,
     finished: isFinished(state),
-    kind: catalog.action(step.plugin, step.action)?.kind ?? "workflow",
+    kind: catalog.action(step.plugin, step.action)?.kind ?? "director",
     ...(step.skipped
       ? { declined: { by: step.skipped.by, at: step.skipped.at } }
       : {}),
@@ -267,7 +267,7 @@ function ownView(step: OutcomeStep, data: ProjectData): PlanViewChild {
     askFirst: stored.askFirst ?? false,
     state,
     finished: isFinished(state),
-    kind: "workflow",
+    kind: "director",
     makes: [step.kind],
     ...(stored.optional ? { optional: true } : {}),
     ...(stored.goAhead ? { goAhead: stored.goAhead } : {}),

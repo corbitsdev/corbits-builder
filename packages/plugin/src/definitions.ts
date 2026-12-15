@@ -1,7 +1,11 @@
-import { type, type Type } from "arktype";
+import type { Type } from "arktype";
 import type { DescribedField as Field } from "@corbits-builder/schemas/described-schema";
 import type { RunStatus } from "@corbits-builder/schemas/artifact";
-import type { ReadyPlanOffer, Removes } from "@corbits-builder/schemas/project";
+import type {
+  EntryPlace,
+  ReadyPlanOffer,
+  Removes,
+} from "@corbits-builder/schemas/project";
 import type {
   PlanStepStateName,
   PlanViewChild,
@@ -9,16 +13,19 @@ import type {
 } from "@corbits-builder/schemas/plan";
 import { SpecialistInstruction } from "@corbits-builder/schemas/activity";
 import type { Fact, Workspace } from "./manifest.ts";
-import type { ScreenPlaces } from "./places.ts";
+import type {
+  Decision,
+  PersistenceMode,
+  SurfaceEntry,
+  UiSlot,
+} from "./slots.ts";
 
-// One field of an input or answer that is wrong: its problem, then what it takes, as its choices or,
-// for a field with none, the rule its about states.
+// One field of an input or answer that is wrong: its problem, then what it takes.
 export type WrongField = {
   field: string;
   problem: string;
   about?: string;
   choices?: Record<string, string>;
-  // The sentence after the choices, for a field that also takes something besides them.
   otherwise?: string;
 };
 
@@ -44,16 +51,9 @@ type Describe<Fields extends PropertyKey> = {
   fields: { [name in Fields]-?: Field };
 };
 
-// What a person reads of a started action while it works and once done, such as "Writing the
-// build plan". {thing} stands for the document or concept its work is about; a phrase that names
-// one reads as its role's status while none is known.
-// An action a ready-made plan names as its takeDown also says what it removes, which the person
-// reads before agreeing.
 export type Says = { doing: string; done: string; removes?: Removes };
 
-// What a person reads of a screen in the conversation's map: its label from the input it was
-// opened with, and what an answer chose.
-type ScreenSays<In, Out> = {
+type SurfaceSays<In, Out> = {
   label: (input: In) => string;
   chose?: (output: Out) => string | undefined;
 };
@@ -61,7 +61,7 @@ type ScreenSays<In, Out> = {
 // A filed artifact at the version the person was shown, such as a document they approved.
 export type Shown = { artifactId: string; version: number };
 
-// A plan step as a screen reads it: where it stands, without its input or the person's marks.
+// A plan step as a surface reads it: where it stands, without its input or the person's marks.
 export type PlanStepRead = Pick<
   PlanViewChild,
   "id" | "title" | "plugin" | "action" | "state"
@@ -70,157 +70,127 @@ export type PlanStepRead = Pick<
   summary: PlanViewChild["summary"];
 };
 
-// A run the coordinator started for a plugin action, as a screen reads it.
+// A run the coordinator started for a plugin director, as a surface reads it.
 export type RunRead = {
   plugin: string;
   action: string;
   status: RunStatus;
   startedAt: string;
   endedAt: string | undefined;
-  // Why it stopped, when it was blocked.
   blocked: string | undefined;
 };
 
 export type ProjectRead = {
-  // A project value as stored, null while the project has none.
   value(name: string): unknown;
-  // A resolved setting of this plugin from workspace Settings; undefined when not declared.
   setting(key: string): unknown;
   facts: ReadonlySet<Fact>;
   plan: readonly PlanStepRead[];
-  // Each ready-made plan the project's plan holds, with where its steps stand together and whether
-  // nothing in it is left to do.
   planned: readonly {
     plan: string;
     state: PlanStepStateName;
     finished: boolean;
   }[];
-  // The server's time of this read, in milliseconds since the epoch. A state that reads the clock
-  // reads it here, so it depends on nothing but this read.
   now: number;
-  // Whether the coordinator is mid-turn, and when that turn began or its last one ended, as an ISO
-  // time; undefined until the server has seen it take a turn.
   coordinator: { working: boolean; since: string | undefined };
-  // The coordinator's runs: those at work, and the ten that ended last.
   runs: readonly RunRead[];
-  // The screens of the coordinator's open questions.
   asking: readonly { plugin: string; action: string }[];
-  // The installed ready-made plans that list this group.
   plans(group: string): readonly ReadyPlanOffer[];
 };
 
-type TaskDone = {
+export type IntentResult = {
   saves: readonly { name: string; value: unknown }[];
   // What the coordinator is told, which a model reads, so it never carries a private value.
   note?: string;
-  // The next version of a saved folder, such as a design, by its id: each named file's new text,
-  // made from its text in the latest version, or from undefined where that version has none.
+  // The next version of a saved folder, such as a design, by its id.
   folder?: {
     of: string;
     edit: Readonly<Record<string, (text: string | undefined) => string>>;
   };
 };
 
-export type Task<In> = {
+/**
+ * Typed input-output mutation validated with ArkType that runs directly on Builder Server
+ * and records into the Corbits Core event log.
+ */
+export type Intent<In> = {
   says: string;
   input: Type<In>;
-  // Only the person runs it, so a refusal of its input names its fields and nothing more.
   describe: Pick<Describe<keyof Type<In>["inferIn"]>, "fields">;
   writes: readonly string[];
   // false: its note waits for the coordinator's next turn instead of starting one.
   wakes?: false;
-  run(project: ProjectRead, input: In): TaskDone;
+  run(project: ProjectRead, input: In): IntentResult;
 };
 
-export const defineTask = <In>(task: Task<In>) => task;
+/** Defines a typed plugin intent. */
+export const defineIntent = <In>(intent: Intent<In>) => intent;
 
-export type Screen<In, Out, Data, Prepared, Resources = unknown> = {
-  places?: ScreenPlaces<
+/**
+ * UI surface rendered in one of the seven semantic responsive slots.
+ */
+export type Surface<In, Out, Prepared, Resources = unknown> = {
+  slot: UiSlot;
+  persistence?: PersistenceMode;
+  priority?: number;
+  dockableInRail?: boolean;
+  /** Artifact kind when this surface opens a clicked filed artifact (does not lock docking). */
+  artifactKind?: string;
+  opensOverProject?: boolean;
+  reply?: string;
+  decision?: Decision<
     Type<In>["infer"],
     Type<Out>["infer"],
     Prepared,
     Resources
   >;
-  // The kind of filed artifact the screen shows more of, such as the design a review opens. While
-  // the screen waits, the room opens it in place of that artifact's own page.
-  shows?: string;
-  // Run in the server for a screen shown without a question; undefined while it should not show.
+  entries?: Partial<Record<EntryPlace, SurfaceEntry<Prepared>>>;
   state?: (project: ProjectRead) => Prepared | undefined;
-  // When, in the server's milliseconds since the epoch, the clock alone next changes what state
-  // returns, such as a countdown's next minute; undefined while nothing it shows waits on the clock.
   changesAt?: (project: ProjectRead) => number | undefined;
-  // Run in the server for each question that opens this screen, each time a person reads the plan:
-  // what the view draws, from the question's input and the project as a shown screen's state reads
-  // it. A screen that has it is prepared nowhere else.
   fromProject?: (input: Type<In>["infer"], project: ProjectRead) => Prepared;
   input: Type<In>;
   output: Type<Out>;
-  data?: Type<Data>;
-  // The fields of an input its schema takes that the screen still cannot show, each with what is
-  // wrong; none when it can.
   validate?: (
     input: Type<In>["infer"],
-    data: Type<Data>["infer"],
     project: ProjectValues,
   ) => readonly WrongField[];
-  // What the view gets from a valid input.
-  prepare?: (
-    input: Type<In>["infer"],
-    data: Type<Data>["infer"],
-    project: ProjectValues,
-  ) => Prepared;
+  prepare?: (input: Type<In>["infer"], project: ProjectValues) => Prepared;
   describe: Describe<keyof Type<In>["inferIn"]> & {
-    says?: ScreenSays<Type<In>["infer"], Type<Out>["infer"]>;
+    says?: SurfaceSays<Type<In>["infer"], Type<Out>["infer"]>;
   };
-  // Each project value the answer saves, by its registered name, taken from the screen's output. It
-  // is checked against the value's declared type when saved, so only a json value can be more than
-  // text. null clears the value, for an answer that voids an earlier one; undefined leaves it as it
-  // is, for an answer that says nothing about it.
   writes?: Record<string, (output: Type<Out>["infer"]) => Json | undefined>;
-  // What the answer approves, each at the version the person was shown; the manifest's returns
-  // says which facts that may make true.
   approves?: (output: Type<Out>["infer"]) => readonly Shown[];
-  // The ids of the plan steps the answer cancels, read from ProjectRead's plan or the input the
-  // question was shown with; a step that is done stays as it is.
-  cancels?: (
-    output: Type<Out>["infer"],
-    input: Type<In>["infer"],
-  ) => readonly string[];
-  // Whether the answer finishes the screen's plan step; without it every answer does.
   settles?: (output: Type<Out>["infer"]) => boolean;
-  // Whether the answer declines the screen's plan step, as the person declines one on the plan.
   declines?: (output: Type<Out>["infer"]) => boolean;
-  // When set, attaching project materials while this screen is open settles it using the returned
-  // output instead of requiring the person to submit the screen manually.
+  // When set, attaching project materials while this surface is open settles it using the returned
+  // output instead of requiring the person to submit the surface manually.
   settlesOnMaterials?: (payload: {
     names: readonly string[];
     message: string;
   }) => Type<Out>["infer"];
-  // The one screen the host opens, never the coordinator, for a plan step whose plugin is off; its
-  // input is HeldBackInput.
-  heldBack?: true;
 };
 
-export const defineScreen = <In, Out, Data, Prepared, Resources = unknown>(
-  screen: Screen<In, Out, Data, Prepared, Resources>,
-) => screen;
+/** Defines a plugin UI surface. */
+export const defineSurface = <In, Out, Prepared, Resources = unknown>(
+  surface: Surface<In, Out, Prepared, Resources>,
+) => surface;
 
-// A workflow action's input and how the coordinator fills it, and the record its start may keep
-// for each run, which the host stores against the run when this schema takes it.
-export type Workflow<In> = {
+/**
+ * Subagent director running through durable Corbits Core turns.
+ */
+export type Director<In> = {
   input: Type<In>;
   describe: Describe<keyof Type<In>["inferIn"]> & { says?: Says };
   record?: Type;
 };
 
-export const defineWorkflow = <In>(workflow: Workflow<In>) => workflow;
+/** Defines a plugin director. */
+export const defineDirector = <In>(director: Director<In>) => director;
 
-// What a specialist is told to do. A placeholder instruction repeated across turns ends the
-// coordinator in a doom loop; a length floor the schema states gives it a refusal to act on instead.
+// What a director is told to do. A length floor prevents placeholder doom loops.
 export const Instruction = SpecialistInstruction.and("string >= 40");
 
-/** Whether a module's default export is a workflow action's definition, as defineWorkflow makes one. */
-export const isWorkflow = (value: unknown): value is Workflow<unknown> =>
+/** Whether a module's default export is a director definition, as defineDirector makes one. */
+export const isDirector = (value: unknown): value is Director<unknown> =>
   isRecord(value) &&
   typeof value["input"] === "function" &&
   isRecord(value["describe"]) &&
@@ -229,7 +199,8 @@ export const isWorkflow = (value: unknown): value is Workflow<unknown> =>
   typeof value["describe"]["unless"] === "string" &&
   isRecord(value["describe"]["fields"]);
 
-export const isTask = (value: unknown): value is Task<unknown> =>
+/** Whether a module's default export is an intent definition, as defineIntent makes one. */
+export const isIntent = (value: unknown): value is Intent<unknown> =>
   isRecord(value) &&
   typeof value["says"] === "string" &&
   typeof value["input"] === "function" &&
@@ -238,23 +209,53 @@ export const isTask = (value: unknown): value is Task<unknown> =>
   isRecord(value["describe"]) &&
   isRecord(value["describe"]["fields"]);
 
-/** Whether a module's default export is a screen, as defineScreen makes one. */
-export const isScreen = (
+/** Whether a module's default export is a surface definition, as defineSurface makes one. */
+export const isSurface = (
   value: unknown,
-): value is Screen<unknown, unknown, unknown, unknown> =>
-  isRecord(value) && typeof value["output"] === "function" && isWorkflow(value);
+): value is Surface<unknown, unknown, unknown> =>
+  isRecord(value) && typeof value["output"] === "function" && isDirector(value);
 
-// The files a plugin makes from its agent's workspace each time the workspace opens, by path inside
-// the workspace's inputs folder, which the agent reads and cannot change.
-const WorkspaceInputFiles = type({ "[string]": "string" });
+type AnyIntent = {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  input: Type<any>;
+  run: (...args: never[]) => IntentResult;
+};
+
+type IntentInputOf<I> = I extends { input: Type<infer In> } ? In : never;
+
+export type BoundIntents<Intents extends Record<string, AnyIntent>> = {
+  readonly [K in keyof Intents]: (
+    input: IntentInputOf<Intents[K]>,
+  ) => Promise<boolean | void>;
+};
+
+/**
+ * Wraps the server intent dispatcher in a typed object matching the plugin's declared intents.
+ * Zero codegen: calling `intents.tweak(input)` posts directly to the server intent route.
+ */
+export function bindIntents<const Intents extends Record<string, AnyIntent>>(
+  intents: Intents,
+  dispatch: (
+    intent: string,
+    input?: Record<string, unknown>,
+  ) => Promise<boolean | void>,
+): BoundIntents<Intents> {
+  const bound: Record<string, (input: unknown) => Promise<boolean | void>> = {};
+  for (const name of Object.keys(intents)) {
+    bound[name] = (input: unknown) =>
+      dispatch(name, input as Record<string, unknown> | undefined);
+  }
+  return bound as BoundIntents<Intents>;
+}
+
+// The files a plugin makes from its agent's workspace each time the workspace opens.
 type WorkspaceInputs = (
   workspace: string,
-  // What the host knows of the project as the agent starts: its values, and the concept it designs.
   seed?: {
     values: Readonly<Record<string, unknown>>;
     concept?: { label: string } | undefined;
   },
-) => Promise<typeof WorkspaceInputFiles.infer>;
+) => Promise<Record<string, string>>;
 
 export const defineWorkspace = (workspace: Workspace) => workspace;
 

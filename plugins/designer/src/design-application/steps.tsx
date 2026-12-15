@@ -1,13 +1,10 @@
 import { Button } from "@corbits/react-ui";
 import { ArrowLeft } from "lucide-react";
 import {
-  usePromptAsk,
-  usePromptPlaceholder,
-  usePromptSend,
-  usePromptToken,
+  useComposerBridge,
   type PromptAsk,
   type PromptToken,
-} from "@corbits-builder/plugin-ui/screen-actions";
+} from "@corbits-builder/plugin-ui/composer-bridge";
 import type { InspirationCard } from "../aesthetic/schema.ts";
 import { Scorecard } from "../aesthetic/scorecard.tsx";
 import { AestheticStep } from "../aesthetic/step.tsx";
@@ -61,7 +58,6 @@ export function DesignStep(props: Props) {
       disabled: submitting,
       onPick: ignore,
     };
-  usePromptAsk(ask);
   const chips: PromptToken[] = [];
   if (box.chip !== undefined)
     chips.push({
@@ -69,21 +65,25 @@ export function DesignStep(props: Props) {
       disabled: submitting,
       onRemove: () => setDraft(box.clear),
     });
-  usePromptToken(chips);
-  usePromptPlaceholder(box.placeholder);
-  usePromptSend((words) => {
-    let active = draft;
-    let seeded: Draft | undefined;
-    if (step === "scorecard" && draft.overrides === undefined) {
-      const overrides = overridesOf(props.inspiration);
-      active = { ...draft, overrides };
-      seeded = { overrides };
-    }
-    const sent = sendOn(active, words);
-    if (sent !== undefined && "draft" in sent && seeded !== undefined)
-      return sendTo(props, { draft: { ...seeded, ...sent.draft } });
-    return sendTo(props, sent);
-  }, box.label);
+  useComposerBridge({
+    ask,
+    tokens: chips,
+    placeholder: box.placeholder,
+    send: (words) => {
+      let active = draft;
+      let seeded: Draft | undefined;
+      if (step === "scorecard" && draft.overrides === undefined) {
+        const overrides = overridesOf(props.inspiration);
+        active = { ...draft, overrides };
+        seeded = { overrides };
+      }
+      const sent = sendOn(active, words);
+      if (sent !== undefined && "draft" in sent && seeded !== undefined)
+        return sendTo(props, { draft: { ...seeded, ...sent.draft } });
+      return sendTo(props, sent);
+    },
+    sendLabel: box.label,
+  });
 
   return (
     <div className={styles.step} data-step={step}>

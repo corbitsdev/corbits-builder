@@ -134,7 +134,7 @@ export function askedScreens(
 ): AskedScreen[] {
   return session.project.openQuestions().flatMap(({ id, asked }) => {
     if (!("plugin" in asked)) return [];
-    const screen = session.catalog.screens.find(
+    const screen = session.catalog.surfaces.find(
       (each) => each.plugin === asked.plugin && each.action === asked.action,
     );
     if (screen?.fromProject === undefined) return [];

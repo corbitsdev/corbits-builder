@@ -24,14 +24,14 @@ import type {
 } from "@corbits-builder/schemas/plugin-settings";
 import { type } from "arktype";
 import {
+  isDirectorAction,
   isReadyPlan,
-  isScreenAction,
-  isWorkflowAction,
+  isSurfaceAction,
   type Action,
   type Catalog,
-  type ScreenAction,
+  type DirectorAction,
   type SpecialistPlugin,
-  type WorkflowAction,
+  type SurfaceAction,
 } from "./catalog.ts";
 import {
   Execute,
@@ -70,13 +70,13 @@ export type ExecutePause = {
 type ExecuteCall =
   | { refused: string }
   | {
-      screen: ScreenAction;
+      surface: SurfaceAction;
       input: Record<string, unknown>;
       waits: PlanViewChild[];
     }
   | {
       plugin: SpecialistPlugin;
-      action: WorkflowAction;
+      action: DirectorAction;
       checked: unknown;
       stepId: string | undefined;
       ready: Readiness;
@@ -163,7 +163,7 @@ function requirementRefusal(
   ready: Readiness,
 ) {
   if (isReady(ready)) return undefined;
-  const not = isScreenAction(action) ? "opened" : "started";
+  const not = isSurfaceAction(action) ? "opened" : "started";
   const makers = makersIn(catalog);
   const factText = (fact: Fact) => catalog.factText(fact);
   const lines = [`${action.name} was not ${not}.`];
@@ -215,7 +215,7 @@ async function readValues(
 async function screenRefusal(
   catalog: Catalog,
   project: Project,
-  screen: ScreenAction,
+  screen: SurfaceAction,
   input: unknown,
 ) {
   const values = await readValues(project, screen.builder.reads ?? []);
@@ -294,7 +294,7 @@ const stepDeclined = (name: string, title: string) =>
 
 async function resolveScreenCall(
   project: Project,
-  action: ScreenAction,
+  action: SurfaceAction,
   input: Record<string, unknown>,
 ): Promise<ExecuteCall> {
   const { steps } = await project.plan();
@@ -311,14 +311,14 @@ async function resolveScreenCall(
           !step.finished && effectiveAfter(step.after, stepStanding) === id,
       ),
   );
-  return { screen: action, input, waits };
+  return { surface: action, input, waits };
 }
 
 async function resolveWorkflowCall(
   catalog: Catalog,
   project: Project,
   plugin: SpecialistPlugin,
-  action: WorkflowAction,
+  action: DirectorAction,
   asked: typeof Execute.infer,
   settings: ResolvedPluginSettings | undefined,
 ): Promise<ExecuteCall> {
@@ -370,7 +370,7 @@ function coerceInstructionInput(catalog: Catalog, raw: unknown): unknown {
     typeof raw["action"] === "string" ? raw["action"] : undefined;
   if (plugin === undefined || actionName === undefined) return raw;
   const action = catalog.action(plugin, actionName);
-  if (!action || !isWorkflowAction(action) || !action.acceptsInstruction)
+  if (!action || !isDirectorAction(action) || !action.acceptsInstruction)
     return raw;
   return { ...raw, input: { instruction: raw["input"] } };
 }
@@ -394,7 +394,7 @@ async function executing(
   if (asked.step !== undefined) work.step = asked.step;
   const standing = await project.workStanding(work);
   if (!standing.admitted) return { refused: standing.hint };
-  if (isScreenAction(action))
+  if (isSurfaceAction(action))
     return resolveScreenCall(project, action, asked.input ?? {});
   return resolveWorkflowCall(
     catalog,
@@ -407,7 +407,7 @@ async function executing(
 }
 
 const pauseOnScreen = (
-  screen: ScreenAction,
+  screen: SurfaceAction,
   input: ExecutePause["input"],
   resume: ExecutePause["resume"],
 ): ExecutePause => ({
@@ -438,10 +438,10 @@ async function waitedScreen(
     input: step.input,
     step: step.id,
   });
-  if (!("screen" in call)) return undefined;
+  if (!("surface" in call)) return undefined;
   const pause =
-    (await screenRefusal(catalog, project, call.screen, call.input)) ??
-    pauseOnScreen(call.screen, call.input, resume);
+    (await screenRefusal(catalog, project, call.surface, call.input)) ??
+    pauseOnScreen(call.surface, call.input, resume);
   return typeof pause === "string" ? undefined : pause;
 }
 
@@ -485,7 +485,7 @@ async function credentialPause(
   catalog: Catalog,
   project: Project,
   plugin: SpecialistPlugin,
-  action: WorkflowAction,
+  action: DirectorAction,
 ): Promise<ExecutePause | string | undefined> {
   const credentials = Object.entries(plugin.builder.credentials);
   const instead = credentials.flatMap(([, declaration]) => {
@@ -517,13 +517,13 @@ async function credentialPause(
   const [name, declaration] = held;
   if (!("screen" in declaration)) {
     const makers = plugin.actions
-      .filter(isWorkflowAction)
+      .filter(isDirectorAction)
       .filter(({ builder }) => builder.provisions?.includes(name))
       .filter((maker) => !takesDown(catalog, maker))
       .map((maker) => maker.name);
     return `${action.name} was not started: it needs ${declaration.about}, which ${makers.join(" or ")} makes. Start ${forCount(makers.length, "it", "one of them")} first, or wait for the agent making it; then run builder execute ${action.name} again.`;
   }
-  const form = catalog.screens.find(
+  const form = catalog.surfaces.find(
     (screen) =>
       screen.plugin === action.plugin && screen.action === declaration.screen,
   );
@@ -546,7 +546,7 @@ async function approvalPause(
   const awaited = ready.steps.flatMap(({ goAhead }) => goAhead);
   if (awaited.length === 0)
     return waitedScreen(catalog, project, waits, "rerun");
-  const approving = catalog.screens.filter((screen) =>
+  const approving = catalog.surfaces.filter((screen) =>
     awaited.every((fact) =>
       (screen.builder.returns ?? []).some((made) => makes(made, fact)),
     ),
@@ -566,12 +566,12 @@ export async function executePause(
 ): Promise<ExecutePause | string | undefined> {
   const call = await executing(catalog, project, raw);
   if ("refused" in call) return undefined;
-  if ("screen" in call) {
+  if ("surface" in call) {
     const earlier = await waitedScreen(catalog, project, call.waits);
     if (earlier !== undefined) return earlier;
     return (
-      (await screenRefusal(catalog, project, call.screen, call.input)) ??
-      pauseOnScreen(call.screen, call.input, "result")
+      (await screenRefusal(catalog, project, call.surface, call.input)) ??
+      pauseOnScreen(call.surface, call.input, "result")
     );
   }
   const { plugin, action, ready, waits } = call;
@@ -588,9 +588,9 @@ export async function execute(
 ): Promise<Outcome> {
   const call = await executing(catalog, project, raw);
   if ("refused" in call) return { content: call.refused, isError: true };
-  if ("screen" in call)
+  if ("surface" in call)
     throw new Error(
-      `${call.screen.name} is a screen, which the call pauses on before it runs`,
+      `${call.surface.name} is a surface, which the call pauses on before it runs`,
     );
   const { action, stepId, ready } = call;
   const refused = requirementRefusal(catalog, action, ready);

@@ -413,24 +413,6 @@ async function saveAsFolder(
   };
 }
 
-// Project values that only a person's answer on a screen may record; models and coordinators must
-// never self-grant consent or overwrite screen-owned decisions through builder files save.
-const SCREEN_WRITTEN_VALUES: ReadonlySet<string> = new Set([
-  "publish.plan",
-  "publish.go-ahead",
-  "publish.take-down",
-  "cloudflare.terms",
-  "digitalocean.choice",
-  "stakeholder-approvals.rounds",
-  "layout.navigation",
-  "layout.records",
-  "layout.details",
-  "design.theme",
-  "design.tokens",
-  "design.sliders",
-  "design.overrides",
-]);
-
 // Protected values that deploy skills may clear to null, but never set to a non-null value.
 const NULL_CLEARABLE_VALUES: ReadonlySet<string> = new Set([
   "publish.keep",
@@ -451,7 +433,7 @@ function isBlockedValue(
   if (value === null && NULL_CLEARABLE_VALUES.has(name)) return false;
   return (
     catalog.values.get(name)?.private === true ||
-    SCREEN_WRITTEN_VALUES.has(name)
+    catalog.protectedValues.has(name)
   );
 }
 

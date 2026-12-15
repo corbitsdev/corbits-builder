@@ -1,5 +1,4 @@
 import { type } from "arktype";
-import { AppBuildPath } from "@corbits-builder/schemas/app-files";
 import { DocumentKind } from "@corbits-builder/schemas/artifact";
 import { PlanStepApprovalWrite } from "@corbits-builder/schemas/plan";
 import { Credentials } from "./credentials.ts";
@@ -79,28 +78,18 @@ export const lookOf = (design: DesignBuilder, label: string) =>
 
 // Something put in front of the person: the coordinator opens it with execute, naming the plugin
 // and the action, and the person's answer is the result.
-export const ScreenActionBuilder = type({
+export const SurfaceActionBuilder = type({
   "+": "reject",
   "requires?": Requires,
   "reads?": "string[]",
   "returns?": Facts,
   "host?": "string[]",
 });
-export type ScreenActionBuilder = typeof ScreenActionBuilder.infer;
-
-// The input of the heldBack screen: the plan step whose plugin is off, and that plugin by handle
-// and by its title in Settings.
-export const HeldBackInput = type({
-  "+": "reject",
-  step: "string > 0",
-  plugin: "string > 0",
-  title: "string > 0",
-});
-export type HeldBackInput = typeof HeldBackInput.infer;
+export type SurfaceActionBuilder = typeof SurfaceActionBuilder.infer;
 
 // Another agent does the work in its own run, with the facts it needs to start and the facts its
 // finished work makes.
-export const WorkflowActionBuilder = type({
+export const DirectorActionBuilder = type({
   "+": "reject",
   "requires?": Requires,
   returns: Facts,
@@ -111,14 +100,16 @@ export const WorkflowActionBuilder = type({
   "reads?": "string[]",
   writes: type("string[]").default(() => []),
   "provisions?": "string[] > 0",
-  "writesToFolder?": AppBuildPath,
   "presents?": "string[] > 0",
   "minutes?": "number > 0",
 });
-export type WorkflowActionBuilder = typeof WorkflowActionBuilder.infer;
+export type DirectorActionBuilder = typeof DirectorActionBuilder.infer;
 
-export const TaskActionBuilder = type({ "+": "reject", "requires?": Requires });
-export type TaskActionBuilder = typeof TaskActionBuilder.infer;
+export const IntentActionBuilder = type({
+  "+": "reject",
+  "requires?": Requires,
+});
+export type IntentActionBuilder = typeof IntentActionBuilder.infer;
 
 // The workspace an agent works in, as a plugin's module declares it: an app workspace is the
 // project's code, which the host serves from stack.run while someone looks; a design workspace holds
@@ -137,7 +128,6 @@ export const AgentBuilder = type({
   "files?": "string > 0",
   "workspace?": "string > 0",
   "inputs?": "string > 0",
-  "tools?": "string > 0",
   "network?": "'none'",
 });
 export type AgentBuilder = typeof AgentBuilder.infer;

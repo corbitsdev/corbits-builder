@@ -4,13 +4,15 @@ import {
   inputText,
   isActionStep,
   isIncludeStep,
-  placeScreen,
   ReadyPlanBuilder,
+  surfacePlacement,
   validateInput,
   validateOutput,
   validateWorkflowInput,
+  type DirectorActionBuilder,
   type Fact,
   type FiledVersion,
+  type Intent,
   type Json,
   type ProjectRead,
   type ProjectValues,
@@ -18,15 +20,12 @@ import {
   type ReadyPlanStepBuilder,
   type Refused,
   type Removes,
-  type ScreenActionBuilder,
   type ScreenStatus,
   type Shown,
   type SpecialistBuilder,
   type Starter,
-  type Task,
-  type TaskActionBuilder,
+  type SurfaceActionBuilder,
   type ValueDeclaration,
-  type WorkflowActionBuilder,
 } from "@corbits-builder/plugin";
 import type {
   EntryPlace,
@@ -73,19 +72,21 @@ type ActionBase = Base & {
   unless: string | undefined;
 };
 
-export type WorkflowAction = ActionBase & {
-  kind: "workflow";
-  builder: WorkflowActionBuilder;
+type Validate = (input: unknown) => { ok: true; input: unknown } | Refused;
+
+export type DirectorAction = ActionBase & {
+  kind: "director";
+  builder: DirectorActionBuilder;
   acceptsInstruction: boolean;
-  validate: (input: unknown) => { ok: true; input: unknown } | Refused;
+  validate: Validate;
   removes: Removes | undefined;
   workflow: string;
   starter: Starter;
 };
 
-export type ScreenAction = ActionBase & {
-  kind: "screen";
-  builder: ScreenActionBuilder;
+export type SurfaceAction = ActionBase & {
+  kind: "surface";
+  builder: SurfaceActionBuilder;
   state?: (project: ProjectRead) => unknown;
   changesAt?: (project: ProjectRead) => number | undefined;
   entries: readonly {
@@ -96,13 +97,12 @@ export type ScreenAction = ActionBase & {
   refusal: (input: unknown, project: ProjectValues) => string | undefined;
   answer: (
     output: unknown,
-    shown: unknown,
+    shown?: unknown,
   ) =>
     | {
         ok: true;
         values: Record<string, Json>;
         approves: readonly Shown[];
-        cancels: readonly string[];
         settles: boolean;
         declines: boolean;
       }
@@ -111,30 +111,26 @@ export type ScreenAction = ActionBase & {
     names: readonly string[];
     message: string;
   }) => unknown;
-  returns: (input: unknown) => Fact[];
 };
 
-export type Action = WorkflowAction | ScreenAction;
+export type Action = DirectorAction | SurfaceAction;
 
-export type TaskAction = {
-  kind: "task";
+export type IntentAction = {
   plugin: string;
   action: string;
-  name: string;
-  builder: TaskActionBuilder;
-  definition: Task<unknown>;
-  validate: (input: unknown) => { ok: true; input: unknown } | Refused;
+  definition: Intent<unknown>;
+  validate: Validate;
 };
 
-export type ShownAction = ScreenAction & {
-  state: NonNullable<ScreenAction["state"]>;
+export type ShownAction = SurfaceAction & {
+  state: NonNullable<SurfaceAction["state"]>;
 };
 
 export type SpecialistPlugin = Base & {
   label: string;
   builder: SpecialistBuilder;
   actions: readonly Action[];
-  tasks: readonly TaskAction[];
+  intents: readonly IntentAction[];
   shown: readonly ShownAction[];
 };
 
@@ -143,12 +139,12 @@ export type ReadyPlanPlugin = Base & {
   builder: ReadyPlanBuilder;
 };
 export type Plugin = SpecialistPlugin | ReadyPlanPlugin;
-export type Start = WorkflowActionBuilder["start"];
+export type Start = DirectorActionBuilder["start"];
 
 export type Catalog = {
   plugins: readonly Plugin[];
-  screens: readonly ScreenAction[];
-  tasks: readonly TaskAction[];
+  surfaces: readonly SurfaceAction[];
+  intents: readonly IntentAction[];
   shown: readonly ShownAction[];
   actions: readonly Action[];
   action(plugin: string, name: string | undefined): Action | undefined;
@@ -156,6 +152,8 @@ export type Catalog = {
   installed(handle: string): Plugin | undefined;
   factText(fact: Fact): string;
   values: ReadonlyMap<string, ValueDeclaration>;
+  // Values a surface or intent writes from the person's answer, which agents must not overwrite.
+  protectedValues: ReadonlySet<string>;
   credentials: readonly PluginCredential[];
   packages: ReadonlyMap<string, PluginPackage>;
   appStarters: ReadonlyMap<string, StarterFiles>;
@@ -170,13 +168,13 @@ export const isSpecialist = (plugin: Plugin): plugin is SpecialistPlugin =>
   plugin.builder.runs === "specialist";
 export const isReadyPlan = (plugin: Plugin): plugin is ReadyPlanPlugin =>
   plugin.builder.runs === "plan";
-export const isWorkflowAction = (action: Action): action is WorkflowAction =>
-  action.kind === "workflow";
-export const isScreenAction = (action: Action): action is ScreenAction =>
-  action.kind === "screen";
+export const isDirectorAction = (action: Action): action is DirectorAction =>
+  action.kind === "director";
+export const isSurfaceAction = (action: Action): action is SurfaceAction =>
+  action.kind === "surface";
 
 const isShownAction = (action: Action): action is ShownAction =>
-  isScreenAction(action) && action.state !== undefined;
+  isSurfaceAction(action) && action.state !== undefined;
 const actionKey = (plugin: string, action: string) => `${plugin}\0${action}`;
 const makersOfActions = (actions: readonly Action[], fact: Fact) =>
   actions.filter((action) =>
@@ -224,11 +222,14 @@ type Installing = {
   factText: (fact: Fact) => string;
   values: ReadonlyMap<string, ValueDeclaration>;
   starters: ReadonlyMap<string, Starter>;
+  protects: Set<string>;
 };
 
-function validateScreenDefinition(
+type DeclaredSurface = Extract<Declared, { kind: "surface" }>;
+
+function validateSurfaceDefinition(
   name: string,
-  { builder, definition: screen }: Extract<Declared, { kind: "screen" }>,
+  { builder, definition: screen }: DeclaredSurface,
   { known, values }: Pick<Installing, "known" | "values">,
 ) {
   const writes = Object.entries(screen.writes ?? {});
@@ -274,25 +275,26 @@ function validateScreenDefinition(
       `${name}'s definition fromProject prepares a question, which a screen with a state never asks`,
     );
   }
-  return { writes, returns, requires };
+  return { writes, requires };
 }
 
-function installScreen(
+function installSurface(
   handle: string,
   action: string,
-  declared: Extract<Declared, { kind: "screen" }>,
-  installing: Pick<Installing, "known" | "values" | "factText">,
-): ScreenAction {
-  const { builder, definition: screen, data } = declared;
+  declared: DeclaredSurface,
+  installing: Installing,
+): SurfaceAction {
+  const { builder, definition: screen } = declared;
   const name = `${handle} ${action}`;
-  const { writes, returns, requires } = validateScreenDefinition(
+  const { writes, requires } = validateSurfaceDefinition(
     name,
     declared,
     installing,
   );
-  const { entries } = placeScreen(name, screen);
-  const installed: ScreenAction = {
-    kind: "screen",
+  for (const [value] of writes) installing.protects.add(value);
+  const { entries } = surfacePlacement(screen, name);
+  const installed: SurfaceAction = {
+    kind: "surface",
     plugin: handle,
     action,
     name,
@@ -306,10 +308,10 @@ function installScreen(
       ...requiresLine(requires, installing.factText),
     ].join("\n"),
     refusal: (input, project) => {
-      const validated = validateInput(name, screen, input, data, project);
+      const validated = validateInput(name, screen, input, project);
       return validated.ok ? undefined : validated.text;
     },
-    answer: (raw, shown) => {
+    answer: (raw) => {
       const validated = validateOutput(name, screen, raw);
       if (!validated.ok) return validated;
       const values: Record<string, Json> = {};
@@ -321,14 +323,10 @@ function installScreen(
         ok: true,
         values,
         approves: screen.approves?.(validated.output) ?? [],
-        cancels: screen.cancels
-          ? screen.cancels(validated.output, screen.input.assert(shown))
-          : [],
         settles: screen.settles?.(validated.output) ?? true,
         declines: screen.declines?.(validated.output) ?? false,
       };
     },
-    returns: (input) => resolveFacts(returns, input),
   };
   if (screen.state) installed.state = screen.state;
   if (screen.changesAt) installed.changesAt = screen.changesAt;
@@ -402,17 +400,35 @@ function agentStarter(agent: string, returns: readonly Fact[]): Starter {
   };
 }
 
-function installAction(
+function installIntent(
+  handle: string,
+  action: string,
+  { builder, definition }: Extract<Declared, { kind: "intent" }>,
+  installing: Installing,
+): IntentAction {
+  const name = `${handle} ${action}`;
+  checkFacts(
+    name,
+    (builder.requires ?? []).flat(),
+    installing.known,
+    () => false,
+  );
+  for (const value of definition.writes) installing.protects.add(value);
+  return {
+    plugin: handle,
+    action,
+    definition,
+    validate: (raw) => validateWorkflowInput(name, definition, raw),
+  };
+}
+
+function installDirector(
   specialist: SpecialistBuilder,
   action: string,
-  declared: Declared,
+  declared: Extract<Declared, { kind: "director" }>,
   installing: Installing,
-): Action {
+): DirectorAction {
   const { handle } = specialist;
-  if (declared.kind === "screen")
-    return installScreen(handle, action, declared, installing);
-  if (declared.kind === "task")
-    throw new Error(`${handle} ${action} is a task, installed apart`);
   const { builder, definition: workflow } = declared;
   const name = `${handle} ${action}`;
   const { summary, when, unless, fields } = workflow.describe;
@@ -444,7 +460,7 @@ function installAction(
       `${name} starts ${started}, which reads ${unread}, but its input has no ${unread}`,
     );
   return {
-    kind: "workflow",
+    kind: "director",
     plugin: handle,
     action,
     name,
@@ -474,28 +490,13 @@ function specialistPlugin(
 ): SpecialistPlugin {
   const { handle } = builder;
   const installed: Action[] = [];
-  const tasks: TaskAction[] = [];
+  const intents: IntentAction[] = [];
   for (const [name, each] of declared) {
-    if (each.kind === "task") {
-      const full = `${handle} ${name}`;
-      checkFacts(
-        full,
-        (each.builder.requires ?? []).flat(),
-        installing.known,
-        () => false,
-      );
-      tasks.push({
-        kind: "task",
-        plugin: handle,
-        action: name,
-        name: full,
-        builder: each.builder,
-        definition: each.definition,
-        validate: (raw) => validateWorkflowInput(full, each.definition, raw),
-      });
-    } else {
-      installed.push(installAction(builder, name, each, installing));
-    }
+    if (each.kind === "intent")
+      intents.push(installIntent(handle, name, each, installing));
+    else if (each.kind === "surface")
+      installed.push(installSurface(handle, name, each, installing));
+    else installed.push(installDirector(builder, name, each, installing));
   }
   const shown = installed.filter(isShownAction);
   const actions = installed.filter((action) => !isShownAction(action));
@@ -504,7 +505,7 @@ function specialistPlugin(
     label: about.label,
     description: about.description,
     actions,
-    tasks,
+    intents,
     shown,
     guidance: [
       ...lines(handle, builder, about.description),
@@ -581,7 +582,7 @@ function checkReadyPlans(
 ) {
   const goAhead = (fact: Fact) => {
     const makers = makersOfActions(actions, fact);
-    return makers.length > 0 && makers.every(isScreenAction);
+    return makers.length > 0 && makers.every(isSurfaceAction);
   };
   for (const plugin of plugins) {
     if (!isReadyPlan(plugin)) continue;
@@ -603,7 +604,7 @@ function checkReadyPlans(
         actionKey(builder.takeDown.plugin, builder.takeDown.action),
       );
       const named = `${builder.handle} takes down with ${builder.takeDown.plugin} ${builder.takeDown.action}`;
-      if (!td || !isWorkflowAction(td))
+      if (!td || !isDirectorAction(td))
         throw new Error(`${named}, which is not an installed workflow action`);
       if (td.validate({}).ok !== true)
         throw new Error(
@@ -675,15 +676,30 @@ export const readyPlanOffers = (catalog: Catalog): ReadyPlanOffer[] =>
     if (takeDown !== undefined) {
       offer.takeDown = { ...takeDown };
       const action = catalog.action(takeDown.plugin, takeDown.action);
-      if (action && isWorkflowAction(action) && action.removes)
+      if (action && isDirectorAction(action) && action.removes)
         offer.takeDown.removes = action.removes;
     }
     return offer;
   });
 
+function assertUniqueHandles(manifests: readonly Manifested[]) {
+  const seen = new Map<string, string>();
+  for (const { found, builder } of manifests) {
+    const first = seen.get(builder.handle);
+    if (first !== undefined) {
+      throw new Error(
+        `Duplicate plugin handle "${builder.handle}" (declared in ${first} and ${found.folder})`,
+      );
+    }
+    seen.set(builder.handle, found.folder);
+  }
+}
+
 export async function loadCatalog(found: readonly Found[]): Promise<Catalog> {
   const manifests = await Promise.all(found.map(manifested));
+  assertUniqueHandles(manifests);
   const values = declaredValues(manifests);
+  const protectedValues = new Set<string>();
   const credentials = declaredCredentials(manifests, values);
   const pluginSettings = pluginSettingsOf(manifests);
   const factText = factWords(manifests, FACTS);
@@ -695,6 +711,7 @@ export async function loadCatalog(found: readonly Found[]): Promise<Catalog> {
       factText,
       values,
       starters,
+      protects: protectedValues,
     }),
   );
   const plugins: Plugin[] = [
@@ -704,13 +721,20 @@ export async function loadCatalog(found: readonly Found[]): Promise<Catalog> {
   const actions = specialists.flatMap(({ actions }) => actions);
   const actionsByKey = indexActions(actions);
   checkReadyPlans(plugins, actions, actionsByKey);
-  const pluginsByHandle = new Map(
-    plugins.map((plugin) => [plugin.builder.handle, plugin]),
-  );
+  const pluginsByHandle = new Map<string, Plugin>();
+  for (const plugin of plugins) {
+    const { handle } = plugin.builder;
+    if (pluginsByHandle.has(handle)) {
+      throw new Error(
+        `Duplicate plugin handle "${handle}": ready-made plan collides with an installed plugin`,
+      );
+    }
+    pluginsByHandle.set(handle, plugin);
+  }
   return {
     plugins,
-    screens: actions.filter(isScreenAction),
-    tasks: specialists.flatMap(({ tasks }) => tasks),
+    surfaces: actions.filter(isSurfaceAction),
+    intents: specialists.flatMap(({ intents }) => intents),
     shown: specialists.flatMap(({ shown }) => shown),
     actions,
     action: (plugin, name) =>
@@ -721,6 +745,7 @@ export async function loadCatalog(found: readonly Found[]): Promise<Catalog> {
     installed: (handle) => pluginsByHandle.get(handle),
     factText,
     values,
+    protectedValues,
     credentials,
     packages,
     appStarters,

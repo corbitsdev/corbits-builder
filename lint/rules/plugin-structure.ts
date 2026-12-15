@@ -5,6 +5,7 @@ import { toPosix, type Rule } from "../rule.ts";
 const ALLOWED_ENTRIES = new Set([
   "package.json",
   "plugin.ts",
+  "README.md",
   "prompt.md",
   "skills",
   "assets",
@@ -13,7 +14,7 @@ const ALLOWED_ENTRIES = new Set([
 ]);
 
 const ALLOWED_LIST =
-  "package.json, plugin.ts, prompt.md, skills/, assets/, src/";
+  "package.json, plugin.ts, README.md, prompt.md, skills/, assets/, src/";
 
 const pluginDirFor = (
   filename: string | undefined,

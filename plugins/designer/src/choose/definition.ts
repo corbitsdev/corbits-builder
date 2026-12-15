@@ -1,4 +1,4 @@
-import { defineScreen } from "@corbits-builder/plugin";
+import { defineSurface } from "@corbits-builder/plugin";
 import { Input, Output } from "./schema.ts";
 
 export const text = {
@@ -20,11 +20,10 @@ export const text = {
   },
 };
 
-export default defineScreen({
-  places: {
-    "main-pane": { opensOverProject: true },
-    "prompt-box": { size: "sm", reply: "Or request a different design…" },
-  },
+export default defineSurface({
+  slot: "canvas",
+  persistence: "sticky",
+  reply: "Or request a different design…",
   input: Input,
   output: Output,
   // The host draws a screen once it is prepared; this one needs nothing past its input.

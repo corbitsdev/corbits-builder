@@ -1,4 +1,4 @@
-import { defineScreen, parsed } from "@corbits-builder/plugin";
+import { defineSurface, parsed } from "@corbits-builder/plugin";
 import {
   PUBLISH_HOLDING,
   PublishHolding,
@@ -100,12 +100,14 @@ function heldHere(project: Readonly<Record<string, unknown>>) {
     : held;
 }
 
-export default defineScreen({
+export default defineSurface({
+  slot: "modal",
+  persistence: "turn",
   input: type({ "+": "reject" }),
   output: Output,
   // Once something costs money at DigitalOcean the size is settled and the screen only signs the
   // person in again. Before that it offers the choice, preset to their last one.
-  prepare: (_input, _data, project): Prepared => {
+  prepare: (_input, project): Prepared => {
     const held = heldHere(project);
     if (held !== undefined) return { mode: "signIn", costs: held.costs };
     const chosen = parsed(Choice(project[CHOICE]));

@@ -8,15 +8,11 @@ import type {
  * concept's design option, which the person approves later on review. Settles to one line in the
  * conversation once answered.
  */
-import { useCallback, useContext, useState } from "react";
+import { useCallback, useState } from "react";
 import { Button } from "@corbits/react-ui";
 
-import {
-  PromptAction,
-  ScreenActions,
-  usePromptPlaceholder,
-  usePromptSend,
-} from "@corbits-builder/plugin-ui/screen-actions";
+import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
+import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
 import { ScreenSettled } from "@corbits-builder/plugin-ui/screen-card";
 import { Comparison } from "@corbits-builder/plugin-ui/comparison";
 import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
@@ -209,28 +205,28 @@ function useConceptPrompt(
   comments: readonly (typeof Comment.infer)[],
   onSubmit: (answer: ChooseOutput) => Promise<boolean>,
 ) {
-  usePromptPlaceholder(
-    picked === undefined ? undefined : text.addDetails(picked.label),
-  );
-  // Words sent from the prompt box after a pick go with it, as a comment on the concept picked.
-  usePromptSend(
-    picked !== undefined && "option" in picked.approval
-      ? (words) => {
-          if (!("option" in picked.approval)) return false;
-          // Enter in an empty box sends the pick alone, with no comment to go with it.
-          const details = words.trim();
-          void onSubmit(
-            chooseAnswer(
-              picked,
-              picked.approval.option,
-              comments,
-              details === "" ? undefined : details,
-            ),
-          );
-          return true;
-        }
-      : undefined,
-  );
+  useComposerBridge({
+    placeholder:
+      picked === undefined ? undefined : text.addDetails(picked.label),
+    // Words sent from the prompt box after a pick go with it, as a comment on the concept picked.
+    send:
+      picked !== undefined && "option" in picked.approval
+        ? (words) => {
+            if (!("option" in picked.approval)) return false;
+            // Enter in an empty box sends the pick alone, with no comment to go with it.
+            const details = words.trim();
+            void onSubmit(
+              chooseAnswer(
+                picked,
+                picked.approval.option,
+                comments,
+                details === "" ? undefined : details,
+              ),
+            );
+            return true;
+          }
+        : undefined,
+  });
 }
 
 function ForwardButton({
@@ -276,7 +272,7 @@ function Choose({
   );
   useConceptPrompt(picked, comments, onSubmit);
   // With the prompt box beneath the page, the forward action stands where Send does.
-  const toBox = useContext(PromptAction);
+  const toBox = useComposerBridge()?.renderPrimaryAction ?? null;
   const comment = (concept: string, words: string) => {
     const others = comments.filter((item) => item.concept !== concept);
     onDraft({

@@ -1,4 +1,4 @@
-import { defineScreen } from "@corbits-builder/plugin";
+import { defineSurface } from "@corbits-builder/plugin";
 import { PUBLISH_GROUP, PUBLISH_PLAN } from "../go-ahead.ts";
 import { Input, Output } from "./schema.ts";
 
@@ -10,7 +10,9 @@ export const text = {
   orWrite: "Or write below what you want instead.",
 };
 
-export default defineScreen({
+export default defineSurface({
+  slot: "composer",
+  persistence: "turn",
   input: Input,
   output: Output,
   // The installed publish plans, each in its own words.

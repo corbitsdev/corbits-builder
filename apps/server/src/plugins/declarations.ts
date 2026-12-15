@@ -1,28 +1,28 @@
 import { realpath, stat } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import {
+  isDirector,
+  isIntent,
   isProvisioned,
-  isScreen,
-  isTask,
-  isWorkflow,
+  isSurface,
   notNeededWhileOf,
-  ScreenActionBuilder,
+  DirectorActionBuilder,
+  IntentActionBuilder,
   SpecialistBuilder,
-  TaskActionBuilder,
-  WorkflowActionBuilder,
+  SurfaceActionBuilder,
   Workspace,
   type AgentBuilder,
   type AppStarter,
   type CredentialDeclaration,
+  type Director,
   type Fact,
   type HttpCredentialDeclaration,
-  type Screen,
+  type Intent,
   type SignIn,
   type SshCredentialDeclaration,
   type Starter,
-  type Task,
+  type Surface,
   type ValueDeclaration,
-  type Workflow,
 } from "@corbits-builder/plugin";
 import { type } from "arktype";
 import {
@@ -51,17 +51,20 @@ export type Found = {
 
 export type Declared =
   | {
-      kind: "screen";
-      builder: ScreenActionBuilder;
-      definition: Screen<unknown, unknown, unknown, unknown>;
-      data: unknown;
+      kind: "surface";
+      builder: SurfaceActionBuilder;
+      definition: Surface<unknown, unknown, unknown>;
     }
   | {
-      kind: "workflow";
-      builder: WorkflowActionBuilder;
-      definition: Workflow<unknown>;
+      kind: "director";
+      builder: DirectorActionBuilder;
+      definition: Director<unknown>;
     }
-  | { kind: "task"; builder: TaskActionBuilder; definition: Task<unknown> };
+  | {
+      kind: "intent";
+      builder: IntentActionBuilder;
+      definition: Intent<unknown>;
+    };
 
 export type Manifested = Awaited<ReturnType<typeof manifested>>;
 
@@ -110,7 +113,7 @@ const AgentPromptModule = NonEmptyPrompt.or({
   default: NonEmptyPrompt,
 });
 
-export const startedBy = (start: WorkflowActionBuilder["start"]) =>
+export const startedBy = (start: DirectorActionBuilder["start"]) =>
   "workflow" in start ? start.workflow : start.agent;
 
 async function isInside(root: string, target: string): Promise<boolean> {
@@ -121,11 +124,10 @@ async function isInside(root: string, target: string): Promise<boolean> {
 }
 
 async function assertInside(root: string, named: string): Promise<string> {
-  const realRoot = await realpath(root);
-  const realTarget = await realpath(resolve(root, named));
-  if (relative(realRoot, realTarget).split(sep)[0] === "..")
+  const target = resolve(root, named);
+  if (!(await isInside(root, target)))
     throw new Error(`path ${named} escapes plugin folder ${root}`);
-  return realTarget;
+  return realpath(target);
 }
 
 /** Every folder under plugins holding a plugin.ts module, in folder order. */
@@ -220,54 +222,37 @@ async function declaredAction(
   const files = {
     definition: `./src/${action}/definition.ts`,
     view: `./src/${action}/view.tsx`,
-    data: `./src/${action}/data.json`,
   };
   const where = `plugins/${found.folder}/plugin.ts: ${name}`;
   if (!(await found.has(files.definition)))
     throw new Error(`${where} has no ${files.definition}`);
   const definition = await found.module(files.definition);
-  const shipsData = await found.has(files.data);
   if (await found.has(files.view)) {
-    const builder = ScreenActionBuilder(entry);
+    const builder = SurfaceActionBuilder(entry);
     if (builder instanceof type.errors)
       throw new Error(
-        `${where} is a screen, as its ${files.view} says: ${builder.summary}`,
+        `${where} is a surface, as its ${files.view} says: ${builder.summary}`,
       );
-    if (!isScreen(definition))
+    if (!isSurface(definition))
       throw new Error(
-        `${name}'s ${files.definition} has no screen as its default export`,
+        `${name}'s ${files.definition} has no surface as its default export`,
       );
-    if (!shipsData)
-      return { kind: "screen", builder, definition, data: undefined };
-    if (!definition.data)
-      throw new Error(
-        `${name} ships ${files.data}, but its definition declares no data schema`,
-      );
-    return {
-      kind: "screen",
-      builder,
-      definition,
-      data: definition.data.assert(await found.module(files.data)),
-    };
+    return { kind: "surface", builder, definition };
   }
-  if (shipsData)
-    throw new Error(
-      `${name} ships ${files.data}, which only a screen, with a view, reads`,
-    );
-  if (isTask(definition)) {
-    const builder = TaskActionBuilder(entry);
+  if (isIntent(definition)) {
+    const builder = IntentActionBuilder(entry);
     if (builder instanceof type.errors)
-      throw new Error(`${where} is a task: ${builder.summary}`);
-    return { kind: "task", builder, definition };
+      throw new Error(`${where} is an intent: ${builder.summary}`);
+    return { kind: "intent", builder, definition };
   }
-  const builder = WorkflowActionBuilder(entry);
+  const builder = DirectorActionBuilder(entry);
   if (builder instanceof type.errors)
     throw new Error(`${where} starts work, having no view: ${builder.summary}`);
-  if (!isWorkflow(definition))
+  if (!isDirector(definition))
     throw new Error(
-      `${name}'s ${files.definition} has no workflow action as its default export`,
+      `${name}'s ${files.definition} has no director as its default export`,
     );
-  return { kind: "workflow", builder, definition };
+  return { kind: "director", builder, definition };
 }
 
 async function declaredSettings(
@@ -298,7 +283,7 @@ function checkProvisions(
   actions: ReadonlyMap<string, Declared>,
 ) {
   const provisioning = [...actions].flatMap(([action, declared]) =>
-    declared.kind === "workflow"
+    declared.kind === "director"
       ? (declared.builder.provisions ?? []).map((name) => ({ action, name }))
       : [],
   );
@@ -340,7 +325,7 @@ export async function manifested(found: Found) {
   for (const [provider, declaration] of Object.entries(builder.credentials)) {
     if (
       "screen" in declaration &&
-      actions.get(declaration.screen)?.kind !== "screen"
+      actions.get(declaration.screen)?.kind !== "surface"
     ) {
       throw new Error(
         `${builder.handle}'s credential ${provider} shows its form on ${declaration.screen}, which is not a screen of ${builder.handle}`,
@@ -468,7 +453,7 @@ function checkActionValues(
       }
     }
     for (const [action, declared] of actions) {
-      if (declared.kind === "task") {
+      if (declared.kind === "intent") {
         const foreign = declared.definition.writes.find(
           (name) => owners.get(name) !== builder.handle,
         );
@@ -483,7 +468,7 @@ function checkActionValues(
         throw new Error(
           `${builder.handle} ${action} names ${unknown}, which no plugin declares as a project value`,
         );
-      if (declared.kind === "workflow") {
+      if (declared.kind === "director") {
         const unwritable = declared.builder.writes?.find(
           (name) => !owners.has(name),
         );
@@ -605,7 +590,7 @@ function presentsOf(
   if (presents === undefined) return null;
   const items = presents.map((screen) => {
     const declared = actions.get(screen);
-    if (declared?.kind !== "screen")
+    if (declared?.kind !== "surface")
       throw new Error(
         `${name} presents ${screen}, which is not a screen of ${handle}`,
       );
@@ -639,15 +624,11 @@ async function loadAgent(
   name: string,
   declared: AgentBuilder,
 ) {
-  const starting = [...actions]
-    .filter(
-      ([, entry]) =>
-        entry.kind === "workflow" && startedBy(entry.builder.start) === name,
-    )
-    .map(([action, entry]) => ({
-      action,
-      builder: (entry as Extract<Declared, { kind: "workflow" }>).builder,
-    }));
+  const starting = [...actions].flatMap(([action, entry]) =>
+    entry.kind === "director" && startedBy(entry.builder.start) === name
+      ? [{ action, builder: entry.builder }]
+      : [],
+  );
   const workspace =
     declared.workspace !== undefined
       ? Workspace.assert(await found.module(declared.workspace))

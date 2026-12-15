@@ -1,4 +1,4 @@
-import { defineScreen, type ScreenStatus } from "@corbits-builder/plugin";
+import { defineSurface, type ScreenStatus } from "@corbits-builder/plugin";
 import { type } from "arktype";
 import { changesAt, publishState, type Publishing } from "./state.ts";
 
@@ -101,8 +101,10 @@ const statusOf = ({ release, keep }: Publishing): ScreenStatus => {
   return { label: text.status.hosting, icon: "cloud-check", tone: "neutral" };
 };
 
-export default defineScreen({
-  places: { "main-pane": {}, "top-right": { status: statusOf } },
+export default defineSurface({
+  slot: "corner",
+  persistence: "pinned",
+  entries: { "top-right": { status: statusOf } },
   state: publishState,
   changesAt,
   input: type({ "+": "reject" }),

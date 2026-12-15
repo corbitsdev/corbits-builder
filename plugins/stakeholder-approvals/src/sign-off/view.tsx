@@ -1,5 +1,5 @@
 import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
-import { usePromptPlaceholder } from "@corbits-builder/plugin-ui/screen-actions";
+import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
 import {
   ScreenCard,
   ScreenSettled,
@@ -26,13 +26,14 @@ export function SignOffScreen(props: Props) {
     answer,
   } = props;
   const round = answer === undefined ? openRound(data.rounds) : undefined;
-  usePromptPlaceholder(
-    answer !== undefined
-      ? undefined
-      : round !== undefined
-        ? text.signOff.describeChanges
-        : text.signOff.nameSomeone,
-  );
+  useComposerBridge({
+    placeholder:
+      answer !== undefined
+        ? undefined
+        : round !== undefined
+          ? text.signOff.describeChanges
+          : text.signOff.nameSomeone,
+  });
   if (answer !== undefined)
     return (
       <ScreenSettled asked={text.signOff.answered} answer={chose(answer)} />

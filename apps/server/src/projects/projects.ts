@@ -756,21 +756,21 @@ export class Projects {
       ctx.changes(
         ctx.withSession(
           async (session, request, _url, { plugin = "", action = "" }) => {
-            const task = session.catalog.tasks.find(
+            const intent = session.catalog.intents.find(
               (each) => each.plugin === plugin && each.action === action,
             );
-            if (!task)
+            if (!intent)
               return refuse(404, "action_not_found", "No such action.");
             const raw = await readJsonBody(request);
             const body = PluginActionBody(raw);
             if (body instanceof type.errors)
               return refuse(400, "invalid_input", body.summary);
-            const checked = task.validate(body.input ?? {});
+            const checked = intent.validate(body.input ?? {});
             if (!checked.ok) return refuse(400, "invalid_input", checked.text);
             const pluginSettings = this.settings.pluginSettings(
               session.options.tenantId,
             );
-            const done = task.definition.run(
+            const done = intent.definition.run(
               projectRead(session, session.planSteps(), pluginSettings, plugin),
               checked.input,
             );
@@ -808,7 +808,7 @@ export class Projects {
                 ),
               });
             if (done.note !== undefined)
-              await session.note(done.note, task.definition.wakes ?? true);
+              await session.note(done.note, intent.definition.wakes ?? true);
             return json({ ok: true });
           },
         ),
