@@ -158,6 +158,23 @@ class PublishingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publish.validate_report(report, report["base"], report["head"])
 
+    def test_component_parent_and_page_reasons_are_validated_and_summarised(self):
+        selection = {"reasons": {"a--one": "component", "b--two": "parent", "c--three": "page", "d--four": "page"},
+                     "because": {"a--one": "apps/web/src/a.tsx", "c--three": "apps/web/src/a.tsx"},
+                     "noScene": [{"page": "library", "because": "apps/web/src/card.tsx"}], "leftOut": []}
+        report = {**self.report, "selection": selection}
+        publish.validate_report(report, report["base"], report["head"])
+        body = publish.comment_body(self.run, self.pr, None, report, "owner/repo")
+        self.assertIn("1 stories are included because they show a changed component.", body)
+        self.assertIn("1 stories are included because they show the parent of a changed component.", body)
+        self.assertIn("2 stories are included because they show a page that holds a changed component.", body)
+        self.assertIn("A change reaches a page with no whole-page story, so nothing shows it: library (`apps/web/src/card.tsx`).", body)
+        for bad in ({**selection, "because": {"a--one": "../secret"}}, {**selection, "because": {"A B": "x.tsx"}},
+                    {**selection, "noScene": [{"page": "li brary", "because": "x.tsx"}]},
+                    {**selection, "noScene": "library"}, {**selection, "reasons": {"a--one": "stand-in"}}):
+            with self.assertRaises(ValueError):
+                publish.validate_report({**self.report, "selection": bad}, report["base"], report["head"])
+
     def test_added_screens_are_called_net_new_in_the_comment(self):
         report = {**self.report, "pairs": [{"id": "story--one", "variant": "desktop-light", "status": "added", "pixels": 0,
                                             "before": None, "after": "after/story--one-desktop-light.png", "diff": None}]}

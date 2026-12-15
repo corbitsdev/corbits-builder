@@ -177,7 +177,7 @@ export const skipReasons: Record<Skip["reason"], string> = {
 };
 // The version of the report format. Bump it when the report's fields or layout change:
 // the minor for a visible or additive change, the major for a break in report.json.
-export const REPORT_VERSION = "0.12.0";
+export const REPORT_VERSION = "0.13.0";
 
 export type Report = {
   // Absent in reports made before versioning began.
@@ -228,24 +228,58 @@ export function inventoryNote(report: Pick<Report, "inventory">) {
   return `Stories: ${stories}. Story files: ${files}.`;
 }
 
+const roleReason: Record<string, string> = {
+  component: "shows a changed component",
+  parent: "shows the parent of a changed component",
+  page: "shows a page that holds a changed component",
+};
+const WHY_LIMIT = 40;
+
 export function changedStoryNote(report: Report) {
   // Standing scenes are always captured; the selector tags them as changed, but this PR did not
   // pick them, so they are not counted here.
-  const changed = Object.entries(report.selection.reasons)
-    .filter(
-      ([id, reason]) =>
-        reason === "changed" && !report.scenes?.[id]?.startsWith("S-"),
-    )
-    .map(([id]) => id)
-    .sort();
+  const picked = (reason: string) =>
+    Object.entries(report.selection.reasons)
+      .filter(
+        ([id, found]) =>
+          found === reason && !report.scenes?.[id]?.startsWith("S-"),
+      )
+      .map(([id]) => id)
+      .sort();
+  const changed = picked("changed");
+  const byRole = Object.keys(roleReason).map(
+    (reason) => [reason, picked(reason)] as const,
+  );
+  const because = report.selection.because ?? {};
+  const noScene = report.selection.noScene ?? [];
+  const why = byRole
+    .flatMap(([reason, ids]) => ids.map((id) => [reason, id] as const))
+    .slice(0, WHY_LIMIT)
+    .map(
+      ([reason, id]) =>
+        `${report.scenes?.[id] ? `${report.scenes[id]} ` : ""}\`${id}\` ${roleReason[reason]}${because[id] ? `: \`${because[id]}\` changed` : ""}`,
+    );
   const left = report.selection.leftOut.length;
   return {
     changed,
     left,
+    why,
     text: [
       changed.length
         ? `${changed.length} stories are included because this PR changed them.`
-        : "No stories were added for this PR's changes; only the always-captured set is shown.",
+        : "",
+      ...byRole
+        .filter(([, ids]) => ids.length)
+        .map(
+          ([reason, ids]) =>
+            `${ids.length} stories are included because they ${roleReason[reason]?.replace(/^shows/, "show")}.`,
+        ),
+      !changed.length && !byRole.some(([, ids]) => ids.length)
+        ? "No stories were added for this PR's changes; only the always-captured set is shown."
+        : "",
+      noScene.length
+        ? `A change reaches ${noScene.length === 1 ? "a page" : "pages"} with no whole-page story, so nothing shows ${noScene.length === 1 ? "it" : "them"}: ${noScene.map((page) => `${page.page} (\`${page.because}\`)`).join(", ")}.`
+        : "",
       left
         ? `${left} more affected stories were not captured (limit reached): ${report.selection.leftOut.slice(0, 20).join(", ")}${left > 20 ? ", ..." : ""}.`
         : "",
@@ -571,7 +605,9 @@ export function markdown(report: Report, imageRoot = ".", changedOnly = false) {
       `Partial run: only ${report.variants.join(", ")} captured. This is not the full CI set.`,
       "",
     );
-  lines.push(diffLegend, "", ...changedStoryNote(report).text, "");
+  const note = changedStoryNote(report);
+  lines.push(diffLegend, "", ...note.text, "");
+  if (note.why.length) lines.push(...note.why.map((line) => `- ${line}`), "");
   if (inventoryNote(report)) lines.push(inventoryNote(report), "");
   if (report.failures.length)
     lines.push(
@@ -796,6 +832,11 @@ export function html(report: Report, options: HtmlOptions = {}) {
     changedStoryNote(report)
       .text.map((line) => `<p>${escape(line)}</p>`)
       .join("") +
+    (changedStoryNote(report).why.length
+      ? `<ul>${changedStoryNote(report)
+          .why.map((line) => `<li>${escape(line)}</li>`)
+          .join("")}</ul>`
+      : "") +
     (inventoryNote(report) ? `<p>${escape(inventoryNote(report))}</p>` : "");
   const problemList = problems.length
     ? `<h2>Failures and warnings</h2><ul>${problems.join("")}</ul>`

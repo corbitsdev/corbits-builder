@@ -66,6 +66,13 @@ def read_report(archive):
 
 
 STORY_ID = r"[a-z0-9][a-z0-9-]{0,199}"
+SELECTION_REASONS = {"tagged", "changed", "component", "parent", "page"}
+
+
+def valid_path(path):
+    return (isinstance(path, str) and re.fullmatch(r"[A-Za-z0-9_./@ +-]{1,300}", path) is not None
+            and ".." not in path.split("/"))
+
 
 
 LABELS = {"added": "story added", "removed": "story removed"}
@@ -87,7 +94,20 @@ def validate_selection(selection):
     if not isinstance(reasons, dict) or len(reasons) > 2000 or not isinstance(left_out, list) or len(left_out) > 2000:
         raise ValueError("Invalid selection")
     for story, reason in reasons.items():
-        if not re.fullmatch(STORY_ID, story) or reason not in {"tagged", "changed"}:
+        if not re.fullmatch(STORY_ID, story) or reason not in SELECTION_REASONS:
+            raise ValueError("Invalid selection entry")
+    because = selection.get("because", {})
+    if not isinstance(because, dict) or len(because) > 2000:
+        raise ValueError("Invalid selection")
+    for story, path in because.items():
+        if not re.fullmatch(STORY_ID, story) or not valid_path(path):
+            raise ValueError("Invalid selection entry")
+    no_scene = selection.get("noScene", [])
+    if not isinstance(no_scene, list) or len(no_scene) > 100:
+        raise ValueError("Invalid selection")
+    for page in no_scene:
+        if (not isinstance(page, dict) or not isinstance(page.get("page"), str)
+                or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,60}", page["page"]) or not valid_path(page.get("because"))):
             raise ValueError("Invalid selection entry")
     for story in left_out:
         if not isinstance(story, str) or not re.fullmatch(STORY_ID, story):
@@ -238,6 +258,18 @@ def comment_body(run, pr, artifact, report, repository, report_page=None):
                     for story, reason in selection["reasons"].items())
         if extra:
             lines.extend([f"{extra} stories are included because this PR changed them.", ""])
+        roles = {"component": "show a changed component", "parent": "show the parent of a changed component",
+                 "page": "show a page that holds a changed component"}
+        for reason, words in roles.items():
+            count = sum(found == reason and not str(scenes.get(story, "")).startswith("S-")
+                        for story, found in selection["reasons"].items())
+            if count:
+                lines.extend([f"{count} stories are included because they {words}.", ""])
+        no_scene = selection.get("noScene", [])
+        if no_scene:
+            names = ", ".join(f"{page['page']} (`{page['because']}`)" for page in no_scene)
+            lines.extend([f"A change reaches {'a page' if len(no_scene) == 1 else 'pages'} with no whole-page story, "
+                          f"so nothing shows {'it' if len(no_scene) == 1 else 'them'}: {names}.", ""])
         if selection["leftOut"]:
             lines.extend([f"{len(selection['leftOut'])} more affected stories were not captured (limit reached).", ""])
         changed = [pair for pair in pairs if pair["status"] != "unchanged"]

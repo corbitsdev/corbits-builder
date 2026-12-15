@@ -599,13 +599,13 @@ test("the report carries its format version at the top and in the tab title", ()
     selection: { reasons: {}, leftOut: [] },
     pull: { number: 501, url: "https://github.com/o/r/pull/501" },
   };
-  expect(REPORT_VERSION).toBe("0.12.0");
-  expect(markdown(report)).toContain("Report format v0.12.0");
+  expect(REPORT_VERSION).toBe("0.13.0");
+  expect(markdown(report)).toContain("Report format v0.13.0");
   const page = html(report);
   expect(page).toContain(
-    "<title>Builder UI visual evidence v0.12.0 (PR #501)</title>",
+    "<title>Builder UI visual evidence v0.13.0 (PR #501)</title>",
   );
-  expect(page).toContain("Report format v0.12.0");
+  expect(page).toContain("Report format v0.13.0");
   const { version: _version, ...old } = report;
   expect(html(old)).toContain("unversioned");
 });
@@ -911,4 +911,47 @@ test("the key shows each tag the way the results do", () => {
     `<strong class="flag removed">${screenLabel.possible}</strong>`,
   );
   expect(tagMarkup("changed", plain)).toBe("changed");
+});
+
+test("component, parent and page scenes say why they are there, and pages with no scene are named", () => {
+  const report: Report = {
+    base: "a".repeat(40),
+    head: "b".repeat(40),
+    seconds: 1,
+    browser: "x",
+    pairs: [],
+    failures: [],
+    warnings: [],
+    scenes: { "leaf--one": "H-111111", "page--one": "H-222222" },
+    selection: {
+      reasons: {
+        "leaf--one": "component",
+        "parent--one": "parent",
+        "page--one": "page",
+      },
+      because: {
+        "leaf--one": "apps/web/src/leaf.tsx",
+        "page--one": "apps/web/src/leaf.tsx",
+      },
+      noScene: [{ page: "library", because: "apps/web/src/card.tsx" }],
+      leftOut: [],
+    },
+  };
+  const text = markdown(report);
+  expect(text).toContain(
+    "1 stories are included because they show a changed component.",
+  );
+  expect(text).toContain(
+    "- H-111111 `leaf--one` shows a changed component: `apps/web/src/leaf.tsx` changed",
+  );
+  expect(text).toContain(
+    "- `parent--one` shows the parent of a changed component",
+  );
+  expect(text).toContain(
+    "A change reaches a page with no whole-page story, so nothing shows it: library (`apps/web/src/card.tsx`).",
+  );
+  expect(text).not.toContain("No stories were added");
+  expect(html(report)).toContain(
+    "<li>H-222222 `page--one` shows a page that holds",
+  );
 });
