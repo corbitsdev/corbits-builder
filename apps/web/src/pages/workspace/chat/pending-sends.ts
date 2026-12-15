@@ -7,7 +7,7 @@ import type { ConversationTurn } from "../../../api/conversation.ts";
 import type { ChatMessage } from "../../../api/types.ts";
 import type { TranscriptTurn } from "./visible-chat.ts";
 
-// A message's stand-in id until the hub's receipt replaces it.
+// A message's stand-in id until the server's receipt replaces it.
 export const SENDING = "sending:";
 
 /**
@@ -19,14 +19,9 @@ export const SENDING = "sending:";
 export type SentMessage = ChatMessage &
   Readonly<{ after: number; files?: readonly ConversationPart[] }>;
 
-/**
- * The time of the coordinator's latest turn; with none, every turn comes after it. Participant
- * turns are left out: their times come from another run's mail.
- */
+/** The time of the coordinator's latest turn; with none, every turn comes after it. */
 export const latestTurnAt = (mirror: readonly ConversationTurn[]) =>
-  Math.max(
-    ...mirror.flatMap((turn) => (turn.role === "participant" ? [] : [turn.at])),
-  );
+  Math.max(...mirror.map((turn) => turn.at));
 
 function withFiles(
   turn: TranscriptTurn,

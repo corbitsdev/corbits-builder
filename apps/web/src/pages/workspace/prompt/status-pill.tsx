@@ -1,8 +1,3 @@
-/**
- * One quiet line just above the prompt box saying what is happening now, and what pressing it
- * does. While work runs it stands where the pull handle was and does the handle's job: drag it up
- * or press it to see the chat. It never adds a progress bar; the ring of dots at its start says work is running.
- */
 import type {
   CSSProperties,
   KeyboardEventHandler,

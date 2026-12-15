@@ -1,14 +1,8 @@
-/**
- * Where Send sends what is in the prompt box. The first destination that can take it does, in the
- * order below, so a pick in a screen or a comment beside the page is never lost to a plain message.
- */
 export type SendTo = {
   /** Files are attached. They go out with a message, so nothing before it takes the words. */
   files: boolean;
   /** Sends the comment drafts, with any words typed; null while none can go now. */
   comments: ((words?: string) => void) | null;
-  /** Answers a question the shell asked with the whole text; whether it took it. */
-  shell: ((text: string) => boolean) | undefined;
   /**
    * A screen in the box, which sends the words with what is picked in it; whether it took them.
    * It takes Send with nothing typed only when it sends something alone: a label of its own for
@@ -19,7 +13,7 @@ export type SendTo = {
   message: () => void;
 };
 
-export type Sent = "comments" | "shell" | "screen" | "message";
+export type Sent = "comments" | "screen" | "message";
 
 /**
  * Send shows as Stop only while stoppable work runs and Send has nothing to send. A pick shown as a
@@ -42,7 +36,6 @@ export function submit(text: string, to: SendTo): Sent {
       to.comments();
       return "comments";
     }
-    if (to.shell?.(text) === true) return "shell";
     if (
       to.screen !== undefined &&
       (words !== "" || to.screen.alone) &&

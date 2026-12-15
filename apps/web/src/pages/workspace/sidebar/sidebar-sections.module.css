@@ -1,5 +1,3 @@
-/* A row starts at the files' left edge and stands as tall as theirs, so the files and the sections
-   read as one column. */
 .row {
   grid-template-columns: minmax(0, 1fr);
   align-items: center;

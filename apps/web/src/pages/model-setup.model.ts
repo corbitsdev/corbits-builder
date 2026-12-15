@@ -1,16 +1,16 @@
 import { useState } from "react";
-import type { AddProviderDialogProps } from "./settings/add-provider-dialog.model.ts";
 import {
   apiKeyAndCustomTiles,
   isConnectionReady,
   useModelCatalog,
   useSubscriptionLogins,
+  type AddProviderDialogProps,
 } from "./model-catalog.ts";
 import type {
   EnableAiDialogViewProps,
   ModelSetupViewProps,
   ProviderTilesProps,
-} from "./model-setup.view.tsx";
+} from "./model-setup.types.ts";
 
 export const MODEL_SETUP_LATER_KEY = "sb.model-setup.later";
 
@@ -27,11 +27,7 @@ export type ModelSetupProps = {
 export function modelSetupDeferred(): boolean {
   try {
     return sessionStorage.getItem(MODEL_SETUP_LATER_KEY) === "1";
-  } catch (error) {
-    console.warn(
-      "Browser storage is unavailable; model setup asks again.",
-      error,
-    );
+  } catch {
     return false;
   }
 }
@@ -39,9 +35,8 @@ export function modelSetupDeferred(): boolean {
 export function clearModelSetupDeferral(): void {
   try {
     sessionStorage.removeItem(MODEL_SETUP_LATER_KEY);
-  } catch (error) {
+  } catch {
     // Unavailable storage never held the deferral either.
-    console.warn("Browser storage is unavailable.", error);
   }
 }
 
@@ -114,11 +109,8 @@ export function useModelSetup({ onConnected, onLater }: ModelSetupProps): {
       onLater: () => {
         try {
           sessionStorage.setItem(MODEL_SETUP_LATER_KEY, "1");
-        } catch (error) {
-          console.warn(
-            "Browser storage refused the deferral; model setup asks again next visit.",
-            error,
-          );
+        } catch {
+          // Storage refused the deferral; model setup asks again next visit.
         }
         onLater();
       },

@@ -1,6 +1,3 @@
-/* What the question is about heads the card, with how far through the questions the person is and
-   the way out beside it; the question itself is the heading beneath, and each answer a tile led by
-   its checkbox, or its radio where only one may be picked. */
 .inBox {
   display: flex;
   flex-direction: column;

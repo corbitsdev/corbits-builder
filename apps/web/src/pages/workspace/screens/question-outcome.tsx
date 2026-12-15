@@ -1,6 +1,6 @@
 import type { QuestionAnswer } from "@corbits-builder/schemas/conversation";
 import type { PromptSlot } from "@corbits-builder/plugin-ui/screen-actions";
-import { Fault } from "../../../components.jsx";
+import { Fault } from "../../../components/ui/components.jsx";
 import {
   createContext,
   useContext,
@@ -24,19 +24,19 @@ export type ScreenSend = { sending: boolean; fault: string | undefined };
 /** Where a screen beside the prompt box says how its answer is going. Null elsewhere. */
 export const ScreenSendAt = createContext<PromptSlot<ScreenSend> | null>(null);
 
-export function useQuestionOutcome(gateRef: string) {
-  return useContext(QuestionOutcomes).get(gateRef);
+export function useQuestionOutcome(signalName: string) {
+  return useContext(QuestionOutcomes).get(signalName);
 }
 
 /** Lives in the conversation, above hosts that disappear after Cancel or a page submission. */
 export function QuestionEntry({
-  gateRef,
+  signalName,
   children,
 }: {
-  gateRef: string;
+  signalName: string;
   children: ReactNode;
 }) {
-  const outcome = useQuestionOutcome(gateRef);
+  const outcome = useQuestionOutcome(signalName);
   const entry = useRef<HTMLDivElement>(null);
   const previous = useRef(outcome);
   useEffect(() => {

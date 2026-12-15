@@ -1,6 +1,3 @@
-/* A row of the sidebar, at the links' size and rhythm, wherever the sidebar lists something: the
-   plan's steps, the project's files and the sections. Each list sets its own columns. One that
-   opens something says so under the pointer. */
 :root {
   --sidebar-row-height: 2.25rem;
 }

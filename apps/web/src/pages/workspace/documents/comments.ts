@@ -1,9 +1,5 @@
-/**
- * Comments the person leaves on passages of a project's documents. Each is a draft in this browser
- * tab until the person sends them: which drafts exist, which belong on the document shown and how
- * each card reads there, whether they can be sent now, the one message they make, and what is left
- * once it went out. Plain data in, plain data out, so each rule is tested without a hub.
- */
+import { type } from "arktype";
+import { readJson } from "../../../lib/json.ts";
 import { formatPassageQuote } from "./passage-quote.ts";
 
 /** A comment on a passage, kept until it is sent. */
@@ -23,23 +19,19 @@ export type CommentDraft = {
 /** Where the drafts of one project are kept, beside the message typed there. */
 export const draftsKey = (projectId: string) => `unsent:comments:${projectId}`;
 
-const isDraft = (value: unknown): value is CommentDraft => {
-  if (typeof value !== "object" || value === null) return false;
-  const draft = value as Record<string, unknown>;
-  return (
-    typeof draft.id === "string" &&
-    typeof draft.document === "string" &&
-    typeof draft.title === "string" &&
-    typeof draft.version === "number" &&
-    Number.isInteger(draft.version) &&
-    typeof draft.quote === "string" &&
-    draft.quote.trim() !== "" &&
-    typeof draft.occurrence === "number" &&
-    Number.isInteger(draft.occurrence) &&
-    typeof draft.comment === "string" &&
-    draft.comment.trim() !== ""
-  );
-};
+const NonEmptyText = type("string").narrow((value) => value.trim() !== "");
+
+const CommentDraftSchema = type({
+  id: "string",
+  document: "string",
+  title: "string",
+  version: "number.integer",
+  quote: NonEmptyText,
+  occurrence: "number.integer",
+  comment: NonEmptyText,
+});
+
+const StoredArray = type.instanceOf(Array);
 
 /**
  * The drafts as stored, where nothing stored reads as the empty string; anything stored that is not
@@ -47,14 +39,14 @@ const isDraft = (value: unknown): value is CommentDraft => {
  */
 export function readDrafts(stored: string): CommentDraft[] {
   if (stored === "") return [];
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(stored);
-  } catch (error) {
-    if (error instanceof SyntaxError) return [];
-    throw error;
+  const parsed = readJson(stored, StoredArray);
+  if (parsed === null) return [];
+  const drafts: CommentDraft[] = [];
+  for (const entry of parsed) {
+    const draft = CommentDraftSchema(entry);
+    if (!(draft instanceof type.errors)) drafts.push(draft);
   }
-  return Array.isArray(parsed) ? parsed.filter(isDraft) : [];
+  return drafts;
 }
 
 /** What to store for the drafts; with none left, the empty string, which keeps nothing. */
@@ -129,24 +121,21 @@ export type CommentsSend =
   | { state: "none" }
   | { state: "ready" }
   | { state: "sending" }
-  /** A message sent now would answer the question or decline the approval. */
-  | { state: "blocked"; by: "question" | "approval" };
+  /** A message sent now would answer the question. */
+  | { state: "blocked" };
 
 export function commentsSend({
   drafts,
   sending,
   question,
-  approval,
 }: {
   drafts: readonly CommentDraft[];
   sending: boolean;
   question: boolean;
-  approval: boolean;
 }): CommentsSend {
   if (drafts.length === 0) return { state: "none" };
   if (sending) return { state: "sending" };
-  if (question) return { state: "blocked", by: "question" };
-  if (approval) return { state: "blocked", by: "approval" };
+  if (question) return { state: "blocked" };
   return { state: "ready" };
 }
 

@@ -1,21 +1,16 @@
-/**
- * What the project room does before it is ready. `useRoomGate` reads the project and its room and
- * starts its coordinator, while the room shows its loading or fault state; `useRoom` works on the
- * loaded snapshot it hands over.
- */
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import {
   useMutation,
   usePrefetchQuery,
-  useQueries,
   useQuery,
+  type QueryObserverResult,
 } from "@tanstack/react-query";
 import { type } from "arktype";
-import { ProductApiError } from "@corbits-builder/client";
+import { ProductApiError } from "../../../client/index.ts";
 import { wording, type SettingsTab } from "../../../config.ts";
 import { getProject, startProjectCoordinator } from "../../../api/projects.ts";
 import { refusalBody } from "../../../api/transport.ts";
-import { humanFaultWithCode } from "../../../human-fault.ts";
+import { humanFaultWithCode } from "../../../lib/human-fault.ts";
 import { keys } from "../../../queries/keys.ts";
 import { useModelCatalog } from "../../model-catalog.ts";
 import { needsModelSetup } from "../../model-setup.model.ts";
@@ -29,15 +24,8 @@ import {
   roomSnapshotReady,
   type RoomSnapshot,
 } from "../pane/load-room.ts";
-import {
-  projectActivityQuery,
-  projectRunStatesQuery,
-} from "../project-activity.ts";
-import {
-  runStepsQuery,
-  savedRunIds,
-  useSavedRunSteps,
-} from "../chat/run-preview.ts";
+import { projectActivityQuery } from "../project-activity.ts";
+import { useSavedRunSteps } from "../chat/run-preview.ts";
 
 const MODEL_CHOICE_REFUSALS: ReadonlySet<string> = new Set([
   "model_provider_missing",
@@ -46,7 +34,7 @@ const MODEL_CHOICE_REFUSALS: ReadonlySet<string> = new Set([
 
 const ModelRefusalBody = type({ code: "string", message: "string" });
 
-// The hub's own sentence for a project with no model to run on, which only the person can settle.
+// The server's own sentence for a project with no model to run on, which only the person can settle.
 async function modelRefusal(
   cause: unknown,
 ): Promise<{ code: string; message: string } | undefined> {
@@ -82,7 +70,7 @@ export type StageWorkspaceProps = {
 type LoadedRoom = {
   status: string;
   runTenantId: string | undefined;
-  /** Null events means no coordinator is bound yet (the hub's 409). */
+  /** Null events means no coordinator is bound yet (the server's 409). */
   snapshot: RoomSnapshot;
   start: {
     fault: string | null;
@@ -90,7 +78,7 @@ type LoadedRoom = {
     providerMissing: boolean;
     retry: () => Promise<void>;
   };
-  refetchProject: () => Promise<unknown>;
+  refetchProject: () => Promise<QueryObserverResult>;
 };
 
 export type ReadyRoomProps = StageWorkspaceProps & LoadedRoom;
@@ -111,6 +99,62 @@ async function attemptStartCoordinator(
       ),
     };
   }
+}
+
+function useCoordinatorStart(params: {
+  projectId: string;
+  confirmed: string | undefined;
+  hasRoomData: boolean;
+  refetchRoom: () => Promise<QueryObserverResult>;
+}): LoadedRoom["start"] {
+  const { projectId, confirmed, hasRoomData, refetchRoom } = params;
+  const startMutation = useMutation({
+    networkMode: "always",
+    mutationFn: async (id: string) => ({
+      projectId: id,
+      outcome: await attemptStartCoordinator(id),
+    }),
+    onSuccess: async ({ outcome }) => {
+      if ("ok" in outcome) await refetchRoom();
+    },
+  });
+  let fault: string | null = null;
+  let modelNeeded: ModelNeeded | null = null;
+  if (startMutation.data?.projectId === projectId) {
+    const { outcome } = startMutation.data;
+    if ("needed" in outcome) modelNeeded = outcome.needed;
+    else if ("fault" in outcome) fault = outcome.fault;
+  }
+  // Only a missing provider is settled by connecting one; a profile choice needs Settings.
+  const providerMissing = modelNeeded?.code === "model_provider_missing";
+  const retry = async () => {
+    startMutation.reset();
+    await startMutation.mutateAsync(projectId);
+  };
+  // Opening an active project starts its coordinator when it is not running; a running one is
+  // left alone. A project archived while open drops the conversation it can no longer read.
+  const onRoomConfirmed = useEffectEvent(() => {
+    if (confirmed === "active") startMutation.mutate(projectId);
+    else if (confirmed === "archived" && hasRoomData) void refetchRoom();
+  });
+  useEffect(() => {
+    onRoomConfirmed();
+  }, [projectId, confirmed]);
+  const catalog = useModelCatalog();
+  const providerConnected =
+    catalog.data !== undefined && !needsModelSetup(catalog.data.providers);
+  // However the provider gets connected (Enable AI, Settings, another tab, the server), the
+  // shared catalog read sees it and the refused start is tried again. Only on that change: a server
+  // that still refuses would otherwise retry on every refusal.
+  const retryOnProviderConnected = useEffectEvent(() => {
+    if (!providerConnected || !providerMissing) return;
+    startMutation.mutate(projectId);
+  });
+  useEffect(() => {
+    retryOnProviderConnected();
+  }, [providerConnected]);
+
+  return { fault, modelNeeded, providerMissing, retry };
 }
 
 /**
@@ -146,9 +190,8 @@ export function useRoomGate({
     listedBefore.current = listedArchived;
     void refetchProject();
   }, [listedArchived, refetchProject]);
-  const roomKey = keys.projectRoom.of(projectId);
   const room = useQuery({
-    queryKey: roomKey,
+    queryKey: keys.projectRoom.of(projectId),
     enabled: status !== undefined,
     retry: false,
     staleTime: 0,
@@ -156,59 +199,14 @@ export function useRoomGate({
     meta: { persist: keptRoom },
     queryFn: ({ client }) => loadProjectRoom(projectId, client, !archived),
   });
-  const { refetch: refetchRoom } = room;
-  const hasRoomData = room.data !== undefined;
-  const startMutation = useMutation({
-    networkMode: "always",
-    mutationFn: async (id: string) => ({
-      projectId: id,
-      outcome: await attemptStartCoordinator(id),
-    }),
-    onSuccess: async ({ outcome }) => {
-      if ("ok" in outcome) await refetchRoom();
-    },
+  const start = useCoordinatorStart({
+    projectId,
+    confirmed,
+    hasRoomData: room.data !== undefined,
+    refetchRoom: room.refetch,
   });
-  let startFault: string | null = null;
-  let modelNeeded: ModelNeeded | null = null;
-  if (startMutation.data?.projectId === projectId) {
-    const { outcome } = startMutation.data;
-    if ("needed" in outcome) modelNeeded = outcome.needed;
-    else if ("fault" in outcome) startFault = outcome.fault;
-  }
-  // Only a missing provider is settled by connecting one; a profile choice needs Settings.
-  const providerMissing = modelNeeded?.code === "model_provider_missing";
-  const startCoordinator = async () => {
-    startMutation.reset();
-    await startMutation.mutateAsync(projectId);
-  };
-  // Opening an active project starts its coordinator when it is not running; a running one is
-  // left alone. A project archived while open drops the conversation it can no longer read.
-  const onRoomConfirmed = useEffectEvent(() => {
-    if (confirmed === "active") {
-      startMutation.mutate(projectId);
-    } else if (confirmed === "archived" && hasRoomData) {
-      void refetchRoom();
-    }
-  });
-  useEffect(() => {
-    onRoomConfirmed();
-  }, [projectId, confirmed]);
-  const catalog = useModelCatalog();
-  const providerConnected =
-    catalog.data !== undefined && !needsModelSetup(catalog.data.providers);
-  // However the provider gets connected (Enable AI, Settings, another tab, the server), the
-  // shared catalog read sees it and the refused start is tried again. Only on that change: a hub
-  // that still refuses would otherwise retry on every refusal.
-  const retryOnProviderConnected = useEffectEvent(() => {
-    if (!providerConnected || !providerMissing) return;
-    startMutation.mutate(projectId);
-  });
-  useEffect(() => {
-    retryOnProviderConnected();
-  }, [providerConnected]);
   // The room's other reads start with it, so the ready room mounts with them in hand.
   usePrefetchQuery(projectActivityQuery(projectId));
-  usePrefetchQuery(projectRunStatesQuery(projectId));
   usePrefetchQuery(acceptedMaterialsQuery(projectId));
   // A prefetch cannot wait on the project's status, so this read observes the decisions instead.
   useQuery(openDecisionsQuery(projectId, status === "active"));
@@ -219,20 +217,6 @@ export function useRoomGate({
     project?.tenantId,
     archived ? null : (room.data?.conversation.runId ?? null),
   );
-  // The saved records of the runs those calls started say how each ended, so a row is drawn ended.
-  const tenantId = project?.tenantId;
-  const startedRuns = useQueries({
-    queries:
-      tenantId === undefined
-        ? []
-        : savedRunIds(coordinatorSteps.steps).map((started) =>
-            runStepsQuery(tenantId, started, false),
-          ),
-  });
-  // Once a project's room is ready, a run started later loads in place rather than unmounting it mid-turn.
-  const [readyProject, setReadyProject] = useState<string | null>(null);
-  const startedRunsPending =
-    readyProject !== projectId && startedRuns.some((read) => read.isPending);
 
   if (status === undefined) {
     if (projectRead.isError)
@@ -240,16 +224,11 @@ export function useRoomGate({
     return { state: "loading" };
   }
   const snapshot = room.data;
-  if (
-    !roomSnapshotReady(projectId, snapshot) ||
-    coordinatorSteps.pending ||
-    startedRunsPending
-  ) {
+  if (!roomSnapshotReady(projectId, snapshot) || coordinatorSteps.pending) {
     if (room.isError)
       return { state: "failed", onRetry: () => void room.refetch() };
     return { state: "loading" };
   }
-  if (readyProject !== projectId) setReadyProject(projectId);
   return {
     state: "ready",
     room: {
@@ -257,12 +236,7 @@ export function useRoomGate({
       // Each project is its own tenant beneath the workspace, and its runs live there.
       runTenantId: project?.tenantId,
       snapshot,
-      start: {
-        fault: startFault,
-        modelNeeded,
-        providerMissing,
-        retry: startCoordinator,
-      },
+      start,
       refetchProject: projectRead.refetch,
     },
   };

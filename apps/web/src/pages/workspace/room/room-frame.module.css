@@ -1,6 +1,3 @@
-/* The left zone's width, kept open or closed, and the main pane in the rest. The frame scrolls
-   nothing itself: the view in the main pane is the one scroller, so its scrollbar is at the
-   window's edge. */
 .frame {
   --frame-edge: var(--space-2);
   /* The sidebar's card, in from the window's edge, and a gap before the page. */

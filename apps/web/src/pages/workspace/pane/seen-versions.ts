@@ -1,11 +1,9 @@
-/** The version of each document this viewer last opened, kept in this browser. */
-import { useMemo } from "react";
 import { type } from "arktype";
-import { readJson } from "../../../json.ts";
+import { readJson } from "../../../lib/json.ts";
 import {
   useStoredPreference,
   writeStoredPreference,
-} from "../../../stored-preference.ts";
+} from "../../../lib/stored-preference.ts";
 
 const SEEN_KEY = "builder-seen-document-versions";
 
@@ -21,7 +19,7 @@ function parseSeen(raw: string): SeenVersions {
 
 export function useSeenVersions(): SeenVersions {
   const raw = useStoredPreference(SEEN_KEY, (value) => value, "{}");
-  return useMemo(() => parseSeen(raw), [raw]);
+  return parseSeen(raw);
 }
 
 export function markSeen(

@@ -1,6 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fireEvent, waitFor, within } from "storybook/test";
+import {
+  expect,
+  fireEvent,
+  waitFor,
+  within,
+  type userEvent,
+} from "storybook/test";
 import { CommentBox, CommentPin } from "@corbits-builder/plugin-ui/comment";
 import {
   CommentArea,
@@ -10,9 +16,9 @@ import {
 import {
   NO_COMMENTS,
   type Comment,
+  type CommentPoint,
   type Comments,
 } from "@corbits-builder/plugin-ui/comments";
-import { writeComment } from "./comment-layer.testing.ts";
 
 const words: CommentWords = {
   commentOn: (label) => `Comment on ${label}`,
@@ -54,10 +60,28 @@ const block = (height: number, tone: string) => ({
   background: tone,
 });
 
-/**
- * Put a CommentLayer around the content and a CommentArea around each part that takes comments.
- * The story's state stands in for a screen's draft.
- */
+async function writeComment(
+  canvasElement: HTMLElement,
+  user: ReturnType<typeof userEvent.setup>,
+  { name, at, text }: { name: string; at: CommentPoint; text: string },
+) {
+  const canvas = within(canvasElement);
+  const surface = await canvas.findByRole("button", { name });
+  const bounds = surface.getBoundingClientRect();
+  await user.pointer({
+    keys: "[MouseLeft]",
+    target: surface,
+    coords: {
+      clientX: bounds.left + bounds.width * at.x,
+      clientY: bounds.top + bounds.height * at.y,
+    },
+  });
+  // Scripted keystrokes miss React's change tracking on a field that takes focus as it mounts.
+  await fireEvent.change(canvas.getByRole("textbox", { name }), {
+    target: { value: text },
+  });
+}
+
 function Page({
   width,
   start = NO_COMMENTS,
@@ -105,7 +129,6 @@ function Page({
   );
 }
 
-/** A screen whose answer goes out while the pointer is still over one of its parts. */
 function Sending() {
   const [sending, setSending] = useState(false);
   return (
@@ -131,19 +154,14 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/**
- * Move the mouse over a part: it gets a blue outline and the cursor becomes the white pin. Click
- * anywhere on it to place a comment there.
- */
 export const OnAnyPart: Story = {};
 
-/** A click places the pin at that spot. Comment numbers it, and the pin keeps the focus. */
 export const PlacingAComment: Story = {
   play: async ({ canvasElement, userEvent }) => {
     await writeComment(canvasElement, userEvent, {
       name: words.commentOn("Photo"),
       at: { x: 0.4, y: 0.6 },
-      words: "A photo of the loaves",
+      text: "A photo of the loaves",
     });
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: words.comment }));
@@ -155,7 +173,6 @@ export const PlacingAComment: Story = {
   },
 };
 
-/** Numbered in the order placed, several on one part. */
 export const PlacedComments: Story = {
   args: { start: withPlaced },
 };
@@ -169,7 +186,7 @@ export const OpeningAComment: Story = {
     );
     await expect(
       canvas.getByRole("textbox", { name: words.commentOn("Photo") }),
-    ).toHaveValue(placed[1]!.text);
+    ).toHaveValue(placed[1]?.text);
   },
 };
 
@@ -186,7 +203,7 @@ export const ClosingFromItsPin: Story = {
   },
 };
 
-/** The pins after the deleted one move up a number. The part it was on takes the focus. */
+/** Later pins renumber, and the part the comment was on takes the focus. */
 export const DeletingAComment: Story = {
   args: { start: withPlaced },
   play: async ({ canvasElement, userEvent }) => {
@@ -209,7 +226,7 @@ export const DeletingAComment: Story = {
   },
 };
 
-/** Unsaved words belong to the screen's draft, so they stay in the box when the person comes back. */
+/** Unsaved words live in the screen's draft, so they survive a return. */
 export const WordsNotYetSaved: Story = {
   args: {
     start: {
@@ -235,10 +252,7 @@ export const WordsNotYetSaved: Story = {
   },
 };
 
-/**
- * In a pane narrower than the box, the box shrinks and moves left. Its right edge stays inside the
- * pane, also when the pane narrows with the box open.
- */
+/** The box stays inside a pane narrower than itself, even as the pane narrows with it open. */
 export const NearTheEdge: Story = {
   args: { start: withPlaced, width: 360 },
   play: async ({ canvasElement, userEvent }) => {
@@ -264,13 +278,13 @@ export const NearTheEdge: Story = {
   },
 };
 
-/** A spot with no room under it inside the layer opens its box above the pin. */
+/** With no room under the pin, the box opens above it. */
 export const NearTheBottom: Story = {
   play: async ({ canvasElement, userEvent }) => {
     await writeComment(canvasElement, userEvent, {
       name: words.commentOn("Intro"),
       at: { x: 0.3, y: 0.9 },
-      words: "Say when the shop opens",
+      text: "Say when the shop opens",
     });
     const layer = canvasElement.querySelector('[data-slot="comment-layer"]');
     const box = canvasElement.querySelector('[data-slot="comment-box"]');
@@ -288,14 +302,13 @@ export const NearTheBottom: Story = {
   },
 };
 
-/** A pen that hovers moves the pin as a mouse does. */
 export const UnderAPen: Story = {
   play: async ({ canvasElement }) => {
     const surface = within(canvasElement).getByRole("button", {
       name: words.commentOn("Photo"),
     });
     const bounds = surface.getBoundingClientRect();
-    fireEvent.pointerMove(surface, {
+    await fireEvent.pointerMove(surface, {
       pointerType: "pen",
       clientX: bounds.left + bounds.width / 2,
       clientY: bounds.top + bounds.height / 2,
@@ -308,7 +321,7 @@ export const UnderAPen: Story = {
   },
 };
 
-/** A click on a part that has collapsed to no height still places a pin the draft can keep. */
+/** A part collapsed to no height still takes a pin the draft can keep. */
 export const OnACollapsedPart: Story = {
   play: async ({ canvasElement }) => {
     const surface = within(canvasElement).getByRole("button", {
@@ -319,26 +332,25 @@ export const OnACollapsedPart: Story = {
     area.style.height = "0";
     area.style.overflow = "hidden";
     const bounds = surface.getBoundingClientRect();
-    fireEvent.click(surface, {
+    await fireEvent.click(surface, {
       detail: 1,
       clientX: bounds.left,
       clientY: bounds.top,
     });
     const pin = await waitFor(() => {
-      const placed = canvasElement.querySelector('[data-state="new"]');
-      if (placed === null) throw new Error("No pin placed");
-      return placed;
+      const newPin = canvasElement.querySelector('[data-state="new"]');
+      if (newPin === null) throw new Error("No pin placed");
+      return newPin;
     });
     await expect(pin.parentElement?.style.top).toBe("8%");
   },
 };
 
-/** While an answer is on its way, pins show but nothing takes a comment. */
 export const Disabled: Story = {
   args: { start: withPlaced, disabled: true },
 };
 
-/** An answer that goes out under the pointer takes the outline and the pin cursor with it. */
+/** An answer sent under the pointer clears the outline and the pin cursor. */
 export const SentUnderThePointer: Story = {
   render: () => <Sending />,
   play: async ({ canvasElement, userEvent }) => {
@@ -357,8 +369,8 @@ export const SentUnderThePointer: Story = {
     await waitFor(() =>
       expect(canvasElement.querySelector("[data-pointed]")).not.toBeNull(),
     );
-    // A scripted click, which leaves the pointer over the photo as the answer goes out.
-    fireEvent.click(canvas.getByRole("button", { name: "Send" }));
+    // A scripted click leaves the pointer over the photo as the answer goes out.
+    await fireEvent.click(canvas.getByRole("button", { name: "Send" }));
     await waitFor(() =>
       expect(canvasElement.querySelector("[data-pointed]")).toBeNull(),
     );
@@ -368,7 +380,6 @@ export const SentUnderThePointer: Story = {
   },
 };
 
-/** The pin in each state the hi-fi gym draws, and the box empty and with words. */
 export const Parts: Story = {
   render: () => (
     <div style={{ display: "grid", gap: 40, padding: 48 }}>

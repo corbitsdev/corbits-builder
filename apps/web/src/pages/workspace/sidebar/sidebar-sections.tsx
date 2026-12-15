@@ -1,9 +1,5 @@
-/**
- * The project's sections, each a card of its own holding one row that opens its section: an icon
- * where it has one and its name. The list is whatever the page passes, so a section is one more item.
- */
 import { BookOpen, MonitorPlay, type LucideIcon } from "lucide-react";
-import { SidebarSurface } from "../../../sidebar-shell.tsx";
+import { SidebarSurface } from "../../../components/sidebar-shell/sidebar-shell.tsx";
 import rowStyles from "./sidebar-row.module.css";
 import styles from "./sidebar-sections.module.css";
 

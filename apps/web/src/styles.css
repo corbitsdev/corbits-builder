@@ -1,18 +1,3 @@
-/*
- * Workbench light — the tokens recorded in planning/DESIGN.md, verbatim.
- *
- * The rules that carry meaning rather than taste: surfaces are separated by
- * borders rather than by elevation, orange is the brand's alone and marks no
- * control, and status is never carried by color alone.
- *
- * The palette and the radius scale are the design system's — every --wb-*
- * token here aliases one of its tokens rather than restating a value, which is
- * what lets the app go dark.
- *
- * The interface is set in the system's own typefaces, so nothing is fetched or
- * bundled for it and it reads like the rest of the person's desktop.
- */
-
 :root {
   /* Aliases onto the design system's tokens rather than copies of their
      light values. A fork drifts — this one already had, with no secondary or
@@ -82,6 +67,8 @@
   /* Moving across the screen, as the chat's edge does going full screen; the library has an
      ease-out for things that come and go, but none for travel. */
   --wb-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  /* Interactive controls settle with a fast, damped ease-out rather than a generic curve. */
+  --wb-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   /* The library's typefaces, and the defaults its base layer reads, replaced by the system's. */
   --font-sans:
     -apple-system-body, ui-sans-serif, -apple-system, system-ui, "Segoe UI",
@@ -265,12 +252,28 @@ body {
   color: HighlightText;
 }
 
-/* The library's dialog body scrolls flush with its fields, which cut a focused field's ring down
-   to its top edge; the body takes the ring's reach as padding and gives it back as margin. Its
-   footer's wash and rule stop short of the dialog's edges and read as a gray box, so they go. */
+/* Give focused inputs breathing room inside scrolling dialog bodies without negative margins that
+   clip full-width fields horizontally. */
 [data-slot="dialog-body"] {
-  margin: -5px;
-  padding: 5px;
+  margin: 0;
+  padding: 2px 4px;
+}
+
+[data-slot="dialog-content"] [data-slot="input"],
+[data-slot="dialog-content"] [data-slot="password-input"],
+[data-slot="dialog-content"] [data-slot="textarea"],
+[data-slot="dialog-content"] [data-slot="select"] {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Keep info-tooltip triggers vertically centered beside their field labels. */
+[data-slot="field"] > label:has(button),
+[data-slot="dialog-field-label"]:has(button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 [data-slot="dialog-footer"] {
@@ -432,6 +435,18 @@ button[aria-disabled="true"] {
 [data-slot="button"][class~="border-input"] {
   --input: var(--wb-border-control);
 }
+[data-slot="button"]:not(.underline-offset-4) {
+  transition:
+    background-color 150ms var(--wb-ease-out),
+    border-color 150ms var(--wb-ease-out),
+    color 150ms var(--wb-ease-out),
+    scale 120ms var(--wb-ease-out);
+}
+[data-slot="button"]:not(.underline-offset-4):active:not(:disabled):not(
+    [aria-disabled="true"]
+  ) {
+  scale: 0.98;
+}
 [data-slot="button"]:disabled,
 [data-slot="button"][aria-disabled="true"] {
   border: 1px solid transparent;
@@ -481,35 +496,6 @@ button[aria-disabled="true"] {
 
 [data-slot="sidebar"]:not([data-collapsed="true"]) {
   width: var(--rail-width);
-}
-
-/* Typing "fine" outside a field (flourish.tsx) makes the whole page deliberately bad for a moment. */
-:root[data-ux="fine"] body,
-:root[data-ux="fine"] body * {
-  font-family:
-    "Comic Sans MS", "Chalkboard SE", "Comic Neue", cursive !important;
-}
-
-:root[data-ux="fine"] body {
-  background: #ff00d4 !important;
-  color: #3cff00 !important;
-}
-
-:root[data-ux="fine"] #app-sidebar {
-  transform: rotate(-1.5deg) translateY(7px);
-  background: #fff200 !important;
-}
-
-:root[data-ux="fine"] main,
-:root[data-ux="fine"] [data-slot="settings-page"] {
-  transform: rotate(0.8deg) translateX(11px);
-  background: #00e5ff !important;
-}
-
-:root[data-ux="fine"] button {
-  border-radius: 0 !important;
-  background: #ff6a00 !important;
-  color: #0019ff !important;
 }
 
 @media print {

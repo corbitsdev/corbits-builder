@@ -1,9 +1,4 @@
-/**
- * The screen before the project list, when no model credential reaches this
- * workspace (its own or the server's): a tile per subscription login, then a
- * tile per API-key provider opening the Add provider dialog Settings uses.
- */
-import { AddProviderDialog } from "./settings/add-provider-dialog.tsx";
+import { AddProviderDialog } from "./settings/providers/add-provider-dialog.tsx";
 import {
   useEnableAiDialog,
   useModelSetup,

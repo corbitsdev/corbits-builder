@@ -1,10 +1,3 @@
-/**
- * The room's layout: the left zone, which keeps the sidebar's width beside the page whether the
- * sidebar is open or not, so opening it moves nothing, and the main pane in the rest of the window.
- * Whatever the main pane shows is its one scroller, edge to edge, so the scrollbar is at the
- * window's edge, and centres what it holds in the pane. On a window too narrow for the sidebar
- * beside the page, the sidebar is a drawer over it and the pane takes the whole window.
- */
 import type { ReactNode } from "react";
 import styles from "./room-frame.module.css";
 

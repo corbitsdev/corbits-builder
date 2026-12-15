@@ -1,13 +1,3 @@
-/**
- * The project's files under their heading, as a compact file tree: a folder leads with a
- * chevron that folds it, a file beside one leaves that space empty so names line up, and what a
- * folder holds stands 1rem in. With no folder in the list, the rows drop that space, so the icons
- * line up with the heading. Where the list is taller than its room it scrolls inside itself. It is a tree with a single tab stop, after the
- * WAI-ARIA tree view pattern: up and down move between rows, right and left open and fold a row that
- * holds others and step into and out of it, Home and End jump, a letter finds the next row starting
- * with it, and Enter or Space opens a file or folds a folder. Folding only changes the look, so it is
- * held here.
- */
 import {
   useRef,
   useState,
@@ -16,24 +6,14 @@ import {
 } from "react";
 import { ChevronRight, File, Folder } from "lucide-react";
 import { wording } from "../../../config.ts";
-import { SidebarScroll } from "../../../sidebar-shell.tsx";
+import { SidebarScroll } from "../../../components/sidebar-shell/sidebar-shell.tsx";
 import { SidebarHeading } from "./sidebar-heading.tsx";
+import type { SidebarFile } from "./project-outline.ts";
+export type { SidebarFile };
 import rowStyles from "./sidebar-row.module.css";
 import styles from "./files-list.module.css";
 
 const words = wording.projectShell;
-
-/**
- * One of the project's files, named for what it is. Only a row that groups others holds any: an
- * uploaded folder its files, or the designs where there are many.
- */
-export type SidebarFile = {
-  id: string;
-  name: string;
-  /** The tab the row opens; null for a folder, which only holds its files. */
-  opens: string | null;
-  files: readonly SidebarFile[];
-};
 
 export type FilesListProps = {
   files: readonly SidebarFile[];
@@ -67,6 +47,92 @@ const fileKey = (fileId: string) => `file:${fileId}`;
 const indent = (level: number) =>
   `calc(var(--space-2) + ${String(level - 1)}rem)`;
 
+function flattenKeyRows(
+  files: readonly SidebarFile[],
+  folded: ReadonlySet<string>,
+  activate: (file: SidebarFile) => (() => void) | null,
+): KeyRow[] {
+  const rows: KeyRow[] = [];
+  const visit = (level: readonly SidebarFile[], parent: string | null) => {
+    for (const file of level) {
+      const key = fileKey(file.id);
+      const expanded = file.files.length === 0 ? null : !folded.has(key);
+      rows.push({
+        key,
+        name: file.name,
+        activate: activate(file),
+        parent,
+        expanded,
+      });
+      if (expanded === true) visit(file.files, key);
+    }
+  };
+  visit(files, null);
+  return rows;
+}
+
+function nextLetterKey(
+  rows: readonly KeyRow[],
+  index: number,
+  key: string,
+): string | undefined {
+  if (key.length !== 1) return undefined;
+  const letter = key.toLowerCase();
+  const after = [...rows.slice(index + 1), ...rows.slice(0, index + 1)];
+  return after.find((each) => each.name.toLowerCase().startsWith(letter))?.key;
+}
+
+function handleFilesTreeKey(params: {
+  event: KeyboardEvent<HTMLUListElement>;
+  rows: readonly KeyRow[];
+  items: ReadonlyMap<string, HTMLElement>;
+  tabStop: string | undefined;
+  focus: (key: string) => void;
+  fold: (key: string) => void;
+}) {
+  const { event, rows, items, tabStop, focus, fold } = params;
+  const on =
+    [...items].find(([, element]) => element === event.target)?.[0] ?? tabStop;
+  const index = rows.findIndex((row) => row.key === on);
+  const row = rows[index];
+  if (row === undefined || event.altKey || event.metaKey || event.ctrlKey)
+    return;
+  const move = (to: KeyRow | undefined) => {
+    if (to !== undefined) focus(to.key);
+  };
+  const keyActions: Record<string, () => void> = {
+    ArrowDown: () => move(rows[index + 1]),
+    ArrowUp: () => move(rows[index - 1]),
+    Home: () => move(rows[0]),
+    End: () => move(rows.at(-1)),
+    ArrowRight: () =>
+      row.expanded === false
+        ? fold(row.key)
+        : row.expanded === true
+          ? move(rows[index + 1])
+          : undefined,
+    ArrowLeft: () =>
+      row.expanded === true
+        ? fold(row.key)
+        : row.parent !== null
+          ? focus(row.parent)
+          : undefined,
+    Enter: () => row.activate?.(),
+    " ": () => row.activate?.(),
+  };
+  const handler = keyActions[event.key];
+  if (handler !== undefined) {
+    handler();
+    event.preventDefault();
+    return;
+  }
+  const foundKey = nextLetterKey(rows, index, event.key);
+  if (foundKey !== undefined) {
+    focus(foundKey);
+    event.preventDefault();
+  }
+}
+
 export function FilesList({
   files,
   shown,
@@ -86,22 +152,7 @@ export function FilesList({
     if (opens !== null) return () => onOpen(opens);
     return file.files.length > 0 ? () => fold(fileKey(file.id)) : null;
   };
-  const rows: KeyRow[] = [];
-  const list = (level: readonly SidebarFile[], parent: string | null) => {
-    for (const file of level) {
-      const key = fileKey(file.id);
-      const expanded = file.files.length === 0 ? null : !folded.has(key);
-      rows.push({
-        key,
-        name: file.name,
-        activate: activate(file),
-        parent,
-        expanded,
-      });
-      if (expanded === true) list(file.files, key);
-    }
-  };
-  list(files, null);
+  const rows = flattenKeyRows(files, folded, activate);
   const items = useRef(new Map<string, HTMLElement>());
   const [focused, setFocused] = useState<string | null>(null);
   // Tab enters at the row last focused, else the first.
@@ -112,56 +163,6 @@ export function FilesList({
   const focus = (key: string) => {
     setFocused(key);
     items.current.get(key)?.focus();
-  };
-  const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
-    // The row the key was pressed on, which is the tab stop unless focus got there unannounced.
-    const on =
-      [...items.current].find(([, element]) => element === event.target)?.[0] ??
-      tabStop;
-    const index = rows.findIndex((row) => row.key === on);
-    const row = rows[index];
-    if (row === undefined || event.altKey || event.metaKey || event.ctrlKey)
-      return;
-    const move = (to: KeyRow | undefined) => {
-      if (to !== undefined) focus(to.key);
-    };
-    switch (event.key) {
-      case "ArrowDown":
-        move(rows[index + 1]);
-        break;
-      case "ArrowUp":
-        move(rows[index - 1]);
-        break;
-      case "Home":
-        move(rows[0]);
-        break;
-      case "End":
-        move(rows.at(-1));
-        break;
-      case "ArrowRight":
-        if (row.expanded === false) fold(row.key);
-        else if (row.expanded === true) move(rows[index + 1]);
-        break;
-      case "ArrowLeft":
-        if (row.expanded === true) fold(row.key);
-        else if (row.parent !== null) focus(row.parent);
-        break;
-      case "Enter":
-      case " ":
-        row.activate?.();
-        break;
-      default: {
-        if (event.key.length !== 1) return;
-        const letter = event.key.toLowerCase();
-        const after = [...rows.slice(index + 1), ...rows.slice(0, index + 1)];
-        const found = after.find((each) =>
-          each.name.toLowerCase().startsWith(letter),
-        );
-        if (found === undefined) return;
-        focus(found.key);
-      }
-    }
-    event.preventDefault();
   };
   const itemProps = (key: string): ItemProps => ({
     ref: (element) => {
@@ -184,7 +185,16 @@ export function FilesList({
           role="tree"
           aria-label={words.files}
           className={styles.tree}
-          onKeyDown={onKeyDown}
+          onKeyDown={(event) =>
+            handleFilesTreeKey({
+              event,
+              rows,
+              items: items.current,
+              tabStop,
+              focus,
+              fold,
+            })
+          }
         >
           {files.map((file) => (
             <FileItem
@@ -206,20 +216,7 @@ export function FilesList({
   );
 }
 
-/**
- * One file, and what it holds one level in. The one on the page has a faint fill.
- */
-function FileItem({
-  file,
-  level,
-  chevrons,
-  folded,
-  shown,
-  icons,
-  activate,
-  onFold,
-  itemProps,
-}: {
+type FileItemProps = {
   file: SidebarFile;
   level: number;
   /** Some row in the list holds others, so every row leaves room for a chevron. */
@@ -230,19 +227,61 @@ function FileItem({
   activate: (file: SidebarFile) => (() => void) | null;
   onFold: (key: string) => void;
   itemProps: (key: string) => ItemProps;
+};
+
+function FolderChevron({
+  holds,
+  onToggle,
+}: {
+  holds: boolean;
+  onToggle: () => void;
 }) {
+  return (
+    <span
+      className={styles.arrowBox}
+      onClick={
+        holds
+          ? (event) => {
+              event.stopPropagation();
+              onToggle();
+            }
+          : undefined
+      }
+    >
+      {holds ? (
+        <ChevronRight className={styles.arrow} aria-hidden="true" />
+      ) : null}
+    </span>
+  );
+}
+
+/**
+ * One file, and what it holds one level in. The one on the page has a faint fill.
+ */
+function FileItem(props: FileItemProps) {
+  const {
+    file,
+    level,
+    chevrons,
+    folded,
+    shown,
+    icons,
+    activate,
+    onFold,
+    itemProps,
+  } = props;
   const key = fileKey(file.id);
   const holds = file.files.length > 0;
   const expanded = holds && !folded.has(key);
   const onActivate = activate(file);
   const Icon = holds ? Folder : File;
+  const { name } = file;
   return (
     <li
       role="treeitem"
       aria-level={level}
       aria-expanded={holds ? expanded : undefined}
-      // Named for itself alone, not for the files it holds.
-      aria-label={file.name}
+      aria-label={file.detail === undefined ? name : `${name}, ${file.detail}`}
       aria-current={
         file.opens !== null && file.opens === shown ? "page" : undefined
       }
@@ -253,43 +292,26 @@ function FileItem({
         className={styles.row}
         data-opens={onActivate === null ? undefined : ""}
         style={{ paddingInlineStart: indent(level) }}
-        title={file.name}
+        title={name}
         onClick={onActivate ?? undefined}
       >
         {chevrons ? (
-          <span
-            className={styles.arrowBox}
-            onClick={
-              holds
-                ? (event) => {
-                    event.stopPropagation();
-                    onFold(key);
-                  }
-                : undefined
-            }
-          >
-            {holds ? (
-              <ChevronRight className={styles.arrow} aria-hidden="true" />
-            ) : null}
-          </span>
+          <FolderChevron holds={holds} onToggle={() => onFold(key)} />
         ) : null}
         {icons ? <Icon className={styles.icon} aria-hidden="true" /> : null}
-        <span className={rowStyles.name}>{file.name}</span>
+        <span className={rowStyles.name}>{name}</span>
+        {file.detail === undefined ? null : (
+          <span className={styles.detail}>{file.detail}</span>
+        )}
       </span>
       {expanded ? (
         <ul role="group" className={styles.tree}>
           {file.files.map((child) => (
             <FileItem
               key={child.id}
+              {...props}
               file={child}
               level={level + 1}
-              chevrons={chevrons}
-              folded={folded}
-              shown={shown}
-              icons={icons}
-              activate={activate}
-              onFold={onFold}
-              itemProps={itemProps}
             />
           ))}
         </ul>

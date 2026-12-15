@@ -21,8 +21,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Prose marks changes inline, like tracked changes. */
 export const Prose: Story = {};
 
-/** Anything that isn't prose compares line by line. */
 export const Lines: Story = { args: { prose: false } };

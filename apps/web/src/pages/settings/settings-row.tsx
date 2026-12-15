@@ -8,7 +8,7 @@ import {
   MenuTrigger,
 } from "@corbits/react-ui/ui/menu";
 import { Ellipsis } from "lucide-react";
-import { DangerMenuItem, dataFlag } from "../../components.jsx";
+import { DangerMenuItem, dataFlag } from "../../components/ui/components.jsx";
 import styles from "./settings-row.module.css";
 
 /** A row's left column: its name in bold, then its hint, or one line per hint in a list. */
@@ -150,7 +150,7 @@ export function SettingsRowActions({
   dangerLabel: string;
   confirmLabel: string;
   editable: boolean;
-  /** Its last action is on its way to the hub; the items wait. */
+  /** Its last action is on its way to the server; the items wait. */
   busy: boolean;
   autoFocus?: boolean;
   /** Absent when the row can never be edited, so the menu does not offer it. */

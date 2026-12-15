@@ -1,10 +1,5 @@
-/**
- * A project's options menu as it looks, with the dialogs it opens: rename and
- * export.
- */
 import { wording } from "../config.ts";
 import { Checkbox, Input } from "@corbits/react-ui";
-import type { ExportSection } from "@corbits-builder/schemas/project";
 import {
   Dialog,
   DialogBody,
@@ -19,28 +14,34 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@corbits/react-ui/ui/menu";
-import { useId, useState, type ReactElement, type ReactNode } from "react";
-import { Button, Fault, Field, MenuPanel } from "../components.jsx";
+import { useId, useState, type ReactNode } from "react";
+import {
+  Button,
+  Fault,
+  Field,
+  MenuPanel,
+} from "../components/ui/components.jsx";
+import type {
+  ExportDialogViewProps,
+  ProjectMenuViewProps,
+  RenameDialogViewProps,
+} from "./project-menu.types.ts";
 
-export type ProjectMenuViewProps = {
-  /** The element that opens the menu: the rail row's ellipsis, the top bar's title. */
-  trigger: ReactElement;
-  align: "start" | "end";
-  side: "bottom" | "right";
-  sideOffset: number;
-  /** An archived project refuses every change until it is unarchived, so it offers only that. */
-  archived: boolean;
-  /** A shipped project offers to reopen rather than to mark it shipped. */
-  shipped: boolean;
-  onRename: () => void;
-  onExport: () => void;
-  onToggleShipped: () => void;
-  onToggleArchived: () => void;
-  /** The rename dialog while it is open, else null. */
-  renameDialog: ReactNode;
-  /** The export dialog while it is open, else null. */
-  exportDialog: ReactNode;
-};
+// Portaled, but React-nested in the host: its events bubble to a
+// card face's handlers unless stopped here, the same as the menu's.
+function DialogEventBoundary({ children }: { children: ReactNode }) {
+  if (children === null) return null;
+  return (
+    <div
+      onClick={(event) => event.stopPropagation()}
+      onPointerDown={(event) => event.stopPropagation()}
+      onContextMenu={(event) => event.stopPropagation()}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      {children}
+    </div>
+  );
+}
 
 export function ProjectMenuView({
   trigger,
@@ -104,47 +105,11 @@ export function ProjectMenuView({
           )}
         </MenuPanel>
       </Menu>
-      {renameDialog === null ? null : (
-        // Portaled, but React-nested in the host: its events bubble to a
-        // card face's handlers unless stopped here, the same as the menu's.
-        <div
-          onClick={(event) => event.stopPropagation()}
-          onPointerDown={(event) => event.stopPropagation()}
-          onContextMenu={(event) => event.stopPropagation()}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
-          {renameDialog}
-        </div>
-      )}
-      {exportDialog === null ? null : (
-        <div
-          onClick={(event) => event.stopPropagation()}
-          onPointerDown={(event) => event.stopPropagation()}
-          onContextMenu={(event) => event.stopPropagation()}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
-          {exportDialog}
-        </div>
-      )}
+      <DialogEventBoundary>{renameDialog}</DialogEventBoundary>
+      <DialogEventBoundary>{exportDialog}</DialogEventBoundary>
     </>
   );
 }
-
-export type ExportDialogViewProps = {
-  /** The project is still being asked what it has to export; nothing can be ticked yet. */
-  loading: boolean;
-  /** Why only the planning documents are offered. */
-  failure: string | null;
-  /** Every part an export can hold: whether the project has it, and whether it is ticked. */
-  sections: readonly {
-    section: ExportSection;
-    available: boolean;
-    chosen: boolean;
-  }[];
-  onChoose: (section: ExportSection, chosen: boolean) => void;
-  onExport: () => void;
-  onClose: () => void;
-};
 
 /** Offers the sections the project has; a failed check offers the planning documents and says why. */
 export function ExportDialogView({
@@ -190,17 +155,6 @@ export function ExportDialogView({
     </Dialog>
   );
 }
-
-export type RenameDialogViewProps = {
-  /** The name as typed; nothing is written until Save. */
-  name: string;
-  onNameChange: (name: string) => void;
-  /** The typed name is one worth keeping: not blank, and not the saved one. */
-  canSave: boolean;
-  saving: boolean;
-  onSave: () => void;
-  onClose: () => void;
-};
 
 export function RenameDialogView({
   name,

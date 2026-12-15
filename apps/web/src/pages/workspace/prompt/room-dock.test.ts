@@ -13,7 +13,14 @@ const ready: DockRoom = {
   startFault: null,
   onOpenSettings: none,
   onRetryStart: none,
-  phase: { unbound: false, between: false, busy: false, composerWaits: false },
+  phase: {
+    unbound: false,
+    between: false,
+    busy: false,
+    composerWaits: false,
+    streaming: false,
+    thinking: false,
+  },
   composer: {
     box: {
       text: "",
@@ -32,16 +39,12 @@ const ready: DockRoom = {
     onEnableAi: none,
     suggestedReplies: [],
     onReply: none,
-    approvalOpen: false,
     questionOpen: false,
     screenReply: undefined,
     nothingFiled: false,
     promptBox: {
       facts: statusRooms.quiet,
-      working: false,
-      restarts: null,
       status: null,
-      onStop: none,
       decides: false,
     },
     comments: null,
@@ -53,6 +56,8 @@ const unbound = {
   between: false,
   busy: false,
   composerWaits: true,
+  streaming: false,
+  thinking: false,
 };
 
 const drafted = {
@@ -120,7 +125,9 @@ describe("what the foot of the room holds", () => {
       roomDock({ ...ready, phase: { ...unbound, between: true } }),
     ).toMatchObject({ kind: "composer", disabled: true });
   });
+});
 
+describe("what the composer shows in the dock", () => {
   test("words or comments beside a screen asking to approve something ask for changes instead", () => {
     const deciding = (
       text: string,

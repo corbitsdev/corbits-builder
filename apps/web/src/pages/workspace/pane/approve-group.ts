@@ -1,8 +1,3 @@
-/**
- * The bar's approval of the document being read: the version on show once approved, else Approve
- * while it is the newest. An older version read from the menu is neither, since only the newest
- * can be approved.
- */
 import { useState } from "react";
 import { wording } from "../../../config.ts";
 import type { PaneBarGroup } from "../pane-bar.tsx";
@@ -46,8 +41,10 @@ export function useApproveGroup(
   return [
     {
       id: "approve",
-      label: words.approveLabel(viewing),
-      text: words.approve(viewing),
+      label: approving
+        ? words.approvingLabel(viewing)
+        : words.approveLabel(viewing),
+      text: approving ? words.approving(viewing) : words.approve(viewing),
       disabled: approving,
       onSelect: () => void approve(),
     },

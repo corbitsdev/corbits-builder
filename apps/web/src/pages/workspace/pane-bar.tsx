@@ -1,9 +1,3 @@
-/**
- * The document pane's one control bar, heading a written page or standing up the edge of one that
- * fills the pane. Each view passes its own groups of actions; the
- * bar draws them as quiet buttons with a rule between groups, so every view's controls sit in
- * the same place and look the same.
- */
 import { Button } from "@corbits/react-ui";
 import {
   Menu,
@@ -14,12 +8,12 @@ import {
 } from "@corbits/react-ui/ui/menu";
 import { Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { Fragment, useEffect, useRef, type ReactNode, type Ref } from "react";
-import { MenuItemLabel } from "../../components.tsx";
+import { MenuItemLabel } from "../../components/ui/components.tsx";
 import { wording } from "../../config.ts";
 import {
   useStoredPreference,
   writeStoredPreference,
-} from "../../stored-preference.ts";
+} from "../../lib/stored-preference.ts";
 import styles from "./pane-bar.module.css";
 
 export type PaneBarAction = {
@@ -35,6 +29,8 @@ export type PaneBarAction = {
   onPrepare?: () => void;
   /** Menu items; the action opens them instead of acting. */
   menu?: ReactNode;
+  /** A file to download; the action is a link to it instead of acting. */
+  href?: string;
   /** A quiet badge that says something about the view rather than acting on it. */
   note?: boolean;
   /** Actions in a strip named by the label that scrolls sideways rather than widen the bar. */
@@ -93,82 +89,40 @@ function ActionRow({
   );
 }
 
-function ActionButton({
+function uprightRowMenuAction(
+  action: PaneBarAction & { row: readonly PaneBarAction[] },
+): PaneBarAction {
+  const pressed = action.row.find((item) => item.active);
+  return {
+    id: action.id,
+    label: action.label,
+    ...(action.icon === undefined
+      ? {
+          text: pressed?.text ?? action.label,
+          icon: <ChevronDown size={12} aria-hidden="true" />,
+        }
+      : { icon: action.icon }),
+    menu: action.row.map((item) => (
+      <MenuItem key={item.id} disabled={item.disabled} onSelect={item.onSelect}>
+        <MenuItemLabel>
+          {item.text ?? item.label}
+          {item.active ? (
+            <Check size={14} aria-label={wording.shownMark} />
+          ) : null}
+        </MenuItemLabel>
+      </MenuItem>
+    )),
+  };
+}
+
+function LeafActionButton({
   action,
   upright,
 }: {
   action: PaneBarAction;
-  /** In a bar standing up the window's edge, whose menus open beside it rather than above. */
   upright: boolean;
 }) {
-  // Standing up the edge, a strip of words would stack into a column of uneven chips, so it is
-  // drawn as one button with the others in its menu: the strip's own icon where it has one, as
-  // its neighbors are, or else the pressed one's words.
-  if (action.row && upright && action.row.some((item) => item.text)) {
-    const pressed = action.row.find((item) => item.active);
-    return (
-      <ActionButton
-        upright
-        action={{
-          id: action.id,
-          label: action.label,
-          ...(action.icon === undefined
-            ? {
-                text: pressed?.text ?? action.label,
-                icon: <ChevronDown size={12} aria-hidden="true" />,
-              }
-            : { icon: action.icon }),
-          menu: action.row.map((item) => (
-            <MenuItem
-              key={item.id}
-              disabled={item.disabled}
-              onSelect={item.onSelect}
-            >
-              <MenuItemLabel>
-                {item.text ?? item.label}
-                {item.active ? (
-                  <Check size={14} aria-label={wording.shownMark} />
-                ) : null}
-              </MenuItemLabel>
-            </MenuItem>
-          )),
-        }}
-      />
-    );
-  }
-  if (action.row)
-    return (
-      <ActionRow label={action.label} actions={action.row} upright={upright} />
-    );
-  // Standing up the window's edge, a note with an icon keeps to it so a line of text never widens
-  // the strip; pressing the icon shows its words, so they are never only on hover.
-  if (
-    upright &&
-    action.note === true &&
-    action.icon !== undefined &&
-    action.text !== undefined
-  ) {
-    const { text, note: _note, ...rest } = action;
-    return (
-      <ActionButton
-        action={{ ...rest, menu: <PaneBarTip>{text}</PaneBarTip> }}
-        upright
-      />
-    );
-  }
   const words = action.text === undefined ? null : <span>{action.text}</span>;
-  if (action.note)
-    return (
-      <span
-        className={styles.note}
-        role="status"
-        aria-label={action.label}
-        title={action.label}
-      >
-        {action.icon}
-        {words}
-      </span>
-    );
   const {
     ref: buttonRef,
     active,
@@ -178,7 +132,23 @@ function ActionButton({
     onSelect,
     onPrepare,
     icon,
+    href,
   } = action;
+  if (href !== undefined) {
+    return (
+      <Button
+        asChild
+        variant="ghost"
+        size={words === null ? "icon" : "sm"}
+        className={styles.action}
+      >
+        <a href={href} download aria-label={label} title={label}>
+          {words}
+          {icon}
+        </a>
+      </Button>
+    );
+  }
   const button = (
     <Button
       ref={buttonRef}
@@ -210,6 +180,61 @@ function ActionButton({
   );
 }
 
+function ActionButton({
+  action,
+  upright,
+}: {
+  action: PaneBarAction;
+  /** In a bar standing up the window's edge, whose menus open beside it rather than above. */
+  upright: boolean;
+}) {
+  // Standing up the edge, a strip of words would stack into a column of uneven chips, so it is
+  // drawn as one button with the others in its menu: the strip's own icon where it has one, as
+  // its neighbors are, or else the pressed one's words.
+  if (action.row && upright && action.row.some((item) => item.text)) {
+    return (
+      <LeafActionButton
+        upright
+        action={uprightRowMenuAction({ ...action, row: action.row })}
+      />
+    );
+  }
+  if (action.row)
+    return (
+      <ActionRow label={action.label} actions={action.row} upright={upright} />
+    );
+  // Standing up the window's edge, a note with an icon keeps to it so a line of text never widens
+  // the strip; pressing the icon shows its words, so they are never only on hover.
+  if (
+    upright &&
+    action.note === true &&
+    action.icon !== undefined &&
+    action.text !== undefined
+  ) {
+    const { text, note: _note, ...rest } = action;
+    return (
+      <LeafActionButton
+        action={{ ...rest, menu: <PaneBarTip>{text}</PaneBarTip> }}
+        upright
+      />
+    );
+  }
+  if (action.note) {
+    return (
+      <span
+        className={styles.note}
+        role="status"
+        aria-label={action.label}
+        title={action.label}
+      >
+        {action.icon}
+        {action.text === undefined ? null : <span>{action.text}</span>}
+      </span>
+    );
+  }
+  return <LeafActionButton action={action} upright={upright} />;
+}
+
 /** A short note a bar action's menu shows as words rather than items. */
 export function PaneBarTip({ children }: { children: ReactNode }) {
   return (
@@ -223,6 +248,23 @@ export function PaneBarTip({ children }: { children: ReactNode }) {
 const FLOATING_KEY = "builder-pane-bar";
 const parseFloating = (raw: string) =>
   raw === "shown" || raw === "hidden" ? raw : null;
+
+function FloatingHandle() {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className={styles.handle}
+      data-slot="pane-bar-handle"
+      aria-label={wording.paneBar.show}
+      title={wording.paneBar.show}
+      onClick={() => writeStoredPreference(FLOATING_KEY, "shown")}
+    >
+      <ChevronLeft size={14} aria-hidden="true" />
+    </Button>
+  );
+}
 
 export function PaneBar({
   label,
@@ -249,18 +291,7 @@ export function PaneBar({
   if (shown.length === 0) return null;
   const bar =
     floating && folded ? (
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className={styles.handle}
-        data-slot="pane-bar-handle"
-        aria-label={wording.paneBar.show}
-        title={wording.paneBar.show}
-        onClick={() => writeStoredPreference(FLOATING_KEY, "shown")}
-      >
-        <ChevronLeft size={14} aria-hidden="true" />
-      </Button>
+      <FloatingHandle />
     ) : (
       <div
         className={styles.bar}

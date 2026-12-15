@@ -18,7 +18,6 @@ type Story = StoryObj<typeof meta>;
 
 export const Changes: Story = {};
 
-/** The comparison header already names the versions. */
 export const WithoutRange: Story = { args: { hideRange: true } };
 
 export const NoEarlierVersion: Story = {

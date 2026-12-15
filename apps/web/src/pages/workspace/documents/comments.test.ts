@@ -119,7 +119,7 @@ describe("where each draft sits", () => {
 });
 
 describe("whether they can be sent", () => {
-  const open = { sending: false, question: false, approval: false };
+  const open = { sending: false, question: false };
 
   test("with no drafts there is nothing to send", () => {
     expect(commentsSend({ ...open, drafts: [] })).toEqual({ state: "none" });
@@ -128,7 +128,6 @@ describe("whether they can be sent", () => {
         drafts: [],
         sending: true,
         question: true,
-        approval: true,
       }),
     ).toEqual({ state: "none" });
   });
@@ -145,21 +144,14 @@ describe("whether they can be sent", () => {
     ).toEqual({ state: "sending" });
   });
 
-  test("an open question comes first, since a message would answer it", () => {
+  test("an open question blocks sending comments, since a message would answer it", () => {
     expect(
       commentsSend({
         drafts: projectDrafts,
         sending: false,
         question: true,
-        approval: true,
       }),
-    ).toEqual({ state: "blocked", by: "question" });
-  });
-
-  test("an open approval comes next, since a message would decline it", () => {
-    expect(
-      commentsSend({ ...open, drafts: projectDrafts, approval: true }),
-    ).toEqual({ state: "blocked", by: "approval" });
+    ).toEqual({ state: "blocked" });
   });
 });
 

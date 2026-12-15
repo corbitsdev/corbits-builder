@@ -1,17 +1,3 @@
-/** Which document the reading pane shows, and how its heading is lifted out. */
-import type { ProjectArtifact } from "@corbits-builder/client";
-
-export function selectedDeliverable(
-  deliverables: readonly ProjectArtifact[],
-  expandedId: string | null,
-): ProjectArtifact | null {
-  return (
-    deliverables.find((item) => item.kind === expandedId) ??
-    deliverables.at(-1) ??
-    null
-  );
-}
-
 /** A leading top-level heading is the document's title, lifted onto the page; a section stays. */
 export function splitLeadingHeading(content: string): {
   heading: string | null;

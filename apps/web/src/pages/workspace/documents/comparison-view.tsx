@@ -1,14 +1,9 @@
-/**
- * Two retained texts. Prose defaults to inline tracked changes; line diff
- * stays one control away. HTML and JSON stay line-based so the preview is
- * not rewritten into a different document.
- */
 import { Button } from "@corbits/react-ui";
 import { X } from "lucide-react";
 import { useState } from "react";
 import { wording } from "../../../config.ts";
 import { Markdown } from "@corbits-builder/plugin-ui/markdown";
-import { markChanges } from "../../../revisions.ts";
+import { markChanges } from "../../../lib/revisions.ts";
 import { DiffPane } from "./diff-pane.tsx";
 import styles from "./comparison-view.module.css";
 

@@ -1,8 +1,7 @@
-/** The prompt box as the stories of the box and of the chat around it start from. */
 import { createRef } from "react";
 import { fn } from "storybook/test";
-import { wording } from "../../../config.ts";
 import type { PromptQuestion } from "@corbits-builder/schemas/conversation";
+import { wording } from "../../../config.ts";
 import type { RoomComposer } from "./prompt-box.view.tsx";
 
 export type ComposerDock = RoomComposer & { kind: "composer" };
@@ -27,7 +26,6 @@ export const composer: ComposerDock = {
     onRemove: fn(),
   },
   sendFault: null,
-  restarts: null,
   suggestedReplies: [],
   onReply: fn(),
   sendLabel: null,
@@ -41,10 +39,9 @@ export const working: ComposerDock = {
   status: { state: "working", label: "Writing the Problem brief" },
 };
 
-/** The coordinator's open question, as the box carries it while it waits on the person. */
 export const question: PromptQuestion = {
   at: 0,
-  gateRef: "prompt-box-question",
+  signalName: "prompt-box-question",
   status: "open",
   asked: {
     questions: [
@@ -60,27 +57,6 @@ export const question: PromptQuestion = {
           {
             label: "Bread for delivery",
             description: "Delivered each morning.",
-          },
-        ],
-        multiple: false,
-        custom: true,
-      },
-      {
-        id: "audience",
-        header: "Audience",
-        question: "Who is this app for?",
-        options: [
-          {
-            label: "Small teams (Recommended)",
-            description: "A few people sharing the orders",
-          },
-          {
-            label: "Freelancers",
-            description: "One person working on their own",
-          },
-          {
-            label: "Agencies",
-            description: "Running orders for several shops",
           },
         ],
         multiple: false,

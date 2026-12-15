@@ -17,11 +17,6 @@ const meta = {
         commented: true,
       },
       {
-        id: "section-a-good-saturday",
-        title: "A good Saturday",
-        commented: false,
-      },
-      {
         id: "section-not-in-the-first-version",
         title: "Not in the first version",
         commented: false,
@@ -30,7 +25,7 @@ const meta = {
     current: "section-who-has-it",
     onOpen: fn(),
   },
-  // The contents sit on the room's ground, where the open section is shaded.
+  // The open section is shaded against the room's ground, so the story needs it behind.
   decorators: [
     (Story) => (
       <div style={{ padding: 24, background: "var(--wb-background)" }}>
@@ -43,11 +38,8 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Two sections carry comments; the one being read is lifted. */
 export const WithComments: Story = {};
 
-/** At the top of the page no section is open yet. */
 export const AtTheTop: Story = { args: { current: null } };
 
-/** Folded, the list has closed up into the row above it. */
 export const Folded: Story = { args: { open: false } };

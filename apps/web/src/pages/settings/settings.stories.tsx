@@ -1,38 +1,33 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { CollaboratorsView } from "./collaborators.view.tsx";
-import collaborators from "./collaborators.stories.tsx";
-import { ProfilesView } from "./profiles.view.tsx";
-import profiles from "./profiles.stories.tsx";
-import { ProvidersSectionView } from "./providers.view.tsx";
-import providers from "./providers.stories.tsx";
-import { PluginSettingsView } from "./plugin-settings.view.tsx";
-import pluginSettings from "./plugin-settings.stories.tsx";
-import { SecretsSectionView } from "./secrets.view.tsx";
+import collaborators from "./collaborators/collaborators.stories.tsx";
+import { CollaboratorsView } from "./collaborators/collaborators.view.tsx";
+import pluginSettings from "./plugins/plugin-settings.stories.tsx";
+import { PluginSettingsView } from "./plugins/plugin-settings.view.tsx";
+import preferences from "./preferences.stories.tsx";
+import { BuilderPreferencesView } from "./preferences.view.tsx";
+import providers from "./providers/providers.stories.tsx";
+import { ProvidersSectionView } from "./providers/providers.view.tsx";
 import secrets from "./secrets.stories.tsx";
-import { SettingsView, type SettingsViewProps } from "./settings.view.tsx";
-import { WorkingPreferencesView } from "./working-preferences.view.tsx";
-import workingPreferences from "./working-preferences.stories.tsx";
+import { SecretsSectionView } from "./secrets.view.tsx";
+import type { AccountProps, SettingsViewProps } from "./settings.types.ts";
+import { SettingsView } from "./settings.view.tsx";
 
-// Holds what the page asks its host to keep: the open tab and the look.
-function Page(args: SettingsViewProps) {
+function Host(args: SettingsViewProps) {
   const [tab, setTab] = useState(args.tab);
-  const [appearance, setAppearance] = useState(args.appearance);
+  const [theme, setTheme] = useState(args.appearance.theme);
   return (
     <SettingsView
       {...args}
       tab={tab}
       onTabChange={setTab}
-      appearance={{
-        ...appearance,
-        onThemeChange: (theme) => setAppearance({ ...appearance, theme }),
-      }}
+      appearance={{ theme, onThemeChange: setTheme }}
     />
   );
 }
 
-const account = {
+const account: AccountProps = {
   name: "Ada Park",
   email: "ada@example.com",
   signingOut: false,
@@ -46,27 +41,23 @@ const meta = {
   args: {
     tab: "providers",
     onTabChange: fn(),
-    preferencesLoad: { state: "ready" },
     providers: <ProvidersSectionView {...providers.args} />,
-    profiles: <ProfilesView {...profiles.args} />,
+    preferences: <BuilderPreferencesView {...preferences.args} />,
     collaborators: <CollaboratorsView {...collaborators.args} />,
     secrets: <SecretsSectionView {...secrets.args} />,
-    workingPreferences: <WorkingPreferencesView {...workingPreferences.args} />,
     plugins: <PluginSettingsView {...pluginSettings.args} />,
-    appearance: {
-      theme: "system",
-      onThemeChange: fn(),
-    },
+    appearance: { theme: "system", onThemeChange: fn() },
     account,
+    showCollaborators: true,
     back: { to: "Bakery orders", onBack: fn() },
   },
-  render: (args) => <Page {...args} />,
+  render: (args) => <Host {...args} />,
 } satisfies Meta<typeof SettingsView>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Providers: Story = {};
+export const Models: Story = {};
 
 /** The arrow returns to where Settings came from, and so does Escape. */
 export const Back: Story = {
@@ -81,39 +72,26 @@ export const Back: Story = {
   },
 };
 
-export const Profiles: Story = { args: { tab: "profiles" } };
-
 export const Preferences: Story = { args: { tab: "preferences" } };
-
-/** The person's own sign-out is on its way to the hub. */
-export const SigningOut: Story = {
-  args: { tab: "preferences", account: { ...account, signingOut: true } },
-};
-
-/** Nobody is signed in, so the Preferences tab ends at Appearance. */
-export const PreferencesSignedOut: Story = {
-  args: { tab: "preferences", account: null },
-};
 
 export const Plugins: Story = { args: { tab: "plugins" } };
 
 export const Collaborators: Story = { args: { tab: "collaborators" } };
 
+/** Without BUILDER_COLLABORATORS the Collaborators tab is left out. */
+export const CollaboratorsOff: Story = { args: { showCollaborators: false } };
+
 export const Secrets: Story = { args: { tab: "secrets" } };
 
+export const Account: Story = { args: { tab: "account" } };
+
+export const SigningOut: Story = {
+  args: { tab: "account", account: { ...account, signingOut: true } },
+};
+
+export const SignedOut: Story = { args: { tab: "account", account: null } };
+
+/** Single-user mode has no account to show. */
+export const SingleUser: Story = { args: { showAccount: false } };
+
 export const About: Story = { args: { tab: "about" } };
-
-export const PreferencesLoading: Story = {
-  args: { tab: "preferences", preferencesLoad: { state: "loading" } },
-};
-
-export const PreferencesReadFailed: Story = {
-  args: {
-    tab: "preferences",
-    preferencesLoad: {
-      state: "failed",
-      fault: "Service Unavailable",
-      onRetry: fn(),
-    },
-  },
-};

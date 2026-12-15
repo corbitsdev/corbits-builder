@@ -1,7 +1,3 @@
-/**
- * A plugin's screens shown of their own accord in the main pane, each a tab of the project view
- * opened from its entries, and the plugin space a question's screen opens in.
- */
 import { Component, type ComponentType, type ReactNode } from "react";
 import type { ShownScreen } from "@corbits-builder/schemas/project";
 import {
@@ -25,9 +21,6 @@ class Contained extends Component<
   override state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
-  }
-  override componentDidCatch(error: unknown) {
-    console.error(`${this.props.name} failed to draw.`, error);
   }
   override render() {
     return this.state.failed ? null : this.props.children;

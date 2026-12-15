@@ -1,18 +1,13 @@
-/**
- * What the Secrets tab does: reads the keys plugins saved in the hub's vault, in the workspace and in
- * each of its projects, through the person's own session; names the installed plugins that declare
- * each from the hub's `/settings/plugin-credentials`; and replaces or revokes a key there. A key the
- * person signed in for is disconnected through the hub instead, which also revokes it at the
- * provider.
- */
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type } from "arktype";
 import { useState } from "react";
 import { toast } from "sonner";
 import { credentialProvider } from "@corbits-builder/plugin";
-import type { ApiKeySending } from "@corbits-builder/client";
+import type { ApiKeySending } from "../../client/index.ts";
 import type { PluginCredentials } from "@corbits-builder/schemas/settings";
 import { wording } from "../../config.ts";
 import { keys } from "../../queries/keys.ts";
+import { serverCredentials, serverOrigin } from "../../api/origin.ts";
 import { productClient } from "../../api/transport.ts";
 import { workspaceTenantId } from "../../api/auth.ts";
 import {
@@ -23,10 +18,13 @@ import {
 } from "../../api/credentials.ts";
 import { message } from "../model-catalog.ts";
 import type {
+  NewUserSecret,
   SavedSecret,
   SecretGroup,
   SecretsSectionViewProps,
-} from "./secrets.view.tsx";
+  UserSecret,
+  UserSecretsState,
+} from "./secrets.types.ts";
 
 const copy = wording.secrets;
 
@@ -43,11 +41,12 @@ export type Place = {
   credentials: readonly {
     id: string;
     name: string;
-    kind: string;
+    type: string;
     status: string;
+    providerId: string;
     metadata?: Record<string, unknown> | null;
   }[];
-  /** The address of each server this place has a key for, by the name of the key. */
+  /** The address of each server this place has a key for, by the id of the key's provider. */
   servers: Readonly<Record<string, string>>;
 };
 
@@ -55,15 +54,25 @@ type Secrets = {
   workspace: string;
   places: readonly Place[];
   declared: readonly Declared[];
+  canManage: boolean;
 };
 
 async function readSecrets(): Promise<Secrets> {
   const workspace = await workspaceTenantId();
   const client = productClient();
-  const [{ credentials: declared }, { projects }] = await Promise.all([
-    client.pluginCredentials(workspace),
-    client.projects(workspace, { status: "all" }),
-  ]);
+  const [{ credentials: declared }, { projects }, principals] =
+    await Promise.all([
+      client.pluginCredentials(workspace),
+      client.projects(workspace, { status: "all" }),
+      client.mePrincipals().catch(() => null),
+    ]);
+  const mine = principals?.data.find(
+    (principal) => principal.tenantId === workspace,
+  );
+  const canManage =
+    mine === undefined ||
+    mine.roles.length === 0 ||
+    mine.roles.some((role) => role.name !== "member");
   const tenants = [
     { tenant: workspace, project: null },
     ...projects.map((row) => ({ tenant: row.tenantId, project: row.title })),
@@ -77,7 +86,7 @@ async function readSecrets(): Promise<Secrets> {
       return { tenant, project, credentials, servers };
     }),
   );
-  return { workspace, places, declared };
+  return { workspace, places, declared, canManage };
 }
 
 const declarationOf = (declared: readonly Declared[], credential: string) =>
@@ -94,7 +103,7 @@ function kindOf(
   if (
     declaration?.sends !== "ssh" &&
     declaration?.signIn &&
-    credential.kind === "oauth"
+    credential.type === "oauth_token"
   )
     return "signedIn";
   return "key";
@@ -130,7 +139,7 @@ function savedSecret(
           // A server key is sent to the person's own server, whose address is saved with the key.
           host:
             declaration.sends === "ssh"
-              ? (servers[credential.name] ?? null)
+              ? (servers[credential.providerId] ?? null)
               : new URL(declaration.origin).host,
         }
       : null,
@@ -150,7 +159,7 @@ const listed = (
 ) =>
   credential.name.startsWith(PREFIX) &&
   (credential.status === "active" ||
-    (credential.status === "expired" &&
+    (credential.status === "error" &&
       kindOf(declarationOf(declared, credential.name), credential) ===
         "signedIn"));
 
@@ -187,7 +196,141 @@ function locate({ places, declared }: Secrets, id: string) {
   throw new Error(`secret_unknown:${id}`);
 }
 
+const USER_SECRETS_KEY = [...keys.secrets, "user"] as const;
+
+const UserSecretRecord = type({
+  id: "string",
+  name: "string",
+  description: "string",
+  "allowedHost?": "string | null",
+  "headerName?": "string",
+  createdAt: "string",
+});
+const UserSecretsResponse = type({ secrets: UserSecretRecord.array() });
+const ErrorBody = type({ message: "string" });
+const NestedErrorBody = type({ error: { message: "string" } });
+
+function userSecretsUrl(tenantId: string, secretId?: string): string {
+  const base = `${serverOrigin()}/api/tenants/${encodeURIComponent(tenantId)}/user-secrets`;
+  return secretId === undefined
+    ? base
+    : `${base}/${encodeURIComponent(secretId)}`;
+}
+
+async function readErrorMessage(response: Response): Promise<string> {
+  try {
+    const body: unknown = await response.json();
+    const direct = ErrorBody(body);
+    if (!(direct instanceof type.errors)) return direct.message;
+    const nested = NestedErrorBody(body);
+    if (!(nested instanceof type.errors)) return nested.error.message;
+  } catch {
+    // Non-JSON error bodies fall back to HTTP status.
+  }
+  return response.statusText || `Request failed (${response.status})`;
+}
+
+const normalizeUserSecret = (
+  item: typeof UserSecretRecord.infer,
+): UserSecret => ({
+  id: item.id,
+  name: item.name,
+  description: item.description,
+  allowedHost: item.allowedHost ?? null,
+  headerName: item.headerName ?? "Authorization",
+  createdAt: item.createdAt,
+});
+
+async function readUserSecrets(): Promise<UserSecret[]> {
+  const tenantId = await workspaceTenantId();
+  const response = await fetch(userSecretsUrl(tenantId), {
+    credentials: serverCredentials(),
+  });
+  if (!response.ok) throw new Error(await readErrorMessage(response));
+  const parsed = UserSecretsResponse(await response.json());
+  if (parsed instanceof type.errors) throw new Error(parsed.summary);
+  return parsed.secrets.map(normalizeUserSecret);
+}
+
+async function createUserSecret(input: NewUserSecret): Promise<UserSecret> {
+  const tenantId = await workspaceTenantId();
+  const allowedHost = input.allowedHost.trim();
+  const headerName = input.headerName.trim();
+  const response = await fetch(userSecretsUrl(tenantId), {
+    method: "POST",
+    credentials: serverCredentials(),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: input.name.trim(),
+      description: input.description.trim(),
+      value: input.value,
+      ...(allowedHost ? { allowedHost } : {}),
+      ...(headerName ? { headerName } : {}),
+    }),
+  });
+  if (!response.ok) throw new Error(await readErrorMessage(response));
+  const parsed = UserSecretRecord(await response.json());
+  if (parsed instanceof type.errors) throw new Error(parsed.summary);
+  return normalizeUserSecret(parsed);
+}
+
+async function deleteUserSecret(secretId: string): Promise<void> {
+  const tenantId = await workspaceTenantId();
+  const response = await fetch(userSecretsUrl(tenantId, secretId), {
+    method: "DELETE",
+    credentials: serverCredentials(),
+  });
+  if (!response.ok) throw new Error(await readErrorMessage(response));
+}
+
+function useUserSecrets(): UserSecretsState {
+  const queryClient = useQueryClient();
+  const [addError, setAddError] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const invalidate = () =>
+    queryClient.invalidateQueries({ queryKey: USER_SECRETS_KEY });
+
+  const list = useQuery({
+    queryKey: USER_SECRETS_KEY,
+    queryFn: readUserSecrets,
+    meta: { persist: false },
+  });
+  const create = useMutation({
+    mutationFn: createUserSecret,
+    onSuccess: invalidate,
+  });
+  const remove = useMutation({
+    mutationFn: deleteUserSecret,
+    onMutate: (id) => setDeletingId(id),
+    onSuccess: invalidate,
+    onError: (cause) => toast.error(message(cause)),
+    onSettled: () => setDeletingId(null),
+  });
+
+  return {
+    loading: list.isPending,
+    fault: list.error ? message(list.error) : null,
+    items: list.data ?? [],
+    adding: create.isPending,
+    addError,
+    deletingId,
+    onAdd: async (input) => {
+      setAddError(null);
+      try {
+        await create.mutateAsync(input);
+        return true;
+      } catch (cause) {
+        setAddError(message(cause));
+        return false;
+      }
+    },
+    onClearAddError: () => setAddError(null),
+    onDelete: (id) => remove.mutate(id),
+  };
+}
+
 export function useSecretsSection(): SecretsSectionViewProps {
+  const userSecrets = useUserSecrets();
   const queryClient = useQueryClient();
   const read = useQuery({
     queryKey: keys.secrets,
@@ -213,7 +356,13 @@ export function useSecretsSection(): SecretsSectionViewProps {
       // Only a replaceable row offers a replacement.
       if (declaration === undefined || sending === null)
         throw new Error(`secret_not_replaceable:${id}`);
-      await replaceCredential(owner, id, sending, key);
+      await replaceCredential(
+        { owner, workspace: data.workspace },
+        id,
+        declaration.name,
+        sending,
+        key,
+      );
       setReplacing(null);
       await queryClient.invalidateQueries({ queryKey: keys.secrets });
     } catch (cause) {
@@ -245,6 +394,8 @@ export function useSecretsSection(): SecretsSectionViewProps {
   };
 
   return {
+    userSecrets,
+    canManage: read.data?.canManage ?? true,
     loading: read.isPending,
     fault: read.error ? message(read.error) : null,
     groups:

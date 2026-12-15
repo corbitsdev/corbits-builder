@@ -1,8 +1,3 @@
-/**
- * Projects: receipt-scoped mutations, listed, read and forked through the
- * typed client. Fields the hub does not record carry their empty value (see
- * `types.ts`).
- */
 import { productClient, refusalBody } from "./transport.ts";
 import { ApiFailure, type ProjectSummary } from "./types.ts";
 import { workspaceTenantId } from "./auth.ts";
@@ -11,10 +6,7 @@ import {
   listAppVersions,
   readableFailure,
 } from "./artifacts.ts";
-import {
-  ProductApiError,
-  type ProjectImportOptions,
-} from "@corbits-builder/client";
+import { ProductApiError, type ProjectImportOptions } from "../client/index.ts";
 import {
   type ExportSection,
   exportSection,
@@ -30,7 +22,7 @@ import { wording } from "../config.ts";
 
 /**
  * The project id is client-minted (`ProjectId`: alphanumeric, `-`/`_`,
- * <= 128), so creation names one up front rather than letting the hub mint
+ * <= 128), so creation names one up front rather than letting the server mint
  * it. A short random slug satisfies the pattern without reading like a
  * title, which the mutation carries separately.
  */
@@ -45,7 +37,7 @@ function newProjectId(): string {
 const TITLE_MAX = 2000;
 
 /**
- * Creates the project with one `create_project` mutation. The hub deploys and
+ * Creates the project with one `create_project` mutation. The server deploys and
  * attaches the coordinator, then mails it `problemStatement` as the first chat
  * message, before this returns.
  */
@@ -54,10 +46,14 @@ export async function createProject(payload: {
   problemStatement?: string;
   profile?: string;
 }): Promise<{ projectId: string }> {
+  const trimmedTitle = payload.title?.trim();
+  const firstLine = payload.problemStatement?.trim().split("\n")[0]?.trim();
   const title = (
-    payload.title?.trim() ||
-    payload.problemStatement?.trim().split("\n")[0]?.trim() ||
-    ""
+    trimmedTitle && trimmedTitle.length > 0
+      ? trimmedTitle
+      : firstLine && firstLine.length > 0
+        ? firstLine
+        : ""
   ).slice(0, TITLE_MAX);
   if (title.length === 0) {
     throw new ApiFailure({
@@ -89,23 +85,29 @@ export async function createProject(payload: {
   return { projectId };
 }
 
-/** The hub's refusal to create a project, with its code and message when it gave them. */
+const CreationRefusalCode = type({ code: "string" });
+const CreationRefusalMessage = type({ message: "string > 0" });
+const JsonParse = type("string.json.parse");
+
+/** The server's refusal to create a project, with its code and message when it gave them. */
 async function creationFailure(cause: unknown): Promise<unknown> {
   if (!(cause instanceof ProductApiError)) return cause;
   const body = await refusalBody(cause);
-  const record = body !== null && typeof body === "object" ? body : {};
-  const code =
-    "code" in record && typeof record.code === "string"
-      ? record.code
-      : "project_create_failed";
-  const message =
-    "message" in record &&
-    typeof record.message === "string" &&
-    record.message.length > 0
-      ? record.message
-      : wording.newProject.createFailed;
+  const parsedCode = CreationRefusalCode(body);
+  const parsedMessage = CreationRefusalMessage(body);
   return new ApiFailure(
-    { code, message, correlationId: "-", retryable: false },
+    {
+      code:
+        parsedCode instanceof type.errors
+          ? "project_create_failed"
+          : parsedCode.code,
+      message:
+        parsedMessage instanceof type.errors
+          ? wording.newProject.createFailed
+          : parsedMessage.message,
+      correlationId: "-",
+      retryable: false,
+    },
     cause.response.status,
   );
 }
@@ -274,28 +276,24 @@ async function projectJsonOf(archive: Uint8Array): Promise<string> {
   }
 }
 
-/** The project.json of an export's zip, or the file itself when it is that JSON. */
-async function importJson(file: Blob): Promise<unknown> {
+/** The project.json text of an export's zip, or the file itself when it is that JSON. */
+async function importText(file: Blob): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const text = startsWithZipSignature(bytes)
+  return startsWithZipSignature(bytes)
     ? await projectJsonOf(bytes)
     : new TextDecoder().decode(bytes);
-  try {
-    return JSON.parse(text);
-  } catch (cause) {
-    if (!(cause instanceof SyntaxError)) throw cause;
-    throw invalidImport(cause);
-  }
 }
 
 /** An exported file from this app or the original Solution Builder, in this app's format. */
 export async function readImportFile(file: Blob): Promise<ProjectImport> {
-  const read = readProjectImport(await importJson(file));
+  const parsed = JsonParse(await importText(file));
+  if (parsed instanceof type.errors) throw invalidImport();
+  const read = readProjectImport(parsed);
   if (read instanceof type.errors) throw invalidImport();
   return read;
 }
 
-/** Starts a new project from an exported file; the hub files its documents first. */
+/** Starts a new project from an exported file; the server files its documents first. */
 export async function importProject(
   options: ProjectImportOptions,
 ): Promise<{ projectId: string }> {

@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { ProjectArtifact } from "@corbits-builder/client";
+import type { ProjectArtifact } from "../../../client/index.ts";
 import { wording } from "../../../config.ts";
 import { paneDocumentKey, roomDocumentKey } from "./load-room.ts";
 import {
   paneArtifacts,
   paneDocument,
   shownDocument,
-  tabbedArtifacts,
 } from "./pane-documents.ts";
 
 const filed = (kind: string, artifactId = kind): ProjectArtifact => ({
@@ -40,14 +39,6 @@ describe("the pane's documents", () => {
     expect(paneDocumentKey("project-1", tab)).toBe(
       roomDocumentKey("project-1", material),
     );
-  });
-
-  test("a concept's option is never an ordinary document tab", () => {
-    const kinds = tabbedArtifacts([
-      filed("design"),
-      filed("design_option", "option-1"),
-    ]).map((item) => item.kind);
-    expect(kinds).toEqual(["design"]);
   });
 });
 

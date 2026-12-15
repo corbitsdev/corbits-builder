@@ -1,13 +1,4 @@
-/**
- * The coordinator's in-progress reply across every model call of a message run.
- *
- * One message run can make several model calls between tool work. Each call
- * folds into its own segment, and the room shows the segments the durable
- * mirror has not committed yet as one live assistant turn. A segment is
- * committed when the mirror holds an assistant turn with its text that is
- * newer than the newest assistant turn the mirror had when the segment began,
- * so a repeated reply is not mistaken for an earlier one.
- */
+import { type } from "arktype";
 import type { ConversationTurn } from "../../../api/conversation.ts";
 import type { Wait } from "../../../api/types.ts";
 import type { RunStreamEvent } from "../../../api/run-stream.ts";
@@ -27,7 +18,7 @@ type Segment = LiveTurnState & {
 /** A finished tool call's native result, as its `tool.done` frame carried it. */
 export type CallResult = {
   readonly isError: boolean;
-  readonly content: unknown;
+  readonly content: string | object | undefined;
 };
 
 export type LiveRun = {
@@ -53,18 +44,25 @@ export const emptyLiveRun: LiveRun = {
   results: new Map(),
 };
 
+const ToolDoneData = type({
+  result: {
+    callId: "string > 0",
+    "content?": "string | object",
+    "isError?": "boolean",
+  },
+});
+
 /** A `tool.done` frame's call result, from the coordinator's stream or a specialist's. */
 export function resultOf(
   event: RunStreamEvent,
 ): (CallResult & { callId: string }) | undefined {
-  const result = (event.data as { result?: unknown } | undefined)?.result;
-  if (typeof result !== "object" || result === null) return undefined;
-  const { callId, content, isError } = result as Record<string, unknown>;
-  if (typeof callId !== "string" || callId.length === 0) return undefined;
+  const parsed = ToolDoneData(event.data);
+  if (parsed instanceof type.errors) return undefined;
+  const { callId, content, isError } = parsed.result;
   return { callId, content, isError: isError === true };
 }
 
-// Frames after which the hub's durable room state (mirror, plan, artifacts,
+// Frames after which the server's durable room state (mirror, plan, artifacts,
 // run events) can have moved.
 const reloadAfter = new Set([
   "inference.done",
@@ -246,7 +244,7 @@ export function pendingLiveTurn(
 
 /**
  * The run closed with text the mirror has not committed yet, or an inference
- * call finished with tool work whose results can land just after
+ * call finished with tool work whose wait park can land just after
  * `inference.done`.
  */
 export function awaitingCommit(
@@ -259,68 +257,41 @@ export function awaitingCommit(
   return !hasContent(run.current) && pending.parts.length > 0;
 }
 
-/** An approval the coordinator's own run raised is still open: the run waits on the person. */
-export function parkedOnApproval(
-  waits: readonly Pick<Wait, "runId" | "approvalId">[],
-  openApprovals: ReadonlySet<string>,
-  coordinatorRunId: string | null,
-): boolean {
-  return waits.some(
-    (wait) =>
-      wait.runId === coordinatorRunId &&
-      wait.approvalId !== undefined &&
-      openApprovals.has(wait.approvalId),
-  );
-}
-
-/** A run held on an approval keeps its message run open with nothing being written. */
+/** A run held on the person keeps its message run open with nothing being written. */
 export function liveTurnStreaming(
   run: LiveRun,
   mirror: readonly ConversationTurn[],
-  heldOnApproval: boolean,
+  parked: boolean,
 ): boolean {
-  return pendingLiveTurn(run, mirror) !== null && !run.ended && !heldOnApproval;
+  return pendingLiveTurn(run, mirror) !== null && !run.ended && !parked;
 }
 
 /**
- * The coordinator is held on the person: an approval its own run raised is still open, or its
- * question stands and no message run has started since. A held tool call keeps the native message
- * run open, so a run in progress alone does not mean it is working.
+ * The coordinator's input park stands and no message run has started since. A held call keeps the
+ * message run open, so a run in progress alone does not mean it is working.
  */
 export function waitingOnPerson(
-  waits: readonly Pick<Wait, "runId" | "approvalId" | "park">[],
-  openApprovals: ReadonlySet<string>,
+  waits: readonly Wait[],
   coordinatorRunId: string | null,
   running: boolean,
 ): boolean {
-  return (
-    parkedOnApproval(waits, openApprovals, coordinatorRunId) ||
-    waits.some(
-      (wait) =>
-        wait.runId === coordinatorRunId &&
-        wait.approvalId === undefined &&
-        wait.park !== undefined &&
-        !running,
-    )
-  );
+  return waits.some((wait) => wait.runId === coordinatorRunId && !running);
 }
 
 /**
  * A message sent here waits on the coordinator from the moment it leaves, before the stream
- * reports its run: until a reply follows it, a run ends after it, or its run is held on an open
- * approval. An approval card alone brings no reply text while its run stays open. A standing
- * question does not end the wait: an answer to it is sent before the stream reports the new run.
+ * reports its run: until a reply follows it, a run ends after it, or it is held on the person.
  */
 export function awaitingReply(
   sentAt: number | null,
   lastTurnRole: ConversationTurn["role"] | undefined,
   runEndedAt: number | null,
-  heldOnApproval: boolean,
+  parked: boolean,
 ): boolean {
   return (
     sentAt !== null &&
     lastTurnRole === "person" &&
     (runEndedAt === null || runEndedAt < sentAt) &&
-    !heldOnApproval
+    !parked
   );
 }

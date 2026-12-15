@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { wording } from "../config.ts";
 import { fn } from "storybook/test";
+import { wording } from "../config.ts";
+import type { ProviderTilesProps } from "./model-setup.types.ts";
 import { EnableAiDialogView, ModelSetupView } from "./model-setup.view.tsx";
 
-const providers = {
+const providers: ProviderTilesProps = {
   fault: null,
   tiles: {
     logins: [
@@ -33,18 +34,13 @@ type Story = StoryObj<typeof meta>;
 
 export const Providers: Story = {};
 
-/** The hub has not said which providers exist yet. */
 export const Reading: Story = {
   args: { providers: { ...providers, tiles: null } },
 };
 
 export const Unreadable: Story = {
   args: {
-    providers: {
-      ...providers,
-      tiles: null,
-      fault: wording.auth.unreachable,
-    },
+    providers: { ...providers, tiles: null, fault: wording.auth.unreachable },
   },
 };
 
@@ -53,20 +49,13 @@ export const UnreadableAfterARead: Story = {
   args: { providers: { ...providers, fault: wording.auth.unreachable } },
 };
 
-/** The person is signing in on the provider's tab; every tile waits. */
 export const SigningIn: Story = {
   args: { providers: { ...providers, signingIn: "codex" } },
 };
 
-const onOpenChange = fn();
-
 /** The same tiles over an open project. */
 export const OverAProject: Story = {
-  render: ({ providers }) => (
-    <EnableAiDialogView
-      open
-      onOpenChange={onOpenChange}
-      providers={providers}
-    />
+  render: (args) => (
+    <EnableAiDialogView open onOpenChange={fn()} providers={args.providers} />
   ),
 };

@@ -1,6 +1,3 @@
-/* The sheet reaches past the box by an even 12px (11 and its 1px edge) on
-   three sides, so the box never moves as the chat opens. Closed, it has no
-   edge or fill and only the handle or the pill shows above the box. */
 .sheet {
   position: relative;
   /* Its own layer, so the edge can sit under the chat and the box. */
@@ -46,8 +43,14 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  max-width: 100%;
+  width: calc(100% - 22px);
+  max-width: calc(100% - 22px);
   z-index: 1;
+  pointer-events: none;
+}
+
+.grip > * {
+  pointer-events: auto;
 }
 
 .grip > [data-slot="pull-handle"] {

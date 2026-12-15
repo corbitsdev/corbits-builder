@@ -15,6 +15,7 @@ import { del, get, set } from "idb-keyval";
 // A persisted query that is garbage collected drops out of the next save, so
 // the cache and the persisted copy share one lifetime.
 const CACHE_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
+const CACHE_KEY = "builder-query-cache";
 
 /**
  * The one query client, module-level so code outside the component tree can
@@ -58,7 +59,7 @@ const keptState = (state: DehydratedState): DehydratedState => ({
 /** Saves the cache in storage as the browser keeps it. */
 export const cachePersister = (storage: AsyncStorage) =>
   createAsyncStoragePersister({
-    key: "builder-query-cache",
+    key: CACHE_KEY,
     storage,
     serialize: (client) =>
       JSON.stringify({ ...client, clientState: keptState(client.clientState) }),
@@ -71,7 +72,7 @@ const persistOptions: PersistQueryClientOptions = {
   // Saved data is read back without checking its shape, so a change to what a cached read
   // holds needs a new value here, or pages render the old shape and break.
   buster:
-    "room-question-status-screens-hub-preferences-listed-ready-plans-finished-approval-zip",
+    "room-question-status-screens-server-preferences-listed-ready-plans-finished-approval-zip-export-array",
   dehydrateOptions: savedReads,
 };
 
@@ -83,11 +84,21 @@ const persistOptions: PersistQueryClientOptions = {
 async function restoreQueryCache(): Promise<void> {
   try {
     await persistQueryClientRestore(persistOptions);
-  } catch (cause) {
-    console.warn("The saved query cache could not be restored.", cause);
+  } catch {
+    // Restore failed; leave the client empty so the page loads from the network.
   }
   persistQueryClientSubscribe(persistOptions);
 }
 
 /** Resolves after the saved cache is on the client, before the first paint. */
 export const queryCacheReady: Promise<void> = restoreQueryCache();
+
+/** Clears the in-memory query cache and deletes its persisted browser copy. */
+export async function clearQueryCache(): Promise<void> {
+  queryClient.clear();
+  try {
+    await del(CACHE_KEY);
+  } catch {
+    // Storage unavailable; the in-memory cache is already cleared.
+  }
+}

@@ -65,9 +65,13 @@
   overflow: hidden;
 }
 
-/* An app, a mockup, a sheet or a written page ends above the prompt box and what stands on it, so
-   none of it is ever covered or seen beneath it, and what it centres it centres on all of it. */
-.content > .fill {
+/* A written page runs under the prompt box and pads its own foot by --box-height to scroll clear of
+   it. A preview or spreadsheet cannot pad what it frames, so it ends above the dock. */
+.content
+  > .fill:has(
+    [data-slot="device-preview"],
+    [data-slot="document-reading"][data-fill]
+  ) {
   --box-height: 0px;
 
   margin-bottom: var(--dock-height, 0px);

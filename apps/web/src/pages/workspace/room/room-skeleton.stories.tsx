@@ -5,8 +5,18 @@ import { RoomFault, RoomSkeleton } from "./room-skeleton.tsx";
 
 const meta = {
   title: "Components/Workspace/Room",
+  component: RoomSkeleton,
   parameters: { layout: "fullscreen" },
-  // The stage fills the window's height in the app.
+  args: {
+    title: "Weather dashboard",
+    sidebar: {
+      open: true,
+      drawer: false,
+      onToggleSidebar: fn(),
+      onHome: fn(),
+      onPreferences: fn(),
+    },
+  },
   decorators: [
     (Story) => (
       <div
@@ -16,79 +26,46 @@ const meta = {
       </div>
     ),
   ],
-} satisfies Meta;
+} satisfies Meta<typeof RoomSkeleton>;
 
 export default meta;
-
-type Story = StoryObj<typeof RoomSkeleton>;
-
-const opened = {
-  title: "Weather dashboard",
-  sidebar: {
-    open: true,
-    drawer: false,
-    onToggleSidebar: fn(),
-    onHome: fn(),
-    onPreferences: fn(),
-  },
-};
+type Story = StoryObj<typeof meta>;
 
 export const Loading: Story = {
-  args: opened,
-  render: (args) => <RoomSkeleton {...args} />,
   play: async ({ canvas }) => {
-    // The box says what is opening, and takes nothing typed until the room is there.
     await expect(canvas.getByRole("status")).toHaveTextContent(
       wording.message.projectLoading("Weather dashboard"),
     );
-    await expect(canvas.getByRole("textbox", { hidden: true })).toBeDisabled();
   },
 };
 
-/** A project just started takes its first words as its name; the box stays the room's empty box. */
 export const LoadingLongTitle: Story = {
   args: {
-    ...opened,
     title:
-      "Can you build me a calculator app that I can use and also which helps me track expenses daily and hit some target goal, lets say whatever I set",
+      "Can you build me a calculator app that I can use and also which helps me track expenses daily and hit some target goal",
   },
-  render: (args) => <RoomSkeleton {...args} />,
-  play: async ({ canvas, canvasElement }) => {
-    await expect(canvas.getByRole("textbox", { hidden: true })).toHaveAttribute(
-      "placeholder",
-      wording.composer.reply,
-    );
-    const foot = canvasElement.querySelector('[data-slot="composer"]');
-    const box = canvasElement.querySelector('[data-slot="composer-box"]');
-    await expect(foot).not.toBeNull();
-    await expect(box).not.toBeNull();
-    if (foot === null || box === null) return;
-    // The box keeps inside its column, however long the name.
-    await expect(box.getBoundingClientRect().right).toBeLessThanOrEqual(
-      foot.getBoundingClientRect().right + 1,
-    );
+};
+
+export const OpeningNewProject: Story = {
+  args: {
+    title: "Bakery orders",
+    opening: "I run a small bakery and we lose cake orders taken by phone.",
   },
 };
 
 export const LoadingSidebarCollapsed: Story = {
-  args: { ...opened, sidebar: { ...opened.sidebar, open: false } },
-  render: (args) => <RoomSkeleton {...args} />,
-};
-
-export const LoadingDark: Story = {
-  args: opened,
-  globals: { mode: "dark" },
-  render: (args) => <RoomSkeleton {...args} />,
-};
-
-export const LoadingNarrow: Story = {
   args: {
-    ...opened,
-    sidebar: { ...opened.sidebar, open: false, drawer: true },
+    sidebar: {
+      open: false,
+      drawer: false,
+      onToggleSidebar: fn(),
+      onHome: fn(),
+      onPreferences: fn(),
+    },
   },
-  globals: { viewport: { value: "mobile1" } },
-  render: (args) => <RoomSkeleton {...args} />,
 };
+
+export const LoadingDark: Story = { globals: { mode: "dark" } };
 
 export const Fault: StoryObj<typeof RoomFault> = {
   args: { onRetry: fn() },

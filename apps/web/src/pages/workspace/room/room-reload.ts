@@ -1,10 +1,3 @@
-/**
- * Throttled room reloads.
- *
- * Stream frames arrive in bursts. The first request reads at once; later
- * requests inside the quiet window fold into one trailing read. A newer read
- * still supersedes a slow one in `loadProjectRoom`, so nothing waits on it.
- */
 export type RoomReloadDeps = {
   now: () => number;
   setTimeout: (callback: () => void, ms: number) => number;
@@ -17,8 +10,8 @@ const defaultDeps: RoomReloadDeps = {
   clearTimeout: (handle) => window.clearTimeout(handle),
 };
 
-export function createRoomReloader(
-  load: () => Promise<unknown>,
+export function createRoomReloader<T>(
+  load: () => Promise<T>,
   quietMs = 250,
   deps: RoomReloadDeps = defaultDeps,
 ): { request: () => void; dispose: () => void } {
@@ -29,10 +22,9 @@ export function createRoomReloader(
   const read = async () => {
     try {
       await load();
-    } catch (cause) {
+    } catch {
       // `loadProjectRoom` keeps the last room on a failed read, and with none it fails the room
       // read itself, which shows the fault. A background read has nothing more to show.
-      console.warn("The room could not be reloaded.", cause);
     }
   };
   const fire = () => {
