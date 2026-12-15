@@ -32,6 +32,18 @@ docker compose -f deploy/compose.yaml up --build
 | `bun run --cwd apps/web build`           | Build the production web bundle.                                            |
 | `bun run --cwd apps/web build-storybook` | Build Storybook 11 static docs for `apps/web`.                              |
 
+## Visual evidence
+
+A **story** is a small example file (`*.stories.tsx`) that shows one screen or component in one fixed state. The visual evidence pipeline photographs stories, not the running app, so a screen that has no story is never checked, even though it still exists.
+
+To compare your branch with a base locally:
+
+```sh
+bun run visual:local origin/main --variants=desktop-light --workers=4
+```
+
+The base is the merge base of your branch and the ref you pass, and it defaults to `origin/main`. If your branch was cut from another branch (a long-lived feature branch, say), pass that branch, or the report will show everything that branch changed as part of your change. Output goes to `test-results/visual/`; open `index.html` there. Uncommitted changes are captured, but the report labels them with `HEAD`.
+
 ## Repository layout
 
 | Path           | Role                                                                                                                                                                           |
