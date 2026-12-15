@@ -74,13 +74,18 @@ function useDocumentsSupply({
   openDocument: (id: string) => void;
   onOpenedFromScreen: (opened: { questionId: string; id: string }) => void;
 }): HostSupplies["documents"] {
-  // Kept stable across keystrokes and `drafted` flips, so screens caching reads by
-  // `documents` (WeakMap Suspense cache) never re-suspend or re-fetch.
+  // Keep packageZip and file loaders independent of per-render shownDocuments and openDocument
+  // identities, so screens caching by loader never re-suspend or refetch on unrelated renders.
   const screenQuestionId = screenQuestion?.questionId;
   const documentIdsKey = shownDocuments
     .map((item) => `${item.kind}\0${item.artifactId}`)
     .join("\n");
-  return useMemo(() => {
+  const packageZip = useMemo<HostSupplies["documents"]["packageZip"]>(
+    () => (version, options) =>
+      downloadApprovalPackageZip(projectId, version, options),
+    [projectId],
+  );
+  const { read, files } = useMemo(() => {
     const ids = new Map<string, string>();
     for (const entry of documentIdsKey.split("\n")) {
       const sep = entry.indexOf("\0");
@@ -107,29 +112,30 @@ function useDocumentsSupply({
         throw new Error(`${kind} v${String(version)} is not a folder.`);
       return filed.files;
     };
-    const packageZip: HostSupplies["documents"]["packageZip"] = (
-      version,
-      options,
-    ) => downloadApprovalPackageZip(projectId, version, options);
-    return {
+    return { read: readDocument, files: filesOf };
+  }, [projectId, documentIdsKey]);
+  return useMemo(
+    () => ({
       list: shownDocuments,
-      read: readDocument,
-      files: filesOf,
+      read,
+      files,
       packageZip,
       open: (id) => {
         if (screenQuestionId !== undefined)
           onOpenedFromScreen({ questionId: screenQuestionId, id });
         openDocument(id);
       },
-    };
-  }, [
-    projectId,
-    documentIdsKey,
-    shownDocuments,
-    screenQuestionId,
-    openDocument,
-    onOpenedFromScreen,
-  ]);
+    }),
+    [
+      shownDocuments,
+      read,
+      files,
+      packageZip,
+      screenQuestionId,
+      openDocument,
+      onOpenedFromScreen,
+    ],
+  );
 }
 
 function useScreenRegistry(projectId: string, runTenantId: string | undefined) {

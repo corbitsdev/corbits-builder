@@ -1,5 +1,12 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unzip, zip, ZipError } from "@corbits/zip";
@@ -12,6 +19,7 @@ import * as dbModule from "../db/db.ts";
 import { db, migrate } from "../db/db.ts";
 import { Store, type ProjectRecord } from "../db/store.ts";
 import { Settings } from "../settings/settings.ts";
+import { fileFolder } from "./files.ts";
 import { Project, projectRoot } from "./project.ts";
 import { safeMkdirInside, safeReadInside, safeWriteInside } from "./shared.ts";
 import { mountTransfer } from "./transfer.ts";
@@ -220,6 +228,115 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
       expect(paths).toContain("project.json");
       expect(paths).toContain("planning/product_requirements.md");
       expect(paths.some((path) => path.startsWith("build/"))).toBe(false);
+    } finally {
+      db.run("delete from records where project_id = ?", [projectId]);
+      db.run("delete from events where project_id = ?", [projectId]);
+      for (const id of artifactIds)
+        db.run("delete from blobs where key like ?", [`artifact:${id}:%`]);
+      await rm(dataDirectory, { recursive: true, force: true });
+    }
+  });
+
+  test("legacy invalid v1 and valid v2 approval packages return independent 422 and 200 responses", async () => {
+    const dataDirectory = await mkdtemp(join(tmpdir(), "builder-pkg-zip-"));
+    const projectId = `proj-pkg-${crypto.randomUUID().slice(0, 8)}`;
+    const now = new Date().toISOString();
+    const record: ProjectRecord = {
+      projectId,
+      tenantId: TENANT_ID,
+      title: "Approval Package Project",
+      status: "active",
+      shippedAt: null,
+      profile: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const artifactIds: string[] = [];
+    try {
+      const { store, settings } = await makeTransferFixture([record]);
+      const project = await Project.open(
+        projectId,
+        projectRoot(dataDirectory, projectId),
+      );
+      const prd = await project.file({
+        kind: "product_requirements",
+        title: "PRD",
+        content: "# PRD\nLaunch plan.",
+      });
+      artifactIds.push(prd.artifactId);
+
+      // Seed legacy invalid v1 (missing manifest.json) directly via fileFolder + project.file.
+      const v1Dir = join(dataDirectory, "v1-invalid");
+      await mkdir(v1Dir, { recursive: true });
+      await writeFile(join(v1Dir, "notes.md"), "# Legacy markdown only\n");
+      const v1Files = await fileFolder(projectId, v1Dir);
+      const v1 = await project.file({
+        kind: "approval_package",
+        title: "Deck",
+        content: "",
+        files: v1Files,
+      });
+      artifactIds.push(v1.artifactId);
+
+      // Seed valid v2 referencing the filed PRD.
+      const v2Dir = join(dataDirectory, "v2-valid");
+      await mkdir(v2Dir, { recursive: true });
+      await writeFile(
+        join(v2Dir, "manifest.json"),
+        JSON.stringify({
+          audience: "Alice (CTO)",
+          decisionNeeded: "Approve architecture",
+          tone: "executive",
+          length: "short",
+          sources: [
+            {
+              artifactId: prd.artifactId,
+              kind: "product_requirements",
+              title: "PRD",
+              version: prd.version,
+              sha256: prd.sha256,
+            },
+          ],
+        }),
+      );
+      await writeFile(join(v2Dir, "index.html"), "<h1>Slides</h1>");
+      const v2Files = await fileFolder(projectId, v2Dir, v1Files.id);
+      await project.file({
+        artifactId: v1.artifactId,
+        kind: "approval_package",
+        title: "Deck",
+        content: "",
+        files: v2Files,
+      });
+
+      const router = new Router(store);
+      mountTransfer(router, store, settings, dataDirectory);
+
+      const v1Res = await router.fetch(
+        new Request(
+          `http://localhost:8100/api/tenants/${TENANT_ID}/projects/${projectId}/packages/1/zip`,
+        ),
+      );
+      expect(v1Res.status).toBe(422);
+      const v1Body = (await v1Res.json()) as {
+        code?: string;
+        retryable?: boolean;
+      };
+      expect(v1Body.code).toBe("invalid_approval_package");
+      expect(v1Body.retryable).toBe(false);
+
+      const v2Res = await router.fetch(
+        new Request(
+          `http://localhost:8100/api/tenants/${TENANT_ID}/projects/${projectId}/packages/2/zip`,
+        ),
+      );
+      expect(v2Res.status).toBe(200);
+      const paths = (
+        await unzip(new Uint8Array(await v2Res.arrayBuffer()))
+      ).map((entry) => entry.path);
+      expect(paths).toContain("manifest.json");
+      expect(paths).toContain("index.html");
+      expect(paths).toContain("documents/product_requirements.md");
     } finally {
       db.run("delete from records where project_id = ?", [projectId]);
       db.run("delete from events where project_id = ?", [projectId]);

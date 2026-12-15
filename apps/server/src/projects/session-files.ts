@@ -32,6 +32,7 @@ import {
   refused,
   type SessionContext,
 } from "./shared.ts";
+import { validateApprovalPackageManifest } from "./transfer.ts";
 
 // builder files save: what the coordinator saves from its workspace for the person, as files of the
 // kinds Builder knows, with the project values it hands over.
@@ -361,12 +362,43 @@ async function saveFolder(
       "Design";
     return saveAsFolder(session, target, { ...given, kind, title, content });
   }
+  if (kind === "approval_package") {
+    const refusal = await approvalPackageRefusal(session, target);
+    if (refusal !== undefined) return refusal;
+  }
   return saveAsFolder(session, target, {
     ...given,
     kind,
     title: given.title ?? basename(target),
     content: "",
   });
+}
+
+async function approvalPackageRefusal(
+  session: SessionContext,
+  folder: string,
+): Promise<string | undefined> {
+  const manifestPath = join(folder, "manifest.json");
+  const found = await statOf(manifestPath);
+  if (!found)
+    return "Nothing to save: an approval package folder must hold manifest.json, and this one has none.";
+  if (!found.isFile())
+    return "Nothing to save: manifest.json in an approval package folder must be a regular file.";
+  const realPath = await insideReach(session, manifestPath);
+  if (!realPath)
+    return "That approval package manifest.json is outside your workspace.";
+  let rawJson: string;
+  try {
+    rawJson = (await readFileNoFollow(realPath)).toString("utf8");
+  } catch {
+    return "Nothing to save: manifest.json could not be read.";
+  }
+  const validated = validateApprovalPackageManifest(
+    rawJson,
+    session.project.data,
+  );
+  if (typeof validated === "string") return `Nothing to save: ${validated}`;
+  return undefined;
 }
 
 /** Stores a folder as the next version of the files it saves again, or as new files. */

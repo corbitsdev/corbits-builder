@@ -99,12 +99,16 @@ export type ShownDocument = {
  */
 export type ProjectDocuments = {
   list: readonly ShownDocument[];
-  read(kind: string, version: number, signal?: AbortSignal): Promise<string>;
-  files(kind: string, version: number): Promise<FilesAddress>;
-  packageZip(
+  read: (
+    kind: string,
+    version: number,
+    signal?: AbortSignal,
+  ) => Promise<string>;
+  files: (kind: string, version: number) => Promise<FilesAddress>;
+  packageZip: (
     version: number,
     options?: { name?: string; persona?: string },
-  ): Promise<File>;
+  ) => Promise<File>;
 };
 
 /** The design a screen reviews, where its folder is served, and the design option an approval of it chooses, if any. */

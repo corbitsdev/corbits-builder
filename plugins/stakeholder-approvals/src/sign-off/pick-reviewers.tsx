@@ -5,14 +5,15 @@ import { ScreenCard } from "@corbits-builder/plugin-ui/screen-card";
 import { useState, type ReactNode } from "react";
 import { packageReviewers, reviewerKey, savedAsInput } from "../bundle.ts";
 import { Fault } from "../notes.tsx";
-import { PACKAGE_KIND, usePackages } from "../resources.tsx";
+import {
+  clearFailedPackage,
+  PACKAGE_KIND,
+  usePackages,
+} from "../resources.tsx";
 import type { ReviewerInput, WorkspaceReviewer } from "../rounds.ts";
 import styles from "../sign-off.module.css";
 import { text } from "../text.ts";
-import type { Output } from "./schema.ts";
-
-type Answer = typeof Output.infer;
-const SKIPPED: Answer = { chose: "skip" };
+import { SKIPPED, SkipButton, type SignOffAnswer } from "./skip.tsx";
 
 function mergeReviewers(
   first: readonly ReviewerInput[],
@@ -77,7 +78,7 @@ type PickReviewersProps = {
         reviewers: readonly ReviewerInput[],
       ) => Promise<void>)
     | undefined;
-  onSubmit: (answer: Answer) => Promise<void>;
+  onSubmit: (answer: SignOffAnswer) => Promise<void>;
   submitting: boolean;
   fault: string | undefined;
 };
@@ -125,24 +126,56 @@ export function PickReviewers({
   fault,
 }: PickReviewersProps) {
   const packages = usePackages(documents);
-  const packaged =
-    packages.is === "read" ? packageReviewers(packages.bundles, saved) : [];
+  const filedVersion = documents.list.find(
+    (item) => item.kind === PACKAGE_KIND,
+  )?.version;
+  const packaged = packageReviewers(packages.bundles, saved);
   const initial = mergeReviewers(named, packaged);
   const offered = mergeReviewers(initial, saved.map(savedAsInput));
   const [picked, setPicked] = useState<ReadonlySet<string>>(
     () => new Set(initial.map(reviewerKey)),
   );
   const [localFault, setLocalFault] = useState<string | null>(null);
-  if (packages.is === "failed")
+  const [, setRetryCount] = useState(0);
+  if (filedVersion !== undefined && !packages.bundles.has(filedVersion)) {
+    const loadFault =
+      packages.failures.get(filedVersion) ?? text.signOff.decksFailed;
+    const retry = () => {
+      clearFailedPackage(documents.packageZip, filedVersion);
+      setRetryCount((count) => count + 1);
+    };
     return (
-      <ScreenCard title={text.signOff.pickHeading}>
-        <Fault>{packages.fault}</Fault>
+      <ScreenCard
+        title={text.signOff.pickHeading}
+        actions={
+          <ScreenActions
+            note={fault === undefined ? null : <Fault>{fault}</Fault>}
+            declines
+          >
+            <Button
+              type="button"
+              size="sm"
+              disabled={submitting}
+              onClick={retry}
+            >
+              {text.signOff.retry}
+            </Button>
+            <SkipButton
+              disabled={submitting}
+              onSkip={() => void onSubmit(SKIPPED)}
+            />
+          </ScreenActions>
+        }
+      >
+        <Fault>{loadFault}</Fault>
       </ScreenCard>
     );
+  }
 
-  const packageVersion = documents.list.find(
-    (item) => item.kind === PACKAGE_KIND,
-  )?.version;
+  const packageVersion =
+    filedVersion !== undefined && packages.bundles.has(filedVersion)
+      ? filedVersion
+      : undefined;
   const chosen = offered.filter((reviewer) =>
     picked.has(reviewerKey(reviewer)),
   );
