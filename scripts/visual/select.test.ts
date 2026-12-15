@@ -212,3 +212,43 @@ test("the cap goes to pages first, then components, changed story files and pare
     "page--one",
   ]);
 });
+
+test("a story whose own file changed is not demoted when it is also a parent", () => {
+  const result = selectStories(
+    [index(entry("card--one", [], "./src/card.stories.tsx"))],
+    [],
+    () => ["card--one"],
+    1,
+    {
+      picks: [{ id: "card--one", role: "parent", because: "src/leaf.tsx" }],
+      noScene: [],
+    },
+  );
+  expect(result.reasons).toEqual({ "card--one": "changed" });
+  expect(result.because).toEqual({});
+});
+
+test("with more pages than the cap, pages win over components", () => {
+  const result = selectStories(
+    [
+      index(
+        entry("p--one", [], "./src/p1.stories.tsx"),
+        entry("p--two", [], "./src/p2.stories.tsx"),
+        entry("c--one", [], "./src/c.stories.tsx"),
+      ),
+    ],
+    [],
+    () => [],
+    1,
+    {
+      picks: [
+        { id: "c--one", role: "self", because: "src/c.tsx" },
+        { id: "p--one", role: "page", because: "src/c.tsx" },
+        { id: "p--two", role: "page", because: "src/c.tsx" },
+      ],
+      noScene: [],
+    },
+  );
+  expect(result.ids).toEqual(["p--one"]);
+  expect(result.leftOut).toEqual(["c--one", "p--two"]);
+});

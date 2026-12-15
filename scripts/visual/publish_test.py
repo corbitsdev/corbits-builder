@@ -175,6 +175,16 @@ class PublishingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publish.validate_report({**self.report, "selection": bad}, report["base"], report["head"])
 
+    def test_selection_entries_with_odd_types_or_too_many_pages_are_rejected(self):
+        base = {"reasons": {"a--one": "page"}, "leftOut": [], "noScene": []}
+        for bad in ({**base, "reasons": {"a--one": ["page"]}},
+                    {**base, "noScene": [{"page": "p", "because": "x.tsx"}] * 41},
+                    {**base, "because": {"a--one": "routes/`x`.tsx"}}):
+            with self.assertRaises(ValueError):
+                publish.validate_report({**self.report, "selection": bad}, self.report["base"], self.report["head"])
+        ok = {**base, "because": {"a--one": "apps/web/src/routes/[id].tsx"}}
+        publish.validate_report({**self.report, "selection": ok}, self.report["base"], self.report["head"])
+
     def test_added_screens_are_called_net_new_in_the_comment(self):
         report = {**self.report, "pairs": [{"id": "story--one", "variant": "desktop-light", "status": "added", "pixels": 0,
                                             "before": None, "after": "after/story--one-desktop-light.png", "diff": None}]}

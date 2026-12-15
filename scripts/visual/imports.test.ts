@@ -2,7 +2,12 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { buildGraph, dependents, parseSpecifiers } from "./imports.ts";
+import {
+  buildGraph,
+  dependents,
+  isBarrel,
+  parseSpecifiers,
+} from "./imports.ts";
 
 const layout = {
   roots: ["src", "packages"],
@@ -130,4 +135,56 @@ test("workspace packages and path aliases resolve; outside packages are leaves",
   ])
     expect(importersOf(graph, file)).toEqual(["src/use.tsx"]);
   expect(graph.importers.size).toBe(4);
+});
+
+test("strings, templates and comments do not fool the parser", () => {
+  const source = `
+    import a from "./a.ts";
+    const glob = "src/*";
+    import b from "./b.ts";
+    const url = "see // x"; import c from "./c.ts";
+    const fake = \`import x from "./fake.ts"\`;
+    const text = 'export { y } from "./nope.ts"';
+    const lazy = import("./d.ts", { with: { type: "json" } });
+    const cjs = require("./r.ts");
+    import type { T } from "./t.ts";
+  `;
+  expect(parseSpecifiers(source).sort()).toEqual(
+    ["./a.ts", "./b.ts", "./c.ts", "./d.ts", "./r.ts", "./t.ts"].sort(),
+  );
+});
+
+test("hostile source is read in linear time and oversized files are skipped", () => {
+  const started = performance.now();
+  expect(parseSpecifiers(`import${" ".repeat(300_000)}x`)).toEqual([]);
+  expect(parseSpecifiers(`export * from "a";${"    ".repeat(50_000)}`)).toEqual(
+    ["a"],
+  );
+  expect(
+    isBarrel(`export * from "a";${" ".repeat(50_000)}export const x = 1;`),
+  ).toBe(false);
+  expect(performance.now() - started).toBeLessThan(2000);
+  expect(
+    parseSpecifiers(`import a from "./a.ts";${" ".repeat(600_000)}`),
+  ).toEqual([]);
+});
+
+test("a type-only import is an edge, an unknown package subpath is not, and a bad manifest is ignored", async () => {
+  const graph = await graphOf({
+    "packages/p/package.json": JSON.stringify({
+      name: "@org/p",
+      exports: {
+        ".": { types: "./src/index.d.ts", default: "./src/index.ts" },
+      },
+    }),
+    "packages/p/src/index.ts": "export type T = 1;",
+    "packages/bad/package.json": "{bad",
+    "src/use.tsx": `import type { T } from "@org/p"; import { x } from "@org/p/typo";`,
+    "src/data.json": "{}",
+    "src/uses-json.ts": `import data from "./data.json";`,
+  });
+  expect(importersOf(graph, "packages/p/src/index.ts")).toEqual([
+    "src/use.tsx",
+  ]);
+  expect(importersOf(graph, "src/data.json")).toEqual(["src/uses-json.ts"]);
 });

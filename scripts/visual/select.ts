@@ -135,7 +135,12 @@ export function selectStories(
   for (const id of fromStrategy) tierOf.set(id, "changed");
   for (const pick of roles.picks) {
     if (!capturableIds.has(pick.id)) continue;
-    tierOf.set(pick.id, ROLE_REASON[pick.role]);
+    const tier = ROLE_REASON[pick.role];
+    const kept = tierOf.get(pick.id);
+    // A story whose own file changed is not demoted by also being a parent.
+    if (kept !== undefined && TIERS.indexOf(kept) < TIERS.indexOf(tier))
+      continue;
+    tierOf.set(pick.id, tier);
     because[pick.id] = pick.because;
   }
   const left: string[] = [];

@@ -70,9 +70,8 @@ SELECTION_REASONS = {"tagged", "changed", "component", "parent", "page"}
 
 
 def valid_path(path):
-    return (isinstance(path, str) and re.fullmatch(r"[A-Za-z0-9_./@ +-]{1,300}", path) is not None
+    return (isinstance(path, str) and re.fullmatch(r"[A-Za-z0-9_./@ +()$\[\]-]{1,300}", path) is not None
             and ".." not in path.split("/"))
-
 
 
 LABELS = {"added": "story added", "removed": "story removed"}
@@ -94,7 +93,7 @@ def validate_selection(selection):
     if not isinstance(reasons, dict) or len(reasons) > 2000 or not isinstance(left_out, list) or len(left_out) > 2000:
         raise ValueError("Invalid selection")
     for story, reason in reasons.items():
-        if not re.fullmatch(STORY_ID, story) or reason not in SELECTION_REASONS:
+        if not re.fullmatch(STORY_ID, story) or not isinstance(reason, str) or reason not in SELECTION_REASONS:
             raise ValueError("Invalid selection entry")
     because = selection.get("because", {})
     if not isinstance(because, dict) or len(because) > 2000:
@@ -103,7 +102,7 @@ def validate_selection(selection):
         if not re.fullmatch(STORY_ID, story) or not valid_path(path):
             raise ValueError("Invalid selection entry")
     no_scene = selection.get("noScene", [])
-    if not isinstance(no_scene, list) or len(no_scene) > 100:
+    if not isinstance(no_scene, list) or len(no_scene) > 40:
         raise ValueError("Invalid selection")
     for page in no_scene:
         if (not isinstance(page, dict) or not isinstance(page.get("page"), str)

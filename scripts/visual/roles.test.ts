@@ -60,18 +60,14 @@ test("a changed component gives its own stories, its parent's, and its page", ()
   expect(roles.noScene).toEqual([]);
 });
 
-test("a component without a story gives the component it is part of, then the next one up", () => {
+test("a component without a story gives its parent and its page only, not the parent's parent", () => {
   const edges: [string, string][] = [
     [`${A}parent.tsx`, `${A}bare.ts`],
     ...chain.slice(2),
   ];
   expect(
     summary(rolesFor(graphOf(edges), pages, entries, [`${A}bare.ts`])),
-  ).toEqual([
-    "parent:grand--one",
-    "self:parent--one",
-    "page:screens-settings--models",
-  ]);
+  ).toEqual(["parent:parent--one", "page:screens-settings--models"]);
 });
 
 test("two changed components in one page give one page scene", () => {
@@ -104,7 +100,7 @@ test("a page with no whole-page story is reported, and a panel story does not st
   expect(roles.noScene).toEqual([{ page: "library", because: `${A}card.tsx` }]);
 });
 
-test("a barrel between a component and its parent is passed through, not shown as a parent", () => {
+test("a barrel is transparent: its stories show what it re-exports and parents are found through it", () => {
   const edges: [string, string][] = [
     [`${A}ui/index.ts`, `${A}ui/button.tsx`],
     [`${A}ui/index.stories.tsx`, `${A}ui/index.ts`],
@@ -117,7 +113,10 @@ test("a barrel between a component and its parent is passed through, not shown a
     [...entries, story("barrel--one", `${A}ui/index.stories.tsx`)],
     [`${A}ui/button.tsx`],
   );
-  expect(summary(withBarrel)).toEqual(["self:parent--one"]);
+  expect(summary(withBarrel)).toEqual([
+    "self:barrel--one",
+    "parent:parent--one",
+  ]);
 });
 
 test("a stylesheet, a story file, a test and an unknown file are not components", () => {
@@ -178,4 +177,28 @@ test("a page whose scene is not in the index is reported as having no scene", ()
   );
   expect(summary(roles).some((line) => line.startsWith("page:"))).toBe(false);
   expect(roles.noScene.map((page) => page.page)).toEqual(["settings"]);
+});
+
+test("a changed barrel gives the stories that import it, and a deleted file gives nothing", () => {
+  const edges: [string, string][] = [
+    [`${A}ui/index.ts`, `${A}ui/button.tsx`],
+    [`${A}ui/index.stories.tsx`, `${A}ui/index.ts`],
+  ];
+  const all = [...entries, story("barrel--one", `${A}ui/index.stories.tsx`)];
+  const graph = graphOf(edges, [`${A}ui/index.ts`]);
+  expect(summary(rolesFor(graph, pages, all, [`${A}ui/index.ts`]))).toEqual([
+    "self:barrel--one",
+  ]);
+  const gone = rolesFor(graph, pages, all, [`${A}ui/deleted.tsx`]);
+  expect(gone).toEqual({ picks: [], noScene: [] });
+});
+
+test("a changed data or image file is a seed like any other file", () => {
+  const edges: [string, string][] = [
+    [`${A}leaf.tsx`, `${A}mark.svg`],
+    [`${A}leaf.stories.tsx`, `${A}leaf.tsx`],
+  ];
+  expect(
+    summary(rolesFor(graphOf(edges), pages, entries, [`${A}mark.svg`])),
+  ).toEqual(["self:leaf--one", "self:leaf--two"]);
 });
