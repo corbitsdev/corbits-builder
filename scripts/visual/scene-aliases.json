@@ -1,1 +1,8 @@
-{}
+{
+  "S-01": ["screens-signin--sign-in"],
+  "S-03": ["screens-signin--refused"],
+  "S-04": ["screens-newproject--no-recent-projects"],
+  "S-05": ["screens-newproject--with-idea"],
+  "S-11": ["screens-workspace-projectsidebar-plan--step-states"],
+  "S-18": ["screens-settings-settings--preferences"]
+}
