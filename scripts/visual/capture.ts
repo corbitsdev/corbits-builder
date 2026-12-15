@@ -443,12 +443,13 @@ export async function run(
     }
     const [before, after] = captures;
     if (!before || !after) throw new Error("Missing revision captures");
+    const canonical = canonicalStories(registry, aliases);
     const pairs = (
       await pairCaptures(
         output,
-        dropFailed(before, failures),
-        dropFailed(after, failures),
-        canonicalStories(registry, aliases),
+        dropFailed(before, failures, canonical),
+        dropFailed(after, failures, canonical),
+        canonical,
       )
     ).sort(byScene(scenes));
     await annotateRemoved(pairs, indexes[0], () =>

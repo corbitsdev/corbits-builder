@@ -735,48 +735,44 @@ const failure = (
   message: "boom",
 });
 
-test.failing(
-  "an aliased story that fails in the head is not reported as removed",
-  async () => {
-    const directory = await mkdtemp(join(tmpdir(), "visual-"));
-    try {
-      await Bun.write(join(directory, "before.png"), png(0));
-      const failures = [failure("after", "new--name")];
-      const pairs = await pairCaptures(
-        directory,
-        dropFailed(
-          [{ id: "old--name", variant: "desktop-light", file: "before.png" }],
-          failures,
-        ),
-        dropFailed([], failures),
+test("an aliased story that fails in the head is not reported as removed", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "visual-"));
+  try {
+    await Bun.write(join(directory, "before.png"), png(0));
+    const failures = [failure("after", "new--name")];
+    const pairs = await pairCaptures(
+      directory,
+      dropFailed(
+        [{ id: "old--name", variant: "desktop-light", file: "before.png" }],
+        failures,
         renamed,
-      );
-      expect(pairs).toEqual([]);
-    } finally {
-      await rm(directory, { recursive: true });
-    }
-  },
-);
+      ),
+      dropFailed([], failures, renamed),
+      renamed,
+    );
+    expect(pairs).toEqual([]);
+  } finally {
+    await rm(directory, { recursive: true });
+  }
+});
 
-test.failing(
-  "an aliased story that fails in the base is not reported as added",
-  async () => {
-    const directory = await mkdtemp(join(tmpdir(), "visual-"));
-    try {
-      await Bun.write(join(directory, "after.png"), png(0));
-      const failures = [failure("before", "old--name")];
-      const pairs = await pairCaptures(
-        directory,
-        dropFailed([], failures),
-        dropFailed(
-          [{ id: "new--name", variant: "desktop-light", file: "after.png" }],
-          failures,
-        ),
+test("an aliased story that fails in the base is not reported as added", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "visual-"));
+  try {
+    await Bun.write(join(directory, "after.png"), png(0));
+    const failures = [failure("before", "old--name")];
+    const pairs = await pairCaptures(
+      directory,
+      dropFailed([], failures, renamed),
+      dropFailed(
+        [{ id: "new--name", variant: "desktop-light", file: "after.png" }],
+        failures,
         renamed,
-      );
-      expect(pairs).toEqual([]);
-    } finally {
-      await rm(directory, { recursive: true });
-    }
-  },
-);
+      ),
+      renamed,
+    );
+    expect(pairs).toEqual([]);
+  } finally {
+    await rm(directory, { recursive: true });
+  }
+});
