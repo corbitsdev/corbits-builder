@@ -87,7 +87,8 @@ export type PromptBox = {
   space: {
     key: string;
     title: string;
-    place: "page" | "box";
+    place: "page" | "box" | "modal";
+    persistence: "turn" | "sticky" | "pinned";
     shows: string | null;
     opensOverProject: boolean;
   } | null;
@@ -265,9 +266,16 @@ function resolveWaitingState(session: RoomSession, room: PromptBoxRoom) {
   const firstScreen = first?.from === "question" ? questionScreen : shown;
   const installed =
     firstScreen === undefined ? undefined : screenOf(firstScreen);
-  const place: "page" | "box" = installed?.placement.mainPane ? "page" : "box";
+  const place: "page" | "box" | "modal" =
+    installed?.placement.slot === "modal"
+      ? "modal"
+      : installed?.placement.mainPane
+        ? "page"
+        : "box";
   const held =
-    first !== undefined && place === "box" && card?.key !== first.key;
+    first !== undefined &&
+    (place === "box" || place === "modal") &&
+    card?.key !== first.key;
   return { card, decides, first, shown, installed, place, held };
 }
 
@@ -344,6 +352,7 @@ export function usePromptBox(
             key: first.key,
             title: first.title,
             place,
+            persistence: installed?.placement.persistence ?? "turn",
             shows: screenWords(first.plugin, first.action)?.shows ?? null,
             opensOverProject: installed?.placement.opensOverProject === true,
           },

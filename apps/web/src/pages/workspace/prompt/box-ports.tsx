@@ -1,15 +1,13 @@
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
-  ActionsSlot,
-  PromptAction,
-  PromptAsk,
-  PromptPlaceholder,
-  PromptSend,
-  PromptToken,
+  ComposerBridgeProvider,
+  type ComposerBridge,
+  type PromptAsk,
   type PromptOffer,
   type PromptSlot,
-} from "@corbits-builder/plugin-ui/screen-actions";
+  type PromptToken,
+} from "@corbits-builder/plugin-ui/composer-bridge";
 import { ScreenSendAt, type ScreenSend } from "../screens/question-outcome.tsx";
 
 /**
@@ -83,28 +81,25 @@ export function InBox({
   children: ReactNode;
 }) {
   const on = as !== null;
+  const isSpace = as === "space";
   // A card in the box asks and picks in itself; only a screen beside the box does so through it.
-  let askAt: BoxPorts["setAsk"] | null = null;
-  let tokenAt: BoxPorts["setTokens"] | null = null;
-  let sendAt: BoxPorts["setScreenSend"] | null = null;
-  if (as === "space") {
-    askAt = ports.setAsk;
-    tokenAt = ports.setTokens;
-    sendAt = ports.setScreenSend;
-  }
+  const bridge = useMemo<ComposerBridge>(
+    () => ({
+      renderActions: on ? ports.toRow : null,
+      renderPrimaryAction: isSpace ? ports.toRow : null,
+      setPlaceholder: on ? ports.setPlaceholder : null,
+      setOffer: on ? ports.setOffer : null,
+      setAsk: isSpace ? ports.setAsk : null,
+      setTokens: isSpace ? ports.setTokens : null,
+      setDecisionBlock: null,
+    }),
+    [on, isSpace, ports],
+  );
   return (
-    <ActionsSlot value={on ? ports.toRow : null}>
-      <PromptAction value={as === "space" ? ports.toRow : null}>
-        <PromptPlaceholder value={on ? ports.setPlaceholder : null}>
-          <PromptSend value={on ? ports.setOffer : null}>
-            <PromptAsk value={askAt}>
-              <PromptToken value={tokenAt}>
-                <ScreenSendAt value={sendAt}>{children}</ScreenSendAt>
-              </PromptToken>
-            </PromptAsk>
-          </PromptSend>
-        </PromptPlaceholder>
-      </PromptAction>
-    </ActionsSlot>
+    <ComposerBridgeProvider value={bridge}>
+      <ScreenSendAt value={isSpace ? ports.setScreenSend : null}>
+        {children}
+      </ScreenSendAt>
+    </ComposerBridgeProvider>
   );
 }

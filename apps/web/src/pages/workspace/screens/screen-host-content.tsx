@@ -2,29 +2,36 @@ import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 import {
   createContext,
   useContext,
+  useMemo,
   useState,
   type ComponentType,
   type ReactNode,
 } from "react";
-import type { Type } from "arktype";
+import { type, type Type } from "arktype";
 import {
-  screenPlacement,
+  surfacePlacement,
   validateInput,
   validateOutput,
   type Offer,
-  type Screen,
-  type ScreenActionBuilder,
+  type Surface,
+  type SurfaceActionBuilder,
 } from "@corbits-builder/plugin";
 import { QuestionAnswer } from "@corbits-builder/schemas/conversation";
 import {
-  ActionsSlot,
-  DecisionBlock,
-  PromptAction,
+  ComposerBridgeContext,
+  ComposerBridgeProvider,
+  type ComposerBridge,
+} from "@corbits-builder/plugin-ui/composer-bridge";
+import {
   ScreenActions,
   ScreenDecision,
   ScreenRow,
 } from "@corbits-builder/plugin-ui/screen-actions";
-import { SettledFrame } from "@corbits-builder/plugin-ui/screen-card";
+import {
+  ScreenSettled,
+  ScreenSettledLine,
+  SettledFrame,
+} from "@corbits-builder/plugin-ui/screen-card";
 import { wording } from "../../../config.ts";
 import { InlineNote } from "../../../components/primitives.tsx";
 import { useQuestionOutcome } from "./question-outcome.tsx";
@@ -54,10 +61,10 @@ export const ActionOnly = createContext(false);
 
 const text = wording.questions;
 
-export type ScreenHostConfig<In, Out, Data, Prepared> = {
+export type ScreenHostConfig<In, Out, Prepared> = {
   handle: string;
-  builder: ScreenActionBuilder;
-  screen: Screen<In, Out, Data, Prepared, ViewResources>;
+  builder: SurfaceActionBuilder;
+  screen: Surface<In, Out, Prepared, ViewResources>;
   view: ComponentType<
     ScreenViewProps<
       Type<In>["infer"],
@@ -66,7 +73,6 @@ export type ScreenHostConfig<In, Out, Data, Prepared> = {
       ViewResources
     >
   >;
-  data: Type<Data>["infer"];
   pluginHandle: string | undefined;
   reads: readonly string[];
   supplied: readonly string[];
@@ -97,8 +103,9 @@ function OpenScreenFrame<Out>({
   onAccept: (chosen: Out) => void;
   view: ReactNode;
 }) {
-  const slot = useContext(ActionsSlot);
-  const action = useContext(PromptAction);
+  const bridge = useContext(ComposerBridgeContext);
+  const slot = bridge?.renderActions ?? null;
+  const action = bridge?.renderPrimaryAction ?? null;
   const actionOnly = useContext(ActionOnly);
   const [decisionBlock, setDecisionBlock] = useState<string | undefined>(
     undefined,
@@ -127,6 +134,20 @@ function OpenScreenFrame<Out>({
               {buttons}
             </div>,
           );
+  const heldSlot = held(slot);
+  const heldAction = held(action);
+  const frameBridge = useMemo<ComposerBridge>(
+    () => ({
+      renderActions: heldSlot,
+      renderPrimaryAction: heldAction,
+      setPlaceholder: bridge?.setPlaceholder ?? null,
+      setOffer: bridge?.setOffer ?? null,
+      setAsk: bridge?.setAsk ?? null,
+      setTokens: bridge?.setTokens ?? null,
+      setDecisionBlock,
+    }),
+    [heldSlot, heldAction, bridge],
+  );
   return (
     <ScreenRow
       value={{
@@ -135,29 +156,25 @@ function OpenScreenFrame<Out>({
         back: null,
       }}
     >
-      <ActionsSlot value={held(slot)}>
-        <PromptAction value={held(action)}>
-          <DecisionBlock value={setDecisionBlock}>
-            <ScreenDecision value={activeDecision}>
-              <div className={styles.screen} inert={busy}>
-                {actionOnly ? null : view}
-                {decision !== undefined &&
-                offer !== undefined &&
-                (actionOnly || promptBoxSize === "sm") ? (
-                  <ScreenActions />
-                ) : null}
-              </div>
-            </ScreenDecision>
-          </DecisionBlock>
-        </PromptAction>
-      </ActionsSlot>
+      <ComposerBridgeProvider value={frameBridge}>
+        <ScreenDecision value={activeDecision}>
+          <div className={styles.screen} inert={busy}>
+            {actionOnly ? null : view}
+            {decision !== undefined &&
+            offer !== undefined &&
+            (actionOnly || promptBoxSize === "sm") ? (
+              <ScreenActions />
+            ) : null}
+          </div>
+        </ScreenDecision>
+      </ComposerBridgeProvider>
     </ScreenRow>
   );
 }
 
-function resolveScreenOffer<In, Out, Data, Prepared>(args: {
+function resolveScreenOffer<In, Out, Prepared>(args: {
   settled: boolean;
-  screen: Screen<In, Out, Data, Prepared, ViewResources>;
+  screen: Surface<In, Out, Prepared, ViewResources>;
   decision: DeclaredDecision<Type<Out>["infer"]> | undefined;
   input: Type<In>["infer"] | undefined;
   prepared: Prepared | undefined;
@@ -172,7 +189,7 @@ function resolveScreenOffer<In, Out, Data, Prepared>(args: {
     args.resources === undefined
   )
     return undefined;
-  return screenPlacement(args.screen).promptBox?.decision?.offer({
+  return surfacePlacement(args.screen).promptBox?.decision?.offer({
     input: args.input,
     data: args.prepared,
     resources: args.resources,
@@ -180,14 +197,13 @@ function resolveScreenOffer<In, Out, Data, Prepared>(args: {
   });
 }
 
-function useScreenHostState<In, Out, Data, Prepared>(
-  config: ScreenHostConfig<In, Out, Data, Prepared>,
+function useScreenHostState<In, Out, Prepared>(
+  config: ScreenHostConfig<In, Out, Prepared>,
   props: ScreenHostProps,
 ) {
   const { questionId, input, output, projectValues, disabled, onAnswer, host } =
     props;
-  const { handle, screen, data, pluginHandle, reads, usesDesign, readDraft } =
-    config;
+  const { handle, screen, pluginHandle, reads, usesDesign, readDraft } = config;
   const outcome = useQuestionOutcome(questionId);
   const settled = output !== undefined;
   const unsentKey = settled
@@ -212,7 +228,7 @@ function useScreenHostState<In, Out, Data, Prepared>(
   const checked =
     shown === undefined
       ? undefined
-      : validateInput(handle, settled ? unasked : screen, input, data, shown);
+      : validateInput(handle, settled ? unasked : screen, input, shown);
   const valid = checked?.ok === true ? checked : undefined;
   const prepared =
     screen.fromProject === undefined
@@ -326,11 +342,21 @@ function renderHostFrame<Out>(args: {
   );
 }
 
-export function ScreenHostContent<In, Out, Data, Prepared>({
+function settledSaysLabel<In, Out, Prepared>(
+  screen: Surface<In, Out, Prepared, ViewResources>,
+  rawInput: unknown,
+): string | undefined {
+  const label = screen.describe.says?.label;
+  if (label === undefined) return undefined;
+  const parsed = screen.input(rawInput);
+  return parsed instanceof type.errors ? undefined : label(parsed);
+}
+
+export function ScreenHostContent<In, Out, Prepared>({
   config,
   props,
 }: {
-  config: ScreenHostConfig<In, Out, Data, Prepared>;
+  config: ScreenHostConfig<In, Out, Prepared>;
   props: ScreenHostProps;
 }) {
   const {
@@ -346,6 +372,46 @@ export function ScreenHostContent<In, Out, Data, Prepared>({
     props.output === undefined
       ? undefined
       : validateOutput(handle, screen, props.output);
+  if (state.settled) {
+    if (answered?.ok === false)
+      return <InlineNote>{text.screenUnavailable}</InlineNote>;
+    if (answered?.ok === true) {
+      const chosen = screen.describe.says?.chose?.(answered.output);
+      const asked = settledSaysLabel(screen, props.input);
+      if (chosen !== undefined) {
+        return (
+          <SettledFrame
+            title={text.screenAnswered}
+            untitled
+            ended="answered"
+            focus={state.answering.sending}
+          >
+            {asked !== undefined && asked !== "" ? (
+              <ScreenSettled asked={asked} answer={chosen} />
+            ) : (
+              <ScreenSettledLine>{chosen}</ScreenSettledLine>
+            )}
+          </SettledFrame>
+        );
+      }
+      if (state.prepared === undefined || state.resources === undefined) {
+        return (
+          <SettledFrame
+            title={text.screenAnswered}
+            untitled
+            ended="answered"
+            focus={state.answering.sending}
+          >
+            <ScreenSettledLine>
+              {asked !== undefined && asked !== ""
+                ? asked
+                : text.screenAnswered}
+            </ScreenSettledLine>
+          </SettledFrame>
+        );
+      }
+    }
+  }
   const loading =
     state.shown === undefined ||
     state.checked === undefined ||

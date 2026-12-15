@@ -1,9 +1,9 @@
 import type { ComponentType } from "react";
 import {
-  isScreen,
-  placeScreen,
-  ScreenActionBuilder,
+  isSurface,
   SpecialistBuilder,
+  SurfaceActionBuilder,
+  surfacePlacement,
 } from "@corbits-builder/plugin";
 import type { ShownScreen } from "@corbits-builder/schemas/project";
 import { byAction, pluginFolder, screenWords } from "../roles.ts";
@@ -21,14 +21,14 @@ import {
 export type ScreenFiles = {
   manifests: Record<string, unknown>;
   definitions: Record<string, unknown>;
-  data: Record<string, unknown>;
   views: Record<string, ScreenView>;
 };
 
 type Installed = {
   host: ComponentType<ScreenHostProps>;
   listed: ComponentType<ListedHostProps>;
-  placement: ReturnType<typeof placeScreen>;
+  placement: ReturnType<typeof surfacePlacement>;
+  dockableInRail: boolean;
 };
 
 let installed: ReadonlyMap<string, Installed> = new Map();
@@ -57,14 +57,8 @@ type PluginScreensRoom = {
 };
 
 /** Makes every screen action in the given files drawable. */
-export function installScreens({
-  manifests,
-  definitions,
-  data,
-  views,
-}: ScreenFiles) {
+export function installScreens({ manifests, definitions, views }: ScreenFiles) {
   const definitionOf = byAction(definitions);
-  const dataOf = byAction(data);
   const viewOf = byAction(views);
   installed = new Map(
     Object.entries(manifests).flatMap(([path, raw]) => {
@@ -75,23 +69,13 @@ export function installScreens({
         const view = viewOf.get(files);
         if (view === undefined) return [];
         const name = key(handle, action);
-        const declared = ScreenActionBuilder.assert(entry);
+        const declared = SurfaceActionBuilder.assert(entry);
         const screen = definitionOf.get(files);
-        if (!isScreen(screen))
+        if (!isSurface(screen))
           throw new Error(
-            `${name}'s src/${action}/definition.ts exports no screen.`,
+            `${name}'s src/${action}/definition.ts exports no surface.`,
           );
-        const shipped = dataOf.get(files);
-        if (shipped !== undefined && !screen.data)
-          throw new Error(`${name} ships data its screen has no schema for.`);
-        const validatedData =
-          shipped === undefined ? undefined : screen.data?.assert(shipped);
-        const host = screenHost(
-          name,
-          declared,
-          { screen, view, data: validatedData },
-          handle,
-        );
+        const host = screenHost(name, declared, { screen, view }, handle);
         const listed = listedHost(name, handle, view);
         return [
           [
@@ -99,7 +83,8 @@ export function installScreens({
             {
               host,
               listed,
-              placement: placeScreen(name, screen),
+              placement: surfacePlacement(screen, name),
+              dockableInRail: screen.dockableInRail === true,
             },
           ] as const,
         ];
@@ -135,6 +120,7 @@ export function pluginTabs(room: PluginScreensRoom) {
         },
       },
       entries: screen.entries,
+      dockableInRail: entry.dockableInRail,
     });
   }
   return { tabs, rereadIn };

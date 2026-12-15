@@ -2,9 +2,9 @@ import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 import { Suspense, useState, type ComponentType } from "react";
 import type { Type } from "arktype";
 import {
-  screenPlacement,
-  type Screen,
-  type ScreenActionBuilder,
+  surfacePlacement,
+  type Surface,
+  type SurfaceActionBuilder,
 } from "@corbits-builder/plugin";
 import { SettledFrame } from "@corbits-builder/plugin-ui/screen-card";
 import { wording } from "../../../config.ts";
@@ -47,11 +47,11 @@ export {
 const text = wording.questions;
 
 /** One plugin's screen action, by its name such as "designer choose", typed end to end, behind props every screen shares. */
-export function screenHost<In, Out, Data, Prepared>(
+export function screenHost<In, Out, Prepared>(
   handle: string,
-  builder: ScreenActionBuilder,
+  builder: SurfaceActionBuilder,
   plugin: {
-    screen: Screen<In, Out, Data, Prepared, ViewResources>;
+    screen: Surface<In, Out, Prepared, ViewResources>;
     view: ComponentType<
       ScreenViewProps<
         Type<In>["infer"],
@@ -60,26 +60,24 @@ export function screenHost<In, Out, Data, Prepared>(
         ViewResources
       >
     >;
-    data: Type<Data>["infer"];
   },
   pluginHandle?: string,
 ): ComponentType<ScreenHostProps> {
-  const { screen, view, data } = plugin;
+  const { screen, view } = plugin;
   const readDraft = draftOf(screen.output);
   const { reads = [], host: supplied = [] } = builder;
-  const { promptBox } = screenPlacement(screen);
+  const { promptBox } = surfacePlacement(screen);
   const unsupported = supplied.find((name) => !SUPPLIED.has(name));
   if (unsupported !== undefined)
     throw new Error(
       `${handle} asks for ${unsupported}, which this interface does not supply.`,
     );
 
-  const config: ScreenHostConfig<In, Out, Data, Prepared> = {
+  const config: ScreenHostConfig<In, Out, Prepared> = {
     handle,
     builder,
     screen,
     view,
-    data,
     pluginHandle,
     reads,
     supplied,

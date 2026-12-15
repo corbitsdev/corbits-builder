@@ -24,10 +24,10 @@ import type {
   ShownScreen,
 } from "@corbits-builder/schemas/project";
 import {
-  usePromptSend,
-  type DecisionControls,
+  useComposerBridge,
   type PromptTake,
-} from "@corbits-builder/plugin-ui/screen-actions";
+} from "@corbits-builder/plugin-ui/composer-bridge";
+import type { DecisionControls } from "@corbits-builder/plugin-ui/screen-actions";
 import { wording } from "../../../config.ts";
 import { httpStatusOf } from "../../../lib/app-navigation.ts";
 import { Fault } from "../../../components/primitives.tsx";
@@ -285,7 +285,7 @@ export function usePromptSendBack<Out>(
     };
     if (pending !== null) label = text.sendBack(pending);
   }
-  usePromptSend(take, label);
+  useComposerBridge({ send: take, sendLabel: label });
 }
 
 const projectDocumentsCache = new WeakMap<

@@ -82,6 +82,24 @@
   padding-top: calc(var(--frame-edge) + 2.25rem + var(--space-5));
 }
 
+/* Quiet non-blocking indicator while a sticky surface stays open across a feedback turn. */
+.stickyBanner {
+  position: absolute;
+  inset-block-start: var(--space-3);
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--wb-border);
+  border-radius: 999px;
+  background: var(--wb-card);
+  color: var(--wb-muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 500;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 8%);
+}
+
 /* A plugin's screen for the page reaches the page's foot with the prompt box floating over it, so
    scrolling screens pad their own foot by --box-height inherited from .main. */
 .page > [data-slot="plugin-space"] {

@@ -9,6 +9,7 @@ import { approveDocument } from "../../../api/artifacts.ts";
 import { wording } from "../../../config.ts";
 import { humanFaultWithCode } from "../../../lib/human-fault.ts";
 import type { EnableAiDialogProps } from "../../model-setup.model.ts";
+import { useRailOpen } from "../sidebar/rail-setting.ts";
 import type { ProjectMenuHost } from "../../project-menu.model.ts";
 import { useAppPreview } from "../app/app-preview.model.ts";
 import { usePaneDocuments } from "../pane/pane-documents.model.ts";
@@ -173,6 +174,10 @@ function useRoomWorkspace(
     seen: base.docs.seen,
     hasApp: base.liveApp !== null,
   });
+  const rail = useRailOpen(props.projectId);
+  const railTab = rail.open
+    ? base.screenData.pluginScreens.tabs.find((tab) => tab.dockableInRail)
+    : undefined;
   const { sidebar, projectMenu } = useProjectSidebar(session, {
     title: props.projectTitle,
     project: props.menuProject,
@@ -185,6 +190,9 @@ function useRoomWorkspace(
     appShown: base.liveApp !== null,
     manualShown: base.userManual !== null,
     waitsOn: base.screenData.waitsOn,
+    pluginTabs: base.screenData.pluginScreens.tabs,
+    railOpen: rail.open,
+    onToggleRail: rail.toggle,
   });
   return {
     ...base,
@@ -194,6 +202,7 @@ function useRoomWorkspace(
     promptBox,
     sidebar,
     projectMenu,
+    railTab,
   };
 }
 
@@ -304,6 +313,7 @@ function assembleRoomView(args: {
       plugins: ws.screenData.pluginScreens.tabs,
     }),
     topRight: buildTopRight(ws.screenData.pluginScreens.tabs, openProject),
+    railTab: ws.railTab,
   };
 }
 

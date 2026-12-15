@@ -1,18 +1,8 @@
-import {
-  useContext,
-  useEffect,
-  useRef,
-  type KeyboardEvent,
-  type RefObject,
-} from "react";
+import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 import { ChevronLeft } from "lucide-react";
 import { Button } from "@corbits/react-ui";
 import { Tooltip } from "@corbits/react-ui/ui/tooltip";
-import {
-  ActionsSlot,
-  usePromptPlaceholder,
-  usePromptSend,
-} from "@corbits-builder/plugin-ui/screen-actions";
+import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
 import type { GivenQuestionAnswer } from "@corbits-builder/schemas/conversation";
 import { wording } from "../../../config.ts";
 import { Fault, KeyHint } from "../../../components/primitives.tsx";
@@ -197,22 +187,24 @@ function useOpenCardState(
   };
   const picked = question === undefined ? [] : chosenOf(question, answer);
   const started = answers.some(answered);
-  usePromptPlaceholder(
-    question === undefined
-      ? undefined
-      : boxPlaceholder(question, picked, started),
-  );
-  usePromptSend(
-    question !== undefined && !disabled
-      ? (words) => {
-          const current =
-            words === "" ? answer : withWords(question, answer, words, started);
-          if (current === undefined) return false;
-          next(current);
-          return true;
-        }
-      : undefined,
-  );
+  useComposerBridge({
+    placeholder:
+      question === undefined
+        ? undefined
+        : boxPlaceholder(question, picked, started),
+    send:
+      question !== undefined && !disabled
+        ? (words) => {
+            const current =
+              words === ""
+                ? answer
+                : withWords(question, answer, words, started);
+            if (current === undefined) return false;
+            next(current);
+            return true;
+          }
+        : undefined,
+  });
   useEffect(() => {
     if (
       !focusFollows ||
@@ -258,7 +250,7 @@ function OpenCardNextButton({
 
 export function OpenCard(props: OpenCardProps) {
   const { id, ask, sending, fault, step, onAnswer } = props;
-  const slot = useContext(ActionsSlot);
+  const slot = useComposerBridge()?.renderActions ?? null;
   const card = useRef<HTMLElement>(null);
   const choices = useRef<HTMLDivElement>(null);
   const aimed = useRef<HTMLInputElement>(null);

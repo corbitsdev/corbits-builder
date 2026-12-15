@@ -18,7 +18,8 @@ import {
 export type RoomSpaceDescriptor = {
   key: string;
   title: string;
-  place: "page" | "box";
+  place: "page" | "box" | "modal";
+  persistence?: "turn" | "sticky" | "pinned";
   shows: string | null;
   /** It opens by itself over the project view as it starts to wait. */
   opensOverProject: boolean;
@@ -51,14 +52,18 @@ export function useDockMetrics(
         box.querySelector('[data-slot="chat-sheet"]:not([data-state="closed"])')
       )
         return;
-      main.style.setProperty("--box-height", `${String(box.offsetHeight)}px`);
+      const boxHeight = `${String(box.offsetHeight)}px`;
+      main.style.setProperty("--box-height", boxHeight);
       const top = box.getBoundingClientRect().top;
       const reach =
         grip === null ? 0 : Math.max(0, top - grip.getBoundingClientRect().top);
-      main.style.setProperty(
-        "--dock-height",
-        `${String(Math.ceil(box.offsetHeight + reach))}px`,
-      );
+      const dockHeight = `${String(Math.ceil(box.offsetHeight + reach))}px`;
+      main.style.setProperty("--dock-height", dockHeight);
+      const frame = main.closest<HTMLElement>('[data-slot="room-frame"]');
+      if (frame !== null) {
+        frame.style.setProperty("--box-height", boxHeight);
+        frame.style.setProperty("--dock-height", dockHeight);
+      }
     };
     const observer = new ResizeObserver(measure);
     observer.observe(box);
@@ -174,20 +179,38 @@ export function useRoomSpaceState(args: {
     paneRef,
     chatUp,
   } = args;
-  const side = space?.place === "page" ? space : null;
+  const liveSide = space?.place === "page" ? space : null;
+  const [stickySide, setStickySide] = useState<RoomSpaceDescriptor | null>(
+    null,
+  );
+  const side = liveSide ?? stickySide;
+  const stickyUpdating = liveSide === null && stickySide !== null;
   const spaceKey = space?.key ?? null;
   const [prevSpaceKey, setPrevSpaceKey] = useState(spaceKey);
   const [choice, setChoice] = useState<SpaceChoice>(NO_CHOICE);
   if (prevSpaceKey !== spaceKey) {
     setPrevSpaceKey(spaceKey);
-    if (space === null) setChoice(choiceOnGone(choice));
-    else
+    if (space === null) {
+      if (stickySide === null) setChoice(choiceOnGone(choice));
+    } else {
+      if (space.place === "page" && space.persistence === "sticky") {
+        setStickySide(space);
+      } else if (stickySide !== null) {
+        setStickySide(null);
+      }
       setChoice(
         choiceOnWait(choice, space, {
           projectOpen,
           writing: writingInProject(),
         }),
       );
+    }
+  } else if (
+    liveSide !== null &&
+    liveSide.persistence === "sticky" &&
+    stickySide?.key !== liveSide.key
+  ) {
+    setStickySide(liveSide);
   }
   const [focusHeadingSeq, setFocusHeadingSeq] = useState(0);
   const [refocusBoxSeq, setRefocusBoxSeq] = useState(0);
@@ -203,6 +226,7 @@ export function useRoomSpaceState(args: {
     setFocusHeadingSeq((count) => count + 1);
   };
   const closeSheet = () => {
+    setStickySide(null);
     if (side !== null) setChoice({ kind: "closed", key: side.key });
     if (cover.kind === "space" && cover.over === "tab") closeProject();
     setRefocusBoxSeq((count) => count + 1);
@@ -230,6 +254,7 @@ export function useRoomSpaceState(args: {
 
   return {
     side,
+    stickyUpdating,
     cover,
     opening,
     openSpace,
