@@ -111,6 +111,28 @@ class PublishingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             publish.validate_report(self.report, self.pr["base"]["sha"], self.pr["head"]["sha"])
 
+    def test_skipped_captures_are_validated_and_listed(self):
+        base, head = self.pr["base"]["sha"], self.pr["head"]["sha"]
+        self.report["skipped"] = [{"revision": "after", "id": "dark--only", "variant": "desktop-light",
+                                   "reason": "pinned-dark"}]
+        publish.validate_report(self.report, base, head)
+        body = publish.comment_body(self.run, self.pr, None, self.report, "owner/repo")
+        self.assertIn("1 captures were skipped on purpose", body)
+        self.assertIn("`dark--only` / desktop-light (after)", body)
+        self.assertNotIn("skipped", publish.comment_body(self.run, self.pr, None, {**self.report, "skipped": []}, "owner/repo"))
+        for skip in [{"revision": "after", "id": "@everyone", "variant": "desktop-light", "reason": "pinned-dark"},
+                     {"revision": "later", "id": "dark--only", "variant": "desktop-light", "reason": "pinned-dark"},
+                     {"revision": "after", "id": "dark--only", "variant": "tablet", "reason": "pinned-dark"},
+                     {"revision": "after", "id": "dark--only", "variant": "desktop-light", "reason": "[x](http://evil)"}]:
+            report = copy.deepcopy(self.report)
+            report["skipped"] = [skip]
+            with self.assertRaises(ValueError):
+                publish.validate_report(report, base, head)
+        report = copy.deepcopy(self.report)
+        report["skipped"] = "nope"
+        with self.assertRaises(ValueError):
+            publish.validate_report(report, base, head)
+
     def test_selection_is_validated_and_summarised(self):
         def with_selection(selection):
             return {**self.report, "selection": selection}

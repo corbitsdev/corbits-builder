@@ -13,6 +13,7 @@ WORKFLOW = ".github/workflows/visual.yml"
 ARTIFACT = "ui-visual-evidence"
 REPORT_ARTIFACT = "report.html"
 LIMIT = 100 * 1024 * 1024
+SKIP_REASONS = {"pinned-dark": "the story pins the dark theme, so its light variant repeats the dark image"}
 VARIANTS = {"desktop-light", "desktop-dark", "mobile-light", "mobile-dark"}
 
 
@@ -112,9 +113,17 @@ def validate_report(report, base, head):
         if (not isinstance(failure.get("id"), str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,199}", failure["id"])
                 or failure.get("variant") not in VARIANTS or failure.get("revision") not in {"before", "after"}):
             raise ValueError("Invalid failure entry")
+    skipped = report.get("skipped", [])
+    if not isinstance(skipped, list) or len(skipped) > 2000:
+        raise ValueError("Invalid skipped list")
+    for skip in skipped:
+        if (not isinstance(skip.get("id"), str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,199}", skip["id"])
+                or skip.get("variant") not in VARIANTS or skip.get("revision") not in {"before", "after"}
+                or skip.get("reason") not in SKIP_REASONS):
+            raise ValueError("Invalid skipped entry")
     validate_selection(report.get("selection"))
     validate_scenes(report.get("scenes"))
-    if not isinstance(pairs, list) or not (1 if not failures else 0) <= len(pairs) <= 2000:
+    if not isinstance(pairs, list) or not (1 if not failures and not skipped else 0) <= len(pairs) <= 2000:
         raise ValueError("Invalid capture count")
     seen = set()
     for pair in pairs:
@@ -213,6 +222,11 @@ def comment_body(run, pr, artifact, report, repository, report_page=None):
         if failures:
             lines.extend([f"**{len(failures)} captures failed and are not compared:**"] +
                          [f"- `{failure['id']}` / {failure['variant']} ({failure['revision']})" for failure in failures[:50]] + [""])
+        skipped = report.get("skipped", [])
+        if skipped:
+            lines.extend([f"{len(skipped)} captures were skipped on purpose and are not compared:"] +
+                         [f"- `{skip['id']}` / {skip['variant']} ({skip['revision']}): {SKIP_REASONS[skip['reason']]}"
+                          for skip in skipped[:50]] + [""])
         selection = report.get("selection") or {"reasons": {}, "leftOut": []}
         scenes = report.get("scenes") or {}
         extra = sum(reason == "changed" and not str(scenes.get(story, "")).startswith("S-")
