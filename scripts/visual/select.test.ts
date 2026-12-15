@@ -150,3 +150,57 @@ test("stories with a play function are never added for a changed file", () => {
   );
   expect(result.ids).toEqual(["a--plain"]);
 });
+
+const picks = {
+  picks: [
+    { id: "parent--one", role: "parent" as const, because: "src/leaf.tsx" },
+    { id: "leaf--one", role: "self" as const, because: "src/leaf.tsx" },
+    { id: "page--one", role: "page" as const, because: "src/leaf.tsx" },
+    { id: "gone--one", role: "page" as const, because: "src/leaf.tsx" },
+  ],
+  noScene: [{ page: "library", because: "src/leaf.tsx" }],
+};
+const withRoles = (cap: number, strategy: Strategy = () => []) =>
+  selectStories(
+    [
+      index(
+        entry("tagged--one", ["visual"], "./src/t.stories.tsx"),
+        entry("page--one", [], "./src/p.stories.tsx"),
+        entry("leaf--one", [], "./src/l.stories.tsx"),
+        entry("parent--one", [], "./src/r.stories.tsx"),
+        entry("own--one", [], "./src/o.stories.tsx"),
+      ),
+    ],
+    [],
+    strategy,
+    cap,
+    picks,
+  );
+
+test("role scenes carry their reason and the changed file, and unknown stories are dropped", () => {
+  const result = withRoles(10, () => ["own--one"]);
+  expect(result.reasons).toEqual({
+    "tagged--one": "tagged",
+    "page--one": "page",
+    "leaf--one": "component",
+    "parent--one": "parent",
+    "own--one": "changed",
+  });
+  expect(result.because).toEqual({
+    "page--one": "src/leaf.tsx",
+    "leaf--one": "src/leaf.tsx",
+    "parent--one": "src/leaf.tsx",
+  });
+  expect(result.noScene).toEqual(picks.noScene);
+  expect(result.leftOut).toEqual([]);
+});
+
+test("the cap goes to pages first, then components, parents and changed story files", () => {
+  const result = withRoles(2, () => ["own--one"]);
+  expect(result.ids).toEqual(["leaf--one", "page--one", "tagged--one"]);
+  expect(result.leftOut).toEqual(["own--one", "parent--one"]);
+  expect(Object.keys(result.because).sort()).toEqual([
+    "leaf--one",
+    "page--one",
+  ]);
+});

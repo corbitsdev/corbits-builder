@@ -25,6 +25,7 @@ import {
 import {
   parseChangedFiles,
   repoPath,
+  CAP,
   selectStories,
   type Index,
   type Strategy,
@@ -39,6 +40,9 @@ import {
   unregistered,
 } from "./scenes.ts";
 import { classifyStories, repositoryFacts, type Facts } from "./screens.ts";
+import { buildGraph } from "./imports.ts";
+import { loadPages } from "./pages.ts";
+import { rolesFor } from "./roles.ts";
 import { changedStories } from "./strategy.ts";
 
 // Font previews ask the font service for a stylesheet. Whether that request lands before the
@@ -270,6 +274,9 @@ type RunOptions = {
   pull?: { number: number; url: string };
   // Local runs only: the head is the files on disk, not a commit.
   workingTree?: boolean;
+  // The head checkout. When given, the import graph of its source picks the scenes that show
+  // each changed component, its parent and its page.
+  sourceRoot?: string;
 };
 
 function inventoryOf(index: Index | undefined) {
@@ -332,6 +339,7 @@ export async function run(
     only = variants,
     pull,
     workingTree = false,
+    sourceRoot,
   }: RunOptions = {},
 ) {
   if (![base, head].every((sha) => /^[a-f0-9]{40}$/.test(sha)))
@@ -348,7 +356,24 @@ export async function run(
     );
     if (indexes.some((index) => index.v !== 5))
       throw new Error("Unsupported Storybook index version");
-    const selection = selectStories(indexes, changedFiles, strategy);
+    const roles = sourceRoot
+      ? rolesFor(
+          await buildGraph(sourceRoot),
+          await loadPages(),
+          Object.values(indexes[1]?.entries ?? {}).filter(
+            (entry) =>
+              entry.type === "story" && !entry.tags?.includes("play-fn"),
+          ),
+          changedFiles,
+        )
+      : undefined;
+    const selection = selectStories(
+      indexes,
+      changedFiles,
+      strategy,
+      CAP,
+      roles,
+    );
     const registry = await loadRegistry();
     const aliases = await loadAliases();
     // Renamed stories are captured too, so a scene is found under either name.
@@ -494,7 +519,12 @@ export async function run(
         before: inventoryOf(indexes[0]),
         after: inventoryOf(indexes[1]),
       },
-      selection: { reasons: selection.reasons, leftOut: selection.leftOut },
+      selection: {
+        reasons: selection.reasons,
+        because: selection.because,
+        noScene: selection.noScene,
+        leftOut: selection.leftOut,
+      },
       scenes,
       ...(pull ? { pull } : {}),
       ...(only.length < variants.length
@@ -550,6 +580,7 @@ if (import.meta.main) {
     workers,
     only,
     workingTree,
+    sourceRoot: process.cwd(),
     ...(pull ? { pull } : {}),
   });
   if (report.failures.length) {

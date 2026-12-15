@@ -33,6 +33,7 @@ const entries = [
   story("leaf--two", `${A}leaf.stories.tsx`),
   story("parent--one", `${A}parent.stories.tsx`),
   story("grand--one", `${A}grand.stories.tsx`),
+  story("screens-settings--models", `${A}settings-page.stories.tsx`),
 ];
 const chain: [string, string][] = [
   [`${A}leaf.stories.tsx`, `${A}leaf.tsx`],
@@ -166,4 +167,15 @@ test("the walk stops at a page, so a page's own stories are never a parent", () 
     "self:leaf--two",
     "page:screens-settings--models",
   ]);
+});
+
+test("a page whose scene is not in the index is reported as having no scene", () => {
+  const roles = rolesFor(
+    graphOf(chain),
+    pages,
+    entries.filter((entry) => entry.id !== "screens-settings--models"),
+    [`${A}leaf.tsx`],
+  );
+  expect(summary(roles).some((line) => line.startsWith("page:"))).toBe(false);
+  expect(roles.noScene.map((page) => page.page)).toEqual(["settings"]);
 });

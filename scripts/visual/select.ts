@@ -1,4 +1,5 @@
 import { join, normalize } from "node:path";
+import type { Roles } from "./roles.ts";
 
 export type Entry = {
   id: string;
@@ -7,10 +8,16 @@ export type Entry = {
   importPath?: string;
 };
 export type Index = { v: number; entries: Record<string, Entry> };
-export type Reason = "tagged" | "changed";
+// Why a scene is in the run: always captured, its story file changed, or it shows a changed
+// component, that component's parent, or a page that component is in.
+export type Reason = "tagged" | "changed" | "component" | "parent" | "page";
 export type Selection = {
   ids: string[];
   reasons: Record<string, Reason>;
+  // The changed file behind each component, parent or page scene.
+  because: Record<string, string>;
+  // Pages the change reaches that have no story rendering the whole page.
+  noScene: Roles["noScene"];
   // Stories the PR affects that were not captured because of the cap.
   leftOut: string[];
 };
@@ -81,11 +88,21 @@ export function shareCap(
   };
 }
 
+const ROLE_REASON = {
+  self: "component",
+  parent: "parent",
+  page: "page",
+} as const;
+// Scenes are added in this order until the cap is spent: pages first, since a page is what a
+// reviewer recognises, then the changed components, their parents, and the changed story files.
+const TIERS = ["page", "component", "parent", "changed"] as const;
+
 export function selectStories(
   indexes: Index[],
   changedFiles: string[],
   strategy: Strategy = noChangedStories,
   cap = CAP,
+  roles: Roles = { picks: [], noScene: [] },
 ): Selection {
   const stories = (index: Index) =>
     Object.values(index.entries).filter((entry) => entry.type === "story");
@@ -101,28 +118,47 @@ export function selectStories(
         .map((entry) => entry.id),
     ),
   );
+  const capturableIds = new Set(
+    indexes.flatMap((index) => capturable(index).map((entry) => entry.id)),
+  );
   // Head is the second index; its stories come first so they rank ahead of removed ones.
-  const affected = [
+  const fromStrategy = [
     ...new Set(
       [...indexes]
         .reverse()
         .flatMap((index) => strategy(capturable(index), changedFiles)),
     ),
   ];
-  const { kept: added, left } = shareCap(
-    prioritise(
-      indexes,
-      affected.filter((id) => !tagged.has(id)),
-    ),
-    cap,
-  );
+  const tierOf = new Map<string, (typeof TIERS)[number]>();
+  const because: Record<string, string> = {};
+  for (const id of fromStrategy) tierOf.set(id, "changed");
+  for (const pick of roles.picks) {
+    if (!capturableIds.has(pick.id)) continue;
+    tierOf.set(pick.id, ROLE_REASON[pick.role]);
+    because[pick.id] = pick.because;
+  }
+  const left: string[] = [];
+  const added: string[] = [];
+  let room = cap;
+  for (const tier of TIERS) {
+    const ids = [...tierOf.entries()]
+      .filter(([id, found]) => found === tier && !tagged.has(id))
+      .map(([id]) => id);
+    const { kept, left: over } = shareCap(prioritise(indexes, ids), room);
+    added.push(...kept);
+    left.push(...over);
+    room -= kept.length;
+  }
   const reasons: Record<string, Reason> = {};
   for (const id of tagged) reasons[id] = "tagged";
-  for (const id of affected)
-    if (tagged.has(id) || added.includes(id)) reasons[id] = "changed";
+  for (const [id, tier] of tierOf)
+    if (tagged.has(id) || added.includes(id)) reasons[id] = tier;
+  for (const id of Object.keys(because)) if (!reasons[id]) delete because[id];
   return {
     ids: Object.keys(reasons).sort(),
     reasons,
+    because,
+    noScene: roles.noScene,
     leftOut: left.sort(),
   };
 }

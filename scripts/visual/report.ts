@@ -3,6 +3,7 @@ import pixelmatch from "pixelmatch";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Screen } from "./screens.ts";
+import type { Reason } from "./select.ts";
 
 export const variants = [
   { name: "desktop-light", width: 1440, height: 1000, mode: "light" },
@@ -198,10 +199,13 @@ export type Report = {
   pull?: { number: number; url: string };
   // How many stories and story files each revision has, so a mass deletion or addition shows.
   inventory?: { before: Inventory; after: Inventory };
-  // Why each story is captured: always (tagged) or because this PR changed it. leftOut holds
-  // the affected stories that were not captured because of the cap.
+  // Why each story is captured: always (tagged), its own file changed, or it shows a changed
+  // component, that component's parent or a page. `because` names the changed file behind the
+  // last three. leftOut holds the affected stories that were not captured because of the cap.
   selection: {
-    reasons: Record<string, "tagged" | "changed">;
+    reasons: Record<string, Reason>;
+    because?: Record<string, string>;
+    noScene?: { page: string; because: string }[];
     leftOut: string[];
   };
 };

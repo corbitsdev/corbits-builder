@@ -25,6 +25,7 @@ export function rolesFor(
   entries: Entry[],
   changedFiles: string[],
 ): Roles {
+  const known = new Set(entries.map((entry) => entry.id));
   const storiesOf = new Map<string, string[]>();
   for (const entry of entries) {
     const file = repoPath(entry);
@@ -57,7 +58,7 @@ export function rolesFor(
     for (const file of dependents(graph, [because]))
       for (const name of pageNames.get(file) ?? []) {
         const scene = pages[name]?.scene;
-        if (scene) add(scene, "page", because);
+        if (scene && known.has(scene)) add(scene, "page", because);
         else if (!noScene.has(name)) noScene.set(name, { page: name, because });
       }
     const seen = new Set([because]);
