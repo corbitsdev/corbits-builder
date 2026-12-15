@@ -5,8 +5,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   injectAllowedLocalPorts,
+  isAllowedSandboxHost,
   parseSandboxSettings,
 } from "./sandbox-run.ts";
+import { parseHandler } from "./sandbox-runner.ts";
 import { createTarget, targetSocketPath } from "./target.ts";
 
 const BASE_SETTINGS = {
@@ -24,6 +26,48 @@ const BASE_SETTINGS = {
     allowLocalBinding: false,
   },
 };
+
+describe("isAllowedSandboxHost legacy IPv4 protection", () => {
+  test("fails closed on non-canonical IPv4 notations while allowing legitimate numeric-prefix domains", () => {
+    for (const denied of [
+      "167772160",
+      "2130706433",
+      "0x7f000001",
+      "127.1",
+      "10.0.1",
+      "0177.0.0.1",
+    ]) {
+      expect(isAllowedSandboxHost(denied)).toBe(false);
+    }
+    for (const allowed of ["1password.com", "3m.com"]) {
+      expect(isAllowedSandboxHost(allowed)).toBe(true);
+    }
+  });
+});
+
+describe("parseHandler", () => {
+  test("handles method shorthands starting with 'function' prefix alongside function expressions", async () => {
+    const method = await parseHandler(
+      'functionality(args) { return `ok:${String(args["v"])}`; }',
+    );
+    expect(await method({ v: 1 }, {} as never)).toBe("ok:1");
+
+    const asyncMethod = await parseHandler(
+      'async functionality(args) { return `async:${String(args["v"])}`; }',
+    );
+    expect(await asyncMethod({ v: 2 }, {} as never)).toBe("async:2");
+
+    const fnExpr = await parseHandler(
+      'function(args) { return `fn:${String(args["v"])}`; }',
+    );
+    expect(await fnExpr({ v: 3 }, {} as never)).toBe("fn:3");
+
+    const asyncFnExpr = await parseHandler(
+      'async function(args) { return `afn:${String(args["v"])}`; }',
+    );
+    expect(await asyncFnExpr({ v: 4 }, {} as never)).toBe("afn:4");
+  });
+});
 
 describe("parseSandboxSettings", () => {
   test("extracts valid allowLocalPorts and strips it before schema parsing", () => {

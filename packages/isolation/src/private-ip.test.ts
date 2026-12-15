@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { isBlockedHost, isBlockedIp, unwrapHostname } from "./private-ip.ts";
+import {
+  isBlockedHost,
+  isBlockedIp,
+  isLegacyIpv4,
+  unwrapHostname,
+} from "./private-ip.ts";
 import { isAllowedSandboxHost } from "./sandbox-run.ts";
 
 describe("private-ip SSRF blocklist", () => {
@@ -80,6 +85,33 @@ describe("private-ip SSRF blocklist", () => {
     expect(isBlockedHost("sub.localhost")).toBe(true);
     expect(isBlockedHost("api.example.com")).toBe(false);
     expect(isBlockedHost("api.example.com.")).toBe(false);
+  });
+
+  test("blocks legacy non-canonical IPv4 forms while allowing numeric-prefixed hostnames", () => {
+    const legacyForms = [
+      "167772160",
+      "2130706433",
+      "0x7f000001",
+      "0X7F000001",
+      "127.1",
+      "10.0.1",
+      "0177.0.0.1",
+      "0x7f.0.0.1",
+      "0",
+    ] as const;
+    for (const host of legacyForms) {
+      expect(isLegacyIpv4(host)).toBe(true);
+      expect(isBlockedIp(host)).toBe(true);
+      expect(isBlockedHost(host)).toBe(true);
+      expect(isAllowedSandboxHost(host)).toBe(false);
+    }
+
+    for (const allowed of ["1password.com", "3m.com", "0x1.example.com"]) {
+      expect(isLegacyIpv4(allowed)).toBe(false);
+      expect(isBlockedIp(allowed)).toBe(false);
+      expect(isBlockedHost(allowed)).toBe(false);
+      expect(isAllowedSandboxHost(allowed)).toBe(true);
+    }
   });
 
   test("unwrapHostname normalizes brackets, case, whitespace, and trailing dots", () => {

@@ -170,10 +170,29 @@ export class PluginCredentials {
         ? await this.freshAccess(held)
         : await this.vault.secretOf(tenantId, held.id);
     if (secret === undefined) return undefined;
-    if (provider.plugin === "ssh")
-      return { sends: "ssh", ...SshSecret.assert(secret) };
+    if (provider.plugin === "ssh") {
+      const parsed = SshSecret(secret);
+      if (parsed instanceof type.errors) {
+        throw new Error(
+          `Stored SSH credential for ${name} is malformed; save it again.`,
+        );
+      }
+      return {
+        sends: "ssh",
+        host: parsed.host,
+        port: parsed.port,
+        user: parsed.user,
+        privateKey: parsed.privateKey,
+        hostKey: parsed.hostKey,
+      };
+    }
     if (provider.plugin === "http-header") {
-      const material = HeaderSecret.assert(secret);
+      const material = HeaderSecret(secret);
+      if (material instanceof type.errors) {
+        throw new Error(
+          `Stored header credential for ${name} is malformed; save it again.`,
+        );
+      }
       const value =
         material.prefix === undefined
           ? material.value

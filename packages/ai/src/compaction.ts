@@ -34,8 +34,12 @@ const DECISION_CMD_PATTERN =
   /\bbuilder\s+(question|rules|plan|approve|decide)\b/;
 const EXIT_CODE_PATTERN = /^exit code\s+(\d+)\b/i;
 
+function neutralizeSummaryTags(text: string): string {
+  return text.replace(/<(?=\/?\s*compaction-summary\b)/gi, "&lt;");
+}
+
 function compactText(raw: string, maxChars = SUMMARY_ITEM_CHARS): string {
-  const clean = raw.replace(/\s+/g, " ").trim();
+  const clean = neutralizeSummaryTags(raw).replace(/\s+/g, " ").trim();
   if (clean.length <= maxChars) return clean;
   return `${clean.slice(0, Math.max(0, maxChars - 3)).trimEnd()}...`;
 }
@@ -177,7 +181,7 @@ export function summarizeDropped(
   if (sections.length === 0) return "";
   const openTag = "<compaction-summary>\n";
   const closeTag = "\n</compaction-summary>";
-  const body = sections.join("\n\n");
+  const body = neutralizeSummaryTags(sections.join("\n\n"));
   const full = `${openTag}${body}${closeTag}`;
   if (full.length <= maxChars) return full;
   const keep = Math.max(0, maxChars - openTag.length - closeTag.length - 3);
@@ -276,7 +280,11 @@ function trimTurn(turn: Turn): Turn {
   };
 }
 
-function fitTailToBudget(tail: Turn[], maxTailChars: number): Turn[] {
+function fitTailToBudget(
+  tail: Turn[],
+  maxTailChars: number,
+  headRole: Turn["role"],
+): Turn[] {
   if (charsOf(tail) <= maxTailChars) return tail;
 
   let current = tail.map((turn) => trimTurn(turn));
@@ -315,10 +323,14 @@ function fitTailToBudget(tail: Turn[], maxTailChars: number): Turn[] {
     }));
   }
 
-  // Never leave an orphaned leading tool_result turn whose tool_call turn was dropped.
+  // Never leave an orphaned leading tool_result turn or two consecutive turns sharing headRole.
   while (current.length > 0 && charsOf(current) > maxTailChars) {
     current = current.slice(1);
-    while (current[0]?.content.some((block) => block.type === "tool_result")) {
+    while (
+      current.length > 0 &&
+      (current[0]?.role === headRole ||
+        current[0]?.content.some((block) => block.type === "tool_result"))
+    ) {
       current = current.slice(1);
     }
   }
@@ -447,7 +459,7 @@ export function keepRecent(
           0,
           Math.floor(budget * CHARS_PER_TOKEN) - JSON.stringify(head).length,
         );
-        tail = fitTailToBudget(tail, maxTailChars);
+        tail = fitTailToBudget(tail, maxTailChars, head.role);
       }
       // Drop any trailing assistant turn that has open tool_calls whose results were dropped or not in range.
       while (tail.length > 0) {

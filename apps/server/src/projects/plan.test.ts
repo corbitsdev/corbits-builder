@@ -518,4 +518,51 @@ describe("builder set_plan command handler", () => {
       doneSession.project.data.plan?.steps.some((s) => s.id === doneView?.id),
     ).toBe(true);
   });
+
+  test("readyPlanSteps clones input, approval, and requires so project plans never alias CATALOG", () => {
+    let seq = 0;
+    const first =
+      readyPlanSteps(CATALOG, "build-web-app", () => `a-${String(++seq)}`) ??
+      [];
+    const second =
+      readyPlanSteps(CATALOG, "build-web-app", () => `b-${String(++seq)}`) ??
+      [];
+
+    const pairs = first.flatMap((a, index) => {
+      const b = second[index];
+      if (!b || "kind" in a || "kind" in b) return [];
+      return [[a, b] as const];
+    });
+    expect(pairs.length).toBeGreaterThan(0);
+
+    for (const [a, b] of pairs) {
+      expect(a.input).not.toBe(b.input);
+      a.input["mutated"] = true;
+      expect(b.input["mutated"]).toBeUndefined();
+    }
+
+    const approvalPairs = pairs.flatMap(([a, b]) => {
+      const aApproval: unknown = Reflect.get(a, "approval");
+      const bApproval: unknown = Reflect.get(b, "approval");
+      return aApproval !== undefined && bApproval !== undefined
+        ? [[aApproval, bApproval] as const]
+        : [];
+    });
+    for (const [aApproval, bApproval] of approvalPairs) {
+      expect(aApproval).not.toBe(bApproval);
+    }
+
+    const requiresPairs = pairs.flatMap(([a, b]) => {
+      const aReq: unknown = Reflect.get(a, "requires");
+      const bReq: unknown = Reflect.get(b, "requires");
+      return Array.isArray(aReq) && Array.isArray(bReq)
+        ? [[aReq, bReq] as const]
+        : [];
+    });
+    for (const [aReq, bReq] of requiresPairs) {
+      expect(aReq).not.toBe(bReq);
+      aReq.push("tampered");
+      expect(bReq).not.toContain("tampered");
+    }
+  });
 });

@@ -99,39 +99,39 @@ const hasInternal = (text: string) =>
 
 /** Drop JSON values. A status object is not a sentence. */
 function stripJson(text: string): string {
-  let out = "";
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index] ?? "";
-    if (char !== "{" && char !== "[") {
-      out += char;
+  const matchEnd = new Int32Array(text.length);
+  matchEnd.fill(-1);
+  const stack: number[] = [];
+  let inString = false;
+  let escape = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i] ?? "";
+    if (stack.length > 0 && inString) {
+      if (escape) escape = false;
+      else if (ch === "\\") escape = true;
+      else if (ch === '"') inString = false;
       continue;
     }
-    const close = char === "{" ? "}" : "]";
-    let depth = 0;
-    let inString = false;
-    let escape = false;
-    let end = -1;
-    for (let cursor = index; cursor < text.length; cursor += 1) {
-      const current = text[cursor] ?? "";
-      if (inString) {
-        if (escape) escape = false;
-        else if (current === "\\") escape = true;
-        else if (current === '"') inString = false;
-        continue;
-      }
-      if (current === '"') {
-        inString = true;
-        continue;
-      }
-      if (current === "{" || current === "[") depth += 1;
-      else if (current === "}" || current === "]") {
-        depth -= 1;
-        if (depth === 0) {
-          end = current === close ? cursor + 1 : -1;
-          break;
+    if (stack.length > 0 && ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === "{" || ch === "[") {
+      stack.push(i);
+    } else if (ch === "}" || ch === "]") {
+      const openIdx = stack.pop();
+      if (openIdx !== undefined) {
+        const openCh = text[openIdx];
+        if ((openCh === "{" && ch === "}") || (openCh === "[" && ch === "]")) {
+          matchEnd[openIdx] = i + 1;
         }
       }
     }
+  }
+
+  let out = "";
+  for (let index = 0; index < text.length; index += 1) {
+    const end = matchEnd[index] ?? -1;
     if (
       end !== -1 &&
       readJson(text.slice(index, end), JsonContainer) !== null
@@ -139,7 +139,7 @@ function stripJson(text: string): string {
       index = end - 1;
       continue;
     }
-    out += char;
+    out += text[index] ?? "";
   }
   return out;
 }
@@ -178,24 +178,20 @@ function scrubSentence(sentence: string): string | null {
  * own words stay as they wrote them.
  */
 export function visibleChatText(text: string): string {
-  // Drop internal fences, JSON blobs, parentheticals naming bookkeeping (before inline code is cut),
-  // and inline code spans naming bookkeeping.
-  const withoutFences = text.replace(/```[^\n]*\n?[\s\S]*?```/g, (block) =>
-    hasInternal(block) ? "" : block,
-  );
-  const source = stripJson(withoutFences)
-    .replace(/[ \t]*\([^()\n]*\)/g, (group) =>
-      hasInternal(group) ? "" : group,
-    )
-    .replace(/`[^`\n]+`/g, (span) => (hasInternal(span) ? "" : span));
-
+  // Drop internal fences, JSON blobs outside fences, parentheticals naming bookkeeping
+  // (before inline code is cut), and inline code spans naming bookkeeping.
   const kept: string[] = [];
-  for (const block of source.split(/(```[^\n]*\n[\s\S]*?```)/)) {
+  for (const block of text.split(/(```[^\n]*\n?[\s\S]*?```)/)) {
     if (block.startsWith("```")) {
-      kept.push(block.trim());
+      if (!hasInternal(block)) kept.push(block.trim());
       continue;
     }
-    for (const paragraph of block.split(/\n{2,}/)) {
+    const cleanedBlock = stripJson(block)
+      .replace(/[ \t]*\([^()\n]*\)/g, (group) =>
+        hasInternal(group) ? "" : group,
+      )
+      .replace(/`[^`\n]+`/g, (span) => (hasInternal(span) ? "" : span));
+    for (const paragraph of cleanedBlock.split(/\n{2,}/)) {
       const lines: string[] = [];
       for (const line of paragraph.split("\n")) {
         const marker = LINE_MARKER.exec(line)?.[0] ?? "";

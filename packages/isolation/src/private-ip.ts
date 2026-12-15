@@ -52,12 +52,30 @@ export function unwrapHostname(hostname: string): string {
   return unwrapped.replace(/\.+$/, "");
 }
 
+const LEGACY_IPV4_PART = /^(?:0x[0-9a-f]+|[0-9]+)$/;
+
 function stripZone(address: string): string {
   const percent = address.indexOf("%");
   return percent === -1 ? address : address.slice(0, percent);
 }
 
-/** Returns true if the literal IPv4 or IPv6 address falls in any private, loopback, link-local, metadata, reserved, or translation range. */
+/**
+ * Returns true if the normalized host uses non-canonical IPv4 notation
+ * (decimal integer, hex `0x...`, octal `0...`, or 1-to-3-part shorthand like `127.1`)
+ * that POSIX `inet_aton` / `getaddrinfo` resolves as an IPv4 address.
+ */
+export function isLegacyIpv4(host: string): boolean {
+  const clean = stripZone(unwrapHostname(host));
+  if (!clean || isIP(clean) !== 0) return false;
+  const parts = clean.split(".");
+  return (
+    parts.length >= 1 &&
+    parts.length <= 4 &&
+    parts.every((part) => LEGACY_IPV4_PART.test(part))
+  );
+}
+
+/** Returns true if the literal IPv4 or IPv6 address falls in any private, loopback, link-local, metadata, reserved, or translation range, or uses non-canonical IPv4 notation. */
 export function isBlockedIp(address: string): boolean {
   const clean = stripZone(unwrapHostname(address));
   const version = isIP(clean);
@@ -70,7 +88,7 @@ export function isBlockedIp(address: string): boolean {
     }
     return false;
   }
-  return false;
+  return isLegacyIpv4(clean);
 }
 
 /** Returns true if a hostname or IP literal targets localhost or a blocked IP range. */

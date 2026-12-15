@@ -166,8 +166,10 @@ function declaredStepMeta(
     : undefined;
   return {
     ...(declared.optional ? { optional: true } : {}),
-    ...(declared.approval ? { approval: declared.approval } : {}),
-    ...(declared.requires.length > 0 ? { requires: declared.requires } : {}),
+    ...(declared.approval ? { approval: { ...declared.approval } } : {}),
+    ...(declared.requires.length > 0
+      ? { requires: [...declared.requires] }
+      : {}),
     ...(after !== undefined ? { after } : {}),
   };
 }
@@ -364,11 +366,11 @@ export function readyPlanSteps(
       title: step.title ?? `${step.plugin} ${step.action}`,
       plugin: step.plugin,
       action: step.action,
-      input: step.input ?? {},
+      input: structuredClone(step.input ?? {}),
       plan: handle,
       ...(step.optional ? { optional: true } : {}),
-      ...(step.approval ? { approval: step.approval } : {}),
-      ...(step.requires.length > 0 ? { requires: step.requires } : {}),
+      ...(step.approval ? { approval: { ...step.approval } } : {}),
+      ...(step.requires.length > 0 ? { requires: [...step.requires] } : {}),
       ...(after !== undefined ? { after } : {}),
     };
     return actionStep;

@@ -38,13 +38,11 @@ export function encodeInlineTools(tools: readonly Tool[]): string {
   return Buffer.from(JSON.stringify(payload), "utf8").toString("base64");
 }
 
-async function parseHandler(source: string): Promise<ToolHandler> {
+export async function parseHandler(source: string): Promise<ToolHandler> {
   const trimmed = source.trim();
   const isExpression =
-    trimmed.startsWith("function") ||
-    trimmed.startsWith("async function") ||
-    trimmed.startsWith("(") ||
-    trimmed.startsWith("async (") ||
+    /^(?:async\s+)?function\b/.test(trimmed) ||
+    /^(?:async\s*)?\(/.test(trimmed) ||
     /^(?:async\s+)?[A-Za-z_$][\w$]*\s*=>/.test(trimmed);
   const moduleSource = isExpression
     ? `export default (${trimmed});`
