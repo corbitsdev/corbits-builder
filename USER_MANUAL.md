@@ -161,6 +161,7 @@ Run Corbits Builder as a single container with Docker Compose (`deploy/compose.y
 | `BETTER_AUTH_SECRET`        | Multi-user    | Secret signing Better-Auth sessions when `BUILDER_SINGLE_USER` is unset.                                                                                          |
 | `CREDENTIAL_ENCRYPTION_KEY` | Upgrading     | 32-byte hex key from an existing `origin/main` install so legacy encrypted credentials decrypt and re-seal into the vault.                                        |
 | `BUILDER_COLLABORATORS`     | No            | Boolean flag (`1`/`true` or `0`/`false`, default off) enabling multi-user collaborator invitations in Settings.                                                   |
+| `BUILDER_STOP_ON_STDIN_EOF` | No            | Boolean flag (default off) set by the desktop app: the server shuts down when its stdin closes, so it stops when its launcher dies.                               |
 | `HF_OAUTH_CLIENT_ID`        | No            | Hugging Face OAuth client ID enabling PKCE login in Settings -> Models.                                                                                           |
 
 ### Upgrading from `origin/main`

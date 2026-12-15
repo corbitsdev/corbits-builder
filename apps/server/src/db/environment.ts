@@ -18,6 +18,8 @@ const ServerEnv = type({
   "BETTER_AUTH_SECRET?": "string >= 32",
   "BUILDER_SINGLE_USER?": BooleanFlag,
   "BUILDER_COLLABORATORS?": BooleanFlag,
+  // Set by a launcher that runs the server as its child: the closing pipe means the launcher is gone.
+  "BUILDER_STOP_ON_STDIN_EOF?": BooleanFlag,
   "CREDENTIAL_ENCRYPTION_KEY?": "string > 0",
   "HF_OAUTH_CLIENT_ID?": "string > 0",
   "BUILDER_ISOLATION?":
@@ -37,6 +39,7 @@ const SERVER_ENV_KEYS = [
   "BETTER_AUTH_SECRET",
   "BUILDER_SINGLE_USER",
   "BUILDER_COLLABORATORS",
+  "BUILDER_STOP_ON_STDIN_EOF",
   "CREDENTIAL_ENCRYPTION_KEY",
   "HF_OAUTH_CLIENT_ID",
   "BUILDER_ISOLATION",
