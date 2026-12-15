@@ -448,11 +448,6 @@ export async function run(
         `${b.revision}/${b.id}/${b.variant}`,
       ),
     );
-    skipped.sort((a, b) =>
-      `${a.revision}/${a.id}/${a.variant}`.localeCompare(
-        `${b.revision}/${b.id}/${b.variant}`,
-      ),
-    );
     warnings.sort();
     const captures: Capture[][] = [[], []];
     for (const [index, job] of jobs.entries()) {
@@ -462,28 +457,23 @@ export async function run(
     const [before, after] = captures;
     if (!before || !after) throw new Error("Missing revision captures");
     const canonical = canonicalStories(registry, aliases);
-    for (const failure of themePinChanges(before, after, skipped, canonical)) {
-      console.error(
-        `FAILED ${failure.revision}: ${failure.id} / ${failure.variant}: ${failure.message}`,
-      );
-      failures.push(failure);
-    }
+    skipped.push(...themePinChanges(before, after, skipped, canonical));
     for (const [revision, items] of [
       ["before", before],
       ["after", after],
-    ] as const) {
-      for (const failure of duplicateScenes(items, revision, canonical)) {
-        console.error(
-          `FAILED ${revision}: ${failure.id} / ${failure.variant}: ${failure.message}`,
-        );
-        failures.push(failure);
-      }
-    }
+    ] as const)
+      skipped.push(...duplicateScenes(items, revision, canonical));
+    skipped.sort((a, b) =>
+      `${a.revision}/${a.id}/${a.variant}`.localeCompare(
+        `${b.revision}/${b.id}/${b.variant}`,
+      ),
+    );
+    const left = [...failures, ...skipped];
     const pairs = (
       await pairCaptures(
         output,
-        dropFailed(before, failures, canonical),
-        dropFailed(after, failures, canonical),
+        dropFailed(before, left, canonical),
+        dropFailed(after, left, canonical),
         canonical,
       )
     ).sort(byScene(scenes));

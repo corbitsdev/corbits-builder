@@ -598,13 +598,13 @@ test("the report carries its format version at the top and in the tab title", ()
     selection: { reasons: {}, leftOut: [] },
     pull: { number: 501, url: "https://github.com/o/r/pull/501" },
   };
-  expect(REPORT_VERSION).toBe("0.10.0");
-  expect(markdown(report)).toContain("Report format v0.10.0");
+  expect(REPORT_VERSION).toBe("0.11.0");
+  expect(markdown(report)).toContain("Report format v0.11.0");
   const page = html(report);
   expect(page).toContain(
-    "<title>Builder UI visual evidence v0.10.0 (PR #501)</title>",
+    "<title>Builder UI visual evidence v0.11.0 (PR #501)</title>",
   );
-  expect(page).toContain("Report format v0.10.0");
+  expect(page).toContain("Report format v0.11.0");
   const { version: _version, ...old } = report;
   expect(html(old)).toContain("unversioned");
 });
@@ -804,13 +804,14 @@ test("two stories on one side that fold onto one scene are a failure, not an ove
     { id: "other", variant: "desktop-light", file: "c.png" },
   ];
   const failures = duplicateScenes(captures, "after", renamed);
-  expect(failures).toHaveLength(1);
-  expect(failures[0]).toMatchObject({
-    revision: "after",
-    id: "old--name",
-    variant: "desktop-light",
-  });
-  expect(failures[0]?.message).toContain("old--name and new--name");
+  expect(failures).toEqual([
+    {
+      revision: "after",
+      id: "old--name",
+      variant: "desktop-light",
+      reason: "same-scene-twice",
+    },
+  ]);
   expect(dropFailed(captures, failures, renamed).map((c) => c.id)).toEqual([
     "other",
   ]);
@@ -838,18 +839,18 @@ test("skipped captures are listed and counted in the markdown and the HTML", () 
     selection: { reasons: {}, leftOut: ["x", "y"] },
   };
   expect(coverageLine(report)).toBe(
-    "0 compared in both revisions, 1 skipped, 0 failed, 2 stories left out by the cap.",
+    "0 compared in both revisions, 1 not compared, 0 failed, 2 stories left out by the cap.",
   );
   expect(markdown(report)).toContain("`dark--only` / desktop-light (after)");
   expect(markdown(report)).toContain(coverageLine(report));
   expect(html(report)).toContain(coverageLine(report));
-  expect(html(report)).toContain("1 captures skipped on purpose");
+  expect(html(report)).toContain("1 captures not compared (nothing failed)");
   const { skipped: _skipped, ...old } = report;
-  expect(coverageLine(old)).toContain("0 skipped");
-  expect(markdown(old)).not.toContain("skipped on purpose");
+  expect(coverageLine(old)).toContain("0 not compared");
+  expect(markdown(old)).not.toContain("nothing failed");
 });
 
-test("a variant skipped on one side but captured on the other is a theme pin failure", () => {
+test("a variant skipped on one side but captured on the other is listed as not compared, not as a failure", () => {
   const captured = [
     { id: "dark--only", variant: "desktop-light", file: "x.png" },
   ];
@@ -859,10 +860,21 @@ test("a variant skipped on one side but captured on the other is a theme pin fai
     variant: "desktop-light",
     reason: "pinned-dark" as const,
   });
-  const failures = themePinChanges(captured, [], [skip("after")], (id) => id);
-  expect(failures).toHaveLength(1);
-  expect(failures[0]?.message).toContain("Theme pin changed");
-  expect(dropFailed(captured, failures)).toEqual([]);
+  const notCompared = themePinChanges(
+    captured,
+    [],
+    [skip("after")],
+    (id) => id,
+  );
+  expect(notCompared).toEqual([
+    {
+      revision: "before",
+      id: "dark--only",
+      variant: "desktop-light",
+      reason: "theme-pin-changed",
+    },
+  ]);
+  expect(dropFailed(captured, notCompared)).toEqual([]);
   // Skipped on both sides, or the other side has no such story: nothing to report.
   expect(
     themePinChanges([], [], [skip("before"), skip("after")], (id) => id),

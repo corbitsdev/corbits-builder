@@ -123,9 +123,9 @@ class PublishingTests(unittest.TestCase):
                                    "reason": "pinned-dark"}]
         publish.validate_report(self.report, base, head)
         body = publish.comment_body(self.run, self.pr, None, self.report, "owner/repo")
-        self.assertIn("1 captures were skipped on purpose", body)
+        self.assertIn("1 captures were not compared, and nothing failed", body)
         self.assertIn("`dark--only` / desktop-light (after)", body)
-        self.assertNotIn("skipped", publish.comment_body(self.run, self.pr, None, {**self.report, "skipped": []}, "owner/repo"))
+        self.assertNotIn("not compared", publish.comment_body(self.run, self.pr, None, {**self.report, "skipped": []}, "owner/repo"))
         for skip in [{"revision": "after", "id": "@everyone", "variant": "desktop-light", "reason": "pinned-dark"},
                      {"revision": "later", "id": "dark--only", "variant": "desktop-light", "reason": "pinned-dark"},
                      {"revision": "after", "id": "dark--only", "variant": "tablet", "reason": "pinned-dark"},
@@ -134,6 +134,11 @@ class PublishingTests(unittest.TestCase):
             report["skipped"] = [skip]
             with self.assertRaises(ValueError):
                 publish.validate_report(report, base, head)
+        for reason in ("theme-pin-changed", "same-scene-twice"):
+            report = copy.deepcopy(self.report)
+            report["skipped"][0]["reason"] = reason
+            publish.validate_report(report, base, head)
+            self.assertIn("nothing failed", publish.comment_body(self.run, self.pr, None, report, "owner/repo"))
         report = copy.deepcopy(self.report)
         report["skipped"] = "nope"
         with self.assertRaises(ValueError):

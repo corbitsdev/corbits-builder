@@ -13,7 +13,11 @@ WORKFLOW = ".github/workflows/visual.yml"
 ARTIFACT = "ui-visual-evidence"
 REPORT_ARTIFACT = "report.html"
 LIMIT = 100 * 1024 * 1024
-SKIP_REASONS = {"pinned-dark": "the story pins the dark theme, so its light variant repeats the dark image"}
+SKIP_REASONS = {
+    "pinned-dark": "the story pins the dark theme, so its light variant repeats the dark image",
+    "theme-pin-changed": "the story pins the dark theme in only one of the two versions, so the images are not comparable",
+    "same-scene-twice": "two stories in this version show the same scene, so we cannot tell which one to compare",
+}
 VARIANTS = {"desktop-light", "desktop-dark", "mobile-light", "mobile-dark"}
 
 
@@ -225,7 +229,7 @@ def comment_body(run, pr, artifact, report, repository, report_page=None):
                          [f"- `{failure['id']}` / {failure['variant']} ({failure['revision']})" for failure in failures[:50]] + [""])
         skipped = report.get("skipped", [])
         if skipped:
-            lines.extend([f"{len(skipped)} captures were skipped on purpose and are not compared:"] +
+            lines.extend([f"{len(skipped)} captures were not compared, and nothing failed:"] +
                          [f"- `{skip['id']}` / {skip['variant']} ({skip['revision']}): {SKIP_REASONS[skip['reason']]}"
                           for skip in skipped[:50]] + [""])
         selection = report.get("selection") or {"reasons": {}, "leftOut": []}

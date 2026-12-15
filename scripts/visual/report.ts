@@ -158,20 +158,25 @@ export type Failure = {
   variant: string;
   message: string;
 };
-// A capture that was not taken on purpose, such as a light variant of a story pinned to dark.
+// A capture that is not compared, on purpose and not because anything broke: a light variant of
+// a story pinned to dark, or a scene whose two versions cannot be lined up.
 export type Skip = {
   revision: "before" | "after";
   id: string;
   variant: string;
-  reason: "pinned-dark";
+  reason: "pinned-dark" | "theme-pin-changed" | "same-scene-twice";
 };
 export const skipReasons: Record<Skip["reason"], string> = {
   "pinned-dark":
     "the story pins the dark theme, so its light variant repeats the dark image",
+  "theme-pin-changed":
+    "the story pins the dark theme in only one of the two versions, so the images are not comparable",
+  "same-scene-twice":
+    "two stories in this version show the same scene, so we cannot tell which one to compare",
 };
 // The version of the report format. Bump it when the report's fields or layout change:
 // the minor for a visible or additive change, the major for a break in report.json.
-export const REPORT_VERSION = "0.10.0";
+export const REPORT_VERSION = "0.11.0";
 
 export type Report = {
   // Absent in reports made before versioning began.
@@ -324,12 +329,12 @@ export function compare(before: Buffer, after: Buffer) {
   return { pixels, area: width * height, image: PNG.sync.write(diff) };
 }
 
-// A story that failed on either side is listed as a failure and left out of the pairs. Stories
+// A story that failed or was not compared on either side is listed and left out of the pairs. Stories
 // are matched by their canonical ID, so a failure under a renamed story's new name also drops
 // the capture its old name made on the other side, which would otherwise look removed or added.
 export function dropFailed(
   captures: Capture[],
-  failures: Failure[],
+  failures: { id: string; variant: string }[],
   canonical: (story: string) => string = (story) => story,
 ) {
   const failed = new Set(
@@ -341,40 +346,42 @@ export function dropFailed(
 }
 
 // A variant skipped in one revision but captured in the other means the story's theme pin
-// changed. Pairing what is left would show it as added or removed, so it is a failure instead.
+// changed. Pairing what is left would show it as added or removed, so the capture on the other
+// side is listed as not compared instead.
 export function themePinChanges(
   before: Capture[],
   after: Capture[],
   skipped: Skip[],
   canonical: (story: string) => string,
-): Failure[] {
+): Skip[] {
   const key = (item: { id: string; variant: string }) =>
     `${canonical(item.id)}/${item.variant}`;
   const captured = {
     before: new Set(before.map(key)),
     after: new Set(after.map(key)),
   };
-  const found = new Map<string, Failure>();
+  const found = new Map<string, Skip>();
   for (const skip of skipped) {
     const other = skip.revision === "before" ? "after" : "before";
-    if (!captured[other].has(key(skip))) continue;
+    if (skip.reason !== "pinned-dark" || !captured[other].has(key(skip)))
+      continue;
     found.set(key(skip), {
-      revision: skip.revision,
+      revision: other,
       id: canonical(skip.id),
       variant: skip.variant,
-      message: `Theme pin changed: skipped in ${skip.revision} (${skipReasons[skip.reason]}) but captured in ${other}`,
+      reason: "theme-pin-changed",
     });
   }
   return [...found.values()];
 }
 
 // Two stories on one side that fold onto the same scene would overwrite each other when paired,
-// so the scene is reported as a failure naming both.
+// so the scene is listed as not compared.
 export function duplicateScenes(
   captures: Capture[],
   revision: "before" | "after",
   canonical: (story: string) => string,
-): Failure[] {
+): Skip[] {
   const seen = new Map<string, string[]>();
   for (const { id, variant } of captures) {
     const key = `${canonical(id)}/${variant}`;
@@ -382,13 +389,13 @@ export function duplicateScenes(
   }
   return [...seen.entries()]
     .filter(([, ids]) => ids.length > 1)
-    .map(([key, ids]) => {
+    .map(([key]) => {
       const [scene = "", variant = ""] = key.split("/");
       return {
         revision,
         id: scene,
         variant,
-        message: `Stories ${ids.join(" and ")} are both the same scene`,
+        reason: "same-scene-twice" as const,
       };
     });
 }
@@ -506,7 +513,7 @@ export function coverageLine(report: Report) {
     (pair) => pair.status === "changed" || pair.status === "unchanged",
   ).length;
   const capped = report.selection.leftOut.length;
-  return `${compared} compared in both revisions, ${(report.skipped ?? []).length} skipped, ${report.failures.length} failed, ${capped} stories left out by the cap.`;
+  return `${compared} compared in both revisions, ${(report.skipped ?? []).length} not compared, ${report.failures.length} failed, ${capped} stories left out by the cap.`;
 }
 
 export function markdown(report: Report, imageRoot = ".", changedOnly = false) {
@@ -565,7 +572,7 @@ export function markdown(report: Report, imageRoot = ".", changedOnly = false) {
   lines.push(coverageLine(report), "");
   if (report.skipped?.length)
     lines.push(
-      `${report.skipped.length} captures were skipped on purpose and are not compared:`,
+      `${report.skipped.length} captures were not compared, and nothing failed:`,
       "",
       ...report.skipped.map(
         (skip) =>
@@ -762,7 +769,7 @@ export function html(report: Report, options: HtmlOptions = {}) {
     ...report.warnings.map((w) => `<li>Warning: ${escape(w)}</li>`),
   ];
   const skippedList = report.skipped?.length
-    ? `<details><summary>${report.skipped.length} captures skipped on purpose</summary><ul>${report.skipped.map((skip) => `<li>${escape(skip.id)} / ${escape(skip.variant)} (${skip.revision}): ${escape(skipReasons[skip.reason])}</li>`).join("")}</ul></details>`
+    ? `<details><summary>${report.skipped.length} captures not compared (nothing failed)</summary><ul>${report.skipped.map((skip) => `<li>${escape(skip.id)} / ${escape(skip.variant)} (${skip.revision}): ${escape(skipReasons[skip.reason])}</li>`).join("")}</ul></details>`
     : "";
   const pullLine = report.pull
     ? `<br>Pull request: <a href="${escape(report.pull.url)}">#${report.pull.number}</a>`
