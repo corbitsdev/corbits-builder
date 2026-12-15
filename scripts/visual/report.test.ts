@@ -277,12 +277,18 @@ test("standing scenes are not counted as stories this PR changed, and the story 
   );
   for (const text of [markdown(report), html(report)]) {
     expect(text).toContain("A story is an example file");
-    expect(text).toContain("the screen itself may still be in the app");
+    expect(text).toContain(
+      "not proof that the screen can or cannot be reached",
+    );
+    expect(text).not.toContain("still in the app");
   }
 });
 
-test("a removed story says whether its screen is still in the app", () => {
-  const pair = (id: string, screen?: "present" | "removed" | "unknown") => ({
+test("a removed story says what was found about its component file", () => {
+  const pair = (
+    id: string,
+    screen?: "present" | "possible" | "removed" | "unknown",
+  ) => ({
     id,
     variant: "desktop-light",
     status: "removed" as const,
@@ -291,7 +297,7 @@ test("a removed story says whether its screen is still in the app", () => {
     diff: null,
     pixels: 0,
     ...(screen ? { screen } : {}),
-    ...(screen === "present"
+    ...(screen === "present" || screen === "possible"
       ? { screenAt: "apps/web/src/model-setup.tsx" }
       : {}),
   });
@@ -302,6 +308,7 @@ test("a removed story says whether its screen is still in the app", () => {
     browser: "x",
     pairs: [
       pair("one", "present"),
+      pair("five", "possible"),
       pair("two", "removed"),
       pair("three", "unknown"),
       pair("four"),
@@ -311,24 +318,36 @@ test("a removed story says whether its screen is still in the app", () => {
     selection: { reasons: {}, leftOut: [] },
   };
   const text = markdown(report);
-  expect(text).toContain("### one / desktop-light: no longer checked");
-  expect(text).toContain("### two / desktop-light: screen removed");
-  expect(text).toContain("### three / desktop-light: screen unknown");
+  expect(text).toContain(
+    "### one / desktop-light: story removed, related component file found",
+  );
+  expect(text).toContain(
+    "### five / desktop-light: story removed, possible match by file name",
+  );
+  expect(text).toContain(
+    "### two / desktop-light: story removed, original component file missing",
+  );
+  expect(text).toContain(
+    "### three / desktop-light: story removed, component status unknown",
+  );
   expect(text).toContain("### four / desktop-light: story removed");
   expect(text).toContain(
-    "The screen is still in the app, at `apps/web/src/model-setup.tsx`.",
+    "Related component file: `apps/web/src/model-setup.tsx`.",
+  );
+  expect(text).toContain(
+    "Possible match by file name: `apps/web/src/model-setup.tsx`.",
   );
   const summary =
-    "Of 3 story removed captures: 1 no longer checked (the screen is still in the app), 1 screen removed, 1 screen unknown.";
+    "Of 4 story removed captures: 1 related component file found, 1 possible match by file name, 1 original component file missing, 1 component status unknown.";
   expect(text).toContain(summary);
   const page = html(report);
   expect(page).toContain(summary);
   expect(page).toContain(
-    '<strong class="flag removed">no longer checked</strong>',
+    '<strong class="flag removed">story removed, related component file found</strong>',
   );
   expect(page).toContain("apps/web/src/model-setup.tsx");
   expect(page).toContain(
-    "<strong>Light</strong>: 1 story removed, 1 no longer checked, 1 screen removed, 1 screen unknown",
+    "<strong>Light</strong>: 1 story removed, 1 story removed, related component file found, 1 story removed, possible match by file name, 1 story removed, original component file missing, 1 story removed, component status unknown",
   );
   expect(markdown({ ...report, pairs: [pair("four")] })).not.toContain(
     "Of 1 story removed",
@@ -351,9 +370,7 @@ test("every tag a pair can carry is explained in a key, in the markdown and the 
     "unchanged",
     "story added",
     "story removed",
-    "no longer checked",
-    "screen removed",
-    "screen unknown",
+    ...Object.values(screenLabel),
   ]) {
     expect(markdown(report)).toContain(`| **${tag}** |`);
     expect(html(report)).toContain(`<td><strong>${tag}</strong></td>`);
@@ -581,13 +598,13 @@ test("the report carries its format version at the top and in the tab title", ()
     selection: { reasons: {}, leftOut: [] },
     pull: { number: 501, url: "https://github.com/o/r/pull/501" },
   };
-  expect(REPORT_VERSION).toBe("0.9.0");
-  expect(markdown(report)).toContain("Report format v0.9.0");
+  expect(REPORT_VERSION).toBe("0.10.0");
+  expect(markdown(report)).toContain("Report format v0.10.0");
   const page = html(report);
   expect(page).toContain(
-    "<title>Builder UI visual evidence v0.9.0 (PR #501)</title>",
+    "<title>Builder UI visual evidence v0.10.0 (PR #501)</title>",
   );
-  expect(page).toContain("Report format v0.9.0");
+  expect(page).toContain("Report format v0.10.0");
   const { version: _version, ...old } = report;
   expect(html(old)).toContain("unversioned");
 });

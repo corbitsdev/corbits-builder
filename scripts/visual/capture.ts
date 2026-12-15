@@ -311,7 +311,10 @@ export async function annotateRemoved(
       screen: "unknown" as const,
     };
     pair.screen = verdict.screen;
-    if (verdict.screen === "present" && verdict.now)
+    if (
+      (verdict.screen === "present" || verdict.screen === "possible") &&
+      verdict.now
+    )
       pair.screenAt = verdict.now;
   }
 }

@@ -69,14 +69,20 @@ class PublishingTests(unittest.TestCase):
             return pair
 
         self.report["pairs"] = [removed("one", "present", "apps/web/src/model-setup.tsx"), removed("two", "removed"),
-                                removed("three", "unknown"), removed("four")]
+                                removed("three", "unknown"), removed("four"),
+                                removed("six", "possible", "apps/web/src/other/model-setup.tsx")]
         publish.validate_report(self.report, base, head)
         body = publish.comment_body(self.run, self.pr, None, self.report, "owner/repo")
-        self.assertIn("`one` / desktop-light: **no longer checked**", body)
-        self.assertIn("`two` / desktop-light: **screen removed**", body)
+        self.assertIn("`one` / desktop-light: **story removed, related component file found** "
+                      "(`apps/web/src/model-setup.tsx`)", body)
+        self.assertIn("`two` / desktop-light: **story removed, original component file missing**", body)
+        self.assertIn("`six` / desktop-light: **story removed, possible match by file name** "
+                      "(`apps/web/src/other/model-setup.tsx`)", body)
+        self.assertNotIn("still in the app", body)
         self.assertIn("`four` / desktop-light: **story removed**", body)
-        self.assertIn("Of 3 story removed captures: 1 no longer checked (the screen is still in the app), "
-                      "1 screen removed, 1 screen unknown.", body)
+        self.assertIn("Of 4 story removed captures: 1 related component file found, "
+                      "1 possible match by file name, 1 original component file missing, "
+                      "1 component status unknown.", body)
         for index, field, value in [(0, "screen", "gone"), (1, "screenAt", "a.tsx"), (0, "screenAt", "../../x"),
                                     (0, "screenAt", "@everyone <b>")]:
             report = copy.deepcopy(self.report)
@@ -154,7 +160,7 @@ class PublishingTests(unittest.TestCase):
         self.assertIn("1 story added", body)
         self.assertIn("**story added**", body)
         self.assertNotIn("net new", body)
-        self.assertIn("no longer photographed", body)
+        self.assertIn("not proof that the screen can or cannot be reached", body)
 
     def test_scene_ids_are_validated_and_shown(self):
         pair = {"id": "story--one", "variant": "desktop-light", "status": "changed", "pixels": 3,

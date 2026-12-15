@@ -65,13 +65,14 @@ STORY_ID = r"[a-z0-9][a-z0-9-]{0,199}"
 
 
 LABELS = {"added": "story added", "removed": "story removed"}
-SCREEN_LABELS = {"present": "no longer checked", "removed": "screen removed", "unknown": "screen unknown"}
-# "Removed" is easy to read as "the screen is gone"; the pipeline only knows the story is.
+SCREEN_LABELS = {"present": "story removed, related component file found",
+                 "possible": "story removed, possible match by file name",
+                 "removed": "story removed, original component file missing",
+                 "unknown": "story removed, component status unknown"}
+# "Removed" is easy to read as "the screen is gone"; the pipeline only knows the story file is.
 DEFINITION = ('A story is an example file that shows one screen in one fixed state. "Story added" and '
-              '"story removed" describe that file only: a removed story means this screen is no longer '
-              'photographed, and the screen itself may still be in the app. "No longer checked" is a '
-              'removed story whose screen is still in the app, "screen removed" is one whose screen is gone '
-              'too, and "screen unknown" means we could not tell.')
+              '"story removed" describe that file only. The note after "story removed" is a check of file '
+              'paths and names, not proof that the screen can or cannot be reached.')
 
 
 def validate_selection(selection):
@@ -151,7 +152,7 @@ def validate_report(report, base, head):
         screen, screen_at = pair.get("screen"), pair.get("screenAt")
         if screen is not None and (status != "removed" or screen not in SCREEN_LABELS):
             raise ValueError("Invalid screen entry")
-        if screen_at is not None and (screen != "present" or not isinstance(screen_at, str)
+        if screen_at is not None and (screen not in {"present", "possible"} or not isinstance(screen_at, str)
                                       or not re.fullmatch(r"[A-Za-z0-9_./@ +-]{1,300}", screen_at) or ".." in screen_at.split("/")):
             raise ValueError("Invalid screen path")
         # Image files are named after the story ID each side was captured under, which differs
@@ -190,9 +191,9 @@ def screen_summary(pairs):
     if not removed:
         return None
     count = lambda screen: sum(pair["screen"] == screen for pair in removed)
-    return (f"Of {len(removed)} story removed captures: {count('present')} {SCREEN_LABELS['present']} "
-            f"(the screen is still in the app), {count('removed')} {SCREEN_LABELS['removed']}, "
-            f"{count('unknown')} {SCREEN_LABELS['unknown']}.")
+    parts = [f"{count(screen)} {SCREEN_LABELS[screen].removeprefix('story removed, ')}"
+             for screen in ("present", "possible", "removed", "unknown")]
+    return f"Of {len(removed)} story removed captures: {', '.join(parts)}."
 
 
 def comment_body(run, pr, artifact, report, repository, report_page=None):
@@ -239,7 +240,8 @@ def comment_body(run, pr, artifact, report, repository, report_page=None):
         for pair in changed[:100]:
             scene = (report.get("scenes") or {}).get(pair["id"])
             prefix = f"**{scene}** " if scene else ""
-            lines.append(f"- {prefix}`{pair['id']}` / {pair['variant']}: **{pair_label(pair)}**")
+            where = f" (`{pair['screenAt']}`)" if pair.get("screenAt") else ""
+            lines.append(f"- {prefix}`{pair['id']}` / {pair['variant']}: **{pair_label(pair)}**{where}")
         if len(changed) > 100:
             lines.append("Additional changed captures are in the complete report.")
     return "\n".join(lines)

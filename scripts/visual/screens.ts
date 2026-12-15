@@ -2,11 +2,13 @@ import { basename, dirname, join, normalize } from "node:path";
 import { git, lines } from "./worktree.ts";
 
 // "Screen" is the component a story shows. A removed story only says the story file is gone;
-// this answers the question a reviewer actually has: is the screen still in the app?
-//   present  the component is still in the app, at the same path or moved
-//   removed  the component was in the base and is nowhere in the head
-//   unknown  the story has no import we can tie to a component; never guessed as removed
-export type Screen = "present" | "removed" | "unknown";
+// this answers the question a reviewer actually has: is the component file still there?
+//   present   the component file is still in the head, at the same path or by git's rename
+//   possible  a file with the same name is new in the head; a guess, not a finding
+//   removed   the component file was in the base and is nowhere in the head
+//   unknown   the story has no import we can tie to a component; never guessed as removed
+// All of these are about files. None says the screen can be reached in the running app.
+export type Screen = "present" | "possible" | "removed" | "unknown";
 export type Verdict = {
   screen: Screen;
   // The component's path in the base, and where it is now (when it is present).
@@ -117,10 +119,19 @@ export function classifyStory({
       return verdicts[0] ?? { screen: "unknown" };
     if (verdicts.every((verdict) => verdict.screen === "removed"))
       return { screen: "removed", component };
-    return { screen: "unknown" };
+    const found = verdicts.every(
+      (verdict) =>
+        verdict.screen === "present" || verdict.screen === "possible",
+    );
+    return found
+      ? (verdicts.find((verdict) => verdict.screen === "possible") ?? {
+          screen: "unknown",
+        })
+      : { screen: "unknown" };
   }
   return (
-    verdicts.find((verdict) => verdict.screen === "present") ?? {
+    verdicts.find((verdict) => verdict.screen === "present") ??
+    verdicts.find((verdict) => verdict.screen === "possible") ?? {
       screen: "removed",
       component,
     }
@@ -149,7 +160,7 @@ function classifyComponent(
     const [only] = matches;
     if (matches.length === 1 && only)
       return {
-        screen: "present",
+        screen: "possible",
         component: path,
         now: only,
         how: "same file name",

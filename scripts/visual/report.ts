@@ -34,12 +34,20 @@ export const statusLabel = {
   changed: "changed",
   unchanged: "unchanged",
 } as const;
-// What a removed story means for its screen, once the classifier has looked.
+// What the classifier found about a removed story's component file. These are statements about
+// files, not about whether the screen can be reached in the running app.
 export const screenLabel = {
-  present: "no longer checked",
-  removed: "screen removed",
-  unknown: "screen unknown",
+  present: "story removed, related component file found",
+  possible: "story removed, possible match by file name",
+  removed: "story removed, original component file missing",
+  unknown: "story removed, component status unknown",
 } as const;
+// Names the path shown under a removed story: a firm match or a guess.
+export function screenAtLabel(screen: Screen | undefined) {
+  return screen === "possible"
+    ? "Possible match by file name"
+    : "Related component file";
+}
 export function pairLabel(pair: {
   status: keyof typeof statusLabel;
   screen?: Screen;
@@ -58,7 +66,7 @@ export function screenSummary(
   if (!removed.length) return "";
   const count = (screen: Screen) =>
     removed.filter((pair) => pair.screen === screen).length;
-  return `Of ${removed.length} story removed captures: ${count("present")} ${screenLabel.present} (the screen is still in the app), ${count("removed")} ${screenLabel.removed}, ${count("unknown")} ${screenLabel.unknown}.`;
+  return `Of ${removed.length} story removed captures: ${(["present", "possible", "removed", "unknown"] as const).map((screen) => `${count(screen)} ${screenLabel[screen].replace("story removed, ", "")}`).join(", ")}.`;
 }
 // Shown where the image would be: Before when the story is new, After when the story is gone.
 const newMark = "<No story before>";
@@ -76,20 +84,27 @@ export const labelKey: readonly (readonly [string, string])[] = [
   ],
   [
     "story removed",
-    "The story is gone; we have not checked whether the screen is.",
+    "The story file is gone. Anything after the comma says what we found about its component file.",
   ],
   [
-    "no longer checked",
-    "The story is gone but the screen is still in the app, so nothing photographs it any more.",
+    screenLabel.present,
+    "The component file the story imported still exists in the new version, at the same path or moved.",
   ],
-  ["screen removed", "The story is gone and so is the screen's component."],
   [
-    "screen unknown",
-    "The story is gone and we could not tie it to a component, so we do not guess.",
+    screenLabel.possible,
+    "A new file with the same name exists. This is a guess from the file name alone.",
+  ],
+  [
+    screenLabel.removed,
+    "The component file the story imported is not in the app any more.",
+  ],
+  [
+    screenLabel.unknown,
+    "We could not tie the story to a component file, so we do not guess.",
   ],
 ];
 export const storyDefinition =
-  'A story is an example file that shows one screen in one fixed state; the pipeline photographs stories, not the running app. "Story added" and "story removed" describe that file only: a removed story means this screen is no longer photographed, and the screen itself may still be in the app. The key below explains each tag.';
+  'A story is an example file that shows one screen in one fixed state; the pipeline photographs stories, not the running app. "Story added" and "story removed" describe that file only. The note after "story removed" is a check of file paths and names, not proof that the screen can or cannot be reached. The key below explains each tag.';
 
 // Accepts only a GitHub pull request URL, so a report cannot link anywhere else.
 export function parsePullRequest(
@@ -130,7 +145,7 @@ export type Pair = {
   // Pixels compared (the larger of the two images), so a change can be shown as a share.
   area?: number;
   renamed?: { before: string; after: string };
-  // For a removed story: whether its screen is still in the app, and where (in the head).
+  // For a removed story: what was found about its component file, and where (in the head).
   screen?: Screen;
   screenAt?: string;
   // The story ID the capture was taken under, when an alias folded it onto a different pair ID
@@ -156,7 +171,7 @@ export const skipReasons: Record<Skip["reason"], string> = {
 };
 // The version of the report format. Bump it when the report's fields or layout change:
 // the minor for a visible or additive change, the major for a break in report.json.
-export const REPORT_VERSION = "0.9.0";
+export const REPORT_VERSION = "0.10.0";
 
 export type Report = {
   // Absent in reports made before versioning began.
@@ -579,8 +594,8 @@ export function markdown(report: Report, imageRoot = ".", changedOnly = false) {
       );
     else if (pair.status === "removed")
       lines.push(
-        ...(pair.screen === "present" && pair.screenAt
-          ? [`The screen is still in the app, at \`${pair.screenAt}\`.`, ""]
+        ...(pair.screenAt
+          ? [`${screenAtLabel(pair.screen)}: \`${pair.screenAt}\`.`, ""]
           : []),
         "| Before | After |",
         "| --- | --- |",
@@ -655,7 +670,7 @@ export function html(report: Report, options: HtmlOptions = {}) {
     if (pair.status === "added")
       return `<details${anchor}><summary>${name}: <strong class="flag new">story added</strong></summary><div class="pair two"><figure><figcaption>Before</figcaption><div class="gone">${escape(newMark)}</div></figure>${figure("After", pair.after)}</div></details>`;
     if (pair.status === "removed")
-      return `<details${anchor}><summary>${name}: <strong class="flag removed">${escape(pairLabel(pair))}</strong></summary>${pair.screen === "present" && pair.screenAt ? `<p>The screen is still in the app, at <code>${escape(pair.screenAt)}</code>.</p>` : ""}<div class="pair two">${figure("Before", pair.before)}<figure><figcaption>After</figcaption><div class="gone">${escape(removedMark)}</div></figure></div></details>`;
+      return `<details${anchor}><summary>${name}: <strong class="flag removed">${escape(pairLabel(pair))}</strong></summary>${pair.screenAt ? `<p>${escape(screenAtLabel(pair.screen))}: <code>${escape(pair.screenAt)}</code>.</p>` : ""}<div class="pair two">${figure("Before", pair.before)}<figure><figcaption>After</figcaption><div class="gone">${escape(removedMark)}</div></figure></div></details>`;
     if (pair.status === "unchanged")
       return `<details${anchor}><summary>${name}: unchanged</summary><div class="pair">${figure("Before", pair.before)}${figure("After", pair.after)}<figure><figcaption>Difference</figcaption><div class="gone">No difference</div></figure></div></details>`;
     return `<details open${anchor}><summary>${name}: changed (${changeSize(pair)})</summary><div class="pair">${figure("Before", pair.before)}${figure("After", pair.after)}${figure(diffCaption, pair.diff)}</div></details>`;
@@ -667,6 +682,7 @@ export function html(report: Report, options: HtmlOptions = {}) {
       "story added",
       "story removed",
       screenLabel.present,
+      screenLabel.possible,
       screenLabel.removed,
       screenLabel.unknown,
       "unchanged",

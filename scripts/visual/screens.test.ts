@@ -46,10 +46,10 @@ test("a moved component is present at its new path, found by git's rename detect
   ).toMatchObject({ screen: "present", now: moved, how: "moved" });
 });
 
-test("a component git did not see move is found by its file name", () => {
+test("a component git did not see move is only a possible match by its file name", () => {
   const elsewhere = "apps/web/src/other/model-setup.tsx";
   expect(classifyStory(input({ headFiles: set(elsewhere) }))).toMatchObject({
-    screen: "present",
+    screen: "possible",
     now: elsewhere,
     how: "same file name",
   });
