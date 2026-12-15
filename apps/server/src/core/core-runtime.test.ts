@@ -2,9 +2,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Tool } from "@corbits-builder/ai";
 import { defineAgent } from "@corbits-experimental/core";
 import { createCryptoWebcrypto } from "@corbits-experimental/core-adapter-crypto-webcrypto";
 import {
+  callTool,
   createInferenceScripted,
   say,
 } from "@corbits-experimental/core-adapter-inference-scripted";
@@ -556,6 +558,107 @@ describe("Core LocalRuntime SQLite restart persistence", () => {
       expect(texts).toContain(largeReply);
       expect(texts).toContain("hello after restart");
       expect(texts).toContain("second turn after restart");
+    } finally {
+      await second.close();
+    }
+  });
+
+  test("routes specialists through one shared director, unregisters cleanly to 0, and deletes pre-restart specialist runs", async () => {
+    const dir = makeTempDir();
+    const corePath = join(dir, "core.db");
+    const commands: string[] = [];
+
+    const first = openCoreRuntime({
+      dbPath: corePath,
+      inference: createInferenceScripted({
+        script: [
+          callTool("shell", { command: "echo specialist-ok" }),
+          say("specialist done"),
+          say("second specialist done"),
+        ],
+      }),
+    });
+
+    let persistedRunId: string;
+    try {
+      expect(first.specialistCount).toBe(0);
+
+      const shellTool: Tool = {
+        name: "shell",
+        description: "Test shell tool",
+        inputSchema: {
+          type: "object",
+          properties: { command: { type: "string" } },
+          required: ["command"],
+        },
+        async handler(args) {
+          commands.push(
+            typeof args["command"] === "string" ? args["command"] : "",
+          );
+          return "exit code 0\nspecialist-ok";
+        },
+      };
+
+      const innerDirector = defineAgent({
+        id: "specialist",
+        systemPrompt: "You are a specialist.",
+        conversation: "open",
+        tools: [shellTool],
+      });
+
+      // Run 1: executes via shared specialistDirector, unregisters to 0, and deletes in-process.
+      const key1 = "proj-1/agent-1";
+      first.registerSpecialist(key1, { director: innerDirector, shellTool });
+      expect(first.specialistCount).toBe(1);
+
+      let runId1: string;
+      try {
+        const report = await first.runtime.run(first.specialistDirector, {
+          trigger: { type: "message", payload: "run shell" },
+          labels: { projectId: "proj-1", specialistKey: key1 },
+        });
+        runId1 = report.runId;
+        expect(report.status).toBe("running");
+        expect(report.reply).toBe("specialist done");
+      } finally {
+        first.unregisterSpecialist(key1);
+      }
+      expect(first.specialistCount).toBe(0);
+      expect(commands).toEqual(["echo specialist-ok"]);
+
+      await first.deleteRun(runId1);
+      expect(await first.listRunsByProject("proj-1")).toEqual([]);
+
+      // Run 2: left persisted across restart to prove deleteRun cleans up pre-restart specialist runs.
+      const key2 = "proj-2/agent-2";
+      first.registerSpecialist(key2, { director: innerDirector, shellTool });
+      try {
+        const report = await first.runtime.run(first.specialistDirector, {
+          trigger: { type: "message", payload: "persist me" },
+          labels: { projectId: "proj-2", specialistKey: key2 },
+        });
+        persistedRunId = report.runId;
+        expect(report.status).toBe("running");
+      } finally {
+        first.unregisterSpecialist(key2);
+      }
+      expect(first.specialistCount).toBe(0);
+    } finally {
+      // Concurrent close() calls share one in-flight teardown promise.
+      const c1 = first.close();
+      const c2 = first.close();
+      expect(c1).toBe(c2);
+      await Promise.all([c1, c2]);
+    }
+
+    const second = openCoreRuntime({ dbPath: corePath });
+    try {
+      expect(second.specialistCount).toBe(0);
+      expect(await second.listRunsByProject("proj-2")).toEqual([
+        persistedRunId,
+      ]);
+      await second.deleteRun(persistedRunId);
+      expect(await second.listRunsByProject("proj-2")).toEqual([]);
     } finally {
       await second.close();
     }

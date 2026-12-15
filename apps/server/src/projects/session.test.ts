@@ -17,6 +17,7 @@ import {
   type RunState,
 } from "@corbits-builder/ai";
 import { Forwarder } from "../credentials/forward.ts";
+import { openCoreRuntime } from "../core/runtime.ts";
 import * as dbModule from "../db/db.ts";
 import type { ProjectRecord } from "../db/store.ts";
 import { failRun } from "./agent-output.ts";
@@ -709,7 +710,7 @@ describe("turn-end ordering, fast stop abort, and route status agreement", () =>
           credential: async () => undefined,
           preferences: () => ({}),
           pluginSettings: () => ({}),
-          workStanding: async () => ({ admitted: true }),
+          workStanding: async () => ({ admitted: true as const }),
         },
       });
       try {
@@ -932,7 +933,7 @@ describe("Session.close() non-blocking shutdown and interrupted subagent status"
           credential: async () => undefined,
           preferences: () => ({}),
           pluginSettings: () => ({}),
-          workStanding: async () => ({ admitted: true }),
+          workStanding: async () => ({ admitted: true as const }),
         },
       });
 
@@ -1034,7 +1035,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
           credential: async () => undefined,
           preferences: () => ({}),
           pluginSettings: () => ({}),
-          workStanding: async () => ({ admitted: true }),
+          workStanding: async () => ({ admitted: true as const }),
         },
       });
       try {
@@ -1148,7 +1149,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
           credential: async () => undefined,
           preferences: () => ({}),
           pluginSettings: () => ({}),
-          workStanding: async () => ({ admitted: true }),
+          workStanding: async () => ({ admitted: true as const }),
         },
       });
       try {
@@ -1170,6 +1171,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
           await Bun.sleep(10);
         }
         expect(enteredSpecialistInference).toBe(true);
+        expect(session.coreHandle.specialistCount).toBe(1);
         const live = session.live.get(runId);
         // Active Core runId is already known during Turn 1 before runtime.run() finishes.
         const coreRunId = live?.agent.runId;
@@ -1190,8 +1192,12 @@ describe("Core hard cutover and failure surfacing regressions", () => {
             .status;
         }
         expect(finalCoreStatus).toBe("cancelled");
+        expect(session.coreHandle.specialistCount).toBe(0);
       } finally {
-        await session.close();
+        const close1 = session.close();
+        const close2 = session.close();
+        expect(close1).toBe(close2);
+        await Promise.all([close1, close2]);
       }
     } finally {
       inferenceSpy.mockRestore();
@@ -1348,6 +1354,358 @@ describe("Core hard cutover and failure surfacing regressions", () => {
       expect(stepStateNow()).toBe("done");
     } finally {
       await session.close();
+    }
+  });
+});
+
+describe("Shared server-wide LocalRuntime multi-project isolation", () => {
+  test("isolates onDelta, turnAbort, model, shell target, and deleteRun across concurrent projects", async () => {
+    const dataDirectory = await mkdtemp(
+      join(tmpdir(), "builder-shared-runtime-isolation-"),
+    );
+    tempDirs.push(dataDirectory);
+
+    const sharedCore = openCoreRuntime({ dbPath: ":memory:" });
+    const commandsA: string[] = [];
+    const commandsB: string[] = [];
+    const targetA = {
+      ...makeStubTarget(),
+      exec: async (command: string) => {
+        commandsA.push(command);
+        return { code: 0, output: `A-out:${command}`, timedOut: false };
+      },
+    };
+    const targetB = {
+      ...makeStubTarget(),
+      exec: async (command: string) => {
+        commandsB.push(command);
+        return { code: 0, output: `B-out:${command}`, timedOut: false };
+      },
+    };
+
+    const sandboxSpy = spyOn(Session.prototype, "sandbox").mockImplementation(
+      async (root) => ({
+        target: root.includes("proj-shared-a") ? targetA : targetB,
+        close: async () => {},
+      }),
+    );
+
+    const seenModelsByProject = new Map<string, string[]>();
+    let phase: "shell" | "abort" | "post-delete" = "shell";
+    const shellCalled = new Set<string>();
+    let enteredAbortA = false;
+    let enteredAbortB = false;
+    let abortedA = false;
+    let abortedB = false;
+    let releaseB!: () => void;
+    const gateB = new Promise<void>((resolve) => {
+      releaseB = resolve;
+    });
+
+    const inferenceSpy = spyOn(
+      aiModule,
+      "createModelInference",
+    ).mockImplementation((model, options) => ({
+      complete: async (input, context, signal) => {
+        const projectId = context.labels?.projectId ?? "unknown";
+        const list = seenModelsByProject.get(projectId) ?? [];
+        list.push(model.model);
+        seenModelsByProject.set(projectId, list);
+        const tag = projectId === "proj-shared-a" ? "A" : "B";
+        const usage = {
+          input: 10,
+          output: 5,
+          cacheRead: 0,
+          cacheWrite: 0,
+          thinking: 0,
+        };
+
+        if (phase === "shell") {
+          if (!shellCalled.has(projectId)) {
+            shellCalled.add(projectId);
+            options?.onDelta?.(
+              { type: "text", text: `delta-${tag}-1` },
+              context,
+            );
+            return {
+              ok: true,
+              output: {
+                turn: {
+                  role: "assistant",
+                  content: [
+                    {
+                      type: "tool_call",
+                      id: `call-${tag}-1`,
+                      name: "shell",
+                      arguments: { command: `echo from-${tag}` },
+                    },
+                  ],
+                  at: new Date().toISOString(),
+                },
+                usage,
+                stopReason: "tool-use",
+              },
+            };
+          }
+          const reply = `reply-${tag}`;
+          options?.onDelta?.({ type: "text", text: reply }, context);
+          return {
+            ok: true,
+            output: {
+              turn: {
+                role: "assistant",
+                content: [{ type: "text", text: reply }],
+                at: new Date().toISOString(),
+              },
+              usage,
+              stopReason: "end",
+            },
+          };
+        }
+
+        if (phase === "abort") {
+          if (projectId === "proj-shared-a") {
+            enteredAbortA = true;
+            await new Promise<void>((resolve) => {
+              if (signal.aborted) {
+                abortedA = true;
+                resolve();
+                return;
+              }
+              signal.addEventListener(
+                "abort",
+                () => {
+                  abortedA = true;
+                  resolve();
+                },
+                { once: true },
+              );
+            });
+            return {
+              ok: false,
+              error: {
+                code: "aborted",
+                message: "Stopped by user.",
+                retryable: false,
+              },
+            };
+          }
+          enteredAbortB = true;
+          const onAbortB = () => {
+            abortedB = true;
+          };
+          signal.addEventListener("abort", onAbortB, { once: true });
+          await gateB;
+          signal.removeEventListener("abort", onAbortB);
+          const reply = "b-survived-stop";
+          options?.onDelta?.({ type: "text", text: reply }, context);
+          return {
+            ok: true,
+            output: {
+              turn: {
+                role: "assistant",
+                content: [{ type: "text", text: reply }],
+                at: new Date().toISOString(),
+              },
+              usage,
+              stopReason: "end",
+            },
+          };
+        }
+
+        // post-delete: Project B runs after Project A is closed and deleted.
+        const reply = `post-delete-${tag}:${String(input.turns.length)}`;
+        options?.onDelta?.({ type: "text", text: reply }, context);
+        return {
+          ok: true,
+          output: {
+            turn: {
+              role: "assistant",
+              content: [{ type: "text", text: reply }],
+              at: new Date().toISOString(),
+            },
+            usage,
+            stopReason: "end",
+          },
+        };
+      },
+    }));
+
+    const access = {
+      hasCredential: async () => true,
+      credential: async () => undefined,
+      preferences: () => ({}),
+      pluginSettings: () => ({}),
+      workStanding: async () => ({ admitted: true as const }),
+    };
+
+    const waitForTurnEnd = (session: Session) =>
+      new Promise<void>((resolve) => {
+        const unsub = session.project.subscribe((heard) => {
+          if (
+            "run" in heard &&
+            typeof heard.run === "object" &&
+            heard.run !== null &&
+            (heard.run as { type?: unknown }).type === "message.run.ended"
+          ) {
+            unsub();
+            resolve();
+          }
+        });
+      });
+
+    const deltasA: string[] = [];
+    const deltasB: string[] = [];
+    let sessionA: Session | undefined;
+    let sessionB: Session | undefined;
+
+    try {
+      sessionA = await Session.open("proj-shared-a", {
+        dataDirectory,
+        tenantId: "ws-shared",
+        model: {
+          provider: "openai",
+          model: "model-a",
+          baseURL: "https://api.openai.com/v1",
+          key: "key-a",
+        },
+        forwarder,
+        access,
+        coreRuntime: sharedCore,
+      });
+      sessionB = await Session.open("proj-shared-b", {
+        dataDirectory,
+        tenantId: "ws-shared",
+        model: {
+          provider: "openai",
+          model: "model-b",
+          baseURL: "https://api.openai.com/v1",
+          key: "key-b",
+        },
+        forwarder,
+        access,
+        coreRuntime: sharedCore,
+      });
+
+      // Both sessions share the exact same LocalRuntime instance.
+      expect(sessionA.coreRuntime).toBe(sessionB.coreRuntime);
+
+      const collectDelta =
+        (bucket: string[]): Parameters<Project["subscribe"]>[0] =>
+        (heard) => {
+          if ("run" in heard && heard.run && typeof heard.run === "object") {
+            const run = heard.run as {
+              type?: unknown;
+              data?: { partial?: { text?: unknown } };
+            };
+            if (
+              run.type === "inference.text.delta" &&
+              typeof run.data?.partial?.text === "string"
+            ) {
+              bucket.push(run.data.partial.text);
+            }
+          }
+        };
+      const unsubA = sessionA.project.subscribe(collectDelta(deltasA));
+      const unsubB = sessionB.project.subscribe(collectDelta(deltasB));
+
+      try {
+        // 1. Concurrent shell + onDelta isolation.
+        const doneA1 = waitForTurnEnd(sessionA);
+        const doneB1 = waitForTurnEnd(sessionB);
+        await Promise.all([
+          sessionA.tell("Run shell for A"),
+          sessionB.tell("Run shell for B"),
+        ]);
+        await Promise.all([doneA1, doneB1]);
+
+        expect(commandsA).toEqual(["echo from-A"]);
+        expect(commandsB).toEqual(["echo from-B"]);
+        expect(deltasA).toContain("delta-A-1");
+        expect(deltasA).toContain("reply-A");
+        expect(deltasA.some((text) => text.includes("B"))).toBe(false);
+        expect(deltasB).toContain("delta-B-1");
+        expect(deltasB).toContain("reply-B");
+        expect(deltasB.some((text) => text.includes("A"))).toBe(false);
+        expect(seenModelsByProject.get("proj-shared-a")).toEqual([
+          "model-a",
+          "model-a",
+        ]);
+        expect(seenModelsByProject.get("proj-shared-b")).toEqual([
+          "model-b",
+          "model-b",
+        ]);
+
+        // 2. Concurrent turnAbort isolation: stopping A never aborts B.
+        phase = "abort";
+        const doneB2 = waitForTurnEnd(sessionB);
+        await Promise.all([
+          sessionA.tell("Slow turn A"),
+          sessionB.tell("Slow turn B"),
+        ]);
+        for (let i = 0; i < 60; i += 1) {
+          if (enteredAbortA && enteredAbortB) break;
+          await Bun.sleep(10);
+        }
+        expect(enteredAbortA).toBe(true);
+        expect(enteredAbortB).toBe(true);
+
+        const t0 = performance.now();
+        await sessionA.stop();
+        expect(performance.now() - t0).toBeLessThan(500);
+        expect(abortedA).toBe(true);
+        expect(abortedB).toBe(false);
+
+        releaseB();
+        await doneB2;
+        expect(abortedB).toBe(false);
+        expect(
+          sessionB.project
+            .history()
+            .some(
+              (event) =>
+                event.type === "message" &&
+                event.from === "builder" &&
+                event.text === "b-survived-stop",
+            ),
+        ).toBe(true);
+
+        // 3. Closing + natively deleting Project A leaves Project B healthy on the same LocalRuntime.
+        const runsA = await sharedCore.listRunsByProject("proj-shared-a");
+        expect(runsA.length).toBeGreaterThan(0);
+        await sessionA.close();
+        sessionA = undefined;
+        for (const runId of runsA) {
+          await sharedCore.deleteRun(runId);
+        }
+        // Deleting a missing run is a clean no-op (no-such-run).
+        await sharedCore.deleteRun("run-nonexistent-noop");
+        expect(await sharedCore.listRunsByProject("proj-shared-a")).toEqual([]);
+
+        phase = "post-delete";
+        const doneB3 = waitForTurnEnd(sessionB);
+        await sessionB.tell("Project B continues after A deleted");
+        await doneB3;
+        expect(
+          sessionB.project
+            .history()
+            .some(
+              (event) =>
+                event.type === "message" &&
+                event.from === "builder" &&
+                event.text.startsWith("post-delete-B:"),
+            ),
+        ).toBe(true);
+      } finally {
+        unsubA();
+        unsubB();
+      }
+    } finally {
+      if (sessionA) await sessionA.close();
+      if (sessionB) await sessionB.close();
+      await sharedCore.close();
+      inferenceSpy.mockRestore();
+      sandboxSpy.mockRestore();
     }
   });
 });

@@ -27,6 +27,7 @@ import {
   type Inference,
   type InferenceOptions,
   type InferenceSourceRef,
+  type PortContext,
   type RunReport,
   type RunState,
   type ToolDefinition,
@@ -41,6 +42,7 @@ import { detectThrash } from "./thrash.ts";
 import type { ShellTarget } from "./tools.ts";
 
 export { detectThrash, THRASH_HALT_AT, THRASH_WARN_AT } from "./thrash.ts";
+export type { Tool } from "@corbits-experimental/core-adapter-kit";
 export type { LocalRuntime } from "@corbits-experimental/core-local";
 export type {
   Inference,
@@ -143,10 +145,57 @@ export function normalizeDirectorId(raw: string): string {
 export type ShellToolOptions = {
   target: ShellTarget;
   hooks?: LoopHooks;
+  /** Optional external out-of-time flag when reusing a pre-constructed director and shell tool. */
+  isOutOfTime?: () => boolean;
   deadline?: Deadline;
   onOutOfTime?: () => void;
   signal?: () => AbortSignal | undefined;
 };
+
+const SHELL_TOOL_DEFINITION = {
+  name: "shell",
+  description:
+    "Runs a shell command in your isolated workspace and returns its exit code and combined output. Use it to read, write, run and check anything there, including builder commands. stdin is closed. A command still running after timeout_seconds is stopped, so give long builds and installs a longer timeout. Images listed in show are shown to you after the output.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      command: {
+        type: "string",
+        description: "The command, as you would type it in sh.",
+      },
+      timeout_seconds: {
+        type: "number",
+        description: "Seconds before the command is stopped. Default 120.",
+      },
+      show: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "Paths of PNG, JPEG, GIF or WebP images in your workspace to look at, such as a screenshot the command saved.",
+      },
+    },
+    required: ["command"],
+  },
+} as const;
+
+/** Creates a shared `shell` tool that delegates each call to the run's project-scoped `shell` tool. */
+export function createRoutedShellTool(
+  resolve: (context: PortContext) => Tool | undefined,
+): Tool {
+  return defineTool({
+    ...SHELL_TOOL_DEFINITION,
+    async handler(args, use) {
+      const delegated = resolve(use.context);
+      if (!delegated) {
+        return {
+          content: "Project session is closed.",
+          isError: true,
+        };
+      }
+      return delegated.handler(args, use);
+    },
+  });
+}
 
 /** Creates Builder's sandboxed `shell` tool as a native Core `Tool`. */
 export function createShellTool(options: ShellToolOptions): Tool {
@@ -157,29 +206,7 @@ export function createShellTool(options: ShellToolOptions): Tool {
     onOutOfTime,
   } = options;
   return defineTool({
-    name: "shell",
-    description:
-      "Runs a shell command in your isolated workspace and returns its exit code and combined output. Use it to read, write, run and check anything there, including builder commands. stdin is closed. A command still running after timeout_seconds is stopped, so give long builds and installs a longer timeout. Images listed in show are shown to you after the output.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        command: {
-          type: "string",
-          description: "The command, as you would type it in sh.",
-        },
-        timeout_seconds: {
-          type: "number",
-          description: "Seconds before the command is stopped. Default 120.",
-        },
-        show: {
-          type: "array",
-          items: { type: "string" },
-          description:
-            "Paths of PNG, JPEG, GIF or WebP images in your workspace to look at, such as a screenshot the command saved.",
-        },
-      },
-      required: ["command"],
-    },
+    ...SHELL_TOOL_DEFINITION,
     async handler(args, use) {
       const command =
         typeof args["command"] === "string" ? args["command"] : "";
@@ -242,6 +269,8 @@ export type BuilderDirectorOptions = {
   tools?: readonly ToolDefinition[];
   compactor?: Compactor;
   rules?: () => string;
+  /** Optional external out-of-time flag when reusing a pre-constructed director and shell tool. */
+  isOutOfTime?: () => boolean;
   deadline?: Deadline;
   onOutOfTime?: () => void;
   maxTurns?: number;
@@ -333,6 +362,8 @@ export type BuilderAgentOptions = {
   /** Optional fetch override for the default model inference adapter. */
   fetch?: ModelInferenceOptions["fetch"];
   hooks?: LoopHooks;
+  /** Optional external out-of-time flag when reusing a pre-constructed director and shell tool. */
+  isOutOfTime?: () => boolean;
   deadline?: Deadline;
   rules?: () => string;
   compactor?: Compactor;
@@ -543,7 +574,7 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       if (report.error) await hooks.error?.(report.error.message);
       return {
         reply,
-        outOfTime,
+        outOfTime: outOfTime || (options.isOutOfTime?.() ?? false),
         ...(report.error ? { error: report.error.message } : {}),
         report,
       };

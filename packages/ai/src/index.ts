@@ -29,6 +29,7 @@ export {
 export {
   AgentClosedError,
   createBuilderAgent,
+  createRoutedShellTool,
   createShellTool,
   defineBuilderDirector,
   detectThrash,
@@ -47,6 +48,7 @@ export {
   type RunState,
   type ShellToolOptions,
   type TokenUsage,
+  type Tool,
 } from "./agent.ts";
 export {
   AGENT_TIER,

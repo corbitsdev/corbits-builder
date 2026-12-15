@@ -23,11 +23,9 @@ import {
   totalUsage,
   type CoreRuntimeHandle,
 } from "../core/runtime.ts";
-import { currentVault } from "../credentials/vault.ts";
 import { env } from "../db/environment.ts";
 import { CATALOG, type Catalog } from "../plugins/catalog.ts";
 import { execute, executePause } from "../plugins/execute.ts";
-import { createSandboxIsolation } from "@corbits-builder/isolation/core";
 import { serveTarget, serveTargetHttp } from "@corbits-builder/isolation/host";
 import { Preview } from "@corbits-builder/isolation/preview-runner";
 import {
@@ -37,7 +35,6 @@ import {
   type TargetOptions,
 } from "@corbits-builder/isolation/target";
 import {
-  isContainerIsolation,
   resolveTargetFactory,
   usesHttpBridge,
 } from "@corbits-builder/isolation/targets";
@@ -294,6 +291,7 @@ export class Session implements SessionContext {
   private stopping: Promise<void> | undefined;
   // Once closed, the session refuses further turns, notes, and messages.
   private closed = false;
+  private closePromise: Promise<void> | undefined;
   get isClosed(): boolean {
     return this.closed;
   }
@@ -312,9 +310,14 @@ export class Session implements SessionContext {
   private liveIntentId: string | undefined;
   private liveText = "";
   private liveThinking = "";
-  private coreHandle!: CoreRuntimeHandle;
+  private readonly closeAbort = new AbortController();
+  private _coreHandle!: CoreRuntimeHandle;
+  private ownsCoreRuntime = false;
+  get coreHandle(): CoreRuntimeHandle {
+    return this._coreHandle;
+  }
   get coreRuntime(): LocalRuntime {
-    return this.coreHandle.runtime;
+    return this._coreHandle.runtime;
   }
   private coordinator!: BuilderAgent;
   coordinatorTarget!: Target;
@@ -435,17 +438,23 @@ export class Session implements SessionContext {
           : this.project.emit({ type: "error", text }),
       heard: () => this.arrived(),
     };
+    const shellTool = createShellTool({
+      target,
+      hooks,
+      signal: coordinatorSignal,
+    });
     const coordinatorDirector = defineBuilderDirector({
       id: "coordinator",
       systemPrompt,
       model: this.options.model,
-      tools: [createShellTool({ target, hooks, signal: coordinatorSignal })],
+      tools: [shellTool],
       rules,
     });
     const baseInference = createModelInference(this.options.model, {
       onDelta: (delta, context) => {
         if (
           context.directorRef !== "coordinator" ||
+          this.closeAbort.signal.aborted ||
           this.turnAbort?.signal.aborted
         )
           return;
@@ -484,11 +493,11 @@ export class Session implements SessionContext {
     });
     const inference: Inference = {
       complete: async (input, context, signal) => {
-        const extra =
+        const turnSignal =
           context.directorRef === "coordinator"
             ? this.turnAbort?.signal
             : undefined;
-        if (extra?.aborted) {
+        if (this.closeAbort.signal.aborted || turnSignal?.aborted) {
           return {
             ok: false,
             error: {
@@ -498,11 +507,13 @@ export class Session implements SessionContext {
             },
           };
         }
-        const combined = extra ? AbortSignal.any([signal, extra]) : signal;
+        const signals = [signal, this.closeAbort.signal];
+        if (turnSignal) signals.push(turnSignal);
+        const combined = AbortSignal.any(signals);
         try {
           return await baseInference.complete(input, context, combined);
         } catch (cause) {
-          if (extra?.aborted) {
+          if (this.closeAbort.signal.aborted || turnSignal?.aborted) {
             return {
               ok: false,
               error: {
@@ -516,33 +527,32 @@ export class Session implements SessionContext {
         }
       },
     };
-    const vault = currentVault();
-    const coreDbOptions =
-      this.options.coreDbPath !== undefined
-        ? { dbPath: this.options.coreDbPath }
-        : env.BUILDER_DB_PATH === ":memory:"
-          ? { dbPath: ":memory:" }
-          : { dataDirectory: this.options.dataDirectory };
-    const isolationMode = env.BUILDER_ISOLATION;
-    const isolation = createSandboxIsolation({
-      cwd: this.coordinatorWorkspace,
-      ...(isolationMode && isContainerIsolation(isolationMode)
-        ? { mode: isolationMode }
-        : {}),
-    });
-    this.coreHandle = openCoreRuntime({
-      ...coreDbOptions,
-      tenantId: this.options.tenantId,
-      ...(vault ? { vault } : {}),
-      ...(this.options.coreAccess ? { access: this.options.coreAccess } : {}),
+    if (this.options.coreRuntime) {
+      this._coreHandle = this.options.coreRuntime;
+      this.ownsCoreRuntime = false;
+    } else {
+      const coreDbOptions =
+        this.options.coreDbPath !== undefined
+          ? { dbPath: this.options.coreDbPath }
+          : env.BUILDER_DB_PATH === ":memory:"
+            ? { dbPath: ":memory:" }
+            : { dataDirectory: this.options.dataDirectory };
+      this._coreHandle = openCoreRuntime({
+        ...coreDbOptions,
+        tenantId: this.options.tenantId,
+        ...(this.options.coreAccess ? { access: this.options.coreAccess } : {}),
+      });
+      this.ownsCoreRuntime = true;
+    }
+    this._coreHandle.registerProject(this.project.id, {
+      coordinatorDirector,
+      shellTool,
       inference,
-      isolation,
-      directors: [coordinatorDirector],
     });
     const savedRunId = this.coreRunIdOf("coordinator");
     this.coordinator = createBuilderAgent({
       id: "coordinator",
-      director: coordinatorDirector,
+      director: this._coreHandle.coordinatorDirector,
       ...(savedRunId !== undefined ? { runId: savedRunId } : {}),
       ...(this.actingUserId !== undefined
         ? { principal: this.actingUserId }
@@ -554,7 +564,7 @@ export class Session implements SessionContext {
       },
       systemPrompt,
       model: this.options.model,
-      runtime: this.coreHandle.runtime,
+      runtime: this._coreHandle.runtime,
       hooks,
     });
     this.closeCoordinator = close;
@@ -867,19 +877,24 @@ export class Session implements SessionContext {
     return false;
   }
 
-  async close() {
-    if (this.closed) return;
+  close(): Promise<void> {
+    if (this.closePromise) return this.closePromise;
     this.closed = true;
-    this.turnAbort?.abort();
-    const liveEntries = [...this.live.entries()];
-    await Promise.all(liveEntries.map(([, run]) => run.close()));
-    this.appWriter = undefined;
-    await this.preview.close();
-    await this.coordinator.close();
-    await this.coreHandle.close();
-    if (this.turn) await this.turn.catch(() => {});
-    await this.closeCoordinator();
-    clearInputsCache(this.coordinatorWorkspace);
+    this.closePromise = (async () => {
+      this.closeAbort.abort();
+      this.turnAbort?.abort();
+      const liveEntries = [...this.live.entries()];
+      await Promise.all(liveEntries.map(([, run]) => run.close()));
+      this.appWriter = undefined;
+      await this.preview.close();
+      await this.coordinator.close();
+      if (this.turn) await this.turn.catch(() => {});
+      this._coreHandle.unregisterProject(this.project.id);
+      if (this.ownsCoreRuntime) await this._coreHandle.close();
+      await this.closeCoordinator();
+      clearInputsCache(this.coordinatorWorkspace);
+    })();
+    return this.closePromise;
   }
 
   // ---- What the plugin host reads of the project -------------------------------------------

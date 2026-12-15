@@ -3,6 +3,8 @@ import { dirname, join } from "node:path";
 import {
   AgentClosedError,
   createBuilderAgent,
+  createShellTool,
+  defineBuilderDirector,
   searchTools,
 } from "@corbits-builder/ai";
 import type { Concept, Filed, Kept } from "@corbits-builder/plugin";
@@ -308,6 +310,8 @@ async function launch(session: SessionContext, runId: string, message: string) {
     },
   );
   let access: ReturnType<typeof session.options.forwarder.grant> | undefined;
+  const specialistKey = `${session.project.id}/${runId}/${crypto.randomUUID().slice(0, 8)}`;
+  let registered = false;
   try {
     const { target } = sandboxed;
     access = session.options.forwarder.grant({
@@ -321,38 +325,69 @@ async function launch(session: SessionContext, runId: string, message: string) {
       modelText: (text) => target.modelText(text),
     });
     const close = async () => {
+      if (registered) {
+        registered = false;
+        session.coreHandle.unregisterSpecialist(specialistKey);
+      }
       await access?.close();
       await sandboxed.close();
     };
     if (access) message = `${message}\n\n${access.note}`;
     message = target.modelText(message);
     const principal = session.actingUserId ?? session.options.userId;
+    let outOfTime = false;
+    const markOutOfTime = () => {
+      outOfTime = true;
+    };
+    const hooks = {
+      shell: (_id: string, command: string) =>
+        session.project.record({
+          type: "run.activity",
+          runId,
+          text: `shell ${command.slice(0, 120)}`,
+        }),
+    };
+    const specialistDeadline = () => deadline(session, runId);
+    const shellTool = createShellTool({
+      target,
+      hooks,
+      deadline: specialistDeadline,
+      onOutOfTime: markOutOfTime,
+    });
+    const systemPrompt = subagentPrompt(
+      agent.prompt,
+      tools,
+      session.project.data.rules,
+    );
+    const specialistDirector = defineBuilderDirector({
+      id: "specialist",
+      systemPrompt,
+      model: session.options.model,
+      tools: [shellTool],
+      deadline: specialistDeadline,
+      onOutOfTime: markOutOfTime,
+      rules: () => rulesSection(session.project.data.rules),
+    });
+    session.coreHandle.registerSpecialist(specialistKey, {
+      director: specialistDirector,
+      shellTool,
+    });
+    registered = true;
     const agentHandle = createBuilderAgent({
-      id: `${record.workflow}/${runId}`,
+      id: "specialist",
+      director: session.coreHandle.specialistDirector,
       ...(principal !== undefined ? { principal } : {}),
       labels: {
         tenantId: session.options.tenantId,
         workspaceId: session.options.tenantId,
         projectId: session.project.id,
+        specialistKey,
       },
-      systemPrompt: subagentPrompt(
-        agent.prompt,
-        tools,
-        session.project.data.rules,
-      ),
-      target,
+      systemPrompt,
       model: session.options.model,
       runtime: session.coreRuntime,
-      deadline: () => deadline(session, runId),
-      rules: () => rulesSection(session.project.data.rules),
-      hooks: {
-        shell: (_id, command) =>
-          session.project.record({
-            type: "run.activity",
-            runId,
-            text: `shell ${command.slice(0, 120)}`,
-          }),
-      },
+      isOutOfTime: () => outOfTime,
+      hooks,
     });
     let closing: Promise<void> | undefined;
     const live: Live = {
@@ -360,9 +395,12 @@ async function launch(session: SessionContext, runId: string, message: string) {
       agent: agentHandle,
       close: () => {
         closing ??= (async () => {
-          await agentHandle.cancel({ reason: "stopped" }).catch(() => {});
-          await agentHandle.close();
-          await close();
+          try {
+            await agentHandle.cancel({ reason: "stopped" }).catch(() => {});
+            await agentHandle.close();
+          } finally {
+            await close();
+          }
         })();
         return closing;
       },
@@ -382,6 +420,10 @@ async function launch(session: SessionContext, runId: string, message: string) {
       presents: agent.presents,
     });
   } catch (cause) {
+    if (registered) {
+      registered = false;
+      session.coreHandle.unregisterSpecialist(specialistKey);
+    }
     await access?.close();
     await sandboxed.close();
     throw cause;

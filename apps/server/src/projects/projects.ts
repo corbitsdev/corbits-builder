@@ -14,7 +14,7 @@ import {
   type Router,
 } from "../auth/router.ts";
 import { createWorkspaceAccess } from "../core/access.ts";
-import { deleteCoreRun, openCoreRuntime } from "../core/runtime.ts";
+import { openCoreRuntime, type CoreRuntimeHandle } from "../core/runtime.ts";
 import type { Forwarder } from "../credentials/forward.ts";
 import { deleteProjectData } from "../db/db.ts";
 import { env } from "../db/environment.ts";
@@ -80,6 +80,7 @@ export class Projects {
   private running = new Map<string, Promise<Session>>();
   private closing = new Map<string, Promise<void>>();
   private deleting = new Set<string>();
+  private coreRuntime: CoreRuntimeHandle | undefined;
 
   constructor(
     private readonly store: Store,
@@ -87,6 +88,19 @@ export class Projects {
     private readonly dataDirectory: string,
     private readonly forwarder: Forwarder,
   ) {}
+
+  private sharedCoreRuntime(): CoreRuntimeHandle {
+    this.coreRuntime ??= openCoreRuntime({
+      ...(env.BUILDER_DB_PATH === ":memory:"
+        ? { dbPath: ":memory:" }
+        : { dataDirectory: this.dataDirectory }),
+      access: createWorkspaceAccess({
+        rolesFor: (tenantId, principalId) =>
+          rolesIn(this.store.state, tenantId, principalId),
+      }),
+    });
+    return this.coreRuntime;
+  }
 
   private record(tenantId: string, projectId: string): ProjectRecord {
     const validId = validateProjectId(projectId);
@@ -145,10 +159,7 @@ export class Projects {
           tenantId: record.tenantId,
           ...(ownerId !== undefined ? { userId: ownerId } : {}),
           forwarder: this.forwarder,
-          coreAccess: createWorkspaceAccess({
-            rolesFor: (tenantId, principalId) =>
-              rolesIn(this.store.state, tenantId, principalId),
-          }),
+          coreRuntime: this.sharedCoreRuntime(),
         });
         if (this.deleting.has(record.projectId)) {
           await session.close();
@@ -558,7 +569,7 @@ export class Projects {
     );
   }
 
-  /** Best-effort cleanup of persisted Core runs (logs and blobs in core.db) when a project is deleted. */
+  /** Removes persisted Core runs (logs and blobs in core.db) when a project is deleted. */
   private async deleteCoreRuns(projectId: string) {
     const changes = await readChanges(projectId).catch(() => []);
     const data = fold(changes);
@@ -572,21 +583,13 @@ export class Projects {
         runIds.add(value);
       }
     }
-    const core = openCoreRuntime(
-      env.BUILDER_DB_PATH === ":memory:"
-        ? { dbPath: ":memory:" }
-        : { dataDirectory: this.dataDirectory },
-    );
-    try {
-      const labeled = await core.listRunsByProject(projectId);
-      for (const runId of labeled) {
-        if (runId !== "") runIds.add(runId);
-      }
-      for (const runId of runIds) {
-        await deleteCoreRun(core, runId);
-      }
-    } finally {
-      await core.close();
+    const core = this.sharedCoreRuntime();
+    const labeled = await core.listRunsByProject(projectId);
+    for (const runId of labeled) {
+      if (runId !== "") runIds.add(runId);
+    }
+    for (const runId of runIds) {
+      await core.deleteRun(runId);
     }
   }
 
@@ -834,8 +837,17 @@ export class Projects {
   }
 
   async stop() {
-    await Promise.all(
-      [...this.running.keys()].map((projectId) => this.close(projectId)),
-    );
+    try {
+      const initiated = [...this.running.keys()].map((projectId) =>
+        this.close(projectId),
+      );
+      await Promise.allSettled([...initiated, ...this.closing.values()]);
+    } finally {
+      if (this.coreRuntime) {
+        const handle = this.coreRuntime;
+        this.coreRuntime = undefined;
+        await handle.close();
+      }
+    }
   }
 }

@@ -8,7 +8,7 @@ import type {
   TokenUsage,
 } from "@corbits-builder/ai";
 import { type } from "arktype";
-import type { Access } from "../core/runtime.ts";
+import type { Access, CoreRuntimeHandle } from "../core/runtime.ts";
 import type { Working } from "@corbits-builder/plugin";
 import type { PlanViewStep } from "@corbits-builder/schemas/plan";
 import type { Forwarder } from "../credentials/forward.ts";
@@ -30,6 +30,7 @@ export type SessionOptions = {
   forwarder: Forwarder;
   coreAccess?: Access;
   coreDbPath?: string;
+  coreRuntime?: CoreRuntimeHandle;
 };
 
 export type Live = {
@@ -43,6 +44,7 @@ export type SessionContext = {
   readonly project: Project;
   readonly options: SessionOptions;
   readonly actingUserId: string | undefined;
+  readonly coreHandle: CoreRuntimeHandle;
   readonly coreRuntime: LocalRuntime;
   readonly live: Map<string, Live>;
   readonly catalog: Catalog;

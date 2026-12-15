@@ -32,7 +32,7 @@
     "format:check": "bun fmt --no-script --check",
     "typecheck": "tsc --noEmit && tsc -p apps/web --noEmit",
     "lint": "bun --bun run oxlint --type-aware --deny-warnings",
-    "boundaries": "depcruise apps packages plugins",
+    "boundaries": "depcruise apps packages plugins test",
     "test": "bun test ./apps ./packages ./plugins ./lint",
     "test:mbt": "bunx tear test test/mbt/*.tear.ts --runs 50",
     "test:e2e": "bun test test/e2e",
