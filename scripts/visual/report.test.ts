@@ -17,7 +17,9 @@ import {
   sceneLabel,
   parseVariants,
   standaloneHtml,
+  labelKey,
   pairCaptures,
+  screenLabel,
   type Report,
 } from "./report.ts";
 
@@ -329,6 +331,34 @@ test("a removed story says whether its screen is still in the app", () => {
   );
 });
 
+test("every tag a pair can carry is explained in a key, in the markdown and the page", () => {
+  const report: Report = {
+    base: "a".repeat(40),
+    head: "b".repeat(40),
+    seconds: 1,
+    browser: "x",
+    pairs: [],
+    failures: [],
+    warnings: [],
+    selection: { reasons: {}, leftOut: [] },
+  };
+  for (const tag of [
+    "changed",
+    "unchanged",
+    "story added",
+    "story removed",
+    "no longer checked",
+    "screen removed",
+    "screen unknown",
+  ]) {
+    expect(markdown(report)).toContain(`| **${tag}** |`);
+    expect(html(report)).toContain(`<td><strong>${tag}</strong></td>`);
+  }
+  expect(Object.values(screenLabel)).toEqual(
+    labelKey.map(([tag]) => tag).slice(4),
+  );
+});
+
 test("variants are picked by name, in the usual order, or all by default", () => {
   expect(parseVariants(undefined)).toHaveLength(4);
   expect(parseVariants("mobile-dark,desktop-light").map((v) => v.name)).toEqual(
@@ -547,13 +577,13 @@ test("the report carries its format version at the top and in the tab title", ()
     selection: { reasons: {}, leftOut: [] },
     pull: { number: 501, url: "https://github.com/o/r/pull/501" },
   };
-  expect(REPORT_VERSION).toBe("0.7.0");
-  expect(markdown(report)).toContain("Report format v0.7.0");
+  expect(REPORT_VERSION).toBe("0.8.0");
+  expect(markdown(report)).toContain("Report format v0.8.0");
   const page = html(report);
   expect(page).toContain(
-    "<title>Builder UI visual evidence v0.7.0 (PR #501)</title>",
+    "<title>Builder UI visual evidence v0.8.0 (PR #501)</title>",
   );
-  expect(page).toContain("Report format v0.7.0");
+  expect(page).toContain("Report format v0.8.0");
   const { version: _version, ...old } = report;
   expect(html(old)).toContain("unversioned");
 });
