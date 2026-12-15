@@ -24,19 +24,19 @@ export type ScreenSend = { sending: boolean; fault: string | undefined };
 /** Where a screen beside the prompt box says how its answer is going. Null elsewhere. */
 export const ScreenSendAt = createContext<PromptSlot<ScreenSend> | null>(null);
 
-export function useQuestionOutcome(signalName: string) {
-  return useContext(QuestionOutcomes).get(signalName);
+export function useQuestionOutcome(questionId: string) {
+  return useContext(QuestionOutcomes).get(questionId);
 }
 
 /** Lives in the conversation, above hosts that disappear after Cancel or a page submission. */
 export function QuestionEntry({
-  signalName,
+  questionId,
   children,
 }: {
-  signalName: string;
+  questionId: string;
   children: ReactNode;
 }) {
-  const outcome = useQuestionOutcome(signalName);
+  const outcome = useQuestionOutcome(questionId);
   const entry = useRef<HTMLDivElement>(null);
   const previous = useRef(outcome);
   useEffect(() => {

@@ -46,7 +46,7 @@ export const waitingRooms = {
   },
   /** The coordinator asks what people will order. */
   asking: {
-    question: { signalName: "orders", screen: null },
+    question: { questionId: "orders", screen: null },
     screens: [],
   },
   /** Two asks to approve, the later raised first in the read, and one with no time at all. */
@@ -66,7 +66,7 @@ export const waitingRooms = {
   },
   /** The coordinator asks with the designer's font screen, and the tester shows its notes. */
   screens: {
-    question: { signalName: "fonts", screen: fontScreen },
+    question: { questionId: "fonts", screen: fontScreen },
     screens: [notesScreen],
   },
   /** Only a plugin's own screen, with no question open. */
@@ -81,7 +81,7 @@ export const waitingRooms = {
   },
   /** Everything at once, each kind in the order it is read. */
   everything: {
-    question: { signalName: "orders", screen: null },
+    question: { questionId: "orders", screen: null },
     screens: [notesScreen],
   },
 } satisfies Record<string, WaitingRoom>;

@@ -40,8 +40,9 @@ export const working: ComposerDock = {
 };
 
 export const question: PromptQuestion = {
-  at: 0,
-  signalName: "prompt-box-question",
+  seq: 1,
+  at: "2026-10-30T12:00:00.000Z",
+  questionId: "prompt-box-question",
   status: "open",
   asked: {
     questions: [

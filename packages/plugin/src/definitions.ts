@@ -1,6 +1,6 @@
 import { type, type Type } from "arktype";
 import type { DescribedField as Field } from "@corbits-builder/schemas/described-schema";
-import type { ProjectRun } from "@corbits-builder/schemas/artifact";
+import type { RunStatus } from "@corbits-builder/schemas/artifact";
 import type { ReadyPlanOffer, Removes } from "@corbits-builder/schemas/project";
 import type {
   PlanStepStateName,
@@ -74,7 +74,7 @@ export type PlanStepRead = Pick<
 export type RunRead = {
   plugin: string;
   action: string;
-  status: ProjectRun["status"];
+  status: RunStatus;
   startedAt: string;
   endedAt: string | undefined;
   // Why it stopped, when it was blocked.
@@ -190,6 +190,12 @@ export type Screen<In, Out, Data, Prepared, Resources = unknown> = {
   settles?: (output: Type<Out>["infer"]) => boolean;
   // Whether the answer declines the screen's plan step, as the person declines one on the plan.
   declines?: (output: Type<Out>["infer"]) => boolean;
+  // When set, attaching project materials while this screen is open settles it using the returned
+  // output instead of requiring the person to submit the screen manually.
+  settlesOnMaterials?: (payload: {
+    names: readonly string[];
+    message: string;
+  }) => Type<Out>["infer"];
   // The one screen the host opens, never the coordinator, for a plan step whose plugin is off; its
   // input is HeldBackInput.
   heldBack?: true;

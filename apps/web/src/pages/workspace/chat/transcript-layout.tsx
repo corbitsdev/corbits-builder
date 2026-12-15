@@ -6,11 +6,7 @@ import {
   type AskedQuestion,
   type ConversationQuestion,
 } from "@corbits-builder/schemas/conversation";
-import {
-  proseSegments,
-  type DocumentApproval,
-  type NamedDocument,
-} from "../collaboration.ts";
+import { proseSegments, type NamedDocument } from "../collaboration.ts";
 import { screenWords } from "../roles.ts";
 import { visibleTurnParts, type TranscriptTurn } from "./visible-chat.ts";
 
@@ -58,9 +54,11 @@ export function ChatProse({
   );
 }
 
-export type ThreadCard =
-  | { kind: "approval"; at: number; approval: DocumentApproval }
-  | { kind: "questions"; at: number; question: ConversationQuestion };
+export type ThreadCard = {
+  kind: "questions";
+  at: number;
+  question: ConversationQuestion;
+};
 
 export type ThreadItem =
   | { kind: "turn"; turn: TranscriptTurn; index: number }
@@ -74,25 +72,27 @@ export type ThreadSection =
       cards: ThreadCard[];
     };
 
+function questionTime(question: ConversationQuestion): number {
+  const iso =
+    question.status === "answered" && question.answeredAt !== undefined
+      ? question.answeredAt
+      : question.at;
+  const parsed = Date.parse(iso);
+  return Number.isNaN(parsed) ? Number.POSITIVE_INFINITY : parsed;
+}
+
 export function threadItems(
   turns: readonly TranscriptTurn[],
-  approvals: readonly DocumentApproval[],
   questions: readonly ConversationQuestion[],
 ): ThreadItem[] {
-  const placed: ThreadCard[] = [
-    ...approvals.map((approval): ThreadCard => ({
-      kind: "approval",
-      at: approval.at ?? Number.POSITIVE_INFINITY,
-      approval,
-    })),
-    ...questions
-      .filter((question) => question.status !== "open")
-      .map((question): ThreadCard => ({
-        kind: "questions",
-        at: question.at,
-        question,
-      })),
-  ].sort((left, right) => left.at - right.at);
+  const placed: ThreadCard[] = questions
+    .filter((question) => question.status !== "open")
+    .map((question): ThreadCard => ({
+      kind: "questions",
+      at: questionTime(question),
+      question,
+    }))
+    .sort((left, right) => left.at - right.at);
   const items: ThreadItem[] = [];
   let next = 0;
   const placeBefore = (at: number) => {

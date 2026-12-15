@@ -3,20 +3,7 @@ import { OpenQuestions } from "./questions.ts";
 import { ApproachesMeta } from "./approaches.ts";
 import { FailedRun, InFlightRun } from "./artifact-runs.ts";
 
-export {
-  CHECK_MS,
-  CheckList,
-  CheckRan,
-  CheckRecord,
-  CheckRun,
-  FailedRun,
-  InFlightRun,
-  ProjectRun,
-  ProjectRuns,
-  RunAction,
-  RunActionStart,
-  RunProgress,
-} from "./artifact-runs.ts";
+export { FailedRun, InFlightRun, RunStatus } from "./artifact-runs.ts";
 
 const text = type("string > 0").atMostLength(512);
 const sha256 = /^[a-f0-9]{64}$/;
@@ -246,12 +233,10 @@ export type AppVersion = typeof AppVersion.infer;
 export const AppSnapshotState = type({
   "+": "reject",
   ready: "true",
-  runId: "string > 0",
 }).or({
   "+": "reject",
   ready: "false",
   code: "'forbidden' | 'coder_run_not_found' | 'app_workspace_unavailable'",
-  "runId?": "string > 0",
   "reason?": "'workspace_missing' | 'workspace_empty'",
 });
 export type AppSnapshotState = typeof AppSnapshotState.infer;
@@ -272,24 +257,12 @@ export const ArtifactRef = type({
 });
 export type ArtifactRef = typeof ArtifactRef.infer;
 
-// designChosen: the filed design option is the project's design, chosen by Builder because the
-// person handed approvals over.
-export const ArtifactReceipt = type({
-  "+": "reject",
-  artifact: ArtifactRef,
-  "designChosen?": "true",
-});
-
-export const ServerArtifactReceipt =
-  ArtifactReceipt.onDeepUndeclaredKey("ignore");
-
 // A snapshot names the version that now holds the workspace; filed is false when the latest
 // version already held exactly these files.
 export const AppSnapshotReceipt = type({
   "+": "reject",
   artifact: ArtifactRef,
   filed: "boolean",
-  runId: "string > 0",
 });
 export type AppSnapshotReceipt = typeof AppSnapshotReceipt.infer;
 
@@ -300,32 +273,6 @@ export const ProjectValues = type({
   values: { "[string]": "unknown" },
 });
 export type ProjectValues = typeof ProjectValues.infer;
-
-// Project values to save by name; the server checks each against the type its declaration names.
-export const ProjectValuesWrite = type({
-  "+": "reject",
-  values: type({ "[string]": "unknown" }).narrow(
-    (values, ctx) =>
-      Object.keys(values).length > 0 || ctx.mustBe("at least one value"),
-  ),
-});
-export type ProjectValuesWrite = typeof ProjectValuesWrite.infer;
-
-// The person's choice of a filed design option at the version they saw; the server files it as the
-// design and records the person's approval of exactly that design version.
-export const DesignChoice = type({
-  "+": "reject",
-  artifactId: "string > 0",
-  version: "number.integer > 0",
-});
-export type DesignChoice = typeof DesignChoice.infer;
-
-export const DesignChoiceReceipt = type({
-  "+": "reject",
-  design: ArtifactRef,
-  concept: "string > 0",
-});
-export type DesignChoiceReceipt = typeof DesignChoiceReceipt.infer;
 
 // The person approves a filed document at the version they read, with no question asking for it.
 export const DocumentApproval = type({
@@ -384,20 +331,10 @@ export const ArtifactList = type({
   artifacts: ArtifactListItem.array(),
   inFlight: InFlightRun.array(),
   failed: FailedRun.array(),
-  // The kinds of filed documents waiting for the person's approval.
-  awaitingApproval: type("string > 0").array(),
   // Whether the app's first build is done: a version filed after a coder's passing check.
   appBuilt: "boolean",
 });
 export type ArtifactList = typeof ArtifactList.infer;
-
-export const ArtifactRead = type({
-  "+": "reject",
-  "artifactId?": "string > 0",
-  "kind?": "string > 0",
-  "version?": "number.integer > 0",
-});
-export type ArtifactRead = typeof ArtifactRead.infer;
 
 export const ArtifactContent = type({
   "+": "reject",
@@ -414,48 +351,10 @@ export const ArtifactContent = type({
 });
 export type ArtifactContent = typeof ArtifactContent.infer;
 
-export const ArtifactApprovalRecord = type({
-  "+": "reject",
-  tool: "'request_approval' | 'instruct_coder'",
-  artifacts: ArtifactRef.array().atLeastLength(1),
-});
-export type ArtifactApprovalRecord = typeof ArtifactApprovalRecord.infer;
-
-export const ArtifactApprovalReceipt = type({
-  "+": "reject",
-  approvalId: "string > 0",
-  artifacts: ArtifactRef.array(),
-});
-export type ArtifactApprovalReceipt = typeof ArtifactApprovalReceipt.infer;
-
-// A native approval no longer pending, as its record settled it, with the exact document versions
-// the server recorded it approving. The tool's arguments are the ask the person saw on its card.
-export const DecidedApproval = type({
-  "+": "reject",
-  approvalId: "string > 0",
-  toolName: "string > 0",
-  toolArguments: "Record<string, unknown>",
-  status: "'approved' | 'rejected' | 'timeout' | 'expired'",
-  scope: "'once' | 'always' | null",
-  createdAt: "string > 0",
-  resolvedAt: "string > 0 | null",
-  documents: type({
-    "+": "reject",
-    kind: "string > 0",
-    version: "number.integer > 0",
-  }).array(),
-});
-export type DecidedApproval = typeof DecidedApproval.infer;
-
-export const DecidedApprovalList = type({
-  "+": "reject",
-  approvals: DecidedApproval.array(),
-});
-export type DecidedApprovalList = typeof DecidedApprovalList.infer;
-
 export const MaterialReceipt = type({
   "+": "reject",
   materials: ArtifactRef.array(),
+  "settledQuestionId?": "string > 0",
 });
 export type MaterialReceipt = typeof MaterialReceipt.infer;
 
@@ -480,13 +379,17 @@ export const AcceptedMaterials = type({
 });
 export type AcceptedMaterials = typeof AcceptedMaterials.infer;
 
-// A document stays approved across small unplanned rewrites, and re-gates when a plan step rewrites it.
+// A document is approved only when its latest filed version has been approved.
 export function isApproved(item: {
+  version: number;
   approvedVersion?: number;
   writtenFor?: { version: number };
 }): boolean {
   if (item.approvedVersion === undefined) return false;
-  if (item.writtenFor !== undefined)
-    return item.approvedVersion >= item.writtenFor.version;
-  return true;
+  if (
+    item.writtenFor !== undefined &&
+    item.approvedVersion < item.writtenFor.version
+  )
+    return false;
+  return item.approvedVersion === item.version;
 }

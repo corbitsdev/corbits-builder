@@ -6,13 +6,12 @@ import { ThemeProvider } from "@corbits/react-ui";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { App } from "./App.jsx";
 import "./pages/workspace/screens/screen-files.ts";
-import { queryCacheReady, queryClient } from "./queries/client.ts";
+import { queryClient } from "./queries/client.ts";
 import { redirectHashLink } from "./lib/routes.ts";
 
 redirectHashLink();
 const root = document.getElementById("root");
 if (!root) throw new Error("The app root element is missing from index.html.");
-await queryCacheReady;
 createRoot(root).render(
   <StrictMode>
     {/* Light unless the person chooses otherwise: the reading surfaces — a

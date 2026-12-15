@@ -206,17 +206,6 @@ export async function shipProject(
   );
 }
 
-export async function startProjectCoordinator(
-  projectId: string,
-): Promise<void> {
-  const tenantId = await workspaceTenantId();
-  await apiRequest<{ started: boolean }>(
-    `${projectPath(tenantId, projectId)}/coordinator`,
-    undefined,
-    {},
-  );
-}
-
 /** Renames through a `rename_project` mutation. */
 export async function renameProject(
   projectId: string,

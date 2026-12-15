@@ -166,11 +166,11 @@
           "error",
           {
             "name": "EventSource",
-            "message": "Use openSharedEventSource from shared-event-source.ts instead of opening a new EventSource."
+            "message": "Use useProjectStream from api/project-stream.ts instead of opening a new EventSource."
           },
           {
             "name": "WebSocket",
-            "message": "Use openSharedEventSource from shared-event-source.ts instead of opening a new WebSocket."
+            "message": "Use useProjectStream from api/project-stream.ts instead of opening a new WebSocket."
           }
         ]
       }
@@ -209,6 +209,7 @@
     },
     {
       "files": [
+        "apps/web/src/api/project-stream.ts",
         "apps/web/**/*.test.ts",
         "apps/web/**/*.test.tsx",
         "packages/plugin-ui/src/**/*.test.ts",

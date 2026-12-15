@@ -6,7 +6,7 @@ import type {
   LoadedDeliverable,
   ReadVersion,
 } from "../documents/version-reading.ts";
-import type { DocumentApprovalControl } from "./approve-group.ts";
+import type { DocumentApprovalControl } from "../documents/approve-group.ts";
 import type {
   DocumentComments,
   DocumentPageProps,
@@ -100,6 +100,7 @@ export function DeliverableBody({
           onReadVersion,
           onViewVersion,
           comments,
+          approval,
         })}
       </Fragment>
     );

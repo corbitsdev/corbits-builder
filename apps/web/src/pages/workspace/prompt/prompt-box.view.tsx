@@ -1,13 +1,9 @@
 import type { ReactNode } from "react";
 import { Button as UiButton } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
-import {
-  Banner,
-  BannerAction,
-  Fault,
-} from "../../../components/primitives.tsx";
+import { Fault } from "../../../components/primitives.tsx";
 import type { BoxPorts } from "./box-ports.tsx";
-import { ScreenCard } from "./box-cards.tsx";
+import { ApprovalCard, ScreenCard } from "./box-cards.tsx";
 import { QuestionsCard } from "../screens/questions-card.tsx";
 import type { BoxWaiting, RoomDock } from "./prompt-box.types.ts";
 import { RoomComposerView, type ChatStart } from "./room-composer.view.tsx";
@@ -34,6 +30,14 @@ export function waitingCard(
     case "screen":
       if (screen !== null) return screen;
       return <ScreenCard title={waiting.title} onOpen={openSpace} />;
+    case "approval":
+      return (
+        <ApprovalCard
+          approval={waiting.approval}
+          approving={waiting.approving}
+          onApprove={waiting.onApprove}
+        />
+      );
     default:
       return waiting satisfies never;
   }
@@ -89,54 +93,6 @@ export function RoomDockView({
   chatStart?: ChatStart | undefined;
 }) {
   if (dock.kind === "archived") return <ArchivedDock {...dock} />;
-  if (dock.kind === "modelNeeded")
-    return (
-      <div className={styles.notice}>
-        <Banner tone="error" role="alert" title={dock.message}>
-          <BannerAction>
-            <UiButton
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={dock.onOpenSettings}
-            >
-              {wording.action.openSettings}
-            </UiButton>
-            <UiButton
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={dock.onRetry}
-            >
-              {wording.action.retry}
-            </UiButton>
-          </BannerAction>
-        </Banner>
-      </div>
-    );
-  if (dock.kind === "starting")
-    return (
-      <div className={styles.notice}>
-        <Banner title={wording.conversation.startingCoordinator} />
-      </div>
-    );
-  if (dock.kind === "startFailed")
-    return (
-      <div className={styles.notice}>
-        <Banner tone="error" role="alert" title={dock.message}>
-          <BannerAction>
-            <UiButton
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={dock.onRetry}
-            >
-              {wording.action.retry}
-            </UiButton>
-          </BannerAction>
-        </Banner>
-      </div>
-    );
   return (
     <RoomComposerView
       {...dock}

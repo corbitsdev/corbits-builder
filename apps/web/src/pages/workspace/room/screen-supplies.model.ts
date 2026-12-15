@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { type } from "arktype";
+import type { ShownDocument } from "@corbits-builder/plugin-ui/screen";
 import {
   showsScreen,
   type ConversationQuestion,
   type ScreenQuestion,
 } from "@corbits-builder/schemas/conversation";
+import type { PlanView } from "@corbits-builder/schemas/plan";
 import { wording } from "../../../config.ts";
 import {
   downloadApprovalPackageZip,
@@ -15,12 +17,10 @@ import {
 } from "../../../api/artifacts.ts";
 import { workspaceTenantId } from "../../../api/auth.ts";
 import { screenCredentials } from "../../../api/credentials.ts";
+import type { ProjectArtifact } from "../../../api/types.ts";
 import { humanFault } from "../../../lib/human-fault.ts";
-import { queryClient } from "../../../queries/client.ts";
 import { keys } from "../../../queries/keys.ts";
 import { choosableConcepts, reviewedDesign } from "../design/design-concept.ts";
-import type { RoomSnapshot } from "../pane/load-room.ts";
-import type { ShownDocument } from "@corbits-builder/plugin-ui/screen";
 import type {
   HostSupplies,
   ListedHostProps,
@@ -49,7 +49,7 @@ function earlierScreenAnswer(
   if (screenQuestion === undefined) return undefined;
   return questions
     .flatMap((question) =>
-      question.signalName !== screenQuestion.signalName &&
+      question.questionId !== screenQuestion.questionId &&
       showsScreen(question) &&
       question.asked.plugin === screenQuestion.asked.plugin &&
       question.asked.action === screenQuestion.asked.action &&
@@ -72,11 +72,11 @@ function useDocumentsSupply({
   shownDocuments: readonly ShownDocument[];
   screenQuestion: ScreenQuestion | undefined;
   openDocument: (id: string) => void;
-  onOpenedFromScreen: (opened: { signal: string; id: string }) => void;
+  onOpenedFromScreen: (opened: { questionId: string; id: string }) => void;
 }): HostSupplies["documents"] {
   // Kept stable across keystrokes and `drafted` flips, so screens caching reads by
   // `documents` (WeakMap Suspense cache) never re-suspend or re-fetch.
-  const screenSignalName = screenQuestion?.signalName;
+  const screenQuestionId = screenQuestion?.questionId;
   const documentIdsKey = shownDocuments
     .map((item) => `${item.kind}\0${item.artifactId}`)
     .join("\n");
@@ -117,8 +117,8 @@ function useDocumentsSupply({
       files: filesOf,
       packageZip,
       open: (id) => {
-        if (screenSignalName !== undefined)
-          onOpenedFromScreen({ signal: screenSignalName, id });
+        if (screenQuestionId !== undefined)
+          onOpenedFromScreen({ questionId: screenQuestionId, id });
         openDocument(id);
       },
     };
@@ -126,7 +126,7 @@ function useDocumentsSupply({
     projectId,
     documentIdsKey,
     shownDocuments,
-    screenSignalName,
+    screenQuestionId,
     openDocument,
     onOpenedFromScreen,
   ]);
@@ -156,7 +156,8 @@ type ScreenSuppliesArgs = {
   projectId: string;
   archived: boolean;
   runTenantId: string | undefined;
-  snapshot: RoomSnapshot;
+  artifacts: readonly ProjectArtifact[];
+  plan: PlanView;
   /** The coordinator's open question, when it shows a screen. */
   screenQuestion: ScreenQuestion | undefined;
   questions: readonly ConversationQuestion[];
@@ -180,9 +181,6 @@ async function invokeScreenAction(
     return humanFault(cause, wording.questions.answerFault.refused);
   }
   reload();
-  void queryClient.invalidateQueries({
-    queryKey: keys.projectRoom.of(projectId),
-  });
   return undefined;
 }
 
@@ -191,7 +189,8 @@ export function useScreenSupplies(args: ScreenSuppliesArgs) {
     projectId,
     archived,
     runTenantId,
-    snapshot,
+    artifacts,
+    plan,
     screenQuestion,
     questions,
     shownDocuments,
@@ -204,7 +203,7 @@ export function useScreenSupplies(args: ScreenSuppliesArgs) {
     runTenantId,
   );
   const [openedFromScreen, setOpenedFromScreen] = useState<{
-    signal: string;
+    questionId: string;
     id: string;
   } | null>(null);
   const documents = useDocumentsSupply({
@@ -216,25 +215,25 @@ export function useScreenSupplies(args: ScreenSuppliesArgs) {
   });
   const waitsOn =
     openedFromScreen !== null &&
-    screenQuestion?.signalName === openedFromScreen.signal
+    screenQuestion?.questionId === openedFromScreen.questionId
       ? openedFromScreen.id
       : null;
   const actFromScreen: ListedHostProps["act"] = (plugin, action, input) =>
     invokeScreenAction(projectId, reload, plugin, action, input);
   const supplies: HostSupplies = {
     project: projectId,
-    design: reviewedDesign(snapshot.artifacts, latestDesignOption(questions)),
-    designConcepts: choosableConcepts(snapshot.artifacts),
+    design: reviewedDesign(artifacts, latestDesignOption(questions)),
+    designConcepts: choosableConcepts(artifacts),
     earlierAnswer: earlierScreenAnswer(questions, screenQuestion),
     documents,
     reply: { drafted },
     credentials,
-    asked: (signalName) =>
-      snapshot.plan.asked.find((each) => each.signalName === signalName)?.data,
+    asked: (questionId) =>
+      plan.asked.find((each) => each.questionId === questionId)?.data,
     act: actFromScreen,
   };
   const pluginScreens = pluginTabs({
-    screens: archived ? [] : snapshot.plan.screens,
+    screens: archived ? [] : plan.screens,
     screenOf,
     supplies,
     act: actFromScreen,
@@ -244,7 +243,7 @@ export function useScreenSupplies(args: ScreenSuppliesArgs) {
     if (rereadIn === undefined) return;
     const timer = setTimeout(() => reload(), rereadIn);
     return () => clearTimeout(timer);
-  }, [snapshot, rereadIn, reload]);
+  }, [plan, rereadIn, reload]);
 
   return {
     screenOf,

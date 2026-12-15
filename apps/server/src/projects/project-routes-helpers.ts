@@ -1,25 +1,40 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { actionSteps } from "@corbits-builder/plan";
 import { bundleFiles } from "@corbits-builder/schemas/app-files";
 import {
   AppBundle,
+  isDocumentKind,
   MATERIAL_KIND,
   type UserManual,
 } from "@corbits-builder/schemas/artifact";
 import {
+  AnswerQuestionBody,
   clippedTurnText,
-  coordinatorQuestions,
+  ConversationQuestion,
   deliveredText,
-  GivenQuestionAnswer,
-  type ConversationEvents,
+  maxConversationTurns,
+  SendMessageBody,
+  type ActiveRun,
+  type ConversationStatus,
+  type PendingDocumentApproval,
+  type ProjectConversation,
+  type QuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
+import type { PlanViewStep } from "@corbits-builder/schemas/plan";
 import type { ProjectStage } from "@corbits-builder/schemas/project";
-import type { ProjectStatus } from "@corbits-builder/schemas/project-status";
 import { type } from "arktype";
 import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
 import type { ProjectRecord } from "../db/store.ts";
-import { unhandled, type ProjectEvent, type Stamped } from "./project.ts";
-import type { RecordEntry } from "./project-types.ts";
+import {
+  FILE_KIND,
+  wakingUnhandled,
+  type ProjectData,
+  type ProjectEvent,
+  type RecordEntry,
+  type RunRecord,
+  type Stamped,
+} from "./project.ts";
 import { isAppWorkflow, type Session } from "./session.ts";
 import {
   materialName,
@@ -38,6 +53,15 @@ export type RouteHandler = (
   params: Record<string, string>,
   url: URL,
 ) => Promise<Response>;
+
+export type ConversationSnapshot = {
+  record: ProjectRecord;
+  log: Log;
+  data: ProjectData;
+  planSteps: readonly PlanViewStep[];
+  asksApprovals: boolean;
+  runningRuns: readonly RunRecord[];
+};
 
 export type RouteContext = {
   guarded: (handler: RouteHandler) => RouteHandler;
@@ -58,10 +82,12 @@ export type RouteContext = {
     ) => Promise<Response>,
   ) => RouteHandler;
   changes: (handler: RouteHandler) => RouteHandler;
-  record: (tenantId: string, projectId: string) => ProjectRecord;
-  open: (record: ProjectRecord) => Promise<Session>;
   log: (record: ProjectRecord) => Promise<Log>;
   runningAgents: (record: ProjectRecord) => Promise<number>;
+  conversationSnapshot: (
+    record: ProjectRecord,
+    request: Request,
+  ) => Promise<ConversationSnapshot>;
 };
 
 const GRANT_URL =
@@ -79,24 +105,11 @@ const MATERIALS = {
 const PICTURE_REF =
   /!\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)|<img\b[^>]*\bsrc=["']([^"']+)/g;
 
-const AnswerBody = type({
-  signalName: "string > 0",
-  answer: "unknown",
-});
-
-const MailBody = type({
-  content: "string",
-});
-
 // The coder's checklist and manual, at the app folder's root and in its docs.
 export const ACCEPTANCE = "ACCEPTANCE.md";
 export const MANUAL = "docs/USER-MANUAL.md";
 
-const projectIdOfRun = (runId: string) =>
-  runId.startsWith("run-") ? runId.slice(4) : runId;
 const ms = (iso: string) => Date.parse(iso);
-
-export const runIdOf = (projectId: string) => `run-${projectId}`;
 
 export function projectStage(
   record: ProjectRecord,
@@ -181,143 +194,230 @@ export async function manualPictures(
 
 // Agents are Builder's own work, so the person sees one Builder at work while any of them runs.
 export const atWork = (session: Session): boolean =>
-  unhandled(session.project.history()).length > 0 ||
+  wakingUnhandled(session.project.history()).length > 0 ||
   session.working().length > 0;
 
-/** Derives the coordinator run-state pill from a live session. */
-export function runStateOf(session: Session): "working" | "question" | "idle" {
-  if (atWork(session)) return "working";
-  if (session.project.openQuestions().length > 0) return "question";
-  return "idle";
-}
-
-const isInput = (event: Log[number]) =>
-  event.type === "note" ||
+const isWakingInput = (event: Log[number]) =>
+  (event.type === "note" && event.wakes !== false) ||
   (event.type === "message" && event.from === "person");
 
-/** The project log formatted as run events for the web interface to read questions and parks from. */
-function runEvents(log: Log): ConversationEvents["events"] {
-  const open = new Set<number>();
-  return log.flatMap((event): ConversationEvents["events"] => {
-    const seq = event.seq;
-    if (isInput(event)) {
-      open.add(seq);
-      return open.size === 1
-        ? [{ seq, type: "StepStarted", body: { stepId: "turn" } }]
-        : [];
+function gatedDocumentKinds(
+  steps: readonly PlanViewStep[],
+  asksApprovals: boolean,
+): Set<string> {
+  const kinds = new Set<string>();
+  for (const step of actionSteps(steps)) {
+    if (step.finished || step.approval === undefined) continue;
+    const waits =
+      step.approval.when === "required" ||
+      (step.approval.when === "optional" && asksApprovals);
+    if (!waits) continue;
+    for (const kind of step.approval.of) kinds.add(kind);
+  }
+  return kinds;
+}
+
+/** Derives the latest reviewable written document awaiting approval from durable artifact state. */
+export function pendingDocumentApproval(
+  data: ProjectData,
+  steps: readonly PlanViewStep[],
+  asksApprovals: boolean,
+): PendingDocumentApproval | null {
+  const gated = gatedDocumentKinds(steps, asksApprovals);
+  let latestPending:
+    | { filedAt: string; item: PendingDocumentApproval }
+    | undefined;
+  for (const artifact of data.artifacts) {
+    if (!isDocumentKind(artifact.kind) || artifact.kind === FILE_KIND) continue;
+    const latest = artifact.versions.at(-1);
+    if (!latest || artifact.approvedVersion === latest.version) continue;
+    const isGated = gated.has(artifact.kind);
+    const takesPrecedence =
+      latestPending === undefined ||
+      (isGated && !latestPending.item.gated) ||
+      (isGated === latestPending.item.gated &&
+        latest.filedAt >= latestPending.filedAt);
+    if (takesPrecedence) {
+      latestPending = {
+        filedAt: latest.filedAt,
+        item: {
+          artifactId: artifact.artifactId,
+          kind: artifact.kind,
+          title: artifact.title,
+          version: latest.version,
+          gated: isGated,
+        },
+      };
     }
-    switch (event.type) {
-      case "handled":
-        open.delete(event.of);
-        return open.size === 0
-          ? [
-              {
-                seq,
-                type: "SignalAwaited",
-                body: {
-                  stepId: "turn",
-                  signalName: `input-${String(seq)}`,
-                  at: event.at,
-                  parkKind: "input",
-                },
-              },
-            ]
-          : [];
-      case "question":
-        return [
-          {
-            seq,
-            type: "SignalAwaited",
-            body: {
-              stepId: `ask-${event.question.id}`,
-              signalName: event.question.id,
-              at: event.at,
-              parkKind: "question",
-              question: event.question.asked,
-            },
-          },
-        ];
-      case "answer":
-        return [
-          {
-            seq,
-            type: "SignalReceived",
-            body: { signalName: event.id, payload: event.answer },
-          },
-        ];
-      case "error":
-        return [
-          {
-            seq,
-            type: "StepFailed",
-            body: { stepId: "turn", message: event.text },
-          },
-        ];
-      default:
-        return [];
+  }
+  return latestPending?.item ?? null;
+}
+
+function projectQuestions(log: Log, active: boolean): ConversationQuestion[] {
+  const answers = new Map<string, { answer: QuestionAnswer; at: string }>();
+  const withdrawn = new Set<string>();
+  for (const event of log) {
+    if (event.type === "answer" && !answers.has(event.id)) {
+      answers.set(event.id, { answer: event.answer, at: event.at });
+    } else if (event.type === "question-withdrawn") {
+      withdrawn.add(event.id);
     }
+  }
+  return log.flatMap((event): ConversationQuestion[] => {
+    if (event.type !== "question") return [];
+    const { id: questionId, asked } = event.question;
+    const answered = answers.get(questionId);
+    if (answered !== undefined) {
+      const parsed = ConversationQuestion({
+        questionId,
+        seq: event.seq,
+        at: event.at,
+        asked,
+        status: "answered",
+        answer: answered.answer,
+        answeredAt: answered.at,
+      });
+      if (!(parsed instanceof type.errors)) return [parsed];
+    }
+    const status =
+      active && answered === undefined && !withdrawn.has(questionId)
+        ? "open"
+        : "withdrawn";
+    const entry = ConversationQuestion({
+      questionId,
+      seq: event.seq,
+      at: event.at,
+      asked,
+      status,
+    });
+    return entry instanceof type.errors ? [] : [entry];
   });
 }
 
-export function conversation(
-  record: ProjectRecord,
+function deriveStatus(
+  active: boolean,
   log: Log,
-): ConversationEvents {
-  const events = runEvents(log);
-  return {
-    runId: record.status === "active" ? runIdOf(record.projectId) : null,
-    events,
-    turns: log.flatMap((event) =>
+  hasOpenQuestion: boolean,
+  runningRuns: readonly RunRecord[],
+): { status: ConversationStatus; activeRun: ActiveRun | null; error?: string } {
+  const waking = wakingUnhandled(log);
+  if (active && waking.length > 0 && waking[0] !== undefined) {
+    return {
+      status: "working",
+      activeRun: {
+        runId: "coordinator",
+        role: "coordinator",
+        startedAt: waking[0].at,
+      },
+    };
+  }
+  const activeAgent = active ? runningRuns[0] : undefined;
+  if (activeAgent !== undefined) {
+    return {
+      status: "working",
+      activeRun: {
+        runId: activeAgent.runId,
+        role: activeAgent.role,
+        startedAt: activeAgent.startedAt,
+      },
+    };
+  }
+  if (hasOpenQuestion) return { status: "question", activeRun: null };
+  const lastInputSeq = log.findLast((event) => isWakingInput(event))?.seq ?? 0;
+  const lastError = log.findLast(
+    (event): event is Stamped<Extract<ProjectEvent, { type: "error" }>> =>
+      event.type === "error" && event.seq > lastInputSeq,
+  );
+  if (lastError) {
+    const error = redactGrantUrls(lastError.text).trim();
+    return {
+      status: "error",
+      activeRun: null,
+      ...(error !== "" ? { error } : {}),
+    };
+  }
+  return { status: "idle", activeRun: null };
+}
+
+/** Projects Core-native conversation state directly from project log and durable records. */
+export function projectConversation(
+  snapshot: ConversationSnapshot,
+): ProjectConversation {
+  const { record, log, data, planSteps, asksApprovals, runningRuns } = snapshot;
+  const active = record.status === "active";
+  const messages = log
+    .flatMap((event) =>
       event.type === "message" && event.text.trim() !== ""
         ? [
             {
+              seq: event.seq,
               role:
                 event.from === "person"
                   ? ("person" as const)
                   : ("assistant" as const),
               text: clippedTurnText(event.text),
-              at: ms(event.at),
+              at: event.at,
             },
           ]
         : [],
-    ),
-    questions: coordinatorQuestions(events, record.status === "active"),
-  };
-}
-
-function appStatus(
-  live: Awaited<ReturnType<Session["preview"]["state"]>>,
-): ProjectStatus["app"] {
-  if (live.state === "running") return { state: "running" };
-  if (live.state === "starting") return { state: "starting" };
-  if (live.state === "failed")
-    return { state: "failed", ...(live.error ? { reason: live.error } : {}) };
-  return { state: "not_started" };
-}
-
-export async function status(session: Session): Promise<ProjectStatus> {
-  const busy = atWork(session);
-  const asking = session.project.openQuestions().length > 0;
-  const live = await session.preview.state();
-  const app = appStatus(live);
-  let now: string = WORDING.now.idle;
-  if (busy) now = WORDING.now.working;
-  else if (asking) now = WORDING.now.question;
+    )
+    .slice(-maxConversationTurns);
+  const questions = projectQuestions(log, active);
+  const hasOpenQuestion = questions.some((q) => q.status === "open");
+  const current = deriveStatus(active, log, hasOpenQuestion, runningRuns);
   return {
-    working: busy ? [{ role: "coordinator", state: "working" as const }] : [],
-    now,
-    ...(asking && !busy ? { waiting: { kind: "reply" as const } } : {}),
-    app,
-    next: asking
-      ? { text: WORDING.next.question, action: "reply" }
-      : { text: WORDING.next.reply, action: "reply" },
+    messages,
+    questions,
+    pendingDocumentApproval: pendingDocumentApproval(
+      data,
+      planSteps,
+      asksApprovals,
+    ),
+    status: current.status,
+    activeRun: current.activeRun,
+    seq: log.at(-1)?.seq ?? 0,
+    ...(current.error !== undefined ? { error: current.error } : {}),
   };
 }
+
+/** Derives `/projects/:id/steps` status from the same waking/question source of truth as `/conversation`. */
+export function stepRunStatus(
+  record: ProjectRecord,
+  log: Log,
+  runningAgents = 0,
+): { status: string; error?: string } {
+  if (record.status === "archived") return { status: "completed" };
+  if (wakingUnhandled(log).length > 0 || runningAgents > 0)
+    return { status: "running" };
+  const lastInputSeq = log.findLast((event) => isWakingInput(event))?.seq ?? 0;
+  const lastError = log.findLast(
+    (event): event is Stamped<Extract<ProjectEvent, { type: "error" }>> =>
+      event.type === "error" && event.seq > lastInputSeq,
+  );
+  if (lastError) {
+    const error = redactGrantUrls(lastError.text).trim();
+    return error !== "" ? { status: "failed", error } : { status: "failed" };
+  }
+  const closed = new Set(
+    log.flatMap((event) =>
+      event.type === "answer" || event.type === "question-withdrawn"
+        ? [event.id]
+        : [],
+    ),
+  );
+  return log.some(
+    (event) => event.type === "question" && !closed.has(event.question.id),
+  )
+    ? { status: "waiting" }
+    : { status: "idle" };
+}
+
+type SendSse = (event: string, data: unknown, id?: string) => void;
 
 /** A server-sent event stream that lives until the browser goes. */
 function eventStream(
   request: Request,
-  start: (send: (event: string, data: unknown) => void) => () => void,
+  start: (send: SendSse) => () => void,
 ): Response {
   const encoder = new TextEncoder();
   let stop = () => {};
@@ -329,12 +429,13 @@ function eventStream(
   };
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
-      const send = (event: string, data: unknown) => {
+      const send: SendSse = (event, data, id) => {
         if (closed) return;
         try {
+          const idLine = id !== undefined ? `id: ${id}\n` : "";
           controller.enqueue(
             encoder.encode(
-              `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`,
+              `${idLine}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`,
             ),
           );
         } catch {
@@ -367,226 +468,144 @@ function eventStream(
   });
 }
 
-export function mountMaterialAndAnswerRoutes(
+function parseLastEventId(request: Request, url: URL): number | undefined {
+  const raw =
+    request.headers.get("last-event-id") ?? url.searchParams.get("lastEventId");
+  if (raw === null || raw.trim() === "") return undefined;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
+/** Derives the live conversation status from an open session. */
+export function conversationStatusOf(session: Session): ConversationStatus {
+  return streamStatusPayload(session).status;
+}
+
+function streamStatusPayload(session: Session) {
+  const log = session.project.history();
+  const runningRuns = session.project.data.runs.filter(
+    (run) => run.status === "running",
+  );
+  const current = deriveStatus(
+    true,
+    log,
+    session.project.openQuestions().length > 0,
+    runningRuns,
+  );
+  return {
+    status: current.status,
+    activeRun: current.activeRun,
+    seq: log.at(-1)?.seq ?? 0,
+    ...(current.error !== undefined ? { error: current.error } : {}),
+  };
+}
+
+function forwardEvent(
+  send: SendSse,
+  session: Session,
+  event: Stamped<ProjectEvent>,
+) {
+  const id = String(event.seq);
+  switch (event.type) {
+    case "message":
+      if (event.text.trim() !== "") {
+        send(
+          "message.created",
+          {
+            seq: event.seq,
+            role: event.from === "person" ? "person" : "assistant",
+            text: clippedTurnText(event.text),
+            at: event.at,
+          },
+          id,
+        );
+      }
+      send("status", streamStatusPayload(session));
+      break;
+    case "question":
+      send(
+        "question.opened",
+        {
+          seq: event.seq,
+          questionId: event.question.id,
+          at: event.at,
+          asked: event.question.asked,
+        },
+        id,
+      );
+      send("status", streamStatusPayload(session));
+      break;
+    case "answer":
+      send(
+        "question.answered",
+        {
+          seq: event.seq,
+          questionId: event.id,
+          at: event.at,
+          answer: event.answer,
+        },
+        id,
+      );
+      send("status", streamStatusPayload(session));
+      break;
+    case "question-withdrawn":
+      send(
+        "question.withdrawn",
+        {
+          seq: event.seq,
+          questionId: event.id,
+          at: event.at,
+        },
+        id,
+      );
+      send("status", streamStatusPayload(session));
+      break;
+    case "handled":
+    case "error":
+      send("status", streamStatusPayload(session), id);
+      break;
+    default:
+      break;
+  }
+}
+
+export function mountConversationRoutes(
   router: Router,
   prefix: string,
   ctx: RouteContext,
 ) {
   router.get(
-    `${prefix}/materials/accepted`,
-    ctx.withRecord(async () => json(MATERIALS)),
+    `${prefix}/conversation`,
+    ctx.withRecord(async (record, request) =>
+      json(
+        projectConversation(await ctx.conversationSnapshot(record, request)),
+      ),
+    ),
   );
   router.post(
-    `${prefix}/materials`,
+    `${prefix}/messages`,
     ctx.changes(
       ctx.withSession(async (session, request) => {
-        const form = await request.formData();
-        const rawMessage = form.get("message");
-        const message = typeof rawMessage === "string" ? rawMessage.trim() : "";
-        const files = form
-          .getAll("file")
-          .filter(
-            (entry): entry is Exclude<typeof entry, string> =>
-              typeof entry !== "string",
-          );
-        if (files.length === 0)
-          return refuse(400, "material_missing", "Pick a file to attach.");
-        if (
-          files.reduce((total, file) => total + file.size, 0) > MATERIAL_BYTES
-        )
-          return refuse(
-            413,
-            "oversize_total",
-            `Files sent at once can add up to ${String(MATERIAL_BYTES / 1024 / 1024)} MiB.`,
-          );
-        const workspace = join(
-          session.project.root,
-          "coordinator",
-          "workspace",
-        );
-        await mkdir(workspace, { recursive: true });
-        const inputs = await safeMkdirInside(workspace, "inputs");
-        const saved = [];
-        const names = [];
-        for (const file of files) {
-          const name = materialName(file.name);
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          await safeWriteInside(inputs, name, bytes);
-          saved.push(
-            await session.project.file({
-              kind: MATERIAL_KIND,
-              title: name,
-              content: materialContent(bytes, file.type),
-            }),
-          );
-          names.push(`inputs/${name}`);
-        }
-        await session.tell(
-          [WORDING.materialNote(names), message]
-            .filter((line) => line !== "")
-            .join("\n"),
-        );
-        return json({ materials: saved });
-      }),
-    ),
-  );
-  // Main's removeMaterial: the file leaves the project and the coordinator's folder, and the
-  // coordinator hears it; its saved versions stay.
-  router.delete(
-    `${prefix}/materials/:artifactId`,
-    ctx.changes(
-      ctx.withSession(async (session, _request, _url, { artifactId = "" }) => {
-        const material = session.project.data.artifacts.find(
-          (artifact) =>
-            artifact.artifactId === artifactId &&
-            artifact.kind === MATERIAL_KIND,
-        );
-        if (!material)
-          return refuse(404, "material_not_found", "No such attached file.");
-        await session.project.record({ type: "artifact.removed", artifactId });
-        const workspace = join(
-          session.project.root,
-          "coordinator",
-          "workspace",
-        );
-        await safeRemoveInside(workspace, join("inputs", material.title));
-        await safeRemoveInside(
-          workspace,
-          join(".inputs", "files", material.title),
-        );
-        await session.note(WORDING.materialRemoved(`inputs/${material.title}`));
-        return json({ artifactId, title: material.title, told: true });
-      }),
-    ),
-  );
-  router.post(
-    `${prefix}/answers`,
-    ctx.changes(
-      ctx.withSession(async (session, request) => {
-        const body = AnswerBody(await readJsonBody(request));
-        if (body instanceof type.errors)
-          return refuse(400, "invalid_answer", body.summary);
-        const given = GivenQuestionAnswer(body.answer);
-        if (given instanceof type.errors)
-          return refuse(400, "invalid_answer", given.summary);
-        await session.answer(body.signalName, given);
-        return json({ signalName: body.signalName });
-      }),
-    ),
-  );
-}
-
-/** Derives `/workflows/runs/:runId/steps` status from the same working/question source of truth as `/run-states`. */
-export function stepRunStatus(
-  record: ProjectRecord,
-  log: Log,
-  runningAgents = 0,
-): { status: string; error?: string } {
-  if (record.status === "archived") return { status: "completed" };
-  if (unhandled(log).length > 0 || runningAgents > 0)
-    return { status: "running" };
-  const lastInputSeq = log.findLast((event) => isInput(event))?.seq ?? 0;
-  const lastError = log.findLast(
-    (event): event is Stamped<Extract<ProjectEvent, { type: "error" }>> =>
-      event.type === "error" && event.seq > lastInputSeq,
-  );
-  if (lastError) {
-    const error = redactGrantUrls(lastError.text).trim();
-    return error !== "" ? { status: "failed", error } : { status: "failed" };
-  }
-  const answered = new Set(
-    log.flatMap((event) => (event.type === "answer" ? [event.id] : [])),
-  );
-  return log.some(
-    (event) => event.type === "question" && !answered.has(event.question.id),
-  )
-    ? { status: "waiting" }
-    : { status: "idle" };
-}
-
-async function pendingApprovals(
-  router: Router,
-  ctx: RouteContext,
-  tenantId: string,
-) {
-  const projects =
-    router.store?.state.projects.filter(
-      (project) => project.tenantId === tenantId && project.status === "active",
-    ) ?? [];
-  const lists = await Promise.all(
-    projects.map(async (record) => {
-      const log = await ctx.log(record);
-      const answered = new Set(
-        log.flatMap((event) => (event.type === "answer" ? [event.id] : [])),
-      );
-      return log.flatMap((event) => {
-        if (event.type !== "question" || answered.has(event.question.id))
-          return [];
-        const { id, asked } = event.question;
-        const isScreen = "plugin" in asked;
-        return [
-          {
-            id,
-            anchorRunId: runIdOf(record.projectId),
-            status: "pending",
-            toolDefinition: isScreen
-              ? {
-                  name: `${asked.plugin}.${asked.action}`,
-                  plugin: asked.plugin,
-                  action: asked.action,
-                }
-              : { name: "question" },
-            toolArguments: isScreen
-              ? { projectId: record.projectId, input: asked.input }
-              : { projectId: record.projectId, questions: asked.questions },
-            createdAt: event.at,
-          },
-        ];
-      });
-    }),
-  );
-  return lists.flat();
-}
-
-export function mountRunRoutes(router: Router, ctx: RouteContext) {
-  router.get(
-    "/api/tenants/:tenantId/approvals",
-    ctx.guarded(async (_request, params) =>
-      json({
-        data: await pendingApprovals(router, ctx, params["tenantId"] ?? ""),
-      }),
-    ),
-  );
-  const R = "/api/tenants/:tenantId/workflows/runs/:runId";
-  const runRecord = (params: Record<string, string>) =>
-    ctx.record(params["tenantId"] ?? "", projectIdOfRun(params["runId"] ?? ""));
-  router.post(
-    `${R}/mail`,
-    ctx.changes(
-      ctx.guarded(async (request, params) => {
-        const body = MailBody(await readJsonBody(request));
+        const body = SendMessageBody(await readJsonBody(request));
         if (body instanceof type.errors)
           return refuse(400, "invalid_message", body.summary);
         const text = deliveredText(body.content);
         if (text === "")
           return refuse(400, "empty_message", "The message is empty.");
-        const session = await ctx.open(runRecord(params));
-        await session.tell(text);
-        return json(
-          {
-            runId: params["runId"],
-            address: params["runId"],
-            messageId: crypto.randomUUID(),
-          },
-          202,
-        );
+        const kept = await session.tell(text);
+        if (!kept)
+          return refuse(
+            409,
+            "session_closed",
+            "The project session is closed.",
+          );
+        return json({ seq: kept.seq, at: kept.at }, 202);
       }),
     ),
   );
   router.get(
-    `${R}/steps`,
-    ctx.guarded(async (_request, params) => {
-      const record = runRecord(params);
+    `${prefix}/steps`,
+    ctx.withRecord(async (record) => {
       const [log, runningAgents] = await Promise.all([
         ctx.log(record),
         ctx.runningAgents(record),
@@ -627,20 +646,180 @@ export function mountRunRoutes(router: Router, ctx: RouteContext) {
     }),
   );
   router.get(
-    `${R}/stream`,
-    ctx.guarded(async (request, params) => {
-      const session = await ctx.open(runRecord(params));
+    `${prefix}/stream`,
+    ctx.withSession(async (session, request, url) => {
+      const cursor = parseLastEventId(request, url);
       return eventStream(request, (send) => {
+        let lastSentSeq = cursor ?? session.project.history().at(-1)?.seq ?? 0;
+        // Send an immediate initial status chunk so Bun flushes SSE headers right away.
+        send("status", streamStatusPayload(session));
+        if (cursor !== undefined) {
+          for (const event of session.project.history()) {
+            if (event.seq <= cursor) continue;
+            lastSentSeq = event.seq;
+            forwardEvent(send, session, event);
+          }
+        }
         const unsubscribe = session.project.subscribe((heard) => {
-          if ("run" in heard) send("run", redactRunPayload(heard.run));
-          else send("mail", { id: String(heard.kept.seq), direction: "in" });
+          if ("kept" in heard) {
+            if (heard.kept.seq <= lastSentSeq) return;
+            lastSentSeq = heard.kept.seq;
+            forwardEvent(send, session, heard.kept);
+            return;
+          }
+          const payload = redactRunPayload(heard.run);
+          const record = PlainRecord(payload);
+          if (!(record instanceof type.errors)) {
+            if (record["type"] === "records.changed") {
+              send("records.changed", {
+                seq: session.project.history().at(-1)?.seq ?? 0,
+              });
+              return;
+            }
+            if (record["type"] === "inference.text.delta") {
+              const data = PlainRecord(record["data"]);
+              const partial = !(data instanceof type.errors)
+                ? PlainRecord(data["partial"])
+                : undefined;
+              if (partial && !(partial instanceof type.errors)) {
+                send("message.delta", partial);
+                return;
+              }
+            }
+            if (
+              record["type"] === "message.run.started" ||
+              record["type"] === "message.run.ended"
+            ) {
+              send("status", streamStatusPayload(session));
+            }
+          }
+          send("run", payload);
         });
-        const ping = setInterval(() => send("ping", {}), 5000);
+        const ping = setInterval(() => send("ping", {}), 15_000);
         return () => {
           clearInterval(ping);
           unsubscribe();
         };
       });
     }),
+  );
+}
+
+export function mountMaterialAndAnswerRoutes(
+  router: Router,
+  prefix: string,
+  ctx: RouteContext,
+) {
+  router.get(
+    `${prefix}/materials/accepted`,
+    ctx.withRecord(async () => json(MATERIALS)),
+  );
+  router.post(
+    `${prefix}/materials`,
+    ctx.changes(
+      ctx.withSession(async (session, request) => {
+        const form = await request.formData();
+        const rawMessage = form.get("message");
+        const message = typeof rawMessage === "string" ? rawMessage.trim() : "";
+        const rawSettleId = form.get("settleQuestionId");
+        const settleQuestionId =
+          typeof rawSettleId === "string" ? rawSettleId.trim() : "";
+        const files = form
+          .getAll("file")
+          .filter(
+            (entry): entry is Exclude<typeof entry, string> =>
+              typeof entry !== "string",
+          );
+        if (files.length === 0)
+          return refuse(400, "material_missing", "Pick a file to attach.");
+        if (
+          files.reduce((total, file) => total + file.size, 0) > MATERIAL_BYTES
+        )
+          return refuse(
+            413,
+            "oversize_total",
+            `Files sent at once can add up to ${String(MATERIAL_BYTES / 1024 / 1024)} MiB.`,
+          );
+        const workspace = join(
+          session.project.root,
+          "coordinator",
+          "workspace",
+        );
+        await mkdir(workspace, { recursive: true });
+        const inputs = await safeMkdirInside(workspace, "inputs");
+        const saved = [];
+        const names = [];
+        for (const file of files) {
+          const name = materialName(file.name);
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          await safeWriteInside(inputs, name, bytes);
+          saved.push(
+            await session.project.file({
+              kind: MATERIAL_KIND,
+              title: name,
+              content: materialContent(bytes, file.type),
+            }),
+          );
+          names.push(`inputs/${name}`);
+        }
+        const settled =
+          settleQuestionId !== ""
+            ? await session.settlePickerForMaterials(settleQuestionId, {
+                names,
+                message,
+              })
+            : false;
+        await session.tell(
+          [WORDING.materialNote(names), message]
+            .filter((line) => line !== "")
+            .join("\n"),
+        );
+        return json({
+          materials: saved,
+          ...(settled ? { settledQuestionId: settleQuestionId } : {}),
+        });
+      }),
+    ),
+  );
+  // Main's removeMaterial: the file leaves the project and the coordinator's folder, and the
+  // coordinator hears it; its saved versions stay.
+  router.delete(
+    `${prefix}/materials/:artifactId`,
+    ctx.changes(
+      ctx.withSession(async (session, _request, _url, { artifactId = "" }) => {
+        const material = session.project.data.artifacts.find(
+          (artifact) =>
+            artifact.artifactId === artifactId &&
+            artifact.kind === MATERIAL_KIND,
+        );
+        if (!material)
+          return refuse(404, "material_not_found", "No such attached file.");
+        await session.project.record({ type: "artifact.removed", artifactId });
+        const workspace = join(
+          session.project.root,
+          "coordinator",
+          "workspace",
+        );
+        await safeRemoveInside(workspace, join("inputs", material.title));
+        await safeRemoveInside(
+          workspace,
+          join(".inputs", "files", material.title),
+        );
+        await session.note(WORDING.materialRemoved(`inputs/${material.title}`));
+        return json({ artifactId, title: material.title, told: true });
+      }),
+    ),
+  );
+  router.post(
+    `${prefix}/answers`,
+    ctx.changes(
+      ctx.withSession(async (session, request) => {
+        const body = AnswerQuestionBody(await readJsonBody(request));
+        if (body instanceof type.errors)
+          return refuse(400, "invalid_answer", body.summary);
+        await session.answer(body.questionId, body.answer);
+        return json({ questionId: body.questionId });
+      }),
+    ),
   );
 }

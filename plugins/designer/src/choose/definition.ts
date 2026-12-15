@@ -22,7 +22,7 @@ export const text = {
 
 export default defineScreen({
   places: {
-    "main-pane": {},
+    "main-pane": { opensOverProject: true },
     "prompt-box": { size: "sm", reply: "Or request a different design…" },
   },
   input: Input,

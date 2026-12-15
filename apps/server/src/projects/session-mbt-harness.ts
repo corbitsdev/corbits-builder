@@ -11,7 +11,11 @@ import type { Target } from "@corbits-builder/isolation/target";
 import type { WorkStanding } from "@corbits-builder/schemas/plugin-settings";
 import type { Forwarder } from "../credentials/forward.ts";
 import type { ProjectRecord } from "../db/store.ts";
-import { atWork, runStateOf, stepRunStatus } from "./project-routes-helpers.ts";
+import {
+  atWork,
+  conversationStatusOf,
+  stepRunStatus,
+} from "./project-routes-helpers.ts";
 import { fold, unhandled, type Project } from "./project.ts";
 import { Session } from "./session.ts";
 
@@ -278,6 +282,10 @@ export async function assertStateMachineInvariants(
     expect(count, `${ctx}: single-answer ${qId}`).toBe(1);
   }
   expect(
+    project.openQuestions().length,
+    `${ctx}: at most one open question`,
+  ).toBeLessThanOrEqual(1);
+  expect(
     new Set(project.openQuestions().map((q) => q.id)),
     `${ctx}: openQuestions match shadow`,
   ).toEqual(shadow.openQuestions);
@@ -293,7 +301,7 @@ export async function assertStateMachineInvariants(
   ).toEqual([]);
 
   if (shadow.closed) return;
-  const runState = runStateOf(session);
+  const runState = conversationStatusOf(session);
   const stepState = stepRunStatus(
     ACTIVE_PROJECT_RECORD,
     history,
@@ -302,7 +310,7 @@ export async function assertStateMachineInvariants(
   const allowedRunStates =
     session.working().length > 0
       ? ["working"]
-      : ["idle", "working", "question"];
+      : ["idle", "working", "question", "error"];
   expect(
     allowedRunStates,
     `${ctx}: runState agrees with active specialist count`,
@@ -351,6 +359,7 @@ async function stepQuestionOps(ctx: MbtContext, roll: number) {
         ],
       },
     });
+    shadow.openQuestions.clear();
     shadow.openQuestions.add(asked.id);
     return;
   }
@@ -398,8 +407,8 @@ async function stepArtifactOps(ctx: MbtContext, roll: number) {
     if (artifactId !== undefined && entry !== undefined && rng() < 0.75) {
       const version = pickRandom([...entry.versions.keys()], rng);
       if (version !== undefined) {
-        await project.approve(artifactId, version, "pane");
-        entry.approvedVersion = version;
+        const recorded = await project.approve(artifactId, version, "pane");
+        if (recorded) entry.approvedVersion = version;
       }
     } else if (artifactId !== undefined) {
       await expectReject(

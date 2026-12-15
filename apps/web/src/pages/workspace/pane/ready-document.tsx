@@ -17,7 +17,7 @@ import {
 import {
   useApproveGroup,
   type DocumentApprovalControl,
-} from "./approve-group.ts";
+} from "../documents/approve-group.ts";
 import { VersionNotes } from "../documents/version-notes.tsx";
 import { PaneBar, type PaneBarGroup } from "../pane-bar.tsx";
 import {

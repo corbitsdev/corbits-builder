@@ -142,7 +142,7 @@ export function listedHost(
 
 /** The screen, or a plain notice when it has no view or no project to read. */
 export function ScreenQuestion({
-  signalName,
+  questionId,
   host: Host,
   input,
   projectValues,
@@ -165,7 +165,7 @@ export function ScreenQuestion({
     );
   return (
     <Host
-      signalName={signalName}
+      questionId={questionId}
       input={input}
       output={
         answer !== undefined && "output" in answer ? answer.output : undefined

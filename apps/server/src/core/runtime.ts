@@ -1,4 +1,3 @@
-import type { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { createBlobsSqlite } from "@corbits-experimental/core-adapter-blobs-sqlite";
 import { createCryptoWebcrypto } from "@corbits-experimental/core-adapter-crypto-webcrypto";
@@ -52,8 +51,9 @@ export interface OpenCoreRuntimeOptions {
 
 export interface CoreRuntimeHandle {
   readonly runtime: LocalRuntime;
-  readonly coreDb: Database;
   readonly crypto: Crypto;
+  listRunsByProject(projectId: string): Promise<readonly string[]>;
+  deleteRun(runId: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -117,8 +117,30 @@ export function openCoreRuntime(
   let closed = false;
   return {
     runtime,
-    coreDb,
     crypto,
+    async listRunsByProject(projectId: string): Promise<readonly string[]> {
+      const { runIds } = await logStore.listRuns({ labels: { projectId } });
+      return runIds;
+    },
+    async deleteRun(runId: string): Promise<void> {
+      const st = await runtime.state(runId).catch(() => undefined);
+      if (st?.status.status === "running") {
+        await runtime
+          .cancel(runId, { reason: "project_deleted" })
+          .catch(() => {});
+        await runtime.run(runId).catch(() => {});
+      }
+      try {
+        await runtime.delete(runId);
+      } catch {
+        const purge = coreDb.transaction((id: string) => {
+          for (const table of CORE_RUN_TABLES) {
+            coreDb.query(`DELETE FROM ${table} WHERE run_id = ?`).run(id);
+          }
+        });
+        purge(runId);
+      }
+    },
     async close(): Promise<void> {
       if (closed) return;
       closed = true;
@@ -160,21 +182,5 @@ export async function deleteCoreRun(
   handle: CoreRuntimeHandle,
   runId: string,
 ): Promise<void> {
-  const st = await handle.runtime.state(runId).catch(() => undefined);
-  if (st?.status.status === "running") {
-    await handle.runtime
-      .cancel(runId, { reason: "project_deleted" })
-      .catch(() => {});
-    await handle.runtime.run(runId).catch(() => {});
-  }
-  try {
-    await handle.runtime.delete(runId);
-  } catch {
-    const purge = handle.coreDb.transaction((id: string) => {
-      for (const table of CORE_RUN_TABLES) {
-        handle.coreDb.query(`DELETE FROM ${table} WHERE run_id = ?`).run(id);
-      }
-    });
-    purge(runId);
-  }
+  return handle.deleteRun(runId);
 }

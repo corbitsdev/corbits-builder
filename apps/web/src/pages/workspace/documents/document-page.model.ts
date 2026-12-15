@@ -1,3 +1,7 @@
+import {
+  useApproveGroup,
+  type DocumentApprovalControl,
+} from "./approve-group.ts";
 import { documentDrafts, type CommentDraft } from "./comments.ts";
 import type { PageComments } from "./page-comments.tsx";
 import {
@@ -20,6 +24,8 @@ export type DocumentPageProps = VersionReadingInput & {
   name: string;
   /** The project's comment drafts, and this document's place among them; absent where it takes none. */
   comments?: DocumentComments | undefined;
+  /** Approval control for the current version of this document, if reviewable. */
+  approval?: DocumentApprovalControl | undefined;
 };
 
 /** The comment drafts of the project the document is in, which the room keeps. */
@@ -120,6 +126,7 @@ export function useDocumentPage({
   project,
   name,
   comments,
+  approval,
   ...reading
 }: DocumentPageProps): WrittenDocumentViewProps {
   const { document, changesOpen } = reading;
@@ -128,18 +135,22 @@ export function useDocumentPage({
   const filed =
     document.versions.find((item) => item.version === viewing)?.title ??
     document.title;
-  const files = useFileGroup(
-    afterText === null
-      ? null
-      : documentFile(
-          markdownFile(
-            fileStem(project, name, `v${String(viewing)}`),
-            afterText,
+  const approveGroup = useApproveGroup(approval, viewing, document.version);
+  const files = [
+    ...approveGroup,
+    ...useFileGroup(
+      afterText === null
+        ? null
+        : documentFile(
+            markdownFile(
+              fileStem(project, name, `v${String(viewing)}`),
+              afterText,
+            ),
+            { name: filed, version: viewing },
           ),
-          { name: filed, version: viewing },
-        ),
-    true,
-  );
+      true,
+    ),
+  ];
   const lifted = afterText === null ? null : splitLeadingHeading(afterText);
 
   return {

@@ -1,8 +1,10 @@
+import { type } from "arktype";
 import { expect, test } from "bun:test";
 import type { SliderValues } from "../aesthetic/schema.ts";
+import definition, { chosenOf } from "./definition.ts";
 import { NO_OVERRIDES } from "./guided.ts";
 import { answerOf } from "./inspiration.ts";
-import { MAX_WORDS_LENGTH } from "./schema.ts";
+import { MAX_WORDS_LENGTH, Output, VALUE } from "./schema.ts";
 
 const WORDS = "Warm, like example.com";
 const SAVED_VALUES: SliderValues = {
@@ -78,4 +80,18 @@ test("guided reopen preserves saved sliders and overrides, and fresh guided seed
       overrides: { inspiration: seeded },
     },
   });
+});
+
+test("inspiration-only settlement accepts omitted palette and pairing and clears prior tokens", () => {
+  const parsed = Output({
+    path: "inspiration",
+    ideas: "Minimal Scandinavian paper look with forest green accents",
+  });
+  expect(parsed).not.toBeInstanceOf(type.errors);
+  if (parsed instanceof type.errors) throw new Error(parsed.summary);
+  expect(chosenOf(parsed)).toBe("Your inspiration");
+  expect(definition.writes?.[VALUE.theme]?.(parsed)).toBeNull();
+  expect(definition.writes?.[VALUE.tokens]?.(parsed)).toBeNull();
+  expect(definition.writes?.[VALUE.sliders]?.(parsed)).toBeNull();
+  expect(definition.writes?.[VALUE.overrides]?.(parsed)).toBeNull();
 });

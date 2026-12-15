@@ -290,7 +290,7 @@ export function recordsNavigation(
 export default defineScreen({
   // A card in the prompt box is too small to show two layouts side by side.
   places: {
-    "main-pane": {},
+    "main-pane": { opensOverProject: true },
     "prompt-box": { size: "sm" },
   },
   input: Input,

@@ -27,7 +27,11 @@ import {
   inputPath,
   writeInputs,
 } from "./inputs.ts";
-import { atWork, runStateOf, stepRunStatus } from "./project-routes-helpers.ts";
+import {
+  atWork,
+  conversationStatusOf,
+  stepRunStatus,
+} from "./project-routes-helpers.ts";
 import { fold, Project, unhandled } from "./project.ts";
 import { Session } from "./session.ts";
 import {
@@ -620,7 +624,7 @@ describe("turn-end ordering, fast stop abort, and route status agreement", () =>
           return;
         observed.push({
           atWork: atWork(session),
-          runState: runStateOf(session),
+          runState: conversationStatusOf(session),
           unhandledCount: unhandled(session.project.history()).length,
         });
         ended();
@@ -767,7 +771,7 @@ describe("turn-end ordering, fast stop abort, and route status agreement", () =>
     }
   });
 
-  test("runStateOf and stepRunStatus agree across active specialist, idle, and open question states", async () => {
+  test("conversationStatusOf and stepRunStatus agree across active specialist, idle, and open question states", async () => {
     const dataDirectory = await mkdtemp(
       join(tmpdir(), "builder-status-agree-"),
     );
@@ -789,7 +793,7 @@ describe("turn-end ordering, fast stop abort, and route status agreement", () =>
     };
     try {
       expect(unhandled(session.project.history())).toHaveLength(0);
-      expect(runStateOf(session)).toBe("idle");
+      expect(conversationStatusOf(session)).toBe("idle");
       expect(
         stepRunStatus(
           record,
@@ -810,7 +814,7 @@ describe("turn-end ordering, fast stop abort, and route status agreement", () =>
         },
       });
       expect(unhandled(session.project.history())).toHaveLength(0);
-      expect(runStateOf(session)).toBe("working");
+      expect(conversationStatusOf(session)).toBe("working");
       expect(
         stepRunStatus(
           record,
@@ -824,7 +828,7 @@ describe("turn-end ordering, fast stop abort, and route status agreement", () =>
         runId: "agent-coder-1",
         status: "completed",
       });
-      expect(runStateOf(session)).toBe("idle");
+      expect(conversationStatusOf(session)).toBe("idle");
       expect(
         stepRunStatus(
           record,
@@ -847,7 +851,7 @@ describe("turn-end ordering, fast stop abort, and route status agreement", () =>
           ],
         },
       });
-      expect(runStateOf(session)).toBe("question");
+      expect(conversationStatusOf(session)).toBe("question");
       expect(
         stepRunStatus(
           record,

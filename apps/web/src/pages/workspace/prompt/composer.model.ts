@@ -8,10 +8,7 @@ import {
 import { toast } from "sonner";
 import { wording } from "../../../config.ts";
 import { composerKey, useUnsent } from "../../../lib/unsent.ts";
-import {
-  sendMessage,
-  type ConversationTurn,
-} from "../../../api/conversation.ts";
+import { sendMessage } from "../../../api/conversation.ts";
 import { acceptedMaterials, attachMaterials } from "../../../api/artifacts.ts";
 import { keys } from "../../../queries/keys.ts";
 import {
@@ -19,12 +16,16 @@ import {
   humanFaultWithCode,
   responseCode,
 } from "../../../lib/human-fault.ts";
-import {
-  latestTurnAt,
-  SENDING,
-  type SentMessage,
-} from "../chat/pending-sends.ts";
 import type { RoomComposer } from "./room-composer-parts.tsx";
+
+export type OptimisticSend = {
+  id: string;
+  text: string;
+  at: number;
+  seq?: number;
+  sending: boolean;
+  files?: { kind: "file"; name: string; mediaType: string }[];
+};
 
 export function acceptedMaterialsQuery(projectId: string) {
   return queryOptions({
@@ -38,16 +39,15 @@ export function acceptedMaterialsQuery(projectId: string) {
 function openingDraft(
   projectId: string,
   openingMessage: string | undefined,
-): SentMessage[] {
+): OptimisticSend[] {
   const text = openingMessage?.trim();
   if (text === undefined || text.length === 0) return [];
   return [
     {
       id: `opening:${projectId}`,
-      author: "me",
-      body: text,
-      at: new Date(0).toISOString(),
-      after: Number.NEGATIVE_INFINITY,
+      text,
+      at: 0,
+      sending: false,
     },
   ];
 }
@@ -133,8 +133,6 @@ function useOpeningFocus(
   openingMessage: string | undefined,
   inputRef: React.RefObject<HTMLTextAreaElement | null>,
 ) {
-  // A project just started could be typed into while it opened, and the box that was typed in
-  // is gone; the cursor carries on in this one, after the words.
   useEffect(() => {
     if (openingMessage === undefined) return;
     const active = document.activeElement;
@@ -146,41 +144,17 @@ function useOpeningFocus(
   }, [projectId, openingMessage, inputRef]);
 }
 
-function pendingMessage(
-  words: string,
-  mirror: readonly ConversationTurn[],
-  attached?: readonly AttachmentItem[],
-): SentMessage {
-  return {
-    id: `${SENDING}${String(Date.now())}`,
-    author: "me",
-    body: words,
-    at: new Date().toISOString(),
-    after: latestTurnAt(mirror),
-    ...(attached === undefined
-      ? {}
-      : {
-          files: attached.map((item) => ({
-            kind: "file" as const,
-            name: item.name,
-            mediaType: item.mediaType,
-          })),
-        }),
-  };
-}
-
 type ComposerActionsParams = {
   projectId: string;
-  mirror: readonly ConversationTurn[];
   text: string;
   setText: React.Dispatch<React.SetStateAction<string>>;
   sending: boolean;
   setSending: (sending: boolean) => void;
   setFailed: (failed: boolean) => void;
   setFault: (fault: string | null) => void;
-  setAwaitingSince: (at: number | null) => void;
-  setSent: React.Dispatch<React.SetStateAction<SentMessage[]>>;
+  setSent: React.Dispatch<React.SetStateAction<OptimisticSend[]>>;
   att: ReturnType<typeof useComposerAttachments>;
+  settleQuestionId: string | undefined;
   onChanged: () => void;
   reload: () => void;
 };
@@ -191,27 +165,38 @@ function useComposerActions(params: ComposerActionsParams) {
     params.setFailed(false);
     params.setFault(null);
     params.att.setAttachFault(null);
-    params.setAwaitingSince(Date.now());
   };
+
   const mail = async (body: string, clearBox = false): Promise<boolean> => {
     const words = body.trim();
     if (words.length === 0 || params.sending) return false;
     startSend();
-    const pending = pendingMessage(words, params.mirror);
+    const pending: OptimisticSend = {
+      id: `sending:${String(Date.now())}`,
+      text: words,
+      at: Date.now(),
+      sending: true,
+    };
     params.setSent((previous) => [...previous, pending]);
     if (clearBox) params.setText("");
     try {
-      const { message } = await sendMessage(params.projectId, words);
+      const receipt = await sendMessage(params.projectId, words);
       params.setSent((prev) =>
         prev.map((item) =>
-          item === pending ? { ...pending, ...message } : item,
+          item === pending
+            ? {
+                ...pending,
+                seq: receipt.seq,
+                at: Date.parse(receipt.at) || pending.at,
+                sending: false,
+              }
+            : item,
         ),
       );
       params.reload();
       params.onChanged();
       return true;
     } catch (cause) {
-      params.setAwaitingSince(null);
       params.setSent((prev) => prev.filter((item) => item !== pending));
       if (clearBox)
         params.setText((current) => (current === "" ? words : current));
@@ -224,12 +209,23 @@ function useComposerActions(params: ComposerActionsParams) {
       params.setSending(false);
     }
   };
+
   const sendFiles = async (): Promise<boolean> => {
     if (params.sending) return false;
     const words = params.text.trim();
     const attached = params.att.files;
     startSend();
-    const pending = pendingMessage(words, params.mirror, attached);
+    const pending: OptimisticSend = {
+      id: `sending:${String(Date.now())}`,
+      text: words,
+      at: Date.now(),
+      sending: true,
+      files: attached.map((item) => ({
+        kind: "file" as const,
+        name: item.name,
+        mediaType: item.mediaType,
+      })),
+    };
     params.setSent((previous) => [...previous, pending]);
     params.setText("");
     params.att.setFiles([]);
@@ -240,14 +236,15 @@ function useComposerActions(params: ComposerActionsParams) {
           item.file === undefined ? [] : [item.file],
         ),
         words.length === 0 ? undefined : words,
+        params.settleQuestionId === undefined
+          ? undefined
+          : { settleQuestionId: params.settleQuestionId },
       );
-      if (words.length === 0)
-        params.setSent((prev) => prev.filter((item) => item !== pending));
+      params.setSent((prev) => prev.filter((item) => item !== pending));
       params.reload();
       params.onChanged();
       return true;
     } catch (cause) {
-      params.setAwaitingSince(null);
       params.setSent((prev) => prev.filter((item) => item !== pending));
       params.setText((current) => (current === "" ? words : current));
       params.att.setFiles(attached);
@@ -257,47 +254,46 @@ function useComposerActions(params: ComposerActionsParams) {
       params.setSending(false);
     }
   };
+
   return { mail, sendFiles };
 }
 
 export function useComposer({
   projectId,
   openingMessage,
-  mirror,
+  settleQuestionId,
   onChanged,
   reload,
 }: {
   projectId: string;
   /** What the person typed to start the project, shown as sent until the room has it. */
   openingMessage: string | undefined;
-  /** The committed transcript, which a message sent now comes after. */
-  mirror: readonly ConversationTurn[];
+  /** Open non-modal picker question to settle when attaching inspiration materials. */
+  settleQuestionId: string | undefined;
   onChanged: () => void;
   reload: () => void;
 }) {
-  const [sent, setSent] = useState<SentMessage[]>(() =>
+  const [sent, setSent] = useState<OptimisticSend[]>(() =>
     openingDraft(projectId, openingMessage),
   );
   const [text, setText] = useUnsent(composerKey(projectId));
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
   const [fault, setFault] = useState<string | null>(null);
-  const [awaitingSince, setAwaitingSince] = useState<number | null>(null);
   const att = useComposerAttachments(projectId);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   useOpeningFocus(projectId, openingMessage, inputRef);
   const { mail, sendFiles } = useComposerActions({
     projectId,
-    mirror,
     text,
     setText,
     sending,
     setSending,
     setFailed,
     setFault,
-    setAwaitingSince,
     setSent,
     att,
+    settleQuestionId,
     onChanged,
     reload,
   });
@@ -311,11 +307,6 @@ export function useComposer({
     setSending,
     failed,
     fault,
-    fail: (message: string) => {
-      setFailed(true);
-      setFault(message);
-    },
-    awaitingSince,
     mail,
     sendFiles,
     box: {

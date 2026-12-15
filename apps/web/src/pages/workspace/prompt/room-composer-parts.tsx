@@ -34,6 +34,8 @@ export type RoomComposer = {
     onClear?: (() => void) | undefined;
   };
   sendFault: string | null;
+  conversationFault?: string | null;
+  onRetryConversation?: () => void;
   suggestedReplies: readonly string[];
   onReply: (reply: string) => void;
   sendLabel: string | null;
@@ -175,12 +177,16 @@ export function ComposerTokens({
 export function ComposerNotes({
   attachFault,
   sendFault,
+  conversationFault,
+  onRetryConversation,
   suggestedReplies,
   needsProvider,
   onReply,
 }: {
   attachFault: string | null;
   sendFault: string | null;
+  conversationFault?: string | null | undefined;
+  onRetryConversation?: (() => void) | undefined;
   suggestedReplies: readonly string[];
   needsProvider: boolean;
   onReply: (reply: string) => void;
@@ -189,6 +195,11 @@ export function ComposerNotes({
     <>
       {attachFault === null ? null : <Fault>{attachFault}</Fault>}
       {sendFault === null ? null : <Fault>{sendFault}</Fault>}
+      {sendFault === null &&
+      conversationFault !== undefined &&
+      conversationFault !== null ? (
+        <Fault onRetry={onRetryConversation}>{conversationFault}</Fault>
+      ) : null}
       {suggestedReplies.length > 0 && !needsProvider ? (
         <div
           className={styles.replies}

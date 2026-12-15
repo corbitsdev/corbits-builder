@@ -5,16 +5,6 @@ export const WORDING = {
     "Connect an AI provider to get started — or choose your AI model in Settings → Models.",
   projectMissing: "This project does not exist.",
   archived: "This project is archived. Restore it to work on it.",
-  now: {
-    working: "Builder is working.",
-    question: "Builder asked you something.",
-    idle: "Builder is waiting for you.",
-  },
-  next: {
-    question: "Answer Builder's question.",
-    openApp: "Open the app.",
-    reply: "Tell Builder what you want next.",
-  },
   materialNote: attachedNote,
   materialRemoved: (path: string) =>
     `The person took back ${path}. Leave it out of the work from now on.`,

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { wording } from "../../../config.ts";
 import { statusRooms as rooms } from "./sample-projects.testing.ts";
-import { emptyLiveRun, foldLiveRun, type LiveRun } from "../chat/live-run.ts";
 import { roomPhase, roomStatus, type RoomPhaseFacts } from "./room-status.ts";
 
 const text = wording.promptBox.status;
@@ -89,197 +88,62 @@ describe("what the status line says", () => {
 });
 
 describe("where the room stands with its coordinator", () => {
-  const talked = [
-    { role: "person" as const, text: "Make a weather app", at: 10 },
-    { role: "assistant" as const, text: "Which cities?", at: 20 },
-  ];
   const quiet: RoomPhaseFacts = {
     status: "active",
-    bound: true,
-    mirror: talked,
-    lastTurnRole: "assistant",
-    liveRun: emptyLiveRun,
-    runId: "run-c",
-    waits: [],
-    questionOpen: false,
-    coordinator: undefined,
+    conversationStatus: "idle",
+    liveStreaming: false,
     sending: false,
     failed: false,
-    awaitingSince: null,
-    startFault: null,
-    modelNeeded: false,
     providerMissing: false,
   };
-  // The person wrote at 30 and no reply has come.
-  const unanswered: RoomPhaseFacts = {
-    ...quiet,
-    lastTurnRole: "person",
-    awaitingSince: 30,
-  };
-  const writing: LiveRun = [
-    { type: "message.run.started" },
-    { type: "inference.start" },
-    {
-      type: "inference.text.delta",
-      data: { partial: { text: "Checking the forecast API", toolCalls: [] } },
-    },
-  ].reduce((run, event) => foldLiveRun(run, event, null).run, emptyLiveRun);
 
   test("a quiet room neither thinks nor keeps the composer waiting", () => {
     expect(roomPhase(quiet)).toMatchObject({
+      parked: false,
       thinking: false,
       streaming: false,
-      unbound: false,
       composerWaits: false,
       composerDisabled: false,
     });
   });
 
-  test("a message with no reply yet keeps the thinking mark", () => {
-    expect(roomPhase(unanswered)).toMatchObject({
-      awaiting: true,
-      thinking: true,
-    });
-  });
-
-  test("a reply being written streams until the coordinator parks on a question", () => {
-    expect(roomPhase({ ...quiet, liveRun: writing }).streaming).toBe(true);
+  test("working status shows thinking and streams when live deltas arrive", () => {
     expect(
-      roomPhase({ ...quiet, questionOpen: true, liveRun: writing }).streaming,
-    ).toBe(false);
-  });
-
-  test("an open question holds the coordinator before the decisions are read", () => {
-    expect(
-      roomPhase({ ...unanswered, waits: undefined, questionOpen: true }),
-    ).toMatchObject({ parked: true, held: true, thinking: false });
-  });
-
-  test("the server's read of the coordinator at work counts only for a run begun after the stream saw one end", () => {
-    const ended = {
-      ...emptyLiveRun,
-      endedAt: Date.parse("2026-11-20T10:00:00Z"),
-    };
-    const since = (at: string) =>
-      roomPhase({ ...quiet, liveRun: ended, coordinator: { since: at } });
-    expect(since("2026-11-20T10:05:00Z")).toMatchObject({
-      working: true,
-      thinking: true,
-    });
-    expect(since("2026-11-20T09:55:00Z")).toMatchObject({
-      working: false,
-      thinking: false,
-    });
-  });
-});
-
-describe("where an unbound or busy room stands", () => {
-  const talked = [
-    { role: "person" as const, text: "Make a weather app", at: 10 },
-    { role: "assistant" as const, text: "Which cities?", at: 20 },
-  ];
-  const quiet: RoomPhaseFacts = {
-    status: "active",
-    bound: true,
-    startFault: null,
-    modelNeeded: false,
-    providerMissing: false,
-    runId: "run-c",
-    liveRun: emptyLiveRun,
-    mirror: talked,
-    lastTurnRole: "assistant",
-    awaitingSince: null,
-    coordinator: undefined,
-    waits: [],
-    questionOpen: false,
-    sending: false,
-    failed: false,
-  };
-  const unanswered: RoomPhaseFacts = {
-    ...quiet,
-    lastTurnRole: "person",
-    awaitingSince: 30,
-  };
-
-  test("a project between coordinators reads as at work and keeps the composer waiting", () => {
-    expect(roomPhase({ ...quiet, bound: false })).toMatchObject({
-      unbound: true,
-      between: true,
-      thinking: true,
-      awaitingBind: true,
-      composerWaits: true,
-    });
-  });
-
-  test("a new project waits for its first coordinator without the thinking mark", () => {
-    expect(roomPhase({ ...quiet, bound: false, mirror: [] })).toMatchObject({
-      between: false,
-      thinking: false,
-      awaitingBind: true,
-      composerWaits: true,
-    });
-  });
-
-  test("a refused start, or no model to run on, stops waiting on the coordinator", () => {
-    for (const refused of [
-      { startFault: "The coordinator for this project did not start." },
-      { modelNeeded: true },
-    ])
-      expect(
-        roomPhase({ ...unanswered, bound: false, ...refused }),
-      ).toMatchObject({
-        between: false,
-        awaitingBind: false,
-        awaiting: false,
-        thinking: false,
-      });
-  });
-
-  test("an archived project neither thinks over an unanswered message nor waits to bind", () => {
+      roomPhase({ ...quiet, conversationStatus: "working" }),
+    ).toMatchObject({ thinking: true, streaming: false });
     expect(
       roomPhase({
-        ...unanswered,
-        status: "archived",
-        bound: false,
-        mirror: [],
-        runId: null,
+        ...quiet,
+        conversationStatus: "working",
+        liveStreaming: true,
       }),
-    ).toMatchObject({ awaiting: false, thinking: false, awaitingBind: false });
+    ).toMatchObject({ thinking: true, streaming: true });
   });
-});
 
-describe("where a stopped or busy room stands", () => {
-  const quiet: RoomPhaseFacts = {
-    status: "active",
-    bound: true,
-    startFault: null,
-    modelNeeded: false,
-    providerMissing: false,
-    runId: "run-c",
-    liveRun: emptyLiveRun,
-    mirror: [
-      { role: "person", text: "Make a weather app", at: 10 },
-      { role: "assistant", text: "Which cities?", at: 20 },
-    ],
-    lastTurnRole: "assistant",
-    awaitingSince: null,
-    coordinator: undefined,
-    waits: [],
-    questionOpen: false,
-    sending: false,
-    failed: false,
-  };
-  const unanswered: RoomPhaseFacts = {
-    ...quiet,
-    lastTurnRole: "person",
-    awaitingSince: 30,
-  };
+  test("an open question parks the room without thinking or streaming", () => {
+    expect(
+      roomPhase({
+        ...quiet,
+        conversationStatus: "question",
+        liveStreaming: true,
+      }),
+    ).toMatchObject({ parked: true, thinking: false, streaming: false });
+  });
 
-  test("a coordinator that stopped before it replied drops the thinking mark", () => {
-    expect(roomPhase({ ...unanswered, failed: true })).toMatchObject({
-      awaiting: true,
-      thinking: false,
-    });
+  test("an archived project neither thinks nor parks", () => {
+    expect(
+      roomPhase({
+        ...quiet,
+        status: "archived",
+        conversationStatus: "working",
+      }),
+    ).toMatchObject({ parked: false, thinking: false, streaming: false });
+  });
+
+  test("a failed send drops the thinking mark", () => {
+    expect(
+      roomPhase({ ...quiet, conversationStatus: "working", failed: true }),
+    ).toMatchObject({ thinking: false });
   });
 
   test("a message on its way keeps the composer waiting and thinking", () => {

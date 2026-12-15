@@ -272,23 +272,25 @@ export async function acceptedMaterials(
   return apiRequest(`${projectPath(tenantId, projectId)}/materials/accepted`);
 }
 
-/** Files each file as a material and mails them to the coordinator with the message. */
+/** Files each file as a material and tells the project session, optionally settling a picker question. */
 export async function attachMaterials(
   projectId: string,
   files: readonly File[],
   message?: string,
-  signal?: AbortSignal,
+  options?: { settleQuestionId?: string; signal?: AbortSignal },
 ): Promise<MaterialReceipt> {
   const tenantId = await workspaceTenantId();
   const body = new FormData();
   for (const file of files) body.append("file", file);
   if (message !== undefined) body.append("message", message);
+  if (options?.settleQuestionId !== undefined)
+    body.append("settleQuestionId", options.settleQuestionId);
   const response = await apiFetch(
     `${projectPath(tenantId, projectId)}/materials`,
     {
       method: "POST",
       body,
-      ...(signal ? { signal } : {}),
+      ...(options?.signal ? { signal: options.signal } : {}),
     },
   );
   return (await response.json()) as MaterialReceipt;

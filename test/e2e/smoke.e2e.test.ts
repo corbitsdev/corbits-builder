@@ -22,7 +22,6 @@ type SuiteContext = {
   cookie: string;
   tenantId: string;
   projectId: string;
-  runId: string;
 };
 
 async function runAuthBoundaryTest(ctx: SuiteContext): Promise<void> {
@@ -109,7 +108,6 @@ async function runProviderAndSseTurnTest(ctx: SuiteContext): Promise<void> {
   ).toBe(true);
 
   ctx.projectId = `p-e2e-${crypto.randomUUID().slice(0, 8)}`;
-  ctx.runId = `run-${ctx.projectId}`;
   const createProject = await postJson(
     `${builder.baseUrl}/api/tenants/${tenantId}/projects/${ctx.projectId}/mutations`,
     cookie,
@@ -123,7 +121,7 @@ async function runProviderAndSseTurnTest(ctx: SuiteContext): Promise<void> {
 
   const sseController = new AbortController();
   const ssePromise = fetch(
-    `${builder.baseUrl}/api/tenants/${tenantId}/workflows/runs/${ctx.runId}/stream`,
+    `${builder.baseUrl}/api/tenants/${tenantId}/projects/${ctx.projectId}/stream`,
     {
       headers: { cookie, accept: "text/event-stream" },
       signal: sseController.signal,
@@ -136,7 +134,7 @@ async function runProviderAndSseTurnTest(ctx: SuiteContext): Promise<void> {
   );
   await Bun.sleep(50);
   const mailRes = await postJson(
-    `${builder.baseUrl}/api/tenants/${tenantId}/workflows/runs/${ctx.runId}/mail`,
+    `${builder.baseUrl}/api/tenants/${tenantId}/projects/${ctx.projectId}/messages`,
     cookie,
     {
       content: "Say hello from smoke E2E",
@@ -146,26 +144,26 @@ async function runProviderAndSseTurnTest(ctx: SuiteContext): Promise<void> {
   expect(await deltaPromise).toBe(EXPECTED_REPLY);
   expect(fakeLlm.requests()).toBeGreaterThanOrEqual(1);
 
-  await waitForRunIdle(builder.baseUrl, cookie, tenantId, ctx.runId);
+  await waitForRunIdle(builder.baseUrl, cookie, tenantId, ctx.projectId);
   const historyRes = await fetch(
-    `${builder.baseUrl}/api/tenants/${tenantId}/projects/${ctx.projectId}/conversation/events`,
+    `${builder.baseUrl}/api/tenants/${tenantId}/projects/${ctx.projectId}/conversation`,
     {
       headers: { cookie },
     },
   );
   expect(historyRes.status).toBe(200);
   const history = (await historyRes.json()) as {
-    turns: { role: string; text: string }[];
+    messages: { role: string; text: string }[];
   };
   expect(
-    history.turns.some(
+    history.messages.some(
       (turn) => turn.role === "assistant" && turn.text.includes(EXPECTED_REPLY),
     ),
   ).toBe(true);
 }
 
 async function runMaterialAndZipExportTest(ctx: SuiteContext): Promise<void> {
-  const { builder, cookie, tenantId, projectId, runId } = ctx;
+  const { builder, cookie, tenantId, projectId } = ctx;
   if (!builder) throw new Error("Builder server did not start.");
   const form = new FormData();
   form.append(
@@ -188,7 +186,7 @@ async function runMaterialAndZipExportTest(ctx: SuiteContext): Promise<void> {
   };
   expect(uploaded.materials.length).toBe(1);
   expect(uploaded.materials[0]?.kind).toBe("material");
-  await waitForRunIdle(builder.baseUrl, cookie, tenantId, runId);
+  await waitForRunIdle(builder.baseUrl, cookie, tenantId, projectId);
 
   const jsonExport = await fetch(
     `${builder.baseUrl}/api/tenants/${tenantId}/projects/${projectId}/export`,
@@ -279,7 +277,6 @@ describe("Builder E2E smoke suite", () => {
     cookie: "",
     tenantId: "",
     projectId: "",
-    runId: "",
   };
   beforeAll(async () => {
     ctx.fakeLlm = startFakeLlmServer();

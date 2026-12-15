@@ -182,6 +182,11 @@ function partsOf(output: Answer) {
 
 export function chosenOf(output: Answer): string {
   if (output.path === "quick") return designOf(output).name;
+  if (
+    output.path === "inspiration" &&
+    (output.palette === undefined || output.pairing === undefined)
+  )
+    return "Your inspiration";
   const { palette, pairing } = partsOf(output);
   return text.custom(palette.name, pairing.name);
 }
@@ -251,7 +256,7 @@ function savedDraft(project: ProjectValues): Draft | null {
 
 export default defineScreen({
   places: {
-    "main-pane": {},
+    "main-pane": { opensOverProject: true },
     "prompt-box": {
       size: "sm",
       reply: "Choose a look, or tell me what you would like instead.",
@@ -271,7 +276,7 @@ export default defineScreen({
       chose: chosenOf,
     },
     summary:
-      'Shows the person six quick designs over the whole page, each as a preview, and asks for their inspiration: take a quick design whole, be guided to a look of their own, or describe what they like. Every answer saves the chosen design tokens, which design drafts then start from. The answer by path: { path: "quick", design, details }, the quick design whose id is design; { path: "inspiration", ideas, palette, pairing, details }, the look they described or linked in ideas, then a color palette and a type pairing; { path: "guided", sliders, overrides, palette, pairing, details }, four aesthetic sliders and what they mean, then a palette and a pairing. Pass ideas and details, when given, to the design draft as lookIdeas.',
+      'Shows the person six quick designs over the whole page, each as a preview, and asks for their inspiration: take a quick design whole, be guided to a look of their own, or describe what they like. Quick, guided, and palette+pairing inspiration answers save the chosen design tokens, which design drafts then start from. The answer by path: { path: "quick", design, details }, the quick design whose id is design; { path: "inspiration", ideas, palette?, pairing?, details? }, the look they described, linked, or attached in ideas, optionally with a color palette and type pairing; { path: "guided", sliders, overrides, palette, pairing, details }, four aesthetic sliders and what they mean, then a palette and a pairing. Pass ideas and details, when given, to the design draft as lookIdeas, and pass createTheme: true when inspiration was supplied without a palette and pairing.',
     when: "The person is to choose how their app looks before its design drafts: a new look or a redesign.",
     unless:
       "The person already chose a look and has not asked to change it, or asked to see a few ideas or directions, which designer mockup ideas show.",
@@ -282,10 +287,33 @@ export default defineScreen({
       },
     },
   },
+  settlesOnMaterials: ({ names, message }) => ({
+    path: "inspiration" as const,
+    ideas:
+      message.trim() ||
+      (names.length > 0
+        ? `Shared inspiration files: ${names.join(", ")}`
+        : "Shared inspiration files."),
+  }),
   writes: {
-    // Every path ends with a whole set saved, since a mockup starts only from one.
-    [VALUE.theme]: themeOf,
-    [VALUE.tokens]: tokenSetsOf,
+    // Save tokens when a complete palette+pairing or quick design was chosen; inspiration-only answers
+    // clear prior theme and tokens (null) so redesign creates a custom theme from lookIdeas with createTheme: true.
+    [VALUE.theme]: (output) => {
+      if (
+        output.path === "inspiration" &&
+        (output.palette === undefined || output.pairing === undefined)
+      )
+        return null;
+      return themeOf(output);
+    },
+    [VALUE.tokens]: (output) => {
+      if (
+        output.path === "inspiration" &&
+        (output.palette === undefined || output.pairing === undefined)
+      )
+        return null;
+      return tokenSetsOf(output);
+    },
     // A set made on another path clears the sliders and overrides of an earlier guided set.
     [VALUE.sliders]: (output) => {
       if (output.sliders === undefined) return null;

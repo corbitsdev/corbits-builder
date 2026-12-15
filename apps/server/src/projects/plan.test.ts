@@ -67,7 +67,6 @@ function makeProjectData(options: {
     artifacts,
     runs: [],
     rules: [],
-    checks: [],
     values:
       options.approvalsAsks === undefined
         ? {}
@@ -179,6 +178,24 @@ describe("coder build execution gates", () => {
     expect(startedInputs).toEqual([
       { instruction: SAMPLE_INSTRUCTION, starter: "web-app" },
     ]);
+  });
+
+  test("re-gates build_plan when a coordinator rewrites an approved v1 to unapproved v2", () => {
+    const data = makeProjectData({
+      buildPlanFiled: true,
+      buildPlanApproved: true,
+      skipDesign: true,
+      skipStakeholder: true,
+    });
+    const planArtifact = data.artifacts[0]!;
+    planArtifact.versions.push({
+      version: 2,
+      sha256: "def456",
+      filedAt: "2026-01-02T00:02:00.000Z",
+    });
+    const stateFacts = factsOf(data, { askBeforeBuild: true });
+    expect(stateFacts.facts.has("approved:build_plan")).toBe(false);
+    expect(stateFacts.personFacts.has("approved:build_plan")).toBe(false);
   });
 
   test("unblocks coder build when askBeforeBuild preference is false", async () => {
@@ -411,7 +428,6 @@ describe("builder set_plan command handler", () => {
       artifacts: [],
       runs: [],
       rules: [],
-      checks: [],
       values: {},
     };
     const session = makePlanSession(emptyData);

@@ -39,8 +39,7 @@ export function useQuestions({
   setSending,
 }: {
   projectId: string;
-  runId: string | null;
-  /** The questions in the room's latest read. */
+  /** The questions in the room's latest conversation read. */
   loaded: readonly ConversationQuestion[];
   archived: boolean;
   reload: () => void;
@@ -50,44 +49,42 @@ export function useQuestions({
   outcomes: ReadonlyMap<string, AnswerOutcome>;
   questions: ConversationQuestion[];
   openQuestion: ConversationQuestion | undefined;
-  answer: (signalName: string, answer: GivenQuestionAnswer) => Promise<boolean>;
+  answer: (questionId: string, answer: GivenQuestionAnswer) => Promise<boolean>;
 } {
   const [outcomes, setOutcomes] = useState<ReadonlyMap<string, AnswerOutcome>>(
     () => new Map(),
   );
   const inFlight = useRef(new Set<string>());
-  const record = (signal: string, outcome: AnswerOutcome) =>
+  const record = (questionId: string, outcome: AnswerOutcome) =>
     setOutcomes((current) => {
       const next = new Map(current);
-      next.delete(signal);
-      next.set(signal, outcome);
+      next.delete(questionId);
+      next.set(questionId, outcome);
       return next;
     });
-  // An answer the server accepted shows as answered while the server's reads still say open, so its card
+  // An answer the server accepted shows as answered while the query refetches, so its card
   // settles at once and later typing goes to the conversation rather than to an answered question.
   const questions = (archived ? [] : loaded).map(
     (question): ConversationQuestion => {
-      const outcome = outcomes.get(question.signalName);
+      const outcome = outcomes.get(question.questionId);
       if (question.status !== "open" || outcome?.kind !== "accepted")
         return question;
       return answeredWith(question, outcome.answer);
     },
   );
-  // Every entry point shares this outcome; no view infers delivery from its own callback.
   const deliverAnswer = async (
-    signalName: string,
+    questionId: string,
     answer: GivenQuestionAnswer,
   ): Promise<boolean> => {
-    if (inFlight.current.has(signalName)) return false;
-    inFlight.current.add(signalName);
-    record(signalName, { kind: "sending" });
+    if (inFlight.current.has(questionId)) return false;
+    inFlight.current.add(questionId);
+    record(questionId, { kind: "sending" });
     setSending(true);
     let accepted = false;
     try {
-      await answerQuestion(projectId, signalName, answer);
+      await answerQuestion(projectId, questionId, answer);
       accepted = true;
-      // The card settles on what the run received, as the server's next read will show it.
-      record(signalName, {
+      record(questionId, {
         kind: "accepted",
         answer: deliveredAnswer(answer),
       });
@@ -95,10 +92,10 @@ export function useQuestions({
       onChanged();
       return true;
     } catch (cause) {
-      record(signalName, await failedAnswerOutcome(cause, accepted, answer));
+      record(questionId, await failedAnswerOutcome(cause, accepted, answer));
       return accepted;
     } finally {
-      inFlight.current.delete(signalName);
+      inFlight.current.delete(questionId);
       setSending(inFlight.current.size > 0);
     }
   };
@@ -110,7 +107,7 @@ export function useQuestions({
   };
 }
 
-/** Only an explicit refusal or unavailable signal route proves that delivery did not happen. */
+/** Only an explicit refusal or unavailable route proves that delivery did not happen. */
 export function answerFailure(
   status: number | undefined,
   code: string | undefined,

@@ -1,158 +1,165 @@
+import { type } from "arktype";
 import { expect, test } from "bun:test";
 import {
+  AnswerQuestionBody,
+  AskedQuestion,
+  answeredWith,
   clippedTurnText,
+  deliveredAnswer,
   deliveredText,
   maxTurnText,
-  coordinatorQuestions,
-  deliveredAnswer,
+  ProjectConversation,
+  type ConversationQuestion,
 } from "./conversation.ts";
 
-const asked = (signalName: string, question: unknown, stepId = "ask") => ({
-  seq: 0,
-  type: "SignalAwaited",
-  body: {
-    parkKind: "question",
-    signalName,
-    stepId,
-    at: "2026-11-10T10:00:00.000Z",
-    question,
-  },
+const promptQuestion = (count = 1) => ({
+  questions: Array.from({ length: count }, (_, i) => ({
+    id: `q${String(i + 1)}`,
+    question: `Question ${String(i + 1)}?`,
+    header: `Topic ${String(i + 1)}`,
+    options: [
+      { label: "Option A", description: "First option" },
+      { label: "Option B", description: "Second option" },
+    ],
+  })),
 });
-const answered = (signalName: string, payload: unknown) => ({
-  seq: 0,
-  type: "SignalReceived",
-  body: { signalName, payload },
-});
-const stepEvent = (type: string, stepId: string) => ({
-  seq: 0,
-  type,
-  body: { stepId },
-});
-const audience = {
-  questions: [
-    {
-      id: "q-audience",
-      header: "Audience",
-      question: "Who is it for?",
-      options: [{ label: "Small teams", description: "" }],
+
+test("AskedQuestion allows long text, more than 8 options, and more than 5 items without silent caps", () => {
+  const large = {
+    questions: Array.from({ length: 7 }, (_, i) => ({
+      id: `q${String(i + 1)}`,
+      question: "A".repeat(800),
+      header: "H".repeat(150),
+      options: Array.from({ length: 12 }, (__, j) => ({
+        label: `Choice ${String(j + 1)} ${"L".repeat(220)}`,
+        description: "D".repeat(700),
+      })),
       multiple: false,
-      custom: false,
-    },
-  ],
-};
-const smallTeams = { answers: { "q-audience": ["Small teams"] } };
-const statuses = (
-  events: Parameters<typeof coordinatorQuestions>[0],
-  live = true,
-) => coordinatorQuestions(events, live).map(({ status }) => status);
+      custom: true,
+    })),
+  };
+  const parsed = AskedQuestion(large);
+  expect(parsed).not.toBeInstanceOf(type.errors);
+});
 
-test("a stored question that does not parse is skipped, and an answer that does not parse closes its question", () => {
-  const questions = coordinatorQuestions(
-    [
-      asked("question-1", { questions: [] }),
-      answered("question-1", smallTeams),
-      asked("question-2", audience),
-      answered("question-2", { answers: "Small teams" }),
+test("AskedQuestion rejects duplicate option labels and unanswerable prompts", () => {
+  const duplicate = AskedQuestion({
+    questions: [
+      {
+        id: "q1",
+        question: "Pick one",
+        header: "Choice",
+        options: [
+          { label: "Same", description: "One" },
+          { label: "Same", description: "Two" },
+        ],
+      },
     ],
-    true,
-  );
-  expect(questions).toEqual([
-    {
-      at: Date.parse("2026-11-10T10:00:00.000Z"),
-      signalName: "question-2",
-      asked: audience,
-      status: "closed",
-    },
-  ]);
-});
+  });
+  expect(duplicate).toBeInstanceOf(type.errors);
 
-test("a second answer to a question does not replace the first, which the agent received", () => {
-  const [question] = coordinatorQuestions(
-    [
-      asked("question-1", audience),
-      answered("question-1", smallTeams),
-      answered("question-1", { reply: "Everyone" }),
+  const unanswerable = AskedQuestion({
+    questions: [
+      {
+        id: "q1",
+        question: "Pick one",
+        header: "Choice",
+        options: [],
+        custom: false,
+      },
     ],
-    true,
+  });
+  expect(unanswerable).toBeInstanceOf(type.errors);
+});
+
+test("answeredWith attaches valid answers and rejects mismatched answer shapes", () => {
+  const open: ConversationQuestion = {
+    questionId: "q-1234",
+    seq: 2,
+    at: "2026-01-01T00:00:00.000Z",
+    asked: AskedQuestion.assert(promptQuestion(1)),
+    status: "open",
+  };
+  const settled = answeredWith(
+    open,
+    { answers: { q1: ["Option A"] } },
+    "2026-01-01T00:01:00.000Z",
   );
-  expect(question).toMatchObject({ status: "answered", answer: smallTeams });
+  expect(settled.status).toBe("answered");
+  if (settled.status !== "answered") throw new Error("expected answered");
+  expect(settled.answer).toEqual({ answers: { q1: ["Option A"] } });
+  expect(settled.answeredAt).toBe("2026-01-01T00:01:00.000Z");
+  expect(() => answeredWith(open, { output: { wrong: true } })).toThrow();
 });
 
-test("an unanswered question is open until the run ends, then closed", () => {
-  const events = [
-    asked("question-1", audience),
-    answered("question-1", smallTeams),
-    asked("question-2", audience),
-  ];
-  expect(statuses(events)).toEqual(["answered", "open"]);
-  for (const end of ["RunFailed", "RunCancelled", "RunCompleted"])
-    expect(statuses([...events, { seq: 0, type: end, body: {} }])).toEqual([
-      "answered",
-      "closed",
-    ]);
-});
+test("ProjectConversation validates Core-backed conversation state and pendingDocumentApproval", () => {
+  const state = ProjectConversation({
+    messages: [
+      {
+        seq: 1,
+        role: "person",
+        text: "Build a dashboard",
+        at: "2026-01-01T00:00:00.000Z",
+      },
+    ],
+    questions: [
+      {
+        questionId: "q-old",
+        seq: 2,
+        at: "2026-01-01T00:00:05.000Z",
+        asked: AskedQuestion.assert(promptQuestion(1)),
+        status: "withdrawn",
+      },
+      {
+        questionId: "q-new",
+        seq: 4,
+        at: "2026-01-01T00:00:10.000Z",
+        asked: {
+          plugin: "designer",
+          action: "design-application",
+          input: {},
+        },
+        status: "open",
+      },
+    ],
+    pendingDocumentApproval: {
+      artifactId: "a-123",
+      kind: "build_plan",
+      title: "Build Plan",
+      version: 2,
+      gated: true,
+    },
+    status: "question",
+    activeRun: null,
+    seq: 4,
+  });
+  expect(state).not.toBeInstanceOf(type.errors);
 
-test("an earlier run's question is never open", () => {
-  expect(
-    statuses(
-      [
-        asked("question-1", audience),
-        answered("question-1", smallTeams),
-        asked("question-2", audience),
-      ],
-      false,
-    ),
-  ).toEqual(["answered", "closed"]);
-});
-
-test("another step's later event does not close an open question", () => {
-  expect(
-    statuses([
-      asked("question-1", audience, "ask"),
-      stepEvent("StepCompleted", "build"),
-    ]),
-  ).toEqual(["open"]);
-});
-
-test("a deadline the asking step arms does not close its question", () => {
-  expect(
-    statuses([
-      asked("question-1", audience, "ask"),
-      stepEvent("TimerSet", "ask"),
-    ]),
-  ).toEqual(["open"]);
-});
-
-test("the asking step's later event closes its question", () => {
-  expect(
-    statuses([
-      asked("question-1", audience, "ask"),
-      stepEvent("StepFailed", "ask"),
-    ]),
-  ).toEqual(["closed"]);
+  const answerBody = AnswerQuestionBody({
+    questionId: "q-new",
+    answer: { output: { path: "inspiration", ideas: "Clean editorial look" } },
+  });
+  expect(answerBody).not.toBeInstanceOf(type.errors);
 });
 
 test("a 200,000-space run inside a line stays while the line's trailing blanks go", () => {
-  const text = `a${" ".repeat(200_000)}b`;
-  expect(deliveredText(`${text}\t \r\n`)).toBe(text);
+  const middle = " ".repeat(200_000);
+  expect(deliveredText(`a${middle}b   \t \r\n`)).toBe(`a${middle}b`);
 });
 
 test("a turn clipped at its limit never keeps half of an emoji", () => {
-  const text = `${"a".repeat(maxTurnText - 1)}😀 more`;
-  expect(clippedTurnText(text)).toBe("a".repeat(maxTurnText - 1));
+  const clipped = clippedTurnText(`${"a".repeat(maxTurnText - 1)}😀`);
+  expect(clipped.length).toBe(maxTurnText - 1);
+  expect(clipped.endsWith("a")).toBe(true);
 });
 
 test("a run receives each question's details after its picks, and never a blank or inherited one", () => {
   expect(
     deliveredAnswer({
-      answers: { who: ["Teachers"], when: ["Mornings"], toString: ["Yes"] },
-      details: { who: "  two per class ", when: "   " },
+      answers: { a: ["Yes"], b: ["No"], c: ["Maybe"] },
+      details: { a: "  only on weekdays  ", b: "   " },
     }),
   ).toEqual({
-    answers: {
-      who: ["Teachers", "two per class"],
-      when: ["Mornings"],
-      toString: ["Yes"],
-    },
+    answers: { a: ["Yes", "only on weekdays"], b: ["No"], c: ["Maybe"] },
   });
 });

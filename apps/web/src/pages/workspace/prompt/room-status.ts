@@ -1,14 +1,6 @@
+import type { ConversationStatus } from "@corbits-builder/schemas/conversation";
 import type { PlanView, PlanViewChild } from "@corbits-builder/schemas/plan";
-import type { ConversationTurn } from "../../../api/conversation.ts";
-import type { Wait } from "../../../api/types.ts";
 import { wording } from "../../../config.ts";
-import {
-  awaitingReply,
-  liveTurnStreaming,
-  waitingOnPerson,
-  type LiveRun,
-} from "../chat/live-run.ts";
-import type { TranscriptTurn } from "../chat/visible-chat.ts";
 
 const text = wording.promptBox.status;
 
@@ -141,63 +133,29 @@ export function roomStatus(facts: RoomStatusFacts): RoomStatus | null {
 const opensProject = ({ action }: RoomStatus) =>
   action?.kind === "openDocument" || action?.kind === "openApp";
 
-/** What the room has read about the coordinator and the person's turn with it. */
+/** Core-native room phase facts derived directly from conversation status and composer state. */
 export type RoomPhaseFacts = {
-  /** The project's lifecycle, as the server or the project list says it. */
+  /** Project lifecycle status ("active" | "archived"). */
   status: string;
-  /** A coordinator is bound: the room's events were read. */
-  bound: boolean;
-  /** The committed conversation. */
-  mirror: readonly ConversationTurn[];
-  /** The conversation's last turn, with this session's sends that have not landed yet. */
-  lastTurnRole: TranscriptTurn["role"] | undefined;
-  liveRun: LiveRun;
-  /** The coordinator's run; null while none is bound or the project is archived. */
-  runId: string | null;
-  /** The coordinator's open input park; undefined until read. */
-  waits: readonly Wait[] | undefined;
-  /** The coordinator's question waits on the person. */
-  questionOpen: boolean;
-  /** The coordinator as the server reads who is at work; undefined while it is not. */
-  coordinator: { readonly since: string } | undefined;
-  /** A message is on its way. */
+  /** Durable conversation status from GET /conversation. */
+  conversationStatus: ConversationStatus;
+  /** Live assistant delta is streaming over SSE. */
+  liveStreaming: boolean;
+  /** A message or answer is in flight. */
   sending: boolean;
-  /** The last send, or the coordinator's run, failed. */
+  /** The last send failed. */
   failed: boolean;
-  /** When this session's latest message left, in ms; null when none waits on a reply. */
-  awaitingSince: number | null;
-  /** Why the coordinator did not start; null when it did or has not tried. */
-  startFault: string | null;
-  /** The coordinator has no model to run on. */
-  modelNeeded: boolean;
   /** No model provider is connected. */
   providerMissing: boolean;
 };
 
-/**
- * Where the room stands with its coordinator. These are not one state but answers that overlap:
- * the coordinator can be thinking while its reply streams, and an unbound room between
- * coordinators both thinks and keeps the composer waiting.
- */
 export type RoomPhase = {
   /** The coordinator waits on the person's answer to its question. */
   parked: boolean;
-  /** The live reply is still being written. */
+  /** The live reply is actively streaming. */
   streaming: boolean;
-  /** The server reads the coordinator mid-turn. */
-  working: boolean;
-  /** The coordinator is held on the person, so being mid-turn is not working. */
-  held: boolean;
-  /** A message sent here still waits on its reply. */
-  awaiting: boolean;
   /** The thinking mark shows. */
   thinking: boolean;
-  /** No coordinator is bound. */
-  unbound: boolean;
-  /** An unbound project that has talked before, waiting on its next coordinator. */
-  between: boolean;
-  /** An active project waits for its coordinator to bind. */
-  awaitingBind: boolean;
   /** A message is on its way. */
   busy: boolean;
   /** Nothing can be written yet. */
@@ -207,51 +165,17 @@ export type RoomPhase = {
 };
 
 export function roomPhase(facts: RoomPhaseFacts): RoomPhase {
-  const { waits, runId, liveRun, mirror } = facts;
-  const unbound = !facts.bound;
-  // A refused start, or no model to run on, is the person's to settle, so nothing reads as on its way.
-  const startClear = facts.startFault === null && !facts.modelNeeded;
-  // An open question holds the coordinator, though its message run stays open while it waits.
-  const parked = facts.questionOpen;
-  // Mid-turn by the server's read: the coordinator's run began after the last end this stream saw.
-  // The stream's own flag is not used; a frame missed while the tab is hidden leaves it set.
-  const working =
-    facts.coordinator !== undefined &&
-    (liveRun.endedAt === null ||
-      Date.parse(facts.coordinator.since) > liveRun.endedAt);
-  const held =
-    facts.questionOpen ||
-    (waits !== undefined && waitingOnPerson(waits, runId, liveRun.running));
-  const awaiting =
-    awaitingReply(
-      facts.awaitingSince,
-      facts.lastTurnRole,
-      liveRun.endedAt,
-      parked,
-    ) &&
-    facts.status !== "archived" &&
-    startClear;
-  // A project that has talked before is between coordinators (an upgrade, a reopen): its thread
-  // stays and reads as the coordinator at work, not as a project starting from nothing.
-  const between = unbound && mirror.length > 0 && startClear;
+  const archived = facts.status === "archived";
+  const parked = !archived && facts.conversationStatus === "question";
+  const working = !archived && facts.conversationStatus === "working";
+  const streaming = working && facts.liveStreaming;
   const busy = facts.sending;
-  const composerWaits = busy || unbound;
   return {
     parked,
-    streaming: liveTurnStreaming(liveRun, mirror, parked),
-    working,
-    held,
-    awaiting,
-    // The mark stays for the whole turn: between model calls and during long tool work the live
-    // reply shows nothing moving.
-    thinking:
-      !facts.failed &&
-      (facts.sending || awaiting || (working && !held) || between),
-    unbound,
-    between,
-    awaitingBind: facts.status === "active" && unbound && startClear,
+    streaming,
+    thinking: !archived && !facts.failed && (facts.sending || working),
     busy,
-    composerWaits,
-    composerDisabled: composerWaits || facts.providerMissing,
+    composerWaits: busy,
+    composerDisabled: busy || facts.providerMissing,
   };
 }

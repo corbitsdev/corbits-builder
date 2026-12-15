@@ -27,7 +27,8 @@ const { deleteCoreRun, openCoreRuntime } =
 const { createVaultSecrets } =
   await import("../../apps/server/src/core/secrets.ts");
 const { Vault } = await import("../../apps/server/src/credentials/vault.ts");
-const { migrate } = await import("../../apps/server/src/db/db.ts");
+const { migrate, openSqliteDatabase } =
+  await import("../../apps/server/src/db/db.ts");
 
 const tempDirs: string[] = [];
 
@@ -765,13 +766,18 @@ describe("Corbits Core 0.47.0 SQLite durability E2E", () => {
       });
       runId = report.runId;
       expect(report.status).toBe("running");
+    } finally {
+      await first.close();
+    }
 
-      const eventsBefore = first.coreDb
+    const inspectBefore = openSqliteDatabase(corePath);
+    try {
+      const eventsBefore = inspectBefore
         .query<{ count: number }, [string]>(
           "SELECT COUNT(*) AS count FROM events WHERE run_id = ?",
         )
         .get(runId);
-      const blobsBefore = first.coreDb
+      const blobsBefore = inspectBefore
         .query<{ count: number }, [string]>(
           "SELECT COUNT(*) AS count FROM blobs WHERE run_id = ?",
         )
@@ -779,20 +785,25 @@ describe("Corbits Core 0.47.0 SQLite durability E2E", () => {
       expect(eventsBefore?.count ?? 0).toBeGreaterThan(0);
       expect(blobsBefore?.count ?? 0).toBeGreaterThan(0);
     } finally {
-      await first.close();
+      inspectBefore.close();
     }
 
     // Reopen without directors (mirroring project DELETE after session close) and delete the open run.
     const cleanup = openCoreRuntime({ dbPath: corePath });
     try {
       await deleteCoreRun(cleanup, runId);
+    } finally {
+      await cleanup.close();
+    }
 
-      const eventsAfter = cleanup.coreDb
+    const inspectAfter = openSqliteDatabase(corePath);
+    try {
+      const eventsAfter = inspectAfter
         .query<{ count: number }, [string]>(
           "SELECT COUNT(*) AS count FROM events WHERE run_id = ?",
         )
         .get(runId);
-      const blobsAfter = cleanup.coreDb
+      const blobsAfter = inspectAfter
         .query<{ count: number }, [string]>(
           "SELECT COUNT(*) AS count FROM blobs WHERE run_id = ?",
         )
@@ -800,7 +811,7 @@ describe("Corbits Core 0.47.0 SQLite durability E2E", () => {
       expect(eventsAfter?.count).toBe(0);
       expect(blobsAfter?.count).toBe(0);
     } finally {
-      await cleanup.close();
+      inspectAfter.close();
     }
   });
 });

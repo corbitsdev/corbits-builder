@@ -56,9 +56,12 @@ import {
   Project,
   projectRoot,
   unhandled,
+  wakingUnhandled,
   type Input,
+  type ProjectEvent,
   type Question,
   type RunRecord,
+  type Stamped,
 } from "./project.ts";
 import {
   approvalPreferencesSection,
@@ -73,6 +76,7 @@ import {
   need,
   newId,
   now,
+  PlainRecord,
   type Live,
   type SessionContext,
   type SessionOptions,
@@ -353,6 +357,9 @@ export class Session implements SessionContext {
     const lost = unhandled(project.history());
     for (const input of lost)
       await project.emit({ type: "handled", of: input.seq });
+    const wakingLost = lost.filter(
+      (input) => input.type === "message" || input.wakes !== false,
+    );
     const interrupted = project.data.runs.filter(
       ({ status }) => status === "running",
     );
@@ -362,7 +369,7 @@ export class Session implements SessionContext {
         runId: run.runId,
         reason: "The server restarted.",
       });
-    const note = restartNote(lost, interrupted);
+    const note = restartNote(wakingLost, interrupted);
     if (note) await session.note(note);
     return session;
   }
@@ -638,6 +645,7 @@ export class Session implements SessionContext {
    */
   private deliver() {
     if (this.closed || this.stopping !== undefined || this.turn) return;
+    if (wakingUnhandled(this.project.history()).length === 0) return;
     const inputs = unhandled(this.project.history());
     if (inputs.length === 0) return;
     this.turn = (async () => {
@@ -739,7 +747,7 @@ export class Session implements SessionContext {
       }
     } finally {
       // Single explicit turn-end transition: mark handled BEFORE emitting message.run.ended so any
-      // client refetching GET /run-states immediately observes atWork(session) === false.
+      // client refetching GET /conversation immediately observes atWork(session) === false.
       const toHandle =
         outcome === "closed"
           ? []
@@ -778,14 +786,85 @@ export class Session implements SessionContext {
     await this.project.emit({
       type: "note",
       text: `${BUILDER_NOTE_LEAD}${this.coordinatorTarget.modelText(text)}`,
+      ...(wakes ? {} : { wakes: false }),
     });
     if (wakes) this.deliver();
   }
 
-  async tell(text: string) {
-    if (this.closed) return;
-    await this.project.emit({ type: "message", from: "person", text });
+  async tell(text: string): Promise<Stamped<ProjectEvent> | undefined> {
+    if (this.closed) return undefined;
+    const kept = await this.project.emit({
+      type: "message",
+      from: "person",
+      text,
+    });
     this.deliver();
+    return kept;
+  }
+
+  /**
+   * Settles one specific open eligible question when materials are attached alongside it.
+   * Uses a strict allowlist: only freeform prompt questions (no resume, every question custom: true)
+   * and plugin screens that explicitly opt in via `settlesOnMaterials`. Keeps `tell()` pure.
+   */
+  async settlePickerForMaterials(
+    questionId: string,
+    payload: { names: readonly string[]; message: string },
+  ): Promise<boolean> {
+    if (this.closed || this.answering.has(questionId)) return false;
+    const question = this.project
+      .openQuestions()
+      .find((open) => open.id === questionId);
+    if (!question) return false;
+    const { asked } = question;
+    if ("questions" in asked) {
+      if (
+        question.resume !== undefined ||
+        asked.questions === undefined ||
+        asked.questions.length === 0 ||
+        !asked.questions.every((q) => q.custom === true)
+      )
+        return false;
+      this.answering.add(questionId);
+      try {
+        const reply = payload.message || `Attached ${payload.names.join(", ")}`;
+        await this.project.emit({
+          type: "answer",
+          id: questionId,
+          answer: { reply },
+        });
+        return true;
+      } finally {
+        this.answering.delete(questionId);
+      }
+    }
+    if ("plugin" in asked) {
+      const screen = this.catalog.screens.find(
+        (each) => each.plugin === asked.plugin && each.action === asked.action,
+      );
+      if (!screen?.settlesOnMaterials) return false;
+      this.answering.add(questionId);
+      try {
+        const output = PlainRecord(screen.settlesOnMaterials(payload));
+        if (output instanceof type.errors) return false;
+        const checked = screen.answer(output, asked.input);
+        if (!checked.ok) return false;
+        if (Object.keys(checked.values).length > 0)
+          await this.project.record({
+            type: "values.saved",
+            values: checked.values,
+          });
+        await this.project.emit({
+          type: "answer",
+          id: questionId,
+          answer: { output },
+        });
+        return true;
+      } finally {
+        this.answering.delete(questionId);
+      }
+    }
+    return false;
   }
 
   async close() {

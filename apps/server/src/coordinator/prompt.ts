@@ -77,6 +77,7 @@ const COORDINATOR_MECHANICS = `## Role
 
 ## Workspace and Approvals
 - Saved files open in tabs for the person to review and approve, and Builder seeds them into every workspace under .inputs/ alongside .inputs/files.md; .inputs/workspace-map.md is generated in the coder workspace.
+- Document approvals are recorded when the person uses the approval card or button; do not treat verbal chat approval as unlocking a gated step—tell the person the document is ready to approve and wait for their approval.
 - Title filed documents by what they are (such as "Problem Brief", "Product Requirements", "Build Plan", or "User Manual")—never just the app or project name.
 - Place app code in app/ (typically through builder execute coder) so Builder can preview and export it.
 - Pass a focused prompt when starting coder work: a first web-app build reads the filed build_plan from .inputs/build-plan.md, while follow-up edits go straight to coder change with no new build plan.

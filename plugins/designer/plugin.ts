@@ -37,7 +37,7 @@ export const guidedDesignPlan = definePlan({
   when: "The person wants a look or design on its own: a new look, a few design ideas or directions to pick from, or a redesign.",
   guidance: `# Design a look
 
-The person ends with a design they approved: a clickable design draft in the look they chose, which a later build follows. The cheap choices come first so they steer before the slow part: the look on the quick designs, then the layout (skip decide-layout when requirements.outline is absent), then the full design draft, then review. When they ask to see a few ideas or directions, ideas pick the look in place of Choose the look: designer mockup ideas, shown side by side on designer choose, and the picked idea goes on through the layout to its full design draft.`,
+The person ends with a design they approved: a clickable design draft in the look they chose, which a later build follows. The cheap choices come first so they steer before the slow part: the look on the quick designs, then the layout (skip decide-layout when requirements.outline is absent), then the full design draft, then review. When the person supplies inspiration without picking a palette and pairing, pass their inspiration in lookIdeas and set createTheme: true when starting designer mockup. When they ask to see a few ideas or directions, ideas pick the look in place of Choose the look: designer mockup ideas, shown side by side on designer choose, and the picked idea goes on through the layout to its full design draft.`,
   steps: GUIDED_DESIGN_STEPS,
 });
 

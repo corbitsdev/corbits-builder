@@ -1,11 +1,3 @@
-export type DocumentApproval = {
-  approvalId: string;
-  /** The approved document and its version, as the server names it. */
-  title?: string;
-  /** When it was approved, in ms; its card sits there in the thread. */
-  at?: number;
-};
-
 export type NamedDocument = {
   readonly id: string;
   readonly title: string;

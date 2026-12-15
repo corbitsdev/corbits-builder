@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { wording } from "../../../config.ts";
 import type { PaneBarGroup } from "../pane-bar.tsx";
 
@@ -18,6 +18,7 @@ export function useApproveGroup(
   newest: number,
 ): PaneBarGroup {
   const [approving, setApproving] = useState(false);
+  const approvingRef = useRef(false);
   if (approval === undefined) return [];
   const words = wording.documentApproval;
   if (approval.approvedVersion === viewing)
@@ -31,10 +32,13 @@ export function useApproveGroup(
     ];
   if (viewing !== newest) return [];
   const approve = async () => {
+    if (approvingRef.current) return;
+    approvingRef.current = true;
     setApproving(true);
     try {
       await approval.approve(viewing);
     } finally {
+      approvingRef.current = false;
       setApproving(false);
     }
   };

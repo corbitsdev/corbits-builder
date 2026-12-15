@@ -6,7 +6,7 @@ Owns Arktype schemas and TypeScript types for wire and storage boundaries.
 
 Each contract is a subpath export (for example, `@corbits-builder/schemas/project`):
 
-- Projects and files: `project`, `project-status`, `project-import`, `repository-import`, `app-files`, `artifact`, `download-name`.
+- Projects and files: `project`, `project-import`, `repository-import`, `app-files`, `artifact`, `download-name`.
 - Plans and conversations: `plan`, `conversation`, `activity`, `in-short`, `invitation`.
 - Models, settings, and UI: `models`, `settings`, `plugin-settings`, `stylesheet`, `theme-tokens`.
 - Plugin internals: `described-schema`, `installed-workflows`.

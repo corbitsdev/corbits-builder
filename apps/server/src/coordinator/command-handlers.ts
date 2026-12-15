@@ -1,5 +1,6 @@
 import { promptTokens, type Model, type TokenUsage } from "@corbits-builder/ai";
 import { canDrop } from "@corbits-builder/plan";
+import { AskedQuestion } from "@corbits-builder/schemas/conversation";
 import type { PlanViewStep } from "@corbits-builder/schemas/plan";
 import { type } from "arktype";
 import {
@@ -465,18 +466,19 @@ export async function questionCommand(
 ): Promise<ToolResult> {
   const call = QuestionCall(raw);
   if (call instanceof type.errors) return refused(call.summary);
-  const asked = await session.project.ask({
-    asked: {
-      questions: call.questions.map((question, index) => ({
-        id: `q${String(index + 1)}`,
-        question: question.question,
-        header: (question.header ?? "Question").slice(0, 30),
-        options: question.options ?? [],
-        multiple: question.multiple === true,
-        custom: question.custom !== false,
-      })),
-    },
-  });
+  const candidate = {
+    questions: call.questions.map((question, index) => ({
+      id: `q${String(index + 1)}`,
+      question: question.question.trim(),
+      header: (question.header?.trim() ?? "") || "Question",
+      options: question.options ?? [],
+      multiple: question.multiple === true,
+      custom: question.custom !== false,
+    })),
+  };
+  const checked = AskedQuestion(candidate);
+  if (checked instanceof type.errors) return refused(checked.summary);
+  const asked = await session.project.ask({ asked: checked });
   return { content: ENDED, data: { card: asked.id } };
 }
 

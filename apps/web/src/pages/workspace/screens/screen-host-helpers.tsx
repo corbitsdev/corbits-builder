@@ -57,7 +57,7 @@ export type HostSupplies = {
   designConcepts: readonly ChoosableConcept[];
   reply: ReplyBox;
   credentials: Credentials | null;
-  asked: (signalName: string) => AskedScreen["data"];
+  asked: (questionId: string) => AskedScreen["data"];
   act?: (
     plugin: string,
     action: string,
@@ -79,7 +79,7 @@ export type DeclaredDecision<Out> = Pick<
 >;
 
 export type ScreenHostProps = {
-  signalName: string;
+  questionId: string;
   input: ScreenInput;
   output: ScreenOutput | undefined;
   projectValues: ProjectValuesStore;
@@ -99,7 +99,7 @@ export type ListedHostProps = {
 };
 
 export type ScreenQuestionProps = {
-  signalName: string;
+  questionId: string;
   host: ComponentType<ScreenHostProps> | undefined;
   input: ScreenInput;
   projectValues: ProjectValuesStore | undefined;
@@ -346,15 +346,15 @@ async function readScreenProject(
 
 function projectReadKey(
   handle: string,
-  signalName: string,
+  questionId: string,
   reads: readonly string[],
 ): string {
-  return `${handle}\0${signalName}\0${reads.join("\0")}`;
+  return `${handle}\0${questionId}\0${reads.join("\0")}`;
 }
 
 function cachedProjectRead(
   handle: string,
-  signalName: string,
+  questionId: string,
   reads: readonly string[],
   read: ProjectValuesStore["read"],
 ): Promise<ScreenProject> {
@@ -363,7 +363,7 @@ function cachedProjectRead(
     byKey = new Map();
     projectReadCache.set(read, byKey);
   }
-  const readsKey = projectReadKey(handle, signalName, reads);
+  const readsKey = projectReadKey(handle, questionId, reads);
   let pending = byKey.get(readsKey);
   if (pending === undefined) {
     pending = readScreenProject(reads, read);
@@ -374,7 +374,7 @@ function cachedProjectRead(
 
 export function useScreenProject(
   handle: string,
-  signalName: string,
+  questionId: string,
   reads: readonly string[],
   projectValues: ProjectValuesStore,
   settled: boolean,
@@ -382,7 +382,7 @@ export function useScreenProject(
   const skip = settled || reads.length === 0;
   const pending = skip
     ? undefined
-    : cachedProjectRead(handle, signalName, reads, projectValues.read);
+    : cachedProjectRead(handle, questionId, reads, projectValues.read);
   const result =
     pending === undefined
       ? { shown: EMPTY_PROJECT, unreadable: false }
@@ -391,7 +391,7 @@ export function useScreenProject(
     if (skip || result.shown !== undefined || pending === undefined) return;
     const evict = () => {
       const byKey = projectReadCache.get(projectValues.read);
-      const key = projectReadKey(handle, signalName, reads);
+      const key = projectReadKey(handle, questionId, reads);
       if (byKey?.get(key) === pending) byKey.delete(key);
     };
     // Evict failed/aborted reads after commit so transient or auth errors are never permanently cached.
@@ -402,7 +402,7 @@ export function useScreenProject(
     result.shown,
     pending,
     handle,
-    signalName,
+    questionId,
     reads,
     projectValues.read,
   ]);

@@ -44,7 +44,6 @@ export const ProjectView = type({
   tenantId: "string > 0",
   title: text,
   status: ProjectLifecycleStatus,
-  coordinatorRunId: "string | null",
   "versionOf?": { "+": "reject", projectId: ProjectId, title: text },
 });
 export type ProjectView = typeof ProjectView.infer;
@@ -69,7 +68,6 @@ export const ProjectSummary = type({
   status: ProjectLifecycleStatus,
   stage: ProjectStage,
   shippedAt: "string | null",
-  coordinatorRunId: "string | null",
   createdAt: "string > 0",
   updatedAt: "string > 0",
   lastActivityAt: "string > 0",
@@ -173,7 +171,7 @@ export type ReadyPlanOffer = typeof ReadyPlanOffer.infer;
 // What the server prepared for the screen a question opened, as its view draws it.
 export const AskedScreen = type({
   "+": "reject",
-  signalName: "string > 0",
+  questionId: "string > 0",
   data: "unknown",
 });
 export type AskedScreen = typeof AskedScreen.infer;

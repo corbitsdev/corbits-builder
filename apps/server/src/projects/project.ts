@@ -1,12 +1,10 @@
 import { join } from "node:path";
+import { MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import {
-  MATERIAL_KIND,
-  type DecidedApproval,
-} from "@corbits-builder/schemas/artifact";
-import type {
   AskedQuestion,
-  QuestionAnswer,
+  type QuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
+import { type } from "arktype";
 import {
   appendEvent,
   appendRecord,
@@ -40,19 +38,20 @@ export type Question = {
  */
 export type ProjectEvent =
   | { type: "message"; from: "person" | "builder"; text: string }
-  | { type: "note"; text: string }
+  | { type: "note"; text: string; wakes?: boolean }
   // `of` is the input's seq; every stored event carries its own seq.
   | { type: "handled"; of: number }
   | { type: "shell"; id: string; command: string }
   | { type: "shell-done"; id: string; output: string; code: number }
   | { type: "question"; question: Question }
+  | { type: "question-withdrawn"; id: string }
   | { type: "answer"; id: string; answer: QuestionAnswer }
   | { type: "error"; text: string };
 
 export type Stamped<E> = E & { seq: number; at: string };
 export type Input = Stamped<
   | { type: "message"; from: "person"; text: string }
-  | { type: "note"; text: string }
+  | { type: "note"; text: string; wakes?: boolean }
 >;
 export type Heard = { kept: Stamped<ProjectEvent> } | { run: unknown };
 
@@ -72,13 +71,21 @@ export function unhandled(log: readonly Stamped<ProjectEvent>[]): Input[] {
   );
 }
 
+/** Unhandled inputs that should wake the coordinator (excludes non-waking notes). */
+export function wakingUnhandled(
+  log: readonly Stamped<ProjectEvent>[],
+): Input[] {
+  return unhandled(log).filter(
+    (event) => event.type === "message" || event.wakes !== false,
+  );
+}
+
 const empty = (): ProjectData => ({
   artifacts: [],
   values: {},
   plan: null,
   following: [],
   runs: [],
-  checks: [],
   rules: [],
 });
 
@@ -214,47 +221,6 @@ export function apply(
 export const fold = (entries: readonly RecordEntry[], data = empty()) =>
   entries.reduce(apply, data);
 
-/**
- * The approvals the person gave in the document pane or on a review screen (such as design review),
- * oldest first. An import's carries over without a source, so non-design imports stay out of the list.
- */
-export function decidedApprovals(
-  entries: readonly RecordEntry[],
-): DecidedApproval[] {
-  const filed = new Map<string, { kind: string; title: string }>();
-  return entries.flatMap(({ seq, at, change }): DecidedApproval[] => {
-    if (change.type === "artifact.filed")
-      filed.set(change.artifactId, { kind: change.kind, title: change.title });
-    if (change.type !== "artifact.approved") return [];
-    const document = filed.get(change.artifactId);
-    if (!document)
-      throw new Error(
-        `change ${String(seq)} approves ${change.artifactId}, which no earlier change files`,
-      );
-    if (
-      change.from !== "pane" &&
-      change.from !== "screen" &&
-      document.kind !== "design"
-    )
-      return [];
-    return [
-      {
-        approvalId: `approval-${String(seq)}`,
-        toolName: "request_approval",
-        toolArguments: {
-          title: `${document.title} v${String(change.version)}`,
-          kinds: [document.kind],
-        },
-        status: "approved",
-        scope: "once",
-        createdAt: at,
-        resolvedAt: at,
-        documents: [{ kind: document.kind, version: change.version }],
-      },
-    ];
-  });
-}
-
 /** A project's change log as stored, each change checked against its shape. */
 export async function readChanges(projectId: string): Promise<RecordEntry[]> {
   return (await readRecords(projectId)).map(({ seq, at, change }) => ({
@@ -332,23 +298,27 @@ export class Project {
     return () => this.listeners.delete(listener);
   }
 
-  emit(event: ProjectEvent): Promise<Stamped<ProjectEvent>> {
-    return this.enqueueEmit(async () => {
-      const stamped = {
-        ...event,
-        seq: this.events.length + 1,
-        at: new Date().toISOString(),
-      };
-      await appendEvent(this.id, stamped.seq, stamped);
-      this.events.push(stamped);
-      for (const listener of this.listeners) listener({ kept: stamped });
-      return stamped;
-    });
+  private async appendEventLocked(
+    event: ProjectEvent,
+  ): Promise<Stamped<ProjectEvent>> {
+    const stamped = {
+      ...event,
+      seq: this.events.length + 1,
+      at: new Date().toISOString(),
+    };
+    await appendEvent(this.id, stamped.seq, stamped);
+    this.events.push(stamped);
+    for (const listener of this.listeners) listener({ kept: stamped });
+    return stamped;
   }
 
-  /** Whether the coordinator has a message it has not finished with. */
+  emit(event: ProjectEvent): Promise<Stamped<ProjectEvent>> {
+    return this.enqueueEmit(() => this.appendEventLocked(event));
+  }
+
+  /** Whether the coordinator has a waking message it has not finished with. */
   busy(): boolean {
-    return unhandled(this.events).length > 0;
+    return wakingUnhandled(this.events).length > 0;
   }
 
   /** Passes a native inference event to whoever watches, without keeping it. */
@@ -357,19 +327,36 @@ export class Project {
   }
 
   async ask(question: Omit<Question, "id">): Promise<Question> {
-    const asked = { ...question, id: `q-${crypto.randomUUID().slice(0, 8)}` };
-    await this.emit({ type: "question", question: asked });
+    const parsed = AskedQuestion(question.asked);
+    if (parsed instanceof type.errors)
+      throw new Error(`Invalid question: ${parsed.summary}`);
+    const asked: Question = {
+      ...question,
+      asked: parsed,
+      id: `q-${crypto.randomUUID().slice(0, 8)}`,
+    };
+    await this.enqueueEmit(async () => {
+      for (const open of this.openQuestions()) {
+        await this.appendEventLocked({
+          type: "question-withdrawn",
+          id: open.id,
+        });
+      }
+      await this.appendEventLocked({ type: "question", question: asked });
+    });
     return asked;
   }
 
   openQuestions(): Question[] {
-    const answered = new Set(
+    const closed = new Set(
       this.events.flatMap((event) =>
-        event.type === "answer" ? [event.id] : [],
+        event.type === "answer" || event.type === "question-withdrawn"
+          ? [event.id]
+          : [],
       ),
     );
     return this.events.flatMap((event) =>
-      event.type === "question" && !answered.has(event.question.id)
+      event.type === "question" && !closed.has(event.question.id)
         ? [event.question]
         : [],
     );
@@ -488,7 +475,7 @@ export class Project {
     artifactId: string,
     version: number,
     from?: "pane" | "screen",
-  ): Promise<void> {
+  ): Promise<boolean> {
     return this.enqueueWrite(async () => {
       const artifact = this.data.artifacts.find(
         (candidate) => candidate.artifactId === artifactId,
@@ -497,12 +484,19 @@ export class Project {
       if (!artifact.versions.some((each) => each.version === version)) {
         throw new Error(`${artifactId} has no version ${String(version)}`);
       }
+      if (
+        artifact.approvedVersion !== undefined &&
+        artifact.approvedVersion >= version
+      ) {
+        return false;
+      }
       await this.appendChange({
         type: "artifact.approved",
         artifactId,
         version,
         ...(from ? { from } : {}),
       });
+      return true;
     });
   }
 }

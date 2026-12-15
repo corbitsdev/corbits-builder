@@ -28,27 +28,25 @@ import {
   ACCEPTANCE,
   appFile,
   atWork,
-  conversation,
   MANUAL,
   manualPictures,
+  mountConversationRoutes,
   mountMaterialAndAnswerRoutes,
-  mountRunRoutes,
   projectStage,
   redactGrantUrls,
-  runIdOf,
-  runStateOf,
-  status,
+  type ConversationSnapshot,
   type Log,
   type RouteContext,
   type RouteHandler,
 } from "./project-routes-helpers.ts";
+import { CATALOG } from "../plugins/catalog.ts";
+import { factsOf, planFor } from "./plan.ts";
 import {
-  decidedApprovals,
   fold,
   projectRoot,
   readChanges,
   readLog,
-  unhandled,
+  wakingUnhandled,
   type ProjectEvent,
   type Stamped,
 } from "./project.ts";
@@ -209,6 +207,44 @@ export class Projects {
     return open ? (await open).working().length : 0;
   }
 
+  private async conversationSnapshot(
+    record: ProjectRecord,
+    request: Request,
+  ): Promise<ConversationSnapshot> {
+    const open = this.running.get(record.projectId);
+    if (open) {
+      const session = await open;
+      return {
+        record,
+        log: session.project.history(),
+        data: session.project.data,
+        planSteps: session.planSteps(),
+        asksApprovals: session.facts().asksApprovals,
+        runningRuns: session.project.data.runs.filter(
+          (run) => run.status === "running",
+        ),
+      };
+    }
+    const [log, changes] = await Promise.all([
+      readLog(record.projectId),
+      readChanges(record.projectId),
+    ]);
+    const data = fold(changes);
+    const person = personOf(this.store, request);
+    const prefs = this.settings
+      .pluginAccess(record.tenantId)
+      .preferences(person?.id);
+    const planSteps = planFor(CATALOG, data, { open: [], answered: [] });
+    return {
+      record,
+      log,
+      data,
+      planSteps,
+      asksApprovals: factsOf(data, prefs).asksApprovals,
+      runningRuns: [],
+    };
+  }
+
   // A member reads the workspace's projects and changes none.
   private mayChange(request: Request, tenantId: string) {
     return mayChange(this.store, request, tenantId);
@@ -224,7 +260,7 @@ export class Projects {
       return { ready: false, code: "forbidden" };
     if ((await appFiles(join(session.project.root, "app"))).length === 0)
       return { ready: false, code: "coder_run_not_found" };
-    return { ready: true, runId: runIdOf(session.project.id) };
+    return { ready: true };
   }
 
   private summary(
@@ -239,8 +275,6 @@ export class Projects {
       status: record.status,
       stage: projectStage(record, changes),
       shippedAt: record.shippedAt,
-      coordinatorRunId:
-        record.status === "active" ? runIdOf(record.projectId) : null,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
       lastActivityAt: log.at(-1)?.at ?? record.updatedAt,
@@ -322,10 +356,10 @@ export class Projects {
       withRecord,
       withSession,
       changes,
-      record: (tenantId, projectId) => this.record(tenantId, projectId),
-      open: (record) => this.open(record),
       log: (record) => this.log(record),
       runningAgents: (record) => this.runningAgents(record),
+      conversationSnapshot: (record, request) =>
+        this.conversationSnapshot(record, request),
     };
   }
 
@@ -426,8 +460,6 @@ export class Projects {
           tenantId: record.tenantId,
           title: record.title,
           status: record.status,
-          coordinatorRunId:
-            record.status === "active" ? runIdOf(record.projectId) : null,
           ...(record.versionOf ? { versionOf: record.versionOf } : {}),
         }),
       ),
@@ -524,10 +556,6 @@ export class Projects {
         }),
       ),
     );
-    router.post(
-      `${P}/coordinator`,
-      ctx.changes(ctx.withSession(async () => json({ started: true }))),
-    );
   }
 
   /** Best-effort cleanup of persisted Core runs (logs and blobs in core.db) when a project is deleted. */
@@ -550,13 +578,9 @@ export class Projects {
         : { dataDirectory: this.dataDirectory },
     );
     try {
-      const labeled = core.coreDb
-        .query<{ run_id: string }, [string, string]>(
-          "SELECT DISTINCT run_id FROM log_labels WHERE name = ? AND value = ?",
-        )
-        .all("projectId", projectId);
-      for (const row of labeled) {
-        if (row.run_id !== "") runIds.add(row.run_id);
+      const labeled = await core.listRunsByProject(projectId);
+      for (const runId of labeled) {
+        if (runId !== "") runIds.add(runId);
       }
       for (const runId of runIds) {
         await deleteCoreRun(core, runId);
@@ -568,30 +592,6 @@ export class Projects {
 
   private mountAppRoutes(router: Router, ctx: RouteContext) {
     const P = PROJECT_PREFIX;
-    router.get(
-      `${P}/conversation/events`,
-      ctx.withRecord(async (record) =>
-        json(conversation(record, await this.log(record))),
-      ),
-    );
-    router.get(
-      `${P}/next-step`,
-      ctx.withSession(async (session) => json(await status(session))),
-    );
-    router.get(
-      `${P}/run-states`,
-      ctx.withSession(async (session, _request, _url, { projectId = "" }) =>
-        json({
-          runs: [
-            {
-              runId: runIdOf(projectId),
-              role: "coordinator",
-              state: runStateOf(session),
-            },
-          ],
-        }),
-      ),
-    );
     router.get(
       `${P}/plan`,
       ctx.withSession(async (session, request, _url, { tenantId = "" }) =>
@@ -650,7 +650,6 @@ export class Projects {
           return json({
             artifact: { artifactId, kind, version, sha256 },
             filed: version !== before,
-            runId: runIdOf(session.project.id),
           });
         }),
       ),
@@ -691,14 +690,14 @@ export class Projects {
     const P = PROJECT_PREFIX;
     router.get(
       `${P}/activity`,
-      ctx.withSession(async (session, _request, _url, { projectId = "" }) => {
+      ctx.withSession(async (session) => {
         const log = session.project.history();
         const agents = session.project.data.runs.filter(
           (each) => each.status === "running",
         );
         if (!atWork(session)) return json({ agents: [] });
         const since =
-          unhandled(log)[0]?.at ??
+          wakingUnhandled(log)[0]?.at ??
           agents[0]?.startedAt ??
           new Date().toISOString();
         const own = log
@@ -732,17 +731,9 @@ export class Projects {
           .sort((a, b) => a.at.localeCompare(b.at))
           .slice(-3);
         return json({
-          agents: [
-            { runId: runIdOf(projectId), role: "coordinator", since, tools },
-          ],
+          agents: [{ runId: "coordinator", role: "coordinator", since, tools }],
         });
       }),
-    );
-    router.get(
-      `${P}/approvals`,
-      ctx.withRecord(async (record) =>
-        json({ approvals: decidedApprovals(await this.changeLog(record)) }),
-      ),
     );
     router.get(
       `${P}/values`,
@@ -823,13 +814,11 @@ export class Projects {
     router.post(
       `${P}/runs/:runId/stop`,
       ctx.changes(
-        ctx.withSession(
-          async (session, _request, _url, { projectId = "", runId = "" }) => {
-            if (runId === runIdOf(projectId)) await session.stop();
-            else await session.stopRun(runId, { notify: true });
-            return json({ ok: true });
-          },
-        ),
+        ctx.withSession(async (session, _request, _url, { runId = "" }) => {
+          if (runId === "coordinator") await session.stop();
+          else await session.stopRun(runId, { notify: true });
+          return json({ ok: true });
+        }),
       ),
     );
   }
@@ -840,8 +829,8 @@ export class Projects {
     this.mountAppRoutes(router, ctx);
     this.mountActivityAndPluginRoutes(router, ctx);
     mountArtifactRoutes(router, PROJECT_PREFIX, ctx);
+    mountConversationRoutes(router, PROJECT_PREFIX, ctx);
     mountMaterialAndAnswerRoutes(router, PROJECT_PREFIX, ctx);
-    mountRunRoutes(router, ctx);
   }
 
   async stop() {

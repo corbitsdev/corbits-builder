@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { ProjectArtifact } from "../../../api/types.ts";
@@ -6,6 +6,7 @@ import type { LiveApp } from "@corbits-builder/schemas/artifact";
 import {
   showsScreen,
   type ConversationQuestion,
+  type PendingDocumentApproval,
   type QuestionAnswer,
   type QuestionScreen,
 } from "@corbits-builder/schemas/conversation";
@@ -52,7 +53,10 @@ import { LIVE_TAB } from "../tab-follow.ts";
 export type PromptBoxRoom = {
   /** The coordinator's open question, if any. */
   openQuestion: ConversationQuestion | undefined;
-  onAnswer: (signalName: string, answer: QuestionAnswer) => Promise<boolean>;
+  onAnswer: (questionId: string, answer: QuestionAnswer) => Promise<boolean>;
+  /** Durable pending document approval from GET /conversation. */
+  pendingDocumentApproval: PendingDocumentApproval | null;
+  onApprovePending?: (approval: PendingDocumentApproval) => Promise<void>;
   /** A message or an answer is on its way. */
   sending: boolean;
   plan: PlanView["steps"];
@@ -133,12 +137,11 @@ type WaitingItem = ReturnType<typeof waitingOn>[number];
 type SpaceWaiting = ReturnType<typeof spaceScreens>[number];
 
 function buildBoxWaiting(
-  card: WaitingItem | null,
+  card: WaitingItem,
   session: RoomSession,
   room: PromptBoxRoom,
   decides: boolean,
 ): BoxWaiting | null {
-  if (card === null) return null;
   if (card.kind === "screen")
     return { kind: "screen", title: card.title, decides };
   const { openQuestion } = room;
@@ -147,7 +150,7 @@ function buildBoxWaiting(
     kind: "question",
     question: openQuestion,
     disabled: room.sending || session.archived,
-    onAnswer: (answer) => room.onAnswer(openQuestion.signalName, answer),
+    onAnswer: (answer) => room.onAnswer(openQuestion.questionId, answer),
   };
 }
 
@@ -166,13 +169,13 @@ function buildSpaceScreen(params: {
     return {
       kind: "question",
       question: {
-        signalName: openQuestion.signalName,
+        questionId: openQuestion.questionId,
         host: room.screenOf(openQuestion.asked)?.host,
         input: openQuestion.asked.input,
         projectValues: room.projectValues,
         answer: undefined,
         disabled: room.sending || session.archived,
-        onAnswer: (answer) => room.onAnswer(openQuestion.signalName, answer),
+        onAnswer: (answer) => room.onAnswer(openQuestion.questionId, answer),
         supplies: room.supplies,
       },
     };
@@ -228,7 +231,7 @@ function waitingQuestionArg(openQuestion: PromptBoxRoom["openQuestion"]) {
         openQuestion.asked.input,
       )
     : null;
-  return { signalName: openQuestion.signalName, screen };
+  return { questionId: openQuestion.questionId, screen };
 }
 
 function resolveWaitingState(session: RoomSession, room: PromptBoxRoom) {
@@ -279,6 +282,41 @@ export function usePromptBox(
   }).data;
   const { card, decides, first, shown, installed, place, held } =
     resolveWaitingState(session, room);
+  const [approvingPending, setApprovingPending] = useState(false);
+  const approvingPendingRef = useRef(false);
+  const approvePending = () => {
+    const target = room.pendingDocumentApproval;
+    const handler = room.onApprovePending;
+    if (target === null || handler === undefined || approvingPendingRef.current)
+      return;
+    approvingPendingRef.current = true;
+    setApprovingPending(true);
+    void (async () => {
+      try {
+        await handler(target);
+      } finally {
+        approvingPendingRef.current = false;
+        setApprovingPending(false);
+      }
+    })();
+  };
+  const cardWaiting =
+    card === null ? null : buildBoxWaiting(card, session, room, decides);
+  const hasPendingApproval =
+    card === null &&
+    !session.archived &&
+    room.pendingDocumentApproval !== null &&
+    room.onApprovePending !== undefined;
+  const waiting: BoxWaiting | null =
+    cardWaiting ??
+    (hasPendingApproval && room.pendingDocumentApproval !== null
+      ? {
+          kind: "approval",
+          approval: room.pendingDocumentApproval,
+          approving: approvingPending,
+          onApprove: approvePending,
+        }
+      : null);
 
   const facts: RoomStatusFacts = {
     sending: room.sending,
@@ -293,12 +331,12 @@ export function usePromptBox(
         seen: room.seen[item.artifactId] === item.version,
       })),
     app: room.hasApp ? (app?.state ?? null) : null,
-    asking: card !== null,
+    asking: cardWaiting !== null || hasPendingApproval,
     projectOpen: session.projectOpen,
   };
 
   return {
-    waiting: buildBoxWaiting(card, session, room, decides),
+    waiting,
     space:
       first === undefined || held
         ? null

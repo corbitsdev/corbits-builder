@@ -6,7 +6,6 @@ import type {
 import { type } from "arktype";
 import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
 import { filesAddress } from "./files.ts";
-import { FILE_KIND } from "./project.ts";
 import type { Session } from "./session.ts";
 import {
   redactGrantUrls,
@@ -69,15 +68,6 @@ function artifactList(session: Session) {
     artifacts,
     inFlight,
     failed,
-    awaitingApproval: artifacts
-      .filter(
-        (item) =>
-          item.approvedVersion !== item.version &&
-          !["design_option", "design", "material", "app", FILE_KIND].includes(
-            item.kind,
-          ),
-      )
-      .map((item) => item.kind),
     appBuilt: artifacts.some((item) => item.kind === "app"),
   };
 }
@@ -146,12 +136,22 @@ export function mountArtifactRoutes(
             "artifact_version_mismatch",
             "The document changed before it was approved.",
           );
-        await session.project.approve(artifactId, body.version, "pane");
-        await session.note(
-          `The person approved ${artifact.kind} v${String(body.version)} ("${artifact.title}").`,
-          true,
+        const recorded = await session.project.approve(
+          artifact.artifactId,
+          body.version,
+          "pane",
         );
-        return json({ artifactId, kind: artifact.kind, version: body.version });
+        if (recorded) {
+          await session.note(
+            `The person approved ${artifact.kind} v${String(body.version)} ("${artifact.title}").`,
+            true,
+          );
+        }
+        return json({
+          artifactId: artifact.artifactId,
+          kind: artifact.kind,
+          version: body.version,
+        });
       }),
     ),
   );

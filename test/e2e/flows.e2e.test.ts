@@ -113,7 +113,6 @@ async function runProjectLifecycleFlow(ctx: FlowContext): Promise<void> {
   expect(providerRes.status).toBe(200);
 
   const projectId = `p-life-${crypto.randomUUID().slice(0, 8)}`;
-  const runId = `run-${projectId}`;
   const projectUrl = `${builder.baseUrl}/api/tenants/${tenantId}/projects/${projectId}`;
 
   const createRes = await postJson(`${projectUrl}/mutations`, cookie, {
@@ -136,7 +135,7 @@ async function runProjectLifecycleFlow(ctx: FlowContext): Promise<void> {
     body: form,
   });
   expect(uploadRes.status).toBe(200);
-  await waitForRunIdle(builder.baseUrl, cookie, tenantId, runId);
+  await waitForRunIdle(builder.baseUrl, cookie, tenantId, projectId);
 
   const renameRes = await postJson(`${projectUrl}/mutations`, cookie, {
     mutationId: crypto.randomUUID(),
@@ -185,9 +184,8 @@ async function runProjectLifecycleFlow(ctx: FlowContext): Promise<void> {
   expect(archiveRes.status).toBe(200);
   const archived = (await (
     await fetch(projectUrl, { headers: { cookie } })
-  ).json()) as { status: string; coordinatorRunId: string | null };
+  ).json()) as { status: string };
   expect(archived.status).toBe("archived");
-  expect(archived.coordinatorRunId).toBeNull();
 
   const restoreRes = await fetch(`${projectUrl}/restore`, {
     method: "POST",
@@ -196,9 +194,8 @@ async function runProjectLifecycleFlow(ctx: FlowContext): Promise<void> {
   expect(restoreRes.status).toBe(200);
   const restored = (await (
     await fetch(projectUrl, { headers: { cookie } })
-  ).json()) as { status: string; coordinatorRunId: string | null };
+  ).json()) as { status: string };
   expect(restored.status).toBe("active");
-  expect(restored.coordinatorRunId).toBe(runId);
 }
 
 async function runSessionRevocationFlow(ctx: FlowContext): Promise<void> {

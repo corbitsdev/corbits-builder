@@ -26,8 +26,7 @@ import {
 import { Tooltip } from "@corbits/react-ui/ui/tooltip";
 import { toast } from "sonner";
 import styles from "./transcript.module.css";
-import type { DocumentApproval, NamedDocument } from "../collaboration.ts";
-import { DocumentDecision } from "../approvals/document-decision.tsx";
+import type { NamedDocument } from "../collaboration.ts";
 import {
   turnItemId,
   turnLabel,
@@ -93,7 +92,6 @@ export type RoomThreadContent = {
   thinking?: boolean;
   documents?: readonly NamedDocument[];
   onOpenDocument?: (id: string) => void;
-  approvals?: readonly DocumentApproval[];
   questions?: readonly ConversationQuestion[];
   projectValues?: ProjectValuesStore;
   screenOf?: ScreenLookup;
@@ -174,35 +172,22 @@ function ThreadMessage({
 
 function ThreadCardItem({
   card,
-  position,
   projectValues,
   screenOf,
   screenSupplies,
 }: {
   card: ThreadCard;
-  position: string;
   projectValues: ProjectValuesStore | undefined;
   screenOf: ScreenLookup | undefined;
   screenSupplies: HostSupplies | undefined;
 }) {
-  if (card.kind === "approval") {
-    return (
-      <ConversationItem
-        itemId={`document-decision:${card.approval.at === undefined ? position : String(card.approval.at)}`}
-      >
-        <Message from="agent" aria-label={wording.speaker.coordinator}>
-          <DocumentDecision approval={card.approval} />
-        </Message>
-      </ConversationItem>
-    );
-  }
   const { question } = card;
-  const { signalName } = question;
+  const { questionId } = question;
   const shown: ReactNode = !showsScreen(question) ? (
     <QuestionsCard question={question} disabled onAnswer={settled} />
   ) : question.status === "answered" ? (
     <ScreenQuestion
-      signalName={signalName}
+      questionId={questionId}
       host={screenOf?.(question.asked)?.host}
       input={question.asked.input}
       projectValues={projectValues}
@@ -215,9 +200,9 @@ function ThreadCardItem({
     <ClosedQuestions asks={[askedLabel(question.asked)]} />
   );
   return (
-    <ConversationItem itemId={`questions:${signalName}`}>
+    <ConversationItem itemId={`questions:${questionId}`}>
       <Message from="agent" aria-label={wording.speaker.coordinator}>
-        <QuestionEntry signalName={signalName}>{shown}</QuestionEntry>
+        <QuestionEntry questionId={questionId}>{shown}</QuestionEntry>
       </Message>
     </ConversationItem>
   );
@@ -270,7 +255,6 @@ type CoordinatorSectionProps = {
     ReturnType<typeof threadSections>[number],
     { kind: "coordinator" }
   >;
-  position: number;
   isLast: boolean;
   thinking: boolean;
   wordsLast: boolean;
@@ -282,7 +266,7 @@ type CoordinatorSectionProps = {
 };
 
 function CoordinatorSection(props: CoordinatorSectionProps) {
-  const { section, position, isLast, thinking, wordsLast } = props;
+  const { section, isLast, thinking, wordsLast } = props;
   const first = section.turns[0];
   const visible = section.turns.flatMap(({ turn }) => shownParts(turn));
   const streaming = section.turns.some(({ turn }) => turn.streaming === true);
@@ -299,15 +283,10 @@ function CoordinatorSection(props: CoordinatorSectionProps) {
           onOpenDocument={props.onOpenDocument}
         />
       ) : null}
-      {section.cards.map((card, at) => (
+      {section.cards.map((card) => (
         <ThreadCardItem
-          key={
-            card.kind === "questions"
-              ? card.question.signalName
-              : card.approval.approvalId
-          }
+          key={card.question.questionId}
           card={card}
-          position={`${String(position)}:${String(at)}`}
           projectValues={props.projectValues}
           screenOf={props.screenOf}
           screenSupplies={props.screenSupplies}
@@ -323,14 +302,13 @@ export function RoomThread({
   thinking = false,
   documents = [],
   onOpenDocument,
-  approvals = [],
   questions = [],
   projectValues,
   screenOf,
   screenSupplies,
   children,
 }: RoomThreadProps) {
-  const sections = threadSections(threadItems(turns, approvals, questions));
+  const sections = threadSections(threadItems(turns, questions));
   const last = sections.at(-1);
   const wordsLast =
     last?.kind === "coordinator" &&
@@ -367,7 +345,6 @@ export function RoomThread({
             <CoordinatorSection
               key={key}
               section={section}
-              position={position}
               isLast={section === last}
               thinking={thinking}
               wordsLast={wordsLast}

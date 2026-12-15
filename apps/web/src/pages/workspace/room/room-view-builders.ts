@@ -1,9 +1,5 @@
 import type { ProjectArtifact } from "../../../api/types.ts";
 import { packageZipUrl, readArtifact } from "../../../api/artifacts.ts";
-import {
-  answeredAt,
-  type ConversationEvent,
-} from "../../../api/conversation.ts";
 import { wording } from "../../../config.ts";
 import type { RoomThreadContent } from "../chat/transcript.tsx";
 import type { ArtifactPaneContent } from "../pane/artifact-pane.tsx";
@@ -43,10 +39,8 @@ export function buildRoomThread(args: {
   thinking: boolean;
   paneDeliverables: readonly ProjectArtifact[];
   onOpenDocument: (tab: string) => void;
-  approvals: NonNullable<RoomThreadContent["approvals"]>;
   sentId: string | undefined;
   questions: NonNullable<RoomThreadContent["questions"]>;
-  events: readonly ConversationEvent[] | null;
   projectValues: NonNullable<RoomThreadContent["projectValues"]>;
   screenOf: NonNullable<RoomThreadContent["screenOf"]>;
   screenSupplies: NonNullable<RoomThreadContent["screenSupplies"]>;
@@ -56,10 +50,8 @@ export function buildRoomThread(args: {
     thinking,
     paneDeliverables,
     onOpenDocument,
-    approvals,
     sentId,
     questions,
-    events,
     projectValues,
     screenOf,
     screenSupplies,
@@ -72,17 +64,8 @@ export function buildRoomThread(args: {
       title: item.title,
     })),
     onOpenDocument,
-    approvals,
     ...(sentId === undefined ? {} : { sentId }),
-    questions: questions.map((question) => {
-      const answered =
-        question.status === "answered" && events !== null
-          ? answeredAt(events, question.signalName)
-          : undefined;
-      return answered === undefined || answered <= question.at
-        ? question
-        : { ...question, at: answered };
-    }),
+    questions,
     projectValues,
     screenOf,
     screenSupplies,
@@ -100,7 +83,7 @@ export function buildDocumentPane(args: {
   selected: ProjectArtifact | null;
   selectedState: ArtifactPaneContent["state"];
   chooseDocument: (id: string) => void;
-  retryDocument: (document: ProjectArtifact) => Promise<void>;
+  retryDocument: () => Promise<void>;
   markDocumentSeen: (id: string) => void;
   comments: ArtifactPaneContent["comments"];
   approveRead: ArtifactPaneContent["onApprove"];
@@ -137,7 +120,7 @@ export function buildDocumentPane(args: {
     ...(selectedState?.status === "error" && selectedState.retryable
       ? {
           onRetry: () => {
-            if (selected) void retryDocument(selected);
+            void retryDocument();
           },
         }
       : {}),

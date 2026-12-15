@@ -135,14 +135,20 @@ describe("SQLite builder.db and core.db setup", () => {
 
     const core = openCoreRuntime({ dbPath: corePath });
     try {
-      expect(readPragmas(core.coreDb)).toEqual({
+      expect(await core.listRunsByProject("proj-empty")).toEqual([]);
+    } finally {
+      await core.close();
+    }
+    const coreCheck = openSqliteDatabase(corePath);
+    try {
+      expect(readPragmas(coreCheck)).toEqual({
         journalMode: "wal",
         busyTimeout: 5000,
         synchronous: 1,
         foreignKeys: 1,
       });
     } finally {
-      await core.close();
+      coreCheck.close();
     }
   });
 

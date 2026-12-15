@@ -29,29 +29,29 @@ export const keys = {
     of: (id: string) => ["tenant", id] as const,
   },
   projects: ["projects"] as const,
-  /** Conversation and artifacts for one project room, loaded together. */
-  projectActivity: {
-    all: ["projectActivity"] as const,
-    of: (projectId: string) => ["projectActivity", projectId] as const,
+  /** Core-native project conversation: messages, questions, pending document approval, status. */
+  conversation: {
+    all: ["conversation"] as const,
+    of: (projectId: string) => ["conversation", projectId] as const,
   },
-  decidedApprovals: {
-    all: ["decidedApprovals"] as const,
-    of: (projectId: string) => ["decidedApprovals", projectId] as const,
+  /** Project plan steps and screens. */
+  plan: {
+    all: ["plan"] as const,
+    of: (projectId: string) => ["plan", projectId] as const,
   },
-  openDecisions: {
-    all: ["openDecisions"] as const,
-    of: (projectId: string) => ["openDecisions", projectId] as const,
+  /** Filed artifacts list for one project. */
+  artifacts: {
+    all: ["artifacts"] as const,
+    of: (projectId: string) => ["artifacts", projectId] as const,
   },
-  /** The calls one run made, from its saved conversation. */
-  runSteps: (tenantId: string, runId: string) =>
-    ["runSteps", tenantId, runId] as const,
-  projectRunStates: {
-    all: ["projectRunStates"] as const,
-    of: (projectId: string) => ["projectRunStates", projectId] as const,
-  },
-  projectRoom: {
-    all: ["projectRoom"] as const,
-    of: (projectId: string) => ["projectRoom", projectId] as const,
+  /** Lazily loaded body of one artifact version. */
+  artifactBody: {
+    of: (
+      projectId: string,
+      artifactId: string,
+      version: number,
+      sha256: string,
+    ) => ["artifactBody", projectId, artifactId, version, sha256] as const,
   },
   /** A project tile's cover: the first page of its chosen or first mockup. */
   projectCover: {

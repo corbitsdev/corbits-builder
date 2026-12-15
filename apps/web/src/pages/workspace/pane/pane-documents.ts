@@ -75,7 +75,7 @@ export function paneDocument(
     approved,
     unread: seen[item.artifactId] !== item.version,
   };
-  if (isDocumentKind(item.kind)) {
+  if (isDocumentKind(filedArtifact(item).kind)) {
     doc.approval = {
       approvedVersion: item.approvedVersion,
       approvedAt: item.approvedAt,

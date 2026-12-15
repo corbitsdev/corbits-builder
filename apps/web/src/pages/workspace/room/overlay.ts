@@ -1,4 +1,8 @@
-export type SpaceScreen = { key: string; shows: string | null };
+export type SpaceScreen = {
+  key: string;
+  shows: string | null;
+  opensOverProject?: boolean;
+};
 
 /**
  * The person's last say about the screen: they opened it from the box, which holds until they put

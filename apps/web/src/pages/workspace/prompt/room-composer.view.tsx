@@ -281,6 +281,8 @@ export function RoomComposerView(props: RoomComposerViewProps) {
         <ComposerNotes
           attachFault={props.attachments.fault}
           sendFault={props.sendFault}
+          conversationFault={props.conversationFault}
+          onRetryConversation={props.onRetryConversation}
           suggestedReplies={props.suggestedReplies}
           needsProvider={props.needsProvider}
           onReply={props.onReply}

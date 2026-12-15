@@ -461,7 +461,7 @@ export function recoveryActions(
         );
       } else if (fact.startsWith("approved:")) {
         add(
-          `ask the person to approve the ${fact.slice("approved:".length)} document in its tab (or turn off askBeforeBuild in Settings)`,
+          `wait for the person to approve the ${fact.slice("approved:".length)} document using its approval button or card (verbal chat approval does not unlock it; or turn off askBeforeBuild in Settings)`,
         );
       }
     }

@@ -107,6 +107,10 @@ export type ScreenAction = ActionBase & {
         declines: boolean;
       }
     | Refused;
+  settlesOnMaterials?: (payload: {
+    names: readonly string[];
+    message: string;
+  }) => unknown;
   returns: (input: unknown) => Fact[];
 };
 
@@ -258,6 +262,7 @@ function validateScreenDefinition(
     "fromProject",
     "settles",
     "declines",
+    "settlesOnMaterials",
   ] as const) {
     if (screen[part] !== undefined && typeof screen[part] !== "function")
       throw new Error(`${name}'s definition ${part} must be a function`);
@@ -327,6 +332,8 @@ function installScreen(
   };
   if (screen.state) installed.state = screen.state;
   if (screen.changesAt) installed.changesAt = screen.changesAt;
+  if (screen.settlesOnMaterials)
+    installed.settlesOnMaterials = screen.settlesOnMaterials;
   const { fromProject } = screen;
   if (fromProject)
     installed.fromProject = (input, project) =>

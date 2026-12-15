@@ -11,7 +11,7 @@ export type WaitingRoom = {
    * one at a time, so there is at most one.
    */
   question: {
-    signalName: string;
+    questionId: string;
     screen: WaitingScreenSource | null;
   } | null;
   /** The screens plugins show of their own accord, in the order the server lists them. */
@@ -19,9 +19,9 @@ export type WaitingRoom = {
 };
 
 export type Waiting =
-  | { kind: "question"; key: string; signalName: string }
+  | { kind: "question"; key: string; questionId: string }
   | ({ kind: "screen"; key: string } & (
-      | { from: "question"; signalName: string }
+      | { from: "question"; questionId: string }
       | { from: "plugin" }
     ) &
       WaitingScreenSource);
@@ -38,16 +38,16 @@ export function waitingOn({ question, screens }: WaitingRoom): Waiting[] {
         ? [
             {
               kind: "question",
-              key: `question:${question.signalName}`,
-              signalName: question.signalName,
+              key: `question:${question.questionId}`,
+              questionId: question.questionId,
             },
           ]
         : [
             {
               kind: "screen",
-              key: `screen:${question.signalName}`,
+              key: `screen:${question.questionId}`,
               from: "question",
-              signalName: question.signalName,
+              questionId: question.questionId,
               ...question.screen,
             },
           ];

@@ -1,4 +1,5 @@
 import type {
+  PendingDocumentApproval,
   PromptQuestion,
   QuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
@@ -15,6 +16,12 @@ export type BoxWaiting =
       kind: "screen";
       title: string;
       decides: boolean;
+    }
+  | {
+      kind: "approval";
+      approval: PendingDocumentApproval;
+      approving: boolean;
+      onApprove: () => void;
     };
 
 export type RoomDock =
@@ -23,17 +30,5 @@ export type RoomDock =
       restoring: boolean;
       fault: string | null;
       onRestore: () => void;
-    }
-  | {
-      kind: "modelNeeded";
-      message: string;
-      onOpenSettings: () => void;
-      onRetry: () => void;
-    }
-  | { kind: "starting" }
-  | {
-      kind: "startFailed";
-      message: string;
-      onRetry: () => void;
     }
   | ({ kind: "composer" } & RoomComposer);

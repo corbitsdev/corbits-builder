@@ -142,6 +142,6 @@ export function askedScreens(
     const data = tried(`${asked.plugin}/${asked.action}`, () =>
       screen.fromProject?.(asked.input, scoped),
     );
-    return data === undefined ? [] : [{ signalName: id, data }];
+    return data === undefined ? [] : [{ questionId: id, data }];
   });
 }

@@ -363,11 +363,18 @@ module.exports = {
     {
       name: "web-client-no-ui-or-server",
       comment:
-        "The web API layer is a transport layer and never depends on plugins or runtime UI kits.",
+        "The web API layer is a transport layer and never depends on plugins, UI pages/components, runtime UI kits, or server-only packages.",
       severity: "error",
       from: { path: "^apps/web/src/api/" },
       to: {
-        path: ["^plugins/", "^packages/plugin-ui/"],
+        path: [
+          "^plugins/",
+          "^packages/plugin-ui/",
+          "^apps/web/src/pages/",
+          "^apps/web/src/components/",
+          "^packages/ai/",
+          "^packages/isolation/",
+        ],
         dependencyTypesNot: ["type-only"],
       },
     },

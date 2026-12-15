@@ -184,19 +184,19 @@ function useScreenHostState<In, Out, Data, Prepared>(
   config: ScreenHostConfig<In, Out, Data, Prepared>,
   props: ScreenHostProps,
 ) {
-  const { signalName, input, output, projectValues, disabled, onAnswer, host } =
+  const { questionId, input, output, projectValues, disabled, onAnswer, host } =
     props;
   const { handle, screen, data, pluginHandle, reads, usesDesign, readDraft } =
     config;
-  const outcome = useQuestionOutcome(signalName);
+  const outcome = useQuestionOutcome(questionId);
   const settled = output !== undefined;
   const unsentKey = settled
-    ? `unsent:screen:${signalName}`
+    ? `unsent:screen:${questionId}`
     : unsentScreenKeyFor(host.project, handle, usesDesign, host.design);
   const answering = useAnswer(unsentKey, readDraft, onAnswer);
   const { shown, unreadable } = useScreenProject(
     handle,
-    signalName,
+    questionId,
     reads,
     projectValues,
     settled,
@@ -217,7 +217,7 @@ function useScreenHostState<In, Out, Data, Prepared>(
   const prepared =
     screen.fromProject === undefined
       ? valid?.prepared
-      : (host.asked(signalName) as Prepared | undefined);
+      : (host.asked(questionId) as Prepared | undefined);
   const resources = resourcesOf(host, host.earlierAnswer);
   const draft = answering.draft ?? {};
   const offer = resolveScreenOffer({

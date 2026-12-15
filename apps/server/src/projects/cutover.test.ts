@@ -1,0 +1,600 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as aiModule from "@corbits-builder/ai";
+import type { Model } from "@corbits-builder/ai";
+import { ProjectConversation } from "@corbits-builder/schemas/conversation";
+import { type } from "arktype";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { Router } from "../auth/router.ts";
+import { questionCommand } from "../coordinator/command-handlers.ts";
+import { adapter } from "../coordinator/commands.ts";
+import { Forwarder } from "../credentials/forward.ts";
+import * as dbModule from "../db/db.ts";
+import type { ProjectRecord } from "../db/store.ts";
+import { CATALOG } from "../plugins/catalog.ts";
+import { executePause } from "../plugins/execute.ts";
+import { mountArtifactRoutes } from "./artifact-routes.ts";
+import { readyPlanSteps } from "./plan.ts";
+import {
+  atWork,
+  conversationStatusOf,
+  mountConversationRoutes,
+  mountMaterialAndAnswerRoutes,
+  pendingDocumentApproval,
+  type RouteContext,
+} from "./project-routes-helpers.ts";
+import { wakingUnhandled, type ProjectEvent, type Stamped } from "./project.ts";
+import { makeStubTarget } from "./session-mbt-harness.ts";
+import { Session } from "./session.ts";
+
+const TEST_MODEL: Model = {
+  provider: "openrouter",
+  model: "test-model",
+  baseURL: "http://127.0.0.1:1",
+  key: "test-key",
+};
+
+const TEST_ACCESS = {
+  hasCredential: async () => true,
+  credential: async () => undefined,
+  workStanding: async () => ({ admitted: true as const }),
+  pluginSettings: () => ({}),
+  preferences: () => ({}),
+};
+
+const PROJECT_PREFIX = "/api/tenants/:tenantId/projects/:projectId";
+
+function setupMemoryDb() {
+  const blobs = new Map<string, Uint8Array>();
+  const recordsByProject = new Map<
+    string,
+    Array<{ seq: number; at: string; change: unknown }>
+  >();
+  const eventsByProject = new Map<string, Array<Stamped<ProjectEvent>>>();
+  const spies = [
+    spyOn(dbModule, "writeBlob").mockImplementation(
+      async (key: string, data: Uint8Array) => {
+        blobs.set(key, new Uint8Array(data));
+      },
+    ),
+    spyOn(dbModule, "readBlob").mockImplementation(async (key: string) => {
+      const value = blobs.get(key);
+      return value ? new Uint8Array(value) : undefined;
+    }),
+    spyOn(dbModule, "readRecords").mockImplementation(
+      async (projectId: string) =>
+        structuredClone(recordsByProject.get(projectId) ?? []),
+    ),
+    spyOn(dbModule, "appendRecord").mockImplementation(
+      async (projectId: string, seq: number, change: unknown) => {
+        const list = recordsByProject.get(projectId) ?? [];
+        list.push({
+          seq,
+          at: new Date().toISOString(),
+          change: structuredClone(change),
+        });
+        recordsByProject.set(projectId, list);
+      },
+    ),
+    spyOn(dbModule, "readEvents").mockImplementation(
+      async <T>(projectId: string) =>
+        structuredClone(eventsByProject.get(projectId) ?? []) as T[],
+    ),
+    spyOn(dbModule, "appendEvent").mockImplementation(
+      async (projectId: string, _seq: number, event: unknown) => {
+        const list = eventsByProject.get(projectId) ?? [];
+        list.push(structuredClone(event) as Stamped<ProjectEvent>);
+        eventsByProject.set(projectId, list);
+      },
+    ),
+  ];
+  return () => {
+    for (const spy of spies) spy.mockRestore();
+  };
+}
+
+function makeRouter(session: Session, record: ProjectRecord): Router {
+  const router = new Router();
+  const ctx: RouteContext = {
+    guarded: (handler) => handler,
+    withRecord: (handler) => (request, params, url) =>
+      handler(record, request, url, params),
+    withSession: (handler) => (request, params, url) =>
+      handler(session, request, url, params),
+    changes: (handler) => handler,
+    log: async () => session.project.history(),
+    runningAgents: async () => session.working().length,
+    conversationSnapshot: async () => ({
+      record,
+      log: session.project.history(),
+      data: session.project.data,
+      planSteps: session.planSteps(),
+      asksApprovals: session.facts().asksApprovals,
+      runningRuns: session.project.data.runs.filter(
+        (run) => run.status === "running",
+      ),
+    }),
+  };
+  mountArtifactRoutes(router, PROJECT_PREFIX, ctx);
+  mountConversationRoutes(router, PROJECT_PREFIX, ctx);
+  mountMaterialAndAnswerRoutes(router, PROJECT_PREFIX, ctx);
+  return router;
+}
+
+function waitForRunEnd(session: Session): Promise<void> {
+  return new Promise((resolve) => {
+    const unsubscribe = session.project.subscribe((heard) => {
+      if (
+        "run" in heard &&
+        typeof heard.run === "object" &&
+        heard.run !== null &&
+        (heard.run as { type?: unknown }).type === "message.run.ended"
+      ) {
+        unsubscribe();
+        resolve();
+      }
+    });
+  });
+}
+
+describe("Core-backed project routes and conversation cutover", () => {
+  let restoreDb: () => void;
+  let sandboxSpy: ReturnType<typeof spyOn>;
+  let inferenceSpy: ReturnType<typeof spyOn>;
+  let forwarder: Forwarder;
+  let tempDir: string;
+  let session: Session;
+  let record: ProjectRecord;
+  let router: Router;
+  let inferenceCalls: string[];
+
+  beforeEach(async () => {
+    restoreDb = setupMemoryDb();
+    inferenceCalls = [];
+    sandboxSpy = spyOn(Session.prototype, "sandbox").mockResolvedValue({
+      target: makeStubTarget(),
+      close: async () => {},
+    });
+    inferenceSpy = spyOn(aiModule, "createModelInference").mockImplementation(
+      () => ({
+        complete: async (input) => {
+          const last = input.turns.at(-1);
+          const text = JSON.stringify(last?.content ?? "");
+          inferenceCalls.push(text);
+          return {
+            ok: true as const,
+            output: {
+              turn: {
+                role: "assistant" as const,
+                at: new Date().toISOString(),
+                content: [{ type: "text" as const, text: "Acknowledged." }],
+              },
+              stopReason: "end" as const,
+              usage: {
+                input: 10,
+                output: 5,
+                cacheRead: 0,
+                cacheWrite: 0,
+                thinking: 0,
+              },
+            },
+          };
+        },
+      }),
+    );
+    forwarder = new Forwarder({ resolve: async () => undefined } as never);
+    tempDir = await mkdtemp(join(tmpdir(), "builder-cutover-"));
+    record = {
+      projectId: "proj-cutover",
+      tenantId: "ws-cutover",
+      title: "Cutover Test",
+      status: "active",
+      shippedAt: null,
+      profile: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    session = await Session.open(record.projectId, {
+      dataDirectory: tempDir,
+      model: TEST_MODEL,
+      access: TEST_ACCESS,
+      tenantId: record.tenantId,
+      forwarder,
+      coreDbPath: ":memory:",
+    });
+    router = makeRouter(session, record);
+  });
+
+  afterEach(async () => {
+    await session?.close();
+    forwarder?.stop();
+    inferenceSpy.mockRestore();
+    sandboxSpy.mockRestore();
+    restoreDb();
+    await rm(tempDir, { recursive: true, force: true });
+  });
+
+  test("withdraws older open question before opening a new one and validates malformed questions", async () => {
+    const first = await session.project.ask({
+      asked: {
+        questions: [
+          {
+            id: "q1",
+            header: "First",
+            question: "First question?",
+            options: [{ label: "A", description: "Option A" }],
+            multiple: false,
+            custom: true,
+          },
+        ],
+      },
+    });
+    expect(session.project.openQuestions().map((q) => q.id)).toEqual([
+      first.id,
+    ]);
+
+    const second = await session.project.ask({
+      asked: {
+        questions: [
+          {
+            id: "q1",
+            header: "Second",
+            question: "Second question?",
+            options: [{ label: "B", description: "Option B" }],
+            multiple: false,
+            custom: true,
+          },
+        ],
+      },
+    });
+    expect(session.project.openQuestions().map((q) => q.id)).toEqual([
+      second.id,
+    ]);
+
+    const bad = await questionCommand(session, {
+      questions: [
+        {
+          question: "Duplicate labels",
+          header: "Bad",
+          options: [
+            { label: "Same", description: "One" },
+            { label: "Same", description: "Two" },
+          ],
+        },
+      ],
+    });
+    expect(bad.isError).toBe(true);
+    expect(session.project.openQuestions().map((q) => q.id)).toEqual([
+      second.id,
+    ]);
+  });
+
+  test("non-waking notes stay idle and are delivered on the next waking turn", async () => {
+    await session.note("Designer tweak applied.", false);
+    expect(wakingUnhandled(session.project.history())).toHaveLength(0);
+    expect(atWork(session)).toBe(false);
+    expect(conversationStatusOf(session)).toBe("idle");
+    expect(inferenceCalls).toHaveLength(0);
+
+    const done = waitForRunEnd(session);
+    const res = await router.handle(
+      new Request(
+        "http://localhost/api/tenants/ws-cutover/projects/proj-cutover/messages",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ content: "Now build the page" }),
+        },
+      ),
+    );
+    expect(res?.status).toBe(202);
+    await done;
+    expect(inferenceCalls.length).toBe(1);
+    expect(inferenceCalls[0]).toContain("Designer tweak applied.");
+    expect(inferenceCalls[0]).toContain("Now build the page");
+    expect(conversationStatusOf(session)).toBe("idle");
+  });
+
+  test("pendingDocumentApproval reflects gated vs spontaneous documents and approval is idempotent single-wake", async () => {
+    const spontaneous = await session.project.file({
+      kind: "problem_brief",
+      title: "Problem Brief",
+      content: "# Brief\nDetails",
+    });
+    expect(
+      pendingDocumentApproval(session.project.data, session.planSteps(), true),
+    ).toEqual({
+      artifactId: spontaneous.artifactId,
+      kind: "problem_brief",
+      title: "Problem Brief",
+      version: 1,
+      gated: false,
+    });
+
+    // Adopt build-web-app plan (which gates build_plan approval).
+    let stepNum = 0;
+    const steps = readyPlanSteps(
+      CATALOG,
+      "build-web-app",
+      () => `s-${String(++stepNum)}`,
+    );
+    if (!steps) throw new Error("build-web-app plan missing");
+    await session.project.record({
+      type: "plan.saved",
+      plan: { steps, updatedAt: new Date().toISOString() },
+    });
+
+    const buildPlan = await session.project.file({
+      kind: "build_plan",
+      title: "Build Plan",
+      content: "# Build Plan\nSteps",
+    });
+
+    // Filing a newer ungated document must never hide an older gated build_plan.
+    await Bun.sleep(5);
+    await session.project.file({
+      kind: "problem_brief",
+      title: "Problem Brief",
+      content: "# Brief\nUpdated details",
+    });
+
+    const convRes = await router.handle(
+      new Request(
+        "http://localhost/api/tenants/ws-cutover/projects/proj-cutover/conversation",
+      ),
+    );
+    expect(convRes?.status).toBe(200);
+    const convBody = ProjectConversation.assert(await convRes?.json());
+    expect(convBody.pendingDocumentApproval).toEqual({
+      artifactId: buildPlan.artifactId,
+      kind: "build_plan",
+      title: "Build Plan",
+      version: 1,
+      gated: true,
+    });
+
+    const approveUrl = `http://localhost/api/tenants/ws-cutover/projects/proj-cutover/artifacts/${buildPlan.artifactId}/approval`;
+    const firstDone = waitForRunEnd(session);
+    const firstApprove = await router.handle(
+      new Request(approveUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ version: 1 }),
+      }),
+    );
+    expect(firstApprove?.status).toBe(200);
+    await firstDone;
+    expect(inferenceCalls).toHaveLength(1);
+
+    // Duplicate approval for v1 returns 200 without waking the coordinator a second time.
+    const secondApprove = await router.handle(
+      new Request(approveUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ version: 1 }),
+      }),
+    );
+    expect(secondApprove?.status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(inferenceCalls).toHaveLength(1);
+  });
+
+  test("POST /materials settles design-application picker cleanly so decide-layout advances, but never settles modal approvals", async () => {
+    let stepNum = 0;
+    const steps = readyPlanSteps(
+      CATALOG,
+      "guided-design",
+      () => `s-${String(++stepNum)}`,
+    );
+    if (!steps) throw new Error("guided-design plan missing");
+    await session.project.record({
+      type: "plan.saved",
+      plan: { steps, updatedAt: new Date().toISOString() },
+    });
+    await session.project.record({
+      type: "values.saved",
+      values: {
+        "requirements.outline": {
+          mostlyOn: "computer",
+          sections: [
+            { name: "Overview", pages: ["Home"] },
+            { name: "Tasks", pages: ["Board"] },
+          ],
+          lists: [
+            { name: "Tasks", fields: ["Title", "Status"], compared: true },
+          ],
+        },
+      },
+    });
+
+    const picker = await session.project.ask({
+      asked: { plugin: "designer", action: "design-application", input: {} },
+    });
+
+    const form = new FormData();
+    form.set("message", "Clean minimalist inspiration");
+    form.set("settleQuestionId", picker.id);
+    form.append(
+      "file",
+      new File([new Uint8Array([137, 80, 78, 71])], "moodboard.png", {
+        type: "image/png",
+      }),
+    );
+    const matRes = await router.handle(
+      new Request(
+        "http://localhost/api/tenants/ws-cutover/projects/proj-cutover/materials",
+        { method: "POST", body: form },
+      ),
+    );
+    expect(matRes?.status).toBe(200);
+    const matJson = (await matRes?.json()) as {
+      settledQuestionId?: string;
+    };
+    expect(matJson.settledQuestionId).toBe(picker.id);
+    expect(session.project.openQuestions()).toHaveLength(0);
+
+    // Downstream decide-layout (after: design-application) now opens decide-layout instead of looping back to design-application.
+    const nextPause = await executePause(CATALOG, adapter(session), {
+      plugin: "designer",
+      action: "decide-layout",
+    });
+    expect(nextPause).toMatchObject({
+      plugin: "designer",
+      action: "decide-layout",
+    });
+
+    // A screen that does NOT opt into settlesOnMaterials (such as designer/decide-layout) must NEVER be settled by POST /materials.
+    const layoutScreen = await session.project.ask({
+      asked: { plugin: "designer", action: "decide-layout", input: {} },
+    });
+    const layoutForm = new FormData();
+    layoutForm.set("message", "Extra reference");
+    layoutForm.set("settleQuestionId", layoutScreen.id);
+    layoutForm.append(
+      "file",
+      new File(["ref"], "ref.txt", { type: "text/plain" }),
+    );
+    const layoutRes = await router.handle(
+      new Request(
+        "http://localhost/api/tenants/ws-cutover/projects/proj-cutover/materials",
+        { method: "POST", body: layoutForm },
+      ),
+    );
+    expect(layoutRes?.status).toBe(200);
+    const layoutJson = (await layoutRes?.json()) as {
+      settledQuestionId?: string;
+    };
+    expect(layoutJson.settledQuestionId).toBeUndefined();
+    expect(session.project.openQuestions().map((q) => q.id)).toEqual([
+      layoutScreen.id,
+    ]);
+
+    // Modal confirmation (feedback / custom: false) must NEVER be settled by POST /materials.
+    const modal = await session.project.ask({
+      asked: {
+        questions: [
+          {
+            id: "approve",
+            header: "Secret access",
+            question: "Allow secret access?",
+            options: [
+              { label: "Approve", description: "Allow" },
+              { label: "Deny", description: "Deny" },
+            ],
+            multiple: false,
+            custom: false,
+          },
+        ],
+      },
+      resume: {
+        mode: "result",
+        call: { command: "secrets.request", name: "API_KEY" },
+      },
+    });
+
+    const modalForm = new FormData();
+    modalForm.set("message", "Another file");
+    modalForm.set("settleQuestionId", modal.id);
+    modalForm.append(
+      "file",
+      new File(["notes"], "notes.txt", { type: "text/plain" }),
+    );
+    const modalRes = await router.handle(
+      new Request(
+        "http://localhost/api/tenants/ws-cutover/projects/proj-cutover/materials",
+        { method: "POST", body: modalForm },
+      ),
+    );
+    expect(modalRes?.status).toBe(200);
+    const modalJson = (await modalRes?.json()) as {
+      settledQuestionId?: string;
+    };
+    expect(modalJson.settledQuestionId).toBeUndefined();
+    expect(session.project.openQuestions().map((q) => q.id)).toEqual([
+      modal.id,
+    ]);
+  });
+
+  test("GET /stream sends an immediate initial status chunk and replays missed events via Last-Event-ID", async () => {
+    const first = await session.project.emit({
+      type: "message",
+      from: "person",
+      text: "First message",
+    });
+    await session.project.emit({
+      type: "handled",
+      of: first.seq,
+    });
+    const second = await session.project.emit({
+      type: "message",
+      from: "builder",
+      text: "Second message",
+    });
+
+    const controller = new AbortController();
+    const streamRes = await router.handle(
+      new Request(
+        "http://localhost/api/tenants/ws-cutover/projects/proj-cutover/stream",
+        {
+          headers: { "last-event-id": String(first.seq) },
+          signal: controller.signal,
+        },
+      ),
+    );
+    expect(streamRes?.status).toBe(200);
+    const reader = streamRes?.body?.getReader();
+    if (!reader) throw new Error("Expected readable SSE body");
+
+    let text = "";
+    const decoder = new TextDecoder();
+    const deadline = Date.now() + 500;
+    while (Date.now() < deadline && !text.includes("Second message")) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      text += decoder.decode(chunk.value);
+    }
+    controller.abort();
+    expect(text).toContain("event: status");
+    expect(text).toContain(`id: ${String(second.seq)}`);
+    expect(text).toContain("event: message.created");
+    expect(text).toContain("Second message");
+    expect(text).not.toContain("First message");
+  });
+
+  test("POST /answers accepts { questionId, answer } and closes the open question", async () => {
+    const q = await session.project.ask({
+      asked: {
+        questions: [
+          {
+            id: "q1",
+            header: "Color",
+            question: "Pick a color",
+            options: [{ label: "Blue", description: "Calm blue" }],
+            multiple: false,
+            custom: true,
+          },
+        ],
+      },
+    });
+    const res = await router.handle(
+      new Request(
+        "http://localhost/api/tenants/ws-cutover/projects/proj-cutover/answers",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            questionId: q.id,
+            answer: { answers: { q1: ["Blue"] } },
+          }),
+        },
+      ),
+    );
+    expect(res?.status).toBe(200);
+    expect(await res?.json()).toEqual({ questionId: q.id });
+    expect(session.project.openQuestions()).toHaveLength(0);
+    expect(
+      type({ questionId: "string > 0" }).allows({ questionId: q.id }),
+    ).toBe(true);
+  });
+});

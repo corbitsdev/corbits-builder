@@ -1,31 +1,27 @@
-import type { AnswerOutcome } from "../screens/question-outcome.tsx";
-/**
- * What the project room does once it is ready.
- *
- * One conversation with the coordinator, and the project view beside it. `useRoom` works on the
- * loaded snapshot `useRoomGate` hands over: it holds which project view tab is open, calls the
- * room's parts in turn, each passing on what the next needs, and puts their results together as
- * the view's props. The parts run their effects in the order they are called, so the order below
- * is the order the room's reads, streams and timers start in.
- */
 import { useRef, useState } from "react";
-import type { QuestionAnswer } from "@corbits-builder/schemas/conversation";
+import type {
+  PendingDocumentApproval,
+  QuestionAnswer,
+} from "@corbits-builder/schemas/conversation";
+import { toast } from "sonner";
 import { stopRun } from "../../../api/activity.ts";
-import type { SpaceScreenProps } from "../screens/plugin-screens.tsx";
-import { useCommentDrafts, usePromptBox } from "../prompt/prompt-box.model.ts";
-import type { ReadyRoomProps } from "./room-gate.model.ts";
-import { useProjectRestore } from "./project-restore.model.ts";
-import { useDelivery } from "../prompt/delivery.model.ts";
-import { usePaneDocuments } from "../pane/pane-documents.model.ts";
-import { useScreenSupplies } from "./screen-supplies.model.ts";
-import { useAppPreview } from "../app/app-preview.model.ts";
+import { approveDocument } from "../../../api/artifacts.ts";
+import { wording } from "../../../config.ts";
+import { humanFaultWithCode } from "../../../lib/human-fault.ts";
 import type { EnableAiDialogProps } from "../../model-setup.model.ts";
-import type { RoomContent } from "./room.types.ts";
-import { roomDock } from "../prompt/room-dock.ts";
-import { useProjectSidebar } from "../sidebar/project-sidebar.model.ts";
 import type { ProjectMenuHost } from "../../project-menu.model.ts";
+import { useAppPreview } from "../app/app-preview.model.ts";
+import { usePaneDocuments } from "../pane/pane-documents.model.ts";
+import { useDelivery } from "../prompt/delivery.model.ts";
+import { useCommentDrafts, usePromptBox } from "../prompt/prompt-box.model.ts";
+import { roomDock } from "../prompt/room-dock.ts";
 import type { RoomSession } from "../room-session.ts";
+import type { SpaceScreenProps } from "../screens/plugin-screens.tsx";
+import type { AnswerOutcome } from "../screens/question-outcome.tsx";
+import { useProjectSidebar } from "../sidebar/project-sidebar.model.ts";
+import { useProjectRestore } from "./project-restore.model.ts";
 import { useRoomConversation } from "./room-conversation.model.ts";
+import type { ReadyRoomProps } from "./room-gate.model.ts";
 import {
   buildDocumentPane,
   buildRoomLayout,
@@ -34,6 +30,8 @@ import {
   resolveEmptyConversation,
   screenShowsTab,
 } from "./room-view-builders.ts";
+import type { RoomContent } from "./room.types.ts";
+import { useScreenSupplies } from "./screen-supplies.model.ts";
 
 function useRoomDocumentsAndDelivery(
   props: ReadyRoomProps,
@@ -41,31 +39,38 @@ function useRoomDocumentsAndDelivery(
   openProject: (tab: string) => void,
   setProjectOpen: (open: boolean) => void,
 ) {
-  const { projectId, onChanged, runTenantId, snapshot, refetchProject } = props;
+  const {
+    projectId,
+    onChanged,
+    runTenantId,
+    artifacts,
+    plan,
+    conversation,
+    refetchProject,
+  } = props;
   const restore = useProjectRestore({ projectId, refetchProject, onChanged });
   const docs = usePaneDocuments({
     projectId,
-    archived: conv.archived,
-    snapshot,
+    artifacts,
     following: {
       working: conv.phase.streaming || conv.phase.thinking,
       liveText: `${conv.liveTurn?.text ?? ""}\n${conv.latestAssistant ?? ""}`,
     },
-    reload: conv.reload,
+    reload: conv.reloadAsync,
     onChanged,
     closeProject: () => setProjectOpen(false),
   });
-  const answerScreen = async (signalName: string, given: QuestionAnswer) => {
+  const answerScreen = async (questionId: string, given: QuestionAnswer) => {
     const isCurrent =
       conv.screenQuestion !== undefined &&
-      signalName === conv.screenQuestion.signalName;
+      questionId === conv.screenQuestion.questionId;
     const accepted = conv.screenDecides && isCurrent && "output" in given;
     const requestedChanges =
       conv.screenDecides && isCurrent && "reply" in given;
     const targetTab = requestedChanges
       ? screenShowsTab(conv.screenAsks?.shows, docs.paneDocuments)
       : null;
-    const sent = await conv.answer(signalName, given);
+    const sent = await conv.answer(questionId, given);
     if (sent && accepted) setProjectOpen(false);
     else if (sent && targetTab !== null) openProject(targetTab);
     return sent;
@@ -74,11 +79,23 @@ function useRoomDocumentsAndDelivery(
     composer: conv.composer,
     question: { openQuestion: conv.openQuestion, answer: answerScreen },
   });
+  const approvePendingDocument = async (approval: PendingDocumentApproval) => {
+    try {
+      await approveDocument(projectId, approval.artifactId, approval.version);
+      await conv.reloadAsync();
+      onChanged();
+    } catch (cause) {
+      toast.error(
+        await humanFaultWithCode(cause, wording.documentApproval.failed),
+      );
+    }
+  };
   const screenData = useScreenSupplies({
     projectId,
     archived: conv.archived,
     runTenantId,
-    snapshot,
+    artifacts,
+    plan,
     screenQuestion: conv.screenQuestion,
     questions: conv.questions,
     shownDocuments: docs.shownDocuments,
@@ -86,11 +103,15 @@ function useRoomDocumentsAndDelivery(
     drafted: conv.composer.text.trim().length > 0,
     reload: conv.reload,
   });
-  const { liveApp, userManual } = useAppPreview({ projectId, snapshot });
+  const { liveApp, userManual } = useAppPreview({
+    projectId,
+    conversationSeq: conversation.seq,
+  });
   return {
     restore,
     docs,
     answerScreen,
+    approvePendingDocument,
     deliver,
     send,
     screenData,
@@ -136,9 +157,11 @@ function useRoomWorkspace(
   const promptBox = usePromptBox(session, {
     openQuestion: conv.openQuestion,
     onAnswer: base.answerScreen,
+    pendingDocumentApproval: conv.pendingDocumentApproval,
+    onApprovePending: base.approvePendingDocument,
     sending: conv.composer.sending,
-    plan: props.snapshot.plan.steps,
-    screens: props.snapshot.plan.screens.filter((screen) =>
+    plan: props.plan.steps,
+    screens: props.plan.screens.filter((screen) =>
       Boolean(base.screenData.screenOf(screen)?.placement.promptBox),
     ),
     screenOf: base.screenData.screenOf,
@@ -157,7 +180,7 @@ function useRoomWorkspace(
     onProjectError: props.onProjectError,
     onOpenSettings: props.onOpenSettings,
     onNewProject: props.onNewProject,
-    plan: props.snapshot.plan.steps,
+    plan: props.plan.steps,
     documents: base.docs.paneDocuments,
     appShown: base.liveApp !== null,
     manualShown: base.userManual !== null,
@@ -197,16 +220,15 @@ function assembleRoomDock(args: {
   return roomDock({
     archived: conv.archived,
     restore: ws.restore,
-    modelNeeded: props.start.modelNeeded?.message ?? null,
-    providerMissing: props.start.providerMissing,
-    startFault: props.start.fault,
-    onOpenSettings: props.onOpenSettings,
-    onRetryStart: () => void props.start.retry(),
+    providerMissing: props.providerMissing,
     phase: conv.phase,
     composer: {
       box: conv.composer.box,
       onSend: ws.send,
       ...(onStop === undefined ? {} : { onStop }),
+      conversationFault: conv.conversationError,
+      onRetryConversation: () =>
+        void ws.deliver(wording.promptBox.status.tryAgainMessage),
       onEnableAi: () => args.setEnablingAi(true),
       suggestedReplies: conv.replies,
       onReply: (reply) => void ws.deliver(reply),
@@ -246,10 +268,8 @@ function assembleRoomView(args: {
         thinking: conv.phase.thinking,
         paneDeliverables: ws.docs.paneDeliverables,
         onOpenDocument: openProject,
-        approvals: conv.settledApprovals,
         sentId: conv.sentId,
         questions: conv.questions,
-        events: conv.events,
         projectValues: ws.screenData.projectValues,
         screenOf: ws.screenData.screenOf,
         screenSupplies: ws.screenData.supplies,
@@ -287,7 +307,7 @@ function assembleRoomView(args: {
   };
 }
 
-/** The room with its first read in hand: everything here works on a loaded snapshot. */
+/** The room with its first read in hand: everything here works on decoupled Core-native queries. */
 export function useRoom(props: ReadyRoomProps): {
   view: RoomContent;
   /** The project's own menu, opened from its name in the sidebar; null until the list has it. */

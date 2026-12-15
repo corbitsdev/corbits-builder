@@ -63,7 +63,7 @@ function Box({ dock, waiting, width = 560 }: Args) {
   );
 }
 
-const progressKey = `unsent:questions:${question.signalName}`;
+const progressKey = `unsent:questions:${question.questionId}`;
 
 const meta = {
   title: "Screens/Workspace/Prompt box",
@@ -213,29 +213,6 @@ export const Narrow: Story = { args: { ...asking, width: 360 } };
 export const Archived: Story = {
   args: {
     dock: { kind: "archived", restoring: false, fault: null, onRestore: fn() },
-  },
-};
-
-export const ModelNeeded: Story = {
-  args: {
-    dock: {
-      kind: "modelNeeded",
-      message: "Connect a model to keep working on this project.",
-      onOpenSettings: fn(),
-      onRetry: fn(),
-    },
-  },
-};
-
-export const Starting: Story = { args: { dock: { kind: "starting" } } };
-
-export const StartFailed: Story = {
-  args: {
-    dock: {
-      kind: "startFailed",
-      message: "The coordinator did not start.",
-      onRetry: fn(),
-    },
   },
 };
 

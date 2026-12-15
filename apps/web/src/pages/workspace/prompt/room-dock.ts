@@ -8,17 +8,8 @@ import type { RoomPhase } from "./room-status.ts";
 export type DockRoom = {
   archived: boolean;
   restore: { restoring: boolean; fault: string | null; onRestore: () => void };
-  /** Why the coordinator has no model to run on, in the server's words; null while it has one. */
-  modelNeeded: string | null;
   providerMissing: boolean;
-  /** Why the coordinator did not start; null when it did or has not tried. */
-  startFault: string | null;
-  onOpenSettings: () => void;
-  onRetryStart: () => void;
-  phase: Pick<
-    RoomPhase,
-    "unbound" | "between" | "busy" | "composerWaits" | "streaming" | "thinking"
-  >;
+  phase: Pick<RoomPhase, "busy" | "composerWaits" | "streaming" | "thinking">;
   composer: {
     box: Pick<
       RoomComposer,
@@ -26,6 +17,8 @@ export type DockRoom = {
     >;
     onSend: () => void;
     onStop?: () => void;
+    conversationFault?: string | null;
+    onRetryConversation?: () => void;
     onEnableAi: () => void;
     suggestedReplies: readonly string[];
     onReply: (reply: string) => void;
@@ -47,24 +40,6 @@ export function roomDock(room: DockRoom): RoomDock {
       fault: room.restore.fault,
       onRestore: room.restore.onRestore,
     };
-  // A coordinator with no model to run on cannot answer, even one still bound from before.
-  if (room.modelNeeded !== null && !providerMissing)
-    return {
-      kind: "modelNeeded",
-      message: room.modelNeeded,
-      onOpenSettings: room.onOpenSettings,
-      onRetry: room.onRetryStart,
-    };
-  // The person does not start the coordinator by typing: an unbound room waits for the
-  // start that opening it asked for, and a refused start says why and offers it again.
-  if (phase.unbound && !providerMissing && !phase.between) {
-    if (room.startFault === null) return { kind: "starting" };
-    return {
-      kind: "startFailed",
-      message: room.startFault,
-      onRetry: room.onRetryStart,
-    };
-  }
   const { box, promptBox, comments } = room.composer;
   const planRunning = promptBox.facts.plan.some((step) =>
     "steps" in step
@@ -78,6 +53,17 @@ export function roomDock(room: DockRoom): RoomDock {
     ...(room.composer.onStop === undefined
       ? {}
       : { onStop: room.composer.onStop }),
+    ...(room.composer.conversationFault === undefined ||
+    room.composer.conversationFault === null
+      ? {}
+      : {
+          conversationFault: room.composer.conversationFault,
+          ...(providerMissing ||
+          phase.busy ||
+          room.composer.onRetryConversation === undefined
+            ? {}
+            : { onRetryConversation: room.composer.onRetryConversation }),
+        }),
     working: phase.streaming || phase.thinking || planRunning,
     placeholder: composerPlaceholder({
       questionsOpen: room.composer.questionOpen,

@@ -285,12 +285,12 @@ export async function waitForRunIdle(
   baseUrl: string,
   cookie: string,
   tenantId: string,
-  runId: string,
+  projectId: string,
 ): Promise<void> {
   const deadline = Date.now() + 8000;
   while (Date.now() < deadline) {
     const res = await fetch(
-      `${baseUrl}/api/tenants/${tenantId}/workflows/runs/${runId}/steps`,
+      `${baseUrl}/api/tenants/${tenantId}/projects/${projectId}/steps`,
       { headers: { cookie } },
     );
     if (res.ok) {
@@ -301,7 +301,9 @@ export async function waitForRunIdle(
     }
     await Bun.sleep(40);
   }
-  throw new Error(`Timed out waiting for run ${runId} to settle to idle.`);
+  throw new Error(
+    `Timed out waiting for project ${projectId} to settle to idle.`,
+  );
 }
 
 export async function collectDeltaText(
@@ -328,6 +330,13 @@ export async function collectDeltaText(
       const parsed = parseSseFrames(buffer);
       buffer = parsed.remainder;
       for (const frame of parsed.frames) {
+        if (frame.event === "message.delta") {
+          const payload = JSON.parse(frame.data) as { text?: string };
+          if (typeof payload.text === "string") {
+            accumulated = payload.text;
+          }
+          continue;
+        }
         if (frame.event !== "run") continue;
         const payload = JSON.parse(frame.data) as {
           type?: string;

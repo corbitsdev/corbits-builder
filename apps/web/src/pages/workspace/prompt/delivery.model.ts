@@ -15,7 +15,7 @@ export function useDelivery({
   question: {
     openQuestion: ConversationQuestion | undefined;
     answer: (
-      signalName: string,
+      questionId: string,
       answer: GivenQuestionAnswer,
     ) => Promise<boolean>;
   };
@@ -26,7 +26,7 @@ export function useDelivery({
     if (body.trim().length === 0 || sending) return false;
     // While the coordinator waits on its question, whatever the person types is their answer.
     if (openQuestion !== undefined) {
-      const sent = await answer(openQuestion.signalName, {
+      const sent = await answer(openQuestion.questionId, {
         reply: body.trim(),
       });
       if (sent && clearComposer) composer.setText("");

@@ -41,13 +41,14 @@ const ask: PromptQuestion["asked"] = {
   ],
 };
 
-const signalName = "call-1";
+const questionId = "call-1";
+const AT = "2026-10-30T12:00:00.000Z";
 
 const meta = {
   title: "Screens/Workspace/QuestionsCard",
   component: QuestionsCard,
   args: {
-    question: { at: 0, signalName, asked: ask, status: "open" },
+    question: { seq: 1, at: AT, questionId, asked: ask, status: "open" },
     disabled: false,
     onAnswer: fn(() => Promise.resolve(true)),
   },
@@ -58,7 +59,7 @@ const meta = {
       </div>
     ),
   ],
-  beforeEach: () => sessionStorage.removeItem(`unsent:questions:${signalName}`),
+  beforeEach: () => sessionStorage.removeItem(`unsent:questions:${questionId}`),
 } satisfies Meta<typeof QuestionsCard>;
 
 export default meta;
@@ -92,8 +93,9 @@ export const OneQuestion: Story = {
   decorators: [inPromptBox],
   args: {
     question: {
-      at: 0,
-      signalName,
+      seq: 1,
+      at: AT,
+      questionId,
       asked: { questions: [ask.questions[1]!] },
       status: "open",
     },
@@ -104,8 +106,9 @@ export const TypedAnswer: Story = {
   decorators: [inPromptBox],
   args: {
     question: {
-      at: 0,
-      signalName,
+      seq: 1,
+      at: AT,
+      questionId,
       asked: {
         questions: [
           {
@@ -146,8 +149,9 @@ export const Disabled: Story = {
 export const Answered: Story = {
   args: {
     question: {
-      at: 0,
-      signalName,
+      seq: 1,
+      at: AT,
+      questionId,
       asked: ask,
       status: "answered",
       answer: {
@@ -163,8 +167,9 @@ export const Answered: Story = {
 export const AnsweredInChat: Story = {
   args: {
     question: {
-      at: 0,
-      signalName,
+      seq: 1,
+      at: AT,
+      questionId,
       asked: ask,
       status: "answered",
       answer: { reply: "Actually, let's build a game." },
@@ -173,5 +178,7 @@ export const AnsweredInChat: Story = {
 };
 
 export const Closed: Story = {
-  args: { question: { at: 0, signalName, asked: ask, status: "closed" } },
+  args: {
+    question: { seq: 1, at: AT, questionId, asked: ask, status: "withdrawn" },
+  },
 };

@@ -72,10 +72,12 @@ export const Output = type({
   "palette?": PaletteId,
   "pairing?": PairingId,
 }).narrow((output, ctx) => {
-  const needs = fieldsOf(output.path);
-  const admitted = new Set<string>(["path", "details", ...needs]);
+  const all = fieldsOf(output.path);
+  const required =
+    output.path === "inspiration" ? PATHS.inspiration.before : all;
+  const admitted = new Set<string>(["path", "details", ...all]);
   const fits =
-    needs.every((field) => output[field] !== undefined) &&
+    required.every((field) => output[field] !== undefined) &&
     Object.entries(output).every(
       ([field, value]) => value === undefined || admitted.has(field),
     );
@@ -83,7 +85,7 @@ export const Output = type({
     fits ||
     ctx.reject({
       path: ["path"],
-      expected: `a ${output.path} answer of ${needs.join(", ")}`,
+      expected: `a ${output.path} answer of ${required.join(", ")}`,
     })
   );
 });

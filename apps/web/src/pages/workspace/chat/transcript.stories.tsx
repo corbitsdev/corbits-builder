@@ -107,20 +107,13 @@ export const Sending: Story = {
   },
 };
 
-export const ApprovalDecided: Story = {
-  args: {
-    approvals: [
-      { approvalId: "approval-1", title: "Problem brief v2", at: 2.5 },
-    ],
-  },
-};
-
 export const QuestionAnswered: Story = {
   args: {
     questions: [
       {
-        at: 4,
-        signalName: "question-1",
+        seq: 4,
+        at: "2026-10-30T12:00:04.000Z",
+        questionId: "question-1",
         asked,
         status: "answered",
         answer: { answers: { audience: ["The owner (Recommended)"] } },
@@ -131,7 +124,15 @@ export const QuestionAnswered: Story = {
 
 export const QuestionClosed: Story = {
   args: {
-    questions: [{ at: 4, signalName: "question-1", asked, status: "closed" }],
+    questions: [
+      {
+        seq: 4,
+        at: "2026-10-30T12:00:04.000Z",
+        questionId: "question-1",
+        asked,
+        status: "withdrawn",
+      },
+    ],
   },
 };
 

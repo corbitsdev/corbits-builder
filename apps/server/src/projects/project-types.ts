@@ -1,4 +1,3 @@
-import type { CheckRecord } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
 
 const StepMarks = {
@@ -139,6 +138,5 @@ export type ProjectData = {
   plan: Plan | null;
   following: string[];
   runs: RunRecord[];
-  checks: CheckRecord[];
   rules: Rule[];
 };

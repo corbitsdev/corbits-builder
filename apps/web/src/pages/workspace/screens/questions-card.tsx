@@ -54,14 +54,14 @@ export function QuestionsCard({
   disabled: boolean;
   onAnswer: (answer: GivenQuestionAnswer) => Promise<boolean>;
 }) {
-  const { signalName, asked } = question;
-  const outcome = useQuestionOutcome(signalName);
+  const { questionId, asked } = question;
+  const outcome = useQuestionOutcome(questionId);
   const readProgress = useMemo(
     () => progressFor(asked.questions),
     [asked.questions],
   );
   const { draft, change, sending, send } = useAnswer(
-    `unsent:questions:${signalName}`,
+    `unsent:questions:${questionId}`,
     readProgress,
     onAnswer,
   );
@@ -73,7 +73,7 @@ export function QuestionsCard({
     case "open":
       return (
         <OpenCard
-          id={signalName}
+          id={questionId}
           ask={asked}
           blocked={disabled}
           sending={sending || outcome?.kind === "sending"}
@@ -104,7 +104,7 @@ export function QuestionsCard({
       return (
         <Settled ask={asked} answer={question.answer} sent={focusFollows} />
       );
-    case "closed":
+    case "withdrawn":
       return (
         <ClosedQuestions
           asks={asked.questions.map(({ question: ask }) => ask)}

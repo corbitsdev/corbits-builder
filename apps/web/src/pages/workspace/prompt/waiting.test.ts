@@ -14,7 +14,7 @@ describe("what waits on the person", () => {
   test("the coordinator's question waits", () => {
     const waiting = waitingOn(rooms.asking);
     expect(waiting).toEqual([
-      { kind: "question", key: "question:orders", signalName: "orders" },
+      { kind: "question", key: "question:orders", questionId: "orders" },
     ]);
   });
 
@@ -26,7 +26,7 @@ describe("what waits on the person", () => {
       "plugin",
     ]);
     expect(spaceScreens(waiting)[0]).toMatchObject({
-      signalName: "fonts",
+      questionId: "fonts",
       title: "Pick the fonts",
     });
   });
