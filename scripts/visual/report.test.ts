@@ -291,7 +291,13 @@ test("net new and removed screens show their one image and a note, never an empt
   expect(text).toContain("| ![Before](./before/gone.png) | `<Removed>` |");
   expect(text).not.toContain("—");
   const page = html(report);
-  expect(page).toContain("new / desktop-light: net new");
+  expect(page).toContain(
+    'new / desktop-light: <strong class="flag new">net new</strong>',
+  );
+  expect(page).toContain(
+    'gone / desktop-light: <strong class="flag removed">removed</strong>',
+  );
+  expect(page).not.toMatch(/<details open[^>]*><summary>[^<]*(new|gone) \//);
   expect(page).toContain("&lt;Removed&gt;");
   expect(page).not.toContain("—");
   expect(page).toContain("&lt;New&gt;");
@@ -367,7 +373,9 @@ test("a scene's ID leads its name in the markdown and the page", () => {
   expect(markdown(report)).toContain(
     "### H-3F9A2C b--two / desktop-light: net new",
   );
-  expect(html(report)).toContain("S-07 a--one / desktop-light: net new");
+  expect(html(report)).toContain(
+    'S-07 a--one / desktop-light: <strong class="flag new">net new</strong>',
+  );
   expect(sceneLabel({}, "a--one")).toBe("a--one");
 });
 
@@ -436,13 +444,13 @@ test("the report carries its format version at the top and in the tab title", ()
     selection: { reasons: {}, leftOut: [] },
     pull: { number: 501, url: "https://github.com/o/r/pull/501" },
   };
-  expect(REPORT_VERSION).toBe("0.4.0");
-  expect(markdown(report)).toContain("Report format v0.4.0");
+  expect(REPORT_VERSION).toBe("0.5.0");
+  expect(markdown(report)).toContain("Report format v0.5.0");
   const page = html(report);
   expect(page).toContain(
-    "<title>Builder UI visual evidence v0.4.0 (PR #501)</title>",
+    "<title>Builder UI visual evidence v0.5.0 (PR #501)</title>",
   );
-  expect(page).toContain("Report format v0.4.0");
+  expect(page).toContain("Report format v0.5.0");
   const { version: _version, ...old } = report;
   expect(html(old)).toContain("unversioned");
 });
