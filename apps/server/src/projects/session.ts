@@ -17,6 +17,7 @@ import {
   BUILDER_NOTE_LEAD,
   type GivenQuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
+import { type } from "arktype";
 import {
   openCoreRuntime,
   totalUsage,
@@ -25,12 +26,14 @@ import {
 import { currentVault } from "../credentials/vault.ts";
 import { env } from "../db/environment.ts";
 import { CATALOG, type Catalog } from "../plugins/catalog.ts";
+import { execute, executePause } from "../plugins/execute.ts";
 import { createSandboxIsolation } from "@corbits-builder/isolation/core";
-import { serveTarget } from "@corbits-builder/isolation/host";
+import { serveTarget, serveTargetHttp } from "@corbits-builder/isolation/host";
 import { Preview } from "@corbits-builder/isolation/preview-runner";
 import {
   targetSocketPath,
   type Target,
+  type TargetFactory,
   type TargetOptions,
 } from "@corbits-builder/isolation/target";
 import {
@@ -39,9 +42,13 @@ import {
   usesHttpBridge,
 } from "@corbits-builder/isolation/targets";
 import type { HostTool } from "@corbits-builder/isolation/tools";
-import { activeAppWriter, releaseAppWriter } from "./app-verify.ts";
 import { previewCommand } from "./preview.ts";
-import { coordinatorTools, savePlan } from "../coordinator/commands.ts";
+import {
+  adapter,
+  coordinatorTools,
+  FEEDBACK_APPROVE_LABEL,
+  savePlan,
+} from "../coordinator/commands.ts";
 import { clearInputsCache, DESIGN_INPUTS, writeInputs } from "./inputs.ts";
 import { factsOf, listedArtifacts, planFor, type Cards } from "./plan.ts";
 import { buildProjectMap, writeProjectMap } from "./project-map.ts";
@@ -50,32 +57,214 @@ import {
   projectRoot,
   unhandled,
   type Input,
+  type Question,
   type RunRecord,
 } from "./project.ts";
 import {
+  approvalPreferencesSection,
   coordinatorPrompt,
   persona,
+  preferenceValues,
   rulesSection,
 } from "../coordinator/prompt.ts";
-import {
-  approvalPreferencesSection,
-  approveShownArtifact,
-  inboxText,
-  openContainerSandbox,
-  preferenceValues,
-  restartNote,
-  resumeQuestionAnswer,
-  validateShownArtifacts,
-} from "./session-helpers.ts";
 import {
   AGENTS_FOLDER,
   json,
   need,
+  newId,
   now,
   type Live,
   type SessionContext,
   type SessionOptions,
 } from "./shared.ts";
+
+const FeedbackResumeCall = type({
+  command: "'feedback'",
+  kind: "'bug' | 'feedback'",
+  title: "string > 0",
+  body: "string > 0",
+});
+
+const UnknownArray = type("unknown[]");
+
+export function isAppWorkflow(
+  workflow: string,
+  catalog: Catalog = CATALOG,
+): boolean {
+  const installed = catalog.packages.get(workflow);
+  return (
+    installed !== undefined &&
+    "agent" in installed &&
+    installed.agent.workspace?.kind === "app"
+  );
+}
+
+async function openContainerSandbox(
+  create: TargetFactory,
+  tools: readonly HostTool[],
+  options: Omit<TargetOptions, "token" | "hostPort" | "hostToken">,
+  containerBridge = true,
+): Promise<{ target: Target; close: () => Promise<void> }> {
+  let target: Target | undefined;
+  const httpHost = await serveTargetHttp(() => tools, {
+    containerBridge,
+    shown: (text) => target?.modelText(text) ?? text,
+  });
+  try {
+    target = await create({
+      ...options,
+      token: httpHost.token,
+      hostPort: httpHost.port,
+      hostToken: httpHost.token,
+    });
+  } catch (cause) {
+    await httpHost.close();
+    throw cause;
+  }
+  return {
+    target,
+    close: async () => {
+      await target.close?.();
+      await httpHost.close();
+      await rm(dirname(options.paths.socket), { recursive: true, force: true });
+    },
+  };
+}
+
+// What the coordinator reads after its turn, when several things arrived while it worked: each in
+// order, a person's message marked as theirs, as a Builder note already is.
+function inboxText(inputs: readonly Input[]) {
+  const [only] = inputs;
+  if (inputs.length === 1 && only) return only.text;
+  const parts = inputs.map((input) =>
+    input.type === "message" ? `From the person: ${input.text}` : input.text,
+  );
+  return [
+    `${String(inputs.length)} messages arrived while you worked, oldest first.`,
+    ...parts,
+  ].join("\n\n---\n\n");
+}
+
+// What the coordinator hears after a server restart: the messages its lost turns were handling, and
+// the agents the restart paused.
+function restartNote(
+  lost: readonly { text: string }[],
+  paused: readonly RunRecord[],
+) {
+  if (lost.length === 0 && paused.length === 0) return undefined;
+  const parts = ["The server restarted."];
+  if (lost.length > 0)
+    parts.push(
+      `Your turn on these was lost; builder agents list and .builder/MAP.md give the current state to continue from:\n${lost.map(({ text }) => `> ${text.replace(BUILDER_NOTE_LEAD, "")}`).join("\n")}`,
+    );
+  if (paused.length > 0)
+    parts.push(
+      `Paused: ${paused.map((run) => run.runId).join(", ")}. Continue or stop each with builder agents.`,
+    );
+  return parts.join("\n\n");
+}
+
+async function handleFeedbackAnswer(
+  project: Project,
+  call: Record<string, unknown>,
+  given: GivenQuestionAnswer,
+): Promise<string> {
+  const parsed = FeedbackResumeCall(call);
+  if (parsed instanceof type.errors)
+    throw new Error(`invalid feedback call: ${parsed.summary}`);
+  const { kind, title, body } = parsed;
+  const approved =
+    "answers" in given &&
+    Array.isArray(given.answers["confirm"]) &&
+    given.answers["confirm"].includes(FEEDBACK_APPROVE_LABEL);
+  if (!approved)
+    return `The person did not approve submitting the ${kind} report "${title}". Nothing was submitted.`;
+  const stored = UnknownArray(project.data.values["feedback.reports"]);
+  const existing = stored instanceof type.errors ? [] : stored;
+  const report = { id: newId("fb"), kind, title, body, approvedAt: now() };
+  await project.record({
+    type: "values.saved",
+    values: { "feedback.reports": [...existing, report] },
+  });
+  return `Recorded the person-approved ${kind} report "${title}" as ${report.id}.`;
+}
+
+async function validateShownArtifacts(
+  project: Project,
+  approves: readonly { artifactId: string; version: number }[],
+) {
+  for (const shown of approves) {
+    const artifact = project.artifact(shown.artifactId);
+    if (!artifact) throw new Error(`${shown.artifactId} is not filed`);
+    if (!artifact.versions.some((each) => each.version === shown.version)) {
+      throw new Error(
+        `${shown.artifactId} has no version ${String(shown.version)}`,
+      );
+    }
+    if (artifact.kind === "design_option") {
+      const read = await project.content(artifact, shown.version);
+      if (!read)
+        throw new Error(
+          `${shown.artifactId} has no version ${String(shown.version)}`,
+        );
+    }
+  }
+}
+
+async function approveShownArtifact(
+  project: Project,
+  { artifactId, version }: { artifactId: string; version: number },
+) {
+  const artifact = project.artifact(artifactId);
+  if (!artifact) throw new Error(`${artifactId} is not filed`);
+  if (artifact.kind !== "design_option")
+    return project.approve(artifactId, version, "screen");
+  const read = await project.content(artifact, version);
+  if (!read) throw new Error(`${artifactId} has no version ${String(version)}`);
+  const design = await project.file({
+    kind: "design",
+    title: artifact.title,
+    content: read.content,
+    ...(read.version.files ? { files: read.version.files } : {}),
+  });
+  await project.approve(design.artifactId, design.version, "screen");
+}
+
+async function resumeQuestionAnswer(
+  session: SessionContext,
+  resume: NonNullable<Question["resume"]>,
+  given: GivenQuestionAnswer,
+): Promise<string> {
+  try {
+    if (resume.call["command"] === "feedback") {
+      return await handleFeedbackAnswer(session.project, resume.call, given);
+    }
+    if (resume.mode !== "rerun") return "";
+    const pause = await executePause(
+      session.catalog,
+      adapter(session),
+      resume.call,
+    );
+    if (typeof pause === "string")
+      return `With that answer, your execute call was refused: ${pause}`;
+    if (pause !== undefined) {
+      await session.project.ask({
+        asked: {
+          plugin: pause.plugin,
+          action: pause.action,
+          input: pause.input,
+        },
+        resume: { mode: pause.resume, call: resume.call },
+      });
+      return `With that answer, opened ${pause.plugin} ${pause.action} for the person. Wait for their answer.`;
+    }
+    const ran = await execute(session.catalog, adapter(session), resume.call);
+    return `With that answer, your execute call ran: ${ran.content}`;
+  } catch (cause) {
+    const error = cause instanceof Error ? cause.message : String(cause);
+    return `Resuming the previous call failed: ${error}`;
+  }
+}
 
 function projectDenyRead(
   dataDirectory: string,
@@ -107,6 +296,8 @@ export class Session implements SessionContext {
   get isStopping(): boolean {
     return this.stopping !== undefined;
   }
+  // Single-writer lock for app/: at most one inApp agent may mutate app/ per session.
+  private appWriter: string | undefined;
   // Question IDs currently being answered, preventing concurrent double-answer or double-rerun.
   private answering = new Set<string>();
   private lastSentMapHash = "";
@@ -342,29 +533,10 @@ export class Session implements SessionContext {
       directors: [coordinatorDirector],
     });
     const savedRunId = this.coreRunIdOf("coordinator");
-    let resumeRunId: string | undefined;
-    if (savedRunId !== undefined) {
-      try {
-        const state = await this.coreHandle.runtime.state(savedRunId);
-        if (state.status.status === "running") resumeRunId = savedRunId;
-      } catch (cause) {
-        const code =
-          typeof cause === "object" && cause !== null && "code" in cause
-            ? cause.code
-            : undefined;
-        if (
-          code !== "no-such-run" &&
-          code !== "run-not-found" &&
-          code !== "run-deleted" &&
-          code !== "director-not-found"
-        ) {
-          throw cause;
-        }
-      }
-    }
     this.coordinator = createBuilderAgent({
       id: "coordinator",
-      ...(resumeRunId ? { runId: resumeRunId } : {}),
+      director: coordinatorDirector,
+      ...(savedRunId !== undefined ? { runId: savedRunId } : {}),
       ...(this.actingUserId !== undefined
         ? { principal: this.actingUserId }
         : {}),
@@ -374,11 +546,8 @@ export class Session implements SessionContext {
         projectId: this.project.id,
       },
       systemPrompt,
-      target,
-      signal: coordinatorSignal,
       model: this.options.model,
       runtime: this.coreHandle.runtime,
-      rules,
       hooks,
     });
     this.closeCoordinator = close;
@@ -625,9 +794,7 @@ export class Session implements SessionContext {
     this.turnAbort?.abort();
     const liveEntries = [...this.live.entries()];
     await Promise.all(liveEntries.map(([, run]) => run.close()));
-    for (const [runId] of liveEntries) releaseAppWriter(this, runId);
-    const activeWriter = activeAppWriter(this);
-    if (activeWriter !== undefined) releaseAppWriter(this, activeWriter);
+    this.appWriter = undefined;
     await this.preview.close();
     await this.coordinator.close();
     await this.coreHandle.close();
@@ -872,7 +1039,7 @@ export class Session implements SessionContext {
       });
       if (live) await live.close();
     } finally {
-      releaseAppWriter(this, runId);
+      this.releaseAppWriter(runId);
     }
     if (options?.notify && wasActive) {
       await this.note(
@@ -887,12 +1054,29 @@ export class Session implements SessionContext {
   }
 
   inApp(run: RunRecord) {
-    const installed = this.catalog.packages.get(run.workflow);
+    return isAppWorkflow(run.workflow, this.catalog);
+  }
+
+  activeAppWriter(): string | undefined {
     return (
-      installed !== undefined &&
-      "agent" in installed &&
-      installed.agent.workspace?.kind === "app"
+      this.appWriter ??
+      this.project.data.runs.find(
+        (run) => run.status === "running" && this.inApp(run),
+      )?.runId
     );
+  }
+
+  acquireAppWriter(runId: string, label: string): string | undefined {
+    const active = this.activeAppWriter();
+    if (active !== undefined && active !== runId) {
+      return `Cannot ${label}: agent ${active} is already editing app/. Wait for ${active} to report back, or stop it first with builder agents stop ${active}.`;
+    }
+    this.appWriter = runId;
+    return undefined;
+  }
+
+  releaseAppWriter(runId: string): void {
+    if (this.appWriter === runId) this.appWriter = undefined;
   }
 
   workspaceOf(run: RunRecord) {
@@ -926,25 +1110,13 @@ export class Session implements SessionContext {
       cacheWrite: 0,
       thinking: 0,
     };
-    if (key === "coordinator" && this.coordinator?.runId !== undefined) {
-      try {
-        return (await this.coordinator.usage()).total;
-      } catch {
-        return zero;
-      }
-    }
-    const live = key !== "coordinator" ? this.live.get(key) : undefined;
-    if (live && live.agent.runId !== undefined) {
-      try {
-        return (await live.agent.usage()).total;
-      } catch {
-        return zero;
-      }
-    }
-    const savedId = this.coreRunIdOf(key);
-    if (savedId === undefined) return zero;
+    const runId =
+      key === "coordinator"
+        ? (this.coordinator?.runId ?? this.coreRunIdOf(key))
+        : (this.live.get(key)?.agent.runId ?? this.coreRunIdOf(key));
+    if (runId === undefined) return zero;
     try {
-      return totalUsage(await this.coreRuntime.state(savedId));
+      return totalUsage(await this.coreRuntime.state(runId));
     } catch {
       return zero;
     }

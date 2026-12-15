@@ -19,7 +19,6 @@ import { createSerialQueue } from "../db/serial-queue.ts";
 import {
   ArtifactVersion,
   Change,
-  Rule,
   type Artifact,
   type ProjectData,
   type RecordEntry,
@@ -511,22 +510,11 @@ export class Project {
 export const readLog = (projectId: string) =>
   readEvents<Stamped<ProjectEvent>>(projectId);
 
-/** A project's records, or as they stood after change number `upTo`. */
-export async function projectData(
-  projectId: string,
-  upTo = Number.POSITIVE_INFINITY,
-): Promise<ProjectData> {
-  return fold((await readChanges(projectId)).filter(({ seq }) => seq <= upTo));
-}
-
 export {
   ArtifactVersion,
   Change,
-  Rule,
   type Artifact,
-  type AskedQuestion,
   type ProjectData,
-  type QuestionAnswer,
   type RecordEntry,
   type RunRecord,
 };

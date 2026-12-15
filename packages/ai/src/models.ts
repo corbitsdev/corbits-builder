@@ -1,8 +1,4 @@
 import type { Effort } from "./catalog.ts";
-import {
-  resolveModelFamily,
-  type ModelFamilyProfile,
-} from "./families/index.ts";
 
 export type ModelCapabilities = {
   /** Whether the active model's provider runs native web search inside the model call. */
@@ -30,28 +26,3 @@ export type Model = {
   /** The adapter's provider-specific settings, such as the ChatGPT account a sign-in names. */
   quirks?: Record<string, string>;
 };
-
-/** Resolves the declarative family profile for a configured model. */
-export function modelFamilyProfile(
-  model: Pick<Model, "model">,
-): ModelFamilyProfile {
-  return resolveModelFamily(model.model);
-}
-
-/** Effective context window for a model, falling back to its family profile default. */
-export function modelContextWindow(
-  model: Pick<Model, "model" | "contextWindow">,
-): number {
-  return (
-    model.contextWindow ?? resolveModelFamily(model.model).defaultContextWindow
-  );
-}
-
-/** Effective max output tokens for a model, falling back to its family profile default. */
-export function modelMaxOutputTokens(
-  model: Pick<Model, "model" | "maxTokens">,
-): number {
-  return (
-    model.maxTokens ?? resolveModelFamily(model.model).defaultMaxOutputTokens
-  );
-}

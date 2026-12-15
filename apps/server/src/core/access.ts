@@ -6,9 +6,9 @@ import {
 } from "@corbits-experimental/core-protocol";
 import type { Role } from "../db/store.ts";
 
-export type AccessDecision = PortOutput<"access", "decide">["decision"];
+type AccessDecision = PortOutput<"access", "decide">["decision"];
 
-export interface PluginApprovalRule {
+interface PluginApprovalRule {
   readonly id?: string;
   readonly action: string;
   readonly resource?: string;

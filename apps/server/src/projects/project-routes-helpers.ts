@@ -18,10 +18,9 @@ import type { ProjectStatus } from "@corbits-builder/schemas/project-status";
 import { type } from "arktype";
 import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
 import type { ProjectRecord } from "../db/store.ts";
-import { CATALOG } from "../plugins/catalog.ts";
 import { unhandled, type ProjectEvent, type Stamped } from "./project.ts";
 import type { RecordEntry } from "./project-types.ts";
-import type { Session } from "./session.ts";
+import { isAppWorkflow, type Session } from "./session.ts";
 import {
   materialName,
   PlainRecord,
@@ -98,15 +97,6 @@ const projectIdOfRun = (runId: string) =>
 const ms = (iso: string) => Date.parse(iso);
 
 export const runIdOf = (projectId: string) => `run-${projectId}`;
-
-const isAppWorkflow = (workflow: string) => {
-  const installed = CATALOG.packages.get(workflow);
-  return (
-    installed !== undefined &&
-    "agent" in installed &&
-    installed.agent.workspace?.kind === "app"
-  );
-};
 
 export function projectStage(
   record: ProjectRecord,
@@ -189,14 +179,10 @@ export async function manualPictures(
   return pictures;
 }
 
-/** Shared predicate for whether the project is actively working (unhandled coordinator inputs or running specialists). */
-export function isProjectWorking(log: Log, runningAgents: number): boolean {
-  return unhandled(log).length > 0 || runningAgents > 0;
-}
-
 // Agents are Builder's own work, so the person sees one Builder at work while any of them runs.
 export const atWork = (session: Session): boolean =>
-  isProjectWorking(session.project.history(), session.working().length);
+  unhandled(session.project.history()).length > 0 ||
+  session.working().length > 0;
 
 /** Derives the coordinator run-state pill from a live session. */
 export function runStateOf(session: Session): "working" | "question" | "idle" {
@@ -497,7 +483,8 @@ export function stepRunStatus(
   runningAgents = 0,
 ): { status: string; error?: string } {
   if (record.status === "archived") return { status: "completed" };
-  if (isProjectWorking(log, runningAgents)) return { status: "running" };
+  if (unhandled(log).length > 0 || runningAgents > 0)
+    return { status: "running" };
   const lastInputSeq = log.findLast((event) => isInput(event))?.seq ?? 0;
   const lastError = log.findLast(
     (event): event is Stamped<Extract<ProjectEvent, { type: "error" }>> =>

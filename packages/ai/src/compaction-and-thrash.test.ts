@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { defineTool } from "@corbits-experimental/core-adapter-kit";
 import {
   runState,
+  totalUsage,
   type RunState,
   type Turn,
 } from "@corbits-experimental/core-protocol";
@@ -327,11 +328,13 @@ describe("createBuilderAgent with createInferenceScripted", () => {
     const second = await agent.send("Follow up");
     expect(second.reply).toBe("Second reply");
 
-    const usage = await agent.usage();
-    expect(usage.total.input).toBe(30);
-    expect(usage.total.output).toBe(15);
-    expect((await agent.events()).length).toBeGreaterThan(0);
-    expect((await agent.state()).conversation.length).toBeGreaterThanOrEqual(4);
+    const state = second.report.state;
+    expect(state).toBeDefined();
+    if (!state) throw new Error("expected report state");
+    const usage = totalUsage(state);
+    expect(usage.input).toBe(30);
+    expect(usage.output).toBe(15);
+    expect(state.conversation.length).toBeGreaterThanOrEqual(4);
     expect(streamed).toEqual(["First reply", "Second reply"]);
 
     await agent.close();

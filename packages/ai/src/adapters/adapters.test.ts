@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import type {
+  Fetch,
+  InferenceDelta,
+} from "@corbits-experimental/core-adapter-kit";
 import {
   bytesReader,
   createBlobsMemory,
@@ -15,16 +19,11 @@ import {
   createResponsesInference,
   DEFAULT_MAX_OUTPUT_TOKENS,
   gatewayHeaders,
-  hasNativeSearch,
-  modelFamily,
   modelWebCapabilities,
   normalizeAnthropicTurns,
   normalizeCompatSse,
   searchTools,
-  type Fetch,
-  type InferenceDelta,
   type Model,
-  type ModelFamily,
 } from "../index.ts";
 
 const JsonObject = type("Record<string, unknown>");
@@ -99,11 +98,7 @@ const NATIVE_CASES: readonly [
   ],
 ];
 
-const GATEWAY_CASES: readonly [
-  label: string,
-  model: Model,
-  family: ModelFamily | undefined,
-][] = [
+const GATEWAY_CASES: readonly [label: string, model: Model][] = [
   [
     "Nebius Qwen3",
     makeModel(
@@ -111,7 +106,6 @@ const GATEWAY_CASES: readonly [
       "https://api.studio.nebius.com/v1",
       "Qwen/Qwen3-235B-A22B",
     ),
-    "qwen",
   ],
   [
     "OpenRouter Qwen3-Coder",
@@ -120,7 +114,6 @@ const GATEWAY_CASES: readonly [
       "https://openrouter.ai/api/v1",
       "qwen/qwen3-coder",
     ),
-    "qwen",
   ],
   [
     "Fireworks Qwen3",
@@ -129,7 +122,6 @@ const GATEWAY_CASES: readonly [
       "https://api.fireworks.ai/inference/v1",
       "accounts/fireworks/models/qwen3-235b-a22b",
     ),
-    "qwen",
   ],
   [
     "Hugging Face Qwen2.5",
@@ -138,12 +130,10 @@ const GATEWAY_CASES: readonly [
       "https://router.huggingface.co/v1",
       "Qwen/Qwen2.5-Coder-32B-Instruct",
     ),
-    "qwen",
   ],
   [
     "Ollama QwQ",
     makeModel("openai-compatible", "http://127.0.0.1:11434/v1", "qwq:32b"),
-    "qwen",
   ],
   [
     "DeepSeek API",
@@ -152,7 +142,6 @@ const GATEWAY_CASES: readonly [
       "https://api.deepseek.com/v1",
       "deepseek-reasoner",
     ),
-    "deepseek",
   ],
   [
     "Moonshot Kimi K2",
@@ -161,7 +150,6 @@ const GATEWAY_CASES: readonly [
       "https://api.moonshot.ai/v1",
       "kimi-k2-thinking",
     ),
-    "kimi",
   ],
   [
     "OpenRouter Z.ai GLM-4.6",
@@ -170,7 +158,6 @@ const GATEWAY_CASES: readonly [
       "https://openrouter.ai/api/v1",
       "z-ai/glm-4.6",
     ),
-    "glm",
   ],
   [
     "Fireworks Llama 4",
@@ -179,7 +166,6 @@ const GATEWAY_CASES: readonly [
       "https://api.fireworks.ai/inference/v1",
       "accounts/fireworks/models/llama4-maverick-instruct-basic",
     ),
-    "llama",
   ],
   [
     "OpenRouter Claude",
@@ -188,7 +174,6 @@ const GATEWAY_CASES: readonly [
       "https://openrouter.ai/api/v1",
       "anthropic/claude-sonnet-4",
     ),
-    "anthropic",
   ],
   [
     "OpenRouter GPT-4.1",
@@ -197,7 +182,6 @@ const GATEWAY_CASES: readonly [
       "https://openrouter.ai/api/v1",
       "openai/gpt-4.1",
     ),
-    "openai",
   ],
   [
     "OpenRouter Gemini",
@@ -206,7 +190,6 @@ const GATEWAY_CASES: readonly [
       "https://openrouter.ai/api/v1",
       "google/gemini-2.5-pro",
     ),
-    "google",
   ],
   [
     "OpenRouter Grok",
@@ -215,7 +198,6 @@ const GATEWAY_CASES: readonly [
       "https://openrouter.ai/api/v1",
       "x-ai/grok-4",
     ),
-    "xai",
   ],
   [
     "Unknown OpenAI-compatible",
@@ -224,36 +206,32 @@ const GATEWAY_CASES: readonly [
       "https://example.invalid/v1",
       "devstral-medium-2",
     ),
-    undefined,
   ],
 ];
 
-describe("model family detection and native search isolation", () => {
+describe("adapter family detection and native search isolation", () => {
   for (const [label, model, family] of NATIVE_CASES) {
-    test(`${label} resolves native search and family`, () => {
+    test(`${label} resolves native search and adapter family`, () => {
       expect(adapterFamily(model)).toBe(family);
-      expect(modelFamily(model)).toBe(family);
-      expect(hasNativeSearch(model)).toBe(true);
+      expect(modelWebCapabilities(model).webSearch).toBe(true);
     });
   }
 
-  for (const [label, model, family] of GATEWAY_CASES) {
-    test(`${label} has no native search and resolves family`, () => {
+  for (const [label, model] of GATEWAY_CASES) {
+    test(`${label} has no native search`, () => {
       expect(adapterFamily(model)).toBeUndefined();
-      expect(hasNativeSearch(model)).toBe(false);
-      expect(modelFamily(model)).toBe(family);
+      expect(modelWebCapabilities(model).webSearch).toBe(false);
     });
   }
 
-  test("Anthropic proxy has no native search while preserving anthropic model family", () => {
+  test("Anthropic proxy has no native search", () => {
     const proxy = makeModel(
       "anthropic",
       "https://litellm.internal.example/anthropic",
       "claude-sonnet-5-5",
     );
     expect(adapterFamily(proxy)).toBeUndefined();
-    expect(hasNativeSearch(proxy)).toBe(false);
-    expect(modelFamily(proxy)).toBe("anthropic");
+    expect(modelWebCapabilities(proxy).webSearch).toBe(false);
   });
 });
 

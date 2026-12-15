@@ -74,6 +74,9 @@ export type SessionContext = {
   stopRun(runId: string, options?: { notify?: boolean }): Promise<void>;
   run(runId: string): RunRecord;
   inApp(run: RunRecord): boolean;
+  activeAppWriter(): string | undefined;
+  acquireAppWriter(runId: string, label: string): string | undefined;
+  releaseAppWriter(runId: string): void;
   workspaceOf(run: RunRecord): string;
   usageOf(key: string): Promise<TokenUsage>;
   recordCoreRunId(key: string, coreRunId: string): Promise<void>;

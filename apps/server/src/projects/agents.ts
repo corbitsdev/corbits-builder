@@ -17,11 +17,6 @@ import {
   pauseRun,
   workIn,
 } from "./agent-output.ts";
-import {
-  acquireAppWriter,
-  assertAppWriter,
-  releaseAppWriter,
-} from "./app-verify.ts";
 import { usageCommand } from "../coordinator/command-handlers.ts";
 import { filed, seed, startApp } from "./inputs.ts";
 import type { RunRecord } from "./project.ts";
@@ -79,8 +74,6 @@ const GENERIC = {
 } as const;
 const GENERIC_PROMPT =
   "You do one piece of work for Builder's coordinator. Your assignment says what to make and where.";
-
-export { STATUS_WORD };
 
 const AgentsCall = type({
   operation: "'list' | 'start' | 'continue' | 'stop'",
@@ -173,12 +166,13 @@ export async function spawn(
   assertSessionActive(session);
   const agent = agentOf(session, spec.workflow);
   const runId = newId("agent");
-  if (agent.inApp)
-    assertAppWriter(
-      session,
+  if (agent.inApp) {
+    const busy = session.acquireAppWriter(
       runId,
       `start ${spec.context.plugin} ${spec.context.action}`,
     );
+    if (busy) throw new Error(busy);
+  }
   let started = false;
   try {
     // A publisher's result is always its agent's files kind, such as server_publish, so the save hint names it.
@@ -225,7 +219,7 @@ export async function spawn(
     await writeSkills(workspace, { ...agent.skills, ...spec.skills });
     await session.linkAgent(runId, workspace);
     if (isRunHalted(session, runId)) {
-      if (agent.inApp) releaseAppWriter(session, runId);
+      if (agent.inApp) session.releaseAppWriter(runId);
       if (session.run(runId).status === "running") {
         await session.project.record({
           type: "run.ended",
@@ -238,7 +232,7 @@ export async function spawn(
     await launch(session, runId, assignment);
     return { runId };
   } catch (cause) {
-    if (agent.inApp) releaseAppWriter(session, runId);
+    if (agent.inApp) session.releaseAppWriter(runId);
     if (started) {
       const error = cause instanceof Error ? cause.message : String(cause);
       await session.project.record({
@@ -374,7 +368,7 @@ async function launch(session: SessionContext, runId: string, message: string) {
       session.run(runId).status !== "running"
     ) {
       await close();
-      if (agent.inApp) releaseAppWriter(session, runId);
+      if (agent.inApp) session.releaseAppWriter(runId);
       return;
     }
     session.live.set(runId, live);
@@ -403,14 +397,11 @@ async function finishWork(
   live: Live,
   sent: Awaited<ReturnType<Live["agent"]["send"]>>,
   options: WorkOptions,
+  agent: string,
+  again: string,
 ) {
   const { record } = live;
   const { runId } = record;
-  const agent = `Agent ${runId} (${record.plugin} ${record.action}${record.concept ? `, ${record.concept}` : ""})`;
-  const again =
-    record.workflow === GENERIC.workflow
-      ? "start another agent with what to fix"
-      : `execute ${record.plugin} ${record.action} again with what to fix`;
   if (sent.error !== undefined)
     return failRun(session, runId, agent, again, sent.error);
   if (sent.report.status === "failed") {
@@ -472,7 +463,7 @@ async function work(
     if (agentHandle.runId !== undefined)
       await session.recordCoreRunId(runId, agentHandle.runId);
     if (session.isClosed || session.run(runId).status !== "running") return;
-    await finishWork(session, live, sent, options);
+    await finishWork(session, live, sent, options, agent, again);
   } catch (cause) {
     // The server closing ends the send; the agent stays running, and reopening the project pauses it.
     if (session.isClosed || cause instanceof AgentClosedError) return;
@@ -489,7 +480,7 @@ async function work(
     try {
       await live.close();
     } finally {
-      if (inApp) releaseAppWriter(session, runId);
+      if (inApp) session.releaseAppWriter(runId);
     }
   }
 }
@@ -516,11 +507,7 @@ async function continueAgent(
       );
     const inApp = session.inApp(run);
     if (inApp) {
-      const busy = acquireAppWriter(
-        session,
-        run.runId,
-        `continue ${run.runId}`,
-      );
+      const busy = session.acquireAppWriter(run.runId, `continue ${run.runId}`);
       if (busy) return refused(busy);
     }
     const priorReason = run.pausedReason ?? "Paused.";
@@ -532,7 +519,7 @@ async function continueAgent(
       });
       await launch(session, run.runId, continueMessage(run, minutes, note));
     } catch (cause) {
-      if (inApp) releaseAppWriter(session, run.runId);
+      if (inApp) session.releaseAppWriter(run.runId);
       if (session.run(run.runId).status === "running") {
         await session.project.record({
           type: "run.paused",

@@ -1,28 +1,10 @@
 import { CODEX_PROVIDER } from "@corbits/codex-provider";
 import {
-  createInferenceAnthropic,
-  type InferenceAnthropicOptions,
-} from "@corbits-experimental/core-adapter-inference-anthropic";
-import {
-  createInferenceOpenai,
-  type InferenceOpenaiOptions,
-} from "@corbits-experimental/core-adapter-inference-openai";
-import {
   callTool,
   createInferenceScripted,
   say,
-  type InferenceScripted,
-  type InferenceScriptedOptions,
-  type ScriptedReply,
-  type ScriptedTurn,
 } from "@corbits-experimental/core-adapter-inference-scripted";
-import {
-  createInferenceRouted,
-  type Fetch,
-  type InferenceDelta,
-  type InferenceRoutedOptions,
-  type OnDelta,
-} from "@corbits-experimental/core-adapter-kit";
+import type { Fetch, OnDelta } from "@corbits-experimental/core-adapter-kit";
 import type { Inference } from "@corbits-experimental/core-protocol";
 import { getModelFamily, resolveModelFamily } from "../families/index.ts";
 import type { Model } from "../models.ts";
@@ -59,9 +41,6 @@ export {
   callTool,
   createAnthropicInference,
   createGoogleInference,
-  createInferenceAnthropic,
-  createInferenceOpenai,
-  createInferenceRouted,
   createInferenceScripted,
   createOpenaiInference,
   createResponsesInference,
@@ -73,31 +52,12 @@ export {
   say,
   xaiApi,
   type AnthropicInferenceOptions,
-  type Fetch,
   type GoogleInferenceOptions,
-  type InferenceAnthropicOptions,
-  type InferenceDelta,
-  type InferenceOpenaiOptions,
-  type InferenceRoutedOptions,
-  type InferenceScripted,
-  type InferenceScriptedOptions,
-  type OnDelta,
   type OpenaiInferenceOptions,
   type ResponsesInferenceOptions,
-  type ScriptedReply,
-  type ScriptedTurn,
 };
 
 export type AdapterFamily = "openai" | "anthropic" | "xai" | "google";
-export type ModelFamily =
-  | AdapterFamily
-  | "qwen"
-  | "deepseek"
-  | "kimi"
-  | "glm"
-  | "llama"
-  | "minimax"
-  | "amazon";
 
 const RESPONSES_PROVIDERS = new Set([
   CODEX_PROVIDER,
@@ -115,16 +75,6 @@ export function adapterFamily(model: Model): AdapterFamily | undefined {
   return undefined;
 }
 
-/** The model family across both native APIs and third-party gateways, or undefined when unknown. */
-export function modelFamily(model: Model): ModelFamily | undefined {
-  const native = adapterFamily(model);
-  if (native !== undefined) return native;
-  const profile = resolveModelFamily(model.model);
-  if (profile.id === "default") return undefined;
-  if (profile.id === "meta") return "llama";
-  return profile.id;
-}
-
 export type ModelWebCapabilities = {
   webSearch: boolean;
   webFetch: boolean;
@@ -136,16 +86,6 @@ function effectiveWebProfile(model: Model) {
   const profile = resolveModelFamily(model.model);
   return profile.id === "default" ? getModelFamily(native) : profile;
 }
-
-/** True when the model's provider runs hosted web search inside the model call. */
-export const hasNativeSearch = (model: Model): boolean => {
-  const profile = effectiveWebProfile(model);
-  return (
-    model.capabilities?.webSearch !== false &&
-    profile !== undefined &&
-    profile.nativeWebSearch
-  );
-};
 
 /** Effective web search and web fetch capabilities for a model, honoring explicit model overrides. */
 export function modelWebCapabilities(model: Model): ModelWebCapabilities {

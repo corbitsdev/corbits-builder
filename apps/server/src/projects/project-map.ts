@@ -6,7 +6,7 @@ import type {
   PlanViewChild,
   PlanViewStep,
 } from "@corbits-builder/schemas/plan";
-import { inputPath, isInputKind } from "./input-paths.ts";
+import { inputPath, isInputKind } from "./inputs.ts";
 import type { Artifact, ProjectData, RunRecord } from "./project-types.ts";
 import type { Question } from "./project.ts";
 

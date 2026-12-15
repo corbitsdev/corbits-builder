@@ -22,13 +22,11 @@ import type { ProjectRecord } from "../db/store.ts";
 import { failRun } from "./agent-output.ts";
 import { spawn } from "./agents.ts";
 import {
-  acquireAppWriter,
-  activeAppWriter,
-  assertAppWriter,
-  releaseAppWriter,
-} from "./app-verify.ts";
-import { inputPath } from "./input-paths.ts";
-import { clearInputsCache, DESIGN_INPUTS, writeInputs } from "./inputs.ts";
+  clearInputsCache,
+  DESIGN_INPUTS,
+  inputPath,
+  writeInputs,
+} from "./inputs.ts";
 import { atWork, runStateOf, stepRunStatus } from "./project-routes-helpers.ts";
 import { fold, Project, unhandled } from "./project.ts";
 import { Session } from "./session.ts";
@@ -178,32 +176,8 @@ async function runStopRaceTrial(
         systemPrompt: "test",
         model: session.options.model,
       }),
-      onDelta: () => () => {},
       send: async () => ({ reply: "ok", outOfTime: false, report: stubReport }),
-      answer: async () => stubReport,
       cancel: async () => {},
-      state: async () => {
-        throw new Error("unused");
-      },
-      events: async () => [],
-      usage: async () => ({
-        total: {
-          input: 0,
-          output: 0,
-          cacheRead: 0,
-          cacheWrite: 0,
-          thinking: 0,
-        },
-        bySource: [],
-        view: {
-          bySource: [],
-          inferences: 0,
-          attempts: 0,
-          assistantTurns: 0,
-          cycleTurns: 0,
-          resting: true,
-        },
-      }),
       close: async () => {},
     },
     close: () => {
@@ -301,29 +275,26 @@ describe("single-writer app lock", () => {
       forwarder,
     });
     try {
-      expect(activeAppWriter(session)).toBeUndefined();
+      expect(session.activeAppWriter()).toBeUndefined();
       expect(
-        acquireAppWriter(session, "agent-1", "start coder build"),
+        session.acquireAppWriter("agent-1", "start coder build"),
       ).toBeUndefined();
-      expect(activeAppWriter(session)).toBe("agent-1");
+      expect(session.activeAppWriter()).toBe("agent-1");
       expect(
-        acquireAppWriter(session, "agent-2", "start coder change"),
-      ).toContain("agent-1");
-      expect(() =>
-        assertAppWriter(session, "agent-2", "start coder change"),
-      ).toThrow("agent-1");
-
-      releaseAppWriter(session, "agent-2");
-      expect(
-        acquireAppWriter(session, "agent-3", "start coder change"),
+        session.acquireAppWriter("agent-2", "start coder change"),
       ).toContain("agent-1");
 
-      releaseAppWriter(session, "agent-1");
-      expect(activeAppWriter(session)).toBeUndefined();
+      session.releaseAppWriter("agent-2");
       expect(
-        acquireAppWriter(session, "agent-2", "start coder change"),
+        session.acquireAppWriter("agent-3", "start coder change"),
+      ).toContain("agent-1");
+
+      session.releaseAppWriter("agent-1");
+      expect(session.activeAppWriter()).toBeUndefined();
+      expect(
+        session.acquireAppWriter("agent-2", "start coder change"),
       ).toBeUndefined();
-      releaseAppWriter(session, "agent-2");
+      session.releaseAppWriter("agent-2");
 
       await session.project.record({
         type: "run.started",
@@ -336,9 +307,9 @@ describe("single-writer app lock", () => {
           assignment: "Build.",
         },
       });
-      expect(activeAppWriter(session)).toBe("agent-running-1");
+      expect(session.activeAppWriter()).toBe("agent-running-1");
       expect(
-        acquireAppWriter(session, "agent-2", "start coder change"),
+        session.acquireAppWriter("agent-2", "start coder change"),
       ).toContain("agent-running-1");
     } finally {
       await session.close();

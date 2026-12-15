@@ -17,7 +17,6 @@ import {
 } from "../plugins/facts.ts";
 import type { BuilderPreferences } from "../settings/settings-records.ts";
 import {
-  Plan,
   PlanStep,
   type ActionStep,
   type OutcomeStep,
@@ -413,4 +412,4 @@ export function planText(steps: readonly PlanViewStep[]): string {
   return `${lines.join("\n")}${after}`;
 }
 
-export { Plan, PlanStep };
+export { PlanStep };

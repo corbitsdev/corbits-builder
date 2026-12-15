@@ -11,7 +11,6 @@ import {
 import {
   createToolsFromHandlers,
   defineTool,
-  type OnDelta,
   type Tool,
 } from "@corbits-experimental/core-adapter-kit";
 import {
@@ -22,22 +21,15 @@ import {
   bytes,
   failure,
   imageBlock,
-  totalUsage,
   type CancelRequest,
   type ContentBlock,
   type Director,
-  type Event,
-  type GateAnswer,
-  type GateRef,
   type Inference,
   type InferenceOptions,
   type InferenceSourceRef,
   type RunReport,
   type RunState,
-  type SourceUsage,
-  type TokenUsage,
   type ToolDefinition,
-  type UsageView,
 } from "@corbits-experimental/core-protocol";
 import {
   createModelInference,
@@ -51,24 +43,11 @@ import type { ShellTarget } from "./tools.ts";
 export { detectThrash, THRASH_HALT_AT, THRASH_WARN_AT } from "./thrash.ts";
 export type { LocalRuntime } from "@corbits-experimental/core-local";
 export type {
-  CancelRequest,
-  Director,
-  Event,
-  GateAnswer,
-  GateRef,
   Inference,
-  InferenceSourceRef,
   RunReport,
   RunState,
-  SourceUsage,
   TokenUsage,
-  UsageView,
 } from "@corbits-experimental/core-protocol";
-export type {
-  InferenceDelta,
-  OnDelta,
-  Tool,
-} from "@corbits-experimental/core-adapter-kit";
 
 export class AgentClosedError extends Error {
   constructor(message = "Agent is closed") {
@@ -322,14 +301,10 @@ export type BuilderSendResult = {
   report: RunReport;
 };
 
-export type BuilderUsage = {
-  total: TokenUsage;
-  bySource: readonly SourceUsage[];
-  view: UsageView;
-};
-
 export type BuilderAgentOptions = {
   id: string;
+  /** Pre-constructed Core director to reuse instead of building a second one. */
+  director?: Director;
   /** Existing Core runId to resume on a shared LocalRuntime. */
   runId?: string;
   /** Authenticated actor id passed to Core `runtime.run(..., { principal })`. */
@@ -357,8 +332,6 @@ export type BuilderAgentOptions = {
   inference?: Inference;
   /** Optional fetch override for the default model inference adapter. */
   fetch?: ModelInferenceOptions["fetch"];
-  /** Initial live delta subscriber. */
-  onDelta?: OnDelta;
   hooks?: LoopHooks;
   deadline?: Deadline;
   rules?: () => string;
@@ -371,23 +344,10 @@ export type BuilderAgentOptions = {
 export type BuilderAgent = {
   readonly runId: string | undefined;
   readonly director: Director;
-  /** Subscribes to live inference deltas and returns an unsubscribe function. */
-  onDelta(listener: OnDelta): () => void;
   /** Sends a user message, driving the run until it rests on a reply, opens a gate, or ends. */
-  send(
-    text: string,
-    options?: { onTextDelta?: (delta: string) => void },
-  ): Promise<BuilderSendResult>;
-  /** Answers an open gate on the active run and drives it forward. */
-  answer(gate: GateRef | undefined, answer: GateAnswer): Promise<RunReport>;
+  send(text: string): Promise<BuilderSendResult>;
   /** Cancels the active run. */
   cancel(request?: CancelRequest): Promise<void>;
-  /** Returns the current folded `RunState` of the active run. */
-  state(): Promise<RunState>;
-  /** Returns the event log of the active run. */
-  events(read?: { readonly stored?: boolean }): Promise<readonly Event[]>;
-  /** Returns aggregated and per-source token usage of the active run. */
-  usage(): Promise<BuilderUsage>;
   /** Closes this agent handle (disposing the runtime only when owned by this agent). */
   close(): Promise<void>;
 };
@@ -428,23 +388,6 @@ function isRecoverableResumeReport(report: RunReport): boolean {
   );
 }
 
-function createSerialQueue() {
-  let tail: Promise<void> = Promise.resolve();
-  return <T>(run: () => Promise<T>): Promise<T> => {
-    const previous = tail;
-    const { promise, resolve } = Promise.withResolvers<void>();
-    tail = promise;
-    return (async () => {
-      await previous;
-      try {
-        return await run();
-      } finally {
-        resolve();
-      }
-    })();
-  };
-}
-
 /**
  * Creates a live Builder agent backed by Core's `defineAgent` and `LocalRuntime`.
  * Accepts either a shared `LocalRuntime` or spins up an owned in-process `LocalRuntime`.
@@ -457,48 +400,46 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
   let pendingCancel: CancelRequest | undefined;
   let activeRunId = options.runId;
 
-  const deltaListeners = new Set<OnDelta>();
-  if (options.onDelta) deltaListeners.add(options.onDelta);
-  const dispatchDelta: OnDelta = (delta, context) => {
-    for (const listener of deltaListeners) listener(delta, context);
-  };
+  const tools: Tool[] = options.director
+    ? []
+    : [
+        ...(options.target
+          ? [
+              createShellTool({
+                target: options.target,
+                hooks,
+                deadline,
+                ...(options.signal ? { signal: options.signal } : {}),
+                onOutOfTime: () => {
+                  outOfTime = true;
+                },
+              }),
+            ]
+          : []),
+        ...(options.tools ?? []),
+      ];
 
-  const tools: Tool[] = [
-    ...(options.target
-      ? [
-          createShellTool({
-            target: options.target,
-            hooks,
-            deadline,
-            ...(options.signal ? { signal: options.signal } : {}),
-            onOutOfTime: () => {
-              outOfTime = true;
-            },
-          }),
-        ]
-      : []),
-    ...(options.tools ?? []),
-  ];
-
-  const director = defineBuilderDirector({
-    id: options.id,
-    systemPrompt: options.systemPrompt,
-    model,
-    ...(options.source ? { source: options.source } : {}),
-    ...(options.inferenceOptions
-      ? { inferenceOptions: options.inferenceOptions }
-      : {}),
-    tools,
-    ...(options.compactor ? { compactor: options.compactor } : {}),
-    ...(options.rules ? { rules: options.rules } : {}),
-    deadline,
-    onOutOfTime: () => {
-      outOfTime = true;
-    },
-    ...(options.maxTurns !== undefined ? { maxTurns: options.maxTurns } : {}),
-    ...(options.before ? { before: options.before } : {}),
-    ...(options.after ? { after: options.after } : {}),
-  });
+  const director =
+    options.director ??
+    defineBuilderDirector({
+      id: options.id,
+      systemPrompt: options.systemPrompt,
+      model,
+      ...(options.source ? { source: options.source } : {}),
+      ...(options.inferenceOptions
+        ? { inferenceOptions: options.inferenceOptions }
+        : {}),
+      tools,
+      ...(options.compactor ? { compactor: options.compactor } : {}),
+      ...(options.rules ? { rules: options.rules } : {}),
+      deadline,
+      onOutOfTime: () => {
+        outOfTime = true;
+      },
+      ...(options.maxTurns !== undefined ? { maxTurns: options.maxTurns } : {}),
+      ...(options.before ? { before: options.before } : {}),
+      ...(options.after ? { after: options.after } : {}),
+    });
 
   const ownsRuntime = options.runtime === undefined;
   const runtime: LocalRuntime =
@@ -508,146 +449,104 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       ports: {
         inference:
           options.inference ??
-          createModelInference(model, {
-            ...(options.fetch ? { fetch: options.fetch } : {}),
-            onDelta: dispatchDelta,
-          }),
+          createModelInference(
+            model,
+            options.fetch ? { fetch: options.fetch } : {},
+          ),
         tools: createToolsFromHandlers({ tools }),
       },
     });
-
-  const enqueue = createSerialQueue();
-
-  const requireRunId = (): string => {
-    if (closed) throw new AgentClosedError();
-    if (activeRunId === undefined)
-      throw new Error("Agent run has not started yet.");
-    return activeRunId;
-  };
 
   return {
     get runId() {
       return activeRunId;
     },
     director,
-    onDelta(listener: OnDelta) {
-      deltaListeners.add(listener);
-      return () => {
-        deltaListeners.delete(listener);
+    async send(text: string): Promise<BuilderSendResult> {
+      if (closed) throw new AgentClosedError();
+      outOfTime = false;
+      cancelledThisTurn = false;
+      pendingCancel = undefined;
+      let priorConversationLength = 0;
+      let priorLastSeq = 0;
+      const startFresh = async (): Promise<RunReport> => {
+        priorConversationLength = 0;
+        priorLastSeq = 0;
+        // Start the Core run first so activeRunId is persisted before driving inference,
+        // allowing Turn 1 cancellation to cancel Core cleanly.
+        const runId = await runtime.start(director, {
+          input: text,
+          ...(options.principal !== undefined
+            ? { principal: options.principal }
+            : {}),
+          ...(options.labels !== undefined ? { labels: options.labels } : {}),
+        });
+        activeRunId = runId;
+        if (pendingCancel !== undefined) {
+          const request = pendingCancel;
+          pendingCancel = undefined;
+          await runtime.cancel(runId, request);
+        }
+        return runtime.run(runId);
       };
-    },
-    send(
-      text: string,
-      sendOptions?: { onTextDelta?: (delta: string) => void },
-    ): Promise<BuilderSendResult> {
-      return enqueue(async () => {
-        if (closed) throw new AgentClosedError();
-        outOfTime = false;
-        cancelledThisTurn = false;
-        pendingCancel = undefined;
-        let streamed = "";
-        const listener: OnDelta = (delta) => {
-          if (delta.type === "text" && delta.text !== "") {
-            streamed += delta.text;
-            sendOptions?.onTextDelta?.(delta.text);
-          }
-        };
-        deltaListeners.add(listener);
-        try {
-          let priorConversationLength = 0;
-          let priorLastSeq = 0;
-          const startFresh = async (): Promise<RunReport> => {
-            priorConversationLength = 0;
-            priorLastSeq = 0;
-            // Start the Core run first so activeRunId is persisted before driving inference,
-            // allowing Turn 1 cancellation to cancel Core cleanly.
-            const runId = await runtime.start(director, {
-              input: text,
-              ...(options.principal !== undefined
-                ? { principal: options.principal }
-                : {}),
-              ...(options.labels !== undefined
-                ? { labels: options.labels }
-                : {}),
-            });
-            activeRunId = runId;
-            if (pendingCancel !== undefined) {
-              const request = pendingCancel;
-              pendingCancel = undefined;
-              await runtime.cancel(runId, request);
-            }
-            return runtime.run(runId);
-          };
 
-          let report: RunReport;
-          if (activeRunId === undefined) {
-            report = await startFresh();
-          } else {
-            let existing: RunState | undefined;
-            try {
-              existing = await runtime.state(activeRunId);
-            } catch (cause) {
-              if (!isMissingRunError(cause)) throw cause;
-              existing = undefined;
-            }
-            if (!existing || existing.status.status !== "running") {
+      let report: RunReport;
+      if (activeRunId === undefined) {
+        report = await startFresh();
+      } else {
+        let existing: RunState | undefined;
+        try {
+          existing = await runtime.state(activeRunId);
+        } catch (cause) {
+          if (!isMissingRunError(cause)) throw cause;
+          existing = undefined;
+        }
+        if (!existing || existing.status.status !== "running") {
+          activeRunId = undefined;
+          report = await startFresh();
+        } else {
+          priorConversationLength = existing.conversation.length;
+          priorLastSeq = existing.conversation.at(-1)?.seq ?? 0;
+          try {
+            await runtime.send(activeRunId, text);
+            report = await runtime.run(activeRunId);
+            if (!cancelledThisTurn && isRecoverableResumeReport(report)) {
               activeRunId = undefined;
               report = await startFresh();
-            } else {
-              priorConversationLength = existing.conversation.length;
-              priorLastSeq = existing.conversation.at(-1)?.seq ?? 0;
-              try {
-                await runtime.send(activeRunId, text);
-                report = await runtime.run(activeRunId);
-                if (!cancelledThisTurn && isRecoverableResumeReport(report)) {
-                  activeRunId = undefined;
-                  report = await startFresh();
-                }
-              } catch (cause) {
-                if (!isRecoverableResumeError(cause)) throw cause;
-                activeRunId = undefined;
-                report = await startFresh();
-              }
             }
+          } catch (cause) {
+            if (!isRecoverableResumeError(cause)) throw cause;
+            activeRunId = undefined;
+            report = await startFresh();
           }
-          const conversation = report.state?.conversation ?? [];
-          const newEntries =
-            conversation.length >= priorConversationLength
-              ? conversation.slice(priorConversationLength)
-              : conversation.filter((entry) => entry.seq > priorLastSeq);
-          const hasNewAssistantText = newEntries.some(
-            (entry) =>
-              entry.turn.role === "assistant" &&
-              entry.turn.content.some(
-                (block) => block.type === "text" && block.text.trim() !== "",
-              ),
-          );
-          const reply =
-            report.status !== "cancelled" &&
-            report.status !== "failed" &&
-            hasNewAssistantText
-              ? (report.reply ?? streamed)
-              : "";
-          if (reply.trim() !== "") await hooks.said?.(reply);
-          if (report.error) await hooks.error?.(report.error.message);
-          return {
-            reply,
-            outOfTime,
-            ...(report.error ? { error: report.error.message } : {}),
-            report,
-          };
-        } finally {
-          deltaListeners.delete(listener);
         }
-      });
-    },
-    async answer(
-      gate: GateRef | undefined,
-      answer: GateAnswer,
-    ): Promise<RunReport> {
-      const runId = requireRunId();
-      await runtime.answer(gate, answer);
-      return runtime.run(runId);
+      }
+      const conversation = report.state?.conversation ?? [];
+      const newEntries =
+        conversation.length >= priorConversationLength
+          ? conversation.slice(priorConversationLength)
+          : conversation.filter((entry) => entry.seq > priorLastSeq);
+      const hasNewAssistantText = newEntries.some(
+        (entry) =>
+          entry.turn.role === "assistant" &&
+          entry.turn.content.some(
+            (block) => block.type === "text" && block.text.trim() !== "",
+          ),
+      );
+      const reply =
+        report.status !== "cancelled" &&
+        report.status !== "failed" &&
+        hasNewAssistantText
+          ? (report.reply ?? "")
+          : "";
+      if (reply.trim() !== "") await hooks.said?.(reply);
+      if (report.error) await hooks.error?.(report.error.message);
+      return {
+        reply,
+        outOfTime,
+        ...(report.error ? { error: report.error.message } : {}),
+        report,
+      };
     },
     async cancel(
       request: CancelRequest = { reason: "cancelled" },
@@ -660,26 +559,9 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
       }
       await runtime.cancel(activeRunId, request);
     },
-    async state(): Promise<RunState> {
-      return runtime.state(requireRunId());
-    },
-    async events(read?: {
-      readonly stored?: boolean;
-    }): Promise<readonly Event[]> {
-      return runtime.events(requireRunId(), read);
-    },
-    async usage(): Promise<BuilderUsage> {
-      const current = await runtime.state(requireRunId());
-      return {
-        total: totalUsage(current),
-        bySource: current.usage.bySource,
-        view: current.usage,
-      };
-    },
     async close(): Promise<void> {
       if (closed) return;
       closed = true;
-      deltaListeners.clear();
       if (ownsRuntime) {
         await runtime[Symbol.asyncDispose]();
       }

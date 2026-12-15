@@ -14,7 +14,7 @@ export function workIn(session: SessionContext, run: RunRecord) {
 }
 
 /** The builder files save call that shows an agent's work to the person. */
-export async function saveHint(session: SessionContext, run: RunRecord) {
+async function saveHint(session: SessionContext, run: RunRecord) {
   const where = workIn(session, run);
   const values = (await Bun.file(
     join(session.workspaceOf(run), VALUES_FILE),

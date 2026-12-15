@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { Fetch } from "@corbits-experimental/core-adapter-kit";
 import {
   bytesReader,
   createBlobsMemory,
@@ -22,15 +23,9 @@ import {
   XAI_FAMILY,
   createOpenaiInference,
   getModelFamily,
-  hasNativeSearch,
-  modelContextWindow,
-  modelFamily,
-  modelFamilyProfile,
-  modelMaxOutputTokens,
   modelWebCapabilities,
   normalizeCompatSse,
   resolveModelFamily,
-  type Fetch,
   type Model,
   type ModelFamilyId,
   type ModelFamilyProfile,
@@ -179,49 +174,23 @@ describe("model family registry", () => {
   }
 });
 
-describe("models and adapters integration with resolveModelFamily", () => {
-  test("models helpers fall back to family defaults and honor explicit overrides", () => {
-    const kimi = makeModel(
-      "openai-compatible",
-      "https://opencode.ai/zen/go/v1",
-      "kimi-k2",
-    );
-    expect(modelFamilyProfile(kimi)).toBe(KIMI_FAMILY);
-    expect(modelContextWindow(kimi)).toBe(KIMI_FAMILY.defaultContextWindow);
-    expect(modelMaxOutputTokens(kimi)).toBe(KIMI_FAMILY.defaultMaxOutputTokens);
-
-    const overridden = makeModel(
-      "openai-compatible",
-      "https://opencode.ai/zen/go/v1",
-      "kimi-k2",
-      {
-        contextWindow: 64_000,
-        maxTokens: 8_192,
-      },
-    );
-    expect(modelContextWindow(overridden)).toBe(64_000);
-    expect(modelMaxOutputTokens(overridden)).toBe(8_192);
-  });
-
-  test("modelFamily and modelWebCapabilities behave uniformly across gateways, OAuth/PKCE, and direct APIs", () => {
+describe("adapters integration with resolveModelFamily", () => {
+  test("modelWebCapabilities behaves uniformly across gateways, OAuth/PKCE, and direct APIs", () => {
     const directClaude = makeModel(
       "anthropic",
       "https://api.anthropic.com",
       "claude-opus-5-5",
     );
-    expect(modelFamily(directClaude)).toBe("anthropic");
     expect(modelWebCapabilities(directClaude)).toEqual({
       webSearch: true,
       webFetch: true,
     });
-    expect(hasNativeSearch(directClaude)).toBe(true);
 
     const codexLogin = makeModel(
       "codex",
       "https://chatgpt.com/backend-api",
       "gpt-6.2-sol",
     );
-    expect(modelFamily(codexLogin)).toBe("openai");
     expect(modelWebCapabilities(codexLogin)).toEqual({
       webSearch: true,
       webFetch: true,
@@ -232,19 +201,16 @@ describe("models and adapters integration with resolveModelFamily", () => {
       "https://openrouter.ai/api/v1",
       "minimax/minimax-m3",
     );
-    expect(modelFamily(openRouterMinimax)).toBe("minimax");
     expect(modelWebCapabilities(openRouterMinimax)).toEqual({
       webSearch: false,
       webFetch: false,
     });
-    expect(hasNativeSearch(openRouterMinimax)).toBe(false);
 
     const openCodeZenAmazon = makeModel(
       "openai-compatible",
       "https://opencode.ai/zen/v1",
       "amazon/nova-pro-v1",
     );
-    expect(modelFamily(openCodeZenAmazon)).toBe("amazon");
     expect(modelWebCapabilities(openCodeZenAmazon)).toEqual({
       webSearch: false,
       webFetch: false,
@@ -255,7 +221,6 @@ describe("models and adapters integration with resolveModelFamily", () => {
       "https://router.huggingface.co/v1",
       "meta-llama/Llama-4-Scout",
     );
-    expect(modelFamily(hfLlama)).toBe("llama");
     expect(modelWebCapabilities(hfLlama)).toEqual({
       webSearch: false,
       webFetch: false,
@@ -266,7 +231,6 @@ describe("models and adapters integration with resolveModelFamily", () => {
       "http://127.0.0.1:8000/v1",
       "local-finetune-v1",
     );
-    expect(modelFamily(selfHosted)).toBeUndefined();
     expect(resolveModelFamily(selfHosted.model)).toBe(DEFAULT_FAMILY);
   });
 });

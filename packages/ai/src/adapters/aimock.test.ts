@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { LLMock } from "@copilotkit/aimock";
+import type { InferenceDelta } from "@corbits-experimental/core-adapter-kit";
 import {
   bytesReader,
   createBlobsMemory,
@@ -15,11 +16,7 @@ import {
   type Turn,
 } from "@corbits-experimental/core-protocol";
 import { type } from "arktype";
-import {
-  createModelInference,
-  type InferenceDelta,
-  type Model,
-} from "../index.ts";
+import { createModelInference, type Model } from "../index.ts";
 
 const WEATHER_TOOL: ToolDef = {
   name: "get_weather",

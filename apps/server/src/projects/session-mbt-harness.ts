@@ -11,7 +11,6 @@ import type { Target } from "@corbits-builder/isolation/target";
 import type { WorkStanding } from "@corbits-builder/schemas/plugin-settings";
 import type { Forwarder } from "../credentials/forward.ts";
 import type { ProjectRecord } from "../db/store.ts";
-import { acquireAppWriter, activeAppWriter } from "./app-verify.ts";
 import { atWork, runStateOf, stepRunStatus } from "./project-routes-helpers.ts";
 import { fold, unhandled, type Project } from "./project.ts";
 import { Session } from "./session.ts";
@@ -154,12 +153,13 @@ export async function openTestSession(options: {
       };
       return {
         runId: "core-run-test",
-        director: aiModule.defineBuilderDirector({
-          id: agentOptions.id,
-          systemPrompt: agentOptions.systemPrompt,
-          model: agentOptions.model,
-        }),
-        onDelta: () => () => {},
+        director:
+          agentOptions.director ??
+          aiModule.defineBuilderDirector({
+            id: agentOptions.id,
+            systemPrompt: agentOptions.systemPrompt,
+            model: agentOptions.model,
+          }),
         send: async () => {
           sends += 1;
           return new Promise<BuilderSendResult>((resolve, reject) => {
@@ -174,32 +174,9 @@ export async function openTestSession(options: {
             }, delayMs);
           });
         },
-        answer: async () => stubReport,
         cancel: async () => {
           cancelInflight();
         },
-        state: async () => {
-          throw new Error("unused in harness");
-        },
-        events: async () => [],
-        usage: async () => ({
-          total: {
-            input: 0,
-            output: 0,
-            cacheRead: 0,
-            cacheWrite: 0,
-            thinking: 0,
-          },
-          bySource: [],
-          view: {
-            bySource: [],
-            inferences: 0,
-            attempts: 0,
-            assistantTurns: 0,
-            cycleTurns: 0,
-            resting: true,
-          },
-        }),
         close: async () => {
           cancelInflight();
         },
@@ -306,7 +283,7 @@ export async function assertStateMachineInvariants(
   ).toEqual(shadow.openQuestions);
 
   const expectedWriter = shadow.closed ? undefined : shadow.activeInAppRunId;
-  expect(activeAppWriter(session), `${ctx}: appWriter matches shadow`).toBe(
+  expect(session.activeAppWriter(), `${ctx}: appWriter matches shadow`).toBe(
     expectedWriter,
   );
 
@@ -458,7 +435,7 @@ async function startInAppRun(ctx: MbtContext): Promise<string> {
       assignment: "Build.",
     },
   });
-  expect(acquireAppWriter(session, runId, "start coder build")).toBeUndefined();
+  expect(session.acquireAppWriter(runId, "start coder build")).toBeUndefined();
   shadow.activeInAppRunId = runId;
   return runId;
 }
@@ -467,7 +444,7 @@ async function stopSingleRun(ctx: MbtContext, runId: string): Promise<void> {
   const { session, shadow } = ctx;
   await session.stopRun(runId, { notify: false });
   shadow.activeInAppRunId = undefined;
-  expect(activeAppWriter(session)).toBeUndefined();
+  expect(session.activeAppWriter()).toBeUndefined();
 }
 
 async function stopAllRuns(ctx: MbtContext): Promise<void> {

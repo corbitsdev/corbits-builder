@@ -26,7 +26,6 @@ import {
 import {
   ENDED,
   FEEDBACK_APPROVE_LABEL,
-  FEEDBACK_CANCEL_LABEL,
   feedbackCommand,
   questionCommand,
   rulesCommand,
@@ -641,4 +640,4 @@ function discoverData(
   };
 }
 
-export { FEEDBACK_APPROVE_LABEL, FEEDBACK_CANCEL_LABEL, savePlan };
+export { FEEDBACK_APPROVE_LABEL, savePlan };

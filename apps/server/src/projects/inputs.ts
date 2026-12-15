@@ -2,11 +2,13 @@ import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { Concept, Filed, FiledVersion } from "@corbits-builder/plugin";
-import { bundleFiles } from "@corbits-builder/schemas/app-files";
+import {
+  bundleFiles,
+  INPUTS_DIRECTORY,
+} from "@corbits-builder/schemas/app-files";
 import { AppBundle, MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
 import { readFiled, unpackFolder } from "./files.ts";
-import { inputFile, inputPath, isInputKind, startHere } from "./input-paths.ts";
 import { FILE_KIND } from "./project.ts";
 import {
   isLexicallyInside,
@@ -17,6 +19,60 @@ import {
   writeBundle,
   type SessionContext,
 } from "./shared.ts";
+
+const INPUTS = {
+  problem_brief: {
+    file: "brief.md",
+    use: "the problem, who has it and what success looks like",
+  },
+  constraints: {
+    file: "constraints.md",
+    use: "the bounds the project works within and why",
+  },
+  approaches: {
+    file: "approaches.md",
+    use: "the chosen way to build it and the alternatives set aside",
+  },
+  product_requirements: {
+    file: "requirements.md",
+    use: "who uses it, what they can do, its rules and hosting needs",
+  },
+  build_plan: {
+    file: "build-plan.md",
+    use: "the decisions on how it is built, the build order and the acceptance checklist",
+  },
+} as const;
+
+export type InputKind = keyof typeof INPUTS;
+
+export const isInputKind = (kind: string): kind is InputKind =>
+  Object.hasOwn(INPUTS, kind);
+
+export const inputPath = (kind: InputKind) =>
+  `${INPUTS_DIRECTORY}/${INPUTS[kind].file}`;
+
+function inputFile(document: {
+  kind: string;
+  version: number;
+  content: string;
+}) {
+  return `Filed ${document.kind}, version ${document.version}.\n\n${document.content}`;
+}
+
+function startHere(
+  documents: readonly { kind: InputKind; version: number }[],
+  design?: number,
+) {
+  const lines = documents.map(
+    ({ kind, version }) =>
+      `- ${inputPath(kind)}: ${INPUTS[kind].use} (version ${version})`,
+  );
+  if (design !== undefined)
+    lines.push(
+      `- .builder/DESIGN.md and the mockup .builder/index.html: the approved design: its tokens (exact CSS in .builder/tokens.css), screens, states and flows (version ${design})`,
+    );
+  return `Start here, read-only in your workspace:\n${lines.join("\n")}\n\n`;
+}
 
 // Where an agent finds the chosen design's files, and each filed document. An agent working in the
 // app finds the design in .builder, as its assignment and the starter's notes say.
@@ -320,5 +376,3 @@ export async function startApp(
     await close();
   }
 }
-
-export { materialBytes, writeBundle } from "./shared.ts";

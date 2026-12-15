@@ -1,10 +1,11 @@
 import { RULES_HEADING } from "@corbits-builder/ai/compaction";
 import { toolList, type HostTool } from "@corbits-builder/isolation/tools";
 import type { Rule } from "../projects/project-types.ts";
+import type { BuilderPreferences } from "../settings/settings-records.ts";
 
-export type Personality = "warm" | "direct" | "playful" | "formal";
-export type Verbosity = "terse" | "balanced" | "detailed";
-export type TechnicalSpeak = "plain" | "mixed" | "technical";
+type Personality = "warm" | "direct" | "playful" | "formal";
+type Verbosity = "terse" | "balanced" | "detailed";
+type TechnicalSpeak = "plain" | "mixed" | "technical";
 
 export type PersonaSettings = {
   personality: Personality;
@@ -246,4 +247,43 @@ export function subagentPrompt(
   return `${prompt}\n\n${AGENT}${commands}${kept}`;
 }
 
-export { RULES_HEADING };
+export function preferenceValues(
+  prefs: Readonly<BuilderPreferences>,
+): Record<string, unknown> {
+  return {
+    ...(prefs.personality !== undefined
+      ? { "persona.personality": prefs.personality }
+      : {}),
+    ...(prefs.verbosity !== undefined
+      ? { "persona.verbosity": prefs.verbosity }
+      : {}),
+    ...(prefs.technicalSpeak !== undefined
+      ? { "persona.technicalSpeak": prefs.technicalSpeak }
+      : {}),
+  };
+}
+
+export function approvalPreferencesSection(
+  prefs: Readonly<BuilderPreferences>,
+): string {
+  const lines: string[] = [];
+  if (prefs.askBeforeDesign === true) {
+    lines.push("- Ask the person to confirm before starting design work.");
+  } else if (prefs.askBeforeDesign === false) {
+    lines.push(
+      "- Proceed with design work without asking for confirmation first.",
+    );
+  }
+  if (prefs.askBeforeBuild === true) {
+    lines.push(
+      "- Ask the person to confirm before starting build or implementation work.",
+    );
+  } else if (prefs.askBeforeBuild === false) {
+    lines.push(
+      "- Proceed with build and implementation work without asking for confirmation first.",
+    );
+  }
+  return lines.length === 0
+    ? ""
+    : ["## Approval preferences", ...lines].join("\n");
+}
