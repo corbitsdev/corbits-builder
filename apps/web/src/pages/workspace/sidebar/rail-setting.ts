@@ -1,10 +1,7 @@
 import { useCallback, useState } from "react";
+import { railStorageKey } from "./rail-key.ts";
 
-const STORAGE_PREFIX = "corbits-builder:rail:";
-
-export function railStorageKey(projectId: string): string {
-  return `${STORAGE_PREFIX}${projectId}`;
-}
+export { railStorageKey };
 
 export function readRailOpen(projectId: string): boolean {
   try {
@@ -25,14 +22,18 @@ export function writeRailOpen(projectId: string, open: boolean): void {
   }
 }
 
+const resolveOpen = (
+  current: { projectId: string; open: boolean },
+  projectId: string,
+) => (current.projectId === projectId ? current.open : readRailOpen(projectId));
+
 /** Per-project wide-desktop rail toggle state, persisted in localStorage. */
 export function useRailOpen(projectId: string) {
   const [state, setState] = useState(() => ({
     projectId,
     open: readRailOpen(projectId),
   }));
-  const open =
-    state.projectId === projectId ? state.open : readRailOpen(projectId);
+  const open = resolveOpen(state, projectId);
 
   const setOpen = useCallback(
     (next: boolean) => {
@@ -44,11 +45,7 @@ export function useRailOpen(projectId: string) {
 
   const toggle = useCallback(() => {
     setState((current) => {
-      const currentOpen =
-        current.projectId === projectId
-          ? current.open
-          : readRailOpen(projectId);
-      const next = !currentOpen;
+      const next = !resolveOpen(current, projectId);
       writeRailOpen(projectId, next);
       return { projectId, open: next };
     });

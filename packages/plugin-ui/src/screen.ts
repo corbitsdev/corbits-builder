@@ -63,7 +63,6 @@ export type ScreenViewProps<Input, Output, Prepared, Resources = unknown> = {
     input: Input;
     data: Prepared;
     project: Readonly<Record<string, unknown>>;
-    facts: readonly string[];
     resources: Resources;
   };
   draft: Partial<Output>;
@@ -74,7 +73,6 @@ export type ScreenViewProps<Input, Output, Prepared, Resources = unknown> = {
   submit(output: Output): Promise<boolean>;
   submitting: boolean;
   fault: string | undefined;
-  place: "card" | "page";
   answer: Output | undefined;
   act?:
     | ((
@@ -82,8 +80,6 @@ export type ScreenViewProps<Input, Output, Prepared, Resources = unknown> = {
         input?: Record<string, unknown>,
       ) => Promise<boolean | void>)
     | undefined;
-  /** Writer's document approval opens a filed document by kind. */
-  openDocument?: ((kind: string) => void) | undefined;
 };
 
 /** A filed document at its current version, as the host lists it to a screen. */

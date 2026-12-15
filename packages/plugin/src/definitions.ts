@@ -1,4 +1,4 @@
-import type { Type } from "arktype";
+import { type, type Type } from "arktype";
 import type { DescribedField as Field } from "@corbits-builder/schemas/described-schema";
 import type { RunStatus } from "@corbits-builder/schemas/artifact";
 import type {
@@ -62,7 +62,7 @@ type SurfaceSays<In, Out> = {
 export type Shown = { artifactId: string; version: number };
 
 // A plan step as a surface reads it: where it stands, without its input or the person's marks.
-export type PlanStepRead = Pick<
+type PlanStepRead = Pick<
   PlanViewChild,
   "id" | "title" | "plugin" | "action" | "state"
 > & {
@@ -71,13 +71,12 @@ export type PlanStepRead = Pick<
 };
 
 // A run the coordinator started for a plugin director, as a surface reads it.
-export type RunRead = {
+type RunRead = {
   plugin: string;
   action: string;
   status: RunStatus;
   startedAt: string;
   endedAt: string | undefined;
-  blocked: string | undefined;
 };
 
 export type ProjectRead = {
@@ -91,13 +90,13 @@ export type ProjectRead = {
     finished: boolean;
   }[];
   now: number;
-  coordinator: { working: boolean; since: string | undefined };
+  coordinator: { working: boolean };
   runs: readonly RunRead[];
   asking: readonly { plugin: string; action: string }[];
   plans(group: string): readonly ReadyPlanOffer[];
 };
 
-export type IntentResult = {
+type IntentResult = {
   saves: readonly { name: string; value: unknown }[];
   // What the coordinator is told, which a model reads, so it never carries a private value.
   note?: string;
@@ -131,7 +130,6 @@ export const defineIntent = <In>(intent: Intent<In>) => intent;
 export type Surface<In, Out, Prepared, Resources = unknown> = {
   slot: UiSlot;
   persistence?: PersistenceMode;
-  priority?: number;
   dockableInRail?: boolean;
   /** Artifact kind when this surface opens a clicked filed artifact (does not lock docking). */
   artifactKind?: string;
@@ -189,31 +187,46 @@ export const defineDirector = <In>(director: Director<In>) => director;
 // What a director is told to do. A length floor prevents placeholder doom loops.
 export const Instruction = SpecialistInstruction.and("string >= 40");
 
+// ArkType Type instances are callable (typeof === "function") with a custom prototype, so instanceof Function is false.
+const Callable = type("unknown").narrow(
+  (value): value is (...args: never[]) => unknown =>
+    typeof value === "function",
+);
+
+const DirectorShape = type({
+  input: Callable,
+  describe: {
+    summary: "string",
+    when: "string",
+    unless: "string",
+    fields: "Record<string, unknown>",
+  },
+});
+
+const IntentShape = type({
+  says: "string",
+  input: Callable,
+  run: "Function",
+  writes: "unknown[]",
+  describe: {
+    fields: "Record<string, unknown>",
+  },
+});
+
+const SurfaceShape = DirectorShape.and({ output: Callable });
+
 /** Whether a module's default export is a director definition, as defineDirector makes one. */
 export const isDirector = (value: unknown): value is Director<unknown> =>
-  isRecord(value) &&
-  typeof value["input"] === "function" &&
-  isRecord(value["describe"]) &&
-  typeof value["describe"]["summary"] === "string" &&
-  typeof value["describe"]["when"] === "string" &&
-  typeof value["describe"]["unless"] === "string" &&
-  isRecord(value["describe"]["fields"]);
+  DirectorShape.allows(value);
 
 /** Whether a module's default export is an intent definition, as defineIntent makes one. */
 export const isIntent = (value: unknown): value is Intent<unknown> =>
-  isRecord(value) &&
-  typeof value["says"] === "string" &&
-  typeof value["input"] === "function" &&
-  typeof value["run"] === "function" &&
-  Array.isArray(value["writes"]) &&
-  isRecord(value["describe"]) &&
-  isRecord(value["describe"]["fields"]);
+  IntentShape.allows(value);
 
 /** Whether a module's default export is a surface definition, as defineSurface makes one. */
 export const isSurface = (
   value: unknown,
-): value is Surface<unknown, unknown, unknown> =>
-  isRecord(value) && typeof value["output"] === "function" && isDirector(value);
+): value is Surface<unknown, unknown, unknown> => SurfaceShape.allows(value);
 
 type AnyIntent = {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -260,10 +273,3 @@ type WorkspaceInputs = (
 export const defineWorkspace = (workspace: Workspace) => workspace;
 
 export const defineWorkspaceInputs = (inputs: WorkspaceInputs) => inputs;
-
-/** A phrase with the thing named, or without one, where it names none. */
-export function saidOf(phrase: string, thing: string | undefined) {
-  if (!phrase.includes("{thing}")) return phrase;
-  if (thing === undefined) return undefined;
-  return phrase.replaceAll("{thing}", thing);
-}

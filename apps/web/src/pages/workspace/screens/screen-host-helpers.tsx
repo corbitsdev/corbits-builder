@@ -5,6 +5,7 @@ import type {
   ReviewedDesign,
 } from "@corbits-builder/plugin-ui/screen";
 import { ScreenSendAt } from "./question-outcome.tsx";
+import type { AnswerOptions } from "./questions-model.ts";
 import {
   use,
   useContext,
@@ -84,7 +85,10 @@ export type ScreenHostProps = {
   output: ScreenOutput | undefined;
   projectValues: ProjectValuesStore;
   disabled: boolean;
-  onAnswer: (answer: QuestionAnswer) => Promise<boolean>;
+  onAnswer: (
+    answer: QuestionAnswer,
+    options?: AnswerOptions,
+  ) => Promise<boolean>;
   host: HostSupplies;
 };
 
@@ -120,7 +124,6 @@ type ScreenProject = {
 };
 
 const text = wording.questions;
-export const projectFacts: readonly string[] = [];
 
 export const SUPPLIED: ReadonlySet<string> = new Set<keyof ViewResources>([
   "design",
@@ -232,8 +235,7 @@ export function sentBack<Out>(
   sendBack: Out,
   message: string | undefined,
 ): Out {
-  if (message === undefined) return sendBack;
-  return Object.assign({}, sendBack, { [note]: message });
+  return message === undefined ? sendBack : { ...sendBack, [note]: message };
 }
 
 export function decisionControls<Out>(
@@ -288,27 +290,6 @@ export function usePromptSendBack<Out>(
   useComposerBridge({ send: take, sendLabel: label });
 }
 
-const projectDocumentsCache = new WeakMap<
-  HostSupplies["documents"],
-  ProjectDocuments
->();
-
-function projectDocumentsOf(
-  documents: HostSupplies["documents"],
-): ProjectDocuments {
-  let cached = projectDocumentsCache.get(documents);
-  if (cached === undefined) {
-    cached = {
-      list: documents.list,
-      read: (kind, version, signal) => documents.read(kind, version, signal),
-      files: (kind, version) => documents.files(kind, version),
-      packageZip: (version, options) => documents.packageZip(version, options),
-    };
-    projectDocumentsCache.set(documents, cached);
-  }
-  return cached;
-}
-
 export function resourcesOf(
   host: HostSupplies,
   earlierAnswer: ScreenOutput | undefined,
@@ -317,7 +298,7 @@ export function resourcesOf(
   return {
     design: host.design,
     earlierAnswer,
-    documents: projectDocumentsOf(host.documents),
+    documents: host.documents,
     designConcepts: host.designConcepts,
     credentials: host.credentials,
   };
@@ -371,7 +352,6 @@ function cachedProjectRead(
   }
   return pending;
 }
-
 export function useScreenProject(
   handle: string,
   questionId: string,

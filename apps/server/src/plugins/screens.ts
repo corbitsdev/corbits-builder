@@ -71,7 +71,7 @@ export function projectRead(
       finished,
     })),
     now: Date.now(),
-    coordinator: { working: project.busy(), since: undefined },
+    coordinator: { working: project.busy() },
     runs: project.data.runs.map(
       ({ plugin, action, status, startedAt, endedAt }) => ({
         plugin,
@@ -79,7 +79,6 @@ export function projectRead(
         status: hostStatus(status),
         startedAt,
         endedAt,
-        blocked: undefined,
       }),
     ),
     asking: session.openScreens(),

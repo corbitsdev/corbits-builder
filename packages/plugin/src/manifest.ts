@@ -31,7 +31,6 @@ export const FileValue = type({
 });
 
 const ValueType = type("'text' | 'json' | 'link' | 'file'");
-export type ValueType = typeof ValueType.infer;
 
 // A named piece of project data a plugin brings, such as "brand.guidelines": what it holds, in one
 // line, and what Builder checks a saved value against. text is a string; json is any JSON value;
@@ -134,7 +133,7 @@ export type AgentBuilder = typeof AgentBuilder.infer;
 
 // One step of a ready-made plan: a plugin action, an outcome document the coordinator writes, or
 // an include of another plan's steps.
-export const ReadyPlanActionStep = type({
+const ReadyPlanActionStep = type({
   "+": "reject",
   plugin: "string > 0",
   action: "string > 0",
@@ -145,7 +144,7 @@ export const ReadyPlanActionStep = type({
   "title?": "string > 0",
   "input?": "Record<string, unknown>",
 });
-export type ReadyPlanActionStep = typeof ReadyPlanActionStep.infer;
+type ReadyPlanActionStep = typeof ReadyPlanActionStep.infer;
 
 const ReadyPlanOutcomeStep = type({
   "+": "reject",
@@ -153,21 +152,20 @@ const ReadyPlanOutcomeStep = type({
   kind: DocumentKind,
   "optional?": "boolean",
 });
-export type ReadyPlanOutcomeStep = typeof ReadyPlanOutcomeStep.infer;
+type ReadyPlanOutcomeStep = typeof ReadyPlanOutcomeStep.infer;
 
 const ReadyPlanIncludeStep = type({
   "+": "reject",
   include: "string > 0",
 });
-export type ReadyPlanIncludeStep = typeof ReadyPlanIncludeStep.infer;
+type ReadyPlanIncludeStep = typeof ReadyPlanIncludeStep.infer;
 
 export const ReadyPlanStepBuilder =
   ReadyPlanActionStep.or(ReadyPlanOutcomeStep);
 export type ReadyPlanStepBuilder = typeof ReadyPlanStepBuilder.infer;
 
-export const ReadyPlanDeclaredStep =
-  ReadyPlanStepBuilder.or(ReadyPlanIncludeStep);
-export type ReadyPlanDeclaredStep = typeof ReadyPlanDeclaredStep.infer;
+const ReadyPlanDeclaredStep = ReadyPlanStepBuilder.or(ReadyPlanIncludeStep);
+type ReadyPlanDeclaredStep = typeof ReadyPlanDeclaredStep.infer;
 
 export const isActionStep = (
   step: ReadyPlanDeclaredStep,
@@ -224,7 +222,7 @@ export const SpecialistBuilder = type({
 });
 export type SpecialistBuilder = typeof SpecialistBuilder.infer;
 
-export type PluginInput = Omit<
+type PluginInput = Omit<
   typeof SpecialistBuilder.inferIn,
   "runs" | "actions" | "agents" | "credentials" | "plans"
 > & {
@@ -234,12 +232,12 @@ export type PluginInput = Omit<
   plans?: readonly PlanInput[];
 };
 
-export type PlanStepInput =
+type PlanStepInput =
   | typeof ReadyPlanActionStep.inferIn
   | typeof ReadyPlanOutcomeStep.inferIn
   | typeof ReadyPlanIncludeStep.inferIn;
 
-export type PlanInput = Omit<typeof ReadyPlanDeclared.inferIn, "steps"> & {
+type PlanInput = Omit<typeof ReadyPlanDeclared.inferIn, "steps"> & {
   steps: readonly PlanStepInput[];
 };
 

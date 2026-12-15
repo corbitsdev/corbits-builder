@@ -15,8 +15,6 @@ import {
 } from "@corbits-builder/schemas/described-schema";
 import type {
   DiscoverContext,
-  PlanChildWrite,
-  PlanGroupWrite,
   PlanViewStep,
 } from "@corbits-builder/schemas/plan";
 import {
@@ -275,7 +273,7 @@ function searchPlugins(query: string, plugins: readonly Plugin[]) {
         const field = words(texts.join(" "));
         score += weight * [...asked].filter((word) => field.has(word)).length;
       }
-      return { handle: builder.handle, score };
+      return { plugin, score };
     })
     .filter((ranked) => ranked.score > 0)
     .sort((left, right) => right.score - left.score);
@@ -291,9 +289,7 @@ export function foundBy(
   if (query !== undefined) {
     return searchPlugins(query, plugins)
       .slice(0, MAX_FOUND)
-      .flatMap(({ handle }) =>
-        plugins.filter((each) => each.builder.handle === handle),
-      );
+      .map(({ plugin: found }) => found);
   }
   return plugins.filter((each) => each.builder.handle === plugin);
 }
@@ -363,60 +359,32 @@ function readinessText(ready: Readiness, factText: (fact: Fact) => string) {
   return parts.join("; ");
 }
 
-function readyPlanStep({
-  builder,
-  description,
-}: ReadyPlanPlugin): PlanGroupWrite {
-  const key = ({ plugin, action }: { plugin: string; action: string }) =>
-    `${plugin} ${action}`;
-  const steps = builder.steps.filter(isActionStep);
-  const waited = new Map<string, string>();
-  for (const { after } of steps)
-    if (after) waited.set(key(after), crypto.randomUUID().slice(0, 12));
-  const children = steps.map((step) => {
-    const child: PlanChildWrite = {
-      title: step.title ?? `${step.plugin} ${step.action}`,
-      plugin: step.plugin,
-      action: step.action,
-      input: step.input ?? {},
-      askFirst: false,
-    };
-    if (step.optional) child.optional = true;
-    if (step.approval) child.approval = step.approval;
-    if (step.requires.length > 0) child.requires = step.requires;
-    const id = waited.get(key(step));
-    if (id) child.id = id;
-    const after = step.after && waited.get(key(step.after));
-    if (after) child.after = after;
-    return child;
-  });
-  return { title: description, plan: builder.handle, steps: children };
-}
-
 function stepsOf(
   catalog: Catalog,
   readyPlan: ReadyPlanPlugin,
   state: ProjectState,
 ) {
-  const children = readyPlanStep(readyPlan).steps.values();
+  const standing = standingOf(state.plan.steps);
   return readyPlan.builder.steps.map((declared) => {
     if (!isActionStep(declared))
       return {
         name: declared.title,
         readiness: `you write it yourself and save it as ${declared.kind}`,
       };
-    const step = children.next().value;
-    if (!step)
-      throw new Error(`${readyPlan.builder.handle} is missing an action step`);
-    const action = catalog.action(step.plugin, step.action);
+    const action = catalog.action(declared.plugin, declared.action);
     if (!action)
       throw new Error(
-        `${readyPlan.builder.handle} names ${step.plugin} ${step.action}`,
+        `${readyPlan.builder.handle} names ${declared.plugin} ${declared.action}`,
       );
+    const gate = {
+      title: declared.title ?? `${declared.plugin} ${declared.action}`,
+      ...(declared.approval ? { approval: declared.approval } : {}),
+      ...(declared.requires.length > 0 ? { requires: declared.requires } : {}),
+    };
     return {
-      name: step.optional ? `${action.name} (optional)` : action.name,
+      name: declared.optional ? `${action.name} (optional)` : action.name,
       readiness: readinessText(
-        readiness(action, state, [step], standingOf(state.plan.steps)),
+        readiness(action, state, [gate], standing),
         (fact) => catalog.factText(fact),
       ),
     };
@@ -478,10 +446,10 @@ function noPluginFound(
 
 function guidanceOf(
   catalog: Catalog,
+  plugin: Plugin | undefined,
   asked: typeof Discover.infer,
   state: ProjectState,
 ) {
-  const [plugin] = foundBy(catalog.plugins, asked);
   if (!plugin) return noPluginFound(asked, catalog.plugins);
   if (asked.action === undefined) {
     const kind =
@@ -577,7 +545,7 @@ export function discoverFor(
   );
   if (asked.plugin !== undefined) {
     return [
-      guidanceOf(catalog, asked, state),
+      guidanceOf(catalog, found[0], asked, state),
       ...settingsLines(catalog, context.plugins, asked.plugin),
     ].join("\n\n");
   }

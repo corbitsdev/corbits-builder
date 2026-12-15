@@ -12,7 +12,7 @@ import {
   type TokenResponse,
 } from "@corbits/oauth-core";
 import { credentialProvider, type SignIn } from "@corbits-builder/plugin";
-import { generateServerKey } from "@corbits-builder/plugin/server-key";
+import { generateServerKey } from "./server-key.ts";
 import {
   serverLabel,
   SSH_PORT,

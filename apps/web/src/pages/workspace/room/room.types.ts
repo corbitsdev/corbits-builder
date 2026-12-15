@@ -24,6 +24,12 @@ export type RoomContent = {
   sidebar: ProjectSidebarViewProps;
   waiting: BoxWaiting | null;
   space: RoomSpaceDescriptor | null;
+  /** True while the coordinator turn is actively sending, thinking, or streaming. */
+  working?: boolean | undefined;
+  /** Space key of the sticky screen last answered with feedback (non-cancel reply). */
+  stickyFeedbackKey?: string | null | undefined;
+  /** Clears the sticky feedback key when the sticky surface closes, completes, or is replaced. */
+  onClearStickyFeedback?: (() => void) | undefined;
   documentPane: ArtifactPaneContent;
   topRight: readonly TabStatus[];
   /** Docked rail surface when the wide-desktop rail toggle is open. */

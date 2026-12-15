@@ -75,7 +75,14 @@ export function installScreens({ manifests, definitions, views }: ScreenFiles) {
           throw new Error(
             `${name}'s src/${action}/definition.ts exports no surface.`,
           );
-        const host = screenHost(name, declared, { screen, view }, handle);
+        const placement = surfacePlacement(screen, name);
+        const host = screenHost(
+          name,
+          declared,
+          { screen, view },
+          handle,
+          placement,
+        );
         const listed = listedHost(name, handle, view);
         return [
           [
@@ -83,7 +90,7 @@ export function installScreens({ manifests, definitions, views }: ScreenFiles) {
             {
               host,
               listed,
-              placement: surfacePlacement(screen, name),
+              placement,
               dockableInRail: screen.dockableInRail === true,
             },
           ] as const,

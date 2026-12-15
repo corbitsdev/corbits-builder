@@ -78,11 +78,26 @@
   width: min(36rem, 100%);
   max-height: min(85dvh, 100%);
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
   border: 1px solid var(--wb-border);
   border-radius: var(--radius-panel);
   background: var(--wb-background);
   box-shadow: 0 16px 40px rgb(0 0 0 / 18%);
+}
+
+.modalClose {
+  position: absolute;
+  inset-block-start: var(--space-2);
+  inset-inline-end: var(--space-2);
+  z-index: 1;
+}
+
+.modalBody {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
 }
 
 /* Wide desktop: rail occupies a dedicated 22rem 3rd column outside .main so nothing in .main overlaps it. */

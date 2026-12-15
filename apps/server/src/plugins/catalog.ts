@@ -6,9 +6,9 @@ import {
   isIncludeStep,
   ReadyPlanBuilder,
   surfacePlacement,
+  validateActionInput,
   validateInput,
   validateOutput,
-  validateWorkflowInput,
   type DirectorActionBuilder,
   type Fact,
   type FiledVersion,
@@ -95,10 +95,7 @@ export type SurfaceAction = ActionBase & {
   }[];
   fromProject?: (input: unknown, project: ProjectRead) => unknown;
   refusal: (input: unknown, project: ProjectValues) => string | undefined;
-  answer: (
-    output: unknown,
-    shown?: unknown,
-  ) =>
+  answer: (output: unknown) =>
     | {
         ok: true;
         values: Record<string, Json>;
@@ -152,7 +149,7 @@ export type Catalog = {
   installed(handle: string): Plugin | undefined;
   factText(fact: Fact): string;
   values: ReadonlyMap<string, ValueDeclaration>;
-  // Values a surface or intent writes from the person's answer, which agents must not overwrite.
+  // Values a surface writes from the person's answer, which agents must not overwrite.
   protectedValues: ReadonlySet<string>;
   credentials: readonly PluginCredential[];
   packages: ReadonlyMap<string, PluginPackage>;
@@ -413,12 +410,11 @@ function installIntent(
     installing.known,
     () => false,
   );
-  for (const value of definition.writes) installing.protects.add(value);
   return {
     plugin: handle,
     action,
     definition,
-    validate: (raw) => validateWorkflowInput(name, definition, raw),
+    validate: (raw) => validateActionInput(name, definition, raw),
   };
 }
 
@@ -475,7 +471,7 @@ function installDirector(
       ...suppliedLine(builder.reads ?? []),
       inputText(fields),
     ].join("\n"),
-    validate: (raw) => validateWorkflowInput(name, workflow, raw),
+    validate: (raw) => validateActionInput(name, workflow, raw),
     removes: workflow.describe.says?.removes,
     workflow: started,
     starter,

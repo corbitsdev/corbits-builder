@@ -949,7 +949,7 @@ export class Session implements SessionContext {
             each.plugin === asked.plugin && each.action === asked.action,
         );
         if (screen) {
-          const checked = screen.answer(answer.output, asked.input);
+          const checked = screen.answer(answer.output);
           settled = checked.ok && checked.settles;
         } else {
           settled = true;
@@ -1024,7 +1024,7 @@ export class Session implements SessionContext {
         );
         if (!screen)
           throw new Error(`${asked.plugin} ${asked.action} is not installed`);
-        const answered = screen.answer(given.output, asked.input);
+        const answered = screen.answer(given.output);
         if (!answered.ok) throw new Error(`refused: ${answered.text}`);
         shouldResume = answered.settles || answered.declines;
         await validateShownArtifacts(this.project, answered.approves);

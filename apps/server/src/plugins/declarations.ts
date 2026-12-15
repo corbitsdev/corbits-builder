@@ -192,24 +192,28 @@ export function bySkill(
   files: Readonly<Record<string, string>>,
   requireSkillMd = false,
 ): Record<string, Record<string, string>> {
-  const folders = new Map<string, Record<string, string>>();
+  const folders = new Map<string, [string, string][]>();
   for (const [path, text] of Object.entries(files)) {
-    const [id, ...rest] = path.split("/");
-    if (id === undefined || rest.length === 0) continue;
-    folders.set(id, { ...folders.get(id), [rest.join("/")]: text });
+    const slash = path.indexOf("/");
+    if (slash === -1) continue;
+    const id = path.slice(0, slash);
+    let entries = folders.get(id);
+    if (entries === undefined) {
+      entries = [];
+      folders.set(id, entries);
+    }
+    entries.push([path.slice(slash + 1), text]);
   }
-  return Object.fromEntries(
-    [...folders]
-      .filter(([, own]) => !requireSkillMd || Object.hasOwn(own, "SKILL.md"))
-      .map(([skill, own]) => [
-        skill,
-        Object.fromEntries(
-          Object.entries(own).sort(
-            ([a], [b]) => Number(b === "SKILL.md") - Number(a === "SKILL.md"),
-          ),
-        ),
-      ]),
-  );
+  const grouped: Record<string, Record<string, string>> = {};
+  for (const [skill, entries] of folders) {
+    if (requireSkillMd && !entries.some(([name]) => name === "SKILL.md"))
+      continue;
+    entries.sort(
+      ([a], [b]) => Number(b === "SKILL.md") - Number(a === "SKILL.md"),
+    );
+    grouped[skill] = Object.fromEntries(entries);
+  }
+  return grouped;
 }
 
 async function declaredAction(
@@ -282,24 +286,21 @@ function checkProvisions(
   builder: SpecialistBuilder,
   actions: ReadonlyMap<string, Declared>,
 ) {
-  const provisioning = [...actions].flatMap(([action, declared]) =>
-    declared.kind === "director"
-      ? (declared.builder.provisions ?? []).map((name) => ({ action, name }))
-      : [],
-  );
-  for (const { action, name } of provisioning) {
-    const declaration = builder.credentials[name];
-    if (declaration === undefined || !isProvisioned(declaration)) {
-      throw new Error(
-        `${builder.handle} ${action} provisions ${name}, which ${builder.handle} does not declare as a provisioned credential`,
-      );
+  const provisioned = new Set<string>();
+  for (const [action, declared] of actions) {
+    if (declared.kind !== "director") continue;
+    for (const name of declared.builder.provisions ?? []) {
+      const declaration = builder.credentials[name];
+      if (declaration === undefined || !isProvisioned(declaration)) {
+        throw new Error(
+          `${builder.handle} ${action} provisions ${name}, which ${builder.handle} does not declare as a provisioned credential`,
+        );
+      }
+      provisioned.add(name);
     }
   }
   for (const [name, declaration] of Object.entries(builder.credentials)) {
-    if (
-      isProvisioned(declaration) &&
-      !provisioning.some((each) => each.name === name)
-    ) {
+    if (isProvisioned(declaration) && !provisioned.has(name)) {
       throw new Error(
         `${builder.handle}'s credential ${name} is provisioned, but no action of ${builder.handle} provisions it`,
       );

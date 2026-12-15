@@ -25,8 +25,6 @@ import { text } from "./text.ts";
 export type ScreenRow = {
   /** Withdraws the question; null where the host offers its own way out, such as typing in the prompt box. */
   cancel: { label: string; onCancel: () => void } | null;
-  /** On the page, back to the conversation with the question still open and its draft kept. */
-  back: { label: string; onBack: () => void } | null;
   /** Why the last answer was not sent, one sentence above the buttons that send it again. */
   fault: ReactNode;
 };
@@ -46,7 +44,7 @@ export type DecisionControls = {
 };
 
 /** Where the confirmation stands: closed, open, or closed again by keep reviewing. */
-export type Asking = "closed" | "open" | "kept";
+type Asking = "closed" | "open" | "kept";
 
 /** What the host puts around a screen so its row of actions can withdraw it and say it failed. */
 export const ScreenRow = createContext<ScreenRow | null>(null);
@@ -54,10 +52,10 @@ export const ScreenRow = createContext<ScreenRow | null>(null);
 /** What the host puts around a screen that declares a decision. */
 export const ScreenDecision = createContext<DecisionControls | null>(null);
 
-export const decisionText = text.screenActions;
+const decisionText = text.screenActions;
 
 /** What a press does: whether it accepts, and where the confirmation stands after it. */
-export function pressed(
+function pressed(
   press: "accept" | "confirm" | "keep",
   pending: boolean,
 ): { accepts: boolean; asking: Asking } {
@@ -67,7 +65,7 @@ export function pressed(
 }
 
 /** Whether anything would be lost by accepting now. */
-export const isPending = (decision: DecisionControls) =>
+const isPending = (decision: DecisionControls) =>
   decision.pending !== null || decision.drafted;
 
 function ConfirmButtons({
@@ -151,16 +149,6 @@ function ActionButtons({
           {decision.accept}
         </Button>
       )}
-      {row?.back ? (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={row.back.onBack}
-        >
-          {row.back.label}
-        </Button>
-      ) : null}
       {row?.cancel && !declines ? (
         <Button
           type="button"

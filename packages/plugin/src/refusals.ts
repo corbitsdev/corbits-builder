@@ -111,7 +111,7 @@ export function validateOutput<In, Out, Prepared, Resources>(
   return { ok: true, output };
 }
 
-export function validateWorkflowInput<In>(
+export function validateActionInput<In>(
   handle: string,
   workflow: Pick<Director<In> | Intent<In>, "input" | "describe">,
   rawInput: unknown,
@@ -188,7 +188,7 @@ function wrongText({ wrong }: Refusal) {
   });
 }
 
-export function refusalText(
+function refusalText(
   handle: string,
   outcome: string,
   refusal: Refusal,

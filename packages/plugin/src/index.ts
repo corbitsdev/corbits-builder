@@ -10,9 +10,9 @@ export {
   guidanceText,
   inputText,
   parsed,
+  validateActionInput,
   validateInput,
   validateOutput,
-  validateWorkflowInput,
   wrongFields,
   type Refused,
 } from "./refusals.ts";

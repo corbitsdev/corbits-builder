@@ -1,10 +1,10 @@
 import { Button } from "@corbits/react-ui";
 import { ArrowLeft } from "lucide-react";
 import {
-  useComposerBridge,
+  usePlugin,
   type PromptAsk,
   type PromptToken,
-} from "@corbits-builder/plugin-ui/composer-bridge";
+} from "@corbits-builder/plugin-ui/use-plugin";
 import type { InspirationCard } from "../aesthetic/schema.ts";
 import { Scorecard } from "../aesthetic/scorecard.tsx";
 import { AestheticStep } from "../aesthetic/step.tsx";
@@ -65,7 +65,7 @@ export function DesignStep(props: Props) {
       disabled: submitting,
       onRemove: () => setDraft(box.clear),
     });
-  useComposerBridge({
+  usePlugin({
     ask,
     tokens: chips,
     placeholder: box.placeholder,

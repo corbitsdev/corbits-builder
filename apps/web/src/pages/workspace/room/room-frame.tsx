@@ -1,5 +1,26 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { X } from "lucide-react";
+import { Button as UiButton } from "@corbits/react-ui";
+import { wording } from "../../../config.ts";
 import styles from "./room-frame.module.css";
+
+export function handleModalKeyDown(
+  event: Pick<
+    KeyboardEvent<HTMLDivElement>,
+    "key" | "defaultPrevented" | "preventDefault" | "stopPropagation"
+  >,
+  onDismissModal: (() => void) | undefined,
+): void {
+  if (
+    onDismissModal === undefined ||
+    event.key !== "Escape" ||
+    event.defaultPrevented
+  )
+    return;
+  event.preventDefault();
+  event.stopPropagation();
+  onDismissModal();
+}
 
 export type RoomFrameProps = {
   /** The sidebar, open or closed, its title in the window's top left corner. */
@@ -10,6 +31,10 @@ export type RoomFrameProps = {
   rail?: ReactNode;
   /** An optional centered popup dialog over a dimmed backdrop, separate from the rail. */
   modal?: ReactNode;
+  /** Accessible label for the active modal dialog. */
+  modalTitle?: string | undefined;
+  /** Host-level escape hatch to dismiss the active modal via close button or Escape key. */
+  onDismissModal?: (() => void) | undefined;
   /** The main pane's view, which scrolls itself and centres what it holds. */
   children: ReactNode;
 };
@@ -19,11 +44,20 @@ export function RoomFrame({
   actions,
   rail,
   modal,
+  modalTitle,
+  onDismissModal,
   children,
 }: RoomFrameProps) {
   const hasActions = actions !== undefined && actions !== null;
   const hasRail = rail !== undefined && rail !== null;
   const hasModal = modal !== undefined && modal !== null;
+  const modalDialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!hasModal) return;
+    const dialog = modalDialogRef.current;
+    if (dialog === null || dialog.contains(document.activeElement)) return;
+    dialog.focus();
+  }, [hasModal]);
   return (
     <div
       className={styles.frame}
@@ -57,13 +91,30 @@ export function RoomFrame({
       {hasModal ? (
         <div className={styles.modalBackdrop} data-slot="room-modal-backdrop">
           <div
+            ref={modalDialogRef}
+            tabIndex={-1}
             className={styles.modalDialog}
             role="dialog"
             aria-modal="true"
-            aria-label="Dialog"
+            aria-label={modalTitle ?? wording.room.modalFallbackTitle}
             data-slot="room-modal"
+            onKeyDown={(event) => handleModalKeyDown(event, onDismissModal)}
           >
-            {modal}
+            {onDismissModal === undefined ? null : (
+              <UiButton
+                type="button"
+                size="icon"
+                variant="ghost"
+                className={styles.modalClose}
+                data-slot="room-modal-close"
+                aria-label={wording.action.close}
+                title={wording.action.closeHint}
+                onClick={onDismissModal}
+              >
+                <X size={18} aria-hidden="true" />
+              </UiButton>
+            )}
+            <div className={styles.modalBody}>{modal}</div>
           </div>
         </div>
       ) : null}

@@ -2,9 +2,9 @@ import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 import { Button } from "@corbits/react-ui";
 import { ArrowLeft } from "lucide-react";
 import {
-  useComposerBridge,
+  usePlugin,
   type PromptToken,
-} from "@corbits-builder/plugin-ui/composer-bridge";
+} from "@corbits-builder/plugin-ui/use-plugin";
 import { SettledAnswers } from "@corbits-builder/plugin-ui/screen-card";
 import {
   NO_COMMENTS,
@@ -226,7 +226,7 @@ function Ask<Id extends string>({
       disabled: submitting,
       onRemove: () => onComment(NO_COMMENTS),
     });
-  useComposerBridge({
+  usePlugin({
     tokens: chips,
     placeholder: text.placeholder,
     send: (words) => {

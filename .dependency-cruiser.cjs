@@ -107,6 +107,14 @@ module.exports = {
       },
     },
     {
+      name: "plugins-use-plugin-hook-not-composer-bridge",
+      comment:
+        "Plugin views connect to the host prompt composer through @corbits-builder/plugin-ui/use-plugin rather than importing composer-bridge directly.",
+      severity: "error",
+      from: { path: "^plugins/" },
+      to: { path: "^packages/plugin-ui/src/composer-bridge\\.tsx$" },
+    },
+    {
       name: "host-does-not-import-plugins",
       // A plugin can be added, renamed or removed without touching the host.
       severity: "error",

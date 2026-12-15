@@ -112,6 +112,8 @@ export const coreWording = {
     archive: "Archive",
     confirmArchive: "Yes, archive it",
     cancel: "Cancel",
+    close: "Close",
+    closeHint: "Close (Esc)",
     skipForNow: "Skip for now",
     retry: "Retry",
     save: "Save",
@@ -413,5 +415,9 @@ export const coreWording = {
   workspace: {
     setupFailed: "The workspace could not be set up.",
     setupIncomplete: "Setup did not finish",
+  },
+  room: {
+    modalFallbackTitle: "Dialog",
+    stickyUpdating: "Updating…",
   },
 } as const;

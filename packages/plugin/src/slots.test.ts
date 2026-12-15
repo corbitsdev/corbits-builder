@@ -9,38 +9,12 @@ import {
   isIntent,
   isSurface,
 } from "./definitions.ts";
-import {
-  breakpointForWidth,
-  DESKTOP_RAIL_MIN_PX,
-  resolveSlot,
-  surfacePlacement,
-  TABLET_MIN_PX,
-  UiSlot,
-} from "./slots.ts";
+import { surfacePlacement, UiSlot } from "./slots.ts";
 
 describe("slots and v2 primitives", () => {
   test("rejects legacy v1 place names in UiSlot", () => {
     expect(UiSlot.allows("main-pane")).toBe(false);
     expect(UiSlot.allows("prompt-box")).toBe(false);
-  });
-
-  test("resolves breakpoint thresholds at 90rem and 48rem", () => {
-    expect(breakpointForWidth(DESKTOP_RAIL_MIN_PX)).toBe("desktop");
-    expect(breakpointForWidth(DESKTOP_RAIL_MIN_PX - 1)).toBe("tablet");
-    expect(breakpointForWidth(TABLET_MIN_PX)).toBe("tablet");
-    expect(breakpointForWidth(TABLET_MIN_PX - 1)).toBe("mobile");
-  });
-
-  test("keeps modal as a centered popup dialog across every viewport", () => {
-    expect(resolveSlot("modal", "desktop")).toBe("modal");
-    expect(resolveSlot("modal", "tablet")).toBe("modal");
-    expect(resolveSlot("modal", "mobile")).toBe("modal");
-  });
-
-  test("docks rail on wide desktop and drops to a bottom sheet below 90rem", () => {
-    expect(resolveSlot("rail", "desktop")).toBe("rail");
-    expect(resolveSlot("rail", "tablet")).toBe("sheet");
-    expect(resolveSlot("rail", "mobile")).toBe("sheet");
   });
 
   test("surfacePlacement derives mainPane, promptBox, and entries from semantic slot", () => {

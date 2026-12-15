@@ -30,6 +30,7 @@ import {
 } from "../documents/comments.ts";
 import type { ProjectComments } from "../documents/document-page.model.ts";
 import type { SpaceScreenProps } from "../screens/plugin-screens.tsx";
+import type { AnswerOptions } from "../screens/questions-model.ts";
 import { screenWords } from "../roles.ts";
 import { roomStatus, type RoomStatusFacts } from "./room-status.ts";
 import type { BoxWaiting } from "./prompt-box.types.ts";
@@ -53,7 +54,11 @@ import { LIVE_TAB } from "../tab-follow.ts";
 export type PromptBoxRoom = {
   /** The coordinator's open question, if any. */
   openQuestion: ConversationQuestion | undefined;
-  onAnswer: (questionId: string, answer: QuestionAnswer) => Promise<boolean>;
+  onAnswer: (
+    questionId: string,
+    answer: QuestionAnswer,
+    options?: AnswerOptions,
+  ) => Promise<boolean>;
   /** Durable pending document approval from GET /conversation. */
   pendingDocumentApproval: PendingDocumentApproval | null;
   onApprovePending?: (approval: PendingDocumentApproval) => Promise<void>;
@@ -176,7 +181,8 @@ function buildSpaceScreen(params: {
         projectValues: room.projectValues,
         answer: undefined,
         disabled: room.sending || session.archived,
-        onAnswer: (answer) => room.onAnswer(openQuestion.questionId, answer),
+        onAnswer: (answer, options) =>
+          room.onAnswer(openQuestion.questionId, answer, options),
         supplies: room.supplies,
       },
     };

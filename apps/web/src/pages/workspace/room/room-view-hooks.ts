@@ -15,14 +15,20 @@ import {
   type SpaceChoice,
 } from "./overlay.ts";
 
-export type RoomSpaceDescriptor = {
-  key: string;
-  title: string;
-  place: "page" | "box" | "modal";
-  persistence?: "turn" | "sticky" | "pinned";
-  shows: string | null;
-  /** It opens by itself over the project view as it starts to wait. */
-  opensOverProject: boolean;
+import {
+  resolveStickyCache,
+  resolveStickySide,
+  type RoomSpaceDescriptor,
+  type StickyCache,
+  type StickySideState,
+} from "./sticky-state.ts";
+
+export {
+  resolveStickyCache,
+  resolveStickySide,
+  type RoomSpaceDescriptor,
+  type StickyCache,
+  type StickySideState,
 };
 
 const inHistory = (node: Node) =>
@@ -103,6 +109,7 @@ function useRoomOverlayFocus(args: {
   projectOpen: boolean;
   paneRef: RefObject<HTMLElement | null>;
   covered: boolean;
+  hasModal: boolean;
   onEscape: () => void;
 }) {
   const {
@@ -114,6 +121,7 @@ function useRoomOverlayFocus(args: {
     projectOpen,
     paneRef,
     covered,
+    hasModal,
     onEscape,
   } = args;
 
@@ -135,7 +143,8 @@ function useRoomOverlayFocus(args: {
       active === null ||
       active === document.body ||
       (active instanceof HTMLElement &&
-        active.closest('[data-slot="plugin-space"]') !== null);
+        (active.closest('[data-slot="plugin-space"]') !== null ||
+          active.closest('[data-slot="room-modal"]') !== null));
     if (lost) inputRef?.current?.focus();
   }, [spaceKey, inputRef]);
 
@@ -150,19 +159,24 @@ function useRoomOverlayFocus(args: {
 
   const putAway = useEffectEvent(onEscape);
   useEffect(() => {
-    if (!covered) return;
+    if (!covered || hasModal) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       putAway();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [covered]);
+  }, [covered, hasModal]);
 }
 
 /** Tracks whether the conversation, project pane, or plugin space currently covers the room. */
 export function useRoomSpaceState(args: {
   space: RoomSpaceDescriptor | null;
+  working: boolean;
+  stickyFeedbackKey: string | null;
+  onClearStickyFeedback?: (() => void) | undefined;
+  modalDismissed?: boolean | undefined;
+  hasModal?: boolean | undefined;
   projectOpen: boolean;
   paneShown: string | null;
   closeProject: () => void;
@@ -172,6 +186,11 @@ export function useRoomSpaceState(args: {
 }) {
   const {
     space,
+    working,
+    stickyFeedbackKey,
+    onClearStickyFeedback,
+    modalDismissed = false,
+    hasModal = false,
     projectOpen,
     paneShown,
     closeProject,
@@ -180,37 +199,51 @@ export function useRoomSpaceState(args: {
     chatUp,
   } = args;
   const liveSide = space?.place === "page" ? space : null;
-  const [stickySide, setStickySide] = useState<RoomSpaceDescriptor | null>(
-    null,
-  );
+  const [stickyState, setStickyState] = useState<StickySideState>(null);
+  const nextSticky = resolveStickySide({
+    current: stickyState,
+    space,
+    working,
+    stickyFeedbackKey,
+  });
+  if (nextSticky !== stickyState) {
+    setStickyState(nextSticky);
+  }
+  const stickySide = nextSticky?.side ?? null;
   const side = liveSide ?? stickySide;
   const stickyUpdating = liveSide === null && stickySide !== null;
-  const spaceKey = space?.key ?? null;
-  const [prevSpaceKey, setPrevSpaceKey] = useState(spaceKey);
+  const clearStickyFeedback = useEffectEvent(() => {
+    onClearStickyFeedback?.();
+  });
+  const stickyStillMatches =
+    stickyFeedbackKey !== null && stickySide?.key === stickyFeedbackKey;
+  useEffect(() => {
+    if (stickyFeedbackKey !== null && !stickyStillMatches) {
+      clearStickyFeedback();
+    }
+  }, [stickyFeedbackKey, stickyStillMatches]);
+  const sideKey = side?.key ?? null;
+  const activeSpaceKey =
+    sideKey ??
+    (space?.place === "modal"
+      ? modalDismissed
+        ? null
+        : space.key
+      : (space?.key ?? null));
+  const [prevSideKey, setPrevSideKey] = useState(sideKey);
   const [choice, setChoice] = useState<SpaceChoice>(NO_CHOICE);
-  if (prevSpaceKey !== spaceKey) {
-    setPrevSpaceKey(spaceKey);
-    if (space === null) {
-      if (stickySide === null) setChoice(choiceOnGone(choice));
+  if (prevSideKey !== sideKey) {
+    setPrevSideKey(sideKey);
+    if (side === null) {
+      setChoice(choiceOnGone(choice));
     } else {
-      if (space.place === "page" && space.persistence === "sticky") {
-        setStickySide(space);
-      } else if (stickySide !== null) {
-        setStickySide(null);
-      }
       setChoice(
-        choiceOnWait(choice, space, {
+        choiceOnWait(choice, side, {
           projectOpen,
           writing: writingInProject(),
         }),
       );
     }
-  } else if (
-    liveSide !== null &&
-    liveSide.persistence === "sticky" &&
-    stickySide?.key !== liveSide.key
-  ) {
-    setStickySide(liveSide);
   }
   const [focusHeadingSeq, setFocusHeadingSeq] = useState(0);
   const [refocusBoxSeq, setRefocusBoxSeq] = useState(0);
@@ -226,7 +259,8 @@ export function useRoomSpaceState(args: {
     setFocusHeadingSeq((count) => count + 1);
   };
   const closeSheet = () => {
-    setStickySide(null);
+    setStickyState(null);
+    onClearStickyFeedback?.();
     if (side !== null) setChoice({ kind: "closed", key: side.key });
     if (cover.kind === "space" && cover.over === "tab") closeProject();
     setRefocusBoxSeq((count) => count + 1);
@@ -237,7 +271,7 @@ export function useRoomSpaceState(args: {
   };
 
   useRoomOverlayFocus({
-    spaceKey,
+    spaceKey: activeSpaceKey,
     focusHeadingSeq,
     refocusBoxSeq,
     headingRef,
@@ -245,6 +279,7 @@ export function useRoomSpaceState(args: {
     projectOpen,
     paneRef,
     covered: cover.kind !== "chat",
+    hasModal,
     onEscape: () => {
       if (chatUp) return;
       if (cover.kind === "space") closeSheet();

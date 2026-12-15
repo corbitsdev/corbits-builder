@@ -11,7 +11,7 @@ import type {
 import { useCallback, useState } from "react";
 import { Button } from "@corbits/react-ui";
 
-import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
+import { usePlugin } from "@corbits-builder/plugin-ui/use-plugin";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
 import { ScreenSettled } from "@corbits-builder/plugin-ui/screen-card";
 import { Comparison } from "@corbits-builder/plugin-ui/comparison";
@@ -205,7 +205,7 @@ function useConceptPrompt(
   comments: readonly (typeof Comment.infer)[],
   onSubmit: (answer: ChooseOutput) => Promise<boolean>,
 ) {
-  useComposerBridge({
+  return usePlugin({
     placeholder:
       picked === undefined ? undefined : text.addDetails(picked.label),
     // Words sent from the prompt box after a pick go with it, as a comment on the concept picked.
@@ -270,9 +270,8 @@ function Choose({
   const picked = host.designConcepts.find(
     (concept) => concept.label === draft.concept,
   );
-  useConceptPrompt(picked, comments, onSubmit);
   // With the prompt box beneath the page, the forward action stands where Send does.
-  const toBox = useComposerBridge()?.renderPrimaryAction ?? null;
+  const { composer } = useConceptPrompt(picked, comments, onSubmit);
   const comment = (concept: string, words: string) => {
     const others = comments.filter((item) => item.concept !== concept);
     onDraft({
@@ -325,15 +324,15 @@ function Choose({
       </div>
       {/* With the forward action in the prompt box, the bar stands only to say why a pick can't
           be used, so no empty strip is left under the concepts. */}
-      {toBox === null || note !== undefined ? (
+      {!composer.hostsPrimaryAction || note !== undefined ? (
         <div className={styles.bar}>
           <ScreenActions note={note}>
-            {toBox === null ? forward : null}
+            {!composer.hostsPrimaryAction ? forward : null}
           </ScreenActions>
         </div>
       ) : null}
       {/* In the box it stands only once it can be used; until then the box's own Send waits. */}
-      {toBox?.(usable ? forward : null)}
+      {composer.renderPrimaryAction(usable ? forward : null)}
     </section>
   );
 }

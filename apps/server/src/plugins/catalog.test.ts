@@ -32,7 +32,7 @@ function cloneWithManifest(
 }
 
 describe("catalog", () => {
-  test("CATALOG.protectedValues includes every surface and intent write across installed plugins", () => {
+  test("CATALOG.protectedValues includes every surface write across installed plugins", () => {
     const expected = [
       "publish.plan",
       "publish.go-ahead",
@@ -51,6 +51,14 @@ describe("catalog", () => {
     for (const key of expected) {
       expect(CATALOG.protectedValues.has(key)).toBe(true);
     }
+  });
+
+  test("CATALOG.protectedValues excludes intent-only resource records like publish.holding", () => {
+    expect(CATALOG.protectedValues.has("publish.holding")).toBe(false);
+    expect(CATALOG.protectedValues.has("publish.release")).toBe(false);
+    expect(CATALOG.protectedValues.has("publish.go-ahead")).toBe(true);
+    expect(CATALOG.protectedValues.has("digitalocean.choice")).toBe(true);
+    expect(CATALOG.protectedValues.has("cloudflare.terms")).toBe(true);
   });
 
   test("loadCatalog fails fast on duplicate plugin handles using real plugins", async () => {

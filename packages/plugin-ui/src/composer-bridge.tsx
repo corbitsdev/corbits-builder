@@ -24,7 +24,7 @@ export type PromptOffer = {
   label: string | null;
 };
 
-export type PromptOption = {
+type PromptOption = {
   id: string;
   label: string;
   /** An empty string shows no line. */
@@ -103,19 +103,21 @@ function useLatest<Value>(value: Value) {
   return latest;
 }
 
+export type ComposerBridgeConfig = {
+  placeholder?: string | undefined;
+  decisionBlock?: string | undefined;
+  send?: PromptTake | undefined;
+  sendLabel?: string | null | undefined;
+  ask?: PromptAsk | undefined;
+  tokens?: readonly PromptToken[] | undefined;
+};
+
 /**
  * Lets a plugin surface fill the shared prompt box while it is shown: the placeholder, the
  * decision lock, Send (with its label), a question, and removable chips.
  */
 export function useComposerBridge(
-  config: {
-    placeholder?: string;
-    decisionBlock?: string;
-    send?: PromptTake;
-    sendLabel?: string | null;
-    ask?: PromptAsk;
-    tokens?: readonly PromptToken[];
-  } = {},
+  config: ComposerBridgeConfig = {},
 ): ComposerBridge | null {
   const bridge = useContext(ComposerBridgeContext);
   const { send, sendLabel = null, ask, tokens = [] } = config;

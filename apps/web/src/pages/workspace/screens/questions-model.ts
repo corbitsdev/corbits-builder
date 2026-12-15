@@ -66,10 +66,17 @@ export const startingProgress = (questions: readonly Question[]): Progress => ({
   answers: questions.map(() => ({ chosen: [], own: "" })),
 });
 
+export type AnswerOptions = {
+  readonly cancel?: boolean;
+};
+
 export function useAnswer<Draft>(
   key: string,
   read: (saved: unknown) => Draft | undefined,
-  onAnswer: (answer: GivenQuestionAnswer) => Promise<boolean>,
+  onAnswer: (
+    answer: GivenQuestionAnswer,
+    options?: AnswerOptions,
+  ) => Promise<boolean>,
 ) {
   const [saved, setSaved] = useUnsent(key);
   const parse = (raw: string): Draft | undefined => {
@@ -93,12 +100,12 @@ export function useAnswer<Draft>(
     change: (next: (current: Draft | undefined) => Draft) =>
       setSaved((raw) => JSON.stringify(next(parse(raw)))),
     sending,
-    send: async (answer: GivenQuestionAnswer) => {
+    send: async (answer: GivenQuestionAnswer, options?: AnswerOptions) => {
       if (inFlight.current) return false;
       inFlight.current = true;
       setSending(true);
       try {
-        const accepted = await onAnswer(answer);
+        const accepted = await onAnswer(answer, options);
         if (accepted) setSaved("");
         return accepted;
       } finally {

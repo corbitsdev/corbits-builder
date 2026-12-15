@@ -11,19 +11,6 @@ export const UiSlot = type(
 );
 export type UiSlot = typeof UiSlot.infer;
 
-export const UI_SLOTS: readonly UiSlot[] = [
-  "inline",
-  "composer",
-  "corner",
-  "rail",
-  "stage",
-  "canvas",
-  "modal",
-] as const;
-
-export const Breakpoint = type("'desktop' | 'tablet' | 'mobile'");
-export type Breakpoint = typeof Breakpoint.infer;
-
 /**
  * How long a surface stays open across turns:
  * - turn: closes once the person answers (OAuth sign-in, destructive confirmation)
@@ -32,37 +19,6 @@ export type Breakpoint = typeof Breakpoint.infer;
  */
 export const PersistenceMode = type("'turn' | 'sticky' | 'pinned'");
 export type PersistenceMode = typeof PersistenceMode.infer;
-
-export type ResolvedSlot = UiSlot | "sheet";
-
-/** Wide desktop threshold (90rem = 1440px) where RoomFrame docks rail as a third column. */
-export const DESKTOP_RAIL_MIN_PX = 1440;
-
-/** Tablet threshold (48rem = 768px) where canvas spans edge-to-edge. */
-export const TABLET_MIN_PX = 768;
-
-/** Returns the active responsive breakpoint for a viewport width in pixels. */
-export function breakpointForWidth(widthPx: number): Breakpoint {
-  if (widthPx >= DESKTOP_RAIL_MIN_PX) return "desktop";
-  if (widthPx >= TABLET_MIN_PX) return "tablet";
-  return "mobile";
-}
-
-/**
- * Maps a plugin's semantic slot to its active host presentation at the given breakpoint.
- * Modal always renders as a centered popup dialog on every viewport.
- * Rail docks as a third RoomFrame column on wide desktop (>= 90rem) and drops to a bottom sheet
- * strictly above composer on tablet and mobile.
- */
-export function resolveSlot(
-  slot: UiSlot,
-  breakpoint: Breakpoint,
-): ResolvedSlot {
-  if (slot === "rail" && breakpoint !== "desktop") {
-    return "sheet";
-  }
-  return slot;
-}
 
 // Names of Out's fields that hold a Value, so a decision naming any other fails typecheck.
 type FieldOf<Out, Value> = {
@@ -99,20 +55,20 @@ export type SurfaceEntry<Prepared> = {
 };
 
 /** One entry place that shows where a surface stands and opens it. */
-export type PlacedEntry<Prepared> = {
+type PlacedEntry<Prepared> = {
   place: EntryPlace;
   status: SurfaceEntry<Prepared>["status"];
 };
 
 /** What a surface puts in the prompt composer, when it uses it. */
-export type PromptBoxPlacement<In, Out, Prepared, Resources> = {
+type PromptBoxPlacement<In, Out, Prepared, Resources> = {
   size: "sm" | "md";
   reply?: string;
   decision?: Decision<In, Out, Prepared, Resources>;
 };
 
 /** Normalized room placement derived from a surface's semantic slot declaration. */
-export type SurfacePlacement<In, Out, Prepared, Resources> = {
+type SurfacePlacement<In, Out, Prepared, Resources> = {
   slot: UiSlot;
   persistence: PersistenceMode;
   mainPane: boolean;
@@ -209,34 +165,22 @@ export function surfacePlacement<In, Out, Prepared, Resources>(
     throw new Error(`${name} decision.offer must be a function`);
   }
 
-  let promptBox: PromptBoxPlacement<
+  const promptBox: PromptBoxPlacement<
     Type<In>["infer"],
     Type<Out>["infer"],
     Prepared,
     Resources
-  > | null = null;
-
-  if (!hasState) {
-    if (mainPane) {
-      if (surface.reply !== undefined || surface.decision !== undefined) {
-        promptBox = {
-          size: "sm",
+  > | null =
+    hasState ||
+    (mainPane && surface.reply === undefined && surface.decision === undefined)
+      ? null
+      : {
+          size: mainPane ? "sm" : "md",
           ...(surface.reply !== undefined ? { reply: surface.reply } : {}),
           ...(surface.decision !== undefined
             ? { decision: surface.decision }
             : {}),
         };
-      }
-    } else {
-      promptBox = {
-        size: "md",
-        ...(surface.reply !== undefined ? { reply: surface.reply } : {}),
-        ...(surface.decision !== undefined
-          ? { decision: surface.decision }
-          : {}),
-      };
-    }
-  }
 
   return {
     slot,

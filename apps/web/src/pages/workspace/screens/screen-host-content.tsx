@@ -9,12 +9,11 @@ import {
 } from "react";
 import { type, type Type } from "arktype";
 import {
-  surfacePlacement,
   validateInput,
   validateOutput,
+  type Decision,
   type Offer,
   type Surface,
-  type SurfaceActionBuilder,
 } from "@corbits-builder/plugin";
 import { QuestionAnswer } from "@corbits-builder/schemas/conversation";
 import {
@@ -40,7 +39,6 @@ import {
   ScreenLoading,
   decisionControls,
   draftOf,
-  projectFacts,
   resourcesOf,
   unsentScreenKeyFor,
   usePromptSendBack,
@@ -63,7 +61,6 @@ const text = wording.questions;
 
 export type ScreenHostConfig<In, Out, Prepared> = {
   handle: string;
-  builder: SurfaceActionBuilder;
   screen: Surface<In, Out, Prepared, ViewResources>;
   view: ComponentType<
     ScreenViewProps<
@@ -75,10 +72,11 @@ export type ScreenHostConfig<In, Out, Prepared> = {
   >;
   pluginHandle: string | undefined;
   reads: readonly string[];
-  supplied: readonly string[];
   usesDesign: boolean;
   readDraft: ReturnType<typeof draftOf<Out>>;
-  decision: DeclaredDecision<Type<Out>["infer"]> | undefined;
+  decision:
+    | Decision<Type<In>["infer"], Type<Out>["infer"], Prepared, ViewResources>
+    | undefined;
   promptBoxSize: "sm" | "md" | undefined;
 };
 
@@ -153,7 +151,6 @@ function OpenScreenFrame<Out>({
       value={{
         cancel: slot === null ? { label: text.cancel, onCancel } : null,
         fault: rowFault,
-        back: null,
       }}
     >
       <ComposerBridgeProvider value={frameBridge}>
@@ -170,31 +167,6 @@ function OpenScreenFrame<Out>({
       </ComposerBridgeProvider>
     </ScreenRow>
   );
-}
-
-function resolveScreenOffer<In, Out, Prepared>(args: {
-  settled: boolean;
-  screen: Surface<In, Out, Prepared, ViewResources>;
-  decision: DeclaredDecision<Type<Out>["infer"]> | undefined;
-  input: Type<In>["infer"] | undefined;
-  prepared: Prepared | undefined;
-  resources: ViewResources | undefined;
-  draft: Partial<Type<Out>["infer"]>;
-}): Offer<Type<Out>["infer"]> | undefined {
-  if (
-    args.settled ||
-    args.input === undefined ||
-    args.prepared === undefined ||
-    args.decision === undefined ||
-    args.resources === undefined
-  )
-    return undefined;
-  return surfacePlacement(args.screen).promptBox?.decision?.offer({
-    input: args.input,
-    data: args.prepared,
-    resources: args.resources,
-    draft: args.draft,
-  });
 }
 
 function useScreenHostState<In, Out, Prepared>(
@@ -236,15 +208,18 @@ function useScreenHostState<In, Out, Prepared>(
       : (host.asked(questionId) as Prepared | undefined);
   const resources = resourcesOf(host, host.earlierAnswer);
   const draft = answering.draft ?? {};
-  const offer = resolveScreenOffer({
-    settled,
-    screen,
-    decision: config.decision,
-    input: valid?.input,
-    prepared,
-    resources,
-    draft,
-  });
+  const offer =
+    !settled &&
+    valid !== undefined &&
+    prepared !== undefined &&
+    resources !== undefined
+      ? config.decision?.offer({
+          input: valid.input,
+          data: prepared,
+          resources,
+          draft,
+        })
+      : undefined;
   const answerWith = (chosen: Type<Out>["infer"]) => {
     const result = validateOutput(handle, screen, chosen);
     if (!result.ok) throw new Error(result.text);
@@ -270,88 +245,6 @@ function useScreenHostState<In, Out, Prepared>(
   };
 }
 
-function mergeDraftChange<Out>(
-  current: Partial<Type<Out>["infer"]> | undefined,
-  change:
-    | Partial<Type<Out>["infer"]>
-    | ((cur: Partial<Type<Out>["infer"]>) => Partial<Type<Out>["infer"]>),
-): Partial<Type<Out>["infer"]> {
-  const base = current ?? {};
-  return Object.assign(
-    {},
-    base,
-    typeof change === "function" ? change(base) : change,
-  );
-}
-
-function screenFallback(
-  unreadable: boolean,
-  loading: boolean,
-  invalid: boolean,
-  missingPrepared: boolean,
-  hasFromProject: boolean,
-): ReactNode | undefined {
-  if (unreadable || invalid)
-    return <InlineNote>{text.screenUnavailable}</InlineNote>;
-  if (loading) return <ScreenLoading />;
-  if (missingPrepared)
-    return hasFromProject ? (
-      <ScreenLoading />
-    ) : (
-      <InlineNote>{text.screenUnavailable}</InlineNote>
-    );
-  return undefined;
-}
-
-function renderHostFrame<Out>(args: {
-  settled: boolean;
-  sending: boolean;
-  busy: boolean;
-  rowFault: ReactNode;
-  decision: DeclaredDecision<Out> | undefined;
-  offer: Offer<Out> | undefined;
-  drafted: boolean;
-  promptBoxSize: "sm" | "md" | undefined;
-  onCancel: () => void;
-  onAccept: (chosen: Out) => void;
-  view: ReactNode;
-}) {
-  if (args.settled)
-    return (
-      <SettledFrame
-        title={text.screenAnswered}
-        untitled
-        ended="answered"
-        focus={args.sending}
-      >
-        {args.view}
-      </SettledFrame>
-    );
-  return (
-    <OpenScreenFrame
-      busy={args.busy}
-      rowFault={args.rowFault}
-      decision={args.decision}
-      offer={args.offer}
-      drafted={args.drafted}
-      promptBoxSize={args.promptBoxSize}
-      onCancel={args.onCancel}
-      onAccept={args.onAccept}
-      view={args.view}
-    />
-  );
-}
-
-function settledSaysLabel<In, Out, Prepared>(
-  screen: Surface<In, Out, Prepared, ViewResources>,
-  rawInput: unknown,
-): string | undefined {
-  const label = screen.describe.says?.label;
-  if (label === undefined) return undefined;
-  const parsed = screen.input(rawInput);
-  return parsed instanceof type.errors ? undefined : label(parsed);
-}
-
 export function ScreenHostContent<In, Out, Prepared>({
   config,
   props,
@@ -359,14 +252,7 @@ export function ScreenHostContent<In, Out, Prepared>({
   config: ScreenHostConfig<In, Out, Prepared>;
   props: ScreenHostProps;
 }) {
-  const {
-    handle,
-    screen,
-    view: View,
-    supplied,
-    decision,
-    promptBoxSize,
-  } = config;
+  const { handle, screen, view: View, decision, promptBoxSize } = config;
   const state = useScreenHostState(config, props);
   const answered =
     props.output === undefined
@@ -377,7 +263,13 @@ export function ScreenHostContent<In, Out, Prepared>({
       return <InlineNote>{text.screenUnavailable}</InlineNote>;
     if (answered?.ok === true) {
       const chosen = screen.describe.says?.chose?.(answered.output);
-      const asked = settledSaysLabel(screen, props.input);
+      const label = screen.describe.says?.label;
+      const parsedInput =
+        label === undefined ? undefined : screen.input(props.input);
+      const asked =
+        parsedInput === undefined || parsedInput instanceof type.errors
+          ? undefined
+          : label?.(parsedInput);
       if (chosen !== undefined) {
         return (
           <SettledFrame
@@ -412,30 +304,20 @@ export function ScreenHostContent<In, Out, Prepared>({
       }
     }
   }
-  const loading =
-    state.shown === undefined ||
-    state.checked === undefined ||
-    state.resources === undefined;
-  const invalid =
-    (state.checked !== undefined && !state.checked.ok) ||
-    answered?.ok === false;
-  const fallback = screenFallback(
-    state.unreadable,
-    loading,
-    invalid,
-    state.prepared === undefined,
-    screen.fromProject !== undefined,
-  );
+  if (state.unreadable || answered?.ok === false || state.checked?.ok === false)
+    return <InlineNote>{text.screenUnavailable}</InlineNote>;
   if (
-    fallback !== undefined ||
     state.shown === undefined ||
     state.checked === undefined ||
-    !state.checked.ok ||
-    answered?.ok === false ||
-    state.resources === undefined ||
-    state.prepared === undefined
+    state.resources === undefined
   )
-    return fallback ?? <ScreenLoading />;
+    return <ScreenLoading />;
+  if (state.prepared === undefined)
+    return screen.fromProject !== undefined ? (
+      <ScreenLoading />
+    ) : (
+      <InlineNote>{text.screenUnavailable}</InlineNote>
+    );
 
   const submit = async (chosen: Type<Out>["infer"]) => {
     state.screenAction.reset();
@@ -447,35 +329,50 @@ export function ScreenHostContent<In, Out, Prepared>({
         input: state.checked.input,
         data: state.prepared,
         project: state.shown,
-        facts: projectFacts,
         resources: state.resources,
       }}
       draft={state.draft}
       setDraft={(change) =>
-        state.answering.change((cur) => mergeDraftChange<Out>(cur, change))
+        state.answering.change((cur) => {
+          const base = cur ?? {};
+          return {
+            ...base,
+            ...(typeof change === "function" ? change(base) : change),
+          };
+        })
       }
       submit={submit}
       submitting={state.busy}
       answer={answered?.output}
-      place="card"
       fault={state.fault}
       act={state.screenAction.run}
-      openDocument={
-        supplied.includes("documents") ? props.host.documents.open : undefined
-      }
     />
   );
-  return renderHostFrame({
-    settled: state.settled,
-    sending: state.answering.sending,
-    busy: state.busy,
-    rowFault: state.rowFault,
-    decision,
-    offer: state.offer,
-    drafted: props.host.reply.drafted,
-    promptBoxSize,
-    onCancel: () => void state.answering.send({ reply: text.cancelReply }),
-    onAccept: (chosen) => void submit(chosen),
-    view,
-  });
+  if (state.settled) {
+    return (
+      <SettledFrame
+        title={text.screenAnswered}
+        untitled
+        ended="answered"
+        focus={state.answering.sending}
+      >
+        {view}
+      </SettledFrame>
+    );
+  }
+  return (
+    <OpenScreenFrame
+      busy={state.busy}
+      rowFault={state.rowFault}
+      decision={decision}
+      offer={state.offer}
+      drafted={props.host.reply.drafted}
+      promptBoxSize={promptBoxSize}
+      onCancel={() =>
+        void state.answering.send({ reply: text.cancelReply }, { cancel: true })
+      }
+      onAccept={(chosen) => void submit(chosen)}
+      view={view}
+    />
+  );
 }
