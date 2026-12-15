@@ -838,9 +838,11 @@ test("skipped captures are listed and counted in the markdown and the HTML", () 
     selection: { reasons: {}, leftOut: ["x", "y"] },
   };
   expect(coverageLine(report)).toBe(
-    "0 compared, 1 skipped, 0 failed, 2 stories left out by the cap.",
+    "0 compared in both revisions, 1 skipped, 0 failed, 2 stories left out by the cap.",
   );
   expect(markdown(report)).toContain("`dark--only` / desktop-light (after)");
+  expect(markdown(report)).toContain(coverageLine(report));
+  expect(html(report)).toContain(coverageLine(report));
   expect(html(report)).toContain("1 captures skipped on purpose");
   const { skipped: _skipped, ...old } = report;
   expect(coverageLine(old)).toContain("0 skipped");
@@ -866,4 +868,23 @@ test("a variant skipped on one side but captured on the other is a theme pin fai
     themePinChanges([], [], [skip("before"), skip("after")], (id) => id),
   ).toEqual([]);
   expect(themePinChanges([], [], [skip("after")], (id) => id)).toEqual([]);
+});
+
+test("a story missing from one revision stays added or removed when nothing failed", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "visual-"));
+  try {
+    await Bun.write(join(directory, "before.png"), png(0));
+    await Bun.write(join(directory, "after.png"), png(0));
+    const pairs = await pairCaptures(
+      directory,
+      [{ id: "gone", variant: "desktop-light", file: "before.png" }],
+      [{ id: "new", variant: "desktop-light", file: "after.png" }],
+    );
+    expect(pairs.map((pair) => [pair.id, pair.status])).toEqual([
+      ["gone", "removed"],
+      ["new", "added"],
+    ]);
+  } finally {
+    await rm(directory, { recursive: true });
+  }
 });

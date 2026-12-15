@@ -115,18 +115,17 @@ export function classifyStory({
     classifyComponent(path, renames, baseFiles, headFiles),
   );
   if (candidates.standIn) {
-    if (verdicts.every((verdict) => verdict.screen === "present"))
-      return verdicts[0] ?? { screen: "unknown" };
     if (verdicts.every((verdict) => verdict.screen === "removed"))
       return { screen: "removed", component };
+    // A plugin view only stands in for the screen: it is not the component the story imported,
+    // so even when every view is still there the match is a guess.
+    const first = verdicts[0];
     const found = verdicts.every(
       (verdict) =>
         verdict.screen === "present" || verdict.screen === "possible",
     );
-    return found
-      ? (verdicts.find((verdict) => verdict.screen === "possible") ?? {
-          screen: "unknown",
-        })
+    return found && first
+      ? { ...first, screen: "possible" }
       : { screen: "unknown" };
   }
   return (

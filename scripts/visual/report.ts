@@ -502,8 +502,11 @@ export async function standaloneHtml(report: Report, directory: string) {
 // How many captures were compared, skipped, failed and left out by the cap, so a reader can tell
 // a clean run from one that quietly covered less.
 export function coverageLine(report: Report) {
+  const compared = report.pairs.filter(
+    (pair) => pair.status === "changed" || pair.status === "unchanged",
+  ).length;
   const capped = report.selection.leftOut.length;
-  return `${report.pairs.length} compared, ${(report.skipped ?? []).length} skipped, ${report.failures.length} failed, ${capped} stories left out by the cap.`;
+  return `${compared} compared in both revisions, ${(report.skipped ?? []).length} skipped, ${report.failures.length} failed, ${capped} stories left out by the cap.`;
 }
 
 export function markdown(report: Report, imageRoot = ".", changedOnly = false) {

@@ -42,7 +42,7 @@ To compare your branch with a base locally:
 bun run visual:local origin/main --variants=desktop-light --workers=4
 ```
 
-The base is the merge base of your branch and the ref you pass, and it defaults to `origin/main`. If your branch was cut from another branch (a long-lived feature branch, say), pass that branch, or the report will show everything that branch changed as part of your change. Output goes to `test-results/visual/`; open `index.html` there. Staged and uncommitted changes are included: they are photographed, they choose which stories are captured, and the removed-story check reads them. The report warns when that happens and labels the run with `HEAD`, so it matches no commit. CI always compares two commits.
+The base is the merge base of your branch and the ref you pass, and it defaults to `origin/main`. If your branch was cut from another branch (a long-lived feature branch, say), pass that branch, or the report will show everything that branch changed as part of your change. Output goes to `test-results/visual/`; open `index.html` there. Staged and uncommitted changes are included: they are photographed, they choose which stories are captured, and the removed-story check reads them, except a component moved with a plain `mv` and not yet staged (git reports a delete plus an untracked file, so it reads as missing; `git add` it first). The report warns when that happens and labels the run with `HEAD`, so it matches no commit. CI always compares two commits.
 
 ## Repository layout
 

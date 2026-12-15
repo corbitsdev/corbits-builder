@@ -142,7 +142,7 @@ test("plugin alias imports and imports that carry an extension resolve", () => {
       baseFiles: set(plugin),
       headFiles: set(plugin),
     }).screen,
-  ).toBe("present");
+  ).toBe("possible");
 });
 
 test("rename lines are read from name-status output", () => {
@@ -277,7 +277,7 @@ test("another import that starts with the story's name does not keep the screen 
   ).toBe("removed");
 });
 
-test("plugin views must agree: one gone and one kept is unknown, never present", () => {
+test("plugin views must agree: one gone and one kept is unknown, all kept is only possible", () => {
   const publishStory =
     "apps/web/src/pages/workspace/screens/publish-screens.stories.tsx";
   const gone = "plugins/p/view.tsx";
@@ -292,7 +292,7 @@ test("plugin views must agree: one gone and one kept is unknown, never present",
       headFiles,
     }).screen;
   expect(verdict(set(kept))).toBe("unknown");
-  expect(verdict(set(gone, kept))).toBe("present");
+  expect(verdict(set(gone, kept))).toBe("possible");
   expect(verdict(set())).toBe("removed");
 });
 
