@@ -57,6 +57,8 @@ export type TargetOptions = {
   hostToken?: string;
   /** Allow processes in this target to bind loopback ports. Defaults to false for agent sandboxes. */
   allowLocalBinding?: boolean;
+  /** Specific loopback TCP ports this target may dial outbound without enabling broad local binding. */
+  allowLocalPorts?: readonly number[];
 };
 
 export type ExecOptions = {
@@ -219,7 +221,9 @@ function sandboxSettings(options: TargetOptions, bunDirectory: string) {
     allowWrite: [workspace, home, ...writable, ...caches],
     denyWrite: [bin, ...readable],
   };
+  const allowLocalPorts = options.allowLocalPorts ?? [];
   return {
+    ...(allowLocalPorts.length > 0 ? { allowLocalPorts } : {}),
     filesystem,
     // The runtime requires both lists; sandbox-run filters egress against private/loopback/IMDS hosts.
     network: {

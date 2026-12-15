@@ -7,6 +7,7 @@ import type {
   Model,
   TokenUsage,
 } from "@corbits-builder/ai";
+import { type } from "arktype";
 import type { Access } from "../core/runtime.ts";
 import type { Working } from "@corbits-builder/plugin";
 import type { PlanViewStep } from "@corbits-builder/schemas/plan";
@@ -57,7 +58,7 @@ export type SessionContext = {
     root: string,
     tools: readonly HostTool[],
     workspace?: string,
-    reach?: Pick<TargetOptions, "writable" | "readable">,
+    reach?: Pick<TargetOptions, "writable" | "readable" | "allowLocalPorts">,
   ): Promise<{ target: Target; close: () => Promise<void> }>;
   note(text: string, wakes?: boolean): Promise<void>;
   listed(): ReturnType<typeof listedArtifacts>;
@@ -121,6 +122,12 @@ export function attachment(filename: string) {
   const ascii = filename.replace(/[^\x20-\x7e]|["\\]/g, "_");
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
 }
+
+export const isDigits = (text: string) => /^\d+$/.test(text);
+
+export const PlainRecord = type
+  .Record("string", "unknown")
+  .narrow((value) => !Array.isArray(value));
 
 export function isErrorCode(cause: unknown, code: string): boolean {
   return (

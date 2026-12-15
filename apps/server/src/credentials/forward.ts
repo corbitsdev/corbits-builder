@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
 import { connect, createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import {
@@ -36,6 +36,7 @@ type Ssh = {
   relay: Server;
   sockets: Set<Socket>;
   socket: string;
+  relaySocket: string;
   entry: string;
   knownHost: string;
 };
@@ -174,6 +175,7 @@ async function closeSsh(grant: Grant, name: string) {
   open.sockets.clear();
   await new Promise<void>((resolve) => open.relay.close(() => resolve()));
   await rm(open.socket, { force: true });
+  await rm(open.relaySocket, { force: true });
   await writeSshConfig(grant);
 }
 
@@ -229,8 +231,9 @@ async function startAgent(
   return agent;
 }
 
-// A local port that carries each connection to the server's SSH port and nowhere else.
-function relayTo(
+// A per-target Unix domain socket that carries each connection to the server's SSH port and nowhere else.
+export function relayTo(
+  relaySocket: string,
   address: string,
   port: number,
 ): Promise<{ relay: Server; sockets: Set<Socket> }> {
@@ -252,11 +255,17 @@ function relayTo(
   return new Promise((resolve, reject) => {
     const onError = (error: Error) => reject(error);
     if (relay instanceof EventEmitter) relay.on("error", onError);
-    relay.listen(0, "127.0.0.1", () => {
+    relay.listen(relaySocket, () => {
       if (relay instanceof EventEmitter) relay.off("error", onError);
       resolve({ relay, sockets });
     });
   });
+}
+
+// Escapes a socket path for OpenSSH ProxyCommand (both OpenSSH % tokens and POSIX single quotes).
+export function sshProxyCommand(socketPath: string): string {
+  const escaped = socketPath.replaceAll("%", "%%").replaceAll("'", "'\\''");
+  return `nc -U '${escaped}'`;
 }
 
 export class Forwarder {
@@ -278,6 +287,17 @@ export class Forwarder {
 
   stop() {
     void this.server.stop(true);
+  }
+
+  /**
+   * The single loopback TCP port this forwarder listens on when `plugin` declares credentials, or
+   * an empty list when it declares none. Callers pass this to Seatbelt's per-target outbound port
+   * allowlist instead of enabling broad local binding.
+   */
+  portsFor(plugin: string): readonly number[] {
+    if (Object.keys(this.declared(plugin)).length === 0) return [];
+    const { port } = this.server;
+    return port === undefined ? [] : [port];
   }
 
   /**
@@ -589,23 +609,35 @@ export class Forwarder {
       grant.sockets,
       `k-${crypto.randomUUID().slice(0, 8)}.sock`,
     );
+    const relaySocket = join(
+      grant.sockets,
+      `r-${crypto.randomUUID().slice(0, 8)}.sock`,
+    );
     const agent = await startAgent(socket, held.privateKey);
-    const { relay, sockets } = await relayTo(address, held.port);
-    const addressInfo = relay.address();
-    if (addressInfo === null || typeof addressInfo === "string") {
+    let relay: Server | undefined;
+    let sockets = new Set<Socket>();
+    try {
+      ({ relay, sockets } = await relayTo(relaySocket, address, held.port));
+      await chmod(relaySocket, 0o600);
+    } catch (error) {
       for (const active of sockets) active.destroy();
       sockets.clear();
-      await new Promise<void>((resolve) => relay.close(() => resolve()));
+      if (relay) {
+        const activeRelay = relay;
+        await new Promise<void>((resolve) =>
+          activeRelay.close(() => resolve()),
+        );
+      }
       agent.kill();
       await agent.exited;
       await rm(socket, { force: true });
-      throw new Error("SSH relay did not bind to a TCP port.");
+      await rm(relaySocket, { force: true });
+      throw error;
     }
-    const { port } = addressInfo;
     const entry = [
       `Host ${name}`,
-      "  HostName 127.0.0.1",
-      `  Port ${String(port)}`,
+      `  HostName ${name}`,
+      `  ProxyCommand ${sshProxyCommand(grant.modelText(relaySocket))}`,
       `  User ${held.user}`,
       `  IdentityAgent "${grant.modelText(socket)}"`,
       `  HostKeyAlias ${name}`,
@@ -621,6 +653,7 @@ export class Forwarder {
       relay,
       sockets,
       socket,
+      relaySocket,
       entry,
       knownHost: `${name} ${hostKey}`,
     });

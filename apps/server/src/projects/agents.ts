@@ -301,10 +301,12 @@ async function launch(session: SessionContext, runId: string, message: string) {
     discoverSkills,
     skillsCommand(session.workspaceOf(record)),
   ];
+  const allowLocalPorts = session.options.forwarder.portsFor(record.plugin);
   const sandboxed = await session.sandbox(
     root,
     tools,
     session.workspaceOf(record),
+    allowLocalPorts.length > 0 ? { allowLocalPorts } : {},
   );
   let access: ReturnType<typeof session.options.forwarder.grant> | undefined;
   try {
@@ -410,9 +412,9 @@ async function finishWork(
       ? "start another agent with what to fix"
       : `execute ${record.plugin} ${record.action} again with what to fix`;
   if (sent.error !== undefined)
-    return await failRun(session, runId, agent, again, sent.error);
+    return failRun(session, runId, agent, again, sent.error);
   if (sent.report.status === "failed") {
-    return await failRun(
+    return failRun(
       session,
       runId,
       agent,
@@ -421,7 +423,7 @@ async function finishWork(
     );
   }
   if (sent.report.status === "cancelled") {
-    return await pauseRun(
+    return pauseRun(
       session,
       record,
       agent,
@@ -436,7 +438,7 @@ async function finishWork(
   else if (options.fileBeforeDone && wrote.length === 0)
     pause = "it replied without writing its result";
   if (pause)
-    return await pauseRun(
+    return pauseRun(
       session,
       record,
       agent,

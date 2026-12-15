@@ -69,20 +69,99 @@ export function isAllowedSandboxHost(
   return true;
 }
 
+const SANDBOX_EXEC_PROFILE_PREFIX = "/usr/bin/sandbox-exec -p '";
+const SEATBELT_FILE_READ_MARKER = "\n; File read\n";
+
+function validateLocalPorts(raw: unknown): readonly number[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    throw new Error("allowLocalPorts must be an array of TCP port numbers");
+  }
+  const ports = new Set<number>();
+  for (const entry of raw) {
+    if (
+      typeof entry !== "number" ||
+      !Number.isInteger(entry) ||
+      entry < 1 ||
+      entry > 65535
+    ) {
+      throw new Error(`Invalid allowLocalPorts entry: ${String(entry)}`);
+    }
+    ports.add(entry);
+  }
+  return [...ports];
+}
+
+/**
+ * Splits Builder's per-target `allowLocalPorts` extension from the sandbox-runtime config
+ * before passing the rest to `SandboxRuntimeConfigSchema.parse`.
+ */
+export function parseSandboxSettings(raw: unknown) {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new Error("sandbox settings must be a JSON object");
+  }
+  const allowLocalPorts = validateLocalPorts(
+    Reflect.get(raw, "allowLocalPorts"),
+  );
+  const runtimeSettings = Object.fromEntries(
+    Object.entries(raw).filter(([key]) => key !== "allowLocalPorts"),
+  );
+  return {
+    config: SandboxRuntimeConfigSchema.parse(runtimeSettings),
+    allowLocalPorts,
+  };
+}
+
+/**
+ * Adds outbound-only Seatbelt rules for specific loopback TCP ports (for example, Builder's
+ * ephemeral HTTP credential forwarder) while keeping `allowLocalBinding: false`.
+ */
+export function injectAllowedLocalPorts(
+  wrappedCommand: string,
+  ports: readonly number[],
+): string {
+  const valid = validateLocalPorts(ports);
+  if (valid.length === 0) return wrappedCommand;
+  const profileStart = wrappedCommand.indexOf(SANDBOX_EXEC_PROFILE_PREFIX);
+  if (profileStart === -1) {
+    throw new Error(
+      "Cannot inject allowLocalPorts: wrapped command has no macOS Seatbelt profile",
+    );
+  }
+  const insertAt = wrappedCommand.indexOf(
+    SEATBELT_FILE_READ_MARKER,
+    profileStart + SANDBOX_EXEC_PROFILE_PREFIX.length,
+  );
+  if (insertAt === -1) {
+    throw new Error(
+      "Cannot inject allowLocalPorts: Seatbelt profile is missing expected network boundary",
+    );
+  }
+  const rules = valid
+    .map(
+      (port) =>
+        `(allow network-outbound (remote ip "localhost:${String(port)}"))`,
+    )
+    .join("\n");
+  return `${wrappedCommand.slice(0, insertAt)}\n${rules}${wrappedCommand.slice(insertAt)}`;
+}
+
 if (import.meta.main) {
   const [settingsPath, command] = process.argv.slice(2);
   if (!settingsPath || command === undefined)
     throw new Error("usage: sandbox-run <settings.json> <command>");
 
-  const settings: unknown = JSON.parse(await Bun.file(settingsPath).text());
-  if (typeof settings !== "object" || settings === null)
-    throw new Error(`${settingsPath} does not hold a settings object`);
-  const config = SandboxRuntimeConfigSchema.parse(settings);
+  const rawSettings: unknown = JSON.parse(await Bun.file(settingsPath).text());
+  const { config, allowLocalPorts } = parseSandboxSettings(rawSettings);
 
   await SandboxManager.initialize(config, ({ host }) =>
     Promise.resolve(isAllowedSandboxHost(host, config.network?.allowedDomains)),
   );
-  const wrapped = await SandboxManager.wrapWithSandbox(command, "/bin/sh");
+  const baseWrapped = await SandboxManager.wrapWithSandbox(command, "/bin/sh");
+  const wrapped =
+    process.platform === "darwin"
+      ? injectAllowedLocalPorts(baseWrapped, allowLocalPorts)
+      : baseWrapped;
   const child = Bun.spawn(["/bin/sh", "-c", wrapped], {
     stdin: "inherit",
     stdout: "inherit",

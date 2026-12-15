@@ -393,7 +393,10 @@ export class Session implements SessionContext {
     root: string,
     tools: readonly HostTool[],
     workspace = join(root, "workspace"),
-    reach: Pick<TargetOptions, "writable" | "readable"> = {},
+    reach: Pick<
+      TargetOptions,
+      "writable" | "readable" | "allowLocalPorts"
+    > = {},
   ): Promise<{ target: Target; close: () => Promise<void> }> {
     const mode = env.BUILDER_ISOLATION ?? "seatbelt";
     const create = resolveTargetFactory(mode);
