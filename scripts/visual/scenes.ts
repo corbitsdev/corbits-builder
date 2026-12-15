@@ -8,9 +8,17 @@ export type Registry = Record<string, string>;
 export const REGISTERED = /^S-\d{2,}$/;
 export const DERIVED = /^H-[0-9A-F]{6}$/;
 
-// A standing scene keeps its number when a PR renames or moves its story. scene-aliases.json lists
-// the other story IDs the same scene has had or will have: { "S-01": ["screens-auth--sign-in"] }.
+// A scene keeps its identity when a PR renames or moves its story. scene-aliases.json lists the
+// other story IDs the same scene has had or will have. A standing scene is keyed by its number,
+// { "S-01": ["screens-signin--sign-in"] }; any other scene by its current story ID,
+// { "screens-auth--submitting": ["screens-signin--signing-in"] }.
 export type Aliases = Record<string, string[]>;
+
+const STORY = /^[a-z0-9][a-z0-9-]*$/;
+
+function primaryStory(registry: Registry, key: string) {
+  return REGISTERED.test(key) ? registry[key] : key;
+}
 
 export async function loadAliases(): Promise<Aliases> {
   return Bun.file(join(import.meta.dir, "scene-aliases.json")).json();
@@ -20,7 +28,7 @@ export async function loadAliases(): Promise<Aliases> {
 export function canonicalStories(registry: Registry, aliases: Aliases) {
   const canonical = new Map<string, string>();
   for (const [scene, stories] of Object.entries(aliases)) {
-    const primary = registry[scene];
+    const primary = primaryStory(registry, scene);
     if (primary) for (const story of stories) canonical.set(story, primary);
   }
   return (story: string) => canonical.get(story) ?? story;
@@ -31,10 +39,12 @@ export function aliasProblems(registry: Registry, aliases: Aliases) {
   const primaries = new Set(Object.values(registry));
   const seen = new Set<string>();
   for (const [scene, stories] of Object.entries(aliases)) {
-    if (!registry[scene]) problems.push(`Alias for unknown scene ${scene}`);
+    if (REGISTERED.test(scene) ? !registry[scene] : !STORY.test(scene))
+      problems.push(`Alias for unknown scene ${scene}`);
+    if (primaries.has(scene))
+      problems.push(`${scene} has a number, so key its aliases by that`);
     for (const story of stories) {
-      if (!/^[a-z0-9][a-z0-9-]*$/.test(story))
-        problems.push(`Bad alias ${story}`);
+      if (!STORY.test(story)) problems.push(`Bad alias ${story}`);
       if (primaries.has(story))
         problems.push(`${story} is a scene's own story, not an alias`);
       if (seen.has(story)) problems.push(`${story} is an alias twice`);
@@ -62,8 +72,9 @@ export function sceneIds(
   const byStory = new Map(
     Object.entries(registry).map(([id, story]) => [story, id]),
   );
-  for (const [id, others] of Object.entries(aliases))
-    for (const story of others) byStory.set(story, id);
+  for (const [key, others] of Object.entries(aliases))
+    for (const story of others)
+      byStory.set(story, REGISTERED.test(key) ? key : derivedSceneId(key));
   return Object.fromEntries(
     stories.map((story) => [
       story,

@@ -55,6 +55,19 @@ test("an alias folds onto its scene's story and keeps the scene number", () => {
   expect(sceneIds(registry, ["b--uno"], aliases)["b--uno"]).toBe("S-01");
 });
 
+test("an alias can name a scene without a number by its current story", () => {
+  const registry = { "S-01": "a--one" };
+  const aliases = { "c--new": ["c--old"] };
+  expect(canonicalStories(registry, aliases)("c--old")).toBe("c--new");
+  expect(sceneIds(registry, ["c--old"], aliases)["c--old"]).toBe(
+    derivedSceneId("c--new"),
+  );
+  expect(aliasProblems(registry, aliases)).toEqual([]);
+  expect(aliasProblems(registry, { "a--one": ["c--old"] })).toContain(
+    "a--one has a number, so key its aliases by that",
+  );
+});
+
 test("alias problems are named", () => {
   const registry = { "S-01": "a--one", "S-02": "b--two" };
   expect(aliasProblems(registry, { "S-09": ["c--x"] })).toContain(
