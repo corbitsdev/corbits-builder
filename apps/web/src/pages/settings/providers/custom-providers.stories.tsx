@@ -23,6 +23,12 @@ const copy = wording.providers.custom;
 
 const meta = {
   title: "Screens/Settings/CustomProvider",
+  component: CustomProviderFormView,
+  subcomponents: {
+    EditCustomProviderDialogView,
+    CustomProviderModelsView,
+    CustomProviderRowView,
+  },
 } satisfies Meta;
 
 export default meta;

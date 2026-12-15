@@ -34,6 +34,15 @@ const VARIANTS = [
 
 const meta = {
   title: "Components/Primitives",
+  component: Button,
+  subcomponents: {
+    Banner,
+    BannerAction,
+    Mark,
+    QuietSelect,
+    QuietState,
+    StateLabel,
+  },
 } satisfies Meta;
 
 export default meta;
