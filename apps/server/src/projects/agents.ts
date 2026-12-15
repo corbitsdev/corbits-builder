@@ -4,6 +4,7 @@ import {
   AgentClosedError,
   createBuilderAgent,
   createShellTool,
+  DEFAULT_MAX_TURNS,
   defineBuilderDirector,
   searchTools,
 } from "@corbits-builder/ai";
@@ -310,7 +311,10 @@ async function launch(session: SessionContext, runId: string, message: string) {
     },
   );
   let access: ReturnType<typeof session.options.forwarder.grant> | undefined;
-  const specialistKey = `${session.project.id}/${runId}/${crypto.randomUUID().slice(0, 8)}`;
+  const childKey = `${session.project.id}/${runId}`;
+  let childBinding:
+    | Parameters<typeof session.core.registerChild>[1]
+    | undefined;
   let registered = false;
   try {
     const { target } = sandboxed;
@@ -327,7 +331,7 @@ async function launch(session: SessionContext, runId: string, message: string) {
     const close = async () => {
       if (registered) {
         registered = false;
-        session.coreHandle.unregisterSpecialist(specialistKey);
+        session.core.unregisterChild(childKey, childBinding);
       }
       await access?.close();
       await sandboxed.close();
@@ -347,11 +351,13 @@ async function launch(session: SessionContext, runId: string, message: string) {
           text: `shell ${command.slice(0, 120)}`,
         }),
     };
-    const specialistDeadline = () => deadline(session, runId);
+    const stopAbort = new AbortController();
+    const childDeadline = () => deadline(session, runId);
     const shellTool = createShellTool({
       target,
       hooks,
-      deadline: specialistDeadline,
+      deadline: childDeadline,
+      signal: () => stopAbort.signal,
       onOutOfTime: markOutOfTime,
     });
     const systemPrompt = subagentPrompt(
@@ -359,45 +365,93 @@ async function launch(session: SessionContext, runId: string, message: string) {
       tools,
       session.project.data.rules,
     );
-    const specialistDirector = defineBuilderDirector({
-      id: "specialist",
+    const savedCoreRunId = session.coreRunIdOf(runId);
+    const prior =
+      savedCoreRunId !== undefined
+        ? await session.core.readChildStatus(savedCoreRunId)
+        : undefined;
+    const childDirector = defineBuilderDirector({
+      id: "child-director",
       systemPrompt,
       model: session.options.model,
       tools: [shellTool],
-      deadline: specialistDeadline,
+      deadline: childDeadline,
       onOutOfTime: markOutOfTime,
+      maxTurns: (prior?.cycleTurns ?? 0) + DEFAULT_MAX_TURNS,
       rules: () => rulesSection(session.project.data.rules),
+      before() {
+        if (session.isClosed) {
+          return {
+            ask: {
+              reason: "session_closed",
+              message: "Session closed.",
+            },
+          };
+        }
+        return undefined;
+      },
     });
-    session.coreHandle.registerSpecialist(specialistKey, {
-      director: specialistDirector,
+    childBinding = {
+      director: childDirector,
       shellTool,
-    });
+      isClosing: () => session.isClosed,
+    };
+    session.core.registerChild(childKey, childBinding);
     registered = true;
     const agentHandle = createBuilderAgent({
-      id: "specialist",
-      director: session.coreHandle.specialistDirector,
+      id: "child-director",
+      director: session.core.childDirector,
+      ...(savedCoreRunId !== undefined ? { runId: savedCoreRunId } : {}),
+      onRunStarted: (coreRunId) => session.recordCoreRunId(runId, coreRunId),
       ...(principal !== undefined ? { principal } : {}),
       labels: {
         tenantId: session.options.tenantId,
         workspaceId: session.options.tenantId,
         projectId: session.project.id,
-        specialistKey,
+        childKey,
       },
       systemPrompt,
       model: session.options.model,
-      runtime: session.coreRuntime,
+      runtime: session.core.runtime,
       isOutOfTime: () => outOfTime,
       hooks,
     });
+    let inFlightSend: Promise<unknown> | undefined;
+    const cancellableAgent = {
+      get runId() {
+        return agentHandle.runId;
+      },
+      director: agentHandle.director,
+      send: async (text: string) => {
+        const sent = agentHandle.send(text);
+        inFlightSend = sent;
+        try {
+          return await sent;
+        } finally {
+          if (inFlightSend === sent) inFlightSend = undefined;
+        }
+      },
+      cancel: async (request?: Parameters<typeof agentHandle.cancel>[0]) => {
+        try {
+          await agentHandle.cancel(request);
+        } finally {
+          stopAbort.abort();
+        }
+      },
+      close: () => agentHandle.close(),
+    };
     let closing: Promise<void> | undefined;
     const live: Live = {
       record,
-      agent: agentHandle,
+      agent: cancellableAgent,
       close: () => {
         closing ??= (async () => {
           try {
-            await agentHandle.cancel({ reason: "stopped" }).catch(() => {});
+            stopAbort.abort();
             await agentHandle.close();
+            // Wait for any active Core child drive/shell to settle BEFORE unregistering the child director
+            // so Core never sees a missing binding and poisons the persisted child run with "child-closed".
+            await inFlightSend?.catch(() => {});
           } finally {
             await close();
           }
@@ -422,7 +476,7 @@ async function launch(session: SessionContext, runId: string, message: string) {
   } catch (cause) {
     if (registered) {
       registered = false;
-      session.coreHandle.unregisterSpecialist(specialistKey);
+      session.core.unregisterChild(childKey, childBinding);
     }
     await access?.close();
     await sandboxed.close();
@@ -473,6 +527,7 @@ async function finishWork(
   const minutes = String(session.run(runId).minutes ?? DEFAULT_MINUTES);
   let pause: string | undefined;
   if (sent.outOfTime) pause = `its ${minutes} minutes ran out`;
+  else if (sent.paused) pause = "it paused for input";
   else if (options.fileBeforeDone && wrote.length === 0)
     pause = "it replied without writing its result";
   if (pause)

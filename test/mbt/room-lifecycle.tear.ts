@@ -27,11 +27,7 @@ import {
   stepRunStatus,
   type RouteContext,
 } from "../../apps/server/src/projects/project-routes-helpers.ts";
-import {
-  wakingUnhandled,
-  type ProjectEvent,
-  type Stamped,
-} from "../../apps/server/src/projects/project.ts";
+import { wakingUnhandled } from "../../apps/server/src/projects/project.ts";
 import { makeStubTarget } from "../../apps/server/src/projects/session-mbt-harness.ts";
 import { Session } from "../../apps/server/src/projects/session.ts";
 import {
@@ -177,11 +173,6 @@ type RoomApp = {
 
 function setupMemoryDb() {
   const blobs = new Map<string, Uint8Array>();
-  const recordsByProject = new Map<
-    string,
-    Array<{ seq: number; at: string; change: unknown }>
-  >();
-  const eventsByProject = new Map<string, Array<Stamped<ProjectEvent>>>();
   const spies = [
     spyOn(dbModule, "writeBlob").mockImplementation(
       async (key: string, data: Uint8Array) => {
@@ -192,32 +183,6 @@ function setupMemoryDb() {
       const value = blobs.get(key);
       return value ? new Uint8Array(value) : undefined;
     }),
-    spyOn(dbModule, "readRecords").mockImplementation(
-      async (projectId: string) =>
-        structuredClone(recordsByProject.get(projectId) ?? []),
-    ),
-    spyOn(dbModule, "appendRecord").mockImplementation(
-      async (projectId: string, seq: number, change: unknown) => {
-        const list = recordsByProject.get(projectId) ?? [];
-        list.push({
-          seq,
-          at: new Date().toISOString(),
-          change: structuredClone(change),
-        });
-        recordsByProject.set(projectId, list);
-      },
-    ),
-    spyOn(dbModule, "readEvents").mockImplementation(
-      async <T>(projectId: string) =>
-        structuredClone(eventsByProject.get(projectId) ?? []) as T[],
-    ),
-    spyOn(dbModule, "appendEvent").mockImplementation(
-      async (projectId: string, _seq: number, event: unknown) => {
-        const list = eventsByProject.get(projectId) ?? [];
-        list.push(structuredClone(event) as Stamped<ProjectEvent>);
-        eventsByProject.set(projectId, list);
-      },
-    ),
   ];
   return () => {
     for (const spy of spies) spy.mockRestore();
@@ -482,8 +447,10 @@ async function runCheckSseReplay(app: RoomApp): Promise<boolean> {
   const decoder = new TextDecoder();
   let text = "";
   try {
-    const chunk = await reader.read();
-    if (!chunk.done && chunk.value !== undefined) {
+    const maxChunks = history.length + 2;
+    for (let i = 0; i < maxChunks && !text.includes("event: status"); i += 1) {
+      const chunk = await reader.read();
+      if (chunk.done || chunk.value === undefined) break;
       text += decoder.decode(chunk.value);
     }
   } finally {

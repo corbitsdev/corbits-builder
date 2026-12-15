@@ -22,8 +22,7 @@ process.env.BUILDER_DATA = suiteTempDir;
 
 const { createWorkspaceAccess } =
   await import("../../apps/server/src/core/access.ts");
-const { deleteCoreRun, openCoreRuntime } =
-  await import("../../apps/server/src/core/runtime.ts");
+const { openCore } = await import("../../apps/server/src/core/runtime.ts");
 const { createVaultSecrets } =
   await import("../../apps/server/src/core/secrets.ts");
 const { Vault } = await import("../../apps/server/src/credentials/vault.ts");
@@ -121,7 +120,7 @@ describe("Corbits Core 0.47.0 SQLite durability E2E", () => {
       model: TEST_MODEL,
     });
 
-    const first = openCoreRuntime({
+    const first = openCore({
       dbPath: corePath,
       directors: [director],
       inference: createInferenceScripted({ script: [say(largePayload)] }),
@@ -149,7 +148,7 @@ describe("Corbits Core 0.47.0 SQLite durability E2E", () => {
     }
 
     // Reopen a fresh LocalRuntime + bun:sqlite connection against the exact same core.db.
-    const second = openCoreRuntime({
+    const second = openCore({
       dbPath: corePath,
       directors: [director],
       inference: createInferenceScripted({
@@ -246,7 +245,7 @@ describe("Corbits Core 0.47.0 SQLite durability E2E", () => {
     });
 
     // Phase 1: Agent calls deploy -> pauses on an approval gate.
-    const first = openCoreRuntime({
+    const first = openCore({
       dbPath: corePath,
       directors: [gatedDirector],
       tools: toolsPort,
@@ -276,7 +275,7 @@ describe("Corbits Core 0.47.0 SQLite durability E2E", () => {
     }
 
     // Phase 2: Reopen core.db, approve the persisted approval gate -> tool runs -> pauses on answer gate.
-    const second = openCoreRuntime({
+    const second = openCore({
       dbPath: corePath,
       directors: [gatedDirector],
       tools: toolsPort,
@@ -307,7 +306,7 @@ describe("Corbits Core 0.47.0 SQLite durability E2E", () => {
     }
 
     // Phase 3: Reopen core.db again, answer the persisted answer gate -> run settles cleanly with no open gates.
-    const third = openCoreRuntime({
+    const third = openCore({
       dbPath: corePath,
       directors: [gatedDirector],
       tools: toolsPort,
@@ -363,7 +362,7 @@ describe("Corbits Core 0.47.0 SQLite durability E2E", () => {
       tools: definitions,
     });
 
-    const handle = openCoreRuntime({
+    const handle = openCore({
       dbPath: corePath,
       directors: [thrashDirector],
       tools: toolsPort,
@@ -440,7 +439,7 @@ describe("Corbits Core 0.47.0 SQLite durability E2E", () => {
     };
 
     const isolation = createSandboxIsolation({ tools: [inspectSecretTool] });
-    const core = openCoreRuntime({ dbPath: corePath, vault, isolation });
+    const core = openCore({ dbPath: corePath, vault, isolation });
     const secrets = createVaultSecrets({
       vault,
       crypto: core.crypto,
@@ -607,7 +606,7 @@ describe("Corbits Core 0.47.0 SQLite durability E2E", () => {
         return "exit code 0\nok";
       },
     };
-    const core = openCoreRuntime({
+    const core = openCore({
       dbPath: corePath,
       access,
       inference: createInferenceScripted({
@@ -662,7 +661,7 @@ describe("Corbits Core 0.47.0 SQLite durability E2E", () => {
     });
 
     // Turn 1: open runtime, send Turn 1, then close handle without poisoning inbox with cancel().
-    const first = openCoreRuntime({
+    const first = openCore({
       dbPath: corePath,
       directors: [director],
       inference: createInferenceScripted({ script: [say("turn-one-reply")] }),
@@ -688,7 +687,7 @@ describe("Corbits Core 0.47.0 SQLite durability E2E", () => {
     }
 
     // Turn 2: reopen fresh runtime on same core.db with savedRunId -> Turn 2 executes live inference cleanly.
-    const second = openCoreRuntime({
+    const second = openCore({
       dbPath: corePath,
       directors: [director],
       inference: createInferenceScripted({ script: [say("turn-two-reply")] }),
@@ -714,7 +713,7 @@ describe("Corbits Core 0.47.0 SQLite durability E2E", () => {
     }
 
     // Also verify recovery if a run was previously poisoned with an undriven cancel or missing director.
-    const third = openCoreRuntime({
+    const third = openCore({
       dbPath: corePath,
       directors: [director],
       inference: createInferenceScripted({
@@ -753,7 +752,7 @@ describe("Corbits Core 0.47.0 SQLite durability E2E", () => {
       model: TEST_MODEL,
     });
 
-    const first = openCoreRuntime({
+    const first = openCore({
       dbPath: corePath,
       directors: [director],
       inference: createInferenceScripted({ script: [say(bigBlob)] }),
@@ -789,9 +788,9 @@ describe("Corbits Core 0.47.0 SQLite durability E2E", () => {
     }
 
     // Reopen without directors (mirroring project DELETE after session close) and delete the open run.
-    const cleanup = openCoreRuntime({ dbPath: corePath });
+    const cleanup = openCore({ dbPath: corePath });
     try {
-      await deleteCoreRun(cleanup, runId);
+      await cleanup.deleteRun(runId);
     } finally {
       await cleanup.close();
     }

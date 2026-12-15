@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { asc, eq, inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import {
   blob,
@@ -40,29 +40,6 @@ export const blobs = sqliteTable("blobs", {
   bytes: blob("bytes", { mode: "buffer" }).notNull(),
 });
 
-export const records = sqliteTable(
-  "records",
-  {
-    projectId: text("project_id").notNull(),
-    seq: integer("seq").notNull(),
-    at: integer("at", { mode: "timestamp_ms" })
-      .notNull()
-      .$defaultFn(() => new Date()),
-    change: text("change", { mode: "json" }).notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.projectId, t.seq] })],
-);
-
-export const events = sqliteTable(
-  "events",
-  {
-    projectId: text("project_id").notNull(),
-    seq: integer("seq").notNull(),
-    event: text("event", { mode: "json" }).notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.projectId, t.seq] })],
-);
-
 export const folderVersions = sqliteTable(
   "folder_versions",
   {
@@ -81,8 +58,6 @@ export const schema = {
   docs,
   docVersions,
   blobs,
-  records,
-  events,
   folderVersions,
   ...authSchema,
 };
@@ -112,22 +87,9 @@ CREATE TABLE IF NOT EXISTS docs (
   value TEXT NOT NULL,
   updated_at INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec') * 1000 AS INTEGER))
 );
-CREATE TABLE IF NOT EXISTS events (
-  project_id TEXT NOT NULL,
-  seq INTEGER NOT NULL,
-  event TEXT NOT NULL,
-  PRIMARY KEY (project_id, seq)
-);
 CREATE TABLE IF NOT EXISTS blobs (
   key TEXT PRIMARY KEY,
   bytes BLOB NOT NULL
-);
-CREATE TABLE IF NOT EXISTS records (
-  project_id TEXT NOT NULL,
-  seq INTEGER NOT NULL,
-  at INTEGER NOT NULL DEFAULT (CAST(unixepoch('subsec') * 1000 AS INTEGER)),
-  change TEXT NOT NULL,
-  PRIMARY KEY (project_id, seq)
 );
 CREATE TABLE IF NOT EXISTS doc_versions (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -209,29 +171,6 @@ function toBuffer(bytes: Uint8Array): Buffer {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
-export async function readRecords(
-  projectId: string,
-): Promise<{ seq: number; at: string; change: unknown }[]> {
-  const rows = await drizzleDb
-    .select({ seq: records.seq, at: records.at, change: records.change })
-    .from(records)
-    .where(eq(records.projectId, projectId))
-    .orderBy(asc(records.seq));
-  return rows.map((row) => ({
-    seq: row.seq,
-    at: row.at.toISOString(),
-    change: row.change,
-  }));
-}
-
-export async function appendRecord(
-  projectId: string,
-  seq: number,
-  change: unknown,
-) {
-  await drizzleDb.insert(records).values({ projectId, seq, change });
-}
-
 export async function readDoc<T>(key: string): Promise<T | undefined> {
   const [row] = await drizzleDb
     .select({ value: docs.value })
@@ -308,40 +247,6 @@ export async function writeBlobIfMissing(key: string, bytes: Uint8Array) {
     .onConflictDoNothing({ target: blobs.key });
 }
 
-export async function readEvents<E>(projectId: string): Promise<E[]> {
-  const rows = await drizzleDb
-    .select({ event: events.event })
-    .from(events)
-    .where(eq(events.projectId, projectId))
-    .orderBy(asc(events.seq));
-  return rows.map((row) => row.event as E);
-}
-
-export async function appendEvent(
-  projectId: string,
-  seq: number,
-  event: unknown,
-) {
-  await drizzleDb.insert(events).values({ projectId, seq, event });
-}
-
-function artifactBlobKeyFromChange(change: unknown): string | undefined {
-  if (typeof change !== "object" || change === null) return undefined;
-  const record = change as Record<string, unknown>;
-  if (record["type"] !== "artifact.filed") return undefined;
-  const artifactId = record["artifactId"];
-  const versionObj = record["version"];
-  if (
-    typeof artifactId !== "string" ||
-    typeof versionObj !== "object" ||
-    versionObj === null
-  )
-    return undefined;
-  const version = (versionObj as Record<string, unknown>)["version"];
-  if (typeof version !== "number") return undefined;
-  return `artifact:${artifactId}:${String(version)}`;
-}
-
 function fileBlobKeysFromListing(files: unknown): string[] {
   if (typeof files !== "object" || files === null) return [];
   const keys: string[] = [];
@@ -351,24 +256,17 @@ function fileBlobKeysFromListing(files: unknown): string[] {
   return keys;
 }
 
-export async function deleteProjectData(projectId: string): Promise<void> {
+export async function deleteProjectData(
+  projectId: string,
+  artifactKeys: readonly string[] = [],
+): Promise<void> {
   drizzleDb.transaction((tx) => {
-    const projectRecords = tx
-      .select({ change: records.change })
-      .from(records)
-      .where(eq(records.projectId, projectId))
-      .all();
     const projectFolders = tx
       .select({ files: folderVersions.files })
       .from(folderVersions)
       .where(eq(folderVersions.projectId, projectId))
       .all();
 
-    const artifactKeys = new Set<string>();
-    for (const row of projectRecords) {
-      const key = artifactBlobKeyFromChange(row.change);
-      if (key !== undefined) artifactKeys.add(key);
-    }
     const candidateFileKeys = new Set<string>();
     for (const row of projectFolders) {
       for (const key of fileBlobKeysFromListing(row.files)) {
@@ -376,8 +274,6 @@ export async function deleteProjectData(projectId: string): Promise<void> {
       }
     }
 
-    tx.delete(events).where(eq(events.projectId, projectId)).run();
-    tx.delete(records).where(eq(records.projectId, projectId)).run();
     tx.delete(folderVersions)
       .where(eq(folderVersions.projectId, projectId))
       .run();
@@ -395,7 +291,7 @@ export async function deleteProjectData(projectId: string): Promise<void> {
       }
     }
 
-    const keysToDelete = [...artifactKeys, ...candidateFileKeys];
+    const keysToDelete = [...new Set([...artifactKeys, ...candidateFileKeys])];
     const chunkSize = 500;
     for (let i = 0; i < keysToDelete.length; i += chunkSize) {
       tx.delete(blobs)

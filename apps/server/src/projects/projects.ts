@@ -14,7 +14,11 @@ import {
   type Router,
 } from "../auth/router.ts";
 import { createWorkspaceAccess } from "../core/access.ts";
-import { openCoreRuntime, type CoreRuntimeHandle } from "../core/runtime.ts";
+import {
+  openCore,
+  type BuilderModuleState,
+  type Core,
+} from "../core/runtime.ts";
 import type { Forwarder } from "../credentials/forward.ts";
 import { deleteProjectData } from "../db/db.ts";
 import { env } from "../db/environment.ts";
@@ -42,15 +46,13 @@ import {
 import { CATALOG } from "../plugins/catalog.ts";
 import { factsOf, planFor } from "./plan.ts";
 import {
-  fold,
+  projectDataFromModuleState,
   projectRoot,
-  readChanges,
-  readLog,
   wakingUnhandled,
+  type ProjectData,
   type ProjectEvent,
   type Stamped,
 } from "./project.ts";
-import type { RecordEntry } from "./project-types.ts";
 import { Session } from "./session.ts";
 import { WORDING } from "./wording.ts";
 
@@ -80,7 +82,9 @@ export class Projects {
   private running = new Map<string, Promise<Session>>();
   private closing = new Map<string, Promise<void>>();
   private deleting = new Set<string>();
-  private coreRuntime: CoreRuntimeHandle | undefined;
+  private _core: Core | undefined;
+  private stopped = false;
+  private stopPromise: Promise<void> | undefined;
 
   constructor(
     private readonly store: Store,
@@ -89,8 +93,12 @@ export class Projects {
     private readonly forwarder: Forwarder,
   ) {}
 
-  private sharedCoreRuntime(): CoreRuntimeHandle {
-    this.coreRuntime ??= openCoreRuntime({
+  /** Returns the shared Core instance owned by this Projects manager. */
+  core(): Core {
+    if (this.stopped) {
+      throw new Refused(503, "server_stopping", "The server is shutting down.");
+    }
+    this._core ??= openCore({
       ...(env.BUILDER_DB_PATH === ":memory:"
         ? { dbPath: ":memory:" }
         : { dataDirectory: this.dataDirectory }),
@@ -99,7 +107,7 @@ export class Projects {
           rolesIn(this.store.state, tenantId, principalId),
       }),
     });
-    return this.coreRuntime;
+    return this._core;
   }
 
   private record(tenantId: string, projectId: string): ProjectRecord {
@@ -115,6 +123,8 @@ export class Projects {
 
   private open(record: ProjectRecord, userId?: string): Promise<Session> {
     validateProjectId(record.projectId);
+    if (this.stopped)
+      throw new Refused(503, "server_stopping", "The server is shutting down.");
     if (this.deleting.has(record.projectId))
       throw new Refused(404, "project_not_found", WORDING.projectMissing);
     const already = this.running.get(record.projectId);
@@ -137,6 +147,12 @@ export class Projects {
       try {
         const pendingClose = this.closing.get(record.projectId);
         if (pendingClose) await pendingClose;
+        if (this.stopped)
+          throw new Refused(
+            503,
+            "server_stopping",
+            "The server is shutting down.",
+          );
         if (this.deleting.has(record.projectId))
           throw new Refused(404, "project_not_found", WORDING.projectMissing);
         if (isArchived())
@@ -148,6 +164,12 @@ export class Projects {
         );
         if (!model)
           throw new Refused(409, "model_provider_missing", WORDING.noModel);
+        if (this.stopped)
+          throw new Refused(
+            503,
+            "server_stopping",
+            "The server is shutting down.",
+          );
         if (this.deleting.has(record.projectId))
           throw new Refused(404, "project_not_found", WORDING.projectMissing);
         if (isArchived())
@@ -159,8 +181,16 @@ export class Projects {
           tenantId: record.tenantId,
           ...(ownerId !== undefined ? { userId: ownerId } : {}),
           forwarder: this.forwarder,
-          coreRuntime: this.sharedCoreRuntime(),
+          core: this.core(),
         });
+        if (this.stopped) {
+          await session.close();
+          throw new Refused(
+            503,
+            "server_stopping",
+            "The server is shutting down.",
+          );
+        }
         if (this.deleting.has(record.projectId)) {
           await session.close();
           throw new Refused(404, "project_not_found", WORDING.projectMissing);
@@ -204,13 +234,22 @@ export class Projects {
   private async log(record: ProjectRecord): Promise<Log> {
     const open = this.running.get(record.projectId);
     if (open) return (await open).project.history();
-    return readLog(record.projectId);
+    const { log } = await this.core().readSnapshotByProject(record.projectId);
+    return log;
   }
 
-  private async changeLog(record: ProjectRecord) {
+  private async snapshotDataAndLog(
+    record: ProjectRecord,
+  ): Promise<{ log: Log; data: ProjectData }> {
     const open = this.running.get(record.projectId);
-    if (open) return (await open).project.changeLog();
-    return readChanges(record.projectId);
+    if (open) {
+      const session = await open;
+      return { log: session.project.history(), data: session.project.data };
+    }
+    const { state, log } = await this.core().readSnapshotByProject(
+      record.projectId,
+    );
+    return { log, data: projectDataFromModuleState(state) };
   }
 
   private async runningAgents(record: ProjectRecord): Promise<number> {
@@ -236,11 +275,10 @@ export class Projects {
         ),
       };
     }
-    const [log, changes] = await Promise.all([
-      readLog(record.projectId),
-      readChanges(record.projectId),
-    ]);
-    const data = fold(changes);
+    const { state, log } = await this.core().readSnapshotByProject(
+      record.projectId,
+    );
+    const data = projectDataFromModuleState(state);
     const person = personOf(this.store, request);
     const prefs = this.settings
       .pluginAccess(record.tenantId)
@@ -274,17 +312,13 @@ export class Projects {
     return { ready: true };
   }
 
-  private summary(
-    record: ProjectRecord,
-    log: Log,
-    changes: readonly RecordEntry[],
-  ) {
+  private summary(record: ProjectRecord, log: Log, data: ProjectData) {
     return {
       projectId: record.projectId,
       tenantId: record.tenantId,
       title: record.title,
       status: record.status,
-      stage: projectStage(record, changes),
+      stage: projectStage(record, data),
       shippedAt: record.shippedAt,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
@@ -427,7 +461,16 @@ export class Projects {
       };
       this.store.state.projects.push(record);
       await this.store.save();
-      const session = await this.open(record, person?.id);
+      let session: Session;
+      try {
+        session = await this.open(record, person?.id);
+      } catch (cause) {
+        this.store.state.projects = this.store.state.projects.filter(
+          (candidate) => candidate !== record,
+        );
+        await this.store.save().catch(() => {});
+        throw cause;
+      }
       const opening = body.payload.problemStatement?.trim();
       if (opening) await session.tell(deliveredText(opening));
     }
@@ -453,11 +496,8 @@ export class Projects {
         return json({
           projects: await Promise.all(
             records.map(async (record) => {
-              const [log, changes] = await Promise.all([
-                this.log(record),
-                this.changeLog(record),
-              ]);
-              return this.summary(record, log, changes);
+              const { log, data } = await this.snapshotDataAndLog(record);
+              return this.summary(record, log, data);
             }),
           ),
         });
@@ -540,14 +580,35 @@ export class Projects {
       P,
       ctx.changes(
         ctx.withRecord(async (record) => {
+          if (this.stopped) {
+            throw new Refused(
+              503,
+              "server_stopping",
+              "The server is shutting down.",
+            );
+          }
           if (this.deleting.has(record.projectId)) {
             throw new Refused(404, "project_not_found", WORDING.projectMissing);
           }
           this.deleting.add(record.projectId);
           try {
             await this.close(record.projectId);
-            await this.deleteCoreRuns(record.projectId);
-            await deleteProjectData(record.projectId);
+            const { state } = await this.core().readSnapshotByProject(
+              record.projectId,
+            );
+            const artifactKeys = [
+              ...new Set([
+                ...state.allArtifactKeys,
+                ...state.artifacts.flatMap((artifact) =>
+                  artifact.versions.map(
+                    (version) =>
+                      `artifact:${artifact.artifactId}:${String(version.version)}`,
+                  ),
+                ),
+              ]),
+            ];
+            await this.deleteCoreRuns(record.projectId, state);
+            await deleteProjectData(record.projectId, artifactKeys);
             await rm(projectRoot(this.dataDirectory, record.projectId), {
               recursive: true,
               force: true,
@@ -570,11 +631,10 @@ export class Projects {
   }
 
   /** Removes persisted Core runs (logs and blobs in core.db) when a project is deleted. */
-  private async deleteCoreRuns(projectId: string) {
-    const changes = await readChanges(projectId).catch(() => []);
-    const data = fold(changes);
+  private async deleteCoreRuns(projectId: string, state: BuilderModuleState) {
+    const core = this.core();
     const runIds = new Set<string>();
-    for (const [key, value] of Object.entries(data.values)) {
+    for (const [key, value] of Object.entries(state.values)) {
       if (
         (key === "core.coordinatorRunId" || key.startsWith("core.run.")) &&
         typeof value === "string" &&
@@ -583,7 +643,6 @@ export class Projects {
         runIds.add(value);
       }
     }
-    const core = this.sharedCoreRuntime();
     const labeled = await core.listRunsByProject(projectId);
     for (const runId of labeled) {
       if (runId !== "") runIds.add(runId);
@@ -836,18 +895,26 @@ export class Projects {
     mountMaterialAndAnswerRoutes(router, PROJECT_PREFIX, ctx);
   }
 
-  async stop() {
-    try {
-      const initiated = [...this.running.keys()].map((projectId) =>
-        this.close(projectId),
-      );
-      await Promise.allSettled([...initiated, ...this.closing.values()]);
-    } finally {
-      if (this.coreRuntime) {
-        const handle = this.coreRuntime;
-        this.coreRuntime = undefined;
-        await handle.close();
+  stop(): Promise<void> {
+    if (this.stopPromise) return this.stopPromise;
+    this.stopped = true;
+    this.stopPromise = (async () => {
+      try {
+        const initiated = [...this.running.keys()].map((projectId) =>
+          this.close(projectId),
+        );
+        await Promise.allSettled([...initiated, ...this.closing.values()]);
+      } finally {
+        const handle = this._core;
+        if (handle) {
+          try {
+            await handle.close();
+          } finally {
+            this._core = undefined;
+          }
+        }
       }
-    }
+    })();
+    return this.stopPromise;
   }
 }

@@ -18,7 +18,7 @@ import {
   preservedStepMeta,
   readyPlanSteps,
 } from "../projects/plan.ts";
-import type { RecordEntry } from "../projects/project.ts";
+import type { RunRecord } from "../projects/project.ts";
 import {
   newId,
   now,
@@ -213,25 +213,12 @@ const addTokens = (a: Tokens, b: Tokens): Tokens => ({
   output: a.output + b.output,
 });
 
-/** Milliseconds an agent has worked: from each start or continue to the pause or end after it, the current one until now. */
-function workedMs(changes: readonly RecordEntry[], runId: string): number {
-  let since: number | undefined;
-  let worked = 0;
-  for (const { at, change } of changes) {
-    let id = "runId" in change ? change.runId : undefined;
-    if (change.type === "run.started") id = change.run.runId;
-    if (id !== runId) continue;
-    if (change.type === "run.started" || change.type === "run.continued")
-      since ??= Date.parse(at);
-    else if (
-      (change.type === "run.paused" || change.type === "run.ended") &&
-      since !== undefined
-    ) {
-      worked += Date.parse(at) - since;
-      since = undefined;
-    }
-  }
-  return since === undefined ? worked : worked + Date.now() - since;
+/** Milliseconds an agent has worked: sum of active stretches, excluding paused time. */
+function workedMs(run: RunRecord): number {
+  const prior = run.workedMs ?? 0;
+  if (run.status !== "running") return prior;
+  const current = Date.now() - Date.parse(run.stretchAt);
+  return prior + (Number.isFinite(current) && current > 0 ? current : 0);
 }
 
 const count = (value: number) => value.toLocaleString("en-US");
@@ -251,7 +238,6 @@ export async function usageCommand(
     return refused(`builder usage takes no fields: ${call.summary}`);
   const { model } = session.options;
   const coordinator = tokensOf(model, await session.usageOf("coordinator"));
-  const changes = session.project.changeLog();
   const agents = await Promise.all(
     session.project.data.runs.map(async (run) => ({
       id: run.runId,
@@ -259,7 +245,7 @@ export async function usageCommand(
       status: STATUS_WORD[run.status],
       startedAt: run.startedAt,
       ...(run.endedAt ? { endedAt: run.endedAt } : {}),
-      seconds: Math.round(workedMs(changes, run.runId) / 1000),
+      seconds: Math.round(workedMs(run) / 1000),
       ...tokensOf(model, await session.usageOf(run.runId)),
     })),
   );
@@ -529,6 +515,7 @@ async function proxySecretCall(
     session.project.id,
     name,
     vault,
+    session.core,
   );
   const response = await forward(url, {
     method,

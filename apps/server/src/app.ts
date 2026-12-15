@@ -10,6 +10,7 @@ import {
 } from "./auth/better-auth.ts";
 import { ensureSingleUser, isSingleUserMode } from "./auth/local-session.ts";
 import { refuse, Router } from "./auth/router.ts";
+import type { Core } from "./core/runtime.ts";
 import { mountUserSecrets } from "./credentials/user-secrets.ts";
 import { currentVault, Vault } from "./credentials/vault.ts";
 import { env, readEnv } from "./db/environment.ts";
@@ -54,6 +55,7 @@ export type ServerOptions = {
   dataDirectory: string;
   hostname?: string;
   store?: Store;
+  core?: Core | (() => Core | undefined);
   log?: (line: string) => void;
 };
 
@@ -80,7 +82,7 @@ export async function startServer(
   const vault =
     currentVault() ??
     (await Vault.open(join(options.dataDirectory, "vault.key")));
-  mountUserSecrets(router, vault, store);
+  mountUserSecrets(router, vault, store, options.core);
   mount(router, store);
   const log =
     options.log ??

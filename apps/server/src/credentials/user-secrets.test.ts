@@ -9,10 +9,12 @@ import {
   SINGLE_USER,
 } from "../auth/local-session.ts";
 import { Router } from "../auth/router.ts";
+import { openCore, type Core } from "../core/runtime.ts";
 import * as dbModule from "../db/db.ts";
-import { appendEvent, db, migrate } from "../db/db.ts";
+import { migrate } from "../db/db.ts";
 import { env } from "../db/environment.ts";
 import { Store } from "../db/store.ts";
+import { Project } from "../projects/project.ts";
 import { SECRET_APPROVE_LABEL, secretProxy } from "./user-secrets.ts";
 import { mountVault } from "./vault-routes.ts";
 import { Vault, type CredentialRow, type UserSecretRow } from "./vault.ts";
@@ -75,27 +77,43 @@ async function makeIsolatedVault(
 async function approveSecrets(
   projectId: string,
   secrets: readonly UserSecretRow[],
+  core: Core,
 ): Promise<void> {
-  let seq = 1;
+  const project = await Project.open(
+    projectId,
+    join(tmpdir(), projectId),
+    core,
+    {
+      tenantId: TENANT_ID,
+      workspaceId: TENANT_ID,
+      principal: SINGLE_USER.id,
+    },
+  );
   for (const secret of secrets) {
-    const questionId = `q-${secret.id}`;
-    await appendEvent(projectId, seq++, {
-      type: "question",
-      question: {
-        id: questionId,
-        resume: {
-          call: {
-            command: "secrets.request",
-            secretId: secret.id,
-            name: secret.name,
+    const asked = await project.ask({
+      asked: {
+        questions: [
+          {
+            id: "approve",
+            header: "Secret",
+            question: `Approve ${secret.name}?`,
+            options: [{ label: SECRET_APPROVE_LABEL, description: "Allow" }],
+            multiple: false,
+            custom: false,
           },
+        ],
+      },
+      resume: {
+        mode: "result",
+        call: {
+          command: "secrets.request",
+          secretId: secret.id,
+          name: secret.name,
         },
       },
     });
-    await appendEvent(projectId, seq++, {
-      type: "answer",
-      id: questionId,
-      answer: { answers: { approve: [SECRET_APPROVE_LABEL] } },
+    await project.answer(asked.id, {
+      answers: { approve: [SECRET_APPROVE_LABEL] },
     });
   }
 }
@@ -139,13 +157,15 @@ describe("user-secret SSRF protection", () => {
       })),
     ];
     const vault = await makeIsolatedVault([], userSecrets);
+    const core = openCore({ dbPath: ":memory:" });
     try {
-      await approveSecrets(projectId, userSecrets);
+      await approveSecrets(projectId, userSecrets, core);
       const httpRes = await secretProxy(
         TENANT_ID,
         projectId,
         "http-secret",
         vault,
+        core,
       )("http://api.example.com/v1");
       expect(httpRes.status).toBe(403);
       for (const [idx, host] of blockedHosts.entries()) {
@@ -154,11 +174,12 @@ describe("user-secret SSRF protection", () => {
           projectId,
           `blocked-${String(idx)}`,
           vault,
+          core,
         )(`https://${host}/secret`);
         expect(res.status).toBe(403);
       }
     } finally {
-      db.run("delete from events where project_id = ?", [projectId]);
+      await core.close();
     }
   });
 });

@@ -24,7 +24,7 @@ import {
   type RunState,
 } from "@corbits-builder/ai";
 import { Forwarder } from "../credentials/forward.ts";
-import { openCoreRuntime } from "../core/runtime.ts";
+import { openCore } from "../core/runtime.ts";
 import * as dbModule from "../db/db.ts";
 import type { ProjectRecord } from "../db/store.ts";
 import { failRun } from "./agent-output.ts";
@@ -40,7 +40,7 @@ import {
   conversationStatusOf,
   stepRunStatus,
 } from "./project-routes-helpers.ts";
-import { fold, Project, unhandled } from "./project.ts";
+import { Project, unhandled } from "./project.ts";
 import { Session } from "./session.ts";
 import { saveCommand } from "./session-files.ts";
 import {
@@ -55,11 +55,6 @@ import {
 import type { Live } from "./shared.ts";
 
 const blobs = new Map<string, Uint8Array>();
-const recordsByProject = new Map<
-  string,
-  { seq: number; at: string; change: unknown }[]
->();
-const eventsByProject = new Map<string, unknown[]>();
 let injectedDelay: (() => Promise<void>) | undefined;
 
 const dbSpies: { mockRestore(): void }[] = [];
@@ -76,33 +71,6 @@ beforeAll(async () => {
     forgetRunKey: async () => {},
   });
   dbSpies.push(
-    spyOn(dbModule, "readRecords").mockImplementation(
-      async (projectId: string) => [...(recordsByProject.get(projectId) ?? [])],
-    ),
-    spyOn(dbModule, "appendRecord").mockImplementation(
-      async (projectId: string, seq: number, change: unknown) => {
-        if (injectedDelay) await injectedDelay();
-        const list = recordsByProject.get(projectId) ?? [];
-        if (list.some((row) => row.seq === seq))
-          throw new Error(`duplicate record seq ${String(seq)}`);
-        list.push({ seq, at: new Date().toISOString(), change });
-        recordsByProject.set(projectId, list);
-      },
-    ),
-    spyOn(dbModule, "readEvents").mockImplementation(
-      async <E>(projectId: string) => [
-        ...((eventsByProject.get(projectId) ?? []) as E[]),
-      ],
-    ),
-    spyOn(dbModule, "appendEvent").mockImplementation(
-      async (projectId: string, seq: number, event: unknown) => {
-        const list = eventsByProject.get(projectId) ?? [];
-        if (list.length + 1 !== seq)
-          throw new Error(`out-of-order event seq ${String(seq)}`);
-        list.push(event);
-        eventsByProject.set(projectId, list);
-      },
-    ),
     spyOn(dbModule, "writeBlob").mockImplementation(
       async (key: string, bytes: Uint8Array) => {
         if (injectedDelay) await injectedDelay();
@@ -119,8 +87,6 @@ beforeAll(async () => {
 afterEach(async () => {
   injectedDelay = undefined;
   blobs.clear();
-  recordsByProject.clear();
-  eventsByProject.clear();
   for (const dir of tempDirs.splice(0)) {
     clearInputsCache(dir);
     await rm(dir, { recursive: true, force: true });
@@ -235,47 +201,64 @@ describe("Project.file concurrency", () => {
   test("preserves strict version monotonicity and blob integrity under randomized concurrency", async () => {
     const rng = mulberry32(20261214);
     injectedDelay = () => Bun.sleep(Math.floor(rng() * 6));
-    const project = await Project.open("proj-file-race", "/tmp/proj-file-race");
-    const kinds = [
-      "product_requirements",
-      "build_plan",
-      "design_option",
-    ] as const;
-
-    const batch = Array.from({ length: 24 }, (_, idx) => {
-      const kind =
-        kinds[Math.floor(rng() * kinds.length)] ?? "product_requirements";
-      const title =
-        kind === "design_option"
-          ? `Concept ${String(idx % 2)}`
-          : `Title ${kind}`;
-      const reuse = rng() < 0.15 && idx > 0;
-      const content = reuse
-        ? "# Shared body\nSame content."
-        : `# Doc ${String(idx)}\nBody ${String(Math.floor(rng() * 100000))}`;
-      return project.file({ kind, title, content });
-    });
-
-    const results = await Promise.all(batch);
-    expect(results).toHaveLength(24);
-
-    for (const artifact of project.data.artifacts) {
-      const versions = artifact.versions.map((v) => v.version);
-      expect(versions).toEqual(
-        Array.from({ length: versions.length }, (_, i) => i + 1),
+    const core = openCore({ dbPath: ":memory:" });
+    try {
+      const runOptions = {
+        tenantId: "ws-file-race",
+        workspaceId: "ws-file-race",
+        principal: undefined,
+      };
+      const project = await Project.open(
+        "proj-file-race",
+        "/tmp/proj-file-race",
+        core,
+        runOptions,
       );
-      for (const entry of artifact.versions) {
-        const read = await project.content(artifact, entry.version);
-        expect(read).toBeDefined();
-        expect(sha256(read?.content ?? "")).toBe(entry.sha256);
-      }
-    }
+      const kinds = [
+        "product_requirements",
+        "build_plan",
+        "design_option",
+      ] as const;
 
-    const changeSeqs = project.changeLog().map((entry) => entry.seq);
-    expect(changeSeqs).toEqual(
-      Array.from({ length: changeSeqs.length }, (_, i) => i + 1),
-    );
-    expect(project.data).toEqual(fold(project.changeLog()));
+      const batch = Array.from({ length: 24 }, (_, idx) => {
+        const kind =
+          kinds[Math.floor(rng() * kinds.length)] ?? "product_requirements";
+        const title =
+          kind === "design_option"
+            ? `Concept ${String(idx % 2)}`
+            : `Title ${kind}`;
+        const reuse = rng() < 0.15 && idx > 0;
+        const content = reuse
+          ? "# Shared body\nSame content."
+          : `# Doc ${String(idx)}\nBody ${String(Math.floor(rng() * 100000))}`;
+        return project.file({ kind, title, content });
+      });
+
+      const results = await Promise.all(batch);
+      expect(results).toHaveLength(24);
+
+      for (const artifact of project.data.artifacts) {
+        const versions = artifact.versions.map((v) => v.version);
+        expect(versions).toEqual(
+          Array.from({ length: versions.length }, (_, i) => i + 1),
+        );
+        for (const entry of artifact.versions) {
+          const read = await project.content(artifact, entry.version);
+          expect(read).toBeDefined();
+          expect(sha256(read?.content ?? "")).toBe(entry.sha256);
+        }
+      }
+
+      const reopened = await Project.open(
+        "proj-file-race",
+        "/tmp/proj-file-race",
+        core,
+        runOptions,
+      );
+      expect(reopened.data).toEqual(project.data);
+    } finally {
+      await core.close();
+    }
   });
 });
 
@@ -540,62 +523,69 @@ describe("seeded stateful model-based test", () => {
       const dataDirectory = await mkdtemp(join(tmpdir(), "builder-mbt-"));
       tempDirs.push(dataDirectory);
       const projectId = `proj-mbt-${String(seed)}`;
+      const core = openCore({ dbPath: ":memory:" });
 
-      let opened = await openTestSession({
-        projectId,
-        dataDirectory,
-        forwarder,
-      });
-      let session = opened.session;
-      let project = session.project;
-      const shadow: ShadowModel = {
-        closed: false,
-        artifacts: new Map(),
-        openQuestions: new Set(),
-        answeredQuestions: new Set(),
-        activeInAppRunId: undefined,
-        runEndViolations: [],
-      };
-      let detachInvariant = attachRunEndInvariant(
-        session,
-        shadow.runEndViolations,
-      );
-      let runSeq = 0;
-
-      for (let step = 1; step <= 80; step += 1) {
-        await runMbtStep({
-          project,
-          session,
-          shadow,
-          rng,
-          step,
-          nextRunId: () => `agent-mbt-${String(++runSeq)}`,
-          reopen: async () => {
-            detachInvariant();
-            opened = await openTestSession({
-              projectId,
-              dataDirectory,
-              forwarder,
-            });
-            session = opened.session;
-            project = session.project;
-            detachInvariant = attachRunEndInvariant(
-              session,
-              shadow.runEndViolations,
-            );
-            shadow.closed = false;
-            shadow.activeInAppRunId = undefined;
-          },
+      try {
+        let opened = await openTestSession({
+          projectId,
+          dataDirectory,
+          forwarder,
+          core,
         });
-        await assertStateMachineInvariants(project, session, shadow, step);
-      }
+        let session = opened.session;
+        let project = session.project;
+        const shadow: ShadowModel = {
+          closed: false,
+          artifacts: new Map(),
+          openQuestions: new Set(),
+          answeredQuestions: new Set(),
+          activeInAppRunId: undefined,
+          runEndViolations: [],
+        };
+        let detachInvariant = attachRunEndInvariant(
+          session,
+          shadow.runEndViolations,
+        );
+        let runSeq = 0;
 
-      detachInvariant();
-      if (!shadow.closed) {
-        await session.close();
-        shadow.closed = true;
-        shadow.activeInAppRunId = undefined;
-        await assertStateMachineInvariants(project, session, shadow, 81);
+        for (let step = 1; step <= 80; step += 1) {
+          await runMbtStep({
+            project,
+            session,
+            shadow,
+            rng,
+            step,
+            nextRunId: () => `agent-mbt-${String(++runSeq)}`,
+            reopen: async () => {
+              detachInvariant();
+              opened = await openTestSession({
+                projectId,
+                dataDirectory,
+                forwarder,
+                core,
+              });
+              session = opened.session;
+              project = session.project;
+              detachInvariant = attachRunEndInvariant(
+                session,
+                shadow.runEndViolations,
+              );
+              shadow.closed = false;
+              shadow.activeInAppRunId = undefined;
+            },
+          });
+          await assertStateMachineInvariants(project, session, shadow, step);
+        }
+
+        detachInvariant();
+        if (!shadow.closed) {
+          await session.close();
+          shadow.closed = true;
+          shadow.activeInAppRunId = undefined;
+          await assertStateMachineInvariants(project, session, shadow, 81);
+        }
+      } finally {
+        await core.close();
       }
     });
   }
@@ -1066,7 +1056,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
         const firstDone = waitTurnEnd();
         await session.tell("Remember the codeword: saffron");
         await firstDone;
-        const firstRunId = session.project.data.values["core.coordinatorRunId"];
+        const firstRunId = session.coreRunIdOf("coordinator");
         expect(typeof firstRunId).toBe("string");
 
         // Stop while completely idle; must NOT queue input.cancel into Core.
@@ -1075,8 +1065,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
         const secondDone = waitTurnEnd();
         await session.tell("What was the codeword?");
         await secondDone;
-        const secondRunId =
-          session.project.data.values["core.coordinatorRunId"];
+        const secondRunId = session.coreRunIdOf("coordinator");
 
         expect(secondRunId).toBe(firstRunId);
         expect(seenMessageCounts).toHaveLength(2);
@@ -1180,7 +1169,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
           await Bun.sleep(10);
         }
         expect(enteredSpecialistInference).toBe(true);
-        expect(session.coreHandle.specialistCount).toBe(1);
+        expect(session.core.childDirectorCount).toBe(1);
         const live = session.live.get(runId);
         // Active Core runId is already known during Turn 1 before runtime.run() finishes.
         const coreRunId = live?.agent.runId;
@@ -1193,15 +1182,15 @@ describe("Core hard cutover and failure surfacing regressions", () => {
         if (coreRunId === undefined) {
           throw new Error("Expected coreRunId during Turn 1");
         }
-        let finalCoreStatus = (await session.coreRuntime.state(coreRunId))
+        let finalCoreStatus = (await session.core.runtime.state(coreRunId))
           .status.status;
         for (let i = 0; i < 40 && finalCoreStatus !== "cancelled"; i += 1) {
           await Bun.sleep(10);
-          finalCoreStatus = (await session.coreRuntime.state(coreRunId)).status
+          finalCoreStatus = (await session.core.runtime.state(coreRunId)).status
             .status;
         }
         expect(finalCoreStatus).toBe("cancelled");
-        expect(session.coreHandle.specialistCount).toBe(0);
+        expect(session.core.childDirectorCount).toBe(0);
       } finally {
         const close1 = session.close();
         const close2 = session.close();
@@ -1537,7 +1526,7 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
     );
     tempDirs.push(dataDirectory);
 
-    const sharedCore = openCoreRuntime({ dbPath: ":memory:" });
+    const sharedCore = openCore({ dbPath: ":memory:" });
     const commandsA: string[] = [];
     const commandsB: string[] = [];
     const targetA = {
@@ -1743,7 +1732,7 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
         },
         forwarder,
         access,
-        coreRuntime: sharedCore,
+        core: sharedCore,
       });
       sessionB = await Session.open("proj-shared-b", {
         dataDirectory,
@@ -1756,11 +1745,11 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
         },
         forwarder,
         access,
-        coreRuntime: sharedCore,
+        core: sharedCore,
       });
 
-      // Both sessions share the exact same LocalRuntime instance.
-      expect(sessionA.coreRuntime).toBe(sessionB.coreRuntime);
+      // Both sessions share the exact same Core instance.
+      expect(sessionA.core).toBe(sessionB.core);
 
       const collectDelta =
         (bucket: string[]): Parameters<Project["subscribe"]>[0] =>

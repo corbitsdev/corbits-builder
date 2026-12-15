@@ -31,7 +31,6 @@ import {
   wakingUnhandled,
   type ProjectData,
   type ProjectEvent,
-  type RecordEntry,
   type RunRecord,
   type Stamped,
 } from "./project.ts";
@@ -113,15 +112,12 @@ const ms = (iso: string) => Date.parse(iso);
 
 export function projectStage(
   record: ProjectRecord,
-  changes: readonly RecordEntry[],
+  data: ProjectData,
 ): ProjectStage {
   if (record.shippedAt) return "shipped";
-  const building = changes.some(
-    ({ change }) =>
-      (change.type === "artifact.filed" && change.kind === "app") ||
-      (change.type === "run.started" &&
-        (isAppWorkflow(change.run.workflow) || change.run.kind === "app")),
-  );
+  const building =
+    data.artifacts.some((artifact) => artifact.kind === "app") ||
+    data.runs.some((run) => isAppWorkflow(run.workflow) || run.kind === "app");
   return building ? "building" : "idea";
 }
 
@@ -504,6 +500,7 @@ function forwardEvent(
   send: SendSse,
   session: Session,
   event: Stamped<ProjectEvent>,
+  includeStatus = true,
 ) {
   const id = String(event.seq);
   switch (event.type) {
@@ -520,7 +517,7 @@ function forwardEvent(
           id,
         );
       }
-      send("status", streamStatusPayload(session));
+      if (includeStatus) send("status", streamStatusPayload(session));
       break;
     case "question":
       send(
@@ -533,7 +530,7 @@ function forwardEvent(
         },
         id,
       );
-      send("status", streamStatusPayload(session));
+      if (includeStatus) send("status", streamStatusPayload(session));
       break;
     case "answer":
       send(
@@ -546,7 +543,7 @@ function forwardEvent(
         },
         id,
       );
-      send("status", streamStatusPayload(session));
+      if (includeStatus) send("status", streamStatusPayload(session));
       break;
     case "question-withdrawn":
       send(
@@ -558,11 +555,11 @@ function forwardEvent(
         },
         id,
       );
-      send("status", streamStatusPayload(session));
+      if (includeStatus) send("status", streamStatusPayload(session));
       break;
     case "handled":
     case "error":
-      send("status", streamStatusPayload(session), id);
+      if (includeStatus) send("status", streamStatusPayload(session), id);
       break;
     default:
       break;
@@ -650,16 +647,22 @@ export function mountConversationRoutes(
     ctx.withSession(async (session, request, url) => {
       const cursor = parseLastEventId(request, url);
       return eventStream(request, (send) => {
-        let lastSentSeq = cursor ?? session.project.history().at(-1)?.seq ?? 0;
-        // Send an immediate initial status chunk so Bun flushes SSE headers right away.
-        send("status", streamStatusPayload(session));
-        if (cursor !== undefined) {
-          for (const event of session.project.history()) {
-            if (event.seq <= cursor) continue;
+        const history = session.project.history();
+        const headSeq = history.at(-1)?.seq ?? 0;
+        // Clamp stale high cursors so future live events are never permanently dropped.
+        const effectiveCursor =
+          cursor !== undefined ? Math.min(cursor, headSeq) : undefined;
+        let lastSentSeq = effectiveCursor ?? headSeq;
+        // Emit missed events before advancing status.seq so clients never skip replays.
+        if (effectiveCursor !== undefined) {
+          for (const event of history) {
+            if (event.seq <= effectiveCursor) continue;
             lastSentSeq = event.seq;
-            forwardEvent(send, session, event);
+            forwardEvent(send, session, event, false);
           }
         }
+        // Send an immediate status chunk so Bun flushes SSE headers right away.
+        send("status", streamStatusPayload(session));
         const unsubscribe = session.project.subscribe((heard) => {
           if ("kept" in heard) {
             if (heard.kept.seq <= lastSentSeq) return;

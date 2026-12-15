@@ -1,14 +1,9 @@
 import { constants } from "node:fs";
 import { lstat, mkdir, open, realpath, unlink } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type {
-  BuilderAgent,
-  LocalRuntime,
-  Model,
-  TokenUsage,
-} from "@corbits-builder/ai";
+import type { BuilderAgent, Model, TokenUsage } from "@corbits-builder/ai";
 import { type } from "arktype";
-import type { Access, CoreRuntimeHandle } from "../core/runtime.ts";
+import type { Access, Core } from "../core/runtime.ts";
 import type { Working } from "@corbits-builder/plugin";
 import type { PlanViewStep } from "@corbits-builder/schemas/plan";
 import type { Forwarder } from "../credentials/forward.ts";
@@ -30,7 +25,7 @@ export type SessionOptions = {
   forwarder: Forwarder;
   coreAccess?: Access;
   coreDbPath?: string;
-  coreRuntime?: CoreRuntimeHandle;
+  core?: Core;
 };
 
 export type Live = {
@@ -44,8 +39,7 @@ export type SessionContext = {
   readonly project: Project;
   readonly options: SessionOptions;
   readonly actingUserId: string | undefined;
-  readonly coreHandle: CoreRuntimeHandle;
-  readonly coreRuntime: LocalRuntime;
+  readonly core: Core;
   readonly live: Map<string, Live>;
   readonly catalog: Catalog;
   readonly appFolder: string;
@@ -81,6 +75,7 @@ export type SessionContext = {
   releaseAppWriter(runId: string): void;
   workspaceOf(run: RunRecord): string;
   usageOf(key: string): Promise<TokenUsage>;
+  coreRunIdOf(key: string): string | undefined;
   recordCoreRunId(key: string, coreRunId: string): Promise<void>;
 };
 

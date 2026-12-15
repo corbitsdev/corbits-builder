@@ -14,11 +14,11 @@ import { zip } from "@corbits/zip";
 import { type } from "arktype";
 import { and, desc, eq } from "drizzle-orm";
 import {
+  blobs,
   drizzleDb,
   folderVersions,
   getBlobs,
   readBlob,
-  writeBlobIfMissing,
 } from "../db/db.ts";
 import { env, readEnv, readPort } from "../db/environment.ts";
 import {
@@ -105,6 +105,7 @@ export async function fileFolder(
 ): Promise<FiledFolder> {
   const root = await realpath(folder);
   const listing: Record<string, string> = {};
+  const fileBlobs = new Map<string, Buffer>();
   for (const entry of await readdir(root, {
     recursive: true,
     withFileTypes: true,
@@ -119,7 +120,13 @@ export async function fileFolder(
     if (entry.isSymbolicLink() && !(await stat(real)).isFile()) continue;
     const bytes = await readFile(real);
     const sha256 = sha256Of(bytes);
-    await writeBlobIfMissing(blobKey(sha256), bytes);
+    const key = blobKey(sha256);
+    if (!fileBlobs.has(key)) {
+      fileBlobs.set(
+        key,
+        Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+      );
+    }
     listing[relative(root, path).split(sep).join("/")] = sha256;
   }
   if (Object.keys(listing).length === 0)
@@ -142,6 +149,14 @@ export async function fileFolder(
       throw new Error(`${id} is not an output of ${projectId}`);
     if (last && sameListing(last.files, listing))
       return { id, version: last.version };
+    // Insert content-addressed blobs inside the same transaction as folderVersions
+    // so concurrent project deletions cannot delete unreferenced blobs mid-filing.
+    for (const [key, bytes] of fileBlobs) {
+      tx.insert(blobs)
+        .values({ key, bytes })
+        .onConflictDoNothing({ target: blobs.key })
+        .run();
+    }
     const version = (last?.version ?? 0) + 1;
     tx.insert(folderVersions)
       .values({ id, version, projectId, files: listing })

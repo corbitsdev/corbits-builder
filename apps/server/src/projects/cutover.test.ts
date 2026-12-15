@@ -24,7 +24,7 @@ import {
   pendingDocumentApproval,
   type RouteContext,
 } from "./project-routes-helpers.ts";
-import { wakingUnhandled, type ProjectEvent, type Stamped } from "./project.ts";
+import { wakingUnhandled } from "./project.ts";
 import { makeStubTarget } from "./session-mbt-harness.ts";
 import { Session } from "./session.ts";
 
@@ -47,11 +47,6 @@ const PROJECT_PREFIX = "/api/tenants/:tenantId/projects/:projectId";
 
 function setupMemoryDb() {
   const blobs = new Map<string, Uint8Array>();
-  const recordsByProject = new Map<
-    string,
-    Array<{ seq: number; at: string; change: unknown }>
-  >();
-  const eventsByProject = new Map<string, Array<Stamped<ProjectEvent>>>();
   const spies = [
     spyOn(dbModule, "writeBlob").mockImplementation(
       async (key: string, data: Uint8Array) => {
@@ -62,32 +57,6 @@ function setupMemoryDb() {
       const value = blobs.get(key);
       return value ? new Uint8Array(value) : undefined;
     }),
-    spyOn(dbModule, "readRecords").mockImplementation(
-      async (projectId: string) =>
-        structuredClone(recordsByProject.get(projectId) ?? []),
-    ),
-    spyOn(dbModule, "appendRecord").mockImplementation(
-      async (projectId: string, seq: number, change: unknown) => {
-        const list = recordsByProject.get(projectId) ?? [];
-        list.push({
-          seq,
-          at: new Date().toISOString(),
-          change: structuredClone(change),
-        });
-        recordsByProject.set(projectId, list);
-      },
-    ),
-    spyOn(dbModule, "readEvents").mockImplementation(
-      async <T>(projectId: string) =>
-        structuredClone(eventsByProject.get(projectId) ?? []) as T[],
-    ),
-    spyOn(dbModule, "appendEvent").mockImplementation(
-      async (projectId: string, _seq: number, event: unknown) => {
-        const list = eventsByProject.get(projectId) ?? [];
-        list.push(structuredClone(event) as Stamped<ProjectEvent>);
-        eventsByProject.set(projectId, list);
-      },
-    ),
   ];
   return () => {
     for (const spy of spies) spy.mockRestore();
@@ -517,20 +486,16 @@ describe("Core-backed project routes and conversation cutover", () => {
   });
 
   test("GET /stream sends an immediate initial status chunk and replays missed events via Last-Event-ID", async () => {
-    const first = await session.project.emit({
-      type: "message",
-      from: "person",
-      text: "First message",
-    });
-    await session.project.emit({
-      type: "handled",
-      of: first.seq,
-    });
-    const second = await session.project.emit({
-      type: "message",
-      from: "builder",
-      text: "Second message",
-    });
+    const ended = waitForRunEnd(session);
+    const first = await session.tell("First message");
+    if (!first) throw new Error("Expected first message to be recorded");
+    await ended;
+    const second = session.project
+      .history()
+      .findLast(
+        (event) => event.type === "message" && event.from === "builder",
+      );
+    if (!second) throw new Error("Expected assistant reply to be recorded");
 
     const controller = new AbortController();
     const streamRes = await router.handle(
@@ -549,7 +514,10 @@ describe("Core-backed project routes and conversation cutover", () => {
     let text = "";
     const decoder = new TextDecoder();
     const deadline = Date.now() + 500;
-    while (Date.now() < deadline && !text.includes("Second message")) {
+    while (
+      Date.now() < deadline &&
+      !(text.includes("Acknowledged.") && text.includes("event: status"))
+    ) {
       const chunk = await reader.read();
       if (chunk.done) break;
       text += decoder.decode(chunk.value);
@@ -558,8 +526,43 @@ describe("Core-backed project routes and conversation cutover", () => {
     expect(text).toContain("event: status");
     expect(text).toContain(`id: ${String(second.seq)}`);
     expect(text).toContain("event: message.created");
-    expect(text).toContain("Second message");
+    expect(text).toContain("Acknowledged.");
     expect(text).not.toContain("First message");
+    // Replay events must arrive before the trailing status advances seq.
+    expect(text.indexOf("event: message.created")).toBeLessThan(
+      text.indexOf("event: status"),
+    );
+  });
+
+  test("GET /stream clamps stale high Last-Event-ID cursor so subsequent live events are delivered", async () => {
+    const controller = new AbortController();
+    const streamRes = await router.handle(
+      new Request(
+        "http://localhost/api/tenants/ws-cutover/projects/proj-cutover/stream?lastEventId=9999",
+        { signal: controller.signal },
+      ),
+    );
+    expect(streamRes?.status).toBe(200);
+    const reader = streamRes?.body?.getReader();
+    if (!reader) throw new Error("Expected readable SSE body");
+
+    const decoder = new TextDecoder();
+    const firstChunk = await reader.read();
+    expect(decoder.decode(firstChunk.value)).toContain("event: status");
+
+    const liveTurn = waitForRunEnd(session);
+    await session.tell("Live after stale cursor");
+    await liveTurn;
+
+    let text = "";
+    const deadline = Date.now() + 500;
+    while (Date.now() < deadline && !text.includes("Live after stale cursor")) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      text += decoder.decode(chunk.value);
+    }
+    controller.abort();
+    expect(text).toContain("Live after stale cursor");
   });
 
   test("POST /answers accepts { questionId, answer } and closes the open question", async () => {

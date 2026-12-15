@@ -31,6 +31,7 @@ export {
   createBuilderAgent,
   createRoutedShellTool,
   createShellTool,
+  DEFAULT_MAX_TURNS,
   defineBuilderDirector,
   detectThrash,
   normalizeDirectorId,
