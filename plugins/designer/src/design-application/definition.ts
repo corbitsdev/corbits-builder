@@ -256,7 +256,7 @@ function savedDraft(project: ProjectValues): Draft | null {
 
 export default defineSurface({
   slot: "stage",
-  persistence: "sticky",
+  persistence: "turn",
   reply: "Choose a look, or tell me what you would like instead.",
   input: Input,
   output: Output,

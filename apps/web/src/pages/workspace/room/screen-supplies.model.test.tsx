@@ -3,25 +3,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ShownDocument } from "@corbits-builder/plugin-ui/screen";
-import type { RoomSnapshot } from "../pane/load-room.ts";
+import type { PlanView } from "@corbits-builder/schemas/plan";
 import type { HostSupplies } from "../screens/screen-question.tsx";
 import { useScreenSupplies } from "./screen-supplies.model.ts";
 
-const EMPTY_SNAPSHOT: RoomSnapshot = {
-  conversation: {
-    events: [],
-    turns: [],
-    runId: null,
-    questions: [],
-  },
-  artifacts: [],
-  plan: {
-    steps: [],
-    updatedAt: null,
-    screens: [],
-    asked: [],
-  },
-  documents: {},
+const EMPTY_PLAN: PlanView = {
+  steps: [],
+  updatedAt: null,
+  screens: [],
+  asked: [],
 };
 
 const DOC_V1: ShownDocument = {
@@ -53,7 +43,8 @@ describe("useScreenSupplies loader stability", () => {
         projectId,
         archived: false,
         runTenantId: undefined,
-        snapshot: EMPTY_SNAPSHOT,
+        artifacts: [],
+        plan: EMPTY_PLAN,
         screenQuestion: undefined,
         questions: [],
         shownDocuments,

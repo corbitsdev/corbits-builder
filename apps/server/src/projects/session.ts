@@ -849,7 +849,7 @@ export class Session implements SessionContext {
       }
     }
     if ("plugin" in asked) {
-      const screen = this.catalog.screens.find(
+      const screen = this.catalog.surfaces.find(
         (each) => each.plugin === asked.plugin && each.action === asked.action,
       );
       if (!screen?.settlesOnMaterials) return false;
@@ -857,7 +857,7 @@ export class Session implements SessionContext {
       try {
         const output = PlainRecord(screen.settlesOnMaterials(payload));
         if (output instanceof type.errors) return false;
-        const checked = screen.answer(output, asked.input);
+        const checked = screen.answer(output);
         if (!checked.ok) return false;
         if (Object.keys(checked.values).length > 0)
           await this.project.record({
