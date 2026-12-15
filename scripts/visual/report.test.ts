@@ -19,6 +19,7 @@ import {
   standaloneHtml,
   labelKey,
   dropFailed,
+  duplicateScenes,
   pairCaptures,
   screenLabel,
   type Report,
@@ -775,4 +776,24 @@ test("an aliased story that fails in the base is not reported as added", async (
   } finally {
     await rm(directory, { recursive: true });
   }
+});
+
+test("two stories on one side that fold onto one scene are a failure, not an overwrite", async () => {
+  const captures = [
+    { id: "old--name", variant: "desktop-light", file: "a.png" },
+    { id: "new--name", variant: "desktop-light", file: "b.png" },
+    { id: "other", variant: "desktop-light", file: "c.png" },
+  ];
+  const failures = duplicateScenes(captures, "after", renamed);
+  expect(failures).toHaveLength(1);
+  expect(failures[0]).toMatchObject({
+    revision: "after",
+    id: "old--name",
+    variant: "desktop-light",
+  });
+  expect(failures[0]?.message).toContain("old--name and new--name");
+  expect(dropFailed(captures, failures, renamed).map((c) => c.id)).toEqual([
+    "other",
+  ]);
+  expect(duplicateScenes(captures.slice(1), "after", renamed)).toEqual([]);
 });

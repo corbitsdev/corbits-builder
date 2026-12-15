@@ -312,6 +312,31 @@ export function dropFailed(
   );
 }
 
+// Two stories on one side that fold onto the same scene would overwrite each other when paired,
+// so the scene is reported as a failure naming both.
+export function duplicateScenes(
+  captures: Capture[],
+  revision: "before" | "after",
+  canonical: (story: string) => string,
+): Failure[] {
+  const seen = new Map<string, string[]>();
+  for (const { id, variant } of captures) {
+    const key = `${canonical(id)}/${variant}`;
+    seen.set(key, [...(seen.get(key) ?? []), id]);
+  }
+  return [...seen.entries()]
+    .filter(([, ids]) => ids.length > 1)
+    .map(([key, ids]) => {
+      const [scene = "", variant = ""] = key.split("/");
+      return {
+        revision,
+        id: scene,
+        variant,
+        message: `Stories ${ids.join(" and ")} are both the same scene`,
+      };
+    });
+}
+
 // canonical folds a renamed story onto its scene's one story ID, so a rename pairs up instead of
 // showing as one removed and one net new scene.
 export async function pairCaptures(

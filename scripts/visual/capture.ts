@@ -9,6 +9,7 @@ import {
   parsePullRequest,
   parseVariants,
   dropFailed,
+  duplicateScenes,
   pairCaptures,
   REPORT_VERSION,
   standaloneHtml,
@@ -444,6 +445,17 @@ export async function run(
     const [before, after] = captures;
     if (!before || !after) throw new Error("Missing revision captures");
     const canonical = canonicalStories(registry, aliases);
+    for (const [revision, items] of [
+      ["before", before],
+      ["after", after],
+    ] as const) {
+      for (const failure of duplicateScenes(items, revision, canonical)) {
+        console.error(
+          `FAILED ${revision}: ${failure.id} / ${failure.variant}: ${failure.message}`,
+        );
+        failures.push(failure);
+      }
+    }
     const pairs = (
       await pairCaptures(
         output,
