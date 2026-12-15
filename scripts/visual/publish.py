@@ -64,10 +64,13 @@ STORY_ID = r"[a-z0-9][a-z0-9-]{0,199}"
 
 
 LABELS = {"added": "story added", "removed": "story removed"}
+SCREEN_LABELS = {"present": "no longer checked", "removed": "screen removed", "unknown": "screen unknown"}
 # "Removed" is easy to read as "the screen is gone"; the pipeline only knows the story is.
 DEFINITION = ('A story is an example file that shows one screen in one fixed state. "Story added" and '
               '"story removed" describe that file only: a removed story means this screen is no longer '
-              'photographed, and the screen itself may still be in the app.')
+              'photographed, and the screen itself may still be in the app. "No longer checked" is a '
+              'removed story whose screen is still in the app, "screen removed" is one whose screen is gone '
+              'too, and "screen unknown" means we could not tell.')
 
 
 def validate_selection(selection):
@@ -136,6 +139,12 @@ def validate_report(report, base, head):
             raise ValueError("Invalid renamed entry")
         if source is not None and status not in {"added", "removed"}:
             raise ValueError("Invalid source entry")
+        screen, screen_at = pair.get("screen"), pair.get("screenAt")
+        if screen is not None and (status != "removed" or screen not in SCREEN_LABELS):
+            raise ValueError("Invalid screen entry")
+        if screen_at is not None and (screen != "present" or not isinstance(screen_at, str)
+                                      or not re.fullmatch(r"[A-Za-z0-9_./@ +-]{1,300}", screen_at) or ".." in screen_at.split("/")):
+            raise ValueError("Invalid screen path")
         # Image files are named after the story ID each side was captured under, which differs
         # from the pair's ID when an alias or a rename folded two stories into one pair.
         stems = {"before": story, "after": story, "diff": story}
@@ -161,6 +170,22 @@ def current_pr(run, pr, repository):
     )
 
 
+def pair_label(pair):
+    if pair["status"] == "removed" and pair.get("screen"):
+        return SCREEN_LABELS[pair["screen"]]
+    return LABELS.get(pair["status"], pair["status"])
+
+
+def screen_summary(pairs):
+    removed = [pair for pair in pairs if pair["status"] == "removed" and pair.get("screen")]
+    if not removed:
+        return None
+    count = lambda screen: sum(pair["screen"] == screen for pair in removed)
+    return (f"Of {len(removed)} story removed captures: {count('present')} {SCREEN_LABELS['present']} "
+            f"(the screen is still in the app), {count('removed')} {SCREEN_LABELS['removed']}, "
+            f"{count('unknown')} {SCREEN_LABELS['unknown']}.")
+
+
 def comment_body(run, pr, artifact, report, repository, report_page=None):
     url = f"https://github.com/{repository}/actions/runs/{run['id']}"
     lines = [MARKER, f"<!-- visual-run:{run['id']}:{run['run_attempt']} -->", "## UI visual evidence", "",
@@ -182,6 +207,7 @@ def comment_body(run, pr, artifact, report, repository, report_page=None):
         lines.extend([", ".join(f"{count} {LABELS.get(status, status)}" for status, count in counts.items()) + " captures.",
                       f"Capture and comparison: {report['seconds']:.1f} seconds. Full job timing is on the run.", "",
                       DEFINITION, "",
+                      *([summary, ""] if (summary := screen_summary(pairs)) else []),
                       "Pixel changes are evidence for human review, not an approval gate.", ""])
         failures = report.get("failures", [])
         if failures:
@@ -199,7 +225,7 @@ def comment_body(run, pr, artifact, report, repository, report_page=None):
         for pair in changed[:100]:
             scene = (report.get("scenes") or {}).get(pair["id"])
             prefix = f"**{scene}** " if scene else ""
-            lines.append(f"- {prefix}`{pair['id']}` / {pair['variant']}: **{LABELS.get(pair['status'], pair['status'])}**")
+            lines.append(f"- {prefix}`{pair['id']}` / {pair['variant']}: **{pair_label(pair)}**")
         if len(changed) > 100:
             lines.append("Additional changed captures are in the complete report.")
     return "\n".join(lines)

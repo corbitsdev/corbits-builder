@@ -14,11 +14,13 @@ import {
   variants,
   type Capture,
   type Failure,
+  type Pair,
   type Report,
   type Variant,
 } from "./report.ts";
 import {
   parseChangedFiles,
+  repoPath,
   selectStories,
   type Index,
   type Strategy,
@@ -32,6 +34,7 @@ import {
   sceneIds,
   unregistered,
 } from "./scenes.ts";
+import { classifyStories, repositoryFacts } from "./screens.ts";
 import { changedStories } from "./strategy.ts";
 
 // Font previews ask the font service for a stylesheet. Whether that request lands before the
@@ -267,6 +270,41 @@ function inventoryOf(index: Index | undefined) {
   };
 }
 
+// A removed pair only says the story is gone. This records whether the screen is too. If the
+// repository cannot answer (no history, say), every removed pair says so rather than guessing.
+async function annotateRemoved(
+  pairs: Pair[],
+  baseIndex: Index | undefined,
+  base: string,
+  head: string,
+) {
+  const removed = pairs.filter((pair) => pair.status === "removed");
+  if (!removed.length) return;
+  const storyOf = (pair: Pair) => pair.source ?? pair.id;
+  const file = (id: string) => {
+    const entry = baseIndex?.entries[id];
+    return entry ? repoPath(entry) : undefined;
+  };
+  let verdicts: Awaited<ReturnType<typeof classifyStories>>;
+  try {
+    const facts = await repositoryFacts(process.cwd(), base, head);
+    verdicts = await classifyStories(removed.map(storyOf), file, facts);
+  } catch (error) {
+    console.warn(
+      `Could not tell whether removed screens remain: ${error instanceof Error ? error.message : "unknown error"}`,
+    );
+    verdicts = new Map();
+  }
+  for (const pair of removed) {
+    const verdict = verdicts.get(storyOf(pair)) ?? {
+      screen: "unknown" as const,
+    };
+    pair.screen = verdict.screen;
+    if (verdict.screen === "present" && verdict.now)
+      pair.screenAt = verdict.now;
+  }
+}
+
 export async function run(
   baseDirectory: string,
   headDirectory: string,
@@ -410,6 +448,7 @@ export async function run(
         canonicalStories(registry, aliases),
       )
     ).sort(byScene(scenes));
+    await annotateRemoved(pairs, indexes[0], base, head);
     const report: Report = {
       base,
       head,

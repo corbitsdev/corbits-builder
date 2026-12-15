@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  classifyStories,
   classifyStory,
   componentCandidates,
   parseRenames,
@@ -196,4 +197,34 @@ test("the pinned rename settings find a move git's default threshold misses", as
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("each story ID gets a verdict, and a story file that cannot be read is unknown", async () => {
+  const facts = {
+    renames: new Map<string, string>(),
+    baseFiles: set(story, component),
+    headFiles: set(component),
+    readBase: async (path: string) => {
+      if (path !== story) throw new Error("not in base");
+      return source;
+    },
+  };
+  const files: Record<string, string> = {
+    "pages-model-setup--default": story,
+    "gone--default": "apps/web/src/gone.stories.tsx",
+  };
+  const verdicts = await classifyStories(
+    [
+      "pages-model-setup--default",
+      "pages-model-setup--default",
+      "gone--default",
+      "no-file--default",
+    ],
+    (id) => files[id],
+    facts,
+  );
+  expect(verdicts.size).toBe(3);
+  expect(verdicts.get("pages-model-setup--default")?.screen).toBe("present");
+  expect(verdicts.get("gone--default")?.screen).toBe("unknown");
+  expect(verdicts.get("no-file--default")?.screen).toBe("unknown");
 });

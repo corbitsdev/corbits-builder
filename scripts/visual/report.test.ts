@@ -275,6 +275,57 @@ test("standing scenes are not counted as stories this PR changed, and the story 
   }
 });
 
+test("a removed story says whether its screen is still in the app", () => {
+  const pair = (id: string, screen?: "present" | "removed" | "unknown") => ({
+    id,
+    variant: "desktop-light",
+    status: "removed" as const,
+    before: `before/${id}-desktop-light.png`,
+    after: null,
+    diff: null,
+    pixels: 0,
+    ...(screen ? { screen } : {}),
+    ...(screen === "present"
+      ? { screenAt: "apps/web/src/model-setup.tsx" }
+      : {}),
+  });
+  const report: Report = {
+    base: "a".repeat(40),
+    head: "b".repeat(40),
+    seconds: 1,
+    browser: "x",
+    pairs: [
+      pair("one", "present"),
+      pair("two", "removed"),
+      pair("three", "unknown"),
+      pair("four"),
+    ],
+    failures: [],
+    warnings: [],
+    selection: { reasons: {}, leftOut: [] },
+  };
+  const text = markdown(report);
+  expect(text).toContain("### one / desktop-light: no longer checked");
+  expect(text).toContain("### two / desktop-light: screen removed");
+  expect(text).toContain("### three / desktop-light: screen unknown");
+  expect(text).toContain("### four / desktop-light: story removed");
+  expect(text).toContain(
+    "The screen is still in the app, at `apps/web/src/model-setup.tsx`.",
+  );
+  const summary =
+    "Of 3 story removed captures: 1 no longer checked (the screen is still in the app), 1 screen removed, 1 screen unknown.";
+  expect(text).toContain(summary);
+  const page = html(report);
+  expect(page).toContain(summary);
+  expect(page).toContain(
+    '<strong class="flag removed">no longer checked</strong>',
+  );
+  expect(page).toContain("apps/web/src/model-setup.tsx");
+  expect(markdown({ ...report, pairs: [pair("four")] })).not.toContain(
+    "Of 1 story removed",
+  );
+});
+
 test("variants are picked by name, in the usual order, or all by default", () => {
   expect(parseVariants(undefined)).toHaveLength(4);
   expect(parseVariants("mobile-dark,desktop-light").map((v) => v.name)).toEqual(
@@ -493,13 +544,13 @@ test("the report carries its format version at the top and in the tab title", ()
     selection: { reasons: {}, leftOut: [] },
     pull: { number: 501, url: "https://github.com/o/r/pull/501" },
   };
-  expect(REPORT_VERSION).toBe("0.6.0");
-  expect(markdown(report)).toContain("Report format v0.6.0");
+  expect(REPORT_VERSION).toBe("0.7.0");
+  expect(markdown(report)).toContain("Report format v0.7.0");
   const page = html(report);
   expect(page).toContain(
-    "<title>Builder UI visual evidence v0.6.0 (PR #501)</title>",
+    "<title>Builder UI visual evidence v0.7.0 (PR #501)</title>",
   );
-  expect(page).toContain("Report format v0.6.0");
+  expect(page).toContain("Report format v0.7.0");
   const { version: _version, ...old } = report;
   expect(html(old)).toContain("unversioned");
 });

@@ -56,6 +56,39 @@ class PublishingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publish.validate_report(report, base, head)
 
+    def test_removed_stories_carry_whether_their_screen_remains(self):
+        base, head = self.pr["base"]["sha"], self.pr["head"]["sha"]
+
+        def removed(story, screen=None, at=None):
+            pair = {"id": story, "variant": "desktop-light", "status": "removed", "pixels": 0,
+                    "before": f"before/{story}-desktop-light.png", "after": None, "diff": None}
+            if screen:
+                pair["screen"] = screen
+            if at:
+                pair["screenAt"] = at
+            return pair
+
+        self.report["pairs"] = [removed("one", "present", "apps/web/src/model-setup.tsx"), removed("two", "removed"),
+                                removed("three", "unknown"), removed("four")]
+        publish.validate_report(self.report, base, head)
+        body = publish.comment_body(self.run, self.pr, None, self.report, "owner/repo")
+        self.assertIn("`one` / desktop-light: **no longer checked**", body)
+        self.assertIn("`two` / desktop-light: **screen removed**", body)
+        self.assertIn("`four` / desktop-light: **story removed**", body)
+        self.assertIn("Of 3 story removed captures: 1 no longer checked (the screen is still in the app), "
+                      "1 screen removed, 1 screen unknown.", body)
+        for index, field, value in [(0, "screen", "gone"), (1, "screenAt", "a.tsx"), (0, "screenAt", "../../x"),
+                                    (0, "screenAt", "@everyone <b>")]:
+            report = copy.deepcopy(self.report)
+            report["pairs"][index][field] = value
+            with self.assertRaises(ValueError):
+                publish.validate_report(report, base, head)
+        added = {"id": "five", "variant": "desktop-light", "status": "added", "pixels": 0, "before": None,
+                 "after": "after/five-desktop-light.png", "diff": None, "screen": "present"}
+        self.report["pairs"] = [added]
+        with self.assertRaises(ValueError):
+            publish.validate_report(self.report, base, head)
+
     def test_pinned_stories_may_lack_variants_and_failures_are_validated(self):
         self.report["pairs"].pop()
         publish.validate_report(self.report, self.pr["base"]["sha"], self.pr["head"]["sha"])

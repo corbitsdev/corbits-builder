@@ -2,6 +2,7 @@ import { PNG } from "pngjs";
 import pixelmatch from "pixelmatch";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import type { Screen } from "./screens.ts";
 
 export const variants = [
   { name: "desktop-light", width: 1440, height: 1000, mode: "light" },
@@ -33,6 +34,32 @@ export const statusLabel = {
   changed: "changed",
   unchanged: "unchanged",
 } as const;
+// What a removed story means for its screen, once the classifier has looked.
+export const screenLabel = {
+  present: "no longer checked",
+  removed: "screen removed",
+  unknown: "screen unknown",
+} as const;
+export function pairLabel(pair: {
+  status: keyof typeof statusLabel;
+  screen?: Screen;
+}) {
+  return pair.status === "removed" && pair.screen
+    ? screenLabel[pair.screen]
+    : statusLabel[pair.status];
+}
+// One sentence on the removed stories, or nothing when there are none or none were classified.
+export function screenSummary(
+  pairs: readonly { status: string; screen?: Screen }[],
+) {
+  const removed = pairs.filter(
+    (pair) => pair.status === "removed" && pair.screen,
+  );
+  if (!removed.length) return "";
+  const count = (screen: Screen) =>
+    removed.filter((pair) => pair.screen === screen).length;
+  return `Of ${removed.length} story removed captures: ${count("present")} ${screenLabel.present} (the screen is still in the app), ${count("removed")} ${screenLabel.removed}, ${count("unknown")} ${screenLabel.unknown}.`;
+}
 // Shown where the image would be: Before when the story is new, After when the story is gone.
 const newMark = "<No story before>";
 const removedMark = "<No story after>";
@@ -40,7 +67,7 @@ const removedMark = "<No story after>";
 // Said once in every report and comment, because "removed" is easy to read as "the screen is
 // gone", and the pipeline cannot tell that from "nothing photographs the screen any more".
 export const storyDefinition =
-  'A story is an example file that shows one screen in one fixed state; the pipeline photographs stories, not the running app. "Story added" and "story removed" describe that file only: a removed story means this screen is no longer photographed, and the screen itself may still be in the app.';
+  'A story is an example file that shows one screen in one fixed state; the pipeline photographs stories, not the running app. "Story added" and "story removed" describe that file only: a removed story means this screen is no longer photographed, and the screen itself may still be in the app. "No longer checked" is a removed story whose screen is still in the app, "screen removed" is one whose screen is gone too, and "screen unknown" means we could not tell.';
 
 // Accepts only a GitHub pull request URL, so a report cannot link anywhere else.
 export function parsePullRequest(
@@ -81,6 +108,9 @@ export type Pair = {
   // Pixels compared (the larger of the two images), so a change can be shown as a share.
   area?: number;
   renamed?: { before: string; after: string };
+  // For a removed story: whether its screen is still in the app, and where (in the head).
+  screen?: Screen;
+  screenAt?: string;
   // The story ID the capture was taken under, when an alias folded it onto a different pair ID
   // and only one side exists. Its image file is named after this ID, not the pair's.
   source?: string;
@@ -93,7 +123,7 @@ export type Failure = {
 };
 // The version of the report format. Bump it when the report's fields or layout change:
 // the minor for a visible or additive change, the major for a break in report.json.
-export const REPORT_VERSION = "0.6.0";
+export const REPORT_VERSION = "0.7.0";
 
 export type Report = {
   // Absent in reports made before versioning began.
@@ -380,6 +410,7 @@ export function markdown(report: Report, imageRoot = ".", changedOnly = false) {
     "",
     storyDefinition,
     "",
+    ...(screenSummary(report.pairs) ? [screenSummary(report.pairs), ""] : []),
   );
   if (report.variants)
     lines.push(
@@ -405,7 +436,7 @@ export function markdown(report: Report, imageRoot = ".", changedOnly = false) {
     const image = (path: string | null, label: string) =>
       `![${label}](${imageRoot}/${path ?? ""})`;
     lines.push(
-      `### ${sceneLabel(report, pair.id)} / ${pair.variant}: ${statusLabel[pair.status]}${pair.status === "changed" ? ` (${changeSize(pair)})` : ""}`,
+      `### ${sceneLabel(report, pair.id)} / ${pair.variant}: ${pairLabel(pair)}${pair.status === "changed" ? ` (${changeSize(pair)})` : ""}`,
       "",
     );
     if (pair.renamed)
@@ -422,6 +453,9 @@ export function markdown(report: Report, imageRoot = ".", changedOnly = false) {
       );
     else if (pair.status === "removed")
       lines.push(
+        ...(pair.screen === "present" && pair.screenAt
+          ? [`The screen is still in the app, at \`${pair.screenAt}\`.`, ""]
+          : []),
         "| Before | After |",
         "| --- | --- |",
         `| ${image(pair.before, "Before")} | \`${removedMark}\` |`,
@@ -495,7 +529,7 @@ export function html(report: Report, options: HtmlOptions = {}) {
     if (pair.status === "added")
       return `<details${anchor}><summary>${name}: <strong class="flag new">story added</strong></summary><div class="pair two"><figure><figcaption>Before</figcaption><div class="gone">${escape(newMark)}</div></figure>${figure("After", pair.after)}</div></details>`;
     if (pair.status === "removed")
-      return `<details${anchor}><summary>${name}: <strong class="flag removed">story removed</strong></summary><div class="pair two">${figure("Before", pair.before)}<figure><figcaption>After</figcaption><div class="gone">${escape(removedMark)}</div></figure></div></details>`;
+      return `<details${anchor}><summary>${name}: <strong class="flag removed">${escape(pairLabel(pair))}</strong></summary>${pair.screen === "present" && pair.screenAt ? `<p>The screen is still in the app, at <code>${escape(pair.screenAt)}</code>.</p>` : ""}<div class="pair two">${figure("Before", pair.before)}<figure><figcaption>After</figcaption><div class="gone">${escape(removedMark)}</div></figure></div></details>`;
     if (pair.status === "unchanged")
       return `<details${anchor}><summary>${name}: unchanged</summary><div class="pair">${figure("Before", pair.before)}${figure("After", pair.after)}<figure><figcaption>Difference</figcaption><div class="gone">No difference</div></figure></div></details>`;
     return `<details open${anchor}><summary>${name}: changed (${changeSize(pair)})</summary><div class="pair">${figure("Before", pair.before)}${figure("After", pair.after)}${figure(diffCaption, pair.diff)}</div></details>`;
@@ -588,5 +622,5 @@ export function html(report: Report, options: HtmlOptions = {}) {
   const problemList = problems.length
     ? `<h2>Failures and warnings</h2><ul>${problems.join("")}</ul>`
     : "";
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'"><title>Builder UI visual evidence v${escape(report.version ?? "unversioned")}${report.pull ? ` (PR #${report.pull.number})` : ""}</title><style>body{font:16px system-ui;margin:24px;color:#222;background:#fff}code{overflow-wrap:anywhere}details{border-top:1px solid #ccc;padding:16px 0}summary{cursor:pointer}.pair{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.pair.two{grid-template-columns:repeat(2,minmax(0,1fr))}.pair.one{grid-template-columns:minmax(0,640px)}.gone{display:flex;align-items:center;justify-content:center;min-height:240px;border:2px dashed #bbb;color:#666;font:600 18px ui-monospace,monospace}figure{margin:12px 0}figcaption{font-weight:bold;margin-bottom:8px}img{width:100%;border:1px solid #ddd}@media(max-width:700px){.pair{grid-template-columns:1fr}}.group{border-top:2px solid #999;padding:12px 0 12px 16px}.group>summary{font-size:18px}.flag{font-weight:800;text-transform:uppercase;letter-spacing:.05em;padding:2px 8px;border:2px solid #222;border-radius:4px}.flag.new{background:#222;color:#fff}.flag.removed{background:#fff;color:#222}.shot{width:100%;border:1px solid #ddd;background-size:100% 100%;box-sizing:border-box}${options.css ?? ""}</style></head><body><h1>UI visual evidence</h1><p><strong>Report format v${escape(report.version ?? "unversioned")}</strong></p><p>Base: <code>${escape(report.base)}</code><br>Proposed: <code>${escape(report.head)}</code>${pullLine}</p><p>${report.pairs.length} captures · ${report.seconds.toFixed(1)} seconds for capture and comparison · Chromium ${escape(report.browser)}</p><p>${escape(diffLegend)}</p><p>${escape(storyDefinition)}</p><p>Pixel changes are evidence for human review, not an approval gate. Unchanged captures are collapsed; open one to see what the scene looks like.${linkImages ? " Click an image to inspect it at full size." : ""}</p>${selectionNote}${problemList}${sections.join("\n")}</body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'"><title>Builder UI visual evidence v${escape(report.version ?? "unversioned")}${report.pull ? ` (PR #${report.pull.number})` : ""}</title><style>body{font:16px system-ui;margin:24px;color:#222;background:#fff}code{overflow-wrap:anywhere}details{border-top:1px solid #ccc;padding:16px 0}summary{cursor:pointer}.pair{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.pair.two{grid-template-columns:repeat(2,minmax(0,1fr))}.pair.one{grid-template-columns:minmax(0,640px)}.gone{display:flex;align-items:center;justify-content:center;min-height:240px;border:2px dashed #bbb;color:#666;font:600 18px ui-monospace,monospace}figure{margin:12px 0}figcaption{font-weight:bold;margin-bottom:8px}img{width:100%;border:1px solid #ddd}@media(max-width:700px){.pair{grid-template-columns:1fr}}.group{border-top:2px solid #999;padding:12px 0 12px 16px}.group>summary{font-size:18px}.flag{font-weight:800;text-transform:uppercase;letter-spacing:.05em;padding:2px 8px;border:2px solid #222;border-radius:4px}.flag.new{background:#222;color:#fff}.flag.removed{background:#fff;color:#222}.shot{width:100%;border:1px solid #ddd;background-size:100% 100%;box-sizing:border-box}${options.css ?? ""}</style></head><body><h1>UI visual evidence</h1><p><strong>Report format v${escape(report.version ?? "unversioned")}</strong></p><p>Base: <code>${escape(report.base)}</code><br>Proposed: <code>${escape(report.head)}</code>${pullLine}</p><p>${report.pairs.length} captures · ${report.seconds.toFixed(1)} seconds for capture and comparison · Chromium ${escape(report.browser)}</p><p>${escape(diffLegend)}</p><p>${escape(storyDefinition)}</p>${screenSummary(report.pairs) ? `<p>${escape(screenSummary(report.pairs))}</p>` : ""}<p>Pixel changes are evidence for human review, not an approval gate. Unchanged captures are collapsed; open one to see what the scene looks like.${linkImages ? " Click an image to inspect it at full size." : ""}</p>${selectionNote}${problemList}${sections.join("\n")}</body></html>`;
 }

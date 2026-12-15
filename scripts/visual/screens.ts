@@ -151,3 +151,36 @@ export async function repositoryFacts(cwd: string, base: string, head: string) {
     readBase: (path: string) => git(cwd, ["show", `${base}:${path}`]),
   };
 }
+
+export type Facts = Awaited<ReturnType<typeof repositoryFacts>>;
+
+// A verdict for each story ID. A story whose file cannot be found or read is unknown.
+export async function classifyStories(
+  ids: readonly string[],
+  storyFile: (id: string) => string | undefined,
+  facts: Pick<Facts, "renames" | "baseFiles" | "headFiles" | "readBase">,
+) {
+  const verdicts = new Map<string, Verdict>();
+  for (const id of new Set(ids)) {
+    const storyPath = storyFile(id);
+    let source: string | undefined;
+    try {
+      source = storyPath ? await facts.readBase(storyPath) : undefined;
+    } catch {
+      source = undefined;
+    }
+    verdicts.set(
+      id,
+      storyPath && source !== undefined
+        ? classifyStory({
+            storyPath,
+            source,
+            renames: facts.renames,
+            baseFiles: facts.baseFiles,
+            headFiles: facts.headFiles,
+          })
+        : { screen: "unknown" },
+    );
+  }
+  return verdicts;
+}
