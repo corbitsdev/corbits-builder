@@ -164,9 +164,10 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const ActivePlan: Story = {};
+export const ActivePlan: Story = { tags: ["visual"] };
 
 export const StoppedReviewNeeded: Story = {
+  tags: ["visual"],
   args: {
     plan: stoppedNeedsReviewRows,
     selected: "build",

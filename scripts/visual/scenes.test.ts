@@ -15,7 +15,7 @@ import {
 test("the committed registry is well formed: unique, consecutive, one ID per story", async () => {
   const registry = await loadRegistry();
   expect(registryProblems(registry)).toEqual([]);
-  expect(Object.keys(registry)).toHaveLength(30);
+  expect(Object.keys(registry)).toHaveLength(20);
 });
 
 test("registered stories keep their number and others get a stable derived ID", () => {

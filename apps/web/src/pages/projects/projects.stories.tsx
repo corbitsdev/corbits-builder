@@ -140,9 +140,10 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const WithRecentProjects: Story = {};
+export const WithRecentProjects: Story = { tags: ["visual"] };
 
 export const EmptyNoRecentProjects: Story = {
+  tags: ["visual"],
   args: {
     recent: [],
     onOpenLibrary: undefined,
@@ -150,6 +151,7 @@ export const EmptyNoRecentProjects: Story = {
 };
 
 export const WithDraftIdea: Story = {
+  tags: ["visual"],
   args: {
     idea: "Build a neighborhood tool library where members reserve drills, ladders, and saws for the weekend.",
     recent: recentProjects.slice(0, 2),
@@ -158,6 +160,7 @@ export const WithDraftIdea: Story = {
 };
 
 export const WithStagedAttachments: Story = {
+  tags: ["visual"],
   args: {
     idea: "Redesign the onboarding flow using these brand notes and CSV export.",
     attachments: {
@@ -184,6 +187,7 @@ export const WithStagedAttachments: Story = {
 };
 
 export const ImportingFolderReview: Story = {
+  tags: ["visual"],
   args: {
     recent: [],
     onOpenLibrary: undefined,

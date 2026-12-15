@@ -1,10 +1,1 @@
-{
-  "S-01": ["screens-auth--sign-in"],
-  "S-02": ["screens-auth--sign-up"],
-  "S-04": ["screens-projects-home--with-recent-projects"],
-  "S-05": ["screens-projects-home--with-draft-idea"],
-  "S-18": ["screens-workspace-plantimeline--active-plan"],
-  "S-21": ["screens-workspace-liveapppreview--running-app"],
-  "S-24": ["screens-settings-models--none-connected"],
-  "S-25": ["screens-settings-preferences--default"]
-}
+{}

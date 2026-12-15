@@ -54,9 +54,10 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const SignIn: Story = {};
+export const SignIn: Story = { tags: ["visual"] };
 
 export const SignUp: Story = {
+  tags: ["visual"],
   args: {
     mode: "sign-up",
     name: "Alex Rivera",
@@ -66,6 +67,7 @@ export const SignUp: Story = {
 };
 
 export const SignInError: Story = {
+  tags: ["visual"],
   args: {
     mode: "sign-in",
     email: "alex@example.com",
