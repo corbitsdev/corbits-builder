@@ -2,6 +2,7 @@ import { test, expect } from "bun:test";
 import {
   annotateRemoved,
   isIgnoredConsoleError,
+  runWarnings,
   themeOutcome,
 } from "./capture.ts";
 import type { Pair } from "./report.ts";
@@ -88,4 +89,10 @@ test("when the repository cannot answer, every removed pair is unknown", async (
   });
   expect(pairs[0]?.screen).toBe("unknown");
   expect(pairs[0]?.screenAt).toBeUndefined();
+});
+
+test("a working-tree run warns that it includes uncommitted changes, a commit run does not", () => {
+  expect(runWarnings(false)).toEqual([]);
+  expect(runWarnings(true)).toHaveLength(1);
+  expect(runWarnings(true)[0]).toContain("uncommitted changes");
 });

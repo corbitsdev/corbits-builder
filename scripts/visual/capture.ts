@@ -251,6 +251,12 @@ export async function capture(
   }
 }
 
+export const workingTreeWarning =
+  "This run includes staged and uncommitted changes, so it does not match any commit. The head SHA above is the last commit.";
+
+export const runWarnings = (workingTree: boolean): string[] =>
+  workingTree ? [workingTreeWarning] : [];
+
 type RunOptions = {
   changedFiles?: string[];
   strategy?: Strategy;
@@ -258,6 +264,8 @@ type RunOptions = {
   // Defaults to every variant. A subset is for quick local runs and is labelled in the report.
   only?: readonly Variant[];
   pull?: { number: number; url: string };
+  // Local runs only: the head is the files on disk, not a commit.
+  workingTree?: boolean;
 };
 
 function inventoryOf(index: Index | undefined) {
@@ -316,6 +324,7 @@ export async function run(
     workers = 3,
     only = variants,
     pull,
+    workingTree = false,
   }: RunOptions = {},
 ) {
   if (![base, head].every((sha) => /^[a-f0-9]{40}$/.test(sha)))
@@ -344,7 +353,7 @@ export async function run(
     if (ids.some((id) => !/^[a-z0-9][a-z0-9-]*$/.test(id)))
       throw new Error("Unsafe story ID");
     const failures: Failure[] = [];
-    const warnings: string[] = [];
+    const warnings = runWarnings(workingTree);
     const tagged = indexes.flatMap((index) =>
       Object.values(index.entries)
         .filter(
@@ -448,7 +457,7 @@ export async function run(
       )
     ).sort(byScene(scenes));
     await annotateRemoved(pairs, indexes[0], () =>
-      repositoryFacts(process.cwd(), base, head),
+      repositoryFacts(process.cwd(), base, head, { workingTree }),
     );
     const report: Report = {
       base,
@@ -503,12 +512,13 @@ if (import.meta.main) {
   const pull = parsePullRequest(
     args.find((arg) => arg.startsWith("--pr-url="))?.slice(9),
   );
+  const workingTree = args.includes("--working-tree");
   const only = parseVariants(
     args.find((arg) => arg.startsWith("--variants="))?.slice(11),
   );
   if (!baseDirectory || !headDirectory || !output || !base || !head)
     throw new Error(
-      "Usage: bun scripts/visual/capture.ts BASE_STORYBOOK HEAD_STORYBOOK OUTPUT BASE_SHA HEAD_SHA [CHANGED_FILES] [--workers=N] [--variants=a,b] [--pr-url=URL]",
+      "Usage: bun scripts/visual/capture.ts BASE_STORYBOOK HEAD_STORYBOOK OUTPUT BASE_SHA HEAD_SHA [CHANGED_FILES] [--workers=N] [--variants=a,b] [--pr-url=URL] [--working-tree]",
     );
   const changedFiles = changedList
     ? parseChangedFiles(await Bun.file(changedList).text())
@@ -517,6 +527,7 @@ if (import.meta.main) {
     changedFiles,
     workers,
     only,
+    workingTree,
     ...(pull ? { pull } : {}),
   });
   if (report.failures.length) {

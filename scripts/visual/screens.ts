@@ -1,4 +1,5 @@
 import { basename, dirname, join, normalize } from "node:path";
+import { git, lines } from "./worktree.ts";
 
 // "Screen" is the component a story shows. A removed story only says the story file is gone;
 // this answers the question a reviewer actually has: is the screen still in the app?
@@ -174,30 +175,40 @@ export function parseRenames(nameStatus: string) {
   return renames;
 }
 
-async function git(cwd: string, args: string[]) {
-  const child = Bun.spawn(["git", ...args], {
-    cwd,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const text = await new Response(child.stdout).text();
-  if ((await child.exited) !== 0)
-    throw new Error(`git ${args.join(" ")} failed`);
-  return text;
-}
-
-// Everything classification needs from a repository that has both commits.
-export async function repositoryFacts(cwd: string, base: string, head: string) {
-  const [moves, before, after] = await Promise.all([
-    git(cwd, ["diff", "--name-status", "-z", ...RENAME_FLAGS, base, head]),
+// Everything classification needs from a repository that has the base commit. The head is a
+// commit, or with `workingTree` the files on disk: tracked and untracked, staged or not.
+export async function repositoryFacts(
+  cwd: string,
+  base: string,
+  head: string,
+  { workingTree = false }: { workingTree?: boolean } = {},
+) {
+  const [moves, before, after, deleted] = await Promise.all([
+    git(cwd, [
+      "diff",
+      "--name-status",
+      "-z",
+      ...RENAME_FLAGS,
+      base,
+      ...(workingTree ? [] : [head]),
+    ]),
     git(cwd, ["ls-tree", "-r", "--name-only", "-z", base]),
-    git(cwd, ["ls-tree", "-r", "--name-only", "-z", head]),
+    workingTree
+      ? git(cwd, [
+          "ls-files",
+          "-z",
+          "--cached",
+          "--others",
+          "--exclude-standard",
+        ])
+      : git(cwd, ["ls-tree", "-r", "--name-only", "-z", head]),
+    workingTree ? git(cwd, ["ls-files", "-z", "--deleted"]) : "",
   ]);
-  const lines = (text: string) => text.split("\0").filter(Boolean);
+  const gone = new Set(lines(deleted));
   return {
     renames: parseRenames(moves),
     baseFiles: new Set(lines(before)),
-    headFiles: new Set(lines(after)),
+    headFiles: new Set(lines(after).filter((file) => !gone.has(file))),
     readBase: (path: string) => git(cwd, ["show", `${base}:${path}`]),
   };
 }

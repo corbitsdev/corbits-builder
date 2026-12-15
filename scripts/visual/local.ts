@@ -1,6 +1,7 @@
 // Capture the current working tree against its merge base with a base branch, as CI does.
 // Usage: bun scripts/visual/local.ts [BASE_REF]   (default origin/main)
 import { rm } from "node:fs/promises";
+import { changedFileList, isDirty } from "./worktree.ts";
 
 const args = process.argv.slice(2);
 // Flags such as --variants=desktop-light and --workers=2 go to the capture step.
@@ -46,9 +47,12 @@ async function pullRequestUrl() {
 
 const head = await out(["git", "rev-parse", "HEAD"]);
 const mergeBase = await out(["git", "merge-base", baseRef, "HEAD"]);
-if ((await out(["git", "status", "--porcelain"])) !== "")
+// A dirty tree is photographed as it is, so story selection and the removed-screen check read
+// the same files: staged, unstaged and untracked. The report warns, and labels the run with HEAD.
+const workingTree = await isDirty(".");
+if (workingTree)
   console.log(
-    "Uncommitted changes are captured, but the report labels them with HEAD.",
+    "Staged and uncommitted changes are included, and the report says so.",
   );
 console.log(`Base: ${mergeBase} (merge base with ${baseRef})\nHead: ${head}`);
 
@@ -66,14 +70,7 @@ try {
   const changedList = ".tmp/visual-changed-files.txt";
   await Bun.write(
     changedList,
-    await out([
-      "git",
-      "diff",
-      "--name-only",
-      "--no-renames",
-      mergeBase,
-      "HEAD",
-    ]),
+    (await changedFileList(".", mergeBase, workingTree)).join("\n"),
   );
   await sh([
     "bun",
@@ -85,6 +82,7 @@ try {
     head,
     changedList,
     ...flags,
+    ...(workingTree ? ["--working-tree"] : []),
     ...(pullUrl ? [`--pr-url=${pullUrl}`] : []),
   ]);
   console.log(`Open ${output}/report.html`);
