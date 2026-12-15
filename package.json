@@ -30,14 +30,15 @@
     "web": "bun run --cwd apps/web serve",
     "format": "bun fmt --no-script",
     "format:check": "bun fmt --no-script --check",
-    "typecheck": "tsc --noEmit && tsc -p apps/web --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p apps/web --noEmit && tsc -p apps/desktop --noEmit",
     "lint": "bun --bun run oxlint --type-aware --deny-warnings",
     "boundaries": "depcruise apps packages plugins test",
     "test": "bun test ./apps ./packages ./plugins ./lint",
     "test:mbt": "bunx tear test test/mbt/*.tear.ts --runs 50",
     "test:e2e": "bun test test/e2e",
     "knip": "knip --no-progress",
-    "check": "s=0; bun run typecheck || s=1; bun run lint || s=1; bun run boundaries || s=1; exit $s"
+    "check": "s=0; bun run typecheck || s=1; bun run lint || s=1; bun run boundaries || s=1; exit $s",
+    "desktop": "bun run --cwd apps/desktop start"
   },
   "devDependencies": {
     "@anomaly/tear": "^0.3.1",

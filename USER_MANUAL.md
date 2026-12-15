@@ -24,6 +24,8 @@ When `BUILDER_SINGLE_USER=1`, Builder runs for one local user with no email or p
 2. Open the one-time boot URL printed in the server logs (containing a boot token).
 3. Your browser exchanges the boot token for a non-expiring local session cookie that persists across server restarts.
 
+The desktop app (`bun run desktop`) does this for you: it starts the server in single-user mode and signs its window in with the boot token.
+
 ## 2. Connect model providers and configure model routing
 
 Builder runs on AI models from providers you connect. Until a provider is connected, Builder prompts you to connect one before starting a project.

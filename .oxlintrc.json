@@ -122,6 +122,7 @@
       "files": [
         "**/*.test.ts",
         "**/*.test.tsx",
+        "apps/desktop/src/environment.ts",
         "apps/server/src/db/environment.ts",
         "apps/web/environment.ts",
         "packages/isolation/src/shim.ts",

@@ -450,6 +450,9 @@ module.exports = {
     },
   ],
   options: {
+    // In Electron's main process `electron` is a module of the runtime, not of node_modules: the
+    // npm package of that name only fetches and starts the binary.
+    builtInModules: { add: ["electron"] },
     doNotFollow: { path: "(^|/)node_modules/" },
     exclude: {
       path: [

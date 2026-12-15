@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    // The main process runs on Electron's Node, whose types Electron's own declarations use; tests
+    // run on Bun.
+    "types": ["node", "bun"]
+  },
+  "include": ["src"]
+}
