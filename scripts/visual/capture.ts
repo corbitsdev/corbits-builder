@@ -8,6 +8,7 @@ import {
   markdown,
   parsePullRequest,
   parseVariants,
+  dropFailed,
   pairCaptures,
   REPORT_VERSION,
   standaloneHtml,
@@ -442,17 +443,11 @@ export async function run(
     }
     const [before, after] = captures;
     if (!before || !after) throw new Error("Missing revision captures");
-    // A capture that failed on either side is listed as a failure, not as added or removed.
-    const failed = new Set(
-      failures.map((failure) => `${failure.id}/${failure.variant}`),
-    );
-    const kept = (items: Capture[]) =>
-      items.filter((item) => !failed.has(`${item.id}/${item.variant}`));
     const pairs = (
       await pairCaptures(
         output,
-        kept(before),
-        kept(after),
+        dropFailed(before, failures),
+        dropFailed(after, failures),
         canonicalStories(registry, aliases),
       )
     ).sort(byScene(scenes));

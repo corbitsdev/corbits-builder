@@ -18,6 +18,7 @@ import {
   parseVariants,
   standaloneHtml,
   labelKey,
+  dropFailed,
   pairCaptures,
   screenLabel,
   type Report,
@@ -715,3 +716,67 @@ test("a run without Desktop Light opens the groups that have a difference", () =
   expect(page).toMatch(/<details class="group" open><summary><strong>Dark</);
   expect(page).toMatch(/<details class="group"><summary><strong>Light</);
 });
+
+// A story renamed through scene-aliases.json is one scene. If the new name fails in the head,
+// the old name's base capture must not surface as a removed pair.
+const renamed = (id: string) => (id === "new--name" ? "old--name" : id);
+const failure = (
+  revision: "before" | "after",
+  id: string,
+): {
+  revision: "before" | "after";
+  id: string;
+  variant: string;
+  message: string;
+} => ({
+  revision,
+  id,
+  variant: "desktop-light",
+  message: "boom",
+});
+
+test.failing(
+  "an aliased story that fails in the head is not reported as removed",
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), "visual-"));
+    try {
+      await Bun.write(join(directory, "before.png"), png(0));
+      const failures = [failure("after", "new--name")];
+      const pairs = await pairCaptures(
+        directory,
+        dropFailed(
+          [{ id: "old--name", variant: "desktop-light", file: "before.png" }],
+          failures,
+        ),
+        dropFailed([], failures),
+        renamed,
+      );
+      expect(pairs).toEqual([]);
+    } finally {
+      await rm(directory, { recursive: true });
+    }
+  },
+);
+
+test.failing(
+  "an aliased story that fails in the base is not reported as added",
+  async () => {
+    const directory = await mkdtemp(join(tmpdir(), "visual-"));
+    try {
+      await Bun.write(join(directory, "after.png"), png(0));
+      const failures = [failure("before", "old--name")];
+      const pairs = await pairCaptures(
+        directory,
+        dropFailed([], failures),
+        dropFailed(
+          [{ id: "new--name", variant: "desktop-light", file: "after.png" }],
+          failures,
+        ),
+        renamed,
+      );
+      expect(pairs).toEqual([]);
+    } finally {
+      await rm(directory, { recursive: true });
+    }
+  },
+);

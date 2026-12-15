@@ -296,6 +296,14 @@ export function compare(before: Buffer, after: Buffer) {
   return { pixels, area: width * height, image: PNG.sync.write(diff) };
 }
 
+// A capture that failed on either side is listed as a failure, not paired as added or removed.
+export function dropFailed(captures: Capture[], failures: Failure[]) {
+  const failed = new Set(
+    failures.map((failure) => `${failure.id}/${failure.variant}`),
+  );
+  return captures.filter((item) => !failed.has(`${item.id}/${item.variant}`));
+}
+
 // canonical folds a renamed story onto its scene's one story ID, so a rename pairs up instead of
 // showing as one removed and one net new scene.
 export async function pairCaptures(
