@@ -1,5 +1,5 @@
 import { useQueries } from "@tanstack/react-query";
-import type { ProjectArtifact } from "../../client/index.ts";
+import type { ProjectArtifact } from "../../api/types.ts";
 import type { FilesAddress } from "@corbits-builder/schemas/artifact";
 import { useState } from "react";
 import { listProjectArtifacts } from "../../api/artifacts.ts";

@@ -1,11 +1,11 @@
-import { ProductApiError } from "./client/index.ts";
 import { useQuery, type QueryObserverResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { wording } from "./config.ts";
 import { workspaceTenantId } from "./api/auth.ts";
 import { listProjects } from "./api/projects.ts";
-import { productClient } from "./api/transport.ts";
+import { modelCatalog } from "./api/settings.ts";
+import { ProductApiError } from "./api/transport.ts";
 import { ApiFailure, type ProjectSummary } from "./api/types.ts";
 import { queryClient } from "./queries/client.ts";
 import { keys } from "./queries/keys.ts";
@@ -124,8 +124,7 @@ function useMissingProjectRecheck(args: {
 function useAppReads(signedIn: boolean) {
   const providersRead = useQuery({
     queryKey: keys.modelCatalog,
-    queryFn: async () =>
-      productClient().modelCatalog(await workspaceTenantId()),
+    queryFn: async () => modelCatalog(await workspaceTenantId()),
     refetchInterval: FOLD_POLL_MS,
     enabled: signedIn,
   });

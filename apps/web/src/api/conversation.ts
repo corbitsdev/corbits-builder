@@ -1,13 +1,16 @@
-import type {
-  ConversationEvents,
-  GivenQuestionAnswer,
+import {
+  ConversationReceipt,
+  type ConversationEvents,
+  type GivenQuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
+import type { ProjectView } from "@corbits-builder/schemas/project";
 import { wording } from "../config.ts";
-import { productClient } from "./transport.ts";
+import { apiRequest, projectPath, tenantPath } from "./transport.ts";
 import {
   ApiFailure,
   type ChatMessage,
   type ConversationEvent,
+  type Wait,
 } from "./types.ts";
 import { workspaceTenantId } from "./auth.ts";
 
@@ -25,19 +28,21 @@ export type ConversationTurn = {
  */
 export async function readConversationEvents(
   projectId: string,
+  signal?: AbortSignal,
 ): Promise<ConversationEvents> {
-  return productClient().conversationEvents(
-    await workspaceTenantId(),
-    projectId,
+  const tenantId = await workspaceTenantId();
+  return apiRequest(
+    `${projectPath(tenantId, projectId)}/conversation/events`,
+    signal,
   );
 }
 
 export type SendReceipt = { runId: string; address: string; messageId: string };
 
 async function coordinatorRun(projectId: string) {
-  const project = await productClient().project(
-    await workspaceTenantId(),
-    projectId,
+  const tenantId = await workspaceTenantId();
+  const project = await apiRequest<ProjectView>(
+    projectPath(tenantId, projectId),
   );
   if (project.coordinatorRunId === null)
     throw new ApiFailure(
@@ -67,9 +72,13 @@ export async function sendMessage(
   message: ChatMessage;
 }> {
   const { tenantId, runId } = await coordinatorRun(projectId);
-  const receipt = await productClient().sendMessage(tenantId, runId, {
-    content,
-  });
+  const receipt = ConversationReceipt.assert(
+    await apiRequest(
+      `${tenantPath(tenantId)}/workflows/runs/${encodeURIComponent(runId)}/mail`,
+      undefined,
+      { content },
+    ),
+  );
   return {
     receipt,
     message: {
@@ -84,6 +93,21 @@ export async function sendMessage(
 
 export function isInputPark(event: ConversationEvent): boolean {
   return event.type === "SignalAwaited" && event.body["parkKind"] === "input";
+}
+
+export async function openDecisions(projectId: string): Promise<Wait[]> {
+  const conversation = await readConversationEvents(projectId);
+  if (conversation.runId === null) return [];
+  // Only the latest input park is the person's move; earlier parks that a
+  // later SignalReceived released are not waiting on anything.
+  const park = [...conversation.events].reverse().find(isInputPark);
+  const released =
+    park !== undefined &&
+    conversation.events.some(
+      (event) => event.seq > park.seq && event.type === "SignalReceived",
+    );
+  if (park === undefined || released) return [];
+  return [{ runId: conversation.runId, park: { seq: park.seq } }];
 }
 
 /**
@@ -110,8 +134,6 @@ export function answeredAt(
   return latest;
 }
 
-// --- The coordinator's questions ----------------------------------------------
-
 /**
  * Answers the coordinator's open question through the server, which saves and records what a screen's
  * answer does; the run takes it as the question call's result.
@@ -121,10 +143,9 @@ export async function answerQuestion(
   signalName: string,
   answer: GivenQuestionAnswer,
 ): Promise<void> {
-  await productClient().answerQuestion(
-    await workspaceTenantId(),
-    projectId,
+  const tenantId = await workspaceTenantId();
+  await apiRequest(`${projectPath(tenantId, projectId)}/answers`, undefined, {
     signalName,
     answer,
-  );
+  });
 }

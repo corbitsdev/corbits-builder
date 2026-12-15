@@ -6,9 +6,8 @@ import {
   type GivenQuestionAnswer,
   deliveredAnswer,
 } from "@corbits-builder/schemas/conversation";
-import { ProductApiError } from "../../../client/index.ts";
 import { wording } from "../../../config.ts";
-import { refusalBody } from "../../../api/transport.ts";
+import { ProductApiError, refusalBody } from "../../../api/transport.ts";
 import type { AnswerOutcome } from "./question-outcome.tsx";
 import { answerQuestion } from "../../../api/conversation.ts";
 

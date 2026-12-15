@@ -7,12 +7,17 @@ import {
   NoProjectOpen,
   ProjectLoadFailure,
 } from "./App.view.tsx";
-import { Auth } from "./pages/auth/auth.jsx";
-import { InvitationAccept } from "./pages/invite-accept/invite-accept.jsx";
+import { useAuth, type AuthProps } from "./pages/auth/auth.model.ts";
+import { AuthView } from "./pages/auth/auth.view.tsx";
+import {
+  useInvitationAccept,
+  type InvitationAcceptProps,
+} from "./pages/invite-accept/invite-accept.model.ts";
+import { InvitationAcceptView } from "./pages/invite-accept/invite-accept.view.tsx";
 import { ModelSetup } from "./pages/model-setup.tsx";
 import { ProjectLibrary } from "./pages/projects/project-library.jsx";
 import { Projects } from "./pages/projects/projects.jsx";
-import { AddProviderDialog } from "./pages/settings/providers/add-provider-dialog.tsx";
+import { AddProviderDialog } from "./pages/settings/providers/providers.tsx";
 import { Settings } from "./pages/settings/settings.jsx";
 import { StageWorkspace } from "./pages/workspace/room/index.tsx";
 import { RoomSkeleton } from "./pages/workspace/room/room-skeleton.tsx";
@@ -52,6 +57,14 @@ export function App() {
 
 function Booting({ offline }: { offline: boolean }) {
   return <BootView {...useBoot(offline)} />;
+}
+
+function Auth(props: AuthProps) {
+  return <AuthView {...useAuth(props)} />;
+}
+
+function InvitationAccept(props: InvitationAcceptProps) {
+  return <InvitationAcceptView {...useInvitationAccept(props)} />;
 }
 
 function shellPage(page: ShellPage) {

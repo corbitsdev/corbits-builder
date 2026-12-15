@@ -1,5 +1,10 @@
 import { type } from "arktype";
-import type { ProjectStage } from "@corbits-builder/schemas/project";
+import type { ArtifactListItem } from "@corbits-builder/schemas/artifact";
+import type {
+  ProjectExport,
+  ProjectStage,
+} from "@corbits-builder/schemas/project";
+import type { HttpCredentialDeclaration } from "@corbits-builder/plugin";
 
 const NestedRefusal = type({
   error: { code: "string", "message?": "string" },
@@ -75,6 +80,25 @@ export type ProjectSummary = {
   createdAt: string;
   lastActivityAt: string;
 };
+
+/** One row of the artifact list route: the current version of a project document. */
+export type ProjectArtifact = ArtifactListItem;
+
+/** A root tenant the person belongs to under the install root. */
+export type Workspace = Readonly<{
+  id: string;
+  name: string;
+}>;
+
+/** Where an API key is sent, and how, as its plugin declares it. */
+export type ApiKeySending = Pick<HttpCredentialDeclaration, "origin" | "sends">;
+
+export type PackageZipReviewerQuery = {
+  name?: string;
+  persona?: string;
+};
+
+export type ProjectImportOptions = { file: ProjectExport; profile?: string };
 
 /** A chat turn as the conversation renders it. */
 export type ChatMessage = {

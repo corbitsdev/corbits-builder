@@ -1,8 +1,21 @@
-import { AddProviderDialog } from "./add-provider-dialog.tsx";
+import {
+  useAddProviderDialog,
+  type AddProviderDialogProps,
+} from "./add-provider-dialog.model.ts";
+import { AddProviderDialogView } from "./add-provider-dialog.view.tsx";
 import { CustomProviderRow } from "./custom-providers.tsx";
-import { Profiles } from "../profiles/profiles.tsx";
+import { useProfiles } from "../profiles/profiles.model.ts";
+import { ProfilesView } from "../profiles/profiles.view.tsx";
 import { useProvidersSection } from "./providers.model.ts";
 import { ProvidersSectionView } from "./providers.view.tsx";
+
+export function AddProviderDialog(props: AddProviderDialogProps) {
+  return <AddProviderDialogView {...useAddProviderDialog(props)} />;
+}
+
+function Profiles() {
+  return <ProfilesView {...useProfiles()} />;
+}
 
 export function ProvidersSection({ onChanged }: { onChanged: () => void }) {
   const { view, customProviders, addDialog } = useProvidersSection(onChanged);

@@ -446,7 +446,7 @@ export function DevicePreview({
                 <Button
                   type="button"
                   size="sm"
-                  variant={permissions[key] ? "default" : "outline"}
+                  variant={permissions[key] ? "primary" : "outline"}
                   aria-pressed={permissions[key]}
                   onClick={() =>
                     setPermissions((prev) => ({ ...prev, [key]: !prev[key] }))

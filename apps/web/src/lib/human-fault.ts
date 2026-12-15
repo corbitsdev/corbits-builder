@@ -1,5 +1,4 @@
-import { ProductApiError } from "../client/index.ts";
-import { refusalBody } from "../api/transport.ts";
+import { ProductApiError, refusalBody } from "../api/transport.ts";
 import { parseRefusal } from "../api/types.ts";
 import { wording } from "../config.ts";
 

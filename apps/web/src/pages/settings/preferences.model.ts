@@ -2,8 +2,11 @@ import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type } from "arktype";
 import { workspaceTenantId } from "../../api/auth.ts";
-import { serverCredentials, serverOrigin } from "../../api/origin.ts";
-import { ProductApiError } from "../../client/index.ts";
+import {
+  ProductApiError,
+  serverCredentials,
+  serverOrigin,
+} from "../../api/transport.ts";
 import { humanFault } from "../../lib/human-fault.ts";
 import type {
   BuilderPreferencesValue,

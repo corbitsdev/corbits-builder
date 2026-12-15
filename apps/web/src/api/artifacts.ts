@@ -1,23 +1,56 @@
+import type {
+  AcceptanceChecklist,
+  AcceptedMaterials,
+  AppSnapshotReceipt,
+  AppVersionList,
+  ArtifactContent,
+  DocumentApprovalReceipt,
+  FailedRun,
+  InFlightRun,
+  LiveApp,
+  MaterialReceipt,
+  ProjectValues,
+  UserManual,
+} from "@corbits-builder/schemas/artifact";
+import type { PlanView } from "@corbits-builder/schemas/plan";
 import {
+  apiFetch,
+  apiRequest,
+  downloadArchive,
   ProductApiError,
-  type PackageZipReviewerQuery,
-} from "../client/index.ts";
-import type { UserManual } from "@corbits-builder/schemas/artifact";
-import { productClient, refusalBody } from "./transport.ts";
+  projectPath,
+  refusalBody,
+  serverUrl,
+} from "./transport.ts";
 import { workspaceTenantId } from "./auth.ts";
-import { ApiFailure, parseRefusal } from "./types.ts";
+import {
+  ApiFailure,
+  parseRefusal,
+  type PackageZipReviewerQuery,
+  type ProjectArtifact,
+} from "./types.ts";
 import { wording } from "../config.ts";
 
 const versionText = wording.appVersion;
 
-export async function listProjectArtifacts(projectId: string) {
+export async function listProjectArtifacts(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<{
+  artifacts: ProjectArtifact[];
+  inFlight: InFlightRun[];
+  failed: FailedRun[];
+}> {
   const tenantId = await workspaceTenantId();
-  return productClient().projectArtifacts(tenantId, projectId);
+  return apiRequest(`${projectPath(tenantId, projectId)}/artifacts`, signal);
 }
 
-export async function readProjectPlan(projectId: string) {
+export async function readProjectPlan(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<PlanView> {
   const tenantId = await workspaceTenantId();
-  return productClient().projectPlan(tenantId, projectId);
+  return apiRequest(`${projectPath(tenantId, projectId)}/plan`, signal);
 }
 
 export async function readArtifact(
@@ -25,13 +58,14 @@ export async function readArtifact(
   artifactId: string,
   version?: number,
   signal?: AbortSignal,
-) {
+): Promise<typeof ArtifactContent.infer> {
   const tenantId = await workspaceTenantId();
-  return productClient().artifact(
-    tenantId,
-    projectId,
-    artifactId,
-    version,
+  const query =
+    version === undefined
+      ? ""
+      : `?${new URLSearchParams({ version: String(version) })}`;
+  return apiRequest(
+    `${projectPath(tenantId, projectId)}/artifacts/${encodeURIComponent(artifactId)}${query}`,
     signal,
   );
 }
@@ -50,7 +84,10 @@ async function nullWhenMissing<T>(read: Promise<T>): Promise<T | null> {
 export async function readAcceptance(projectId: string, signal?: AbortSignal) {
   const tenantId = await workspaceTenantId();
   const read = await nullWhenMissing(
-    productClient().acceptance(tenantId, projectId, signal),
+    apiRequest<AcceptanceChecklist>(
+      `${projectPath(tenantId, projectId)}/acceptance`,
+      signal,
+    ),
   );
   return read?.markdown ?? null;
 }
@@ -61,23 +98,38 @@ export async function readUserManual(
   signal?: AbortSignal,
 ): Promise<UserManual | null> {
   const tenantId = await workspaceTenantId();
-  return nullWhenMissing(productClient().manual(tenantId, projectId, signal));
+  return nullWhenMissing(
+    apiRequest<UserManual>(
+      `${projectPath(tenantId, projectId)}/manual`,
+      signal,
+    ),
+  );
 }
 
 /** The project's app as the person can open it: running at its own origin, starting, or why not. */
-export async function readLiveApp(projectId: string, signal?: AbortSignal) {
+export async function readLiveApp(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<LiveApp> {
   const tenantId = await workspaceTenantId();
   try {
-    return await productClient().liveApp(tenantId, projectId, signal);
+    return await apiRequest(`${projectPath(tenantId, projectId)}/app`, signal);
   } catch (cause) {
     throw await readableFailure(cause);
   }
 }
 
 /** Tells the server the project is open, so it runs the project's app; returns the app's state. */
-export async function keepLiveApp(projectId: string, signal?: AbortSignal) {
+export async function keepLiveApp(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<LiveApp> {
   const tenantId = await workspaceTenantId();
-  return productClient().keepLiveApp(tenantId, projectId, signal);
+  return apiRequest(
+    `${projectPath(tenantId, projectId)}/app/keep-alive`,
+    signal,
+    {},
+  );
 }
 
 /** A server refusal's status, code and optional text; undefined for other failures. */
@@ -115,9 +167,12 @@ export async function readableFailure(cause: unknown): Promise<unknown> {
 }
 
 /** Every filed app version, newest first, and whether this viewer can snapshot the code now. */
-export async function listAppVersions(projectId: string, signal?: AbortSignal) {
+export async function listAppVersions(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<AppVersionList> {
   const tenantId = await workspaceTenantId();
-  return productClient().appVersions(tenantId, projectId, signal);
+  return apiRequest(`${projectPath(tenantId, projectId)}/app/versions`, signal);
 }
 
 /**
@@ -139,7 +194,11 @@ export async function currentAppVersion(
   }
   const tenantId = await workspaceTenantId();
   try {
-    const { artifact } = await productClient().snapshotApp(tenantId, projectId);
+    const { artifact } = await apiRequest<AppSnapshotReceipt>(
+      `${projectPath(tenantId, projectId)}/app/snapshot`,
+      undefined,
+      {},
+    );
     return {
       version: artifact.version,
       note: versionText.current(artifact.version),
@@ -160,8 +219,15 @@ export async function downloadApp(projectId: string) {
   try {
     const { version, note, current } = await currentAppVersion(projectId);
     const tenantId = await workspaceTenantId();
+    const query =
+      version === undefined
+        ? ""
+        : `?${new URLSearchParams({ version: String(version) })}`;
     return {
-      ...(await productClient().downloadApp(tenantId, projectId, version)),
+      ...(await downloadArchive(
+        `${projectPath(tenantId, projectId)}/app/archive${query}`,
+        "app.zip",
+      )),
       note,
       current,
     };
@@ -177,10 +243,8 @@ export async function readProjectValues(
   signal?: AbortSignal,
 ) {
   const tenantId = await workspaceTenantId();
-  const read = await productClient().projectValues(
-    tenantId,
-    projectId,
-    keys,
+  const read = await apiRequest<ProjectValues>(
+    `${projectPath(tenantId, projectId)}/values?${new URLSearchParams({ keys: keys.join(",") })}`,
     signal,
   );
   return read.values;
@@ -191,20 +255,21 @@ export async function approveDocument(
   projectId: string,
   artifactId: string,
   version: number,
-) {
+): Promise<DocumentApprovalReceipt> {
   const tenantId = await workspaceTenantId();
-  return productClient().approveDocument(
-    tenantId,
-    projectId,
-    artifactId,
-    version,
+  return apiRequest(
+    `${projectPath(tenantId, projectId)}/artifacts/${encodeURIComponent(artifactId)}/approval`,
+    undefined,
+    { version },
   );
 }
 
 /** The file types the coordinator reads and how many and how large they may be. */
-export async function acceptedMaterials(projectId: string) {
+export async function acceptedMaterials(
+  projectId: string,
+): Promise<AcceptedMaterials> {
   const tenantId = await workspaceTenantId();
-  return productClient().acceptedMaterials(tenantId, projectId);
+  return apiRequest(`${projectPath(tenantId, projectId)}/materials/accepted`);
 }
 
 /** Files each file as a material and mails them to the coordinator with the message. */
@@ -212,9 +277,31 @@ export async function attachMaterials(
   projectId: string,
   files: readonly File[],
   message?: string,
-) {
+  signal?: AbortSignal,
+): Promise<MaterialReceipt> {
   const tenantId = await workspaceTenantId();
-  return productClient().attachMaterials(tenantId, projectId, files, message);
+  const body = new FormData();
+  for (const file of files) body.append("file", file);
+  if (message !== undefined) body.append("message", message);
+  const response = await apiFetch(
+    `${projectPath(tenantId, projectId)}/materials`,
+    {
+      method: "POST",
+      body,
+      ...(signal ? { signal } : {}),
+    },
+  );
+  return (await response.json()) as MaterialReceipt;
+}
+
+function packageSlug(value: string): string {
+  return (
+    value
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "package"
+  );
 }
 
 export async function packageZipUrl(
@@ -222,21 +309,32 @@ export async function packageZipUrl(
   version: number,
 ): Promise<string> {
   const tenantId = await workspaceTenantId();
-  return productClient().packageZipUrl(tenantId, projectId, version);
+  return serverUrl(
+    `${projectPath(tenantId, projectId)}/packages/${encodeURIComponent(String(version))}/zip`,
+  );
 }
 
 export async function downloadPackageZip(
   projectId: string,
   version: number,
   signalOrReviewer?: AbortSignal | PackageZipReviewerQuery,
-  signal?: AbortSignal,
+  maybeSignal?: AbortSignal,
 ) {
   const tenantId = await workspaceTenantId();
-  return productClient().downloadPackageZip(
-    tenantId,
-    projectId,
-    version,
-    signalOrReviewer,
+  const isSignal =
+    signalOrReviewer instanceof AbortSignal || signalOrReviewer === undefined;
+  const reviewer = isSignal ? undefined : signalOrReviewer;
+  const signal = isSignal ? signalOrReviewer : maybeSignal;
+  const params = new URLSearchParams();
+  if (reviewer?.name) params.set("reviewerName", reviewer.name);
+  if (reviewer?.persona) params.set("persona", reviewer.persona);
+  const query = params.size === 0 ? "" : `?${params.toString()}`;
+  const fallback = reviewer?.name?.trim()
+    ? `${packageSlug(projectId)}-approval-package-for-${packageSlug(reviewer.name)}-${packageSlug(reviewer.persona ?? "reviewer")}.zip`
+    : `package-v${String(version)}.zip`;
+  return downloadArchive(
+    `${projectPath(tenantId, projectId)}/packages/${encodeURIComponent(String(version))}/zip${query}`,
+    fallback,
     signal,
   );
 }
@@ -261,10 +359,11 @@ export async function runPluginAction(
   plugin: string,
   action: string,
   input: object,
-) {
-  await productClient().runPluginAction(await workspaceTenantId(), projectId, {
-    plugin,
-    action,
-    input,
-  });
+): Promise<void> {
+  const tenantId = await workspaceTenantId();
+  await apiRequest(
+    `${projectPath(tenantId, projectId)}/plugins/${encodeURIComponent(plugin)}/actions/${encodeURIComponent(action)}`,
+    undefined,
+    { input },
+  );
 }

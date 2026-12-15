@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { ProjectArtifact } from "../../../client/index.ts";
+import type { ProjectArtifact } from "../../../api/types.ts";
 import type { LiveApp } from "@corbits-builder/schemas/artifact";
 import {
   showsScreen,

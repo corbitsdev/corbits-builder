@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { ProjectArtifact } from "../../../client/index.ts";
+import type { ProjectArtifact } from "../../../api/types.ts";
 import { wording } from "../../../config.ts";
 import { approveDocument } from "../../../api/artifacts.ts";
 import { humanFault, humanFaultWithCode } from "../../../lib/human-fault.ts";

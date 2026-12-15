@@ -1,9 +1,12 @@
-import type { Workspace } from "../client/index.ts";
 import { type } from "arktype";
 import { productName, wording } from "../config.ts";
-import { serverCredentials, serverOrigin } from "./origin.ts";
-import { productClient, subscribeUnauthorized } from "./transport.ts";
-import { ApiFailure } from "./types.ts";
+import {
+  apiRequest,
+  serverCredentials,
+  serverOrigin,
+  subscribeUnauthorized,
+} from "./transport.ts";
+import { ApiFailure, type Workspace } from "./types.ts";
 import {
   readStoredPreference,
   writeStoredPreference,
@@ -16,6 +19,21 @@ export type ServerUser = {
 };
 
 export type ServerSession = { user: ServerUser } | null;
+
+export type MePrincipal = Readonly<{
+  principalId: string;
+  tenantId: string;
+  tenantName: string;
+  tenantSlug: string;
+  kind: string;
+  status: string;
+  roles: Readonly<{ id: string; name: string }>[];
+}>;
+
+export type MePrincipalsPage = Readonly<{
+  data: MePrincipal[];
+  nextCursor: string | null;
+}>;
 
 // better-auth answers with `message` or `error.message` on a refusal, and `user` on a session.
 const AuthMessage = type("string.json.parse").to({ message: "string > 0" });
@@ -215,9 +233,23 @@ export function clearWorkspaceTenant(): void {
 
 subscribeUnauthorized(clearWorkspaceTenant);
 
+export function mePrincipals(
+  query?: { cursor?: string; limit?: number },
+  signal?: AbortSignal,
+): Promise<MePrincipalsPage> {
+  const search = new URLSearchParams();
+  if (query?.cursor) search.set("cursor", query.cursor);
+  if (query?.limit !== undefined) search.set("limit", String(query.limit));
+  const qs = search.toString();
+  return apiRequest(`/api/me/principals${qs ? `?${qs}` : ""}`, signal);
+}
+
 /** The person's workspaces under the install root, oldest first, read from their memberships. */
-export async function listWorkspaces(): Promise<Workspace[]> {
-  return (await productClient().workspaces()).data;
+export async function listWorkspaces(
+  signal?: AbortSignal,
+): Promise<Workspace[]> {
+  return (await apiRequest<{ data: Workspace[] }>("/api/workspaces", signal))
+    .data;
 }
 
 /**
@@ -243,7 +275,11 @@ export function openWorkspace(tenantId: string): void {
 
 /** A new workspace under the install root; the server picks its slug and makes the person its owner. */
 export async function createWorkspace(name: string): Promise<Workspace> {
-  const created = await productClient().createWorkspace({ name });
+  const created = await apiRequest<{ id: string }>(
+    "/api/workspaces",
+    undefined,
+    { name },
+  );
   return { id: created.id, name };
 }
 

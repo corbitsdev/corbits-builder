@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { wording } from "../../../config.ts";
-import { openDecisions } from "../../../api/decisions.ts";
+import { openDecisions } from "../../../api/conversation.ts";
 import { humanFault } from "../../../lib/human-fault.ts";
 import { keys } from "../../../queries/keys.ts";
 import { useProjectActivity } from "../project-activity.ts";

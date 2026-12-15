@@ -3,7 +3,11 @@ import { useBuilderPreferences } from "./preferences.model.ts";
 import { BuilderPreferencesView } from "./preferences.view.tsx";
 import { usePluginSettings } from "./plugins/plugin-settings.model.ts";
 import { PluginSettingsView } from "./plugins/plugin-settings.view.tsx";
-import { Collaborators } from "./collaborators/collaborators.jsx";
+import {
+  useCollaborators,
+  type CollaboratorsProps,
+} from "./collaborators/collaborators.model.ts";
+import { CollaboratorsView } from "./collaborators/collaborators.view.tsx";
 import { useSecretsSection } from "./secrets.model.ts";
 import { SecretsSectionView } from "./secrets.view.tsx";
 import { useSettings, type SettingsProps } from "./settings.model.ts";
@@ -33,6 +37,10 @@ function BuilderPreferencesSection() {
 
 function Secrets() {
   return <SecretsSectionView {...useSecretsSection()} />;
+}
+
+function Collaborators(props: CollaboratorsProps) {
+  return <CollaboratorsView {...useCollaborators(props)} />;
 }
 
 function PluginSettings() {

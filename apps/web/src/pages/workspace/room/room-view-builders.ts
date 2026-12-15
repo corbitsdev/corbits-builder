@@ -1,4 +1,4 @@
-import type { ProjectArtifact } from "../../../client/index.ts";
+import type { ProjectArtifact } from "../../../api/types.ts";
 import { packageZipUrl, readArtifact } from "../../../api/artifacts.ts";
 import {
   answeredAt,

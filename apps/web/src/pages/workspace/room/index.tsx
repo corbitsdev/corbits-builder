@@ -5,7 +5,8 @@ import { QuestionOutcomes } from "../screens/question-outcome.tsx";
  */
 import { EnableAiDialog } from "../../model-setup.tsx";
 import { ProjectMenu } from "../../project-menu.tsx";
-import { LiveApp } from "../app/live-app.tsx";
+import { useLiveApp } from "../app/live-app.model.ts";
+import { LiveAppView } from "../app/live-app.view.tsx";
 import { SpaceScreen } from "../screens/plugin-screens.tsx";
 import { useRoom } from "./room.model.ts";
 import {
@@ -18,7 +19,11 @@ import { composerKey, useUnsent } from "../../../lib/unsent.ts";
 import { RoomFault, RoomSkeleton } from "./room-skeleton.tsx";
 import { RoomView } from "./room.view.tsx";
 import { RoomThread } from "../chat/transcript.tsx";
-import { WrittenDocument } from "../documents/written-document.tsx";
+import {
+  useDocumentPage,
+  type DocumentPageProps,
+} from "../documents/document-page.model.ts";
+import { WrittenDocumentView } from "../documents/written-document.view.tsx";
 
 /** The room shows its loading or fault state until its first read is in hand. */
 export function StageWorkspace(props: StageWorkspaceProps) {
@@ -89,4 +94,12 @@ function ReadyRoom(props: ReadyRoomProps) {
       <EnableAiDialog {...enableAi} />
     </QuestionOutcomes>
   );
+}
+
+function LiveApp({ projectId }: { projectId: string }) {
+  return <LiveAppView {...useLiveApp(projectId)} />;
+}
+
+function WrittenDocument(props: DocumentPageProps) {
+  return <WrittenDocumentView {...useDocumentPage(props)} />;
 }

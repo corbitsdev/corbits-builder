@@ -1,9 +1,23 @@
-import {
-  createProductApiClient,
-  ProductApiError,
-  type ProductApiClient,
-} from "../client/index.ts";
-import { serverCredentials, serverOrigin } from "./origin.ts";
+export function serverOrigin(): string {
+  return typeof window === "undefined" ? "" : window.location.origin;
+}
+
+/** Same-origin through the proxy; cookies ride the page's own jar. */
+export function serverCredentials(): RequestCredentials {
+  return "include";
+}
+
+/** `withCredentials` for `EventSource`, which has no `RequestCredentials` union. */
+export function serverEventSourceCredentials(): boolean {
+  return false;
+}
+
+export class ProductApiError extends Error {
+  constructor(readonly response: Response) {
+    super(response.statusText);
+    this.name = "ProductApiError";
+  }
+}
 
 /**
  * A refusal's body as JSON; undefined when it is not JSON, such as a proxy's
@@ -39,17 +53,68 @@ export function subscribeUnauthorized(
   };
 }
 
-let client: ProductApiClient | undefined;
+export function tenantPath(tenantId: string): string {
+  return `/api/tenants/${encodeURIComponent(tenantId)}`;
+}
 
-/** The typed client against the server origin, cookies included. */
-export function productClient(): ProductApiClient {
-  return (client ??= createProductApiClient({
-    baseUrl: serverOrigin(),
+export function projectPath(tenantId: string, projectId: string): string {
+  return `${tenantPath(tenantId)}/projects/${encodeURIComponent(projectId)}`;
+}
+
+export function serverUrl(path: string): string {
+  const origin = serverOrigin();
+  return origin ? new URL(path, origin).href : path;
+}
+
+/** Low-level fetch against the server origin with cookies, 401 notification, and status check. */
+export async function apiFetch(
+  path: string,
+  init: RequestInit = {},
+): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (!headers.has("Accept")) headers.set("Accept", "application/json");
+  const response = await fetch(serverUrl(path), {
+    ...init,
+    headers,
+    cache: "no-store",
     credentials: serverCredentials(),
-    fetch: async (request) => {
-      const response = await fetch(request);
-      if (response.status === 401) notifyUnauthorized();
-      return response;
-    },
-  }));
+  });
+  if (response.status === 401) notifyUnauthorized();
+  if (!response.ok) throw new ProductApiError(response);
+  return response;
+}
+
+/** JSON request against the server origin. */
+export async function apiRequest<T>(
+  path: string,
+  signal?: AbortSignal,
+  mutation?: unknown,
+  method: "POST" | "PATCH" | "DELETE" = "POST",
+): Promise<T> {
+  const headers = new Headers({ Accept: "application/json" });
+  if (mutation !== undefined) headers.set("Content-Type", "application/json");
+  const response = await apiFetch(path, {
+    method: mutation === undefined ? "GET" : method,
+    headers,
+    ...(signal ? { signal } : {}),
+    ...(mutation === undefined ? {} : { body: JSON.stringify(mutation) }),
+  });
+  // A delete answers with no body.
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+/** Downloads a binary archive response and extracts its filename from Content-Disposition. */
+export async function downloadArchive(
+  path: string,
+  fallback: string,
+  signal?: AbortSignal,
+): Promise<{ filename: string; archive: Blob }> {
+  const response = await apiFetch(path, signal ? { signal } : {});
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+  const plain = /filename="([^"]*)"/i.exec(disposition)?.[1];
+  const filename =
+    encoded === undefined ? (plain ?? fallback) : decodeURIComponent(encoded);
+  return { filename, archive: await response.blob() };
 }

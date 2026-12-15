@@ -1,6 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { productClient } from "../../api/transport.ts";
+import {
+  acceptInvitation,
+  invitation,
+  tenantRoles,
+} from "../../api/invitations.ts";
 import { readableFailure } from "../../api/artifacts.ts";
 import { getServerSession } from "../../api/auth.ts";
 import { navigate } from "../../lib/routes.ts";
@@ -14,7 +18,7 @@ async function readRoleName(
   roleId: string,
 ): Promise<string | null> {
   try {
-    const roles = await productClient().tenantRoles(tenantId);
+    const roles = await tenantRoles(tenantId);
     return roles.data.find((role) => role.id === roleId)?.name ?? null;
   } catch {
     // The role name is a courtesy the invitee may not be allowed to read;
@@ -32,7 +36,7 @@ export function useInvitationAccept({
     queryFn: async () => {
       try {
         const [record, session] = await Promise.all([
-          productClient().invitation(invitationId),
+          invitation(invitationId),
           getServerSession(),
         ]);
         const roleName = await readRoleName(record.tenantId, record.roleId);
@@ -49,7 +53,7 @@ export function useInvitationAccept({
   const accept = useMutation({
     mutationFn: async () => {
       try {
-        return await productClient().acceptInvitation(invitationId);
+        return await acceptInvitation(invitationId);
       } catch (cause) {
         const failure = await readableFailure(cause);
         throw failure instanceof Error ? failure : new Error(String(failure));

@@ -56,7 +56,7 @@ Dependencies flow strictly upward through five layers (enforced by
   component before adding an overlapping one. Interface work follows
   [apps/web/AGENTS.md](apps/web/AGENTS.md).
 - **Web client transport:** `apps/web` talks to `apps/server` through
-  `apps/web/src/client/`.
+  `apps/web/src/api/`.
 - **Secrets stay server-side:** Never leak secrets into responses, logs,
   documents, or prompts; the web interface shows only whether a secret is set.
 - **Git and style:** Use Conventional Commits (`<type>(<scope>): <description>`),

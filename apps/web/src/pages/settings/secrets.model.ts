@@ -3,14 +3,16 @@ import { type } from "arktype";
 import { useState } from "react";
 import { toast } from "sonner";
 import { credentialProvider } from "@corbits-builder/plugin";
-import type { ApiKeySending } from "../../client/index.ts";
+import type { ApiKeySending } from "../../api/types.ts";
 import type { PluginCredentials } from "@corbits-builder/schemas/settings";
 import { wording } from "../../config.ts";
 import { keys } from "../../queries/keys.ts";
-import { serverCredentials, serverOrigin } from "../../api/origin.ts";
-import { productClient } from "../../api/transport.ts";
-import { workspaceTenantId } from "../../api/auth.ts";
+import { serverCredentials, serverOrigin } from "../../api/transport.ts";
+import { mePrincipals, workspaceTenantId } from "../../api/auth.ts";
+import { listProjectRows } from "../../api/projects.ts";
+import { pluginCredentials } from "../../api/settings.ts";
 import {
+  disconnectPluginSignIn,
   heldCredentials,
   heldServers,
   replaceCredential,
@@ -59,12 +61,11 @@ type Secrets = {
 
 async function readSecrets(): Promise<Secrets> {
   const workspace = await workspaceTenantId();
-  const client = productClient();
   const [{ credentials: declared }, { projects }, principals] =
     await Promise.all([
-      client.pluginCredentials(workspace),
-      client.projects(workspace, { status: "all" }),
-      client.mePrincipals().catch(() => null),
+      pluginCredentials(workspace),
+      listProjectRows(workspace, "all"),
+      mePrincipals().catch(() => null),
     ]);
   const mine = principals?.data.find(
     (principal) => principal.tenantId === workspace,
@@ -377,10 +378,7 @@ export function useSecretsSection(): SecretsSectionViewProps {
     try {
       const { owner, declaration, kind } = locate(secrets(), id);
       if (kind === "signedIn" && declaration !== undefined) {
-        const { code } = await productClient().disconnectPluginSignIn(
-          owner,
-          declaration.name,
-        );
+        const { code } = await disconnectPluginSignIn(owner, declaration.name);
         if (code === "provider_may_hold_grant")
           toast.warning(copy.providerMayHold);
       } else await revokeCredential(owner, id);

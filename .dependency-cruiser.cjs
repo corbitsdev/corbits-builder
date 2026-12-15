@@ -351,23 +351,24 @@ module.exports = {
     {
       name: "client-core-schemas-only",
       comment:
-        "The server client speaks only core host schemas and never plugin-domain schemas.",
+        "The web API layer speaks only core host schemas and never plugin-domain schemas.",
       severity: "error",
-      from: { path: "^apps/web/src/client/" },
+      from: { path: "^apps/web/src/api/" },
       to: {
         path: "^packages/schemas/src/",
         pathNot:
-          "^packages/schemas/src/(activity|artifact|conversation|invitation|models|plan|plugin-settings|preferences|project|project-status|questions|settings)\\.ts$",
+          "^packages/schemas/src/(activity|app-files|artifact|conversation|invitation|models|plan|plugin-settings|preferences|project|project-import|project-status|questions|repository-import|settings)\\.ts$",
       },
     },
     {
       name: "web-client-no-ui-or-server",
       comment:
-        "The server client is a transport layer and never depends on plugins, UI kits, or other web areas.",
+        "The web API layer is a transport layer and never depends on plugins or runtime UI kits.",
       severity: "error",
-      from: { path: "^apps/web/src/client/" },
+      from: { path: "^apps/web/src/api/" },
       to: {
         path: ["^plugins/", "^packages/plugin-ui/"],
+        dependencyTypesNot: ["type-only"],
       },
     },
     {

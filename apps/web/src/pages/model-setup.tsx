@@ -1,4 +1,4 @@
-import { AddProviderDialog } from "./settings/providers/add-provider-dialog.tsx";
+import { AddProviderDialog } from "./settings/providers/providers.tsx";
 import {
   useEnableAiDialog,
   useModelSetup,

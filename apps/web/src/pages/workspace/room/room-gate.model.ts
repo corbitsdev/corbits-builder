@@ -6,10 +6,9 @@ import {
   type QueryObserverResult,
 } from "@tanstack/react-query";
 import { type } from "arktype";
-import { ProductApiError } from "../../../client/index.ts";
 import { wording, type SettingsTab } from "../../../config.ts";
 import { getProject, startProjectCoordinator } from "../../../api/projects.ts";
-import { refusalBody } from "../../../api/transport.ts";
+import { ProductApiError, refusalBody } from "../../../api/transport.ts";
 import { humanFaultWithCode } from "../../../lib/human-fault.ts";
 import { keys } from "../../../queries/keys.ts";
 import { useModelCatalog } from "../../model-catalog.ts";

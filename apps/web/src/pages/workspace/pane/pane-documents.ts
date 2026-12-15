@@ -1,4 +1,4 @@
-import type { ProjectArtifact } from "../../../client/index.ts";
+import type { ProjectArtifact } from "../../../api/types.ts";
 import { isApproved, isDocumentKind } from "@corbits-builder/schemas/artifact";
 import { inShort } from "@corbits-builder/schemas/in-short";
 import { wording } from "../../../config.ts";

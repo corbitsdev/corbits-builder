@@ -11,7 +11,12 @@ import {
 } from "@corbits-builder/schemas/models";
 import { wording } from "../../../config.ts";
 import { keys } from "../../../queries/keys.ts";
-import { productClient } from "../../../api/transport.ts";
+import {
+  createCustomProvider,
+  removeCustomProvider,
+  testProvider,
+  updateCustomProvider,
+} from "../../../api/settings.ts";
 import { workspaceTenantId } from "../../../api/auth.ts";
 import { message, useModelCatalog } from "../../model-catalog.ts";
 import type {
@@ -163,10 +168,10 @@ function endpointOf(draft: CustomDraft): CustomProviderCreate["connection"] {
 
 async function testConnection(draft: CustomDraft): Promise<void> {
   const { api, ...connection } = endpointOf(draft);
-  const { status } = await productClient().testProvider(
-    await workspaceTenantId(),
-    { plugin: api, ...connection },
-  );
+  const { status } = await testProvider(await workspaceTenantId(), {
+    plugin: api,
+    ...connection,
+  });
   if (status !== "connected") throw new Error(copy.failed[status]);
 }
 
@@ -237,17 +242,16 @@ export function useCustomProviderDraft(
       if (models === null) throw new Error(copy.custom.modelsUnreadable);
       if (tests) await testConnection(draft);
       const tenantId = await workspaceTenantId();
-      const client = productClient();
       const name = draft.name.trim();
       if (!original) {
-        await client.createCustomProvider(tenantId, {
+        await createCustomProvider(tenantId, {
           name,
           models,
           connection: endpointOf(draft),
         });
         return;
       }
-      await client.updateCustomProvider(tenantId, original.id, {
+      await updateCustomProvider(tenantId, original.id, {
         name,
         models,
         ...(tests ? { connection: endpointOf(draft) } : {}),
@@ -277,10 +281,7 @@ export function useCustomProviderRow({
   const remove = async () => {
     setRemoving(true);
     try {
-      await productClient().removeCustomProvider(
-        await workspaceTenantId(),
-        provider.id,
-      );
+      await removeCustomProvider(await workspaceTenantId(), provider.id);
       toast.success(copy.custom.removed(provider.label));
       await queryClient.invalidateQueries({ queryKey: keys.modelCatalog });
       onChanged();
@@ -330,11 +331,10 @@ export function useCustomProviderModels({
     if (!parsed || snapshot === saved.current) return;
     setSaveState("saving");
     try {
-      await productClient().updateCustomProvider(
-        await workspaceTenantId(),
-        provider.id,
-        { name: provider.label, models: parsed },
-      );
+      await updateCustomProvider(await workspaceTenantId(), provider.id, {
+        name: provider.label,
+        models: parsed,
+      });
       saved.current = snapshot;
       setModels((current) =>
         current.map((model) => ({

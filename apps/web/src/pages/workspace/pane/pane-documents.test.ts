@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { ProjectArtifact } from "../../../client/index.ts";
+import type { ProjectArtifact } from "../../../api/types.ts";
 import { wording } from "../../../config.ts";
 import { paneDocumentKey, roomDocumentKey } from "./load-room.ts";
 import {

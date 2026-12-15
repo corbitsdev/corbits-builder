@@ -11,7 +11,12 @@ import { type } from "arktype";
 import { wording } from "../config.ts";
 import { queryClient } from "../queries/client.ts";
 import { keys } from "../queries/keys.ts";
-import { productClient } from "../api/transport.ts";
+import {
+  finishModelLogin,
+  modelCatalog,
+  modelLogin,
+  startModelLogin,
+} from "../api/settings.ts";
 import { workspaceTenantId } from "../api/auth.ts";
 import { humanFault } from "../lib/human-fault.ts";
 
@@ -96,8 +101,7 @@ export function apiKeyAndCustomTiles(
 export function useModelCatalog() {
   return useQuery({
     queryKey: keys.modelCatalog,
-    queryFn: async () =>
-      productClient().modelCatalog(await workspaceTenantId()),
+    queryFn: async () => modelCatalog(await workspaceTenantId()),
   });
 }
 
@@ -115,12 +119,11 @@ export type OAuthLoginOptions = {
 
 async function logIn(provider: ModelProvider, options?: OAuthLoginOptions) {
   const tenantId = await workspaceTenantId();
-  const client = productClient();
   const plugin = ModelLoginPlugin(provider.plugin);
   if (plugin instanceof type.errors)
     throw new Error(copy.loginUnsupported(provider.label));
   const connection = copy.loginConnection(provider.label);
-  const login = await client.startModelLogin(tenantId, plugin, connection);
+  const login = await startModelLogin(tenantId, plugin, connection);
   if (options?.signal?.aborted) throw new LoginCancelledError();
   options?.onAuthorizeUrl?.(login.authorizeUrl);
   window.open(login.authorizeUrl, "_blank", "noopener");
@@ -131,7 +134,7 @@ async function logIn(provider: ModelProvider, options?: OAuthLoginOptions) {
     options?.signal,
   );
   if (options?.signal?.aborted) throw new LoginCancelledError();
-  await client.finishModelLogin(tenantId, plugin, credentialId, connection);
+  await finishModelLogin(tenantId, plugin, credentialId, connection);
 }
 
 /** Runs a server-registered PKCE OAuth login (OpenRouter or Hugging Face) and waits for completion. */
@@ -141,8 +144,7 @@ export async function runOAuthLogin(
   options?: OAuthLoginOptions,
 ): Promise<void> {
   const tenantId = await workspaceTenantId();
-  const client = productClient();
-  const login = await client.startModelLogin(tenantId, plugin, label);
+  const login = await startModelLogin(tenantId, plugin, label);
   if (options?.signal?.aborted) throw new LoginCancelledError();
   options?.onAuthorizeUrl?.(login.authorizeUrl);
   window.open(login.authorizeUrl, "_blank", "noopener");
@@ -166,7 +168,7 @@ export function loginCredential(
     queryKey: keys.modelLogin(loginId),
     queryFn: async ({ signal: querySignal }) => {
       if (Date.now() > deadline) throw new Error(copy.timedOut);
-      return productClient().modelLogin(tenantId, loginId, querySignal);
+      return modelLogin(tenantId, loginId, querySignal);
     },
     refetchInterval: POLL_MS,
     refetchIntervalInBackground: true,

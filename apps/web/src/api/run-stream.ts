@@ -1,6 +1,6 @@
 import { type } from "arktype";
 import { Json } from "@corbits-builder/schemas/plugin-settings";
-import { serverEventSourceCredentials, serverOrigin } from "./origin.ts";
+import { serverEventSourceCredentials, serverOrigin } from "./transport.ts";
 import { openSharedEventSource } from "../lib/shared-event-source.ts";
 import { readJson } from "../lib/json.ts";
 

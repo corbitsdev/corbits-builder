@@ -1,7 +1,7 @@
 import { type } from "arktype";
 import { wording } from "../../../config.ts";
 import type { QueryClient } from "@tanstack/react-query";
-import type { ProjectArtifact } from "../../../client/index.ts";
+import type { ProjectArtifact } from "../../../api/types.ts";
 import type { PlanView } from "@corbits-builder/schemas/plan";
 import type { ConversationQuestion } from "@corbits-builder/schemas/conversation";
 import {

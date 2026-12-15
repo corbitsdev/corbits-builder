@@ -30,7 +30,7 @@
     "web": "bun run --cwd apps/web serve",
     "format": "bun fmt --no-script",
     "format:check": "bun fmt --no-script --check",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p apps/web --noEmit",
     "lint": "bun --bun run oxlint --type-aware --deny-warnings",
     "boundaries": "depcruise apps packages plugins",
     "test": "bun test ./apps ./packages ./plugins ./lint",

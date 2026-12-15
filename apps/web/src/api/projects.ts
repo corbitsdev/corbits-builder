@@ -1,16 +1,36 @@
-import { productClient, refusalBody } from "./transport.ts";
-import { ApiFailure, parseRefusal, type ProjectSummary } from "./types.ts";
+import {
+  apiRequest,
+  downloadArchive,
+  ProductApiError,
+  projectPath,
+  refusalBody,
+  tenantPath,
+} from "./transport.ts";
+import {
+  ApiFailure,
+  parseRefusal,
+  type ProjectImportOptions,
+  type ProjectSummary,
+} from "./types.ts";
 import { workspaceTenantId } from "./auth.ts";
 import {
   currentAppVersion,
   listAppVersions,
+  listProjectArtifacts,
   readableFailure,
 } from "./artifacts.ts";
-import { ProductApiError, type ProjectImportOptions } from "../client/index.ts";
 import {
   type ExportSection,
   exportSection,
+  ProjectExport,
+  ProjectImportReceipt,
+  type ProjectLifecycleReceipt,
+  type ProjectMutation,
+  type ProjectMutationReceipt,
+  type ProjectShipReceipt,
   type ProjectSummary as ProjectSummaryRow,
+  type ProjectSummaryList,
+  type ProjectView,
 } from "@corbits-builder/schemas/project";
 import {
   readProjectImport,
@@ -35,6 +55,18 @@ function newProjectId(): string {
 }
 
 const TITLE_MAX = 2000;
+
+function mutateProject(
+  tenantId: string,
+  projectId: string,
+  mutation: ProjectMutation,
+): Promise<typeof ProjectMutationReceipt.infer> {
+  return apiRequest(
+    `${projectPath(tenantId, projectId)}/mutations`,
+    undefined,
+    mutation,
+  );
+}
 
 /**
  * Creates the project with one `create_project` mutation. The server deploys and
@@ -63,11 +95,10 @@ export async function createProject(payload: {
       retryable: false,
     });
   }
-  const client = productClient();
   const tenantId = await workspaceTenantId();
   const projectId = newProjectId();
   try {
-    await client.mutateProject(tenantId, projectId, {
+    await mutateProject(tenantId, projectId, {
       mutationId: crypto.randomUUID(),
       idempotencyKey: crypto.randomUUID(),
       command: "create_project",
@@ -103,9 +134,12 @@ async function creationFailure(cause: unknown): Promise<unknown> {
 }
 
 /** The project read, verbatim: title and lifecycle. */
-export async function getProject(projectId: string) {
+export async function getProject(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<ProjectView> {
   const tenantId = await workspaceTenantId();
-  return productClient().project(tenantId, projectId);
+  return apiRequest(projectPath(tenantId, projectId), signal);
 }
 
 function summaryOf(row: ProjectSummaryRow): ProjectSummary {
@@ -120,24 +154,43 @@ function summaryOf(row: ProjectSummaryRow): ProjectSummary {
   };
 }
 
+export function listProjectRows(
+  tenantId: string,
+  status: "active" | "archived" | "all" = "active",
+  signal?: AbortSignal,
+): Promise<typeof ProjectSummaryList.infer> {
+  const search = new URLSearchParams({ status });
+  return apiRequest(
+    `${tenantPath(tenantId)}/projects?${search.toString()}`,
+    signal,
+  );
+}
+
 export async function listProjects(
   status?: "active" | "archived" | "all",
+  signal?: AbortSignal,
 ): Promise<ProjectSummary[]> {
   const tenantId = await workspaceTenantId();
-  const page = await productClient().projects(tenantId, {
-    status: status ?? "active",
-  });
+  const page = await listProjectRows(tenantId, status ?? "active", signal);
   return page.projects.map(summaryOf);
 }
 
 export async function archiveProject(projectId: string): Promise<void> {
   const tenantId = await workspaceTenantId();
-  await productClient().archiveProject(tenantId, projectId);
+  await apiRequest<typeof ProjectLifecycleReceipt.infer>(
+    `${projectPath(tenantId, projectId)}/archive`,
+    undefined,
+    {},
+  );
 }
 
 export async function restoreProject(projectId: string): Promise<void> {
   const tenantId = await workspaceTenantId();
-  await productClient().restoreProject(tenantId, projectId);
+  await apiRequest<typeof ProjectLifecycleReceipt.infer>(
+    `${projectPath(tenantId, projectId)}/restore`,
+    undefined,
+    {},
+  );
 }
 
 /** Sets or clears the person's shipped mark; the project stays active either way. */
@@ -146,14 +199,22 @@ export async function shipProject(
   shipped: boolean,
 ): Promise<void> {
   const tenantId = await workspaceTenantId();
-  await productClient().shipProject(tenantId, projectId, shipped);
+  await apiRequest<ProjectShipReceipt>(
+    `${projectPath(tenantId, projectId)}/${shipped ? "ship" : "unship"}`,
+    undefined,
+    {},
+  );
 }
 
 export async function startProjectCoordinator(
   projectId: string,
 ): Promise<void> {
   const tenantId = await workspaceTenantId();
-  await productClient().startProjectCoordinator(tenantId, projectId);
+  await apiRequest<{ started: boolean }>(
+    `${projectPath(tenantId, projectId)}/coordinator`,
+    undefined,
+    {},
+  );
 }
 
 /** Renames through a `rename_project` mutation. */
@@ -170,9 +231,8 @@ export async function renameProject(
       retryable: false,
     });
   }
-  const client = productClient();
   const tenantId = await workspaceTenantId();
-  await client.mutateProject(tenantId, projectId, {
+  await mutateProject(tenantId, projectId, {
     mutationId: crypto.randomUUID(),
     idempotencyKey: crypto.randomUUID(),
     command: "rename_project",
@@ -185,10 +245,13 @@ export async function versionProject(
   projectId: string,
   title: string,
 ): Promise<{ projectId: string }> {
-  const client = productClient();
   const tenantId = await workspaceTenantId();
-  const receipt = await client.versionProject(tenantId, projectId, {
-    title: title.trim() || (await client.project(tenantId, projectId)).title,
+  const resolvedTitle = title.trim() || (await getProject(projectId)).title;
+  const receipt = await mutateProject(tenantId, projectId, {
+    mutationId: crypto.randomUUID(),
+    idempotencyKey: crypto.randomUUID(),
+    command: "version_project",
+    payload: { sourceProjectId: projectId, title: resolvedTitle },
   });
   return { projectId: receipt.projectId };
 }
@@ -204,12 +267,15 @@ export async function exportProject(
         ? await currentAppVersion(projectId)
         : undefined;
     const tenantId = await workspaceTenantId();
+    const params = new URLSearchParams({
+      ...(sections === undefined ? {} : { sections: sections.join(",") }),
+      ...(app?.version === undefined ? {} : { version: String(app.version) }),
+    });
+    const query = params.size === 0 ? "" : `?${params}`;
     return {
-      ...(await productClient().exportProjectArchive(
-        tenantId,
-        projectId,
-        sections,
-        app?.version,
+      ...(await downloadArchive(
+        `${projectPath(tenantId, projectId)}/export/archive${query}`,
+        "project.zip",
       )),
       ...(app ? { note: app.note } : {}),
     };
@@ -225,11 +291,7 @@ export async function exportSections(
   // A coder workspace with nothing filed yet still offers its build; only the export files it.
   try {
     const app = await listAppVersions(projectId);
-    const tenantId = await workspaceTenantId();
-    const { artifacts } = await productClient().projectArtifacts(
-      tenantId,
-      projectId,
-    );
+    const { artifacts } = await listProjectArtifacts(projectId);
     const sections = new Set(artifacts.map(({ kind }) => exportSection(kind)));
     if (app.snapshot.ready) sections.add("build");
     return sections;
@@ -284,12 +346,22 @@ export async function readImportFile(file: Blob): Promise<ProjectImport> {
 }
 
 /** Starts a new project from an exported file; the server files its documents first. */
-export async function importProject(
-  options: ProjectImportOptions,
-): Promise<{ projectId: string }> {
+export async function importProject({
+  file,
+  profile,
+}: ProjectImportOptions): Promise<{ projectId: string }> {
   const tenantId = await workspaceTenantId();
+  const search = new URLSearchParams();
+  if (profile !== undefined) search.set("profile", profile);
+  const qs = search.toString();
   try {
-    return await productClient().importProject(tenantId, options);
+    return ProjectImportReceipt.assert(
+      await apiRequest(
+        `${tenantPath(tenantId)}/projects/import${qs ? `?${qs}` : ""}`,
+        undefined,
+        ProjectExport.assert(file),
+      ),
+    );
   } catch (cause) {
     throw await creationFailure(cause);
   }

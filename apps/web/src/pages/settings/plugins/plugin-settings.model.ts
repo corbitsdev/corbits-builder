@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { type } from "arktype";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ProductApiError } from "../../../client/index.ts";
 import {
   JsonObject,
   PLUGIN_ENABLED,
@@ -14,7 +13,8 @@ import {
   type PluginSettingsValue,
 } from "@corbits-builder/schemas/plugin-settings";
 import { wording } from "../../../config.ts";
-import { productClient, refusalBody } from "../../../api/transport.ts";
+import { saveSettings } from "../../../api/settings.ts";
+import { ProductApiError, refusalBody } from "../../../api/transport.ts";
 import { workspaceTenantId } from "../../../api/auth.ts";
 import { humanFault } from "../../../lib/human-fault.ts";
 import { pluginSettingsQuery } from "../../../queries/plugin-settings.ts";
@@ -135,7 +135,7 @@ async function persistPluginSave(params: {
   setSave(plugin, { save: "saving" });
   try {
     const tenantId = await workspaceTenantId();
-    const receipt = await productClient().saveSettings(tenantId, undefined, {
+    const receipt = await saveSettings(tenantId, undefined, {
       command: "save_settings",
       idempotencyKey: crypto.randomUUID(),
       fields: {

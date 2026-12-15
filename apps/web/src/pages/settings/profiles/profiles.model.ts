@@ -11,7 +11,7 @@ import {
   useModelChoiceField,
   type ModelChoiceField,
 } from "../../../queries/model-choice.ts";
-import { productClient } from "../../../api/transport.ts";
+import { savePersonalSettings } from "../../../api/settings.ts";
 import { workspaceTenantId } from "../../../api/auth.ts";
 import { message, useModelCatalog } from "../../model-catalog.ts";
 import {
@@ -54,7 +54,7 @@ async function persistModelChoice(
 ): Promise<SaveOutcome> {
   try {
     const tenantId = await workspaceTenantId();
-    const receipt = await productClient().savePersonalSettings(tenantId, {
+    const receipt = await savePersonalSettings(tenantId, {
       command: "save_settings",
       idempotencyKey: crypto.randomUUID(),
       fields: { models: { value: nextChoice, baseVersion } },

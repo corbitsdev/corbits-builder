@@ -8,10 +8,9 @@ import type {
 } from "@corbits-builder/schemas/models";
 import { wording } from "../../../config.ts";
 import { keys } from "../../../queries/keys.ts";
-import { productClient } from "../../../api/transport.ts";
+import { setCredential, testProvider } from "../../../api/settings.ts";
 import { workspaceTenantId } from "../../../api/auth.ts";
-import { setCredential } from "../../../api/credentials.ts";
-import { ProductApiError } from "../../../client/index.ts";
+import { ProductApiError } from "../../../api/transport.ts";
 import { responseCode } from "../../../lib/human-fault.ts";
 import type { AddProviderDialogViewProps } from "./add-provider-dialog.types.ts";
 import {
@@ -48,7 +47,7 @@ async function testAndSaveApiKey(
 ): Promise<boolean> {
   const tenantId = await workspaceTenantId();
   const trimmed = secret.trim();
-  const { status } = await productClient().testProvider(tenantId, {
+  const { status } = await testProvider(tenantId, {
     plugin: chosen.plugin,
     baseURL: chosen.baseURL,
     secret: trimmed,

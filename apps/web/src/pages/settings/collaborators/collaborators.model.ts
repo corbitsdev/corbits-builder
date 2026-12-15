@@ -2,9 +2,18 @@ import { wording } from "../../../config.ts";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { productClient } from "../../../api/transport.ts";
-import { workspaceTenantId, type ServerUser } from "../../../api/auth.ts";
-import { ProductApiError } from "../../../client/index.ts";
+import {
+  createInvitation,
+  invitations,
+  revokeInvitation,
+  tenantRoles,
+} from "../../../api/invitations.ts";
+import {
+  mePrincipals,
+  workspaceTenantId,
+  type ServerUser,
+} from "../../../api/auth.ts";
+import { ProductApiError } from "../../../api/transport.ts";
 import { responseCode } from "../../../lib/human-fault.ts";
 import { keys } from "../../../queries/keys.ts";
 import type { CollaboratorsViewProps } from "./collaborators.types.ts";
@@ -40,12 +49,11 @@ async function refusal(cause: unknown): Promise<string> {
 
 async function loadCollaborators() {
   try {
-    const client = productClient();
     const tenantId = await workspaceTenantId();
     const [rolePage, invitePage, principals] = await Promise.all([
-      client.tenantRoles(tenantId),
-      client.invitations(tenantId),
-      client.mePrincipals(),
+      tenantRoles(tenantId),
+      invitations(tenantId),
+      mePrincipals(),
     ]);
     const mine = principals.data.find(
       (principal) => principal.tenantId === tenantId,
@@ -81,12 +89,11 @@ export function useCollaborators({
     setBusy(true);
     setNotice(null);
     try {
-      const client = productClient();
       const tenantId = await workspaceTenantId();
       const expiresAt = new Date(
         Date.now() + INVITE_TTL_DAYS * 86_400_000,
       ).toISOString();
-      const creation = await client.createInvitation(tenantId, {
+      const creation = await createInvitation(tenantId, {
         idempotencyKey: crypto.randomUUID(),
         email: email.trim(),
         roleId,
@@ -111,9 +118,8 @@ export function useCollaborators({
   const revoke = async (invitationId: string) => {
     setBusy(true);
     try {
-      const client = productClient();
       const tenantId = await workspaceTenantId();
-      await client.revokeInvitation(tenantId, invitationId);
+      await revokeInvitation(tenantId, invitationId);
       await collaborators.refetch();
     } catch (cause) {
       toast.error(await refusal(cause));

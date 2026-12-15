@@ -1,4 +1,4 @@
-import { ProductApiError } from "../../../client/index.ts";
+import { ProductApiError } from "../../../api/transport.ts";
 import { wording } from "../../../config.ts";
 import { humanFault } from "../../../lib/human-fault.ts";
 
