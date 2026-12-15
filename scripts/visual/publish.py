@@ -121,8 +121,26 @@ def validate_report(report, base, head):
         seen.add((story, variant))
         if type(pair["pixels"]) is not int or pair["pixels"] < 0:
             raise ValueError("Invalid pixel count")
+        renamed = pair.get("renamed")
+        source = pair.get("source")
+        if renamed is not None and (not isinstance(renamed, dict) or set(renamed) != {"before", "after"}):
+            raise ValueError("Invalid renamed entry")
+        for name in [*(renamed or {}).values(), *([source] if source is not None else [])]:
+            if not isinstance(name, str) or not re.fullmatch(STORY_ID, name):
+                raise ValueError("Invalid story ID")
+        if renamed is not None and status not in {"changed", "unchanged"}:
+            raise ValueError("Invalid renamed entry")
+        if source is not None and status not in {"added", "removed"}:
+            raise ValueError("Invalid source entry")
+        # Image files are named after the story ID each side was captured under, which differs
+        # from the pair's ID when an alias or a rename folded two stories into one pair.
+        stems = {"before": story, "after": story, "diff": story}
+        if renamed is not None:
+            stems["before"], stems["after"] = renamed["before"], renamed["after"]
+        elif source is not None:
+            stems["before" if status == "removed" else "after"] = source
         for side in ("before", "after", "diff"):
-            expected = f"{side}/{story}-{variant}.png"
+            expected = f"{side}/{stems[side]}-{variant}.png"
             required = side == "before" and status != "added" or side == "after" and status != "removed" or side == "diff" and status == "changed"
             if pair[side] != (expected if required else None):
                 raise ValueError("Invalid capture path")

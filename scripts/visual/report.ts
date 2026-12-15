@@ -76,6 +76,9 @@ export type Pair = {
   // Pixels compared (the larger of the two images), so a change can be shown as a share.
   area?: number;
   renamed?: { before: string; after: string };
+  // The story ID the capture was taken under, when an alias folded it onto a different pair ID
+  // and only one side exists. Its image file is named after this ID, not the pair's.
+  source?: string;
 };
 export type Failure = {
   revision: "before" | "after";
@@ -85,7 +88,7 @@ export type Failure = {
 };
 // The version of the report format. Bump it when the report's fields or layout change:
 // the minor for a visible or additive change, the major for a break in report.json.
-export const REPORT_VERSION = "0.5.0";
+export const REPORT_VERSION = "0.5.1";
 
 export type Report = {
   // Absent in reports made before versioning began.
@@ -259,6 +262,7 @@ export async function pairCaptures(
       diff: null,
       pixels: 0,
     };
+    if (!(a && b) && capture.id !== pair.id) pair.source = capture.id;
     if (a && b) {
       const result = compare(
         Buffer.from(await Bun.file(join(directory, a.file)).arrayBuffer()),

@@ -61,6 +61,27 @@ test("a renamed story pairs with its old name and the report says so", async () 
   }
 });
 
+test("a capture folded onto another pair ID by an alias remembers the ID it was taken under", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "visual-source-"));
+  try {
+    await Bun.write(join(directory, "before.png"), png(0));
+    const pairs = await pairCaptures(
+      directory,
+      [{ id: "old--story", variant: "desktop-light", file: "before.png" }],
+      [],
+      () => "scene--story",
+    );
+    expect(pairs[0]).toMatchObject({
+      id: "scene--story",
+      status: "removed",
+      source: "old--story",
+    });
+    expect(pairs[0]?.renamed).toBeUndefined();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("a moved block is red where it was and green where it is now", () => {
   const scene = (left: number) => {
     const image = new PNG({ width: 40, height: 10 });
@@ -444,13 +465,13 @@ test("the report carries its format version at the top and in the tab title", ()
     selection: { reasons: {}, leftOut: [] },
     pull: { number: 501, url: "https://github.com/o/r/pull/501" },
   };
-  expect(REPORT_VERSION).toBe("0.5.0");
-  expect(markdown(report)).toContain("Report format v0.5.0");
+  expect(REPORT_VERSION).toBe("0.5.1");
+  expect(markdown(report)).toContain("Report format v0.5.1");
   const page = html(report);
   expect(page).toContain(
-    "<title>Builder UI visual evidence v0.5.0 (PR #501)</title>",
+    "<title>Builder UI visual evidence v0.5.1 (PR #501)</title>",
   );
-  expect(page).toContain("Report format v0.5.0");
+  expect(page).toContain("Report format v0.5.1");
   const { version: _version, ...old } = report;
   expect(html(old)).toContain("unversioned");
 });

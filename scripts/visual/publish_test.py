@@ -37,6 +37,25 @@ class PublishingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             publish.validate_report(self.report, "c" * 40, self.pr["head"]["sha"])
 
+    def test_renamed_and_aliased_pairs_validate_against_the_ids_they_were_captured_under(self):
+        base, head = self.pr["base"]["sha"], self.pr["head"]["sha"]
+        renamed = {"id": "old--name", "variant": "desktop-light", "status": "unchanged", "pixels": 0,
+                   "before": "before/old--name-desktop-light.png", "after": "after/new--name-desktop-light.png",
+                   "diff": None, "renamed": {"before": "old--name", "after": "new--name"}}
+        removed = {"id": "scene--story", "variant": "desktop-light", "status": "removed", "pixels": 0,
+                   "before": "before/old--story-desktop-light.png", "after": None, "diff": None, "source": "old--story"}
+        added = {"id": "scene--story", "variant": "desktop-dark", "status": "added", "pixels": 0,
+                 "before": None, "after": "after/new--story-desktop-dark.png", "diff": None, "source": "new--story"}
+        self.report["pairs"] = [renamed, removed, added]
+        publish.validate_report(self.report, base, head)
+        for index, field, value in [(0, "renamed", {"before": "old--name"}), (0, "renamed", {"before": "../x", "after": "y"}),
+                                    (1, "source", "@everyone"), (1, "source", "wrong--story"), (0, "source", "old--name"),
+                                    (1, "renamed", {"before": "a", "after": "b"})]:
+            report = copy.deepcopy(self.report)
+            report["pairs"][index][field] = value
+            with self.assertRaises(ValueError):
+                publish.validate_report(report, base, head)
+
     def test_pinned_stories_may_lack_variants_and_failures_are_validated(self):
         self.report["pairs"].pop()
         publish.validate_report(self.report, self.pr["base"]["sha"], self.pr["head"]["sha"])
