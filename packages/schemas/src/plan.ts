@@ -1,5 +1,5 @@
 import { type } from "arktype";
-import { CheckRecord, DocumentKind } from "./artifact.ts";
+import { DocumentKind } from "./artifact.ts";
 import { AskedScreen, ShownScreen, text } from "./project.ts";
 import { ResolvedPluginSettings } from "./plugin-settings.ts";
 
@@ -8,7 +8,7 @@ import { ResolvedPluginSettings } from "./plugin-settings.ts";
  * group of action steps, one level deep. Each comes in three forms:
  *
  * - Stored: as saved, with the person's marks on it.
- * - Write: as a caller saves it; a new step has no id yet, and the hub gives it one.
+ * - Write: as a caller saves it; a new step has no id yet, and the server gives it one.
  * - View: as read, with where it stands, worked out from the project's records on every read.
  *
  * Only the shapes live here; the rules for where plan work stands are in @corbits-builder/plan.
@@ -159,21 +159,20 @@ export const PlanView = type({
   updatedAt: "string | null",
   // Only a person's read lists them, since a screen's state may hold what no model may read.
   screens: ShownScreen.array(),
-  // The hub's data for the screens of the coordinator's open questions, by question signal; only a
+  // The server's data for the screens of the coordinator's open questions, by question signal; only a
   // person's read lists them too.
   asked: AskedScreen.array(),
 });
 export type PlanView = typeof PlanView.infer;
 export type PlanViewStep = PlanView["steps"][number];
 
-// What the coordinator's discover reads of a project, in one call: what holds, the latest record of
-// each check, the ready-made plans it is following, its plan as a run reads it, and its values.
+// What the coordinator's discover reads of a project, in one call: what holds, the ready-made plans
+// it is following, its plan as a run reads it, and its values.
 export const DiscoverContext = type({
   "+": "reject",
   facts: "string[]",
   personFacts: "string[]",
   asksApprovals: "boolean",
-  checks: CheckRecord.array(),
   following: "string[]",
   steps: PlanViewChild.or(PlanViewGroup).array(),
   values: { "[string]": "unknown" },

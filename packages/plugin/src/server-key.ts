@@ -1,9 +1,3 @@
-/**
- * The key pair a server is reached with: the public half for the server's authorized keys, and the
- * private half that the vault keeps as an ssh credential with the server's address and is never
- * shown. It uses only WebCrypto, so it runs wherever the hub or a plugin's tool does.
- */
-
 const KEY_TYPE = "ssh-ed25519";
 const encoder = new TextEncoder();
 
@@ -35,7 +29,7 @@ function base64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-export type ServerKey = {
+type ServerKey = {
   /** One line for a server's authorized keys, as hosting providers ask for it. */
   publicKey: string;
   /** The private key in OpenSSH's format, which is what an SSH client reads. */
@@ -46,12 +40,13 @@ export type ServerKey = {
 
 /** A new Ed25519 key pair, named by `comment` wherever the public half is listed. */
 export async function generateServerKey(comment: string): Promise<ServerKey> {
-  // Ed25519 always makes a pair, but Bun's types, which the hub type-checks this with, lack the
-  // DOM overload that says so.
-  const pair = (await crypto.subtle.generateKey("Ed25519", true, [
+  const pair = await crypto.subtle.generateKey("Ed25519", true, [
     "sign",
     "verify",
-  ])) as CryptoKeyPair;
+  ]);
+  if (!("publicKey" in pair)) {
+    throw new Error("Expected Ed25519 CryptoKeyPair.");
+  }
   const publicBytes = new Uint8Array(
     await crypto.subtle.exportKey("raw", pair.publicKey),
   );

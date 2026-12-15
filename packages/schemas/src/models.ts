@@ -25,21 +25,24 @@ export const ProviderTestResult = type({
 });
 export type ProviderTestResult = typeof ProviderTestResult.infer;
 
-const tokens = type("number.integer > 0").atMost(100_000_000);
+const tokens = type("number.integer > 0");
 
 const customModelFields = {
   "+": "reject",
   id: name,
   // The name a person gave it; without one it is shown by its id.
   "label?": name,
-  contextWindow: tokens,
-  maxOutputTokens: tokens,
+  "contextWindow?": tokens,
+  "maxOutputTokens?": tokens,
+  "efforts?": type("'low' | 'medium' | 'high' | 'max'").array(),
 } as const;
 
 const belowContextWindow = (
-  model: { contextWindow: number; maxOutputTokens: number },
+  model: { contextWindow?: number; maxOutputTokens?: number },
   ctx: { mustBe(expected: string): false },
 ) =>
+  model.contextWindow === undefined ||
+  model.maxOutputTokens === undefined ||
   model.maxOutputTokens < model.contextWindow ||
   ctx.mustBe("an output cap below the context window");
 
@@ -47,8 +50,10 @@ const belowContextWindow = (
 export const CustomModel = type(customModelFields).narrow(belowContextWindow);
 export type CustomModel = typeof CustomModel.infer;
 
-// The subscriptions a person signs in to through the hub instead of pasting a key.
-export const ModelLoginPlugin = type("'codex' | 'xai'");
+// The providers a person signs in to through the server instead of pasting a key.
+export const ModelLoginPlugin = type(
+  "'codex' | 'xai' | 'openrouter' | 'huggingface'",
+);
 export type ModelLoginPlugin = typeof ModelLoginPlugin.infer;
 
 // The wire API a custom provider speaks, named by the native adapter plugin that serves it.
@@ -108,11 +113,6 @@ const CatalogShippedModel = type({
   label: name,
   "efforts?": Effort.array(),
 });
-const CatalogCustomModel = type({
-  ...customModelFields,
-  "efforts?": Effort.array(),
-}).narrow(belowContextWindow);
-
 export const ModelProvider = type({
   "+": "reject",
   id: name,
@@ -121,7 +121,7 @@ export const ModelProvider = type({
   label: name,
   hint: name,
   baseURL: "string",
-  models: CatalogShippedModel.or(CatalogCustomModel).array(),
+  models: CatalogShippedModel.or(CustomModel).array(),
   connections: type({
     "+": "reject",
     id: name,
@@ -177,9 +177,55 @@ export const ModelChoice = type({
 });
 export type ModelChoice = typeof ModelChoice.infer;
 
+// The model settings a choice stored before profiles had tiers bound, by the names it stored.
+const LEGACY_SETTINGS = [
+  "coordinator",
+  "writer",
+  "designer",
+  "builder",
+  "reviewer",
+] as const;
+const legacyTiers = (roles: Record<string, unknown>) => ({
+  low: roles["reviewer"],
+  medium: roles["coordinator"],
+  high: roles["builder"],
+  max: roles["builder"],
+});
+
+const LegacyRoleRecord = type("Record<string, unknown>");
+const LegacyChoice = type({
+  profile: "string",
+  overrides: LegacyRoleRecord,
+  "custom?": type({
+    id: "string",
+    label: "string",
+    roles: LegacyRoleRecord,
+  }).array(),
+});
+const SHIPPED_LEGACY_ID = /^(?:([a-z][a-z0-9]*)_)?(?:low|medium|high|max)$/;
+
+export const StoredModelChoice = type("Record<string, unknown>").pipe(
+  migrated,
+  ModelChoice,
+);
+
+export const ModelPreset = type({
+  "+": "reject",
+  id: name,
+  label: name,
+  family: name,
+  api: CustomApi,
+  contextWindow: tokens,
+  "maxOutputTokens?": tokens,
+  "efforts?": Effort.array(),
+});
+export type ModelPreset = typeof ModelPreset.infer;
+
 export const ModelCatalog = type({
   "+": "reject",
   providers: ModelProvider.array(),
+  // Curated open-weight and hosted model presets a person can apply to any custom endpoint.
+  "modelPresets?": ModelPreset.array(),
   // Each model setting the installed roles run on, and the tier of the profile it runs on.
   roles: type({
     "+": "reject",
@@ -214,3 +260,40 @@ export type Timeouts = {
   totalTimeoutMs?: number;
   inactivityTimeoutMs?: number;
 };
+
+/** Prefix of the protocol_mismatch message raised when a runaway repetition stream is cut. */
+export const REPETITION_ABORT = "repetition_abort";
+
+// A choice stored before profiles had tiers carries per-role `overrides`. A shipped id with a
+// provider (`anthropic_high`) names that provider's default profile now, and a project's frozen overrides,
+// which bound every role, become its profile's tiers by the tier each role is pinned to.
+function migrated(raw: Record<string, unknown>): unknown {
+  if (!("overrides" in raw)) return raw;
+  const legacy = LegacyChoice(raw);
+  if (legacy instanceof type.errors) return raw;
+  const { profile, overrides, custom } = legacy;
+  const made: {
+    id: string;
+    label: string;
+    tiers: ReturnType<typeof legacyTiers>;
+  }[] = [];
+  if (custom !== undefined) {
+    for (const { id, label, roles } of custom) {
+      made.push({ id, label, tiers: legacyTiers(roles) });
+    }
+  }
+  const shipped = SHIPPED_LEGACY_ID.exec(profile);
+  let id = profile;
+  if (shipped?.[1] && !made.some((entry) => entry.id === profile)) {
+    id = `${shipped[1]}_default`;
+  }
+  if (LEGACY_SETTINGS.every((setting) => overrides[setting])) {
+    const label = made.find((entry) => entry.id === id)?.label ?? id;
+    return {
+      profile: id,
+      custom: [{ id, label, tiers: legacyTiers(overrides) }],
+    };
+  }
+  if (made.length > 0) return { profile: id, custom: made };
+  return { profile: id };
+}

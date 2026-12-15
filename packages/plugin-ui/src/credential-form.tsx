@@ -1,13 +1,8 @@
-/**
- * A form that saves an API key a plugin declares to the hub's vault, through the person's own session:
- * the provider once in the workspace, and the key in the project or the workspace. What is typed
- * stays in this form's state; it is never put in an error, the address, browser storage or a log.
- */
 import { useId, useState, type FormEvent } from "react";
-import { Eye, EyeOff } from "lucide-react";
-import { Button, Input } from "@corbits/react-ui";
+import { Button } from "@corbits/react-ui";
 import type { HttpCredentialDeclaration } from "@corbits-builder/plugin";
 import { ChoiceSegments } from "./choice-segments.tsx";
+import { PasswordInput } from "./password-input.tsx";
 import type { Credentials } from "./screen.ts";
 import form from "./form.module.css";
 import { text as kit } from "./text.ts";
@@ -35,6 +30,41 @@ const SCOPES: readonly { id: Scope; label: string }[] = [
   { id: "workspace", label: text.scopes.workspace },
 ];
 
+function ScopeSaveRow({
+  id,
+  scope,
+  saving,
+  empty,
+  onScope,
+}: {
+  id: string;
+  scope: Scope;
+  saving: boolean;
+  empty: boolean;
+  onScope: (scope: Scope) => void;
+}) {
+  return (
+    <div className={styles.save}>
+      <label htmlFor={`${id}-scope`} className={styles.label}>
+        {text.scope}
+      </label>
+      <ChoiceSegments
+        id={`${id}-scope`}
+        label={text.scope}
+        options={SCOPES}
+        choice={scope}
+        onChoose={(option) => {
+          const picked = SCOPES.find((entry) => entry.id === option);
+          if (picked) onScope(picked.id);
+        }}
+      />
+      <Button type="submit" className={styles.submit} disabled={empty}>
+        {saving ? text.saving : text.save}
+      </Button>
+    </div>
+  );
+}
+
 export function CredentialForm({
   name,
   declaration,
@@ -45,7 +75,6 @@ export function CredentialForm({
 }: CredentialFormProps) {
   const id = useId();
   const [key, setKey] = useState("");
-  const [shown, setShown] = useState(false);
   const [scope, setScope] = useState<Scope>("project");
   const [saving, setSaving] = useState(false);
   const [fault, setFault] = useState<string>();
@@ -79,29 +108,17 @@ export function CredentialForm({
         <label htmlFor={id} className={styles.lead}>
           {label}
         </label>
-        <div className={styles.secret}>
-          <Input
-            id={id}
-            aria-describedby={help === undefined ? undefined : `${id}-help`}
-            type={shown ? "text" : "password"}
-            value={key}
-            // A key, not a sign-in: the browser must not fill a saved sign-in password here.
-            autoComplete="new-password"
-            spellCheck={false}
-            onChange={(event) => setKey(event.target.value)}
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className={styles.reveal}
-            aria-label={shown ? text.hide : text.show}
-            aria-controls={id}
-            onClick={() => setShown(!shown)}
-          >
-            {shown ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
-          </Button>
-        </div>
+        <PasswordInput
+          id={id}
+          aria-describedby={help === undefined ? undefined : `${id}-help`}
+          value={key}
+          // A key, not a sign-in: the browser must not fill a saved sign-in password here.
+          autoComplete="new-password"
+          spellCheck={false}
+          showLabel={text.show}
+          hideLabel={text.hide}
+          onChange={(event) => setKey(event.target.value)}
+        />
         {help === undefined ? null : (
           <p id={`${id}-help`} className={form.hint}>
             {help}
@@ -113,28 +130,13 @@ export function CredentialForm({
           </p>
         )}
         {/* Where the key is kept, and the button that keeps it there, read as one line. */}
-        <div className={styles.save}>
-          <label htmlFor={`${id}-scope`} className={styles.label}>
-            {text.scope}
-          </label>
-          <ChoiceSegments
-            id={`${id}-scope`}
-            label={text.scope}
-            options={SCOPES}
-            choice={scope}
-            onChoose={(option) => {
-              const picked = SCOPES.find((entry) => entry.id === option);
-              if (picked) setScope(picked.id);
-            }}
-          />
-          <Button
-            type="submit"
-            className={styles.submit}
-            disabled={key.trim() === ""}
-          >
-            {saving ? text.saving : text.save}
-          </Button>
-        </div>
+        <ScopeSaveRow
+          id={id}
+          scope={scope}
+          saving={saving}
+          empty={key.trim() === ""}
+          onScope={setScope}
+        />
       </fieldset>
     </form>
   );

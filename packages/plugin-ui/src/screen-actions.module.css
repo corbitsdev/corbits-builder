@@ -1,4 +1,3 @@
-/* Fills the row it sits in, such as GateBlock's footer, so the main action can take its width. */
 .actions {
   display: flex;
   flex: 1 1 auto;

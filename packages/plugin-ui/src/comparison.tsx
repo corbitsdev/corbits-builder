@@ -1,9 +1,3 @@
-/**
- * Things the person weighs side by side and picks one of: each with a body the screen fills (a
- * frame, a picture, text), an optional short note and, where the screen takes them, a comment.
- * The items stack on a narrow screen. Stateless: the pick and the comments come in as props, and
- * every change goes out as an event.
- */
 import { useId, type ReactNode } from "react";
 import { Card, Textarea } from "@corbits/react-ui";
 import styles from "./comparison.module.css";
@@ -24,14 +18,14 @@ export type ComparisonProps = {
   items: readonly ComparisonItem[];
   /** The id of the item picked, if any. */
   chosen: string | undefined;
-  onChoose(id: string): void;
+  onChoose: (id: string) => void;
   /** A comment field on each item, its text by item id; without it the items take no comment. */
   comments?:
     | {
         label: string;
         maxLength: number;
         text: Readonly<Record<string, string>>;
-        onChange(id: string, text: string): void;
+        onChange: (id: string, text: string) => void;
       }
     | undefined;
   /** Nothing can be changed, such as while the choice is being sent. */
@@ -54,7 +48,10 @@ export function Comparison({
       disabled={disabled}
     >
       <legend className={styles.legend}>{label}</legend>
-      <ul className={styles.items}>
+      <ul
+        className={styles.items}
+        data-layout={items.length <= 3 ? String(items.length) : "grid"}
+      >
         {items.map((item) => (
           <li key={item.id}>
             <Card

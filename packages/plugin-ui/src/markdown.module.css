@@ -1,19 +1,17 @@
-/* The document itself. Measure and rhythm are the whole job here: this is the
-   one surface in the app a person reads rather than scans. */
 .prose {
   font-size: var(--wb-message-size);
   line-height: var(--wb-message-leading);
 }
 
 /* Tracked changes: added in green, removed in red and struck through. */
-.prose ins {
+.prose[data-diff] ins {
   text-decoration: none;
   background: color-mix(in srgb, var(--wb-okay) 18%, transparent);
   color: color-mix(in srgb, var(--wb-okay) 60%, var(--wb-foreground));
   border-radius: 2px;
 }
 
-.prose del {
+.prose[data-diff] del {
   background: color-mix(in srgb, var(--wb-destructive) 12%, transparent);
   color: color-mix(in srgb, var(--wb-destructive) 70%, var(--wb-foreground));
   text-decoration: line-through;
@@ -99,6 +97,18 @@
 .prose li.task {
   list-style: none;
   margin-left: -1.25em;
+}
+
+.prose li > p {
+  margin: 0;
+}
+
+.prose li > p + p {
+  margin-top: 0.5em;
+}
+
+.prose li.task > p:first-of-type {
+  display: inline;
 }
 
 .prose li + li {

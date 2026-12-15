@@ -1,12 +1,5 @@
 import { type } from "arktype";
 
-/** The name of the tool an agent calls to ask a person questions. */
-export const QUESTION_TOOL_NAME = "question";
-
-/**
- * One prompt for a person. `options` may be empty for a free-text prompt, which then needs
- * `custom`; `multiple` allows several picks; `custom` lets the person type their own answer.
- */
 const QuestionPrompt = type({
   question: "0 < string <= 500",
   header: "0 < string <= 100",
@@ -20,37 +13,26 @@ const QuestionPrompt = type({
   multiple: "boolean = false",
   custom: "boolean = true",
 }).narrow((prompt, ctx) => {
-  if (prompt.options.length === 0 && !prompt.custom)
+  if (prompt.options.length === 0 && !prompt.custom) {
     return ctx.mustBe("a question with options or a typed answer");
+  }
   const labels = prompt.options.map((option) => option.label);
   const repeated = labels.find((label, i) => labels.indexOf(label) !== i);
-  if (repeated !== undefined)
+  if (repeated !== undefined) {
     return ctx.mustBe(
       `a question whose option labels differ; "${repeated}" appears more than once`,
     );
+  }
   return true;
 });
 
-/** The arguments of a `question` call, as the model writes them. */
-export const QuestionArguments = type({
-  "+": "reject",
-  questions: QuestionPrompt.onUndeclaredKey("reject")
-    .array()
-    .atLeastLength(1)
-    .atMostLength(5),
-});
-export type QuestionArguments = typeof QuestionArguments.infer;
-
-/** One prompt as it was asked, with the id the person's answer names it by. */
-export const AskedPrompt = QuestionPrompt.and({
-  id: "string > 0",
-}).onUndeclaredKey("reject");
-export type AskedPrompt = typeof AskedPrompt.infer;
+/** The name of the tool an agent calls to ask a person questions. */
+export const QUESTION_TOOL_NAME = "question";
 
 /**
- * A screen a call waits on instead of prompts: a plugin, one of its actions, and the input the
- * person's interface draws. `questions` is ruled out so the union with prompts, whose defaults
- * are morphs, can tell the two apart.
+ * A screen the host parks a call on instead of prompts: a plugin, one of its
+ * actions, and the input the person's interface draws. `questions` is ruled out
+ * so the union with prompts, whose defaults are morphs, can tell the two apart.
  */
 export const QuestionScreen = type({
   "+": "reject",
@@ -62,19 +44,23 @@ export const QuestionScreen = type({
 export type QuestionScreen = typeof QuestionScreen.infer;
 
 /**
- * A waiting `question` call as people see it: each prompt carries the id the asking tool gave it,
- * and the person's answer names those ids. A screen is kept as it was asked.
+ * A paused `question` call as people see it: each prompt carries the id the
+ * runtime gave it, and the person's answer names those ids.
+ * A screen is kept as the host asked it.
  */
 export const AskedQuestion = type({
   "+": "reject",
-  questions: AskedPrompt.array().atLeastLength(1).atMostLength(5),
+  questions: QuestionPrompt.and({ id: "string > 0" })
+    .onUndeclaredKey("reject")
+    .array()
+    .atLeastLength(1)
+    .atMostLength(5),
 }).or(QuestionScreen);
 export type AskedQuestion = typeof AskedQuestion.infer;
 
 /**
- * What a person sends back to a question: an answer per question id, or a reply they typed
- * instead. It becomes the `question` call's result. A screen is answered with its output, or a
- * reply.
+ * What a person sends back to a parked question: an answer per question id,
+ * or a reply they typed instead. A screen is answered with its output, or a reply.
  */
 export const QuestionAnswer = type({
   "+": "reject",
@@ -85,9 +71,9 @@ export const QuestionAnswer = type({
 export type QuestionAnswer = typeof QuestionAnswer.infer;
 
 /**
- * What a person gives the hub for a question: a {@link QuestionAnswer} whose answers may come with
- * `details`, their own words beside the answer to a question, by the same id. The run receives
- * {@link deliveredAnswer} of it, so the asking agent reads one shape.
+ * What a person gives the server for a parked question: a {@link QuestionAnswer},
+ * whose answers may come with `details`, their own words beside the answer to
+ * a question, by the same id.
  */
 export const GivenQuestionAnswer = QuestionAnswer.or({
   "+": "reject",
@@ -96,7 +82,10 @@ export const GivenQuestionAnswer = QuestionAnswer.or({
 });
 export type GivenQuestionAnswer = typeof GivenQuestionAnswer.infer;
 
-/** The answer a run receives for what a person gave: each question's details follow its picks. */
+/**
+ * The answer a run receives for what a person gave: each question's details
+ * follow what was picked for it, as the last of its answers.
+ */
 export function deliveredAnswer(given: GivenQuestionAnswer): QuestionAnswer {
   if (!("details" in given)) return given;
   const { answers, details } = given;
@@ -112,57 +101,58 @@ export function deliveredAnswer(given: GivenQuestionAnswer): QuestionAnswer {
   };
 }
 
-/**
- * What the asking agent reads of a person's answers: each question it asked that was answered, in
- * the order it asked them, beside the picks, so the answer reads without the ids the hub gave.
- */
-export const AgentQuestionAnswer = type({
-  "+": "reject",
-  answers: type({
-    "+": "reject",
-    question: "string",
-    answer: "string[]",
-  }).array(),
+type RunQuestion = {
+  signalName: string;
+  at: string;
+  asked: AskedQuestion;
+} & (
+  | { status: "open" }
+  | { status: "answered"; answer: QuestionAnswer }
+  | { status: "closed" }
+);
+
+const QuestionAwaited = type({
+  stepId: "string",
+  signalName: "string",
+  at: "string",
+  parkKind: "'question'",
+  question: AskedQuestion,
 });
-export type AgentQuestionAnswer = typeof AgentQuestionAnswer.infer;
 
-/** The answers by question id as the agent reads them, in the order the questions were asked. */
-export function agentAnswer(
-  asked: readonly AskedPrompt[],
-  given: { readonly answers: Readonly<Record<string, readonly string[]>> },
-): AgentQuestionAnswer {
-  return {
-    answers: asked.flatMap((prompt) => {
-      const picked = Object.hasOwn(given.answers, prompt.id)
-        ? given.answers[prompt.id]
-        : undefined;
-      return picked === undefined
-        ? []
-        : [{ question: prompt.question, answer: [...picked] }];
-    }),
-  };
-}
-
-/** The answers by question id again, from what the agent read: each entry is the next asked question it names. */
-export function answersById(
-  asked: readonly AskedPrompt[],
-  read: AgentQuestionAnswer,
-): { answers: Record<string, string[]> } {
-  const answers: Record<string, string[]> = {};
-  let next = 0;
-  for (const entry of read.answers) {
-    const at = asked.findIndex(
-      (prompt, index) => index >= next && prompt.question === entry.question,
+function runQuestions(
+  events: readonly { type: string; body: Record<string, unknown> }[],
+): RunQuestion[] {
+  const questions: RunQuestion[] = [];
+  for (const event of events) {
+    if (event.type !== "SignalAwaited") continue;
+    const awaited = QuestionAwaited(event.body);
+    if (awaited instanceof type.errors) continue;
+    const { stepId, signalName, at, question: asked } = awaited;
+    if (questions.some((q) => q.signalName === signalName)) continue;
+    const received = events.find(
+      (e) => e.type === "SignalReceived" && e.body["signalName"] === signalName,
     );
-    if (at === -1) continue;
-    answers[asked[at]!.id] = entry.answer;
-    next = at + 1;
+    if (received !== undefined) {
+      const answer = QuestionAnswer(received.body["payload"]);
+      questions.push(
+        answer instanceof type.errors
+          ? { signalName, at, asked, status: "closed" }
+          : { signalName, at, asked, status: "answered", answer },
+      );
+      continue;
+    }
+    const last = events.findLast(
+      (e) => e.body["stepId"] === stepId && e.type !== "TimerSet",
+    );
+    const open =
+      last?.type === "SignalAwaited" && last.body["signalName"] === signalName;
+    questions.push({ signalName, at, asked, status: open ? "open" : "closed" });
   }
-  return { answers };
+  return questions;
 }
 
-// The person's message as the web sends it. The hub stamps who sent it and which run takes it, so
-// the body carries neither.
+// These are the native mail request/acceptance and committed-event wire shapes.
+// No client-side principal, target run or trigger identity is accepted.
 export type ConversationMessage = Readonly<{
   content: string;
   attachments?: ReadonlyArray<
@@ -189,10 +179,32 @@ function withoutTrailingBlanks(line: string) {
   return line.slice(0, end);
 }
 
-// Every note the hub mails a run on the person's behalf starts with this, so neither the coordinator
+// Every note the server mails a run on the person's behalf starts with this, so neither the coordinator
 // nor the conversation takes it for words the person wrote. A note the person sees has its plain
 // line first and the coordinator's detail after a blank line, as the conversation shows only the line.
-export const HUB_NOTE_LEAD = "Hub note, not from the person: ";
+export const BUILDER_NOTE_LEAD = "Builder note, not from the person: ";
+
+// The server tells the coordinator where the person's attached files are on a line before their
+// words. The model reads the line; the conversation shows the files, not the line.
+const ATTACHED_LEAD = "[The person attached ";
+
+export const attachedNote = (paths: readonly string[]) =>
+  `${ATTACHED_LEAD}${paths.join(", ")}]`;
+
+/** A person's turn split into the files the server's line names, by file name, and their own words. */
+export function attachedFiles(text: string): {
+  names: string[];
+  words: string;
+} {
+  const end = text.indexOf("]");
+  if (!text.startsWith(ATTACHED_LEAD) || end === -1)
+    return { names: [], words: text };
+  const names = text
+    .slice(ATTACHED_LEAD.length, end)
+    .split(", ")
+    .map((path) => path.slice(path.lastIndexOf("/") + 1));
+  return { names, words: text.slice(end + 1).trim() };
+}
 
 export const maxTurnText = 20000;
 
@@ -204,40 +216,29 @@ export function clippedTurnText(text: string) {
 
 export const ConversationReceipt = type({
   runId: "string",
+  address: "string",
   messageId: "string",
 });
 export type ConversationReceipt = typeof ConversationReceipt.infer;
 const turnText = type("string > 0").atMostLength(maxTurnText);
-// A participant turn is an assignment to or a result from a child run of the coordinator;
-// `sender` names its role or run.
 const conversationTextTurn = type({
   role: "'person' | 'assistant'",
   text: turnText,
   at: "number",
-}).or({
-  role: "'participant'",
-  sender: "string > 0",
-  text: turnText,
-  at: "number",
 });
 export const maxConversationTurns = 2000;
+/** The server's refusal of a deploy from a coordinator it is replacing; the replacement redoes it. */
+export const coordinatorUpgrading = "coordinator_upgrading";
 const turnList = conversationTextTurn
   .array()
   .atMostLength(maxConversationTurns);
-// One child run's exchange with the coordinator: its assignment and its result. What the person
-// says is in `turns`.
-const conversationThread = type({
-  id: "string > 0",
-  participants: type("string > 0").array(),
-  turns: turnList,
-});
 /**
- * A gate a coordinator run waits on, as prompt questions or a screen, each answered in its own way.
- * `gateRef` is the gate's ref id (`gateRefId`), which the web sends back with the answer.
+ * What the coordinator paused on, as prompt questions or a screen, each answered in its own way;
+ * `coordinatorQuestions` decides its status.
  */
 const promptQuestion = type({
   at: "number",
-  gateRef: "string",
+  signalName: "string",
   asked: AskedQuestion.exclude(QuestionScreen),
 }).and(
   type({ status: "'open' | 'closed'" }).or({
@@ -247,7 +248,7 @@ const promptQuestion = type({
 );
 const screenQuestion = type({
   at: "number",
-  gateRef: "string",
+  signalName: "string",
   asked: QuestionScreen,
 }).and(
   type({ status: "'open' | 'closed'" }).or({
@@ -271,14 +272,14 @@ export function answeredWith(
 ): ConversationQuestion {
   const answered = conversationQuestion({
     at: question.at,
-    gateRef: question.gateRef,
+    signalName: question.signalName,
     asked: question.asked,
     status: "answered",
     answer,
   });
   if (answered instanceof type.errors)
     throw new Error(
-      `Question ${question.gateRef} got an answer that does not fit it: ${answered.summary}`,
+      `Question ${question.signalName} got an answer that does not fit it: ${answered.summary}`,
     );
   return answered;
 }
@@ -290,9 +291,43 @@ export const ConversationEvents = type({
     body: "Record<string, unknown>",
   }).array(),
   "turns?": turnList,
-  "threads?": conversationThread.array(),
   questions: conversationQuestion.array(),
 });
 export type ConversationEvents = typeof ConversationEvents.infer;
-export type ConversationTextTurn = typeof conversationTextTurn.infer;
-export type ConversationThread = typeof conversationThread.infer;
+
+const runEnds = new Set(["RunCompleted", "RunFailed", "RunCancelled"]);
+
+/**
+ * A coordinator run's questions as the conversation response carries them, each status as
+ * {@link runQuestions} decides it, except that a run that has ended or is not `live`
+ * (the project's current coordinator run) has no open question, and `at` is in epoch milliseconds.
+ */
+export function coordinatorQuestions(
+  events: ConversationEvents["events"],
+  live: boolean,
+): ConversationQuestion[] {
+  const settled = !live || events.some(({ type: kind }) => runEnds.has(kind));
+  return runQuestions(events).flatMap((question): ConversationQuestion[] => {
+    const at = Date.parse(question.at);
+    const { signalName, asked } = question;
+    if (question.status === "answered") {
+      const answered = conversationQuestion({
+        at,
+        signalName,
+        asked,
+        status: "answered",
+        answer: question.answer,
+      });
+      // As runQuestions closes a question whose answer it cannot read, one answered in the other
+      // question kind's form is closed.
+      if (!(answered instanceof type.errors)) return [answered];
+    }
+    const waiting = conversationQuestion({
+      at,
+      signalName,
+      asked,
+      status: question.status === "open" && !settled ? "open" : "closed",
+    });
+    return waiting instanceof type.errors ? [] : [waiting];
+  });
+}

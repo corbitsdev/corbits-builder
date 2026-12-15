@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { Button } from "@corbits/react-ui";
 import styles from "./screen-actions.module.css";
@@ -137,7 +138,23 @@ export const PromptToken = createContext<PromptSlot<
   readonly PromptToken[]
 > | null>(null);
 
+/**
+ * Lets a screen view temporarily lock its host decision button with a short status label (such as
+ * "Unsaved changes") while local edits are pending. Null where no host decision frame wraps it.
+ */
+export const DecisionBlock = createContext<PromptSlot<string> | null>(null);
+
 export const decisionText = text.screenActions;
+
+/** Locks the host decision button with `reason` while defined, and restores it on clear or unmount. */
+export function useDecisionBlock(reason: string | undefined) {
+  const set = useContext(DecisionBlock);
+  useEffect(() => {
+    if (set === null || reason === undefined) return;
+    set(reason);
+    return () => set(undefined);
+  }, [set, reason]);
+}
 
 /** Sets the prompt box's placeholder while this screen is in the box, and gives it back after. */
 export function usePromptPlaceholder(placeholder: string | undefined) {
@@ -226,6 +243,111 @@ export function pressed(
 export const isPending = (decision: DecisionControls) =>
   decision.pending !== null || decision.drafted;
 
+function ConfirmButtons({
+  decision,
+  keepRef,
+  onPress,
+}: {
+  decision: DecisionControls;
+  keepRef: RefObject<HTMLButtonElement | null>;
+  onPress: (what: "accept" | "confirm" | "keep") => void;
+}) {
+  const question =
+    decision.pending === null
+      ? decisionText.unsent(decision.accept)
+      : decisionText.discard(decision.accept, decision.pending);
+  return (
+    <div
+      key="confirm"
+      className={styles.buttons}
+      role="group"
+      aria-label={question}
+      data-slot="screen-confirm"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        // Marked as used, so the room behind the screen stays open.
+        event.preventDefault();
+        onPress("keep");
+      }}
+    >
+      <span className={styles.ask}>{question}</span>
+      <Button
+        type="button"
+        size="sm"
+        disabled={decision.onAccept === null}
+        onClick={() => onPress("confirm")}
+      >
+        {decision.accept}
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        ref={keepRef}
+        onClick={() => onPress("keep")}
+      >
+        {decisionText.keep}
+      </Button>
+    </div>
+  );
+}
+
+function ActionButtons({
+  row,
+  decision,
+  pending,
+  declines,
+  acceptRef,
+  onPress,
+  children,
+}: {
+  row: ScreenRow | null;
+  decision: DecisionControls | null;
+  pending: boolean;
+  declines: boolean;
+  acceptRef: RefObject<HTMLButtonElement | null>;
+  onPress: (what: "accept" | "confirm" | "keep") => void;
+  children: ReactNode;
+}) {
+  return (
+    <div key="row" className={styles.buttons} data-slot="screen-buttons">
+      {children}
+      {decision === null ? null : (
+        <Button
+          type="button"
+          size="sm"
+          variant={pending ? "outline" : "primary"}
+          disabled={decision.onAccept === null}
+          ref={acceptRef}
+          onClick={() => onPress("accept")}
+        >
+          {decision.accept}
+        </Button>
+      )}
+      {row?.back ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={row.back.onBack}
+        >
+          {row.back.label}
+        </Button>
+      ) : null}
+      {row?.cancel && !declines ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={row.cancel.onCancel}
+        >
+          {row.cancel.label}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 export function ScreenActions({
   note,
   declines = false,
@@ -265,90 +387,29 @@ export function ScreenActions({
     if (asking === "open") keep.current?.focus();
     if (asking === "kept") accept.current?.focus();
   }, [asking]);
-  if (decision !== null && asking === "open") {
-    const question =
-      decision.pending === null
-        ? decisionText.unsent(decision.accept)
-        : decisionText.discard(decision.accept, decision.pending);
+  if (decision !== null && asking === "open")
     return (
       <div className={styles.actions} data-slot="screen-actions">
         {row?.fault}
         {place(
-          <div
-            key="confirm"
-            className={styles.buttons}
-            role="group"
-            aria-label={question}
-            data-slot="screen-confirm"
-            onKeyDown={(event) => {
-              if (event.key !== "Escape") return;
-              // Marked as used, so the room behind the screen stays open.
-              event.preventDefault();
-              press("keep");
-            }}
-          >
-            <span className={styles.ask}>{question}</span>
-            <Button
-              type="button"
-              size="sm"
-              disabled={decision.onAccept === null}
-              onClick={() => press("confirm")}
-            >
-              {decision.accept}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              ref={keep}
-              onClick={() => press("keep")}
-            >
-              {decisionText.keep}
-            </Button>
-          </div>,
+          <ConfirmButtons decision={decision} keepRef={keep} onPress={press} />,
         )}
       </div>
     );
-  }
   return (
     <div className={styles.actions} data-slot="screen-actions">
       {row?.fault}
       {place(
-        <div key="row" className={styles.buttons} data-slot="screen-buttons">
+        <ActionButtons
+          row={row}
+          decision={decision}
+          pending={pending}
+          declines={declines}
+          acceptRef={accept}
+          onPress={press}
+        >
           {children}
-          {decision === null ? null : (
-            <Button
-              type="button"
-              size="sm"
-              variant={pending ? "outline" : "primary"}
-              disabled={decision.onAccept === null}
-              ref={accept}
-              onClick={() => press("accept")}
-            >
-              {decision.accept}
-            </Button>
-          )}
-          {row?.back ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={row.back.onBack}
-            >
-              {row.back.label}
-            </Button>
-          ) : null}
-          {row?.cancel && !declines ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={row.cancel.onCancel}
-            >
-              {row.cancel.label}
-            </Button>
-          ) : null}
-        </div>,
+        </ActionButtons>,
       )}
       {shownNote === undefined || shownNote === null ? null : (
         <div className={styles.note}>{shownNote}</div>

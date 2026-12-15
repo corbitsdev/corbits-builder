@@ -1,5 +1,3 @@
-/* Segments: the chosen one takes the picked tint, the rest are quiet text in the same frame. */
-/* One line always: a set too long for it is a select's to show, not a second row of segments. */
 .segments {
   display: inline-flex;
   max-width: 100%;

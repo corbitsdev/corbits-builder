@@ -1,6 +1,3 @@
-/**
- * Reads the address a person typed for the server they connect. The hub makes and stores its key.
- */
 import {
   SSH_PORT,
   type ServerAddress,
