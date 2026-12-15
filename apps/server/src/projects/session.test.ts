@@ -66,7 +66,8 @@ const dbSpies: { mockRestore(): void }[] = [];
 const tempDirs: string[] = [];
 let forwarder: Forwarder;
 
-beforeAll(() => {
+beforeAll(async () => {
+  await dbModule.migrate();
   forwarder = new Forwarder({
     resolve: async () => undefined,
     has: () => false,
