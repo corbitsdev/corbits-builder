@@ -8,7 +8,7 @@ import {
   MenuTrigger,
 } from "@corbits/react-ui/ui/menu";
 import { Ellipsis } from "lucide-react";
-import { DangerMenuItem, dataFlag } from "../../components/ui/components.jsx";
+import { DangerMenuItem, dataFlag } from "../../components/primitives.tsx";
 import styles from "./settings-row.module.css";
 
 /** A row's left column: its name in bold, then its hint, or one line per hint in a list. */

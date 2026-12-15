@@ -6,13 +6,7 @@ import {
 } from "@corbits-builder/isolation/preview-runner";
 import { isBundleKind } from "@corbits-builder/schemas/artifact";
 import type { Change, RunRecord } from "./project.ts";
-import { AGENTS_FOLDER, type SessionContext } from "./shared.ts";
-
-const isErrnoCode = (cause: unknown, code: string) =>
-  typeof cause === "object" &&
-  cause !== null &&
-  "code" in cause &&
-  cause.code === code;
+import { AGENTS_FOLDER, isErrorCode, type SessionContext } from "./shared.ts";
 
 /** Where the coordinator finds an agent's work in its own workspace. */
 export function workIn(session: SessionContext, run: RunRecord) {
@@ -65,7 +59,7 @@ async function readFolderNames(root: string): Promise<string[]> {
       .sort();
   } catch (cause) {
     // A folder the agent never wrote is empty; anything else is a real failure.
-    if (isErrnoCode(cause, "ENOENT")) return [];
+    if (isErrorCode(cause, "ENOENT")) return [];
     throw cause;
   }
 }

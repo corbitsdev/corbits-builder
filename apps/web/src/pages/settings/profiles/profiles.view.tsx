@@ -17,7 +17,7 @@ import {
   Field,
   QuietSelect,
   QuietState,
-} from "../../../components/ui/components.jsx";
+} from "../../../components/primitives.tsx";
 import { ProviderFormBody } from "../providers/provider-form.tsx";
 import { SettingsRow, SettingsRowValue } from "../settings-row.tsx";
 import { SettingsSectionBody } from "../settings-section.tsx";

@@ -23,6 +23,7 @@ import {
 import { env, readEnv, readPort } from "../db/environment.ts";
 import {
   attachment,
+  isDigits,
   isLexicallyInside,
   safeReadInside,
   safeWriteInside,
@@ -257,8 +258,6 @@ export async function serveFiles() {
     },
   });
 }
-
-const isDigits = (text: string) => /^\d+$/.test(text);
 
 function decodeSegment(raw: string): string | undefined {
   try {

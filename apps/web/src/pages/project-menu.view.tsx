@@ -15,12 +15,7 @@ import {
   MenuTrigger,
 } from "@corbits/react-ui/ui/menu";
 import { useId, useState, type ReactNode } from "react";
-import {
-  Button,
-  Fault,
-  Field,
-  MenuPanel,
-} from "../components/ui/components.jsx";
+import { Button, Fault, Field, MenuPanel } from "../components/primitives.tsx";
 import type {
   ExportDialogViewProps,
   ProjectMenuViewProps,

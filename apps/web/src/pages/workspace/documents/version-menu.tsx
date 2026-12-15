@@ -1,6 +1,6 @@
 import { MenuItem, MenuSeparator } from "@corbits/react-ui/ui/menu";
 import { Check, ChevronDown } from "lucide-react";
-import { MenuItemLabel } from "../../../components/ui/components.jsx";
+import { MenuItemLabel } from "../../../components/primitives.tsx";
 import { wording } from "../../../config.ts";
 import type { PaneBarGroup } from "../pane-bar.tsx";
 

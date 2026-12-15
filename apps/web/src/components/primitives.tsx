@@ -10,9 +10,9 @@ import {
   type StatusDotTone,
 } from "@corbits/react-ui";
 import { MenuContent, MenuItem } from "@corbits/react-ui/ui/menu";
-import corbitsMark from "../../assets/corbits-mark.svg";
-import { wording } from "../../config.ts";
-import styles from "./components.module.css";
+import corbitsMark from "../assets/corbits-mark.svg";
+import { wording } from "../config.ts";
+import styles from "./primitives.module.css";
 
 export type Tone =
   | "success"
@@ -217,15 +217,12 @@ export function WorkingText({
   role?: "status";
   children: string;
 }) {
-  if (role === undefined)
-    return (
-      <span className={styles.working}>
-        <ShimmerText className={styles.sweep ?? ""}>{children}</ShimmerText>
-      </span>
-    );
   return (
     <span className={styles.working}>
-      <ShimmerText role={role} className={styles.sweep ?? ""}>
+      <ShimmerText
+        {...(role === undefined ? {} : { role })}
+        className={styles.sweep ?? ""}
+      >
         {children}
       </ShimmerText>
     </span>
@@ -384,8 +381,3 @@ export function QuietButton(
     />
   );
 }
-
-export {
-  PasswordInput,
-  type PasswordInputProps,
-} from "@corbits-builder/plugin-ui/password-input";

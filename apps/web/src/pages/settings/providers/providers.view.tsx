@@ -13,7 +13,7 @@ import {
   Button,
   QuietState,
   type Tone,
-} from "../../../components/ui/components.jsx";
+} from "../../../components/primitives.tsx";
 import { ProviderLogo } from "./provider-logos.tsx";
 import { RoutingMapView } from "./routing-map.view.tsx";
 import type {

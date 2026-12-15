@@ -3,6 +3,7 @@ import { CATALOG, isWorkflowAction } from "../plugins/catalog.ts";
 import type { Project } from "../plugins/discover.ts";
 import { execute, executePause } from "../plugins/execute.ts";
 import { setPlanCommand } from "../coordinator/command-handlers.ts";
+import type { BuilderPreferences } from "../settings/settings-records.ts";
 import { factsOf, planFor, planText, readyPlanSteps } from "./plan.ts";
 import type { ProjectData } from "./project-types.ts";
 import { DEFAULT_PERSONA, persona } from "../coordinator/prompt.ts";
@@ -76,7 +77,7 @@ function makeProjectData(options: {
 
 function makeHostProject(
   data: ProjectData,
-  prefs?: Readonly<Record<string, unknown>>,
+  prefs?: Readonly<BuilderPreferences>,
 ): { project: Project; startedInputs: unknown[] } {
   const startedInputs: unknown[] = [];
   const stateFacts = factsOf(data, prefs);

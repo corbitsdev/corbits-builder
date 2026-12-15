@@ -11,7 +11,7 @@ import type {
   DocumentComments,
   DocumentPageProps,
 } from "../documents/document-page.model.ts";
-import { Fault, InlineNote } from "../../../components/ui/components.jsx";
+import { Fault, InlineNote } from "../../../components/primitives.tsx";
 import { mediaKind, ReadyDocument } from "./ready-document.tsx";
 import styles from "./deliverable-block.module.css";
 

@@ -1,7 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { wording } from "../../../config.ts";
-import { QuietButton } from "../../../components/ui/components.jsx";
+import { QuietButton } from "../../../components/primitives.tsx";
 import {
   SettingsRow,
   SettingsRowActions,

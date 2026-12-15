@@ -10,15 +10,15 @@ import {
   DialogTitle,
 } from "@corbits/react-ui/ui/dialog";
 import { InfoTooltip } from "@corbits/react-ui/ui/tooltip";
+import { PasswordInput } from "@corbits-builder/plugin-ui/password-input";
 import { wording } from "../../config.ts";
 import {
   Banner,
   Button,
   Field,
   InlineNote,
-  PasswordInput,
   QuietState,
-} from "../../components/ui/components.jsx";
+} from "../../components/primitives.tsx";
 import { ProviderFormBody } from "./providers/provider-form.tsx";
 import { SettingsRow, SettingsRowValue } from "./settings-row.tsx";
 import type { NewUserSecret, SavedSecret } from "./secrets.types.ts";

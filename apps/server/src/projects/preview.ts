@@ -10,7 +10,7 @@ import type { LiveApp } from "@corbits-builder/schemas/artifact";
 import { AppRun } from "@corbits-builder/schemas/installed-workflows";
 import { type } from "arktype";
 import { readPort } from "../db/environment.ts";
-import { refused, type SessionContext } from "./shared.ts";
+import { isDigits, refused, type SessionContext } from "./shared.ts";
 
 const RUN_VALUE = "stack.run";
 
@@ -22,8 +22,6 @@ const PreviewCall = type({
   "extraPorts?": "string | string[]",
   "stop?": "boolean",
 });
-
-const isDigits = (text: string) => /^\d+$/.test(text);
 
 function hostPorts(): readonly number[] {
   const serverPort = readPort("PORT", 8100);

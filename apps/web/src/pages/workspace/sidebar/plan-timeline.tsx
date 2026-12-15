@@ -7,7 +7,7 @@ import {
   type ComponentProps,
   type KeyboardEvent,
 } from "react";
-import { WorkingText } from "../../../components/ui/components.tsx";
+import { WorkingText } from "../../../components/primitives.tsx";
 import { wording } from "../../../config.ts";
 import { useElapsedMs } from "../elapsed.ts";
 import { SidebarScroll } from "../../../components/sidebar-shell/sidebar-shell.tsx";

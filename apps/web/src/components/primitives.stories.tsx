@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
-import { notify } from "../../lib/notice.ts";
+import { notify } from "../lib/notice.ts";
 import {
   Banner,
   BannerAction,
@@ -10,7 +10,7 @@ import {
   QuietState,
   StateLabel,
   type Tone,
-} from "./components.tsx";
+} from "./primitives.tsx";
 
 const TONES: readonly Tone[] = [
   "success",

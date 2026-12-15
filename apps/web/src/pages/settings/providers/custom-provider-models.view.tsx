@@ -13,7 +13,7 @@ import {
 import { InfoTooltip } from "@corbits/react-ui/ui/tooltip";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
-import { Button, QuietState } from "../../../components/ui/components.jsx";
+import { Button, QuietState } from "../../../components/primitives.tsx";
 import { ProviderFormBody } from "./provider-form.tsx";
 import { ProviderPicker } from "./provider-picker.view.tsx";
 import {

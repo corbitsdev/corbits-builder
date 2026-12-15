@@ -24,7 +24,7 @@ import {
 } from "react";
 import type { FilesAddress } from "@corbits-builder/schemas/artifact";
 import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
-import { WorkingText } from "../../../components/ui/components.tsx";
+import { WorkingText } from "../../../components/primitives.tsx";
 import { wording } from "../../../config.ts";
 import { CommentCard } from "../comment-card.tsx";
 import { PaneBar, type PaneBarGroup } from "../pane-bar.tsx";

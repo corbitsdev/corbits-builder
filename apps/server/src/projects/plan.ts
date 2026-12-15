@@ -15,6 +15,7 @@ import {
   resolveFacts,
   stepApprovals,
 } from "../plugins/facts.ts";
+import type { BuilderPreferences } from "../settings/settings-records.ts";
 import {
   Plan,
   PlanStep,
@@ -59,7 +60,7 @@ export function listedArtifacts(data: ProjectData) {
 
 export function factsOf(
   data: ProjectData,
-  prefs?: Readonly<Record<string, unknown>>,
+  prefs?: Readonly<BuilderPreferences>,
 ) {
   const artifacts = listedArtifacts(data);
   return {
@@ -68,7 +69,7 @@ export function factsOf(
     // The person's choice when the project was made, on the hand-over screen, or in preferences; asked until they opt out.
     asksApprovals:
       data.values["approvals.asks"] !== false &&
-      prefs?.["askBeforeBuild"] !== false,
+      prefs?.askBeforeBuild !== false,
     stepApprovals: stepApprovals(artifacts),
   };
 }

@@ -9,7 +9,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { Fault } from "../../../components/ui/components.tsx";
+import { Fault } from "../../../components/primitives.tsx";
 import { wording } from "../../../config.ts";
 import {
   DocumentContents,

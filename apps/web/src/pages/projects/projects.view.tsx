@@ -10,7 +10,7 @@ import {
   ShimmerText,
 } from "@corbits/react-ui";
 import { wording } from "../../config.ts";
-import { Banner, Button } from "../../components/ui/components.jsx";
+import { Banner, Button } from "../../components/primitives.tsx";
 import { Dictated } from "../../components/dictation/dictation.jsx";
 import { Composer } from "../../components/composer/composer.tsx";
 import {

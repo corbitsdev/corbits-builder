@@ -11,7 +11,7 @@ import {
   QuietSelect,
   QuietState,
   type Tone,
-} from "../../components/ui/components.tsx";
+} from "../../components/primitives.tsx";
 import { SettingsRow } from "./settings-row.tsx";
 import { SettingsGroup } from "./settings-section.tsx";
 import type {

@@ -5,7 +5,7 @@ import {
   Banner,
   BannerAction,
   Fault,
-} from "../../../components/ui/components.jsx";
+} from "../../../components/primitives.tsx";
 import type { BoxPorts } from "./box-ports.tsx";
 import { ScreenCard } from "./box-cards.tsx";
 import { QuestionsCard } from "../screens/questions-card.tsx";

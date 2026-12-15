@@ -10,7 +10,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { commentKey } from "@corbits-builder/plugin-ui/comments";
-import { Fault } from "../../components/ui/components.tsx";
+import { Fault } from "../../components/primitives.tsx";
 import { wording } from "../../config.ts";
 import styles from "./comment-card.module.css";
 

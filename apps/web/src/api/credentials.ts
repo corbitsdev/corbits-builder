@@ -2,6 +2,7 @@ import { type } from "arktype";
 import { ProductApiError, type ApiKeySending } from "../client/index.ts";
 import type { Credentials } from "@corbits-builder/plugin-ui/screen";
 import { productClient, refusalBody } from "./transport.ts";
+import { parseRefusal } from "./types.ts";
 import { workspaceTenantId } from "./auth.ts";
 
 export async function setCredential(input: {
@@ -14,20 +15,17 @@ export async function setCredential(input: {
   return productClient().addModelCredential(tenantId, input);
 }
 
-// Nested refusal envelopes put the code under `error`; flat server refusals put it at the top.
-const NestedRefusal = type({
-  error: { code: "string", message: "string" },
+const OAuthMetadata = type({
+  "account?": "string",
+  "accountId?": "string",
 });
-const ServerRefusal = type({ code: "string" });
 
 /** A refused credential call as the plugins' forms and the Secrets tab read it: an error whose
  * message is only the refusal's code, or its status when the body names none. */
 async function refused(cause: unknown): Promise<unknown> {
   if (!(cause instanceof ProductApiError)) return cause;
-  const body = await refusalBody(cause);
-  if (NestedRefusal.allows(body)) return new Error(body.error.code);
-  if (ServerRefusal.allows(body)) return new Error(body.code);
-  return new Error(String(cause.response.status));
+  const { code } = parseRefusal(await refusalBody(cause));
+  return new Error(code ?? String(cause.response.status));
 }
 
 async function coded<T>(call: Promise<T>): Promise<T> {
@@ -80,11 +78,12 @@ export function screenCredentials(tenants: {
       saved: async (name) => {
         const held = await coded(client.heldCredential(project, name));
         if (held?.type !== "oauth_token") return undefined;
-        const account = held.metadata?.["account"];
-        const accountId = held.metadata?.["accountId"];
+        const metadata = OAuthMetadata.allows(held.metadata)
+          ? held.metadata
+          : undefined;
         return {
-          account: typeof account === "string" ? account : undefined,
-          accountId: typeof accountId === "string" ? accountId : undefined,
+          account: metadata?.account,
+          accountId: metadata?.accountId,
           signedOut: held.status !== "active",
         };
       },

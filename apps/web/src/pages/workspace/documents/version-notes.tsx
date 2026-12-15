@@ -1,4 +1,4 @@
-import { Fault, InlineNote } from "../../../components/ui/components.tsx";
+import { Fault, InlineNote } from "../../../components/primitives.tsx";
 import { wording } from "../../../config.ts";
 
 export type VersionNotesProps = {

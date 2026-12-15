@@ -1,11 +1,8 @@
 import { useId, type FormEvent } from "react";
 import { AuthLayout, DitherCanvas } from "@corbits/react-ui";
+import { PasswordInput } from "@corbits-builder/plugin-ui/password-input";
 import { productName, wording } from "../../config.ts";
-import {
-  Button,
-  Mark,
-  PasswordInput,
-} from "../../components/ui/components.jsx";
+import { Button, Mark } from "../../components/primitives.tsx";
 import type { AuthMode, AuthViewProps } from "./auth.types.ts";
 import styles from "./auth.module.css";
 

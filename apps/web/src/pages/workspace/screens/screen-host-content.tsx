@@ -26,7 +26,7 @@ import {
 } from "@corbits-builder/plugin-ui/screen-actions";
 import { SettledFrame } from "@corbits-builder/plugin-ui/screen-card";
 import { wording } from "../../../config.ts";
-import { InlineNote } from "../../../components/ui/components.jsx";
+import { InlineNote } from "../../../components/primitives.tsx";
 import { useQuestionOutcome } from "./question-outcome.tsx";
 import { useAnswer } from "./questions-card.tsx";
 import {

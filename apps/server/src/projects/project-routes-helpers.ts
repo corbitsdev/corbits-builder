@@ -24,6 +24,7 @@ import type { RecordEntry } from "./project-types.ts";
 import type { Session } from "./session.ts";
 import {
   materialName,
+  PlainRecord,
   safeMkdirInside,
   safeReadInside,
   safeRemoveInside,
@@ -78,10 +79,6 @@ const MATERIALS = {
 };
 const PICTURE_REF =
   /!\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)|<img\b[^>]*\bsrc=["']([^"']+)/g;
-
-const PlainRecord = type
-  .Record("string", "unknown")
-  .narrow((value) => !Array.isArray(value));
 
 const AnswerBody = type({
   signalName: "string > 0",

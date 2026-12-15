@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { Button as UiButton, useCopy } from "@corbits/react-ui";
 import { productName, wording } from "./config.ts";
 import styles from "./App.module.css";
-import { Banner, Button, Mark } from "./components/ui/components.jsx";
+import { Banner, Button, Mark } from "./components/primitives.tsx";
 import { WorkspaceSidebarView } from "./components/workspace-sidebar/workspace-sidebar.view.tsx";
 import type { AppViewProps, BootViewProps, ServerHealth } from "./App.types.ts";
 

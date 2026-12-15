@@ -1,4 +1,4 @@
-import { InlineNote } from "../../../components/ui/components.tsx";
+import { InlineNote } from "../../../components/primitives.tsx";
 import { wording } from "../../../config.ts";
 import { diffLines } from "./diff-lines.ts";
 import styles from "./diff-pane.module.css";

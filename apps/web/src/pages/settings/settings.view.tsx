@@ -17,7 +17,7 @@ import {
   SettingsSubhead,
 } from "./settings-section.tsx";
 import { PictureChoice, ThemePicture } from "./profiles/preference-choice.tsx";
-import { Button, KeyHint } from "../../components/ui/components.jsx";
+import { Button, KeyHint } from "../../components/primitives.tsx";
 import type {
   AccountProps,
   AppearanceProps,

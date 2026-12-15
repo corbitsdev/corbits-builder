@@ -1,6 +1,6 @@
 import { DialogFieldLabel } from "@corbits/react-ui/ui/dialog";
 import { wording } from "../../../config.ts";
-import { Banner, Button, Field } from "../../../components/ui/components.jsx";
+import { Banner, Button, Field } from "../../../components/primitives.tsx";
 import { PasswordInput } from "@corbits-builder/plugin-ui/password-input";
 import {
   CustomProviderFormView,

@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, fn } from "storybook/test";
-import { Button } from "../../components/ui/components.tsx";
+import { Button } from "../../components/primitives.tsx";
 import { wording } from "../../config.ts";
 import { CommentCard, type CommentState } from "./comment-card.tsx";
 

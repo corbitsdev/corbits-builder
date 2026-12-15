@@ -4,7 +4,7 @@ import {
   Button,
   InlineNote,
   QuietSelect,
-} from "../../../components/ui/components.jsx";
+} from "../../../components/primitives.tsx";
 import { Section } from "@corbits/react-ui";
 import {
   SettingsInput,

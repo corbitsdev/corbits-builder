@@ -8,7 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@corbits/react-ui/ui/dialog";
-import { Banner, Mark, QuietButton } from "../components/ui/components.jsx";
+import { Banner, Mark, QuietButton } from "../components/primitives.tsx";
 import { ProviderLogo } from "./settings/providers/provider-logos.tsx";
 import styles from "./model-setup.module.css";
 import type {

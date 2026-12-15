@@ -1,6 +1,6 @@
 import { QuestionEntry } from "../screens/question-outcome.tsx";
 import { wording } from "../../../config.ts";
-import { WorkingText } from "../../../components/ui/components.tsx";
+import { WorkingText } from "../../../components/primitives.tsx";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import {

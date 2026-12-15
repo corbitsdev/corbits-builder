@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Badge, EmptyState, Section } from "@corbits/react-ui";
 import { Plus } from "lucide-react";
 import { wording } from "../../config.ts";
-import { Banner, Button, QuietState } from "../../components/ui/components.jsx";
+import { Banner, Button, QuietState } from "../../components/primitives.tsx";
 import { AddSecretDialog, ReplaceSecret } from "./secrets-dialogs.tsx";
 import { SettingsRowActions } from "./settings-row.tsx";
 import { SettingsSectionBody } from "./settings-section.tsx";

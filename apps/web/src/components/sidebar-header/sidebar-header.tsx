@@ -7,7 +7,7 @@ import {
   MenuTrigger,
 } from "@corbits/react-ui/ui/menu";
 import { wording } from "../../config.ts";
-import { Mark, MenuPanel } from "../ui/components.jsx";
+import { Mark, MenuPanel } from "../primitives.tsx";
 import styles from "./sidebar-header.module.css";
 
 const words = wording.projectShell;

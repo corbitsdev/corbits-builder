@@ -1,14 +1,12 @@
-import { type } from "arktype";
 import { ProductApiError } from "../client/index.ts";
 import { refusalBody } from "../api/transport.ts";
+import { parseRefusal } from "../api/types.ts";
 import { wording } from "../config.ts";
 
 const STATUS_LINE =
   /^(?:bad request|unauthorized|forbidden|not found|method not allowed|not acceptable|conflict|gone|unprocessable content|too many requests|internal server error|not implemented|bad gateway|service unavailable|gateway timeout)$/i;
 
 const INTERNAL = /\b(?:run_[A-Za-z0-9_-]+|[0-9a-f]{64}|HTTP\s*\d{3})\b/i;
-
-const RefusalCode = type({ code: "string" });
 
 function faultForStatus(status: number, fallback: string): string {
   const text = wording.fault.status;
@@ -39,9 +37,7 @@ export async function responseCode(
   cause: unknown,
 ): Promise<string | undefined> {
   if (!(cause instanceof ProductApiError)) return undefined;
-  const parsed = RefusalCode(await refusalBody(cause));
-  if (parsed instanceof type.errors) return undefined;
-  return parsed.code;
+  return parseRefusal(await refusalBody(cause)).code;
 }
 
 /** Like `humanFault`, but names a known conflict by the `code` in the response body. */

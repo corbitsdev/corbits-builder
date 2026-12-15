@@ -5,7 +5,7 @@ import {
   Button,
   Mark,
   StateLabel,
-} from "../../components/ui/components.jsx";
+} from "../../components/primitives.tsx";
 import type { InvitationAcceptViewProps } from "./invite-accept.types.ts";
 
 const text = wording.invitation;

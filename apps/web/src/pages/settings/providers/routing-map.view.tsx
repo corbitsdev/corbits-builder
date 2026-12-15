@@ -4,7 +4,7 @@ import {
   Banner,
   QuietSelect,
   QuietState,
-} from "../../../components/ui/components.jsx";
+} from "../../../components/primitives.tsx";
 import { ProviderLogo } from "./provider-logos.tsx";
 import type { ActiveModelSummary, RoutingTierItem } from "./providers.types.ts";
 import styles from "./routing-map.module.css";

@@ -34,9 +34,6 @@ const DECISION_CMD_PATTERN =
   /\bbuilder\s+(question|rules|plan|approve|decide)\b/;
 const EXIT_CODE_PATTERN = /^exit code\s+(\d+)\b/i;
 
-type ToolCallBlock = Extract<ContentBlock, { type: "tool_call" }>;
-type ToolResultBlock = Extract<ContentBlock, { type: "tool_result" }>;
-
 function compactText(raw: string, maxChars = SUMMARY_ITEM_CHARS): string {
   const clean = raw.replace(/\s+/g, " ").trim();
   if (clean.length <= maxChars) return clean;
@@ -53,33 +50,62 @@ function pushUnique(
   list.push(trimmed);
 }
 
-function toolResultText(block: ToolResultBlock): string {
-  return block.content
+const charsOf = (turns: readonly Turn[]) =>
+  turns.reduce((sum, turn) => sum + JSON.stringify(turn).length, 0);
+
+const estimate = (turns: readonly Turn[]) =>
+  Math.ceil(charsOf(turns) / CHARS_PER_TOKEN);
+
+const isReasoning = (block: ContentBlock) =>
+  block.type === "thinking" || block.type === "redacted_thinking";
+
+function recordToolResult(
+  block: Extract<ContentBlock, { type: "tool_result" }>,
+  command: string | undefined,
+  failedCommands: string[],
+  decisions: string[],
+): void {
+  const resultText = block.content
     .flatMap((item) => (item.type === "text" ? [item.text] : []))
     .join("\n")
     .trim();
+  const exitMatch = EXIT_CODE_PATTERN.exec(resultText);
+  const exitCode = exitMatch ? Number(exitMatch[1]) : undefined;
+  const body =
+    resultText
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => line !== "" && !EXIT_CODE_PATTERN.test(line)) ?? "";
+
+  if ((exitCode !== undefined && exitCode !== 0) || block.isError) {
+    const codeLabel =
+      exitCode !== undefined ? `exit ${String(exitCode)}` : "error";
+    const entry = command
+      ? `${compactText(command, 90)} (${codeLabel}${body !== "" ? `: ${compactText(body, 60)}` : ""})`
+      : compactText(resultText, 120);
+    pushUnique(failedCommands, entry);
+  } else if (command && DECISION_CMD_PATTERN.test(command)) {
+    const entry =
+      body !== ""
+        ? `${compactText(command, 70)} -> ${compactText(body, 80)}`
+        : compactText(command, 120);
+    pushUnique(decisions, entry);
+  }
 }
 
-function firstBodyLine(resultText: string): string {
-  const lines = resultText
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "" && !EXIT_CODE_PATTERN.test(line));
-  return lines[0] ?? "";
-}
-
-type SummaryBuckets = {
-  userMessages: string[];
-  savedFiles: string[];
-  failedCommands: string[];
-  decisions: string[];
-};
-
-function collectCalls(
+/** Extracts a deterministic, compact XML summary from dropped turns without an extra model call. */
+export function summarizeDropped(
   dropped: readonly Turn[],
-  savedFiles: string[],
-): Map<string, string> {
+  maxChars = MAX_SUMMARY_CHARS,
+): string {
+  if (dropped.length === 0 || maxChars < 80) return "";
+
+  const userMessages: string[] = [];
+  const savedFiles: string[] = [];
+  const failedCommands: string[] = [];
+  const decisions: string[] = [];
   const callsById = new Map<string, string>();
+
   for (const turn of dropped) {
     for (const block of turn.content) {
       if (block.type !== "tool_call") continue;
@@ -95,91 +121,57 @@ function collectCalls(
       }
     }
   }
-  return callsById;
-}
 
-function collectToolResult(
-  block: ToolResultBlock,
-  callsById: ReadonlyMap<string, string>,
-  buckets: SummaryBuckets,
-): void {
-  const resultText = toolResultText(block);
-  const command = callsById.get(block.callId);
-  const exitMatch = EXIT_CODE_PATTERN.exec(resultText);
-  const exitCode = exitMatch ? Number(exitMatch[1]) : undefined;
-  const body = firstBodyLine(resultText);
-
-  if ((exitCode !== undefined && exitCode !== 0) || block.isError) {
-    const codeLabel =
-      exitCode !== undefined ? `exit ${String(exitCode)}` : "error";
-    const entry = command
-      ? `${compactText(command, 90)} (${codeLabel}${body !== "" ? `: ${compactText(body, 60)}` : ""})`
-      : compactText(resultText, 120);
-    pushUnique(buckets.failedCommands, entry);
-    return;
-  }
-
-  if (command && DECISION_CMD_PATTERN.test(command)) {
-    const entry =
-      body !== ""
-        ? `${compactText(command, 70)} -> ${compactText(body, 80)}`
-        : compactText(command, 120);
-    pushUnique(buckets.decisions, entry);
-  }
-}
-
-function collectUserTurn(
-  turn: Turn,
-  callsById: ReadonlyMap<string, string>,
-  buckets: SummaryBuckets,
-): void {
-  for (const block of turn.content) {
-    if (block.type === "tool_result") {
-      collectToolResult(block, callsById, buckets);
-      continue;
-    }
-    if (block.type !== "text") continue;
-    const text = block.text.trim();
-    if (
-      text === "" ||
-      text.startsWith(LEFT_OUT) ||
-      text.startsWith(RULES_HEADING)
-    )
-      continue;
-    const snippet = compactText(text);
-    pushUnique(buckets.userMessages, snippet, 6);
-    if (DECISION_PATTERN.test(text)) pushUnique(buckets.decisions, snippet);
-  }
-}
-
-function collectAssistantTurn(turn: Turn, buckets: SummaryBuckets): void {
-  for (const block of turn.content) {
-    if (block.type !== "text") continue;
-    for (const line of block.text.split("\n")) {
-      const trimmed = line.trim();
-      if (trimmed !== "" && DECISION_PATTERN.test(trimmed))
-        pushUnique(buckets.decisions, compactText(trimmed));
+  for (const turn of dropped) {
+    if (turn.role === "user") {
+      for (const block of turn.content) {
+        if (block.type === "tool_result") {
+          recordToolResult(
+            block,
+            callsById.get(block.callId),
+            failedCommands,
+            decisions,
+          );
+          continue;
+        }
+        if (block.type !== "text") continue;
+        const text = block.text.trim();
+        if (
+          text === "" ||
+          text.startsWith(LEFT_OUT) ||
+          text.startsWith(RULES_HEADING)
+        ) {
+          continue;
+        }
+        const snippet = compactText(text);
+        pushUnique(userMessages, snippet, 6);
+        if (DECISION_PATTERN.test(text)) pushUnique(decisions, snippet);
+      }
+    } else if (turn.role === "assistant") {
+      for (const block of turn.content) {
+        if (block.type !== "text") continue;
+        for (const line of block.text.split("\n")) {
+          const trimmed = line.trim();
+          if (trimmed !== "" && DECISION_PATTERN.test(trimmed)) {
+            pushUnique(decisions, compactText(trimmed));
+          }
+        }
+      }
     }
   }
-}
 
-function formatSummary(buckets: SummaryBuckets, maxChars: number): string {
-  const sections: string[] = [];
-  if (buckets.userMessages.length > 0)
-    sections.push(
-      `User goals/messages:\n${buckets.userMessages.map((item) => `- ${item}`).join("\n")}`,
-    );
-  if (buckets.savedFiles.length > 0)
-    sections.push(
-      `Saved files:\n${buckets.savedFiles.map((item) => `- ${item}`).join("\n")}`,
-    );
-  if (buckets.failedCommands.length > 0)
-    sections.push(
-      `Failed commands:\n${buckets.failedCommands.map((item) => `- ${item}`).join("\n")}`,
-    );
-  if (buckets.decisions.length > 0)
-    sections.push(
-      `Decisions and answers:\n${buckets.decisions.map((item) => `- ${item}`).join("\n")}`,
+  const sections = (
+    [
+      ["User goals/messages", userMessages],
+      ["Saved files", savedFiles],
+      ["Failed commands", failedCommands],
+      ["Decisions and answers", decisions],
+    ] as const
+  )
+    .filter(([, items]) => items.length > 0)
+    .map(
+      ([heading, items]) =>
+        `${heading}:\n${items.map((item) => `- ${item}`).join("\n")}`,
     );
 
   if (sections.length === 0) return "";
@@ -191,32 +183,6 @@ function formatSummary(buckets: SummaryBuckets, maxChars: number): string {
   const keep = Math.max(0, maxChars - openTag.length - closeTag.length - 3);
   return `${openTag}${body.slice(0, keep).trimEnd()}...${closeTag}`;
 }
-
-/** Extracts a deterministic, compact XML summary from dropped turns without an extra model call. */
-export function summarizeDropped(
-  dropped: readonly Turn[],
-  maxChars = MAX_SUMMARY_CHARS,
-): string {
-  if (dropped.length === 0 || maxChars < 80) return "";
-  const buckets: SummaryBuckets = {
-    userMessages: [],
-    savedFiles: [],
-    failedCommands: [],
-    decisions: [],
-  };
-  const callsById = collectCalls(dropped, buckets.savedFiles);
-  for (const turn of dropped) {
-    if (turn.role === "user") collectUserTurn(turn, callsById, buckets);
-    else if (turn.role === "assistant") collectAssistantTurn(turn, buckets);
-  }
-  return formatSummary(buckets, maxChars);
-}
-
-const estimate = (turns: readonly Turn[]) =>
-  Math.ceil(
-    turns.reduce((sum, turn) => sum + JSON.stringify(turn).length, 0) /
-      CHARS_PER_TOKEN,
-  );
 
 /** Total input tokens of a model call (uncached input plus cache read and cache write). */
 export function promptTokens(_provider: string, usage: TokenUsage): number {
@@ -238,18 +204,6 @@ export function compactAtTokens(model: Model): number | undefined {
   if (room === undefined) return undefined;
   const threshold = Math.floor(room * COMPACT_AT);
   return threshold > 0 ? threshold : undefined;
-}
-
-function pickHead(
-  opening: Turn,
-  withBaseNote: Turn,
-  withNote: Turn,
-  budget: number,
-): Turn {
-  if (!Number.isFinite(budget) || estimate([withNote]) <= budget)
-    return withNote;
-  if (estimate([withBaseNote]) <= budget) return withBaseNote;
-  return opening;
 }
 
 function capOpening(opening: Turn, budget: number): Turn {
@@ -286,56 +240,43 @@ function capOpening(opening: Turn, budget: number): Turn {
   };
 }
 
-const isReasoning = (block: ContentBlock) =>
-  block.type === "thinking" || block.type === "redacted_thinking";
-
-const withoutReasoning = (turn: Turn): Turn => ({
-  ...turn,
-  content: turn.content.filter((block) => !isReasoning(block)),
-});
-
-function shortenCall(block: ToolCallBlock): ToolCallBlock {
-  const args: [string, unknown][] = Object.entries(block.arguments).map(
-    ([key, value]) =>
-      typeof value === "string" && value.length > KEEP_CHARS
-        ? [
-            key,
-            `[${String(value.length)} characters, left out to fit the context]`,
-          ]
-        : [key, value],
-  );
-  return { ...block, arguments: Object.fromEntries(args) };
-}
-
-function shortenResult(block: ToolResultBlock): ToolResultBlock {
-  return {
-    ...block,
-    content: block.content.map((item) =>
-      item.type === "text" && item.text.length > KEEP_CHARS
-        ? {
-            ...item,
-            text: `[${String(item.text.length)} characters of output, left out to fit the context. Run the command again to see it.]`,
-          }
-        : item,
-    ),
-  };
-}
-
 function trimTurn(turn: Turn): Turn {
   return {
     ...turn,
     content: turn.content.flatMap((block): ContentBlock[] => {
       if (isReasoning(block)) return [];
-      if (block.type === "tool_call") return [shortenCall(block)];
-      if (block.type === "tool_result") return [shortenResult(block)];
+      if (block.type === "tool_call") {
+        const args = Object.entries(block.arguments).map(([key, value]) =>
+          typeof value === "string" && value.length > KEEP_CHARS
+            ? [
+                key,
+                `[${String(value.length)} characters, left out to fit the context]`,
+              ]
+            : [key, value],
+        );
+        return [{ ...block, arguments: Object.fromEntries(args) }];
+      }
+      if (block.type === "tool_result") {
+        return [
+          {
+            ...block,
+            content: block.content.map((item) =>
+              item.type === "text" && item.text.length > KEEP_CHARS
+                ? {
+                    ...item,
+                    text: `[${String(item.text.length)} characters of output, left out to fit the context. Run the command again to see it.]`,
+                  }
+                : item,
+            ),
+          },
+        ];
+      }
       return [block];
     }),
   };
 }
 
 function fitTailToBudget(tail: Turn[], maxTailChars: number): Turn[] {
-  const charsOf = (turns: readonly Turn[]) =>
-    turns.reduce((sum, turn) => sum + JSON.stringify(turn).length, 0);
   if (charsOf(tail) <= maxTailChars) return tail;
 
   let current = tail.map((turn) => trimTurn(turn));
@@ -362,8 +303,9 @@ function fitTailToBudget(tail: Turn[], maxTailChars: number): Turn[] {
     current = current.map((turn) => ({
       ...turn,
       content: turn.content.map((block) => {
-        if (block.type !== "text" || block.text.length <= TRUNCATED.length)
+        if (block.type !== "text" || block.text.length <= TRUNCATED.length) {
           return block;
+        }
         const keep = Math.floor(block.text.length * ratio);
         const shortened = `${block.text.slice(0, keep)}${TRUNCATED}`;
         return shortened.length < block.text.length
@@ -374,11 +316,9 @@ function fitTailToBudget(tail: Turn[], maxTailChars: number): Turn[] {
   }
 
   // Never leave an orphaned leading tool_result turn whose tool_call turn was dropped.
-  const hasToolResult = (turn: Turn) =>
-    turn.content.some((block) => block.type === "tool_result");
   while (current.length > 0 && charsOf(current) > maxTailChars) {
     current = current.slice(1);
-    while (current[0] && hasToolResult(current[0])) {
+    while (current[0]?.content.some((block) => block.type === "tool_result")) {
       current = current.slice(1);
     }
   }
@@ -406,10 +346,6 @@ export function keepRecent(
       if (!first) return [];
       const budget =
         room === undefined ? Infinity : Math.floor(room * KEPT_SHARE);
-      const ours = (block: ContentBlock) =>
-        block.type === "text" &&
-        (block.text.startsWith(LEFT_OUT) ||
-          block.text.startsWith(RULES_HEADING));
       const current = rules();
       const opening = capOpening(
         {
@@ -420,7 +356,11 @@ export function keepRecent(
               : [{ type: "text" as const, text: `${current}\n\n` }]),
             ...first.content.filter(
               (block) =>
-                !ours(block) &&
+                !(
+                  block.type === "text" &&
+                  (block.text.startsWith(LEFT_OUT) ||
+                    block.text.startsWith(RULES_HEADING))
+                ) &&
                 block.type !== "tool_call" &&
                 block.type !== "tool_result",
             ),
@@ -438,7 +378,10 @@ export function keepRecent(
           const recent =
             turn.role === "assistant" && assistants++ < REASONING_TURNS
               ? turn
-              : withoutReasoning(turn);
+              : {
+                  ...turn,
+                  content: turn.content.filter((block) => !isReasoning(block)),
+                };
           const cost = estimate([recent]);
           if (trimmed === 0 && used + cost <= budget) {
             used += cost;
@@ -461,7 +404,6 @@ export function keepRecent(
         cut = next;
       }
 
-      // Ensure no tool_call in kept[cut..] is left without its tool_result, and no tool_result without its call.
       const baseNote = `${LEFT_OUT} Your workspace and filed work are unchanged.]`;
       const maxSummaryChars = Number.isFinite(budget)
         ? Math.min(
@@ -492,7 +434,12 @@ export function keepRecent(
               ...opening,
               content: [...opening.content, { type: "text", text: baseNote }],
             };
-      const head = pickHead(opening, withBaseNote, withNote, budget);
+      const head =
+        !Number.isFinite(budget) || estimate([withNote]) <= budget
+          ? withNote
+          : estimate([withBaseNote]) <= budget
+            ? withBaseNote
+            : opening;
 
       let tail = kept.slice(cut);
       if (Number.isFinite(budget)) {

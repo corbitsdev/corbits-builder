@@ -1,6 +1,6 @@
 import type { QuestionAnswer } from "@corbits-builder/schemas/conversation";
 import type { PromptSlot } from "@corbits-builder/plugin-ui/screen-actions";
-import { Fault } from "../../../components/ui/components.jsx";
+import { Fault } from "../../../components/primitives.tsx";
 import {
   createContext,
   useContext,

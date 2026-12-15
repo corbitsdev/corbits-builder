@@ -9,7 +9,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { wording } from "../../../config.ts";
-import { Button } from "../../../components/ui/components.tsx";
+import { Button } from "../../../components/primitives.tsx";
 import {
   DevicePreview,
   type PreviewDevice,

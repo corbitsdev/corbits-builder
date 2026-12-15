@@ -7,7 +7,7 @@ import {
   type AttachmentItem,
 } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
-import { Fault } from "../../../components/ui/components.jsx";
+import { Fault } from "../../../components/primitives.tsx";
 import { InBox, type BoxPorts } from "./box-ports.tsx";
 import type { ScreenSend } from "../screens/question-outcome.tsx";
 import { ScreenAsk } from "../screens/questions-card.tsx";

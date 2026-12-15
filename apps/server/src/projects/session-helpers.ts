@@ -14,6 +14,7 @@ import {
 import { type } from "arktype";
 import { execute, executePause } from "../plugins/execute.ts";
 import { adapter, FEEDBACK_APPROVE_LABEL } from "../coordinator/commands.ts";
+import type { BuilderPreferences } from "../settings/settings-records.ts";
 import type { Input, Project, Question, RunRecord } from "./project.ts";
 import { newId, now, type SessionContext } from "./shared.ts";
 
@@ -59,37 +60,37 @@ export async function openContainerSandbox(
 }
 
 export function preferenceValues(
-  prefs: Readonly<Record<string, unknown>>,
+  prefs: Readonly<BuilderPreferences>,
 ): Record<string, unknown> {
   return {
-    ...(prefs["personality"] !== undefined
-      ? { "persona.personality": prefs["personality"] }
+    ...(prefs.personality !== undefined
+      ? { "persona.personality": prefs.personality }
       : {}),
-    ...(prefs["verbosity"] !== undefined
-      ? { "persona.verbosity": prefs["verbosity"] }
+    ...(prefs.verbosity !== undefined
+      ? { "persona.verbosity": prefs.verbosity }
       : {}),
-    ...(prefs["technicalSpeak"] !== undefined
-      ? { "persona.technicalSpeak": prefs["technicalSpeak"] }
+    ...(prefs.technicalSpeak !== undefined
+      ? { "persona.technicalSpeak": prefs.technicalSpeak }
       : {}),
   };
 }
 
 export function approvalPreferencesSection(
-  prefs: Readonly<Record<string, unknown>>,
+  prefs: Readonly<BuilderPreferences>,
 ): string {
   const lines: string[] = [];
-  if (prefs["askBeforeDesign"] === true) {
+  if (prefs.askBeforeDesign === true) {
     lines.push("- Ask the person to confirm before starting design work.");
-  } else if (prefs["askBeforeDesign"] === false) {
+  } else if (prefs.askBeforeDesign === false) {
     lines.push(
       "- Proceed with design work without asking for confirmation first.",
     );
   }
-  if (prefs["askBeforeBuild"] === true) {
+  if (prefs.askBeforeBuild === true) {
     lines.push(
       "- Ask the person to confirm before starting build or implementation work.",
     );
-  } else if (prefs["askBeforeBuild"] === false) {
+  } else if (prefs.askBeforeBuild === false) {
     lines.push(
       "- Proceed with build and implementation work without asking for confirmation first.",
     );

@@ -8,7 +8,7 @@ import {
 } from "@corbits/react-ui/ui/menu";
 import { Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { Fragment, useEffect, useRef, type ReactNode, type Ref } from "react";
-import { MenuItemLabel } from "../../components/ui/components.tsx";
+import { MenuItemLabel } from "../../components/primitives.tsx";
 import { wording } from "../../config.ts";
 import {
   useStoredPreference,

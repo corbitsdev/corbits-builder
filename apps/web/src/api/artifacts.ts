@@ -1,4 +1,3 @@
-import { type } from "arktype";
 import {
   ProductApiError,
   type PackageZipReviewerQuery,
@@ -6,7 +5,7 @@ import {
 import type { UserManual } from "@corbits-builder/schemas/artifact";
 import { productClient, refusalBody } from "./transport.ts";
 import { workspaceTenantId } from "./auth.ts";
-import { ApiFailure } from "./types.ts";
+import { ApiFailure, parseRefusal } from "./types.ts";
 import { wording } from "../config.ts";
 
 const versionText = wording.appVersion;
@@ -20,9 +19,6 @@ export async function readProjectPlan(projectId: string) {
   const tenantId = await workspaceTenantId();
   return productClient().projectPlan(tenantId, projectId);
 }
-
-const RefusalCode = type({ code: "string" });
-const RefusalText = type({ text: "string" });
 
 export async function readArtifact(
   projectId: string,
@@ -87,14 +83,11 @@ export async function keepLiveApp(projectId: string, signal?: AbortSignal) {
 /** A server refusal's status, code and optional text; undefined for other failures. */
 async function refusal(cause: unknown) {
   if (!(cause instanceof ProductApiError)) return undefined;
-  const body = await refusalBody(cause);
-  const parsedCode = RefusalCode(body);
-  const parsedText = RefusalText(body);
+  const { code, text } = parseRefusal(await refusalBody(cause));
   return {
     status: cause.response.status,
-    code:
-      parsedCode instanceof type.errors ? "no readable code" : parsedCode.code,
-    text: parsedText instanceof type.errors ? undefined : parsedText.text,
+    code: code ?? "no readable code",
+    text,
   };
 }
 

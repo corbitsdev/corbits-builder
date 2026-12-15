@@ -9,7 +9,7 @@ import {
 } from "@corbits/react-ui";
 import { useEffect, useRef } from "react";
 import { Composer } from "../../../components/composer/composer.tsx";
-import { Fault } from "../../../components/ui/components.jsx";
+import { Fault } from "../../../components/primitives.tsx";
 import { wording } from "../../../config.ts";
 import { ProjectSidebarView } from "../sidebar/project-sidebar.view.tsx";
 import {

@@ -30,7 +30,7 @@ import {
 } from "@corbits-builder/plugin-ui/screen-actions";
 import { wording } from "../../../config.ts";
 import { httpStatusOf } from "../../../lib/app-navigation.ts";
-import { Fault } from "../../../components/ui/components.jsx";
+import { Fault } from "../../../components/primitives.tsx";
 import styles from "./screen-question.module.css";
 
 /** Reads the open project's values by name. */

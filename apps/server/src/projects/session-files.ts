@@ -10,6 +10,10 @@ import {
 } from "node:fs/promises";
 import { basename, extname, join, relative, resolve } from "node:path";
 import {
+  PUBLISH_RELEASE,
+  PublishRelease,
+} from "@corbits-builder/publish-contract";
+import {
   isBundleKind,
   isDocumentKind,
 } from "@corbits-builder/schemas/artifact";
@@ -24,6 +28,7 @@ import {
   AGENTS_FOLDER,
   isErrorCode,
   isLexicallyInside,
+  PlainRecord,
   refused,
   type SessionContext,
 } from "./shared.ts";
@@ -433,22 +438,7 @@ const NULL_CLEARABLE_VALUES: ReadonlySet<string> = new Set([
   "digitalocean.choice",
 ]);
 
-function isProtectedValue(catalog: Catalog, name: string): boolean {
-  return (
-    catalog.values.get(name)?.private === true ||
-    SCREEN_WRITTEN_VALUES.has(name)
-  );
-}
-
-const PUBLISH_RELEASE_KEY = "publish.release";
 const PUBLISH_GO_AHEAD_KEY = "publish.go-ahead";
-
-function isValidPublishRelease(value: unknown): boolean {
-  if (typeof value !== "object" || value === null || Array.isArray(value))
-    return false;
-  const at = Reflect.get(value, "at");
-  return typeof at === "string" && Number.isFinite(Date.parse(at));
-}
 
 function isBlockedValue(
   catalog: Catalog,
@@ -456,11 +446,13 @@ function isBlockedValue(
   value: unknown,
 ): boolean {
   // Never allow clearing or corrupting publish.release to reactivate a consumed publish.go-ahead.
-  if (name === PUBLISH_RELEASE_KEY) {
-    return !isValidPublishRelease(asDeclared(catalog, name, value));
-  }
+  if (name === PUBLISH_RELEASE)
+    return PublishRelease(value) instanceof type.errors;
   if (value === null && NULL_CLEARABLE_VALUES.has(name)) return false;
-  return isProtectedValue(catalog, name);
+  return (
+    catalog.values.get(name)?.private === true ||
+    SCREEN_WRITTEN_VALUES.has(name)
+  );
 }
 
 /** Saves the values in a JSON file that some plugin declares and a model may save. */
@@ -475,39 +467,38 @@ async function saveValues(
     return `there is no ${relative(session.coordinatorWorkspace, path)}.`;
   const realPath = await insideReach(session, path);
   if (!realPath) return "that values file is outside your workspace.";
-  let offered: unknown;
+  let parsed: unknown;
   try {
-    offered = JSON.parse((await readFileNoFollow(realPath)).toString("utf8"));
+    parsed = JSON.parse((await readFileNoFollow(realPath)).toString("utf8"));
   } catch (cause) {
     return `${relative(session.coordinatorWorkspace, path)} is not JSON: ${cause instanceof Error ? cause.message : String(cause)}`;
   }
-  if (typeof offered !== "object" || offered === null || Array.isArray(offered))
+  const offered = PlainRecord(parsed);
+  if (offered instanceof type.errors)
     return "the values file must hold one JSON object keyed by value name.";
-  const entries = Object.entries(offered);
-  const blocked = entries
-    .filter(([name, value]) => isBlockedValue(session.catalog, name, value))
-    .map(([name]) => name);
-  const allowed = (name: string, value: unknown) =>
-    session.catalog.values.has(name) &&
-    !isBlockedValue(session.catalog, name, value);
-  const values = Object.fromEntries(
-    entries
-      .filter(([name, value]) => allowed(name, value))
-      .map(([name, value]) => [name, asDeclared(session.catalog, name, value)]),
-  );
+  const values: Record<string, unknown> = {};
+  const blocked: string[] = [];
+  const left: string[] = [];
+  for (const [name, raw] of Object.entries(offered)) {
+    const value = asDeclared(session.catalog, name, raw);
+    if (isBlockedValue(session.catalog, name, value)) {
+      blocked.push(name);
+    } else if (!session.catalog.values.has(name)) {
+      left.push(name);
+    } else {
+      values[name] = value;
+    }
+  }
   const saved = Object.keys(values);
   if (saved.length > 0) {
     // Recording a completed release consumes the one-shot publish go-ahead in host-owned state.
     const recorded =
-      PUBLISH_RELEASE_KEY in values
+      PUBLISH_RELEASE in values
         ? { ...values, [PUBLISH_GO_AHEAD_KEY]: null }
         : values;
     await session.project.record({ type: "values.saved", values: recorded });
   } else if (blocked.length > 0)
     return `${blocked.join(", ")} can only be recorded by a person's decision on screen.`;
-  const left = entries
-    .map(([name]) => name)
-    .filter((name) => !session.catalog.values.has(name));
   return { saved, left, blocked };
 }
 

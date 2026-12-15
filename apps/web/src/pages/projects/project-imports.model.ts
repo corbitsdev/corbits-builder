@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import type { ProjectImport } from "@corbits-builder/schemas/project-import";
 import {
   DOCUMENT_LABELS,
+  NON_APP_DOCUMENT_KINDS,
   type RepositoryImport,
   type SuggestedReason,
 } from "@corbits-builder/schemas/repository-import";
@@ -29,24 +30,6 @@ type PendingRepository = {
 const failure = (cause: unknown) =>
   cause instanceof ApiFailure ? cause.detail.message : String(cause);
 
-function repositoryChoices(
-  previous: PendingRepository["choices"],
-  { report }: RepositoryImport,
-): PendingRepository["choices"] {
-  const choices = new Map(previous);
-  for (const { path, reason } of report.suggested) choices.set(path, reason);
-  return choices;
-}
-
-const isDocumentLabelKey = (
-  kind: string,
-): kind is keyof typeof DOCUMENT_LABELS => Object.hasOwn(DOCUMENT_LABELS, kind);
-
-const documentNames = (kinds: readonly string[]) =>
-  kinds.flatMap((kind) =>
-    kind !== "app" && isDocumentLabelKey(kind) ? [DOCUMENT_LABELS[kind]] : [],
-  );
-
 export function folderReading({
   picked,
   reading: { report, file },
@@ -59,8 +42,12 @@ export function folderReading({
     code: report.app
       ? { files: report.app.files, size: describeBytes(report.app.bytes) }
       : null,
-    found: documentNames(file.documents.map((document) => document.kind)),
-    toWrite: documentNames(report.missing),
+    found: NON_APP_DOCUMENT_KINDS.filter(
+      (kind) => report.found[kind] !== undefined,
+    ).map((kind) => DOCUMENT_LABELS[kind]),
+    toWrite: NON_APP_DOCUMENT_KINDS.filter((kind) =>
+      report.missing.includes(kind),
+    ).map((kind) => DOCUMENT_LABELS[kind]),
     empty: file.documents.length === 0,
     warnings: report.warnings,
     leaveOut: [...choices].map(([path, reason]) => ({
@@ -84,25 +71,35 @@ function useRepositoryImport(params: {
   const [pendingRepository, setPendingRepository] =
     useState<PendingRepository | null>(null);
 
-  const readFolder = async (
+  const loadFolder = async (
     folder: PickedDirectory,
-    excluded: Set<string>,
-    choices: PendingRepository["choices"],
+    initialExcluded: Set<string>,
+    initialChoices: PendingRepository["choices"],
   ) => {
-    const reading = await readDirectory(folder, excluded);
-    const next = repositoryChoices(choices, reading);
-    const fresh = reading.report.suggested
-      .map(({ path }) => path)
-      .filter((path) => !choices.has(path));
-    if (fresh.length > 0)
-      return readFolder(folder, new Set([...excluded, ...fresh]), next);
-    setPendingRepository({ picked: folder, reading, choices: next, excluded });
-  };
-
-  const runFolderRead = async (run: () => Promise<void>) => {
     setActivity("importing");
     try {
-      await run();
+      let excluded = initialExcluded;
+      let choices = initialChoices;
+      for (;;) {
+        const reading = await readDirectory(folder, excluded);
+        const nextChoices = new Map(choices);
+        const fresh: string[] = [];
+        for (const { path, reason } of reading.report.suggested) {
+          if (!choices.has(path)) fresh.push(path);
+          nextChoices.set(path, reason);
+        }
+        if (fresh.length === 0) {
+          setPendingRepository({
+            picked: folder,
+            reading,
+            choices: nextChoices,
+            excluded,
+          });
+          return;
+        }
+        excluded = new Set([...excluded, ...fresh]);
+        choices = nextChoices;
+      }
     } catch (cause) {
       toast.error(failure(cause));
     } finally {
@@ -110,35 +107,37 @@ function useRepositoryImport(params: {
     }
   };
 
-  const chooseFolder = async (folder: PickedDirectory | undefined) => {
-    if (!folder) return;
-    clearFileImport();
-    await runFolderRead(() => readFolder(folder, new Set(), new Map()));
-  };
-
-  const pickFolder = async () => chooseFolder(await pickDirectory());
-
-  const leaveOut = async (path: string, leftOut: boolean) => {
-    if (!pendingRepository) return;
-    const next = new Set(pendingRepository.excluded);
-    if (leftOut) next.add(path);
-    else next.delete(path);
-    await runFolderRead(() =>
-      readFolder(pendingRepository.picked, next, pendingRepository.choices),
-    );
-  };
-
   return {
-    onPickFolder: canPickDirectory() ? () => void pickFolder() : null,
-    onImportFolderFiles: (files: readonly File[]) =>
-      void chooseFolder(listedDirectory(files)),
+    onPickFolder: canPickDirectory()
+      ? () =>
+          void (async () => {
+            const folder = await pickDirectory();
+            if (!folder) return;
+            clearFileImport();
+            await loadFolder(folder, new Set(), new Map());
+          })()
+      : null,
+    onImportFolderFiles: (files: readonly File[]) => {
+      const folder = listedDirectory(files);
+      if (!folder) return;
+      clearFileImport();
+      void loadFolder(folder, new Set(), new Map());
+    },
     folder:
       pendingRepository === null
         ? null
         : {
             reading: folderReading(pendingRepository),
-            onLeaveOut: (path: string, leftOut: boolean) =>
-              void leaveOut(path, leftOut),
+            onLeaveOut: (path: string, leftOut: boolean) => {
+              const next = new Set(pendingRepository.excluded);
+              if (leftOut) next.add(path);
+              else next.delete(path);
+              void loadFolder(
+                pendingRepository.picked,
+                next,
+                pendingRepository.choices,
+              );
+            },
             onImport: () =>
               void importFile(
                 pendingRepository.picked.name,

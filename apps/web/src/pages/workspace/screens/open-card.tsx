@@ -15,7 +15,7 @@ import {
 } from "@corbits-builder/plugin-ui/screen-actions";
 import type { GivenQuestionAnswer } from "@corbits-builder/schemas/conversation";
 import { wording } from "../../../config.ts";
-import { Fault, KeyHint } from "../../../components/ui/components.jsx";
+import { Fault, KeyHint } from "../../../components/primitives.tsx";
 import {
   answered,
   boxPlaceholder,

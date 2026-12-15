@@ -6,7 +6,7 @@ import {
   dataFlag,
   QuietButton,
   QuietState,
-} from "../../../components/ui/components.tsx";
+} from "../../../components/primitives.tsx";
 import { SettingsInput } from "../settings-row.tsx";
 import styles from "./plugin-settings.module.css";
 

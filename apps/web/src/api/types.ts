@@ -1,4 +1,40 @@
+import { type } from "arktype";
 import type { ProjectStage } from "@corbits-builder/schemas/project";
+
+const NestedRefusal = type({
+  error: { code: "string", "message?": "string" },
+});
+const FlatRefusal = type({
+  "code?": "string",
+  "message?": "string",
+  "text?": "string",
+});
+export const ServerRefusal = NestedRefusal.or(FlatRefusal);
+
+export type RefusalDetail = {
+  code?: string;
+  message?: string;
+  text?: string;
+};
+
+/** Parses a server refusal payload in either nested `{ error: { code, message } }` or flat `{ code, message, text }` form. */
+export function parseRefusal(body: unknown): RefusalDetail {
+  const parsed = ServerRefusal(body);
+  if (parsed instanceof type.errors) return {};
+  if ("error" in parsed) {
+    return {
+      code: parsed.error.code,
+      ...(parsed.error.message ? { message: parsed.error.message } : {}),
+    };
+  }
+  return {
+    ...(parsed.code !== undefined ? { code: parsed.code } : {}),
+    ...(parsed.message && parsed.message.length > 0
+      ? { message: parsed.message }
+      : {}),
+    ...(parsed.text !== undefined ? { text: parsed.text } : {}),
+  };
+}
 
 export type ApiErrorDetail = {
   code: string;

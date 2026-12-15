@@ -4,18 +4,32 @@ import {
   type Tool,
   type ToolHandler,
 } from "@corbits-experimental/core-adapter-kit";
+import { type } from "arktype";
 
 export const SANDBOX_RUNNER_PATH = join(import.meta.dir, "sandbox-runner.ts");
 
-interface SerializedTool {
-  name: string;
-  description: string;
-  inputSchema: Record<string, unknown>;
-  handlerSource: string;
-}
+const SerializedToolListSchema = type({
+  name: "string",
+  description: "string",
+  inputSchema: "Record<string, unknown>",
+  handlerSource: "string",
+}).array();
+
+const ToolHandlerSchema = type("Function").as<ToolHandler>();
+const HandlerModuleSchema = type({ default: ToolHandlerSchema });
+
+const ToolArraySchema = type({
+  name: "string",
+  description: "string",
+  inputSchema: "Record<string, unknown>",
+  handler: ToolHandlerSchema,
+}).array();
+
+const NamedToolsModuleSchema = type({ tools: ToolArraySchema });
+const DefaultToolsModuleSchema = type({ default: ToolArraySchema });
 
 export function encodeInlineTools(tools: readonly Tool[]): string {
-  const payload: SerializedTool[] = tools.map((tool) => ({
+  const payload = tools.map((tool) => ({
     name: tool.name,
     description: tool.description,
     inputSchema: tool.inputSchema,
@@ -36,56 +50,38 @@ async function parseHandler(source: string): Promise<ToolHandler> {
     ? `export default (${trimmed});`
     : `const wrapped = { ${trimmed} }; export default Object.values(wrapped)[0];`;
   const dataUrl = `data:text/javascript;base64,${Buffer.from(moduleSource, "utf8").toString("base64")}`;
-  const mod: unknown = await import(dataUrl);
-  const fn =
-    typeof mod === "object" && mod !== null
-      ? Reflect.get(mod, "default")
-      : undefined;
-  if (typeof fn !== "function") {
+  const parsed = HandlerModuleSchema(await import(dataUrl));
+  if (parsed instanceof type.errors) {
     throw new TypeError(
-      "Serialized tool handler did not evaluate to a function",
+      `Serialized tool handler did not evaluate to a function: ${parsed.summary}`,
     );
   }
-  return fn as ToolHandler;
+  return parsed.default;
 }
 
 async function decodeInlineTools(encoded: string): Promise<Tool[]> {
   const raw: unknown = JSON.parse(
     Buffer.from(encoded, "base64").toString("utf8"),
   );
-  if (!Array.isArray(raw)) {
-    throw new TypeError("Inline tools payload must be an array");
+  const parsed = SerializedToolListSchema(raw);
+  if (parsed instanceof type.errors) {
+    throw new TypeError(`Invalid inline tools payload: ${parsed.summary}`);
   }
-  const tools: Tool[] = [];
-  for (const entry of raw) {
-    if (typeof entry !== "object" || entry === null) {
-      throw new TypeError("Inline tool entry must be an object");
-    }
-    const record = entry as Record<string, unknown>;
-    if (
-      typeof record["name"] !== "string" ||
-      typeof record["description"] !== "string" ||
-      typeof record["handlerSource"] !== "string" ||
-      typeof record["inputSchema"] !== "object" ||
-      record["inputSchema"] === null
-    ) {
-      throw new TypeError("Inline tool entry is missing required fields");
-    }
-    tools.push({
-      name: record["name"],
-      description: record["description"],
-      inputSchema: record["inputSchema"] as Record<string, unknown>,
-      handler: await parseHandler(record["handlerSource"]),
-    });
-  }
-  return tools;
+  return Promise.all(
+    parsed.map(async (entry) => ({
+      name: entry.name,
+      description: entry.description,
+      inputSchema: entry.inputSchema,
+      handler: await parseHandler(entry.handlerSource),
+    })),
+  );
 }
 
 function extractToolsFromModule(mod: unknown): readonly Tool[] {
-  if (typeof mod !== "object" || mod === null) return [];
-  const record = mod as Record<string, unknown>;
-  if (Array.isArray(record["tools"])) return record["tools"] as Tool[];
-  if (Array.isArray(record["default"])) return record["default"] as Tool[];
+  const named = NamedToolsModuleSchema(mod);
+  if (!(named instanceof type.errors)) return named.tools;
+  const fallback = DefaultToolsModuleSchema(mod);
+  if (!(fallback instanceof type.errors)) return fallback.default;
   return [];
 }
 

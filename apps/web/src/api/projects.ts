@@ -1,5 +1,5 @@
 import { productClient, refusalBody } from "./transport.ts";
-import { ApiFailure, type ProjectSummary } from "./types.ts";
+import { ApiFailure, parseRefusal, type ProjectSummary } from "./types.ts";
 import { workspaceTenantId } from "./auth.ts";
 import {
   currentAppVersion,
@@ -85,26 +85,16 @@ export async function createProject(payload: {
   return { projectId };
 }
 
-const CreationRefusalCode = type({ code: "string" });
-const CreationRefusalMessage = type({ message: "string > 0" });
 const JsonParse = type("string.json.parse");
 
 /** The server's refusal to create a project, with its code and message when it gave them. */
 async function creationFailure(cause: unknown): Promise<unknown> {
   if (!(cause instanceof ProductApiError)) return cause;
-  const body = await refusalBody(cause);
-  const parsedCode = CreationRefusalCode(body);
-  const parsedMessage = CreationRefusalMessage(body);
+  const { code, message } = parseRefusal(await refusalBody(cause));
   return new ApiFailure(
     {
-      code:
-        parsedCode instanceof type.errors
-          ? "project_create_failed"
-          : parsedCode.code,
-      message:
-        parsedMessage instanceof type.errors
-          ? wording.newProject.createFailed
-          : parsedMessage.message,
+      code: code ?? "project_create_failed",
+      message: message ?? wording.newProject.createFailed,
       correlationId: "-",
       retryable: false,
     },
@@ -280,7 +270,7 @@ async function projectJsonOf(archive: Uint8Array): Promise<string> {
 async function importText(file: Blob): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   return startsWithZipSignature(bytes)
-    ? await projectJsonOf(bytes)
+    ? projectJsonOf(bytes)
     : new TextDecoder().decode(bytes);
 }
 
