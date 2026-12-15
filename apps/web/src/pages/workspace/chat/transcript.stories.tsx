@@ -225,6 +225,7 @@ export const WorkInProgress: Story = {
               text: "Friendly: checking every screen at phone and computer sizes",
             },
             watch: undefined,
+            stop: { ask: "Stop the designer?", confirm: fn() },
           },
   },
 };
