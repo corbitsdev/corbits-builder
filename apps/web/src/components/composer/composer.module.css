@@ -403,9 +403,15 @@
   color: var(--wb-muted-foreground);
 }
 
+/* Stopping is an ordinary control, not a warning: the controls' neutral fill, a step darker under
+   the pointer. */
 .box [data-slot="prompt-input-submit"][data-status="streaming"] {
-  background: var(--wb-destructive);
-  color: var(--wb-destructive-foreground);
+  background: var(--surface-fill);
+  color: var(--wb-foreground);
+}
+
+.box [data-slot="prompt-input-submit"][data-status="streaming"]:hover {
+  background: color-mix(in oklch, var(--surface-fill), var(--wb-foreground) 8%);
 }
 
 .box [data-slot="prompt-input-submit"][data-status="streaming"] > svg {
