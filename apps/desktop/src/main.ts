@@ -39,6 +39,10 @@ function openWindow(url: string): void {
   const window = new BrowserWindow({
     width: 1280,
     height: 860,
+    // Below this the sidebar and a room beside it no longer both fit, and the prompt box with its
+    // chat sheet open would cover most of what it is about.
+    minWidth: 800,
+    minHeight: 600,
     title: "Builder",
     ...(process.platform === "darwin" && {
       titleBarStyle: "hiddenInset",
