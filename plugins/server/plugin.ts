@@ -28,6 +28,7 @@ To take the app down: publish take-down with this plan's handle, then server rem
       action: "confirm",
       title: "Confirm where your app goes",
       requires: ["app_exists"],
+      after: { plugin: "server", action: "connect" },
       input: { plan: "publish-to-server" },
     },
     {
@@ -35,6 +36,7 @@ To take the app down: publish take-down with this plan's handle, then server rem
       action: "publish",
       title: "Publish the app to your server",
       requires: ["app_exists"],
+      after: { plugin: "publish", action: "confirm" },
     },
   ],
   firstRun:

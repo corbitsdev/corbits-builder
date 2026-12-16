@@ -9,6 +9,8 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { basename, extname, join, relative, resolve } from "node:path";
+import { actionSteps } from "@corbits-builder/plan";
+import type { Fact } from "@corbits-builder/plugin";
 import {
   PUBLISH_RELEASE,
   PublishRelease,
@@ -19,6 +21,16 @@ import {
 } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
 import type { Catalog } from "../plugins/catalog.ts";
+import { forCount, missingText } from "../plugins/discover.ts";
+import { documentApprovalSteering } from "../plugins/execute.ts";
+import {
+  isReady,
+  makersIn,
+  readiness,
+  recoveryActions,
+  skippedPlanFacts,
+  standingOf,
+} from "../plugins/facts.ts";
 import { appBundle, appFiles } from "@corbits-builder/isolation/preview-runner";
 import type { ToolResult } from "@corbits-builder/isolation/tools";
 import { fileFolder } from "./files.ts";
@@ -220,6 +232,72 @@ function formatSaveReply(
   };
 }
 
+function outcomeSaveRefusal(
+  session: SessionContext,
+  kind: string,
+): string | undefined {
+  const steps = session.planSteps();
+  const open = actionSteps(steps).filter(
+    (step) =>
+      !step.finished &&
+      step.plugin === "builder" &&
+      step.action === "save" &&
+      step.makes?.includes(kind) &&
+      ((step.requires?.length ?? 0) > 0 || step.approval !== undefined),
+  );
+  if (open.length === 0) return undefined;
+  const { facts, personFacts, asksApprovals } = session.facts();
+  const skippedFacts = skippedPlanFacts(session.catalog, steps);
+  const required = [
+    ...new Set(
+      open.flatMap((step) =>
+        (step.requires ?? []).filter((fact) => !skippedFacts.has(fact)),
+      ),
+    ),
+  ];
+  const ready = readiness(
+    { builder: required.length > 0 ? { requires: [required] } : {} },
+    { facts, personFacts, asksApprovals, skippedFacts },
+    open,
+    standingOf(steps),
+  );
+  if (isReady(ready)) return undefined;
+  const makers = makersIn(session.catalog);
+  const factText = (fact: Fact) => session.catalog.factText(fact);
+  const lines = [`${kind} was not saved.`];
+  if (ready.own.length > 0) {
+    const [only] = ready.own;
+    const alternatives =
+      ready.own.length === 1 && only ? only.map((fact) => [fact]) : ready.own;
+    lines.push(
+      forCount(ready.own.length, "It needs:", "It needs one of these:"),
+      ...alternatives.map(
+        (needed) =>
+          `  - ${missingText(needed, needed.flatMap(makers), factText)}`,
+      ),
+    );
+  }
+  for (const { step, goAhead } of ready.steps.filter(
+    ({ goAhead }) => goAhead.length > 0,
+  )) {
+    lines.push(
+      `Plan step "${step}" waits for the person's go-ahead:`,
+      ...goAhead.map(
+        (fact) => `  - ${missingText([fact], makers(fact), factText)}`,
+      ),
+    );
+  }
+  const recovery = recoveryActions(makers, ready);
+  lines.push(
+    recovery.length > 0
+      ? `Next: ${recovery.join("; ")}; then save ${kind} again.`
+      : `Next: finish the earlier step first; then save ${kind} again.`,
+  );
+  const steering = documentApprovalSteering(ready, facts);
+  if (steering !== undefined) lines.push(steering);
+  return lines.join("\n");
+}
+
 /** builder files save: a file or folder from the coordinator's workspace, saved for the person. */
 export async function saveCommand(
   session: SessionContext,
@@ -229,6 +307,10 @@ export async function saveCommand(
   const resolved = await resolveSaveTarget(session, input, cwd);
   if ("content" in resolved) return resolved;
   const { target, found, values, given } = resolved;
+  if (given.kind !== undefined && isDocumentKind(given.kind)) {
+    const blocked = outcomeSaveRefusal(session, given.kind);
+    if (blocked !== undefined) return refused(blocked);
+  }
   const saved = found.isDirectory()
     ? await saveFolder(session, target, given)
     : await saveFile(session, target, given);

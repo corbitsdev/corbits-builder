@@ -21,7 +21,9 @@ import {
   type ActionStep,
   type OutcomeStep,
   type ProjectData,
+  type ProjectEvent,
   type RunRecord,
+  type Stamped,
 } from "./project-types.ts";
 
 /** The screens a step's card was opened or answered on, by plugin and action. */
@@ -31,6 +33,61 @@ type Screen = { plugin: string; action: string };
 // The interface and plugins read every step as an action. A step the coordinator does itself reads
 // as builder save of its kind, since saving that file is what finishes it.
 const OWN = { plugin: "builder", action: "save" } as const;
+
+/** Derives open and settled plugin screen cards from the project event log. */
+export function cardsFromLog(
+  catalog: Catalog,
+  log: readonly Stamped<ProjectEvent>[],
+  active = true,
+): Cards {
+  const answers = new Map<
+    string,
+    Extract<ProjectEvent, { type: "answer" }>["answer"]
+  >();
+  const withdrawn = new Set<string>();
+  for (const event of log) {
+    if (event.type === "answer") answers.set(event.id, event.answer);
+    else if (event.type === "question-withdrawn") withdrawn.add(event.id);
+  }
+  const open: Screen[] = [];
+  const latestByScreen = new Map<
+    string,
+    { plugin: string; action: string; settled: boolean }
+  >();
+  for (const event of log) {
+    if (event.type !== "question") continue;
+    const { id, asked } = event.question;
+    if (!("plugin" in asked)) continue;
+    const answer = answers.get(id);
+    if (answer === undefined) {
+      if (active && !withdrawn.has(id)) {
+        open.push({ plugin: asked.plugin, action: asked.action });
+      }
+      continue;
+    }
+    let settled = false;
+    if ("output" in answer) {
+      const screen = catalog.surfaces.find(
+        (each) => each.plugin === asked.plugin && each.action === asked.action,
+      );
+      if (screen) {
+        const checked = screen.answer(answer.output);
+        settled = checked.ok && checked.settles;
+      } else {
+        settled = true;
+      }
+    }
+    latestByScreen.set(`${asked.plugin}\0${asked.action}`, {
+      plugin: asked.plugin,
+      action: asked.action,
+      settled,
+    });
+  }
+  const answered = [...latestByScreen.values()]
+    .filter((entry) => entry.settled)
+    .map(({ plugin, action }) => ({ plugin, action }));
+  return { open, answered };
+}
 
 /** Each artifact at its latest version, as the plugin host lists filed work. */
 export function listedArtifacts(data: ProjectData) {
@@ -98,7 +155,12 @@ function stepState(
   cards: Cards,
 ) {
   if (step.skipped) return "skipped";
-  if (run?.status === "running" || run?.status === "paused") return "running";
+  if (run?.status === "running") return "running";
+  if (run?.status === "paused") {
+    if (outcome.length > 0 && outcome.every((fact) => holds(fact, facts)))
+      return "done";
+    return "running";
+  }
   if (cards.open.some((open) => same(open, step))) return "needs_you";
   if (outcome.length > 0) {
     if (outcome.every((fact) => holds(fact, facts))) return "done";
@@ -163,6 +225,23 @@ function declaredStepMeta(
   };
 }
 
+function declaredOutcomeMeta(catalog: Catalog, step: OutcomeStep): StepMeta {
+  if (step.plan === undefined) return {};
+  const plugin = catalog.installed(step.plan);
+  if (!plugin || !isReadyPlan(plugin)) return {};
+  const declared = plugin.builder.steps.find(
+    (each) => !isActionStep(each) && each.kind === step.kind,
+  );
+  if (!declared || isActionStep(declared)) return {};
+  return {
+    ...(declared.optional ? { optional: true } : {}),
+    ...(declared.approval ? { approval: { ...declared.approval } } : {}),
+    ...(declared.requires.length > 0
+      ? { requires: [...declared.requires] }
+      : {}),
+  };
+}
+
 function mergedStepMeta(declared: StepMeta, stored: StepMeta) {
   const optional = stored.optional ?? declared.optional;
   const approval = stored.approval ?? declared.approval;
@@ -197,7 +276,14 @@ function stepView(
   });
   let summary: string | undefined;
   if (run?.status === "failed") summary = run.error;
-  else if (run?.status === "running") summary = run.lastActivity;
+  else if (
+    state === "running" &&
+    (run?.status === "running" || run?.status === "paused")
+  )
+    summary =
+      run.lastActivity && run.lastActivity.length > 0
+        ? run.lastActivity
+        : run.pausedReason;
   const meta = mergedStepMeta(
     declaredStepMeta(catalog, step, priorByAction),
     storedMeta(step),
@@ -245,22 +331,26 @@ function ownState(step: OutcomeStep, data: ProjectData): PlanStepStateName {
   return working ? "running" : "not_started";
 }
 
-function ownView(step: OutcomeStep, data: ProjectData): PlanViewChild {
+function ownView(
+  catalog: Catalog,
+  step: OutcomeStep,
+  data: ProjectData,
+): PlanViewChild {
   const state = ownState(step, data);
-  const stored = storedMeta(step);
+  const meta = mergedStepMeta(
+    declaredOutcomeMeta(catalog, step),
+    storedMeta(step),
+  );
   return {
     id: step.id,
     title: step.title,
     ...OWN,
     input: { kind: step.kind },
-    askFirst: stored.askFirst ?? false,
+    ...meta,
     state,
     finished: isFinished(state),
     kind: "director",
     makes: [step.kind],
-    ...(stored.optional ? { optional: true } : {}),
-    ...(stored.goAhead ? { goAhead: stored.goAhead } : {}),
-    ...(stored.cancelled ? { cancelled: stored.cancelled } : {}),
     ...(step.skipped
       ? { declined: { by: step.skipped.by, at: step.skipped.at } }
       : {}),
@@ -285,7 +375,7 @@ export function planFor(
   const { facts } = factsOf(data);
   const priorByPlan = new Map<string, Map<string, string>>();
   const children = (data.plan?.steps ?? []).map((step) => {
-    if ("kind" in step) return { step, view: ownView(step, data) };
+    if ("kind" in step) return { step, view: ownView(catalog, step, data) };
     const key = step.plan ?? "";
     let prior = priorByPlan.get(key);
     if (!prior) {
@@ -344,6 +434,8 @@ export function readyPlanSteps(
         added,
         plan: handle,
         ...(step.optional ? { optional: true } : {}),
+        ...(step.approval ? { approval: { ...step.approval } } : {}),
+        ...(step.requires.length > 0 ? { requires: [...step.requires] } : {}),
       };
       return outcomeStep;
     }

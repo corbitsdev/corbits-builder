@@ -2,6 +2,7 @@ import type {
   AskedQuestion,
   QuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
+import { PlanStepApproval } from "@corbits-builder/schemas/plan";
 import { type } from "arktype";
 
 /** A question in front of the person. An execute call that opened a screen says how it resumes. */
@@ -55,6 +56,8 @@ export const OutcomeStep = type({
   ...StepMarks,
   kind: "string",
   added: "string",
+  "requires?": "string[]",
+  "approval?": PlanStepApproval,
 });
 export type OutcomeStep = typeof OutcomeStep.infer;
 

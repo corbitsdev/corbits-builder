@@ -72,6 +72,8 @@ type ExecuteCall =
   | {
       surface: SurfaceAction;
       input: Record<string, unknown>;
+      ready: Readiness;
+      facts: ReadonlySet<Fact>;
       waits: PlanViewChild[];
     }
   | {
@@ -80,6 +82,7 @@ type ExecuteCall =
       checked: unknown;
       stepId: string | undefined;
       ready: Readiness;
+      facts: ReadonlySet<Fact>;
       waits: PlanViewChild[];
       settings: ResolvedPluginSettings | undefined;
     };
@@ -161,10 +164,45 @@ const StringInputCall = type({
   input: "string",
 });
 
+export function documentApprovalSteering(
+  ready: Readiness,
+  facts: ReadonlySet<Fact>,
+): string | undefined {
+  const kinds = [
+    ...new Set(
+      ready.steps.flatMap(({ goAhead }) =>
+        goAhead
+          .filter((fact) => fact.startsWith("approved:"))
+          .map((fact) => fact.slice("approved:".length)),
+      ),
+    ),
+  ];
+  if (kinds.length === 0) return undefined;
+  const filed = kinds.filter((kind) => facts.has(`filed:${kind}`));
+  const missing = kinds.filter((kind) => !facts.has(`filed:${kind}`));
+  const lines: string[] = [];
+  if (missing.length > 0) {
+    lines.push(
+      `Write and save ${missing.join(" and ")} first, then let the person know it is ready to review and wait for their approval.`,
+    );
+  }
+  if (filed.length > 0) {
+    const label = forCount(filed.length, "document is", "documents are");
+    lines.push(
+      `Tell the person their ${filed.join(" and ")} ${label} ready to review and wait for their approval.`,
+    );
+  }
+  lines.push(
+    "Do not mention blocked steps, refused actions, or internal approval gates.",
+  );
+  return lines.join(" ");
+}
+
 function requirementRefusal(
   catalog: Catalog,
   action: Action,
   ready: Readiness,
+  facts: ReadonlySet<Fact>,
 ) {
   if (isReady(ready)) return undefined;
   const not = isSurfaceAction(action) ? "opened" : "started";
@@ -178,7 +216,8 @@ function requirementRefusal(
     lines.push(
       forCount(ready.own.length, "It needs:", "It needs one of these:"),
       ...alternatives.map(
-        (facts) => `  - ${missingText(facts, facts.flatMap(makers), factText)}`,
+        (needed) =>
+          `  - ${missingText(needed, needed.flatMap(makers), factText)}`,
       ),
     );
   }
@@ -206,6 +245,8 @@ function requirementRefusal(
       ? `Next: ${recovery.join("; ")}; then run builder execute ${action.name} again.`
       : `Next: start what makes this true, or ask the person; then builder execute ${action.name} again.`,
   );
+  const steering = documentApprovalSteering(ready, facts);
+  if (steering !== undefined) lines.push(steering);
   return lines.join("\n");
 }
 
@@ -221,26 +262,24 @@ async function screenRefusal(
   project: Project,
   screen: SurfaceAction,
   input: unknown,
+  existing?: { ready: Readiness; facts: ReadonlySet<Fact> },
 ) {
   const values = await readValues(project, screen.builder.reads ?? []);
   const normalized: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(values))
     normalized[name] = value ?? undefined;
   const refused = screen.refusal(input, normalized);
-  if (refused !== undefined || screen.builder.requires === undefined)
-    return refused;
-  const { facts, personFacts, asksApprovals } = await project.state();
-  return requirementRefusal(
-    catalog,
-    screen,
-    readiness(
-      screen,
-      { facts, personFacts, asksApprovals },
-      [],
-      new Map(),
-      input,
-    ),
+  if (refused !== undefined) return refused;
+  if (existing !== undefined) {
+    return requirementRefusal(catalog, screen, existing.ready, existing.facts);
+  }
+  const state = await projectState(catalog, project);
+  const open = stepsForAction(state.plan.steps, screen).filter(
+    ({ finished }) => !finished,
   );
+  const stepStanding = standingOf(state.plan.steps);
+  const ready = readiness(screen, state, open, stepStanding, input);
+  return requirementRefusal(catalog, screen, ready, state.facts);
 }
 
 function resolveAction(
@@ -295,25 +334,32 @@ const stepDeclined = (name: string, title: string) =>
   `${name} was not started: the person declined the plan step "${title}". Do not start it another way; carry on with the rest of the plan.`;
 
 async function resolveScreenCall(
+  catalog: Catalog,
   project: Project,
   action: SurfaceAction,
   input: Record<string, unknown>,
 ): Promise<ExecuteCall> {
-  const { steps } = await project.plan();
+  const state = await projectState(catalog, project);
+  const { steps } = state.plan;
   const matching = stepsForAction(steps, action);
   const declined = matching.find(isDeclined);
   if (declined && matching.every(({ finished }) => finished))
     return { refused: stepDeclined(action.name, declined.title) };
+  const open = matching.filter(({ finished }) => !finished);
+  const asking = open.find(awaitsGoAhead);
+  if (asking) {
+    return {
+      refused: `${action.name} was not opened: the person asked to be consulted before the plan step "${asking.title}" and gives the go-ahead on the plan. Do not open it another way; carry on with the rest of the plan.`,
+    };
+  }
   const stepStanding = standingOf(steps);
+  const ready = readiness(action, state, open, stepStanding, input);
   const waits = actionSteps(steps).filter(
     ({ id, finished }) =>
       !finished &&
-      matching.some(
-        (step) =>
-          !step.finished && effectiveAfter(step.after, stepStanding) === id,
-      ),
+      open.some(({ after }) => effectiveAfter(after, stepStanding) === id),
   );
-  return { surface: action, input, waits };
+  return { surface: action, input, ready, facts: state.facts, waits };
 }
 
 async function resolveWorkflowCall(
@@ -360,6 +406,7 @@ async function resolveWorkflowCall(
     checked: checked.input,
     stepId,
     ready,
+    facts: state.facts,
     waits,
     settings,
   };
@@ -393,7 +440,7 @@ async function executing(
   const standing = await project.workStanding(work);
   if (!standing.admitted) return { refused: standing.hint };
   if (isSurfaceAction(action))
-    return resolveScreenCall(project, action, asked.input ?? {});
+    return resolveScreenCall(catalog, project, action, asked.input ?? {});
   return resolveWorkflowCall(
     catalog,
     project,
@@ -438,8 +485,10 @@ async function waitedScreen(
   });
   if (!("surface" in call)) return undefined;
   const pause =
-    (await screenRefusal(catalog, project, call.surface, call.input)) ??
-    pauseOnScreen(call.surface, call.input, resume);
+    (await screenRefusal(catalog, project, call.surface, call.input, {
+      ready: call.ready,
+      facts: call.facts,
+    })) ?? pauseOnScreen(call.surface, call.input, resume);
   return typeof pause === "string" ? undefined : pause;
 }
 
@@ -571,8 +620,10 @@ export async function executePause(
     const earlier = await waitedScreen(catalog, project, call.waits);
     if (earlier !== undefined) return earlier;
     return (
-      (await screenRefusal(catalog, project, call.surface, call.input)) ??
-      pauseOnScreen(call.surface, call.input, "result")
+      (await screenRefusal(catalog, project, call.surface, call.input, {
+        ready: call.ready,
+        facts: call.facts,
+      })) ?? pauseOnScreen(call.surface, call.input, "result")
     );
   }
   const { plugin, action, ready, waits } = call;
@@ -593,8 +644,8 @@ export async function execute(
     throw new Error(
       `${call.surface.name} is a surface, which the call pauses on before it runs`,
     );
-  const { action, stepId, ready } = call;
-  const refused = requirementRefusal(catalog, action, ready);
+  const { action, stepId, ready, facts } = call;
+  const refused = requirementRefusal(catalog, action, ready, facts);
   if (refused !== undefined) return { content: refused, isError: true };
   const { reads = [], writes } = action.builder;
   const role = catalog.packages.get(action.workflow)?.role;

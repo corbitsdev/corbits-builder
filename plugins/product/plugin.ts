@@ -1,4 +1,4 @@
-import { definePlan, definePlugin, includePlan } from "@corbits-builder/plugin";
+import { definePlan, definePlugin } from "@corbits-builder/plugin";
 
 export const buildWebAppPlan = definePlan({
   handle: "build-web-app",
@@ -11,8 +11,42 @@ The person ends with a working web app and a user manual. The brief, requirement
   steps: [
     { title: "Write the brief", kind: "problem_brief", optional: true },
     { title: "Write the requirements", kind: "product_requirements" },
-    includePlan("guided-design"),
-    { title: "Write the build plan", kind: "build_plan" },
+    {
+      plugin: "designer",
+      action: "design-application",
+      title: "Choose the look",
+      requires: ["filed:product_requirements"],
+      approval: { of: ["product_requirements"], when: "optional" },
+    },
+    {
+      plugin: "designer",
+      action: "decide-layout",
+      title: "Decide the layout",
+      optional: true,
+      requires: ["filed:product_requirements"],
+      after: { plugin: "designer", action: "design-application" },
+      approval: { of: ["product_requirements"], when: "optional" },
+    },
+    {
+      plugin: "designer",
+      action: "mockup",
+      title: "Craft your design",
+      requires: ["filed:product_requirements"],
+      after: { plugin: "designer", action: "decide-layout" },
+      approval: { of: ["product_requirements"], when: "optional" },
+    },
+    {
+      plugin: "designer",
+      action: "review",
+      title: "Review the design",
+      requires: ["filed:design_option"],
+    },
+    {
+      title: "Write the build plan",
+      kind: "build_plan",
+      requires: ["filed:design_option"],
+      approval: { of: ["product_requirements", "design"], when: "optional" },
+    },
     {
       plugin: "stakeholder-approvals",
       action: "sign-off",
@@ -28,7 +62,11 @@ The person ends with a working web app and a user manual. The brief, requirement
       after: { plugin: "stakeholder-approvals", action: "sign-off" },
       approval: { of: ["build_plan", "design"], when: "optional" },
     },
-    { title: "Write the user manual", kind: "user_manual" },
+    {
+      title: "Write the user manual",
+      kind: "user_manual",
+      requires: ["app_exists"],
+    },
   ],
 });
 

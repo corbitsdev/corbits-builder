@@ -30,6 +30,7 @@ To take the app down: publish take-down with this plan's handle, then cloudflare
       action: "confirm",
       title: "Confirm where your app goes",
       requires: ["app_exists"],
+      after: { plugin: "cloudflare", action: "account" },
       input: { plan: "publish-to-cloudflare" },
     },
     {
@@ -37,6 +38,7 @@ To take the app down: publish take-down with this plan's handle, then cloudflare
       action: "publish",
       title: "Publish the app to Cloudflare",
       requires: ["app_exists"],
+      after: { plugin: "publish", action: "confirm" },
     },
   ],
   firstRun:
