@@ -21,6 +21,13 @@ import {
 export type { SheetRefs } from "./chat-sheet-physics.ts";
 export type ChatSheetState = "closed" | "open";
 
+type SheetMotionState = {
+  forKey: string | number | undefined;
+  state: ChatSheetState;
+  moving: boolean;
+  held: boolean;
+};
+
 function useSheetFocus(params: {
   refs: SheetRefs;
   state: ChatSheetState;
@@ -109,29 +116,38 @@ function useSheetDismiss(params: {
   }, [state, refs.historyRef, refs.handleRef]);
 }
 
-function useChatSheetState(
-  hasChat: boolean,
-  defaultState: ChatSheetState,
-  defaultPull: number | undefined,
-  onUpChange: ((up: boolean) => void) | undefined,
-) {
-  const [hadChat, setHadChat] = useState(hasChat);
-  const [state, setState] = useState<ChatSheetState>(() =>
-    hasChat ? defaultState : "closed",
-  );
-  const [moving, setMoving] = useState(() =>
-    hasChat ? defaultPull !== undefined : false,
-  );
-  const [held, setHeld] = useState(defaultPull !== undefined);
-  if (hadChat !== hasChat) {
-    setHadChat(hasChat);
-    if (!hasChat) {
-      setState("closed");
-      setMoving(false);
-      setHeld(false);
-    }
-  }
+function useChatSheetState(args: {
+  hasChat: boolean;
+  sessionKey: string | number | undefined;
+  defaultState: ChatSheetState;
+  defaultPull: number | undefined;
+  onUpChange: ((up: boolean) => void) | undefined;
+}) {
+  const { hasChat, sessionKey, defaultState, defaultPull, onUpChange } = args;
+  const [raw, setRaw] = useState<SheetMotionState>(() => ({
+    forKey: sessionKey,
+    state: hasChat ? defaultState : "closed",
+    moving: hasChat ? defaultPull !== undefined : false,
+    held: hasChat ? defaultPull !== undefined : false,
+  }));
+  const matched = hasChat && raw.forKey === sessionKey;
+  const state: ChatSheetState = matched ? raw.state : "closed";
+  const moving = matched ? raw.moving : false;
+  const held = matched ? raw.held : false;
   const shown = state !== "closed" || moving;
+
+  const baseFor = (current: SheetMotionState): SheetMotionState =>
+    current.forKey === sessionKey
+      ? current
+      : { forKey: sessionKey, state: "closed", moving: false, held: false };
+
+  const setState = (next: ChatSheetState) =>
+    setRaw((current) => ({ ...baseFor(current), state: next }));
+  const setMoving = (next: boolean) =>
+    setRaw((current) => ({ ...baseFor(current), moving: next }));
+  const setHeld = (next: boolean) =>
+    setRaw((current) => ({ ...baseFor(current), held: next }));
+
   useEffect(() => {
     onUpChange?.(shown);
   }, [onUpChange, shown]);
@@ -215,15 +231,29 @@ function useSheetHandlers(args: {
 export function useChatSheetMotion(args: {
   refs: SheetRefs;
   hasChat: boolean;
+  sessionKey?: string | number | undefined;
   defaultState: ChatSheetState;
   defaultPull: number | undefined;
   putBackTo: RefObject<HTMLElement | null> | undefined;
   onUpChange: ((up: boolean) => void) | undefined;
 }) {
-  const { refs, hasChat, defaultState, defaultPull, putBackTo, onUpChange } =
-    args;
+  const {
+    refs,
+    hasChat,
+    sessionKey,
+    defaultState,
+    defaultPull,
+    putBackTo,
+    onUpChange,
+  } = args;
   const { state, setState, moving, setMoving, held, setHeld, shown } =
-    useChatSheetState(hasChat, defaultState, defaultPull, onUpChange);
+    useChatSheetState({
+      hasChat,
+      sessionKey,
+      defaultState,
+      defaultPull,
+      onUpChange,
+    });
   const height = useRef(defaultPull ?? 0);
   const spring = useRef<number | null>(null);
   const refocus = useRef<"grip" | "handle" | null>(null);

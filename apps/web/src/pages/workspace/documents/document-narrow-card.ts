@@ -83,9 +83,8 @@ export function useNarrowCard(args: {
   const [card, setCard] = useState<{ id: string; line: DOMRect } | null>(null);
   const writtenId = places.find((place) => place.state === "selected")?.id;
   const cardPlace = places.find((place) => place.id === card?.id);
-  if (card !== null && (!narrow || cardPlace === undefined)) setCard(null);
-  const openCard =
-    narrow && card !== null && cardPlace !== undefined ? cardPlace : undefined;
+  const activeCard = narrow && cardPlace !== undefined ? card : null;
+  const openCard = activeCard !== null ? cardPlace : undefined;
   const putAway = (was: typeof card) => (was?.id === writtenId ? was : null);
   const { rootRef: cardRef, triggerRef: cardTriggerRef } =
     useDismissablePopover<HTMLDivElement, HTMLButtonElement>({
@@ -97,11 +96,12 @@ export function useNarrowCard(args: {
   useLayoutEffect(() => {
     const box = cardRef.current;
     const container = scroller.current;
-    if (!narrow || card === null || box === null || container === null) return;
+    if (!narrow || activeCard === null || box === null || container === null)
+      return;
     const liveLine =
-      ranges.current.get(card.id)?.getClientRects()[0] ?? card.line;
+      ranges.current.get(activeCard.id)?.getClientRects()[0] ?? activeCard.line;
     positionCardBox(box, container, liveLine, cardTriggerRef.current !== null);
-  }, [narrow, card, places, scroller, ranges, cardRef, cardTriggerRef]);
+  }, [narrow, activeCard, places, scroller, ranges, cardRef, cardTriggerRef]);
   useAutoOpenSelectedCard({
     narrow,
     places,
@@ -137,7 +137,7 @@ export function useNarrowCard(args: {
     setCard(putAway);
   };
   return {
-    card,
+    card: activeCard,
     openCard,
     cardRef,
     putAway,

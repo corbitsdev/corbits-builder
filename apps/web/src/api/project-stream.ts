@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type } from "arktype";
 import { readJson } from "../lib/json.ts";
@@ -57,8 +57,12 @@ export function useProjectStream({
   initialSeq: number;
 }): { liveDelta: LiveAssistantDelta | null } {
   const queryClient = useQueryClient();
+  const streamSession = useMemo(
+    () => (enabled ? Symbol(projectId) : null),
+    [enabled, projectId],
+  );
   const [deltaState, setDeltaState] = useState<{
-    projectId: string;
+    session: symbol;
     delta: LiveAssistantDelta;
     clearAtSeq?: number;
   } | null>(null);
@@ -73,7 +77,7 @@ export function useProjectStream({
   }, [projectId, initialSeq]);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (streamSession === null) return;
     let closed = false;
     let source: EventSource | null = null;
     let retryTimer: number | null = null;
@@ -132,12 +136,13 @@ export function useProjectStream({
       es.addEventListener("open", () => {
         if (closed) return;
         attempt = 0;
+        setDeltaState(null);
         invalidateRoom();
       });
 
       const scheduleClearDelta = (seq: number) => {
         setDeltaState((prev) =>
-          prev !== null && prev.projectId === projectId
+          prev !== null && prev.session === streamSession
             ? {
                 ...prev,
                 clearAtSeq:
@@ -176,7 +181,7 @@ export function useProjectStream({
         const text = parsed.text ?? "";
         const thinking = parsed.thinking ?? "";
         if (text === "" && thinking === "") return;
-        setDeltaState({ projectId, delta: { text, thinking } });
+        setDeltaState({ session: streamSession, delta: { text, thinking } });
       });
 
       for (const name of [
@@ -223,13 +228,12 @@ export function useProjectStream({
       closed = true;
       if (retryTimer !== null) window.clearTimeout(retryTimer);
       source?.close();
-      setDeltaState(null);
     };
-  }, [enabled, projectId, queryClient]);
+  }, [streamSession, projectId, queryClient]);
 
   const liveDelta =
-    enabled &&
-    deltaState?.projectId === projectId &&
+    streamSession !== null &&
+    deltaState?.session === streamSession &&
     (deltaState.clearAtSeq === undefined || initialSeq < deltaState.clearAtSeq)
       ? deltaState.delta
       : null;

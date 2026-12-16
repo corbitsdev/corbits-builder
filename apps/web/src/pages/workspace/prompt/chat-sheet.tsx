@@ -64,6 +64,7 @@ export type ChatSheetProps = {
   onFullScreen?: (() => void) | undefined;
   defaultState?: ChatSheetState | undefined;
   defaultPull?: number | undefined;
+  sessionKey?: string | number | undefined;
   putBackTo?: RefObject<HTMLElement | null> | undefined;
   onUpChange?: ((up: boolean) => void) | undefined;
 };
@@ -183,6 +184,7 @@ export function ChatSheet(props: ChatSheetProps & { box: ReactNode }) {
   const motion = useChatSheetMotion({
     refs,
     hasChat,
+    sessionKey: props.sessionKey,
     defaultState: props.defaultState ?? "closed",
     defaultPull: props.defaultPull,
     putBackTo: props.putBackTo,

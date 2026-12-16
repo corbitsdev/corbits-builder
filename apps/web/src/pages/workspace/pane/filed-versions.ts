@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 
 export type FiledVersion = {
   readonly kind: string;
   readonly title: string;
   readonly version: number;
+  readonly filedAt?: string | undefined;
 };
 
 const NO_FILED: readonly FiledVersion[] = [];
@@ -14,36 +15,27 @@ export function useFiledVersions(input: {
   readonly documents: readonly FiledVersion[];
 }): readonly FiledVersion[] {
   const { projectId, documents } = input;
-  const seen = useRef<{
-    projectId: string;
-    versions: Map<string, number>;
-  } | null>(null);
-  const [filedState, setFiledState] = useState<{
-    projectId: string;
-    items: readonly FiledVersion[];
-  }>(() => ({ projectId, items: NO_FILED }));
+  const [baseline] = useState(() => ({
+    projectId,
+    versions: new Map(documents.map((item) => [item.kind, item.version])),
+  }));
 
-  useEffect(() => {
-    const known =
-      seen.current?.projectId === projectId ? seen.current.versions : null;
-    seen.current = {
-      projectId,
-      versions: new Map(documents.map((item) => [item.kind, item.version])),
-    };
-    if (known === null) return;
-    const fresh = documents
-      .filter((item) => item.version > (known.get(item.kind) ?? 0))
-      .map(({ kind, title, version }) => ({ kind, title, version }));
-    if (fresh.length > 0)
-      setFiledState((current) => {
-        let items = fresh;
-        if (current.projectId === projectId) {
-          items = [...current.items, ...fresh];
-        }
-        return { projectId, items };
-      });
-  }, [projectId, documents]);
-
-  if (filedState.projectId === projectId) return filedState.items;
-  return NO_FILED;
+  return useMemo(() => {
+    if (baseline.projectId !== projectId) return NO_FILED;
+    const fresh = documents.filter(
+      (item) => item.version > (baseline.versions.get(item.kind) ?? 0),
+    );
+    if (fresh.length === 0) return NO_FILED;
+    const sorted = [...fresh].sort((a, b) =>
+      (a.filedAt ?? "").localeCompare(b.filedAt ?? ""),
+    );
+    const filed: FiledVersion[] = [];
+    for (const item of sorted) {
+      const base = baseline.versions.get(item.kind) ?? 0;
+      for (let version = base + 1; version <= item.version; version += 1) {
+        filed.push({ kind: item.kind, title: item.title, version });
+      }
+    }
+    return filed;
+  }, [baseline, projectId, documents]);
 }

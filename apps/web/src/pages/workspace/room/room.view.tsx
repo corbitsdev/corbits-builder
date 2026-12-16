@@ -171,9 +171,30 @@ function RoomConversationPane({
 function dockForCover(
   dock: RoomContent["dock"],
   covered: boolean,
+  onCaptureSticky?: () => void,
 ): RoomContent["dock"] {
-  if (!covered || dock.kind !== "composer") return dock;
-  return { ...dock, suggestedReplies: [] };
+  if (dock.kind !== "composer") return dock;
+  const base = covered ? { ...dock, suggestedReplies: [] } : dock;
+  if (onCaptureSticky === undefined) return base;
+  return {
+    ...base,
+    onSend: () => {
+      onCaptureSticky();
+      base.onSend();
+    },
+    onReply: (reply) => {
+      onCaptureSticky();
+      base.onReply(reply);
+    },
+    ...(base.onSendComments === undefined
+      ? {}
+      : {
+          onSendComments: (words) => {
+            onCaptureSticky();
+            base.onSendComments?.(words);
+          },
+        }),
+  };
 }
 
 export function RoomView(props: RoomViewProps) {
@@ -183,16 +204,15 @@ export function RoomView(props: RoomViewProps) {
   useDockMetrics(mainRef, dockRef);
   const [paneShown, setPaneShown] = useState<string | null>(null);
   const [chatUp, setChatUp] = useState(false);
+  const [coverEpoch, setCoverEpoch] = useState(0);
   const [dismissedModalKey, setDismissedModalKey] = useState<string | null>(
     null,
   );
+  const closeProject = () => {
+    setCoverEpoch((count) => count + 1);
+    layout.onCloseProject();
+  };
   const activeModalSpace = space?.place === "modal" ? space : null;
-  if (
-    dismissedModalKey !== null &&
-    (activeModalSpace === null || activeModalSpace.key !== dismissedModalKey)
-  ) {
-    setDismissedModalKey(null);
-  }
   const modalDismissed =
     activeModalSpace !== null && dismissedModalKey === activeModalSpace.key;
   const hasModal =
@@ -204,7 +224,7 @@ export function RoomView(props: RoomViewProps) {
     hasModal,
     projectOpen: layout.projectOpen,
     paneShown,
-    closeProject: layout.onCloseProject,
+    closeProject,
     inputRef: dock.kind === "composer" ? dock.inputRef : null,
     paneRef: props.paneRef,
     chatUp,
@@ -245,13 +265,24 @@ export function RoomView(props: RoomViewProps) {
     openSpace,
     ports,
   });
+  const closeSheet = () => {
+    setCoverEpoch((count) => count + 1);
+    setStickySnapshot(null);
+    spaceState.closeSheet();
+  };
+  const fullScreen = () => {
+    setCoverEpoch((count) => count + 1);
+    setStickySnapshot(null);
+    spaceState.fullScreen();
+  };
   const entriesShown =
     layout.projectReady && !covered && props.topRight.length > 0;
   const chatStart = covered
     ? {
         saysWork: true,
-        onFullScreen: spaceState.fullScreen,
+        onFullScreen: fullScreen,
         onUpChange: setChatUp,
+        sessionKey: `${spaceState.cover.kind}:${spaceState.side?.key ?? ""}:${String(coverEpoch)}`,
       }
     : { onUpChange: setChatUp };
   const actions = entriesShown ? (
@@ -282,7 +313,7 @@ export function RoomView(props: RoomViewProps) {
             projectReady={layout.projectReady}
             projectOpen={layout.projectOpen}
             documentGround={layout.documentGround}
-            closeProject={layout.onCloseProject}
+            closeProject={closeProject}
             topRight={props.topRight}
             documentPane={props.documentPane}
             paneParts={props.paneParts}

@@ -28,7 +28,12 @@ export type { RoomComposer } from "./room-composer-parts.tsx";
 
 export type ChatStart = Pick<
   ChatSheetProps,
-  "defaultState" | "defaultPull" | "onFullScreen" | "saysWork" | "onUpChange"
+  | "defaultState"
+  | "defaultPull"
+  | "onFullScreen"
+  | "saysWork"
+  | "onUpChange"
+  | "sessionKey"
 >;
 
 export type RoomComposerViewProps = RoomComposer & {
