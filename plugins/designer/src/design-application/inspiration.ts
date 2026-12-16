@@ -2,7 +2,7 @@ import type { InspirationCard } from "../aesthetic/schema.ts";
 import { text } from "./definition.ts";
 import { openingOn, pathChange, type Draft, type Sent } from "./guided.ts";
 import { quickDesignById, type QuickDesign } from "./quick-designs.ts";
-import { MAX_WORDS_LENGTH, type Path } from "./schema.ts";
+import { isPicked, MAX_WORDS_LENGTH, type Path } from "./schema.ts";
 
 // A picked card is the quick way, so a card and the first option move together. The other ways
 // clear the pick, so a "Use …" chip never sends a design the person left.
@@ -46,8 +46,8 @@ export function askingOf(draft: Draft): Asking {
   };
 }
 
-// Typed words go to the coordinator as a reply, so the screen takes nothing. The guided and
-// inspiration ways begin their steps and do not answer.
+// Typed words go to the coordinator as a reply, so the screen takes nothing. The guided way begins
+// its steps. Picked inspiration answers as typed, unless a palette is set that answering would drop.
 export function answerOf(
   draft: Draft,
   words: string,
@@ -65,6 +65,8 @@ export function answerOf(
     return undefined;
   }
   if (draft.path === "quick" || typed === "") return undefined;
+  if (draft.path === "inspiration" && !isPicked(draft.palette))
+    return { answer: { path: "inspiration", ideas: typed } };
   let change: Draft = {};
   if (draft.path !== "inspiration") change = pathChange("inspiration");
   return {

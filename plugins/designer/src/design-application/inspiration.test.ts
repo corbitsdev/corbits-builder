@@ -37,12 +37,17 @@ test("inspiration entry, quick pick with words, and word cap", () => {
       "a".repeat(MAX_WORDS_LENGTH + 1),
     ),
   ).toEqual({
-    draft: {
-      step: "color",
-      palette: "quiet",
-      ideas: "a".repeat(MAX_WORDS_LENGTH),
-    },
+    answer: { path: "inspiration", ideas: "a".repeat(MAX_WORDS_LENGTH) },
   });
+});
+
+test("inspiration with a palette already set opens on that palette", () => {
+  expect(
+    answerOf(
+      { path: "inspiration", palette: "glass", pairing: "console" },
+      WORDS,
+    ),
+  ).toEqual({ draft: { step: "color", ideas: WORDS } });
 });
 
 test("guided reopen preserves saved sliders and overrides, and fresh guided seeds coordinator inspiration", () => {

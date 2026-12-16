@@ -373,6 +373,7 @@ a {
 }
 .textarea {
   min-height: 96px;
+  border-radius: var(--radius);
   resize: vertical;
 }
 .select {
