@@ -341,13 +341,6 @@ body {
   color: HighlightText;
 }
 
-/* Give focused inputs breathing room inside scrolling dialog bodies without negative margins that
-   clip full-width fields horizontally. */
-[data-slot="dialog-body"] {
-  margin: 0;
-  padding: 2px 4px;
-}
-
 [data-slot="dialog-content"] [data-slot="input"],
 [data-slot="dialog-content"] [data-slot="password-input"],
 [data-slot="dialog-content"] [data-slot="textarea"],
@@ -365,10 +358,80 @@ body {
   gap: 6px;
 }
 
+/* A dialog is a sheet of the overlay surface in three parts: a header over a hairline, carrying the
+   title at the interface's weight and the close, then the body and the actions, all on one 16px
+   inset. The body pads by that inset itself, so a field's ring never meets the scroll edge. */
+[data-slot="dialog-content"][data-side="center"] {
+  gap: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface-overlay);
+  box-shadow:
+    0 0 0 0.5px var(--wb-border-strong),
+    var(--wb-raised-shadow);
+}
+
+[data-slot="dialog-content"][data-side="center"] > [data-slot="dialog-header"] {
+  min-height: 44px;
+  justify-content: center;
+  padding: 10px 48px 10px 16px;
+  box-shadow: inset 0 -1px 0 var(--wb-divider);
+}
+
+[data-slot="dialog-header"] :is(h1, h2, h3, [data-slot="dialog-title"]) {
+  font-size: var(--font-size-content);
+  font-weight: 550;
+  letter-spacing: 0;
+}
+
+[data-slot="dialog-content"][data-side="center"] > [data-slot="dialog-close"],
+[data-slot="dialog-content"][data-side="center"]
+  > button:has(> svg):not([data-slot="button"]) {
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+}
+
+[data-slot="dialog-body"] {
+  margin: 0;
+  padding: 16px;
+}
+
 [data-slot="dialog-footer"] {
+  padding: 0 16px 16px;
   border-top: 0;
   background: none;
-  padding-top: 0;
+}
+
+/* With no body, the actions keep the inset from the header's hairline. */
+[data-slot="dialog-header"] + [data-slot="dialog-footer"] {
+  padding-top: 16px;
+}
+
+/* A field sits on the sheet's own white, edged by the quiet border; focus firms the edge, and its
+   keyboard ring is drawn just over that edge so nothing clips it. */
+:is(
+  [data-slot="input"],
+  [data-slot="textarea"],
+  [data-slot="password-input"] input
+) {
+  background: var(--surface-overlay);
+}
+
+:is(input, textarea, select):focus {
+  border-color: var(--wb-border-strong);
+}
+
+/* Rings are for keyboard travel only: not for a field clicked into, nor for a trigger a menu hands
+   focus back to as it closes. */
+:root[data-focus-source="pointer"] :focus-visible {
+  outline: none;
+}
+
+:is(input, textarea, select):focus-visible {
+  outline-offset: -1px;
 }
 
 /* A link in a document or a message reads as one at rest: blue and underlined, the line

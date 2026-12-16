@@ -8,8 +8,10 @@ import { App } from "./App.jsx";
 import "./pages/workspace/screens/screen-files.ts";
 import { queryClient } from "./queries/client.ts";
 import { redirectHashLink } from "./lib/routes.ts";
+import { trackFocusSource } from "./lib/focus-source.ts";
 
 redirectHashLink();
+trackFocusSource();
 const root = document.getElementById("root");
 if (!root) throw new Error("The app root element is missing from index.html.");
 createRoot(root).render(
