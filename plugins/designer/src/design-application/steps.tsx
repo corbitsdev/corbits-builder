@@ -103,7 +103,7 @@ export function DesignStep(props: Props) {
         title={text.back}
         onClick={() => setDraft(backFrom(draft))}
       >
-        <ArrowLeft size={18} aria-hidden="true" />
+        <ArrowLeft size={16} aria-hidden="true" />
       </Button>
       <StepBody {...props} />
     </div>

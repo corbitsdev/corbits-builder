@@ -7,11 +7,14 @@
   max-width: 920px;
 }
 
-/* Figma draws no row for Back, so it stands in the stage's top padding, clear of the header. It looks like the room's close button, its pair in the other corner. */
+/* Figma draws no row for Back, so it stands at the top of the stage, level with the room's close
+   button: its pair in the other corner, and like it. */
 .back {
   position: absolute;
-  inset-block-start: calc(-1 * var(--space-12));
+  inset-block-start: calc(var(--room-close-top) - var(--stage-top));
   inset-inline-start: 0;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
   border: 1px solid var(--wb-border);
   border-radius: var(--radius-control);
   background: var(--wb-background);
