@@ -29,7 +29,6 @@ const HELD_STILL = new Set([
   "scene-bottom",
   "scene-counter",
   "field-line",
-  "danger-foreground",
 ]);
 
 test("the step sample draws every token a guided step can change but the ones it holds still", () => {
