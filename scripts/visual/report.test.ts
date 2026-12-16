@@ -25,6 +25,7 @@ import {
   themePinChanges,
   pairCaptures,
   screenLabel,
+  startedLabel,
   type Report,
 } from "./report.ts";
 
@@ -599,13 +600,13 @@ test("the report carries its format version at the top and in the tab title", ()
     selection: { reasons: {}, leftOut: [] },
     pull: { number: 501, url: "https://github.com/o/r/pull/501" },
   };
-  expect(REPORT_VERSION).toBe("0.14.0");
-  expect(markdown(report)).toContain("Report format v0.14.0");
+  expect(REPORT_VERSION).toBe("0.15.0");
+  expect(markdown(report)).toContain("Report format v0.15.0");
   const page = html(report);
   expect(page).toContain(
-    "<title>Builder UI visual evidence v0.14.0 (PR #501)</title>",
+    "<title>Builder UI visual evidence v0.15.0 (PR #501)</title>",
   );
-  expect(page).toContain("Report format v0.14.0");
+  expect(page).toContain("Report format v0.15.0");
   const { version: _version, ...old } = report;
   expect(html(old)).toContain("unversioned");
 });
@@ -953,5 +954,38 @@ test("component, parent and page scenes say why they are there, and pages with n
   expect(text).not.toContain("No stories were added");
   expect(html(report)).toContain(
     "<li>H-222222 `page--one` shows a page that holds",
+  );
+});
+
+test("the report and the tab title say when the run started, in the renderer's local zone", () => {
+  const report: Report = {
+    version: REPORT_VERSION,
+    base: "a".repeat(40),
+    head: "b".repeat(40),
+    startedAt: "2026-12-16T21:42:07.000Z",
+    seconds: 1,
+    browser: "156",
+    pairs: [],
+    failures: [],
+    warnings: [],
+    selection: { reasons: {}, leftOut: [] },
+  };
+  const label = startedLabel(report.startedAt);
+  expect(label).toMatch(/2026/);
+  expect(label).toMatch(/\d{1,2}:\d{2}\s?[AP]M/);
+  const page = html(report);
+  expect(page).toContain(`Chromium 156</p><p>Run started ${label}</p>`);
+  expect(page).toContain(` · ${label}</title>`);
+  const { startedAt: _startedAt, ...old } = report;
+  expect(html(old)).not.toContain("Run started");
+  expect(startedLabel("not a time")).toBeUndefined();
+});
+
+test("a start time is named with the zone it is shown in", () => {
+  expect(startedLabel("2026-12-16T21:42:07.000Z", "UTC")).toBe(
+    "Wed, Dec 16, 2026, 9:42 PM UTC",
+  );
+  expect(startedLabel("2026-12-16T21:42:07.000Z", "America/Los_Angeles")).toBe(
+    "Wed, Dec 16, 2026, 1:42 PM PST",
   );
 });

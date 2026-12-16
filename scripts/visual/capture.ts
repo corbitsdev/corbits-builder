@@ -345,6 +345,7 @@ export async function run(
   if (![base, head].every((sha) => /^[a-f0-9]{40}$/.test(sha)))
     throw new Error("Both full commit SHAs are required");
   const started = performance.now();
+  const startedAt = new Date().toISOString();
   const beforeServer = serve(baseDirectory);
   const afterServer = serve(headDirectory);
   const browser = await chromium.launch();
@@ -519,6 +520,7 @@ export async function run(
     const report: Report = {
       base,
       head,
+      startedAt,
       seconds: (performance.now() - started) / 1000,
       browser: browser.version(),
       version: REPORT_VERSION,
