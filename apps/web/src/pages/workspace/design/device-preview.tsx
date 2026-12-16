@@ -304,7 +304,7 @@ export function DevicePreview({
   onFold,
   fill = false,
   pins,
-  shot,
+  shot = null,
   onShotChange,
 }: {
   page: PreviewPage;
@@ -327,7 +327,6 @@ export function DevicePreview({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [placing, setPlacing] = useState(false);
-  const [uncontrolledShot, setUncontrolledShot] = useState<string | null>(null);
   const [failedShots, setFailedShots] =
     useState<ReadonlySet<string>>(EMPTY_FAILED);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
@@ -342,26 +341,16 @@ export function DevicePreview({
     "files" in page && page.files.shots?.length
       ? page.files.shots.filter((item) => !failedShots.has(fileUrl + item))
       : [];
-  const hasShots = availableShots.length > 0;
-  const selectedShot = shot !== undefined ? shot : uncontrolledShot;
+  const [firstShot = null] = availableShots;
   const pickedShot =
-    hasShots && selectedShot !== null && availableShots.includes(selectedShot)
-      ? selectedShot
-      : null;
-  const shownShot = hasShots
-    ? (pickedShot ?? (placing ? (availableShots[0] ?? null) : null))
-    : null;
+    shot !== null && availableShots.includes(shot) ? shot : null;
+  const shownShot = pickedShot ?? (placing ? firstShot : null);
   // A screenshot has nothing to click through to, so it always takes comments.
   const commenting = pins !== undefined && (placing || shownShot !== null);
 
-  const selectShot = (next: string | null) => {
-    if (shot === undefined) setUncontrolledShot(next);
-    onShotChange?.(next);
-  };
-
   const handleSelectShot = (next: string | null) => {
     if (next === null) setPlacing(false);
-    selectShot(next);
+    onShotChange?.(next);
   };
 
   const handleShotError = (failed: string) => {
@@ -377,7 +366,7 @@ export function DevicePreview({
       handleSelectShot(null);
       return;
     }
-    if (hasShots) selectShot(availableShots[0] ?? null);
+    if (firstShot !== null) onShotChange?.(firstShot);
     setPlacing(true);
   };
 

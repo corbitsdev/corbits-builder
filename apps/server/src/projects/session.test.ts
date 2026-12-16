@@ -18,12 +18,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as aiModule from "@corbits-builder/ai";
-import {
-  defineBuilderDirector,
-  type Inference,
-  type RunReport,
-  type RunState,
-} from "@corbits-builder/ai";
+import { defineBuilderDirector, type Inference } from "@corbits-builder/ai";
+import type { WorkStanding } from "@corbits-builder/schemas/plugin-settings";
+import { type } from "arktype";
 import {
   PLAN_CHANGE_APPROVE_LABEL,
   PLAN_CHANGE_KEEP_LABEL,
@@ -62,7 +59,10 @@ import {
 } from "./session-mbt-harness.ts";
 import type { Live } from "./shared.ts";
 
-const blobs = new Map<string, Uint8Array>();
+const PLAN_CARD = type({ card: "string" });
+const FILE_KINDS = ["product_requirements", "build_plan", "design_option"];
+
+const blobs = new Map<string, Uint8Array<ArrayBuffer>>();
 let injectedDelay: (() => Promise<void>) | undefined;
 
 const dbSpies: { mockRestore(): void }[] = [];
@@ -85,9 +85,8 @@ beforeAll(async () => {
         blobs.set(key, new Uint8Array(bytes));
       },
     ),
-    spyOn(dbModule, "readBlob").mockImplementation(
-      async (key: string) =>
-        blobs.get(key) as Uint8Array<ArrayBuffer> | undefined,
+    spyOn(dbModule, "readBlob").mockImplementation(async (key: string) =>
+      blobs.get(key),
     ),
   );
 });
@@ -102,7 +101,7 @@ afterEach(async () => {
 });
 
 afterAll(() => {
-  forwarder.stop();
+  forwarder?.stop();
   for (const spy of dbSpies.splice(0)) spy.mockRestore();
 });
 
@@ -116,19 +115,10 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-async function waitForSend(
-  sendCount: () => number,
-  expectedMin: number,
-): Promise<void> {
-  for (let i = 0; i < 40; i += 1) {
-    if (sendCount() >= expectedMin) return;
-    await Bun.sleep(5);
-  }
-}
-
 async function runStopRaceTrial(
   session: Session,
   sendCount: () => number,
+  nextSend: () => Promise<void>,
   rng: () => number,
   trial: number,
 ) {
@@ -147,14 +137,6 @@ async function runStopRaceTrial(
       assignment: "Build the app.",
     },
   });
-  const stubReport: RunReport = {
-    runId: `core-${runId}`,
-    status: "running",
-    output: undefined,
-    reply: "ok",
-    gates: [],
-    state: {} as RunState,
-  };
   const live: Live = {
     record: session.run(runId),
     agent: {
@@ -164,7 +146,9 @@ async function runStopRaceTrial(
         systemPrompt: "test",
         model: session.options.model,
       }),
-      send: async () => ({ reply: "ok", outOfTime: false, report: stubReport }),
+      send: async () => {
+        throw new Error("The stopped agent must not receive input");
+      },
       cancel: async () => {},
       close: async () => {},
     },
@@ -187,12 +171,13 @@ async function runStopRaceTrial(
   })();
 
   const beforeDeliver = sendCount();
+  const delivered = nextSend();
   await Promise.all([
     session.stopRun(runId, { notify: true }),
     live.close(),
     simulatedCompletion,
   ]);
-  await waitForSend(sendCount, beforeDeliver + 1);
+  await delivered;
 
   expect(closeCalls).toBe(1);
   const finalStatus = session.run(runId).status;
@@ -222,15 +207,10 @@ describe("Project.file concurrency", () => {
         core,
         runOptions,
       );
-      const kinds = [
-        "product_requirements",
-        "build_plan",
-        "design_option",
-      ] as const;
-
       const batch = Array.from({ length: 24 }, (_, idx) => {
         const kind =
-          kinds[Math.floor(rng() * kinds.length)] ?? "product_requirements";
+          FILE_KINDS[Math.floor(rng() * FILE_KINDS.length)] ??
+          "product_requirements";
         const title =
           kind === "design_option"
             ? `Concept ${String(idx % 2)}`
@@ -340,7 +320,7 @@ describe("one run per concept", () => {
       },
     });
 
-  test("refuses concurrent starts or continues on one concept and releases reservation promptly", async () => {
+  test("refuses competing concept starts and blocks resume while the concept is active", async () => {
     const dataDirectory = await mkdtemp(join(tmpdir(), "builder-concept-"));
     tempDirs.push(dataDirectory);
     const { session } = await openTestSession({
@@ -348,13 +328,12 @@ describe("one run per concept", () => {
       dataDirectory,
       forwarder,
     });
-    let releaseSandbox!: () => void;
-    const sandboxGate = new Promise<void>((resolve) => {
-      releaseSandbox = resolve;
-    });
+    const sandboxEntered = Promise.withResolvers<void>();
+    const sandboxGate = Promise.withResolvers<void>();
     const sandboxSpy = spyOn(Session.prototype, "sandbox").mockImplementation(
       async () => {
-        await sandboxGate;
+        sandboxEntered.resolve();
+        await sandboxGate.promise;
         throw new Error("sandbox down");
       },
     );
@@ -409,12 +388,7 @@ describe("one run per concept", () => {
         operation: "continue",
         id: "agent-paused",
       });
-      for (
-        let i = 0;
-        i < 40 && session.run("agent-paused").status !== "running";
-        i += 1
-      )
-        await Bun.sleep(2);
+      await Promise.race([sandboxEntered.promise, pending]);
       expect(session.run("agent-paused").status).toBe("running");
 
       await session.project.record({
@@ -423,10 +397,10 @@ describe("one run per concept", () => {
         status: "cancelled",
       });
       await expectReject(startWorkbench(session), "set up");
-      releaseSandbox();
+      sandboxGate.resolve();
       await expectReject(pending, "sandbox down");
     } finally {
-      releaseSandbox();
+      sandboxGate.resolve();
       sandboxSpy.mockRestore();
       await session.close();
     }
@@ -441,7 +415,7 @@ describe("stopRun wake-up liveness and stop/close guards", () => {
       join(tmpdir(), "builder-stop-liveness-"),
     );
     tempDirs.push(dataDirectory);
-    const { session, sendCount } = await openTestSession({
+    const { session, sendCount, nextSend } = await openTestSession({
       projectId: "proj-stop-liveness",
       dataDirectory,
       forwarder,
@@ -450,7 +424,7 @@ describe("stopRun wake-up liveness and stop/close guards", () => {
     const { project } = session;
 
     for (let trial = 0; trial < 8; trial += 1) {
-      await runStopRaceTrial(session, sendCount, rng, trial);
+      await runStopRaceTrial(session, sendCount, nextSend, rng, trial);
     }
 
     await session.tell("before stop");
@@ -478,7 +452,7 @@ describe("session.answer rerun error recovery", () => {
       join(tmpdir(), "builder-answer-recover-"),
     );
     tempDirs.push(dataDirectory);
-    const { session, sendCount } = await openTestSession({
+    const { session, sendCount, nextSend } = await openTestSession({
       projectId: "proj-answer-recover",
       dataDirectory,
       forwarder,
@@ -511,8 +485,9 @@ describe("session.answer rerun error recovery", () => {
         },
       });
 
+      const sent = nextSend();
       await session.answer(asked.id, { answers: { q1: ["Yes"] } });
-      await waitForSend(sendCount, 1);
+      await sent;
 
       expect(project.openQuestions()).toHaveLength(0);
       const notes = project.history().filter((event) => event.type === "note");
@@ -821,7 +796,7 @@ describe("turn-end ordering, fast stop abort, and route status agreement", () =>
           credential: async () => undefined,
           preferences: () => ({}),
           pluginSettings: () => ({}),
-          workStanding: async () => ({ admitted: true as const }),
+          workStanding: async () => ({ admitted: true }),
         },
       });
       try {
@@ -1038,7 +1013,7 @@ describe("Session.close() non-blocking shutdown and interrupted subagent status"
           credential: async () => undefined,
           preferences: () => ({}),
           pluginSettings: () => ({}),
-          workStanding: async () => ({ admitted: true as const }),
+          workStanding: async () => ({ admitted: true }),
         },
       });
 
@@ -1140,7 +1115,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
           credential: async () => undefined,
           preferences: () => ({}),
           pluginSettings: () => ({}),
-          workStanding: async () => ({ admitted: true as const }),
+          workStanding: async () => ({ admitted: true }),
         },
       });
       try {
@@ -1248,7 +1223,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
           credential: async () => undefined,
           preferences: () => ({}),
           pluginSettings: () => ({}),
-          workStanding: async () => ({ admitted: true as const }),
+          workStanding: async () => ({ admitted: true }),
         },
       });
       try {
@@ -1821,7 +1796,7 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
       credential: async () => undefined,
       preferences: () => ({}),
       pluginSettings: () => ({}),
-      workStanding: async () => ({ admitted: true as const }),
+      workStanding: async (): Promise<WorkStanding> => ({ admitted: true }),
     };
 
     const waitForTurnEnd = (session: Session) =>
@@ -2005,7 +1980,6 @@ describe("coordinator read-only app sandbox and set_plan confirmation resume", (
     let capturedReach:
       | { writable?: readonly string[]; readable?: readonly string[] }
       | undefined;
-    let sends = 0;
     const sandboxSpy = spyOn(Session.prototype, "sandbox").mockImplementation(
       async (_root, _tools, _workspace, reach) => {
         capturedReach = reach;
@@ -2017,16 +1991,15 @@ describe("coordinator read-only app sandbox and set_plan confirmation resume", (
       "createModelInference",
     ).mockImplementation(() => ({
       complete: async () => {
-        sends += 1;
         return {
-          ok: true as const,
+          ok: true,
           output: {
             turn: {
-              role: "assistant" as const,
+              role: "assistant",
               at: new Date().toISOString(),
-              content: [{ type: "text" as const, text: "ok" }],
+              content: [{ type: "text", text: "ok" }],
             },
-            stopReason: "end" as const,
+            stopReason: "end",
             usage: {
               input: 10,
               output: 5,
@@ -2064,49 +2037,26 @@ describe("coordinator read-only app sandbox and set_plan confirmation resume", (
       await setPlanCommand(session, { plan: "build-web-app" });
       const steps = session.project.data.plan?.steps ?? [];
       expect(steps.length).toBeGreaterThan(2);
-      const target = steps[1]!;
+      const target = steps[1];
+      if (!target) throw new Error("Expected a second plan step");
 
-      const skipInput = steps.map((step) =>
-        step.id === target.id
-          ? "kind" in step
-            ? {
-                id: step.id,
-                title: step.title,
-                kind: step.kind,
-                skipped: { why: "Skip for test." },
-              }
-            : {
-                id: step.id,
-                title: step.title,
-                plugin: step.plugin,
-                action: step.action,
-                input: step.input,
-                skipped: { why: "Skip for test." },
-              }
-          : "kind" in step
-            ? { id: step.id, title: step.title, kind: step.kind }
-            : {
-                id: step.id,
-                title: step.title,
-                plugin: step.plugin,
-                action: step.action,
-                input: step.input,
-              },
-      );
+      const skipInput = steps.map((step) => ({
+        ...step,
+        ...(step.id === target.id
+          ? { skipped: { why: "Skip for test." } }
+          : {}),
+      }));
 
       // 1. Declining keeps the active plan untouched.
       const firstPending = await setPlanCommand(session, { steps: skipInput });
-      const firstCardId = (firstPending.data as { card?: string }).card;
-      expect(firstCardId).toBeDefined();
+      const { card: firstCardId } = PLAN_CARD.assert(firstPending.data);
       expect(session.project.openQuestions().map((q) => q.id)).toEqual([
-        firstCardId!,
+        firstCardId,
       ]);
 
-      const sendsBeforeDecline = sends;
-      await session.answer(firstCardId!, {
+      await session.answer(firstCardId, {
         answers: { confirm: [PLAN_CHANGE_KEEP_LABEL] },
       });
-      await waitForSend(() => sends, sendsBeforeDecline + 1);
       expect(
         session.project.data.plan?.steps.find((s) => s.id === target.id)
           ?.skipped,
@@ -2114,14 +2064,11 @@ describe("coordinator read-only app sandbox and set_plan confirmation resume", (
 
       // 2. Approving commits the skip via Session.answer -> resumeQuestionAnswer.
       const secondPending = await setPlanCommand(session, { steps: skipInput });
-      const secondCardId = (secondPending.data as { card?: string }).card;
-      expect(secondCardId).toBeDefined();
+      const { card: secondCardId } = PLAN_CARD.assert(secondPending.data);
 
-      const sendsBeforeApprove = sends;
-      await session.answer(secondCardId!, {
+      await session.answer(secondCardId, {
         answers: { confirm: [PLAN_CHANGE_APPROVE_LABEL] },
       });
-      await waitForSend(() => sends, sendsBeforeApprove + 1);
       expect(
         session.project.data.plan?.steps.find((s) => s.id === target.id)
           ?.skipped?.why,
@@ -2172,14 +2119,14 @@ describe("post-stop zombie launch prevention", () => {
       "createModelInference",
     ).mockImplementation(() => ({
       complete: async () => ({
-        ok: true as const,
+        ok: true,
         output: {
           turn: {
-            role: "assistant" as const,
+            role: "assistant",
             at: new Date().toISOString(),
-            content: [{ type: "text" as const, text: "ok" }],
+            content: [{ type: "text", text: "ok" }],
           },
-          stopReason: "end" as const,
+          stopReason: "end",
           usage: {
             input: 1,
             output: 1,
@@ -2207,7 +2154,7 @@ describe("post-stop zombie launch prevention", () => {
         credential: async () => undefined,
         preferences: () => ({}),
         pluginSettings: () => ({}),
-        workStanding: async () => ({ admitted: true as const }),
+        workStanding: async () => ({ admitted: true }),
       },
     });
 

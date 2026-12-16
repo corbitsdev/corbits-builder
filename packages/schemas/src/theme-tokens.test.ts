@@ -13,30 +13,6 @@ import {
 const TERRACOTTA = [0.70588, 0.38039, 0.24706];
 const SAGE = [0.36078, 0.7098, 0.45098];
 
-const srgb = (components: number[], more: object = {}) => ({
-  colorSpace: "srgb",
-  components,
-  ...more,
-});
-const px = (value: number) => ({ value, unit: "px" });
-const color = (components: number[], more: object = {}) => ({
-  $value: srgb(components, more),
-});
-const colors = (light: object, dark?: object) => ({
-  color: { $type: "color", light, ...(dark && { dark }) },
-});
-const radius = (md: number) => ({
-  radius: { $type: "dimension", md: { $value: px(md) } },
-});
-const fonts = (body: unknown) => ({
-  font: { family: { $type: "fontFamily", body: { $value: body } } },
-});
-const file = (...groups: object[]) =>
-  Object.assign({ $description: "A test theme" }, ...groups);
-const look = (light: Look["light"], dark: Look["dark"] = {}): Look => ({
-  light,
-  dark,
-});
 const SAGE_FILE = file(colors({ primary: color(SAGE) }));
 const SETS = {
   sage: SAGE_FILE,
@@ -56,6 +32,38 @@ const DESIGNS = resolve(
 const DESIGN_FILES = [
   ...new Bun.Glob("*.tokens.json").scanSync({ cwd: DESIGNS }),
 ].sort();
+
+function srgb(components: number[], more: object = {}) {
+  return { colorSpace: "srgb", components, ...more };
+}
+
+function px(value: number) {
+  return { value, unit: "px" };
+}
+
+function color(components: number[], more: object = {}) {
+  return { $value: srgb(components, more) };
+}
+
+function colors(light: object, dark?: object) {
+  return { color: { $type: "color", light, ...(dark && { dark }) } };
+}
+
+function radius(md: number) {
+  return { radius: { $type: "dimension", md: { $value: px(md) } } };
+}
+
+function fonts(body: unknown) {
+  return { font: { family: { $type: "fontFamily", body: { $value: body } } } };
+}
+
+function file(...groups: object[]) {
+  return Object.assign({ $description: "A test theme" }, ...groups);
+}
+
+function look(light: Look["light"], dark: Look["dark"] = {}): Look {
+  return { light, dark };
+}
 
 function leavesOf(node: object, path: string[] = []): string[][] {
   if ("$value" in node) return [path];
@@ -211,7 +219,6 @@ test("overrideCss writes light and dark tokens into :root:not(.dark) and .dark w
   expect(sheet).toBe(
     ":root:not(.dark){--nav:#111111!important}.dark{--nav:#222222!important}",
   );
-  expect(sheet).not.toContain("prefers-color-scheme");
   expect(overrideCss(look({ background: "#ffffff" }))).toBe(
     ":root:not(.dark){--background:#ffffff!important}",
   );

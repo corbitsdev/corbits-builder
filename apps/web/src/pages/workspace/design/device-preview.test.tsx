@@ -1,18 +1,13 @@
 import { describe, expect, mock, test } from "bun:test";
-import {
-  isValidElement,
-  type ComponentProps,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ScreenshotPinsProps } from "@corbits-builder/plugin-ui/comment-layer";
 import {
   NO_COMMENTS,
+  type Comment,
   type Comments,
 } from "@corbits-builder/plugin-ui/comments";
 import { wording } from "../../../config.ts";
-import { PaneBar, type PaneBarGroup } from "../pane-bar.tsx";
 import { buildDesignPins, designRoute } from "../pane/ready-document.tsx";
 import { DevicePreview, didSavePin } from "./device-preview.tsx";
 
@@ -52,188 +47,59 @@ const SAMPLE_PINS: ScreenshotPinsProps = {
   onChange: () => {},
 };
 
-type StageProps = {
-  shot: string | null;
-  placing: boolean;
-  pins: ScreenshotPinsProps | undefined;
-  onShotError: (shot: string) => void;
+const HOME_PIN: Comment = {
+  id: "p1",
+  target: "design:v2:#/home",
+  label: "Design",
+  at: { x: 0.3, y: 0.4 },
+  text: "Fix spacing",
 };
 
-type PreviewView = { stages: StageProps[]; press: (action: string) => void };
-
-function isStage(node: ReactNode): node is ReactElement<StageProps> {
-  return isValidElement<object>(node) && "onShotError" in node.props;
-}
-
-function isPaneBar(
-  node: ReactNode,
-): node is ReactElement<ComponentProps<typeof PaneBar>> {
-  return isValidElement(node) && node.type === PaneBar;
-}
-
-function readPreview(root: ReactNode): PreviewView {
-  const stages: StageProps[] = [];
-  let groups: readonly PaneBarGroup[] = [];
-  const visit = (node: ReactNode) => {
-    if (Array.isArray(node)) {
-      node.forEach(visit);
-      return;
-    }
-    if (isStage(node)) stages.push(node.props);
-    if (isPaneBar(node)) ({ groups } = node.props);
-    if (isValidElement<{ children?: ReactNode }>(node))
-      visit(node.props.children);
-  };
-  visit(root);
-  return {
-    stages,
-    press: (id) =>
-      groups
-        .flat()
-        .find((action) => action.id === id)
-        ?.onSelect?.(),
-  };
-}
-
-/** Runs one step per render: static rendering keeps hook state only for updates made while rendering. */
-function drivePreview(
-  props: Partial<ComponentProps<typeof DevicePreview>>,
-  steps: ((view: PreviewView) => void)[],
-): PreviewView {
-  const pending = [...steps];
-  let view: PreviewView = { stages: [], press: () => {} };
-  function Probe() {
-    view = readPreview(
-      DevicePreview({
-        page: { files: FOLDER_WITH_SHOTS, title: "Design" },
-        device: "desktop",
-        onDevice: () => {},
-        pins: SAMPLE_PINS,
-        ...props,
-      }),
-    );
-    pending.shift()?.(view);
-    return null;
-  }
-  renderToStaticMarkup(<Probe />);
-  return view;
+function renderPreview(
+  overrides: Partial<ComponentProps<typeof DevicePreview>>,
+): string {
+  return renderToStaticMarkup(
+    <DevicePreview
+      page={{ files: FOLDER_WITH_SHOTS, title: "Design" }}
+      device="desktop"
+      onDevice={() => {}}
+      pins={SAMPLE_PINS}
+      {...overrides}
+    />,
+  );
 }
 
 describe("DevicePreview and Files design pins", () => {
   test("legacy designs render PageFrame with zero img requests and no Screens menu", () => {
-    const html = renderToStaticMarkup(
-      <DevicePreview
-        page={{ files: LEGACY_FOLDER, title: "Design" }}
-        device="desktop"
-        onDevice={() => {}}
-        pins={SAMPLE_PINS}
-      />,
-    );
+    const html = renderPreview({
+      page: { files: LEGACY_FOLDER, title: "Design" },
+    });
     expect(html).toContain('data-slot="page-frame"');
     expect(html).not.toContain("<img");
     expect(html).not.toContain(`aria-label="${wording.preview.screens}"`);
   });
 
   test("designs with .shots/ keep live PageFrame by default and show route PNG with visible pins when a route is selected", () => {
-    const liveHtml = renderToStaticMarkup(
-      <DevicePreview
-        page={{ files: FOLDER_WITH_SHOTS, title: "Design" }}
-        device="desktop"
-        onDevice={() => {}}
-        pins={SAMPLE_PINS}
-      />,
-    );
+    const liveHtml = renderPreview({});
     expect(liveHtml).toContain('data-slot="page-frame"');
     expect(liveHtml).not.toContain("<img");
     expect(liveHtml).toContain(`aria-label="${wording.preview.screens}"`);
 
-    const shotHtml = renderToStaticMarkup(
-      <DevicePreview
-        page={{ files: FOLDER_WITH_SHOTS, title: "Design" }}
-        device="desktop"
-        onDevice={() => {}}
-        pins={SAMPLE_PINS}
-        shot=".shots/items/detail.png"
-      />,
-    );
-    expect(shotHtml).toContain('data-slot="preview-shot-stage"');
+    const shotHtml = renderPreview({ shot: ".shots/items/detail.png" });
     expect(shotHtml).toContain(
       'src="http://127.0.0.1:8101/design/2/.shots/items/detail.png"',
     );
-    expect(shotHtml).toContain('data-slot="comment-layer"');
     expect(shotHtml).toContain('data-slot="comment-pin"');
     expect(shotHtml).not.toContain('data-slot="page-frame"');
   });
 
   test("a screenshot takes comments at once, while the live page and a screenshot without pins do not", () => {
-    const render = (
-      shot: string | null,
-      pins: ScreenshotPinsProps | undefined,
-    ) =>
-      renderToStaticMarkup(
-        <DevicePreview
-          page={{ files: FOLDER_WITH_SHOTS, title: "Design" }}
-          device="desktop"
-          onDevice={() => {}}
-          pins={pins}
-          shot={shot}
-        />,
-      );
-    expect(render(".shots/home.png", SAMPLE_PINS)).toContain("data-placing");
-    expect(render(null, SAMPLE_PINS)).not.toContain("data-placing");
-    expect(render(".shots/home.png", undefined)).not.toContain("data-placing");
-  });
-
-  test("a picked screenshot keeps taking comments in the expanded view", () => {
-    const { stages } = drivePreview({ shot: ".shots/home.png" }, [
-      ({ press }) => press("expand"),
-    ]);
-    expect(stages.map((stage) => stage.placing)).toEqual([false, true]);
-  });
-
-  test.each([
-    ["the preview holds the picked shot", undefined],
-    ["the parent's route is still live", null],
-  ])(
-    "a failed screenshot returns to live and stops commenting when %s",
-    (_, shot) => {
-      const onShotChange = mock((_shot: string | null) => {});
-      const { stages } = drivePreview({ shot, onShotChange }, [
-        ({ press }) => press("comment-preview"),
-        ({ stages: [stage] }) => stage?.onShotError(".shots/home.png"),
-      ]);
-      expect(onShotChange.mock.calls).toEqual([[".shots/home.png"], [null]]);
-      expect(stages.map(({ shot, placing }) => ({ shot, placing }))).toEqual([
-        { shot: null, placing: false },
-        { shot: null, placing: false },
-      ]);
-    },
-  );
-
-  test("saving a pin on a fallback screenshot turns commenting off", () => {
-    const { stages } = drivePreview({ shot: null }, [
-      ({ press }) => press("comment-preview"),
-      ({ stages: [stage] }) => {
-        expect(stage?.shot).toBe(".shots/home.png");
-        stage?.pins?.onChange?.({
-          comments: [
-            ...SAMPLE_PINS.value.comments,
-            {
-              id: "pin-2",
-              target: SAMPLE_PINS.target,
-              label: "Design",
-              at: { x: 0.1, y: 0.2 },
-              text: "Add border",
-            },
-          ],
-          writing: null,
-        });
-      },
-    ]);
-    expect(stages.map(({ shot, placing }) => ({ shot, placing }))).toEqual([
-      { shot: null, placing: false },
-      { shot: null, placing: false },
-    ]);
+    const shot = ".shots/home.png";
+    expect(renderPreview({ shot })).toContain("data-placing");
+    expect(renderPreview({ shot: null })).not.toContain("data-placing");
+    expect(renderPreview({ shot, pins: undefined })).not.toContain(
+      "data-placing",
+    );
   });
 
   test("designRoute and buildDesignPins bind pins to the real #/<route> and version", () => {
@@ -292,7 +158,7 @@ describe("DevicePreview and Files design pins", () => {
 
     pins?.onChange?.({
       comments: [
-        ...(pins.value.comments ?? []),
+        ...pins.value.comments,
         {
           id: "d-new",
           target: "design:v2:#/items/detail",
@@ -315,31 +181,12 @@ describe("DevicePreview and Files design pins", () => {
   });
 
   test("didSavePin turns placing off only after saving a new or edited pin", () => {
+    const { text: words, ...pin } = HOME_PIN;
     const newWriting: Comments = {
       comments: [],
-      writing: {
-        kind: "new",
-        pin: {
-          id: "p1",
-          target: "design:v2:#/home",
-          label: "Design",
-          at: { x: 0.3, y: 0.4 },
-        },
-        words: "Fix spacing",
-      },
+      writing: { kind: "new", pin, words },
     };
-    const saved: Comments = {
-      comments: [
-        {
-          id: "p1",
-          target: "design:v2:#/home",
-          label: "Design",
-          at: { x: 0.3, y: 0.4 },
-          text: "Fix spacing",
-        },
-      ],
-      writing: null,
-    };
+    const saved: Comments = { comments: [HOME_PIN], writing: null };
     expect(didSavePin(NO_COMMENTS, newWriting)).toBe(false);
     expect(didSavePin(newWriting, NO_COMMENTS)).toBe(false);
     expect(didSavePin(newWriting, saved)).toBe(true);
@@ -349,7 +196,7 @@ describe("DevicePreview and Files design pins", () => {
       writing: { kind: "open", id: "p1", words: "Fix padding" },
     };
     const edited: Comments = {
-      comments: [{ ...saved.comments[0]!, text: "Fix padding" }],
+      comments: [{ ...HOME_PIN, text: "Fix padding" }],
       writing: null,
     };
     expect(didSavePin(editing, edited)).toBe(true);

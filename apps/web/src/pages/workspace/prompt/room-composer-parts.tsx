@@ -302,6 +302,7 @@ export function ComposerPanelContent({
 }
 
 export function ComposerToolbar({
+  needsProvider,
   action,
   mic,
   onEnableAi,
@@ -310,6 +311,7 @@ export function ComposerToolbar({
   busy,
   onStop,
 }: {
+  needsProvider: boolean;
   action: ComposerAction;
   mic: ReactNode;
   onEnableAi: () => void;
@@ -318,11 +320,10 @@ export function ComposerToolbar({
   busy: boolean;
   onStop: (() => void) | undefined;
 }) {
-  const enablesAi = action.kind === "enable_ai";
   return (
     <PromptInputToolbar>
-      {enablesAi ? null : mic}
-      {enablesAi ? (
+      {needsProvider ? null : mic}
+      {needsProvider ? (
         <UiButton
           type="button"
           size="sm"
@@ -340,9 +341,7 @@ export function ComposerToolbar({
             hidden={!action.showCardActions}
           />
           <PromptInputSubmit
-            {...(action.submitMode === "stop" && onStop !== undefined
-              ? { onStop }
-              : {})}
+            {...(action.stops && onStop !== undefined ? { onStop } : {})}
             aria-label={label ?? undefined}
             data-label={label ?? undefined}
             aria-busy={busy || undefined}

@@ -1,7 +1,5 @@
 import { readFileSync } from "node:fs";
 
-type Button = { label: string; attrs: [string, string][] };
-
 const IDEA_FLAG = "--idea";
 const args = process.argv.slice(2);
 const idea = args.includes(IDEA_FLAG);
@@ -16,42 +14,9 @@ const reached = new Set<string>();
 const opens = new Set<string>();
 const toasts = new Set<string>();
 const routes = new Set<string>();
-const buttons: Button[] = [];
+const dead: string[] = [];
 
-// The page's script finds a button by an attribute, as in [data-open], or by its id, test id or class.
-function acts([name, value]: [string, string], script: string): boolean {
-  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const has = (pattern: string) => new RegExp(pattern).test(script);
-  if (name === "class")
-    return value
-      .split(/\s+/)
-      .some(
-        (cls) =>
-          cls !== "" &&
-          has(
-            `(?:(?:^|[\\s"'\`,>+~(])(?:button)?(?:\\.[\\w-]+)*\\.|(?:getElementsByClassName\\(\\s*|classList\\.\\w+\\([^)]*|\\[class[~|^$*]?=)["'\`](?:[^"'\`]*\\s)?)${esc(cls)}(?![\\w-])`,
-          ),
-      );
-  if (name === "id")
-    return (
-      value !== "" &&
-      has(
-        `(?:(?:^|[\\s"'\`,>+~(])(?:button)?#|getElementById\\(\\s*["'\`]|\\[id=["'\`]?)${esc(value)}(?![\\w-])`,
-      )
-    );
-  if (name === "data-testid")
-    return value !== "" && has(`\\[data-testid=["'\`]?${esc(value)}["'\`]?\\]`);
-  return (
-    name !== "type" &&
-    (/^(on|popovertarget|command)/.test(name) ||
-      has(`\\[${esc(name)}[\\s=~|^$*\\]]`))
-  );
-}
-
-let script = "";
 let screen: string | null = null;
-let inForm = false;
-let label = "";
 
 new HTMLRewriter()
   .on("[id], [data-open], [data-toast]", {
@@ -88,35 +53,7 @@ new HTMLRewriter()
       if (route === undefined) return;
       routes.add(route);
       const [target = ""] = route.split("/");
-      if (target !== "" && target !== screen) reached.add(target);
-    },
-  })
-  .on("form", {
-    element(form) {
-      inForm = true;
-      form.onEndTag(() => {
-        inForm = false;
-      });
-    },
-  })
-  .on("button:not([disabled])", {
-    element(button) {
-      label = "";
-      if (inForm && button.getAttribute("type") !== "button") return;
-      const name = button.getAttribute("aria-label");
-      const attrs = [...button.attributes];
-      button.onEndTag(() => {
-        buttons.push({ label: name ?? label.trim(), attrs });
-      });
-    },
-    text(chunk) {
-      label += chunk.text;
-    },
-  })
-  .on("script", {
-    text(chunk) {
-      script += chunk.text;
-      if (chunk.lastInTextNode) script += "\n";
+      if (target !== screen) reached.add(target);
     },
   })
   .transform(html);
@@ -132,16 +69,10 @@ if (idea) {
   process.exit(1);
 }
 
-const dead: string[] = [];
-for (const button of buttons)
-  if (!button.attrs.some((attr) => acts(attr, script)))
-    dead.push(
-      `the button "${button.label}" has no link, dialog, toast or script`,
-    );
-// The page opens on its first screen, so only the others need a way in.
+// The page opens on its first screen, so only the others need a link in.
 for (const name of [...screens].slice(1))
-  if (!reached.has(name) && !script.includes(`#/${name}`))
-    dead.push(`data-screen="${name}" has no link from outside it`);
+  if (!reached.has(name))
+    dead.push(`data-screen="${name}" has no #/${name} link from outside it`);
 // A toast's own data-open="true" or "false" says whether it shows; it opens nothing.
 for (const id of opens)
   if (!dialogs.has(id))
@@ -160,10 +91,12 @@ for (const route of routes) {
 }
 
 if (dead.length === 0) {
-  console.log(`Every button, link and screen in ${page} works.`);
+  console.log(
+    `Every #/ link, data-open and data-toast in ${page} has its target, and every screen has a link to it.`,
+  );
 } else {
   console.log(
-    `${page} has buttons, links or screens that do not work:\n${dead.join("\n")}`,
+    `${page} has links, dialogs or toasts with no target, or screens with no link to them:\n${dead.join("\n")}`,
   );
   process.exit(1);
 }

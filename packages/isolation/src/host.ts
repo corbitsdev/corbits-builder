@@ -2,6 +2,8 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmod, mkdir, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { type } from "arktype";
+import type { Serve, Server } from "bun";
+import { isErrnoCode } from "./target.ts";
 import {
   arrayFieldError,
   closestCommands,
@@ -29,19 +31,70 @@ const InputSchema = type
   .narrow((value) => !Array.isArray(value));
 
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-
-const isHelp = (arg: string | undefined) =>
-  arg === "--help" || arg === "-h" || arg === "help";
-
-const usage = (tools: readonly HostTool[]) =>
-  `builder <tool> [args] [--field value ...]   builder <tool> --help for its fields\n\nTools:\n${toolList(tools)}`;
-
+const IPV4_LOOPBACK = "127.0.0.1";
+const IPV6_LOOPBACK = "::1";
+const LOOPBACK_HOSTS = new Set(["localhost", IPV4_LOOPBACK, IPV6_LOOPBACK]);
+const IPV6_UNAVAILABLE = ["EADDRNOTAVAIL", "EAFNOSUPPORT", "EPROTONOSUPPORT"];
+const BIND_ATTEMPTS = 3;
 const JsonText = type("string.json.parse");
 
-const parseFlagValue = (text: string): unknown => {
+function isHelp(arg: string | undefined) {
+  return arg === "--help" || arg === "-h" || arg === "help";
+}
+
+function usage(tools: readonly HostTool[]) {
+  return `builder <tool> [args] [--field value ...]   builder <tool> --help for its fields\n\nTools:\n${toolList(tools)}`;
+}
+
+export function serveLoopback<SocketData = undefined>(
+  options: Serve.Options<SocketData> & { port: number; hostname?: string },
+) {
+  const hostname = options.hostname ?? IPV4_LOOPBACK;
+  const loopback = LOOPBACK_HOSTS.has(hostname);
+  for (let attempt = 1; ; attempt++) {
+    const primary = Bun.serve<SocketData>({
+      ...options,
+      hostname: loopback ? IPV4_LOOPBACK : hostname,
+    });
+    let ipv6: Server<SocketData> | undefined;
+    try {
+      if (loopback) {
+        ipv6 = Bun.serve<SocketData>({
+          ...options,
+          hostname: IPV6_LOOPBACK,
+          port: primary.port,
+        });
+      }
+    } catch (cause) {
+      if (!IPV6_UNAVAILABLE.some((code) => isErrnoCode(cause, code))) {
+        void primary.stop(true);
+        // An ephemeral IPv4 port can already be in use on IPv6.
+        if (
+          options.port === 0 &&
+          attempt < BIND_ATTEMPTS &&
+          isErrnoCode(cause, "EADDRINUSE")
+        )
+          continue;
+        throw cause;
+      }
+    }
+    return {
+      port: primary.port,
+      url: primary.url,
+      async stop(closeActiveConnections?: boolean): Promise<void> {
+        await Promise.all([
+          primary.stop(closeActiveConnections),
+          ipv6?.stop(closeActiveConnections),
+        ]);
+      },
+    };
+  }
+}
+
+function parseFlagValue(text: string): unknown {
   const parsed = JsonText(text);
   return parsed instanceof type.errors ? text : parsed;
-};
+}
 
 function setPath(input: Input, path: string, value: unknown) {
   const keys = path.split(".");

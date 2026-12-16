@@ -125,25 +125,6 @@ export function buildDesignPins({
   };
 }
 
-function useDesignPins(
-  comments: DocumentComments | undefined,
-  folder: LoadedDeliverable["files"],
-  title: string,
-  version: number,
-  shot: string | null,
-): ScreenshotPinsProps | undefined {
-  const [open, setOpen] = useState<[string, Comments["writing"]]>(["", null]);
-  return buildDesignPins({
-    comments,
-    folder,
-    title,
-    version,
-    shot,
-    open,
-    onOpen: setOpen,
-  });
-}
-
 export function mediaKind(mediaType: string, title: string): MediaKind {
   if (mediaType === "text/html") return "html";
   if (mediaType === "application/json") return "json";
@@ -362,11 +343,23 @@ export function ReadyDocument(props: ReadyDocumentProps) {
   const { mode, viewing, shown, afterText, beforeText, compareWith } = reading;
   const [device, setDevice] = useState<PreviewDevice>("desktop");
   const [shot, setShot] = useState<string | null>(null);
+  const [openPin, setOpenPin] = useState<[string, Comments["writing"]]>([
+    "",
+    null,
+  ]);
   const viewed = document.versions.find((item) => item.version === viewing);
   const title = viewed?.title ?? document.title;
   const kind = mediaKind(viewed?.mediaType ?? document.mediaType, title);
   const folder = shown?.files;
-  const pins = useDesignPins(props.comments, folder, title, viewing, shot);
+  const pins = buildDesignPins({
+    comments: props.comments,
+    folder,
+    title,
+    version: viewing,
+    shot,
+    open: openPin,
+    onOpen: setOpenPin,
+  });
   const comparing =
     folder === undefined &&
     mode.kind === "compare" &&

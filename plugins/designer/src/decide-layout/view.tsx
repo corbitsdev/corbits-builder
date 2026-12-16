@@ -6,17 +6,12 @@ import {
   ComposerBridgeProvider,
   useComposerBridge,
   type ComposerBridgeConfig,
-  type PromptToken,
 } from "@corbits-builder/plugin-ui/composer-bridge";
 import {
   ComposerWords,
   ScreenActions,
 } from "@corbits-builder/plugin-ui/screen-actions";
 import { SettledAnswers } from "@corbits-builder/plugin-ui/screen-card";
-import {
-  NO_COMMENTS,
-  type Comments,
-} from "@corbits-builder/plugin-ui/comments";
 import type { Recommendation } from "../choice-cards.tsx";
 import type { Advice, Recommended } from "./advise.ts";
 import {
@@ -42,7 +37,6 @@ import styles from "./view.module.css";
 
 type Answer = typeof Output.infer;
 type Props = ScreenViewProps<typeof Input.infer, Answer, Advice>;
-type Question = keyof NonNullable<Answer["comments"]>;
 
 type AskProps<Id extends string> = {
   ask: string;
@@ -54,8 +48,6 @@ type AskProps<Id extends string> = {
   onPick: (pick: Id) => void;
   onRemove: () => void;
   onSend: (pick: Id, words: string) => boolean | Promise<boolean>;
-  comments: Comments;
-  onComment: (comments: Comments) => void;
 };
 
 const NAVIGATION_OPTIONS: readonly LayoutOption<LofiNavigation>[] = [
@@ -105,36 +97,22 @@ function recommendation<Id extends string>({
 export function layoutComposerConfig<Id extends string>({
   options,
   picked,
-  comments,
   submitting,
   onRemove,
-  onComment,
 }: {
   options: readonly LayoutOption<Id>[];
   picked: Id | null;
-  comments: Comments;
   submitting: boolean;
   onRemove: () => void;
-  onComment: (comments: Comments) => void;
 }): ComposerBridgeConfig {
   const shown = options.find((option) => option.id === picked);
-  const tokens: PromptToken[] = [];
-  if (shown !== undefined)
-    tokens.push({
-      label: shown.title,
-      disabled: submitting,
-      onRemove,
-    });
-  if (comments.comments.length > 0)
-    tokens.push({
-      label: text.comments(comments.comments.length),
-      disabled: submitting,
-      onRemove: () => onComment(NO_COMMENTS),
-    });
-  return { tokens };
+  if (shown === undefined) return {};
+  return {
+    tokens: [{ label: shown.title, disabled: submitting, onRemove }],
+  };
 }
 
-/** The picks, then the person's own words and comments, so the record shows nothing was lost. */
+/** The picks, then the person's own words, so the record shows nothing was lost. */
 function Settled({ answer }: { answer: Answer }) {
   const answers = [{ asked: text.asked, answer: chosen(answer) }];
   if (answer.details !== undefined)
@@ -172,16 +150,6 @@ function DecideLayout(props: Props) {
     props.setDraft(sent.draft);
     return true;
   };
-  const commenting = (question: Question) => ({
-    comments: draft.comments?.[question] ?? NO_COMMENTS,
-    onComment: (next: Comments) =>
-      props.setDraft((current) => ({
-        comments: {
-          ...current.comments,
-          [question]: { comments: [...next.comments], writing: next.writing },
-        },
-      })),
-  });
   let question = null;
   if (questionOf(asked, draft) === "navigation" && asked.navigation !== null)
     question = (
@@ -196,7 +164,6 @@ function DecideLayout(props: Props) {
         onPick={(navigation) => props.setDraft(pickedOn(draft, { navigation }))}
         onRemove={() => props.setDraft({ navigation: REMOVED })}
         onSend={(navigation, words) => send({ navigation }, words)}
-        {...commenting("navigation")}
       />
     );
   else if (asked.records !== null)
@@ -216,7 +183,6 @@ function DecideLayout(props: Props) {
           onPick={(records) => props.setDraft(pickedOn(draft, { records }))}
           onRemove={() => props.setDraft({ records: REMOVED })}
           onSend={(records, words) => send({ records }, words)}
-          {...commenting("records")}
         />
       </>
     );
@@ -241,18 +207,9 @@ function Ask<Id extends string>({
   onPick,
   onRemove,
   onSend,
-  comments,
-  onComment,
 }: AskProps<Id>) {
   const bridge = useComposerBridge(
-    layoutComposerConfig({
-      options,
-      picked,
-      comments,
-      submitting,
-      onRemove,
-      onComment,
-    }),
+    layoutComposerConfig({ options, picked, submitting, onRemove }),
   );
   const composer = useContext(ComposerWords);
   const words = composer?.typed ?? "";

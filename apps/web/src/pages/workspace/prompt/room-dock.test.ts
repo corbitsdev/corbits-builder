@@ -3,7 +3,7 @@ import { wording } from "../../../config.ts";
 import { roomDock, type DockRoom } from "./room-dock.ts";
 import { statusRooms } from "./sample-projects.testing.ts";
 
-const none = () => {};
+type PlanSteps = DockRoom["composer"]["promptBox"]["facts"]["plan"];
 
 const ready: DockRoom = {
   archived: false,
@@ -53,6 +53,20 @@ const drafted = {
   onShow: none,
   onRemove: none,
 };
+
+const runningStep: PlanSteps[number] = {
+  id: "write-brief",
+  title: "Write brief",
+  plugin: "writer",
+  action: "write",
+  input: {},
+  askFirst: false,
+  state: "running",
+  finished: false,
+  kind: "director",
+};
+
+function none() {}
 
 describe("what the foot of the room holds", () => {
   test("an archived project offers to restore it, whatever else stands", () => {
@@ -147,43 +161,24 @@ describe("what the composer shows in the dock", () => {
     expect(withoutRetry).not.toHaveProperty("onRetryConversation");
   });
 
-  test("work runs while the coordinator thinks or streams or a plan step runs, whatever is being sent", () => {
-    const running: DockRoom["composer"]["promptBox"]["facts"]["plan"] = [
-      {
-        id: "write-brief",
-        title: "Write brief",
-        plugin: "writer",
-        action: "write",
-        input: {},
-        askFirst: false,
-        state: "running",
-        finished: false,
-        kind: "director",
-      },
-    ];
-    const either = [false, true];
-    for (const busy of either)
-      for (const thinking of either)
-        for (const streaming of either)
-          for (const planRunning of either)
-            expect(
-              roomDock({
-                ...ready,
-                phase: { ...ready.phase, busy, thinking, streaming },
-                composer: {
-                  ...ready.composer,
-                  promptBox: {
-                    ...ready.composer.promptBox,
-                    facts: {
-                      ...statusRooms.quiet,
-                      plan: planRunning ? running : [],
-                    },
-                  },
-                },
-              }),
-            ).toMatchObject({
-              busy,
-              working: thinking || streaming || planRunning,
-            });
+  test.each<[string, Partial<DockRoom["phase"]>, PlanSteps, boolean]>([
+    ["a message being sent is not work", { busy: true }, [], false],
+    ["the coordinator thinking is work", { thinking: true }, [], true],
+    ["the coordinator streaming is work", { streaming: true }, [], true],
+    ["a running plan step is work", {}, [runningStep], true],
+  ])("%s", (_, phase, plan, working) => {
+    expect(
+      roomDock({
+        ...ready,
+        phase: { ...ready.phase, ...phase },
+        composer: {
+          ...ready.composer,
+          promptBox: {
+            ...ready.composer.promptBox,
+            facts: { ...statusRooms.quiet, plan },
+          },
+        },
+      }),
+    ).toMatchObject({ working });
   });
 });

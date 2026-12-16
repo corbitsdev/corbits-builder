@@ -6,7 +6,12 @@ import type {
 import { MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
 import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
-import { filedShots, filesAddress, folderKey, shotsByFolder } from "./files.ts";
+import {
+  filesAddress,
+  folderKey,
+  shotsByFolder,
+  type FiledFolder,
+} from "./files.ts";
 import {
   findArtifact,
   readArtifactContent,
@@ -23,31 +28,30 @@ const ApprovalBody = type({
   "sha256?": "string > 0",
 });
 // Read from the bytes, since the stored type is whatever the uploading client claimed.
-const RASTER_IMAGES = [
+const RASTER_IMAGES: readonly (readonly [string, RegExp])[] = [
   ["image/png", /^\x89PNG\r\n/],
   ["image/jpeg", /^\xff\xd8\xff/],
   ["image/gif", /^GIF8[79]a/],
   ["image/webp", /^RIFF[^]{4}WEBP/],
-] as const;
+];
 
-const isDesignFolder = (kind: string) =>
-  kind === "design" ||
-  kind === "design_option" ||
-  kind.startsWith("design_option:");
+function isDesignFolder(kind: string) {
+  return kind === "design" || kind === "design_option";
+}
 
 async function artifactList(data: ProjectData) {
-  const designFolders = data.artifacts.flatMap((artifact) => {
-    const latest = artifact.versions.at(-1);
-    return latest?.files && isDesignFolder(artifact.kind) ? [latest.files] : [];
-  });
-  const shotsMap = await shotsByFolder(designFolders);
+  const designFolders = new Map<string, FiledFolder>();
+  for (const artifact of data.artifacts) {
+    if (!isDesignFolder(artifact.kind)) continue;
+    const files = artifact.versions.at(-1)?.files;
+    if (files) designFolders.set(artifact.artifactId, files);
+  }
+  const shotsMap = await shotsByFolder([...designFolders.values()]);
   const artifacts: ArtifactListItem[] = data.artifacts.flatMap((artifact) => {
     const latest = artifact.versions.at(-1);
     if (!latest) return [];
-    const shots =
-      latest.files && isDesignFolder(artifact.kind)
-        ? shotsMap.get(folderKey(latest.files))
-        : undefined;
+    const designFolder = designFolders.get(artifact.artifactId);
+    const shots = designFolder && shotsMap.get(folderKey(designFolder));
     return [
       {
         artifactId: artifact.artifactId,
@@ -78,11 +82,11 @@ async function artifactList(data: ProjectData) {
   });
   const inFlight: InFlightRun[] = data.runs
     .filter((run) => run.status === "running" || run.status === "paused")
-    .map((run) => ({
+    .map((run): InFlightRun => ({
       runId: run.runId,
       role: run.role,
       startedAt: run.startedAt,
-      status: "running" as const,
+      status: "running",
       state: run.state,
       ...(run.stretchAt ? { since: run.stretchAt } : {}),
       ...(run.concept ? { concept: run.concept } : {}),
@@ -129,6 +133,12 @@ export function mountArtifactRoutes(
         ));
       if (!artifact || !read)
         return refuse(404, "artifact_not_found", "No such document.");
+      const filed = read.version.files;
+      let shots: string[] | undefined;
+      if (filed && isDesignFolder(artifact.kind)) {
+        const shotsMap = await shotsByFolder([filed]);
+        shots = shotsMap.get(folderKey(filed));
+      }
       return json({
         artifactId,
         kind: artifact.kind,
@@ -137,13 +147,11 @@ export function mountArtifactRoutes(
         sha256: read.version.sha256,
         filedAt: read.version.filedAt,
         content: read.content,
-        ...(read.version.files
+        ...(filed
           ? {
               files: {
-                ...filesAddress(read.version.files, artifact.title),
-                ...(isDesignFolder(artifact.kind)
-                  ? await filedShots(read.version.files)
-                  : {}),
+                ...filesAddress(filed, artifact.title),
+                ...(shots ? { shots } : {}),
               },
             }
           : {}),

@@ -26,6 +26,20 @@ export const DESIGNER_INPUTS = [
   "product_requirements",
 ] as const;
 
+// The design is a folder the browser opens as it is, so the page's own script does what a mockup
+// needs: the hash picks the screen and its state, and data attributes open dialogs and toasts.
+const FOLDER = `Your design is the folder out/. If it is empty, copy .inputs/start/ into it; otherwise change the design it holds.
+- index.html: inside <main class="app-main">, one <section data-screen="name"> per screen, holding a <div data-state="populated">, its other states, then its dialogs and toasts. The page's script, which stays, shows #/name and #/name/state; a button's data-open or data-toast names the id of the dialog or toast it opens, and data-close closes its dialog. The header navigation links the top-level screens as <a href="#/name">.
+- tokens.css: the design tokens, under the names the kit's components read; the coder copies them into the app by name. Blocks marked as the person's look tweaks are their own changes and stay.
+- styles.css: the kit's component rules, with this product's rules added at the end.
+- DESIGN.md: a template to fill in last.
+- .shots/: a PNG of each route at 1280x800, taken once the design is finished. First move any .shots/ from an earlier pass out of out/, so no old picture stays. Then save #/name as out/.shots/name.png and #/name/state as out/.shots/name/state.png, with builder look's batch capture when it has one, else one builder look per route. Leave out a route it cannot reach.
+bun .inputs/links.ts lists every #/ link, data-open and data-toast whose screen, state, dialog or toast is missing, and every screen after the first that no #/ link outside it opens.`;
+
+// An idea is compared side by side with others to pick a direction, and is worth only the minutes
+// that takes; the picked one grows into the full design on a later pass.
+const IDEA = `This design is an idea the person compares side by side with others to pick a direction, so it is one static screen: the one a person sees first, as the only <section data-screen> in index.html, with its populated state alone and no dialogs or toasts. Nothing needs to work, so its buttons and links may open nothing. bun .inputs/links.ts --idea checks that it is one screen.`;
+
 /**
  * The full theme a concept's label names: a look that is a theme itself, with the foundations its
  * DESIGN.md lays down. A designer draws only from one of these or from a theme it creates, since a
@@ -38,20 +52,6 @@ export function fullTheme(label: string) {
   if (foundations === undefined) return undefined;
   return { label: look.label, foundations };
 }
-
-// The design is a folder the browser opens as it is, so the page's own script does what a mockup
-// needs: the hash picks the screen and its state, and data attributes open dialogs and toasts.
-const FOLDER = `Your design is the folder out/. If it is empty, copy .inputs/start/ into it; otherwise change the design it holds.
-- index.html: inside <main class="app-main">, one <section data-screen="name"> per screen, holding a <div data-state="populated">, its other states, then its dialogs and toasts. The page's script, which stays, shows #/name and #/name/state; a button's data-open or data-toast names the id of the dialog or toast it opens, and data-close closes its dialog. The header navigation links the top-level screens as <a href="#/name">.
-- tokens.css: the design tokens, under the names the kit's components read; the coder copies them into the app by name. Blocks marked as the person's look tweaks are their own changes and stay.
-- styles.css: the kit's component rules, with this product's rules added at the end.
-- DESIGN.md: a template to fill in last.
-- .shots/: a PNG of each route at 1280x800, taken once the design is finished. First move any .shots/ from an earlier pass out of out/, so no old picture stays. Then save #/name as out/.shots/name.png and #/name/state as out/.shots/name/state.png, with builder look's batch capture when it has one, else one builder look per route. Leave out a route it cannot reach.
-bun .inputs/links.ts lists every button and link that opens nothing.`;
-
-// An idea is compared side by side with others to pick a direction, and is worth only the minutes
-// that takes; the picked one grows into the full design on a later pass.
-const IDEA = `This design is an idea the person compares side by side with others to pick a direction, so it is one static screen: the one a person sees first, as the only <section data-screen> in index.html, with its populated state alone and no dialogs or toasts. Nothing needs to work, so its buttons and links may open nothing. bun .inputs/links.ts --idea checks that it is one screen.`;
 
 // It names the look, not what out/ starts from, since a later pass changes the design an earlier
 // one left. A concept with no theme behind it is told so, since it starts on the starter's kit

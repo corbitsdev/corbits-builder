@@ -1,3 +1,4 @@
+import { type } from "arktype";
 import { describe, expect, mock, test } from "bun:test";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -5,11 +6,10 @@ import {
   ComposerBridgeProvider,
   type ComposerBridge,
 } from "@corbits-builder/plugin-ui/composer-bridge";
-import { NO_COMMENTS } from "@corbits-builder/plugin-ui/comments";
 import { ComposerWords } from "@corbits-builder/plugin-ui/screen-actions";
 import type { Advice } from "./advise.ts";
 import { pickedOn, REMOVED, sendOn, text } from "./definition.ts";
-import type { Output } from "./schema.ts";
+import { Output } from "./schema.ts";
 import DecideLayout, { layoutComposerConfig } from "./view.tsx";
 
 type Answer = typeof Output.infer;
@@ -45,7 +45,6 @@ function renderWithBridge({
 } = {}) {
   let currentDraft: Draft = draft;
   const submitted: Answer[] = [];
-  const setOffer = mock(() => {});
   let capturedAction: ReactNode = undefined;
   let primaryCalls = 0;
 
@@ -57,7 +56,7 @@ function renderWithBridge({
       return action;
     },
     setPlaceholder: null,
-    setOffer,
+    setOffer: null,
     setAsk: null,
     setTokens: null,
   };
@@ -95,8 +94,6 @@ function renderWithBridge({
     html,
     capturedAction,
     primaryCalls,
-    setOffer,
-    setDraft,
     submit,
     submitted,
     draft: () => currentDraft,
@@ -142,61 +139,43 @@ describe("DecideLayout primary action and composer behavior", () => {
     expect(view.submitted).toEqual([{ navigation: "top-bar" }]);
   });
 
-  test("preserves pinned comments across steps when clicking the primary button", () => {
-    const step1 = renderWithBridge({
-      draft: {
-        navigation: "sidebar",
-        comments: {
-          navigation: {
-            comments: [
-              {
-                id: "c1",
-                target: "sidebar",
-                label: "Sidebar",
-                at: { x: 0.5, y: 0.5 },
-                text: "Keep nav compact",
-              },
-            ],
-            writing: null,
-          },
+  test("a draft saved when diagrams took comments sends them once, unless the pick changes", () => {
+    const draft: Draft = {
+      navigation: "sidebar",
+      comments: {
+        navigation: {
+          comments: [
+            {
+              id: "c1",
+              target: "sidebar",
+              label: "Sidebar",
+              at: { x: 0.5, y: 0.5 },
+              text: "Keep nav compact",
+            },
+          ],
+          writing: null,
         },
       },
-    });
-    asButton(step1.capturedAction).props.onClick?.();
-    expect(step1.submit).not.toHaveBeenCalled();
+    };
+    expect(Output(draft)).not.toBeInstanceOf(type.errors);
 
-    const step2 = renderWithBridge({
-      draft: {
-        ...step1.draft(),
-        records: "cards",
-        comments: {
-          ...step1.draft().comments,
-          records: {
-            comments: [
-              {
-                id: "c2",
-                target: "cards",
-                label: "Cards",
-                at: { x: 0.2, y: 0.4 },
-                text: "Larger spacing",
-              },
-            ],
-            writing: null,
-          },
-        },
-      },
-    });
-    asButton(step2.capturedAction).props.onClick?.();
-    expect(step2.submitted).toEqual([
+    const sent = (saved: Draft) => {
+      const step1 = renderWithBridge({ draft: saved });
+      asButton(step1.capturedAction).props.onClick?.();
+      const step2 = renderWithBridge({ draft: step1.draft() });
+      asButton(step2.capturedAction).props.onClick?.();
+      return step2.submitted;
+    };
+    expect(sent(draft)).toEqual([
       {
         navigation: "sidebar",
-        records: "cards",
-        details: [
-          text.commentLine("Sidebar", "Keep nav compact"),
-          text.commentLine("Cards", "Larger spacing"),
-        ].join("\n"),
+        records: "table",
+        details: text.commentLine("Sidebar", "Keep nav compact"),
       },
     ]);
+    expect(
+      sent({ ...draft, ...pickedOn(draft, { navigation: "top-bar" }) }),
+    ).toEqual([{ navigation: "top-bar", records: "table" }]);
   });
 
   test("omits primary action when pick is removed and disables it while submitting", () => {
@@ -210,7 +189,6 @@ describe("DecideLayout primary action and composer behavior", () => {
 
   test("does not register a composer send interceptor so typed questions go to chat instead of auto-submitting", () => {
     const onRemove = mock(() => {});
-    const onComment = mock(() => {});
     const config = layoutComposerConfig({
       options: [
         {
@@ -220,36 +198,16 @@ describe("DecideLayout primary action and composer behavior", () => {
         },
       ],
       picked: "sidebar",
-      comments: {
-        comments: [
-          {
-            id: "c1",
-            target: "sidebar",
-            label: "Sidebar",
-            at: { x: 0.5, y: 0.5 },
-            text: "Note",
-          },
-        ],
-        writing: null,
-      },
       submitting: false,
       onRemove,
-      onComment,
     });
 
     expect(config.send).toBeUndefined();
     expect(config.tokens?.map((token) => token.label)).toEqual([
       text.navigation.options.sidebar.title,
-      text.comments(1),
     ]);
     config.tokens?.[0]?.onRemove();
     expect(onRemove).toHaveBeenCalledTimes(1);
-    config.tokens?.[1]?.onRemove();
-    expect(onComment).toHaveBeenCalledWith(NO_COMMENTS);
-
-    const view = renderWithBridge();
-    expect(view.setOffer).not.toHaveBeenCalled();
-    expect(view.submit).not.toHaveBeenCalled();
   });
 
   test("renders primary button inline via ScreenActions when no composer bridge is mounted", () => {

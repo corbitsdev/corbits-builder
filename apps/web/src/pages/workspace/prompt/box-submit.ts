@@ -28,26 +28,19 @@ export type ComposerBox = {
 };
 
 /**
- * The one action at the end of the typing row. Only the DOM knows whether a card has put its buttons
- * there, so the `card_or_*` kinds name what stands while it has not: the stylesheet hides Send and
- * Stop behind a card's buttons.
+ * What stands at the end of the typing row. Only the DOM knows whether a card has put its buttons
+ * there, so Stop can stand with them: the stylesheet hides Send and Stop behind a card's buttons.
  */
-export type ComposerAction =
-  | { kind: "enable_ai"; showCardActions: false; submitMode: "none" }
-  | { kind: "comments" | "typed"; showCardActions: false; submitMode: "send" }
-  | { kind: "card_or_stop"; showCardActions: true; submitMode: "stop" }
-  | { kind: "card_or_send"; showCardActions: true; submitMode: "send" };
+export type ComposerAction = { showCardActions: boolean; stops: boolean };
 
 export function composerAction(box: ComposerBox): ComposerAction {
-  if (box.needsProvider)
-    return { kind: "enable_ai", showCardActions: false, submitMode: "none" };
-  if ((box.commentsReady || box.screenAlone) && box.label !== null)
-    return { kind: "comments", showCardActions: false, submitMode: "send" };
-  if (box.typed)
-    return { kind: "typed", showCardActions: false, submitMode: "send" };
-  if (box.working && box.stoppable && !box.screenAlone)
-    return { kind: "card_or_stop", showCardActions: true, submitMode: "stop" };
-  return { kind: "card_or_send", showCardActions: true, submitMode: "send" };
+  const sendIsNamed =
+    (box.commentsReady || box.screenAlone) && box.label !== null;
+  const showCardActions = !box.needsProvider && !sendIsNamed && !box.typed;
+  return {
+    showCardActions,
+    stops: showCardActions && box.working && box.stoppable && !box.screenAlone,
+  };
 }
 
 export function submit(text: string, to: SendTo): Sent {

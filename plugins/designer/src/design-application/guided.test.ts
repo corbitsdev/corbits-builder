@@ -9,7 +9,6 @@ import {
   backFrom,
   GUIDED_START,
   NO_OVERRIDES,
-  openingOn,
   overridesOf,
   pathChange,
   sendOn,
@@ -48,11 +47,19 @@ const ON_TYPOGRAPHY: Draft = {
   pairing: "console",
 };
 const WORDS = "Warm, never twee";
+const CORNERS = "friendly-authority/corners";
+const TONE = "friendly-authority/tone";
 
 function advance(draft: Draft, words = ""): Draft {
   const sent = sendOn(draft, words);
   if (sent === undefined || !("draft" in sent)) throw new Error("Not sent");
   return { ...draft, ...sent.draft };
+}
+
+function answered(draft: Draft, words = "") {
+  const sent = sendOn(draft, words);
+  if (sent === undefined || !("answer" in sent)) throw new Error("No answer");
+  return sent.answer;
 }
 
 test("sendOn refuses empty step or missing palette", () => {
@@ -89,14 +96,12 @@ test("long notes stay valid and path switches clear stale state", () => {
     palette: "glass",
     pairing: "console",
   };
-  const s = "s".repeat(MAX_NOTES_LENGTH + 500);
-  const onColor = { ...advance(onSliders, s), step: "color" as const };
+  const tooLong = "s".repeat(MAX_NOTES_LENGTH + 500);
+  const onColor: Draft = { ...advance(onSliders, tooLong), step: "color" };
   const onTypography = advance(onColor, "a".repeat(3000));
-  const capped = sendOn(onTypography, "b".repeat(3000));
-  if (capped === undefined || !("answer" in capped))
-    throw new Error("No answer");
-  expect(Output(capped.answer)).not.toBeInstanceOf(type.errors);
-  expect(capped.answer.sliders?.notes?.length).toBe(MAX_NOTES_LENGTH);
+  const capped = answered(onTypography, "b".repeat(3000));
+  expect(Output(capped)).not.toBeInstanceOf(type.errors);
+  expect(capped.sliders?.notes?.length).toBe(MAX_NOTES_LENGTH);
 
   const inspired: Draft = {
     ...ON_TYPOGRAPHY,
@@ -118,66 +123,90 @@ test("long notes stay valid and path switches clear stale state", () => {
   ).toBe("");
 });
 
-test("scorecard feedback round-trip, prepare reopen, and Looks right", () => {
-  const c = "friendly-authority/corners";
-  const t = "friendly-authority/tone";
-  const blank: Draft = { ...ON_TYPOGRAPHY, step: "scorecard" };
-  expect(sendOn({ ...blank, overrides: NO_OVERRIDES }, "")).toBeUndefined();
-  expect(openingOn(blank, "color").step).toBe("color");
+test("scorecard feedback carries the open comment and typed words, and saves only overrides", () => {
+  const blank: Draft = {
+    ...ON_TYPOGRAPHY,
+    step: "scorecard",
+    overrides: NO_OVERRIDES,
+  };
+  expect(sendOn(blank, "")).toBeUndefined();
 
-  const pin = { id: "2", target: c, label: "C", at: { x: 0, y: 1 } };
-  const writing = { kind: "new" as const, pin, words: "  Soft  " };
-  const overrides = { ...NO_OVERRIDES, comments: { comments: [], writing } };
-  const draft = { ...blank, overrides };
+  const pin = { id: "2", target: CORNERS, label: "C", at: { x: 0, y: 1 } };
+  const draft: Draft = {
+    ...blank,
+    overrides: {
+      ...NO_OVERRIDES,
+      comments: {
+        comments: [],
+        writing: { kind: "new", pin, words: "  Soft  " },
+      },
+    },
+  };
   expect(stepBoxOf("scorecard", draft).chip).toBe("1 comment");
-  const sent = sendOn(draft, WORDS);
-  if (sent === undefined || !("answer" in sent)) throw new Error("No answer");
-  const { answer } = sent;
-  expect([answer.path, answer.details]).toEqual(["guided-feedback", WORDS]);
-  expect(answer.sliders).toEqual({ values: MOVED });
-  const { comments, writing: open } = answer.overrides?.comments ?? {};
-  expect([comments?.[0]?.text, open]).toEqual(["Soft", null]);
-  const { writes, settles, prepare } = definition;
+
+  const answer = answered(draft, WORDS);
+  expect(answer).toMatchObject({
+    path: "guided-feedback",
+    details: WORDS,
+    sliders: { values: MOVED },
+    overrides: { comments: { comments: [{ text: "Soft" }], writing: null } },
+  });
+  const { writes, settles } = definition;
   expect(settles?.(answer)).toBe(false);
   for (const key of [VALUE.theme, VALUE.tokens, VALUE.sliders])
     expect(writes?.[key]?.(answer)).toBeUndefined();
   expect(writes?.[VALUE.overrides]?.(answer)).toEqual(answer.overrides);
+});
 
-  const clean = prepare?.(Input.assert({ step: "scorecard" }), {});
-  expect("cardOverrides" in (clean?.saved?.overrides ?? {})).toBe(false);
-  const insp = [{ id: "1", source: "said" as const, title: "C", quote: "Q" }];
-  const prevCards = { [t]: { title: "Dry" } };
-  const prev = { ...COMMENTED, inspiration: insp, cardOverrides: prevCards };
-  const patch = { [c]: { not: "No sharp" }, [t]: { not: "No jokes" } };
-  const input = Input.assert({ cardOverrides: patch });
-  const proj = { [VALUE.theme]: "quiet", [VALUE.sliders]: null };
-  const saved = prepare?.(input, { ...proj, [VALUE.overrides]: prev })?.saved;
-  expect(saved?.step).toBe("scorecard");
-  expect(saved?.overrides?.inspiration).toEqual(insp);
-  expect(saved?.overrides?.comments).toEqual(NO_OVERRIDES.comments);
-  const withS = prepare?.(Input.assert({ sliders: MOVED }), {});
-  expect(withS?.saved?.sliders).toEqual({ values: MOVED });
-  const cards = scorecard(MOVED, saved?.overrides?.cardOverrides)[0]?.cards;
-  const card = cards?.find((item) => item.key === c);
-  expect([card?.title, card?.not]).toEqual(["Sharp corners", "No sharp"]);
-  expect(card?.look).toEqual({ kind: "corners", radius: 0 });
-  const tCard = cards?.find((item) => item.key === t);
-  expect([tCard?.title, tCard?.not]).toEqual(["Dry", "No jokes"]);
-  const prose = lookAnswers({ values: MOVED }, saved?.overrides);
-  expect(prose).toContain("Sharp corners (No sharp)");
-  const bad = (raw: unknown) => Input({ cardOverrides: raw });
-  expect(bad({ corners: { title: "x" } })).toBeInstanceOf(type.errors);
-  expect(bad({ [c]: { stop: 2 } })).toBeInstanceOf(type.errors);
+test("card overrides reopen the scorecard merged with the saved ones, without the sent comments", () => {
+  const inspiration = [{ id: "1", source: "said", title: "C", quote: "Q" }];
+  const input = Input.assert({
+    cardOverrides: {
+      [CORNERS]: { not: "No sharp" },
+      [TONE]: { not: "No jokes" },
+    },
+  });
+  const saved = definition.prepare?.(input, {
+    [VALUE.theme]: "quiet",
+    [VALUE.sliders]: null,
+    [VALUE.overrides]: {
+      ...COMMENTED,
+      inspiration,
+      cardOverrides: { [TONE]: { title: "Dry" } },
+    },
+  }).saved;
+  expect(saved).toMatchObject({
+    step: "scorecard",
+    overrides: { inspiration, comments: NO_OVERRIDES.comments },
+  });
+
+  const [group] = scorecard(MOVED, saved?.overrides?.cardOverrides);
+  const cards = new Map(group?.cards.map((card) => [card.key, card]));
+  expect(cards.get(CORNERS)).toMatchObject({
+    title: "Sharp corners",
+    not: "No sharp",
+  });
+  expect(cards.get(TONE)).toMatchObject({ title: "Dry", not: "No jokes" });
+  expect(lookAnswers({ values: MOVED }, saved?.overrides)).toContain(
+    "Sharp corners (No sharp)",
+  );
+});
+
+test("card overrides refuse unknown cards and fields", () => {
+  for (const cardOverrides of [
+    { corners: { title: "x" } },
+    { [CORNERS]: { stop: 2 } },
+  ])
+    expect(Input({ cardOverrides })).toBeInstanceOf(type.errors);
 });
 
 test("guided-feedback sliders reopen the scorecard unchanged", () => {
   const sliders = { values: MOVED, notes: WORDS };
-  const sent = sendOn({ ...ON_TYPOGRAPHY, step: "scorecard", sliders }, WORDS);
-  if (sent === undefined || !("answer" in sent)) throw new Error("No answer");
-  const input = Input.assert({
-    step: "scorecard",
-    sliders: sent.answer.sliders,
-  });
+  const answer = answered(
+    { ...ON_TYPOGRAPHY, step: "scorecard", sliders },
+    WORDS,
+  );
+  const input = Input.assert({ step: "scorecard", sliders: answer.sliders });
   expect(definition.prepare?.(input, {}).saved?.sliders).toEqual(sliders);
 });
 
@@ -222,18 +251,9 @@ test("base64 inspiration images stay out of overrides and finished answers", () 
       materialNames: ["moodboard.png"],
     },
   ]);
-  const finished = sendOn(
-    {
-      ...ON_TYPOGRAPHY,
-      overrides: {
-        inspiration: [card],
-        comments: { comments: [], writing: null },
-      },
-    },
-    "",
-  );
-  if (finished === undefined || !("answer" in finished))
-    throw new Error("No answer");
-  expect(finished.answer.overrides?.inspiration).toEqual(seeded.inspiration);
-  expect(JSON.stringify(finished.answer.overrides).length).toBeLessThan(1024);
+  const { overrides } = answered({
+    ...ON_TYPOGRAPHY,
+    overrides: { ...NO_OVERRIDES, inspiration: [card] },
+  });
+  expect(overrides?.inspiration).toEqual(seeded.inspiration);
 });

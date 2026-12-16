@@ -12,8 +12,10 @@ import type { LiveApp } from "@corbits-builder/schemas/artifact";
 import { AppRun } from "@corbits-builder/schemas/installed-workflows";
 import { type } from "arktype";
 import type { Server, ServerWebSocket, Subprocess } from "bun";
+import { serveLoopback } from "./host.ts";
 import {
   createTarget,
+  isErrnoCode,
   targetSocketPath,
   type Target,
   type TargetFactory,
@@ -87,27 +89,20 @@ export const VALUES_FILE = "out/values.json";
 // An address the app already runs at, which Builder serves without starting anything.
 export const ADDRESS_VALUE = "app.preview";
 
-const ErrnoError = type({ code: "string" });
 const PreviewUrl = type("string.url.parse");
 const RETRY_PREVIEW_HTML =
   '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="1"><title>Starting app preview</title><p>Starting app preview…</p>';
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set([
+  "127.0.0.1",
+  "localhost",
+  "[::1]",
+]);
 
 function declaredRun(values: Readonly<Record<string, unknown>> | undefined) {
   const run = values?.["stack.run"];
   if (run === undefined || run === null) return undefined;
   return AppRun(run);
 }
-
-const isErrnoCode = (cause: unknown, code: string) => {
-  const parsed = ErrnoError(cause);
-  return !(parsed instanceof type.errors) && parsed.code === code;
-};
-
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set([
-  "127.0.0.1",
-  "localhost",
-  "[::1]",
-]);
 
 /** Only loopback addresses outside Builder's own server and files ports may be proxied as previews. */
 export function isAllowedPreviewUrl(
@@ -130,8 +125,9 @@ function declaredAddress(
   return isAllowedPreviewUrl(url, blockedPorts) ? url : undefined;
 }
 
-const hidden = (name: string) =>
-  EXCLUDED_DIRECTORIES.has(name) || name === SKILLS;
+function hidden(name: string) {
+  return EXCLUDED_DIRECTORIES.has(name) || name === SKILLS;
+}
 
 /** The app's files, with when each last changed, leaving out installs, builds, Builder's folders and secrets. */
 export async function appFiles(
@@ -189,8 +185,7 @@ export async function appBundle(
 export class Preview {
   private app: Running | undefined;
   private ended: Ended | undefined;
-  private proxy: Server<Socket["data"]> | undefined;
-  private ipv6Proxy: Server<Socket["data"]> | undefined;
+  private proxy: ReturnType<typeof serveLoopback> | undefined;
   private target: Target | undefined;
   private idle: Timer | undefined;
   private closed = false;
@@ -338,8 +333,6 @@ export class Preview {
       if (socketDir !== undefined) {
         await rm(socketDir, { recursive: true, force: true });
       }
-      await this.ipv6Proxy?.stop(true);
-      this.ipv6Proxy = undefined;
       await this.proxy?.stop(true);
       this.proxy = undefined;
     });
@@ -499,35 +492,11 @@ export class Preview {
   }
 
   private serve() {
-    const handler = this.serveHandler.bind(this);
-    const websocket = this.websocketHandlers();
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const server = Bun.serve<Socket["data"]>({
-        hostname: "127.0.0.1",
-        port: 0,
-        fetch: handler,
-        websocket,
-      });
-      try {
-        this.ipv6Proxy = Bun.serve<Socket["data"]>({
-          hostname: "::1",
-          port: server.port,
-          fetch: handler,
-          websocket,
-        });
-        return server;
-      } catch (cause: unknown) {
-        if (
-          isErrnoCode(cause, "EADDRNOTAVAIL") ||
-          isErrnoCode(cause, "EAFNOSUPPORT") ||
-          isErrnoCode(cause, "EPROTONOSUPPORT")
-        )
-          return server;
-        void server.stop(true);
-        if (!isErrnoCode(cause, "EADDRINUSE") || attempt === 2) throw cause;
-      }
-    }
-    throw new Error("Could not bind a dual-stack loopback preview port.");
+    return serveLoopback<Socket["data"]>({
+      port: 0,
+      fetch: this.serveHandler.bind(this),
+      websocket: this.websocketHandlers(),
+    });
   }
 
   private websocketHandlers(): NonNullable<
@@ -575,6 +544,7 @@ export class Preview {
     } catch {
       return new Response("Bad Request", { status: 400 });
     }
+    // Builder's workspace folders hold agent inputs and skills outside the app's public files.
     if (parts.some((part) => BUILDER_FOLDERS.has(part)))
       return new Response("Not found", { status: 404 });
     const upstream = this.upstream();
@@ -640,7 +610,9 @@ export class Preview {
   }
 }
 
-const localAddress = (port: number) => `http://127.0.0.1:${String(port)}/`;
+function localAddress(port: number) {
+  return `http://127.0.0.1:${String(port)}/`;
+}
 
 function previewCookiePrefix(root: string, folder: string): string {
   const hash = new Bun.CryptoHasher("sha256")

@@ -13,58 +13,84 @@ import { join } from "node:path";
 import { credentialProvider } from "@corbits-builder/plugin";
 import * as dbModule from "../db/db.ts";
 import { CATALOG } from "../plugins/catalog.ts";
+import { CALLBACK_PATH } from "./plugin-credentials-routes.ts";
 import { PluginCredentials, Refused } from "./plugin-credentials.ts";
 import { Vault } from "./vault.ts";
 
+type RefreshFailure = [
+  refresh: string | undefined,
+  status: number,
+  error: string,
+  relink: boolean,
+  refused: number,
+  held: "active" | "revoked",
+];
+
 const TENANT_ID = "ws-plugin-creds-test";
+const PUBLIC_URL = new URL("http://localhost:8100");
+const REFRESH_FAILURES: RefreshFailure[] = [
+  ["refresh", 400, "invalid_grant", false, 409, "revoked"],
+  ["refresh", 400, "invalid_grant", true, 409, "active"],
+  ["refresh", 503, "invalid_grant", false, 502, "active"],
+  ["refresh", 400, "temporarily_unavailable", false, 502, "active"],
+  [undefined, 400, "invalid_grant", false, 409, "revoked"],
+  [" ", 400, "invalid_grant", false, 409, "revoked"],
+];
 const tempDirs: string[] = [];
 
-afterAll(async () => {
-  for (const dir of tempDirs.splice(0)) {
-    await rm(dir, { recursive: true, force: true });
+async function openVault() {
+  const dir = await mkdtemp(join(tmpdir(), "builder-plugin-creds-"));
+  tempDirs.push(dir);
+  const read = spyOn(dbModule, "readDoc").mockResolvedValue(undefined);
+  try {
+    const vault = await Vault.open(join(dir, "vault.key"));
+    vault.save = async () => {};
+    return vault;
+  } finally {
+    read.mockRestore();
   }
-});
+}
+
+async function openPluginCredentials(vault: Vault, kept?: unknown) {
+  const read = spyOn(dbModule, "readDoc").mockResolvedValue(kept);
+  try {
+    return await PluginCredentials.open(vault, PUBLIC_URL);
+  } finally {
+    read.mockRestore();
+  }
+}
 
 async function openCredentials(
   secretValue: string,
   plugin: "ssh" | "http-header",
 ): Promise<PluginCredentials> {
-  const dir = await mkdtemp(join(tmpdir(), "builder-plugin-creds-"));
-  tempDirs.push(dir);
-  const readSpy = spyOn(dbModule, "readDoc").mockResolvedValue(undefined);
-  try {
-    const vault = await Vault.open(join(dir, "vault.key"));
-    vault.save = async () => {};
-    await vault.hold({
-      tenantId: TENANT_ID,
-      name: "test-cred",
-      shape: {
-        plugin,
-        apiBaseUrl:
-          plugin === "ssh" ? "ssh://example.com:22" : "https://api.example.com",
-      },
-      type: "api_key",
-      secret: secretValue,
-      metadata: null,
-    });
-    return await PluginCredentials.open(
-      vault,
-      new URL("http://localhost:8100"),
-    );
-  } finally {
-    readSpy.mockRestore();
-  }
+  const vault = await openVault();
+  let apiBaseUrl = "https://api.example.com";
+  if (plugin === "ssh") apiBaseUrl = "ssh://example.com:22";
+  await vault.hold({
+    tenantId: TENANT_ID,
+    name: "test-cred",
+    shape: { plugin, apiBaseUrl },
+    type: "api_key",
+    secret: secretValue,
+    metadata: null,
+  });
+  return openPluginCredentials(vault);
 }
 
 async function openSignIn(refresh?: string) {
   const declared = CATALOG.credentials.find((c) => "signIn" in c && c.signIn);
   if (!declared) throw new Error("No plugin declares a sign-in.");
-  const creds = await openCredentials("unused", "http-header");
-  const vault = creds["vault"];
-  creds["kept"].clients.push({
-    redirectUri: creds["redirectUri"],
-    name: declared.name,
-    clientId: "client",
+  const vault = await openVault();
+  const creds = await openPluginCredentials(vault, {
+    clients: [
+      {
+        redirectUri: new URL(CALLBACK_PATH, PUBLIC_URL).href,
+        name: declared.name,
+        clientId: "client",
+      },
+    ],
+    issued: [],
   });
   const name = credentialProvider(declared.name);
   const link = (secret: string, expiresAt: string | null) =>
@@ -81,6 +107,12 @@ async function openSignIn(refresh?: string) {
   const row = await link("old", new Date(0).toISOString());
   return { vault, row, resolve: () => creds.resolve(TENANT_ID, name), link };
 }
+
+afterAll(async () => {
+  for (const dir of tempDirs) {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 describe("PluginCredentials sign-in refresh", () => {
   afterEach(() => mock.restore());
@@ -119,15 +151,14 @@ describe("PluginCredentials sign-in refresh", () => {
   );
 
   test("maps refresh failures to Refused and revokes only 4xx invalid_grant or missing refresh", async () => {
-    const cases = [
-      ["refresh", 400, "invalid_grant", false, 409, "revoked"],
-      ["refresh", 400, "invalid_grant", true, 409, "active"],
-      ["refresh", 503, "invalid_grant", false, 502, "active"],
-      ["refresh", 400, "temporarily_unavailable", false, 502, "active"],
-      [undefined, 400, "invalid_grant", false, 409, "revoked"],
-      [" ", 400, "invalid_grant", false, 409, "revoked"],
-    ] as const;
-    for (const [refresh, status, error, relink, refused, held] of cases) {
+    for (const [
+      refresh,
+      status,
+      error,
+      relink,
+      refused,
+      held,
+    ] of REFRESH_FAILURES) {
       const { row, resolve, link } = await openSignIn(refresh);
       const answer = Promise.withResolvers<Response>();
       const fetched = spyOn(globalThis, "fetch").mockReturnValue(
@@ -137,12 +168,14 @@ describe("PluginCredentials sign-in refresh", () => {
       if (relink) await link("relinked", null);
       answer.resolve(Response.json({ error }, { status }));
       const [outcome] = await Promise.allSettled([resolving]);
-      const code = refused === 409 ? "sign_in_expired" : "sign_in_failed";
-      const reason =
-        outcome?.status === "rejected" ? outcome.reason : undefined;
+      let code = "sign_in_failed";
+      if (refused === 409) code = "sign_in_expired";
+      if (outcome.status !== "rejected")
+        throw new Error("Expected refresh refusal");
+      const reason: unknown = outcome.reason;
       expect(reason).toBeInstanceOf(Refused);
       expect(reason).toMatchObject({ status: refused, code });
-      expect(fetched).toHaveBeenCalledTimes(refresh?.trim() ? 1 : 0);
+      expect(fetched).toHaveBeenCalledTimes(Number(Boolean(refresh?.trim())));
       expect(row?.status).toBe(held);
       fetched.mockRestore();
     }
@@ -162,9 +195,10 @@ describe("PluginCredentials.resolve hardening", () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(Error);
-    expect((caught as Error).message).not.toContain(canary);
-    expect((caught as Error).message).toContain("malformed");
+    if (!(caught instanceof Error))
+      throw new Error("Expected a validation error");
+    expect(caught.message).not.toContain(canary);
+    expect(caught.message).toContain("malformed");
   });
 
   test("never leaks raw header secret values in validation errors", async () => {
@@ -179,9 +213,10 @@ describe("PluginCredentials.resolve hardening", () => {
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(Error);
-    expect((caught as Error).message).not.toContain(canary);
-    expect((caught as Error).message).toContain("malformed");
+    if (!(caught instanceof Error))
+      throw new Error("Expected a validation error");
+    expect(caught.message).not.toContain(canary);
+    expect(caught.message).toContain("malformed");
   });
 
   test("constructs explicit SSH credential fields so extra keys cannot override sends", async () => {

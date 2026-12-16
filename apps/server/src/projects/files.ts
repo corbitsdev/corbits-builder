@@ -8,11 +8,12 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
+import { serveLoopback } from "@corbits-builder/isolation/host";
 import type { FilesAddress } from "@corbits-builder/schemas/artifact";
 import { downloadName } from "@corbits-builder/schemas/download-name";
 import { zip } from "@corbits/zip";
 import { type } from "arktype";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import {
   blobs,
   drizzleDb,
@@ -32,12 +33,6 @@ import {
 /** One version of a filed folder. */
 export type FiledFolder = { id: string; version: number };
 
-const ErrnoError = type({ code: "string" });
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set([
-  "127.0.0.1",
-  "localhost",
-  "::1",
-]);
 const ListingSchema = type.Record("string", "string");
 const FolderVersionRow = type({
   version: "number.integer",
@@ -86,11 +81,18 @@ const FILED = {
 };
 
 const SHOT = /^\.shots\/[\w-]+(?:\/[\w-]+)?\.png$/;
-const isRootShot = (path: string) => path.startsWith(".shots/");
 
-const blobKey = (sha256: string) => `file:${sha256}`;
-const sha256Of = (bytes: Uint8Array) =>
-  new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+function isRootShot(path: string) {
+  return path.startsWith(".shots/");
+}
+
+function blobKey(sha256: string) {
+  return `file:${sha256}`;
+}
+
+function sha256Of(bytes: Uint8Array) {
+  return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+}
 
 /** Where version `version` of output `id` is served, and its zip, named for the person's title. */
 export function filesAddress(
@@ -183,8 +185,9 @@ function sameListing(a: Record<string, string>, b: Record<string, string>) {
 }
 
 /** Key identifying a filed folder version in batch lookups. */
-export const folderKey = ({ id, version }: FiledFolder) =>
-  `${id}\0${String(version)}`;
+export function folderKey({ id, version }: FiledFolder) {
+  return `${id}\0${String(version)}`;
+}
 
 function withoutRootShots(
   listing: Record<string, string>,
@@ -213,23 +216,14 @@ async function listingOf({
   return row ? FilesRow.assert(row).files : undefined;
 }
 
-/** Screenshots filed with a design folder version, or `{}` when none are filed. */
-export async function filedShots(
-  filed: FiledFolder,
-): Promise<Pick<FilesAddress, "shots">> {
-  const listing = await listingOf(filed);
-  const shots = listing ? shotsInListing(listing) : [];
-  return shots.length > 0 ? { shots } : {};
-}
-
 /** Screenshots filed across design folder versions, keyed by `folderKey`, in one query. */
 export async function shotsByFolder(
   folders: readonly FiledFolder[],
 ): Promise<Map<string, string[]>> {
   const map = new Map<string, string[]>();
   if (folders.length === 0) return map;
-  const wanted = new Set(folders.map(folderKey));
-  const ids = [...new Set(folders.map(({ id }) => id))];
+  // One parameter keeps large lists within SQLite's bind limit.
+  const pairs = JSON.stringify(folders.map(({ id, version }) => [id, version]));
   const rows = await drizzleDb
     .select({
       id: folderVersions.id,
@@ -237,12 +231,13 @@ export async function shotsByFolder(
       files: folderVersions.files,
     })
     .from(folderVersions)
-    .where(inArray(folderVersions.id, ids));
+    .where(sql`(${folderVersions.id}, ${folderVersions.version}) in (
+      select json_extract(value, '$[0]'), json_extract(value, '$[1]')
+      from json_each(${pairs})
+    )`);
   for (const row of rows) {
-    const key = folderKey(row);
-    if (!wanted.has(key)) continue;
     const shots = shotsInListing(FilesRow.assert(row).files);
-    if (shots.length > 0) map.set(key, shots);
+    if (shots.length > 0) map.set(folderKey(row), shots);
   }
   return map;
 }
@@ -337,47 +332,12 @@ function filesError(cause: Error): Response {
 
 /** Serves every filed version on the Files origin. */
 export async function serveFiles(port = PORT) {
-  const host = env.HOST ?? "127.0.0.1";
-  const loopback = LOOPBACK_HOSTS.has(host);
-  const primary = Bun.serve({
+  return serveLoopback({
     port,
-    hostname: loopback ? "127.0.0.1" : host,
+    hostname: env.HOST,
     fetch: serve,
     error: filesError,
   });
-  let ipv6: ReturnType<typeof Bun.serve> | undefined;
-  if (loopback) {
-    try {
-      ipv6 = Bun.serve({
-        port: primary.port,
-        hostname: "::1",
-        fetch: serve,
-        error: filesError,
-      });
-    } catch (cause: unknown) {
-      const parsed = ErrnoError(cause);
-      const noIpv6 =
-        !(parsed instanceof type.errors) &&
-        ["EADDRNOTAVAIL", "EAFNOSUPPORT", "EPROTONOSUPPORT"].includes(
-          parsed.code,
-        );
-      if (!noIpv6) {
-        await primary.stop(true);
-        throw cause;
-      }
-    }
-  }
-  return {
-    port: primary.port,
-    hostname: primary.hostname,
-    url: primary.url,
-    async stop(closeActiveConnections?: boolean): Promise<void> {
-      await Promise.all([
-        ipv6?.stop(closeActiveConnections),
-        primary.stop(closeActiveConnections),
-      ]);
-    },
-  };
 }
 
 function decodeSegment(raw: string): string | undefined {
@@ -431,12 +391,17 @@ async function serve(request: Request): Promise<Response> {
   return notFound();
 }
 
-const badRequest = () =>
-  new Response("Bad Request", { status: 400, headers: HEADERS });
-const notFound = () =>
-  new Response("Not filed.", { status: 404, headers: HEADERS });
-const moved = (location: string) =>
-  new Response(null, { status: 301, headers: { ...HEADERS, location } });
+function badRequest() {
+  return new Response("Bad Request", { status: 400, headers: HEADERS });
+}
+
+function notFound() {
+  return new Response("Not filed.", { status: 404, headers: HEADERS });
+}
+
+function moved(location: string) {
+  return new Response(null, { status: 301, headers: { ...HEADERS, location } });
+}
 
 function contentType(path: string) {
   const type = Bun.file(path).type;

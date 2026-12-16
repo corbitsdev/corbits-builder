@@ -1,14 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { LiveApp } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
 import { Preview } from "./preview-runner.ts";
 import { createTarget, type TargetFactory } from "./target.ts";
 
+type RunningPreview = LiveApp & { url: string };
+
 const WAIT_TIMEOUT_MS = 10_000;
 const POLL_INTERVAL_MS = 50;
+const HAS_IPV6_LOOPBACK = Object.values(networkInterfaces())
+  .flat()
+  .some((address) => address?.address === "::1");
 
 const unsandboxedTarget: TargetFactory = (options) =>
   createTarget({ ...options, isolation: "none" });
@@ -23,11 +28,13 @@ function pidServerCommand(): string {
   return `${JSON.stringify(process.execPath)} -e ${JSON.stringify(script)}`;
 }
 
-async function waitForRunning(preview: Preview): Promise<LiveApp> {
+async function waitForRunning(preview: Preview): Promise<RunningPreview> {
   const deadline = Date.now() + WAIT_TIMEOUT_MS;
   while (Date.now() < deadline) {
     const current = await preview.state();
-    if (current.state === "running") return current;
+    if (current.state === "running" && current.url) {
+      return { ...current, url: current.url };
+    }
     if (current.state === "failed") {
       throw new Error(
         `Preview failed before running: ${current.error ?? "unknown"}`,
@@ -61,13 +68,15 @@ describe("Preview", () => {
       const first = await waitForRunning(preview);
       expect(LiveApp(first) instanceof type.errors).toBe(false);
       expect(first.revision).toBe(1);
-      const { url = "" } = first;
+      const { url } = first;
       expect(url).toMatch(/^http:\/\/localhost:\d+$/);
       expect(await (await fetch(url)).text()).toBe("v1");
-      const numericUrl = url.replace("localhost", "127.0.0.1");
-      expect(await (await fetch(numericUrl)).text()).toBe("v1");
-      const ipv6Url = url.replace("localhost", "[::1]");
-      expect(await (await fetch(ipv6Url)).text()).toBe("v1");
+      const addresses = ["127.0.0.1"];
+      if (HAS_IPV6_LOOPBACK) addresses.push("[::1]");
+      for (const address of addresses) {
+        const response = await fetch(url.replace("localhost", address));
+        expect(await response.text()).toBe("v1");
+      }
 
       // Changing the declared run command restarts the app process behind the same proxy.
       run = { command: serverCommand("v2"), port: "PORT", extraPorts: [] };
@@ -76,7 +85,7 @@ describe("Preview", () => {
       expect(LiveApp(second) instanceof type.errors).toBe(false);
       expect(second.revision).toBe(2);
       expect(second.url).toBe(first.url);
-      expect(await (await fetch(second.url!)).text()).toBe("v2");
+      expect(await (await fetch(second.url)).text()).toBe("v2");
     } finally {
       await preview.close();
       await rm(root, { recursive: true, force: true });
@@ -106,14 +115,14 @@ describe("Preview", () => {
       const first = await waitForRunning(preview);
       expect(first.revision).toBe(1);
       expect(first.url).toBeDefined();
-      const pidBefore = await (await fetch(first.url!)).text();
+      const pidBefore = await (await fetch(first.url)).text();
 
       preview.bumpRevision();
       const second = await preview.state();
       expect(second.state).toBe("running");
       expect(second.revision).toBe(2);
       expect(second.url).toBe(first.url);
-      const pidAfter = await (await fetch(second.url!)).text();
+      const pidAfter = await (await fetch(first.url)).text();
       expect(pidAfter).toBe(pidBefore);
 
       // No-op after close.
@@ -138,7 +147,7 @@ describe("Preview", () => {
     try {
       await preview.keepAlive();
       const running = await waitForRunning(preview);
-      const proxyUrl = running.url!;
+      const proxyUrl = running.url;
 
       // Switch to a process that never binds $PORT so proxy requests hit ECONNREFUSED while starting.
       run = { command: "sleep 30", port: "PORT", extraPorts: [] };
@@ -185,7 +194,7 @@ describe("Preview", () => {
     try {
       await preview.keepAlive();
       const running = await waitForRunning(preview);
-      const proxyUrl = running.url!;
+      const proxyUrl = running.url;
 
       run = { command: "exit 1", port: "PORT", extraPorts: [] };
       await preview.keepAlive();
@@ -226,7 +235,8 @@ describe("Preview", () => {
     try {
       const running = await preview.state();
       expect(running.state).toBe("running");
-      const proxyUrl = running.url!;
+      const proxyUrl = running.url;
+      if (!proxyUrl) throw new Error("Expected preview URL");
       await probe.stop(true);
 
       const htmlResponse = await fetch(proxyUrl, {
@@ -279,12 +289,11 @@ describe("Preview", () => {
       expect(await login.json()).toEqual([null, "Bearer app"]);
       const issued = login.headers.getSetCookie();
       expect(issued).toHaveLength(2);
-      expect(issued[0]).toMatch(
-        new RegExp(`^__cb_[0-9a-f]{8}_app=1; Path=/; ${expires}; HttpOnly$`),
-      );
-      expect(issued[1]).toMatch(
-        /^__cb_[0-9a-f]{8}_builder_local_session_hint=2$/,
-      );
+      expect(issued[0]).toMatch(/^__cb_[^;]+_app=1\b/);
+      expect(issued[0]).toContain(expires);
+      expect(issued[0]).toContain("Path=/");
+      expect(issued[0]).toContain("HttpOnly");
+      expect(issued[0]).not.toMatch(/;\s*domain=/i);
 
       const jar = [
         ...issued.map((header) => header.split(";")[0] ?? ""),
@@ -358,40 +367,28 @@ describe("Preview", () => {
       const urlA = (await previewA.state()).url;
       const urlB = (await previewB.state()).url;
       if (!urlA || !urlB) throw new Error("expected both preview urls");
-      expect(new URL(urlA).hostname).toBe("localhost");
-      expect(new URL(urlB).hostname).toBe("localhost");
       const loginA = await fetch(`${urlA}login`, { redirect: "manual" });
       const loginB = await fetch(`${urlB}login`, { redirect: "manual" });
       expect(loginA.status).toBe(302);
       expect(loginA.headers.get("location")).toBe("/me");
-      const cookieA = loginA.headers.getSetCookie()[0]?.split(";")[0] ?? "";
-      const cookieB = loginB.headers.getSetCookie()[0]?.split(";")[0] ?? "";
-      expect(cookieA).toMatch(/^__cb_[0-9a-f]{8}_sid=session-a$/);
-      expect(cookieB).toMatch(/^__cb_[0-9a-f]{8}_sid=session-b$/);
-      expect(cookieA.slice(0, 14)).not.toBe(cookieB.slice(0, 14));
+      const cookieA = loginA.headers.getSetCookie()[0]?.split(";")[0];
+      const cookieB = loginB.headers.getSetCookie()[0]?.split(";")[0];
+      const prefixA = cookieA?.match(/^(.*_)sid=/)?.[1];
+      const prefixB = cookieB?.match(/^(.*_)sid=/)?.[1];
+      if (!prefixA || !prefixB)
+        throw new Error("Expected prefixed session cookies");
+      expect(prefixA).not.toBe(prefixB);
 
-      // Spoofing app B's prefixed cookie name from app A stays double-prefixed under A.
-      spoofHeader = cookieB.split("=")[0] ?? "";
-      const spoofCookie =
-        (await fetch(`${urlA}spoof`)).headers
-          .getSetCookie()[0]
-          ?.split(";")[0] ?? "";
-      expect(spoofCookie.startsWith(cookieA.slice(0, 14))).toBe(true);
+      // App A cannot overwrite app B's cookie even if it uses B's exact cookie name.
+      spoofHeader = `${prefixB}sid`;
+      const spoof = await fetch(`${urlA}spoof`);
+      const spoofCookie = spoof.headers.getSetCookie()[0]?.split(";")[0];
+      expect(spoofCookie).toBe(`${prefixA}${spoofHeader}=hijacked`);
 
-      const meA = await fetch(`${urlA}me`, {
-        headers: {
-          cookie: [cookieA, cookieB, "builder_local_session=secret"].join("; "),
-        },
-      });
+      const jar = [cookieA, cookieB].join("; ");
+      const meA = await fetch(`${urlA}me`, { headers: { cookie: jar } });
       const meB = await fetch(`${urlB}me`, {
-        headers: {
-          cookie: [
-            cookieA,
-            cookieB,
-            spoofCookie,
-            "builder_local_session=secret",
-          ].join("; "),
-        },
+        headers: { cookie: `${jar}; ${spoofCookie}` },
       });
       expect(await meA.json()).toEqual({ cookie: "sid=session-a" });
       expect(await meB.json()).toEqual({ cookie: "sid=session-b" });

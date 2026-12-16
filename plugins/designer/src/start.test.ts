@@ -22,10 +22,6 @@ import {
 } from "./design-application/quick-designs.ts";
 import starter from "./start.ts";
 
-const unused = () => {
-  throw new Error("the designer's start does not call this");
-};
-
 const filed: Filed = {
   versions: new Map(),
   approved: () => undefined,
@@ -35,11 +31,6 @@ const filed: Filed = {
 };
 
 const FILED = ["filed:product_requirements"];
-const requireDesign = (id: string) => {
-  const found = quickDesignById(id);
-  if (found === undefined) throw new Error(`missing quick design ${id}`);
-  return found;
-};
 const QUIET = requireDesign("quiet");
 const EDITORIAL = requireDesign("editorial");
 const COMPOSED = composeSet(
@@ -47,21 +38,7 @@ const COMPOSED = composeSet(
   pairingById("console"),
   slidersOf({}).values,
 );
-const setOf = ({ id, tokens }: { id: string; tokens: unknown }) => ({
-  "design.theme": id,
-  "design.tokens": { [id]: tokens },
-});
-
 const STOP: Position = 4;
-const cardAtStop = (kind: string) => {
-  const firstSlider = SLIDERS[0];
-  if (firstSlider === undefined) throw new Error("expected slider");
-  const card = firstSlider.cards.find(
-    ({ stops }) => stops[0].look.kind === kind,
-  );
-  if (card === undefined) throw new Error(`no ${kind} card`);
-  return atStop(card.stops, STOP).title;
-};
 const ANSWERS = {
   sliderWords: "Calm for tired staff",
   cardWords: "Fewer buttons on each screen",
@@ -116,6 +93,38 @@ const GUIDED = {
   },
 };
 
+const LOOK = { label: "Workbench", direction: "Tables for takings and bills." };
+const OWN = { label: "Quiet ledger", direction: "Warm paper and ink text." };
+const task = {
+  instruction: "Design a café bookkeeping app.",
+  lookIdeas: "Left to us.",
+};
+
+// The constants above call these helpers, so they are hoisted declarations.
+function unused(): never {
+  throw new Error("the designer's start does not call this");
+}
+
+function requireDesign(id: string) {
+  const found = quickDesignById(id);
+  if (found === undefined) throw new Error(`missing quick design ${id}`);
+  return found;
+}
+
+function setOf({ id, tokens }: { id: string; tokens: unknown }) {
+  return { "design.theme": id, "design.tokens": { [id]: tokens } };
+}
+
+function cardAtStop(kind: string) {
+  const firstSlider = SLIDERS[0];
+  if (firstSlider === undefined) throw new Error("expected slider");
+  const card = firstSlider.cards.find(
+    ({ stops }) => stops[0].look.kind === kind,
+  );
+  if (card === undefined) throw new Error(`no ${kind} card`);
+  return atStop(card.stops, STOP).title;
+}
+
 function projectWith(
   facts: readonly string[],
   values: Readonly<Record<string, unknown>> = {},
@@ -154,12 +163,6 @@ function projectWith(
   return { project, assignments };
 }
 
-const LOOK = { label: "Workbench", direction: "Tables for takings and bills." };
-const OWN = { label: "Quiet ledger", direction: "Warm paper and ink text." };
-const task = {
-  instruction: "Design a café bookkeeping app.",
-  lookIdeas: "Left to us.",
-};
 const start = (input: Record<string, unknown>, project: StarterProject) =>
   starter.run({ workflow: "designer" }, input, project, "");
 
@@ -353,42 +356,33 @@ describe("design on file and start gate", () => {
 });
 
 describe("the mockup's static checks", () => {
-  test("pass an illustrated mockup and name each control that does nothing", async () => {
+  test("pass an illustrated mockup and name each missing target and unreachable screen", async () => {
     const folder = await mkdtemp(join(tmpdir(), "builder-links-"));
     const page = join(folder, "index.html");
-    const link = '<a href="#/orders/empty">Orders</a>';
-    const cases: readonly [string, string][] = [
-      [`${link}<svg><path d="M0 0h9" /></svg>`, "works"],
-      [`${link}<button data-open="new">New</button>`, "works"],
+    const script = join(import.meta.dir, "links.ts");
+    const cases: readonly [string, number, string][] = [
       [
-        `${link}<button type="button" class="button go">Go</button><button type="button" id="by-id">Id</button><button type="button" data-testid="by-test">Test</button><button type="button" class="cls">Cls</button><button type="button" class="list">List</button>`,
-        "works",
+        '<svg><path d="M0 0h9" /></svg><a href="#/orders/empty">Orders</a><button data-open="new" data-toast="note">New</button>',
+        0,
+        "has its target",
       ],
-      [`${link}<a href="#/home/empty">None</a>`, "#/home/empty"],
-      [
-        `${link}<button type="button" class="button" data-testid="fake">Send</button>`,
-        '"Send"',
-      ],
-      [`${link}<button data-open="note">Note</button>`, 'data-open="note"'],
-      [
-        `${link}<button data-open="new" data-toast="gone">Toast</button>`,
-        'data-toast="gone"',
-      ],
-      ["", 'data-screen="orders"'],
+      ['<a href="#/gone">Gone</a>', 1, "#/gone"],
+      ['<a href="#/home/empty">None</a>', 1, "#/home/empty"],
+      ['<button data-open="note">Note</button>', 1, 'data-open="note"'],
+      ['<button data-toast="gone">Toast</button>', 1, 'data-toast="gone"'],
+      ['<a href="#/home">Home</a>', 1, 'data-screen="orders"'],
     ];
     try {
-      for (const [controls, named] of cases) {
+      for (const [controls, exitCode, said] of cases) {
         await Bun.write(
           page,
           `<section data-screen="home">${controls}</section>
 <section data-screen="orders"><div data-state="empty"></div></section>
-<dialog id="new"><form><button>Save</button></form></dialog><p id="note"></p>
-<script>document.querySelector("[data-open],[data-toast]"); document.querySelectorAll("button"); if (event.button === 0) {} document.querySelector(".go"); document.getElementById("by-id"); document.querySelector('[data-testid="by-test"]'); document.querySelector('[data-testid^="nav-"]'); document.getElementsByClassName("cls"); el.classList.contains("list");</script>`,
+<dialog id="new"></dialog><p id="note"></p>`,
         );
-        const script = join(import.meta.dir, "links.ts");
         const run = Bun.spawnSync([process.execPath, script, page]);
-        expect(run.exitCode).toBe(named === "works" ? 0 : 1);
-        expect(run.stdout.toString()).toContain(named);
+        expect(run.exitCode).toBe(exitCode);
+        expect(run.stdout.toString()).toContain(said);
       }
     } finally {
       await rm(folder, { recursive: true });

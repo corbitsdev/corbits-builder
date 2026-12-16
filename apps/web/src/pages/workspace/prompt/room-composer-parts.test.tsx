@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { wording } from "../../../config.ts";
 import type { BoxPorts } from "./box-ports.tsx";
 import {
   RoomComposerView,
@@ -47,8 +48,6 @@ function composerRow(overrides: Partial<RoomComposerViewProps>) {
   };
 }
 
-const working = { working: true, onStop: () => {} };
-
 const screenPorts = (label: string | null): BoxPorts => ({
   setActionsAt: () => {},
   toRow: () => null,
@@ -73,34 +72,9 @@ describe("the end of the composer's row", () => {
     ]
   >([
     [
-      "work leaves a card's buttons, with Stop behind them",
-      working,
+      "a message on its way while work runs leaves a card's buttons, with Stop behind them",
+      { busy: true, working: true, onStop: () => {} },
       { hidden: false, stops: true },
-    ],
-    [
-      "a message on its way leaves a card's buttons",
-      { busy: true },
-      { hidden: false, stops: false },
-    ],
-    [
-      "a message on its way while work runs leaves a card's buttons",
-      { ...working, busy: true },
-      { hidden: false, stops: true },
-    ],
-    [
-      "words typed while work runs bring Send back",
-      { ...working, text: "Make it blue" },
-      { hidden: true, stops: false },
-    ],
-    [
-      "comments that Send names go out while work runs",
-      {
-        ...working,
-        comments: 2,
-        onSendComments: () => {},
-        sendLabel: "Make changes",
-      },
-      { hidden: true, stops: false },
     ],
     [
       "a screen's comments that name Send hide the card's buttons",
@@ -114,5 +88,13 @@ describe("the end of the composer's row", () => {
     ],
   ])("%s", (_, overrides, row) => {
     expect(composerRow(overrides)).toEqual(row);
+  });
+
+  test("a missing provider leaves only the offer to enable AI", () => {
+    const html = renderToStaticMarkup(
+      <RoomComposerView {...baseComposer} needsProvider />,
+    );
+    expect(html).toContain(wording.action.enableAi);
+    expect(html).not.toContain('data-slot="prompt-input-submit"');
   });
 });

@@ -98,6 +98,7 @@ export type RouteContext = {
 
 type SendSse = (event: string, data: unknown, id?: string) => void;
 
+const POST_DOCUMENT_KINDS = new Set(["app", "design", "design_option"]);
 const GRANT_URL =
   /(https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 // Any file is taken: agents read it with their shell. One upload is one request, and Bun refuses a
@@ -118,7 +119,9 @@ const APPROVAL_SUMMARY_LIMIT = 1200;
 export const ACCEPTANCE = "ACCEPTANCE.md";
 export const MANUAL = "docs/USER-MANUAL.md";
 
-const ms = (iso: string) => Date.parse(iso);
+function ms(iso: string) {
+  return Date.parse(iso);
+}
 
 export function projectStage(
   record: ProjectRecord,
@@ -195,13 +198,19 @@ export async function manualPictures(
 }
 
 // Agents are Builder's own work, so the person sees one Builder at work while any of them runs.
-export const atWork = (session: Session): boolean =>
-  wakingUnhandled(session.project.history()).length > 0 ||
-  session.working().length > 0;
+export function atWork(session: Session): boolean {
+  return (
+    wakingUnhandled(session.project.history()).length > 0 ||
+    session.working().length > 0
+  );
+}
 
-const isWakingInput = (event: Log[number]) =>
-  (event.type === "note" && event.wakes !== false) ||
-  (event.type === "message" && event.from === "person");
+function isWakingInput(event: Log[number]) {
+  return (
+    (event.type === "note" && event.wakes !== false) ||
+    (event.type === "message" && event.from === "person")
+  );
+}
 
 function gatedDocumentKinds(
   steps: readonly PlanViewStep[],
@@ -298,13 +307,9 @@ export function pendingDocumentApproval(
 ): PendingDocumentApproval | null {
   const gated = gatedDocumentKinds(steps, asksApprovals);
   const progressedPastDocs =
-    data.artifacts.some(
-      (a) =>
-        a.kind === "app" || a.kind === "design" || a.kind === "design_option",
-    ) ||
+    data.artifacts.some(({ kind }) => POST_DOCUMENT_KINDS.has(kind)) ||
     data.runs.some(
-      (r) =>
-        r.kind === "app" || r.kind === "design" || r.kind === "design_option",
+      ({ kind }) => kind !== undefined && POST_DOCUMENT_KINDS.has(kind),
     );
   let latestApprovedAt = "";
   for (const artifact of data.artifacts) {
@@ -447,21 +452,17 @@ export function projectConversation(
   const { record, log, data, planSteps, asksApprovals, runningRuns } = snapshot;
   const active = record.status === "active";
   const messages = log
-    .flatMap((event) =>
-      event.type === "message" && event.text.trim() !== ""
-        ? [
-            {
-              seq: event.seq,
-              role:
-                event.from === "person"
-                  ? ("person" as const)
-                  : ("assistant" as const),
-              text: clippedTurnText(event.text),
-              at: event.at,
-            },
-          ]
-        : [],
-    )
+    .flatMap<ProjectConversation["messages"][number]>((event) => {
+      if (event.type !== "message" || event.text.trim() === "") return [];
+      return [
+        {
+          seq: event.seq,
+          role: event.from === "person" ? "person" : "assistant",
+          text: clippedTurnText(event.text),
+          at: event.at,
+        },
+      ];
+    })
     .slice(-maxConversationTurns);
   const questions = projectQuestions(log, active);
   const hasOpenQuestion = questions.some((q) => q.status === "open");
@@ -723,8 +724,8 @@ export function mountConversationRoutes(
         ctx.runningAgents(record),
       ]);
       const results = new Map(
-        log.flatMap((event) =>
-          event.type === "shell-done" ? [[event.id, event] as const] : [],
+        log.flatMap<[string, Extract<Log[number], { type: "shell-done" }>]>(
+          (event) => (event.type === "shell-done" ? [[event.id, event]] : []),
         ),
       );
       const steps = log.flatMap((event) => {

@@ -301,12 +301,10 @@ function Review({
   const scrollRef = useRef(0);
   const pins = withWriting(comments);
   const sendPins = async (words: string) => {
-    const current = withWriting(comments);
-    if (current.length === 0) return false;
     const sent = await onSubmit({
       decision: "changes",
       version,
-      message: feedbackMessage(current, words),
+      message: feedbackMessage(pins, words),
     });
     if (sent) onComment(NO_COMMENTS);
     return sent;

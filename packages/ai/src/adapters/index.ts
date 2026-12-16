@@ -96,7 +96,8 @@ function effectiveWebProfile(model: Model) {
   const native = adapterFamily(model);
   if (native === undefined) return undefined;
   const profile = resolveModelFamily(model.model);
-  return profile.id === "default" ? getModelFamily(native) : profile;
+  if (profile.id === "default") return getModelFamily(native);
+  return profile;
 }
 
 /** Effective web search and web fetch capabilities for a model, honoring explicit model overrides. */
@@ -109,22 +110,14 @@ export function modelWebCapabilities(model: Model): ModelWebCapabilities {
   };
 }
 
-function withResponsesGuidance(model: Model, inference: Inference): Inference {
-  return {
-    async complete(input, context, signal) {
-      const result = await inference.complete(input, context, signal);
-      if (result.ok || !CHAT_NEEDS_RESPONSES.test(result.error.message))
-        return result;
-      const message = `${model.model} cannot use tools through ${CUSTOM_APIS["openai-compatible"]}. In Settings, select ${CUSTOM_APIS["openai-responses"]} for this provider, then try again.`;
-      return { ...result, error: { ...result.error, message } };
-    },
-  };
+function hostOf(model: Model): string | undefined {
+  return URL.parse(model.baseURL)?.hostname;
 }
 
-function selectProviderInference(
+function selectNonChatInference(
   model: Model,
   options: ModelInferenceOptions,
-): Inference {
+): Inference | undefined {
   const capabilities = modelWebCapabilities(model);
   if (model.provider === "anthropic") {
     return createAnthropicInference(model, { ...options, capabilities });
@@ -135,11 +128,7 @@ function selectProviderInference(
   if (RESPONSES_PROVIDERS.has(model.provider)) {
     return createResponsesInference(model, { ...options, capabilities });
   }
-  const chat = createOpenaiInference(model, options);
-  return URL.canParse(model.baseURL) &&
-    new URL(model.baseURL).hostname === "api.openai.com"
-    ? withResponsesGuidance(model, chat)
-    : chat;
+  return undefined;
 }
 
 /** Builds the Core `Inference` port for a single Builder `Model`, honoring its capabilities and `onDelta`. */
@@ -147,23 +136,31 @@ export function createModelInference(
   model: Model,
   options: ModelInferenceOptions = {},
 ): Inference {
-  const inference = selectProviderInference(model, options);
-  const isZen =
-    URL.canParse(model.baseURL) &&
-    new URL(model.baseURL).hostname === "opencode.ai";
-  if (!isZen) return inference;
-  // Zen reports an exhausted spend or free-usage limit as HTTP 429, which retrying cannot clear.
+  const host = hostOf(model);
+  const nonChat = selectNonChatInference(model, options);
+  const inference = nonChat ?? createOpenaiInference(model, options);
+  const isZen = host === "opencode.ai";
+  const guideToResponses = nonChat === undefined && host === "api.openai.com";
+  if (!isZen && !guideToResponses) return inference;
+
   return {
     async complete(input, context, signal) {
       const result = await inference.complete(input, context, signal);
-      if (
-        result.ok ||
-        result.error.code !== "rate-limited" ||
-        !ZEN_SPENT_LIMIT.test(result.error.message)
-      ) {
-        return result;
+      if (result.ok) return result;
+      const { error } = result;
+      if (guideToResponses && CHAT_NEEDS_RESPONSES.test(error.message)) {
+        const message = `${model.model} cannot use tools through ${CUSTOM_APIS["openai-compatible"]}. In Settings, select ${CUSTOM_APIS["openai-responses"]} for this provider, then try again.`;
+        return { ...result, error: { ...error, message } };
       }
-      return { ok: false, error: { ...result.error, retryable: false } };
+      // Retrying cannot clear a spent Zen budget.
+      if (
+        isZen &&
+        error.code === "rate-limited" &&
+        ZEN_SPENT_LIMIT.test(error.message)
+      ) {
+        return { ...result, error: { ...error, retryable: false } };
+      }
+      return result;
     },
   };
 }

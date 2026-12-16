@@ -203,7 +203,7 @@ function ComposerInputArea({
               sub.send();
             }}
             canSubmit={canSubmit}
-            status={sub.action.submitMode === "stop" ? "streaming" : "ready"}
+            status={sub.action.stops ? "streaming" : "ready"}
             disabled={props.disabled || props.needsProvider}
           >
             <ComposerAttachButton
@@ -224,6 +224,7 @@ function ComposerInputArea({
               placeholder={placeholder}
             />
             <ComposerToolbar
+              needsProvider={props.needsProvider}
               action={sub.action}
               mic={mic}
               onEnableAi={props.onEnableAi}

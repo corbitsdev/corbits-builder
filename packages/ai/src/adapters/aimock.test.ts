@@ -18,6 +18,14 @@ import {
 import { type } from "arktype";
 import { createModelInference, type Model } from "../index.ts";
 
+type AdapterCase = {
+  readonly label: string;
+  readonly expectedPath: string;
+  readonly authHeader: string;
+  readonly makeModel: (serverUrl: string) => Model;
+  readonly expectedWebTools?: readonly Record<string, unknown>[];
+};
+
 const WEATHER_TOOL: ToolDefinition = {
   name: "get_weather",
   description: "Returns the current weather for a city.",
@@ -32,34 +40,6 @@ const WEATHER_TOOL: ToolDefinition = {
 };
 
 const RequestWithTools = type({ "tools?": "unknown[]" });
-
-function makeContext(): PortContext {
-  const blobs = createBlobsMemory();
-  return {
-    runId: "aimock-run",
-    intentId: "aimock-intent",
-    directorRef: "builder/aimock-test",
-    bytes: bytesReader(blobs, "aimock-run"),
-  };
-}
-
-function userTurn(text: string): Turn[] {
-  return [
-    {
-      role: "user",
-      content: [{ type: "text", text }],
-      at: "2026-01-01T00:00:00.000Z",
-    },
-  ];
-}
-
-type AdapterCase = {
-  readonly label: string;
-  readonly expectedPath: string;
-  readonly authHeader: string;
-  readonly makeModel: (serverUrl: string) => Model;
-  readonly expectedWebTools?: readonly Record<string, unknown>[];
-};
 
 const ADAPTER_CASES: readonly AdapterCase[] = [
   {
@@ -114,6 +94,26 @@ const ADAPTER_CASES: readonly AdapterCase[] = [
     expectedWebTools: [{ googleSearch: {} }, { urlContext: {} }],
   },
 ];
+
+function makeContext(): PortContext {
+  const blobs = createBlobsMemory();
+  return {
+    runId: "aimock-run",
+    intentId: "aimock-intent",
+    directorRef: "builder/aimock-test",
+    bytes: bytesReader(blobs, "aimock-run"),
+  };
+}
+
+function userTurn(text: string): Turn[] {
+  return [
+    {
+      role: "user",
+      content: [{ type: "text", text }],
+      at: "2026-01-01T00:00:00.000Z",
+    },
+  ];
+}
 
 describe("aimock HTTP/SSE wire-protocol integration", () => {
   const mock = new LLMock({
@@ -414,50 +414,6 @@ describe("aimock HTTP/SSE wire-protocol integration", () => {
         } finally {
           clearTimeout(timer);
         }
-      });
-    });
-  }
-
-  for (const { message, retryable } of [
-    { message: "Spend limit exhausted", retryable: false },
-    { message: "Free usage limit reached", retryable: false },
-    { message: "Rate limit exceeded, slow down", retryable: true },
-  ]) {
-    test(`classifies a Zen 429 "${message}" as retryable: ${String(retryable)}`, async () => {
-      mock.onMessage("zen-429", { error: { message }, status: 429 });
-      const inference = createModelInference(
-        {
-          provider: "openai-compatible",
-          baseURL: "https://opencode.ai/inference/openai/v1",
-          model: "zen-model",
-          key: "test-zen-key",
-        },
-        {
-          fetch: (url, init) =>
-            fetch(
-              url.replace("https://opencode.ai/inference/openai", serverUrl),
-              init,
-            ),
-        },
-      );
-
-      const result = await inference.complete(
-        {
-          source: { sourceId: "default", model: "zen-model" },
-          turns: userTurn("zen-429"),
-          tools: [],
-        },
-        makeContext(),
-        new AbortController().signal,
-      );
-
-      expect(result).toMatchObject({
-        ok: false,
-        error: {
-          code: "rate-limited",
-          retryable,
-          message: expect.stringContaining(message),
-        },
       });
     });
   }

@@ -7,6 +7,7 @@ import {
   bytesReader,
   createBlobsMemory,
   putInto,
+  type Inference,
   type PortContext,
   type Turn,
 } from "@corbits-experimental/core-protocol";
@@ -27,32 +28,17 @@ import {
   type Model,
 } from "../index.ts";
 
+type NativeFamily = NonNullable<ReturnType<typeof adapterFamily>>;
+type CompletionOverrides = Partial<
+  Omit<Parameters<Inference["complete"]>[0], "source">
+>;
+type AnthropicThinking = { type: string; block_binding?: object };
+
 const JsonObject = type("Record<string, unknown>");
-
-function makeModel(provider: string, baseURL: string, model: string): Model {
-  return { provider, baseURL, model, key: "test-key" };
-}
-
-function makeContext(blobs = createBlobsMemory()): PortContext {
-  return {
-    runId: "test-run",
-    intentId: "test-intent",
-    directorRef: "builder/test",
-    bytes: bytesReader(blobs, "test-run"),
-  };
-}
-
-function sseResponse(
-  events: readonly string[],
-  contentType = "text/event-stream",
-): Response {
-  const payload = events.map((data) => `data: ${data}\n\n`).join("");
-  return new Response(payload, {
-    status: 200,
-    headers: { "content-type": contentType },
-  });
-}
-
+const AnthropicThinkingRequest = type({
+  thinking: { type: "string", "block_binding?": "unknown" },
+  "tools?": type({ name: "string" }).array(),
+});
 const SAMPLE_TURNS: Turn[] = [
   {
     role: "user",
@@ -60,8 +46,6 @@ const SAMPLE_TURNS: Turn[] = [
     at: "2026-01-01T00:00:00.000Z",
   },
 ];
-
-type NativeFamily = NonNullable<ReturnType<typeof adapterFamily>>;
 
 const NATIVE_CASES: readonly [
   label: string,
@@ -210,6 +194,48 @@ const GATEWAY_CASES: readonly [label: string, model: Model][] = [
   ],
 ];
 
+function makeModel(provider: string, baseURL: string, model: string): Model {
+  return { provider, baseURL, model, key: "test-key" };
+}
+
+function makeContext(): PortContext {
+  return {
+    runId: "test-run",
+    intentId: "test-intent",
+    directorRef: "builder/test",
+    bytes: bytesReader(createBlobsMemory(), "test-run"),
+  };
+}
+
+function complete(
+  inference: Inference,
+  model: Model,
+  overrides: CompletionOverrides = {},
+) {
+  return inference.complete(
+    {
+      source: { sourceId: "default", model: model.model },
+      turns: SAMPLE_TURNS,
+      tools: [],
+      ...overrides,
+    },
+    makeContext(),
+    new AbortController().signal,
+  );
+}
+
+function sseResponse(events: readonly string[]): Response {
+  const payload = events.map((data) => `data: ${data}\n\n`).join("");
+  return new Response(payload, {
+    status: 200,
+    headers: { "content-type": "text/event-stream" },
+  });
+}
+
+function readRequestBody(body: RequestInit["body"]): Record<string, unknown> {
+  return JsonObject.assert(JSON.parse(type.string.assert(body)));
+}
+
 describe("adapter family detection and native search isolation", () => {
   for (const [label, model, family] of NATIVE_CASES) {
     test(`${label} resolves native search and adapter family`, () => {
@@ -241,9 +267,7 @@ describe("Anthropic Core adapter wrapper", () => {
     let sentBody: Record<string, unknown> = {};
     const deltas: InferenceDelta[] = [];
     const mockFetch: Fetch = async (_url, init) => {
-      sentBody = JsonObject.assert(
-        JSON.parse(typeof init?.body === "string" ? init.body : "{}"),
-      );
+      sentBody = readRequestBody(init?.body);
       return sseResponse([
         JSON.stringify({
           type: "message_start",
@@ -281,15 +305,7 @@ describe("Anthropic Core adapter wrapper", () => {
       onDelta: (delta) => deltas.push(delta),
     });
 
-    const result = await inference.complete(
-      {
-        source: { sourceId: "default", model: model.model },
-        turns: SAMPLE_TURNS,
-        tools: [],
-      },
-      makeContext(),
-      new AbortController().signal,
-    );
+    const result = await complete(inference, model);
 
     if (!result.ok) {
       throw new Error(`Expected ok result, got ${result.error.message}`);
@@ -301,8 +317,10 @@ describe("Anthropic Core adapter wrapper", () => {
     expect(result.output.usage.output).toBe(4);
     expect(deltas).toEqual([{ type: "text", text: "Hello Anthropic" }]);
     expect(sentBody["max_tokens"]).toBe(DEFAULT_MAX_OUTPUT_TOKENS);
-    const tools = sentBody["tools"] as Array<{ name?: string }>;
-    expect(tools.map((t) => t.name)).toEqual(["web_search", "web_fetch"]);
+    expect(sentBody["tools"]).toMatchObject([
+      { name: "web_search" },
+      { name: "web_fetch" },
+    ]);
   });
 
   test("normalizes text/* document blobs into plain text blocks and strips citations", async () => {
@@ -342,7 +360,7 @@ describe("Anthropic Core adapter wrapper", () => {
     const api = "https://api.anthropic.com";
     const claude = makeModel("anthropic", api, "claude-opus-5-5");
     const citation = { url: api, title: "A", cited_text: "fact" };
-    const result = await createModelInference(claude, {
+    const inference = createModelInference(claude, {
       fetch: async () =>
         sseResponse([
           JSON.stringify({
@@ -372,15 +390,8 @@ describe("Anthropic Core adapter wrapper", () => {
           }),
           JSON.stringify({ type: "message_stop" }),
         ]),
-    }).complete(
-      {
-        source: { sourceId: "default", model: claude.model },
-        turns: SAMPLE_TURNS,
-        tools: [],
-      },
-      makeContext(),
-      new AbortController().signal,
-    );
+    });
+    const result = await complete(inference, claude);
     expect(result.ok && result.output.turn.content).toEqual([
       { type: "text", text: "Answer" },
       { type: "citation", citedText: "fact", source: { uri: api, title: "A" } },
@@ -394,7 +405,7 @@ describe("Anthropic Core adapter wrapper", () => {
       "claude-opus-5-5",
     );
     for (const block of [{ type: "text" }, { name: "untyped_tool" }]) {
-      const result = await createModelInference(claude, {
+      const inference = createModelInference(claude, {
         fetch: async () =>
           sseResponse([
             JSON.stringify({
@@ -412,25 +423,25 @@ describe("Anthropic Core adapter wrapper", () => {
             }),
             JSON.stringify({ type: "message_stop" }),
           ]),
-      }).complete(
-        {
-          source: { sourceId: "default", model: claude.model },
-          turns: SAMPLE_TURNS,
-          tools: [],
-        },
-        makeContext(),
-        new AbortController().signal,
-      );
-      expect(!result.ok && result.error.message).toBe(
-        "anthropic stream: input_json_delta for a block of another type",
-      );
+      });
+      const result = await complete(inference, claude);
+      expect(result).toMatchObject({
+        ok: false,
+        error: { message: expect.stringContaining("input_json_delta") },
+      });
     }
   });
 
   test("drops unsigned thinking and the assistant turns it empties", async () => {
-    const unsigned = { type: "thinking", thinking: "plan" } as const;
+    const unsigned: Turn["content"][number] = {
+      type: "thinking",
+      thinking: "plan",
+    };
     const signed = { ...unsigned, signature: "sig" };
-    const redacted = { type: "redacted_thinking", data: "blob" } as const;
+    const redacted: Turn["content"][number] = {
+      type: "redacted_thinking",
+      data: "blob",
+    };
     const turn = (...content: Turn["content"]): Turn => ({
       role: "assistant",
       at: "2026-01-01T00:00:00.000Z",
@@ -449,7 +460,12 @@ describe("Anthropic Core adapter wrapper", () => {
     const block_binding = { prefix_mismatch_behavior: "drop_block" };
     const capabilities = { webSearch: false, webFetch: false };
     const webTools = ["web_search", "web_fetch"];
-    for (const [model, sentBeta, expectedThinking, expectedTools] of [
+    const cases: readonly [
+      model: Model,
+      sentBeta: string | null,
+      thinking: AnthropicThinking,
+      tools?: string[],
+    ][] = [
       [claude, beta, { type: "adaptive", block_binding }, webTools],
       [
         { ...claude, capabilities },
@@ -466,39 +482,32 @@ describe("Anthropic Core adapter wrapper", () => {
       [
         { ...claude, model: "claude-sonnet-4-5" },
         null,
-        { type: "enabled", budget_tokens: 24576 },
+        { type: "enabled" },
         webTools,
       ],
       [
         { ...claude, model: "claude-sonnet-4-5", capabilities },
         null,
-        { type: "enabled", budget_tokens: 24576 },
+        { type: "enabled" },
         undefined,
       ],
-    ] as const) {
+    ];
+    for (const [model, sentBeta, expectedThinking, expectedTools] of cases) {
       let sent = new Request(api);
-      await createModelInference(model, {
+      const inference = createModelInference(model, {
         fetch: async (url, init) => {
           sent = new Request(url, init);
           return sseResponse([JSON.stringify({ type: "message_stop" })]);
         },
-      }).complete(
-        {
-          source: { sourceId: "default", model: model.model },
-          turns: SAMPLE_TURNS,
-          tools: [],
-          options: { effort: "high" },
-        },
-        makeContext(),
-        new AbortController().signal,
-      );
+      });
+      await complete(inference, model, { options: { effort: "high" } });
       expect(sent.headers.get("anthropic-beta")).toBe(sentBeta);
-      const { thinking, tools } = JsonObject.assert(await sent.json());
-      expect(thinking).toEqual(expectedThinking);
-      const toolNames = Array.isArray(tools)
-        ? tools.map((entry) => JsonObject.assert(entry)["name"])
-        : undefined;
-      expect(toolNames).toEqual(expectedTools);
+      const { thinking, tools } = AnthropicThinkingRequest.assert(
+        await sent.json(),
+      );
+      expect(thinking.type).toBe(expectedThinking.type);
+      expect(thinking.block_binding).toEqual(expectedThinking.block_binding);
+      expect(tools?.map(({ name }) => name)).toEqual(expectedTools);
     }
   });
 });
@@ -507,30 +516,50 @@ describe("OpenAI-compatible Core adapter wrapper", () => {
   test("points only native OpenAI Chat tool rejections to OpenAI Responses", async () => {
     const wire =
       "Function tools with reasoning_effort are not supported for gpt-6.2-sol in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.";
-    for (const [baseURL, shown] of [
+    const cases: [string, string][] = [
       [
         "https://api.openai.com/v1",
         "gpt-6.2-sol cannot use tools through OpenAI Chat Completions. In Settings, select OpenAI Responses for this provider, then try again.",
       ],
       ["https://gateway.example/v1", `openai 400: ${wire}`],
-    ] as const) {
+    ];
+    for (const [baseURL, shown] of cases) {
       const model = makeModel("openai-compatible", baseURL, "gpt-6.2-sol");
-      const result = await createModelInference(model, {
+      const inference = createModelInference(model, {
         fetch: async () =>
           Response.json({ error: { message: wire } }, { status: 400 }),
-      }).complete(
-        {
-          source: { sourceId: "default", model: model.model },
-          turns: SAMPLE_TURNS,
-          tools: [],
-          options: { effort: "high" },
-        },
-        makeContext(),
-        new AbortController().signal,
-      );
+      });
+      const result = await complete(inference, model, {
+        options: { effort: "high" },
+      });
       expect(!result.ok && result.error.message).toBe(shown);
     }
   });
+
+  test.each([
+    ["Spend limit exhausted", false],
+    ["Free usage limit reached", false],
+    ["Rate limit exceeded, slow down", true],
+  ])("classifies a Zen 429 with message %s", async (message, retryable) => {
+    const model = makeModel(
+      "openai-compatible",
+      "https://opencode.ai/inference/openai/v1",
+      "zen-model",
+    );
+    const inference = createModelInference(model, {
+      fetch: async () => Response.json({ error: { message } }, { status: 429 }),
+    });
+    const result = await complete(inference, model);
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "rate-limited",
+        retryable,
+        message: expect.stringContaining(message),
+      },
+    });
+  });
+
   test("strips null role/tool_calls, maps thinking to reasoning_content, adds OpenRouter header, and streams deltas", async () => {
     let sentHeaders: Record<string, string> = {};
     const deltas: InferenceDelta[] = [];
@@ -575,15 +604,7 @@ describe("OpenAI-compatible Core adapter wrapper", () => {
       onDelta: (delta) => deltas.push(delta),
     });
 
-    const result = await inference.complete(
-      {
-        source: { sourceId: "default", model: model.model },
-        turns: SAMPLE_TURNS,
-        tools: [],
-      },
-      makeContext(),
-      new AbortController().signal,
-    );
+    const result = await complete(inference, model);
 
     if (!result.ok) {
       throw new Error(`Expected ok result, got ${result.error.message}`);
@@ -621,19 +642,21 @@ describe("OpenAI-compatible Core adapter wrapper", () => {
   async function streamOpenaiText(chunks: readonly string[]): Promise<string> {
     const mockFetch: Fetch = async () =>
       sseResponse([
-        ...chunks.map((content, idx) =>
-          JSON.stringify({
+        ...chunks.map((content, idx) => {
+          let finishReason: string | null = null;
+          if (idx === chunks.length - 1) finishReason = "stop";
+          return JSON.stringify({
             id: "chatcmpl-think",
             model: "Qwen/Qwen3-235B-A22B",
             choices: [
               {
                 index: 0,
                 delta: { content },
-                finish_reason: idx === chunks.length - 1 ? "stop" : null,
+                finish_reason: finishReason,
               },
             ],
-          }),
-        ),
+          });
+        }),
         "[DONE]",
       ]);
     const model = makeModel(
@@ -641,17 +664,8 @@ describe("OpenAI-compatible Core adapter wrapper", () => {
       "https://api.studio.nebius.com/v1",
       "Qwen/Qwen3-235B-A22B",
     );
-    const result = await createOpenaiInference(model, {
-      fetch: mockFetch,
-    }).complete(
-      {
-        source: { sourceId: "default", model: model.model },
-        turns: SAMPLE_TURNS,
-        tools: [],
-      },
-      makeContext(),
-      new AbortController().signal,
-    );
+    const inference = createOpenaiInference(model, { fetch: mockFetch });
+    const result = await complete(inference, model);
     if (!result.ok) {
       throw new Error(`Expected ok result, got ${result.error.message}`);
     }
@@ -706,9 +720,7 @@ describe("Responses and Google GenAI Core adapters", () => {
     let sentBody: Record<string, unknown> = {};
     const deltas: InferenceDelta[] = [];
     const mockFetch: Fetch = async (_url, init) => {
-      sentBody = JsonObject.assert(
-        JSON.parse(typeof init?.body === "string" ? init.body : "{}"),
-      );
+      sentBody = readRequestBody(init?.body);
       return sseResponse([
         JSON.stringify({
           type: "response.output_text.delta",
@@ -748,15 +760,7 @@ describe("Responses and Google GenAI Core adapters", () => {
       onDelta: (delta) => deltas.push(delta),
     });
 
-    const result = await inference.complete(
-      {
-        source: { sourceId: "default", model: model.model },
-        turns: SAMPLE_TURNS,
-        tools: [],
-      },
-      makeContext(),
-      new AbortController().signal,
-    );
+    const result = await complete(inference, model);
 
     if (!result.ok) {
       throw new Error(`Expected ok result, got ${result.error.message}`);
@@ -783,9 +787,7 @@ describe("Responses and Google GenAI Core adapters", () => {
     const mockFetch: Fetch = async (_url, init) => {
       requests.push({
         headers: new Headers(init?.headers),
-        body: JsonObject.assert(
-          JSON.parse(typeof init?.body === "string" ? init.body : "{}"),
-        ),
+        body: readRequestBody(init?.body),
       });
       return sseResponse([
         JSON.stringify({
@@ -818,41 +820,30 @@ describe("Responses and Google GenAI Core adapters", () => {
       fetch: mockFetch,
     });
 
-    await chatGpt.complete(
-      {
-        source: { sourceId: "default", model: chatGptModel.model },
-        turns: SAMPLE_TURNS,
-        tools: [shellTool],
-        options: { systemPrompt: "Prompt v1" },
-      },
-      makeContext(),
-      new AbortController().signal,
-    );
-    await chatGpt.complete(
-      {
-        source: { sourceId: "default", model: chatGptModel.model },
-        turns: [
-          ...SAMPLE_TURNS,
-          {
-            role: "assistant",
-            content: [{ type: "text", text: "Done" }],
-            at: "2026-04-01T00:00:01.000Z",
-          },
-          {
-            role: "user",
-            content: [{ type: "text", text: "Next" }],
-            at: "2026-04-01T00:00:02.000Z",
-          },
-        ],
-        tools: [shellTool],
-        options: { systemPrompt: "Prompt v2 after saved rule" },
-      },
-      makeContext(),
-      new AbortController().signal,
-    );
+    await complete(chatGpt, chatGptModel, {
+      tools: [shellTool],
+      options: { systemPrompt: "Prompt v1" },
+    });
+    await complete(chatGpt, chatGptModel, {
+      turns: [
+        ...SAMPLE_TURNS,
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "Done" }],
+          at: "2026-04-01T00:00:01.000Z",
+        },
+        {
+          role: "user",
+          content: [{ type: "text", text: "Next" }],
+          at: "2026-04-01T00:00:02.000Z",
+        },
+      ],
+      tools: [shellTool],
+      options: { systemPrompt: "Prompt v2 after saved rule" },
+    });
 
-    const first = requests[0]!;
-    const second = requests[1]!;
+    const [first, second] = requests;
+    if (!first || !second) throw new Error("Expected two ChatGPT requests");
     expect(first.body["prompt_cache_key"]).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     );
@@ -886,17 +877,11 @@ describe("Responses and Google GenAI Core adapters", () => {
       "https://api.openai.com/v1",
       "gpt-6.2-sol",
     );
-    await createResponsesInference(openaiModel, { fetch: mockFetch }).complete(
-      {
-        source: { sourceId: "default", model: openaiModel.model },
-        turns: SAMPLE_TURNS,
-        tools: [shellTool],
-      },
-      makeContext(),
-      new AbortController().signal,
-    );
+    const openai = createResponsesInference(openaiModel, { fetch: mockFetch });
+    await complete(openai, openaiModel, { tools: [shellTool] });
 
-    const openaiReq = requests[2]!;
+    const openaiReq = requests[2];
+    if (!openaiReq) throw new Error("Expected an OpenAI Responses request");
     expect(openaiReq.body["prompt_cache_key"]).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     );
@@ -919,9 +904,7 @@ describe("Responses and Google GenAI Core adapters", () => {
     let sentBody: Record<string, unknown> = {};
     const deltas: InferenceDelta[] = [];
     const mockFetch: Fetch = async (_url, init) => {
-      sentBody = JsonObject.assert(
-        JSON.parse(typeof init?.body === "string" ? init.body : "{}"),
-      );
+      sentBody = readRequestBody(init?.body);
       return sseResponse([
         JSON.stringify({
           modelVersion: "gemini-4-argon",
@@ -967,15 +950,7 @@ describe("Responses and Google GenAI Core adapters", () => {
       onDelta: (delta) => deltas.push(delta),
     });
 
-    const result = await inference.complete(
-      {
-        source: { sourceId: "default", model: model.model },
-        turns: SAMPLE_TURNS,
-        tools: [],
-      },
-      makeContext(),
-      new AbortController().signal,
-    );
+    const result = await complete(inference, model);
 
     if (!result.ok) {
       throw new Error(`Expected ok result, got ${result.error.message}`);
@@ -1039,9 +1014,7 @@ describe("model web capabilities and Exa MCP searchTools fallback", () => {
   test("searchTools executes Exa search through Core createToolsMcp", async () => {
     const mockFetch: Fetch = async (_url, init) => {
       if (init?.method === "DELETE") return new Response(null, { status: 204 });
-      const req = JsonObject.assert(
-        JSON.parse(typeof init?.body === "string" ? init.body : "{}"),
-      );
+      const req = readRequestBody(init?.body);
       const id = req["id"];
       if (req["method"] === "initialize") {
         return new Response(

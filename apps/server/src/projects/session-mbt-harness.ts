@@ -46,10 +46,11 @@ export function attachRunEndInvariant(
     if (
       !("run" in heard) ||
       typeof heard.run !== "object" ||
-      heard.run === null
+      heard.run === null ||
+      !("type" in heard.run)
     )
       return;
-    const eventType = (heard.run as { type?: unknown }).type;
+    const eventType = heard.run.type;
     if (eventType === "message.run.started") {
       startedSeq = session.project.history().at(-1)?.seq ?? 0;
       return;
@@ -122,8 +123,13 @@ export async function openTestSession(options: {
   core?: Core;
   workStanding?: () => Promise<WorkStanding>;
   delayMs?: number;
-}): Promise<{ session: Session; sendCount: () => number }> {
+}): Promise<{
+  session: Session;
+  sendCount: () => number;
+  nextSend: () => Promise<void>;
+}> {
   let sends = 0;
+  let sent = Promise.withResolvers<void>();
   const delayMs = options.delayMs ?? 2;
 
   const sandboxSpy = spyOn(Session.prototype, "sandbox").mockResolvedValue({
@@ -136,10 +142,12 @@ export async function openTestSession(options: {
   ).mockImplementation(() => ({
     complete: async (_input, _context, signal) => {
       sends += 1;
+      sent.resolve();
+      sent = Promise.withResolvers<void>();
       return new Promise((resolve) => {
         if (signal?.aborted) {
           resolve({
-            ok: false as const,
+            ok: false,
             error: {
               code: "aborted",
               message: "Stopped by user.",
@@ -150,14 +158,14 @@ export async function openTestSession(options: {
         }
         const timer = setTimeout(() => {
           resolve({
-            ok: true as const,
+            ok: true,
             output: {
               turn: {
-                role: "assistant" as const,
+                role: "assistant",
                 at: new Date().toISOString(),
-                content: [{ type: "text" as const, text: "ok" }],
+                content: [{ type: "text", text: "ok" }],
               },
-              stopReason: "end" as const,
+              stopReason: "end",
               usage: {
                 input: 10,
                 output: 5,
@@ -173,7 +181,7 @@ export async function openTestSession(options: {
           () => {
             clearTimeout(timer);
             resolve({
-              ok: false as const,
+              ok: false,
               error: {
                 code: "aborted",
                 message: "Stopped by user.",
@@ -208,7 +216,7 @@ export async function openTestSession(options: {
           options.workStanding ?? (async () => ({ admitted: true })),
       },
     });
-    return { session, sendCount: () => sends };
+    return { session, sendCount: () => sends, nextSend: () => sent.promise };
   } finally {
     sandboxSpy.mockRestore();
     inferenceSpy.mockRestore();

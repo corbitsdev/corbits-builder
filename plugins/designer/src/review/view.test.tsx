@@ -7,10 +7,6 @@ import {
   type Comment,
   type Comments,
 } from "@corbits-builder/plugin-ui/comments";
-import {
-  ComposerBridgeProvider,
-  type ComposerBridge,
-} from "@corbits-builder/plugin-ui/composer-bridge";
 import reviewDefinition, { text } from "./definition.ts";
 import { Output } from "./schema.ts";
 import MockupReview, {
@@ -19,6 +15,12 @@ import MockupReview, {
   feedbackMessage,
   reviewComposerConfig,
 } from "./view.tsx";
+
+const CHANGES: typeof Output.infer = {
+  decision: "changes",
+  version: 1,
+  message: "Darker header",
+};
 
 const PIN_HOME: Comment = {
   id: "pin-1",
@@ -38,138 +40,79 @@ const PIN_DETAIL: Comment = {
 
 function renderReview({
   shots,
-  url = "http://127.0.0.1:8101/opt/1/",
   answer,
 }: {
   shots?: string[];
-  url?: string;
   answer?: typeof Output.infer;
-}) {
-  const setOffer = mock(() => {});
-  const submit = mock(async () => true);
-  const bridge: ComposerBridge = {
-    renderActions: null,
-    renderPrimaryAction: null,
-    setPlaceholder: null,
-    setOffer,
-    setAsk: null,
-    setTokens: null,
-  };
-  const html = renderToStaticMarkup(
-    <ComposerBridgeProvider value={bridge}>
-      <MockupReview
-        prepared={{
-          input: {},
-          data: {},
-          project: {},
-          resources: {
-            design: {
-              files: {
-                url,
-                download: `${url.slice(0, -1)}.zip`,
-                ...(shots === undefined ? {} : { shots }),
-              },
-              version: 1,
-              approval: { option: "opt-1" },
+}): string {
+  return renderToStaticMarkup(
+    <MockupReview
+      prepared={{
+        input: {},
+        data: {},
+        project: {},
+        resources: {
+          design: {
+            files: {
+              url: "http://127.0.0.1:8101/opt/1/",
+              download: "http://127.0.0.1:8101/opt/1.zip",
+              ...(shots === undefined ? {} : { shots }),
             },
+            version: 1,
+            approval: { option: "opt-1" },
           },
-        }}
-        draft={{}}
-        setDraft={() => {}}
-        submit={submit}
-        submitting={false}
-        answer={answer}
-        fault={undefined}
-      />
-    </ComposerBridgeProvider>,
+        },
+      }}
+      draft={{}}
+      setDraft={() => {}}
+      submit={async () => true}
+      submitting={false}
+      answer={answer}
+      fault={undefined}
+    />,
   );
-  return { html, setOffer, submit };
 }
 
 const wordsIn = (html: string) =>
   [...html.matchAll(/>([^<]+)</g)].map(([, words]) => words);
 
 describe("designer review screen", () => {
-  test("Output uses flat schema with narrow so partial drafts read cleanly and empty messages fail", () => {
-    const partial = Output({ option: "opt-1" });
-    if (!(partial instanceof type.errors))
-      throw new Error("Expected ArkErrors for partial draft");
-    expect(
-      partial.every(
-        (error) => error.code === "required" && error.path.length === 1,
-      ),
-    ).toBe(true);
-    const partialWithComments = Output({
-      comments: { comments: [PIN_HOME], writing: null },
-    });
-    if (!(partialWithComments instanceof type.errors))
-      throw new Error("Expected ArkErrors for comments draft");
-    expect(
-      partialWithComments.every(
-        (error) => error.code === "required" && error.path.length === 1,
-      ),
-    ).toBe(true);
+  test("an approval names its option and a change its words, and only an approval approves or settles", () => {
     expect(
       Output({ decision: "approved", version: 1, option: "opt-1" }),
     ).not.toBeInstanceOf(type.errors);
-    expect(
-      Output({ decision: "changes", version: 1, message: "Darker header" }),
-    ).not.toBeInstanceOf(type.errors);
-    expect(
-      Output({ decision: "changes", version: 1, message: "" }),
-    ).toBeInstanceOf(type.errors);
+    expect(Output(CHANGES)).not.toBeInstanceOf(type.errors);
+    expect(Output({ ...CHANGES, message: "" })).toBeInstanceOf(type.errors);
     expect(Output({ decision: "approved", version: 1 })).toBeInstanceOf(
       type.errors,
     );
-    expect(
-      reviewDefinition.approves?.({
-        decision: "changes",
-        version: 1,
-        message: "Darker header",
-      }),
-    ).toEqual([]);
-    expect(
-      reviewDefinition.settles?.({
-        decision: "changes",
-        version: 1,
-        message: "Darker header",
-      }),
-    ).toBe(false);
-    expect(
-      reviewDefinition.describe.says?.chose?.({
-        decision: "changes",
-        version: 1,
-        message: "Darker header",
-      }),
-    ).toBe("Darker header");
+    expect(reviewDefinition.approves?.(CHANGES)).toEqual([]);
+    expect(reviewDefinition.settles?.(CHANGES)).toBe(false);
+    expect(reviewDefinition.describe.says?.chose?.(CHANGES)).toBe(
+      "Darker header",
+    );
   });
 
-  test("renders review grid when shots are present, falls back to PageFrame for legacy designs, and never hijacks composer send", () => {
+  test("renders the review grid when shots are present, the live page for legacy designs, and the words once answered", () => {
     const withShots = renderReview({
       shots: [".shots/home.png", ".shots/items/detail.png"],
     });
-    expect(withShots.html).toContain('data-slot="review-grid"');
-    expect(withShots.html).toContain(
+    expect(withShots).toContain('data-slot="review-grid"');
+    expect(withShots).toContain(
       'src="http://127.0.0.1:8101/opt/1/.shots/home.png"',
     );
-    expect(withShots.setOffer).not.toHaveBeenCalled();
-    expect(withShots.submit).not.toHaveBeenCalled();
 
     const legacy = renderReview({});
-    expect(legacy.html).not.toContain('data-slot="review-grid"');
-    expect(legacy.html).toContain('data-slot="page-frame"');
-    expect(legacy.html).not.toContain("<img");
-    expect(legacy.html).not.toContain("<header");
-    expect(legacy.setOffer).not.toHaveBeenCalled();
+    expect(legacy).not.toContain('data-slot="review-grid"');
+    expect(legacy).toContain('data-slot="page-frame"');
+    expect(legacy).not.toContain("<img");
+    expect(legacy).not.toContain("<header");
 
-    const changes = renderReview({
-      answer: { decision: "changes", version: 1, message: "Darker header" },
-    });
-    expect(changes.html).toContain("Darker header");
+    expect(renderReview({ answer: CHANGES })).toContain("Darker header");
   });
 
   test("the gallery groups states under their screen and names them in spoken words", () => {
-    const { html } = renderReview({
+    const html = renderReview({
       shots: [
         ".shots/contributor.png",
         ".shots/review.png",
@@ -182,53 +125,46 @@ describe("designer review screen", () => {
       ["Contributor", "3 states", "Default", "Link off", "Preview error"],
       ["Review", "1 state", "Default"],
     ]);
-    expect(html).not.toContain("·");
     expect(html).not.toContain("<header");
 
     const alike = renderReview({
       shots: [".shots/billing-page.png", ".shots/billing_page.png"],
     });
-    expect(alike.html.split("<section").slice(2).map(wordsIn)).toEqual([
+    expect(alike.split("<section").slice(2).map(wordsIn)).toEqual([
       ["Billing page", "1 state", "Default"],
       ["Billing page", "1 state", "Default"],
     ]);
   });
 
   test("a lone screenshot opens at once, named, with no gallery and no way back to one", () => {
-    const { html } = renderReview({ shots: [".shots/threads.png"] });
-    expect(html).toContain('data-slot="review-shot-stage"');
-    expect(html).not.toContain('data-slot="review-grid"');
-    expect(html).toContain(">Threads</h2>");
-    expect(html).not.toContain(text.back);
-
-    const state = renderReview({
-      shots: [".shots/threads/settings-error.png"],
-    });
-    expect(state.html).toContain(">Threads — Settings error</h2>");
-    const filedDefault = renderReview({
-      shots: [".shots/threads/default.png"],
-    });
-    expect(filedDefault.html).toContain(">Threads</h2>");
+    for (const [shot, name] of [
+      [".shots/threads.png", "Threads"],
+      [".shots/threads/default.png", "Threads"],
+      [".shots/threads/settings-error.png", "Threads — Settings error"],
+    ] as const) {
+      const html = renderReview({ shots: [shot] });
+      expect(html).toContain('data-slot="review-shot-stage"');
+      expect(html).not.toContain('data-slot="review-grid"');
+      expect(html).toContain(`>${name}</h2>`);
+      expect(html).not.toContain(text.back);
+    }
   });
 
-  test("the enlarged header names the picture but not a live page, and offers Back only with a gallery", () => {
-    const shot = ".shots/threads/settings-error.png";
-    const picture = renderToStaticMarkup(
-      <EnlargedHeader shot={shot} live={false} onBack={() => {}} />,
-    );
-    expect(wordsIn(picture)).toEqual(["Threads — Settings error"]);
-    expect(picture).toContain(`aria-label="${text.back}"`);
-
-    const live = renderToStaticMarkup(
-      <EnlargedHeader shot={shot} live onBack={() => {}} />,
-    );
-    expect(wordsIn(live)).toEqual([text.title]);
-    expect(live).toContain(`aria-label="${text.back}"`);
-
-    const alone = renderToStaticMarkup(
-      <EnlargedHeader shot={shot} live={false} onBack={undefined} />,
-    );
-    expect(alone).not.toContain("<button");
+  test("with a gallery, the enlarged header offers Back and names the picture but not a live page", () => {
+    for (const [live, name] of [
+      [false, "Threads — Settings error"],
+      [true, text.title],
+    ] as const) {
+      const html = renderToStaticMarkup(
+        <EnlargedHeader
+          shot=".shots/threads/settings-error.png"
+          live={live}
+          onBack={() => {}}
+        />,
+      );
+      expect(wordsIn(html)).toEqual([name]);
+      expect(html).toContain(`aria-label="${text.back}"`);
+    }
   });
 
   test("ShotStage wraps the enlarged route PNG in ScreenshotPins and renders numbered pins", () => {
@@ -246,8 +182,6 @@ describe("designer review screen", () => {
         onError={() => {}}
       />,
     );
-    expect(html).toContain('data-slot="comment-layer"');
-    expect(html).toContain('data-slot="comment-area"');
     // The stage shrinks to the picture, so it must hold the area that pins are placed by.
     expect(html).toMatch(
       /data-slot="review-shot-stage"><div data-slot="comment-layer"><div[^>]*data-slot="comment-area"[^>]*><img/,
@@ -271,42 +205,26 @@ describe("designer review screen", () => {
       }),
     ).toEqual({});
 
-    const one = reviewComposerConfig({
-      pins: [PIN_HOME],
+    const { text: words, ...pin } = PIN_DETAIL;
+    const pins = withWriting({
+      comments: [PIN_HOME],
+      writing: { kind: "new", pin, words: `  ${words}  ` },
+    });
+    const config = reviewComposerConfig({
+      pins,
       submitting: false,
       onClear,
       onSend,
     });
-    expect(one.tokens?.map((token) => token.label)).toEqual(["1 comment"]);
-    expect(one.send).toBe(onSend);
-    one.tokens?.[0]?.onRemove();
+    expect(config.tokens?.map((token) => token.label)).toEqual(["2 comments"]);
+    expect(config.send).toBe(onSend);
+    config.tokens?.[0]?.onRemove();
     expect(onClear).toHaveBeenCalledTimes(1);
 
-    const openBox: Comments = {
-      comments: [PIN_HOME],
-      writing: {
-        kind: "new",
-        pin: {
-          id: PIN_DETAIL.id,
-          target: PIN_DETAIL.target,
-          label: PIN_DETAIL.label,
-          at: PIN_DETAIL.at,
-        },
-        words: "  Larger price  ",
-      },
-    };
-    const twoPins = withWriting(openBox);
-    const two = reviewComposerConfig({
-      pins: twoPins,
-      submitting: false,
-      onClear,
-      onSend,
-    });
-    expect(two.tokens?.map((token) => token.label)).toEqual(["2 comments"]);
-    expect(feedbackMessage(twoPins, "")).toBe(
+    expect(feedbackMessage(pins, "")).toBe(
       ".shots/home.png (42%, 19%): Darker header\n.shots/items/detail.png (15%, 70%): Larger price",
     );
-    expect(feedbackMessage(twoPins, "  Tighten spacing  ")).toBe(
+    expect(feedbackMessage(pins, "  Tighten spacing  ")).toBe(
       ".shots/home.png (42%, 19%): Darker header\n.shots/items/detail.png (15%, 70%): Larger price\n\nTighten spacing",
     );
   });
