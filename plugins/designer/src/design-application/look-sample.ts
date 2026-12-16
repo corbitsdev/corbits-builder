@@ -114,9 +114,9 @@ const TREND =
   "M0 46 L25 40 L50 44 L75 28 L100 34 L125 18 L150 24 L175 10 L200 14";
 
 // A guided step's preview is large, so this page shows the look on a whole product: one app in a
-// desktop window and on a phone. Every box has a set size and every line of text stays on one
-// line, so a look changes the colors, letters and corners inside the boxes and never where a box
-// sits. Each token falls back to one made from the tokens beside it, so a look that sets only
+// desktop window and on a phone. Every row, tile and card has a set size and every line of text
+// stays on one line, so a look changes the colors, letters and corners and no row, tile or card
+// moves. A badge and the time beside it are as wide as their words. Each token falls back to one made from the tokens beside it, so a look that sets only
 // some of them still draws.
 export const STEP_SAMPLE = `<!doctype html>
 <html lang="en">
@@ -172,8 +172,8 @@ export const STEP_SAMPLE = `<!doctype html>
   .btn.p { border-color: var(--act); background: var(--act); color: var(--on-act); }
   .bd { flex: none; padding: 1px 8px; border-radius: var(--rs); font-size: 0.8em; font-weight: var(--heavy); white-space: nowrap; }
   .ok { background: var(--ok); color: var(--ok-fg); } .wa { background: var(--wa); color: var(--wa-fg); }
-  /* Neutral, from the two colors every look has: a look names no color for trouble. */
-  .no { background: color-mix(in srgb, var(--fg) 10%, var(--cd)); color: var(--fg); }
+  /* Most looks name no color for trouble, so the badge is neutral and takes a look's danger color only when it has one. */
+  .no { background: color-mix(in srgb, var(--fg) 6%, var(--cd)); color: var(--danger-foreground, var(--fg)); }
   .av { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 50%; font-size: 0.78em; font-weight: var(--heavy); }
   .a1 { background: var(--t1); color: var(--o1); } .a2 { background: var(--t2); color: var(--o2); } .a3 { background: var(--t3); color: var(--o3); } .a4 { background: var(--t4); color: var(--o4); }
 
