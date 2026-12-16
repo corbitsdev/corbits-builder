@@ -206,13 +206,21 @@ test("readTokenSet reads notes, selects active set, and reports failure reasons"
   ).toEqual({ reason: "invalid file", summary: expect.any(String) });
 });
 
-test("overrideCss writes theme-only tokens into all four scheme blocks", () => {
+test("overrideCss writes light and dark tokens into :root:not(.dark) and .dark without media rules", () => {
   const sheet = overrideCss(look({ nav: "#111111" }, { nav: "#222222" }));
-  expect(sheet.match(/--nav:#111111!important/g)).toHaveLength(2);
-  expect(sheet.match(/--nav:#222222!important/g)).toHaveLength(2);
+  expect(sheet).toBe(
+    ":root:not(.dark){--nav:#111111!important}.dark{--nav:#222222!important}",
+  );
+  expect(sheet).not.toContain("prefers-color-scheme");
+  expect(overrideCss(look({ background: "#ffffff" }))).toBe(
+    ":root:not(.dark){--background:#ffffff!important}",
+  );
+  expect(overrideCss(look({}, { nav: "#222222" }))).toBe(
+    ".dark{--nav:#222222!important}",
+  );
 });
 
-test("refuses unsafe or malformed token files, looks, and tweaks", () => {
+test("refuses unsafe or malformed token files and looks", () => {
   const bad: readonly (() => unknown)[] = [
     () => fromTokenFile(file(fonts("red;}body{"))),
     () => fromTokenFile(file(radius(1000))),

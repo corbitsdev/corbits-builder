@@ -1,9 +1,12 @@
 import { type } from "arktype";
 import {
+  CardOverrides,
   DesignOverrides,
   DesignSliders,
   InspirationInputCards,
+  SliderValues,
 } from "../aesthetic/schema.ts";
+import { SLIDER_CARD_KEYS } from "../aesthetic/traits.ts";
 import { MAX_WORDS_LENGTH, Words } from "../decide-layout/schema.ts";
 import { pairings, palettes } from "./palettes-and-pairings.ts";
 import { quickDesigns } from "./quick-designs.ts";
@@ -36,6 +39,7 @@ export const PATHS = {
       ["typography", "pairing"],
     ],
   },
+  "guided-feedback": { before: ["sliders", "overrides"], steps: [] },
 } as const;
 export type Path = keyof typeof PATHS;
 export type StepFill = (typeof PATHS)[Path]["steps"][number];
@@ -56,12 +60,19 @@ export { MAX_WORDS_LENGTH };
 export const Input = type({
   "+": "reject",
   "inspiration?": InspirationInputCards,
+  "step?": "'scorecard'",
+  "sliders?": SliderValues,
+  "cardOverrides?": CardOverrides.narrow(
+    (cards, ctx) =>
+      Object.keys(cards).every((key) => SLIDER_CARD_KEYS.includes(key)) ||
+      ctx.reject({ expected: `keyed by ${SLIDER_CARD_KEYS.join(", ")}` }),
+  ),
 });
 
 // Flat, so the host reads a draft back field by field. A union's draft would not read back.
 export const Output = type({
   "+": "reject",
-  path: "'quick' | 'inspiration' | 'guided'",
+  path: "'quick' | 'inspiration' | 'guided' | 'guided-feedback'",
   "design?": QuickDesignId,
   "details?": Words,
   "ideas?": Words,

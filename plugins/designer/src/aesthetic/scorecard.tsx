@@ -97,7 +97,7 @@ export function Scorecard({
   onChange,
   disabled = false,
 }: Props) {
-  const sections = scorecard(sliders);
+  const sections = scorecard(sliders, value.cardOverrides);
   const parts: Part[] = sections.map((section, index) => ({
     id: section.id,
     heading: (

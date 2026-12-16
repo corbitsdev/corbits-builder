@@ -31,10 +31,10 @@ Deliver a browser-ready folder in out/ holding every screen in one cohesive look
 - Build clear hierarchy at every width from 390px to 1280px with zero sideways scroll. Wrap wide tables and filter bars in an overflow-x: auto container.
 - Keep every control inside its nearest bordered or filled box.
 - At 1024px and wider, place top-bar navigation above h1 or sidebar navigation beside the main column. List only top-level sections in main navigation.
-- Every primary surface, button, card, border, corner radius, and text color must use CSS custom properties (var(--background), var(--foreground), var(--card), var(--primary), var(--border), var(--radius)) rather than hardcoded hex colors or opaque body gradients, so Change the look updates every screen at once.
-- Use SVG or text icons instead of unrequested emoji.
+- Every primary surface, button, card, border, corner radius, and text color must use CSS custom properties (var(--background), var(--foreground), var(--card), var(--primary), var(--border), var(--radius)) rather than hardcoded hex colors or opaque body gradients.
+- Use SVG or text icons instead of unrequested emoji. Illustrative SVGs are welcome where they serve the content.
 
 ## Checking and reply
-Inspect every screen with builder look (such as builder look out/index.html) at 390x540, 1280x800, and in dark mode, and fix visual flaws before replying.
+Run bun .inputs/links.ts (pass --idea on a single-screen idea run) and fix what it lists. Then use builder look out/index.html for one desktop pass at 1280x800 and one phone check at 390x540 on the riskiest route, and fix visual flaws before replying.
 
 Reply in a few plain sentences with no headings or lists. State the screens created, the theme chosen and why, and any open assumptions.`;

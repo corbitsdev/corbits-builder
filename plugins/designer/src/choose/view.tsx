@@ -8,7 +8,6 @@ import type {
  * concept's design option, which the person approves later on review. Settles to one line in the
  * conversation once answered.
  */
-import { useCallback, useState } from "react";
 import { Button } from "@corbits/react-ui";
 
 import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
@@ -16,8 +15,6 @@ import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
 import { ScreenSettled } from "@corbits-builder/plugin-ui/screen-card";
 import { Comparison } from "@corbits-builder/plugin-ui/comparison";
 import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
-import { text as tweakText } from "../tweak/definition.ts";
-import { TweakPanel } from "../tweak/panel.tsx";
 import { text } from "./definition.ts";
 import type { Comment, Input, Output } from "./schema.ts";
 import styles from "./view.module.css";
@@ -40,8 +37,6 @@ type ChooseProps = {
   draft: Props["draft"];
   onDraft: (change: Partial<ChooseOutput>) => void;
   onSubmit: (answer: ChooseOutput) => Promise<boolean>;
-  act: Props["act"];
-  submitting: boolean;
 };
 
 function ConceptChoice(props: Props) {
@@ -64,51 +59,15 @@ function ConceptChoice(props: Props) {
       draft={props.draft}
       onDraft={(change) => props.setDraft(change)}
       onSubmit={(value) => props.submit(value)}
-      act={props.act}
-      submitting={props.submitting}
     />
   );
 }
 
-function ConceptBody({
-  concept,
-  open,
-  act,
-  submitting,
-  onToggle,
-  onClose,
-}: {
-  concept: Concept;
-  open: boolean;
-  act: Props["act"];
-  submitting: boolean;
-  onToggle: () => void;
-  onClose: () => void;
-}) {
-  const option =
-    "option" in concept.approval ? concept.approval.option : undefined;
+function ConceptBody({ concept }: { concept: Concept }) {
   return (
     <div className={styles.frame}>
       <PageFrame files={concept.files} title={concept.label} />
-      {open && option !== undefined && act !== undefined ? (
-        <TweakPanel
-          design={option}
-          act={act}
-          busy={submitting}
-          onClose={onClose}
-        />
-      ) : null}
       <div className={styles.links}>
-        {option === undefined || act === undefined ? null : (
-          <button
-            type="button"
-            className={styles.tweak}
-            aria-expanded={open}
-            onClick={onToggle}
-          >
-            {tweakText.open}
-          </button>
-        )}
         <a className={styles.download} href={concept.files.download}>
           {text.download}
         </a>
@@ -143,24 +102,14 @@ function ConceptComparison({
   concepts,
   picked,
   comments,
-  tweaking,
-  act,
-  submitting,
   onChoose,
   onComment,
-  onToggleTweak,
-  onCloseTweak,
 }: {
   concepts: readonly Concept[];
   picked: Concept | undefined;
   comments: readonly (typeof Comment.infer)[];
-  tweaking: string | null;
-  act: Props["act"];
-  submitting: boolean;
   onChoose: (concept: Concept) => void;
   onComment: (concept: string, words: string) => void;
-  onToggleTweak: (label: string) => void;
-  onCloseTweak: () => void;
 }) {
   return (
     <Comparison
@@ -178,24 +127,12 @@ function ConceptComparison({
         ),
         onChange: onComment,
       }}
-      items={concepts.map((concept) => {
-        const open = tweaking === concept.label;
-        return {
-          id: concept.label,
-          title: concept.label,
-          note: concept.direction,
-          body: (
-            <ConceptBody
-              concept={concept}
-              open={open}
-              act={act}
-              submitting={submitting}
-              onToggle={() => onToggleTweak(concept.label)}
-              onClose={onCloseTweak}
-            />
-          ),
-        };
-      })}
+      items={concepts.map((concept) => ({
+        id: concept.label,
+        title: concept.label,
+        note: concept.direction,
+        body: <ConceptBody concept={concept} />,
+      }))}
     />
   );
 }
@@ -260,12 +197,7 @@ function Choose({
   draft,
   onDraft,
   onSubmit,
-  act,
-  submitting,
 }: ChooseProps) {
-  // The concept whose look panel is open, by its label.
-  const [tweaking, setTweaking] = useState<string | null>(null);
-  const close = useCallback(() => setTweaking(null), []);
   const comments = draft.comments ?? NONE;
   const picked = host.designConcepts.find(
     (concept) => concept.label === draft.concept,
@@ -311,17 +243,10 @@ function Choose({
           concepts={host.designConcepts}
           picked={picked}
           comments={comments}
-          tweaking={tweaking}
-          act={act}
-          submitting={submitting}
           onChoose={(concept) =>
             onDraft({ concept: concept.label, version: concept.version })
           }
           onComment={comment}
-          onToggleTweak={(label) =>
-            setTweaking(tweaking === label ? null : label)
-          }
-          onCloseTweak={close}
         />
       </div>
       {/* With the forward action in the prompt box, the bar stands only to say why a pick can't

@@ -14,7 +14,13 @@ import {
   type InspirationInputCard,
 } from "../aesthetic/schema.ts";
 import type { Strength } from "../aesthetic/traits.ts";
-import { CUSTOM_SET, pathChange, type Draft } from "./guided.ts";
+import {
+  CUSTOM_SET,
+  NO_OVERRIDES,
+  pathChange,
+  slidersOf,
+  type Draft,
+} from "./guided.ts";
 import {
   composeSet,
   pairingById,
@@ -55,9 +61,11 @@ export const text = {
       placeholder: "It's also important to me that…",
     },
     scorecard: {
-      question: undefined,
-      send: "Looks right",
+      forward: "Looks right",
+      send: "Send comments",
+      sent: "Sent scorecard comments",
       placeholder: "Add more details…",
+      comments: (n: number) => (n === 1 ? "1 comment" : `${n} comments`),
     },
     color: {
       eyebrow: "Look",
@@ -182,6 +190,7 @@ function partsOf(output: Answer) {
 
 export function chosenOf(output: Answer): string {
   if (output.path === "quick") return designOf(output).name;
+  if (output.path === "guided-feedback") return text.steps.scorecard.sent;
   if (
     output.path === "inspiration" &&
     (output.palette === undefined || output.pairing === undefined)
@@ -259,7 +268,32 @@ export default defineSurface({
   reply: "Choose a look, or tell me what you would like instead.",
   input: Input,
   output: Output,
+  settles: (output) => output.path !== "guided-feedback",
   prepare: (input, project): Prepared => {
+    if (input.step || input.sliders || input.cardOverrides) {
+      const rawO = DesignOverrides(project[VALUE.overrides]);
+      const rawS = DesignSliders(project[VALUE.sliders]);
+      const overrides = rawO instanceof type.errors ? NO_OVERRIDES : rawO;
+      const inspiration = input.inspiration ?? overrides.inspiration;
+      const cards = { ...overrides.cardOverrides };
+      for (const [key, value] of Object.entries(input.cardOverrides ?? {}))
+        cards[key] = { ...cards[key], ...value };
+      const { comments } = NO_OVERRIDES;
+      const next = { ...overrides, inspiration, comments };
+      if (Object.keys(cards).length > 0) next.cardOverrides = cards;
+      else delete next.cardOverrides;
+      const s = rawS instanceof type.errors ? {} : { sliders: rawS };
+      const sliders = slidersOf(s);
+      return {
+        saved: {
+          ...pathChange("guided"),
+          step: "scorecard",
+          sliders: { ...sliders, values: input.sliders ?? sliders.values },
+          overrides: next,
+        },
+        inspiration,
+      };
+    }
     const prepared: Prepared = { saved: savedDraft(project) };
     if (input.inspiration !== undefined)
       prepared.inspiration = input.inspiration;
@@ -271,7 +305,7 @@ export default defineSurface({
       chose: chosenOf,
     },
     summary:
-      'Shows the person six quick designs over the whole page, each as a preview, and asks for their inspiration: take a quick design whole, be guided to a look of their own, or describe what they like. Quick, guided, and palette+pairing inspiration answers save the chosen design tokens, which design drafts then start from. The answer by path: { path: "quick", design, details }, the quick design whose id is design; { path: "inspiration", ideas, palette?, pairing?, details? }, the look they described, linked, or attached in ideas, optionally with a color palette and type pairing; { path: "guided", sliders, overrides, palette, pairing, details }, four aesthetic sliders and what they mean, then a palette and a pairing. Pass ideas and details, when given, to the design draft as lookIdeas, and pass createTheme: true when inspiration was supplied without a palette and pairing.',
+      'Shows the person six quick designs over the whole page, each as a preview, and asks for their inspiration: take a quick design whole, be guided to a look of their own, or describe what they like. Quick, guided, and palette+pairing inspiration answers save the chosen design tokens, which design drafts then start from. The answer by path: { path: "quick", design, details }, the quick design whose id is design; { path: "inspiration", ideas, palette?, pairing?, details? }, the look they described, linked, or attached in ideas, optionally with a color palette and type pairing; { path: "guided", sliders, overrides, palette, pairing, details }, four aesthetic sliders and what they mean, then a palette and a pairing; { path: "guided-feedback", sliders, overrides, details? } chooses no look yet when the person comments on the scorecard. Pass ideas and details, when given, to the design draft as lookIdeas, and pass createTheme: true when inspiration was supplied without a palette and pairing. On guided-feedback, read overrides.comments.comments and details, adjust sliders (passing the person\'s values so unsaved moves stay) and/or cardOverrides ({ title?, not? } keyed by card target like "friendly-authority/corners"; prior overrides stay), and run builder execute designer design-application with step: "scorecard".',
     when: "The person is to choose how their app looks before its design drafts: a new look or a redesign.",
     unless:
       "The person already chose a look and has not asked to change it, or asked to see a few ideas or directions, which designer mockup ideas show.",
@@ -280,6 +314,9 @@ export default defineSurface({
         about:
           "Up to 4 cards for the guided path's inspiration row, holding what the person already shared in chat. Each card has a unique id, a title, an optional from for context the badge does not show (a filename or an earlier step), and a source: 'said' or 'objected' with its quote, or 'inspiration' with optional materialNames naming 1 or 2 uploaded images, such as ['moodboard.png']. Leave it out until something specific has come up.",
       },
+      step: { about: "'scorecard' reopens after guided-feedback." },
+      sliders: { about: "Four sliders (1-4); pass guided-feedback's values." },
+      cardOverrides: { about: "Word overrides ({ title?, not? }) by key." },
     },
   },
   settlesOnMaterials: ({ names, message }) => ({
@@ -294,6 +331,7 @@ export default defineSurface({
     // Save tokens when a complete palette+pairing or quick design was chosen; inspiration-only answers
     // clear prior theme and tokens (null) so redesign creates a custom theme from lookIdeas with createTheme: true.
     [VALUE.theme]: (output) => {
+      if (output.path === "guided-feedback") return undefined;
       if (
         output.path === "inspiration" &&
         (output.palette === undefined || output.pairing === undefined)
@@ -302,6 +340,7 @@ export default defineSurface({
       return themeOf(output);
     },
     [VALUE.tokens]: (output) => {
+      if (output.path === "guided-feedback") return undefined;
       if (
         output.path === "inspiration" &&
         (output.palette === undefined || output.pairing === undefined)
@@ -311,6 +350,7 @@ export default defineSurface({
     },
     // A set made on another path clears the sliders and overrides of an earlier guided set.
     [VALUE.sliders]: (output) => {
+      if (output.path === "guided-feedback") return undefined;
       if (output.sliders === undefined) return null;
       return output.sliders;
     },

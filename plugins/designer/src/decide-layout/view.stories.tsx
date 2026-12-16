@@ -81,7 +81,6 @@ function RoomComposerFrame({ children }: { children: ReactNode }) {
       setOffer: null,
       setAsk: null,
       setTokens,
-      setDecisionBlock: null,
     }),
     [renderPrimaryAction],
   );

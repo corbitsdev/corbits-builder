@@ -69,8 +69,3 @@
   --shadow-popover: 0 4px 16px rgb(0 0 0 / 0.5);
   color-scheme: dark;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not(.dark):not(.light) {
-    /* paste the same declarations as .dark */
-  }
-}

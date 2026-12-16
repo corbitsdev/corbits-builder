@@ -1,12 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@corbits/react-ui";
 import { ArrowLeft, Maximize2 } from "lucide-react";
-import {
-  CommentArea,
-  CommentLayer,
-  type CommentWords,
-} from "@corbits-builder/plugin-ui/comment-layer";
-import type { Comments } from "@corbits-builder/plugin-ui/comments";
 import { ChoiceCards, type Recommendation } from "../choice-cards.tsx";
 import badgeStyles from "../recommended-box.module.css";
 import { LayoutOptionCard } from "./layout-option-card.tsx";
@@ -19,7 +13,7 @@ export type LayoutOption<Id extends string = string> = {
   readonly diagram: ReactNode;
 };
 
-type LayoutQuestionWords = CommentWords & {
+type LayoutQuestionWords = {
   readonly label: string;
   readonly recommended: string;
   readonly enlarge: (title: string) => string;
@@ -33,17 +27,12 @@ type LayoutQuestionProps<Id extends string = string> = {
   selectedId: Id | null;
   recommended?: Recommendation<Id> | undefined;
   onSelect?: ((id: Id) => void) | undefined;
-  /** The comments on the enlarged diagrams; the parent keeps them, as the layer asks. */
-  comments: Comments;
-  onComment: (comments: Comments) => void;
 };
 
 type EnlargedOptionProps = {
   option: LayoutOption;
   words: LayoutQuestionWords;
   recommended: Recommendation | undefined;
-  comments: Comments;
-  onComment: (comments: Comments) => void;
   onClose: () => void;
 };
 
@@ -54,8 +43,6 @@ export function LayoutQuestion<Id extends string = string>({
   selectedId,
   recommended,
   onSelect,
-  comments,
-  onComment,
 }: LayoutQuestionProps<Id>) {
   const [enlargedId, setEnlargedId] = useState<Id | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
@@ -110,8 +97,6 @@ export function LayoutQuestion<Id extends string = string>({
           option={enlarged}
           words={words}
           recommended={recommended}
-          comments={comments}
-          onComment={onComment}
           onClose={() => setEnlargedId(null)}
         />
       )}
@@ -124,8 +109,6 @@ function EnlargedOption({
   option,
   words,
   recommended,
-  comments,
-  onComment,
   onClose,
 }: EnlargedOptionProps) {
   const isRecommended = option.id === recommended?.id;
@@ -136,8 +119,7 @@ function EnlargedOption({
       aria-label={option.title}
       tabIndex={-1}
       onKeyDown={(event) => {
-        // A comment box marks its own Escape as used, and closes only itself.
-        if (event.key !== "Escape" || event.defaultPrevented) return;
+        if (event.key !== "Escape") return;
         // Marked as used, so the room behind the screen stays open.
         event.preventDefault();
         onClose();
@@ -155,14 +137,9 @@ function EnlargedOption({
       >
         <ArrowLeft size={18} aria-hidden="true" />
       </Button>
-      <CommentLayer value={comments} onChange={onComment} words={words}>
-        <div className={styles.panel}>
-          {/* Outside the zoom, so the comment box keeps its own size. */}
-          <CommentArea target={option.id} label={option.title}>
-            <div className={styles.zoomed}>{option.diagram}</div>
-          </CommentArea>
-        </div>
-      </CommentLayer>
+      <div className={styles.panel}>
+        <div className={styles.zoomed}>{option.diagram}</div>
+      </div>
       <h3 className={styles.title}>
         {option.title}
         {isRecommended && (

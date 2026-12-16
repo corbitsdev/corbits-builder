@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Concept, Filed, StarterProject } from "@corbits-builder/plugin";
 import {
   designNotesOf,
@@ -292,6 +295,11 @@ describe("design on file and start gate", () => {
       running.project,
     );
     expect(running.assignments.size).toBe(1);
+
+    const again = { concepts: [LOOK], anotherDesign: true, idea: true };
+    expect(
+      await refusal(start({ ...task, ...again }, running.project)),
+    ).toContain("active-0");
   });
 
   test("starts with valid guidance or allowed labels and refuses missing guidance or theme", async () => {
@@ -340,6 +348,50 @@ describe("design on file and start gate", () => {
       const { project, assignments } = projectWith(facts, values);
       await refusal(start({ ...task, ...input }, project));
       expect(assignments.size).toBe(0);
+    }
+  });
+});
+
+describe("the mockup's static checks", () => {
+  test("pass an illustrated mockup and name each control that does nothing", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "builder-links-"));
+    const page = join(folder, "index.html");
+    const link = '<a href="#/orders/empty">Orders</a>';
+    const cases: readonly [string, string][] = [
+      [`${link}<svg><path d="M0 0h9" /></svg>`, "works"],
+      [`${link}<button data-open="new">New</button>`, "works"],
+      [
+        `${link}<button type="button" class="button go">Go</button><button type="button" id="by-id">Id</button><button type="button" data-testid="by-test">Test</button><button type="button" class="cls">Cls</button><button type="button" class="list">List</button>`,
+        "works",
+      ],
+      [`${link}<a href="#/home/empty">None</a>`, "#/home/empty"],
+      [
+        `${link}<button type="button" class="button" data-testid="fake">Send</button>`,
+        '"Send"',
+      ],
+      [`${link}<button data-open="note">Note</button>`, 'data-open="note"'],
+      [
+        `${link}<button data-open="new" data-toast="gone">Toast</button>`,
+        'data-toast="gone"',
+      ],
+      ["", 'data-screen="orders"'],
+    ];
+    try {
+      for (const [controls, named] of cases) {
+        await Bun.write(
+          page,
+          `<section data-screen="home">${controls}</section>
+<section data-screen="orders"><div data-state="empty"></div></section>
+<dialog id="new"><form><button>Save</button></form></dialog><p id="note"></p>
+<script>document.querySelector("[data-open],[data-toast]"); document.querySelectorAll("button"); if (event.button === 0) {} document.querySelector(".go"); document.getElementById("by-id"); document.querySelector('[data-testid="by-test"]'); document.querySelector('[data-testid^="nav-"]'); document.getElementsByClassName("cls"); el.classList.contains("list");</script>`,
+        );
+        const script = join(import.meta.dir, "links.ts");
+        const run = Bun.spawnSync([process.execPath, script, page]);
+        expect(run.exitCode).toBe(named === "works" ? 0 : 1);
+        expect(run.stdout.toString()).toContain(named);
+      }
+    } finally {
+      await rm(folder, { recursive: true });
     }
   });
 });
