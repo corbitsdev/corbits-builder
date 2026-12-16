@@ -40,8 +40,6 @@
   width: 100%;
   max-width: 52rem;
   min-width: 0;
-  min-height: min(72vh, 640px);
-  justify-content: center;
   margin: 0 auto;
 }
 

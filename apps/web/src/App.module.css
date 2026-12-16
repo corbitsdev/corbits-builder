@@ -38,9 +38,14 @@
   grid-column: 1;
 }
 
-/* With nothing beside it, the page is centered in the window. */
+/* With nothing beside it, the page is centered in the window; the home page, with nothing above it
+   either, in its height too. Safe, so a window shorter than the page scrolls from its top. */
 .app[data-bare] .canvasBody {
   justify-content: center;
+}
+
+.app[data-bare] .canvasBody:not([data-below-corner]) {
+  align-content: safe center;
 }
 
 /* The corner of the pages without a sidebar: Settings, quiet as the room's own top row. */

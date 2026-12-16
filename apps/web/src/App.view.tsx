@@ -16,18 +16,20 @@ function CornerHeader({
 }: Pick<AppViewProps, "current" | "sidebar"> & { home: boolean }) {
   return (
     <>
-      <UiButton
-        type="button"
-        variant="ghost"
-        size="sm"
-        className={styles.brand}
-        aria-label={wording.shell.home}
-        aria-current={home ? "page" : undefined}
-        onClick={sidebar.onNewProject}
-      >
-        <Mark size={22} />
-        <span>{productName}</span>
-      </UiButton>
+      {/* The way home from the other corner pages; the home page needs none. */}
+      {home ? null : (
+        <UiButton
+          type="button"
+          variant="ghost"
+          size="sm"
+          className={styles.brand}
+          aria-label={wording.shell.home}
+          onClick={sidebar.onNewProject}
+        >
+          <Mark size={22} />
+          <span>{productName}</span>
+        </UiButton>
+      )}
       <nav className={styles.corner} aria-label={wording.shell.corner}>
         {sidebar.recent.length > 3 || current === "library" ? (
           <UiButton
