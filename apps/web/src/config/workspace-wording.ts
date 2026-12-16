@@ -280,6 +280,7 @@ export const workspaceWording = {
     title: "A question for you",
     setAsideTitle: "Question",
     hide: "Hide",
+    seeAll: "See all options",
     position: (at: number, count: number) =>
       `${String(at)} of ${String(count)}`,
     pickOne: "Pick one",

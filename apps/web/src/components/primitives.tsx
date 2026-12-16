@@ -126,6 +126,7 @@ export function Button({
   onClick,
   children,
   type = "button",
+  className,
   ...rest
 }: {
   variant?:
@@ -151,6 +152,8 @@ export function Button({
   "aria-controls"?: string;
   /** Names a control whose words alone do not say what it acts on. */
   "aria-label"?: string;
+  /** A caller's own shaping, such as a square control that is its icon alone. */
+  className?: string;
   ref?: Ref<HTMLButtonElement>;
 }) {
   const inert = disabled || loading;
@@ -160,7 +163,7 @@ export function Button({
     <UiButton
       type={type}
       variant={variant}
-      className={clsx(block && "w-full")}
+      className={clsx(block && "w-full", className)}
       size={size}
       data-size={size}
       disabled={inert}

@@ -7,7 +7,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { Check, ChevronDown, ChevronUp } from "lucide-react";
+import { Check, List, PanelBottomClose } from "lucide-react";
 import {
   ScreenTag,
   SettledAnswers,
@@ -185,44 +185,50 @@ export function QuestionFace({
   onHide?: (() => void) | undefined;
 }) {
   const multi = question.multiple;
-  const untitled = question.header === "";
-  const lone = untitled && question.options.length === 0;
+  const lone = question.header === "" && question.options.length === 0;
   const hasControls = step !== undefined || onHide !== undefined;
-  const heading = (
+  const heading = lone
+    ? `${styles.boxQuestion} ${styles.lone}`
+    : styles.boxQuestion;
+  // With no topic to head it, the question itself takes the header's line, beside its controls.
+  const questionInHeader = question.header === "";
+  const questionHeading = (
     <h3
-      className={
-        lone ? `${styles.boxQuestion} ${styles.lone}` : styles.boxQuestion
-      }
+      className={questionInHeader ? `${heading} ${styles.inHeader}` : heading}
     >
       {question.question}
     </h3>
   );
   return (
     <>
-      <header className={styles.boxHeader}>
-        {untitled ? (
-          heading
-        ) : (
-          <p className={styles.topic}>{question.header}</p>
-        )}
-        {hasControls ? (
-          <div className={styles.headerControls}>
-            {step}
-            {onHide === undefined ? null : (
-              <SmallButton
-                size="sm"
-                variant="outline"
-                disabled={disabled === true}
-                onClick={onHide}
-              >
-                <ChevronDown aria-hidden="true" />
-                {text.hide}
-              </SmallButton>
-            )}
-          </div>
-        ) : null}
-      </header>
-      {untitled ? null : heading}
+      {(questionInHeader || !lone || hasControls) && (
+        <header className={styles.boxHeader}>
+          {questionInHeader ? (
+            questionHeading
+          ) : (
+            <p className={styles.topic}>{lone ? null : question.header}</p>
+          )}
+          {hasControls ? (
+            <div className={styles.headerControls}>
+              {step}
+              {onHide === undefined ? null : (
+                <SmallButton
+                  size="sm"
+                  variant="outline"
+                  className={styles.iconOnly}
+                  aria-label={text.hide}
+                  title={text.hide}
+                  disabled={disabled === true}
+                  onClick={onHide}
+                >
+                  <PanelBottomClose aria-hidden="true" />
+                </SmallButton>
+              )}
+            </div>
+          ) : null}
+        </header>
+      )}
+      {questionInHeader ? null : questionHeading}
       <div ref={ref} className={styles.thread}>
         <fieldset
           key={name}
@@ -354,8 +360,8 @@ export function ScreenAsk({
             disabled={ask.disabled}
             onClick={() => setHiddenFor(null)}
           >
-            <ChevronUp aria-hidden="true" />
-            {wording.promptBox.waiting.openScreen}
+            <List aria-hidden="true" />
+            {text.seeAll}
           </SmallButton>
         </header>
       </section>
