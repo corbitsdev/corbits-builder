@@ -1,7 +1,7 @@
 .rows {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--row-gap);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -37,7 +37,7 @@
 .group {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--row-gap);
   margin-block-start: var(--space-2);
 }
 

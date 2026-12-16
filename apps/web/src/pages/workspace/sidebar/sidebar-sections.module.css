@@ -8,6 +8,7 @@
 .liveList {
   display: flex;
   flex-direction: column;
+  gap: var(--row-gap);
 }
 
 .row {

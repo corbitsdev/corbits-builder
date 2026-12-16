@@ -12,6 +12,12 @@
   list-style: none;
 }
 
+/* The rows' hair apart, a folder's files from it as from each other. */
+.file + .file,
+.file > .tree {
+  margin-top: var(--row-gap);
+}
+
 /* A folder's arrow points down while its files show. */
 .arrow {
   width: var(--icon-size-ui);

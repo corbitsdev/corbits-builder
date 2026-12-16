@@ -61,6 +61,9 @@
   --surface-step: 6px;
   /* Every row in a nav list, the sidebar's and Settings' menu alike. */
   --sidebar-row-height: 2.25rem;
+  /* A hair between highlightable rows, so a hovered row and the current one beside it read as two
+     highlights, not one block. */
+  --row-gap: 2px;
   /* A surface's hairline is an outline drawn just inside its edge: a shadow outside it was clipped
      where the surface meets the header. */
   --surface-edge: var(--wb-border-strong);
