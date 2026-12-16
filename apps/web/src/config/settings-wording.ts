@@ -328,7 +328,6 @@ export const settingsWording = {
     },
     appearance: {
       section: "Appearance",
-      lead: "Saved in this browser",
       theme: "Theme",
       themeHint: `How ${productName} looks in this browser.`,
       themes: { light: "Light", system: "System", dark: "Dark" },

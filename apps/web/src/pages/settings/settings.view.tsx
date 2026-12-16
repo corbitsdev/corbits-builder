@@ -168,7 +168,7 @@ function useEscapeBack(onBack: (() => void) | undefined) {
 function Appearance({ theme, onThemeChange }: AppearanceProps) {
   const copy = wording.settings.appearance;
   return (
-    <SettingsGroup title={copy.section} lead={copy.lead}>
+    <SettingsGroup title={copy.section}>
       <SettingsRow
         layout="columns"
         label={copy.theme}
