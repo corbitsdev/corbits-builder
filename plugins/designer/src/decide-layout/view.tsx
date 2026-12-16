@@ -48,6 +48,8 @@ type AskProps<Id extends string> = {
   onPick: (pick: Id) => void;
   onRemove: () => void;
   onSend: (pick: Id, words: string) => boolean | Promise<boolean>;
+  /** Whether an option's diagram has detail worth opening large. */
+  enlargeable: boolean;
 };
 
 const NAVIGATION_OPTIONS: readonly LayoutOption<LofiNavigation>[] = [
@@ -164,6 +166,8 @@ function DecideLayout(props: Props) {
         onPick={(navigation) => props.setDraft(pickedOn(draft, { navigation }))}
         onRemove={() => props.setDraft({ navigation: REMOVED })}
         onSend={(navigation, words) => send({ navigation }, words)}
+        // A sidebar or a top bar reads whole at the card's size.
+        enlargeable={false}
       />
     );
   else if (asked.records !== null)
@@ -183,6 +187,7 @@ function DecideLayout(props: Props) {
           onPick={(records) => props.setDraft(pickedOn(draft, { records }))}
           onRemove={() => props.setDraft({ records: REMOVED })}
           onSend={(records, words) => send({ records }, words)}
+          enlargeable
         />
       </>
     );
@@ -207,6 +212,7 @@ function Ask<Id extends string>({
   onPick,
   onRemove,
   onSend,
+  enlargeable,
 }: AskProps<Id>) {
   const bridge = useComposerBridge(
     layoutComposerConfig({ options, picked, submitting, onRemove }),
@@ -254,6 +260,7 @@ function Ask<Id extends string>({
         selectedId={picked}
         recommended={recommended}
         onSelect={onPick}
+        enlargeable={enlargeable}
       />
       {footer}
     </>

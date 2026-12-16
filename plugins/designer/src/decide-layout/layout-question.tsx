@@ -27,6 +27,8 @@ type LayoutQuestionProps<Id extends string = string> = {
   selectedId: Id | null;
   recommended?: Recommendation<Id> | undefined;
   onSelect?: ((id: Id) => void) | undefined;
+  /** Offers to open an option's diagram large; a plain one reads whole at the card's size. */
+  enlargeable?: boolean;
 };
 
 type EnlargedOptionProps = {
@@ -43,6 +45,7 @@ export function LayoutQuestion<Id extends string = string>({
   selectedId,
   recommended,
   onSelect,
+  enlargeable = true,
 }: LayoutQuestionProps<Id>) {
   const [enlargedId, setEnlargedId] = useState<Id | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
@@ -66,21 +69,25 @@ export function LayoutQuestion<Id extends string = string>({
           recommended={
             recommended && { ...recommended, label: words.recommended }
           }
-          beside={(option) => (
-            <Button
-              type="button"
-              size="icon"
-              variant="outline"
-              className={styles.enlarge}
-              aria-label={words.enlarge(option.title)}
-              onClick={(event) => {
-                opener.current = event.currentTarget;
-                setEnlargedId(option.id);
-              }}
-            >
-              <Maximize2 aria-hidden="true" />
-            </Button>
-          )}
+          beside={
+            enlargeable
+              ? (option) => (
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    className={styles.enlarge}
+                    aria-label={words.enlarge(option.title)}
+                    onClick={(event) => {
+                      opener.current = event.currentTarget;
+                      setEnlargedId(option.id);
+                    }}
+                  >
+                    <Maximize2 aria-hidden="true" />
+                  </Button>
+                )
+              : undefined
+          }
         >
           {(option, descriptionId) => (
             <LayoutOptionCard
