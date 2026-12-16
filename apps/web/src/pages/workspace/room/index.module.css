@@ -106,40 +106,63 @@
 /* The status pill floats 8px above the box where the way back to the latest message stands; while
    the pill shows, that button stands clear above it. */
 .main:has(> .dock [data-slot="pill"]) [data-slot="conversation-scroll-button"] {
-  bottom: calc(var(--space-2) + 32px + var(--space-3));
+  bottom: calc(
+    var(--dock-height, 0px) + var(--space-2) + 32px + var(--space-3)
+  );
 }
 
-/* The prompt box, and what stands in its place, at the pane's foot on the box's measure in its
-   middle. In the flow beneath the conversation, so its last turn ends above it; over whatever
-   covers the conversation and what that lays over itself, its bar's popovers and panels among
-   them. */
+/* The conversation runs the pane's full height behind the prompt box, expanded or not: it scrolls
+   on past the box by the dock's height so its last turn can come clear above it, and the turns
+   fade and blur into the page just before the box begins rather than meeting it at a hard line. */
+.conversationPane [data-slot="conversation-content"] {
+  padding-bottom: calc(var(--space-5) + var(--dock-height, 0px));
+  scroll-padding-bottom: var(--dock-height, 0px);
+}
+
+.conversationPane [data-slot="conversation-scroll-button"] {
+  bottom: calc(var(--dock-height, 0px) + var(--space-2));
+}
+
+.conversationPane::after {
+  --veil: var(--space-8);
+
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 1;
+  height: calc(var(--dock-height, 0px) + var(--veil));
+  pointer-events: none;
+  background: var(--wb-background);
+  backdrop-filter: blur(6px);
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--veil));
+}
+
+/* The prompt box, and what stands in its place, floating at the pane's foot on the box's measure in
+   its middle: over the conversation, which runs on behind it, and over whatever covers the
+   conversation and what that lays over itself, its bar's popovers and panels among them. Its
+   transparent outer padding lets scrolling through to what lies beneath. */
 .dock {
-  position: relative;
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: 0;
   z-index: 11;
   box-sizing: border-box;
   width: 100%;
   max-width: calc(var(--box-measure) + 2 * var(--space-4));
   margin-inline: auto;
-}
-
-/* Over an open document or screen modal, the prompt dock floats at the bottom edge without
-   shifting modal layout or intercepting scroll events in its transparent outer padding. */
-.dock[data-covered] {
-  position: absolute;
-  inset-block-end: 0;
-  inset-inline: 0;
   pointer-events: none;
 }
 
-.dock[data-covered] > * {
+.dock > * {
   pointer-events: auto;
 }
 
-.dock[data-covered] > [data-slot="composer"] {
+.dock > [data-slot="composer"] {
   pointer-events: none;
 }
 
-.dock[data-covered]
+.dock
   :is(
     [data-slot="composer-box"],
     [data-slot="chat-grip"] > *,
