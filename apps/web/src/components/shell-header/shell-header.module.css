@@ -6,7 +6,9 @@
   gap: var(--space-1);
   height: var(--shell-header-height);
   padding-inline: var(--space-2);
-  border-block-end: 1px solid var(--wb-border);
+  /* Drawn inside rather than as a border, so the row keeps its full height and what stands in it
+     centres on the traffic lights' line, which is half that height. */
+  box-shadow: inset 0 -1px 0 var(--wb-border);
   background: var(--wb-background);
 }
 
