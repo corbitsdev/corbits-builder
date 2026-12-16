@@ -2,7 +2,7 @@ import type {
   ReviewedDesign,
   ScreenViewProps,
 } from "@corbits-builder/plugin-ui/screen";
-import { useRef, useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { Button } from "@corbits/react-ui";
 import { ArrowLeft, Download, Monitor, Smartphone } from "lucide-react";
 import { ScreenshotPins } from "@corbits-builder/plugin-ui/comment-layer";
@@ -45,6 +45,27 @@ const TOOL = { size: "icon", className: styles.toolButton } as const;
 const EMPTY_FAILED: ReadonlySet<string> = new Set();
 
 const routeOf = (shot: string) => shot.slice(".shots/".length, -".png".length);
+
+const hashOf = (shot: string) => `#/${routeOf(shot)}`;
+
+const spoken = (name: string) => {
+  const words = name.replaceAll(/[-_]+/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+const screenKeyOf = (shot: string) => routeOf(shot).replace(/\/.*$/, "");
+
+const stateOf = (shot: string) => {
+  const route = routeOf(shot);
+  const slash = route.indexOf("/");
+  return slash === -1 ? text.defaultState : spoken(route.slice(slash + 1));
+};
+
+const nameOf = (shot: string) => {
+  const screen = spoken(screenKeyOf(shot));
+  const state = stateOf(shot);
+  return state === text.defaultState ? screen : text.enlarged(screen, state);
+};
 
 export function feedbackMessage(
   pins: readonly Comment[],
@@ -140,22 +161,121 @@ export function ShotStage({
 }) {
   return (
     <div className={grid.shotScroll}>
-      <ScreenshotPins
-        target={picture}
-        label={routeOf(picture)}
-        words={text}
-        value={comments}
-        onChange={onComment}
-        disabled={submitting}
-      >
-        <div className={grid.shotStage} data-slot="review-shot-stage">
+      <div className={grid.shotStage} data-slot="review-shot-stage">
+        <ScreenshotPins
+          target={picture}
+          label={routeOf(picture)}
+          words={text}
+          value={comments}
+          onChange={onComment}
+          disabled={submitting}
+        >
           <img
             src={fileUrl + picture}
             alt={routeOf(picture)}
             onError={onError}
           />
-        </div>
-      </ScreenshotPins>
+        </ScreenshotPins>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Names the opened picture. A live page can be clicked through to other screens without telling us,
+ * so it keeps the general title. Without `onBack` there is no gallery to return to.
+ */
+export function EnlargedHeader({
+  shot,
+  live,
+  onBack,
+}: {
+  shot: string;
+  live: boolean;
+  onBack: (() => void) | undefined;
+}) {
+  return (
+    <header className={styles.enlarged}>
+      {onBack === undefined ? null : (
+        <button
+          type="button"
+          className={styles.back}
+          aria-label={text.back}
+          title={text.back}
+          onClick={onBack}
+        >
+          <ArrowLeft size={16} aria-hidden="true" />
+        </button>
+      )}
+      <h2 className={styles.enlargedName}>
+        {live ? text.title : nameOf(shot)}
+      </h2>
+    </header>
+  );
+}
+
+/** Every screen's pictures under its name. The parent keeps the scroll position for Back. */
+function Gallery({
+  fileUrl,
+  shots,
+  failed,
+  scrollRef,
+  onOpen,
+  onFail,
+}: {
+  fileUrl: string;
+  shots: readonly string[];
+  failed: ReadonlySet<string>;
+  scrollRef: RefObject<number>;
+  onOpen: (shot: string) => void;
+  onFail: (shot: string) => void;
+}) {
+  return (
+    <div
+      className={grid.scroll}
+      data-slot="review-grid"
+      ref={(element) => {
+        if (element !== null) element.scrollTop = scrollRef.current;
+      }}
+      onScroll={(event) => {
+        scrollRef.current = event.currentTarget.scrollTop;
+      }}
+    >
+      <h2 className={grid.title}>{text.title}</h2>
+      <p className={grid.intro}>{text.intro}</p>
+      {[...Map.groupBy(shots, screenKeyOf)].map(([key, states]) => (
+        <section key={key} className={grid.screen}>
+          <h3 className={grid.screenName}>
+            {spoken(key)}
+            <span className={grid.count}>{text.states(states.length)}</span>
+          </h3>
+          <ul className={grid.tiles}>
+            {states.map((shot) => (
+              <li key={shot}>
+                <button
+                  type="button"
+                  className={grid.tile}
+                  onClick={() => onOpen(shot)}
+                >
+                  {failed.has(shot) ? (
+                    <span className={grid.tileFallback} aria-hidden="true">
+                      <Monitor size={20} />
+                    </span>
+                  ) : (
+                    <img
+                      src={fileUrl + shot}
+                      alt=""
+                      loading="lazy"
+                      onError={() => onFail(shot)}
+                    />
+                  )}
+                  <span className={grid.tileName}>{stateOf(shot)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </div>
   );
 }
@@ -205,9 +325,11 @@ function Review({
     );
   const listed = files.shots?.length ? files.shots : undefined;
   const shots = listed?.some((shot) => !failed.has(shot)) ? listed : undefined;
-  const picture = shots?.find(
-    (shot) => !failed.has(shot) && `#/${routeOf(shot)}` === hash,
-  );
+  const onlyShot = listed?.length === 1 ? listed[0] : undefined;
+  const effectiveHash = onlyShot === undefined ? hash : hashOf(onlyShot);
+  const opened = listed?.find((shot) => hashOf(shot) === effectiveHash);
+  const picture =
+    opened === undefined || failed.has(opened) ? undefined : opened;
   const live = device ?? (picture === undefined ? "desktop" : null);
   const open = (next: string) => {
     setHash(next);
@@ -216,47 +338,22 @@ function Review({
   let page = (
     <div className={`${styles.stage} ${live === "phone" ? grid.phone : ""}`}>
       <PageFrame
-        files={{ ...files, url: files.url + hash }}
+        files={{ ...files, url: files.url + effectiveHash }}
         title={text.title}
       />
     </div>
   );
-  const inGrid = shots !== undefined && hash === "";
+  const inGrid = shots !== undefined && effectiveHash === "";
   if (inGrid)
     page = (
-      <div
-        className={grid.scroll}
-        data-slot="review-grid"
-        ref={(element) => {
-          if (element !== null) element.scrollTop = scrollRef.current;
-        }}
-        onScroll={(event) => {
-          scrollRef.current = event.currentTarget.scrollTop;
-        }}
-      >
-        {shots.map((shot) => (
-          <button
-            key={shot}
-            type="button"
-            className={grid.tile}
-            onClick={() => open(`#/${routeOf(shot)}`)}
-          >
-            {failed.has(shot) ? (
-              <span className={grid.tileFallback} aria-hidden="true">
-                <Monitor size={20} />
-              </span>
-            ) : (
-              <img
-                src={files.url + shot}
-                alt=""
-                loading="lazy"
-                onError={() => markFailed(shot)}
-              />
-            )}
-            {routeOf(shot).replaceAll("/", " · ")}
-          </button>
-        ))}
-      </div>
+      <Gallery
+        fileUrl={files.url}
+        shots={shots}
+        failed={failed}
+        scrollRef={scrollRef}
+        onOpen={(shot) => open(hashOf(shot))}
+        onFail={markFailed}
+      />
     );
   else if (picture !== undefined && live === null)
     page = (
@@ -275,6 +372,15 @@ function Review({
       data-slot="mockup-review"
       aria-label={text.title}
     >
+      {opened === undefined ? null : (
+        <EnlargedHeader
+          shot={opened}
+          live={live !== null}
+          onBack={
+            shots !== undefined && shots.length > 1 ? () => open("") : undefined
+          }
+        />
+      )}
       {page}
       <div className={styles.dock} data-slot="review-dock">
         <div
@@ -283,17 +389,6 @@ function Review({
           role="toolbar"
           aria-label={text.actions}
         >
-          {hash === "" ? null : (
-            <Button
-              {...TOOL}
-              variant="ghost"
-              aria-label={text.back}
-              title={text.back}
-              onClick={() => open("")}
-            >
-              <ArrowLeft size={16} aria-hidden="true" />
-            </Button>
-          )}
           {!inGrid &&
             DEVICES.map(({ id, icon }) => (
               <Button

@@ -7,7 +7,31 @@
   height: 100%;
   min-height: 0;
   padding-block-start: var(--room-top-clearance, 0px);
-  padding-block-end: var(--box-height, 0px);
+}
+
+.enlarged {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.enlargedName {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--wb-foreground);
+}
+
+.back {
+  display: inline-grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-control);
+  background: var(--wb-background);
+  color: var(--wb-foreground);
 }
 
 .note {
@@ -17,12 +41,14 @@
   color: var(--wb-muted-foreground);
 }
 
-/* The preview fills the stage while the floating action bar hovers over it. */
+/* The preview fills the stage while the floating action bar hovers over it. A live page cannot
+   scroll past the prompt box, so it ends above it. */
 .stage {
   position: relative;
   display: flex;
   flex: 1;
   min-height: 0;
+  margin-block-end: var(--box-height, 0px);
 }
 
 .stage > [data-slot="page-frame"] {

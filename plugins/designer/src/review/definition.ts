@@ -6,6 +6,12 @@ const pct = (fraction: number) => `${String(Math.round(fraction * 100))}%`;
 
 export const text = {
   title: "Review your design",
+  intro:
+    "Below are all the various screens in the app. Click on any of them to see it enlarged. You can ask questions or request changes before approving.",
+  states: (count: number) =>
+    count === 1 ? "1 state" : `${String(count)} states`,
+  defaultState: "Default",
+  enlarged: (screen: string, state: string) => `${screen} — ${state}`,
   actions: "Design actions",
   download: "Download",
   back: "Back to all screens",

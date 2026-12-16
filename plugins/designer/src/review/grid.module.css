@@ -1,43 +1,84 @@
-/* A lone picture takes the whole row. The padding keeps pictures clear of the floating bar. */
-.scroll {
-  display: grid;
-  flex: 1;
-  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
-  gap: var(--space-4);
-  align-content: start;
-  min-height: 0;
-  padding: var(--space-4) min(64px, 8%) 64px;
-  overflow-y: auto;
-}
-
+/* Both views scroll clear of the prompt box over their foot and the floating bar at their side. */
+.scroll,
 .shotScroll {
   flex: 1;
   min-height: 0;
-  padding: var(--space-4) min(64px, 8%) 64px;
+  padding: var(--space-12) min(64px, 8%)
+    calc(var(--space-6) + var(--box-height, 0px));
   overflow-y: auto;
 }
 
-/* Non-grid relative stage so pin overlays align on the image with zero baseline-gap drift. */
-.shotStage {
-  position: relative;
-  width: 100%;
+.scroll {
+  container-type: inline-size;
 }
 
-.shotStage img {
-  display: block;
-  width: 100%;
-  height: auto;
+.scroll > * {
+  max-width: 920px;
+  margin-inline: auto;
+}
+
+.title {
+  margin-block: 0 var(--space-3);
+  font-size: 2rem;
+  font-weight: 600;
+  color: var(--wb-foreground);
+}
+
+.intro {
+  margin-block: 0 var(--space-8);
+  font-size: 0.9375rem;
+  color: var(--wb-muted-foreground);
+}
+
+.screen + .screen {
+  margin-block-start: var(--space-8);
+}
+
+.screenName {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-block: 0 var(--space-3);
+  font-size: 1.375rem;
+  font-weight: 600;
+  color: var(--wb-foreground);
+}
+
+.count {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--wb-muted-foreground);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@container (width < 40rem) {
+  .tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .tile {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2);
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2) var(--space-2) var(--space-3);
   border: 1px solid var(--wb-border);
   border-radius: var(--radius-tile);
-  background: var(--wb-background);
+  background: var(--wb-card);
   text-align: start;
+}
+
+.tile:hover {
+  border-color: var(--wb-border-strong);
 }
 
 /* Holds each picture's place before it loads, so Back returns to the same scroll position. */
@@ -45,8 +86,10 @@
 .tileFallback {
   display: block;
   width: 100%;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 342 / 188;
+  border-radius: calc(var(--radius-tile) - var(--space-1));
   object-fit: cover;
+  object-position: top;
 }
 
 .tileFallback {
@@ -57,7 +100,43 @@
   color: var(--wb-muted-foreground);
 }
 
+.tileName {
+  padding-inline: var(--space-2);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--wb-foreground);
+}
+
+.shotScroll {
+  container-type: size;
+  padding-block-start: var(--space-4);
+}
+
+/* Pins are placed by percent of this box, so it takes the picture's exact size. */
+.shotStage {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
+
+/* 100cqh is the scroll area inside its padding. The floor keeps a short window readable. */
+.shotStage img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: max(16rem, 100cqh);
+}
+
 .phone {
   width: min(390px, 100%);
   margin-inline: auto;
+}
+
+/* The floating bar moves to the foot here, above the prompt box. */
+@media (max-width: 768px) {
+  .scroll,
+  .shotScroll {
+    padding-block-end: calc(64px + var(--box-height, 0px));
+  }
 }

@@ -14,6 +14,7 @@ import {
 import reviewDefinition, { text } from "./definition.ts";
 import { Output } from "./schema.ts";
 import MockupReview, {
+  EnlargedHeader,
   ShotStage,
   feedbackMessage,
   reviewComposerConfig,
@@ -85,6 +86,9 @@ function renderReview({
   return { html, setOffer, submit };
 }
 
+const wordsIn = (html: string) =>
+  [...html.matchAll(/>([^<]+)</g)].map(([, words]) => words);
+
 describe("designer review screen", () => {
   test("Output uses flat schema with narrow so partial drafts read cleanly and empty messages fail", () => {
     const partial = Output({ option: "opt-1" });
@@ -148,7 +152,6 @@ describe("designer review screen", () => {
     expect(withShots.html).toContain(
       'src="http://127.0.0.1:8101/opt/1/.shots/home.png"',
     );
-    expect(withShots.html).toContain("items · detail");
     expect(withShots.setOffer).not.toHaveBeenCalled();
     expect(withShots.submit).not.toHaveBeenCalled();
 
@@ -156,12 +159,76 @@ describe("designer review screen", () => {
     expect(legacy.html).not.toContain('data-slot="review-grid"');
     expect(legacy.html).toContain('data-slot="page-frame"');
     expect(legacy.html).not.toContain("<img");
+    expect(legacy.html).not.toContain("<header");
     expect(legacy.setOffer).not.toHaveBeenCalled();
 
     const changes = renderReview({
       answer: { decision: "changes", version: 1, message: "Darker header" },
     });
     expect(changes.html).toContain("Darker header");
+  });
+
+  test("the gallery groups states under their screen and names them in spoken words", () => {
+    const { html } = renderReview({
+      shots: [
+        ".shots/contributor.png",
+        ".shots/review.png",
+        ".shots/contributor/link-off.png",
+        ".shots/contributor/preview_error.png",
+      ],
+    });
+    const sections = html.split("<section").slice(2);
+    expect(sections.map(wordsIn)).toEqual([
+      ["Contributor", "3 states", "Default", "Link off", "Preview error"],
+      ["Review", "1 state", "Default"],
+    ]);
+    expect(html).not.toContain("·");
+    expect(html).not.toContain("<header");
+
+    const alike = renderReview({
+      shots: [".shots/billing-page.png", ".shots/billing_page.png"],
+    });
+    expect(alike.html.split("<section").slice(2).map(wordsIn)).toEqual([
+      ["Billing page", "1 state", "Default"],
+      ["Billing page", "1 state", "Default"],
+    ]);
+  });
+
+  test("a lone screenshot opens at once, named, with no gallery and no way back to one", () => {
+    const { html } = renderReview({ shots: [".shots/threads.png"] });
+    expect(html).toContain('data-slot="review-shot-stage"');
+    expect(html).not.toContain('data-slot="review-grid"');
+    expect(html).toContain(">Threads</h2>");
+    expect(html).not.toContain(text.back);
+
+    const state = renderReview({
+      shots: [".shots/threads/settings-error.png"],
+    });
+    expect(state.html).toContain(">Threads — Settings error</h2>");
+    const filedDefault = renderReview({
+      shots: [".shots/threads/default.png"],
+    });
+    expect(filedDefault.html).toContain(">Threads</h2>");
+  });
+
+  test("the enlarged header names the picture but not a live page, and offers Back only with a gallery", () => {
+    const shot = ".shots/threads/settings-error.png";
+    const picture = renderToStaticMarkup(
+      <EnlargedHeader shot={shot} live={false} onBack={() => {}} />,
+    );
+    expect(wordsIn(picture)).toEqual(["Threads — Settings error"]);
+    expect(picture).toContain(`aria-label="${text.back}"`);
+
+    const live = renderToStaticMarkup(
+      <EnlargedHeader shot={shot} live onBack={() => {}} />,
+    );
+    expect(wordsIn(live)).toEqual([text.title]);
+    expect(live).toContain(`aria-label="${text.back}"`);
+
+    const alone = renderToStaticMarkup(
+      <EnlargedHeader shot={shot} live={false} onBack={undefined} />,
+    );
+    expect(alone).not.toContain("<button");
   });
 
   test("ShotStage wraps the enlarged route PNG in ScreenshotPins and renders numbered pins", () => {
@@ -181,7 +248,10 @@ describe("designer review screen", () => {
     );
     expect(html).toContain('data-slot="comment-layer"');
     expect(html).toContain('data-slot="comment-area"');
-    expect(html).toContain('data-slot="review-shot-stage"');
+    // The stage shrinks to the picture, so it must hold the area that pins are placed by.
+    expect(html).toMatch(
+      /data-slot="review-shot-stage"><div data-slot="comment-layer"><div[^>]*data-slot="comment-area"[^>]*><img/,
+    );
     expect(html).toContain('src="http://127.0.0.1:8101/opt/1/.shots/home.png"');
     expect(html).toContain(text.pin(1, "home"));
     expect(html).not.toContain(text.pin(2, "items/detail"));
