@@ -193,66 +193,60 @@ function IdeaComposer({
   const wordsRow = useWordsRow(textareaRef, idea);
   return (
     <Composer variant="page">
-      <AttachmentDropZone
-        onFiles={attachments.onAdd}
+      <ComposerAttachmentStrip
+        files={attachments.files}
+        inputRef={textareaRef}
+        onRemove={attachments.onRemove}
+      />
+      <Dictated
+        onValueChange={onIdeaChange}
+        onSubmit={() => {
+          if (idea.trim() !== "") onStart();
+        }}
         disabled={busy}
-        label={wording.conversation.dropFiles}
       >
-        <ComposerAttachmentStrip
-          files={attachments.files}
-          inputRef={textareaRef}
-          onRemove={attachments.onRemove}
-        />
-        <Dictated
-          onValueChange={onIdeaChange}
-          onSubmit={() => {
-            if (idea.trim() !== "") onStart();
-          }}
-          disabled={busy}
-        >
-          {({ mic, stop, submit, active, submitting }) => (
-            <PromptInput
-              value={idea}
-              onValueChange={(next) => {
-                stop();
-                onIdeaChange(next);
+        {({ mic, stop, submit, active, submitting }) => (
+          <PromptInput
+            value={idea}
+            onValueChange={(next) => {
+              stop();
+              onIdeaChange(next);
+            }}
+            onSubmit={submit}
+            canSubmit={idea.trim() !== "" || active}
+            status="ready"
+            disabled={busy}
+            data-words={wordsRow}
+          >
+            <ComposerAttachButton onAdd={attachments.onAdd} />
+            <PromptInputTextarea
+              ref={textareaRef}
+              onPaste={(event) => {
+                const pasted = pastedFiles(event.clipboardData);
+                if (busy || pasted.length === 0) return;
+                event.preventDefault();
+                attachments.onAdd(pasted);
               }}
-              onSubmit={submit}
-              canSubmit={idea.trim() !== "" || active}
-              status="ready"
-              disabled={busy}
-              data-words={wordsRow}
-            >
-              <ComposerAttachButton onAdd={attachments.onAdd} />
-              <PromptInputTextarea
-                ref={textareaRef}
-                onPaste={(event) => {
-                  const pasted = pastedFiles(event.clipboardData);
-                  if (busy || pasted.length === 0) return;
-                  event.preventDefault();
-                  attachments.onAdd(pasted);
-                }}
-                placeholder={wording.newProject.placeholder}
-              />
-              <PromptInputToolbar>
-                {profile === undefined ? null : (
-                  <PromptInputModelSelect
-                    label={wording.profiles.pick}
-                    models={[...profiles]}
-                    value={profile}
-                    onValueChange={onProfileChange}
-                  />
-                )}
-                {mic}
-                <PromptInputSubmit
-                  className="ms-auto"
-                  aria-busy={submitting || undefined}
+              placeholder={wording.newProject.placeholder}
+            />
+            <PromptInputToolbar>
+              {profile === undefined ? null : (
+                <PromptInputModelSelect
+                  label={wording.profiles.pick}
+                  models={[...profiles]}
+                  value={profile}
+                  onValueChange={onProfileChange}
                 />
-              </PromptInputToolbar>
-            </PromptInput>
-          )}
-        </Dictated>
-      </AttachmentDropZone>
+              )}
+              {mic}
+              <PromptInputSubmit
+                className="ms-auto"
+                aria-busy={submitting || undefined}
+              />
+            </PromptInputToolbar>
+          </PromptInput>
+        )}
+      </Dictated>
     </Composer>
   );
 }
@@ -288,7 +282,13 @@ export function ProjectsView(props: ProjectsViewProps) {
     );
 
   return (
-    <div className={styles.homePage} data-slot="home-page">
+    <AttachmentDropZone
+      className={styles.homePage}
+      data-slot="home-page"
+      onFiles={props.attachments.onAdd}
+      disabled={busy}
+      label={wording.conversation.dropFiles}
+    >
       <section
         className={styles.newProject}
         aria-labelledby="new-project-title"
@@ -326,7 +326,7 @@ export function ProjectsView(props: ProjectsViewProps) {
           menu={props.menu}
         />
       </section>
-    </div>
+    </AttachmentDropZone>
   );
 }
 

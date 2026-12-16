@@ -2,10 +2,9 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  max-width: 1080px;
+  /* The whole canvas, not a centered column: the page takes a dropped file
+     wherever it lands, and the section inside keeps the reading width. */
   width: 100%;
-  min-height: 100%;
-  margin: 0 auto;
   /* Centred in the window, not just the space under the header: the eye measures from the window's
      top edge, so the page gives the header's height back at its foot. */
   padding: var(--space-6) var(--space-6)

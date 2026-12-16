@@ -137,6 +137,19 @@ export function withScreenSend(
 }
 
 /**
+ * Whether files can be attached now. The room asks too, since a file dropped
+ * anywhere in it is the prompt box's to take.
+ */
+export function canAttach(
+  composer: Pick<RoomComposer, "busy" | "needsProvider" | "attachments">,
+  screenSend: ScreenSend | undefined,
+): boolean {
+  if (composer.needsProvider || composer.attachments.accept === null)
+    return false;
+  return screenSend?.sending !== true && !composer.busy;
+}
+
+/**
  * The comments the chip stands for: a document's drafts, else a screen's. They do not meet in
  * practice, since a screen covers the page; if they did, the drafts win, as Send sends them first.
  */
