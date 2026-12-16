@@ -226,10 +226,6 @@
   color: color-mix(in oklab, var(--wb-foreground) 78%, var(--wb-action));
 }
 
-.choice[data-checked] .choiceLabel {
-  font-weight: 500;
-}
-
 /* The radio or checkbox shows focus on its whole tile. */
 .choice:has(input:focus-visible) {
   outline: 2px solid var(--wb-ring);
