@@ -138,15 +138,12 @@
   );
 }
 
-/* The conversation runs the pane's full height behind the prompt box, expanded or not: it scrolls
-   on past the box by the dock's height so its last turn can come clear above it, and the turns
-   fade and blur into the page just before the box begins rather than meeting it at a hard line. */
+/* Whatever runs on behind the prompt box (the conversation, a written page, a plugin's screen)
+   fades into the page just before the box begins rather than meeting it at a hard line. The fade
+   is the dock's, so every view under it has it; only a view that stops above the dock, as the
+   device preview does, has nothing running behind the box to fade. */
 .conversationPane,
-.page:has(
-  > [data-slot="artifact-pane"]
-    [data-slot="panel-pane"][data-state="active"]
-    [data-slot="document-page"]
-) {
+.page {
   /* The fade belongs to the box: tight, under a line tall, full where the box's edge begins, which stands
      a step inside the dock, so the way down to the latest turn stays clear of it. It veils the text
      mostly, not wholly, so what runs on beside the box still faintly shows. */
@@ -179,11 +176,7 @@
    the fade, eased so the text thins out gradually rather than at an even ramp that reads as an
    edge. A plain gradient, as Electron drops a mask on anything that blurs what is behind it. */
 .conversationPane::after,
-.page:has(
-    > [data-slot="artifact-pane"]
-      [data-slot="panel-pane"][data-state="active"]
-      [data-slot="document-page"]
-  )::after {
+.page:not(:has([data-slot="device-preview"]))::after {
   position: absolute;
   inset-inline: 0 var(--space-4);
   bottom: 0;

@@ -68,7 +68,9 @@
 
 /* The tab is the box's own top, so it takes the box's fill: the tray's half step while something
    waits on the person. */
-.sheet:has([data-slot="composer-box"] > [data-slot="composer-panel"]:not([hidden]))
+.sheet:has(
+    [data-slot="composer-box"] > [data-slot="composer-panel"]:not([hidden])
+  )
   > .grip
   > [data-slot="pull-handle"] {
   background: var(--surface-half-step);
