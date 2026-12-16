@@ -114,26 +114,70 @@
   outline-offset: 2px;
 }
 
+/* The bar is two halves meeting in its middle, flat at rest. Pointed at, they tip a hair into a
+   chevron for where pressing goes: up on the closed tray's handle, which opens the sheet, and down
+   on the open sheet's, which puts it back. The halves overlap a little so the joint stays whole. */
 .bar {
+  --bar-color: var(--wb-border-strong);
+  --bar-tip: 0deg;
+  position: relative;
   width: 32px;
   height: 4px;
+  transition: width var(--duration-micro);
+}
+
+.bar::before,
+.bar::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: calc(50% + 1px);
+  height: 100%;
   border-radius: 2px;
-  background: var(--wb-border-strong);
+  background: var(--bar-color);
   transition:
-    width var(--duration-micro),
+    rotate var(--duration-micro) var(--ease-out),
     background-color var(--duration-micro);
+}
+
+.bar::before {
+  left: 0;
+  transform-origin: calc(100% - 2px) 50%;
+  rotate: calc(-1 * var(--bar-tip));
+}
+
+.bar::after {
+  right: 0;
+  transform-origin: 2px 50%;
+  rotate: var(--bar-tip);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .handle:hover .bar {
+    --bar-color: var(--wb-muted-foreground);
     width: 40px;
-    background: var(--wb-muted-foreground);
+  }
+
+  .grip .handle:hover .bar {
+    --bar-tip: 8deg;
+  }
+
+  .handleRow .handle:hover .bar {
+    --bar-tip: -8deg;
   }
 }
 
 .handle[data-state="dragging"] .bar {
+  --bar-color: var(--wb-foreground);
+  --bar-tip: 0deg;
   width: 40px;
-  background: var(--wb-foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar::before,
+  .bar::after {
+    transition: none;
+  }
 }
 
 /* Out over the sheet's right margin, its 11px, so the conversation's scroll bar can stand at the
