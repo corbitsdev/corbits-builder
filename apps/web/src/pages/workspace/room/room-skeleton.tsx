@@ -28,7 +28,7 @@ const nothing = () => {};
 type SkeletonSidebarProps = {
   open: boolean;
   drawer: boolean;
-  onToggleSidebar: () => void;
+  onDismiss: () => void;
 };
 
 function SkeletonSidebar({
@@ -56,20 +56,19 @@ function SkeletonSidebar({
       label={wording.projectShell.sidebar}
       open={sidebar.open}
       drawer={sidebar.drawer}
-      onToggle={sidebar.onToggleSidebar}
-      surfaces={
-        <SidebarSurface>
-          <ul className={styles.plan} aria-hidden="true">
-            {PLAN_ROWS.map((width, index) => (
-              <li key={index} className={styles.step}>
-                <span className={styles.dot} />
-                <span className={styles.bar} style={{ width }} />
-              </li>
-            ))}
-          </ul>
-        </SidebarSurface>
-      }
-    />
+      onDismiss={sidebar.onDismiss}
+    >
+      <SidebarSurface>
+        <ul className={styles.plan} aria-hidden="true">
+          {PLAN_ROWS.map((width, index) => (
+            <li key={index} className={styles.step}>
+              <span className={styles.dot} />
+              <span className={styles.bar} style={{ width }} />
+            </li>
+          ))}
+        </ul>
+      </SidebarSurface>
+    </SidebarShell>
   );
 }
 

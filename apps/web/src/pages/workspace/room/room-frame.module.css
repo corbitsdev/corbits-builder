@@ -1,28 +1,41 @@
+/* The room stands on the shell's page as surfaces of their own, the sidebar's and the page's,
+   each set in from the window and from each other by the surfaces' tiny inset. */
 .frame {
   --frame-edge: var(--space-2);
-  /* The sidebar's card, in from the window's edge, and a gap before the page. */
-  --frame-left: calc(var(--frame-edge) + var(--rail-width) + var(--space-4));
 
   position: relative;
   display: grid;
   flex: 1;
-  grid-template-columns: var(--frame-left) minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
+  padding: var(--surface-inset);
   overflow: hidden;
   background: var(--wb-background);
 }
 
+/* The page's surface: the conversation and all that covers it, clipped to its rounded corners. The
+   room's own grounds are its white, so what is painted in the page's color inside is too. */
 .main {
+  --background: var(--surface-room);
+  --wb-background: var(--surface-room);
+  --wb-card: var(--surface-room);
+
   position: relative;
+  isolation: isolate;
   display: flex;
   grid-column: 2;
+  grid-row: 1;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--surface-room);
+  box-shadow: var(--surface-edge);
 }
 
-/* Over the main pane's top right corner, level with the sidebar's top card. */
+/* Over the main pane's top right corner. */
 .actions {
   position: absolute;
   inset-block-start: var(--frame-edge);
@@ -34,31 +47,35 @@
   min-height: calc(2.25rem + 2 * var(--space-1) + 2px);
 }
 
-/* Below 90rem, the rail renders as a bottom sheet anchored strictly above the prompt composer. */
+/* Below 90rem, the rail renders as a bottom sheet over the page's surface, anchored strictly above
+   the prompt composer. */
 .rail {
-  position: absolute;
-  inset-inline-start: calc(var(--frame-left) + var(--frame-edge));
-  inset-inline-end: var(--frame-edge);
-  inset-block-end: calc(var(--dock-height, 6.5rem) + var(--space-2));
+  position: relative;
   z-index: 2;
   display: flex;
+  grid-column: 2;
+  grid-row: 1;
+  align-self: end;
   flex-direction: column;
   max-height: min(45dvh, calc(100% - var(--dock-height, 6.5rem) - 4rem));
   min-height: 0;
+  margin-inline: var(--frame-edge);
+  margin-block-end: calc(var(--dock-height, 6.5rem) + var(--space-2));
   overflow: auto;
   border: 1px solid var(--wb-border);
   border-radius: var(--radius-panel);
-  background: var(--wb-background);
+  background: var(--surface-room);
   box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
 }
 
-/* Over its own column, and over the page where it is a drawer. */
+/* Its own column, and over the page where it is a drawer. */
 .left {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: 0;
+  position: relative;
   z-index: 3;
   display: flex;
+  grid-column: 1;
+  grid-row: 1;
+  min-height: 0;
 }
 
 /* Centered popup dialog over a dimmed backdrop on every viewport, strictly separate from the rail. */
@@ -72,7 +89,12 @@
   background: color-mix(in srgb, var(--wb-foreground) 40%, transparent);
 }
 
+/* Lifted over the window as a dialog is, so what it holds is painted on the overlay's color. */
 .modalDialog {
+  --background: var(--surface-overlay);
+  --wb-background: var(--surface-overlay);
+  --wb-card: var(--surface-overlay);
+
   position: relative;
   display: flex;
   flex-direction: column;
@@ -82,7 +104,7 @@
   overflow: hidden;
   border: 1px solid var(--wb-border);
   border-radius: var(--radius-panel);
-  background: var(--wb-background);
+  background: var(--surface-overlay);
   box-shadow: 0 16px 40px rgb(0 0 0 / 18%);
 }
 
@@ -101,52 +123,38 @@
   overflow: auto;
 }
 
-/* Wide desktop: rail occupies a dedicated 22rem 3rd column outside .main so nothing in .main overlaps it. */
+/* Wide desktop: the rail is a surface of its own in a 22rem 3rd column, the same tiny gap from the
+   page's, so nothing in .main overlaps it. */
 @media (min-width: 90rem) {
   .frame[data-rail] {
-    grid-template-columns: var(--frame-left) minmax(0, 1fr) 22rem;
+    grid-template-columns: auto minmax(0, 1fr) 22rem;
   }
 
   .rail {
-    position: static;
     grid-column: 3;
-    grid-row: 1;
-    inset: auto;
-    z-index: auto;
+    align-self: stretch;
     max-height: none;
     min-width: 0;
-    min-height: 0;
+    margin: 0 0 0 var(--surface-inset);
     border: 0;
-    border-inline-start: 1px solid var(--wb-border);
-    border-radius: 0;
-    box-shadow: none;
+    border-radius: var(--radius-lg);
+    box-shadow: var(--surface-edge);
   }
 }
 
-/* Where the sidebar is a drawer over the page, the pane takes the whole window, and the collapsed
-   sidebar's toggle stands over the pane's top corner, so the pane starts below it. */
-.frame:has([data-drawer]) {
-  --frame-left: 0px;
-}
-
-.frame:has([data-drawer]) > .main {
-  /* Below the toggle and the edge either side of it. */
-  padding-block-start: calc(1.75rem + 2 * var(--frame-edge));
-}
-
-/* On desktop, when top-right tab status or close controls sit over a filled preview or full-bleed
-   canvas plugin, expose their clearance height so host and plugin previews start cleanly below. */
-.frame:not(:has([data-drawer])):has(
-    > .main
-      > [data-slot="room-actions"]
-      :is([data-has-controls], [data-has-close])
-  ) {
+/* When top-right tab status or close controls sit over a filled preview or full-bleed canvas
+   plugin, expose their clearance height so host and plugin previews start cleanly below. */
+.frame:has(
+  > .main
+    > [data-slot="room-actions"]
+    :is([data-has-controls], [data-has-close])
+) {
   --room-top-clearance: calc(
     var(--frame-edge) + 2.25rem + 2 * var(--space-1) + 2px + var(--space-2)
   );
 }
 
-.frame:not(:has([data-drawer])):has(
+.frame:has(
     > .main
       > [data-slot="room-actions"]
       :is([data-has-controls], [data-has-close])

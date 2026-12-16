@@ -1,5 +1,5 @@
 export type WorkspaceSidebarViewProps = {
-  /** Collapsed, only the control that expands it again shows. */
+  /** Shown; hidden, the page takes the sidebar's room. */
   open: boolean;
   /** The window is narrow, so the open sidebar lies over the page. */
   drawer: boolean;
@@ -9,7 +9,8 @@ export type WorkspaceSidebarViewProps = {
   needsProvider: boolean;
   /** The projects last worked on, latest first; empty, the list is not shown. */
   recent: readonly { id: string; title: string }[];
-  onToggleSidebar: () => void;
+  /** Puts the open drawer away. */
+  onDismiss: () => void;
   onNewProject: () => void;
   onConnectModel: () => void;
   onOpenProject: (projectId: string) => void;

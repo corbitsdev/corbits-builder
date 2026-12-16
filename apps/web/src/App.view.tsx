@@ -23,6 +23,8 @@ export function AppView({
 }: AppViewProps) {
   const home = current === "newProject";
   const bare = home || current === "library";
+  // A project starting from home already stands in its room, sidebar and all.
+  const sidebarShown = !bare || header.startingTab !== null;
   // State, not a ref, so the page draws into the selected tab's slot as soon as it is there.
   const [tabActions, setTabActions] = useState<HTMLDivElement | null>(null);
   return (
@@ -33,6 +35,7 @@ export function AppView({
     >
       <ShellHeaderView
         {...header}
+        sidebarToggle={sidebarShown ? header.sidebarToggle : null}
         current={
           settingsOpen
             ? "settings"

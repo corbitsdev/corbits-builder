@@ -24,13 +24,20 @@
 
 /* The surfaces, as steps of the palette: the page, the tint the sidebar's cards sit in, a card, a
    menu or dialog lifted over the page, and the fill of a tag or a bubble. Light lifts toward white,
-   so a lifted surface is the page itself; dark lifts toward the words, a step at a time. */
+   so a lifted surface is the page itself; dark lifts toward the words, a step at a time. Every page
+   stands on the shell's page as a surface of its own, and a project's sidebar as another beside
+   it: the white in light, and in dark a half step up, below the cards, menus and prompt box. */
 :root {
   --surface-page: var(--neutral-0);
   --surface-tint: var(--neutral-50);
   --surface-card: var(--neutral-100);
   --surface-overlay: var(--neutral-0);
   --surface-fill: var(--neutral-150);
+  --surface-room: var(--surface-overlay);
+  /* Those surfaces stand in from the window and from each other by this tiny inset, edged with a
+     hairline, so the page shows around them as depth. */
+  --surface-inset: 6px;
+  --surface-edge: 0 0 0 0.5px var(--wb-border-strong);
 }
 
 /* A desktop window that is pure white reads as a web page, so in the app the light page sits one
@@ -52,6 +59,7 @@
     var(--neutral-800)
   );
   --surface-fill: var(--neutral-800);
+  --surface-room: var(--surface-tint);
 }
 
 :root {

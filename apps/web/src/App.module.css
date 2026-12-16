@@ -6,7 +6,7 @@
   /* The window is the app. Nothing scrolls but the one region meant to. */
   height: 100vh;
   overflow: hidden;
-  /* The page's ground, as in a project's room; the sidebar paints its own. */
+  /* The shell's page, which the header stands on and every page's surface stands in from. */
   background: var(--wb-background);
 }
 
@@ -21,9 +21,18 @@
   grid-column: 1 / -1;
 }
 
+/* Outside a project the sidebar stands in from the window's edges as a project's room sets it,
+   and the page's surface beside it keeps its own inset as the gap. */
+.app > [data-slot="project-sidebar"] {
+  --gap: 0px;
+  --offset: var(--surface-inset);
+
+  margin-block: var(--surface-inset);
+}
+
 /* ---- Canvas ---- */
 
-/* Flush, as in a project's room: the page is the ground the sidebar stands on too. */
+/* The room under the header, which a page's surface, or a project's room, fills. */
 .canvas {
   grid-column: 2;
   display: flex;
@@ -31,16 +40,6 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-}
-
-/* A project is a conversation, so in light its room is set on the white the conversation's writing
-   sits on, a step up from the shell's off-white. Only the canvas takes it: the header above keeps
-   the shell's color. Dark keeps one page color throughout. */
-:global(:root:not(.dark)) .app[data-room] .canvas {
-  --background: var(--surface-overlay);
-  --wb-background: var(--surface-overlay);
-  --wb-card: var(--surface-overlay);
-  background: var(--surface-overlay);
 }
 
 /* In a project's room the room draws its own sidebar and page, and the new project page has none,
@@ -67,9 +66,18 @@
   background: transparent;
 }
 
-/* Collapsed, the sidebar leaves its toggle over the page's corner, so the page starts below it. */
-.app:has(> [data-slot="project-sidebar"]:not([data-open])) .canvasBody {
-  padding-block-start: calc(1.75rem + 2 * var(--space-2));
+/* Every page stands on the shell's page as a surface of its own, set in from the window and from
+   the header, and clipped to its corners. Its grounds are the surface's white, so what is painted
+   in the page's color inside is too. A project's room, starting or open, draws its own surfaces. */
+.app:not([data-room]) .canvasBody:not(:has(> [data-slot="starting-room"])) {
+  --background: var(--surface-room);
+  --wb-background: var(--surface-room);
+  --wb-card: var(--surface-room);
+
+  margin: var(--surface-inset);
+  border-radius: var(--radius-lg);
+  background: var(--surface-room);
+  box-shadow: var(--surface-edge);
 }
 
 /* Everything beside the sidebar. Scrolls, except where a surface fills instead. The scroller
@@ -157,16 +165,6 @@
 
 .canvasBody:has(> [data-slot="home-page"]) > [data-slot="banner"] {
   margin: var(--space-4) var(--space-6) 0;
-}
-
-@media (max-width: 640px) {
-  .canvas {
-    padding: var(--space-4) var(--space-4) var(--space-8);
-  }
-
-  .canvas:has(> .canvasBody[data-fill]) {
-    padding: 0;
-  }
 }
 
 /* A failed project load: calm and centered, not a raw red box. */

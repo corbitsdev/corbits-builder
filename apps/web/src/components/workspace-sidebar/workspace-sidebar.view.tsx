@@ -29,7 +29,7 @@ export function WorkspaceSidebarView({
   current,
   needsProvider,
   recent,
-  onToggleSidebar,
+  onDismiss,
   onNewProject,
   onConnectModel,
   onOpenProject,
@@ -41,26 +41,25 @@ export function WorkspaceSidebarView({
       label={wording.shell.sidebar}
       open={open}
       drawer={drawer}
-      onToggle={onToggleSidebar}
-      more={
-        <SidebarSurface>
-          <SidebarScroll>
-            <WorkspaceRows
-              current={current}
-              needsProvider={needsProvider}
-              recent={recent}
-              onNewProject={onNewProject}
-              onConnectModel={onConnectModel}
-              onOpenProject={onOpenProject}
-            />
-          </SidebarScroll>
-          <SidebarFooter
-            {...(onAbout === undefined ? {} : { onAbout })}
-            {...(onFeedback === undefined ? {} : { onFeedback })}
+      onDismiss={onDismiss}
+    >
+      <SidebarSurface>
+        <SidebarScroll>
+          <WorkspaceRows
+            current={current}
+            needsProvider={needsProvider}
+            recent={recent}
+            onNewProject={onNewProject}
+            onConnectModel={onConnectModel}
+            onOpenProject={onOpenProject}
           />
-        </SidebarSurface>
-      }
-    />
+        </SidebarScroll>
+        <SidebarFooter
+          {...(onAbout === undefined ? {} : { onAbout })}
+          {...(onFeedback === undefined ? {} : { onFeedback })}
+        />
+      </SidebarSurface>
+    </SidebarShell>
   );
 }
 
@@ -74,7 +73,7 @@ function WorkspaceRows({
   onOpenProject,
 }: Omit<
   WorkspaceSidebarViewProps,
-  "open" | "drawer" | "onToggleSidebar" | "onAbout" | "onFeedback"
+  "open" | "drawer" | "onDismiss" | "onAbout" | "onFeedback"
 >) {
   return (
     <>

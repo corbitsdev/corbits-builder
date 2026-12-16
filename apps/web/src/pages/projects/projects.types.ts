@@ -10,7 +10,7 @@ export type StartingRoomProps = {
   sidebar: {
     open: boolean;
     drawer: boolean;
-    onToggleSidebar: () => void;
+    onDismiss: () => void;
   };
 };
 
@@ -39,7 +39,7 @@ export type ProjectsViewProps = {
   sidebar: {
     open: boolean;
     drawer: boolean;
-    onToggleSidebar: () => void;
+    onDismiss: () => void;
   };
   /** The idea in the prompt box. */
   idea: string;

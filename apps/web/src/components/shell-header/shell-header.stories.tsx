@@ -26,6 +26,7 @@ const meta = {
     ],
     selectedTab: "walks",
     startingTab: null,
+    sidebarToggle: { open: true, onToggle: fn() },
     onHome: fn(),
     onSettings: fn(),
     onSelectTab: fn(),
@@ -52,10 +53,41 @@ export const OpenProjectsDark: Story = { globals: { mode: "dark" } };
 /** In the desktop app the header is the title bar, and its start is the traffic lights'. */
 export const Desktop: Story = { globals: { shell: "desktop" } };
 
+/** The toggle before Home shows and hides the project's sidebar, pressed while it shows. */
+export const SidebarToggle: Story = {
+  play: async ({ args, canvasElement }) => {
+    const toggle = within(canvasElement).getByRole("button", {
+      name: wording.shell.hideSidebar,
+    });
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(toggle);
+    await expect(args.sidebarToggle?.onToggle).toHaveBeenCalled();
+  },
+};
+
+export const SidebarHidden: Story = {
+  args: { sidebarToggle: { open: false, onToggle: fn() } },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByRole("button", {
+        name: wording.shell.showSidebar,
+      }),
+    ).toHaveAttribute("aria-pressed", "false");
+  },
+};
+
+/** Home has no sidebar, so the toggle's place is empty and Home stands where it does in a project. */
 export const Home: Story = {
-  args: { current: "home", selectedTab: null },
+  args: { current: "home", selectedTab: null, sidebarToggle: null },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(
+      canvas.queryByRole("button", { name: wording.shell.showSidebar }),
+    ).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: wording.shell.hideSidebar }),
+    ).toBeNull();
     await expect(
       canvas.getByRole("button", { name: wording.shell.home }),
     ).toHaveAttribute("aria-current", "page");
@@ -65,7 +97,7 @@ export const Home: Story = {
 };
 
 export const Settings: Story = {
-  args: { current: "settings", selectedTab: null },
+  args: { current: "settings", selectedTab: null, sidebarToggle: null },
   play: async ({ args, canvasElement }) => {
     const settings = within(canvasElement).getByRole("button", {
       name: wording.shell.settings,
@@ -77,7 +109,7 @@ export const Settings: Story = {
 };
 
 export const NoOpenProjects: Story = {
-  args: { current: "home", tabs: [], selectedTab: null },
+  args: { current: "home", tabs: [], selectedTab: null, sidebarToggle: null },
 };
 
 /** A project starting from home has its tab at once, selected, with nothing to close or act on yet. */
@@ -160,7 +192,7 @@ export const ProjectActionsDesktop: Story = {
 
 /** With no project on screen there is no selected tab, so nothing to act on. */
 export const NoProjectActions: Story = {
-  args: { current: "home", selectedTab: null },
+  args: { current: "home", selectedTab: null, sidebarToggle: null },
   render: (args) => <WithTabActions {...args} />,
   play: async ({ canvasElement }) => {
     await expect(

@@ -4,7 +4,7 @@ import type { PlanView } from "@corbits-builder/schemas/plan";
 import type { MenuProject, ProjectMenuHost } from "../../project-menu.model.ts";
 import type { PaneDocument } from "../pane/pane-documents.ts";
 import { wording } from "../../../config.ts";
-import { ROOM_NARROW_QUERY, useSidebar } from "../../../lib/sidebar-setting.ts";
+import { useSidebar } from "../../../lib/sidebar-setting.ts";
 import { liveAppQuery } from "../app/live-app.model.ts";
 import type { FilesListProps } from "./files-list.tsx";
 import {
@@ -54,7 +54,7 @@ export function useProjectSidebar(
   projectMenu: ProjectMenuHost | null;
 } {
   const { projectId } = session;
-  const frame = useSidebar(ROOM_NARROW_QUERY);
+  const frame = useSidebar();
   const app = useQuery({ ...liveAppQuery(projectId), enabled: input.appShown });
   const outline = projectOutline({
     plan: input.plan,
@@ -72,7 +72,7 @@ export function useProjectSidebar(
     sidebar: {
       open: frame.open,
       drawer: frame.drawer,
-      onToggleSidebar: frame.toggle,
+      onDismiss: frame.leave,
       plan: {
         plan: outline.plan,
         selected: session.shown === null ? null : step,

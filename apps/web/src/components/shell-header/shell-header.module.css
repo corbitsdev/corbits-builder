@@ -1,5 +1,6 @@
-/* One row over every page, divided from it by the hairline. Its height is the token the desktop
-   app centres the traffic lights in. */
+/* One row over every page, on the shell's page color; the surfaces under it set the pages apart, so
+   it needs no line of its own. Its height is the token the desktop app centres the traffic lights
+   in. */
 .header {
   position: relative;
   display: flex;
@@ -7,9 +8,6 @@
   gap: var(--space-1);
   height: var(--shell-header-height);
   padding-inline: var(--space-2);
-  /* Drawn inside rather than as a border, so the row keeps its full height and what stands in it
-     centres on the traffic lights' line, which is half that height. */
-  box-shadow: inset 0 -1px 0 var(--wb-border);
   background: var(--wb-background);
 }
 
@@ -23,6 +21,14 @@
 
 :root[data-title-bar="hidden-inset"] :is(.button, .tab, .tabActions) {
   -webkit-app-region: no-drag;
+}
+
+/* The sidebar's toggle's place, kept on every page, so Home and the tabs never move when a page
+   with a sidebar comes or goes. */
+.sidebarSlot {
+  display: flex;
+  flex: none;
+  width: 28px;
 }
 
 .button {

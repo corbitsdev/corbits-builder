@@ -13,38 +13,31 @@ export type { ProjectSidebarViewProps };
 export function ProjectSidebarView({
   open,
   drawer,
-  onToggleSidebar,
+  onDismiss,
   plan,
   files,
   sections,
 }: ProjectSidebarViewProps) {
-  const hasFiles = files !== undefined && files.files.length > 0;
-  const hasSections = sections !== undefined && sections.sections.length > 0;
   return (
     <SidebarShell
       label={wording.projectShell.sidebar}
       open={open}
       drawer={drawer}
-      onToggle={onToggleSidebar}
-      surfaces={
-        plan.plan.length === 0 ? null : (
-          <SidebarSurface>
-            <PlanTimeline {...plan} />
-          </SidebarSurface>
-        )
-      }
-      more={
-        hasFiles || hasSections ? (
-          <>
-            {hasFiles ? (
-              <SidebarSurface>
-                <FilesList {...files} />
-              </SidebarSurface>
-            ) : null}
-            {hasSections ? <SidebarSections {...sections} /> : null}
-          </>
-        ) : null
-      }
-    />
+      onDismiss={onDismiss}
+    >
+      {plan.plan.length === 0 ? null : (
+        <SidebarSurface>
+          <PlanTimeline {...plan} />
+        </SidebarSurface>
+      )}
+      {files !== undefined && files.files.length > 0 ? (
+        <SidebarSurface>
+          <FilesList {...files} />
+        </SidebarSurface>
+      ) : null}
+      {sections !== undefined && sections.sections.length > 0 ? (
+        <SidebarSections {...sections} />
+      ) : null}
+    </SidebarShell>
   );
 }

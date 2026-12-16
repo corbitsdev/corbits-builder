@@ -15,7 +15,7 @@ const meta = {
     plan: planTimeline.args,
     files: filesList.args,
     sections: sidebarSections.args,
-    onToggleSidebar: fn(),
+    onDismiss: fn(),
   },
   decorators: [
     (Story) => (
@@ -46,7 +46,7 @@ export const NewProject: Story = {
   },
 };
 
-export const Collapsed: Story = { args: { open: false } };
+export const Hidden: Story = { args: { open: false } };
 
 export const Drawer: Story = { args: { drawer: true } };
 

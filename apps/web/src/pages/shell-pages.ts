@@ -125,7 +125,6 @@ export function buildShellSidebar(args: {
   sidebar: {
     open: boolean;
     drawer: boolean;
-    toggle: () => void;
     leave: () => void;
   };
   providersLoaded: boolean;
@@ -149,7 +148,7 @@ export function buildShellSidebar(args: {
     drawer: sidebar.drawer,
     needsProvider: providersLoaded && needsModelSetup(providers),
     recent: recentProjects(projects),
-    onToggleSidebar: sidebar.toggle,
+    onDismiss: sidebar.leave,
     onNewProject: () => {
       sidebar.leave();
       onNavigate("projects");

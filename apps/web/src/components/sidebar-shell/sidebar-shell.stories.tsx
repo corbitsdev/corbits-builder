@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, within } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import {
   SidebarScroll,
   SidebarShell,
@@ -39,13 +39,6 @@ const card = (name: string, count: number, scrolls = true) => (
   </SidebarSurface>
 );
 
-const moreCards = (filesCount: number) => (
-  <>
-    {card("Files", filesCount)}
-    {card("Section", 2, false)}
-  </>
-);
-
 const meta = {
   title: "Screens/Workspace/ProjectSidebar/Shell",
   component: SidebarShell,
@@ -54,9 +47,14 @@ const meta = {
     label: "Sidebar",
     open: true,
     drawer: false,
-    surfaces: card("Plan", 4),
-    more: moreCards(4),
-    onToggle: fn(),
+    onDismiss: fn(),
+    children: (
+      <>
+        {card("Plan", 4)}
+        {card("Files", 4)}
+        {card("Section", 2, false)}
+      </>
+    ),
   },
   render: (args) => (
     <div
@@ -64,6 +62,8 @@ const meta = {
         position: "relative",
         display: "flex",
         height: "100vh",
+        padding: 6,
+        boxSizing: "border-box",
         background: "var(--wb-background)",
       }}
     >
@@ -75,54 +75,39 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const BothShort: Story = {};
+export const Short: Story = {};
 
-/** The top card takes the room the short cards leave, and scrolls. */
-export const TopTall: Story = { args: { surfaces: card("Plan", 40) } };
+export const ShortDark: Story = { globals: { mode: "dark" } };
 
-export const BottomTall: Story = { args: { more: moreCards(40) } };
-
-/** Each tall card scrolls inside itself; the sections card and toggle keep their size. */
-export const BothTall: Story = {
-  args: { surfaces: card("Plan", 40), more: moreCards(40) },
-};
-
-export const NoTop: Story = { args: { surfaces: null } };
-
-/** Nothing comes in on expanding, so there is no toggle. */
-export const NoMore: Story = {
-  args: { more: null },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).queryByRole("button")).toBeNull();
+/** Each tall part scrolls inside itself; the sections part keeps its size. */
+export const Tall: Story = {
+  args: {
+    children: (
+      <>
+        {card("Plan", 40)}
+        {card("Files", 40)}
+        {card("Section", 2, false)}
+      </>
+    ),
   },
 };
 
-/** A collapsed drawer hides the top card, so the toggle stays to bring it back. */
-export const NoMoreDrawer: Story = {
-  args: { more: null, drawer: true, open: false },
-  globals: { viewport: "mobile1" },
-  play: async ({ canvasElement }) => {
-    const toggle = within(canvasElement).getByRole("button", {
-      expanded: false,
-    });
-    const controls = toggle.getAttribute("aria-controls") ?? "";
-    await expect(controls).not.toBe("");
-    for (const id of controls.split(" "))
-      await expect(document.getElementById(id)).not.toBeNull();
-  },
-};
-
-export const NothingDrawer: Story = {
-  args: { more: null, surfaces: null, drawer: true, open: false },
-  globals: { viewport: "mobile1" },
-  play: async ({ canvasElement }) => {
-    await expect(within(canvasElement).queryByRole("button")).toBeNull();
-  },
-};
-
-export const Collapsed: Story = { args: { open: false } };
-
-export const CollapsedDark: Story = {
+/** Hidden, it is out of the reading and the tab order. */
+export const Hidden: Story = {
   args: { open: false },
-  globals: { mode: "dark" },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).queryByRole("complementary", { name: "Sidebar" }),
+    ).toBeNull();
+  },
+};
+
+/** An open drawer goes away on Escape. */
+export const Drawer: Story = {
+  args: { drawer: true },
+  globals: { viewport: { value: "mobile1" } },
+  play: async ({ args }) => {
+    await userEvent.keyboard("{Escape}");
+    await expect(args.onDismiss).toHaveBeenCalled();
+  },
 };

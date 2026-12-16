@@ -1,28 +1,11 @@
-import {
-  useEffect,
-  useEffectEvent,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
-import { wording } from "../../config.ts";
+import { useEffect, useEffectEvent, useRef, type ReactNode } from "react";
+import { SIDEBAR_ID } from "../../lib/sidebar-setting.ts";
 import styles from "./sidebar-shell.module.css";
 
-const words = wording.projectShell;
-
-// The platform's own modifier, so the shortcut, its announced keys and its title agree.
-const mac =
-  typeof navigator !== "undefined" &&
-  /Mac|iPhone|iPad/.test(navigator.userAgent);
-const shortcut = mac
-  ? { key: "Meta+Backslash", words: words.shortcut.mac }
-  : { key: "Control+Backslash", words: words.shortcut.other };
-
 /**
- * One card of the sidebar's stack, sized to what it holds. One that holds a `SidebarScroll` gives
- * way when the stack is taller than the window, and that list scrolls; the rest keep their size.
+ * One part of the sidebar's surface, sized to what it holds, set off from the one above by a
+ * hairline. One that holds a `SidebarScroll` gives way when the parts are taller than the window,
+ * and that list scrolls; the rest keep their size.
  */
 export function SidebarSurface({ children }: { children: ReactNode }) {
   return (
@@ -32,7 +15,7 @@ export function SidebarSurface({ children }: { children: ReactNode }) {
   );
 }
 
-/** What scrolls in a card that gives way; anything above it in the card stays put. */
+/** What scrolls in a part that gives way; anything above it in the part stays put. */
 export function SidebarScroll({ children }: { children: ReactNode }) {
   return (
     <div className={styles.scroll} data-slot="sidebar-scroll">
@@ -41,39 +24,28 @@ export function SidebarScroll({ children }: { children: ReactNode }) {
   );
 }
 
+/** The sidebar: a rounded surface of its own beside the page, shown and hidden from the header. */
 export function SidebarShell({
   label,
   open,
   drawer,
-  surfaces = null,
-  more = null,
-  onToggle,
+  onDismiss,
+  children,
 }: {
   /** What a screen reader calls the sidebar. */
   label: string;
-  /** Expanded; collapsed, only `surfaces` show. */
   open: boolean;
   /** The window is too narrow for the sidebar beside the page, so the open sidebar lies over it. */
   drawer: boolean;
-  /** The cards at the top, expanded or collapsed; a collapsed drawer leaves them out. */
-  surfaces?: ReactNode;
-  /** The cards under those, shown only while expanded; null when there are none. */
-  more?: ReactNode;
-  /** Expands or collapses the sidebar, and puts the open drawer away. */
-  onToggle: () => void;
+  /** Puts the open drawer away. */
+  onDismiss: () => void;
+  /** The surface's parts, one under another. */
+  children: ReactNode;
 }) {
-  const id = useId();
-  const keptId = `sidebar-kept-${id}`;
-  const moreId = `sidebar-more-${id}`;
-  // A collapsed drawer leaves out the cards that always show too, so there the toggle brings them in.
-  const controls = [
-    ...(drawer && surfaces !== null ? [keptId] : []),
-    ...(more === null ? [] : [moreId]),
-  ];
   // An open drawer lies over the page, so Escape or a press on the page puts it away, as a dialog's
   // would. Escape is heard before the page's own, which would otherwise close the view beneath.
   const rootRef = useRef<HTMLElement>(null);
-  const putAway = useEffectEvent(onToggle);
+  const putAway = useEffectEvent(onDismiss);
   useEffect(() => {
     if (!drawer || !open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -84,8 +56,12 @@ export function SidebarShell({
     const onPress = (event: PointerEvent) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
-      // A menu opened from the sidebar is drawn outside it but belongs to it.
-      if (rootRef.current?.contains(target) || target.closest('[role="menu"]'))
+      // A menu opened from the sidebar is drawn outside it but belongs to it, and the header's
+      // toggle puts the drawer away itself.
+      if (
+        rootRef.current?.contains(target) ||
+        target.closest(`[role="menu"], [aria-controls="${SIDEBAR_ID}"]`)
+      )
         return;
       putAway();
     };
@@ -96,89 +72,19 @@ export function SidebarShell({
       document.removeEventListener("pointerdown", onPress);
     };
   }, [drawer, open]);
-  // One root expanded or collapsed, so the toggle keeps focus and the cards above it stay where
-  // they are. The stack lets presses through its gaps, so they land on the page.
   return (
     <aside
       ref={rootRef}
+      id={SIDEBAR_ID}
       className={styles.sidebar}
       data-slot="project-sidebar"
       data-open={open ? "" : undefined}
       data-drawer={drawer ? "" : undefined}
       aria-label={label}
+      // Hidden, it waits out its fade, so it is taken out of the tab order and the reading at once.
+      inert={!open || undefined}
     >
-      <div className={styles.stack}>
-        {surfaces === null ? null : (
-          <div id={keptId} className={styles.kept}>
-            {surfaces}
-          </div>
-        )}
-        {more === null ? null : (
-          <div id={moreId} className={styles.more}>
-            {more}
-          </div>
-        )}
-        {controls.length === 0 ? null : (
-          <SidebarToggle
-            open={open}
-            controls={controls.join(" ")}
-            onToggle={onToggle}
-          />
-        )}
-      </div>
+      <div className={styles.panel}>{children}</div>
     </aside>
-  );
-}
-
-/**
- * The quiet control at the stack's foot, from anywhere with the shortcut too. It marks itself while
- * the last expand or collapse came from the shortcut, which is pressed too often to wait on, so the
- * sidebar can change at once.
- */
-function SidebarToggle({
-  open,
-  controls,
-  onToggle,
-}: {
-  open: boolean;
-  controls: string;
-  onToggle: () => void;
-}) {
-  const [byKey, setByKey] = useState(false);
-  const toggleByKey = useEffectEvent(() => {
-    setByKey(true);
-    onToggle();
-  });
-  useEffect(() => {
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "\\" || !(mac ? event.metaKey : event.ctrlKey)) return;
-      event.preventDefault();
-      toggleByKey();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, []);
-  const Icon = open ? ChevronUp : ChevronDown;
-  const toggleWords = open ? words.closeSidebar : words.openSidebar;
-  return (
-    <button
-      type="button"
-      className={styles.toggle}
-      data-instant={byKey ? "" : undefined}
-      aria-label={toggleWords}
-      aria-expanded={open}
-      aria-controls={controls}
-      aria-keyshortcuts={shortcut.key}
-      title={`${toggleWords} (${shortcut.words})`}
-      onClick={() => {
-        setByKey(false);
-        onToggle();
-      }}
-    >
-      <Icon aria-hidden="true" />
-      <span aria-hidden="true">
-        {open ? words.sidebarLess : words.sidebarMore}
-      </span>
-    </button>
   );
 }

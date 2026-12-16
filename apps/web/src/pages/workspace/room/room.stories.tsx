@@ -20,7 +20,6 @@ function Room(args: RoomViewProps) {
   const { dock, sidebar } = args;
   const [text, setText] = useState(dock.kind === "composer" ? dock.text : "");
   const [projectOpen, setProjectOpen] = useState(args.layout.projectOpen);
-  const [sidebarOpen, setSidebarOpen] = useState(sidebar.open);
   return (
     <div style={{ height: "100vh", display: "flex", flexDirection: "column" }}>
       <RoomView
@@ -37,8 +36,6 @@ function Room(args: RoomViewProps) {
         }
         sidebar={{
           ...sidebar,
-          open: sidebarOpen,
-          onToggleSidebar: () => setSidebarOpen(!sidebarOpen),
           files:
             sidebar.files === undefined
               ? undefined
@@ -63,7 +60,7 @@ const layout: RoomViewProps["layout"] = {
 const sidebar: RoomViewProps["sidebar"] = {
   open: true,
   drawer: false,
-  onToggleSidebar: fn(),
+  onDismiss: fn(),
   plan: planTimeline.args,
 };
 
@@ -126,6 +123,17 @@ export const NewProject: Story = {
 };
 
 export const Conversation: Story = {};
+
+/** With the sidebar hidden from the header, the page's surface takes the whole width. */
+export const SidebarHidden: Story = {
+  args: { sidebar: { ...sidebar, open: false } },
+};
+
+/** On a narrow window the open sidebar is a drawer lifted over the page's surface. */
+export const SidebarDrawer: Story = {
+  args: { sidebar: { ...sidebar, drawer: true } },
+  globals: { viewport: { value: "mobile1" } },
+};
 
 export const CoordinatorThinking: Story = {
   args: {

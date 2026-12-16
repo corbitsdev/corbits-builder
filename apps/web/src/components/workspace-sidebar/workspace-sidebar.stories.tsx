@@ -16,7 +16,7 @@ const meta = {
       { id: "walks", title: "Dog walking bookings" },
       { id: "rota", title: "Café staff rota" },
     ],
-    onToggleSidebar: fn(),
+    onDismiss: fn(),
     onNewProject: fn(),
     onConnectModel: fn(),
     onOpenProject: fn(),
@@ -48,6 +48,6 @@ export const NoRecentProjects: Story = { args: { recent: [] } };
 
 export const OnLibrary: Story = { args: { current: "library" } };
 
-export const Collapsed: Story = { args: { open: false } };
+export const Hidden: Story = { args: { open: false } };
 
 export const Dark: Story = { globals: { mode: "dark" } };

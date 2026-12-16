@@ -18,7 +18,7 @@ import { sendMessage } from "../../api/conversation.ts";
 import { createProject } from "../../api/projects.ts";
 import { distinctlyNamed } from "../../lib/distinct-names.ts";
 import { humanFault } from "../../lib/human-fault.ts";
-import { ROOM_NARROW_QUERY, useSidebar } from "../../lib/sidebar-setting.ts";
+import { useSidebar } from "../../lib/sidebar-setting.ts";
 import { composerKey, moveUnsent, useUnsent } from "../../lib/unsent.ts";
 import { useNewProjectProfiles } from "./new-project-profiles.model.ts";
 import { useProjectImports } from "./project-imports.model.ts";
@@ -290,7 +290,7 @@ export function useProjects(props: ProjectsProps): ProjectsModelResult {
   const [followUp, setFollowUp] = useUnsent(STARTING_KEY);
   const [activity, setActivity] =
     useState<ProjectsViewProps["activity"]>("idle");
-  const sidebar = useSidebar(ROOM_NARROW_QUERY);
+  const sidebar = useSidebar();
   const [connecting, setConnecting] = useState(false);
   const profiles = useNewProjectProfiles();
   const [picked, setPicked] = useState<string>();
@@ -328,7 +328,7 @@ export function useProjects(props: ProjectsProps): ProjectsModelResult {
       sidebar: {
         open: sidebar.open,
         drawer: sidebar.drawer,
-        onToggleSidebar: sidebar.toggle,
+        onDismiss: sidebar.leave,
       },
       idea,
       onIdeaChange: setIdea,

@@ -3,11 +3,12 @@ import type { PlanTimelineProps } from "./plan-timeline.tsx";
 import type { SidebarSectionsProps } from "./sidebar-sections.tsx";
 
 export type ProjectSidebarViewProps = {
-  /** Collapsed, the sidebar holds the plan alone. */
+  /** Shown; hidden, the page takes the sidebar's room. */
   open: boolean;
   /** The window is too narrow for the sidebar beside the page, so the open sidebar lies over it. */
   drawer: boolean;
-  onToggleSidebar: () => void;
+  /** Puts the open drawer away. */
+  onDismiss: () => void;
   plan: PlanTimelineProps;
   /** The project's files; absent, there is no Files group. */
   files?: FilesListProps | undefined;

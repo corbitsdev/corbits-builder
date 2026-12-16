@@ -15,6 +15,11 @@ export type ShellHeaderViewProps = {
    * null while none is.
    */
   startingTab: string | null;
+  /**
+   * The sidebar's toggle, before Home; null where the page has no sidebar, and its place is kept
+   * empty so Home and the tabs stay put.
+   */
+  sidebarToggle: { open: boolean; onToggle: () => void } | null;
   onHome: () => void;
   onSettings: () => void;
   onSelectTab: (projectId: string) => void;
