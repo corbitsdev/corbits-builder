@@ -7,7 +7,7 @@ import {
   useCopy,
   type ThemeMode,
 } from "@corbits/react-ui";
-import { Tooltip } from "@corbits/react-ui/ui/tooltip";
+import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
 import { ArrowLeft, Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { buildDiagnosticSummary } from "../../lib/diagnostics.ts";

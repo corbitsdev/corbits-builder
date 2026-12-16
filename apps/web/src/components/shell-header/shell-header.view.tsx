@@ -2,7 +2,7 @@ import type { KeyboardEvent, MouseEvent } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 import { House, Settings, X } from "lucide-react";
 import { Button } from "@corbits/react-ui";
-import { Tooltip } from "@corbits/react-ui/ui/tooltip";
+import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
 import { wording } from "../../config.ts";
 import styles from "./shell-header.module.css";
 import type { ProjectTab, ShellHeaderViewProps } from "./shell-header.types.ts";

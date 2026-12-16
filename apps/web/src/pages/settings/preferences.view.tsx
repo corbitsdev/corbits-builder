@@ -1,5 +1,5 @@
 import { Switch } from "@corbits/react-ui";
-import { Tooltip } from "@corbits/react-ui/ui/tooltip";
+import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
 import { InfoIcon } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { wording } from "../../config.ts";

@@ -23,7 +23,7 @@ import {
   useConversation,
   useCopy,
 } from "@corbits/react-ui";
-import { Tooltip } from "@corbits/react-ui/ui/tooltip";
+import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
 import { toast } from "sonner";
 import styles from "./transcript.module.css";
 import type { NamedDocument } from "../collaboration.ts";

@@ -1,7 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 import { ChevronLeft } from "lucide-react";
 import { Button } from "@corbits/react-ui";
-import { Tooltip } from "@corbits/react-ui/ui/tooltip";
+import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
 import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
 import type { GivenQuestionAnswer } from "@corbits-builder/schemas/conversation";
 import { wording } from "../../../config.ts";

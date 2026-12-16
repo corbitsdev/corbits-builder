@@ -19,6 +19,7 @@
     "./screen": "./src/screen.ts",
     "./screen-actions": "./src/screen-actions.tsx",
     "./screen-card": "./src/screen-card.tsx",
+    "./tooltip": "./src/tooltip.tsx",
     "./server-key-form": "./src/server-key-form.tsx",
     "./sign-in-form": "./src/sign-in-form.tsx"
   },
