@@ -51,16 +51,12 @@
   height: 100%;
 }
 
-/* The tabs share the row and narrow as more open; past their least width the row scrolls. A
-   scrolling row clips what it holds at its edges, so it reaches a little past them and pads the
-   same back, which keeps the selected tab's hairline and shadow whole. */
+/* The tabs share the row and narrow as more open; past their least width the row scrolls. */
 .list {
   display: flex;
   align-items: center;
   gap: 2px;
   height: 100%;
-  margin-inline: -4px;
-  padding-inline: 4px;
   overflow-x: auto;
   scrollbar-width: none;
 }
