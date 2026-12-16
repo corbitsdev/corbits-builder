@@ -212,8 +212,7 @@
 
 /* Between closed and open the history is given its height a frame at a time and is pinned to the
    box, so the newest line shows first. Whatever does not fit goes out under the header's fill and
-   the thread's fade, the same as once it lands (transcript.module.css), so nothing changes as it
-   settles; the clip holds to its edge, as no control's ring needs room while it moves. */
+   fade, the same as once it lands, so nothing changes as it settles; the clip holds to its edge, as no control's ring needs room while it moves. */
 .sheet[data-state="moving"] .history {
   justify-content: flex-end;
   overflow-clip-margin: 0px;
@@ -259,7 +258,7 @@
 
 /* Behind the controls the sheet's color holds nearly, not wholly, solid, as the fade into the
    prompt box ends, turning whole only at the history's top edge so lines are never seen sliced by
-   it. The thread's own fade carries on below it (transcript.module.css). It stops short of the
+   it. The fade below carries on from it. It stops short of the
    scroll bar, which runs on beside the header untouched. */
 .header::before {
   content: "";
@@ -272,6 +271,32 @@
     var(--wb-background)
   );
   pointer-events: none;
+}
+
+/* Below the header, lines scrolled up thin out from its near-solid fill, eased. The fade hangs off
+   the header, which never moves in the history, so it is there all through the sheet opening, and
+   stays once it lands; at rest it shows only while there are lines above to fade. */
+.header::after {
+  content: "";
+  position: absolute;
+  inset: 100% var(--chat-bar) auto 0;
+  z-index: -1;
+  height: var(--space-5);
+  background: linear-gradient(
+    to bottom,
+    color-mix(in oklch, var(--wb-background) 88%, transparent),
+    color-mix(in oklch, var(--wb-background) 66%, transparent) 35%,
+    color-mix(in oklch, var(--wb-background) 30%, transparent) 70%,
+    transparent
+  );
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--duration-micro) var(--ease-out);
+}
+
+.sheet[data-state="moving"] .header::after,
+.history:has([data-above]) .header::after {
+  opacity: 1;
 }
 
 .icon {
