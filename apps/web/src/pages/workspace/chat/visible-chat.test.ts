@@ -202,4 +202,42 @@ describe("visibleChatText", () => {
     );
     expect(visibleChatText('note {"ok":1}')).toBe("note");
   });
+
+  test("preserves Markdown links and bare URLs with snake_case query parameters", () => {
+    const citation =
+      "The theme ZIP is what goes into Shopify. ([shopify.dev](https://shopify.dev/docs/api/shopify-cli/theme/theme-package?utm_source=openai))";
+    expect(visibleChatText(citation)).toBe(citation);
+
+    const wiki =
+      "See [Hoop](https://en.wikipedia.org/wiki/Hoop_(toy)?utm_source=openai) and https://help.shopify.com/en/manual?utm_medium=referral.";
+    expect(visibleChatText(wiki)).toBe(wiki);
+
+    const mixed =
+      "We saved the guide (kind: problem_brief) for upload. ([help.shopify.com](https://help.shopify.com/en/manual?utm_source=openai))";
+    expect(visibleChatText(mixed)).toBe(
+      "We saved the guide for upload. ([help.shopify.com](https://help.shopify.com/en/manual?utm_source=openai))",
+    );
+
+    const internalWithUrl =
+      "The draft is ready (run_abc123 https://example.com/a_b) for your review.";
+    expect(visibleChatText(internalWithUrl)).toBe(
+      "The draft is ready for your review.",
+    );
+
+    const inlineCodeUrl =
+      "Check `https://example.com/a_b` and run_abc123 `details`.";
+    expect(visibleChatText(inlineCodeUrl)).toBe(
+      "Check `https://example.com/a_b` and `details`.",
+    );
+
+    const bareUrlBeforeBookkeeping =
+      "See https://help.shopify.com/en/manual?utm_source=openai. Status: run_abc123.";
+    expect(visibleChatText(bareUrlBeforeBookkeeping)).toBe(
+      "See https://help.shopify.com/en/manual?utm_source=openai.",
+    );
+
+    expect(
+      visibleChatText("Read https://example.com/docs. artifact artifact-123."),
+    ).toBe("Read https://example.com/docs.");
+  });
 });

@@ -7,6 +7,8 @@ import { readJson } from "../../../lib/json.ts";
 
 const JsonContainer = type("object");
 const IMAGE_NAME = /\.(?:png|jpe?g|webp|gif)$/i;
+const URL_PATTERN = /https?:\/\/(?:[^\s<>()[\]`"']|\([^\s<>()[\]`"']*\))+/gi;
+const TRAILING_URL_PUNCTUATION = /[.,;:!?]+$/;
 
 const INTERNAL = [
   /\b[a-z][a-z0-9]*(?:_[a-z0-9]+){1,}\b/,
@@ -99,6 +101,34 @@ const OPERATOR_WORDS = new Set([
 const hasInternal = (text: string) =>
   INTERNAL.some((pattern) => pattern.test(text));
 
+/** Shield http(s) URLs from bookkeeping scrubbing so query parameters like utm_source survive. */
+function maskUrls(text: string): {
+  masked: string;
+  restore: (value: string) => string;
+} {
+  const urls: string[] = [];
+  let marker = "\uE000";
+  while (text.includes(marker)) marker += "\uE000";
+  const close = "\uE001";
+  const masked = text.replace(URL_PATTERN, (match) => {
+    const trailing = TRAILING_URL_PUNCTUATION.exec(match)?.[0] ?? "";
+    const url = trailing.length > 0 ? match.slice(0, -trailing.length) : match;
+    const index = urls.length;
+    urls.push(url);
+    return `${marker}${index}${close}${trailing}`;
+  });
+  if (urls.length === 0) return { masked: text, restore: (value) => value };
+  const pattern = new RegExp(`${marker}(\\d+)${close}`, "g");
+  return {
+    masked,
+    restore: (value) =>
+      value.replace(pattern, (match, index: string) => {
+        const original = urls[Number(index)];
+        return original ?? match;
+      }),
+  };
+}
+
 /** Drop JSON values. A status object is not a sentence. */
 function stripJson(text: string): string {
   const matchEnd = new Int32Array(text.length);
@@ -190,7 +220,8 @@ export function visibleChatText(text: string): string {
       if (!hasInternal(block)) kept.push(block.trim());
       continue;
     }
-    const cleanedBlock = stripJson(block)
+    const { masked, restore } = maskUrls(stripJson(block));
+    const cleanedBlock = masked
       .replace(/[ \t]*\([^()\n]*\)/g, (group) =>
         hasInternal(group) ? "" : group,
       )
@@ -204,7 +235,8 @@ export function visibleChatText(text: string): string {
           .split(/(?<=[.!?])\s+/)
           .map((sentence) => scrubSentence(sentence))
           .filter((sentence): sentence is string => sentence !== null);
-        if (sentences.length > 0) lines.push(`${marker}${sentences.join(" ")}`);
+        if (sentences.length > 0)
+          lines.push(restore(`${marker}${sentences.join(" ")}`));
       }
       if (lines.length > 0) kept.push(lines.join("\n"));
     }
