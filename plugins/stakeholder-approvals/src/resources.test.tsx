@@ -276,7 +276,6 @@ describe("stakeholder-approvals package loading", () => {
         />
       </Suspense>,
     );
-    expect(html).toContain('data-slot="stakeholder-stage"');
     expect(html).toContain('data-slot="add-reviewer-form"');
     expect(html).toContain(
       "No saved reviewers yet. Add a reviewer below, or skip approval.",

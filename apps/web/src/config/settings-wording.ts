@@ -63,7 +63,7 @@ export const settingsWording = {
   providers: {
     section: "Models",
     lead: "Where the models come from. Keys are kept encrypted and never shown again.",
-    configuration: "Configuration",
+    configuration: "Manage profiles",
     tiersHeading: "Tiers",
     autoOptimizeHint: `${productName} automatically optimizes models for each tier.`,
     add: "Add provider",

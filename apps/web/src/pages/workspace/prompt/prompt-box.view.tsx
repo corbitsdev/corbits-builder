@@ -43,6 +43,7 @@ export function waitingCard(
     case "approval":
       return (
         <ApprovalCard
+          key={`${waiting.approval.artifactId}:${String(waiting.approval.version)}`}
           approval={waiting.approval}
           approving={waiting.approving}
           onApprove={waiting.onApprove}

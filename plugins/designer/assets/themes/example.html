@@ -424,12 +424,8 @@
 
           if (event.target.closest("[data-theme-toggle]")) {
             const root = document.documentElement;
-            const dark =
-              root.classList.contains("dark") ||
-              (!root.classList.contains("light") &&
-                matchMedia("(prefers-color-scheme: dark)").matches);
-            root.classList.toggle("dark", !dark);
-            root.classList.toggle("light", dark);
+            const dark = root.classList.toggle("dark");
+            root.classList.toggle("light", !dark);
           }
         });
 

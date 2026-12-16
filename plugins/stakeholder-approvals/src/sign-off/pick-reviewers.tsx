@@ -1,6 +1,7 @@
 import { Button, Checkbox, Input } from "@corbits/react-ui";
 import type { ProjectDocuments } from "@corbits-builder/plugin-ui/screen";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
+import { ScreenCard } from "@corbits-builder/plugin-ui/screen-card";
 import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
 import { type } from "arktype";
 import { Plus, X } from "lucide-react";
@@ -20,7 +21,6 @@ import {
 import styles from "../sign-off.module.css";
 import { text } from "../text.ts";
 import { SKIPPED, SkipButton, type SignOffAnswer } from "./skip.tsx";
-import { StageCard } from "./stage-card.tsx";
 
 type PickReviewersProps = {
   documents: ProjectDocuments;
@@ -261,7 +261,7 @@ export function PickReviewers({
       setRetryCount((count) => count + 1);
     };
     return (
-      <StageCard
+      <ScreenCard
         title={text.signOff.pickHeading}
         actions={
           <ScreenActions
@@ -284,7 +284,7 @@ export function PickReviewers({
         }
       >
         <Fault>{loadFault}</Fault>
-      </StageCard>
+      </ScreenCard>
     );
   }
 
@@ -330,7 +330,7 @@ export function PickReviewers({
   const removable = new Set(offered.slice(baseOffered.length).map(reviewerKey));
 
   return (
-    <StageCard
+    <ScreenCard
       title={text.signOff.pickHeading}
       hint={
         offered.length === 0
@@ -376,6 +376,6 @@ export function PickReviewers({
           onAdd={addReviewer}
         />
       </div>
-    </StageCard>
+    </ScreenCard>
   );
 }

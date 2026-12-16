@@ -236,7 +236,7 @@ export type BoundIntents<Intents extends Record<string, AnyIntent>> = {
 
 /**
  * Wraps the server intent dispatcher in a typed object matching the plugin's declared intents.
- * Zero codegen: calling `intents.tweak(input)` posts directly to the server intent route.
+ * Zero codegen: calling `intents.name(input)` posts directly to the server intent route.
  */
 export function bindIntents<const Intents extends Record<string, AnyIntent>>(
   intents: Intents,

@@ -8,10 +8,12 @@ import {
 import type { InspirationCard } from "../aesthetic/schema.ts";
 import { Scorecard } from "../aesthetic/scorecard.tsx";
 import { AestheticStep } from "../aesthetic/step.tsx";
-import { SLIDERS } from "../aesthetic/traits.ts";
+import { commentsOnCards, SLIDERS } from "../aesthetic/traits.ts";
 import { text } from "./definition.ts";
 import {
   backFrom,
+  NO_OVERRIDES,
+  openingOn,
   overridesOf,
   sendOn,
   slidersOf,
@@ -47,7 +49,10 @@ export function sendTo({ submit, setDraft }: Part, sent: Sent | undefined) {
 
 export function DesignStep(props: Props) {
   const { step, draft, setDraft, submitting } = props;
-  const box = stepBoxOf(step, draft);
+  let active = draft;
+  if (step === "scorecard" && draft.overrides === undefined)
+    active = { ...draft, overrides: overridesOf(props.inspiration) };
+  const box = stepBoxOf(step, active);
   let ask: PromptAsk | undefined;
   if (box.question !== undefined)
     ask = {
@@ -65,28 +70,30 @@ export function DesignStep(props: Props) {
       disabled: submitting,
       onRemove: () => setDraft(box.clear),
     });
-  useComposerBridge({
+  const bridge = useComposerBridge({
     ask,
     tokens: chips,
     placeholder: box.placeholder,
-    send: (words) => {
-      let active = draft;
-      let seeded: Draft | undefined;
-      if (step === "scorecard" && draft.overrides === undefined) {
-        const overrides = overridesOf(props.inspiration);
-        active = { ...draft, overrides };
-        seeded = { overrides };
-      }
-      const sent = sendOn(active, words);
-      if (sent !== undefined && "draft" in sent && seeded !== undefined)
-        return sendTo(props, { draft: { ...seeded, ...sent.draft } });
-      return sendTo(props, sent);
-    },
+    send: (words) => sendTo(props, sendOn(active, words)),
     sendLabel: box.label,
   });
+  const renderForward = bridge?.renderPrimaryAction ?? bridge?.renderActions;
+  const { writing } = commentsOnCards(active.overrides ?? NO_OVERRIDES);
 
   return (
     <div className={styles.step} data-step={step}>
+      {step === "scorecard" &&
+        renderForward?.(
+          <Button
+            type="button"
+            disabled={submitting || box.chip !== undefined || writing !== null}
+            onClick={() =>
+              setDraft({ ...active, ...openingOn(active, "color") })
+            }
+          >
+            {text.steps.scorecard.forward}
+          </Button>,
+        )}
       <Button
         type="button"
         size="icon"

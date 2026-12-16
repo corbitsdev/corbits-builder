@@ -12,7 +12,7 @@ import type { FilesAddress } from "@corbits-builder/schemas/artifact";
 import { downloadName } from "@corbits-builder/schemas/download-name";
 import { zip } from "@corbits/zip";
 import { type } from "arktype";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import {
   blobs,
   drizzleDb,
@@ -32,6 +32,12 @@ import {
 /** One version of a filed folder. */
 export type FiledFolder = { id: string; version: number };
 
+const ErrnoError = type({ code: "string" });
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set([
+  "127.0.0.1",
+  "localhost",
+  "::1",
+]);
 const ListingSchema = type.Record("string", "string");
 const FolderVersionRow = type({
   version: "number.integer",
@@ -47,7 +53,7 @@ const FilesRow = type({
 // still ride along; the CSP sandbox below gives every page an opaque origin besides, which has no
 // cookies and makes every request it sends cross-site.
 const PORT = readPort("FILES_PORT", readPort("PORT", 8100) + 1);
-const ORIGIN = readEnv("FILES_ORIGIN") ?? `http://127.0.0.1:${String(PORT)}`;
+const ORIGIN = readEnv("FILES_ORIGIN") ?? `http://localhost:${String(PORT)}`;
 
 const SELF = `'self' ${ORIGIN}`;
 // No allow-same-origin, allow-top-navigation or allow-popups: a page runs, but cannot read a
@@ -78,6 +84,9 @@ const FILED = {
   ...HEADERS,
   "cache-control": "private, max-age=31536000, immutable",
 };
+
+const SHOT = /^\.shots\/[\w-]+(?:\/[\w-]+)?\.png$/;
+const isRootShot = (path: string) => path.startsWith(".shots/");
 
 const blobKey = (sha256: string) => `file:${sha256}`;
 const sha256Of = (bytes: Uint8Array) =>
@@ -173,6 +182,26 @@ function sameListing(a: Record<string, string>, b: Record<string, string>) {
   );
 }
 
+/** Key identifying a filed folder version in batch lookups. */
+export const folderKey = ({ id, version }: FiledFolder) =>
+  `${id}\0${String(version)}`;
+
+function withoutRootShots(
+  listing: Record<string, string>,
+): Record<string, string> {
+  const kept: Record<string, string> = {};
+  for (const [path, sha256] of Object.entries(listing)) {
+    if (!isRootShot(path)) kept[path] = sha256;
+  }
+  return kept;
+}
+
+function shotsInListing(listing: Record<string, string>): string[] {
+  return Object.keys(listing)
+    .filter((path) => SHOT.test(path))
+    .sort();
+}
+
 async function listingOf({
   id,
   version,
@@ -182,6 +211,40 @@ async function listingOf({
     .from(folderVersions)
     .where(and(eq(folderVersions.id, id), eq(folderVersions.version, version)));
   return row ? FilesRow.assert(row).files : undefined;
+}
+
+/** Screenshots filed with a design folder version, or `{}` when none are filed. */
+export async function filedShots(
+  filed: FiledFolder,
+): Promise<Pick<FilesAddress, "shots">> {
+  const listing = await listingOf(filed);
+  const shots = listing ? shotsInListing(listing) : [];
+  return shots.length > 0 ? { shots } : {};
+}
+
+/** Screenshots filed across design folder versions, keyed by `folderKey`, in one query. */
+export async function shotsByFolder(
+  folders: readonly FiledFolder[],
+): Promise<Map<string, string[]>> {
+  const map = new Map<string, string[]>();
+  if (folders.length === 0) return map;
+  const wanted = new Set(folders.map(folderKey));
+  const ids = [...new Set(folders.map(({ id }) => id))];
+  const rows = await drizzleDb
+    .select({
+      id: folderVersions.id,
+      version: folderVersions.version,
+      files: folderVersions.files,
+    })
+    .from(folderVersions)
+    .where(inArray(folderVersions.id, ids));
+  for (const row of rows) {
+    const key = folderKey(row);
+    if (!wanted.has(key)) continue;
+    const shots = shotsInListing(FilesRow.assert(row).files);
+    if (shots.length > 0) map.set(key, shots);
+  }
+  return map;
 }
 
 async function bytesOf(sha256: string): Promise<Uint8Array<ArrayBuffer>> {
@@ -207,16 +270,23 @@ async function readListingFiles(
 /** Every file of one version, by its path in the folder. */
 export async function readFiled(
   filed: FiledFolder,
+  options?: { excludeShots?: boolean },
 ): Promise<Record<string, Uint8Array<ArrayBuffer>>> {
   const listing = await listingOf(filed);
   if (!listing)
     throw new Error(`${filed.id} has no version ${String(filed.version)}`);
-  return readListingFiles(listing);
+  return readListingFiles(
+    options?.excludeShots ? withoutRootShots(listing) : listing,
+  );
 }
 
 /** Writes one version's files under `target`, as an agent's workspace starts from it. */
-export async function unpackFolder(filed: FiledFolder, target: string) {
-  for (const [path, bytes] of Object.entries(await readFiled(filed))) {
+export async function unpackFolder(
+  filed: FiledFolder,
+  target: string,
+  options?: { excludeShots?: boolean },
+) {
+  for (const [path, bytes] of Object.entries(await readFiled(filed, options))) {
     await safeWriteInside(target, path, bytes);
   }
 }
@@ -232,7 +302,8 @@ export async function editFolder(
 ): Promise<FiledFolder | string> {
   const scratch = await mkdtemp(join(tmpdir(), "builder-edit-"));
   try {
-    await unpackFolder(saved, scratch);
+    // Drop stale .shots/ from earlier versions so edits never preserve outdated screenshots.
+    await unpackFolder(saved, scratch, { excludeShots: true });
     for (const [path, change] of Object.entries(edit)) {
       if (
         path.includes("\0") ||
@@ -256,22 +327,57 @@ export async function editFolder(
   }
 }
 
-/** Serves every filed version on the Files origin. */
-export async function serveFiles() {
-  return Bun.serve({
-    port: PORT,
-    hostname: env.HOST ?? "127.0.0.1",
-    fetch: serve,
-    error: (cause) => {
-      process.stderr.write(
-        `Files server error: ${cause.stack ?? cause.message}\n`,
-      );
-      return new Response("Internal server error.", {
-        status: 500,
-        headers: HEADERS,
-      });
-    },
+function filesError(cause: Error): Response {
+  process.stderr.write(`Files server error: ${cause.stack ?? cause.message}\n`);
+  return new Response("Internal server error.", {
+    status: 500,
+    headers: HEADERS,
   });
+}
+
+/** Serves every filed version on the Files origin. */
+export async function serveFiles(port = PORT) {
+  const host = env.HOST ?? "127.0.0.1";
+  const loopback = LOOPBACK_HOSTS.has(host);
+  const primary = Bun.serve({
+    port,
+    hostname: loopback ? "127.0.0.1" : host,
+    fetch: serve,
+    error: filesError,
+  });
+  let ipv6: ReturnType<typeof Bun.serve> | undefined;
+  if (loopback) {
+    try {
+      ipv6 = Bun.serve({
+        port: primary.port,
+        hostname: "::1",
+        fetch: serve,
+        error: filesError,
+      });
+    } catch (cause: unknown) {
+      const parsed = ErrnoError(cause);
+      const noIpv6 =
+        !(parsed instanceof type.errors) &&
+        ["EADDRNOTAVAIL", "EAFNOSUPPORT", "EPROTONOSUPPORT"].includes(
+          parsed.code,
+        );
+      if (!noIpv6) {
+        await primary.stop(true);
+        throw cause;
+      }
+    }
+  }
+  return {
+    port: primary.port,
+    hostname: primary.hostname,
+    url: primary.url,
+    async stop(closeActiveConnections?: boolean): Promise<void> {
+      await Promise.all([
+        ipv6?.stop(closeActiveConnections),
+        primary.stop(closeActiveConnections),
+      ]);
+    },
+  };
 }
 
 function decodeSegment(raw: string): string | undefined {
@@ -359,7 +465,7 @@ function listPage(listing: Record<string, string>) {
 async function zipOf(filed: FiledFolder, name: string | null) {
   const listing = await listingOf(filed);
   if (!listing) return notFound();
-  const files = await readListingFiles(listing);
+  const files = await readListingFiles(withoutRootShots(listing));
   const archive = await zip(
     Object.entries(files).map(([path, data]) => ({ path, data })),
   );

@@ -290,16 +290,22 @@ async function pendingApprovalSummary(
   }
 }
 
-/** Derives the latest reviewable written document awaiting approval from durable artifact state. */
+/** Derives the latest written document awaiting its one approval, at its current version. */
 export function pendingDocumentApproval(
   data: ProjectData,
   steps: readonly PlanViewStep[],
   asksApprovals: boolean,
 ): PendingDocumentApproval | null {
   const gated = gatedDocumentKinds(steps, asksApprovals);
-  const buildStarted =
-    data.artifacts.some((artifact) => artifact.kind === "app") ||
-    data.runs.some((run) => run.kind === "app");
+  const progressedPastDocs =
+    data.artifacts.some(
+      (a) =>
+        a.kind === "app" || a.kind === "design" || a.kind === "design_option",
+    ) ||
+    data.runs.some(
+      (r) =>
+        r.kind === "app" || r.kind === "design" || r.kind === "design_option",
+    );
   let latestApprovedAt = "";
   for (const artifact of data.artifacts) {
     if (
@@ -318,12 +324,13 @@ export function pendingDocumentApproval(
   for (const artifact of data.artifacts) {
     if (!isDocumentKind(artifact.kind) || artifact.kind === FILE_KIND) continue;
     const latest = artifact.versions.at(-1);
-    if (!latest || artifact.approvedVersion === latest.version) continue;
+    if (!latest || artifact.approvedVersion !== undefined) continue;
     const isGated = gated.has(artifact.kind);
+    const firstFiledAt = artifact.versions[0]?.filedAt ?? latest.filedAt;
     if (
       !isGated &&
-      (buildStarted ||
-        (latestApprovedAt !== "" && latest.filedAt < latestApprovedAt))
+      (progressedPastDocs ||
+        (latestApprovedAt !== "" && firstFiledAt < latestApprovedAt))
     )
       continue;
     const takesPrecedence =

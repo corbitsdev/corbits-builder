@@ -324,7 +324,7 @@ function ownState(step: OutcomeStep, data: ProjectData): PlanStepStateName {
     data.artifacts.some(
       (artifact) =>
         artifact.kind === step.kind &&
-        artifact.versions.some(({ filedAt }) => filedAt > step.added),
+        artifact.versions.some(({ filedAt }) => filedAt >= step.added),
     )
   )
     return "done";
@@ -475,14 +475,16 @@ function screenAwaitingPerson(
   skippedFacts: ReadonlySet<Fact>,
 ): { waiting: boolean; outcomes: readonly Fact[] } {
   if (step.kind !== "surface") return { waiting: false, outcomes: [] };
-  const outcomes = outcomeOf(catalog, step).filter(
+  const declared = outcomeOf(catalog, step);
+  const outcomes = declared.filter(
     (fact) => !holds(fact, facts) && !skippedFacts.has(fact),
   );
   if (step.state === "needs_you") return { waiting: true, outcomes };
   const requires = (step.requires ?? []).filter(
     (fact) => !skippedFacts.has(fact),
   );
-  if (outcomes.length > 0 && requires.every((fact) => holds(fact, facts))) {
+  const undecided = declared.length === 0 || outcomes.length > 0;
+  if (undecided && requires.every((fact) => holds(fact, facts))) {
     return { waiting: true, outcomes };
   }
   return { waiting: false, outcomes: [] };

@@ -2,6 +2,7 @@ import type { ProjectArtifact } from "../../../api/types.ts";
 import { packageZipUrl, readArtifact } from "../../../api/artifacts.ts";
 import { wording } from "../../../config.ts";
 import type { RoomThreadContent } from "../chat/transcript.tsx";
+import { withMaterialImages } from "../chat/visible-chat.ts";
 import type { ArtifactPaneContent } from "../pane/artifact-pane.tsx";
 import type { PaneDocument } from "../pane/pane-documents.ts";
 import { screenShowsTab } from "./overlay.ts";
@@ -41,7 +42,7 @@ export function buildRoomThread(args: {
     screenSupplies,
   } = args;
   return {
-    turns: shownTurns,
+    turns: withMaterialImages(shownTurns, paneDeliverables),
     thinking,
     documents: paneDeliverables.map((item) => ({
       id: item.kind,

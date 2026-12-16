@@ -61,6 +61,16 @@ test("pageInQuickDesign merges the home class with an existing class attribute o
   expect(html).not.toContain("<script");
 });
 
+test("pageInQuickDesign defaults to light mode without media queries when home is omitted", () => {
+  const quiet = quickDesigns.find((design) => design.id === "quiet");
+  if (quiet === undefined) throw new Error("quiet quick design not found");
+  const html = pageInQuickDesign(LOOK_SAMPLE, { look: quiet.look });
+  expect(html).toContain('<html lang="en">');
+  expect(html).toContain(":root:not(.dark){");
+  expect(html).toContain(".dark{");
+  expect(html).not.toContain("prefers-color-scheme");
+});
+
 test("preview samples use no CSS gradients", () => {
   const gradient = /(?:repeating-)?(?:linear|radial|conic)-gradient\(/;
   expect(LOOK_SAMPLE).not.toMatch(gradient);

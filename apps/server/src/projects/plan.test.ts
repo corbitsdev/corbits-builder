@@ -18,6 +18,7 @@ import {
   readyPlanSteps,
 } from "./plan.ts";
 import type { ProjectData, Question } from "./project-types.ts";
+import { pendingDocumentApproval } from "./project-routes-helpers.ts";
 import { DEFAULT_PERSONA, persona } from "../coordinator/prompt.ts";
 import type { SessionContext } from "./shared.ts";
 
@@ -220,22 +221,101 @@ describe("coder build execution gates", () => {
     ]);
   });
 
-  test("re-gates build_plan when a coordinator rewrites an approved v1 to unapproved v2", () => {
+  test("keeps build_plan approved and un-gated when an approved v1 is revised to v2", async () => {
     const data = makeProjectData({
       buildPlanFiled: true,
       buildPlanApproved: true,
       skipDesign: true,
       skipStakeholder: true,
     });
-    const planArtifact = data.artifacts[0]!;
+    const planArtifact = data.artifacts[0];
+    if (!planArtifact) throw new Error("Expected build_plan artifact");
     planArtifact.versions.push({
       version: 2,
       sha256: "def456",
       filedAt: "2026-01-02T00:02:00.000Z",
     });
     const stateFacts = factsOf(data, { askBeforeBuild: true });
-    expect(stateFacts.facts.has("approved:build_plan")).toBe(false);
-    expect(stateFacts.personFacts.has("approved:build_plan")).toBe(false);
+    expect(stateFacts.facts.has("approved:build_plan")).toBe(true);
+    expect(stateFacts.personFacts.has("approved:build_plan")).toBe(true);
+    const steps = planFor(CATALOG, data, { open: [], answered: [] });
+    expect(pendingDocumentApproval(data, steps, true)).toBeNull();
+
+    const { project, startedInputs } = makeHostProject(data, {
+      askBeforeBuild: true,
+    });
+    const outcome = await execute(CATALOG, project, {
+      plugin: "coder",
+      action: "build",
+      input: { instruction: SAMPLE_INSTRUCTION, starter: "web-app" },
+    });
+    expect(outcome.isError).toBeUndefined();
+    expect(startedInputs).toEqual([
+      { instruction: SAMPLE_INSTRUCTION, starter: "web-app" },
+    ]);
+  });
+
+  test("gates and approves v2 when build_plan is revised to v2 before first approval", async () => {
+    const data = makeProjectData({
+      buildPlanFiled: true,
+      buildPlanApproved: false,
+      skipDesign: true,
+      skipStakeholder: true,
+    });
+    const planArtifact = data.artifacts[0];
+    if (!planArtifact) throw new Error("Expected build_plan artifact");
+    planArtifact.versions.push({
+      version: 2,
+      sha256: "def456",
+      filedAt: "2026-01-02T00:02:00.000Z",
+    });
+
+    const beforeFacts = factsOf(data, { askBeforeBuild: true });
+    expect(beforeFacts.facts.has("approved:build_plan")).toBe(false);
+    expect(beforeFacts.personFacts.has("approved:build_plan")).toBe(false);
+    const steps = planFor(CATALOG, data, { open: [], answered: [] });
+    expect(pendingDocumentApproval(data, steps, true)).toEqual({
+      artifactId: "art-bp",
+      kind: "build_plan",
+      title: "Build Plan",
+      version: 2,
+      gated: true,
+    });
+
+    const gated = makeHostProject(data, { askBeforeBuild: true });
+    const gatedOutcome = await execute(CATALOG, gated.project, {
+      plugin: "coder",
+      action: "build",
+      input: { instruction: SAMPLE_INSTRUCTION, starter: "web-app" },
+    });
+    expect(gatedOutcome.isError).toBe(true);
+    expect(gatedOutcome.content).toContain("build_plan");
+    expect(gated.startedInputs).toHaveLength(0);
+
+    planArtifact.approvedVersion = 2;
+    planArtifact.approvedAt = "2026-01-02T00:03:00.000Z";
+    const approvedFacts = factsOf(data, { askBeforeBuild: true });
+    expect(approvedFacts.facts.has("approved:build_plan")).toBe(true);
+    expect(approvedFacts.personFacts.has("approved:build_plan")).toBe(true);
+    expect(pendingDocumentApproval(data, steps, true)).toBeNull();
+
+    // A later revision after v2's approval stays un-gated.
+    planArtifact.versions.push({
+      version: 3,
+      sha256: "ghi789",
+      filedAt: "2026-01-02T00:04:00.000Z",
+    });
+    expect(pendingDocumentApproval(data, steps, true)).toBeNull();
+    const unblocked = makeHostProject(data, { askBeforeBuild: true });
+    const outcome = await execute(CATALOG, unblocked.project, {
+      plugin: "coder",
+      action: "build",
+      input: { instruction: SAMPLE_INSTRUCTION, starter: "web-app" },
+    });
+    expect(outcome.isError).toBeUndefined();
+    expect(unblocked.startedInputs).toEqual([
+      { instruction: SAMPLE_INSTRUCTION, starter: "web-app" },
+    ]);
   });
 
   test("unblocks coder build when askBeforeBuild preference is false", async () => {
@@ -520,57 +600,6 @@ describe("builder set_plan command handler", () => {
     expect(session.project.data.plan?.steps).toHaveLength(
       initialSteps.length + 1,
     );
-  });
-
-  test("refuses skipping an optional surface step via set_plan and directs coordinator to execute the screen", async () => {
-    const emptyData: ProjectData = {
-      plan: null,
-      following: [],
-      artifacts: [],
-      runs: [],
-      rules: [],
-      values: {},
-    };
-    const asked: Question[] = [];
-    const session = makePlanSession(emptyData, undefined, asked);
-    await setPlanCommand(session, { plan: "build-web-app" });
-    const initialSteps = session.project.data.plan?.steps ?? [];
-    const stakeholder = initialSteps.find(
-      (step) =>
-        "plugin" in step &&
-        step.plugin === "stakeholder-approvals" &&
-        step.action === "sign-off",
-    )!;
-    const refused = await setPlanCommand(session, {
-      steps: initialSteps.map((step) =>
-        step.id === stakeholder.id
-          ? stepInputOf(step, { skipped: { why: "Solo project." } })
-          : stepInputOf(step),
-      ),
-    });
-    expect(refused.isError).toBe(true);
-    expect(refused.content).toContain(
-      "builder execute stakeholder-approvals sign-off",
-    );
-    expect(asked).toHaveLength(0);
-
-    // Optional surfaces without an on-screen decline control (such as decide-layout) must not deadlock;
-    // skipping them routes to confirmation instead of hard refusal.
-    const layoutStep = initialSteps.find(
-      (step) =>
-        "plugin" in step &&
-        step.plugin === "designer" &&
-        step.action === "decide-layout",
-    )!;
-    const layoutSkip = await setPlanCommand(session, {
-      steps: initialSteps.map((step) =>
-        step.id === layoutStep.id
-          ? stepInputOf(step, { skipped: { why: "Single-screen app." } })
-          : stepInputOf(step),
-      ),
-    });
-    expect(layoutSkip.isError).toBeUndefined();
-    expect(asked).toHaveLength(1);
   });
 
   test("rejects approveReplace bypass flag and requires confirmation before skipping an unfinished step", async () => {
@@ -986,6 +1015,79 @@ describe("builder set_plan command handler", () => {
   });
 });
 
+describe("ungated document approval", () => {
+  const brief = (...filedAt: string[]): ProjectData["artifacts"][number] => ({
+    artifactId: "art-brief",
+    kind: "problem_brief",
+    title: "Problem Brief",
+    versions: filedAt.map((at, index) => ({
+      version: index + 1,
+      sha256: `brief-${String(index + 1)}`,
+      filedAt: at,
+    })),
+  });
+  const pendingFor = (artifacts: ProjectData["artifacts"]) => {
+    const data: ProjectData = { ...makeProjectData({}), artifacts };
+    const steps = planFor(CATALOG, data, { open: [], answered: [] });
+    return pendingDocumentApproval(data, steps, true);
+  };
+
+  test("offers the first problem_brief for approval", () => {
+    expect(pendingFor([brief("2026-01-02T00:00:00.000Z")])).toEqual({
+      artifactId: "art-brief",
+      kind: "problem_brief",
+      title: "Problem Brief",
+      version: 1,
+      gated: false,
+    });
+  });
+
+  test("keeps a problem_brief revised after product_requirements approval out of the prompt box", () => {
+    expect(
+      pendingFor([
+        brief("2026-01-02T00:00:00.000Z", "2026-01-02T00:03:00.000Z"),
+        {
+          artifactId: "art-prd",
+          kind: "product_requirements",
+          title: "Product Requirements",
+          versions: [
+            {
+              version: 1,
+              sha256: "prd-1",
+              filedAt: "2026-01-02T00:01:00.000Z",
+            },
+          ],
+          approvedVersion: 1,
+          approvedAt: "2026-01-02T00:02:00.000Z",
+        },
+      ]),
+    ).toBeNull();
+  });
+
+  test.each(["design_option", "design", "app"])(
+    "keeps a problem_brief out of the prompt box once a %s is filed",
+    (kind) => {
+      const progress: ProjectData["artifacts"][number] = {
+        artifactId: `art-${kind}`,
+        kind,
+        title: kind,
+        versions: [
+          { version: 1, sha256: kind, filedAt: "2026-01-02T00:01:00.000Z" },
+        ],
+      };
+      expect(
+        pendingFor([brief("2026-01-02T00:00:00.000Z"), progress]),
+      ).toBeNull();
+      expect(
+        pendingFor([
+          brief("2026-01-02T00:00:00.000Z", "2026-01-02T00:02:00.000Z"),
+          progress,
+        ]),
+      ).toBeNull();
+    },
+  );
+});
+
 describe("builder agents start approval gate", () => {
   const filedDoc = (kind: string, title: string, approved = false) => ({
     artifactId: `art-${kind}`,
@@ -1078,7 +1180,7 @@ describe("builder agents start approval gate", () => {
         filedDoc("product_requirements", "Product Requirements", true),
       ],
     };
-    expect(gateRefusal(prdApprovedChooseLook)).toBeUndefined();
+    expect(gateRefusal(prdApprovedChooseLook)).toContain("Choose the look");
 
     const designReviewPending: ProjectData = {
       ...makeProjectData({ skipDesign: false, skipStakeholder: true }),
@@ -1116,5 +1218,17 @@ describe("builder agents start approval gate", () => {
       artifacts: [filedDoc("build_plan", "Build Plan")],
     };
     expect(gateRefusal(unapprovedNoAsk)).toBeUndefined();
+  });
+
+  test("settles a document filed in the same millisecond its step was added", () => {
+    const added = "2099-01-01T00:00:00Z";
+    const step = { id: "s-1", title: "Plan it", kind: "build_plan", added };
+    const data: ProjectData = {
+      ...makeProjectData({}),
+      plan: { steps: [step], updatedAt: added },
+      artifacts: [filedDoc("build_plan", "Build Plan")],
+    };
+    const [view] = planFor(CATALOG, data, { open: [], answered: [] });
+    expect(view?.state).toBe("done");
   });
 });

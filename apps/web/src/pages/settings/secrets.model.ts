@@ -85,9 +85,8 @@ async function readSecrets(): Promise<Secrets> {
     (principal) => principal.tenantId === workspace,
   );
   const canManage =
-    mine === undefined ||
-    mine.roles.length === 0 ||
-    mine.roles.some((role) => role.name !== "member");
+    mine?.roles.some(({ name }) => name === "owner" || name === "admin") ??
+    false;
   const seen = new Set<string>([workspace]);
   const tenants: { tenant: string; project: string | null }[] = [
     { tenant: workspace, project: null },
@@ -398,7 +397,7 @@ export function useSecretsSection(): SecretsSectionViewProps {
 
   return {
     userSecrets,
-    canManage: read.data?.canManage ?? true,
+    canManage: read.isSuccess && read.data.canManage,
     loading: read.isPending,
     fault: read.error ? message(read.error) : null,
     groups:

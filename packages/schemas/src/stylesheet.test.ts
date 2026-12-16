@@ -9,8 +9,8 @@ const CSS = `@import url("fonts.css");
     sans-serif;
   color: black;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not(.dark):not(.light) { --background: #111; }
+@media (min-width: 48rem) {
+  :root:not(.dark) { --background: #111; }
 }
 .dark { --background: #000 }
 `;

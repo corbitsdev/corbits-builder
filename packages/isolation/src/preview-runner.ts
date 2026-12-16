@@ -1,6 +1,6 @@
 import { readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import {
   addBundleFile,
   bundleContent,
@@ -76,6 +76,11 @@ const BUILDER_FOLDERS: ReadonlySet<string> = new Set([
   SKILLS,
   ".builder",
 ]);
+const COOKIE_PREFIX_START = "__cb_";
+// Previews are served on localhost, the workspace's own site, so browsers keep an app's session cookies in its iframe.
+// Browsers share cookies across every port of localhost or 127.0.0.1, so each preview namespaces app cookies and drops Builder auth cookies.
+const BUILDER_COOKIE =
+  /^(?:builder_local_session$|(?:__(?:secure|host)-)?better-auth\.)/i;
 const DEFAULT_BLOCKED_PORTS: readonly number[] = [8100, 8101];
 // Where an agent reports project values; Builder reads it when the work is filed.
 export const VALUES_FILE = "out/values.json";
@@ -185,13 +190,17 @@ export class Preview {
   private app: Running | undefined;
   private ended: Ended | undefined;
   private proxy: Server<Socket["data"]> | undefined;
+  private ipv6Proxy: Server<Socket["data"]> | undefined;
   private target: Target | undefined;
   private idle: Timer | undefined;
   private closed = false;
   private revision = 0;
   private lock: Promise<void> = Promise.resolve();
+  private readonly cookiePrefix: string;
 
-  constructor(private readonly options: PreviewOptions) {}
+  constructor(private readonly options: PreviewOptions) {
+    this.cookiePrefix = previewCookiePrefix(options.root, options.folder);
+  }
 
   private async serialized<T>(work: () => Promise<T>): Promise<T> {
     const previous = this.lock;
@@ -235,7 +244,7 @@ export class Preview {
       if (this.closed || !this.proxy) return { state: "stopped" };
       return {
         state: "running",
-        url: `http://127.0.0.1:${String(this.proxy.port)}${address.pathname}${address.search}`,
+        url: `http://localhost:${String(this.proxy.port)}${address.pathname}${address.search}`,
       };
     }
     const app = this.app;
@@ -248,7 +257,7 @@ export class Preview {
         if (app.answers && this.proxy) {
           return {
             state: "running",
-            url: `http://127.0.0.1:${String(this.proxy.port)}`,
+            url: `http://localhost:${String(this.proxy.port)}`,
             revision: this.revision,
           };
         }
@@ -329,6 +338,8 @@ export class Preview {
       if (socketDir !== undefined) {
         await rm(socketDir, { recursive: true, force: true });
       }
+      await this.ipv6Proxy?.stop(true);
+      this.ipv6Proxy = undefined;
       await this.proxy?.stop(true);
       this.proxy = undefined;
     });
@@ -488,113 +499,192 @@ export class Preview {
   }
 
   private serve() {
-    return Bun.serve<Socket["data"]>({
-      hostname: "127.0.0.1",
-      port: 0,
-      fetch: async (request, server) => {
-        const url = new URL(request.url);
-        let parts: string[];
-        try {
-          parts = url.pathname
-            .split("/")
-            .map((part) => decodeURIComponent(part));
-        } catch {
-          return new Response("Bad Request", { status: 400 });
-        }
-        // Builder's folders in the workspace (inputs, skills, the design) are never served.
-        if (parts.some((part) => BUILDER_FOLDERS.has(part)))
-          return new Response("Not found", { status: 404 });
-        const upstream = this.upstream();
-        if (!upstream)
-          return new Response("The app is not running.", { status: 502 });
-        const target = new URL(upstream.href);
-        target.pathname = url.pathname;
-        target.search = url.search;
-        if (target.origin !== upstream.origin)
-          return new Response("Bad Request", { status: 400 });
-        if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
-          const protocol = request.headers
-            .get("sec-websocket-protocol")
-            ?.split(",")[0]
-            ?.trim();
-          const wsTarget = new URL(target.href);
-          wsTarget.protocol = wsTarget.protocol === "https:" ? "wss:" : "ws:";
-          const data = { url: wsTarget.href, protocol, queue: [] };
-          const upgraded = server.upgrade(request, {
-            data,
-            ...(protocol
-              ? { headers: { "sec-websocket-protocol": protocol } }
-              : {}),
-          });
-          return upgraded
-            ? undefined
-            : new Response("WebSocket upgrade failed.", { status: 400 });
-        }
-        const headers = new Headers(request.headers);
-        // Strip Builder's session credentials so generated previews on loopback cannot read them.
-        headers.delete("cookie");
-        headers.delete("authorization");
-        headers.set("host", target.host);
-        try {
-          const upstream = await fetch(target, {
-            method: request.method,
-            headers,
-            body: request.body,
-            redirect: "manual",
-            decompress: false,
-          });
-          // Strip Set-Cookie so a generated preview on localhost cannot overwrite Builder's session cookie.
-          const responseHeaders = new Headers(upstream.headers);
-          responseHeaders.delete("set-cookie");
-          return new Response(upstream.body, {
-            status: upstream.status,
-            statusText: upstream.statusText,
-            headers: responseHeaders,
-          });
-        } catch (cause) {
-          if (this.app !== undefined && isHtmlNavigation(request))
-            return retryPreviewResponse();
-          return new Response(
-            `The app did not answer: ${cause instanceof Error ? cause.message : String(cause)}`,
-            { status: 502 },
-          );
-        }
+    const handler = this.serveHandler.bind(this);
+    const websocket = this.websocketHandlers();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const server = Bun.serve<Socket["data"]>({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: handler,
+        websocket,
+      });
+      try {
+        this.ipv6Proxy = Bun.serve<Socket["data"]>({
+          hostname: "::1",
+          port: server.port,
+          fetch: handler,
+          websocket,
+        });
+        return server;
+      } catch (cause: unknown) {
+        if (
+          isErrnoCode(cause, "EADDRNOTAVAIL") ||
+          isErrnoCode(cause, "EAFNOSUPPORT") ||
+          isErrnoCode(cause, "EPROTONOSUPPORT")
+        )
+          return server;
+        void server.stop(true);
+        if (!isErrnoCode(cause, "EADDRINUSE") || attempt === 2) throw cause;
+      }
+    }
+    throw new Error("Could not bind a dual-stack loopback preview port.");
+  }
+
+  private websocketHandlers(): NonNullable<
+    Parameters<typeof Bun.serve<Socket["data"]>>[0]["websocket"]
+  > {
+    return {
+      open(socket) {
+        const upstream = new WebSocket(
+          socket.data.url,
+          socket.data.protocol ? [socket.data.protocol] : [],
+        );
+        upstream.binaryType = "arraybuffer";
+        upstream.onopen = () => {
+          for (const message of socket.data.queue.splice(0))
+            upstream.send(message);
+        };
+        upstream.onmessage = (event: MessageEvent<string | ArrayBuffer>) =>
+          socket.send(event.data);
+        upstream.onclose = (event) =>
+          socket.close(event.code === 1005 ? 1000 : event.code, event.reason);
+        upstream.onerror = () => socket.close(1011, "The app's socket failed.");
+        socket.data.upstream = upstream;
       },
-      websocket: {
-        open(socket) {
-          const upstream = new WebSocket(
-            socket.data.url,
-            socket.data.protocol ? [socket.data.protocol] : [],
-          );
-          upstream.binaryType = "arraybuffer";
-          upstream.onopen = () => {
-            for (const message of socket.data.queue.splice(0))
-              upstream.send(message);
-          };
-          upstream.onmessage = (event: MessageEvent<string | ArrayBuffer>) =>
-            socket.send(event.data);
-          upstream.onclose = (event) =>
-            socket.close(event.code === 1005 ? 1000 : event.code, event.reason);
-          upstream.onerror = () =>
-            socket.close(1011, "The app's socket failed.");
-          socket.data.upstream = upstream;
-        },
-        message(socket, message) {
-          const data =
-            typeof message === "string" ? message : new Uint8Array(message);
-          const upstream = socket.data.upstream;
-          if (upstream?.readyState === WebSocket.OPEN) upstream.send(data);
-          else socket.data.queue.push(data);
-        },
-        close(socket) {
-          socket.data.upstream?.close();
-        },
+      message(socket, message) {
+        const data =
+          typeof message === "string" ? message : new Uint8Array(message);
+        const upstream = socket.data.upstream;
+        if (upstream?.readyState === WebSocket.OPEN) upstream.send(data);
+        else socket.data.queue.push(data);
       },
-    });
+      close(socket) {
+        socket.data.upstream?.close();
+      },
+    };
+  }
+
+  private async serveHandler(
+    request: Request,
+    server: Server<Socket["data"]>,
+  ): Promise<Response | undefined> {
+    const url = new URL(request.url);
+    let parts: string[];
+    try {
+      parts = url.pathname.split("/").map((part) => decodeURIComponent(part));
+    } catch {
+      return new Response("Bad Request", { status: 400 });
+    }
+    if (parts.some((part) => BUILDER_FOLDERS.has(part)))
+      return new Response("Not found", { status: 404 });
+    const upstream = this.upstream();
+    if (!upstream)
+      return new Response("The app is not running.", { status: 502 });
+    const target = new URL(upstream.href);
+    target.pathname = url.pathname;
+    target.search = url.search;
+    if (target.origin !== upstream.origin)
+      return new Response("Bad Request", { status: 400 });
+    if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+      const protocol = request.headers
+        .get("sec-websocket-protocol")
+        ?.split(",")[0]
+        ?.trim();
+      const wsTarget = new URL(target.href);
+      wsTarget.protocol = wsTarget.protocol === "https:" ? "wss:" : "ws:";
+      const queue: (string | Uint8Array<ArrayBuffer>)[] = [];
+      const data = { url: wsTarget.href, protocol, queue };
+      const upgraded = server.upgrade(request, {
+        data,
+        ...(protocol
+          ? { headers: { "sec-websocket-protocol": protocol } }
+          : {}),
+      });
+      return upgraded
+        ? undefined
+        : new Response("WebSocket upgrade failed.", { status: 400 });
+    }
+    const headers = new Headers(request.headers);
+    const cookie = forwardCookies(headers.get("cookie"), this.cookiePrefix);
+    if (cookie !== undefined) headers.set("cookie", cookie);
+    else headers.delete("cookie");
+    headers.set("host", target.host);
+    try {
+      const upstream = await fetch(target, {
+        method: request.method,
+        headers,
+        body: request.body,
+        redirect: "manual",
+        decompress: false,
+      });
+      const responseHeaders = new Headers(upstream.headers);
+      responseHeaders.delete("set-cookie");
+      for (const setCookie of upstream.headers.getSetCookie()) {
+        const namespaced = namespaceSetCookie(setCookie, this.cookiePrefix);
+        if (namespaced !== undefined)
+          responseHeaders.append("set-cookie", namespaced);
+      }
+      return new Response(upstream.body, {
+        status: upstream.status,
+        statusText: upstream.statusText,
+        headers: responseHeaders,
+      });
+    } catch (cause) {
+      if (this.app !== undefined && isHtmlNavigation(request))
+        return retryPreviewResponse();
+      return new Response(
+        `The app did not answer: ${cause instanceof Error ? cause.message : String(cause)}`,
+        { status: 502 },
+      );
+    }
   }
 }
 
 const localAddress = (port: number) => `http://127.0.0.1:${String(port)}/`;
+
+function previewCookiePrefix(root: string, folder: string): string {
+  const hash = new Bun.CryptoHasher("sha256")
+    .update(`${resolve(root)}\0${resolve(folder)}`)
+    .digest("hex")
+    .slice(0, 8);
+  return `${COOKIE_PREFIX_START}${hash}_`;
+}
+
+function forwardCookies(
+  header: string | null,
+  prefix: string,
+): string | undefined {
+  if (!header) return undefined;
+  const kept: string[] = [];
+  for (const raw of header.split(";")) {
+    const pair = raw.trim();
+    const eq = pair.indexOf("=");
+    if (eq <= 0) continue;
+    const name = pair.slice(0, eq).trim();
+    if (!name.startsWith(prefix)) continue;
+    const original = name.slice(prefix.length);
+    if (original === "" || BUILDER_COOKIE.test(original)) continue;
+    kept.push(`${original}=${pair.slice(eq + 1)}`);
+  }
+  return kept.length > 0 ? kept.join("; ") : undefined;
+}
+
+function namespaceSetCookie(
+  setCookie: string,
+  prefix: string,
+): string | undefined {
+  const semi = setCookie.indexOf(";");
+  const pair = semi === -1 ? setCookie : setCookie.slice(0, semi);
+  const eq = pair.indexOf("=");
+  const name = eq === -1 ? "" : pair.slice(0, eq).trim();
+  // Browsers resend a nameless cookie (=name=value) without the leading equals sign, so drop empty names.
+  if (name === "" || BUILDER_COOKIE.test(name)) return undefined;
+  const attrs =
+    semi === -1
+      ? ""
+      : setCookie.slice(semi).replace(/;\s*domain\s*=[^;]*/gi, "");
+  return `${prefix}${name}=${pair.slice(eq + 1)}${attrs}`;
+}
 
 function isHtmlNavigation(request: Request): boolean {
   return (

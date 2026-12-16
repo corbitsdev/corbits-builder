@@ -1,72 +1,3 @@
-/* The top padding clears the room's close button, and the bottom padding clears the floating prompt
-   box, as the design screens' stage does. */
-.stage {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 100%;
-  padding-block-start: calc(var(--space-12) + var(--space-2));
-  padding-inline: var(--space-6);
-  padding-block-end: calc(
-    var(--dock-height, var(--box-height, 0px)) + var(--space-12)
-  );
-}
-
-/* On a stage the card is the page itself: its heading stands on the pane, and only the list of
-   people has a surface. It is as wide as the prompt box, so their edges line up. */
-.stage > .page {
-  width: 100%;
-  max-width: 46rem;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-}
-
-.stage > .page > h3 {
-  font-size: 2rem;
-  font-weight: 600;
-  line-height: 1.3125;
-  color: var(--wb-foreground);
-  text-wrap: balance;
-}
-
-.stage > .page > h3 + p {
-  margin-top: var(--space-2);
-  font-size: 0.9375rem;
-  line-height: 1.375rem;
-}
-
-.stage > .page > :is(h3, h3 + p) + div {
-  margin-top: var(--space-6);
-}
-
-/* The pane scrolls the whole page, so the card's body neither caps its height nor fades its edges. */
-.stage > .page > div:first-of-type > div {
-  max-height: none;
-  overflow: visible;
-}
-
-.stage > .page > div:first-of-type > div::before,
-.stage > .page > div:first-of-type > div::after {
-  display: none;
-}
-
-@media (max-width: 768px) {
-  .stage {
-    padding-block-start: var(--space-6);
-    padding-inline: var(--space-4);
-  }
-
-  /* The room's close button stands on the heading's first line here. */
-  .stage > .page > h3 {
-    padding-inline-end: var(--space-8);
-    font-size: 1.5rem;
-  }
-}
-
 /* The one surface: people, then what adds another, parted by hairlines rather than boxed again. */
 .surface {
   margin: 0;
@@ -174,16 +105,23 @@ button.slides[aria-pressed="true"] {
   rotate: 180deg;
 }
 
-/* The open deck at a slide's shape; the deck's own page scales its slides to fit. */
+/* The open deck, short enough for the card; the deck's own page scales its slides to fit. */
 .deck {
   display: grid;
-  aspect-ratio: 16 / 9;
+  grid-template-rows: minmax(0, 1fr) auto;
   width: 100%;
+  height: 22rem;
   overflow: hidden;
   border: 1px solid var(--wb-border);
   border-radius: var(--radius-md);
   background: var(--wb-canvas);
   animation: reveal 180ms var(--wb-ease-out);
+}
+
+.deck > a {
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--wb-text-control);
+  color: var(--wb-foreground);
 }
 
 /* What stands in for the slides while they are read, or when they cannot be. */

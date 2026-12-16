@@ -316,23 +316,18 @@ export function usePromptBox(
     session.projectOpen &&
     (session.shown === pending.kind ||
       session.shown === `${pending.kind}:${pending.artifactId}`);
-  const hasPendingApproval =
+  const { onApproveArtifact } = room;
+  const approvalWaiting: BoxWaiting | null =
     card === null &&
     !session.archived &&
     pending !== null &&
-    room.onApproveArtifact !== undefined;
-  const waiting: BoxWaiting | null =
-    cardWaiting ??
-    (hasPendingApproval && pending !== null
+    onApproveArtifact !== undefined
       ? {
           kind: "approval",
           approval: pending,
           approving: room.approvingDocument ?? false,
-          onApprove: () => {
-            if (room.onApproveArtifact !== undefined) {
-              void room.onApproveArtifact(pending.artifactId, pending.version);
-            }
-          },
+          onApprove: () =>
+            void onApproveArtifact(pending.artifactId, pending.version),
           ...(pendingOpenInPane
             ? {}
             : {
@@ -344,8 +339,10 @@ export function usePromptBox(
                   ),
               }),
         }
-      : null);
-  const boxDecides = decides || (cardWaiting === null && hasPendingApproval);
+      : null;
+  const waiting: BoxWaiting | null = cardWaiting ?? approvalWaiting;
+  const hasPendingApproval = approvalWaiting !== null;
+  const boxDecides = decides || hasPendingApproval;
 
   const facts: RoomStatusFacts = {
     sending: room.sending,
@@ -358,7 +355,9 @@ export function usePromptBox(
         title: item.title,
         version: item.version,
         approved: isApproved(item),
-        seen: isApproved(item) || room.seen[item.artifactId] === item.version,
+        seen:
+          item.approvedVersion === item.version ||
+          room.seen[item.artifactId] === item.version,
       })),
     app: room.hasApp ? (app?.state ?? null) : null,
     asking: cardWaiting !== null || hasPendingApproval,

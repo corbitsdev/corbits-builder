@@ -128,6 +128,11 @@ export default defineStarter(
     const working = (await project.working()).filter(
       (run) => run.role === "designer",
     );
+    const active = working.find((run) => run.concept === concept.label);
+    if (active !== undefined)
+      throw new StartRefusal(
+        `No designer was started: ${active.runId} is already designing ${JSON.stringify(concept.label)}. Wait for it to report back, or stop it first with builder agents stop ${active.runId}.`,
+      );
     const onFile = new Set<string>();
     if (artifacts !== undefined) {
       for (const { kind, title } of artifacts) {

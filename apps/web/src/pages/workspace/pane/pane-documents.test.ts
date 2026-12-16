@@ -1,12 +1,33 @@
 import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { ProjectArtifact } from "../../../api/types.ts";
 import { wording } from "../../../config.ts";
+import {
+  useApproveGroup,
+  type DocumentApprovalControl,
+} from "../documents/approve-group.ts";
 import {
   filedArtifact,
   paneArtifacts,
   paneDocument,
   shownDocument,
 } from "./pane-documents.ts";
+
+function renderApproveGroup(
+  approval: DocumentApprovalControl | undefined,
+  viewing: number,
+  newest: number,
+) {
+  let result: ReturnType<typeof useApproveGroup> | undefined;
+  function Probe() {
+    result = useApproveGroup(approval, viewing, newest);
+    return null;
+  }
+  renderToStaticMarkup(createElement(Probe));
+  if (result === undefined) throw new Error("useApproveGroup did not render");
+  return result;
+}
 
 const filed = (kind: string, artifactId = kind): ProjectArtifact => ({
   artifactId,
@@ -188,7 +209,7 @@ describe("the pane's documents", () => {
   });
 });
 
-test("a document revised after the person approved it shows as drafted until the new version is approved", () => {
+test("a written document revised after its approval stays approved, and the new version is unread", () => {
   const revised = paneDocument(
     {
       artifactId: "44444444-4444-4444-8444-444444444444",
@@ -201,30 +222,23 @@ test("a document revised after the person approved it shows as drafted until the
     },
     { "44444444-4444-4444-8444-444444444444": 1 },
   );
-  expect(revised.approved).toBe(false);
-  expect(revised.status).toBe(wording.documentStatus.drafted(2));
-  expect(revised.status).not.toContain("v1");
+  expect(revised.approved).toBe(true);
+  expect(revised.status).toBe(wording.documentStatus.approved(1));
   // The viewer read v1; v2 is new to them, so the tab opens on it unread.
   expect(revised.unread).toBe(true);
-
-  // Approving v2 marks the current version approved.
-  const reapproved = paneDocument(
+  if (revised.approval === undefined) throw new Error("missing approval");
+  expect(
+    renderApproveGroup({ ...revised.approval, approve: async () => {} }, 2, 2),
+  ).toEqual([
     {
-      artifactId: "44444444-4444-4444-8444-444444444444",
-      kind: "product_requirements",
-      title: "Product requirements",
-      version: 2,
-      sha256: "0".repeat(64),
-      filedAt: new Date(20).toISOString(),
-      approvedVersion: 2,
+      id: "approved",
+      label: wording.documentApproval.approvedLabel(1, undefined),
+      text: wording.documentApproval.approved(1),
+      note: true,
     },
-    { "44444444-4444-4444-8444-444444444444": 2 },
-  );
-  expect(reapproved.approved).toBe(true);
-  expect(reapproved.status).toBe(wording.documentStatus.approved(2));
-  expect(reapproved.unread).toBe(false);
+  ]);
 
-  // A document rewritten by a plan step after v1 was approved shows as drafted until v2 is approved.
+  // A plan step's rewrite keeps the approval too.
   const plannedRewrite = paneDocument(
     {
       artifactId: "44444444-4444-4444-8444-444444444444",
@@ -242,8 +256,110 @@ test("a document revised after the person approved it shows as drafted until the
     },
     { "44444444-4444-4444-8444-444444444444": 1 },
   );
-  expect(plannedRewrite.approved).toBe(false);
-  expect(plannedRewrite.status).toBe(wording.documentStatus.drafted(2));
+  expect(plannedRewrite.approved).toBe(true);
+
+  // A plain file is approved version by version.
+  const file = paneDocument(
+    { ...filed("file"), version: 2, approvedVersion: 1 },
+    {},
+  );
+  expect(file.approved).toBe(false);
+  expect(file.status).toBe(wording.documentStatus.drafted(2));
+  if (file.approval === undefined) throw new Error("missing file approval");
+  const fileApprovedVersions: number[] = [];
+  const fileControl: DocumentApprovalControl = {
+    ...file.approval,
+    approve: async (version) => {
+      fileApprovedVersions.push(version);
+    },
+  };
+  expect(renderApproveGroup(fileControl, 1, 2)).toEqual([
+    {
+      id: "approved",
+      label: wording.documentApproval.approvedLabel(1, undefined),
+      text: wording.documentApproval.approved(1),
+      note: true,
+    },
+  ]);
+  const fileV2Group = renderApproveGroup(fileControl, 2, 2);
+  expect(fileV2Group).toHaveLength(1);
+  expect(fileV2Group[0]?.id).toBe("approve");
+  expect(fileV2Group[0]?.text).toBe(wording.documentApproval.approve(2));
+  fileV2Group[0]?.onSelect?.();
+  expect(fileApprovedVersions).toEqual([2]);
+});
+
+test("a written document revised to v2 before first approval offers and approves v2 cleanly, then stays approved at v3", () => {
+  const unapprovedV2 = paneDocument(
+    {
+      ...filed("product_requirements", "44444444-4444-4444-8444-444444444444"),
+      title: "Product requirements",
+      version: 2,
+    },
+    { "44444444-4444-4444-8444-444444444444": 1 },
+  );
+  expect(unapprovedV2.approved).toBe(false);
+  expect(unapprovedV2.status).toBe(wording.documentStatus.drafted(2));
+  expect(unapprovedV2.unread).toBe(true);
+  if (unapprovedV2.approval === undefined) throw new Error("missing approval");
+  expect(unapprovedV2.approval).toEqual({
+    approvedVersion: undefined,
+    approvedAt: undefined,
+    once: true,
+  });
+
+  const approvedVersions: number[] = [];
+  const control: DocumentApprovalControl = {
+    ...unapprovedV2.approval,
+    approve: async (version) => {
+      approvedVersions.push(version);
+    },
+  };
+  // Superseded v1 shows no Approve button once v2 exists.
+  expect(renderApproveGroup(control, 1, 2)).toEqual([]);
+  // Opening v2 shows Approve v2 and records v2.
+  const v2Group = renderApproveGroup(control, 2, 2);
+  expect(v2Group).toHaveLength(1);
+  expect(v2Group[0]?.id).toBe("approve");
+  expect(v2Group[0]?.text).toBe(wording.documentApproval.approve(2));
+  expect(v2Group[0]?.label).toBe(wording.documentApproval.approveLabel(2));
+  v2Group[0]?.onSelect?.();
+  expect(approvedVersions).toEqual([2]);
+
+  // Once v2 is approved, a later v3 stays approved at v2.
+  const revisedAfterV2Artifact = {
+    ...filed("product_requirements", "44444444-4444-4444-8444-444444444444"),
+    title: "Product requirements",
+    version: 3,
+    approvedVersion: 2,
+  };
+  const revisedAfterV2 = paneDocument(revisedAfterV2Artifact, {
+    "44444444-4444-4444-8444-444444444444": 2,
+  });
+  expect(revisedAfterV2.approved).toBe(true);
+  expect(revisedAfterV2.status).toBe(wording.documentStatus.approved(2));
+  expect(revisedAfterV2.unread).toBe(true);
+  expect(
+    paneDocument(revisedAfterV2Artifact, {
+      "44444444-4444-4444-8444-444444444444": 3,
+    }).unread,
+  ).toBe(false);
+  if (revisedAfterV2.approval === undefined)
+    throw new Error("missing approval");
+  expect(
+    renderApproveGroup(
+      { ...revisedAfterV2.approval, approve: async () => {} },
+      3,
+      3,
+    ),
+  ).toEqual([
+    {
+      id: "approved",
+      label: wording.documentApproval.approvedLabel(2, undefined),
+      text: wording.documentApproval.approved(2),
+      note: true,
+    },
+  ]);
 });
 
 describe("a document as an approval lists it", () => {

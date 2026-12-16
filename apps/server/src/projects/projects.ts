@@ -826,12 +826,7 @@ export class Projects {
       ctx.withRecord(async (record, request) => {
         const { root, data } = await this.readableProject(record, request);
         const markdown = await appFile(root, data, ACCEPTANCE);
-        if (!markdown)
-          return refuse(
-            404,
-            "acceptance_not_found",
-            "The app has no acceptance checklist yet.",
-          );
+        if (!markdown) return json(null);
         return json({ markdown: new TextDecoder().decode(markdown) });
       }),
     );
@@ -847,12 +842,7 @@ export class Projects {
           const read = filed && (await readArtifactContent(filed));
           if (read && read.content.trim() !== "") markdown = read.content;
         }
-        if (markdown === undefined)
-          return refuse(
-            404,
-            "manual_not_found",
-            "The app has no user manual yet.",
-          );
+        if (markdown === undefined) return json(null);
         return json({
           markdown,
           pictures: await manualPictures(root, data, markdown),

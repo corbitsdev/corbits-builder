@@ -230,7 +230,7 @@ async function projectArchive(
       files.set(`planning/${artifact.kind}.md`, read.content);
     else {
       const bundle: Record<string, string | Uint8Array> = read.version.files
-        ? await readFiled(read.version.files)
+        ? await readFiled(read.version.files, { excludeShots: true })
         : { "DESIGN.md": read.content };
       if (artifact.kind === "design") add("design", bundle);
       else add(`design/options/${uniqueName(artifact.title, options)}`, bundle);
@@ -501,7 +501,7 @@ async function packageZipResponse(
     record.title,
     saved.title,
     filed,
-    await readFiled(filed.files),
+    await readFiled(filed.files, { excludeShots: true }),
     reviewer,
   );
   if (typeof built === "string")

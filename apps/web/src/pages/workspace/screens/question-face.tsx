@@ -185,43 +185,48 @@ export function QuestionFace({
   onHide?: (() => void) | undefined;
 }) {
   const multi = question.multiple;
-  const lone = question.header === "" && question.options.length === 0;
+  const untitled = question.header === "";
+  const lone = untitled && question.options.length === 0;
   const hasControls = step !== undefined || onHide !== undefined;
-  const heading = lone
-    ? `${styles.boxQuestion} ${styles.lone}`
-    : styles.boxQuestion;
+  const heading = (
+    <h3
+      className={
+        lone ? `${styles.boxQuestion} ${styles.lone}` : styles.boxQuestion
+      }
+    >
+      {question.question}
+    </h3>
+  );
   return (
     <>
-      {(!lone || hasControls) && (
-        <header className={styles.boxHeader}>
+      <header className={styles.boxHeader}>
+        {untitled ? (
+          heading
+        ) : (
           <p className={styles.topic}>
-            {!lone && (
-              <>
-                <MessageCircleQuestionMark aria-hidden="true" />
-                {question.header}
-              </>
-            )}
+            <MessageCircleQuestionMark aria-hidden="true" />
+            {question.header}
           </p>
-          {hasControls ? (
-            <div className={styles.headerControls}>
-              {step}
-              {onHide === undefined ? null : (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  disabled={disabled}
-                  onClick={onHide}
-                  data-slot="skip-question"
-                >
-                  {text.hide}
-                </Button>
-              )}
-            </div>
-          ) : null}
-        </header>
-      )}
-      <h3 className={heading}>{question.question}</h3>
+        )}
+        {hasControls ? (
+          <div className={styles.headerControls}>
+            {step}
+            {onHide === undefined ? null : (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={disabled}
+                onClick={onHide}
+                data-slot="skip-question"
+              >
+                {text.hide}
+              </Button>
+            )}
+          </div>
+        ) : null}
+      </header>
+      {untitled ? null : heading}
       <div ref={ref} className={styles.thread}>
         <fieldset
           key={name}

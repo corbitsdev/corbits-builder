@@ -40,11 +40,11 @@ export function lookAnswers(
     return undefined;
   const titles = new Map<string, string>();
   const lines = [LEAD];
-  for (const section of scorecard(saved.values)) {
+  for (const section of scorecard(saved.values, added.cardOverrides)) {
     const asks: string[] = [];
     for (const card of section.cards) {
       titles.set(card.key, card.title);
-      if (PROSE_KINDS.has(card.look.kind))
+      if (PROSE_KINDS.has(card.look.kind) || added.cardOverrides?.[card.key])
         asks.push(`${card.title} (${card.not})`);
     }
     lines.push(

@@ -1,12 +1,17 @@
+import { useContext } from "react";
 import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 import { Button } from "@corbits/react-ui";
 import { ArrowLeft } from "lucide-react";
 import {
+  ComposerBridgeProvider,
   useComposerBridge,
   type ComposerBridgeConfig,
   type PromptToken,
 } from "@corbits-builder/plugin-ui/composer-bridge";
-import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
+import {
+  ComposerWords,
+  ScreenActions,
+} from "@corbits-builder/plugin-ui/screen-actions";
 import { SettledAnswers } from "@corbits-builder/plugin-ui/screen-card";
 import {
   NO_COMMENTS,
@@ -71,11 +76,6 @@ const wordsFor = (ask: string) => ({
   recommended: text.recommended,
   enlarge: text.enlarge,
   back: text.back,
-  commentOn: text.commentOn,
-  pin: text.pin,
-  comment: text.comment,
-  cancel: text.cancel,
-  remove: text.remove,
 });
 
 function recordsOptions(
@@ -172,21 +172,15 @@ function DecideLayout(props: Props) {
     props.setDraft(sent.draft);
     return true;
   };
-  const commenting = (question: Question, shown: Partial<Answer>) => ({
+  const commenting = (question: Question) => ({
     comments: draft.comments?.[question] ?? NO_COMMENTS,
     onComment: (next: Comments) =>
-      props.setDraft((current) => {
-        // The host keeps no draft without a pick, so a comment made before any pick keeps the
-        // recommended one the cards show.
-        let pick: Partial<Answer> = {};
-        if (current[question] === undefined) pick = shown;
-        // The layer hands back read-only lists; the saved draft is plain arrays.
-        const saved = { comments: [...next.comments], writing: next.writing };
-        return {
-          ...pick,
-          comments: { ...current.comments, [question]: saved },
-        };
-      }),
+      props.setDraft((current) => ({
+        comments: {
+          ...current.comments,
+          [question]: { comments: [...next.comments], writing: next.writing },
+        },
+      })),
   });
   let question = null;
   if (questionOf(asked, draft) === "navigation" && asked.navigation !== null)
@@ -202,7 +196,7 @@ function DecideLayout(props: Props) {
         onPick={(navigation) => props.setDraft(pickedOn(draft, { navigation }))}
         onRemove={() => props.setDraft({ navigation: REMOVED })}
         onSend={(navigation, words) => send({ navigation }, words)}
-        {...commenting("navigation", { navigation: asked.navigation.id })}
+        {...commenting("navigation")}
       />
     );
   else if (asked.records !== null)
@@ -222,7 +216,7 @@ function DecideLayout(props: Props) {
           onPick={(records) => props.setDraft(pickedOn(draft, { records }))}
           onRemove={() => props.setDraft({ records: REMOVED })}
           onSend={(records, words) => send({ records }, words)}
-          {...commenting("records", { records: asked.records.id })}
+          {...commenting("records")}
         />
       </>
     );
@@ -260,6 +254,11 @@ function Ask<Id extends string>({
       onComment,
     }),
   );
+  const composer = useContext(ComposerWords);
+  const words = composer?.typed ?? "";
+  const send = async (pick: Id) => {
+    if (await onSend(pick, words)) composer?.clear(words);
+  };
   const renderAction =
     bridge?.renderPrimaryAction ?? bridge?.renderActions ?? null;
   const action = (
@@ -269,16 +268,22 @@ function Ask<Id extends string>({
       variant="primary"
       disabled={submitting}
       onClick={() => {
-        if (picked !== null) void onSend(picked, "");
+        if (picked !== null) void send(picked);
       }}
     >
       {actionLabel}
     </Button>
   );
   let footer = null;
-  if (renderAction !== null)
+  if (renderAction !== null && words.trim() === "")
     footer = renderAction(picked === null ? null : action);
-  else if (picked !== null) footer = <ScreenActions>{action}</ScreenActions>;
+  else if (picked !== null)
+    // The box hides its action row while it holds words, so the action stays in the page.
+    footer = (
+      <ComposerBridgeProvider value={null}>
+        <ScreenActions>{action}</ScreenActions>
+      </ComposerBridgeProvider>
+    );
   return (
     <>
       <header className={styles.header}>
@@ -292,8 +297,6 @@ function Ask<Id extends string>({
         selectedId={picked}
         recommended={recommended}
         onSelect={onPick}
-        comments={comments}
-        onComment={onComment}
       />
       {footer}
     </>

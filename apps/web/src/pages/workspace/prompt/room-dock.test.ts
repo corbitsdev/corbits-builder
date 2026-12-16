@@ -146,4 +146,44 @@ describe("what the composer shows in the dock", () => {
     });
     expect(withoutRetry).not.toHaveProperty("onRetryConversation");
   });
+
+  test("work runs while the coordinator thinks or streams or a plan step runs, whatever is being sent", () => {
+    const running: DockRoom["composer"]["promptBox"]["facts"]["plan"] = [
+      {
+        id: "write-brief",
+        title: "Write brief",
+        plugin: "writer",
+        action: "write",
+        input: {},
+        askFirst: false,
+        state: "running",
+        finished: false,
+        kind: "director",
+      },
+    ];
+    const either = [false, true];
+    for (const busy of either)
+      for (const thinking of either)
+        for (const streaming of either)
+          for (const planRunning of either)
+            expect(
+              roomDock({
+                ...ready,
+                phase: { ...ready.phase, busy, thinking, streaming },
+                composer: {
+                  ...ready.composer,
+                  promptBox: {
+                    ...ready.composer.promptBox,
+                    facts: {
+                      ...statusRooms.quiet,
+                      plan: planRunning ? running : [],
+                    },
+                  },
+                },
+              }),
+            ).toMatchObject({
+              busy,
+              working: thinking || streaming || planRunning,
+            });
+  });
 });

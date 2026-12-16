@@ -234,6 +234,7 @@ export async function writeInputs(
           await unpackFolder(
             read.version.files,
             await safeMkdirInside(workspace, designAt),
+            designAt === APP_DESIGN ? { excludeShots: true } : undefined,
           );
         else
           await safeWriteInside(

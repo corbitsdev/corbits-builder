@@ -62,11 +62,13 @@ function useAutoOpenSelectedCard(args: {
       return;
     }
     if (opened.current === writing.id) return;
-    opened.current = writing.id;
-    const line = ranges.current.get(writing.id)?.getClientRects()[0];
-    if (line === undefined) return;
-    cardTriggerRef.current = null;
-    const frame = requestAnimationFrame(() => onOpen({ id: writing.id, line }));
+    const frame = requestAnimationFrame(() => {
+      const line = ranges.current.get(writing.id)?.getClientRects()[0];
+      if (line === undefined) return;
+      opened.current = writing.id;
+      cardTriggerRef.current = null;
+      onOpen({ id: writing.id, line });
+    });
     return () => cancelAnimationFrame(frame);
   }, [places, narrow, cardTriggerRef, ranges, onOpen]);
 }

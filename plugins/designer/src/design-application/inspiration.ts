@@ -46,7 +46,7 @@ export function askingOf(draft: Draft): Asking {
   };
 }
 
-// Typed words go to the coordinator as a reply, so the screen takes nothing. The guided way begins
+// Words typed before a way is picked go to chat, unless materials are attached. The guided way begins
 // its steps. Picked inspiration answers as typed, unless a palette is set that answering would drop.
 export function answerOf(
   draft: Draft,
@@ -65,6 +65,10 @@ export function answerOf(
     return undefined;
   }
   if (draft.path === "quick" || typed === "") return undefined;
+  const attached = inspiration?.some(
+    (card) => card.source === "inspiration" && card.materialNames !== undefined,
+  );
+  if (draft.path === undefined && attached !== true) return undefined;
   if (draft.path === "inspiration" && !isPicked(draft.palette))
     return { answer: { path: "inspiration", ideas: typed } };
   let change: Draft = {};

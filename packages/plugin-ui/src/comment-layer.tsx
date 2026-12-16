@@ -55,8 +55,11 @@ type LayerProps = {
 type AreaProps = {
   target: string;
   label: string;
-  children: ReactNode;
+  /** What the pins sit on; without it, they lie over whatever the parent places the area on. */
+  children?: ReactNode;
 };
+
+export type ScreenshotPinsProps = Omit<LayerProps, "children"> & AreaProps;
 
 const LayerContext = createContext<Layer | null>(null);
 
@@ -406,5 +409,20 @@ export function CommentArea({ target, label, children }: AreaProps) {
         />
       )}
     </div>
+  );
+}
+
+export function ScreenshotPins({
+  target,
+  label,
+  children,
+  ...layer
+}: ScreenshotPinsProps) {
+  return (
+    <CommentLayer {...layer}>
+      <CommentArea target={target} label={label}>
+        {children}
+      </CommentArea>
+    </CommentLayer>
   );
 }

@@ -29,7 +29,6 @@
 
 /* Tall enough to see a concept's first screen; each frame scrolls inside itself. */
 .frame {
-  position: relative;
   display: flex;
   flex-direction: column;
   height: min(36rem, 60vh);
@@ -53,16 +52,6 @@
 
 .download {
   color: inherit;
-}
-
-.tweak {
-  padding: 0;
-  border: none;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
 }
 
 .note,

@@ -23,7 +23,7 @@ export function chose(output: Answer) {
 }
 
 export default defineSurface({
-  slot: "stage",
+  slot: "composer",
   input: Input,
   output: Output,
   validate: (input, values) => {

@@ -61,8 +61,13 @@ describe("Preview", () => {
       const first = await waitForRunning(preview);
       expect(LiveApp(first) instanceof type.errors).toBe(false);
       expect(first.revision).toBe(1);
-      expect(first.url).toBeDefined();
-      expect(await (await fetch(first.url!)).text()).toBe("v1");
+      const { url = "" } = first;
+      expect(url).toMatch(/^http:\/\/localhost:\d+$/);
+      expect(await (await fetch(url)).text()).toBe("v1");
+      const numericUrl = url.replace("localhost", "127.0.0.1");
+      expect(await (await fetch(numericUrl)).text()).toBe("v1");
+      const ipv6Url = url.replace("localhost", "[::1]");
+      expect(await (await fetch(ipv6Url)).text()).toBe("v1");
 
       // Changing the declared run command restarts the app process behind the same proxy.
       run = { command: serverCommand("v2"), port: "PORT", extraPorts: [] };
@@ -232,6 +237,170 @@ describe("Preview", () => {
     } finally {
       await preview.close();
       await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("namespaces app cookies, strips Domain, keeps Expires commas and authorization, and round-trips", async () => {
+    const { root, folder } = await createPreviewFixture();
+    const expires = "Expires=Wed, 21 Oct 2037 07:28:00 GMT";
+    const setCookies = [
+      `app=1; Path=/; DOMAIN=localhost; ${expires}; HttpOnly`,
+      "Builder_Local_Session=x; Path=/",
+      "=builder_local_session=x",
+      "=spoof=1",
+      "__secure-Better-Auth.session_token=x; Secure",
+      "builder_local_session_hint=2",
+    ];
+    const app = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: ({ headers }) =>
+        Response.json([headers.get("cookie"), headers.get("authorization")], {
+          headers: setCookies.map((cookie) => ["set-cookie", cookie]),
+        }),
+    });
+    const opts = {
+      folder,
+      root,
+      values: () => ({ "app.preview": app.url.href }),
+    };
+    const preview = new Preview(opts);
+    const reopened = new Preview(opts);
+    try {
+      const previewUrl = (await preview.state()).url;
+      if (!previewUrl) throw new Error("expected preview url");
+      const login = await fetch(previewUrl, {
+        headers: {
+          authorization: "Bearer app",
+          cookie:
+            "BUILDER_local_session=x; app=unprefixed; Better-Auth.session_token=x; __Host-better-auth.a=x; b=2",
+        },
+      });
+      expect(await login.json()).toEqual([null, "Bearer app"]);
+      const issued = login.headers.getSetCookie();
+      expect(issued).toHaveLength(2);
+      expect(issued[0]).toMatch(
+        new RegExp(`^__cb_[0-9a-f]{8}_app=1; Path=/; ${expires}; HttpOnly$`),
+      );
+      expect(issued[1]).toMatch(
+        /^__cb_[0-9a-f]{8}_builder_local_session_hint=2$/,
+      );
+
+      const jar = [
+        ...issued.map((header) => header.split(";")[0] ?? ""),
+        "BUILDER_local_session=x",
+        "Better-Auth.session_token=x",
+        "unprefixed=9",
+      ].join("; ");
+      const roundTrip = await fetch(previewUrl, {
+        headers: { authorization: "Bearer app", cookie: jar },
+      });
+      expect(await roundTrip.json()).toEqual([
+        "app=1; builder_local_session_hint=2",
+        "Bearer app",
+      ]);
+
+      // A reopened Preview for the same folder/root derives the same deterministic prefix.
+      const reopenedUrl = (await reopened.state()).url;
+      if (!reopenedUrl) throw new Error("expected reopened preview url");
+      const afterRestart = await fetch(reopenedUrl, {
+        headers: { cookie: jar },
+      });
+      expect(await afterRestart.json()).toEqual([
+        "app=1; builder_local_session_hint=2",
+        null,
+      ]);
+    } finally {
+      await preview.close();
+      await reopened.close();
+      await app.stop(true);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("isolates cookies across two previews on localhost", async () => {
+    const base = await mkdtemp(join(tmpdir(), "preview-cookies-"));
+    let spoofHeader = "";
+    const makeApp = (sid: string) =>
+      Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: (req) => {
+          const { pathname } = new URL(req.url);
+          if (pathname === "/login")
+            return new Response(null, {
+              status: 302,
+              headers: {
+                location: "/me",
+                "set-cookie": `sid=${sid}; Path=/; HttpOnly`,
+              },
+            });
+          if (pathname === "/spoof")
+            return new Response("ok", {
+              headers: { "set-cookie": `${spoofHeader}=hijacked; Path=/` },
+            });
+          return Response.json({ cookie: req.headers.get("cookie") });
+        },
+      });
+    const appA = makeApp("session-a");
+    const appB = makeApp("session-b");
+    const previewA = new Preview({
+      folder: join(base, "a/app"),
+      root: join(base, "a"),
+      values: () => ({ "app.preview": appA.url.href }),
+    });
+    const previewB = new Preview({
+      folder: join(base, "b/app"),
+      root: join(base, "b"),
+      values: () => ({ "app.preview": appB.url.href }),
+    });
+    try {
+      const urlA = (await previewA.state()).url;
+      const urlB = (await previewB.state()).url;
+      if (!urlA || !urlB) throw new Error("expected both preview urls");
+      expect(new URL(urlA).hostname).toBe("localhost");
+      expect(new URL(urlB).hostname).toBe("localhost");
+      const loginA = await fetch(`${urlA}login`, { redirect: "manual" });
+      const loginB = await fetch(`${urlB}login`, { redirect: "manual" });
+      expect(loginA.status).toBe(302);
+      expect(loginA.headers.get("location")).toBe("/me");
+      const cookieA = loginA.headers.getSetCookie()[0]?.split(";")[0] ?? "";
+      const cookieB = loginB.headers.getSetCookie()[0]?.split(";")[0] ?? "";
+      expect(cookieA).toMatch(/^__cb_[0-9a-f]{8}_sid=session-a$/);
+      expect(cookieB).toMatch(/^__cb_[0-9a-f]{8}_sid=session-b$/);
+      expect(cookieA.slice(0, 14)).not.toBe(cookieB.slice(0, 14));
+
+      // Spoofing app B's prefixed cookie name from app A stays double-prefixed under A.
+      spoofHeader = cookieB.split("=")[0] ?? "";
+      const spoofCookie =
+        (await fetch(`${urlA}spoof`)).headers
+          .getSetCookie()[0]
+          ?.split(";")[0] ?? "";
+      expect(spoofCookie.startsWith(cookieA.slice(0, 14))).toBe(true);
+
+      const meA = await fetch(`${urlA}me`, {
+        headers: {
+          cookie: [cookieA, cookieB, "builder_local_session=secret"].join("; "),
+        },
+      });
+      const meB = await fetch(`${urlB}me`, {
+        headers: {
+          cookie: [
+            cookieA,
+            cookieB,
+            spoofCookie,
+            "builder_local_session=secret",
+          ].join("; "),
+        },
+      });
+      expect(await meA.json()).toEqual({ cookie: "sid=session-a" });
+      expect(await meB.json()).toEqual({ cookie: "sid=session-b" });
+    } finally {
+      await previewA.close();
+      await previewB.close();
+      await appA.stop(true);
+      await appB.stop(true);
+      await rm(base, { recursive: true, force: true });
     }
   });
 });

@@ -25,7 +25,14 @@ export type OptimisticSend = {
   at: number;
   seq?: number;
   sending: boolean;
-  files?: { kind: "file"; name: string; mediaType: string }[];
+  /** `file` redraws the picture once the composer revokes `url`. */
+  files?: {
+    kind: "file";
+    name: string;
+    mediaType: string;
+    url?: string;
+    file?: File;
+  }[];
 };
 
 export type SendState =
@@ -247,6 +254,8 @@ function useComposerActions(params: ComposerActionsParams) {
         kind: "file",
         name: item.name,
         mediaType: item.mediaType,
+        ...(item.url === undefined ? {} : { url: item.url }),
+        ...(item.file === undefined ? {} : { file: item.file }),
       }),
     );
     const pending: OptimisticSend = {

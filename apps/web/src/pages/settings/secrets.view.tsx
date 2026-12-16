@@ -36,7 +36,7 @@ function uniqueFaults(a: string | null, b: string | null): string[] {
 
 export function SecretsSectionView({
   userSecrets,
-  canManage = true,
+  canManage = false,
   loading,
   fault,
   groups,
@@ -79,7 +79,7 @@ export function SecretsSectionView({
       }
     >
       <SettingsSectionBody>
-        {canManage ? null : (
+        {canManage || loading ? null : (
           <Banner tone="warning" title={copy.memberReadOnly} />
         )}
         {isLoading && totalCount === 0 ? (
@@ -178,7 +178,7 @@ function SecretsTable({
             />
           ))}
           {pluginEntries.map(({ secret, project }) =>
-            replacing?.id === secret.id ? (
+            canManage && replacing?.id === secret.id ? (
               <tr key={secret.id} className={styles.replaceRow}>
                 <td colSpan={4}>
                   <ReplaceSecret
@@ -195,6 +195,7 @@ function SecretsTable({
                 key={secret.id}
                 secret={secret}
                 project={project}
+                canManage={canManage}
                 pending={pending}
                 autoFocus={returnTo === secret.id}
                 onStartReplace={() => onStartReplace(secret.id)}
@@ -287,6 +288,7 @@ function confirmLabel(secret: SavedSecret) {
 function PluginSecretTableRow({
   secret,
   project,
+  canManage,
   pending,
   autoFocus,
   onStartReplace,
@@ -294,6 +296,7 @@ function PluginSecretTableRow({
 }: {
   secret: SavedSecret;
   project: string | null;
+  canManage: boolean;
   pending: string | null;
   autoFocus: boolean;
   onStartReplace: () => void;
@@ -336,21 +339,23 @@ function PluginSecretTableRow({
         </div>
       </td>
       <td className={styles.actionsCell}>
-        <div className={styles.actionsInner}>
-          <SettingsRowActions
-            label={copy.options(secret.label)}
-            editLabel={copy.replace}
-            dangerLabel={
-              secret.kind === "signedIn" ? copy.disconnect : copy.revoke
-            }
-            confirmLabel={confirmLabel(secret)}
-            editable={secret.replaceable}
-            busy={pending !== null}
-            autoFocus={autoFocus}
-            onEdit={secret.replaceable ? onStartReplace : undefined}
-            onConfirm={onRevoke}
-          />
-        </div>
+        {canManage ? (
+          <div className={styles.actionsInner}>
+            <SettingsRowActions
+              label={copy.options(secret.label)}
+              editLabel={copy.replace}
+              dangerLabel={
+                secret.kind === "signedIn" ? copy.disconnect : copy.revoke
+              }
+              confirmLabel={confirmLabel(secret)}
+              editable={secret.replaceable}
+              busy={pending !== null}
+              autoFocus={autoFocus}
+              onEdit={secret.replaceable ? onStartReplace : undefined}
+              onConfirm={onRevoke}
+            />
+          </div>
+        ) : null}
       </td>
     </tr>
   );

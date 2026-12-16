@@ -48,6 +48,12 @@ type PlanChangeSummary = {
   replaced: { prevTitle: string; nextTitle: string }[];
 };
 
+type PlanSession = {
+  readonly catalog: SessionContext["catalog"];
+  readonly project: Pick<SessionContext["project"], "data" | "ask" | "record">;
+  planSteps(): ReturnType<SessionContext["planSteps"]>;
+};
+
 export const ENDED = "Asked. Their answer comes as your next message.";
 export const FEEDBACK_APPROVE_LABEL = "Submit report (Recommended)";
 export const FEEDBACK_CANCEL_LABEL = "Do not submit";
@@ -309,7 +315,7 @@ function nextPlanUpdatedAt(previous: string | undefined): string {
 }
 
 export async function savePlan(
-  session: SessionContext,
+  session: PlanSession,
   steps: readonly PlanStep[],
 ) {
   const updatedAt = nextPlanUpdatedAt(session.project.data.plan?.updatedAt);
@@ -346,7 +352,7 @@ function planData(steps: readonly PlanViewStep[]) {
 }
 
 /** The plan as the coordinator reads it, and the same as data. */
-function planAnswer(session: SessionContext, guidance = ""): ToolResult {
+function planAnswer(session: PlanSession, guidance = ""): ToolResult {
   const steps = session.planSteps();
   return { content: `${planText(steps)}${guidance}`, data: planData(steps) };
 }
@@ -411,7 +417,8 @@ function unfinishedPlanChanges(
         nextTitle: next.title,
       });
     }
-    if (!prev.skipped && next.skipped !== undefined) {
+    // surfaceSkipRefusal already sent optional screens with their own Skip control back to the screen.
+    if (!view.optional && !prev.skipped && next.skipped !== undefined) {
       skipped.push({ title: prev.title, why: next.skipped.why });
     }
   }
@@ -485,7 +492,7 @@ function customNoteOf(given: GivenQuestionAnswer): string {
 }
 
 export async function handleSetPlanAnswer(
-  session: SessionContext,
+  session: PlanSession,
   call: Record<string, unknown>,
   given: GivenQuestionAnswer,
 ): Promise<ToolResult> {
@@ -540,7 +547,7 @@ export async function handleSetPlanAnswer(
 }
 
 export async function setPlanCommand(
-  session: SessionContext,
+  session: PlanSession,
   raw: Record<string, unknown>,
 ): Promise<ToolResult> {
   const call = SetPlanCall(raw);

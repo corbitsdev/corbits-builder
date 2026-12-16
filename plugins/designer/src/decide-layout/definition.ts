@@ -193,12 +193,9 @@ function notedOn(
     for (const comment of withWriting(saved))
       lines.push(text.commentLine(comment.label, comment.text));
   const note = lines.join(NOTE_SEPARATOR);
-  if (note === "") {
-    if (draft.notes?.[question] === undefined) return {};
-    const notes = { ...draft.notes };
-    delete notes[question];
-    return { notes };
-  }
+  // Leaving the prompt box blank on Back -> Next keeps any note already saved for this pick.
+  if (note === "" || (typed === "" && draft.notes?.[question] !== undefined))
+    return {};
   return { notes: { ...draft.notes, [question]: note } };
 }
 

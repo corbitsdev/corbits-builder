@@ -101,8 +101,10 @@ type RoomAction =
 type DocRecord = {
   readonly artifactId: string;
   readonly kind: "build_plan" | "problem_brief";
+  readonly firstFiledAt: string;
   readonly latestVersion: number;
   readonly approvedVersion: number | null;
+  readonly approvedAt: string | null;
   readonly gated: boolean;
 };
 
@@ -724,24 +726,27 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
         ) {
           return [];
         }
+        const first = artifact.versions.at(0);
         const latest = artifact.versions.at(-1);
-        if (!latest) return [];
+        if (!first || !latest) return [];
         return [
           {
             artifactId: artifact.artifactId,
             kind: artifact.kind,
+            firstFiledAt: first.filedAt,
             latestVersion: latest.version,
             approvedVersion: artifact.approvedVersion ?? null,
+            approvedAt: artifact.approvedAt ?? null,
             gated: artifact.kind === "build_plan",
           },
         ];
       },
     );
     const hasUnapprovedGatedDoc = docs.some(
-      (doc) => doc.gated && doc.approvedVersion !== doc.latestVersion,
+      (doc) => doc.gated && doc.approvedVersion === null,
     );
     const hasUnapprovedUngatedDoc = docs.some(
-      (doc) => !doc.gated && doc.approvedVersion !== doc.latestVersion,
+      (doc) => !doc.gated && doc.approvedVersion === null,
     );
     const cover = coverOf({
       projectOpen: app.projectOpen,
@@ -850,6 +855,26 @@ function checkApprovalAndNoteInvariants(snap: RoomSnapshot): void {
       "gated-doc-precedence-over-ungated",
       `When both gated and ungated unapproved docs exist, pendingDocumentApproval must be gated:true, got ${JSON.stringify(snap.pendingApprovalDirect)}`,
     );
+  }
+
+  for (const doc of snap.docs) {
+    if (doc.approvedVersion !== null) {
+      assert(
+        snap.pendingApprovalDirect?.artifactId !== doc.artifactId,
+        "approved-doc-revision-never-regates",
+        `Previously approved doc ${doc.artifactId} (v${String(doc.approvedVersion)}, latest v${String(doc.latestVersion)}) re-triggered pendingDocumentApproval`,
+      );
+    }
+    const predatesApproval = snap.docs.some(
+      ({ approvedAt }) => approvedAt !== null && doc.firstFiledAt < approvedAt,
+    );
+    if (!doc.gated && predatesApproval) {
+      assert(
+        snap.pendingApprovalDirect?.artifactId !== doc.artifactId,
+        "ungated-doc-never-resurfaces",
+        `Ungated doc ${doc.artifactId} (latest v${String(doc.latestVersion)}, first filed ${doc.firstFiledAt}) resurfaced as pendingDocumentApproval`,
+      );
+    }
   }
 
   for (const [key, wakes] of snap.approvalWakeEntries) {

@@ -133,13 +133,11 @@ export function isServerOffline(
   );
 }
 
-function writeSettingsUrl(tab?: SettingsTab, focusId?: string): void {
+function writeSettingsUrl(tab?: SettingsTab): void {
   if (typeof window === "undefined" || tab === undefined) return;
   const url = new URL(window.location.href);
   url.searchParams.set("view", "settings");
   url.searchParams.set("tab", tab);
-  if (focusId !== undefined) url.searchParams.set("focus", focusId);
-  else url.searchParams.delete("focus");
   window.history.replaceState(window.history.state, "", url);
 }
 
@@ -191,7 +189,7 @@ export function useAppNavigation(args: { onResetErrors: () => void }) {
   ) => {
     if (view !== "settings" && view !== "invite") setSettingsFrom(view);
     setView("settings", selectedProject);
-    writeSettingsUrl(tab, focusId);
+    writeSettingsUrl(tab);
     setSettingsTab(tab);
     setFocusPreference(focusId);
     if (tab !== undefined || focusId !== undefined) {

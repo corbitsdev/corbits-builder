@@ -115,8 +115,11 @@ export function useLiveApp(projectId: string): LiveAppViewProps {
       : app.error instanceof Error && app.error.message.trim() !== ""
         ? app.error.message
         : text.readFailed;
+  // A 5xx or an unreadable reply can be a passing gateway fault, so only a 4xx stops cached playback.
+  const refusedNow =
+    refusal?.httpStatus !== undefined && refusal.httpStatus < 500;
   const state: AppState =
-    data?.state === "running" && data.url !== undefined
+    data?.state === "running" && data.url !== undefined && !refusedNow
       ? { state: "running", url: data.url, revision: data.revision }
       : notRunning(data, unavailable, refused, requestError);
   // The app version downloadApp names, as the zip the server names after the project. The builder's

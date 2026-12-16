@@ -5,7 +5,7 @@ description: Visual craft and layout checklist to run before handing off any des
 
 # Visual QA
 
-Run this checklist on every screen before handoff.
+Run this checklist once before handoff.
 
 ## Layout and alignment
 
@@ -21,14 +21,14 @@ Run this checklist on every screen before handoff.
 ## Color and surfaces
 
 - Drive every primary surface, button, card, border, corner radius, and text color from `tokens.css` custom properties (`var(--background)`, `var(--foreground)`, `var(--card)`, `var(--primary)`, `var(--border)`, `var(--radius)`) in both light and dark modes.
-- Never hardcode hex colors or opaque `body` gradients that mask `var(--background)`, so live tweaks in `Change the look` immediately update the entire preview.
+- Never hardcode hex colors or opaque `body` gradients that mask `var(--background)`.
 - Keep the palette restrained. Reserve accent colors for primary actions and real status indicators.
 - Remove decorative badges, filler pills, and nested card inception.
 
 ## Live verification before handoff
 
-- Inspect every screen with `builder look out/index.html` (or any screen's file) at desktop (`--width 1280 --height 800`) and mobile (`--width 390 --height 540`); look serves your folder itself, so never upload a page to get an address.
-- Inspect secondary routes with `builder look out/index.html --steps '[{"action":"click","selector":"a[href=\"#/screen\"]"}]'`, not just the landing screen.
+- Make one desktop pass with `builder look out/index.html --width 1280 --height 800`; look serves your folder itself, so never upload a page to get an address.
+- Make one phone check (`--width 390 --height 540`) on the riskiest route, such as the widest table or longest form. Reach it with `--steps '[{"action":"click","selector":"a[href=\"#/screen\"]"}]'`.
 - Verify every control stays inside its bordered box, top-bar navigation sits above `h1` (or sidebar navigation sits beside the main column), and left edges align.
-- Reject kit defaults (orange `#e98428`, Red Hat Display), unrequested purple-indigo or opaque body gradients, and unrequested emoji across every screen.
-- Check both light and dark modes where supported, and fix every visual flaw before replying.
+- Reject kit defaults (orange `#e98428`, Red Hat Display), unrequested purple-indigo or opaque body gradients, and unrequested emoji. Illustrative SVGs are fine.
+- Fix every visual flaw before replying.

@@ -23,7 +23,7 @@ Build screens from the kit. `client/react-ui.d.ts` gives each component's props,
 
 - `ui/toast`, `ui/dialog`, `ui/menu`, `ui/tooltip`, `ui/command-palette` and `ui/sidebar-search` import from `@corbits/react-ui/ui/<name>`. Dialog, menu and tooltip first need `@radix-ui/react-dialog`, `@radix-ui/react-dropdown-menu` and `@radix-ui/react-tooltip` in the client.
 - Style with token utilities such as `bg-background`. A link styled as a button is `<Button asChild>` around `Link`.
-- Theme overrides go in `client/src/styles.css` after the theme import: light on `:root, .light`; dark on both `.dark` and `@media (prefers-color-scheme: dark) { :root:not(.dark):not(.light) }`; `--font-sans` and `--font-mono` in `@theme inline`. A design's Google Fonts `@import` lines from `.builder/tokens.css` go at the very top.
+- Theme overrides go in `client/src/styles.css` after the theme import: apps default to light mode on `:root, .light`, with dark mode toggled via `.dark`; `--font-sans` and `--font-mono` in `@theme inline`. A design's Google Fonts `@import` lines from `.builder/tokens.css` go at the very top.
 
 ## Sign-in
 

@@ -11,6 +11,7 @@ import {
   useFileGroup,
 } from "./pane-file.ts";
 import { splitLeadingHeading } from "./reading-selection.ts";
+import type { versionGroup } from "./version-menu.tsx";
 import {
   useVersionReading,
   type VersionReadingInput,
@@ -122,13 +123,10 @@ function buildDocumentBody(params: {
     : { kind: "text", source: lifted.body };
 }
 
-export function useDocumentPage({
-  project,
-  name,
-  comments,
-  approval,
-  ...reading
-}: DocumentPageProps): WrittenDocumentViewProps {
+export function useDocumentPage(
+  { project, name, comments, approval, ...reading }: DocumentPageProps,
+  versionMenu: typeof versionGroup,
+): WrittenDocumentViewProps {
   const { document } = reading;
   const versions = useVersionReading(reading);
   const { viewing, afterText, beforeText, compareWith, mode } = versions;
@@ -139,6 +137,14 @@ export function useDocumentPage({
   const approveGroup = useApproveGroup(approval, viewing, document.version);
   const files = [
     ...approveGroup,
+    ...versionMenu({
+      versions: document.versions,
+      viewing,
+      pending: versions.pendingVersion !== null,
+      canCompare: versions.predecessor !== null && !changesOpen,
+      onView: versions.selectVersion,
+      onComparePrevious: versions.comparePrevious,
+    }),
     ...useFileGroup(
       afterText === null
         ? null

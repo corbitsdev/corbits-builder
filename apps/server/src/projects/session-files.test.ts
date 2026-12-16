@@ -188,4 +188,38 @@ describe("saveCommand folder handling for document kinds", () => {
       await session.close();
     }
   });
+
+  test("validates stack.run, keeps the prior run on a schema error, and clears it with null", async () => {
+    const dataDirectory = await mkdtemp(join(tmpdir(), "builder-save-run-"));
+    tempDirs.push(dataDirectory);
+    const { session } = await openTestSession({
+      projectId: "proj-save-run",
+      dataDirectory,
+      forwarder,
+    });
+    try {
+      const cwd = session.coordinatorWorkspace;
+      const path = join(cwd, "notes.md");
+      const values = join(cwd, "values.json");
+      await mkdir(cwd, { recursive: true });
+      await writeFile(path, "# Notes\n");
+      const saveRun = async (run: unknown) => {
+        await writeFile(values, JSON.stringify({ "stack.run": run }));
+        return saveCommand(session, { operation: "save", path, values }, cwd);
+      };
+      const stored = () => session.project.data.values["stack.run"];
+      const run = { command: "bun dev", port: "PORT" };
+
+      await saveRun(run);
+      expect(stored()).toEqual({ ...run, extraPorts: [] });
+      const blank = await saveRun({ ...run, waitFor: "" });
+      expect(blank.isError).toBe(true);
+      expect(blank.content).toMatch(/not its values: stack\.run .*waitFor/);
+      expect(stored()).toEqual({ ...run, extraPorts: [] });
+      expect((await saveRun(null)).isError).toBeUndefined();
+      expect(stored() ?? null).toBeNull();
+    } finally {
+      await session.close();
+    }
+  });
 });

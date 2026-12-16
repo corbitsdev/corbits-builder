@@ -11,7 +11,7 @@ import { questionCommand } from "../coordinator/command-handlers.ts";
 import { adapter } from "../coordinator/commands.ts";
 import { Forwarder } from "../credentials/forward.ts";
 import * as dbModule from "../db/db.ts";
-import type { ProjectRecord } from "../db/store.ts";
+import { Store, type ProjectRecord } from "../db/store.ts";
 import { CATALOG } from "../plugins/catalog.ts";
 import { executePause } from "../plugins/execute.ts";
 import { mountArtifactRoutes } from "./artifact-routes.ts";
@@ -26,6 +26,7 @@ import {
   type RouteContext,
 } from "./project-routes-helpers.ts";
 import { wakingUnhandled } from "./project.ts";
+import { Projects } from "./projects.ts";
 import { makeStubTarget } from "./session-mbt-harness.ts";
 import { Session } from "./session.ts";
 
@@ -485,6 +486,68 @@ describe("Core-backed project routes and conversation cutover", () => {
     ]);
   });
 
+  test("GET /materials/:artifactId shows real images inline, downloads the rest, and stays inside its project", async () => {
+    const at = (path: string) =>
+      router.handle(
+        new Request(
+          `http://localhost/api/tenants/ws-cutover/projects/proj-cutover/materials/${path}`,
+        ),
+      );
+    const file = (title: string, bytes: string, kind = "material") =>
+      session.project.file({
+        kind,
+        title,
+        content: `data:image/png;base64,${Buffer.from(bytes, "latin1").toString("base64")}`,
+      });
+    const png = "\x89PNG\r\n\x1a\n";
+    const image = await file("logo.png", png);
+
+    const versioned = await at(`${image.artifactId}?v=1`);
+    if (!versioned) throw new Error("expected versioned material response");
+    expect(versioned.headers.get("content-type")).toBe("image/png");
+    expect(versioned.headers.get("content-disposition")).toBe("inline");
+    expect(versioned.headers.get("cache-control")).toBe(
+      "private, max-age=31536000, immutable",
+    );
+    expect(Buffer.from(await versioned.arrayBuffer()).toString("latin1")).toBe(
+      png,
+    );
+    const latest = await at(image.artifactId);
+    expect(latest?.headers.get("cache-control")).toBe("private, no-store");
+    expect((await at(`${image.artifactId}?v=2`))?.status).toBe(404);
+
+    // Both claim to be image/png.
+    for (const [title, body] of [
+      ["x.svg", "<svg onload='alert(1)'/>"],
+      ["x.html", "<script>alert(1)</script>"],
+    ] as const) {
+      const { artifactId } = await file(title, body);
+      const res = await at(`${artifactId}?v=1`);
+      expect(res?.headers.get("content-type")).toBe("application/octet-stream");
+      expect(res?.headers.get("content-disposition")).toStartWith("attachment");
+      expect(res?.headers.get("x-content-type-options")).toBe("nosniff");
+    }
+
+    const document = await file("Brief", png, "problem_brief");
+    expect((await at(document.artifactId))?.status).toBe(404);
+    expect((await at("accepted"))?.status).toBe(200);
+
+    const other = await Session.open("proj-other", {
+      ...session.options,
+      dataDirectory: join(tempDir, "other"),
+    });
+    try {
+      const foreign = await other.project.file({
+        kind: "material",
+        title: "secret.png",
+        content: "secret",
+      });
+      expect((await at(foreign.artifactId))?.status).toBe(404);
+    } finally {
+      await other.close();
+    }
+  });
+
   test("GET /stream sends an immediate initial status chunk and replays missed events via Last-Event-ID", async () => {
     const ended = waitForRunEnd(session);
     const first = await session.tell("First message");
@@ -745,5 +808,29 @@ describe("Core-backed project routes and conversation cutover", () => {
         call.includes("Drop dead gorgeous animated UI"),
       ),
     ).toBe(true);
+  });
+
+  test("GET /acceptance and /manual answer 200 null when absent and keep 404 for projects out of reach", async () => {
+    await dbModule.migrate();
+    const store = await Store.open();
+    store.state.projects.push({ ...record, status: "archived" });
+    const projects = new Projects(store, {} as never, tempDir, forwarder);
+    const appRouter = new Router();
+    projects.mount(appRouter);
+    const read = (path: string) =>
+      appRouter.fetch(new Request(`http://localhost/api/tenants/${path}`));
+    try {
+      for (const route of ["acceptance", "manual"]) {
+        const absent = await read(`ws-cutover/projects/proj-cutover/${route}`);
+        expect(absent.status).toBe(200);
+        expect(await absent.json()).toBeNull();
+        const missing = await read(`ws-cutover/projects/proj-none/${route}`);
+        expect(missing.status).toBe(404);
+        const foreign = await read(`ws-other/projects/proj-cutover/${route}`);
+        expect(foreign.status).toBe(404);
+      }
+    } finally {
+      await projects.stop();
+    }
   });
 });

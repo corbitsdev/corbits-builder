@@ -23,6 +23,7 @@ import {
   useDocumentPage,
   type DocumentPageProps,
 } from "../documents/document-page.model.ts";
+import { versionGroup } from "../documents/version-menu.tsx";
 import { WrittenDocumentView } from "../documents/written-document.view.tsx";
 
 /** The room shows its loading or fault state until its first read is in hand. */
@@ -101,5 +102,5 @@ function LiveApp({ projectId }: { projectId: string }) {
 }
 
 function WrittenDocument(props: DocumentPageProps) {
-  return <WrittenDocumentView {...useDocumentPage(props)} />;
+  return <WrittenDocumentView {...useDocumentPage(props, versionGroup)} />;
 }

@@ -1,9 +1,11 @@
 import { type } from "arktype";
 import {
+  CardOverrides,
   DesignOverrides,
   DesignSliders,
   InspirationInputCards,
 } from "../aesthetic/schema.ts";
+import { SLIDER_CARD_KEYS } from "../aesthetic/traits.ts";
 import { MAX_WORDS_LENGTH, Words } from "../decide-layout/schema.ts";
 import { pairings, palettes } from "./palettes-and-pairings.ts";
 import { quickDesigns } from "./quick-designs.ts";
@@ -36,6 +38,7 @@ export const PATHS = {
       ["typography", "pairing"],
     ],
   },
+  "guided-feedback": { before: ["sliders", "overrides"], steps: [] },
 } as const;
 export type Path = keyof typeof PATHS;
 export type StepFill = (typeof PATHS)[Path]["steps"][number];
@@ -51,17 +54,30 @@ const QuickDesignId = oneOf(quickDesigns.map(({ id }) => id));
 const StepName = oneOf(PATHS.guided.steps.map(([step]) => step));
 export { MAX_WORDS_LENGTH };
 
+// Saved screens can hold the four stops without the values field. The wrap comes before the check,
+// so a wrong stop gives one error. A union gives an error for each shape.
+const SlidersInput = type("object")
+  .pipe((sliders) => ("values" in sliders ? sliders : { values: sliders }))
+  .to(DesignSliders);
+
 // The screen draws its own sample of each look; the coordinator may pass inspiration cards from
 // what the person already shared, said or objected to in the conversation.
 export const Input = type({
   "+": "reject",
   "inspiration?": InspirationInputCards,
+  "step?": "'scorecard'",
+  "sliders?": SlidersInput,
+  "cardOverrides?": CardOverrides.narrow(
+    (cards, ctx) =>
+      Object.keys(cards).every((key) => SLIDER_CARD_KEYS.includes(key)) ||
+      ctx.reject({ expected: `keyed by ${SLIDER_CARD_KEYS.join(", ")}` }),
+  ),
 });
 
 // Flat, so the host reads a draft back field by field. A union's draft would not read back.
 export const Output = type({
   "+": "reject",
-  path: "'quick' | 'inspiration' | 'guided'",
+  path: "'quick' | 'inspiration' | 'guided' | 'guided-feedback'",
   "design?": QuickDesignId,
   "details?": Words,
   "ideas?": Words,

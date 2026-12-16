@@ -418,6 +418,50 @@ describe("aimock HTTP/SSE wire-protocol integration", () => {
     });
   }
 
+  for (const { message, retryable } of [
+    { message: "Spend limit exhausted", retryable: false },
+    { message: "Free usage limit reached", retryable: false },
+    { message: "Rate limit exceeded, slow down", retryable: true },
+  ]) {
+    test(`classifies a Zen 429 "${message}" as retryable: ${String(retryable)}`, async () => {
+      mock.onMessage("zen-429", { error: { message }, status: 429 });
+      const inference = createModelInference(
+        {
+          provider: "openai-compatible",
+          baseURL: "https://opencode.ai/inference/openai/v1",
+          model: "zen-model",
+          key: "test-zen-key",
+        },
+        {
+          fetch: (url, init) =>
+            fetch(
+              url.replace("https://opencode.ai/inference/openai", serverUrl),
+              init,
+            ),
+        },
+      );
+
+      const result = await inference.complete(
+        {
+          source: { sourceId: "default", model: "zen-model" },
+          turns: userTurn("zen-429"),
+          tools: [],
+        },
+        makeContext(),
+        new AbortController().signal,
+      );
+
+      expect(result).toMatchObject({
+        ok: false,
+        error: {
+          code: "rate-limited",
+          retryable,
+          message: expect.stringContaining(message),
+        },
+      });
+    });
+  }
+
   describe("hosted web tool wire injection", () => {
     const webCapableCases = ADAPTER_CASES.filter(
       (

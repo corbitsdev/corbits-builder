@@ -46,6 +46,7 @@ const FOLDER = `Your design is the folder out/. If it is empty, copy .inputs/sta
 - tokens.css: the design tokens, under the names the kit's components read; the coder copies them into the app by name. Blocks marked as the person's look tweaks are their own changes and stay.
 - styles.css: the kit's component rules, with this product's rules added at the end.
 - DESIGN.md: a template to fill in last.
+- .shots/: a PNG of each route at 1280x800, taken once the design is finished. First move any .shots/ from an earlier pass out of out/, so no old picture stays. Then save #/name as out/.shots/name.png and #/name/state as out/.shots/name/state.png, with builder look's batch capture when it has one, else one builder look per route. Leave out a route it cannot reach.
 bun .inputs/links.ts lists every button and link that opens nothing.`;
 
 // An idea is compared side by side with others to pick a direction, and is worth only the minutes

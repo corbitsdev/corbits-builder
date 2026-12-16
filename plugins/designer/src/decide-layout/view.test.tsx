@@ -6,8 +6,9 @@ import {
   type ComposerBridge,
 } from "@corbits-builder/plugin-ui/composer-bridge";
 import { NO_COMMENTS } from "@corbits-builder/plugin-ui/comments";
+import { ComposerWords } from "@corbits-builder/plugin-ui/screen-actions";
 import type { Advice } from "./advise.ts";
-import { REMOVED, text } from "./definition.ts";
+import { pickedOn, REMOVED, sendOn, text } from "./definition.ts";
 import type { Output } from "./schema.ts";
 import DecideLayout, { layoutComposerConfig } from "./view.tsx";
 
@@ -35,10 +36,12 @@ function renderWithBridge({
   asked = BOTH_ASKED,
   draft = {},
   submitting = false,
+  words,
 }: {
   asked?: Advice;
   draft?: Draft;
   submitting?: boolean;
+  words?: string;
 } = {}) {
   let currentDraft: Draft = draft;
   const submitted: Answer[] = [];
@@ -57,7 +60,6 @@ function renderWithBridge({
     setOffer,
     setAsk: null,
     setTokens: null,
-    setDecisionBlock: null,
   };
 
   const setDraft = mock((change: Draft | ((current: Draft) => Draft)) => {
@@ -70,17 +72,22 @@ function renderWithBridge({
     return true;
   });
 
+  const composerWords =
+    words === undefined ? null : { typed: words, clear: () => {} };
+
   const html = renderToStaticMarkup(
     <ComposerBridgeProvider value={bridge}>
-      <DecideLayout
-        prepared={{ input: {}, data: asked, project: {}, resources: {} }}
-        draft={currentDraft}
-        setDraft={setDraft}
-        submit={submit}
-        submitting={submitting}
-        answer={undefined}
-        fault={undefined}
-      />
+      <ComposerWords value={composerWords}>
+        <DecideLayout
+          prepared={{ input: {}, data: asked, project: {}, resources: {} }}
+          draft={currentDraft}
+          setDraft={setDraft}
+          submit={submit}
+          submitting={submitting}
+          answer={undefined}
+          fault={undefined}
+        />
+      </ComposerWords>
     </ComposerBridgeProvider>,
   );
 
@@ -259,5 +266,60 @@ describe("DecideLayout primary action and composer behavior", () => {
     );
     expect(html).toContain('data-slot="screen-actions"');
     expect(html).toContain(`>${text.next}</button>`);
+  });
+
+  test("preserves saved step notes across Back and Next with an empty composer unless the pick changes", () => {
+    const typing = renderWithBridge({ words: "Keep nav narrow" });
+    expect(typing.primaryCalls).toBe(0);
+    expect(typing.html).toContain('data-slot="screen-actions"');
+    expect(typing.html).toContain(`>${text.next}</button>`);
+
+    const step1 = sendOn(
+      BOTH_ASKED,
+      {},
+      { navigation: "sidebar" },
+      "Keep nav narrow",
+    );
+    if (!("draft" in step1)) throw new Error("Expected draft after navigation");
+    expect(step1.draft).toEqual({
+      navigation: "sidebar",
+      notes: { navigation: "Keep nav narrow" },
+      step: "records",
+    });
+
+    const backDraft: Draft = { ...step1.draft, step: "navigation" };
+    const backStep = renderWithBridge({ draft: backDraft, words: "" });
+    asButton(backStep.capturedAction).props.onClick?.();
+    expect(backStep.submit).not.toHaveBeenCalled();
+    expect(backStep.draft()).toEqual({
+      navigation: "sidebar",
+      notes: { navigation: "Keep nav narrow" },
+      step: "records",
+    });
+
+    const confirmStep = renderWithBridge({
+      draft: backStep.draft(),
+      words: "",
+    });
+    asButton(confirmStep.capturedAction).props.onClick?.();
+    expect(confirmStep.submitted).toEqual([
+      {
+        navigation: "sidebar",
+        records: "table",
+        details: "Keep nav narrow",
+      },
+    ]);
+
+    const changedPick = {
+      ...backDraft,
+      ...pickedOn(backDraft, { navigation: "top-bar" }),
+    };
+    const afterPickChange = renderWithBridge({ draft: changedPick, words: "" });
+    asButton(afterPickChange.capturedAction).props.onClick?.();
+    expect(afterPickChange.draft()).toEqual({
+      navigation: "top-bar",
+      notes: {},
+      step: "records",
+    });
   });
 });

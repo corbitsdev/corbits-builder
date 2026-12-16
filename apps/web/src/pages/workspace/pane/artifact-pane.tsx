@@ -19,7 +19,10 @@ import {
 import type { ReadVersion } from "../documents/version-reading.ts";
 import type { UserManual } from "@corbits-builder/schemas/artifact";
 import type { PendingDocumentApproval } from "@corbits-builder/schemas/conversation";
-import type { ProjectComments } from "../documents/document-page.model.ts";
+import {
+  pageComments,
+  type ProjectComments,
+} from "../documents/document-page.model.ts";
 import { LIVE_TAB, MANUAL_TAB } from "../tab-follow.ts";
 import { documentLabel, type PaneDocument } from "./pane-documents.ts";
 import type { PluginTab } from "../screens/plugin-screens.tsx";
@@ -91,10 +94,20 @@ const manualIds = panelTabIds(TAB_PREFIX, MANUAL_TAB);
 const liveIds = panelTabIds(TAB_PREFIX, LIVE_TAB);
 const FILL_PANE = styles.fill;
 
-function manualPage(manual: UserManual): WrittenDocumentViewProps {
+function manualPage(
+  manual: UserManual,
+  comments: ProjectComments | undefined,
+): WrittenDocumentViewProps {
+  const title = wording.documentTab.user_manual;
   return {
-    title: wording.documentTab.user_manual,
+    title,
     files: [],
+    comments:
+      comments &&
+      pageComments(
+        { ...comments, document: MANUAL_TAB },
+        { title, version: 1 },
+      ),
     body: {
       kind: "text",
       source: splitLeadingHeading(manual.markdown).body,
@@ -167,8 +180,7 @@ function DocumentTabPane({
           item.approval !== undefined &&
           onApprove !== undefined
             ? {
-                approvedVersion: item.approval.approvedVersion,
-                approvedAt: item.approval.approvedAt,
+                ...item.approval,
                 approve: (version) => onApprove(item.id, version),
               }
             : undefined
@@ -219,6 +231,7 @@ function ArtifactPaneBody({
       keepMounted
       className={styles.content}
     >
+      <PanelPane value={NO_TAB} />
       {documents.map((item) => (
         <DocumentTabPane
           key={item.id}
@@ -242,7 +255,7 @@ function ArtifactPaneBody({
       ) : null}
       {manual !== null ? (
         <PanelPane value={MANUAL_TAB} className={FILL_PANE} id={manualIds.pane}>
-          <WrittenDocumentView {...manualPage(manual)} />
+          <WrittenDocumentView {...manualPage(manual, comments)} />
         </PanelPane>
       ) : null}
       {plugins.map((tab) => (

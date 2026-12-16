@@ -89,6 +89,12 @@ const AgentsCall = type({
   "note?": "string",
 });
 
+// Guards paused runs currently transitioning back to running so concurrent continue calls never double-launch.
+const continuing = new Set<string>();
+
+// The concept each run is about to work on, held by run id until the project records it as running.
+const reserved = new Map<string, string>();
+
 /** What an agent is: one a plugin declares, or the one the coordinator starts with its own assignment. */
 function agentOf(session: SessionContext, workflow: string) {
   if (workflow === GENERIC.workflow)
@@ -172,6 +178,27 @@ function isRunHalted(
   );
 }
 
+/** Holds a role's concept for one run, or says why not: two runs on one concept file over each other. */
+function reserveConcept(
+  session: SessionContext,
+  runId: string,
+  role: string,
+  concept: string | undefined,
+): string | undefined {
+  if (concept === undefined) return undefined;
+  const key = [session.project.id, role, concept].join("\0");
+  const conflict = `A ${role} is already working on ${JSON.stringify(concept)}. Wait for it to report back, or stop it first.`;
+  for (const held of reserved.values()) if (held === key) return conflict;
+  if (
+    session
+      .working()
+      .some((run) => run.role === role && run.concept === concept)
+  )
+    return conflict;
+  reserved.set(runId, key);
+  return undefined;
+}
+
 /**
  * Starts one agent in a sandbox of its own. An agent with an app workspace works in the project's
  * app folder; the coordinator decides which agents work at once.
@@ -193,6 +220,13 @@ export async function spawn(
   }
   let started = false;
   try {
+    const taken = reserveConcept(
+      session,
+      runId,
+      agent.role,
+      spec.concept?.label,
+    );
+    if (taken) throw new Error(taken);
     // A publisher's result is always its agent's files kind, such as server_publish, so the save hint names it.
     const kind = spec.context.kind ?? agent.files;
     const root = join(session.project.root, "runs", runId);
@@ -237,6 +271,7 @@ export async function spawn(
       ),
     });
     started = true;
+    reserved.delete(runId);
     await writeSkills(workspace, { ...agent.skills, ...spec.skills });
     await session.linkAgent(runId, workspace);
     if (isRunHalted(session, runId, epoch)) {
@@ -245,6 +280,7 @@ export async function spawn(
     await launch(session, runId, assignment, epoch);
     return { runId };
   } catch (cause) {
+    reserved.delete(runId);
     if (agent.inApp) session.releaseAppWriter(runId);
     if (
       started &&
@@ -619,9 +655,6 @@ async function work(
   }
 }
 
-// Guards paused runs currently transitioning back to running so concurrent continue calls never double-launch.
-const continuing = new Set<string>();
-
 async function continueAgent(
   session: SessionContext,
   run: RunRecord,
@@ -640,6 +673,8 @@ async function continueAgent(
       return refused(
         `${run.runId} is ${STATUS_WORD[run.status]}; only a paused agent continues.`,
       );
+    const taken = reserveConcept(session, run.runId, run.role, run.concept);
+    if (taken) return refused(taken);
     const inApp = session.inApp(run);
     if (inApp) {
       const busy = session.acquireAppWriter(run.runId, `continue ${run.runId}`);
@@ -653,6 +688,7 @@ async function continueAgent(
         runId: run.runId,
         minutes,
       });
+      reserved.delete(run.runId);
       if (isRunHalted(session, run.runId, epoch)) {
         throw haltError(session);
       }
@@ -680,6 +716,7 @@ async function continueAgent(
     };
   } finally {
     continuing.delete(key);
+    reserved.delete(run.runId);
   }
 }
 

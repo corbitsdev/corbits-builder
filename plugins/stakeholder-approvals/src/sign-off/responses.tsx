@@ -4,7 +4,10 @@ import { ChevronDown, Download } from "lucide-react";
 import type { ProjectDocuments } from "@corbits-builder/plugin-ui/screen";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
 import { ChoiceSegmentsOrList } from "@corbits-builder/plugin-ui/choice-segments";
-import { ScreenGroup } from "@corbits-builder/plugin-ui/screen-card";
+import {
+  ScreenCard,
+  ScreenGroup,
+} from "@corbits-builder/plugin-ui/screen-card";
 import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
 import { Suspense, useId, useState, type ReactNode } from "react";
 import { reviewerVersion } from "../bundle.ts";
@@ -20,7 +23,6 @@ import styles from "../sign-off.module.css";
 import { text } from "../text.ts";
 import type { Decision } from "./schema.ts";
 import { SKIPPED, SkipButton, type SignOffAnswer } from "./skip.tsx";
-import { StageCard } from "./stage-card.tsx";
 
 type Decision = typeof Decision.infer;
 // What the person heard back from one reviewer, or that they skip them.
@@ -120,7 +122,12 @@ function Deck({
   const served = usePackageFiles(documents, version);
   if (served.is === "failed") return <Fault>{served.fault}</Fault>;
   return (
-    <PageFrame files={served.files} title={text.signOff.deckLabel(name)} />
+    <>
+      <PageFrame files={served.files} title={text.signOff.deckLabel(name)} />
+      <a href={served.files.url} target="_blank" rel="noopener noreferrer">
+        {text.signOff.openDeck}
+      </a>
+    </>
   );
 }
 
@@ -387,7 +394,7 @@ export function Responses({
     shownFault === undefined ? null : <Fault>{shownFault}</Fault>;
 
   return (
-    <StageCard
+    <ScreenCard
       title={title}
       hint={text.signOff.lead}
       actions={
@@ -412,6 +419,6 @@ export function Responses({
         onNotes={(id, words) => setNotes(new Map(notes).set(id, words))}
         onDownload={(reviewer, version) => void download(reviewer, version)}
       />
-    </StageCard>
+    </ScreenCard>
   );
 }
