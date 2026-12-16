@@ -58,6 +58,7 @@ export type SessionContext = {
   readonly previewTool: HostTool;
   readonly isClosed: boolean;
   readonly isStopping: boolean;
+  readonly stopEpoch: number;
   linkAgent(runId: string, workspace: string): Promise<void>;
   sandbox(
     root: string,

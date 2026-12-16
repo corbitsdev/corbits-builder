@@ -17,6 +17,7 @@ import { executePause } from "../plugins/execute.ts";
 import { mountArtifactRoutes } from "./artifact-routes.ts";
 import { readyPlanSteps } from "./plan.ts";
 import {
+  approvalDocumentSummary,
   atWork,
   conversationStatusOf,
   mountConversationRoutes,
@@ -297,7 +298,8 @@ describe("Core-backed project routes and conversation cutover", () => {
     const buildPlan = await session.project.file({
       kind: "build_plan",
       title: "Build Plan",
-      content: "# Build Plan\nSteps",
+      content:
+        "# Build Plan\n\n## In short\n\n- **Stack**: Bun server with SQLite.\n- **First slice**: Live order board with pickup status.",
     });
 
     // Filing a newer ungated document must never hide an older gated build_plan.
@@ -321,6 +323,8 @@ describe("Core-backed project routes and conversation cutover", () => {
       title: "Build Plan",
       version: 1,
       gated: true,
+      summary:
+        "- **Stack**: Bun server with SQLite.\n- **First slice**: Live order board with pickup status.",
     });
 
     const approveUrl = `http://localhost/api/tenants/ws-cutover/projects/proj-cutover/artifacts/${buildPlan.artifactId}/approval`;
@@ -563,6 +567,76 @@ describe("Core-backed project routes and conversation cutover", () => {
     }
     controller.abort();
     expect(text).toContain("Live after stale cursor");
+  });
+
+  test("approvalDocumentSummary preserves In short Markdown, falls back cleanly, clips safely, and runs linearly", () => {
+    const inShortBullets = [
+      "- **Order board** tracks [pickup times](https://example.com) for `build_plan`.",
+      "- **Alerts** fire before Saturday rushes.",
+      "- **Fallback** exports printable paper slips.",
+    ].join("\n");
+    expect(
+      approvalDocumentSummary(
+        `# Requirements\n\n## In short\n\n${inShortBullets}\n\n## Scope\n\nDetails.`,
+      ),
+    ).toBe(inShortBullets);
+
+    // A document with > 10 KB of prose before `## In short` still extracts `## In short`.
+    const longLead = `${"Background context about the bakery workflow. ".repeat(300)}\n\n`;
+    expect(
+      approvalDocumentSummary(
+        `# Requirements\n\n${longLead}## In short\n\n- **One board** for counter and kitchen.\n- **Zero paper** on Saturday mornings.`,
+      ),
+    ).toBe(
+      "- **One board** for counter and kitchen.\n- **Zero paper** on Saturday mornings.",
+    );
+
+    expect(
+      approvalDocumentSummary(
+        "# Brief\n\n## Summary\n\nLatency < 200ms and uptime > 99.9% with **zero** dropped orders.",
+      ),
+    ).toBe("Latency < 200ms and uptime > 99.9% with **zero** dropped orders.");
+
+    expect(
+      approvalDocumentSummary(
+        "---\ntitle: Spec\nowner: product\n---\n\n# Spec\n\nCounter staff track weekend cake orders from phone call to pickup.\n\n## Details\n\nMore.",
+      ),
+    ).toBe(
+      "Counter staff track weekend cake orders from phone call to pickup.",
+    );
+
+    expect(
+      approvalDocumentSummary(
+        "# Build Plan\n\n## Goal\n\nTurn the approved design into a working release notes app.\n\n## Stack\n\nHono and React.",
+      ),
+    ).toBe("Turn the approved design into a working release notes app.");
+
+    expect(
+      approvalDocumentSummary("---\ntitle: Empty\n---\n\n# Only Title\n"),
+    ).toBeUndefined();
+
+    const emojiDoc = `## In short\n\n${"a".repeat(1198)}🚀 extra words beyond limit.`;
+    const clipped = approvalDocumentSummary(emojiDoc);
+    expect(clipped).toBeDefined();
+    expect(Array.from(clipped ?? "").length).toBeLessThanOrEqual(1200);
+    expect(clipped?.endsWith("…")).toBe(true);
+    expect(/[\uD800-\uDFFF]/.test(clipped!.replace(/🚀/g, ""))).toBe(false);
+
+    const pathologicalInputs = [
+      "[".repeat(200_000),
+      "![".repeat(100_000),
+      "<a".repeat(100_000),
+      "```\n".repeat(20_000),
+      `## In short${" ".repeat(100_000)}x\n\nBody text.`,
+    ];
+    for (const input of pathologicalInputs) {
+      const started = performance.now();
+      const result = approvalDocumentSummary(input);
+      expect(performance.now() - started).toBeLessThan(50);
+      expect(result === undefined || Array.from(result).length <= 1200).toBe(
+        true,
+      );
+    }
   });
 
   test("POST /answers accepts { questionId, answer } and closes the open question", async () => {

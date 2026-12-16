@@ -84,6 +84,8 @@ export const ADDRESS_VALUE = "app.preview";
 
 const ErrnoError = type({ code: "string" });
 const PreviewUrl = type("string.url.parse");
+const RETRY_PREVIEW_HTML =
+  '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="1"><title>Starting app preview</title><p>Starting app preview…</p>';
 
 function declaredRun(values: Readonly<Record<string, unknown>> | undefined) {
   const run = values?.["stack.run"];
@@ -186,6 +188,7 @@ export class Preview {
   private target: Target | undefined;
   private idle: Timer | undefined;
   private closed = false;
+  private revision = 0;
   private lock: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: PreviewOptions) {}
@@ -246,6 +249,7 @@ export class Preview {
           return {
             state: "running",
             url: `http://127.0.0.1:${String(this.proxy.port)}`,
+            revision: this.revision,
           };
         }
         if (Date.now() - app.startedAt >= this.startupTimeoutMs()) {
@@ -332,7 +336,9 @@ export class Preview {
   }
 
   private markAnswering(app: Running) {
+    if (app.answers) return;
     app.answers = true;
+    this.revision += 1;
     clearTimeout(app.startupTimer);
     app.startupTimer = undefined;
   }
@@ -540,6 +546,8 @@ export class Preview {
             headers: responseHeaders,
           });
         } catch (cause) {
+          if (this.app !== undefined && isHtmlNavigation(request))
+            return retryPreviewResponse();
           return new Response(
             `The app did not answer: ${cause instanceof Error ? cause.message : String(cause)}`,
             { status: 502 },
@@ -581,6 +589,24 @@ export class Preview {
 }
 
 const localAddress = (port: number) => `http://127.0.0.1:${String(port)}/`;
+
+function isHtmlNavigation(request: Request): boolean {
+  return (
+    request.method === "GET" &&
+    (request.headers.get("accept")?.includes("text/html") ?? false)
+  );
+}
+
+function retryPreviewResponse(): Response {
+  return new Response(RETRY_PREVIEW_HTML, {
+    status: 503,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      refresh: "1",
+    },
+  });
+}
 
 function latestChangeAt(files: readonly { changedAt: number }[]): number {
   return files.reduce((latest, file) => Math.max(latest, file.changedAt), 0);

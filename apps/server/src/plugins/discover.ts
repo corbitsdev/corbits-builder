@@ -262,11 +262,15 @@ function searchPlugins(query: string, plugins: readonly Plugin[]) {
   return plugins
     .map((plugin) => {
       const { builder, description } = plugin;
-      const actions = isDirectorPlugin(plugin) ? plugin.actions : [];
+      const details = isDirectorPlugin(plugin)
+        ? plugin.actions.flatMap((action) => [action.when, action.description])
+        : plugin.builder.steps.flatMap((step) =>
+            step.title !== undefined ? [step.title] : [],
+          );
       const weighted: [number, string[]][] = [
         [3, [builder.handle.replaceAll("-", " ")]],
-        [3, [builder.when, ...actions.map((action) => action.when)]],
-        [1, [description, ...actions.map((action) => action.description)]],
+        [3, [builder.when]],
+        [1, [description, ...details]],
       ];
       let score = 0;
       for (const [weight, texts] of weighted) {
@@ -280,6 +284,7 @@ function searchPlugins(query: string, plugins: readonly Plugin[]) {
 }
 
 const MAX_FOUND = 5;
+const MAX_FOUND_PLANS = 2;
 
 export function foundBy(
   plugins: readonly Plugin[],
@@ -287,8 +292,20 @@ export function foundBy(
 ) {
   const { query, plugin } = asked;
   if (query !== undefined) {
-    return searchPlugins(query, plugins)
-      .slice(0, MAX_FOUND)
+    const ranked = searchPlugins(query, plugins);
+    const reservedPlans = new Set(
+      ranked
+        .filter(({ plugin: each }) => isReadyPlan(each))
+        .slice(0, MAX_FOUND_PLANS)
+        .map(({ plugin: each }) => each),
+    );
+    const rest = ranked
+      .filter(({ plugin: each }) => !reservedPlans.has(each))
+      .slice(0, MAX_FOUND - reservedPlans.size)
+      .map(({ plugin: each }) => each);
+    const kept = new Set([...reservedPlans, ...rest]);
+    return ranked
+      .filter(({ plugin: each }) => kept.has(each))
       .map(({ plugin: found }) => found);
   }
   return plugins.filter((each) => each.builder.handle === plugin);
@@ -369,7 +386,7 @@ function stepsOf(
     if (!isActionStep(declared))
       return {
         name: declared.title,
-        readiness: `you write it yourself and save it as ${declared.kind}`,
+        readiness: `prepare and save it as ${declared.kind}`,
       };
     const action = catalog.action(declared.plugin, declared.action);
     if (!action)

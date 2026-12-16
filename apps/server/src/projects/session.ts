@@ -36,6 +36,7 @@ import {
   adapter,
   coordinatorTools,
   FEEDBACK_APPROVE_LABEL,
+  handleSetPlanAnswer,
   savePlan,
 } from "../coordinator/commands.ts";
 import {
@@ -253,6 +254,10 @@ async function resumeQuestionAnswer(
     if (resume.call["command"] === "feedback") {
       return await handleFeedbackAnswer(session.project, resume.call, given);
     }
+    if (resume.call["command"] === "set_plan") {
+      const result = await handleSetPlanAnswer(session, resume.call, given);
+      return result.content;
+    }
     if (resume.mode !== "rerun") return "";
     const pause = await executePause(
       session.catalog,
@@ -298,6 +303,8 @@ export class Session implements SessionContext {
   private turnAbort: AbortController | undefined;
   // Shared in-flight stop promise so concurrent stop() calls serialize cleanly.
   private stopping: Promise<void> | undefined;
+  // Monotonic counter incremented on every stop() so in-flight launches detect a stop even after stop() finishes.
+  private _stopEpoch = 0;
   // Once closed, the session refuses further turns, notes, and messages.
   private closed = false;
   private closePromise: Promise<void> | undefined;
@@ -306,6 +313,9 @@ export class Session implements SessionContext {
   }
   get isStopping(): boolean {
     return this.stopping !== undefined;
+  }
+  get stopEpoch(): number {
+    return this._stopEpoch;
   }
   // Single-writer lock for app/: at most one inApp agent may mutate app/ per session.
   private appWriter: string | undefined;
@@ -422,8 +432,9 @@ export class Session implements SessionContext {
   }
 
   /**
-   * The coordinator works in its own folder, where it changes the project's app at ./app and reads
-   * each agent's folder at ./agents/<id>, which it cannot change.
+   * The coordinator works in its own folder, where it inspects the project's app at ./app
+   * read-only and reads each agent's folder at ./agents/<id>, routing code edits through coding
+   * actions.
    */
   private async startCoordinator() {
     const root = join(this.project.root, "coordinator");
@@ -437,8 +448,7 @@ export class Session implements SessionContext {
       tools,
       this.coordinatorWorkspace,
       {
-        writable: [this.appFolder],
-        readable: [runs],
+        readable: [runs, this.appFolder],
       },
     );
     this.coordinatorTarget = target;
@@ -958,6 +968,7 @@ export class Session implements SessionContext {
   /** Stops the active coordinator turn and any running child agents without terminating the project run. */
   stop(): Promise<void> {
     if (this.stopping !== undefined) return this.stopping;
+    this._stopEpoch += 1;
     const inflight = (async () => {
       try {
         this.turnAbort?.abort();

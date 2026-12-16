@@ -2,10 +2,22 @@ import { describe, expect, test } from "bun:test";
 import { CATALOG, isDirectorAction } from "../plugins/catalog.ts";
 import type { Project } from "../plugins/discover.ts";
 import { execute, executePause } from "../plugins/execute.ts";
-import { setPlanCommand } from "../coordinator/command-handlers.ts";
+import {
+  handleSetPlanAnswer,
+  PLAN_CHANGE_APPROVE_LABEL,
+  PLAN_CHANGE_KEEP_LABEL,
+  setPlanCommand,
+} from "../coordinator/command-handlers.ts";
 import type { BuilderPreferences } from "../settings/settings-records.ts";
-import { factsOf, planFor, planText, readyPlanSteps } from "./plan.ts";
-import type { ProjectData } from "./project-types.ts";
+import { agentsCommand } from "./agents.ts";
+import {
+  agentStartApprovalRefusal,
+  factsOf,
+  planFor,
+  planText,
+  readyPlanSteps,
+} from "./plan.ts";
+import type { ProjectData, Question } from "./project-types.ts";
 import { DEFAULT_PERSONA, persona } from "../coordinator/prompt.ts";
 import type { SessionContext } from "./shared.ts";
 
@@ -157,6 +169,34 @@ describe("coder build execution gates", () => {
     expect(outcome.content).toContain("builder set_plan");
   });
 
+  test("holds stakeholder sign-off until the owner approves the build plan", async () => {
+    const unapproved = makeHostProject(
+      makeProjectData({ buildPlanFiled: true, buildPlanApproved: false }),
+      { askBeforeBuild: true },
+    );
+    const blocked = await executePause(CATALOG, unapproved.project, {
+      plugin: "stakeholder-approvals",
+      action: "sign-off",
+      input: {},
+    });
+    expect(typeof blocked).toBe("string");
+    expect(blocked).toContain("build_plan");
+
+    const approved = makeHostProject(
+      makeProjectData({ buildPlanFiled: true, buildPlanApproved: true }),
+      { askBeforeBuild: true },
+    );
+    const open = await executePause(CATALOG, approved.project, {
+      plugin: "stakeholder-approvals",
+      action: "sign-off",
+      input: {},
+    });
+    expect(open).toMatchObject({
+      plugin: "stakeholder-approvals",
+      action: "sign-off",
+    });
+  });
+
   test("unblocks coder build when design steps are skipped and build_plan is approved", async () => {
     const data = makeProjectData({
       buildPlanFiled: true,
@@ -243,13 +283,13 @@ describe("coder build execution gates", () => {
     expect(startedInputs).toHaveLength(1);
   });
 
-  test("planText formats skip hint using builder set_plan skipped reason", () => {
+  test("planText shows the next step without suggesting skipping it", () => {
     const data = makeProjectData({ buildPlanFiled: false });
     const steps = planFor(CATALOG, data, { open: [], answered: [] });
     const text = planText(steps);
-    expect(text).toContain("builder set_plan");
-    expect(text).toContain("skipped");
-    expect(text).toContain("s-1");
+    expect(text).toContain("Next:");
+    expect(text).not.toContain("builder set_plan");
+    expect(text).not.toContain("skipped");
   });
 });
 
@@ -397,13 +437,26 @@ describe("coordinator persona", () => {
   });
 });
 
-function makePlanSession(initial: ProjectData): SessionContext {
+function makePlanSession(
+  initial: ProjectData,
+  prefs?: Readonly<BuilderPreferences>,
+  asked: Question[] = [],
+): SessionContext {
   let data = initial;
+  let questionSeq = 0;
   return {
     catalog: CATALOG,
     project: {
       get data() {
         return data;
+      },
+      ask: async (input: Omit<Question, "id">) => {
+        const question: Question = {
+          id: `q-${String(++questionSeq)}`,
+          ...input,
+        };
+        asked.push(question);
+        return question;
       },
       record: async (change: unknown) => {
         const c = change as {
@@ -416,12 +469,29 @@ function makePlanSession(initial: ProjectData): SessionContext {
           data = { ...data, following: c.handles };
       },
     },
+    facts: () => factsOf(data, prefs),
     planSteps: () => planFor(CATALOG, data, { open: [], answered: [] }),
   } as unknown as SessionContext;
 }
 
+function stepInputOf(
+  step: NonNullable<ProjectData["plan"]>["steps"][number],
+  extra?: Record<string, unknown>,
+) {
+  return "kind" in step
+    ? { id: step.id, title: step.title, kind: step.kind, ...extra }
+    : {
+        id: step.id,
+        title: step.title,
+        plugin: step.plugin,
+        action: step.action,
+        input: step.input,
+        ...extra,
+      };
+}
+
 describe("builder set_plan command handler", () => {
-  test("adopts ready-made plan, preserves metadata on overwrite, skips with reason, and enforces canDrop + wipe guards", async () => {
+  test("adopts ready-made plan and appends steps immediately without confirmation", async () => {
     const emptyData: ProjectData = {
       plan: null,
       following: [],
@@ -430,85 +500,334 @@ describe("builder set_plan command handler", () => {
       rules: [],
       values: {},
     };
-    const session = makePlanSession(emptyData);
+    const asked: Question[] = [];
+    const session = makePlanSession(emptyData, undefined, asked);
 
-    // Adopt ready-made plan
     const adopted = await setPlanCommand(session, { plan: "build-web-app" });
     expect(adopted.isError).toBeUndefined();
+    expect(asked).toHaveLength(0);
     const initialSteps = session.project.data.plan?.steps ?? [];
     expect(initialSteps.length).toBeGreaterThan(2);
-    const first = initialSteps[0]!;
-    const second = initialSteps[1]!;
 
-    // Refuses wiping active unfinished plan without skip reasons or approveReplace
-    const wipeRefused = await setPlanCommand(session, { steps: [] });
-    expect(wipeRefused.isError).toBe(true);
-    expect(session.project.data.plan?.steps).toEqual(initialSteps);
-    expect((wipeRefused.data as { status?: string }).status).toBe("pending");
+    const appended = await setPlanCommand(session, {
+      steps: [
+        ...initialSteps.map((step) => stepInputOf(step)),
+        { title: "Write launch checklist", kind: "launch_checklist" },
+      ],
+    });
+    expect(appended.isError).toBeUndefined();
+    expect(asked).toHaveLength(0);
+    expect(session.project.data.plan?.steps).toHaveLength(
+      initialSteps.length + 1,
+    );
+  });
 
-    // Skips a step with explicit skipped.why while preserving kept step id and plan metadata
-    const skipped = await setPlanCommand(session, {
+  test("refuses skipping an optional surface step via set_plan and directs coordinator to execute the screen", async () => {
+    const emptyData: ProjectData = {
+      plan: null,
+      following: [],
+      artifacts: [],
+      runs: [],
+      rules: [],
+      values: {},
+    };
+    const asked: Question[] = [];
+    const session = makePlanSession(emptyData, undefined, asked);
+    await setPlanCommand(session, { plan: "build-web-app" });
+    const initialSteps = session.project.data.plan?.steps ?? [];
+    const stakeholder = initialSteps.find(
+      (step) =>
+        "plugin" in step &&
+        step.plugin === "stakeholder-approvals" &&
+        step.action === "sign-off",
+    )!;
+    const refused = await setPlanCommand(session, {
       steps: initialSteps.map((step) =>
-        step.id === second.id
-          ? "kind" in step
-            ? {
-                id: step.id,
-                title: step.title,
-                kind: step.kind,
-                skipped: { why: "Not needed for this request." },
-              }
-            : {
-                id: step.id,
-                title: step.title,
-                plugin: step.plugin,
-                action: step.action,
-                input: step.input,
-                skipped: { why: "Not needed for this request." },
-              }
-          : "kind" in step
-            ? { id: step.id, title: step.title, kind: step.kind }
-            : {
-                id: step.id,
-                title: step.title,
-                plugin: step.plugin,
-                action: step.action,
-                input: step.input,
-              },
+        step.id === stakeholder.id
+          ? stepInputOf(step, { skipped: { why: "Solo project." } })
+          : stepInputOf(step),
       ),
     });
-    expect(skipped.isError).toBeUndefined();
+    expect(refused.isError).toBe(true);
+    expect(refused.content).toContain(
+      "builder execute stakeholder-approvals sign-off",
+    );
+    expect(asked).toHaveLength(0);
+
+    // Optional surfaces without an on-screen decline control (such as decide-layout) must not deadlock;
+    // skipping them routes to confirmation instead of hard refusal.
+    const layoutStep = initialSteps.find(
+      (step) =>
+        "plugin" in step &&
+        step.plugin === "designer" &&
+        step.action === "decide-layout",
+    )!;
+    const layoutSkip = await setPlanCommand(session, {
+      steps: initialSteps.map((step) =>
+        step.id === layoutStep.id
+          ? stepInputOf(step, { skipped: { why: "Single-screen app." } })
+          : stepInputOf(step),
+      ),
+    });
+    expect(layoutSkip.isError).toBeUndefined();
+    expect(asked).toHaveLength(1);
+  });
+
+  test("rejects approveReplace bypass flag and requires confirmation before skipping an unfinished step", async () => {
+    const emptyData: ProjectData = {
+      plan: null,
+      following: [],
+      artifacts: [],
+      runs: [],
+      rules: [],
+      values: {},
+    };
+    const asked: Question[] = [];
+    const session = makePlanSession(emptyData, undefined, asked);
+    await setPlanCommand(session, { plan: "build-web-app" });
+    const initialSteps = session.project.data.plan?.steps ?? [];
+    const second = initialSteps[1]!;
+
+    // approveReplace is no longer accepted as a bypass flag
+    const bypassRefused = await setPlanCommand(session, {
+      steps: [],
+      approveReplace: true,
+    });
+    expect(bypassRefused.isError).toBe(true);
+    expect(asked).toHaveLength(0);
+    expect(session.project.data.plan?.steps).toEqual(initialSteps);
+
+    // Skipping an unfinished step opens a confirmation card without mutating the saved plan
+    const skipPending = await setPlanCommand(session, {
+      steps: initialSteps.map((step) =>
+        step.id === second.id
+          ? stepInputOf(step, {
+              skipped: { why: "Not needed for this request." },
+            })
+          : stepInputOf(step),
+      ),
+    });
+    expect(skipPending.isError).toBeUndefined();
+    expect(skipPending.data).toEqual({
+      card: "q-1",
+      status: "pending_approval",
+    });
+    expect(session.project.data.plan?.steps).toEqual(initialSteps);
+
+    const skipCard = asked[0];
+    expect(skipCard?.resume?.mode).toBe("result");
+    expect(skipCard?.resume?.call["command"]).toBe("set_plan");
+    const skipPrompt =
+      skipCard && "questions" in skipCard.asked
+        ? skipCard.asked.questions?.[0]
+        : undefined;
+    expect(skipPrompt?.header).toBe("Change the plan");
+    expect(skipPrompt?.question).toBe(`Skip "${second.title}"?`);
+    expect(skipPrompt?.options?.map((opt) => opt.label)).toEqual([
+      PLAN_CHANGE_APPROVE_LABEL,
+      PLAN_CHANGE_KEEP_LABEL,
+    ]);
+
+    // Declining keeps the current plan intact and surfaces any custom note
+    const declined = await handleSetPlanAnswer(
+      session,
+      skipCard!.resume!.call,
+      {
+        answers: { confirm: [PLAN_CHANGE_KEEP_LABEL] },
+        details: { confirm: "Keep requirements first." },
+      },
+    );
+    expect(declined.isError).toBeUndefined();
+    expect(declined.content).toContain("kept the current plan");
+    expect(declined.content).toContain("Keep requirements first.");
+    expect(session.project.data.plan?.steps).toEqual(initialSteps);
+
+    // Approving commits the skip and preserves plan metadata
+    const approvedSkip = await handleSetPlanAnswer(
+      session,
+      skipCard!.resume!.call,
+      { answers: { confirm: [PLAN_CHANGE_APPROVE_LABEL] } },
+    );
+    expect(approvedSkip.isError).toBeUndefined();
     const updatedSecond = session.project.data.plan?.steps.find(
       (s) => s.id === second.id,
     );
     expect(updatedSecond?.skipped?.why).toBe("Not needed for this request.");
     expect(updatedSecond?.plan).toBe("build-web-app");
+  });
 
-    // Enforces canDrop: cannot drop a done step
+  test("requires confirmation before replacing or dropping unfinished steps", async () => {
+    const emptyData: ProjectData = {
+      plan: null,
+      following: [],
+      artifacts: [],
+      runs: [],
+      rules: [],
+      values: {},
+    };
+    const asked: Question[] = [];
+    const session = makePlanSession(emptyData, undefined, asked);
+    await setPlanCommand(session, { plan: "build-web-app" });
+    const initialSteps = session.project.data.plan?.steps ?? [];
+    const first = initialSteps[0]!;
+
+    // Replacing an unfinished step target opens a confirmation card without mutating until approved
+    const replacePending = await setPlanCommand(session, {
+      steps: initialSteps.map((step) =>
+        step.id === first.id
+          ? { id: step.id, title: "Write summary", kind: "summary" }
+          : stepInputOf(step),
+      ),
+    });
+    expect(replacePending.isError).toBeUndefined();
+    expect(replacePending.data).toEqual({
+      card: "q-1",
+      status: "pending_approval",
+    });
+    expect(session.project.data.plan?.steps).toEqual(initialSteps);
+    const replaceCard = asked[0];
+    const replacePrompt =
+      replaceCard && "questions" in replaceCard.asked
+        ? replaceCard.asked.questions?.[0]
+        : undefined;
+    expect(replacePrompt?.question).toContain(first.title);
+    expect(replacePrompt?.question).toContain("summary");
+
+    const approvedReplace = await handleSetPlanAnswer(
+      session,
+      replaceCard!.resume!.call,
+      { answers: { confirm: [PLAN_CHANGE_APPROVE_LABEL] } },
+    );
+    expect(approvedReplace.isError).toBeUndefined();
+    const replacedFirst = session.project.data.plan?.steps.find(
+      (s) => s.id === first.id,
+    );
+    expect(
+      replacedFirst && "kind" in replacedFirst ? replacedFirst.kind : undefined,
+    ).toBe("summary");
+
+    // Dropping unfinished steps (including wiping the plan) opens a confirmation card
+    const stepsBeforeDrop = session.project.data.plan?.steps ?? [];
+    const dropPending = await setPlanCommand(session, { steps: [] });
+    expect(dropPending.isError).toBeUndefined();
+    expect(dropPending.data).toEqual({
+      card: "q-2",
+      status: "pending_approval",
+    });
+    expect(session.project.data.plan?.steps).toEqual(stepsBeforeDrop);
+    const dropCard = asked[1];
+    const dropPrompt =
+      dropCard && "questions" in dropCard.asked
+        ? dropCard.asked.questions?.[0]
+        : undefined;
+    expect(dropPrompt?.question).toContain("Update the active plan");
+    expect(dropPrompt?.question).toContain("step changes");
+
+    const declinedDrop = await handleSetPlanAnswer(
+      session,
+      dropCard!.resume!.call,
+      { reply: "Do not clear the plan." },
+    );
+    expect(declinedDrop.content).toContain("Do not clear the plan.");
+    expect(session.project.data.plan?.steps).toEqual(stepsBeforeDrop);
+
+    const approvedDrop = await handleSetPlanAnswer(
+      session,
+      dropCard!.resume!.call,
+      { answers: { confirm: [PLAN_CHANGE_APPROVE_LABEL] } },
+    );
+    expect(approvedDrop.isError).toBeUndefined();
+    expect(session.project.data.plan?.steps).toEqual([]);
+  });
+
+  test("refuses stale set_plan confirmation when plan changed concurrently", async () => {
+    const emptyData: ProjectData = {
+      plan: null,
+      following: [],
+      artifacts: [],
+      runs: [],
+      rules: [],
+      values: {},
+    };
+    const asked: Question[] = [];
+    const session = makePlanSession(emptyData, undefined, asked);
+    await setPlanCommand(session, { plan: "build-web-app" });
+    const initialSteps = session.project.data.plan?.steps ?? [];
+    const second = initialSteps[1]!;
+
+    // Open a confirmation card to skip an unfinished step.
+    const skipPending = await setPlanCommand(session, {
+      steps: initialSteps.map((step) =>
+        step.id === second.id
+          ? stepInputOf(step, {
+              skipped: { why: "Skip based on older plan." },
+            })
+          : stepInputOf(step),
+      ),
+    });
+    expect(skipPending.isError).toBeUndefined();
+    const staleCard = asked[0];
+    expect(staleCard?.resume?.call["baseUpdatedAt"]).toBe(
+      session.project.data.plan?.updatedAt,
+    );
+
+    // Concurrent edit appends a new step while the confirmation card is still open.
+    const appended = await setPlanCommand(session, {
+      steps: [
+        ...initialSteps.map((step) => stepInputOf(step)),
+        { title: "Write launch checklist", kind: "launch_checklist" },
+      ],
+    });
+    expect(appended.isError).toBeUndefined();
+    const stepsAfterConcurrentEdit = session.project.data.plan?.steps ?? [];
+    expect(stepsAfterConcurrentEdit).toHaveLength(initialSteps.length + 1);
+
+    // Approving the stale confirmation card must refuse instead of clobbering the concurrent edit.
+    const staleOutcome = await handleSetPlanAnswer(
+      session,
+      staleCard!.resume!.call,
+      { answers: { confirm: [PLAN_CHANGE_APPROVE_LABEL] } },
+    );
+    expect(staleOutcome.isError).toBe(true);
+    expect(staleOutcome.content).toContain("plan changed");
+    expect(staleOutcome.content).toContain("Write launch checklist");
+    expect(session.project.data.plan?.steps).toEqual(stepsAfterConcurrentEdit);
+    expect(
+      session.project.data.plan?.steps.find((s) => s.id === second.id)?.skipped,
+    ).toBeUndefined();
+  });
+
+  test("refuses dropping a done step immediately without opening a confirmation card", async () => {
     const doneData = makeProjectData({
       buildPlanFiled: true,
       buildPlanApproved: true,
       skipDesign: true,
       skipStakeholder: true,
     });
-    // Mark first outcome step as done by adding an artifact after its added timestamp
-    const doneSession = makePlanSession({
-      ...doneData,
-      artifacts: [
-        ...doneData.artifacts,
-        {
-          artifactId: "art-brief",
-          kind: "kind" in first ? first.kind : "problem_brief",
-          title: "Brief",
-          versions: [
-            {
-              version: 1,
-              sha256: "hash1",
-              filedAt: "2099-01-01T00:00:00.000Z",
-            },
-          ],
-        },
-      ],
-    });
+    const first = doneData.plan?.steps[0];
+    const doneAsked: Question[] = [];
+    const doneSession = makePlanSession(
+      {
+        ...doneData,
+        artifacts: [
+          ...doneData.artifacts,
+          {
+            artifactId: "art-brief",
+            kind: first && "kind" in first ? first.kind : "problem_brief",
+            title: "Brief",
+            versions: [
+              {
+                version: 1,
+                sha256: "hash1",
+                filedAt: "2099-01-01T00:00:00.000Z",
+              },
+            ],
+          },
+        ],
+      },
+      undefined,
+      doneAsked,
+    );
     const doneView = doneSession
       .planSteps()
       .flatMap((s) => ("steps" in s ? s.steps : [s]))
@@ -517,19 +836,10 @@ describe("builder set_plan command handler", () => {
     const dropDone = await setPlanCommand(doneSession, {
       steps: (doneSession.project.data.plan?.steps ?? [])
         .filter((s) => s.id !== doneView?.id)
-        .map((s) =>
-          "kind" in s
-            ? { id: s.id, title: s.title, kind: s.kind }
-            : {
-                id: s.id,
-                title: s.title,
-                plugin: s.plugin,
-                action: s.action,
-                input: s.input,
-              },
-        ),
+        .map((s) => stepInputOf(s)),
     });
     expect(dropDone.isError).toBe(true);
+    expect(doneAsked).toHaveLength(0);
     expect(
       doneSession.project.data.plan?.steps.some((s) => s.id === doneView?.id),
     ).toBe(true);
@@ -580,5 +890,231 @@ describe("builder set_plan command handler", () => {
       aReq.push("tampered");
       expect(bReq).not.toContain("tampered");
     }
+  });
+
+  test("rejects invalid kinds, done-step kind resets, and skipping done steps", async () => {
+    const toStepInput = (
+      step: NonNullable<ProjectData["plan"]>["steps"][number],
+      extra?: Record<string, unknown>,
+    ) =>
+      "kind" in step
+        ? { id: step.id, title: step.title, kind: step.kind, ...extra }
+        : {
+            id: step.id,
+            title: step.title,
+            plugin: step.plugin,
+            action: step.action,
+            input: step.input,
+            ...extra,
+          };
+    const filedDoc = (kind: string, title: string) => ({
+      artifactId: `art-${kind}`,
+      kind,
+      title,
+      versions: [
+        { version: 1, sha256: `hash-${kind}`, filedAt: "2099-01-01T00:00:00Z" },
+      ],
+    });
+    const base = makeProjectData({ skipDesign: true, skipStakeholder: true });
+    const session = makePlanSession({
+      ...base,
+      artifacts: [
+        filedDoc("problem_brief", "Problem Brief"),
+        filedDoc("product_requirements", "Product Requirements"),
+      ],
+    });
+    const steps = session.project.data.plan?.steps ?? [];
+
+    const genericRefused = await setPlanCommand(session, {
+      steps: steps.map((step) =>
+        "kind" in step
+          ? toStepInput(step, { kind: "document" })
+          : toStepInput(step),
+      ),
+    });
+    expect(genericRefused.isError).toBe(true);
+    expect(genericRefused.content).toContain("problem_brief");
+    expect(genericRefused.content).toContain("product_requirements");
+
+    const bundleRefused = await setPlanCommand(session, {
+      steps: steps.map((step) =>
+        "kind" in step && step.kind === "build_plan"
+          ? toStepInput(step, { kind: "app" })
+          : toStepInput(step),
+      ),
+    });
+    expect(bundleRefused.isError).toBe(true);
+    expect(bundleRefused.content).toContain('Invalid document kind "app"');
+
+    const mutateDoneRefused = await setPlanCommand(session, {
+      steps: steps.map((step) =>
+        "kind" in step && step.kind === "problem_brief"
+          ? toStepInput(step, { kind: "summary" })
+          : toStepInput(step),
+      ),
+    });
+    expect(mutateDoneRefused.isError).toBe(true);
+    expect(mutateDoneRefused.content).toContain('Keep kind "problem_brief"');
+
+    const skipDoneRefused = await setPlanCommand(session, {
+      steps: steps.map((step) =>
+        "kind" in step && step.kind === "product_requirements"
+          ? toStepInput(step, { skipped: { why: "bypass approval" } })
+          : toStepInput(step),
+      ),
+    });
+    expect(skipDoneRefused.isError).toBe(true);
+    expect(skipDoneRefused.content).toContain("Cannot skip step");
+
+    const views = session
+      .planSteps()
+      .flatMap((step) => ("steps" in step ? step.steps : [step]));
+    expect(views.find((s) => s.title === "Write the brief")?.state).toBe(
+      "done",
+    );
+    expect(views.find((s) => s.title === "Write the requirements")?.state).toBe(
+      "done",
+    );
+
+    const customAdded = await setPlanCommand(session, {
+      steps: [
+        ...steps.map((step) => toStepInput(step)),
+        { title: "Write market analysis", kind: "market_analysis" },
+      ],
+    });
+    expect(customAdded.isError).toBeUndefined();
+  });
+});
+
+describe("builder agents start approval gate", () => {
+  const filedDoc = (kind: string, title: string, approved = false) => ({
+    artifactId: `art-${kind}`,
+    kind,
+    title,
+    versions: [
+      { version: 1, sha256: `hash-${kind}`, filedAt: "2099-01-01T00:00:00Z" },
+    ],
+    ...(approved
+      ? { approvedVersion: 1, approvedAt: "2099-01-01T00:01:00Z" }
+      : {}),
+  });
+
+  const gateRefusal = (
+    data: ProjectData,
+    kind?: string,
+    cards = {
+      open: [] as { plugin: string; action: string }[],
+      answered: [] as { plugin: string; action: string }[],
+    },
+  ) =>
+    agentStartApprovalRefusal(
+      CATALOG,
+      planFor(CATALOG, data, cards),
+      factsOf(data, { askBeforeBuild: true }),
+      kind,
+    );
+
+  test("refuses bypasses while allowing revisions of unapproved documents", async () => {
+    const prdUnapproved: ProjectData = {
+      ...makeProjectData({ skipDesign: false, skipStakeholder: true }),
+      artifacts: [filedDoc("product_requirements", "Product Requirements")],
+    };
+    const prdBlocked = await agentsCommand(
+      makePlanSession(prdUnapproved, { askBeforeBuild: true }),
+      { operation: "start", id: "Build app v1 in app/server.js" },
+    );
+    expect(prdBlocked.isError).toBe(true);
+    expect(prdBlocked.content).toContain("product_requirements");
+    expect(prdBlocked.content).toContain(
+      "Do not mention blocked steps, refused actions, or internal approval gates.",
+    );
+    expect(gateRefusal(prdUnapproved, "product_requirements")).toBeUndefined();
+    expect(gateRefusal(prdUnapproved, "build_plan")).toContain(
+      "product_requirements",
+    );
+
+    const buildPlanUnapproved: ProjectData = {
+      ...makeProjectData({ skipDesign: true, skipStakeholder: false }),
+      artifacts: [
+        filedDoc("product_requirements", "Product Requirements", true),
+        filedDoc("build_plan", "Build Plan"),
+      ],
+    };
+    const buildBlocked = await agentsCommand(
+      makePlanSession(buildPlanUnapproved, { askBeforeBuild: true }),
+      { operation: "start", id: "Build app v1 in app/server.js" },
+    );
+    expect(buildBlocked.isError).toBe(true);
+    expect(buildBlocked.content).toContain("Build the app");
+    expect(buildBlocked.content).toContain("build_plan");
+    expect(buildBlocked.content).toContain("builder execute");
+    expect(gateRefusal(buildPlanUnapproved, "build_plan")).toBeUndefined();
+    expect(gateRefusal(buildPlanUnapproved, "user_manual")).toContain(
+      "prerequisites are not met",
+    );
+  });
+
+  test("gates pending design review and allows helper agents when no gate blocks", () => {
+    const emptyData: ProjectData = {
+      plan: null,
+      following: [],
+      artifacts: [],
+      runs: [],
+      rules: [],
+      values: {},
+    };
+    expect(gateRefusal(emptyData)).toBeUndefined();
+
+    const earlyData = makeProjectData({});
+    expect(gateRefusal(earlyData)).toBeUndefined();
+    expect(gateRefusal(earlyData, "app")).toContain("Build the app");
+    expect(gateRefusal(earlyData, "user_manual")).toContain(
+      "prerequisites are not met",
+    );
+
+    const prdApprovedChooseLook: ProjectData = {
+      ...makeProjectData({ skipDesign: false, skipStakeholder: true }),
+      artifacts: [
+        filedDoc("product_requirements", "Product Requirements", true),
+      ],
+    };
+    expect(gateRefusal(prdApprovedChooseLook)).toBeUndefined();
+
+    const designReviewPending: ProjectData = {
+      ...makeProjectData({ skipDesign: false, skipStakeholder: true }),
+      artifacts: [
+        filedDoc("product_requirements", "Product Requirements", true),
+        filedDoc("design_option", "Design Option"),
+      ],
+    };
+    const designAnswered = {
+      open: [],
+      answered: [
+        { plugin: "designer", action: "design-application" },
+        { plugin: "designer", action: "decide-layout" },
+      ],
+    };
+    expect(
+      gateRefusal(designReviewPending, undefined, designAnswered),
+    ).toContain("Review the design");
+
+    const readyData: ProjectData = {
+      ...makeProjectData({ skipDesign: true, skipStakeholder: true }),
+      artifacts: [
+        filedDoc("product_requirements", "Product Requirements", true),
+        filedDoc("build_plan", "Build Plan", true),
+      ],
+    };
+    expect(gateRefusal(readyData)).toBeUndefined();
+
+    const unapprovedNoAsk: ProjectData = {
+      ...makeProjectData({
+        skipDesign: true,
+        skipStakeholder: true,
+        approvalsAsks: false,
+      }),
+      artifacts: [filedDoc("build_plan", "Build Plan")],
+    };
+    expect(gateRefusal(unapprovedNoAsk)).toBeUndefined();
   });
 });

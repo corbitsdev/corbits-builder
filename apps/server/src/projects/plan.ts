@@ -1,4 +1,4 @@
-import { isFinished } from "@corbits-builder/plan";
+import { actionSteps, isFinished } from "@corbits-builder/plan";
 import { isActionStep, type Fact } from "@corbits-builder/plugin";
 import {
   PlanStepApproval,
@@ -8,12 +8,17 @@ import {
 } from "@corbits-builder/schemas/plan";
 import { type } from "arktype";
 import { isReadyPlan, type Catalog } from "../plugins/catalog.ts";
+import { documentApprovalSteering } from "../plugins/execute.ts";
 import {
   holds,
   personFacts,
   projectFacts,
+  readiness,
   resolveFacts,
+  skippedPlanFacts,
+  standingOf,
   stepApprovals,
+  type ReadinessState,
 } from "../plugins/facts.ts";
 import type { BuilderPreferences } from "../settings/settings-records.ts";
 import {
@@ -463,6 +468,113 @@ function readyPlanTitle(catalog: Catalog, handle: string) {
   return plugin?.description ?? handle;
 }
 
+function screenAwaitingPerson(
+  catalog: Catalog,
+  step: PlanViewChild,
+  facts: ReadonlySet<Fact>,
+  skippedFacts: ReadonlySet<Fact>,
+): { waiting: boolean; outcomes: readonly Fact[] } {
+  if (step.kind !== "surface") return { waiting: false, outcomes: [] };
+  const outcomes = outcomeOf(catalog, step).filter(
+    (fact) => !holds(fact, facts) && !skippedFacts.has(fact),
+  );
+  if (step.state === "needs_you") return { waiting: true, outcomes };
+  const requires = (step.requires ?? []).filter(
+    (fact) => !skippedFacts.has(fact),
+  );
+  if (outcomes.length > 0 && requires.every((fact) => holds(fact, facts))) {
+    return { waiting: true, outcomes };
+  }
+  return { waiting: false, outcomes: [] };
+}
+
+/** Refusal text when starting a raw agent would bypass an active plan prerequisite, decision, or approval gate. */
+export function agentStartApprovalRefusal(
+  catalog: Catalog,
+  steps: readonly PlanViewStep[],
+  state: Readonly<
+    Pick<ReadinessState, "facts" | "personFacts" | "asksApprovals">
+  >,
+  kind?: string,
+): string | undefined {
+  const children = actionSteps(steps);
+  const byKind =
+    kind === undefined
+      ? []
+      : children.filter((step) => step.makes?.includes(kind));
+  const openByKind = byKind.filter((step) => !step.finished);
+  const matching = openByKind.length > 0 ? openByKind : byKind;
+  const next =
+    children.find((step) => !step.finished && !step.optional) ??
+    children.find((step) => !step.finished);
+  const targets =
+    matching.length > 0 ? matching : next === undefined ? [] : [next];
+  if (targets.length === 0) return undefined;
+  const skippedFacts = skippedPlanFacts(catalog, steps);
+  const required =
+    matching.length > 0
+      ? [
+          ...new Set(
+            targets.flatMap((step) =>
+              (step.requires ?? []).filter((fact) => !skippedFacts.has(fact)),
+            ),
+          ),
+        ]
+      : [];
+  const ready = readiness(
+    { builder: required.length > 0 ? { requires: [required] } : {} },
+    { ...state, skippedFacts },
+    targets,
+    standingOf(steps),
+  );
+  const blocked = ready.steps.filter(({ goAhead }) => goAhead.length > 0);
+  if (ready.own.length > 0 || blocked.length > 0) {
+    const lines: string[] = [];
+    if (ready.own.length > 0) {
+      lines.push(
+        `Agent was not started for ${kind ?? "this step"} because prerequisites are not met:`,
+        ...ready.own.flat().map((fact) => `  - ${catalog.factText(fact)}`),
+      );
+    }
+    for (const { step, goAhead } of blocked) {
+      lines.push(
+        `Agent was not started while plan step "${step}" waits for the person's go-ahead:`,
+        ...goAhead.map((fact) => `  - ${catalog.factText(fact)}`),
+      );
+    }
+    if (blocked.length > 0) {
+      lines.push(
+        "Wait for the person's approval, then run the approved plan step with builder execute.",
+      );
+      const steering = documentApprovalSteering(ready, state.facts);
+      lines.push(
+        steering ??
+          "Do not mention blocked steps, refused actions, or internal approval gates.",
+      );
+    } else {
+      lines.push("Finish the prerequisite step before starting this agent.");
+    }
+    return lines.join("\n");
+  }
+  if (matching.length === 0 && next !== undefined) {
+    const screen = screenAwaitingPerson(
+      catalog,
+      next,
+      state.facts,
+      skippedFacts,
+    );
+    if (screen.waiting) {
+      return [
+        `Agent was not started while plan step "${next.title}" awaits the person's decision:`,
+        ...screen.outcomes.map((fact) => `  - ${catalog.factText(fact)}`),
+        `Next: run builder execute ${next.plugin} ${next.action} --step ${next.id} and wait for the person's choice.`,
+        "Do not mention blocked steps, refused actions, or internal approval gates.",
+      ].join("\n");
+    }
+  }
+  return undefined;
+}
+
 /** The plan as the coordinator reads it: one line a step, and the step to take next. */
 export function planText(steps: readonly PlanViewStep[]): string {
   const children = steps.flatMap((step) =>
@@ -489,11 +601,9 @@ export function planText(steps: readonly PlanViewStep[]): string {
   });
   const kind = next && own(next);
   const how = kind
-    ? `write it yourself and save it with builder files save <path> --kind ${kind}`
+    ? `prepare it (following any plan guidance) and save it with builder files save <path> --kind ${kind}`
     : next && `builder execute ${next.plugin} ${next.action} --step ${next.id}`;
-  const after = next
-    ? `\n\nNext: ${how}, or skip it with builder set_plan by setting skipped: { why: "…" } on step "${next.id}" when the person's request does not need it.`
-    : "";
+  const after = next ? `\n\nNext: ${how}` : "";
   return `${lines.join("\n")}${after}`;
 }
 

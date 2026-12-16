@@ -23,6 +23,11 @@ import {
   type RunReport,
   type RunState,
 } from "@corbits-builder/ai";
+import {
+  PLAN_CHANGE_APPROVE_LABEL,
+  PLAN_CHANGE_KEEP_LABEL,
+  setPlanCommand,
+} from "../coordinator/command-handlers.ts";
 import { Forwarder } from "../credentials/forward.ts";
 import { openCore } from "../core/runtime.ts";
 import * as dbModule from "../db/db.ts";
@@ -1486,7 +1491,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
       expect(missingSourceRes.content).toContain("is not saved");
       expect(session.project.artifact("approval_package")).toBeUndefined();
 
-      // 5. Valid manifest.json saves cleanly as v1.
+      // 5a. Valid manifest.json without index.html is refused.
       const validDir = join(cwd, "pkg-valid");
       await mkdir(validDir, { recursive: true });
       await writeFile(
@@ -1507,6 +1512,12 @@ describe("Core hard cutover and failure surfacing regressions", () => {
           ],
         }),
       );
+      const missingIndexRes = await runSave("pkg-valid");
+      expect(missingIndexRes.isError).toBe(true);
+      expect(missingIndexRes.content).toContain("index.html");
+      expect(session.project.artifact("approval_package")).toBeUndefined();
+
+      // 5b. Valid manifest.json with index.html saves cleanly as v1.
       await writeFile(join(validDir, "index.html"), "<h1>Deck</h1>");
       const validRes = await runSave("pkg-valid");
       expect(validRes.isError).toBeUndefined();
@@ -1865,6 +1876,313 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
       if (sessionA) await sessionA.close();
       if (sessionB) await sessionB.close();
       await sharedCore.close();
+      inferenceSpy.mockRestore();
+      sandboxSpy.mockRestore();
+    }
+  });
+});
+
+describe("coordinator read-only app sandbox and set_plan confirmation resume", () => {
+  test("mounts app/ read-only for the coordinator and commits set_plan changes only when approved via session.answer", async () => {
+    const dataDirectory = await mkdtemp(
+      join(tmpdir(), "builder-plan-confirm-"),
+    );
+    tempDirs.push(dataDirectory);
+
+    let capturedReach:
+      | { writable?: readonly string[]; readable?: readonly string[] }
+      | undefined;
+    let sends = 0;
+    const sandboxSpy = spyOn(Session.prototype, "sandbox").mockImplementation(
+      async (_root, _tools, _workspace, reach) => {
+        capturedReach = reach;
+        return { target: makeStubTarget(), close: async () => {} };
+      },
+    );
+    const inferenceSpy = spyOn(
+      aiModule,
+      "createModelInference",
+    ).mockImplementation(() => ({
+      complete: async () => {
+        sends += 1;
+        return {
+          ok: true as const,
+          output: {
+            turn: {
+              role: "assistant" as const,
+              at: new Date().toISOString(),
+              content: [{ type: "text" as const, text: "ok" }],
+            },
+            stopReason: "end" as const,
+            usage: {
+              input: 10,
+              output: 5,
+              cacheRead: 0,
+              cacheWrite: 0,
+              thinking: 0,
+            },
+          },
+        };
+      },
+    }));
+
+    const session = await Session.open("proj-plan-confirm", {
+      dataDirectory,
+      tenantId: "ws-plan-confirm",
+      model: {
+        provider: "openai",
+        model: "gpt-4o-mini",
+        baseURL: "https://api.openai.com/v1",
+        key: "k",
+      },
+      forwarder,
+      access: {
+        hasCredential: async () => false,
+        credential: async () => undefined,
+        preferences: () => ({}),
+        pluginSettings: () => ({}),
+        workStanding: async () => ({ admitted: true }),
+      },
+    });
+    try {
+      expect(capturedReach?.writable).toBeUndefined();
+      expect(capturedReach?.readable).toContain(session.appFolder);
+
+      await setPlanCommand(session, { plan: "build-web-app" });
+      const steps = session.project.data.plan?.steps ?? [];
+      expect(steps.length).toBeGreaterThan(2);
+      const target = steps[1]!;
+
+      const skipInput = steps.map((step) =>
+        step.id === target.id
+          ? "kind" in step
+            ? {
+                id: step.id,
+                title: step.title,
+                kind: step.kind,
+                skipped: { why: "Skip for test." },
+              }
+            : {
+                id: step.id,
+                title: step.title,
+                plugin: step.plugin,
+                action: step.action,
+                input: step.input,
+                skipped: { why: "Skip for test." },
+              }
+          : "kind" in step
+            ? { id: step.id, title: step.title, kind: step.kind }
+            : {
+                id: step.id,
+                title: step.title,
+                plugin: step.plugin,
+                action: step.action,
+                input: step.input,
+              },
+      );
+
+      // 1. Declining keeps the active plan untouched.
+      const firstPending = await setPlanCommand(session, { steps: skipInput });
+      const firstCardId = (firstPending.data as { card?: string }).card;
+      expect(firstCardId).toBeDefined();
+      expect(session.project.openQuestions().map((q) => q.id)).toEqual([
+        firstCardId!,
+      ]);
+
+      const sendsBeforeDecline = sends;
+      await session.answer(firstCardId!, {
+        answers: { confirm: [PLAN_CHANGE_KEEP_LABEL] },
+      });
+      await waitForSend(() => sends, sendsBeforeDecline + 1);
+      expect(
+        session.project.data.plan?.steps.find((s) => s.id === target.id)
+          ?.skipped,
+      ).toBeUndefined();
+
+      // 2. Approving commits the skip via Session.answer -> resumeQuestionAnswer.
+      const secondPending = await setPlanCommand(session, { steps: skipInput });
+      const secondCardId = (secondPending.data as { card?: string }).card;
+      expect(secondCardId).toBeDefined();
+
+      const sendsBeforeApprove = sends;
+      await session.answer(secondCardId!, {
+        answers: { confirm: [PLAN_CHANGE_APPROVE_LABEL] },
+      });
+      await waitForSend(() => sends, sendsBeforeApprove + 1);
+      expect(
+        session.project.data.plan?.steps.find((s) => s.id === target.id)
+          ?.skipped?.why,
+      ).toBe("Skip for test.");
+    } finally {
+      await session.close();
+      inferenceSpy.mockRestore();
+      sandboxSpy.mockRestore();
+    }
+  });
+});
+
+describe("post-stop zombie launch prevention", () => {
+  test("session.stop() during spawn() before run.started or inside launch() aborts cleanly without zombie runs", async () => {
+    const dataDirectory = await mkdtemp(
+      join(tmpdir(), "builder-stop-spawn-race-"),
+    );
+    tempDirs.push(dataDirectory);
+
+    let sandboxCalls = 0;
+    let closedSandboxes = 0;
+    let enteredChildSandbox!: () => void;
+    const childSandboxEntered = new Promise<void>((resolve) => {
+      enteredChildSandbox = resolve;
+    });
+    let releaseChildSandbox!: () => void;
+    const childSandboxGate = new Promise<void>((resolve) => {
+      releaseChildSandbox = resolve;
+    });
+
+    const sandboxSpy = spyOn(Session.prototype, "sandbox").mockImplementation(
+      async () => {
+        sandboxCalls += 1;
+        if (sandboxCalls === 2) {
+          enteredChildSandbox();
+          await childSandboxGate;
+        }
+        return {
+          target: makeStubTarget(),
+          close: async () => {
+            closedSandboxes += 1;
+          },
+        };
+      },
+    );
+    const inferenceSpy = spyOn(
+      aiModule,
+      "createModelInference",
+    ).mockImplementation(() => ({
+      complete: async () => ({
+        ok: true as const,
+        output: {
+          turn: {
+            role: "assistant" as const,
+            at: new Date().toISOString(),
+            content: [{ type: "text" as const, text: "ok" }],
+          },
+          stopReason: "end" as const,
+          usage: {
+            input: 1,
+            output: 1,
+            cacheRead: 0,
+            cacheWrite: 0,
+            thinking: 0,
+          },
+        },
+      }),
+    }));
+
+    const session = await Session.open("proj-stop-spawn-race", {
+      dataDirectory,
+      coreDbPath: ":memory:",
+      tenantId: "ws-stop-spawn-race",
+      model: {
+        provider: "openai",
+        model: "gpt-test",
+        baseURL: "https://api.openai.com/v1",
+        key: "test-key",
+      },
+      forwarder,
+      access: {
+        hasCredential: async () => true,
+        credential: async () => undefined,
+        preferences: () => ({}),
+        pluginSettings: () => ({}),
+        workStanding: async () => ({ admitted: true as const }),
+      },
+    });
+
+    try {
+      // 1. stop() completes while spawn() is still awaiting assignment() before run.started.
+      let enteredAssignment!: () => void;
+      const assignmentEntered = new Promise<void>((resolve) => {
+        enteredAssignment = resolve;
+      });
+      let releaseAssignment!: () => void;
+      const assignmentGate = new Promise<void>((resolve) => {
+        releaseAssignment = resolve;
+      });
+
+      const earlySpawn = spawn(session, {
+        workflow: "coder",
+        context: {
+          plugin: "coder",
+          action: "build",
+          values: "",
+          step: undefined,
+          minutes: 5,
+          kind: undefined,
+        },
+        assignment: async () => {
+          enteredAssignment();
+          await assignmentGate;
+          return "Build app.";
+        },
+      });
+
+      await assignmentEntered;
+      const epochBeforeFirstStop = session.stopEpoch;
+      await session.stop();
+      expect(session.stopEpoch).toBe(epochBeforeFirstStop + 1);
+      expect(session.isStopping).toBe(false);
+      releaseAssignment();
+
+      let earlyError: unknown;
+      try {
+        await earlySpawn;
+      } catch (cause) {
+        earlyError = cause;
+      }
+      expect(earlyError).toBeInstanceOf(Error);
+      expect(String(earlyError)).toContain("session_stopping");
+      expect(session.project.data.runs).toHaveLength(0);
+      expect(session.live.size).toBe(0);
+      expect(session.activeAppWriter()).toBeUndefined();
+
+      // 2. stop() completes while launch() is awaiting sandbox() after run.started.
+      const midLaunchSpawn = spawn(session, {
+        workflow: "coder",
+        context: {
+          plugin: "coder",
+          action: "build",
+          values: "",
+          step: undefined,
+          minutes: 5,
+          kind: undefined,
+        },
+        assignment: () => "Build app.",
+      });
+
+      await childSandboxEntered;
+      const epochBeforeSecondStop = session.stopEpoch;
+      await session.stop();
+      expect(session.stopEpoch).toBe(epochBeforeSecondStop + 1);
+      expect(session.isStopping).toBe(false);
+      releaseChildSandbox();
+
+      let midLaunchError: unknown;
+      try {
+        await midLaunchSpawn;
+      } catch (cause) {
+        midLaunchError = cause;
+      }
+      expect(midLaunchError).toBeInstanceOf(Error);
+      expect(String(midLaunchError)).toContain("session_stopping");
+      expect(closedSandboxes).toBe(1);
+      expect(session.live.size).toBe(0);
+      expect(session.working()).toHaveLength(0);
+      expect(session.core.childDirectorCount).toBe(0);
+      expect(session.activeAppWriter()).toBeUndefined();
+      expect(session.project.data.runs).toHaveLength(1);
+      expect(session.project.data.runs[0]?.status).toBe("cancelled");
+    } finally {
+      await session.close();
       inferenceSpy.mockRestore();
       sandboxSpy.mockRestore();
     }

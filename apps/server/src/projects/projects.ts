@@ -49,6 +49,7 @@ import {
   findArtifact,
   projectDataFromModuleState,
   projectRoot,
+  readArtifactContent,
   wakingUnhandled,
   type ProjectData,
   type ProjectEvent,
@@ -839,13 +840,19 @@ export class Projects {
       ctx.withRecord(async (record, request) => {
         const { root, data } = await this.readableProject(record, request);
         const bytes = await appFile(root, data, MANUAL);
-        if (!bytes)
+        let markdown =
+          bytes !== undefined ? new TextDecoder().decode(bytes) : undefined;
+        if (markdown === undefined) {
+          const filed = findArtifact(data, "user_manual");
+          const read = filed && (await readArtifactContent(filed));
+          if (read && read.content.trim() !== "") markdown = read.content;
+        }
+        if (markdown === undefined)
           return refuse(
             404,
             "manual_not_found",
             "The app has no user manual yet.",
           );
-        const markdown = new TextDecoder().decode(bytes);
         return json({
           markdown,
           pictures: await manualPictures(root, data, markdown),

@@ -448,6 +448,13 @@ async function saveFolder(
     const refusal = await approvalPackageRefusal(session, target);
     if (refusal !== undefined) return refusal;
   }
+  if (kind !== FILE_KIND && isDocumentKind(kind)) {
+    const example =
+      kind === "user_manual"
+        ? "app/docs/USER-MANUAL.md"
+        : "a single Markdown (.md) file";
+    return `${kind} is saved from a Markdown file, not a folder. Pass ${example} rather than a folder for kind ${kind}, or leave --kind out to save a folder.`;
+  }
   return saveAsFolder(session, target, {
     ...given,
     kind,
@@ -480,6 +487,9 @@ async function approvalPackageRefusal(
     session.project.data,
   );
   if (typeof validated === "string") return `Nothing to save: ${validated}`;
+  const indexStat = await statOf(join(folder, "index.html"));
+  if (!indexStat || !indexStat.isFile())
+    return "Nothing to save: an approval package folder must hold index.html, and this one has none.";
   return undefined;
 }
 

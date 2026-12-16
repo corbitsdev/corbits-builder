@@ -21,6 +21,12 @@ import {
   type ProjectConversation,
   type QuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
+import {
+  documentSection,
+  firstSection,
+  inShort,
+  stripFrontmatter,
+} from "@corbits-builder/schemas/in-short";
 import type { PlanViewStep } from "@corbits-builder/schemas/plan";
 import type { ProjectStage } from "@corbits-builder/schemas/project";
 import { type } from "arktype";
@@ -91,6 +97,8 @@ export type RouteContext = {
   ) => Promise<ConversationSnapshot>;
 };
 
+type SendSse = (event: string, data: unknown, id?: string) => void;
+
 const GRANT_URL =
   /(https?:\/\/(?:127\.0\.0\.1|localhost):\d+\/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 // Any file is taken: agents read it with their shell. One upload is one request, and Bun refuses a
@@ -105,6 +113,7 @@ const MATERIALS = {
 };
 const PICTURE_REF =
   /!\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)|<img\b[^>]*\bsrc=["']([^"']+)/g;
+const APPROVAL_SUMMARY_LIMIT = 1200;
 
 // The coder's checklist and manual, at the app folder's root and in its docs.
 export const ACCEPTANCE = "ACCEPTANCE.md";
@@ -228,6 +237,72 @@ function gatedDocumentKinds(
     for (const kind of step.approval.of) kinds.add(kind);
   }
   return kinds;
+}
+
+function trimSummaryTail(text: string): string {
+  let end = text.length;
+  while (end > 0) {
+    const ch = text[end - 1];
+    if (
+      ch === " " ||
+      ch === "\t" ||
+      ch === "\n" ||
+      ch === "\r" ||
+      ch === "," ||
+      ch === ";" ||
+      ch === ":"
+    ) {
+      end -= 1;
+    } else {
+      break;
+    }
+  }
+  return text.slice(0, end);
+}
+
+function clipMarkdownSummary(markdown: string): string {
+  if (markdown.length <= APPROVAL_SUMMARY_LIMIT) return markdown;
+  const maxUnits = (APPROVAL_SUMMARY_LIMIT + 1) * 2;
+  const chars = Array.from(markdown.slice(0, maxUnits));
+  if (chars.length <= APPROVAL_SUMMARY_LIMIT && markdown.length <= maxUnits) {
+    return markdown;
+  }
+  const clipped = chars.slice(0, APPROVAL_SUMMARY_LIMIT - 1).join("");
+  const minBoundary = Math.floor(clipped.length / 2);
+  const lineBreak = clipped.lastIndexOf("\n");
+  const wordBreak = clipped.lastIndexOf(" ");
+  const cut =
+    lineBreak >= minBoundary
+      ? clipped.slice(0, lineBreak)
+      : wordBreak >= minBoundary
+        ? clipped.slice(0, wordBreak)
+        : clipped;
+  const head = trimSummaryTail(cut);
+  return `${head === "" ? clipped : head}…`;
+}
+
+/** Extracts the concise Markdown summary (`## In short`, `## Summary`, or first section) for approval cards. */
+export function approvalDocumentSummary(content: string): string | undefined {
+  const body = stripFrontmatter(content);
+  const section =
+    inShort(body) ?? documentSection(body, "Summary") ?? firstSection(body);
+  if (section === undefined || section === "") return undefined;
+  return clipMarkdownSummary(section);
+}
+
+async function pendingApprovalSummary(
+  data: ProjectData,
+  pending: PendingDocumentApproval,
+): Promise<string | undefined> {
+  const artifact = findArtifact(data, pending.artifactId);
+  if (!artifact) return undefined;
+  try {
+    const read = await readArtifactContent(artifact, pending.version);
+    if (!read) return undefined;
+    return approvalDocumentSummary(read.content);
+  } catch {
+    return undefined;
+  }
 }
 
 /** Derives the latest reviewable written document awaiting approval from durable artifact state. */
@@ -446,8 +521,6 @@ export function stepRunStatus(
     : { status: "idle" };
 }
 
-type SendSse = (event: string, data: unknown, id?: string) => void;
-
 /** A server-sent event stream that lives until the browser goes. */
 function eventStream(
   request: Request,
@@ -611,11 +684,23 @@ export function mountConversationRoutes(
 ) {
   router.get(
     `${prefix}/conversation`,
-    ctx.withRecord(async (record, request) =>
-      json(
-        projectConversation(await ctx.conversationSnapshot(record, request)),
-      ),
-    ),
+    ctx.withRecord(async (record, request) => {
+      const snapshot = await ctx.conversationSnapshot(record, request);
+      const conversation = projectConversation(snapshot);
+      if (conversation.pendingDocumentApproval !== null) {
+        const summary = await pendingApprovalSummary(
+          snapshot.data,
+          conversation.pendingDocumentApproval,
+        );
+        if (summary !== undefined) {
+          conversation.pendingDocumentApproval = {
+            ...conversation.pendingDocumentApproval,
+            summary,
+          };
+        }
+      }
+      return json(conversation);
+    }),
   );
   router.post(
     `${prefix}/messages`,

@@ -22,6 +22,7 @@ import {
 } from "./agent-output.ts";
 import { usageCommand } from "../coordinator/command-handlers.ts";
 import { filed, seed, startApp } from "./inputs.ts";
+import { agentStartApprovalRefusal } from "./plan.ts";
 import type { RunRecord } from "./project.ts";
 import { rulesSection, subagentPrompt } from "../coordinator/prompt.ts";
 import { kindRefusal } from "./session-files.ts";
@@ -147,15 +148,26 @@ function buildRunStart(
   };
 }
 
-function assertSessionActive(session: SessionContext) {
-  if (session.isClosed) throw new Error("session_closed");
-  if (session.isStopping) throw new Error("session_stopping");
+function haltError(session: SessionContext): Error {
+  return new Error(session.isClosed ? "session_closed" : "session_stopping");
 }
 
-function isRunHalted(session: SessionContext, runId: string) {
+function assertSessionActive(session: SessionContext, epoch: number): void {
+  if (session.isClosed) throw new Error("session_closed");
+  if (session.isStopping || session.stopEpoch !== epoch) {
+    throw new Error("session_stopping");
+  }
+}
+
+function isRunHalted(
+  session: SessionContext,
+  runId: string,
+  epoch: number,
+): boolean {
   return (
     session.isClosed ||
     session.isStopping ||
+    session.stopEpoch !== epoch ||
     session.run(runId).status !== "running"
   );
 }
@@ -168,7 +180,8 @@ export async function spawn(
   session: SessionContext,
   spec: Spawn,
 ): Promise<{ runId: string }> {
-  assertSessionActive(session);
+  const epoch = session.stopEpoch;
+  assertSessionActive(session, epoch);
   const agent = agentOf(session, spec.workflow);
   const runId = newId("agent");
   if (agent.inApp) {
@@ -187,11 +200,13 @@ export async function spawn(
     await mkdir(workspace, { recursive: true });
     const given = filed(session);
     const kept = await spec.keep?.(given);
-    if (kept?.values)
+    if (kept?.values) {
+      assertSessionActive(session, epoch);
       await session.project.record({
         type: "values.saved",
         values: kept.values,
       });
+    }
     const setUp = agent.inApp ? await startApp(session, root) : "";
     await seed(
       session,
@@ -209,6 +224,7 @@ export async function spawn(
     ]
       .filter((part) => part.trim() !== "")
       .join("\n\n");
+    assertSessionActive(session, epoch);
     await session.project.record({
       type: "run.started",
       run: buildRunStart(
@@ -223,29 +239,29 @@ export async function spawn(
     started = true;
     await writeSkills(workspace, { ...agent.skills, ...spec.skills });
     await session.linkAgent(runId, workspace);
-    if (isRunHalted(session, runId)) {
-      if (agent.inApp) session.releaseAppWriter(runId);
-      if (session.run(runId).status === "running") {
-        await session.project.record({
-          type: "run.ended",
-          runId,
-          status: "cancelled",
-        });
-      }
-      return { runId };
+    if (isRunHalted(session, runId, epoch)) {
+      throw haltError(session);
     }
-    await launch(session, runId, assignment);
+    await launch(session, runId, assignment, epoch);
     return { runId };
   } catch (cause) {
     if (agent.inApp) session.releaseAppWriter(runId);
-    if (started) {
-      const error = cause instanceof Error ? cause.message : String(cause);
-      await session.project.record({
-        type: "run.ended",
-        runId,
-        status: "failed",
-        error,
-      });
+    if (
+      started &&
+      !session.isClosed &&
+      session.run(runId).status === "running"
+    ) {
+      const halted = session.isStopping || session.stopEpoch !== epoch;
+      await session.project.record(
+        halted
+          ? { type: "run.ended", runId, status: "cancelled" }
+          : {
+              type: "run.ended",
+              runId,
+              status: "failed",
+              error: cause instanceof Error ? cause.message : String(cause),
+            },
+      );
     }
     throw cause;
   }
@@ -278,7 +294,12 @@ export function isSearchFallbackEnabled(session: SessionContext): boolean {
  * plugin's credentials reach it only through the forwarder, whose address is new each launch, so
  * that note goes with the message and not into the stored assignment.
  */
-async function launch(session: SessionContext, runId: string, message: string) {
+async function launch(
+  session: SessionContext,
+  runId: string,
+  message: string,
+  epoch: number,
+) {
   const record = session.run(runId);
   const agent = agentOf(session, record.workflow);
   const root = join(session.project.root, "runs", runId);
@@ -317,6 +338,9 @@ async function launch(session: SessionContext, runId: string, message: string) {
     | undefined;
   let registered = false;
   try {
+    if (isRunHalted(session, runId, epoch)) {
+      throw haltError(session);
+    }
     const { target } = sandboxed;
     access = session.options.forwarder.grant({
       tenantId: session.options.tenantId,
@@ -370,6 +394,9 @@ async function launch(session: SessionContext, runId: string, message: string) {
       savedCoreRunId !== undefined
         ? await session.core.readChildStatus(savedCoreRunId)
         : undefined;
+    if (isRunHalted(session, runId, epoch)) {
+      throw haltError(session);
+    }
     const childDirector = defineBuilderDirector({
       id: "child-director",
       systemPrompt,
@@ -459,14 +486,8 @@ async function launch(session: SessionContext, runId: string, message: string) {
         return closing;
       },
     };
-    if (
-      session.isClosed ||
-      session.isStopping ||
-      session.run(runId).status !== "running"
-    ) {
-      await close();
-      if (agent.inApp) session.releaseAppWriter(runId);
-      return;
+    if (isRunHalted(session, runId, epoch)) {
+      throw haltError(session);
     }
     session.live.set(runId, live);
     void work(session, live, message, {
@@ -612,6 +633,7 @@ async function continueAgent(
     return refused(`${run.runId} is already continuing.`);
   continuing.add(key);
   try {
+    const epoch = session.stopEpoch;
     if (session.isClosed || session.isStopping)
       return refused("The session is stopping.");
     if (run.status !== "paused")
@@ -625,20 +647,30 @@ async function continueAgent(
     }
     const priorReason = run.pausedReason ?? "Paused.";
     try {
+      assertSessionActive(session, epoch);
       await session.project.record({
         type: "run.continued",
         runId: run.runId,
         minutes,
       });
-      await launch(session, run.runId, continueMessage(run, minutes, note));
+      if (isRunHalted(session, run.runId, epoch)) {
+        throw haltError(session);
+      }
+      await launch(
+        session,
+        run.runId,
+        continueMessage(run, minutes, note),
+        epoch,
+      );
     } catch (cause) {
       if (inApp) session.releaseAppWriter(run.runId);
-      if (session.run(run.runId).status === "running") {
-        await session.project.record({
-          type: "run.paused",
-          runId: run.runId,
-          reason: priorReason,
-        });
+      if (!session.isClosed && session.run(run.runId).status === "running") {
+        const halted = session.isStopping || session.stopEpoch !== epoch;
+        await session.project.record(
+          halted
+            ? { type: "run.ended", runId: run.runId, status: "cancelled" }
+            : { type: "run.paused", runId: run.runId, reason: priorReason },
+        );
       }
       throw cause;
     }
@@ -722,6 +754,13 @@ async function startAgent(
     const wrong = kindRefusal(given.kind);
     if (wrong) return refused(wrong);
   }
+  const blocked = agentStartApprovalRefusal(
+    session.catalog,
+    session.planSteps(),
+    session.facts(),
+    given.kind,
+  );
+  if (blocked !== undefined) return refused(blocked);
   const names =
     typeof given.skills === "string"
       ? given.skills

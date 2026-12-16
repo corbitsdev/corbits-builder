@@ -108,6 +108,8 @@ export type SurfaceAction = ActionBase & {
     names: readonly string[];
     message: string;
   }) => unknown;
+  /** True when the surface declares its own on-screen decline/skip outcome. */
+  canDecline: boolean;
 };
 
 export type Action = DirectorAction | SurfaceAction;
@@ -325,6 +327,7 @@ function installSurface(
         declines: screen.declines?.(validated.output) ?? false,
       };
     },
+    canDecline: screen.declines !== undefined,
   };
   if (screen.state) installed.state = screen.state;
   if (screen.changesAt) installed.changesAt = screen.changesAt;
