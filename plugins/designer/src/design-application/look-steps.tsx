@@ -9,8 +9,8 @@ import { ChoiceCards, type Recommendation } from "../choice-cards.tsx";
 import { text } from "./definition.ts";
 import { guidedSlidersOf, type Draft } from "./guided.ts";
 import {
-  STEP_SAMPLE,
-  STEP_SAMPLE_SIZE,
+  LOOK_SAMPLE,
+  LOOK_SAMPLE_SIZE,
   withoutHiddenBlur,
 } from "./look-sample.ts";
 import { homeOf, lookOf, pairingOptions, paletteOptions } from "./looks.ts";
@@ -46,41 +46,32 @@ type LookStepProps = {
   disabled: boolean;
 };
 
+/**
+ * A look drawn on the sample page. The page is one set size, so it scales by the frame's width
+ * against its own.
+ */
 export function Preview({
-  sample,
   look,
   home,
   classes = styles,
 }: {
-  sample: string;
   look: Look;
   home?: DesignNotes["home"] | undefined;
   classes?: Readonly<Record<string, string>>;
 }) {
-  return (
-    <span className={classes.preview} inert>
-      <span className={classes.page}>
-        <PageFrame
-          title={text.sample.step.frame}
-          html={pageInQuickDesign(sample, { look, home })}
-        />
-      </span>
-    </span>
-  );
-}
-
-// The step sample is one fixed-size page. The frame is as wide as the step, so the page scales by
-// the frame's width against its own.
-function StepPreview({ draft, look }: { draft: Draft; look: Look }) {
   const frame = useRef<HTMLSpanElement>(null);
-  const shown = useMemo(() => withoutHiddenBlur(look), [look]);
+  const html = useMemo(
+    () =>
+      pageInQuickDesign(LOOK_SAMPLE, { look: withoutHiddenBlur(look), home }),
+    [look, home],
+  );
   useLayoutEffect(() => {
     const element = frame.current;
     if (element === null) return undefined;
     const fit = () => {
       element.style.setProperty(
         "--fit",
-        String(element.clientWidth / STEP_SAMPLE_SIZE.width),
+        String(element.clientWidth / LOOK_SAMPLE_SIZE.width),
       );
     };
     fit();
@@ -91,8 +82,10 @@ function StepPreview({ draft, look }: { draft: Draft; look: Look }) {
     };
   }, []);
   return (
-    <span ref={frame} className={styles.fitted}>
-      <Preview sample={STEP_SAMPLE} look={shown} home={homeOf(draft)} />
+    <span ref={frame} className={classes.preview} inert>
+      <span className={classes.page}>
+        <PageFrame title={text.sample.frame} html={html} />
+      </span>
     </span>
   );
 }
@@ -133,7 +126,7 @@ export function ColorStep({ draft, setDraft, disabled }: LookStepProps) {
       row={text.row}
       recommended={recommendationOf(draft, "palette")}
       preview={
-        hasSelection && look && <StepPreview draft={draft} look={look} />
+        hasSelection && look && <Preview look={look} home={homeOf(draft)} />
       }
     >
       {(palette, descriptionId) => (
@@ -169,7 +162,7 @@ export function TypographyStep({ draft, setDraft, disabled }: LookStepProps) {
         size="small"
         row={text.row}
         recommended={recommendationOf(draft, "pairing")}
-        preview={hasSelection && <StepPreview draft={draft} look={look} />}
+        preview={hasSelection && <Preview look={look} home={homeOf(draft)} />}
       >
         {(item, descriptionId) => (
           <TypeCard

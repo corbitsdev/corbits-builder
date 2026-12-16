@@ -70,7 +70,3 @@
   transform: scale(var(--fit, 1));
   transform-origin: 0 0;
 }
-
-.fitted {
-  display: block;
-}
