@@ -1,12 +1,37 @@
 import { expect, test } from "bun:test";
 import { GUIDED_START } from "./guided.ts";
-import { LOOK_SAMPLE, STEP_SAMPLE } from "./look-sample.ts";
+import { LOOK_SAMPLE, STEP_SAMPLE, withoutHiddenBlur } from "./look-sample.ts";
 import { lookOf } from "./looks.ts";
 import { pageInQuickDesign } from "./page-look.ts";
 import { pairings, palettes } from "./palettes-and-pairings.ts";
 import { quickDesigns } from "./quick-designs.ts";
 
-test("the step sample draws every token a guided step can change", () => {
+// The step sample leaves these out on purpose. Sizes and motion stay the sample's own so no box
+// moves between looks, a gap follows space-3 alone, and the rest color parts the sample does not
+// draw.
+const HELD_STILL = new Set([
+  "font-size-body",
+  "font-size-display",
+  "duration-micro",
+  "duration-standard",
+  "duration-large",
+  "ease-out",
+  "ease-in-out",
+  "space-1",
+  "space-2",
+  "space-4",
+  "space-6",
+  "space-8",
+  "space-12",
+  "space-16",
+  "segmented-track",
+  "segmented-thumb",
+  "scene-bottom",
+  "scene-counter",
+  "field-line",
+]);
+
+test("the step sample draws every token a guided step can change but the ones it holds still", () => {
   for (const palette of palettes)
     for (const pairing of pairings) {
       const look = lookOf({
@@ -15,9 +40,29 @@ test("the step sample draws every token a guided step can change", () => {
         pairing: pairing.id,
       });
       if (look === undefined) throw new Error(`${palette.id} draws no look`);
-      for (const token of Object.keys(look.light))
+      for (const token of Object.keys(look.light)) {
+        if (HELD_STILL.has(token)) continue;
         expect(STEP_SAMPLE).toMatch(new RegExp(`var\\(--${token}[,)]`));
+      }
     }
+});
+
+test("the step sample sets its own text sizes, so a pairing changes only the letters", () => {
+  expect(STEP_SAMPLE).not.toMatch(/var\(--font-size-/);
+  expect(STEP_SAMPLE).not.toContain("<script");
+});
+
+test("a card blurs its backdrop only in a scheme whose fill is see-through", () => {
+  const blurOf = (palette: string) => {
+    const look = lookOf({ ...GUIDED_START, palette, pairing: palette });
+    if (look === undefined) throw new Error(`${palette} draws no look`);
+    const shown = withoutHiddenBlur(look);
+    // The step preview must still pass the look check that every page goes through.
+    pageInQuickDesign(STEP_SAMPLE, { look: shown });
+    return [shown.light["material-blur"], shown.dark["material-blur"]];
+  };
+  expect(blurOf("quiet")).toEqual(["0px", "0px"]);
+  expect(blurOf("glass")).toEqual(["20px", "20px"]);
 });
 
 // A family a token file adds must be checked on the font service before it joins this list.

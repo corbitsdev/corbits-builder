@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
 import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
 import {
   fontSheetsOf,
@@ -8,7 +8,11 @@ import {
 import { ChoiceCards, type Recommendation } from "../choice-cards.tsx";
 import { text } from "./definition.ts";
 import { guidedSlidersOf, type Draft } from "./guided.ts";
-import { STEP_SAMPLE } from "./look-sample.ts";
+import {
+  STEP_SAMPLE,
+  STEP_SAMPLE_SIZE,
+  withoutHiddenBlur,
+} from "./look-sample.ts";
 import { homeOf, lookOf, pairingOptions, paletteOptions } from "./looks.ts";
 import { pageInQuickDesign } from "./page-look.ts";
 import { recommendedOn, type Element } from "./palettes-and-pairings.ts";
@@ -57,10 +61,44 @@ export function Preview({
     <span className={classes.preview} inert>
       <span className={classes.page}>
         <PageFrame
-          title={text.sample.step.mark}
+          title={text.sample.step.frame}
           html={pageInQuickDesign(sample, { look, home })}
         />
       </span>
+    </span>
+  );
+}
+
+// The styles size the page and its frame from the sample's own size, so it is written once.
+const PAGE_SIZE: CSSProperties & Record<`--${string}`, string> = {
+  "--page-width": String(STEP_SAMPLE_SIZE.width),
+  "--page-height": String(STEP_SAMPLE_SIZE.height),
+};
+
+// The step sample is one fixed-size page. The frame is as wide as the step, so the page scales by
+// the frame's width against its own.
+function StepPreview({ draft, look }: { draft: Draft; look: Look }) {
+  const frame = useRef<HTMLSpanElement>(null);
+  const shown = useMemo(() => withoutHiddenBlur(look), [look]);
+  useLayoutEffect(() => {
+    const element = frame.current;
+    if (element === null) return undefined;
+    const fit = () => {
+      element.style.setProperty(
+        "--fit",
+        String(element.clientWidth / STEP_SAMPLE_SIZE.width),
+      );
+    };
+    fit();
+    const resize = new ResizeObserver(fit);
+    resize.observe(element);
+    return () => {
+      resize.disconnect();
+    };
+  }, []);
+  return (
+    <span ref={frame} className={styles.fitted} style={PAGE_SIZE}>
+      <Preview sample={STEP_SAMPLE} look={shown} home={homeOf(draft)} />
     </span>
   );
 }
@@ -101,10 +139,7 @@ export function ColorStep({ draft, setDraft, disabled }: LookStepProps) {
       row={text.row}
       recommended={recommendationOf(draft, "palette")}
       preview={
-        hasSelection &&
-        look && (
-          <Preview sample={STEP_SAMPLE} look={look} home={homeOf(draft)} />
-        )
+        hasSelection && look && <StepPreview draft={draft} look={look} />
       }
     >
       {(palette, descriptionId) => (
@@ -140,11 +175,7 @@ export function TypographyStep({ draft, setDraft, disabled }: LookStepProps) {
         size="small"
         row={text.row}
         recommended={recommendationOf(draft, "pairing")}
-        preview={
-          hasSelection && (
-            <Preview sample={STEP_SAMPLE} look={look} home={homeOf(draft)} />
-          )
-        }
+        preview={hasSelection && <StepPreview draft={draft} look={look} />}
       >
         {(item, descriptionId) => (
           <TypeCard
