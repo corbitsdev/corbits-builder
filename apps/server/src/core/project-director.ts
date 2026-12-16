@@ -1,4 +1,7 @@
-import { QuestionAnswer } from "@corbits-builder/schemas/conversation";
+import {
+  deliveredAnswer,
+  GivenQuestionAnswer,
+} from "@corbits-builder/schemas/conversation";
 import { extend, type LayerContext } from "@corbits-experimental/core";
 import type {
   Cause,
@@ -515,7 +518,7 @@ function decideInput(
   if (cause.event.kind === "input.answer" && ctx.mine !== undefined) {
     const { gateId, answer } = cause.event.data;
     if (!ctx.state.gates.some((g) => g.gateId === gateId)) return [];
-    const parsed = QuestionAnswer(
+    const parsed = GivenQuestionAnswer(
       typeof answer.content === "string" && answer.content.length > 0
         ? { reply: answer.content }
         : answer.content,
@@ -527,7 +530,7 @@ function decideInput(
         : [
             builderModule.events.questionAnswered.append({
               questionId: ctx.mine,
-              answer: parsed,
+              answer: deliveredAnswer(parsed),
               at,
             }),
           ]),

@@ -674,4 +674,69 @@ describe("Core-backed project routes and conversation cutover", () => {
       type({ questionId: "string > 0" }).allows({ questionId: q.id }),
     ).toBe(true);
   });
+
+  test("POST /answers with details projects as answered (not withdrawn) and delivers details to the coordinator", async () => {
+    const q = await session.project.ask({
+      asked: {
+        questions: [
+          {
+            id: "q1",
+            header: "Platform",
+            question: "What kind of app?",
+            options: [{ label: "Phone app", description: "Mobile" }],
+            multiple: false,
+            custom: true,
+          },
+          {
+            id: "q2",
+            header: "Main use",
+            question: "What moment is this for?",
+            options: [{ label: "Quick check", description: "At a glance" }],
+            multiple: false,
+            custom: true,
+          },
+        ],
+      },
+    });
+    const runEnded = waitForRunEnd(session);
+    const res = await router.handle(
+      new Request(
+        "http://localhost/api/tenants/ws-cutover/projects/proj-cutover/answers",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            questionId: q.id,
+            answer: {
+              answers: { q1: ["Phone app"], q2: ["Quick check"] },
+              details: { q2: "Drop dead gorgeous animated UI" },
+            },
+          }),
+        },
+      ),
+    );
+    expect(res?.status).toBe(200);
+    await runEnded;
+
+    const convRes = await router.handle(
+      new Request(
+        "http://localhost/api/tenants/ws-cutover/projects/proj-cutover/conversation",
+      ),
+    );
+    expect(convRes?.status).toBe(200);
+    const conv = ProjectConversation(await convRes?.json());
+    if (conv instanceof type.errors) throw new Error(conv.summary);
+    const recorded = conv.questions.find((item) => item.questionId === q.id);
+    expect(recorded?.status).toBe("answered");
+    if (recorded?.status !== "answered")
+      throw new Error("expected answered question");
+    expect(
+      "answers" in recorded.answer ? recorded.answer.answers["q2"] : undefined,
+    ).toEqual(["Quick check", "Drop dead gorgeous animated UI"]);
+    expect(
+      inferenceCalls.some((call) =>
+        call.includes("Drop dead gorgeous animated UI"),
+      ),
+    ).toBe(true);
+  });
 });

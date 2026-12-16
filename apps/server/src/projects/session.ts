@@ -11,6 +11,7 @@ import {
 import type { Working } from "@corbits-builder/plugin";
 import {
   BUILDER_NOTE_LEAD,
+  deliveredAnswer,
   type GivenQuestionAnswer,
 } from "@corbits-builder/schemas/conversation";
 import { type } from "arktype";
@@ -900,16 +901,17 @@ export class Session implements SessionContext {
     this.answering.add(id);
     try {
       const { asked } = question;
+      const delivered = deliveredAnswer(given);
       let heard = "";
       let shouldResume = true;
-      if ("plugin" in asked && "output" in given) {
+      if ("plugin" in asked && "output" in delivered) {
         const screen = this.catalog.surfaces.find(
           (each) =>
             each.plugin === asked.plugin && each.action === asked.action,
         );
         if (!screen)
           throw new Error(`${asked.plugin} ${asked.action} is not installed`);
-        const answered = screen.answer(given.output);
+        const answered = screen.answer(delivered.output);
         if (!answered.ok) throw new Error(`refused: ${answered.text}`);
         shouldResume = answered.settles || answered.declines;
         await validateShownArtifacts(this.project, answered.approves);
@@ -941,19 +943,23 @@ export class Session implements SessionContext {
             ),
           );
         }
-        heard = `The person answered the ${screen.name} screen: ${json(given.output)}`;
-      } else if ("answers" in given)
-        heard = `The person answered: ${json(given.answers)}`;
-      else if ("reply" in given) {
-        if ("plugin" in asked) shouldResume = false;
-        heard = `The person replied instead of answering: ${given.reply}`;
-      } else heard = `The person answered: ${json(given)}`;
-      await this.project.answer(id, given);
+        heard = `The person answered the ${screen.name} screen: ${json(delivered.output)}`;
+      } else if ("answers" in delivered)
+        heard = `The person answered: ${json(delivered.answers)}`;
+      else if ("reply" in delivered) {
+        if ("plugin" in asked) {
+          shouldResume = false;
+          heard = `The person replied in chat instead of answering the ${asked.plugin} ${asked.action} screen (which closed it): ${delivered.reply}`;
+        } else {
+          heard = `The person replied instead of answering: ${delivered.reply}`;
+        }
+      } else heard = `The person answered: ${json(delivered)}`;
+      await this.project.answer(id, delivered);
       if (question.resume !== undefined && shouldResume) {
         const resumed = await resumeQuestionAnswer(
           this,
           question.resume,
-          given,
+          delivered,
         );
         if (resumed) heard += `\n\n${resumed}`;
       }
