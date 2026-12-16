@@ -23,7 +23,7 @@
   -webkit-app-region: no-drag;
 }
 
-/* The sidebar's toggle's place, kept on every page, so Home and the tabs never move when a page
+/* The sidebar's toggle's place after Home, kept on every page, so the tabs never move when a page
    with a sidebar comes or goes. */
 .sidebarSlot {
   display: flex;

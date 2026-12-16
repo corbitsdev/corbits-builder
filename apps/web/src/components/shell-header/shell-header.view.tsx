@@ -45,9 +45,6 @@ export function ShellHeaderView({
   const selected = tabs.some((tab) => tab.id === selectedTab);
   return (
     <header className={styles.header} data-slot="shell-header">
-      <div className={styles.sidebarSlot}>
-        {sidebarToggle === null ? null : <SidebarToggle {...sidebarToggle} />}
-      </div>
       <Tooltip label={wording.shell.home} side="bottom">
         <Button
           type="button"
@@ -61,6 +58,9 @@ export function ShellHeaderView({
           <House aria-hidden="true" />
         </Button>
       </Tooltip>
+      <div className={styles.sidebarSlot}>
+        {sidebarToggle === null ? null : <SidebarToggle {...sidebarToggle} />}
+      </div>
       {/* No panels: the page under the header is every tab's content. Manual, so moving along the
           tabs with the arrows doesn't open a project at each step. */}
       <Tabs.Root
