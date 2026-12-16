@@ -299,13 +299,21 @@ export function Field({ children }: { children: ReactNode }) {
   );
 }
 
+/** A menu's corner radius; the chevron keeps this far from the panel's sides, off its curve. */
+export const MENU_RADIUS = 10;
+
 /** A menu's panel: a raised sheet whose chevron points at what opened it, as a tooltip's does. */
 export function MenuPanel({
   children,
   ...props
 }: Omit<ComponentProps<typeof MenuContent>, "className">) {
   return (
-    <MenuContent {...props} className={styles.menuPanel} data-slot="menu-panel">
+    <MenuContent
+      arrowPadding={MENU_RADIUS}
+      {...props}
+      className={styles.menuPanel}
+      data-slot="menu-panel"
+    >
       {children}
       <DropdownMenu.Arrow className={styles.menuArrow} width={14} height={7} />
     </MenuContent>

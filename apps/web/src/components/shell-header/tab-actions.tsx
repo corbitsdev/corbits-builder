@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import { Ellipsis } from "lucide-react";
 import { Tooltip } from "@corbits/react-ui/ui/tooltip";
 import { wording } from "../../config.ts";
+import { MENU_RADIUS } from "../primitives.tsx";
 import styles from "./shell-header.module.css";
 
 /**
@@ -23,6 +24,7 @@ export type TabMenuPlacement = {
   side: "bottom";
   align: "end";
   sideOffset: number;
+  alignOffset: number;
 };
 
 // The button stands centred in the 44px header, so this drops the menu just under the hairline.
@@ -30,6 +32,9 @@ const PLACEMENT: TabMenuPlacement = {
   side: "bottom",
   align: "end",
   sideOffset: (44 - 18) / 2 + 4,
+  // The 14px chevron must sit off the panel's rounded corner yet centre on the 18px button, so the
+  // panel's end runs past the button's by the difference.
+  alignOffset: -(MENU_RADIUS + 14 / 2 - 18 / 2),
 };
 
 /** Draws the page's menu on the selected tab, opened by the tab's own "more" button. */
