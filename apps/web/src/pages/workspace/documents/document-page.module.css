@@ -455,15 +455,18 @@
   background-color: color-mix(in oklab, var(--wb-action) 10%, transparent);
 }
 
-/* Where the contents and the margin only just fit beside the page, they draw in to it: the page
+/* Where the contents and the margin only just fit beside the page, or the margin alone does, they
+   draw in to it: the page
    keeps its line length but its own gutter narrows, and the contents stand a step nearer, so
    neither sits stranded out from the words. */
-@container (74rem <= width < 90rem) {
+@container (width < 90rem) {
   .layout {
     --document-page-gutter: var(--space-6);
     --sheet-width: calc(768px - 2 * (64px - var(--space-6)));
   }
+}
 
+@container (74rem <= width < 90rem) {
   .side {
     padding-right: var(--space-6);
   }
