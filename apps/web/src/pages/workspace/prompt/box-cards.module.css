@@ -27,6 +27,9 @@
    on the name's line. */
 .version {
   vertical-align: 1px;
+  /* Snug to its words: it takes no line height from the heading it sits in. */
+  padding-block: 1px;
+  line-height: 14px;
   /* A version is written v1, not V1, whatever the library's badges do with their words. */
   text-transform: none;
 }
