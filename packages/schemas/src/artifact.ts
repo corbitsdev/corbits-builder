@@ -307,6 +307,8 @@ export const FilesAddress = type({
   "+": "reject",
   url: "string > 0",
   download: "string > 0",
+  // The filed screenshots by path, one per route of a design; a design filed without them has none.
+  "shots?": "string[]",
 });
 export type FilesAddress = typeof FilesAddress.infer;
 
@@ -381,17 +383,19 @@ export const AcceptedMaterials = type({
 });
 export type AcceptedMaterials = typeof AcceptedMaterials.infer;
 
-// A document is approved only when its latest filed version has been approved.
+// Written documents are approved once, so any approved version settles later revisions; plain files
+// share their kind's pattern but are approved version by version.
+export const isApprovedOnce = (kind: string) =>
+  isDocumentKind(kind) && kind !== "file";
+
+// Any recorded approval settles a written document; other artifacts match their latest version.
 export function isApproved(item: {
+  kind: string;
   version: number;
   approvedVersion?: number;
-  writtenFor?: { version: number };
 }): boolean {
   if (item.approvedVersion === undefined) return false;
-  if (
-    item.writtenFor !== undefined &&
-    item.approvedVersion < item.writtenFor.version
-  )
-    return false;
-  return item.approvedVersion === item.version;
+  return isApprovedOnce(item.kind)
+    ? item.approvedVersion >= 1
+    : item.approvedVersion === item.version;
 }

@@ -1,6 +1,6 @@
 import { readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import {
   addBundleFile,
   bundleContent,
@@ -76,6 +76,10 @@ const BUILDER_FOLDERS: ReadonlySet<string> = new Set([
   SKILLS,
   ".builder",
 ]);
+const COOKIE_PREFIX_START = "__cb_";
+// Browsers share cookies across ports on 127.0.0.1, so each preview namespaces app cookies and drops Builder auth cookies.
+const BUILDER_COOKIE =
+  /^(?:builder_local_session$|(?:__(?:secure|host)-)?better-auth\.)/i;
 const DEFAULT_BLOCKED_PORTS: readonly number[] = [8100, 8101];
 // Where an agent reports project values; Builder reads it when the work is filed.
 export const VALUES_FILE = "out/values.json";
@@ -190,8 +194,11 @@ export class Preview {
   private closed = false;
   private revision = 0;
   private lock: Promise<void> = Promise.resolve();
+  private readonly cookiePrefix: string;
 
-  constructor(private readonly options: PreviewOptions) {}
+  constructor(private readonly options: PreviewOptions) {
+    this.cookiePrefix = previewCookiePrefix(options.root, options.folder);
+  }
 
   private async serialized<T>(work: () => Promise<T>): Promise<T> {
     const previous = this.lock;
@@ -531,9 +538,9 @@ export class Preview {
             : new Response("WebSocket upgrade failed.", { status: 400 });
         }
         const headers = new Headers(request.headers);
-        // Strip Builder's session credentials so generated previews on loopback cannot read them.
-        headers.delete("cookie");
-        headers.delete("authorization");
+        const cookie = forwardCookies(headers.get("cookie"), this.cookiePrefix);
+        if (cookie !== undefined) headers.set("cookie", cookie);
+        else headers.delete("cookie");
         headers.set("host", target.host);
         try {
           const upstream = await fetch(target, {
@@ -543,9 +550,13 @@ export class Preview {
             redirect: "manual",
             decompress: false,
           });
-          // Strip Set-Cookie so a generated preview on localhost cannot overwrite Builder's session cookie.
           const responseHeaders = new Headers(upstream.headers);
           responseHeaders.delete("set-cookie");
+          for (const setCookie of upstream.headers.getSetCookie()) {
+            const namespaced = namespaceSetCookie(setCookie, this.cookiePrefix);
+            if (namespaced !== undefined)
+              responseHeaders.append("set-cookie", namespaced);
+          }
           return new Response(upstream.body, {
             status: upstream.status,
             statusText: upstream.statusText,
@@ -595,6 +606,50 @@ export class Preview {
 }
 
 const localAddress = (port: number) => `http://127.0.0.1:${String(port)}/`;
+
+function previewCookiePrefix(root: string, folder: string): string {
+  const hash = new Bun.CryptoHasher("sha256")
+    .update(`${resolve(root)}\0${resolve(folder)}`)
+    .digest("hex")
+    .slice(0, 8);
+  return `${COOKIE_PREFIX_START}${hash}_`;
+}
+
+function forwardCookies(
+  header: string | null,
+  prefix: string,
+): string | undefined {
+  if (!header) return undefined;
+  const kept: string[] = [];
+  for (const raw of header.split(";")) {
+    const pair = raw.trim();
+    const eq = pair.indexOf("=");
+    if (eq <= 0) continue;
+    const name = pair.slice(0, eq).trim();
+    if (!name.startsWith(prefix)) continue;
+    const original = name.slice(prefix.length);
+    if (original === "" || BUILDER_COOKIE.test(original)) continue;
+    kept.push(`${original}=${pair.slice(eq + 1)}`);
+  }
+  return kept.length > 0 ? kept.join("; ") : undefined;
+}
+
+function namespaceSetCookie(
+  setCookie: string,
+  prefix: string,
+): string | undefined {
+  const semi = setCookie.indexOf(";");
+  const pair = semi === -1 ? setCookie : setCookie.slice(0, semi);
+  const eq = pair.indexOf("=");
+  const name = eq === -1 ? "" : pair.slice(0, eq).trim();
+  // Browsers resend a nameless cookie (=name=value) without the leading equals sign, so drop empty names.
+  if (name === "" || BUILDER_COOKIE.test(name)) return undefined;
+  const attrs =
+    semi === -1
+      ? ""
+      : setCookie.slice(semi).replace(/;\s*domain\s*=[^;]*/gi, "");
+  return `${prefix}${name}=${pair.slice(eq + 1)}${attrs}`;
+}
 
 function isHtmlNavigation(request: Request): boolean {
   return (

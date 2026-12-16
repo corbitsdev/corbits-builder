@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +8,8 @@ import { runCall } from "./host.ts";
 import { LookCall, lookCommand, serveWorkspace, stepArgs } from "./look.ts";
 import { createTarget, type Target } from "./target.ts";
 import type { HostTool } from "./tools.ts";
+
+const testWithBrowser = Bun.which("agent-browser") === null ? test.skip : test;
 
 describe("LookCall interactive steps", () => {
   test("accepts click, fill, press, and wait steps and maps them to agent-browser args", () => {
@@ -182,6 +185,10 @@ describe("lookCommand page validation and serveWorkspace", () => {
     await mkdir(join(workspace, "empty-dir"), { recursive: true });
     await mkdir(join(workspace, "symlink-index"), { recursive: true });
     await writeFile(join(workspace, "out", "index.html"), "<h1>design</h1>");
+    await writeFile(
+      join(workspace, "routes.html"),
+      "<body><script>(onhashchange=()=>console.log((document.body.textContent=location.hash)))()</script></body>",
+    );
     await writeFile(join(workspace, "tokens.css"), ":root { --bg: #fff; }");
     await writeFile(join(workspace, "notes.md"), "# notes");
     await symlink(outsideFile, join(workspace, "escape.html"));
@@ -223,6 +230,50 @@ describe("lookCommand page validation and serveWorkspace", () => {
       expect(typeof result !== "string" && result.isError).toBe(true);
     }
   });
+
+  const shot = (out: string) => {
+    const shots = [
+      { hash: "#/a", out: "a.png" },
+      { hash: "#/b", out },
+    ];
+    return lookCommand(() => target).run(
+      { url: "routes.html#/start", shots },
+      { cwd: workspace },
+    );
+  };
+
+  test("rejects invalid shot destinations before a browser starts", async () => {
+    const spawn = spyOn(Bun, "spawn");
+    for (const bad of [
+      "   ",
+      "../nope/escape.png",
+      "outside-dir/nope/escape.png",
+    ])
+      expect(await shot(bad)).toMatchObject({ isError: true });
+    expect(existsSync(join(root, "nope"))).toBe(false);
+    expect(spawn).not.toHaveBeenCalled();
+    spawn.mockRestore();
+  });
+
+  testWithBrowser(
+    "captures hash routes and fails on bad out",
+    async () => {
+      const spawn = spyOn(Bun, "spawn");
+      const out = "out/.shots/home/default.png";
+      const result = await shot(out);
+      const calls = JSON.stringify(spawn.mock.calls);
+      spawn.mockRestore();
+      const [a, b] = [join(workspace, "a.png"), join(workspace, out)];
+      expect(result).toMatchObject({
+        content: expect.stringContaining(`pass ${JSON.stringify([a, b])}`),
+        data: { console: "[log] #/start\n[log] #/a\n[log] #/b" },
+      });
+      expect(calls.match(/"batch","--bail"/g)).toHaveLength(1);
+      expect(await Bun.file(a).bytes()).not.toEqual(await Bun.file(b).bytes());
+      expect(await shot("empty-dir")).toMatchObject({ isError: true });
+    },
+    30_000,
+  );
 
   test("serves workspace files and folder indexes with tightened CSP while blocking traversal, symlinks, and non-GET/HEAD methods", async () => {
     const htmlRes = await fetch(`${baseUrl}/out/index.html`);

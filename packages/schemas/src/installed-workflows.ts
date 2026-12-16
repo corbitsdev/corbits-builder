@@ -8,7 +8,7 @@ export const PortVariable = type(/^[A-Z][A-Z0-9_]*$/);
 export const AppRun = type({
   "+": "reject",
   command: "string > 0",
-  "waitFor?": "string > 0",
+  "waitFor?": "/\\S/",
   port: PortVariable,
   extraPorts: PortVariable.array().default(() => []),
 });
