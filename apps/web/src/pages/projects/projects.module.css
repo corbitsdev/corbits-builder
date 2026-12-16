@@ -6,7 +6,10 @@
   width: 100%;
   min-height: 100%;
   margin: 0 auto;
-  padding: var(--space-6);
+  /* Centred in the window, not just the space under the header: the eye measures from the window's
+     top edge, so the page gives the header's height back at its foot. */
+  padding: var(--space-6) var(--space-6)
+    calc(var(--space-6) + var(--shell-header-height));
 }
 
 /* The prompt is the page: centered in the pane's height, a reading width
