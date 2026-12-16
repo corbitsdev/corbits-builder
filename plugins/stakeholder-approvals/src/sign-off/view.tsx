@@ -1,10 +1,7 @@
 import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
+import { ScreenSettled } from "@corbits-builder/plugin-ui/screen-card";
 import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
-import {
-  ScreenCard,
-  ScreenSettled,
-} from "@corbits-builder/plugin-ui/screen-card";
 import { Suspense } from "react";
 import { Fault, Note } from "../notes.tsx";
 import type { Resources } from "../resources.tsx";
@@ -15,6 +12,7 @@ import { PickReviewers } from "./pick-reviewers.tsx";
 import { Responses } from "./responses.tsx";
 import type { Input } from "./schema.ts";
 import { SKIPPED, SkipButton, type SignOffAnswer } from "./skip.tsx";
+import { StageCard } from "./stage-card.tsx";
 
 type Prepared = ReturnType<NonNullable<typeof signOff.fromProject>>;
 type Props = ScreenViewProps<
@@ -59,8 +57,9 @@ export function SignOffScreen(props: Props) {
     return (
       <Suspense
         fallback={
-          <ScreenCard
+          <StageCard
             title={text.signOff.pickHeading}
+            hint={text.signOff.pickLead}
             actions={
               <ScreenActions note={faultNote} declines>
                 <SkipButton
@@ -71,7 +70,7 @@ export function SignOffScreen(props: Props) {
             }
           >
             <Note role="status">{text.round.loading}</Note>
-          </ScreenCard>
+          </StageCard>
         }
       >
         <PickReviewers
@@ -94,7 +93,7 @@ export function SignOffScreen(props: Props) {
   return (
     <Suspense
       fallback={
-        <ScreenCard
+        <StageCard
           title={title}
           hint={text.signOff.lead}
           actions={
@@ -108,7 +107,7 @@ export function SignOffScreen(props: Props) {
           }
         >
           <Note role="status">{text.signOff.readingDecks}</Note>
-        </ScreenCard>
+        </StageCard>
       }
     >
       <Responses

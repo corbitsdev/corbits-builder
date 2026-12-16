@@ -1,13 +1,12 @@
-import { Button, Input } from "@corbits/react-ui";
+import { Button, Checkbox, Input } from "@corbits/react-ui";
 import type { ProjectDocuments } from "@corbits-builder/plugin-ui/screen";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
-import { ScreenCard } from "@corbits-builder/plugin-ui/screen-card";
 import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
 import { type } from "arktype";
-import { Plus } from "lucide-react";
-import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Plus, X } from "lucide-react";
+import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { packageReviewers, reviewerKey, savedAsInput } from "../bundle.ts";
-import { Fault, Note } from "../notes.tsx";
+import { Fault } from "../notes.tsx";
 import {
   clearFailedPackage,
   PACKAGE_KIND,
@@ -21,6 +20,7 @@ import {
 import styles from "../sign-off.module.css";
 import { text } from "../text.ts";
 import { SKIPPED, SkipButton, type SignOffAnswer } from "./skip.tsx";
+import { StageCard } from "./stage-card.tsx";
 
 type PickReviewersProps = {
   documents: ProjectDocuments;
@@ -37,20 +37,17 @@ type PickReviewersProps = {
   fault: string | undefined;
 };
 
-type ChoiceProps = {
-  checked: boolean;
-  label: string;
-  description?: string;
-  onPick: () => void;
-};
-
 type ReviewerChoicesProps = {
   offered: readonly ReviewerInputValue[];
   picked: ReadonlySet<string>;
+  /** Those added on this screen, which can be taken off it again. */
+  removable: ReadonlySet<string>;
   onToggle: (key: string) => void;
+  onRemove: (key: string) => void;
 };
 
 type AddReviewerFormProps = {
+  nameRef: RefObject<HTMLInputElement | null>;
   hasOffered: boolean;
   disabled: boolean;
   onAdd: (reviewer: ReviewerInputValue) => void;
@@ -91,45 +88,13 @@ function reviewerDescription(reviewer: ReviewerInputValue): string {
   return `${reviewer.persona} · ${reviewer.email}`;
 }
 
-function actionLabelFor(
-  chosenCount: number,
-  packageVersion: number | undefined,
-) {
-  if (chosenCount === 0) return text.signOff.skip;
-  return packageVersion === undefined
-    ? text.signOff.generate
-    : text.signOff.start;
-}
-
-function StageShell({ children }: { children: ReactNode }) {
-  return (
-    <div className={styles.stage} data-slot="stakeholder-stage">
-      <div className={styles.stageCard}>{children}</div>
-    </div>
-  );
-}
-
-function Choice({ checked, label, description, onPick }: ChoiceProps) {
-  return (
-    <label className={styles.choice}>
-      <span className={styles.mark}>
-        <input type="checkbox" checked={checked} onChange={onPick} />
-        <span className={styles.tick} aria-hidden="true" />
-      </span>
-      <span className={styles.choiceText}>
-        <span className={styles.choiceLabel}>{label}</span>
-        {description !== undefined && (
-          <span className={styles.choiceDescription}>{description}</span>
-        )}
-      </span>
-    </label>
-  );
-}
-
-function ReviewerChoices({ offered, picked, onToggle }: ReviewerChoicesProps) {
-  if (offered.length === 0) {
-    return <Note>{text.signOff.emptyReviewersHint}</Note>;
-  }
+function ReviewerChoices({
+  offered,
+  picked,
+  removable,
+  onToggle,
+  onRemove,
+}: ReviewerChoicesProps) {
   return (
     <div
       className={styles.choices}
@@ -139,13 +104,27 @@ function ReviewerChoices({ offered, picked, onToggle }: ReviewerChoicesProps) {
       {offered.map((reviewer) => {
         const key = reviewerKey(reviewer);
         return (
-          <Choice
-            key={key}
-            checked={picked.has(key)}
-            label={reviewer.name}
-            description={reviewerDescription(reviewer)}
-            onPick={() => onToggle(key)}
-          />
+          <div key={key} className={styles.choice}>
+            <Checkbox
+              className={styles.pick ?? ""}
+              checked={picked.has(key)}
+              label={reviewer.name}
+              description={reviewerDescription(reviewer)}
+              onCheckedChange={() => onToggle(key)}
+            />
+            {removable.has(key) && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className={styles.remove}
+                aria-label={text.signOff.removeLabel(reviewer.name)}
+                onClick={() => onRemove(key)}
+              >
+                <X size={14} aria-hidden="true" />
+              </Button>
+            )}
+          </div>
         );
       })}
     </div>
@@ -153,12 +132,12 @@ function ReviewerChoices({ offered, picked, onToggle }: ReviewerChoicesProps) {
 }
 
 function AddReviewerForm({
+  nameRef,
   hasOffered,
   disabled,
   onAdd,
 }: AddReviewerFormProps) {
   const id = useId();
-  const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
   const [persona, setPersona] = useState("");
   const [email, setEmail] = useState("");
@@ -183,7 +162,7 @@ function AddReviewerForm({
       {hasOffered && (
         <p className={styles.addHeading}>{text.signOff.addAnother}</p>
       )}
-      <div className={styles.addRow}>
+      <div className={styles.addFields}>
         <div className={styles.addField}>
           <label htmlFor={`${id}-name`} className={styles.label}>
             {text.signOff.nameField}
@@ -213,23 +192,21 @@ function AddReviewerForm({
             onChange={(event) => setPersona(event.target.value)}
           />
         </div>
-      </div>
-      <div className={styles.addField}>
-        <label htmlFor={`${id}-email`} className={styles.label}>
-          {text.signOff.emailField}
-        </label>
-        <Input
-          id={`${id}-email`}
-          name="reviewer-email"
-          type="email"
-          value={email}
-          placeholder={text.signOff.emailPlaceholder}
-          disabled={disabled}
-          autoComplete="off"
-          onChange={(event) => setEmail(event.target.value)}
-        />
-      </div>
-      <div className={styles.addActions}>
+        <div className={styles.addField}>
+          <label htmlFor={`${id}-email`} className={styles.label}>
+            {text.signOff.emailField}
+          </label>
+          <Input
+            id={`${id}-email`}
+            name="reviewer-email"
+            type="email"
+            value={email}
+            placeholder={text.signOff.emailPlaceholder}
+            disabled={disabled}
+            autoComplete="off"
+            onChange={(event) => setEmail(event.target.value)}
+          />
+        </div>
         <Button
           type="submit"
           variant="secondary"
@@ -269,6 +246,7 @@ export function PickReviewers({
   );
   const [localFault, setLocalFault] = useState<string | null>(null);
   const [, setRetryCount] = useState(0);
+  const nameRef = useRef<HTMLInputElement>(null);
   useComposerBridge({
     placeholder:
       offered.length === 0
@@ -283,32 +261,30 @@ export function PickReviewers({
       setRetryCount((count) => count + 1);
     };
     return (
-      <StageShell>
-        <ScreenCard
-          title={text.signOff.pickHeading}
-          actions={
-            <ScreenActions
-              note={fault === undefined ? null : <Fault>{fault}</Fault>}
-              declines
+      <StageCard
+        title={text.signOff.pickHeading}
+        actions={
+          <ScreenActions
+            note={fault === undefined ? null : <Fault>{fault}</Fault>}
+            declines
+          >
+            <Button
+              type="button"
+              size="sm"
+              disabled={submitting}
+              onClick={retry}
             >
-              <Button
-                type="button"
-                size="sm"
-                disabled={submitting}
-                onClick={retry}
-              >
-                {text.signOff.retry}
-              </Button>
-              <SkipButton
-                disabled={submitting}
-                onSkip={() => void onSubmit(SKIPPED)}
-              />
-            </ScreenActions>
-          }
-        >
-          <Fault>{loadFault}</Fault>
-        </ScreenCard>
-      </StageShell>
+              {text.signOff.retry}
+            </Button>
+            <SkipButton
+              disabled={submitting}
+              onSkip={() => void onSubmit(SKIPPED)}
+            />
+          </ScreenActions>
+        }
+      >
+        <Fault>{loadFault}</Fault>
+      </StageCard>
     );
   }
 
@@ -333,8 +309,13 @@ export function PickReviewers({
       return next;
     });
   };
+  // Focus goes where the person would put the name right, since the button they pressed is gone.
+  const removeReviewer = (key: string) => {
+    setAdded((prev) => prev.filter((each) => reviewerKey(each) !== key));
+    setPicked((prev) => new Set([...prev].filter((each) => each !== key)));
+    nameRef.current?.focus();
+  };
   const go = async () => {
-    if (chosen.length === 0) return onSubmit(SKIPPED);
     if (packageVersion === undefined)
       return onSubmit({ chose: "reviewers", reviewers: chosen });
     if (onStartRound === undefined) {
@@ -345,33 +326,56 @@ export function PickReviewers({
     await onStartRound(packageVersion, chosen);
   };
   const shownFault = localFault ?? fault;
-  const faultNote: ReactNode =
-    shownFault === undefined ? null : <Fault>{shownFault}</Fault>;
+  // What the person added comes after what the project already offered.
+  const removable = new Set(offered.slice(baseOffered.length).map(reviewerKey));
 
   return (
-    <StageShell>
-      <ScreenCard
-        title={text.signOff.pickHeading}
-        actions={
-          <ScreenActions note={faultNote}>
-            <Button
-              type="button"
-              size="sm"
-              disabled={submitting}
-              onClick={() => void go()}
-            >
-              {actionLabelFor(chosen.length, packageVersion)}
-            </Button>
-          </ScreenActions>
-        }
-      >
-        <ReviewerChoices offered={offered} picked={picked} onToggle={toggle} />
+    <StageCard
+      title={text.signOff.pickHeading}
+      hint={
+        offered.length === 0
+          ? text.signOff.emptyReviewersHint
+          : text.signOff.pickLead
+      }
+      actions={
+        <ScreenActions
+          note={shownFault === undefined ? null : <Fault>{shownFault}</Fault>}
+          declines
+        >
+          <Button
+            type="button"
+            size="sm"
+            disabled={submitting || chosen.length === 0}
+            onClick={() => void go()}
+          >
+            {packageVersion === undefined
+              ? text.signOff.generate
+              : text.signOff.start}
+          </Button>
+          <SkipButton
+            disabled={submitting}
+            onSkip={() => void onSubmit(SKIPPED)}
+          />
+        </ScreenActions>
+      }
+    >
+      <div className={styles.surface}>
+        {offered.length > 0 && (
+          <ReviewerChoices
+            offered={offered}
+            picked={picked}
+            removable={removable}
+            onToggle={toggle}
+            onRemove={removeReviewer}
+          />
+        )}
         <AddReviewerForm
+          nameRef={nameRef}
           hasOffered={offered.length > 0}
           disabled={submitting}
           onAdd={addReviewer}
         />
-      </ScreenCard>
-    </StageShell>
+      </div>
+    </StageCard>
   );
 }

@@ -1,3 +1,5 @@
+/* The top padding clears the room's close button, and the bottom padding clears the floating prompt
+   box, as the design screens' stage does. */
 .stage {
   display: flex;
   flex-direction: column;
@@ -5,48 +7,91 @@
   box-sizing: border-box;
   width: 100%;
   min-height: 100%;
-  padding: var(--space-8) clamp(var(--space-4), 4vw, var(--space-6))
-    calc(var(--space-8) + var(--box-height, 5rem));
+  padding-block-start: calc(var(--space-12) + var(--space-2));
+  padding-inline: var(--space-6);
+  padding-block-end: calc(
+    var(--dock-height, var(--box-height, 0px)) + var(--space-12)
+  );
 }
 
-.stageCard {
+/* On a stage the card is the page itself: its heading stands on the pane, and only the list of
+   people has a surface. It is as wide as the prompt box, so their edges line up. */
+.stage > .page {
   width: 100%;
-  max-width: 36rem;
-  margin-block: auto;
+  max-width: 46rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
 }
 
-.responsesCard {
-  width: 100%;
-  max-width: 56rem;
-  margin-block: auto;
+.stage > .page > h3 {
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.3125;
+  color: var(--wb-foreground);
+  text-wrap: balance;
 }
 
-.reviewers {
-  display: flex;
-  flex-direction: column;
+.stage > .page > h3 + p {
+  margin-top: var(--space-2);
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+}
+
+.stage > .page > :is(h3, h3 + p) + div {
+  margin-top: var(--space-6);
+}
+
+/* The pane scrolls the whole page, so the card's body neither caps its height nor fades its edges. */
+.stage > .page > div:first-of-type > div {
+  max-height: none;
+  overflow: visible;
+}
+
+.stage > .page > div:first-of-type > div::before,
+.stage > .page > div:first-of-type > div::after {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .stage {
+    padding-block-start: var(--space-6);
+    padding-inline: var(--space-4);
+  }
+
+  /* The room's close button stands on the heading's first line here. */
+  .stage > .page > h3 {
+    padding-inline-end: var(--space-8);
+    font-size: 1.5rem;
+  }
+}
+
+/* The one surface: people, then what adds another, parted by hairlines rather than boxed again. */
+.surface {
   margin: 0;
   padding: 0;
+  overflow: clip;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-lg);
+  background: var(--wb-card);
   list-style: none;
 }
 
+.surface > * + *,
+.choices > * + * {
+  border-top: 1px solid var(--wb-divider);
+}
+
+/* A row is the container its choices measure, so they become a list when the row is too narrow
+   for them, whatever the page's width. */
 .reviewer {
+  container: choices / inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
   min-width: 0;
-  padding: var(--space-3) 0;
-}
-
-.reviewer:first-child {
-  padding-top: 0;
-}
-
-.reviewer:last-child {
-  padding-bottom: 0;
-}
-
-.reviewer + .reviewer {
-  border-top: 1px solid var(--wb-divider);
+  padding: var(--space-3) var(--space-4);
 }
 
 /* The decision keeps the row's right edge whatever the name, so decisions and actions line up
@@ -56,11 +101,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-4);
-}
-
-.line > [data-slot="choice-segments"] {
-  flex: none;
+  gap: var(--space-2) var(--space-3);
 }
 
 .who {
@@ -94,58 +135,72 @@
 .rowActions {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1);
 }
 
-/* Slides reads as on or off by its fill alone, the same size either way so nothing shifts. */
-.slidesToggle,
-.downloadButton {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
+/* Quieter than the decision beside them. The element outweighs the library's own size and color. */
+.rowActions button,
+button.remove {
+  height: 2rem;
   font-size: var(--wb-text-control);
-  font-weight: 500;
-  line-height: var(--wb-text-control--line-height);
   color: var(--wb-muted-foreground);
-  cursor: pointer;
 }
 
-.slidesToggle {
-  gap: 6px;
-  padding: 0 var(--space-2);
+button.download,
+button.remove {
+  width: 2rem;
 }
 
-.slidesToggle[aria-pressed="true"] {
-  background: var(--wb-selected);
+button.slides {
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
+}
+
+.rowActions button:hover,
+button.slides[aria-pressed="true"],
+button.remove:hover {
   color: var(--wb-foreground);
 }
 
-.downloadButton {
-  width: 28px;
+button.slides[aria-pressed="true"] {
+  background: var(--wb-muted);
 }
 
-.slidesToggle:hover,
-.downloadButton:hover:not(:disabled) {
-  color: var(--wb-foreground);
+.slides svg {
+  transition: rotate 160ms var(--wb-ease-out);
 }
 
-.downloadButton:disabled {
-  cursor: default;
-  opacity: 0.5;
+.slides[aria-expanded="true"] svg {
+  rotate: 180deg;
 }
 
 /* The open deck at a slide's shape; the deck's own page scales its slides to fit. */
 .deck {
+  display: grid;
   aspect-ratio: 16 / 9;
   width: 100%;
   overflow: hidden;
-  border-radius: var(--radius-lg);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-md);
   background: var(--wb-canvas);
+  animation: reveal 180ms var(--wb-ease-out);
+}
+
+/* What stands in for the slides while they are read, or when they cannot be. */
+.deck > p {
+  place-self: center;
+  padding: var(--space-4);
+}
+
+.reviewer > [data-slot="change-note"] {
+  animation: reveal 180ms var(--wb-ease-out);
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+  }
 }
 
 /* Grows with what is typed from two lines to about six, then scrolls inside itself. Where
@@ -164,128 +219,48 @@
   color: var(--wb-muted-foreground);
 }
 
-.choices {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-/* A picked tile takes the one selected look: the selected fill inside the action edge. */
 .choice {
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: 10px var(--space-3);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-lg);
-  background: var(--wb-card);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-  color: var(--wb-foreground);
-  cursor: pointer;
-  transition:
-    border-color 120ms ease,
-    background-color 120ms ease;
-}
-
-.choice:hover:not(:has(input:checked)) {
-  border-color: var(--wb-border-strong);
-  background: color-mix(in oklab, var(--wb-foreground) 2%, var(--wb-card));
+  align-items: center;
+  transition: background-color 120ms ease;
 }
 
 .choice:has(input:checked) {
-  border-color: var(--wb-action);
-  background: var(--wb-selected);
+  background: color-mix(in oklab, var(--wb-action) 6%, var(--wb-card));
 }
 
-.choice:has(input:checked) .choiceLabel {
-  font-weight: 500;
-}
-
-/* The checkbox shows focus on its whole tile. */
-.choice:has(input:focus-visible) {
-  outline: 2px solid var(--wb-ring);
-  outline-offset: 1px;
-}
-
-/* Drawn to the label's first line: a box that fills with the action blue and takes a white tick. */
-.mark {
-  position: relative;
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  margin-top: 2px;
-}
-
-.mark input {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  border: 1px solid var(--wb-border-strong);
-  background: var(--wb-background);
-  appearance: none;
-  transition:
-    border-color 120ms ease,
-    background-color 120ms ease;
-}
-
-.mark input {
-  border-radius: 4px;
-}
-
-.mark input:focus-visible {
-  outline: none;
-}
-
-.mark input:checked {
-  border-color: var(--wb-action);
-  background: var(--wb-action);
-}
-
-/* The plugin has no icon set, so the tick is two borders of a turned box. */
-.tick {
-  position: absolute;
-  top: 3px;
-  left: 5.5px;
-  width: 5px;
-  height: 8px;
-  border: solid var(--wb-action-foreground);
-  border-width: 0 2px 2px 0;
-  pointer-events: none;
-  rotate: 45deg;
-  scale: 0;
-  transition: scale 120ms ease;
-}
-
-.mark input:checked + .tick {
-  scale: 1;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .choice,
-  .mark input,
-  .tick {
-    transition: none;
-  }
-}
-
-.choiceText {
-  display: flex;
-  flex-direction: column;
+/* The whole row picks. */
+.pick {
+  flex: 1;
   min-width: 0;
-}
-
-.choiceLabel {
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
   overflow-wrap: anywhere;
 }
 
-.choiceDescription {
-  font-size: 0.8125rem;
-  line-height: 1.125rem;
-  color: var(--wb-muted-foreground);
+/* The library fills an empty box with the muted card, which reads as disabled on this surface. */
+.pick input:not(:checked) {
+  background: var(--wb-background);
+}
+
+.pick > span > span + span {
+  font-size: var(--wb-text-control);
+  line-height: var(--wb-text-control--line-height);
+}
+
+button.remove {
+  margin-inline-end: var(--space-3);
+}
+
+@media (hover: hover) {
+  .choice:hover:not(:has(input:checked)) {
+    background: color-mix(in oklab, var(--wb-foreground) 3%, var(--wb-card));
+  }
+}
+
+.choice:has(.pick:active) {
+  background: color-mix(in oklab, var(--wb-foreground) 6%, var(--wb-card));
+  transition: none;
 }
 
 .addForm {
@@ -293,27 +268,26 @@
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-4);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-lg);
-  background: color-mix(in oklab, var(--wb-muted) 45%, var(--wb-card));
 }
 
 .addHeading {
   margin: 0;
-  font-size: var(--wb-text-control);
+  font-size: 0.875rem;
   font-weight: 500;
-  line-height: var(--wb-text-control--line-height);
-  color: var(--wb-muted-foreground);
+  line-height: 1.25rem;
+  color: var(--wb-foreground);
 }
 
-.addRow {
+/* The button stands on the line of the field beside it. */
+.addFields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
   gap: var(--space-3);
 }
 
 @container choices (max-width: 26rem) {
-  .addRow {
+  .addFields {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -325,7 +299,20 @@
   min-width: 0;
 }
 
-.addActions {
-  display: flex;
-  justify-content: flex-end;
+.addFields > button {
+  justify-self: start;
+  height: 2.25rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .choice,
+  .pick :is(input, svg),
+  .slides svg {
+    transition: none;
+  }
+
+  .deck,
+  .reviewer > [data-slot="change-note"] {
+    animation: none;
+  }
 }
