@@ -181,28 +181,18 @@ button.quietControl {
   outline-offset: 2px;
 }
 
-/* Menus read as the system's: a raised sheet of the overlay surface, tight rows at the interface's
-   size, a soft fill for the row under the pointer and separators that stop short of the edges. The
-   hairline and the lift are traced around sheet and chevron together, so the two read as one shape. */
+/* Menus read as the system's: a raised sheet of the overlay surface with the lift's shadow and a
+   hairline, tight rows at the interface's size, a soft fill for the row under the pointer and
+   separators that stop short of the edges. */
 .menuPanel {
   min-width: 12rem;
   padding: 5px;
-  overflow: visible;
   border: 0;
   border-radius: 10px;
   background: var(--surface-overlay);
-  box-shadow: none;
-  filter: drop-shadow(0 0.5px 0 var(--wb-border-strong))
-    drop-shadow(0 -0.5px 0 var(--wb-border-strong))
-    drop-shadow(0.5px 0 0 var(--wb-border-strong))
-    drop-shadow(-0.5px 0 0 var(--wb-border-strong))
-    drop-shadow(
-      0 10px 18px color-mix(in srgb, var(--foreground) 12%, transparent)
-    );
-}
-
-.menuArrow {
-  fill: var(--surface-overlay);
+  box-shadow:
+    0 0 0 0.5px var(--wb-border-strong),
+    var(--wb-raised-shadow);
 }
 
 .menuPanel [role="menuitem"] {
