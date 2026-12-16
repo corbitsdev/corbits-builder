@@ -14,6 +14,32 @@
   background: var(--wb-background);
 }
 
+/* While the person is in the open chat sheet, what lies behind it dims, so the conversation reads
+   as the thing in hand; the pointer moving back out onto the page brings the page back. The dim
+   lies over the page and conversation and under the dock that holds the sheet. */
+.main::after {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+  content: "";
+  background: color-mix(in oklch, var(--wb-foreground) 12%, transparent);
+  opacity: 0;
+  transition: opacity var(--duration-standard) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .main:has([data-slot="chat-sheet"][data-state="open"]:hover)::after {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .main::after {
+    transition: none;
+  }
+}
+
 .conversationPane {
   position: relative;
   display: flex;
