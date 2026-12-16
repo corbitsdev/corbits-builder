@@ -639,3 +639,9 @@ button[aria-disabled="true"] {
   animation: overflow-fade linear both;
   animation-timeline: scroll(self inline);
 }
+
+/* An outline button's edge is the quiet border, not a field's control border: the button is
+   a lesser action beside what the page is for, and a field's firmer edge made it loud. */
+[data-slot="button"].border-input {
+  border-color: var(--wb-border);
+}
