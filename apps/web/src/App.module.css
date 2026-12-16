@@ -52,14 +52,10 @@
   grid-column: 1;
 }
 
-/* With nothing beside it, the page is centered under the header; the home page in its height too.
-   Safe, so a window shorter than the page scrolls from its top. */
+/* With nothing beside it, the page is centered under the header. The home page centers itself in
+   its height too; see its drop area. */
 .app[data-bare] .canvasBody {
   justify-content: center;
-}
-
-.app[data-bare] .canvasBody:has(> [data-slot="home-page"]) {
-  align-content: safe center;
 }
 
 .app[data-room] .canvasBody {
@@ -149,10 +145,16 @@
   flex: 1;
 }
 
-/* The home page runs edge to edge; its banner keeps the page's inset. */
+/* The home page runs edge to edge; its banner keeps the page's inset. A column, so the page
+   reaches the window's foot however little is on it: a file can be dropped anywhere on it. */
 .canvasBody:has(> [data-slot="home-page"]) {
   padding: 0;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
+}
+
+.canvasBody:has(> [data-slot="home-page"]) > [data-slot="home-page"] {
+  flex: 1 0 auto;
 }
 
 .canvasBody:has(> [data-slot="home-page"]) > [data-slot="banner"] {

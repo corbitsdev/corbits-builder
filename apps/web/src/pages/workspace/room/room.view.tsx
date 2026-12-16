@@ -15,6 +15,8 @@ import {
   type ArtifactPaneSlots,
 } from "../pane/artifact-pane.tsx";
 import { InBox, useBoxPorts } from "../prompt/box-ports.tsx";
+import { canAttach } from "../prompt/room-composer-parts.tsx";
+import { AttachmentDropZone } from "@corbits/react-ui";
 import { PluginSpace } from "../screens/plugin-space.tsx";
 import { ActionOnly } from "../screens/screen-question.tsx";
 import { ProjectSidebarView } from "../sidebar/project-sidebar.view.tsx";
@@ -327,7 +329,18 @@ export function RoomView(props: RoomViewProps) {
         modalTitle={activeModalSpace?.title}
         onDismissModal={dismissModal}
       >
-        <div ref={mainRef} className={styles.main} data-slot="room-main">
+        <AttachmentDropZone
+          ref={mainRef}
+          className={styles.main}
+          data-slot="room-main"
+          onFiles={(files) => {
+            if (dock.kind === "composer") dock.attachments.onAdd(files);
+          }}
+          disabled={
+            dock.kind !== "composer" || !canAttach(dock, ports.screenSend)
+          }
+          label={wording.conversation.dropFiles}
+        >
           <RoomConversationPane
             conversation={conversation}
             topRightShown={topRightShown}
@@ -370,7 +383,7 @@ export function RoomView(props: RoomViewProps) {
               chatStart={chatStart}
             />
           </div>
-        </div>
+        </AttachmentDropZone>
       </RoomFrame>
     </StageView>
   );
