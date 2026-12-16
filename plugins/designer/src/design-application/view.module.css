@@ -1,4 +1,5 @@
 .application {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -8,7 +9,7 @@
 
 /* The top padding sets the heading just under the close button over the page's top corner, and
    the bottom padding clears the floating prompt dock so the last row of cards can always scroll
-   above it. The stage holds the steps' Back in its corner. */
+   above it. */
 .stage {
   display: flex;
   flex: 1;
@@ -17,7 +18,6 @@
   gap: var(--space-8);
   min-height: 0;
   --stage-top: var(--space-8);
-  position: relative;
   padding-block-start: var(--stage-top);
   padding-inline: var(--space-6);
   padding-block-end: max(

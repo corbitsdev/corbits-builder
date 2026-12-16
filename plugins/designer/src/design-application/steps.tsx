@@ -138,19 +138,31 @@ export function DesignStep(props: Props) {
             {text.steps.scorecard.forward}
           </Button>,
         )}
-      <Button
-        type="button"
-        size="icon"
-        variant="outline"
-        className={styles.back}
-        aria-label={text.back}
-        title={text.back}
-        onClick={() => setDraft(backFrom(draft))}
-      >
-        <ArrowLeft size={16} aria-hidden="true" />
-      </Button>
       <StepBody {...props} />
     </div>
+  );
+}
+
+/**
+ * The way back from a step, set over the page rather than in what scrolls, so it stays in the
+ * corner as the close button does.
+ */
+export function StepBack({
+  draft,
+  setDraft,
+}: Pick<Props, "draft" | "setDraft">) {
+  return (
+    <Button
+      type="button"
+      size="icon"
+      variant="outline"
+      className={styles.back}
+      aria-label={text.back}
+      title={text.back}
+      onClick={() => setDraft(backFrom(draft))}
+    >
+      <ArrowLeft size={16} aria-hidden="true" />
+    </Button>
   );
 }
 

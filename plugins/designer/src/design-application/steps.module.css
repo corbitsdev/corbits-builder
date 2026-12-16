@@ -6,10 +6,11 @@
   max-width: 920px;
 }
 
-/* Figma draws no row for Back, so it stands in the stage's top corner: the room's close button's
-   pair in the other corner, as far in and drawn the same. */
+/* Figma draws no row for Back, so it stands in the page's top corner over what scrolls: the room's
+   close button's pair in the other corner, as far in and drawn the same. */
 .back {
   position: absolute;
+  z-index: 1;
   inset-block-start: var(--room-close-top);
   inset-inline-start: var(--room-actions-end);
   width: var(--control-height-sm);
