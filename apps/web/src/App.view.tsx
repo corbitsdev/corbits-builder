@@ -32,7 +32,14 @@ export function AppView({
     >
       <ShellHeaderView
         {...header}
-        current={home ? "home" : current === "settings" ? "settings" : null}
+        current={
+          // The starting project's tab is the one selected, though its page is still home's.
+          home && header.startingTab === null
+            ? "home"
+            : current === "settings"
+              ? "settings"
+              : null
+        }
         tabActionsRef={setTabActions}
       />
 

@@ -31,6 +31,7 @@ import {
   useAppNavigation,
   type View,
 } from "./lib/app-navigation.ts";
+import type { StartingProject } from "./pages/projects/projects.model.ts";
 import {
   buildShellPage,
   buildShellSidebar,
@@ -202,6 +203,7 @@ function useAppShellData() {
   const [settledMissId, setSettledMissId] = useState<string | null>(null);
   const [missResetSeq, setMissResetSeq] = useState(0);
   const [setupLater, setSetupLater] = useState(modelSetupDeferred);
+  const [starting, setStarting] = useState<StartingProject | null>(null);
   const [opening, setOpening] = useState<{
     projectId: string;
     text: string;
@@ -269,6 +271,8 @@ function useAppShellData() {
     setMissResetSeq,
     setupLater,
     setSetupLater,
+    starting,
+    setStarting,
     opening,
     setOpening,
     setSelected,
@@ -293,6 +297,8 @@ function assembleShellScreen(
       data.setOpening({ projectId, text: openingMessage });
   };
   const goHome = () => {
+    // Home is already on screen while a project starts; pressing it leaves the start for the prompt.
+    data.starting?.leave();
     sidebar.leave();
     nav.navigate("projects", selected);
   };
@@ -323,6 +329,17 @@ function assembleShellScreen(
     activeUser: authState.activeUser,
     settingsFrom: nav.settingsFrom,
     onOpenProject: openProject,
+    onStarting: data.setStarting,
+    onCreated: (projectId) => {
+      // Its tab waits for the list to name it, or the tabs would drop it as a project gone.
+      void (async () => {
+        await queryClient.invalidateQueries({
+          queryKey: keys.projects,
+          exact: true,
+        });
+        projectTabs.open(projectId);
+      })();
+    },
     onRefresh: refreshVoid,
     onLeaveSettings: () => nav.leaveSettings(selected),
     onNavigate: (next) => nav.navigate(next, selected),
@@ -352,6 +369,7 @@ function assembleShellScreen(
       header: {
         tabs: projectTabs.tabs,
         selectedTab,
+        startingTab: data.starting?.title ?? null,
         onHome: goHome,
         onSettings: () => {
           sidebar.leave();
@@ -372,6 +390,10 @@ export function useApp(): AppScreen {
   const data = useAppShellData();
   const projectTabs = useProjectTabs({
     shown: data.nav.view === "project" ? data.selected : null,
+    shownTitle:
+      data.opening !== null && data.opening.projectId === data.selected
+        ? data.opening.text
+        : undefined,
     projects: data.projectsRead.data?.projects ?? null,
   });
   const early = resolveEarlyScreen({

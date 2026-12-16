@@ -120,11 +120,10 @@
   white-space: nowrap;
 }
 
-/* Shown on the selected tab and the one under the pointer, as a browser's. */
-.close {
-  position: absolute;
-  inset-inline-end: var(--space-1);
+/* The tab's own buttons, its close and the selected tab's actions, one rule so they cannot drift. */
+.tabButton {
   display: grid;
+  flex: none;
   place-items: center;
   width: 18px;
   height: 18px;
@@ -133,21 +132,35 @@
   border-radius: 4px;
   background: none;
   color: var(--wb-muted-foreground);
-  opacity: 0;
+  transition:
+    background-color 150ms var(--wb-ease-out),
+    color 150ms var(--wb-ease-out);
 }
 
-.close svg {
+.tabButton svg {
   width: 12px;
   height: 12px;
 }
 
-.tab:is(:hover, [data-selected]) .close {
-  opacity: 1;
-}
-
-.close:hover {
+.tabButton:is(:hover, [aria-expanded="true"]) {
   background: color-mix(in oklab, var(--wb-foreground) 10%, transparent);
   color: var(--wb-foreground);
+}
+
+.tabButton:active {
+  background: color-mix(in oklab, var(--wb-foreground) 16%, transparent);
+}
+
+/* The close sits over the tab's end, shown on the selected tab and the one under the pointer, as a
+   browser's. */
+.tab > .tabButton {
+  position: absolute;
+  inset-inline-end: var(--space-1);
+  opacity: 0;
+}
+
+.tab:is(:hover, [data-selected]) > .tabButton {
+  opacity: 1;
 }
 
 /* The selected tab's actions stand after the tablist, which holds only tabs, and are drawn over the
@@ -175,21 +188,6 @@
   }
 
   .header:has(.tabActions:not(:empty)) .tab[data-selected] .trigger {
-    padding-inline-end: calc(var(--space-2) + 18px + 2px + 22px);
+    padding-inline-end: calc(var(--space-2) + 18px + 2px + 18px);
   }
-}
-
-.more {
-  width: 22px;
-  height: 22px;
-  color: var(--wb-muted-foreground);
-}
-
-.more:is(:hover, [aria-expanded="true"]) {
-  color: var(--wb-foreground);
-}
-
-.more svg {
-  width: var(--icon-size-ui);
-  height: var(--icon-size-ui);
 }

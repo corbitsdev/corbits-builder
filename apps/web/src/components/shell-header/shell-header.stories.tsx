@@ -25,6 +25,7 @@ const meta = {
       },
     ],
     selectedTab: "walks",
+    startingTab: null,
     onHome: fn(),
     onSettings: fn(),
     onSelectTab: fn(),
@@ -77,6 +78,25 @@ export const Settings: Story = {
 
 export const NoOpenProjects: Story = {
   args: { current: "home", tabs: [], selectedTab: null },
+};
+
+/** A project starting from home has its tab at once, selected, with nothing to close or act on yet. */
+export const StartingProject: Story = {
+  args: {
+    current: null,
+    selectedTab: null,
+    startingTab: "Plant swap sign-ups",
+  },
+  render: (args) => <WithTabActions {...args} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByRole("tab", { name: "Plant swap sign-ups" }),
+    ).toHaveAttribute("aria-selected", "true");
+    await expect(
+      canvas.queryByRole("button", { name: wording.shell.projectActions }),
+    ).toBeNull();
+  },
 };
 
 /** Delete closes the focused tab; the close button is for the pointer and out of the tab order. */

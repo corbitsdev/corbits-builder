@@ -9,6 +9,9 @@ import type { ProjectTab, ShellHeaderViewProps } from "./shell-header.types.ts";
 
 export type { ProjectTab, ShellHeaderViewProps } from "./shell-header.types.ts";
 
+// No project id has a colon, so the starting tab's value is never a project's.
+const STARTING = ":starting";
+
 /**
  * The row over every page: home, a tab for each open project, and Settings. In the desktop app it
  * is the window's title bar too, the traffic lights at its start and the window dragged by it.
@@ -17,6 +20,7 @@ export function ShellHeaderView({
   current,
   tabs,
   selectedTab,
+  startingTab,
   onHome,
   onSettings,
   onSelectTab,
@@ -43,8 +47,10 @@ export function ShellHeaderView({
           tabs with the arrows doesn't open a project at each step. */}
       <Tabs.Root
         className={styles.tabs}
-        value={selectedTab ?? ""}
-        onValueChange={onSelectTab}
+        value={startingTab === null ? (selectedTab ?? "") : STARTING}
+        onValueChange={(value) => {
+          if (value !== STARTING) onSelectTab(value);
+        }}
         activationMode="manual"
       >
         <Tabs.List
@@ -59,6 +65,14 @@ export function ShellHeaderView({
               onClose={() => onCloseTab(tab.id)}
             />
           ))}
+          {/* Nothing to close or act on until the project exists; Home leaves the start. */}
+          {startingTab === null ? null : (
+            <TabItem
+              tab={{ id: STARTING, title: startingTab }}
+              selected
+              onClose={null}
+            />
+          )}
         </Tabs.List>
       </Tabs.Root>
       {/* A tablist holds only tabs, so the selected tab's actions stand after it, in the tab order
@@ -90,9 +104,11 @@ function TabItem({
 }: {
   tab: ProjectTab;
   selected: boolean;
-  onClose: () => void;
+  /** Null for a tab that cannot close. */
+  onClose: (() => void) | null;
 }) {
   const closeOnKey = (event: KeyboardEvent) => {
+    if (onClose === null) return;
     if (event.key !== "Delete" && event.key !== "Backspace") return;
     event.preventDefault();
     onClose();
@@ -102,7 +118,7 @@ function TabItem({
     if (event.button === 1) event.preventDefault();
   };
   const closeOnMiddle = (event: MouseEvent) => {
-    if (event.button === 1) onClose();
+    if (event.button === 1) onClose?.();
   };
   return (
     <div
@@ -123,17 +139,19 @@ function TabItem({
       </Tabs.Trigger>
       {/* A tablist holds only tabs, so the close is for the pointer alone; the keyboard closes a
           tab with Delete. */}
-      <button
-        type="button"
-        className={styles.close}
-        aria-hidden="true"
-        tabIndex={-1}
-        title={wording.shell.closeTab(tab.title)}
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={onClose}
-      >
-        <X />
-      </button>
+      {onClose === null ? null : (
+        <button
+          type="button"
+          className={styles.tabButton}
+          aria-hidden="true"
+          tabIndex={-1}
+          title={wording.shell.closeTab(tab.title)}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={onClose}
+        >
+          <X />
+        </button>
+      )}
     </div>
   );
 }

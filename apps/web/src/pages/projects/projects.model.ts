@@ -29,8 +29,22 @@ import { libraryProject } from "./project-library.model.ts";
 import type { ProjectMenuHost } from "../project-menu.model.ts";
 import type { NoticeAction } from "../../lib/notice.ts";
 
+/** A project on its way: created on the server, not yet there to open. */
+export type StartingProject = {
+  title: string;
+  /** Leaves the start for the prompt; the project is still created, and keeps its tab. */
+  leave: () => void;
+};
+
 export type ProjectsProps = {
   onOpen: (projectId: string, openingMessage?: string) => void;
+  /**
+   * The start on screen as it begins, and null once it ends or is left. Stable, as a state setter
+   * is: the page reports through it as it goes away.
+   */
+  onStarting: (start: StartingProject | null) => void;
+  /** A project the page started now exists, whether or not the person waited for it. */
+  onCreated: (projectId: string) => void;
   onChanged: () => void;
   /** No model provider holds a usable key, so a project cannot start yet. */
   needsProvider: boolean;
@@ -158,18 +172,31 @@ type ProjectStartParams = {
   onConnectProvider: () => void;
   onChanged: () => void;
   onOpen: (projectId: string, openingMessage?: string) => void;
+  onStarting: ProjectsProps["onStarting"];
+  onCreated: ProjectsProps["onCreated"];
 };
 
 function useProjectStart(params: ProjectStartParams) {
   const shownStart = useRef<symbol | null>(null);
   // A project whose files failed to upload; the next start goes on with it.
   const unsentProject = useRef<string | null>(null);
+  const { onStarting } = params;
   useEffect(
     () => () => {
+      if (shownStart.current === null) return;
       shownStart.current = null;
+      onStarting(null);
     },
-    [],
+    [onStarting],
   );
+  const leave = () => {
+    shownStart.current = null;
+    unsentProject.current = null;
+    params.setIdea("");
+    params.clearAttachments();
+    params.setActivity("idle");
+    params.onStarting(null);
+  };
   const start = async () => {
     if (params.activity !== "idle" || shownStart.current !== null) return;
     if (params.needsProvider) {
@@ -202,6 +229,7 @@ function useProjectStart(params: ProjectStartParams) {
     const hasStagedFiles = stagedFiles.length > 0;
     const firstLine = opening.split("\n")[0]?.trim() ?? "";
     const title = firstLine.length > 0 ? firstLine : opening;
+    params.onStarting({ title, leave });
     const resumed = unsentProject.current;
     let projectId = resumed;
     try {
@@ -211,6 +239,7 @@ function useProjectStart(params: ProjectStartParams) {
           ...(params.profile === undefined ? {} : { profile: params.profile }),
         })
       ).projectId;
+      if (resumed === null) params.onCreated(projectId);
       if (hasStagedFiles)
         await attachMaterials(projectId, stagedFiles, opening);
       else if (resumed !== null) await sendMessage(projectId, opening);
@@ -234,6 +263,7 @@ function useProjectStart(params: ProjectStartParams) {
       if (shownStart.current === shown) {
         shownStart.current = null;
         params.setActivity("idle");
+        params.onStarting(null);
       }
     }
   };
@@ -282,6 +312,8 @@ export function useProjects(props: ProjectsProps): ProjectsModelResult {
     onConnectProvider: () => setConnecting(true),
     onChanged: props.onChanged,
     onOpen: props.onOpen,
+    onStarting: props.onStarting,
+    onCreated: props.onCreated,
   });
   const imports = useProjectImports({
     profile,

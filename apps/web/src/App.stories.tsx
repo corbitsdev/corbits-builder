@@ -38,6 +38,7 @@ const meta = {
     header: {
       tabs: [],
       selectedTab: null,
+      startingTab: null,
       onHome: fn(),
       onSettings: fn(),
       onSelectTab: fn(),

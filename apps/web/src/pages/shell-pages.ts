@@ -6,7 +6,10 @@ import type { ServerUser } from "../api/auth.ts";
 import type { ProjectSummary } from "../api/types.ts";
 import { needsModelSetup } from "./model-setup.model.ts";
 import type { ProjectLibraryProps } from "./projects/project-library.model.ts";
-import type { ProjectsProps } from "./projects/projects.model.ts";
+import type {
+  ProjectsProps,
+  StartingProject,
+} from "./projects/projects.model.ts";
 import type { SettingsProps } from "./settings/settings.model.ts";
 import type { StageWorkspace } from "./workspace/room/index.tsx";
 import type { AppViewProps, ProjectLoadFailureProps } from "../App.view.tsx";
@@ -40,6 +43,8 @@ export type ShellPageArgs = {
   activeUser: ServerUser | null;
   settingsFrom: SettingsOrigin;
   onOpenProject: (projectId: string, openingMessage?: string) => void;
+  onStarting: (start: StartingProject | null) => void;
+  onCreated: (projectId: string) => void;
   onRefresh: () => void;
   onLeaveSettings: () => void;
   onNavigate: (next: View) => void;
@@ -99,6 +104,8 @@ export function buildShellPage(args: ShellPageArgs): ShellPage | null {
       name: "newProject",
       props: {
         onOpen: args.onOpenProject,
+        onStarting: args.onStarting,
+        onCreated: args.onCreated,
         onChanged: args.onRefresh,
         needsProvider: args.providersLoaded && needsModelSetup(args.providers),
         projects: args.projects,

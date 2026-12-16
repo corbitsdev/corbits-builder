@@ -10,6 +10,11 @@ export type ShellHeaderViewProps = {
   tabs: readonly ProjectTab[];
   /** The tab of the project on screen; null on every other page. */
   selectedTab: string | null;
+  /**
+   * The title of the project being started, whose tab stands last and selected until it exists;
+   * null while none is.
+   */
+  startingTab: string | null;
   onHome: () => void;
   onSettings: () => void;
   onSelectTab: (projectId: string) => void;
