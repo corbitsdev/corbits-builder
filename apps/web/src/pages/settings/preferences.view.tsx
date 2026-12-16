@@ -1,6 +1,5 @@
 import { Switch } from "@corbits/react-ui";
 import { InfoTooltip } from "@corbits-builder/plugin-ui/tooltip";
-import { InfoIcon } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { wording } from "../../config.ts";
 import styles from "./preferences.module.css";
@@ -172,15 +171,11 @@ function PreferenceLabel({ text, tip }: { text: string; tip: ComparisonTip }) {
   return (
     <>
       {text}
-      <InfoTooltip label={content} className={styles.tipContent}>
-        <button
-          type="button"
-          className={styles.tipTrigger}
-          aria-label={`About ${text}`}
-        >
-          <InfoIcon aria-hidden="true" />
-        </button>
-      </InfoTooltip>
+      <InfoTooltip
+        label={content}
+        className={styles.tipContent}
+        triggerLabel={`About ${text}`}
+      />
     </>
   );
 }

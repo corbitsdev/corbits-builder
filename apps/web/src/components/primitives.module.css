@@ -223,14 +223,9 @@ button.quietControl {
   outline: none;
 }
 
-/* The row under the pointer sits one step off the sheet: the card surface in light, the fill in
-   dark, where the sheet already lies half a step from it. */
+/* The row under the pointer takes the calm highlight, one step off the sheet. */
 .menuPanel [role="menuitem"][data-highlighted] {
-  background: var(--surface-card);
-}
-
-:global(.dark) .menuPanel [role="menuitem"][data-highlighted] {
-  background: var(--surface-fill);
+  background: var(--surface-highlight);
 }
 
 /* Separators run the sheet's full width, through its padding. */
@@ -254,26 +249,4 @@ button.quietControl {
 
 .working .sweep {
   animation-duration: 2.2s;
-}
-
-/* The library's small button is only a step under its regular one. Ours is a size class down in
-   height and inset, at the one UI type size, so beside a heading it reads as the lesser control. */
-button.buttonSmall {
-  height: 28px;
-  gap: var(--space-1);
-  padding-inline: var(--space-3);
-  border-radius: var(--radius-control);
-  font-size: var(--font-size-ui);
-  line-height: 1;
-}
-
-/* An icon carries its own empty space, so the side it leads on takes less padding and the button
-   reads as evenly inset as its words. */
-button.buttonSmall:has(> svg:first-child) {
-  padding-inline-start: var(--space-2);
-}
-
-button.buttonSmall svg {
-  width: var(--icon-size-ui);
-  height: var(--icon-size-ui);
 }

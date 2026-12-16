@@ -27,7 +27,7 @@
 .title {
   display: flex;
   align-items: center;
-  height: var(--sidebar-row-height, 2.25rem);
+  height: var(--sidebar-row-height);
   margin: var(--space-2) 0;
   padding: 0 var(--space-2);
   font-size: var(--font-size-content);
@@ -51,7 +51,7 @@
   align-items: center;
   gap: 6px;
   width: 100%;
-  height: var(--sidebar-row-height, 2.25rem);
+  height: var(--sidebar-row-height);
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-md);
@@ -67,12 +67,7 @@
    choice waiting on you. */
 .item:hover,
 .item[aria-current] {
-  background: var(--surface-card);
-}
-
-:global(.dark) .item:hover,
-:global(.dark) .item[aria-current] {
-  background: var(--surface-fill);
+  background: var(--surface-highlight);
 }
 
 .item[aria-current] {

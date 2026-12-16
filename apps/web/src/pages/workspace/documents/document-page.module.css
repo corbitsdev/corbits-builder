@@ -220,27 +220,20 @@
   }
 }
 
-/* Small and quiet: outlined as lightly as the prompt box, so it reads as something to press
-   without pulling the eye from the page. */
+/* The app's small outline button, its words quiet until pressed near, so it reads as something to
+   press without pulling the eye from the page. An icon alone takes the icon side's padding on both
+   sides. */
 .file {
-  gap: 6px;
-  height: 1.75rem;
-  padding-inline: 10px;
-  border: 1px solid var(--wb-border);
-  background: transparent;
   color: var(--wb-muted-foreground);
-  font-size: var(--font-size-ui);
-  font-weight: 500;
+}
+
+.file:not(:has(> span), .contentsToggle) {
+  padding-inline: var(--space-2);
 }
 
 .file:hover,
 .file:focus-visible {
   color: var(--wb-foreground);
-}
-
-.file > svg {
-  width: var(--icon-size-ui);
-  height: var(--icon-size-ui);
 }
 
 .fileNote {

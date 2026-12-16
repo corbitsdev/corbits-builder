@@ -10,7 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@corbits/react-ui/ui/dialog";
-import { InfoTooltip } from "@corbits/react-ui/ui/tooltip";
+import { InfoTooltip } from "@corbits-builder/plugin-ui/tooltip";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button, QuietState } from "../../../components/primitives.tsx";

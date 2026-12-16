@@ -38,12 +38,10 @@
   color: var(--wb-muted-foreground);
 }
 
+/* Under the pointer and on the page it is for, a button takes the calm highlight, as a tab does. */
 .button:is(:hover, [aria-current="page"]) {
+  background: var(--surface-highlight);
   color: var(--wb-foreground);
-}
-
-.button[aria-current="page"] {
-  background: var(--wb-muted);
 }
 
 .button svg {
@@ -81,16 +79,18 @@
     color 150ms var(--wb-ease-out);
 }
 
+/* The tab under the pointer and the open one take the calm highlight; the open one is where you
+   are, so it is set apart by its weight and its buttons, not by a louder fill. */
 @media (hover: hover) and (pointer: fine) {
   .tab:hover {
-    background: color-mix(in oklab, var(--wb-muted) 60%, transparent);
+    background: var(--surface-highlight);
     color: var(--wb-foreground);
   }
 }
 
 .tab[data-selected] {
   anchor-name: --selected-tab;
-  background: var(--wb-muted);
+  background: var(--surface-highlight);
   color: var(--wb-foreground);
 }
 

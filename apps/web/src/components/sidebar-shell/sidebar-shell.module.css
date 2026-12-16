@@ -2,7 +2,7 @@
   --width: var(--rail-width);
   /* The tiny gap between the sidebar's surface and the page's, and any inset from the window's edge
      the sidebar keeps itself, where nothing around it is inset already. */
-  --gap: var(--surface-inset);
+  --gap: var(--surface-step);
   --offset: 0px;
   /* Hiding is the system answering, so it is quicker than showing. */
   --speed: var(--duration-standard);
@@ -32,9 +32,11 @@
 /* Its own small rounded surface with the page's hairline, the window's height, set half a step off
    the white the work sits on, so the eye goes to the work. It keeps its width while the room for
    it opens and closes, and fades in place. Whatever masks a line on it reads its fill from
-   --ground, and what paints the page's color inside takes it too. */
+   --ground, and what paints the page's color inside takes it too. Its ground already lies half a
+   step off the white, so a row's highlight is the fill, a whole step off it. */
 .panel {
-  --ground: color-mix(in oklch, var(--surface-card), var(--surface-overlay));
+  --ground: var(--surface-half-step);
+  --surface-highlight: var(--surface-fill);
   --background: var(--ground);
   --wb-background: var(--ground);
   --wb-card: var(--ground);

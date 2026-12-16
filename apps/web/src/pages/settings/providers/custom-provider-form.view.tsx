@@ -1,5 +1,5 @@
 import { Checkbox, Input } from "@corbits/react-ui";
-import { InfoTooltip } from "@corbits/react-ui/ui/tooltip";
+import { InfoTooltip } from "@corbits-builder/plugin-ui/tooltip";
 import { CircleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { wording } from "../../../config.ts";

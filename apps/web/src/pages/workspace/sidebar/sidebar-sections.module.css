@@ -23,8 +23,9 @@
   text-align: start;
 }
 
+/* The section on the page is where you are, so it takes the calm highlight, not the action's blue. */
 .row[aria-current] {
-  background: var(--wb-selected);
+  background: var(--surface-highlight);
   font-weight: 500;
 }
 

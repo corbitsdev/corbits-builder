@@ -9,7 +9,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
-  padding: 0 var(--surface-inset) var(--surface-inset);
+  padding: 0 var(--surface-step) var(--surface-step);
   overflow: hidden;
   background: var(--wb-background);
 }
@@ -146,7 +146,7 @@
     align-self: stretch;
     max-height: none;
     min-width: 0;
-    margin: 0 0 0 var(--surface-inset);
+    margin: 0 0 0 var(--surface-step);
     border: 0;
     border-radius: var(--radius-lg);
     outline: 0.5px solid var(--surface-edge);

@@ -12,7 +12,7 @@
   background: var(--wb-action);
   color: var(--wb-action-foreground);
   font: inherit;
-  font-size: 0.75rem;
+  font-size: var(--font-size-code);
   font-weight: 700;
   line-height: 1;
   box-shadow:

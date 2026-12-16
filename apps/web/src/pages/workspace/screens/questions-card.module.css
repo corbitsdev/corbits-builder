@@ -1,14 +1,13 @@
-/* Everything in the tray keeps one 6px step from its edges and from each other: the choices, the
-   typing row below and the Hide button, their corners nested in the tray's. The words, which have
-   no edge of their own, line up with the choices' radios instead. */
+/* Everything in the tray keeps the surfaces' one step from its edges and from each other: the
+   choices, the typing row below and the Hide button, their corners nested in the tray's. The words,
+   which have no edge of their own, line up with the choices' radios instead. */
 .inBox {
-  --tray-step: 6px;
-  --tray-words: calc(var(--tray-step) + 12px);
+  --tray-words: calc(var(--surface-step) + 12px);
 
   display: flex;
   flex-direction: column;
-  gap: var(--tray-step);
-  padding: var(--tray-step);
+  gap: var(--surface-step);
+  padding: var(--surface-step);
 }
 
 .boxHeader {
@@ -16,14 +15,14 @@
   align-items: center;
   gap: var(--space-3);
   min-height: 32px;
-  padding-inline-start: calc(var(--tray-words) - var(--tray-step));
+  padding-inline-start: calc(var(--tray-words) - var(--surface-step));
 }
 
 .topic {
   display: flex;
   flex: 1 1 0;
   align-items: center;
-  gap: var(--tray-step);
+  gap: var(--surface-step);
   min-width: 0;
   margin: 0;
   overflow: hidden;
@@ -37,7 +36,7 @@
 
 .boxQuestion {
   margin: 0;
-  padding: 2px calc(var(--tray-words) - var(--tray-step)) var(--space-1);
+  padding: 2px calc(var(--tray-words) - var(--surface-step)) var(--space-1);
   font-size: 1rem;
   font-weight: 600;
   line-height: 1.5rem;
@@ -187,7 +186,7 @@
 .choices {
   display: flex;
   flex-direction: column;
-  gap: var(--tray-step);
+  gap: var(--surface-step);
 }
 
 /* Each answer is a tile of its own, drawn by a quiet hairline on the tray's own ground, so the
@@ -199,7 +198,7 @@
   gap: var(--space-3);
   padding: 10px var(--space-3);
   border: 1px solid var(--wb-border);
-  border-radius: calc(var(--radius-xl) - var(--tray-step));
+  border-radius: calc(var(--radius-xl) - var(--surface-step));
   background: transparent;
   font-size: var(--font-size-ui);
   line-height: 1.25rem;

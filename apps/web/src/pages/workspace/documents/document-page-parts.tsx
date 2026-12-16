@@ -138,6 +138,7 @@ export function PageSideColumn({
             type="button"
             variant="outline"
             size="sm"
+            data-size="sm"
             className={`${styles.file} ${styles.contentsToggle}`}
             aria-label={words.contentsToggle}
             title={words.contentsToggle}
@@ -333,6 +334,7 @@ function FileActions({ files }: { files: PaneBarGroup }) {
             type="button"
             variant="outline"
             size="sm"
+            data-size="sm"
             className={styles.file}
             title={action.label}
             aria-label={action.label}

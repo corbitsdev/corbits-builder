@@ -140,10 +140,10 @@
   );
 }
 
-/* The step whose document is on the page takes the selection's tint, so the person sees where in
-   the plan they are reading. */
+/* The step whose document is on the page takes the calm highlight, so the person sees where in the
+   plan they are reading. */
 .step[aria-current] {
-  background: var(--wb-selected);
+  background: var(--surface-highlight);
   font-weight: 500;
 }
 

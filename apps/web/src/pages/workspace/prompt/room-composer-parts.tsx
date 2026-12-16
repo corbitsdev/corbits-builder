@@ -8,7 +8,7 @@ import {
 } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
 import { navigate } from "../../../lib/routes.ts";
-import { Fault, uiIcon } from "../../../components/primitives.tsx";
+import { Button, Fault, uiIcon } from "../../../components/primitives.tsx";
 import { InBox, type BoxPorts } from "./box-ports.tsx";
 import type { ComposerAction } from "./box-submit.ts";
 import type { ScreenSend } from "../screens/question-outcome.tsx";
@@ -242,15 +242,14 @@ export function ComposerNotes({
           aria-label={wording.promptBox.suggestedReplies}
         >
           {suggestedReplies.map((reply) => (
-            <UiButton
+            <Button
               key={reply}
-              type="button"
               variant="outline"
               size="sm"
               onClick={() => onReply(reply)}
             >
               {reply}
-            </UiButton>
+            </Button>
           ))}
         </div>
       ) : null}

@@ -69,12 +69,13 @@
   color: var(--wb-foreground);
 }
 
+/* The pressed item keeps its weight: a filter is as wide as its words, so turning heavier would push
+   the ones after it along. */
 .filter[aria-pressed="true"],
 .viewButton[aria-pressed="true"] {
   background: var(--wb-background);
   box-shadow: var(--wb-shadow);
   color: var(--wb-foreground);
-  font-weight: 500;
 }
 
 .count {
@@ -211,7 +212,7 @@
   width: 24px;
   height: 24px;
   padding: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
 }
 
 /* As a tile the cover is shown whole, at a shape that gives a design's first page room. */

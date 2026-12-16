@@ -67,7 +67,7 @@
 }
 
 .prose > h4 {
-  font-size: 0.9375rem;
+  font-size: var(--font-size-content);
   margin-top: 1.5em;
   color: var(--wb-muted-foreground);
 }

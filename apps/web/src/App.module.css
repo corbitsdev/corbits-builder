@@ -25,9 +25,9 @@
    and the page's surface beside it keeps its own inset as the gap. */
 .app > [data-slot="project-sidebar"] {
   --gap: 0px;
-  --offset: var(--surface-inset);
+  --offset: var(--surface-step);
 
-  margin-block: 0 var(--surface-inset);
+  margin-block: 0 var(--surface-step);
 }
 
 /* ---- Canvas ---- */
@@ -74,7 +74,7 @@
   --wb-background: var(--surface-room);
   --wb-card: var(--surface-room);
 
-  margin: 0 var(--surface-inset) var(--surface-inset);
+  margin: 0 var(--surface-step) var(--surface-step);
   border-radius: var(--surface-corners);
   background: var(--surface-room);
   outline: 0.5px solid var(--surface-edge);

@@ -160,8 +160,9 @@ export function Button({
     <UiButton
       type={type}
       variant={variant}
-      className={clsx(block && "w-full", size === "sm" && styles.buttonSmall)}
+      className={clsx(block && "w-full")}
       size={size}
+      data-size={size}
       disabled={inert}
       aria-busy={loading}
       onClick={click}
@@ -282,9 +283,9 @@ export function Fault({
   return (
     <div className={styles.fault} data-slot="fault" role="alert">
       <p>{children}</p>
-      <UiButton size="sm" variant="outline" onClick={onRetry}>
+      <Button size="sm" variant="outline" onClick={onRetry}>
         {wording.action.retry}
-      </UiButton>
+      </Button>
     </div>
   );
 }

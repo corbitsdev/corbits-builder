@@ -34,15 +34,31 @@
   --surface-overlay: var(--neutral-0);
   --surface-fill: var(--neutral-150);
   --surface-room: var(--surface-overlay);
-  /* Those surfaces stand in from the window's sides and foot and from each other by this tiny inset,
-     edged with a hairline, so the page shows around them as depth. Their tops meet the header's
-     foot, whose items stand as far above it as below the window's top. */
-  --surface-inset: 6px;
+  /* Half a step off the white the work sits on: calm, not white, so what stands on it, such as the
+     sidebar or a tray of choices, reads apart from the work without a surface of its own. */
+  --surface-half-step: color-mix(
+    in oklch,
+    var(--surface-card),
+    var(--surface-overlay)
+  );
+  /* The calm highlight for what is under the pointer, where you are, and the control whose menu is
+     open, in menus, nav rows and quiet buttons alike: one step off the sheet, never the action's
+     blue, which is kept for an answer the person has picked. Dark below; a ground that already
+     lies half a step off sets its own. */
+  --surface-highlight: var(--surface-card);
+  /* The one step surfaces and trays keep: those surfaces stand in from the window's sides and foot
+     and from each other by it, edged with a hairline, so the page shows around them as depth, and
+     what sits in a tray keeps it from the tray's edge and from each other. Their tops meet the
+     header's foot, whose items stand as far above it as below the window's top. A corner nested in
+     a rounded one rounds to the outer radius less this step, so the two curves are concentric. */
+  --surface-step: 6px;
+  /* Every row in a nav list, the sidebar's and Settings' menu alike. */
+  --sidebar-row-height: 2.25rem;
   /* A surface's hairline is an outline drawn just inside its edge: a shadow outside it was clipped
      where the surface meets the header. */
   --surface-edge: var(--wb-border-strong);
   /* A surface's feet face the window's corners, so in the app they round to the window's radius
-     less the inset, concentric with it; the app's preload sets --window-radius. */
+     less the step, concentric with it; the app's preload sets --window-radius. */
   --surface-foot-radius: var(--radius-lg);
   --surface-corners: var(--radius-lg) var(--radius-lg)
     var(--surface-foot-radius) var(--surface-foot-radius);
@@ -68,6 +84,8 @@
   );
   --surface-fill: var(--neutral-800);
   --surface-room: var(--surface-tint);
+  /* A menu already lies half a step off a card here, so its highlight is the fill. */
+  --surface-highlight: var(--surface-fill);
 }
 
 :root {
@@ -732,15 +750,50 @@ button.border-input:hover:not(:disabled) {
   background: var(--surface-fill);
 }
 
-/* A quiet button that opens a menu keeps its hover fill while the menu is open, so the person can
-   see what the menu belongs to until they dismiss it. */
-[data-slot="button"].hover\:bg-muted[aria-expanded="true"] {
-  background: var(--muted);
+/* A quiet button lights with the calm highlight under the pointer, as a menu's row does, and one
+   that opens a menu keeps it while the menu is open, so the person can see what the menu belongs
+   to until they dismiss it. */
+[data-slot="button"].hover\:bg-muted:not(.border-input):is(
+    :hover:not(:disabled),
+    [aria-expanded="true"]
+  ) {
+  background: var(--surface-highlight);
+}
+
+/* An outline button already stands on the card surface, so one whose menu is open keeps its own
+   hover fill. */
+button.border-input[aria-expanded="true"] {
+  background: var(--surface-fill);
+}
+
+/* The app's small button. The library's small is only a step under its regular one; ours is a size
+   class down in height and inset, at the one UI type size, so beside a heading or in a tight row it
+   reads as the lesser control. The Button primitive sets data-size; a library button that needs
+   what the primitive does not carry sets it itself. Without specificity, so a module can still
+   shape one, such as a square icon toggle. */
+:where([data-slot="button"][data-size="sm"]) {
+  height: 28px;
+  gap: var(--space-1);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-control);
+  font-size: var(--font-size-ui);
+  line-height: 1;
+}
+
+/* An icon carries its own empty space, so the side it leads on takes less padding and the button
+   reads as evenly inset as its words. */
+:where([data-slot="button"][data-size="sm"]:has(> svg:first-child)) {
+  padding-inline-start: var(--space-2);
+}
+
+:where([data-slot="button"][data-size="sm"]) svg {
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 :root[data-title-bar="hidden-inset"] {
   --surface-foot-radius: max(
     var(--radius-lg),
-    calc(var(--window-radius, 10px) - var(--surface-inset))
+    calc(var(--window-radius, 10px) - var(--surface-step))
   );
 }

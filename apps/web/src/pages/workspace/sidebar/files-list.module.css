@@ -50,12 +50,14 @@
   cursor: default;
 }
 
-.row[data-opens]:hover {
-  background: var(--wb-muted);
+/* Hover and the file on the page take the calm highlight: the file is where you are, not a choice
+   waiting on you, so it is not the action's blue. */
+.row[data-opens]:hover,
+.file[aria-current] > .row[data-opens] {
+  background: var(--surface-highlight);
 }
 
 .file[aria-current] > .row[data-opens] {
-  background: var(--wb-selected);
   font-weight: 500;
 }
 

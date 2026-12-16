@@ -93,7 +93,7 @@ summary.checklistRow::-webkit-details-marker {
 }
 
 summary.checklistRow:hover {
-  background: var(--wb-muted);
+  background: var(--surface-highlight);
 }
 
 .checklistNote {
