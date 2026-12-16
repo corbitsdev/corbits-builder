@@ -3,7 +3,7 @@ import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
 import { Markdown } from "@corbits-builder/plugin-ui/markdown";
 import { Button } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
-import { ChevronUp } from "lucide-react";
+import { BookOpenText, ChevronUp } from "lucide-react";
 import { Button as SmallButton } from "../../../components/primitives.tsx";
 import styles from "./box-cards.module.css";
 
@@ -90,7 +90,7 @@ export function ApprovalCard({
         <p className={styles.ask}>{ask}</p>
         {onOpen === undefined ? null : (
           <SmallButton size="sm" variant="outline" onClick={onOpen}>
-            <ChevronUp aria-hidden="true" />
+            <BookOpenText aria-hidden="true" />
             {wording.promptBox.waiting.openScreen}
           </SmallButton>
         )}
