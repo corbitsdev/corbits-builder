@@ -600,3 +600,11 @@ button[aria-disabled="true"] {
 ) {
   cursor: default;
 }
+
+/* A tooltip's chevron is a separate shape from its body, so the library's border ran across the
+   chevron's base. The hairline is traced around both as one outline instead. */
+[data-slot="tooltip-content"] {
+  border-color: transparent;
+  filter: drop-shadow(0 1px 0 var(--border)) drop-shadow(0 -1px 0 var(--border))
+    drop-shadow(1px 0 0 var(--border)) drop-shadow(-1px 0 0 var(--border));
+}
