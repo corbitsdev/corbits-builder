@@ -49,8 +49,8 @@ function openWindow(url: string): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      preload: PRELOAD,
       ...(process.platform === "darwin" && {
-        preload: PRELOAD,
         additionalArguments: [
           `${WINDOW_RADIUS_SWITCH}${String(windowCornerRadius(process.getSystemVersion()))}`,
         ],
