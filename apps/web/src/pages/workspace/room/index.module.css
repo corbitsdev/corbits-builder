@@ -132,11 +132,9 @@
 }
 
 /* The veil over the turns' foot, stopping short of the scroll bar's strip, which overlays the log,
-   so the bar stays plain all the way down. The blur deepens in bands down the fade rather than
-   through a mask: Electron drops a mask on anything that blurs what is behind it, which drew the
-   veil as a solid sheet with a hard top edge. Each band starts where the last one's blur has
-   already thinned the text, so no band's edge reads. */
-.veil,
+   so the bar stays plain all the way down: the page's color rising through the fade, eased so the
+   turns thin out gradually rather than at an even ramp that reads as an edge, and whole by the
+   box. A plain gradient, as Electron drops a mask on anything that blurs what is behind it. */
 .conversationPane::after {
   position: absolute;
   inset-inline: 0 var(--space-4);
@@ -144,38 +142,6 @@
   z-index: 1;
   height: var(--veil-reach);
   pointer-events: none;
-}
-
-.veil > span {
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0;
-}
-
-/* No band starts on crisp text: the first waits until the page's color already veils a third. */
-.veil > span:nth-child(1) {
-  top: calc(var(--veil) * 0.3);
-  backdrop-filter: blur(0.5px);
-}
-
-.veil > span:nth-child(2) {
-  top: calc(var(--veil) * 0.45);
-  backdrop-filter: blur(1px);
-}
-
-.veil > span:nth-child(3) {
-  top: calc(var(--veil) * 0.6);
-  backdrop-filter: blur(2px);
-}
-
-.veil > span:nth-child(4) {
-  top: calc(var(--veil) * 0.75);
-  backdrop-filter: blur(4px);
-}
-
-/* Over the bands, the page's color rises through the fade, eased so the turns thin out gradually
-   rather than at an even ramp that reads as an edge, and is whole by the box. */
-.conversationPane::after {
   content: "";
   background: linear-gradient(
     to bottom,
