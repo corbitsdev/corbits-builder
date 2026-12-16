@@ -1,4 +1,4 @@
-import { forCount, megabytes } from "./shared.ts";
+import { fileSize, forCount, megabytes } from "./shared.ts";
 
 const ATTACH_FAULTS: Record<string, string> = {
   material_type_not_accepted: "That file type is not supported yet.",
@@ -149,6 +149,7 @@ export const workspaceWording = {
   },
   attach: {
     add: "Attach files",
+    size: fileSize,
     tooMany: (max: number) =>
       `You can attach up to ${String(max)} files at a time.`,
     tooLarge: (name: string, bytes: number) =>

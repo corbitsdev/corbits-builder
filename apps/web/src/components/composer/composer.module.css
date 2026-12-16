@@ -460,37 +460,48 @@
   max-height: 160px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-3) var(--space-3) var(--space-1);
+  /* Clear of the remove buttons that sit over each attachment's corner. */
+  padding: var(--space-2) var(--surface-step) var(--surface-step);
 }
 
-/* A file that is not a picture lies on its side: its kind's mark, then its name on one line, a
-   chip as tall as a small button rather than a square card. */
+/* The attachments sit on the tray's step, as the typing row and a card's white box do, a step
+   apart, each one white and edged as they are so it reads on the tray. A picture is the picture
+   alone; any other file lies on its side, its kind's mark then its name over where it came from,
+   as tall as a picture. */
+.attachments [data-slot="attachments"] {
+  gap: var(--surface-step);
+}
+
+.attachments [data-slot="attachment"] {
+  --attachment-height: 56px;
+  width: auto;
+  height: var(--attachment-height);
+  border-radius: calc(var(--radius-xl) - var(--surface-step));
+  background: var(--surface-overlay);
+  box-shadow: 0 0 0 0.5px var(--wb-border);
+  --tw-ring-shadow: 0 0 #0000;
+}
+
 .attachments [data-slot="attachment"]:not([data-pictured]) {
   flex-direction: row;
   align-items: center;
   gap: var(--space-2);
-  width: auto;
   max-width: 240px;
-  height: auto;
-  padding: 6px var(--space-2);
+  padding: 0 var(--space-3) 0 10px;
+}
+
+.attachments [data-slot="attachment"][data-pictured] {
+  padding: 0;
 }
 
 .attachments
-  [data-slot="attachment"]:not([data-pictured])
-  [data-slot="attachment-info"] {
-  padding-inline: 0;
-}
-
-.attachments
-  [data-slot="attachment"]:not([data-pictured])
-  [data-slot="attachment-name"] {
-  display: block;
+  [data-slot="attachment"][data-pictured]
+  [data-slot="attachment-preview"] {
+  width: auto;
+  height: 100%;
+  aspect-ratio: 16 / 10;
   overflow: hidden;
-  font-size: var(--font-size-ui);
-  line-height: 20px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  -webkit-line-clamp: unset;
+  border-radius: inherit;
 }
 
 .attachmentIcon {
@@ -498,4 +509,42 @@
   flex: none;
   place-items: center;
   color: var(--wb-muted-foreground);
+}
+
+.attachmentText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.attachmentName,
+.attachmentNote {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachmentName {
+  font-size: var(--font-size-ui);
+  line-height: 18px;
+}
+
+.attachmentNote {
+  color: var(--wb-muted-foreground);
+  font-size: var(--font-size-code);
+  line-height: 16px;
+}
+
+/* Taking one away is a quiet act, not the tray's main one: the controls' surface and an edge. */
+.attachments [data-slot="attachment-remove"] {
+  background: var(--surface-overlay);
+  color: var(--wb-muted-foreground);
+  box-shadow:
+    0 0 0 0.5px var(--wb-border-strong),
+    0 1px 3px color-mix(in srgb, var(--foreground) 12%, transparent);
+  --tw-ring-shadow: 0 0 #0000;
+}
+
+.attachments [data-slot="attachment-remove"]:hover {
+  color: var(--wb-foreground);
 }
