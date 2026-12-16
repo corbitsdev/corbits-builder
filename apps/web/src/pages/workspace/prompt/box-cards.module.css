@@ -23,8 +23,14 @@
   overflow-wrap: anywhere;
 }
 
+/* The shorthand is content, so it sits in a white box of its own, edged and rounded as the typing
+   row below it, on the same step from the tray's edges; its words start in line with the title. */
 .detail {
   margin-top: var(--space-1);
+  padding: var(--space-2) 12px;
+  border-radius: calc(var(--radius-xl) - var(--surface-step));
+  background: var(--surface-overlay);
+  box-shadow: 0 0 0 0.5px var(--wb-border);
   max-height: 8.5rem;
   overflow-y: auto;
   overscroll-behavior: contain;
