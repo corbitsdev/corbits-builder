@@ -273,6 +273,26 @@
   padding: 0;
 }
 
+/* Words that outgrow the line beside the controls take the box's full width on
+   a row of their own, and the controls keep the row beneath. */
+.box [data-slot="prompt-input"][data-words="own-row"] {
+  flex-wrap: wrap;
+}
+
+.box
+  [data-slot="prompt-input"][data-words="own-row"]
+  > :is(div:has(> textarea), [data-slot="composer-field"]) {
+  order: -1;
+  flex-basis: 100%;
+  margin-inline: var(--space-2);
+}
+
+.box
+  [data-slot="prompt-input"][data-words="own-row"]
+  > [data-slot="prompt-input-toolbar"] {
+  margin-inline-start: auto;
+}
+
 @media (max-width: 520px) {
   .box [data-slot="prompt-input"] {
     flex-wrap: wrap;
