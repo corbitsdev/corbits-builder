@@ -24,7 +24,7 @@
 .step {
   --line: var(--wb-border);
   --line-in: var(--wb-border);
-  --sidebar-row-height: 1.75rem;
+  --sidebar-row-height: 2rem;
 
   position: relative;
   width: 100%;
