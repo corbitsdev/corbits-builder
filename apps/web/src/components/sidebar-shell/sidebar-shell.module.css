@@ -29,11 +29,15 @@
   z-index: 5;
 }
 
-/* Its own small rounded surface, the page's white with the page's hairline, the window's height.
-   It keeps its width while the room for it opens and closes, and fades in place. Whatever masks a
-   line on it reads its fill from --ground. */
+/* Its own small rounded surface with the page's hairline, the window's height, set half a step off
+   the white the work sits on, so the eye goes to the work. It keeps its width while the room for
+   it opens and closes, and fades in place. Whatever masks a line on it reads its fill from
+   --ground, and what paints the page's color inside takes it too. */
 .panel {
-  --ground: var(--surface-room);
+  --ground: color-mix(in oklch, var(--surface-card), var(--surface-overlay));
+  --background: var(--ground);
+  --wb-background: var(--ground);
+  --wb-card: var(--ground);
 
   position: absolute;
   inset-block: 0;
