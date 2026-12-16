@@ -11,6 +11,36 @@
   z-index: 2;
 }
 
+/* A small labelled chip rather than a big round button: tight around its arrow and words, on the
+   controls' surface, lifted off the lines it floats over by a soft shadow rather than an edge. */
+.thread > .toLatest {
+  gap: var(--space-1);
+  width: auto;
+  height: 24px;
+  padding: 0 var(--space-2) 0 6px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--surface-card);
+  color: var(--wb-muted-foreground);
+  font-size: var(--font-size-code);
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow:
+    0 0 0 0.5px var(--wb-border),
+    0 2px 6px color-mix(in srgb, var(--foreground) 8%, transparent),
+    0 8px 20px -6px color-mix(in srgb, var(--foreground) 12%, transparent);
+}
+
+.thread > .toLatest:hover {
+  background: var(--surface-fill);
+  color: var(--wb-foreground);
+}
+
+.thread > .toLatest svg {
+  width: 14px;
+  height: 14px;
+}
+
 /* The turns keep a chat's reading measure in the middle of a wide canvas, 48rem as the usual chat
    apps hold theirs, the width of a document's page; the prompt box runs to their text's edges. */
 .thread

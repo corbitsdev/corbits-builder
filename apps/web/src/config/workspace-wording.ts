@@ -29,6 +29,7 @@ export const workspaceWording = {
     dropFiles: "Drop files to attach them",
     noCoordinator: "Builder is not running for this project.",
     closeOverlay: "Close",
+    scrollToLatest: "Scroll to bottom",
     closeDesign: "Close design",
     closeOverlayHint: (label: string) => `${label} (Esc)`,
     tabStatus: (tab: string, status: string) => {

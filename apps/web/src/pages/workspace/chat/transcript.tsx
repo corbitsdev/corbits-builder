@@ -2,7 +2,7 @@ import { QuestionEntry } from "../screens/question-outcome.tsx";
 import { wording } from "../../../config.ts";
 import { WorkingText } from "../../../components/primitives.tsx";
 import { useEffect, useRef, type ReactNode } from "react";
-import { Check, Copy } from "lucide-react";
+import { ArrowDown, Check, Copy } from "lucide-react";
 import {
   Conversation,
   ConversationContent,
@@ -370,7 +370,13 @@ export function RoomThread({
         {children}
       </ConversationContent>
       <ScrollEnds />
-      <ConversationScrollButton />
+      <ConversationScrollButton
+        className={styles.toLatest}
+        aria-label={wording.conversation.scrollToLatest}
+      >
+        <ArrowDown aria-hidden="true" />
+        <span>{wording.conversation.scrollToLatest}</span>
+      </ConversationScrollButton>
     </Conversation>
   );
 }
