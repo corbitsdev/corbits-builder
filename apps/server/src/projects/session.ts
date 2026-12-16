@@ -38,13 +38,25 @@ import {
   FEEDBACK_APPROVE_LABEL,
   savePlan,
 } from "../coordinator/commands.ts";
-import { clearInputsCache, DESIGN_INPUTS, writeInputs } from "./inputs.ts";
-import { factsOf, listedArtifacts, planFor, type Cards } from "./plan.ts";
+import {
+  clearInputsCache,
+  DESIGN_INPUTS,
+  hydrateAppFolder,
+  writeInputs,
+} from "./inputs.ts";
+import {
+  cardsFromLog,
+  factsOf,
+  listedArtifacts,
+  planFor,
+  type Cards,
+} from "./plan.ts";
 import { buildProjectMap, writeProjectMap } from "./project-map.ts";
 import {
   Project,
   projectRoot,
   unhandled,
+  type ProjectData,
   type Question,
   type RunRecord,
 } from "./project.ts";
@@ -75,6 +87,33 @@ const FeedbackResumeCall = type({
 });
 
 const UnknownArray = type("unknown[]");
+const PRIVATE_VALUE_PATTERN = /(?:claimurl|secret|token)/i;
+
+export function isPrivateValue(
+  name: string,
+  catalog: Catalog = CATALOG,
+): boolean {
+  return (
+    catalog.values.get(name)?.private === true ||
+    PRIVATE_VALUE_PATTERN.test(name)
+  );
+}
+
+export function projectValues(
+  values: ProjectData["values"],
+  names: readonly string[],
+  includePrivate: boolean,
+  catalog: Catalog = CATALOG,
+) {
+  return Object.fromEntries(
+    names.map((name) => [
+      name,
+      !includePrivate && isPrivateValue(name, catalog)
+        ? null
+        : (values[name] ?? null),
+    ]),
+  );
+}
 
 export function isAppWorkflow(
   workflow: string,
@@ -391,6 +430,7 @@ export class Session implements SessionContext {
     const runs = join(this.project.root, "runs");
     const tools = coordinatorTools(this);
     await mkdir(this.appFolder, { recursive: true });
+    await hydrateAppFolder(this.project, this.appFolder);
     await mkdir(runs, { recursive: true });
     const { target, close } = await this.sandbox(
       root,
@@ -634,7 +674,10 @@ export class Session implements SessionContext {
     }
   }
 
-  private async prepareCoordinatorTurn(): Promise<string> {
+  private async prepareCoordinatorTurn(): Promise<{
+    mapPrefix: string;
+    hash: string;
+  }> {
     await writeInputs(this, this.coordinatorWorkspace, DESIGN_INPUTS, true);
     const map = buildProjectMap({
       data: this.project.data,
@@ -645,18 +688,18 @@ export class Session implements SessionContext {
     await writeProjectMap(this.coordinatorWorkspace, map.markdown);
     const mapPrefix =
       map.hash !== this.lastSentMapHash ? `${map.compact}\n\n` : "";
-    this.lastSentMapHash = map.hash;
-    return mapPrefix;
+    return { mapPrefix, hash: map.hash };
   }
 
   /** Builder reporting to the coordinator; a note that does not wake it waits in Core for its next turn. */
   async note(text: string, wakes = true) {
     if (this.closed) return;
+    let prepared: { mapPrefix: string; hash: string } | undefined;
     if (wakes) {
       if (this.stopping) await this.stopping;
       if (this.closed) return;
       this.ensureTurnAbort();
-      await this.prepareCoordinatorTurn();
+      prepared = await this.prepareCoordinatorTurn();
       if (this.closed) return;
       if (this.stopping) await this.stopping;
       if (this.closed) return;
@@ -667,7 +710,9 @@ export class Session implements SessionContext {
     await this.project.note(
       `${BUILDER_NOTE_LEAD}${this.coordinatorTarget.modelText(text)}`,
       wakes,
+      prepared?.mapPrefix,
     );
+    if (prepared !== undefined) this.lastSentMapHash = prepared.hash;
   }
 
   async tell(text: string): Promise<{ seq: number; at: string } | undefined> {
@@ -675,12 +720,14 @@ export class Session implements SessionContext {
     if (this.stopping) await this.stopping;
     if (this.closed) return undefined;
     this.ensureTurnAbort();
-    const mapPrefix = await this.prepareCoordinatorTurn();
+    const prepared = await this.prepareCoordinatorTurn();
     if (this.closed) return undefined;
     if (this.stopping) await this.stopping;
     if (this.closed) return undefined;
     this.ensureTurnAbort();
-    return this.project.message(text, mapPrefix);
+    const sent = await this.project.message(text, prepared.mapPrefix);
+    this.lastSentMapHash = prepared.hash;
+    return sent;
   }
 
   /**
@@ -708,7 +755,15 @@ export class Session implements SessionContext {
         return false;
       this.answering.add(questionId);
       try {
-        const reply = payload.message || `Attached ${payload.names.join(", ")}`;
+        const fileNames = payload.names.map((name) =>
+          name.slice(name.lastIndexOf("/") + 1),
+        );
+        const fileNote =
+          fileNames.length > 0 ? `Attached ${fileNames.join(", ")}` : "";
+        const reply =
+          [fileNote, payload.message.trim()]
+            .filter((part) => part !== "")
+            .join("\n\n") || "Attached files";
         await this.project.answer(questionId, { reply });
         return true;
       } finally {
@@ -786,49 +841,11 @@ export class Session implements SessionContext {
   }
 
   cards(): Cards {
-    const answers = new Map<
-      string,
-      Extract<
-        ReturnType<Project["history"]>[number],
-        { type: "answer" }
-      >["answer"]
-    >();
-    for (const event of this.project.history()) {
-      if (event.type === "answer") answers.set(event.id, event.answer);
-    }
-    const latestByScreen = new Map<
-      string,
-      { plugin: string; action: string; settled: boolean }
-    >();
-    for (const event of this.project.history()) {
-      if (event.type !== "question") continue;
-      const { id, asked } = event.question;
-      if (!("plugin" in asked)) continue;
-      const answer = answers.get(id);
-      if (answer === undefined) continue;
-      let settled = false;
-      if ("output" in answer) {
-        const screen = this.catalog.surfaces.find(
-          (each) =>
-            each.plugin === asked.plugin && each.action === asked.action,
-        );
-        if (screen) {
-          const checked = screen.answer(answer.output);
-          settled = checked.ok && checked.settles;
-        } else {
-          settled = true;
-        }
-      }
-      latestByScreen.set(`${asked.plugin}\0${asked.action}`, {
-        plugin: asked.plugin,
-        action: asked.action,
-        settled,
-      });
-    }
-    const screens = [...latestByScreen.values()]
-      .filter((entry) => entry.settled)
-      .map(({ plugin, action }) => ({ plugin, action }));
-    return { open: this.openScreens(), answered: screens };
+    return {
+      open: this.openScreens(),
+      answered: cardsFromLog(this.catalog, this.project.history(), false)
+        .answered,
+    };
   }
 
   setActingUser(userId: string) {
@@ -836,21 +853,15 @@ export class Session implements SessionContext {
   }
 
   isPrivateValue(name: string): boolean {
-    return (
-      this.catalog.values.get(name)?.private === true ||
-      /(?:claimurl|secret|token)/i.test(name)
-    );
+    return isPrivateValue(name, this.catalog);
   }
 
   values(names: readonly string[], options?: { includePrivate?: boolean }) {
-    const includePrivate = options?.includePrivate ?? true;
-    return Object.fromEntries(
-      names.map((name) => [
-        name,
-        !includePrivate && this.isPrivateValue(name)
-          ? null
-          : (this.project.data.values[name] ?? null),
-      ]),
+    return projectValues(
+      this.project.data.values,
+      names,
+      options?.includePrivate ?? true,
+      this.catalog,
     );
   }
 
@@ -954,7 +965,9 @@ export class Session implements SessionContext {
         const activeRunIds = new Set([
           ...this.live.keys(),
           ...this.project.data.runs
-            .filter((run) => run.status === "running")
+            .filter(
+              (run) => run.status === "running" || run.status === "paused",
+            )
             .map((run) => run.runId),
         ]);
         await Promise.all(

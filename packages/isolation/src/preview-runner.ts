@@ -448,7 +448,7 @@ export class Preview {
         this.ended = {
           error: `${run.command} exited with code ${String(code)}.`,
           log: app.log,
-          at: Date.now(),
+          at: app.baselineChangeAt,
           declared: app.declared,
         };
       });

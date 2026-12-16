@@ -28,6 +28,8 @@ import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
 import type { ProjectRecord } from "../db/store.ts";
 import {
   FILE_KIND,
+  findArtifact,
+  readArtifactContent,
   wakingUnhandled,
   type ProjectData,
   type ProjectEvent,
@@ -141,25 +143,35 @@ function redactRunPayload(value: unknown): unknown {
 
 /** A file of the project's app as it stands in the app folder, else as the app was last saved. */
 export async function appFile(
-  session: Session,
+  root: string,
+  data: ProjectData,
   path: string,
 ): Promise<Uint8Array | undefined> {
-  const live = await safeReadInside(join(session.project.root, "app"), path);
+  const live = await safeReadInside(join(root, "app"), path);
   if (live !== undefined) return live;
-  const app = session.project.artifact("app");
-  const read = app && (await session.project.content(app));
+  const app = findArtifact(data, "app");
+  const read = app && (await readArtifactContent(app));
   if (!read) return undefined;
-  const data = bundleFiles(AppBundle.assert(JSON.parse(read.content)))[path];
-  return typeof data === "string" ? new TextEncoder().encode(data) : data;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(read.content);
+  } catch {
+    return undefined;
+  }
+  const bundle = AppBundle(parsed);
+  if (bundle instanceof type.errors) return undefined;
+  const file = bundleFiles(bundle)[path];
+  return typeof file === "string" ? new TextEncoder().encode(file) : file;
 }
 
 /** The manual's pictures under docs/manual/, keyed as the manual names them, as data URLs. */
 export async function manualPictures(
-  session: Session,
+  root: string,
+  data: ProjectData,
   markdown: string,
 ): Promise<UserManual["pictures"]> {
   const pictures: UserManual["pictures"] = {};
-  const manualRoot = join(session.project.root, "app", "docs", "manual");
+  const manualRoot = join(root, "app", "docs", "manual");
   for (const [, link, img] of markdown.matchAll(PICTURE_REF)) {
     let ref: string;
     try {
@@ -180,7 +192,7 @@ export async function manualPictures(
       manualRoot,
       ref.slice("manual/".length),
     );
-    const bytes = liveBytes ?? (await appFile(session, `docs/${ref}`));
+    const bytes = liveBytes ?? (await appFile(root, data, `docs/${ref}`));
     if (bytes)
       pictures[ref] =
         `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`;
@@ -203,7 +215,12 @@ function gatedDocumentKinds(
 ): Set<string> {
   const kinds = new Set<string>();
   for (const step of actionSteps(steps)) {
-    if (step.finished || step.approval === undefined) continue;
+    if (
+      step.finished ||
+      step.state === "running" ||
+      step.approval === undefined
+    )
+      continue;
     const waits =
       step.approval.when === "required" ||
       (step.approval.when === "optional" && asksApprovals);
@@ -220,6 +237,21 @@ export function pendingDocumentApproval(
   asksApprovals: boolean,
 ): PendingDocumentApproval | null {
   const gated = gatedDocumentKinds(steps, asksApprovals);
+  const buildStarted =
+    data.artifacts.some((artifact) => artifact.kind === "app") ||
+    data.runs.some((run) => run.kind === "app");
+  let latestApprovedAt = "";
+  for (const artifact of data.artifacts) {
+    if (
+      !isDocumentKind(artifact.kind) ||
+      artifact.kind === FILE_KIND ||
+      artifact.approvedAt === undefined
+    )
+      continue;
+    if (artifact.approvedAt > latestApprovedAt) {
+      latestApprovedAt = artifact.approvedAt;
+    }
+  }
   let latestPending:
     | { filedAt: string; item: PendingDocumentApproval }
     | undefined;
@@ -228,6 +260,12 @@ export function pendingDocumentApproval(
     const latest = artifact.versions.at(-1);
     if (!latest || artifact.approvedVersion === latest.version) continue;
     const isGated = gated.has(artifact.kind);
+    if (
+      !isGated &&
+      (buildStarted ||
+        (latestApprovedAt !== "" && latest.filedAt < latestApprovedAt))
+    )
+      continue;
     const takesPrecedence =
       latestPending === undefined ||
       (isGated && !latestPending.item.gated) ||
@@ -772,11 +810,17 @@ export function mountMaterialAndAnswerRoutes(
                 message,
               })
             : false;
-        await session.tell(
-          [WORDING.materialNote(names), message]
-            .filter((line) => line !== "")
-            .join("\n"),
-        );
+        if (settled) {
+          await session.note(
+            [WORDING.materialNote(names), message].filter(Boolean).join("\n\n"),
+          );
+        } else {
+          await session.tell(
+            [WORDING.materialNote(names), message]
+              .filter((line) => line !== "")
+              .join("\n"),
+          );
+        }
         return json({
           materials: saved,
           ...(settled ? { settledQuestionId: settleQuestionId } : {}),

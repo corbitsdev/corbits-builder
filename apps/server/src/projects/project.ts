@@ -460,10 +460,18 @@ export class Project {
   async note(
     text: string,
     wakes = true,
+    contextPrefix?: string,
   ): Promise<Stamped<ProjectEvent> | undefined> {
     await this.commitAndSync(
       builderModule.inputs.noteRecorded(
-        { text, wakes, at: new Date().toISOString() },
+        {
+          text,
+          wakes,
+          at: new Date().toISOString(),
+          ...(contextPrefix !== undefined && contextPrefix !== ""
+            ? { contextPrefix }
+            : {}),
+        },
         { id: inputId("note") },
       ),
     );

@@ -121,7 +121,12 @@ export const builderInputs = {
   valuesSaved: type({ values: "Record<string, unknown>" }),
   ruleAdded: type({ rule: Rule }),
   ruleRemoved: type({ id: "string" }),
-  noteRecorded: type({ text: "string", wakes: "boolean", at: "string" }),
+  noteRecorded: type({
+    text: "string",
+    wakes: "boolean",
+    at: "string",
+    "contextPrefix?": "string",
+  }),
   openQuestion: type({
     questionId: QuestionIdShape,
     asked: AskedQuestionShape,

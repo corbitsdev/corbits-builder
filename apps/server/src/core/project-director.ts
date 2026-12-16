@@ -322,12 +322,13 @@ function delegateWakingTurn(
   source: "person" | "note",
   at: string,
   base: Cause & { type: "input" },
-  original?: InboundMessage,
+  options?: { original?: InboundMessage; contextPrefix?: string },
 ): Command[] {
   const { pendingNotes } = builderModule.read(ctx.state);
-  const parsed = ContextPrefixPayload(original?.payload);
+  const parsed = ContextPrefixPayload(options?.original?.payload);
   const contextPrefix =
-    parsed instanceof type.errors ? "" : parsed.contextPrefix;
+    options?.contextPrefix ??
+    (parsed instanceof type.errors ? "" : parsed.contextPrefix);
   const lastPending = pendingNotes.at(-1);
   const prefix: Command[] = [
     builderModule.events.userTurnRecorded.append({ text: rawText, at, source }),
@@ -347,7 +348,11 @@ function delegateWakingTurn(
   const effective =
     base.event.kind === "input.message" && !lastPending && contextPrefix === ""
       ? base
-      : syntheticMessageCause(base.event, `${contextPrefix}${body}`, original);
+      : syntheticMessageCause(
+          base.event,
+          `${contextPrefix}${body}`,
+          options?.original,
+        );
   return [...prefix, ...runInnerSafely(ctx, at, effective)];
 }
 
@@ -493,7 +498,16 @@ function decideInput(
   const note = builderModule.inputs.noteRecorded.read(cause);
   if (note) {
     return note.data.wakes
-      ? delegateWakingTurn(ctx, note.data.text, "note", at, cause)
+      ? delegateWakingTurn(
+          ctx,
+          note.data.text,
+          "note",
+          at,
+          cause,
+          note.data.contextPrefix !== undefined
+            ? { contextPrefix: note.data.contextPrefix }
+            : undefined,
+        )
       : [];
   }
   if (cause.event.kind.startsWith("input.builder:")) return [];
@@ -530,7 +544,7 @@ function decideInput(
           : typeof msg.payload === "string"
             ? msg.payload
             : JSON.stringify(msg.payload);
-    return delegateWakingTurn(ctx, raw, "person", at, cause, msg);
+    return delegateWakingTurn(ctx, raw, "person", at, cause, { original: msg });
   }
   return runInnerSafely(ctx, at);
 }

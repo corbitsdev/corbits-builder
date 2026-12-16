@@ -44,8 +44,9 @@ import {
   type RouteHandler,
 } from "./project-routes-helpers.ts";
 import { CATALOG } from "../plugins/catalog.ts";
-import { factsOf, planFor } from "./plan.ts";
+import { cardsFromLog, factsOf, planFor } from "./plan.ts";
 import {
+  findArtifact,
   projectDataFromModuleState,
   projectRoot,
   wakingUnhandled,
@@ -53,7 +54,7 @@ import {
   type ProjectEvent,
   type Stamped,
 } from "./project.ts";
-import { Session } from "./session.ts";
+import { projectValues, Session } from "./session.ts";
 import { WORDING } from "./wording.ts";
 
 const PROJECT_PREFIX = "/api/tenants/:tenantId/projects/:projectId";
@@ -75,6 +76,14 @@ function validateProjectId(projectId: string): string {
   if (parsed instanceof type.errors)
     throw new Refused(400, "invalid_project_id", "Invalid project id.");
   return parsed;
+}
+
+function isReadOnlyFallbackCause(cause: unknown): boolean {
+  return (
+    cause instanceof Refused &&
+    (cause.code === "project_archived" ||
+      cause.code === "model_provider_missing")
+  );
 }
 
 /** The projects of every workspace, each an open session while anyone looks at it. */
@@ -231,9 +240,46 @@ export class Projects {
     }
   }
 
+  private async activeSession(projectId: string): Promise<Session | undefined> {
+    const open = this.running.get(projectId);
+    if (!open) return undefined;
+    try {
+      return await open;
+    } catch (cause) {
+      if (isReadOnlyFallbackCause(cause)) return undefined;
+      throw cause;
+    }
+  }
+
+  private async tryOpenSession(
+    record: ProjectRecord,
+    request: Request,
+  ): Promise<Session | undefined> {
+    if (this.stopped)
+      throw new Refused(503, "server_stopping", "The server is shutting down.");
+    if (this.deleting.has(record.projectId))
+      throw new Refused(404, "project_not_found", WORDING.projectMissing);
+    const existing = await this.activeSession(record.projectId);
+    if (existing) return existing;
+    if (record.status === "archived") return undefined;
+    const person = personOf(this.store, request);
+    const canChange = this.mayChange(request, record.tenantId);
+    try {
+      const session = await this.open(
+        record,
+        canChange ? person?.id : undefined,
+      );
+      if (canChange && person) session.setActingUser(person.id);
+      return session;
+    } catch (cause) {
+      if (isReadOnlyFallbackCause(cause)) return undefined;
+      throw cause;
+    }
+  }
+
   private async log(record: ProjectRecord): Promise<Log> {
-    const open = this.running.get(record.projectId);
-    if (open) return (await open).project.history();
+    const session = await this.activeSession(record.projectId);
+    if (session) return session.project.history();
     const { log } = await this.core().readSnapshotByProject(record.projectId);
     return log;
   }
@@ -241,9 +287,8 @@ export class Projects {
   private async snapshotDataAndLog(
     record: ProjectRecord,
   ): Promise<{ log: Log; data: ProjectData }> {
-    const open = this.running.get(record.projectId);
-    if (open) {
-      const session = await open;
+    const session = await this.activeSession(record.projectId);
+    if (session) {
       return { log: session.project.history(), data: session.project.data };
     }
     const { state, log } = await this.core().readSnapshotByProject(
@@ -253,17 +298,16 @@ export class Projects {
   }
 
   private async runningAgents(record: ProjectRecord): Promise<number> {
-    const open = this.running.get(record.projectId);
-    return open ? (await open).working().length : 0;
+    const session = await this.activeSession(record.projectId);
+    return session ? session.working().length : 0;
   }
 
   private async conversationSnapshot(
     record: ProjectRecord,
     request: Request,
   ): Promise<ConversationSnapshot> {
-    const open = this.running.get(record.projectId);
-    if (open) {
-      const session = await open;
+    const session = await this.activeSession(record.projectId);
+    if (session) {
       return {
         record,
         log: session.project.history(),
@@ -283,7 +327,11 @@ export class Projects {
     const prefs = this.settings
       .pluginAccess(record.tenantId)
       .preferences(person?.id);
-    const planSteps = planFor(CATALOG, data, { open: [], answered: [] });
+    const planSteps = planFor(
+      CATALOG,
+      data,
+      cardsFromLog(CATALOG, log, record.status === "active"),
+    );
     return {
       record,
       log,
@@ -299,17 +347,39 @@ export class Projects {
     return mayChange(this.store, request, tenantId);
   }
 
+  private async readableProject(record: ProjectRecord, request: Request) {
+    const session = await this.tryOpenSession(record, request);
+    if (session)
+      return {
+        session,
+        root: session.project.root,
+        data: session.project.data,
+      };
+    const { data } = await this.snapshotDataAndLog(record);
+    return {
+      session: undefined,
+      root: projectRoot(this.dataDirectory, record.projectId),
+      data,
+    };
+  }
+
   /** Whether this person can save the app folder as an app version now. */
   private async snapshotState(
-    session: Session,
+    record: ProjectRecord,
+    session: Session | undefined,
     request: Request,
     tenantId: string,
   ): Promise<AppSnapshotState> {
-    if (!this.mayChange(request, tenantId))
+    if (record.status === "archived" || !this.mayChange(request, tenantId))
       return { ready: false, code: "forbidden" };
-    if ((await appFiles(join(session.project.root, "app"))).length === 0)
+    const root = session
+      ? session.project.root
+      : projectRoot(this.dataDirectory, record.projectId);
+    if ((await appFiles(join(root, "app"))).length === 0)
       return { ready: false, code: "coder_run_not_found" };
-    return { ready: true };
+    return session
+      ? { ready: true }
+      : { ready: false, code: "app_workspace_unavailable" };
   }
 
   private summary(record: ProjectRecord, log: Log, data: ProjectData) {
@@ -323,6 +393,24 @@ export class Projects {
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
       lastActivityAt: log.at(-1)?.at ?? record.updatedAt,
+    };
+  }
+
+  private readOnlyPlanView(
+    record: ProjectRecord,
+    data: ProjectData,
+    log: Log,
+  ): PlanView {
+    const steps = planFor(
+      CATALOG,
+      data,
+      cardsFromLog(CATALOG, log, record.status === "active"),
+    );
+    return {
+      steps,
+      updatedAt: data.plan?.updatedAt ?? null,
+      screens: [],
+      asked: [],
     };
   }
 
@@ -656,13 +744,23 @@ export class Projects {
     const P = PROJECT_PREFIX;
     router.get(
       `${P}/plan`,
-      ctx.withSession(async (session, request, _url, { tenantId = "" }) =>
-        json(this.planView(session, this.mayChange(request, tenantId))),
-      ),
+      ctx.withRecord(async (record, request, _url, { tenantId = "" }) => {
+        const session = await this.tryOpenSession(record, request);
+        if (session)
+          return json(
+            this.planView(session, this.mayChange(request, tenantId)),
+          );
+        const { data, log } = await this.snapshotDataAndLog(record);
+        return json(this.readOnlyPlanView(record, data, log));
+      }),
     );
     router.get(
       `${P}/app`,
-      ctx.withSession(async (session) => json(await session.preview.state())),
+      ctx.withRecord(async (record, request) => {
+        const session = await this.tryOpenSession(record, request);
+        if (session) return json(await session.preview.state());
+        return json({ state: "stopped" });
+      }),
     );
     router.post(
       `${P}/app/keep-alive`,
@@ -674,8 +772,9 @@ export class Projects {
     );
     router.get(
       `${P}/app/versions`,
-      ctx.withSession(async (session, request, _url, { tenantId = "" }) => {
-        const app = session.project.artifact("app");
+      ctx.withRecord(async (record, request, _url, { tenantId = "" }) => {
+        const { session, data } = await this.readableProject(record, request);
+        const app = findArtifact(data, "app");
         const versions = app
           ? app.versions
               .toReversed()
@@ -683,7 +782,12 @@ export class Projects {
           : [];
         return json({
           versions,
-          snapshot: await this.snapshotState(session, request, tenantId),
+          snapshot: await this.snapshotState(
+            record,
+            session,
+            request,
+            tenantId,
+          ),
         });
       }),
     );
@@ -718,8 +822,9 @@ export class Projects {
     );
     router.get(
       `${P}/acceptance`,
-      ctx.withSession(async (session) => {
-        const markdown = await appFile(session, ACCEPTANCE);
+      ctx.withRecord(async (record, request) => {
+        const { root, data } = await this.readableProject(record, request);
+        const markdown = await appFile(root, data, ACCEPTANCE);
         if (!markdown)
           return refuse(
             404,
@@ -731,8 +836,9 @@ export class Projects {
     );
     router.get(
       `${P}/manual`,
-      ctx.withSession(async (session) => {
-        const bytes = await appFile(session, MANUAL);
+      ctx.withRecord(async (record, request) => {
+        const { root, data } = await this.readableProject(record, request);
+        const bytes = await appFile(root, data, MANUAL);
         if (!bytes)
           return refuse(
             404,
@@ -742,7 +848,7 @@ export class Projects {
         const markdown = new TextDecoder().decode(bytes);
         return json({
           markdown,
-          pictures: await manualPictures(session, markdown),
+          pictures: await manualPictures(root, data, markdown),
         });
       }),
     );
@@ -752,7 +858,9 @@ export class Projects {
     const P = PROJECT_PREFIX;
     router.get(
       `${P}/activity`,
-      ctx.withSession(async (session) => {
+      ctx.withRecord(async (record, request) => {
+        const session = await this.tryOpenSession(record, request);
+        if (!session) return json({ agents: [] });
         const log = session.project.history();
         const agents = session.project.data.runs.filter(
           (each) => each.status === "running",
@@ -799,14 +907,17 @@ export class Projects {
     );
     router.get(
       `${P}/values`,
-      ctx.withSession(async (session, request, url, { tenantId = "" }) => {
+      ctx.withRecord(async (record, request, url, { tenantId = "" }) => {
         const keys = (url.searchParams.get("keys") ?? "")
           .split(",")
           .filter((key) => key !== "");
+        const { data } = await this.readableProject(record, request);
         return json({
-          values: session.values(keys, {
-            includePrivate: this.mayChange(request, tenantId),
-          }),
+          values: projectValues(
+            data.values,
+            keys,
+            this.mayChange(request, tenantId),
+          ),
         });
       }),
     );

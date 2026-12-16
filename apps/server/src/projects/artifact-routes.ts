@@ -6,7 +6,11 @@ import type {
 import { type } from "arktype";
 import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
 import { filesAddress } from "./files.ts";
-import type { Session } from "./session.ts";
+import {
+  findArtifact,
+  readArtifactContent,
+  type ProjectData,
+} from "./project.ts";
 import {
   redactGrantUrls,
   type RouteContext,
@@ -17,8 +21,7 @@ const ApprovalBody = type({
   "sha256?": "string > 0",
 });
 
-function artifactList(session: Session) {
-  const data = session.project.data;
+function artifactList(data: ProjectData) {
   const artifacts: ArtifactListItem[] = data.artifacts.flatMap((artifact) => {
     const latest = artifact.versions.at(-1);
     if (!latest) return [];
@@ -79,16 +82,20 @@ export function mountArtifactRoutes(
 ) {
   router.get(
     `${prefix}/artifacts`,
-    ctx.withSession(async (session) => json(artifactList(session))),
+    ctx.withRecord(async (record, request) => {
+      const { data } = await ctx.conversationSnapshot(record, request);
+      return json(artifactList(data));
+    }),
   );
   router.get(
     `${prefix}/artifacts/:artifactId`,
-    ctx.withSession(async (session, _request, url, { artifactId = "" }) => {
-      const artifact = session.project.artifact(artifactId);
+    ctx.withRecord(async (record, request, url, { artifactId = "" }) => {
+      const { data } = await ctx.conversationSnapshot(record, request);
+      const artifact = findArtifact(data, artifactId);
       const wanted = url.searchParams.get("version");
       const read =
         artifact &&
-        (await session.project.content(
+        (await readArtifactContent(
           artifact,
           wanted ? Number(wanted) : undefined,
         ));

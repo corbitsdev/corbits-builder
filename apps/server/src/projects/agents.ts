@@ -559,16 +559,27 @@ async function work(
     record.workflow === GENERIC.workflow
       ? "start another agent with what to fix"
       : `execute ${record.plugin} ${record.action} again with what to fix`;
+  let releasedAppWriter = false;
+  const releaseAppWriter = () => {
+    if (!inApp || releasedAppWriter) return;
+    releasedAppWriter = true;
+    session.releaseAppWriter(runId);
+  };
   try {
     const sent = await agentHandle.send(message);
     if (session.isClosed) return;
     if (agentHandle.runId !== undefined)
       await session.recordCoreRunId(runId, agentHandle.runId);
     if (session.isClosed || session.run(runId).status !== "running") return;
+    // Release the in-memory appWriter slot before finishWork commits run.ended/run.paused:
+    // activeAppWriter() still holds runId while run.status === "running", then clears
+    // immediately on commit before session.note() wakes the coordinator.
+    releaseAppWriter();
     await finishWork(session, live, sent, options, agent, again);
   } catch (cause) {
     // The server closing ends the send; the agent stays running, and reopening the project pauses it.
     if (session.isClosed || cause instanceof AgentClosedError) return;
+    releaseAppWriter();
     await failRun(
       session,
       runId,
@@ -582,7 +593,7 @@ async function work(
     try {
       await live.close();
     } finally {
-      if (inApp) session.releaseAppWriter(runId);
+      releaseAppWriter();
     }
   }
 }
