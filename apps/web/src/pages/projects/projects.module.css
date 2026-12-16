@@ -1,4 +1,7 @@
+/* Home is a place to start from, its words headings and controls rather than passages, so a drag
+   across it selects nothing, as in a native app; the prompt box still selects what is typed. */
 .homePage {
+  user-select: none;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
@@ -142,4 +145,8 @@
 
 .folderFiles > p {
   margin: 0;
+}
+
+.homePage :is(textarea, input, [contenteditable="true"]) {
+  user-select: text;
 }
