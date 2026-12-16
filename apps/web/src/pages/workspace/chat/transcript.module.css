@@ -94,11 +94,18 @@
    history says they go, and its scroll bar thin in the strip kept for it at the right edge, past
    the header's controls. */
 [data-slot="chat-history"] .log {
+  /* The sheet is narrow and its own edge is the margin: the words start where it says, without the
+     page's gutters on top. */
+  --log-inline: 0px;
   padding-inline: calc(var(--log-inline) + var(--chat-start))
     calc(var(--log-inline) + var(--chat-end) - var(--chat-bar));
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--wb-scrollbar) transparent;
+}
+
+[data-slot="chat-history"] .log [data-slot="conversation-column"] {
+  padding-inline: 0;
 }
 
 /* Where the bar can be drawn by hand it also starts below the header. The standard properties turn
