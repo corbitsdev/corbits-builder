@@ -8,7 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { ChevronUp, Maximize2 } from "lucide-react";
+import { ChevronUp, X } from "lucide-react";
 import { wording } from "../../../config.ts";
 import { StatusPill, type StatusPillContent } from "./status-pill.tsx";
 import {
@@ -104,7 +104,7 @@ function ChatSheetHistory({
             title={copy.chat.fullScreen}
             onClick={onFullScreen}
           >
-            <Maximize2 style={uiIcon} aria-hidden="true" />
+            <ChevronUp style={uiIcon} aria-hidden="true" />
           </button>
         )}
         <button
@@ -114,7 +114,7 @@ function ChatSheetHistory({
           title={copy.chat.putBack}
           onClick={(event) => onPutBack(event.detail !== 0)}
         >
-          <ChevronUp style={uiIcon} aria-hidden="true" />
+          <X style={uiIcon} aria-hidden="true" />
         </button>
       </header>
       <div

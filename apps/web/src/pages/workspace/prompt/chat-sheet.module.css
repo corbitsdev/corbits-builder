@@ -205,13 +205,26 @@
   padding: 0 calc(var(--space-2) - 1px) 0 var(--space-4);
 }
 
-/* The fill stops short of the scroll bar, which runs on beside the header untouched. */
+/* Lines scrolled up fade under the header rather than being cut at its edge: the sheet's color
+   rises through a short eased fade below it, and holds nearly, not wholly, solid behind the
+   controls, as the fade into the prompt box does. It stops short of the scroll bar, which runs on
+   beside the header untouched. */
 .header::before {
+  --fade: var(--space-5);
+  --fade-color: var(--wb-background);
   content: "";
   position: absolute;
-  inset: 0 var(--chat-bar) 0 0;
+  inset: 0 var(--chat-bar) calc(-1 * var(--fade)) 0;
   z-index: -1;
-  background: var(--wb-background);
+  background: linear-gradient(
+    to top,
+    transparent,
+    color-mix(in oklch, var(--fade-color) 30%, transparent)
+      calc(var(--fade) * 0.3),
+    color-mix(in oklch, var(--fade-color) 66%, transparent)
+      calc(var(--fade) * 0.65),
+    color-mix(in oklch, var(--fade-color) 88%, transparent) var(--fade)
+  );
   pointer-events: none;
 }
 
