@@ -125,7 +125,8 @@
 .expanded {
   width: calc(100vw - 2rem);
   max-width: none;
-  height: calc(100dvh - 2rem);
+  /* Centred, so taking the title strip off its height keeps its top clear of the strip. */
+  height: calc(100dvh - 2rem - var(--title-bar-height));
   max-height: none;
 }
 

@@ -13,6 +13,17 @@ import { startSidecar, type Sidecar } from "./sidecar.ts";
 
 // dist/main.js sits in apps/desktop; the server runs from the repository's source tree.
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+const PRELOAD = fileURLToPath(new URL("preload.cjs", import.meta.url));
+
+// On macOS the page draws the title bar: a strip as tall as --title-bar-height in
+// apps/web/src/styles.css, with the 14pt traffic lights centred in it and lined up with the
+// sidebar's cards, which stand --frame-edge (8px) in from the window's left.
+const TITLE_BAR_HEIGHT = 28;
+const TRAFFIC_LIGHT_SIZE = 14;
+const TRAFFIC_LIGHTS = {
+  x: 8,
+  y: (TITLE_BAR_HEIGHT - TRAFFIC_LIGHT_SIZE) / 2,
+};
 
 /** The server this app started, from the moment it spawns; unset for a server someone else runs. */
 let sidecar: Sidecar | undefined;
@@ -29,10 +40,15 @@ function openWindow(url: string): void {
     width: 1280,
     height: 860,
     title: "Builder",
+    ...(process.platform === "darwin" && {
+      titleBarStyle: "hiddenInset",
+      trafficLightPosition: TRAFFIC_LIGHTS,
+    }),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      ...(process.platform === "darwin" && { preload: PRELOAD }),
     },
   });
   void window.loadURL(url);

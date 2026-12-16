@@ -88,6 +88,8 @@ module.exports = {
           "\\.json$",
           // Entry points the server or the sandbox starts as processes, and scripts an agent runs.
           "^apps/server/src/main\\.ts$",
+          // The script Electron runs in each desktop window before the page.
+          "^apps/desktop/src/preload\\.ts$",
           "^packages/isolation/src/(shim|sandbox-run)\\.ts$",
           "^plugins/[^/]+/skills/",
           "^plugins/[^/]+/src/links\\.ts$",

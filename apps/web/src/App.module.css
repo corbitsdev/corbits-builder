@@ -3,7 +3,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   /* The window is the app. Nothing scrolls but the one region meant to. */
-  height: 100vh;
+  height: calc(100vh - var(--title-bar-height));
   overflow: hidden;
   /* The page's ground, as in a project's room; the sidebar paints its own. */
   background: var(--wb-background);
@@ -46,6 +46,15 @@
 /* The corner of the pages without a sidebar: Settings, quiet as the room's own top row. */
 .canvas {
   position: relative;
+  --corner-top: var(--space-2);
+}
+
+/* Where the window has no title bar, the corner stands in the page's strip, level with the traffic
+   lights. Fixed, so the canvas's clip doesn't cut it off; out of the strip's drag so it presses. */
+:root[data-title-bar="hidden-inset"] :is(.brand, .corner) {
+  position: fixed;
+  top: calc((var(--title-bar-height) - 2rem) / 2);
+  -webkit-app-region: no-drag;
 }
 
 /* Level with the corner's buttons, across the page from them. */
@@ -53,8 +62,8 @@
    doesn't move. */
 .brand {
   position: absolute;
-  top: var(--space-4);
-  left: var(--space-2);
+  top: var(--corner-top);
+  left: calc(var(--title-bar-inset-start) + var(--space-2));
   z-index: 1;
   gap: var(--space-2);
   height: 2rem;
@@ -65,7 +74,7 @@
 
 .corner {
   position: absolute;
-  top: var(--space-4);
+  top: var(--corner-top);
   right: var(--space-3);
   z-index: 1;
   display: flex;

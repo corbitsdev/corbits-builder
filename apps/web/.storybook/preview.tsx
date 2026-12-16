@@ -23,8 +23,37 @@ function Mode({ mode, children }: { mode: Mode; children: ReactNode }) {
   );
 }
 
+// The desktop app on macOS marks <html> and the page draws its own title strip; this shows a story
+// as it would stand there.
+function Shell({
+  desktop,
+  children,
+}: {
+  desktop: boolean;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    const root = document.documentElement;
+    if (desktop) root.dataset.titleBar = "hidden-inset";
+    else delete root.dataset.titleBar;
+  }, [desktop]);
+  return children;
+}
+
 const preview: Preview = {
   globalTypes: {
+    shell: {
+      description: "Browser, or the macOS desktop app's title strip",
+      toolbar: {
+        title: "Shell",
+        icon: "browser",
+        items: [
+          { value: "browser", title: "Browser" },
+          { value: "desktop", title: "Desktop (macOS)" },
+        ],
+        dynamicTitle: true,
+      },
+    },
     mode: {
       description: "Light or dark theme",
       toolbar: {
@@ -38,12 +67,14 @@ const preview: Preview = {
       },
     },
   },
-  initialGlobals: { mode: "light" },
+  initialGlobals: { mode: "light", shell: "browser" },
   decorators: [
     (Story, context) => (
       <ThemeProvider storageKey="builder-storybook-theme" defaultMode="light">
         <Mode mode={context.globals["mode"] === "dark" ? "dark" : "light"}>
-          <Story />
+          <Shell desktop={context.globals["shell"] === "desktop"}>
+            <Story />
+          </Shell>
         </Mode>
       </ThemeProvider>
     ),
