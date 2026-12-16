@@ -1,7 +1,7 @@
 import type { PendingDocumentApproval } from "@corbits-builder/schemas/conversation";
 import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
 import { Markdown } from "@corbits-builder/plugin-ui/markdown";
-import { Button } from "@corbits/react-ui";
+import { Badge, Button } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
 import { BookOpenText, ChevronUp } from "lucide-react";
 import { Button as SmallButton } from "../../../components/primitives.tsx";
@@ -64,7 +64,6 @@ export function ApprovalCard({
   const accessibleLabel = approval.gated
     ? words.cardApproveLabel(docName)
     : words.cardLooksGoodLabel(docName);
-  const ask = words.cardHeading(docName, approval.version);
   const summary = approval.summary?.trim();
   const showSummary =
     onOpen !== undefined && summary !== undefined && summary !== "";
@@ -90,7 +89,10 @@ export function ApprovalCard({
     >
       <header className={styles.head}>
         <p className={styles.ask}>
-          {ask}
+          {docName}{" "}
+          <Badge tone="neutral" className={styles.version}>
+            {words.cardVersion(approval.version)}
+          </Badge>
           {showSummary ? (
             <span className={styles.askNote}> {words.cardSummary}</span>
           ) : null}

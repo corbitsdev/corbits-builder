@@ -23,6 +23,14 @@
   overflow-wrap: anywhere;
 }
 
+/* The version is a fact about the document rather than part of its name: a small tag beside it,
+   on the name's line. */
+.version {
+  vertical-align: 1px;
+  /* A version is written v1, not V1, whatever the library's badges do with their words. */
+  text-transform: none;
+}
+
 /* What the white box below holds, said quietly after the document's name. */
 .askNote {
   color: var(--wb-muted-foreground);

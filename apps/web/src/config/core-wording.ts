@@ -227,8 +227,8 @@ export const coreWording = {
     cardLooksGood: "Looks good",
     cardApproveLabel: (document: string) => `Approve ${document}`,
     cardLooksGoodLabel: (document: string) => `Looks good: ${document}`,
-    cardHeading: (document: string, version: number) =>
-      `${document} v${String(version)}`,
+    /** The version, as a tag beside the document's name. */
+    cardVersion: (version: number) => `v${String(version)}`,
     /** Beside the heading when the card shows the document's shorthand. */
     cardSummary: "summary",
     cardRead: "Read full document",
