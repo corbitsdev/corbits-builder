@@ -327,7 +327,6 @@ export function DevicePreview({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [placing, setPlacing] = useState(false);
-  const [autoShot, setAutoShot] = useState(false);
   const [uncontrolledShot, setUncontrolledShot] = useState<string | null>(null);
   const [failedShots, setFailedShots] =
     useState<ReadonlySet<string>>(EMPTY_FAILED);
@@ -352,6 +351,8 @@ export function DevicePreview({
   const shownShot = hasShots
     ? (pickedShot ?? (placing ? (availableShots[0] ?? null) : null))
     : null;
+  // A screenshot has nothing to click through to, so it always takes comments.
+  const commenting = pins !== undefined && (placing || shownShot !== null);
 
   const selectShot = (next: string | null) => {
     if (shot === undefined) setUncontrolledShot(next);
@@ -359,7 +360,6 @@ export function DevicePreview({
   };
 
   const handleSelectShot = (next: string | null) => {
-    setAutoShot(false);
     if (next === null) setPlacing(false);
     selectShot(next);
   };
@@ -369,24 +369,15 @@ export function DevicePreview({
     setFailedShots((current) =>
       current.has(key) ? current : new Set(current).add(key),
     );
-    if (selectedShot === failed) {
-      setAutoShot(false);
-      selectShot(null);
-    }
+    if (shownShot === failed) handleSelectShot(null);
   };
 
   const togglePlacing = () => {
-    if (placing) {
-      if (autoShot && (pins?.value.comments.length ?? 0) === 0)
-        selectShot(null);
-      setAutoShot(false);
-      setPlacing(false);
+    if (commenting) {
+      handleSelectShot(null);
       return;
     }
-    if (hasShots && pickedShot === null) {
-      selectShot(availableShots[0] ?? null);
-      setAutoShot(true);
-    }
+    if (hasShots) selectShot(availableShots[0] ?? null);
     setPlacing(true);
   };
 
@@ -397,10 +388,7 @@ export function DevicePreview({
           ...pins,
           onChange: (next) => {
             pins.onChange?.(next);
-            if (didSavePin(pins.value, next)) {
-              setAutoShot(false);
-              setPlacing(false);
-            }
+            if (didSavePin(pins.value, next)) setPlacing(false);
           },
         };
 
@@ -418,7 +406,7 @@ export function DevicePreview({
           page={page}
           allow={allow}
           pins={wrappedPins}
-          placing={placing && !expanded}
+          placing={commenting && !expanded}
           shot={shownShot}
           onShotError={handleShotError}
           slot="preview-stage"
@@ -436,7 +424,7 @@ export function DevicePreview({
           shots: availableShots,
           shownShot,
           onSelectShot: handleSelectShot,
-          placing,
+          placing: commenting,
           onPlacing: pins === undefined ? undefined : togglePlacing,
           onPermissions: isLiveApp ? () => setPermissionsOpen(true) : undefined,
           hasGrantedPermissions,
@@ -493,7 +481,7 @@ export function DevicePreview({
               page={page}
               allow={allow}
               pins={wrappedPins}
-              placing={placing}
+              placing={commenting}
               shot={shownShot}
               onShotError={handleShotError}
             />

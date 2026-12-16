@@ -41,7 +41,7 @@ export type ComposerAction =
 export function composerAction(box: ComposerBox): ComposerAction {
   if (box.needsProvider)
     return { kind: "enable_ai", showCardActions: false, submitMode: "none" };
-  if (box.commentsReady && box.label !== null)
+  if ((box.commentsReady || box.screenAlone) && box.label !== null)
     return { kind: "comments", showCardActions: false, submitMode: "send" };
   if (box.typed)
     return { kind: "typed", showCardActions: false, submitMode: "send" };

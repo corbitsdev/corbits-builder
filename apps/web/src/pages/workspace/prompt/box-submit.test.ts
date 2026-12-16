@@ -119,6 +119,11 @@ describe("composerAction", () => {
       { kind: "comments", showCardActions: false, submitMode: "send" },
     ],
     [
+      "a screen that names Send takes it over a card's buttons",
+      { working: false, screenAlone: true, label: "Make changes" },
+      { kind: "comments", showCardActions: false, submitMode: "send" },
+    ],
+    [
       "ready comments Send does not name leave a card's buttons and Stop",
       { commentsReady: true },
       { kind: "card_or_stop", showCardActions: true, submitMode: "stop" },
@@ -132,7 +137,7 @@ describe("composerAction", () => {
     expect(composerAction({ ...working, ...box })).toEqual(action);
   });
 
-  test("across every box, only words, named comments or a missing provider hide a card's buttons", () => {
+  test("across every box, only words, a named Send or a missing provider hide a card's buttons", () => {
     const hiding = everyBox.filter(
       (box) => !composerAction(box).showCardActions,
     );
@@ -141,7 +146,7 @@ describe("composerAction", () => {
         (box) =>
           box.needsProvider ||
           box.typed ||
-          (box.commentsReady && box.label !== null),
+          ((box.commentsReady || box.screenAlone) && box.label !== null),
       ),
     );
   });

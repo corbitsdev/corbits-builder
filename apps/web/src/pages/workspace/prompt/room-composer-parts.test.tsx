@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { BoxPorts } from "./box-ports.tsx";
 import {
   RoomComposerView,
   type RoomComposerViewProps,
@@ -48,6 +49,21 @@ function composerRow(overrides: Partial<RoomComposerViewProps>) {
 
 const working = { working: true, onStop: () => {} };
 
+const screenPorts = (label: string | null): BoxPorts => ({
+  setActionsAt: () => {},
+  toRow: () => null,
+  placeholder: undefined,
+  setPlaceholder: () => {},
+  offer: { take: () => true, label },
+  setOffer: () => {},
+  ask: undefined,
+  setAsk: () => {},
+  tokens: [{ label: "1 pick", disabled: false, onRemove: () => {} }],
+  setTokens: () => {},
+  screenSend: undefined,
+  setScreenSend: () => {},
+});
+
 describe("the end of the composer's row", () => {
   test.each<
     [
@@ -85,6 +101,16 @@ describe("the end of the composer's row", () => {
         sendLabel: "Make changes",
       },
       { hidden: true, stops: false },
+    ],
+    [
+      "a screen's comments that name Send hide the card's buttons",
+      { ports: screenPorts("Make changes") },
+      { hidden: true, stops: false },
+    ],
+    [
+      "a screen's pick that does not name Send leaves the card's buttons",
+      { ports: screenPorts(null) },
+      { hidden: false, stops: false },
     ],
   ])("%s", (_, overrides, row) => {
     expect(composerRow(overrides)).toEqual(row);
