@@ -10,6 +10,7 @@ import {
   type StatusDotTone,
 } from "@corbits/react-ui";
 import { MenuContent, MenuItem } from "@corbits/react-ui/ui/menu";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import corbitsMark from "../assets/corbits-mark.svg";
 import { wording } from "../config.ts";
 import styles from "./primitives.module.css";
@@ -298,16 +299,16 @@ export function Field({ children }: { children: ReactNode }) {
   );
 }
 
-/** A menu's panel as the room draws it: roomy, in groups, lifted like the room's cards. */
-export function MenuPanel(
-  props: Omit<ComponentProps<typeof MenuContent>, "className">,
-) {
+/** A menu's panel: a raised sheet whose chevron points at what opened it, as a tooltip's does. */
+export function MenuPanel({
+  children,
+  ...props
+}: Omit<ComponentProps<typeof MenuContent>, "className">) {
   return (
-    <MenuContent
-      {...props}
-      className={styles.menuPanel}
-      data-slot="menu-panel"
-    />
+    <MenuContent {...props} className={styles.menuPanel} data-slot="menu-panel">
+      {children}
+      <DropdownMenu.Arrow className={styles.menuArrow} width={14} height={7} />
+    </MenuContent>
   );
 }
 

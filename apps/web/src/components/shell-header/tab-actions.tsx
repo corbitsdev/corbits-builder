@@ -45,25 +45,30 @@ export function TabActions({
 
 /**
  * Takes the menu trigger's props and ref and hands them to the button inside the tooltip, which
- * would otherwise swallow them. The tooltip names a closed button: it stays away while the menu is
- * open, and once the button is pressed it waits for the pointer or focus to leave, so the menu
- * handing focus back on close doesn't raise it.
+ * would otherwise swallow them. The tooltip names a closed button: pressing it quiets the tooltip,
+ * and it stays quiet after the menu closes, though the menu hands focus back, until the pointer
+ * moves over the button again or focus moves on.
  */
 function MoreButton(props: ComponentProps<"button">) {
   const [hint, setHint] = useState(false);
-  const [pressed, setPressed] = useState(false);
+  const [quiet, setQuiet] = useState(false);
   const open =
     props["aria-expanded"] === true || props["aria-expanded"] === "true";
-  const press = () => {
-    setPressed(true);
+  const hush = () => {
+    setQuiet(true);
     setHint(false);
   };
-  const release = () => setPressed(false);
+  const wake = () => {
+    if (open || !quiet) return;
+    setQuiet(false);
+    // Drop the hint focus raised, so the tooltip waits for the pointer's usual delay.
+    setHint(false);
+  };
   return (
     <Tooltip
       label={wording.shell.projectActions}
       side="bottom"
-      open={hint && !open && !pressed}
+      open={hint && !open && !quiet}
       onOpenChange={setHint}
     >
       <button
@@ -72,19 +77,19 @@ function MoreButton(props: ComponentProps<"button">) {
         className={styles.tabButton}
         aria-label={wording.shell.projectActions}
         onPointerDown={(event) => {
-          press();
+          hush();
           props.onPointerDown?.(event);
         }}
         onKeyDown={(event) => {
-          if (["Enter", " ", "ArrowDown"].includes(event.key)) press();
+          if (["Enter", " ", "ArrowDown"].includes(event.key)) hush();
           props.onKeyDown?.(event);
         }}
-        onPointerLeave={(event) => {
-          release();
-          props.onPointerLeave?.(event);
+        onPointerMove={(event) => {
+          wake();
+          props.onPointerMove?.(event);
         }}
         onBlur={(event) => {
-          if (!open) release();
+          wake();
           props.onBlur?.(event);
         }}
       >
