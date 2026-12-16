@@ -199,7 +199,37 @@ async function installCommands(bin: string, commands: readonly string[]) {
   }
 }
 
-function sandboxSettings(options: TargetOptions, bunDirectory: string) {
+/** Host loopback ports of the tool bridge and the forwarder. */
+export function hostLoopbackPorts(options: TargetOptions): readonly number[] {
+  const forwarder = options.allowLocalPorts ?? [];
+  if (options.hostPort === undefined) return forwarder;
+  return [options.hostPort, ...forwarder];
+}
+
+/**
+ * Host loopback ports commands reach through the sandbox proxy. Bubblewrap gives a command its own
+ * empty loopback, so on Linux the tool bridge and forwarder have no other route; Seatbelt shares
+ * the host's loopback and opens `allowLocalPorts` directly.
+ */
+function proxiedPorts(options: TargetOptions): readonly number[] {
+  if (process.platform !== "linux") return [];
+  return hostLoopbackPorts(options);
+}
+
+/** The runtime's NO_PROXY sends 127.0.0.1 around the proxy, which is the only route to these ports. */
+export function sandboxCommand(
+  command: string,
+  proxied: readonly number[],
+): string {
+  if (proxied.length === 0) return command;
+  return `unset NO_PROXY no_proxy; ${command}`;
+}
+
+export function sandboxSettings(
+  options: TargetOptions,
+  bunDirectory: string,
+  proxied: readonly number[],
+) {
   const { workspace, home, bin, socket } = options.paths;
   // Isolate each target to its own socket directory so sibling targets cannot reach each other's sockets.
   const socketDir = dirname(socket);
@@ -230,8 +260,10 @@ function sandboxSettings(options: TargetOptions, bunDirectory: string) {
     filesystem,
     // The runtime requires both lists; sandbox-run filters egress against private/loopback/IMDS hosts.
     network: {
-      allowedDomains: [],
-      deniedDomains: offline ? ["*"] : [],
+      allowedDomains: proxied.map((port) => `127.0.0.1:${String(port)}`),
+      // The runtime checks denies before allows, so "*" would also close the proxied ports.
+      // strictAllowlist blocks everything else without it.
+      deniedDomains: offline && proxied.length === 0 ? ["*"] : [],
       ...(offline
         ? {
             deniedDomainReasons: {
@@ -343,9 +375,10 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
   await installCommands(paths.bin, options.commands);
   const bunDirectory = dirname(await realpath(process.execPath));
   const settingsPath = join(paths.state, "sandbox.json");
+  const proxied = proxiedPorts(options);
   await writeFile(
     settingsPath,
-    JSON.stringify(sandboxSettings(options, bunDirectory)),
+    JSON.stringify(sandboxSettings(options, bunDirectory, proxied)),
   );
 
   // Seatbelt cannot move folders, so the model sees host paths; Builder's text names them relative
@@ -391,7 +424,13 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
   const argv = (command: string) =>
     options.isolation === "none"
       ? ["/bin/sh", "-c", command]
-      : [process.execPath, "--no-env-file", RUNNER, settingsPath, command];
+      : [
+          process.execPath,
+          "--no-env-file",
+          RUNNER,
+          settingsPath,
+          sandboxCommand(command, proxied),
+        ];
   const start = (command: string, env?: Record<string, string>) =>
     Bun.spawn(argv(command), {
       cwd: paths.workspace,

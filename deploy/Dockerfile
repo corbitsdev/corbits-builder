@@ -42,7 +42,7 @@ RUN bun install --frozen-lockfile --production
 FROM oven/bun:1.4.5-debian AS runtime
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates git curl bubblewrap socat \
+  && apt-get install -y --no-install-recommends ca-certificates git curl bubblewrap socat ripgrep openssh-client netcat-openbsd \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
