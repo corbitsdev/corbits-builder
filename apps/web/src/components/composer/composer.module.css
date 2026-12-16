@@ -90,6 +90,11 @@
   background: color-mix(in oklch, var(--surface-card), var(--surface-overlay));
 }
 
+/* The white typing row parts the tray from what waits on its own, so no rule runs between them. */
+.box:has(> .panel:not([hidden])) > .panel {
+  border-bottom: 0;
+}
+
 .box:has(> .panel:not([hidden])) [data-slot="prompt-input"] {
   /* The question card's 6px step, so the row sits as its choices do. */
   margin: 0 6px 6px;
@@ -177,11 +182,12 @@
   display: none;
 }
 
-/* A card's actions stand where Send does, so they take its pill shape and size. */
+/* A card's actions stand where Send does, so they take its height, with the corners of the card's
+   other buttons, such as Hide. */
 .box [data-slot="composer-actions"] [data-slot="button"] {
   height: 32px;
   padding-inline: 14px;
-  border-radius: 9999px;
+  border-radius: 6px;
   font-size: var(--font-size-ui);
   transition: scale var(--duration-micro) var(--ease-out);
 }

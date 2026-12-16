@@ -1,7 +1,9 @@
+/* On the tray's 6px step, as a waiting question is: the button 6px from the tray's edges, the words
+   in line with a question's. */
 .card {
   display: grid;
   gap: var(--space-1);
-  padding: var(--space-4) var(--space-4) 14px;
+  padding: 6px;
 }
 
 .head {
@@ -14,6 +16,7 @@
   flex: 1 1 0;
   min-width: 0;
   margin: 0;
+  padding-inline-start: 12px;
   font-size: var(--font-size-ui);
   font-weight: 600;
   line-height: 20px;
@@ -64,10 +67,7 @@
   color: var(--wb-muted-foreground);
 }
 
-/* The pill shape of the row's buttons; a way to the screen, not the step forward. */
+/* A small outline button, as Hide is on a question; a way to the screen, not the step forward. */
 .open {
   flex: none;
-  height: 32px;
-  padding-inline: 14px;
-  border-radius: 9999px;
 }
