@@ -27,7 +27,7 @@ Build screens from the kit. `client/react-ui.d.ts` gives each component's props,
 
 ## Sign-in
 
-An app with sign-in calls `seedDemoAccount({ has, create })` from `server/src/demo-account.ts` once it has an account store, seeding the login in `server/src/data/demo-account.json`, which README.md gives. It skips production (`bun run start` sets `NODE_ENV=production`), so the published app needs its own way to make a first account. Without sign-in, delete both demo-account files.
+An app with sign-in calls `seedDemoAccount({ has, create })` from `server/src/demo-account.ts` once it has an account store, and offers a one-click "Try demo account" button on the sign-in screen when `isDemoEnabled()` is true (outside production). Both disable automatically when `NODE_ENV=production` (`bun run start`), so the published app needs its own way to make a first account. Without sign-in, delete `server/src/demo-account.ts`.
 
 ## Commands, from the root
 
