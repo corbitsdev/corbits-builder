@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import {
+  CODEX_ORIGINATOR,
   CODEX_PROVIDER,
   withCodexContentTypeRepair,
 } from "@corbits/codex-provider";
@@ -43,6 +45,7 @@ export type ResponsesInferenceOptions = {
 
 const toolNames = toolNameCodec(64);
 const XAI_PROVIDER = "xai";
+const CHATGPT_RESPONSES_BETA = "responses=experimental";
 
 /** A custom provider may speak the Responses API without running OpenAI's tools, so only these hosts count. */
 export function openaiApi(model: Model): boolean {
@@ -176,14 +179,38 @@ function hasToolType(tools: readonly Json[], toolType: string): boolean {
   return tools.some((entry) => entry["type"] === toolType);
 }
 
-/** Builds an OpenAI Responses / Codex / xAI request payload from a Core inference input. */
+/**
+ * Derives a deterministic UUID cache key from provider, model, and the first conversation turn so
+ * OpenAI Responses and ChatGPT route multi-turn loops to the same prompt cache shard.
+ */
+function derivePromptCacheKey(
+  provider: string,
+  modelId: string,
+  turns: readonly Turn[],
+): string | undefined {
+  const anchor = turns.find((turn) => turn.role !== "system") ?? turns[0];
+  if (anchor === undefined) return undefined;
+  const hex = createHash("sha256")
+    .update(JSON.stringify([provider, modelId, anchor]))
+    .digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+/** Builds an OpenAI Responses / ChatGPT / xAI request payload from a Core inference input. */
 export function buildResponsesBody(
   input: Input,
   modelId: string,
   media: MediaData,
-  config: { webSearch: boolean; codex: boolean; defaultMaxTokens?: number },
+  config: {
+    webSearch: boolean;
+    codex: boolean;
+    openai?: boolean;
+    promptCacheKey?: string;
+    defaultMaxTokens?: number;
+  },
 ): Json {
   const options = input.options ?? {};
+  const isOpenai = config.openai ?? config.codex;
   const systemText =
     options.systemPrompt ??
     input.turns
@@ -197,6 +224,7 @@ export function buildResponsesBody(
     name: toolNames.encode(tool.name),
     description: tool.description,
     parameters: tool.inputSchema,
+    ...(isOpenai ? { strict: false } : {}),
   }));
   if (config.webSearch && !hasToolType(tools, "web_search")) {
     tools.push({ type: "web_search" });
@@ -209,6 +237,10 @@ export function buildResponsesBody(
     stream: true,
     ...(systemText !== "" || config.codex ? { instructions: systemText } : {}),
     ...(config.codex ? { store: false } : {}),
+    ...(isOpenai ? { parallel_tool_calls: true } : {}),
+    ...(isOpenai && config.promptCacheKey !== undefined
+      ? { prompt_cache_key: config.promptCacheKey }
+      : {}),
     ...(tools.length > 0 ? { tools } : {}),
     ...(!config.codex && maxTokens !== undefined
       ? { max_output_tokens: maxTokens }
@@ -503,23 +535,30 @@ function unauthorizedMessage(isCodex: boolean, isXai: boolean): string {
 }
 
 /**
- * Creates a Core Inference adapter for the OpenAI Responses API, ChatGPT Codex backend, and xAI
+ * Creates a Core Inference adapter for the OpenAI Responses API, ChatGPT Responses backend, and xAI
  * Responses API using `providerCall` from `@corbits-experimental/core-adapter-kit`.
+ * Corbits Core v0.47.0 ships Anthropic and OpenAI Chat Completions adapters only; delete this file
+ * once Core provides a native Responses adapter upstream.
  */
 export function createResponsesInference(
   model: Model,
   options: ResponsesInferenceOptions = {},
 ): Inference {
-  const isCodex = model.provider === CODEX_PROVIDER;
+  const isChatGpt = model.provider === CODEX_PROVIDER;
+  const isOpenai = openaiApi(model);
   const isXai = xaiApi(model);
-  const native = openaiApi(model) || isXai;
+  const native = isOpenai || isXai;
   const webSearch =
     options.capabilities?.webSearch ?? model.capabilities?.webSearch ?? native;
-  const providerLabel = isCodex ? "codex" : isXai ? "xai" : "openai-responses";
+  const providerLabel = isChatGpt
+    ? "codex"
+    : isXai
+      ? "xai"
+      : "openai-responses";
   const url = responsesUrl(model);
   const baseFetch =
     options.fetch ?? ((target, init) => globalThis.fetch(target, init));
-  const repairedCodex = withCodexContentTypeRepair((target, init) =>
+  const repairedChatGpt = withCodexContentTypeRepair((target, init) =>
     baseFetch(
       typeof target === "string"
         ? target
@@ -529,8 +568,8 @@ export function createResponsesInference(
       init,
     ),
   );
-  const fetchFn: Fetch = isCodex
-    ? (target, init) => repairedCodex(target, init)
+  const fetchFn: Fetch = isChatGpt
+    ? (target, init) => repairedChatGpt(target, init)
     : baseFetch;
 
   return {
@@ -539,12 +578,27 @@ export function createResponsesInference(
       const accountId =
         model.quirks?.["chatgptAccountId"] ?? model.quirks?.["accountId"];
       const originator = model.quirks?.["originator"];
+      const resolvedModel = input.source.model ?? model.model;
+      const promptCacheKey = isOpenai
+        ? derivePromptCacheKey(providerLabel, resolvedModel, input.turns)
+        : undefined;
       const headers: Record<string, string> = {
         ...gatewayHeaders(url),
         "content-type": "application/json",
         authorization: `Bearer ${apiKey}`,
-        ...(isCodex && accountId ? { "chatgpt-account-id": accountId } : {}),
-        ...(isCodex && originator ? { originator } : {}),
+        ...(isChatGpt ? { "openai-beta": CHATGPT_RESPONSES_BETA } : {}),
+        ...(isChatGpt && accountId ? { "chatgpt-account-id": accountId } : {}),
+        ...(isChatGpt
+          ? {
+              originator:
+                originator !== undefined && originator !== ""
+                  ? originator
+                  : CODEX_ORIGINATOR,
+            }
+          : {}),
+        ...(isChatGpt && promptCacheKey !== undefined
+          ? { session_id: promptCacheKey }
+          : {}),
       };
       const call = providerCall({
         provider: providerLabel,
@@ -556,7 +610,9 @@ export function createResponsesInference(
         body: (req, modelId, media) =>
           buildResponsesBody(req, modelId, media, {
             webSearch,
-            codex: isCodex,
+            codex: isChatGpt,
+            openai: isOpenai,
+            ...(promptCacheKey !== undefined ? { promptCacheKey } : {}),
             ...(model.maxTokens !== undefined
               ? { defaultMaxTokens: model.maxTokens }
               : {}),
@@ -571,7 +627,7 @@ export function createResponsesInference(
           ok: false,
           error: {
             ...result.error,
-            message: unauthorizedMessage(isCodex, isXai),
+            message: unauthorizedMessage(isChatGpt, isXai),
           },
         };
       }

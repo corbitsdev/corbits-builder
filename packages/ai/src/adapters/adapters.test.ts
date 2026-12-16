@@ -763,6 +763,8 @@ describe("Responses and Google GenAI Core adapters", () => {
     }
     expect(deltas).toEqual([{ type: "text", text: "Hello xAI" }]);
     expect(sentBody["tools"]).toEqual([{ type: "web_search" }]);
+    expect(sentBody["prompt_cache_key"]).toBeUndefined();
+    expect(sentBody["parallel_tool_calls"]).toBeUndefined();
     expect(result.output.turn.content).toEqual([
       { type: "text", text: "Hello xAI" },
       {
@@ -770,6 +772,146 @@ describe("Responses and Google GenAI Core adapters", () => {
         citedText: "Example",
         source: { uri: "https://example.com", title: "Example" },
       },
+    ]);
+  });
+
+  test("createResponsesInference sends sticky prompt_cache_key, session_id, parallel_tool_calls, and strict:false for ChatGPT and OpenAI Responses", async () => {
+    const requests: Array<{
+      headers: Headers;
+      body: Record<string, unknown>;
+    }> = [];
+    const mockFetch: Fetch = async (_url, init) => {
+      requests.push({
+        headers: new Headers(init?.headers),
+        body: JsonObject.assert(
+          JSON.parse(typeof init?.body === "string" ? init.body : "{}"),
+        ),
+      });
+      return sseResponse([
+        JSON.stringify({
+          type: "response.output_text.delta",
+          delta: "Done",
+        }),
+        JSON.stringify({
+          type: "response.completed",
+          response: {
+            model: "gpt-6.2-sol",
+            usage: { input_tokens: 10, output_tokens: 2 },
+          },
+        }),
+      ]);
+    };
+
+    const shellTool = {
+      name: "shell",
+      description: "Run a shell command",
+      inputSchema: {
+        type: "object",
+        properties: { command: { type: "string" } },
+      },
+    };
+    const chatGptModel = {
+      ...makeModel("codex", "https://chatgpt.com/backend-api", "gpt-6.2-sol"),
+      quirks: { chatgptAccountId: "acct_123" },
+    };
+    const chatGpt = createResponsesInference(chatGptModel, {
+      fetch: mockFetch,
+    });
+
+    await chatGpt.complete(
+      {
+        source: { sourceId: "default", model: chatGptModel.model },
+        turns: SAMPLE_TURNS,
+        tools: [shellTool],
+        options: { systemPrompt: "Prompt v1" },
+      },
+      makeContext(),
+      new AbortController().signal,
+    );
+    await chatGpt.complete(
+      {
+        source: { sourceId: "default", model: chatGptModel.model },
+        turns: [
+          ...SAMPLE_TURNS,
+          {
+            role: "assistant",
+            content: [{ type: "text", text: "Done" }],
+            at: "2026-04-01T00:00:01.000Z",
+          },
+          {
+            role: "user",
+            content: [{ type: "text", text: "Next" }],
+            at: "2026-04-01T00:00:02.000Z",
+          },
+        ],
+        tools: [shellTool],
+        options: { systemPrompt: "Prompt v2 after saved rule" },
+      },
+      makeContext(),
+      new AbortController().signal,
+    );
+
+    const first = requests[0]!;
+    const second = requests[1]!;
+    expect(first.body["prompt_cache_key"]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+    expect(second.body["prompt_cache_key"]).toBe(
+      first.body["prompt_cache_key"],
+    );
+    expect(first.headers.get("session_id")).toBe(
+      String(first.body["prompt_cache_key"]),
+    );
+    expect(second.headers.get("session_id")).toBe(
+      String(first.body["prompt_cache_key"]),
+    );
+    expect(first.headers.get("openai-beta")).toBe("responses=experimental");
+    expect(first.headers.get("originator")).toBe("codex_cli_rs");
+    expect(first.headers.get("chatgpt-account-id")).toBe("acct_123");
+    expect(first.body["parallel_tool_calls"]).toBe(true);
+    expect(first.body["store"]).toBe(false);
+    expect(first.body["tools"]).toEqual([
+      {
+        type: "function",
+        name: "shell",
+        description: "Run a shell command",
+        parameters: shellTool.inputSchema,
+        strict: false,
+      },
+      { type: "web_search" },
+    ]);
+
+    const openaiModel = makeModel(
+      "openai-responses",
+      "https://api.openai.com/v1",
+      "gpt-6.2-sol",
+    );
+    await createResponsesInference(openaiModel, { fetch: mockFetch }).complete(
+      {
+        source: { sourceId: "default", model: openaiModel.model },
+        turns: SAMPLE_TURNS,
+        tools: [shellTool],
+      },
+      makeContext(),
+      new AbortController().signal,
+    );
+
+    const openaiReq = requests[2]!;
+    expect(openaiReq.body["prompt_cache_key"]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+    expect(openaiReq.headers.get("session_id")).toBeNull();
+    expect(openaiReq.headers.get("openai-beta")).toBeNull();
+    expect(openaiReq.body["parallel_tool_calls"]).toBe(true);
+    expect(openaiReq.body["tools"]).toEqual([
+      {
+        type: "function",
+        name: "shell",
+        description: "Run a shell command",
+        parameters: shellTool.inputSchema,
+        strict: false,
+      },
+      { type: "web_search" },
     ]);
   });
 
