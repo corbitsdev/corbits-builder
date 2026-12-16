@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  MINIMUMS,
   parseChangedFiles,
   repoPath,
   selectStories,
@@ -251,4 +252,59 @@ test("with more pages than the cap, pages win over components", () => {
   );
   expect(result.ids).toEqual(["p--one"]);
   expect(result.leftOut).toEqual(["c--one", "p--two"]);
+});
+
+const crowd = (pages: number, components: number, removed: number) => {
+  const names = (prefix: string, count: number) =>
+    Array.from({ length: count }, (_, n) => `${prefix}${n}--story`);
+  const pageIds = names("page", pages);
+  const componentIds = names("comp", components);
+  const removedIds = names("gone", removed);
+  const head = index(
+    ...[...pageIds, ...componentIds].map((id) =>
+      entry(id, [], `./src/${id}.stories.tsx`),
+    ),
+  );
+  const base = index(
+    ...removedIds.map((id) => entry(id, [], `./src/${id}.stories.tsx`)),
+  );
+  return selectStories(
+    [base, head],
+    removedIds.map((id) => `apps/web/src/${id}.stories.tsx`),
+    byFile,
+    25,
+    {
+      picks: [
+        ...pageIds.map((id) => ({
+          id,
+          role: "page" as const,
+          because: "src/c.tsx",
+        })),
+        ...componentIds.map((id) => ({
+          id,
+          role: "self" as const,
+          because: "src/c.tsx",
+        })),
+      ],
+      noScene: [],
+    },
+  );
+};
+const count = (result: ReturnType<typeof crowd>, reason: string) =>
+  Object.values(result.reasons).filter((found) => found === reason).length;
+
+test("a wide change still gets a minimum of each kind, pages first in the rest", () => {
+  const result = crowd(8, 40, 12);
+  expect(Object.keys(result.reasons)).toHaveLength(25);
+  expect(count(result, "changed")).toBe(MINIMUMS.changed);
+  expect(count(result, "component")).toBeGreaterThanOrEqual(MINIMUMS.component);
+  expect(count(result, "page")).toBe(8);
+  expect(result.ids.some((id) => id.startsWith("gone"))).toBe(true);
+});
+
+test("a kind with nothing to show gives its share back to the pool", () => {
+  const result = crowd(2, 40, 0);
+  expect(count(result, "page")).toBe(2);
+  expect(count(result, "component")).toBe(23);
+  expect(count(result, "changed")).toBe(0);
 });

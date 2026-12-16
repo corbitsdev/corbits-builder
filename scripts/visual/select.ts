@@ -27,7 +27,7 @@ export type Strategy = (entries: Entry[], changedFiles: string[]) => string[];
 // Stories are built from apps/web, so an import path is relative to it.
 export const STORYBOOK_ROOT = "apps/web";
 // Extra stories beyond the always-captured set. Kept small so a run fits the CI time limit.
-export const CAP = 20;
+export const CAP = 25;
 
 export function repoPath(entry: Entry) {
   return entry.importPath
@@ -93,10 +93,19 @@ const ROLE_REASON = {
   parent: "parent",
   page: "page",
 } as const;
-// Scenes are added in this order until the cap is spent: pages first, since a page is what a
-// reviewer recognises, then the changed components, then the changed story files (which hold the
-// net new and removed stories that always differ), and last the parents of changed components.
+// Pages come first, since a page is what a reviewer recognises, then the changed components, then
+// the changed story files (which hold the net new and removed stories that always differ), and
+// last the parents of changed components.
 const TIERS = ["page", "component", "changed", "parent"] as const;
+// Each tier is guaranteed this many scenes when it has them, so a wide change cannot crowd one
+// kind out. A tier with fewer candidates leaves its share to the pool, which the rest of the cap
+// fills in the order above.
+export const MINIMUMS: Record<(typeof TIERS)[number], number> = {
+  page: 5,
+  component: 8,
+  changed: 5,
+  parent: 2,
+};
 
 export function selectStories(
   indexes: Index[],
@@ -143,13 +152,23 @@ export function selectStories(
     tierOf.set(pick.id, tier);
     because[pick.id] = pick.because;
   }
-  const left: string[] = [];
   const added: string[] = [];
   let room = cap;
+  const pool: string[][] = [];
   for (const tier of TIERS) {
     const ids = [...tierOf.entries()]
       .filter(([id, found]) => found === tier && !tagged.has(id))
       .map(([id]) => id);
+    const { kept, left: over } = shareCap(
+      prioritise(indexes, ids),
+      Math.min(MINIMUMS[tier], room),
+    );
+    added.push(...kept);
+    room -= kept.length;
+    pool.push(over);
+  }
+  const left: string[] = [];
+  for (const ids of pool) {
     const { kept, left: over } = shareCap(prioritise(indexes, ids), room);
     added.push(...kept);
     left.push(...over);
