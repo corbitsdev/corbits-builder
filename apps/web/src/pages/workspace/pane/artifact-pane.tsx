@@ -2,7 +2,6 @@ import { FileText } from "lucide-react";
 import {
   useEffect,
   useRef,
-  useState,
   type ReactElement,
   type ReactNode,
   type Ref,
@@ -38,12 +37,6 @@ import {
 
 export { availableTab, defaultTab, paneTabKey, resolveSelection };
 
-const TAB_PREFIX = "workspace-document";
-const NO_TAB = "";
-const manualIds = panelTabIds(TAB_PREFIX, MANUAL_TAB);
-const liveIds = panelTabIds(TAB_PREFIX, LIVE_TAB);
-const FILL_PANE = styles.fill;
-
 /** The parts of the pane that read the server for themselves, which whoever draws the pane fills. */
 export type ArtifactPaneSlots = DeliverableSlots & {
   liveApp?: ReactElement | null;
@@ -76,6 +69,23 @@ export type ArtifactPaneProps = ArtifactPaneContent &
     open: boolean;
   };
 
+/**
+ * The project view: one pane per file the project sidebar lists, the chosen one shown. Panes stay
+ * mounted so a later editor can keep its place.
+ */
+type ArtifactPaneBodyProps = {
+  props: ArtifactPaneProps;
+  tabId: string | null;
+  openId: string | null;
+  onViewVersion: (id: string) => void;
+};
+
+const TAB_PREFIX = "workspace-document";
+const NO_TAB = "";
+const manualIds = panelTabIds(TAB_PREFIX, MANUAL_TAB);
+const liveIds = panelTabIds(TAB_PREFIX, LIVE_TAB);
+const FILL_PANE = styles.fill;
+
 function manualPage(manual: UserManual): WrittenDocumentViewProps {
   return {
     title: wording.documentTab.user_manual,
@@ -93,8 +103,6 @@ function DocumentTabPane({
   current,
   state,
   projectTitle,
-  changesOpen,
-  onToggleChanges,
   onRetry,
   onReadVersion,
   comments,
@@ -107,8 +115,6 @@ function DocumentTabPane({
   current: boolean;
   state: DeliverableState | undefined;
   projectTitle: string;
-  changesOpen: boolean;
-  onToggleChanges: () => void;
   onRetry: (() => void) | undefined;
   onReadVersion: ((version: number) => Promise<ReadVersion>) | undefined;
   comments: ProjectComments | undefined;
@@ -127,8 +133,6 @@ function DocumentTabPane({
       <DeliverableBody
         state={current ? state : undefined}
         fileName={{ project: projectTitle, document: documentLabel(item) }}
-        changesOpen={current && changesOpen}
-        onToggleChanges={onToggleChanges}
         {...(current && onRetry !== undefined ? { onRetry } : {})}
         {...(current && onReadVersion !== undefined ? { onReadVersion } : {})}
         {...(current && comments !== undefined
@@ -151,25 +155,10 @@ function DocumentTabPane({
   );
 }
 
-/**
- * The project view: one pane per file the project sidebar lists, the chosen one shown. Panes stay
- * mounted so a later editor can keep its place.
- */
-type ArtifactPaneBodyProps = {
-  props: ArtifactPaneProps;
-  tabId: string | null;
-  openId: string | null;
-  changesFor: string | null;
-  onToggleChanges: (id: string) => void;
-  onViewVersion: (id: string) => void;
-};
-
 function ArtifactPaneBody({
   props,
   tabId,
   openId,
-  changesFor,
-  onToggleChanges,
   onViewVersion,
 }: ArtifactPaneBodyProps) {
   const {
@@ -211,8 +200,6 @@ function ArtifactPaneBody({
           current={item.id === tabId}
           state={state}
           projectTitle={projectTitle}
-          changesOpen={changesFor === item.id}
-          onToggleChanges={() => onToggleChanges(item.id)}
           onRetry={onRetry}
           onReadVersion={onReadVersion}
           comments={comments}
@@ -260,7 +247,6 @@ export function ArtifactPane(props: ArtifactPaneProps) {
     open,
     plugins = [],
   } = props;
-  const [changesFor, setChangesFor] = useState<string | null>(null);
   const { tabId, openId, choose } = usePaneSelection({
     projectId,
     manual,
@@ -296,10 +282,6 @@ export function ArtifactPane(props: ArtifactPaneProps) {
         props={props}
         tabId={tabId}
         openId={openId}
-        changesFor={changesFor}
-        onToggleChanges={(id) =>
-          setChangesFor((cur) => (cur === id ? null : id))
-        }
         onViewVersion={choose}
       />
     </Panel>

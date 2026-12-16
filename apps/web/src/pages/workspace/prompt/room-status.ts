@@ -2,8 +2,6 @@ import type { ConversationStatus } from "@corbits-builder/schemas/conversation";
 import type { PlanView, PlanViewChild } from "@corbits-builder/schemas/plan";
 import { wording } from "../../../config.ts";
 
-const text = wording.promptBox.status;
-
 /** What the room knows that the line may speak of. */
 export type RoomStatusFacts = {
   /** A message is on its way to the coordinator. */
@@ -39,7 +37,40 @@ export type RoomStatus = {
   action: ({ label: string } & RoomStatusAction) | null;
 };
 
+/** Core-native room phase facts derived directly from conversation status and composer state. */
+export type RoomPhaseFacts = {
+  /** Project lifecycle status ("active" | "archived"). */
+  status: string;
+  /** Durable conversation status from GET /conversation. */
+  conversationStatus: ConversationStatus;
+  /** Live assistant delta is streaming over SSE. */
+  liveStreaming: boolean;
+  /** A message or answer is in flight. */
+  sending: boolean;
+  /** The last send failed. */
+  failed: boolean;
+  /** No model provider is connected. */
+  providerMissing: boolean;
+};
+
+export type RoomPhase = {
+  /** The coordinator waits on the person's answer to its question. */
+  parked: boolean;
+  /** The live reply is actively streaming. */
+  streaming: boolean;
+  /** The thinking mark shows. */
+  thinking: boolean;
+  /** A message is on its way. */
+  busy: boolean;
+  /** Nothing can be written yet. */
+  composerWaits: boolean;
+  /** The composer takes nothing. */
+  composerDisabled: boolean;
+};
+
 type Rule = (facts: RoomStatusFacts) => RoomStatus | undefined;
+
+const text = wording.promptBox.status;
 
 const working = (label: string): RoomStatus => ({
   state: "working",
@@ -60,6 +91,9 @@ const tryAgain = (label: string): RoomStatus => ({
 
 const children = (plan: PlanView["steps"]): PlanViewChild[] =>
   plan.flatMap((step) => ("steps" in step ? step.steps : [step]));
+
+const opensProject = ({ action }: RoomStatus) =>
+  action?.kind === "openDocument" || action?.kind === "openApp";
 
 /** The rules, in the order they are checked. */
 export const rules: readonly { name: string; rule: Rule }[] = [
@@ -130,40 +164,6 @@ export function roomStatus(facts: RoomStatusFacts): RoomStatus | null {
   return null;
 }
 
-const opensProject = ({ action }: RoomStatus) =>
-  action?.kind === "openDocument" || action?.kind === "openApp";
-
-/** Core-native room phase facts derived directly from conversation status and composer state. */
-export type RoomPhaseFacts = {
-  /** Project lifecycle status ("active" | "archived"). */
-  status: string;
-  /** Durable conversation status from GET /conversation. */
-  conversationStatus: ConversationStatus;
-  /** Live assistant delta is streaming over SSE. */
-  liveStreaming: boolean;
-  /** A message or answer is in flight. */
-  sending: boolean;
-  /** The last send failed. */
-  failed: boolean;
-  /** No model provider is connected. */
-  providerMissing: boolean;
-};
-
-export type RoomPhase = {
-  /** The coordinator waits on the person's answer to its question. */
-  parked: boolean;
-  /** The live reply is actively streaming. */
-  streaming: boolean;
-  /** The thinking mark shows. */
-  thinking: boolean;
-  /** A message is on its way. */
-  busy: boolean;
-  /** Nothing can be written yet. */
-  composerWaits: boolean;
-  /** The composer takes nothing. */
-  composerDisabled: boolean;
-};
-
 export function roomPhase(facts: RoomPhaseFacts): RoomPhase {
   const archived = facts.status === "archived";
   const parked = !archived && facts.conversationStatus === "question";
@@ -173,7 +173,7 @@ export function roomPhase(facts: RoomPhaseFacts): RoomPhase {
   return {
     parked,
     streaming,
-    thinking: !archived && !facts.failed && (facts.sending || working),
+    thinking: !archived && (working || (facts.sending && !facts.failed)),
     busy,
     composerWaits: busy,
     composerDisabled: busy || facts.providerMissing,

@@ -104,6 +104,8 @@ export function useRoomConversation(props: ReadyRoomProps) {
     projectId,
     openingMessage,
     settleQuestionId,
+    conversationSeq: conversation.seq,
+    conversationStatus: conversation.status,
     onChanged,
     reload,
   });

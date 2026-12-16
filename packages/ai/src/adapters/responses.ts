@@ -35,6 +35,12 @@ type Input = PortInput<"inference", "complete">;
 type Output = PortOutput<"inference", "complete">;
 type CitationBlock = Extract<ContentBlock, { type: "citation" }>;
 
+export type ResponsesInferenceOptions = {
+  fetch?: Fetch;
+  onDelta?: OnDelta;
+  capabilities?: Required<ModelCapabilities>;
+};
+
 const toolNames = toolNameCodec(64);
 const XAI_PROVIDER = "xai";
 
@@ -488,11 +494,13 @@ class ResponsesStream implements ProviderStream {
   }
 }
 
-export type ResponsesInferenceOptions = {
-  fetch?: Fetch;
-  onDelta?: OnDelta;
-  capabilities?: Required<ModelCapabilities>;
-};
+function unauthorizedMessage(isCodex: boolean, isXai: boolean): string {
+  if (isCodex)
+    return "Your ChatGPT Codex session was rejected or expired. Reconnect it in Settings.";
+  if (isXai)
+    return "Your xAI API key was rejected or expired. Update it in Settings.";
+  return "Your OpenAI API key was rejected or expired. Update it in Settings.";
+}
 
 /**
  * Creates a Core Inference adapter for the OpenAI Responses API, ChatGPT Codex backend, and xAI
@@ -526,7 +534,7 @@ export function createResponsesInference(
     : baseFetch;
 
   return {
-    complete(input, context, signal) {
+    async complete(input, context, signal) {
       const apiKey = resolveKey(model);
       const accountId =
         model.quirks?.["chatgptAccountId"] ?? model.quirks?.["accountId"];
@@ -557,7 +565,17 @@ export function createResponsesInference(
           new ResponsesStream(providerLabel, modelId, delta),
         onDelta: options.onDelta,
       });
-      return call(input, context, signal);
+      const result = await call(input, context, signal);
+      if (!result.ok && result.error.code === "unauthorized") {
+        return {
+          ok: false,
+          error: {
+            ...result.error,
+            message: unauthorizedMessage(isCodex, isXai),
+          },
+        };
+      }
+      return result;
     },
   };
 }

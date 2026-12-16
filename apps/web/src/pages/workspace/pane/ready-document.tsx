@@ -40,6 +40,16 @@ export type MediaKind =
   | "image"
   | "file";
 
+export type ReadyDocumentProps = {
+  document: LoadedDeliverable;
+  approval: DocumentApprovalControl | undefined;
+  comments: DocumentComments | undefined;
+  updating: boolean;
+  fileName: { project: string; document: string };
+  onReadVersion?: (version: number) => Promise<ReadVersion>;
+  onViewVersion?: () => void;
+};
+
 export function mediaKind(mediaType: string, title: string): MediaKind {
   if (mediaType === "text/html") return "html";
   if (mediaType === "application/json") return "json";
@@ -171,18 +181,6 @@ function buildReadyBarGroups(params: {
   ];
 }
 
-export type ReadyDocumentProps = {
-  document: LoadedDeliverable;
-  approval: DocumentApprovalControl | undefined;
-  comments: DocumentComments | undefined;
-  updating: boolean;
-  fileName: { project: string; document: string };
-  changesOpen: boolean;
-  onToggleChanges: () => void;
-  onReadVersion?: (version: number) => Promise<ReadVersion>;
-  onViewVersion?: () => void;
-};
-
 function ReadyDocumentReading({
   folder,
   title,
@@ -261,16 +259,13 @@ function ReadyDocumentReading({
 }
 
 export function ReadyDocument(props: ReadyDocumentProps) {
-  const { document, fileName, changesOpen, onToggleChanges, onReadVersion } =
-    props;
+  const { document, fileName, onReadVersion } = props;
   const reading = useVersionReading({
     document,
-    changesOpen,
-    onToggleChanges,
     onReadVersion,
     onViewVersion: props.onViewVersion,
   });
-  const { viewing, shown, afterText, beforeText, compareWith } = reading;
+  const { mode, viewing, shown, afterText, beforeText, compareWith } = reading;
   const [device, setDevice] = useState<PreviewDevice>("desktop");
   const stageRef = useRef<HTMLDivElement>(null);
   const viewed = document.versions.find((item) => item.version === viewing);
@@ -285,8 +280,7 @@ export function ReadyDocument(props: ReadyDocumentProps) {
   });
   const comparing =
     folder === undefined &&
-    changesOpen &&
-    compareWith !== null &&
+    mode.kind === "compare" &&
     beforeText !== null &&
     afterText !== null;
   const approveGroup = useApproveGroup(
@@ -316,9 +310,7 @@ export function ReadyDocument(props: ReadyDocumentProps) {
       readError={reading.readError}
       historyError={document.historyError}
       readingForComparison={
-        changesOpen && compareWith !== null && beforeText === null
-          ? compareWith
-          : null
+        mode.kind === "compare" && beforeText === null ? mode.baseline : null
       }
       pill={fill}
     />

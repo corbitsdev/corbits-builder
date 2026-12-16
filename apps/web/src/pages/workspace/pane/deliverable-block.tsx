@@ -22,18 +22,32 @@ export type DeliverableState =
   | { status: "error"; message: string; retryable: boolean }
   | { status: "ready"; document: LoadedDeliverable };
 
-/** A folder's page, a spreadsheet or a written document's page fills its pane edge to edge. */
-export const fillsPane = (state: DeliverableState | undefined) =>
-  state?.status === "ready" &&
-  (state.document.files !== undefined ||
-    writtenPage(state.document) !== null ||
-    mediaKind(state.document.mediaType, state.document.title) === "sheet");
-
 /** The parts of a document that read the server for themselves, which whoever draws it fills. */
 export type DeliverableSlots = {
   /** A written document's printed page, which reads the versions it is asked for. */
   writtenDocument: (page: DocumentPageProps) => ReactNode;
 };
+
+export type DeliverableBodyProps = DeliverableSlots & {
+  state: DeliverableState | undefined;
+  comments?: DocumentComments | undefined;
+  updating?: boolean;
+  approval?: DocumentApprovalControl | undefined;
+  fileName: { project: string; document: string };
+  onRetry?: (() => void) | undefined;
+  onReadVersion?: (version: number) => Promise<ReadVersion>;
+  onViewVersion?: () => void;
+};
+
+/** A folder's page, a spreadsheet or a written document's page fills its pane edge to edge. */
+export function fillsPane(state: DeliverableState | undefined) {
+  return (
+    state?.status === "ready" &&
+    (state.document.files !== undefined ||
+      writtenPage(state.document) !== null ||
+      mediaKind(state.document.mediaType, state.document.title) === "sheet")
+  );
+}
 
 /**
  * A Markdown document as the printed page reads it, so every written document opens on the same
@@ -45,24 +59,9 @@ function writtenPage(document: LoadedDeliverable) {
   return document;
 }
 
-export type DeliverableBodyProps = DeliverableSlots & {
-  state: DeliverableState | undefined;
-  comments?: DocumentComments | undefined;
-  updating?: boolean;
-  approval?: DocumentApprovalControl | undefined;
-  fileName: { project: string; document: string };
-  changesOpen: boolean;
-  onToggleChanges: () => void;
-  onRetry?: (() => void) | undefined;
-  onReadVersion?: (version: number) => Promise<ReadVersion>;
-  onViewVersion?: () => void;
-};
-
 export function DeliverableBody({
   state,
   fileName,
-  changesOpen,
-  onToggleChanges,
   onRetry,
   onReadVersion,
   onViewVersion,
@@ -95,8 +94,6 @@ export function DeliverableBody({
           project: fileName.project,
           name: fileName.document,
           document: page,
-          changesOpen,
-          onToggleChanges,
           onReadVersion,
           onViewVersion,
           comments,
@@ -109,8 +106,6 @@ export function DeliverableBody({
       key={key}
       document={state.document}
       fileName={fileName}
-      changesOpen={changesOpen}
-      onToggleChanges={onToggleChanges}
       {...(onReadVersion === undefined ? {} : { onReadVersion })}
       {...(onViewVersion === undefined ? {} : { onViewVersion })}
       approval={approval}

@@ -140,10 +140,13 @@ describe("where the room stands with its coordinator", () => {
     ).toMatchObject({ parked: false, thinking: false, streaming: false });
   });
 
-  test("a failed send drops the thinking mark", () => {
+  test("a stale local send failure does not hide server-confirmed working", () => {
     expect(
       roomPhase({ ...quiet, conversationStatus: "working", failed: true }),
-    ).toMatchObject({ thinking: false });
+    ).toMatchObject({ thinking: true });
+    expect(roomPhase({ ...quiet, sending: false, failed: true })).toMatchObject(
+      { thinking: false },
+    );
   });
 
   test("a message on its way keeps the composer waiting and thinking", () => {

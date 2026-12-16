@@ -35,6 +35,7 @@ import {
 } from "./room-view-builders.ts";
 import type { RoomContent } from "./room.types.ts";
 import { useScreenSupplies } from "./screen-supplies.model.ts";
+import { isStickyFeedbackActive, type StickyFeedback } from "./sticky-state.ts";
 
 /** Whether the current non-screen question has been temporarily set aside so the person can chat normally. */
 export function isQuestionSetAside(
@@ -80,9 +81,12 @@ function useRoomDocumentsAndDelivery(
     given: QuestionAnswer,
     options?: AnswerOptions,
   ) => {
-    const isCurrent =
+    const currentScreen =
       conv.screenQuestion !== undefined &&
-      questionId === conv.screenQuestion.questionId;
+      questionId === conv.screenQuestion.questionId
+        ? conv.screenQuestion
+        : undefined;
+    const isCurrent = currentScreen !== undefined;
     const accepted = conv.screenDecides && isCurrent && "output" in given;
     const isFeedback = "reply" in given && options?.cancel !== true;
     const requestedChanges = conv.screenDecides && isCurrent && isFeedback;
@@ -124,19 +128,6 @@ function useRoomDocumentsAndDelivery(
       );
     }
   };
-  const screenData = useScreenSupplies({
-    projectId,
-    archived: conv.archived,
-    runTenantId,
-    artifacts,
-    plan,
-    screenQuestion: conv.screenQuestion,
-    questions: conv.questions,
-    shownDocuments: docs.shownDocuments,
-    openDocument: openProject,
-    drafted: conv.composer.text.trim().length > 0,
-    reload: conv.reload,
-  });
   const { liveApp, userManual } = useAppPreview({
     projectId,
     conversationSeq: conversation.seq,
@@ -244,19 +235,32 @@ function assembleRoomDock(args: {
   setEnablingAi: (open: boolean) => void;
 }) {
   const { props, conv, ws } = args;
-  const activeRunId = conv.runId;
-  const onStop =
-    activeRunId === null
-      ? undefined
-      : () => {
-          void (async () => {
-            try {
-              await stopRun(props.projectId, activeRunId);
-            } finally {
-              conv.reload();
-            }
-          })();
-        };
+  const planRunning = props.plan.steps.some((step) =>
+    "steps" in step
+      ? step.steps.some((child) => child.state === "running")
+      : step.state === "running",
+  );
+  const canStop =
+    !conv.archived &&
+    (conv.runId !== null ||
+      conv.phase.streaming ||
+      conv.phase.thinking ||
+      planRunning);
+  const onStop = canStop
+    ? () => {
+        void (async () => {
+          try {
+            await stopRun(props.projectId, "coordinator");
+          } catch (cause) {
+            toast.error(
+              await humanFaultWithCode(cause, wording.message.notSent),
+            );
+          } finally {
+            conv.reload();
+          }
+        })();
+      }
+    : undefined;
   return roomDock({
     archived: conv.archived,
     restore: ws.restore,

@@ -129,9 +129,10 @@ export function useDocumentPage({
   approval,
   ...reading
 }: DocumentPageProps): WrittenDocumentViewProps {
-  const { document, changesOpen } = reading;
+  const { document } = reading;
   const versions = useVersionReading(reading);
-  const { viewing, afterText, beforeText, compareWith } = versions;
+  const { viewing, afterText, beforeText, compareWith, mode } = versions;
+  const changesOpen = mode.kind === "compare";
   const filed =
     document.versions.find((item) => item.version === viewing)?.title ??
     document.title;

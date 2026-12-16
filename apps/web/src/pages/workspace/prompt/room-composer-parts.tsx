@@ -7,6 +7,7 @@ import {
   type AttachmentItem,
 } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
+import { navigate } from "../../../lib/routes.ts";
 import { Fault } from "../../../components/primitives.tsx";
 import { InBox, type BoxPorts } from "./box-ports.tsx";
 import type { ScreenSend } from "../screens/question-outcome.tsx";
@@ -49,6 +50,14 @@ export type RoomComposer = {
   working?: boolean;
   onStop?: () => void;
 };
+
+const SETTINGS_MODELS_PATH = "/?view=settings&tab=providers";
+const SETTINGS_FAULT_PATTERN =
+  /\b(?:api[\s-]*key|unauthorized|expired|401|403|settings)\b/iu;
+
+function needsSettingsLink(fault: string): boolean {
+  return SETTINGS_FAULT_PATTERN.test(fault);
+}
 
 function BoxToken({
   show,
@@ -198,7 +207,32 @@ export function ComposerNotes({
       {sendFault === null &&
       conversationFault !== undefined &&
       conversationFault !== null ? (
-        <Fault onRetry={onRetryConversation}>{conversationFault}</Fault>
+        <Fault onRetry={onRetryConversation}>
+          {conversationFault}
+          {needsSettingsLink(conversationFault) ? (
+            <>
+              {" "}
+              <a
+                href={SETTINGS_MODELS_PATH}
+                className="underline underline-offset-2 text-muted-foreground hover:text-foreground"
+                onClick={(event) => {
+                  if (
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey ||
+                    event.button !== 0
+                  )
+                    return;
+                  event.preventDefault();
+                  navigate(SETTINGS_MODELS_PATH);
+                }}
+              >
+                {wording.action.openSettings}
+              </a>
+            </>
+          ) : null}
+        </Fault>
       ) : null}
       {suggestedReplies.length > 0 && !needsProvider ? (
         <div

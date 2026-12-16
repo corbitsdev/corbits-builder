@@ -1,4 +1,5 @@
 import type { PendingDocumentApproval } from "@corbits-builder/schemas/conversation";
+import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
 import { Button } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
 import styles from "./box-cards.module.css";
@@ -55,29 +56,37 @@ export function ApprovalCard({
   approving: boolean;
   onApprove: () => void;
 }) {
+  const bridge = useComposerBridge();
   const docName = approvalDocumentName(approval);
-  const label = approval.gated ? `Approve ${docName}` : "Looks good";
+  const label = approval.gated ? "Approve" : "Looks good";
+  const accessibleLabel = approval.gated
+    ? `Approve ${docName}`
+    : `Looks good: ${docName}`;
   const ask = `${docName} v${String(approval.version)}`;
+  const action = (
+    <Button
+      type="button"
+      size="sm"
+      variant="primary"
+      aria-label={accessibleLabel}
+      disabled={approving}
+      onClick={onApprove}
+    >
+      {label}
+    </Button>
+  );
+  const slot = bridge?.renderActions ?? null;
   return (
     <section
       className={styles.card}
-      aria-label={label}
+      aria-label={accessibleLabel}
       data-slot="box-card"
       data-kind="approval"
     >
       <header className={styles.head}>
         <p className={styles.ask}>{ask}</p>
-        <Button
-          type="button"
-          size="sm"
-          variant="primary"
-          className={styles.open}
-          disabled={approving}
-          onClick={onApprove}
-        >
-          {label}
-        </Button>
       </header>
+      {slot === null ? action : slot(action)}
     </section>
   );
 }

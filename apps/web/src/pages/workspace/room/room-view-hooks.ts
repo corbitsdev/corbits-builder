@@ -7,7 +7,6 @@ import {
   type RefObject,
 } from "react";
 import {
-  choiceOnGone,
   choiceOnTab,
   choiceOnWait,
   coverOf,
@@ -188,21 +187,19 @@ export function useRoomSpaceState(args: {
         ? null
         : space.key
       : (space?.key ?? null));
-  const [prevSideKey, setPrevSideKey] = useState(sideKey);
-  const [choice, setChoice] = useState<SpaceChoice>(NO_CHOICE);
-  if (prevSideKey !== sideKey) {
-    setPrevSideKey(sideKey);
-    if (side === null) {
-      setChoice(choiceOnGone(choice));
-    } else {
-      setChoice(
-        choiceOnWait(choice, side, {
-          projectOpen,
-          writing: writingInProject(),
-        }),
-      );
-    }
-  }
+  const [userChoice, setUserChoice] = useState<{
+    key: string | null;
+    choice: SpaceChoice;
+  }>({ key: null, choice: NO_CHOICE });
+  const choice: SpaceChoice =
+    side === null
+      ? NO_CHOICE
+      : userChoice.key === side.key
+        ? userChoice.choice
+        : choiceOnWait(NO_CHOICE, side, {
+            projectOpen,
+            writing: writingInProject(),
+          });
   const [focusHeadingSeq, setFocusHeadingSeq] = useState(0);
   const [refocusBoxSeq, setRefocusBoxSeq] = useState(0);
   const cover = coverOf({ projectOpen, space: side, choice, paneShown });
@@ -210,14 +207,21 @@ export function useRoomSpaceState(args: {
 
   const opening = (tab: string) => {
     if (side === null) return;
-    setChoice((current) => choiceOnTab(current, side, tab));
+    setUserChoice({ key: side.key, choice: choiceOnTab(choice, side, tab) });
   };
   const openSpace = () => {
-    if (choice.kind !== "opened") setChoice({ kind: "opened" });
+    if (side !== null && choice.kind !== "opened") {
+      setUserChoice({ key: side.key, choice: { kind: "opened" } });
+    }
     setFocusHeadingSeq((count) => count + 1);
   };
   const closeSheet = () => {
-    if (side !== null) setChoice({ kind: "closed", key: side.key });
+    if (side !== null) {
+      setUserChoice({
+        key: side.key,
+        choice: { kind: "closed", key: side.key },
+      });
+    }
     if (cover.kind === "space" && cover.over === "tab") closeProject();
     setRefocusBoxSeq((count) => count + 1);
   };
