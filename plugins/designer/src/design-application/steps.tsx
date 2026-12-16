@@ -113,13 +113,15 @@ export function DesignStep(props: Props) {
 function Heading({
   words,
 }: {
-  words: { eyebrow: string; title: string; intro: string };
+  words: { eyebrow: string; title: string; intro?: string };
 }) {
   return (
     <header className={styles.header}>
       <p className={styles.eyebrow}>{words.eyebrow}</p>
       <h2 className={viewStyles.heading}>{words.title}</h2>
-      <p className={styles.intro}>{words.intro}</p>
+      {words.intro === undefined ? null : (
+        <p className={styles.intro}>{words.intro}</p>
+      )}
     </header>
   );
 }
@@ -143,17 +145,25 @@ function StepBody({ inspiration, step, draft, setDraft, submitting }: Props) {
   const sliders = slidersOf(draft);
   if (step === "scorecard")
     return (
-      <Scorecard
-        sliders={sliders.values}
-        value={withInspirationImages(
-          draft.overrides ?? overridesOf(inspiration),
-          inspiration,
-        )}
-        onChange={(overrides) =>
-          setDraft({ overrides: withoutInspirationImages(overrides) })
-        }
-        disabled={submitting}
-      />
+      <>
+        <Heading
+          words={{
+            eyebrow: text.steps.scorecard.eyebrow,
+            title: text.scorecardTitle,
+          }}
+        />
+        <Scorecard
+          sliders={sliders.values}
+          value={withInspirationImages(
+            draft.overrides ?? overridesOf(inspiration),
+            inspiration,
+          )}
+          onChange={(overrides) =>
+            setDraft({ overrides: withoutInspirationImages(overrides) })
+          }
+          disabled={submitting}
+        />
+      </>
     );
   const words = text.steps.sliders;
   return (

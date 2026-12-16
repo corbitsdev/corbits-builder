@@ -61,6 +61,7 @@ export const text = {
       placeholder: "It's also important to me that…",
     },
     scorecard: {
+      eyebrow: "Design Scorecard",
       forward: "Looks right",
       send: "Send comments",
       sent: "Sent scorecard comments",
