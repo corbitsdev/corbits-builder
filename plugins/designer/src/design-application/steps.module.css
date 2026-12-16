@@ -6,11 +6,11 @@
   max-width: 920px;
 }
 
-/* The sample is one page of a set size, twice as wide as it is tall. */
+/* The frame takes the sample page's shape. The step sets --page-width and --page-height from the page's own size. */
 .preview {
   position: relative;
   display: block;
-  aspect-ratio: 2 / 1;
+  aspect-ratio: var(--page-width) / var(--page-height);
   overflow: hidden;
   border-radius: var(--radius-dialog);
   box-shadow: var(--wb-raised-shadow);
@@ -29,8 +29,8 @@
   inset-inline-start: 0;
   display: flex;
   flex-direction: column;
-  width: 920px;
-  height: 460px;
+  width: calc(var(--page-width) * 1px);
+  height: calc(var(--page-height) * 1px);
   transform: scale(var(--fit, 1));
   transform-origin: 0 0;
 }

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef, type CSSProperties } from "react";
 import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
 import {
   fontSheetsOf,
@@ -64,6 +64,12 @@ export function Preview({
   );
 }
 
+// The styles size the page and its frame from the sample's own size, so it is written once.
+const PAGE_SIZE: CSSProperties & Record<`--${string}`, string> = {
+  "--page-width": String(STEP_SAMPLE_SIZE.width),
+  "--page-height": String(STEP_SAMPLE_SIZE.height),
+};
+
 // The step sample is one fixed-size page. The frame is as wide as the step, so the page scales by
 // the frame's width against its own.
 function StepPreview({ draft, look }: { draft: Draft; look: Look }) {
@@ -86,7 +92,7 @@ function StepPreview({ draft, look }: { draft: Draft; look: Look }) {
     };
   }, []);
   return (
-    <span ref={frame} className={styles.fitted}>
+    <span ref={frame} className={styles.fitted} style={PAGE_SIZE}>
       <Preview sample={STEP_SAMPLE} look={shown} home={homeOf(draft)} />
     </span>
   );
@@ -104,7 +110,14 @@ function PreviewSpace({
   draft: Draft;
 }) {
   if (look === undefined)
-    return <span className={styles.preview} data-empty="" aria-hidden="true" />;
+    return (
+      <span
+        className={styles.preview}
+        style={PAGE_SIZE}
+        data-empty=""
+        aria-hidden="true"
+      />
+    );
   return <StepPreview draft={draft} look={look} />;
 }
 
