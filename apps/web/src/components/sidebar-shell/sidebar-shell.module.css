@@ -1,25 +1,34 @@
 .sidebar {
   --width: var(--rail-width);
-  /* Any inset from the window's edge the sidebar keeps itself, where nothing around it is inset
-     already. */
+  /* The tiny gap between the sidebar's surface and the page's, and any inset from the window's edge
+     the sidebar keeps itself, where nothing around it is inset already. */
+  --gap: var(--surface-step);
   --offset: 0px;
   /* Hiding is the system answering, so it is quicker than showing. */
   --speed: var(--duration-standard);
 
   position: relative;
-  z-index: 5;
   display: flex;
   flex: none;
   width: 0;
   color: var(--wb-foreground);
+  transition: width var(--speed) var(--ease-out);
 }
 
 .sidebar[data-open] {
   --speed: var(--duration-large);
 }
 
-/* It floats over the page rather than taking room beside it, so opening and closing it never moves
-   the work: the page keeps its width and the sidebar lies over its edge. */
+/* Beside the page, open, it takes its surface's room and the gap from what stands beside it; as a
+   drawer it takes none. */
+.sidebar[data-open]:not([data-drawer]) {
+  width: calc(var(--offset) + var(--width) + var(--gap));
+}
+
+.sidebar[data-drawer] {
+  z-index: 5;
+}
+
 /* Its own small rounded surface with the page's hairline, the window's height, set half a step off
    the white the work sits on, so the eye goes to the work. It keeps its width while the room for
    it opens and closes, and fades in place. Whatever masks a line on it reads its fill from
@@ -61,12 +70,14 @@
     visibility 0s linear var(--speed);
 }
 
-/* Over the page it is lifted clear of the text beneath, as the room's floating cards are. */
-.sidebar[data-open] .panel {
+/* Over the page as a drawer it is lifted clear of the text beneath, as the room's floating cards
+   are. */
+.sidebar[data-drawer][data-open] .panel {
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .sidebar,
   .panel,
   .sidebar:not([data-open]) .panel {
     transition: none;
