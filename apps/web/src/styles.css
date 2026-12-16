@@ -80,11 +80,10 @@
   --surface-tint: var(--neutral-0);
 }
 
-/* The header stands on that darker page, so its tabs and buttons light up toward the work's white,
-   as a native window's toolbar does, onto the side surface halfway between, rather than sinking a
-   step darker still. */
+/* The header stands on that page, which is the card surface's own step, so its tabs and buttons
+   light a step further. */
 :root[data-title-bar="hidden-inset"]:not(.dark) [data-slot="shell-header"] {
-  --surface-highlight: var(--surface-side);
+  --surface-highlight: var(--surface-fill);
 }
 
 :root.dark {
