@@ -129,25 +129,59 @@
   bottom: calc(var(--dock-height, 0px) + var(--space-2));
 }
 
-/* The veil stops short of the scroll bar's strip, which overlays the log, so the bar stays plain
-   all the way down. */
+/* The veil over the turns' foot, stopping short of the scroll bar's strip, which overlays the log,
+   so the bar stays plain all the way down. The blur deepens in bands down the fade rather than
+   through a mask: Electron drops a mask on anything that blurs what is behind it, which drew the
+   veil as a solid sheet with a hard top edge. Each band starts where the last one's blur has
+   already thinned the text, so no band's edge reads. */
+.veil,
 .conversationPane::after {
-  content: "";
   position: absolute;
   inset-inline: 0 var(--space-4);
   bottom: 0;
   z-index: 1;
   height: calc(var(--dock-height, 0px) + var(--veil));
   pointer-events: none;
-  background: var(--wb-background);
-  backdrop-filter: blur(6px);
-  /* Eased, so the turns thin out gradually rather than at an even ramp that reads as an edge. */
-  mask-image: linear-gradient(
+}
+
+.veil > span {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+}
+
+.veil > span:nth-child(1) {
+  top: 0;
+  backdrop-filter: blur(1px);
+}
+
+.veil > span:nth-child(2) {
+  top: calc(var(--veil) * 0.25);
+  backdrop-filter: blur(2px);
+}
+
+.veil > span:nth-child(3) {
+  top: calc(var(--veil) * 0.5);
+  backdrop-filter: blur(4px);
+}
+
+.veil > span:nth-child(4) {
+  top: calc(var(--veil) * 0.75);
+  backdrop-filter: blur(8px);
+}
+
+/* Over the bands, the page's color rises through the fade, eased so the turns thin out gradually
+   rather than at an even ramp that reads as an edge, and is whole by the box. */
+.conversationPane::after {
+  content: "";
+  background: linear-gradient(
     to bottom,
     transparent,
-    rgb(0 0 0 / 0.25) calc(var(--veil) * 0.4),
-    rgb(0 0 0 / 0.7) calc(var(--veil) * 0.75),
-    #000 var(--veil)
+    color-mix(in oklch, var(--wb-background) 20%, transparent)
+      calc(var(--veil) * 0.375),
+    color-mix(in oklch, var(--wb-background) 65%, transparent)
+      calc(var(--veil) * 0.75),
+    var(--wb-background) var(--veil)
   );
 }
 

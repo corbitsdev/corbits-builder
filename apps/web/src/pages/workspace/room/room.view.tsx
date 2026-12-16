@@ -164,6 +164,12 @@ function RoomConversationPane({
           <EmptyConversation empty={conversation.empty} />
         </RoomThread>
       </div>
+      <div className={styles.veil} aria-hidden="true">
+        <span />
+        <span />
+        <span />
+        <span />
+      </div>
     </section>
   );
 }
