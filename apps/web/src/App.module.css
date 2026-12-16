@@ -33,6 +33,16 @@
   overflow: hidden;
 }
 
+/* A project is a conversation, so in light its room is set on the white the conversation's writing
+   sits on, a step up from the shell's off-white. Only the canvas takes it: the header above keeps
+   the shell's color. Dark keeps one page color throughout. */
+:global(:root:not(.dark)) .app[data-room] .canvas {
+  --background: var(--surface-overlay);
+  --wb-background: var(--surface-overlay);
+  --wb-card: var(--surface-overlay);
+  background: var(--surface-overlay);
+}
+
 /* In a project's room the room draws its own sidebar and page, and the new project page has none,
    so the canvas is the whole window. */
 .app:is([data-room], [data-bare]) {
