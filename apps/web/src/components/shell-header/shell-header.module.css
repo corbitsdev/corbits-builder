@@ -82,9 +82,14 @@
   }
 }
 
+/* A project is a conversation, so its selected tab is set on the surface the conversation's writing
+   sits on, edged and lifted as the cards are. */
 .tab[data-selected] {
   anchor-name: --selected-tab;
-  background: var(--wb-muted);
+  background: var(--surface-overlay);
+  box-shadow:
+    0 0 0 0.5px var(--wb-border),
+    var(--wb-shadow);
   color: var(--wb-foreground);
 }
 
