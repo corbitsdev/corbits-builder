@@ -307,6 +307,12 @@ export class Preview {
     });
   }
 
+  /** Advances the live preview revision when app files are saved while the same process keeps running. */
+  bumpRevision(): void {
+    if (this.closed || this.app === undefined || !this.app.answers) return;
+    this.revision += 1;
+  }
+
   close(): Promise<void> {
     this.closed = true;
     clearTimeout(this.idle);

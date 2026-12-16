@@ -421,6 +421,7 @@ async function saveFolder(
       },
       writtenFor(given.run),
     );
+    session.preview.bumpRevision();
     return {
       artifactId: filed.artifactId,
       kind: "app",

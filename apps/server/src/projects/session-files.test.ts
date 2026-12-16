@@ -7,7 +7,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Forwarder } from "../credentials/forward.ts";
@@ -135,6 +135,56 @@ describe("saveCommand folder handling for document kinds", () => {
       expect(genericResult.isError).toBeUndefined();
       expect(session.project.artifact(FILE_KIND)).toBeDefined();
     } finally {
+      await session.close();
+    }
+  });
+
+  test("bumps preview revision when saving the app folder and not for empty app or non-app folders", async () => {
+    const dataDirectory = await mkdtemp(join(tmpdir(), "builder-save-app-"));
+    tempDirs.push(dataDirectory);
+    const { session } = await openTestSession({
+      projectId: "proj-save-app-bump",
+      dataDirectory,
+      forwarder,
+    });
+    const bumpSpy = spyOn(session.preview, "bumpRevision");
+    try {
+      const cwd = session.coordinatorWorkspace;
+      await mkdir(cwd, { recursive: true });
+      await mkdir(session.appFolder, { recursive: true });
+      const appLink = join(cwd, "app");
+      await symlink(session.appFolder, appLink);
+
+      const emptyResult = await saveCommand(
+        session,
+        { operation: "save", path: appLink },
+        cwd,
+      );
+      expect(emptyResult.isError).toBe(true);
+      expect(emptyResult.content).toContain("app folder is empty");
+      expect(bumpSpy).toHaveBeenCalledTimes(0);
+
+      await writeFile(join(session.appFolder, "index.html"), "<h1>v1</h1>");
+      const savedApp = await saveCommand(
+        session,
+        { operation: "save", path: appLink },
+        cwd,
+      );
+      expect(savedApp.isError).toBeUndefined();
+      expect(bumpSpy).toHaveBeenCalledTimes(1);
+
+      const notesDir = join(cwd, "notes");
+      await mkdir(notesDir, { recursive: true });
+      await writeFile(join(notesDir, "readme.txt"), "hello");
+      const savedNotes = await saveCommand(
+        session,
+        { operation: "save", path: notesDir },
+        cwd,
+      );
+      expect(savedNotes.isError).toBeUndefined();
+      expect(bumpSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      bumpSpy.mockRestore();
       await session.close();
     }
   });

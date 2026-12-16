@@ -18,6 +18,11 @@ function serverCommand(body: string): string {
   return `${JSON.stringify(process.execPath)} -e ${JSON.stringify(script)}`;
 }
 
+function pidServerCommand(): string {
+  const script = `Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.PORT), fetch: () => new Response(String(process.pid)) });`;
+  return `${JSON.stringify(process.execPath)} -e ${JSON.stringify(script)}`;
+}
+
 async function waitForRunning(preview: Preview): Promise<LiveApp> {
   const deadline = Date.now() + WAIT_TIMEOUT_MS;
   while (Date.now() < deadline) {
@@ -67,6 +72,49 @@ describe("Preview", () => {
       expect(second.revision).toBe(2);
       expect(second.url).toBe(first.url);
       expect(await (await fetch(second.url!)).text()).toBe("v2");
+    } finally {
+      await preview.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("bumpRevision advances revision while running without restarting and is a no-op before answering or after close", async () => {
+    const { root, folder } = await createPreviewFixture();
+    let run = { command: "sleep 30", port: "PORT", extraPorts: [] };
+    const preview = new Preview({
+      folder,
+      root,
+      values: () => ({ "stack.run": run }),
+      createTarget: unsandboxedTarget,
+    });
+    try {
+      // No-op while stopped (no running process).
+      preview.bumpRevision();
+
+      // No-op while starting (process has not answered yet).
+      const starting = await preview.keepAlive();
+      expect(starting.state).toBe("starting");
+      preview.bumpRevision();
+
+      run = { command: pidServerCommand(), port: "PORT", extraPorts: [] };
+      await preview.keepAlive();
+      const first = await waitForRunning(preview);
+      expect(first.revision).toBe(1);
+      expect(first.url).toBeDefined();
+      const pidBefore = await (await fetch(first.url!)).text();
+
+      preview.bumpRevision();
+      const second = await preview.state();
+      expect(second.state).toBe("running");
+      expect(second.revision).toBe(2);
+      expect(second.url).toBe(first.url);
+      const pidAfter = await (await fetch(second.url!)).text();
+      expect(pidAfter).toBe(pidBefore);
+
+      // No-op after close.
+      await preview.close();
+      preview.bumpRevision();
+      expect((await preview.state()).state).toBe("stopped");
     } finally {
       await preview.close();
       await rm(root, { recursive: true, force: true });
