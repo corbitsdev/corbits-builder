@@ -36,4 +36,6 @@ export type SettingsViewProps = SettingsSlots & {
   showCollaborators?: boolean;
   /** Whether account settings are shown (hidden in single-user mode). */
   showAccount?: boolean;
+  /** Where Settings was opened; the arrow and Escape return there. */
+  back?: { to: string; onBack: () => void };
 };

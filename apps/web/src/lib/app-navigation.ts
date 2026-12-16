@@ -24,9 +24,7 @@ import { humanFault } from "./human-fault.ts";
 import {
   inviteInUrl,
   projectInUrl,
-  settingsInUrl,
   subscribeToHistory,
-  subscribeToSettings,
   writeProjectUrl,
 } from "./routes.ts";
 import type { AppViewProps } from "../App.view.tsx";
@@ -44,15 +42,18 @@ export const NO_PROVIDERS: ModelProvider[] = [];
 /** What the home fold rests on; `refresh` re-reads all of it at once. */
 export const FOLD_READS = [keys.modelCatalog, keys.projects] as const;
 
-export type View = "projects" | "library" | "project" | "invite";
+export type View = "projects" | "library" | "project" | "settings" | "invite";
 
-const VIEWS: View[] = ["projects", "library", "project", "invite"];
+export type SettingsOrigin = "projects" | "library" | "project";
+
+const VIEWS: View[] = ["projects", "library", "project", "settings", "invite"];
 
 /** Each view's place in the shell. An invitation is a screen of its own, so it has none. */
 export const PLACES: Record<View, AppViewProps["current"]> = {
   projects: "newProject",
   library: "library",
   project: "project",
+  settings: "settings",
   invite: null,
 };
 
@@ -68,11 +69,12 @@ export const recentProjects = (projects: readonly ProjectSummary[]) =>
       lastActive: formatRelativeTime(lastActivityAt),
     }));
 
-/** Deep link, so a screen can be opened directly: `/?view=library`. */
+/** Deep link, so a screen can be opened directly: `/?view=settings`. */
 export function initialView(): View {
   if (inviteInUrl()) return "invite";
-  if (projectInUrl()) return "project";
   const requested = new URLSearchParams(window.location.search).get("view");
+  if (requested === "settings") return "settings";
+  if (projectInUrl()) return "project";
   return VIEWS.includes(requested as View) ? (requested as View) : "projects";
 }
 
@@ -86,6 +88,7 @@ export function viewOnScreen(
   urlInvite: string | null,
 ): View {
   if (urlInvite !== null) return "invite";
+  if (shownView === "settings") return "settings";
   if (urlProject) return "project";
   return shownView === "project" ? "projects" : shownView;
 }
@@ -102,6 +105,16 @@ export function httpStatusOf(failure: Error | null): number | undefined {
   return undefined;
 }
 
+export function settingsBackLabel(
+  from: SettingsOrigin,
+  openProjectTitle: string | undefined,
+): string {
+  if (from === "project")
+    return openProjectTitle ?? wording.shell.untitledProject;
+  if (from === "library") return wording.shell.projects;
+  return wording.shell.newProject;
+}
+
 export function isServerOffline(
   sessionReadFailed: boolean,
   readFailure: Error | null,
@@ -116,13 +129,21 @@ export function isServerOffline(
   );
 }
 
-/** Manages browser-history-synced view state, whether Settings is open over it, and Back/Forward transitions. */
+function clearSettingsUrl(): void {
+  const url = new URL(window.location.href);
+  for (const key of ["view", "tab", "focus"]) url.searchParams.delete(key);
+  window.history.replaceState(window.history.state, "", url);
+}
+
+/** Manages browser-history-synced view state, Settings deep links, and Back/Forward transitions. */
 export function useAppNavigation(args: { onResetErrors: () => void }) {
   const { onResetErrors } = args;
   const [shownView, setShownView] = useState<View>(initialView);
+  const [settingsFrom, setSettingsFrom] = useState<SettingsOrigin>(() =>
+    projectInUrl() ? "project" : "projects",
+  );
   const urlProject = useSyncExternalStore(subscribeToHistory, projectInUrl);
   const urlInvite = useSyncExternalStore(subscribeToHistory, inviteInUrl);
-  const settingsOpen = useSyncExternalStore(subscribeToSettings, settingsInUrl);
   const view = viewOnScreen(shownView, urlProject, urlInvite);
 
   const onReset = useEffectEvent(onResetErrors);
@@ -142,13 +163,34 @@ export function useAppNavigation(args: { onResetErrors: () => void }) {
     setShownView(next);
   };
 
+  const openSettings = (selectedProject: string | null) => {
+    if (view !== "settings" && view !== "invite") setSettingsFrom(view);
+    setView("settings", selectedProject);
+  };
+
+  const leaveSettings = (selectedProject: string | null) => {
+    clearSettingsUrl();
+    setView(settingsFrom, selectedProject);
+  };
+
+  const navigate = (next: View, selectedProject: string | null) => {
+    if (next === "settings") {
+      openSettings(selectedProject);
+      return;
+    }
+    if (view === "settings") clearSettingsUrl();
+    setView(next, selectedProject);
+  };
+
   return {
     view,
     urlProject,
     urlInvite,
-    settingsOpen,
+    settingsFrom,
     setShownView,
-    navigate: setView,
+    openSettings,
+    leaveSettings,
+    navigate,
   };
 }
 

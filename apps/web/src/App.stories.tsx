@@ -12,10 +12,7 @@ import { ProjectLibraryView } from "./pages/projects/project-library.view.tsx";
 import projects from "./pages/projects/projects.stories.tsx";
 import { ProjectsView } from "./pages/projects/projects.view.tsx";
 import settings from "./pages/settings/settings.stories.tsx";
-import {
-  SettingsDialog,
-  SettingsView,
-} from "./pages/settings/settings.view.tsx";
+import { SettingsView } from "./pages/settings/settings.view.tsx";
 
 const meta = {
   title: "Screens/Shell/App",
@@ -33,7 +30,7 @@ const meta = {
         { id: "walks", title: "Dog walking bookings" },
         { id: "rota", title: "Café staff rota" },
       ],
-      onDismiss: fn(),
+      onToggleSidebar: fn(),
       onNewProject: fn(),
       onConnectModel: fn(),
       onOpenProject: fn(),
@@ -42,7 +39,6 @@ const meta = {
       tabs: [],
       selectedTab: null,
       startingTab: null,
-      sidebarToggle: { open: true, onToggle: fn() },
       onHome: fn(),
       onSettings: fn(),
       onSelectTab: fn(),
@@ -51,7 +47,6 @@ const meta = {
     server: { state: "answering" },
     setupFault: null,
     page: <p>The page on screen.</p>,
-    settingsOpen: false,
   },
 } satisfies Meta<typeof AppView>;
 
@@ -82,9 +77,6 @@ export const Home: Story = {
     await expect(
       canvas.queryByRole("complementary", { name: "Workspace" }),
     ).toBeNull();
-    await expect(
-      canvas.queryByRole("button", { name: wording.shell.hideSidebar }),
-    ).toBeNull();
     await userEvent.click(
       canvas.getByRole("button", { name: wording.shell.settings }),
     );
@@ -106,23 +98,6 @@ export const OpenProjectTabs: Story = {
     ).toHaveAttribute("aria-selected", "true");
     await userEvent.click(canvas.getByRole("tab", { name: "Café staff rota" }));
     await expect(args.header.onSelectTab).toHaveBeenCalledWith("rota");
-  },
-};
-
-/** In a project the header's toggle, before Home, shows and hides the room's sidebar. */
-export const SidebarToggle: Story = {
-  args: {
-    current: "project",
-    roomOpen: true,
-    header: { ...meta.args.header, tabs: openTabs, selectedTab: "walks" },
-  },
-  play: async ({ args, canvasElement }) => {
-    const toggle = within(canvasElement).getByRole("button", {
-      name: wording.shell.hideSidebar,
-    });
-    await expect(toggle).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(toggle);
-    await expect(args.header.sidebarToggle.onToggle).toHaveBeenCalled();
   },
 };
 
@@ -149,35 +124,16 @@ export const Library: Story = {
   },
 };
 
-/** Settings opens over the page it was opened from, which stays beneath it. */
 export const Settings: Story = {
   args: {
-    current: "library",
-    page: <ProjectLibraryView {...library.args} />,
-    settingsOpen: true,
+    current: "settings",
+    page: <SettingsView {...settings.args} />,
   },
-  render: (args) => (
-    <>
-      <AppView {...args} />
-      <SettingsDialog open onClose={fn()}>
-        <SettingsView {...settings.args} />
-      </SettingsDialog>
-    </>
-  ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    // The open sheet hides the page from assistive tech, the header with it.
     await expect(
-      canvas.getByRole("button", {
-        name: wording.shell.settings,
-        hidden: true,
-      }),
+      canvas.getByRole("button", { name: wording.shell.settings }),
     ).toHaveAttribute("aria-current", "page");
-    await expect(
-      within(canvasElement.ownerDocument.body).getByRole("dialog", {
-        name: wording.settings.title,
-      }),
-    ).toBeVisible();
   },
 };
 
@@ -190,15 +146,8 @@ export const RoomOpen: Story = {
   args: { current: "project", roomOpen: true },
 };
 
-export const SidebarHidden: Story = {
-  args: {
-    current: "project",
-    sidebar: { ...meta.args.sidebar, open: false },
-    header: {
-      ...meta.args.header,
-      sidebarToggle: { open: false, onToggle: fn() },
-    },
-  },
+export const SidebarCollapsed: Story = {
+  args: { sidebar: { ...meta.args.sidebar, open: false } },
 };
 
 export const NarrowDrawer: Story = {

@@ -16,12 +16,7 @@ import {
 } from "./pages/model-setup.model.ts";
 import { humanFault, responseCode } from "./lib/human-fault.ts";
 import { neighbourTab, useProjectTabs } from "./lib/project-tabs.ts";
-import {
-  closeSettingsUrl,
-  openSettingsUrl,
-  projectInUrl,
-  writeProjectUrl,
-} from "./lib/routes.ts";
+import { projectInUrl, writeProjectUrl } from "./lib/routes.ts";
 import { useSidebar } from "./lib/sidebar-setting.ts";
 import type { AppViewProps, BootViewProps } from "./App.types.ts";
 import {
@@ -37,7 +32,6 @@ import {
   type View,
 } from "./lib/app-navigation.ts";
 import type { StartingProject } from "./pages/projects/projects.model.ts";
-import type { SettingsProps } from "./pages/settings/settings.model.ts";
 import {
   buildShellPage,
   buildShellSidebar,
@@ -58,8 +52,6 @@ export type AppScreen =
       view: Omit<AppViewProps, "page">;
       /** Null when the address names no page. */
       page: ShellPage | null;
-      /** Settings, opened over the page from the address, as `?view=settings&tab=…`. */
-      settings: { open: boolean; onClose: () => void; props: SettingsProps };
     };
 
 const readProjects = async () => ({
@@ -334,6 +326,8 @@ function assembleShellScreen(
         ? data.opening.text
         : undefined,
     settledMissId: data.settledMissId,
+    activeUser: authState.activeUser,
+    settingsFrom: nav.settingsFrom,
     onOpenProject: openProject,
     onStarting: data.setStarting,
     onCreated: (projectId) => {
@@ -347,8 +341,11 @@ function assembleShellScreen(
       })();
     },
     onRefresh: refreshVoid,
+    onLeaveSettings: () => nav.leaveSettings(selected),
     onNavigate: (next) => nav.navigate(next, selected),
     onProjectError: (cause) => reportProjectApiError(cause, refreshVoid),
+    onUserChanged: authState.setUser,
+    onSignOut: authState.signOut,
     onRetryMissingProject: () => {
       data.setSettledMissId(null);
       data.setMissResetSeq((seq) => seq + 1);
@@ -373,33 +370,18 @@ function assembleShellScreen(
         tabs: projectTabs.tabs,
         selectedTab,
         startingTab: data.starting?.title ?? null,
-        sidebarToggle: { open: sidebar.open, onToggle: sidebar.toggle },
         onHome: goHome,
         onSettings: () => {
           sidebar.leave();
-          openSettingsUrl();
+          nav.openSettings(selected);
         },
         onSelectTab: (projectId) => openProject(projectId),
         onCloseTab: closeTab,
       },
       server: { state: offline ? "notAnswering" : "answering" },
       setupFault: data.error,
-      settingsOpen: nav.settingsOpen,
     },
     page: shown,
-    settings: {
-      open: nav.settingsOpen,
-      onClose: closeSettingsUrl,
-      props: {
-        onChanged: refreshVoid,
-        user: authState.activeUser,
-        // Signed back in, the person starts on a page rather than inside Settings.
-        onSignOut: async () => {
-          await authState.signOut();
-          closeSettingsUrl();
-        },
-      },
-    },
   };
 }
 

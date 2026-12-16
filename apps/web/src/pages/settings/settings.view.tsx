@@ -1,19 +1,15 @@
 import { wording, type SettingsTab } from "../../config.ts";
 import {
+  Button as UiButton,
   Section,
   Select,
   Tabs,
   useCopy,
   type ThemeMode,
 } from "@corbits/react-ui";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@corbits/react-ui/ui/dialog";
-import { Check, Copy } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
+import { ArrowLeft, Check, Copy } from "lucide-react";
+import { useEffect, useState } from "react";
 import { buildDiagnosticSummary } from "../../lib/diagnostics.ts";
 import { SettingsRow, SettingsRowValue } from "./settings-row.tsx";
 import {
@@ -22,7 +18,7 @@ import {
   SettingsSubhead,
 } from "./settings-section.tsx";
 import { PictureChoice, ThemePicture } from "./profiles/preference-choice.tsx";
-import { Button } from "../../components/primitives.tsx";
+import { Button, KeyHint } from "../../components/primitives.tsx";
 import type {
   AccountProps,
   AppearanceProps,
@@ -58,7 +54,9 @@ export function SettingsView({
   account,
   showCollaborators = false,
   showAccount = true,
+  back,
 }: SettingsViewProps) {
+  useEscapeBack(back?.onBack);
   const visibleTabs = SETTINGS_TABS.filter((item) => {
     if (item.id === "collaborators" && !showCollaborators) return false;
     if (item.id === "account" && !showAccount) return false;
@@ -84,6 +82,31 @@ export function SettingsView({
   };
   return (
     <div className={styles.page} data-slot="settings-page">
+      <header className={styles.header}>
+        {back ? (
+          <Tooltip
+            label={
+              <KeyHint
+                label={wording.settings.backTo(back.to)}
+                keys={[wording.settings.backKey]}
+              />
+            }
+          >
+            <UiButton
+              type="button"
+              variant="ghost"
+              size="icon"
+              className={styles.back}
+              aria-label={wording.settings.backTo(back.to)}
+              aria-keyshortcuts="Escape"
+              onClick={back.onBack}
+            >
+              <ArrowLeft aria-hidden="true" />
+            </UiButton>
+          </Tooltip>
+        ) : null}
+        <h1>{wording.settings.title}</h1>
+      </header>
       <div className={styles.mobileTabs}>
         <Select
           aria-label={wording.settings.sections}
@@ -111,29 +134,32 @@ export function SettingsView({
 }
 
 /**
- * Settings opens as a large sheet over whatever page is on screen, so closing it — the close,
- * Escape or the backdrop — finds that page as it was left.
+ * Escape goes back, unless a dialog, menu or list on the page takes it first, or a field is being
+ * typed in.
  */
-export function SettingsDialog({
-  open,
-  onClose,
-  children,
-}: {
-  open: boolean;
-  onClose: () => void;
-  /** The Settings view, mounted only while the sheet is open. */
-  children: ReactNode;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
-      <DialogContent className={styles.dialog}>
-        <DialogHeader>
-          <DialogTitle>{wording.settings.title}</DialogTitle>
-        </DialogHeader>
-        <div className={styles.dialogBody}>{children}</div>
-      </DialogContent>
-    </Dialog>
-  );
+function useEscapeBack(onBack: (() => void) | undefined) {
+  useEffect(() => {
+    if (onBack === undefined) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target.closest("input, textarea, select") !== null)
+      )
+        return;
+      if (
+        document.querySelector(
+          '[role="dialog"], [role="menu"], [role="listbox"]',
+        )
+      )
+        return;
+      onBack();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onBack]);
 }
 
 function Appearance({ theme, onThemeChange }: AppearanceProps) {
