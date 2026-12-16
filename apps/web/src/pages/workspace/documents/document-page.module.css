@@ -455,6 +455,20 @@
   background-color: color-mix(in oklab, var(--wb-action) 10%, transparent);
 }
 
+/* Where the contents and the margin only just fit beside the page, they draw in to it: the page
+   keeps its line length but its own gutter narrows, and the contents stand a step nearer, so
+   neither sits stranded out from the words. */
+@container (74rem <= width < 90rem) {
+  .layout {
+    --document-page-gutter: var(--space-6);
+    --sheet-width: calc(768px - 2 * (64px - var(--space-6)));
+  }
+
+  .side {
+    padding-right: var(--space-6);
+  }
+}
+
 /* The contents need 10rem to read without breaking a word; with the side's 3rem of padding on each
    side of the 48rem page, that is a 74rem reader. Narrower, the list gives way, and the arrow,
    Download and Share stand above the page instead, the arrow opening the contents as a menu. */
