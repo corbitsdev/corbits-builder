@@ -41,6 +41,11 @@
   /* A surface's hairline is an outline drawn just inside its edge: a shadow outside it was clipped
      where the surface meets the header. */
   --surface-edge: var(--wb-border-strong);
+  /* A surface's feet face the window's corners, so in the app they round to the window's radius
+     less the inset, concentric with it; the app's preload sets --window-radius. */
+  --surface-foot-radius: var(--radius-lg);
+  --surface-corners: var(--radius-lg) var(--radius-lg)
+    var(--surface-foot-radius) var(--surface-foot-radius);
 }
 
 /* A desktop window that is pure white reads as a web page, so in the app the light page sits one
@@ -731,4 +736,11 @@ button[aria-disabled="true"] {
    see what the menu belongs to until they dismiss it. */
 [data-slot="button"].hover\:bg-muted[aria-expanded="true"] {
   background: var(--muted);
+}
+
+:root[data-title-bar="hidden-inset"] {
+  --surface-foot-radius: max(
+    var(--radius-lg),
+    calc(var(--window-radius, 10px) - var(--surface-inset))
+  );
 }

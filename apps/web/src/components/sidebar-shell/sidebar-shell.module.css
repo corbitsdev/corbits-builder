@@ -43,7 +43,7 @@
   box-sizing: border-box;
   width: var(--width);
   overflow: hidden;
-  border-radius: var(--radius-lg);
+  border-radius: var(--surface-corners);
   background: var(--ground);
   outline: 0.5px solid var(--surface-edge);
   outline-offset: -0.5px;

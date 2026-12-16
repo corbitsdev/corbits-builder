@@ -10,6 +10,7 @@ import {
 import { bunExecutable, interfaceOverride } from "./environment.ts";
 import { isAppURL, opensExternally } from "./navigation.ts";
 import { startSidecar, type Sidecar } from "./sidecar.ts";
+import { WINDOW_RADIUS_SWITCH, windowCornerRadius } from "./window-corner.ts";
 
 // dist/main.js sits in apps/desktop; the server runs from the repository's source tree.
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
@@ -48,7 +49,12 @@ function openWindow(url: string): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      ...(process.platform === "darwin" && { preload: PRELOAD }),
+      ...(process.platform === "darwin" && {
+        preload: PRELOAD,
+        additionalArguments: [
+          `${WINDOW_RADIUS_SWITCH}${String(windowCornerRadius(process.getSystemVersion()))}`,
+        ],
+      }),
     },
   });
   void window.loadURL(url);

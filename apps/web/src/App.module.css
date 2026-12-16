@@ -75,7 +75,7 @@
   --wb-card: var(--surface-room);
 
   margin: 0 var(--surface-inset) var(--surface-inset);
-  border-radius: var(--radius-lg);
+  border-radius: var(--surface-corners);
   background: var(--surface-room);
   outline: 0.5px solid var(--surface-edge);
   outline-offset: -0.5px;

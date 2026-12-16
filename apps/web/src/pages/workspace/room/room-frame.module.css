@@ -30,7 +30,7 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border-radius: var(--radius-lg);
+  border-radius: var(--surface-corners);
   background: var(--surface-room);
 }
 
