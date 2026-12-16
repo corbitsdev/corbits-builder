@@ -1,3 +1,51 @@
+/* The neutral palette: one OKLCH ramp at the words' warm hue, from white (0) to the night page
+   (900). The steps are close at both ends, where surfaces sit a small step apart, and wide through
+   the middle, where words and edges need contrast; the half steps (50, 150, 750, 850) exist for
+   that. Chroma rises a little through the mid grays, where a pure gray reads cold, and falls to none
+   at white. The ramp is the same in light and dark: a mode picks different steps, it doesn't
+   redefine them. */
+:root {
+  --neutral-hue: 17;
+  --neutral-0: oklch(100% 0 var(--neutral-hue));
+  --neutral-50: oklch(98.3% 0.002 var(--neutral-hue));
+  --neutral-100: oklch(96.6% 0.0025 var(--neutral-hue));
+  --neutral-150: oklch(95% 0.004 var(--neutral-hue));
+  --neutral-200: oklch(91.5% 0.006 var(--neutral-hue));
+  --neutral-300: oklch(84% 0.01 var(--neutral-hue));
+  --neutral-400: oklch(70% 0.01 var(--neutral-hue));
+  --neutral-500: oklch(55.5% 0.008 var(--neutral-hue));
+  --neutral-600: oklch(42% 0.008 var(--neutral-hue));
+  --neutral-700: oklch(31% 0.008 var(--neutral-hue));
+  --neutral-750: oklch(26% 0.006 var(--neutral-hue));
+  --neutral-800: oklch(22% 0.005 var(--neutral-hue));
+  --neutral-850: oklch(20% 0.004 var(--neutral-hue));
+  --neutral-900: oklch(17% 0.004 var(--neutral-hue));
+}
+
+/* The surfaces, as steps of the palette: the page, the tint the sidebar's cards sit in, a card, a
+   menu or dialog lifted over the page, and the fill of a tag or a bubble. Light lifts toward white,
+   so a lifted surface is the page itself; dark lifts toward the words, a step at a time. */
+:root {
+  --surface-page: var(--neutral-0);
+  --surface-tint: var(--neutral-50);
+  --surface-card: var(--neutral-100);
+  --surface-overlay: var(--neutral-0);
+  --surface-fill: var(--neutral-150);
+}
+
+:root.dark {
+  --surface-page: var(--neutral-900);
+  /* Halfway between the page and a card, as the light tint is. */
+  --surface-tint: color-mix(in oklch, var(--neutral-900), var(--neutral-850));
+  --surface-card: var(--neutral-850);
+  --surface-overlay: color-mix(
+    in oklch,
+    var(--neutral-850),
+    var(--neutral-800)
+  );
+  --surface-fill: var(--neutral-800);
+}
+
 :root {
   /* Aliases onto the design system's tokens rather than copies of their
      light values. A fork drifts — this one already had, with no secondary or
@@ -13,7 +61,7 @@
   --wb-frame: var(--muted);
   /* A gentle tint of the gray: the sidebar's cards, set just off the page without reading as a
      panel. */
-  --wb-canvas: color-mix(in srgb, var(--muted) 40%, var(--background));
+  --wb-canvas: var(--surface-tint);
   --wb-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 6%, transparent);
   /* What lifts off the page while the person is in it: wide and soft, so it reads as height
      rather than as an edge; dark mode below. */
@@ -156,21 +204,21 @@ body {
    fill, the hairline and a control's edge each the same small step off it as in light, and words
    in a near white of the same hue. The library's black page and cream words go. */
 :root.dark {
-  --background: oklch(17% 0.004 17);
+  --background: var(--surface-page);
   --foreground: oklch(93% 0.006 17);
   /* The same step as light's muted words: 5.0:1 on the page and at least 4.5:1 on a card or a
      dialog, quiet beside the ink. */
   --muted-foreground: oklch(61% 0.008 17);
   --wb-muted-on-fill: oklch(62.5% 0.008 17);
   --wb-note-foreground: oklch(53% 0.008 17);
-  --muted: oklch(22% 0.005 17);
+  --muted: var(--surface-fill);
   --border: oklch(26% 0.006 17);
   --border-strong: oklch(31% 0.008 17);
   --wb-border-control: oklch(37% 0.01 17);
   --wb-divider: oklch(22% 0.006 17);
   /* A library card sits one small step off the page, and a menu one more. */
-  --card: oklch(20% 0.004 17);
-  --popover: oklch(21% 0.005 17);
+  --card: var(--surface-card);
+  --popover: var(--surface-overlay);
   --card-foreground: var(--foreground);
   --popover-foreground: var(--foreground);
   --secondary-foreground: var(--foreground);
@@ -203,7 +251,9 @@ body {
    lightness and strength at the words' hue. Secondary and accent are a deliberate blue in both
    modes and stay. */
 :root:not(.dark) {
-  --muted: oklch(95% 0.004 17);
+  --background: var(--surface-page);
+  --popover: var(--surface-overlay);
+  --muted: var(--surface-fill);
   /* Muted words are the lightest that still read: 4.8:1 on the page and 4.5:1 on the canvas tint,
      well apart from the ink. */
   --muted-foreground: oklch(55.5% 0.008 17);
@@ -214,7 +264,7 @@ body {
   --wb-note-foreground: oklch(62% 0.008 17);
   --border: oklch(91.4% 0.006 17);
   --border-strong: oklch(84% 0.013 17);
-  --card: oklch(96.6% 0.0025 17);
+  --card: var(--surface-card);
   /* Status in the same quieter voice as the accents, green at the blue's lightness so neither
      outshouts the other. Green is status alone, never a button; success is a soft tint. */
   --ok: oklch(52% 0.08 150);
