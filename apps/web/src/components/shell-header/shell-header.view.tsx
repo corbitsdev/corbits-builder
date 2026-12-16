@@ -21,7 +21,9 @@ export function ShellHeaderView({
   onSettings,
   onSelectTab,
   onCloseTab,
+  tabActionsRef,
 }: ShellHeaderViewProps) {
+  const selected = tabs.some((tab) => tab.id === selectedTab);
   return (
     <header className={styles.header} data-slot="shell-header">
       <Tooltip label={wording.shell.home} side="bottom">
@@ -59,6 +61,11 @@ export function ShellHeaderView({
           ))}
         </Tabs.List>
       </Tabs.Root>
+      {/* A tablist holds only tabs, so the selected tab's actions stand after it, in the tab order
+          straight after the tab, and are drawn over the tab's end. */}
+      {selected ? (
+        <div ref={tabActionsRef} className={styles.tabActions} />
+      ) : null}
       <Tooltip label={wording.shell.settings} side="bottom">
         <Button
           type="button"

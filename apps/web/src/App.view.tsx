@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { toast } from "sonner";
 import { useCopy } from "@corbits/react-ui";
 import { wording } from "./config.ts";
 import styles from "./App.module.css";
 import { Banner, Button, Mark } from "./components/primitives.tsx";
 import { ShellHeaderView } from "./components/shell-header/shell-header.view.tsx";
+import { TabActionsSlot } from "./components/shell-header/tab-actions.tsx";
 import { WorkspaceSidebarView } from "./components/workspace-sidebar/workspace-sidebar.view.tsx";
 import type { AppViewProps, BootViewProps, ServerHealth } from "./App.types.ts";
 
@@ -20,6 +22,8 @@ export function AppView({
 }: AppViewProps) {
   const home = current === "newProject";
   const bare = home || current === "library" || current === "settings";
+  // State, not a ref, so the page draws into the selected tab's slot as soon as it is there.
+  const [tabActions, setTabActions] = useState<HTMLDivElement | null>(null);
   return (
     <div
       className={styles.app}
@@ -29,6 +33,7 @@ export function AppView({
       <ShellHeaderView
         {...header}
         current={home ? "home" : current === "settings" ? "settings" : null}
+        tabActionsRef={setTabActions}
       />
 
       {roomOpen || bare ? null : (
@@ -51,7 +56,7 @@ export function AppView({
             </Banner>
           ) : null}
 
-          {page}
+          <TabActionsSlot value={tabActions}>{page}</TabActionsSlot>
         </div>
       </main>
     </div>

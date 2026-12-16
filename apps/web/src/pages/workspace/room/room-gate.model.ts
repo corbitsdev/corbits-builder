@@ -14,7 +14,6 @@ import { mePrincipals } from "../../../api/auth.ts";
 import { readProjectConversation } from "../../../api/conversation.ts";
 import { getProject } from "../../../api/projects.ts";
 import type { ProjectArtifact } from "../../../api/types.ts";
-import type { SettingsTab } from "../../../config.ts";
 import { keys } from "../../../queries/keys.ts";
 import { useModelCatalog } from "../../model-catalog.ts";
 import { needsModelSetup } from "../../model-setup.model.ts";
@@ -32,7 +31,6 @@ export type StageWorkspaceProps = {
   /** The project as its options menu reads it; absent until the project list has it. */
   menuProject?: MenuProject;
   onProjectError: (cause: unknown) => void;
-  onOpenSettings: (tab?: SettingsTab) => void;
   onNewProject: () => void;
   /** The opening sentence the project was started with, shown while the first conversation read lands. */
   openingMessage?: string;

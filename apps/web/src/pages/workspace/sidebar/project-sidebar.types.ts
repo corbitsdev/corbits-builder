@@ -1,16 +1,9 @@
-import type {
-  MarkWays,
-  TitleMenu,
-} from "../../../components/sidebar-header/sidebar-header.tsx";
 import type { FilesListProps } from "./files-list.tsx";
 import type { PlanTimelineProps } from "./plan-timeline.tsx";
 import type { SidebarSectionsProps } from "./sidebar-sections.tsx";
 
-export type ProjectSidebarViewProps = MarkWays & {
-  project: string;
-  /** The project's own menu, opened from its name; absent, the name is only shown. */
-  menu?: TitleMenu | undefined;
-  /** Collapsed, the sidebar holds the name and the plan alone. */
+export type ProjectSidebarViewProps = {
+  /** Collapsed, the sidebar holds the plan alone. */
   open: boolean;
   /** The window is too narrow for the sidebar beside the page, so the open sidebar lies over it. */
   drawer: boolean;

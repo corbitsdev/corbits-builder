@@ -22,7 +22,7 @@
   min-height: 0;
 }
 
-/* Over the main pane's top right corner, level with the sidebar header card. */
+/* Over the main pane's top right corner, level with the sidebar's top card. */
 .actions {
   position: absolute;
   inset-block-start: var(--frame-edge);
@@ -123,19 +123,15 @@
   }
 }
 
-/* Where the sidebar is a drawer over the page, the pane takes the whole window, and the sidebar's
-   title stands over the pane's top corner, so the pane starts below it. */
+/* Where the sidebar is a drawer over the page, the pane takes the whole window, and the collapsed
+   sidebar's toggle stands over the pane's top corner, so the pane starts below it. */
 .frame:has([data-drawer]) {
   --frame-left: 0px;
 }
 
 .frame:has([data-drawer]) > .main {
-  /* Below the sidebar's title card (its 2.25rem row, padding and border), the toggle under it, and
-     the edge either side of them. */
-  padding-block-start: calc(
-    2.25rem + 2 * var(--space-1) + 2px + var(--space-2) + 1.75rem + 2 *
-      var(--frame-edge)
-  );
+  /* Below the toggle and the edge either side of it. */
+  padding-block-start: calc(1.75rem + 2 * var(--frame-edge));
 }
 
 /* On desktop, when top-right tab status or close controls sit over a filled preview or full-bleed

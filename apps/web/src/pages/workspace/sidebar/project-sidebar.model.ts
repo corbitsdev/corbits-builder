@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { PlanView } from "@corbits-builder/schemas/plan";
 import type { MenuProject, ProjectMenuHost } from "../../project-menu.model.ts";
 import type { PaneDocument } from "../pane/pane-documents.ts";
-import { wording, type SettingsTab } from "../../../config.ts";
+import { wording } from "../../../config.ts";
 import { ROOM_NARROW_QUERY, useSidebar } from "../../../lib/sidebar-setting.ts";
 import { liveAppQuery } from "../app/live-app.model.ts";
 import type { FilesListProps } from "./files-list.tsx";
@@ -24,18 +24,14 @@ import { LIVE_TAB, MANUAL_TAB } from "../tab-follow.ts";
 
 const words = wording.projectShell;
 
-/** Where the sidebar leads outside the room. */
-export type SidebarWays = {
-  onOpenSettings: (tab?: SettingsTab) => void;
-  onNewProject: () => void;
-};
-
-export type ProjectSidebarInput = SidebarWays & {
+export type ProjectSidebarInput = {
   title: string;
   /** The project as its menu reads it; absent until the project list has it. */
   project: MenuProject | undefined;
   onProjectChanged: () => void;
   onProjectError: (cause: unknown) => void;
+  /** Leaves the room for the home page, once the project is archived or deleted. */
+  onNewProject: () => void;
   plan: PlanView["steps"];
   /** The filed documents the project view shows. */
   documents: readonly PaneDocument[];
@@ -54,7 +50,7 @@ export function useProjectSidebar(
   input: ProjectSidebarInput,
 ): {
   sidebar: ProjectSidebarViewProps;
-  /** The project's own menu, opened from its name; null until the project list has it. */
+  /** The project's own menu, opened from its tab; null until the project list has it. */
   projectMenu: ProjectMenuHost | null;
 } {
   const { projectId } = session;
@@ -74,12 +70,9 @@ export function useProjectSidebar(
   const [step, setStep] = useState<string | null>(null);
   return {
     sidebar: {
-      project: input.title,
       open: frame.open,
       drawer: frame.drawer,
       onToggleSidebar: frame.toggle,
-      onHome: input.onNewProject,
-      onPreferences: () => input.onOpenSettings("preferences"),
       plan: {
         plan: outline.plan,
         selected: session.shown === null ? null : step,

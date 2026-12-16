@@ -15,8 +15,8 @@ export type AppViewProps = {
   roomOpen: boolean;
   /** The sidebar outside a project, all but its marked row, which the shell keeps. */
   sidebar: Omit<WorkspaceSidebarViewProps, "current">;
-  /** The header over every page, all but its marked button, which the shell keeps. */
-  header: Omit<ShellHeaderViewProps, "current">;
+  /** The header over every page, all but its marked button and the page's slot on the selected tab, which the shell keeps. */
+  header: Omit<ShellHeaderViewProps, "current" | "tabActionsRef">;
   server: ServerHealth;
   /** Why setting up the workspace did not finish. */
   setupFault: string | null;

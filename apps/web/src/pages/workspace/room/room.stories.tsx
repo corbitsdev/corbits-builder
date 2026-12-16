@@ -61,12 +61,9 @@ const layout: RoomViewProps["layout"] = {
 };
 
 const sidebar: RoomViewProps["sidebar"] = {
-  project: "Bakery orders",
   open: true,
   drawer: false,
   onToggleSidebar: fn(),
-  onHome: fn(),
-  onPreferences: fn(),
   plan: planTimeline.args,
 };
 

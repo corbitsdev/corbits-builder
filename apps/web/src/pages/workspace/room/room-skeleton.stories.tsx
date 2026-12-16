@@ -13,8 +13,6 @@ const meta = {
       open: true,
       drawer: false,
       onToggleSidebar: fn(),
-      onHome: fn(),
-      onPreferences: fn(),
     },
   },
   decorators: [
@@ -59,8 +57,6 @@ export const LoadingSidebarCollapsed: Story = {
       open: false,
       drawer: false,
       onToggleSidebar: fn(),
-      onHome: fn(),
-      onPreferences: fn(),
     },
   },
 };

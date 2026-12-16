@@ -16,10 +16,7 @@ import {
 import { InBox, useBoxPorts } from "../prompt/box-ports.tsx";
 import { PluginSpace } from "../screens/plugin-space.tsx";
 import { ActionOnly } from "../screens/screen-question.tsx";
-import {
-  ProjectSidebarView,
-  type ProjectSidebarViewProps,
-} from "../sidebar/project-sidebar.view.tsx";
+import { ProjectSidebarView } from "../sidebar/project-sidebar.view.tsx";
 import {
   decides,
   RoomDockView,
@@ -53,7 +50,6 @@ export type RoomSlots = {
   rail?: ReactNode;
   modal?: ReactNode;
   onDismissModal?: (() => void) | undefined;
-  projectMenu?: ProjectSidebarViewProps["menu"];
 };
 
 export type RoomViewProps = RoomContent & RoomSlots;
@@ -317,9 +313,7 @@ export function RoomView(props: RoomViewProps) {
         {closeButton}
       </div>
     ) : undefined;
-  const sidebarNode = (
-    <ProjectSidebarView {...sidebar} menu={props.projectMenu} />
-  );
+  const sidebarNode = <ProjectSidebarView {...sidebar} />;
   return (
     <StageView aria-label={wording.conversation.of(title)}>
       <RoomFrame

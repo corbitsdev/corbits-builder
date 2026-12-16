@@ -1,7 +1,14 @@
+import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
+import { Menu, MenuItem, MenuTrigger } from "@corbits/react-ui/ui/menu";
 import { wording } from "../../config.ts";
-import { ShellHeaderView } from "./shell-header.view.tsx";
+import { MenuPanel } from "../primitives.tsx";
+import {
+  ShellHeaderView,
+  type ShellHeaderViewProps,
+} from "./shell-header.view.tsx";
+import { TabActions, TabActionsSlot } from "./tab-actions.tsx";
 
 const meta = {
   title: "Screens/Shell/Header",
@@ -80,5 +87,66 @@ export const ClosesFromTheKeyboard: Story = {
       .focus();
     await userEvent.keyboard("{Delete}");
     await expect(args.onCloseTab).toHaveBeenCalledWith("walks");
+  },
+};
+
+/** The page's menu, drawn into the selected tab's slot as a project's room draws its own. */
+function WithTabActions(args: ShellHeaderViewProps) {
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  return (
+    <>
+      <ShellHeaderView {...args} tabActionsRef={setSlot} />
+      <TabActionsSlot value={slot}>
+        <TabActions
+          menu={(trigger, placement) => (
+            <Menu>
+              <MenuTrigger asChild>{trigger}</MenuTrigger>
+              <MenuPanel {...placement}>
+                <MenuItem>{wording.renameProject.action}</MenuItem>
+                <MenuItem>{wording.exportProject.action}</MenuItem>
+              </MenuPanel>
+            </Menu>
+          )}
+        />
+      </TabActionsSlot>
+    </>
+  );
+}
+
+/** Only the selected tab carries the project's actions, after it in the tab order. */
+export const ProjectActions: Story = {
+  render: (args) => <WithTabActions {...args} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const more = canvas.getByRole("button", {
+      name: wording.shell.projectActions,
+    });
+    canvas.getByRole("tab", { name: "Dog walking bookings" }).focus();
+    await userEvent.tab();
+    await expect(more).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(
+      within(document.body).getByRole("menuitem", {
+        name: wording.renameProject.action,
+      }),
+    ).toBeVisible();
+  },
+};
+
+export const ProjectActionsDesktop: Story = {
+  render: (args) => <WithTabActions {...args} />,
+  globals: { shell: "desktop" },
+};
+
+/** With no project on screen there is no selected tab, so nothing to act on. */
+export const NoProjectActions: Story = {
+  args: { current: "home", selectedTab: null },
+  render: (args) => <WithTabActions {...args} />,
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).queryByRole("button", {
+        name: wording.shell.projectActions,
+      }),
+    ).toBeNull();
   },
 };

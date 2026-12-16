@@ -45,20 +45,17 @@ export function SidebarShell({
   label,
   open,
   drawer,
-  header,
   surfaces = null,
   more = null,
   onToggle,
 }: {
   /** What a screen reader calls the sidebar. */
   label: string;
-  /** Expanded; collapsed, only the header and `surfaces` show. */
+  /** Expanded; collapsed, only `surfaces` show. */
   open: boolean;
   /** The window is too narrow for the sidebar beside the page, so the open sidebar lies over it. */
   drawer: boolean;
-  /** What the title card holds. */
-  header: ReactNode;
-  /** The cards under the title, expanded or collapsed; a collapsed drawer leaves them out. */
+  /** The cards at the top, expanded or collapsed; a collapsed drawer leaves them out. */
   surfaces?: ReactNode;
   /** The cards under those, shown only while expanded; null when there are none. */
   more?: ReactNode;
@@ -111,7 +108,6 @@ export function SidebarShell({
       aria-label={label}
     >
       <div className={styles.stack}>
-        <SidebarSurface>{header}</SidebarSurface>
         {surfaces === null ? null : (
           <div id={keptId} className={styles.kept}>
             {surfaces}

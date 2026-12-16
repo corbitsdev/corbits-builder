@@ -18,7 +18,6 @@ import { humanFault, responseCode } from "./lib/human-fault.ts";
 import { neighbourTab, useProjectTabs } from "./lib/project-tabs.ts";
 import { projectInUrl, writeProjectUrl } from "./lib/routes.ts";
 import { useSidebar } from "./lib/sidebar-setting.ts";
-import { workspacesQuery } from "./queries/workspaces.ts";
 import type { AppViewProps, BootViewProps } from "./App.types.ts";
 import {
   FOLD_POLL_MS,
@@ -135,11 +134,7 @@ function useAppReads(signedIn: boolean) {
     refetchInterval: FOLD_POLL_MS,
     enabled: signedIn,
   });
-  const workspacesRead = useQuery({
-    ...workspacesQuery,
-    enabled: signedIn,
-  });
-  return { providersRead, projectsRead, workspacesRead };
+  return { providersRead, projectsRead };
 }
 
 function resolveEarlyScreen(args: {
@@ -286,7 +281,7 @@ function assembleShellScreen(
   sidebar: ReturnType<typeof useSidebar>,
   projectTabs: ReturnType<typeof useProjectTabs>,
 ): AppScreen {
-  const { nav, authState, providersRead, projectsRead, workspacesRead } = data;
+  const { nav, authState, providersRead, projectsRead } = data;
   const { projects, providers, selected, offline, refreshVoid } = data;
   const openProject = (projectId: string, openingMessage?: string) => {
     data.setSettledMissId(null);
@@ -326,13 +321,9 @@ function assembleShellScreen(
         : undefined,
     settledMissId: data.settledMissId,
     activeUser: authState.activeUser,
-    settingsTab: nav.settingsTab,
-    focusPreference: nav.focusPreference,
-    focusSeq: nav.focusSeq,
     settingsFrom: nav.settingsFrom,
     onOpenProject: openProject,
     onRefresh: refreshVoid,
-    onOpenSettings: (tab, focusId) => nav.openSettings(selected, tab, focusId),
     onLeaveSettings: () => nav.leaveSettings(selected),
     onNavigate: (next) => nav.navigate(next, selected),
     onProjectError: (cause) => reportProjectApiError(cause, refreshVoid),
@@ -350,7 +341,6 @@ function assembleShellScreen(
       current: PLACES[nav.view],
       roomOpen: shown?.name === "project",
       sidebar: buildShellSidebar({
-        workspaces: workspacesRead.data,
         sidebar,
         providersLoaded: providersRead.data !== undefined,
         providers,
@@ -358,8 +348,6 @@ function assembleShellScreen(
         onNavigate: (next) => nav.navigate(next, selected),
         onConnectModel: () => data.setSetupLater(false),
         onOpenProject: (projectId) => openProject(projectId),
-        onOpenSettings: (tab, focusId) =>
-          nav.openSettings(selected, tab, focusId),
       }),
       header: {
         tabs: projectTabs.tabs,

@@ -1,6 +1,7 @@
 /* One row over every page, divided from it by the hairline. Its height is the token the desktop
    app centres the traffic lights in. */
 .header {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -20,7 +21,7 @@
   user-select: none;
 }
 
-:root[data-title-bar="hidden-inset"] :is(.button, .tab) {
+:root[data-title-bar="hidden-inset"] :is(.button, .tab, .tabActions) {
   -webkit-app-region: no-drag;
 }
 
@@ -82,6 +83,7 @@
 }
 
 .tab[data-selected] {
+  anchor-name: --selected-tab;
   background: var(--wb-muted);
   color: var(--wb-foreground);
 }
@@ -146,4 +148,48 @@
 .close:hover {
   background: color-mix(in oklab, var(--wb-foreground) 10%, transparent);
   color: var(--wb-foreground);
+}
+
+/* The selected tab's actions stand after the tablist, which holds only tabs, and are drawn over the
+   tab's end, just before its close, which the label then stops short of too. Without anchoring they
+   stay after the tabs. */
+.tabActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.tabActions:empty {
+  display: none;
+}
+
+@supports (anchor-name: --selected-tab) {
+  .tabActions {
+    position: absolute;
+    position-anchor: --selected-tab;
+    top: anchor(top);
+    bottom: anchor(bottom);
+    right: calc(anchor(right) + var(--space-1) + 18px + 2px);
+    /* Hidden with the tab when the tabs scroll it out of sight. */
+    position-visibility: anchors-visible;
+  }
+
+  .header:has(.tabActions:not(:empty)) .tab[data-selected] .trigger {
+    padding-inline-end: calc(var(--space-2) + 18px + 2px + 22px);
+  }
+}
+
+.more {
+  width: 22px;
+  height: 22px;
+  color: var(--wb-muted-foreground);
+}
+
+.more:is(:hover, [aria-expanded="true"]) {
+  color: var(--wb-foreground);
+}
+
+.more svg {
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }

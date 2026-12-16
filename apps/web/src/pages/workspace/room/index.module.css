@@ -188,8 +188,7 @@
   }
 }
 
-/* The overlay's way back to chat, aligned in the room frame's top-right action row beside the
-   compact sidebar header so it never wastes a separate bar above the design or document. */
+/* The overlay's way back to chat, aligned in the room frame's top-right action row so it never wastes a separate bar above the design or document. */
 .close {
   gap: var(--space-1);
   height: 2.25rem;

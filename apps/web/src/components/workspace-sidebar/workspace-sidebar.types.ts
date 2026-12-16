@@ -1,7 +1,5 @@
 export type WorkspaceSidebarViewProps = {
-  /** The open workspace's name, beside the mark. */
-  name: string;
-  /** Collapsed, only the name shows, with the control that expands it again. */
+  /** Collapsed, only the control that expands it again shows. */
   open: boolean;
   /** The window is narrow, so the open sidebar lies over the page. */
   drawer: boolean;
@@ -15,8 +13,6 @@ export type WorkspaceSidebarViewProps = {
   onNewProject: () => void;
   onConnectModel: () => void;
   onOpenProject: (projectId: string) => void;
-  /** Opens Settings on its Preferences tab, from the mark's menu. */
-  onPreferences: () => void;
   /** Opens Settings on its About tab when the version badge is clicked. */
   onAbout?: () => void;
   /** Opens or triggers the technical feedback flow when wired by the host. */

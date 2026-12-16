@@ -322,6 +322,7 @@ export const coreWording = {
     home: "Home",
     openProjects: "Open projects",
     closeTab: (title: string) => `Close ${title}`,
+    projectActions: "Project actions",
   },
   projectShell: {
     openSidebar: "Open the sidebar",
@@ -351,8 +352,6 @@ export const coreWording = {
     preview: "Preview",
     userManual: "User manual",
     files: "Files",
-    menu: "Menu",
-    backToProjects: "Back to projects",
     settings: "Settings",
   },
   projectLoadFailure: {

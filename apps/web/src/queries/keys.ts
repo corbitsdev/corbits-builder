@@ -1,5 +1,4 @@
 export const keys = {
-  workspaces: ["workspaces"] as const,
   workspaceTenant: ["workspaceTenant"] as const,
   acceptedMaterials: {
     all: ["acceptedMaterials"] as const,

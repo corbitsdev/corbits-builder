@@ -6,7 +6,7 @@ import {
   useAttachments,
 } from "@corbits/react-ui";
 import { toast } from "sonner";
-import { wording, type SettingsTab } from "../../config.ts";
+import { wording } from "../../config.ts";
 import { attachMaterials } from "../../api/artifacts.ts";
 import { ProductApiError, refusalBody } from "../../api/transport.ts";
 import {
@@ -32,7 +32,6 @@ import type { NoticeAction } from "../../lib/notice.ts";
 export type ProjectsProps = {
   onOpen: (projectId: string, openingMessage?: string) => void;
   onChanged: () => void;
-  onOpenSettings: (tab?: SettingsTab) => void;
   /** No model provider holds a usable key, so a project cannot start yet. */
   needsProvider: boolean;
   /** Every project the person can see; the ones last worked on show as cards under the prompt. */
@@ -171,13 +170,6 @@ function useProjectStart(params: ProjectStartParams) {
     },
     [],
   );
-  const leaveStart = () => {
-    shownStart.current = null;
-    unsentProject.current = null;
-    params.setIdea("");
-    params.clearAttachments();
-    params.setActivity("idle");
-  };
   const start = async () => {
     if (params.activity !== "idle" || shownStart.current !== null) return;
     if (params.needsProvider) {
@@ -245,7 +237,7 @@ function useProjectStart(params: ProjectStartParams) {
       }
     }
   };
-  return { start, leaveStart };
+  return { start };
 }
 
 type ProjectsModelResult = {
@@ -278,7 +270,7 @@ export function useProjects(props: ProjectsProps): ProjectsModelResult {
     recent.map((project) => project.id),
     true,
   );
-  const { start, leaveStart } = useProjectStart({
+  const { start } = useProjectStart({
     idea,
     setIdea,
     attachments: staged.files,
@@ -305,11 +297,6 @@ export function useProjects(props: ProjectsProps): ProjectsModelResult {
         open: sidebar.open,
         drawer: sidebar.drawer,
         onToggleSidebar: sidebar.toggle,
-        onHome: leaveStart,
-        onPreferences: () => {
-          leaveStart();
-          props.onOpenSettings("preferences");
-        },
       },
       idea,
       onIdeaChange: setIdea,

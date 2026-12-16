@@ -118,7 +118,7 @@
   }
 }
 
-/* A drawer collapsed is its title alone, so it covers as little of the page as it can. */
+/* A drawer collapsed is its toggle alone, so it covers as little of the page as it can. */
 .sidebar[data-drawer]:not([data-open]) .kept {
   display: none;
 }

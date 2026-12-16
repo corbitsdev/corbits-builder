@@ -57,12 +57,9 @@
   background: transparent;
 }
 
-/* Collapsed, the sidebar leaves its title card and its toggle over the page's corner, so the page
-   starts below them. */
+/* Collapsed, the sidebar leaves its toggle over the page's corner, so the page starts below it. */
 .app:has(> [data-slot="project-sidebar"]:not([data-open])) .canvasBody {
-  padding-block-start: calc(
-    2.25rem + 2 * var(--space-1) + 2px + 3 * var(--space-2) + 1.75rem
-  );
+  padding-block-start: calc(1.75rem + 2 * var(--space-2));
 }
 
 /* Everything beside the sidebar. Scrolls, except where a surface fills instead. The scroller

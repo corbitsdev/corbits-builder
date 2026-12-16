@@ -102,8 +102,6 @@ const meta = {
       open: true,
       drawer: false,
       onToggleSidebar: fn(),
-      onHome: fn(),
-      onPreferences: fn(),
     },
     idea: "",
     onIdeaChange: fn(),

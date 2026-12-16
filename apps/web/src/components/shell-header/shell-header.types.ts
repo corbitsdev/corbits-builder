@@ -1,3 +1,5 @@
+import type { Ref } from "react";
+
 /** A project open as a tab in the shell's header. */
 export type ProjectTab = { id: string; title: string };
 
@@ -12,4 +14,6 @@ export type ShellHeaderViewProps = {
   onSettings: () => void;
   onSelectTab: (projectId: string) => void;
   onCloseTab: (projectId: string) => void;
+  /** Takes the selected tab's slot for the page's actions as it comes and goes. */
+  tabActionsRef?: Ref<HTMLDivElement> | undefined;
 };

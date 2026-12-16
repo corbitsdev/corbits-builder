@@ -10,15 +10,12 @@ const meta = {
   component: ProjectSidebarView,
   parameters: { layout: "fullscreen" },
   args: {
-    project: "Bakery orders",
     open: true,
     drawer: false,
     plan: planTimeline.args,
     files: filesList.args,
     sections: sidebarSections.args,
     onToggleSidebar: fn(),
-    onHome: fn(),
-    onPreferences: fn(),
   },
   decorators: [
     (Story) => (

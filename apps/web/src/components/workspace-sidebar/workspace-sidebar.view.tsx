@@ -13,7 +13,6 @@ import type { LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { wording } from "../../config.ts";
 import { buildDiagnosticSummary } from "../../lib/diagnostics.ts";
-import { SidebarHeader } from "../sidebar-header/sidebar-header.tsx";
 import {
   SidebarScroll,
   SidebarShell,
@@ -25,7 +24,6 @@ import type { WorkspaceSidebarViewProps } from "./workspace-sidebar.types.ts";
 export type { WorkspaceSidebarViewProps } from "./workspace-sidebar.types.ts";
 
 export function WorkspaceSidebarView({
-  name,
   open,
   drawer,
   current,
@@ -35,7 +33,6 @@ export function WorkspaceSidebarView({
   onNewProject,
   onConnectModel,
   onOpenProject,
-  onPreferences,
   onAbout,
   onFeedback,
 }: WorkspaceSidebarViewProps) {
@@ -45,13 +42,6 @@ export function WorkspaceSidebarView({
       open={open}
       drawer={drawer}
       onToggle={onToggleSidebar}
-      header={
-        <SidebarHeader
-          title={name}
-          onHome={onNewProject}
-          onPreferences={onPreferences}
-        />
-      }
       more={
         <SidebarSurface>
           <SidebarScroll>
@@ -84,13 +74,7 @@ function WorkspaceRows({
   onOpenProject,
 }: Omit<
   WorkspaceSidebarViewProps,
-  | "name"
-  | "open"
-  | "drawer"
-  | "onToggleSidebar"
-  | "onPreferences"
-  | "onAbout"
-  | "onFeedback"
+  "open" | "drawer" | "onToggleSidebar" | "onAbout" | "onFeedback"
 >) {
   return (
     <>

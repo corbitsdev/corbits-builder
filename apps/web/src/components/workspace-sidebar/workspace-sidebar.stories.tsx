@@ -7,7 +7,6 @@ const meta = {
   component: WorkspaceSidebarView,
   parameters: { layout: "fullscreen" },
   args: {
-    name: "Acme",
     open: true,
     drawer: false,
     current: "newProject",
@@ -21,7 +20,6 @@ const meta = {
     onNewProject: fn(),
     onConnectModel: fn(),
     onOpenProject: fn(),
-    onPreferences: fn(),
     onAbout: fn(),
     onFeedback: fn(),
   },

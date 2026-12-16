@@ -22,7 +22,6 @@ const meta = {
     current: null,
     roomOpen: false,
     sidebar: {
-      name: "Acme product team",
       open: true,
       drawer: false,
       needsProvider: false,
@@ -35,7 +34,6 @@ const meta = {
       onNewProject: fn(),
       onConnectModel: fn(),
       onOpenProject: fn(),
-      onPreferences: fn(),
     },
     header: {
       tabs: [],

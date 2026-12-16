@@ -46,21 +46,6 @@ const moreCards = (filesCount: number) => (
   </>
 );
 
-const header = (
-  <div
-    style={{
-      height: "2.25rem",
-      padding: "0 var(--space-2)",
-      display: "flex",
-      alignItems: "center",
-      fontSize: "var(--font-size-ui)",
-      fontWeight: 600,
-    }}
-  >
-    Header
-  </div>
-);
-
 const meta = {
   title: "Screens/Workspace/ProjectSidebar/Shell",
   component: SidebarShell,
@@ -69,7 +54,6 @@ const meta = {
     label: "Sidebar",
     open: true,
     drawer: false,
-    header,
     surfaces: card("Plan", 4),
     more: moreCards(4),
     onToggle: fn(),
@@ -98,7 +82,7 @@ export const TopTall: Story = { args: { surfaces: card("Plan", 40) } };
 
 export const BottomTall: Story = { args: { more: moreCards(40) } };
 
-/** Each tall card scrolls inside itself; the title, sections card and toggle keep their size. */
+/** Each tall card scrolls inside itself; the sections card and toggle keep their size. */
 export const BothTall: Story = {
   args: { surfaces: card("Plan", 40), more: moreCards(40) },
 };

@@ -13,10 +13,6 @@ import { Fault } from "../../../components/primitives.tsx";
 import { wording } from "../../../config.ts";
 import { ProjectSidebarView } from "../sidebar/project-sidebar.view.tsx";
 import {
-  SidebarHeader,
-  type MarkWays,
-} from "../../../components/sidebar-header/sidebar-header.tsx";
-import {
   SidebarShell,
   SidebarSurface,
 } from "../../../components/sidebar-shell/sidebar-shell.tsx";
@@ -29,25 +25,22 @@ const PLAN_ROWS = ["72%", "58%", "80%", "50%", "66%"];
 
 const nothing = () => {};
 
-type SkeletonSidebarProps = MarkWays & {
+type SkeletonSidebarProps = {
   open: boolean;
   drawer: boolean;
   onToggleSidebar: () => void;
 };
 
 function SkeletonSidebar({
-  title,
   sidebar,
   opening,
 }: {
-  title: string;
   sidebar: SkeletonSidebarProps;
   opening: string | undefined;
 }) {
   if (opening !== undefined) {
     return (
       <ProjectSidebarView
-        project={title}
         {...sidebar}
         plan={{
           plan: [],
@@ -64,13 +57,6 @@ function SkeletonSidebar({
       open={sidebar.open}
       drawer={sidebar.drawer}
       onToggle={sidebar.onToggleSidebar}
-      header={
-        <SidebarHeader
-          title={title}
-          onHome={sidebar.onHome}
-          onPreferences={sidebar.onPreferences}
-        />
-      }
       surfaces={
         <SidebarSurface>
           <ul className={styles.plan} aria-hidden="true">
@@ -139,13 +125,7 @@ export function RoomSkeleton({
     <StageView aria-busy="true">
       <div className={styles.room} data-slot="room-skeleton">
         <RoomFrame
-          sidebar={
-            <SkeletonSidebar
-              title={title}
-              sidebar={sidebar}
-              opening={opening}
-            />
-          }
+          sidebar={<SkeletonSidebar sidebar={sidebar} opening={opening} />}
         >
           <div className={styles.main}>
             {opening === undefined ? (

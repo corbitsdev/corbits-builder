@@ -5,6 +5,7 @@ import { QuestionOutcomes } from "../screens/question-outcome.tsx";
  */
 import { EnableAiDialog } from "../../model-setup.tsx";
 import { ProjectMenu } from "../../project-menu.tsx";
+import { TabActions } from "../../../components/shell-header/tab-actions.tsx";
 import { useLiveApp } from "../app/live-app.model.ts";
 import { LiveAppView } from "../app/live-app.view.tsx";
 import { SpaceScreen } from "../screens/plugin-screens.tsx";
@@ -41,8 +42,6 @@ export function StageWorkspace(props: StageWorkspaceProps) {
           open: sidebar.open,
           drawer: sidebar.drawer,
           onToggleSidebar: sidebar.toggle,
-          onHome: props.onNewProject,
-          onPreferences: () => props.onOpenSettings("preferences"),
         }}
       />
     );
@@ -73,25 +72,20 @@ function ReadyRoom(props: ReadyRoomProps) {
         pluginSpace={
           spaceScreen === null ? null : <SpaceScreen {...spaceScreen} />
         }
-        projectMenu={
-          projectMenu === null
-            ? undefined
-            : (trigger, placement) => (
-                <ProjectMenu
-                  {...projectMenu}
-                  trigger={trigger}
-                  side="bottom"
-                  {...placement}
-                  align="start"
-                />
-              )
-        }
         paneParts={{
           liveApp: liveApp === null ? null : <LiveApp {...liveApp} />,
           writtenDocument: (page) => <WrittenDocument {...page} />,
           pluginPane: (pane) => <SpaceScreen {...pane} />,
         }}
       />
+      {/* The project's menu opens from its tab in the shell's header. */}
+      {projectMenu === null ? null : (
+        <TabActions
+          menu={(trigger, placement) => (
+            <ProjectMenu {...projectMenu} trigger={trigger} {...placement} />
+          )}
+        />
+      )}
       <EnableAiDialog {...enableAi} />
     </QuestionOutcomes>
   );

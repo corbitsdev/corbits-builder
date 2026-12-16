@@ -11,9 +11,6 @@ export type SettingsProps = {
   user?: ServerUser | null;
   onUserChanged?: (user: ServerUser) => void;
   onSignOut?: () => Promise<void>;
-  requestedTab?: SettingsTab | "profiles";
-  focusPreference?: string;
-  focusSeq?: number;
   /** Where Settings was opened, to return to. */
   back?: { to: string; onBack: () => void };
 };
@@ -46,31 +43,15 @@ function writeSearch(edit: (search: URLSearchParams) => void): void {
 
 /** Keeps the open tab in the address bar while Settings is shown, and takes
  * back on leaving only the parameters it added. */
-function useTabInUrl(
-  requestedTab?: SettingsTab | "profiles",
-  focusPreference?: string,
-  focusSeq?: number,
-): [SettingsTab, (tab: SettingsTab) => void] {
-  const normalizedRequested = normalizeTab(requestedTab);
-  const requestKey = `${normalizedRequested ?? ""}:${focusPreference ?? ""}:${focusSeq ?? 0}`;
-  let defaultTab: SettingsTab;
-  if (normalizedRequested !== undefined) defaultTab = normalizedRequested;
-  else if (focusPreference !== undefined) defaultTab = "preferences";
-  else defaultTab = tabInUrl();
-  const [picked, setPicked] = useState<{
-    key: string;
-    tab: SettingsTab;
-  } | null>(null);
-  let activeTab = defaultTab;
-  if (picked?.key === requestKey) activeTab = picked.tab;
-  const setActiveTab = (tab: SettingsTab) =>
-    setPicked({ key: requestKey, tab });
+function useTabInUrl(): [SettingsTab, (tab: SettingsTab) => void] {
+  const [picked, setPicked] = useState<SettingsTab | null>(null);
+  const activeTab = picked ?? tabInUrl();
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
-    const onPopState = () => setPicked({ key: requestKey, tab: tabInUrl() });
+    const onPopState = () => setPicked(tabInUrl());
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [requestKey]);
+  }, []);
   useEffect(() => {
     const addedView =
       typeof window !== "undefined" &&
@@ -87,23 +68,16 @@ function useTabInUrl(
       search.set("view", "settings");
       search.set("tab", activeTab);
     });
-  }, [activeTab, focusPreference, focusSeq]);
-  return [activeTab, setActiveTab];
+  }, [activeTab]);
+  return [activeTab, setPicked];
 }
 
 export function useSettings({
   user = null,
   onSignOut,
-  requestedTab,
-  focusPreference,
-  focusSeq = 0,
   back,
 }: SettingsProps): Omit<SettingsViewProps, keyof SettingsSlots> {
-  const [activeTab, setActiveTab] = useTabInUrl(
-    requestedTab,
-    focusPreference,
-    focusSeq,
-  );
+  const [activeTab, setActiveTab] = useTabInUrl();
   const { mode, setMode } = useTheme();
   const features = useQuery({
     queryKey: ["server-features"],
