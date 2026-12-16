@@ -61,8 +61,13 @@ describe("Preview", () => {
       const first = await waitForRunning(preview);
       expect(LiveApp(first) instanceof type.errors).toBe(false);
       expect(first.revision).toBe(1);
-      expect(first.url).toBeDefined();
-      expect(await (await fetch(first.url!)).text()).toBe("v1");
+      const { url = "" } = first;
+      expect(url).toMatch(/^http:\/\/localhost:\d+$/);
+      expect(await (await fetch(url)).text()).toBe("v1");
+      const numericUrl = url.replace("localhost", "127.0.0.1");
+      expect(await (await fetch(numericUrl)).text()).toBe("v1");
+      const ipv6Url = url.replace("localhost", "[::1]");
+      expect(await (await fetch(ipv6Url)).text()).toBe("v1");
 
       // Changing the declared run command restarts the app process behind the same proxy.
       run = { command: serverCommand("v2"), port: "PORT", extraPorts: [] };
@@ -313,7 +318,7 @@ describe("Preview", () => {
     }
   });
 
-  test("isolates cookies across two previews on 127.0.0.1", async () => {
+  test("isolates cookies across two previews on localhost", async () => {
     const base = await mkdtemp(join(tmpdir(), "preview-cookies-"));
     let spoofHeader = "";
     const makeApp = (sid: string) =>
@@ -353,6 +358,8 @@ describe("Preview", () => {
       const urlA = (await previewA.state()).url;
       const urlB = (await previewB.state()).url;
       if (!urlA || !urlB) throw new Error("expected both preview urls");
+      expect(new URL(urlA).hostname).toBe("localhost");
+      expect(new URL(urlB).hostname).toBe("localhost");
       const loginA = await fetch(`${urlA}login`, { redirect: "manual" });
       const loginB = await fetch(`${urlB}login`, { redirect: "manual" });
       expect(loginA.status).toBe(302);

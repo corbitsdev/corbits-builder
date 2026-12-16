@@ -32,6 +32,12 @@ import {
 /** One version of a filed folder. */
 export type FiledFolder = { id: string; version: number };
 
+const ErrnoError = type({ code: "string" });
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set([
+  "127.0.0.1",
+  "localhost",
+  "::1",
+]);
 const ListingSchema = type.Record("string", "string");
 const FolderVersionRow = type({
   version: "number.integer",
@@ -47,7 +53,7 @@ const FilesRow = type({
 // still ride along; the CSP sandbox below gives every page an opaque origin besides, which has no
 // cookies and makes every request it sends cross-site.
 const PORT = readPort("FILES_PORT", readPort("PORT", 8100) + 1);
-const ORIGIN = readEnv("FILES_ORIGIN") ?? `http://127.0.0.1:${String(PORT)}`;
+const ORIGIN = readEnv("FILES_ORIGIN") ?? `http://localhost:${String(PORT)}`;
 
 const SELF = `'self' ${ORIGIN}`;
 // No allow-same-origin, allow-top-navigation or allow-popups: a page runs, but cannot read a
@@ -321,22 +327,57 @@ export async function editFolder(
   }
 }
 
+function filesError(cause: Error): Response {
+  process.stderr.write(`Files server error: ${cause.stack ?? cause.message}\n`);
+  return new Response("Internal server error.", {
+    status: 500,
+    headers: HEADERS,
+  });
+}
+
 /** Serves every filed version on the Files origin. */
 export async function serveFiles(port = PORT) {
-  return Bun.serve({
+  const host = env.HOST ?? "127.0.0.1";
+  const loopback = LOOPBACK_HOSTS.has(host);
+  const primary = Bun.serve({
     port,
-    hostname: env.HOST ?? "127.0.0.1",
+    hostname: loopback ? "127.0.0.1" : host,
     fetch: serve,
-    error: (cause) => {
-      process.stderr.write(
-        `Files server error: ${cause.stack ?? cause.message}\n`,
-      );
-      return new Response("Internal server error.", {
-        status: 500,
-        headers: HEADERS,
-      });
-    },
+    error: filesError,
   });
+  let ipv6: ReturnType<typeof Bun.serve> | undefined;
+  if (loopback) {
+    try {
+      ipv6 = Bun.serve({
+        port: primary.port,
+        hostname: "::1",
+        fetch: serve,
+        error: filesError,
+      });
+    } catch (cause: unknown) {
+      const parsed = ErrnoError(cause);
+      const noIpv6 =
+        !(parsed instanceof type.errors) &&
+        ["EADDRNOTAVAIL", "EAFNOSUPPORT", "EPROTONOSUPPORT"].includes(
+          parsed.code,
+        );
+      if (!noIpv6) {
+        await primary.stop(true);
+        throw cause;
+      }
+    }
+  }
+  return {
+    port: primary.port,
+    hostname: primary.hostname,
+    url: primary.url,
+    async stop(closeActiveConnections?: boolean): Promise<void> {
+      await Promise.all([
+        ipv6?.stop(closeActiveConnections),
+        primary.stop(closeActiveConnections),
+      ]);
+    },
+  };
 }
 
 function decodeSegment(raw: string): string | undefined {
