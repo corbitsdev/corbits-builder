@@ -1,11 +1,94 @@
 import type { Look } from "@corbits-builder/schemas/theme-tokens";
 import { text } from "./definition.ts";
 
-const { sample: words } = text;
+const { sample } = text;
+const { step } = sample;
 const STATUS_CLASS = { done: "ok", review: "wa", blocked: "no" } as const;
 
-/** The page size the sample is drawn at. A preview scales the whole page to its frame. */
-export const LOOK_SAMPLE_SIZE = { width: 920, height: 460 } as const;
+// A design may set extra tokens, such as on-field for marks on a colored page or a chart color.
+// Each var() falls back to a token every design sets, so one page draws all six designs.
+// The quick design cards are small, so this page draws the parts of a page and no words.
+export const LOOK_SAMPLE = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${sample.title}</title>
+<style>
+  * { box-sizing: border-box; }
+  /* Every size is in rem. A rem follows the smaller of the frame's width and height against a
+     70 x 33 rem page, so the sample fits any preview without wrapping. */
+  html { font-size: min(100vw / 70, 100vh / 33); }
+  :root { --tint: var(--chart, var(--tile-1, var(--primary))); }
+  body { display: flex; flex-direction: column; margin: 0; height: 100vh; overflow: hidden; background: var(--scene-top, var(--background)); color: var(--on-field, var(--foreground)); font-family: var(--font-sans); }
+  i { display: block; height: 0.5rem; background: var(--on-field-muted, var(--muted-foreground)); }
+  nav { display: flex; flex: 0 0 6.5rem; align-items: center; gap: 3rem; padding: 0 3rem; background: var(--glass, var(--nav)); border-bottom: 0.25rem solid var(--field-line, var(--border)); backdrop-filter: blur(var(--material-blur, 0)) saturate(var(--material-saturation, 1)); }
+  /* A logo is a dot in a design that rounds its corners at all, and a square in one that does not. */
+  .logo { width: 2.25rem; height: 2.25rem; border-radius: calc(var(--radius-sm) * 100); background: var(--on-field, var(--foreground)); }
+  .links { display: flex; align-self: stretch; gap: 3rem; }
+  .links span { display: flex; align-items: center; border-block: 0.375rem solid transparent; }
+  .links span:first-child { border-bottom-color: var(--field-action, var(--primary)); }
+  .links i { width: 5.5rem; }
+  .links span:first-child i { width: 6rem; background: var(--on-field, var(--foreground)); }
+  .avatar { margin-left: auto; width: 3rem; height: 3rem; border-radius: 50%; background: var(--border); }
+  main { display: flex; flex: 1; align-items: center; gap: 4rem; min-height: 0; padding: 0 3rem; }
+  .intro { display: flex; flex: 1; flex-direction: column; gap: 1rem; min-width: 0; }
+  .eyebrow { width: 8rem; height: 0.375rem; background: var(--scene-counter, var(--on-field-muted, var(--muted-foreground))); }
+  h1 { margin: 0 0 0.5rem; font-family: var(--font-display); font-size: 5rem; font-weight: var(--font-weight-heading, bold); line-height: var(--line-height-heading, 1.1); }
+  .long { width: 27.5rem; }
+  .short { width: 20.5rem; }
+  .actions { display: flex; gap: 1.25rem; margin-top: 1.5rem; }
+  .actions span { display: flex; align-items: center; justify-content: center; height: 4.25rem; border-width: 0.25rem; border-style: solid; border-radius: var(--radius-control, var(--radius)); }
+  .actions i { height: 0.75rem; }
+  .primary { width: 12rem; border-color: var(--field-action, var(--primary)); background: var(--field-action, var(--primary)); }
+  .primary i { width: 6rem; background: var(--on-field-action, var(--primary-foreground)); }
+  .secondary { width: 10rem; border-color: var(--field-line, var(--border)); }
+  .secondary i { width: 4.5rem; background: var(--on-field, var(--foreground)); }
+  .card { display: flex; flex: 0 0 30rem; flex-direction: column; height: 21rem; overflow: hidden; background: var(--material-fill, var(--card)); border: var(--material-rim, 1px solid var(--border)); border-radius: var(--radius); backdrop-filter: blur(var(--material-blur, 0)) saturate(var(--material-saturation, 1)); box-shadow: var(--material-highlight, 0 0 #0000), var(--material-elevation, 0 0 #0000); }
+  .picture { position: relative; flex: 0 0 12.5rem; overflow: hidden; background: color-mix(in srgb, var(--tint) 30%, var(--card)); }
+  .picture b { position: absolute; border-radius: 50%; background: color-mix(in srgb, var(--tint) 50%, var(--card)); }
+  .hill { left: -2rem; bottom: -6rem; width: 24rem; height: 11rem; }
+  .sun { top: -1.5rem; right: -1.5rem; width: 7.5rem; height: 7.5rem; }
+  .body { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 1.25rem; padding: 0 2rem; }
+  .body i { width: 11rem; height: 0.375rem; background: var(--muted-foreground); }
+  .body .strong { width: 16.5rem; height: 0.75rem; background: var(--foreground); }
+  .row { display: flex; align-items: center; justify-content: space-between; }
+  .row i:first-child { width: 7rem; }
+  .row .strong { width: 3.5rem; }
+</style>
+</head>
+<body>
+<nav>
+  <b class="logo"></b>
+  <span class="links"><span><i></i></span><span><i></i></span><span><i></i></span></span>
+  <b class="avatar"></b>
+</nav>
+<main>
+  <div class="intro">
+    <i class="eyebrow"></i>
+    <h1>${sample.title}</h1>
+    <i class="long"></i>
+    <i class="short"></i>
+    <div class="actions">
+      <span class="primary"><i></i></span>
+      <span class="secondary"><i></i></span>
+    </div>
+  </div>
+  <section class="card">
+    <div class="picture"><b class="hill"></b><b class="sun"></b></div>
+    <div class="body">
+      <i class="strong"></i>
+      <i></i>
+      <span class="row"><i></i><i class="strong"></i></span>
+    </div>
+  </section>
+</main>
+</body>
+</html>
+`;
+
+/** The page size the step sample is drawn at. A step scales the whole page to its frame. */
+export const STEP_SAMPLE_SIZE = { width: 920, height: 460 } as const;
 
 // An opaque fill is a six-digit hex, or eight digits ending in ff. Anything else may let the
 // backdrop through.
@@ -30,15 +113,16 @@ export function withoutHiddenBlur(look: Look): Look {
 const TREND =
   "M0 46 L25 40 L50 44 L75 28 L100 34 L125 18 L150 24 L175 10 L200 14";
 
-// One page shows a look everywhere a look is previewed: the same app in a desktop window and on
-// a phone. Every box has a set size and every line of text stays on one line, so a look changes
-// the colors, letters and corners inside the boxes and never where a box sits. Each token falls
-// back to one made from the tokens beside it, so a look that sets only some of them still draws.
-export const LOOK_SAMPLE = `<!doctype html>
+// A guided step's preview is large, so this page shows the look on a whole product: one app in a
+// desktop window and on a phone. Every box has a set size and every line of text stays on one
+// line, so a look changes the colors, letters and corners inside the boxes and never where a box
+// sits. Each token falls back to one made from the tokens beside it, so a look that sets only
+// some of them still draws.
+export const STEP_SAMPLE = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>${words.frame}</title>
+<title>${step.frame}</title>
 <style>
 
   * { box-sizing: border-box; }
@@ -72,7 +156,7 @@ export const LOOK_SAMPLE = `<!doctype html>
   body { margin: 0; overflow: hidden; background: color-mix(in srgb, var(--c) 7%, light-dark(#e9e8e4, #1a1a1c)); color: var(--ink);
     font-family: var(--font-sans, system-ui, sans-serif); font-weight: var(--font-weight-body, 400);
     font-size: 14px; line-height: clamp(1.2, var(--line-height-body, 1.5), 1.55); }
-  .scene { position: absolute; top: 0; left: 0; width: ${String(LOOK_SAMPLE_SIZE.width)}px; height: ${String(LOOK_SAMPLE_SIZE.height)}px; overflow: hidden; }
+  .scene { position: absolute; top: 0; left: 0; width: ${String(STEP_SAMPLE_SIZE.width)}px; height: ${String(STEP_SAMPLE_SIZE.height)}px; overflow: hidden; }
   p, h1, h2 { margin: 0; }
   p, h1, h2, b, .t { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   h1, h2, .d { font-family: var(--font-display, var(--font-sans, system-ui, sans-serif)); font-weight: var(--font-weight-heading, 600); line-height: clamp(1, var(--line-height-heading, 1.2), 1.3); }
@@ -120,31 +204,31 @@ export const LOOK_SAMPLE = `<!doctype html>
 <div class="scene">
   <div class="win">
     <aside>
-      <p class="d logo">${words.app}</p>
-      ${words.nav.map((item, at) => `<p${at === 0 ? ' class="on"' : ""}>${item}</p>`).join("")}
+      <p class="d logo">${step.app}</p>
+      ${step.nav.map((item, at) => `<p${at === 0 ? ' class="on"' : ""}>${item}</p>`).join("")}
     </aside>
     <div class="main">
       <div class="row head">
-        <div class="grow"><p class="s">${words.eyebrow}</p><h1>${words.title}</h1></div>
-        <span class="btn">${words.share}</span>
-        <span class="btn p">${words.add}</span>
+        <div class="grow"><p class="s">${step.eyebrow}</p><h1>${step.title}</h1></div>
+        <span class="btn">${step.share}</span>
+        <span class="btn p">${step.add}</span>
       </div>
-      <div class="stats">${words.stats.map(({ value, label }, at) => `<div class="tile-${String(at + 1)}"><b>${value}</b><span class="t">${label}</span></div>`).join("")}</div>
-      <section class="card tb">${words.rows.map((row, at) => `<div class="row"><span class="av a${String(at + 1)}">${row.initials}</span><div class="grow"><p class="e">${row.name}</p><p class="m s">${row.note}</p></div><span class="t m s">${row.when}</span><span class="bd ${STATUS_CLASS[row.status]}">${words.status[row.status]}</span></div>`).join("")}</section>
+      <div class="stats">${step.stats.map(({ value, label }, at) => `<div class="tile-${String(at + 1)}"><b>${value}</b><span class="t">${label}</span></div>`).join("")}</div>
+      <section class="card tb">${step.rows.map((row, at) => `<div class="row"><span class="av a${String(at + 1)}">${row.initials}</span><div class="grow"><p class="e">${row.name}</p><p class="m s">${row.note}</p></div><span class="t m s">${row.when}</span><span class="bd ${STATUS_CLASS[row.status]}">${step.status[row.status]}</span></div>`).join("")}</section>
     </div>
   </div>
   <div class="ph">
-    <div class="top"><p class="s">${words.phone.day}</p><h2>${words.phone.title}</h2></div>
+    <div class="top"><p class="s">${step.phone.day}</p><h2>${step.phone.title}</h2></div>
     <section class="card chart">
-      <p class="m s">${words.phone.chart}</p>
-      <p class="d">${words.phone.total}</p>
+      <p class="m s">${step.phone.chart}</p>
+      <p class="d">${step.phone.total}</p>
       <svg viewBox="0 0 200 60" preserveAspectRatio="none"><path class="area" d="${TREND} L200 60 L0 60Z"/><path class="line" d="${TREND}" vector-effect="non-scaling-stroke"/></svg>
     </section>
     <section class="card todo">
-      <div class="row s"><span class="ck on"></span><span class="t grow done">${words.phone.done}</span></div>
-      ${words.phone.tasks.map((task) => `<div class="row s"><span class="ck"></span><span class="t grow">${task}</span></div>`).join("")}
+      <div class="row s"><span class="ck on"></span><span class="t grow done">${step.phone.done}</span></div>
+      ${step.phone.tasks.map((task) => `<div class="row s"><span class="ck"></span><span class="t grow">${task}</span></div>`).join("")}
     </section>
-    <span class="btn p">${words.add}</span>
+    <span class="btn p">${step.add}</span>
   </div>
 </div>
 </body>

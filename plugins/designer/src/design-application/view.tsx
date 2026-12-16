@@ -17,6 +17,7 @@ import { ChoiceCards } from "../choice-cards.tsx";
 import { chosenOf, text, type Prepared } from "./definition.ts";
 import { pathChange, stepOf } from "./guided.ts";
 import { answerOf, askingOf, pickedOf } from "./inspiration.ts";
+import { LOOK_SAMPLE } from "./look-sample.ts";
 import { Preview } from "./look-steps.tsx";
 import { QuickDesignCard } from "./quick-design-card.tsx";
 import { quickDesigns } from "./quick-designs.ts";
@@ -174,7 +175,14 @@ function QuickDesigns(part: Part) {
         id: design.id,
         label: design.name,
         name: design.name,
-        preview: <Preview look={design.look} home={scheme} classes={styles} />,
+        preview: (
+          <Preview
+            sample={LOOK_SAMPLE}
+            look={design.look}
+            home={scheme}
+            classes={styles}
+          />
+        ),
       })),
     [scheme],
   );

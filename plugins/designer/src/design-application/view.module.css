@@ -79,7 +79,7 @@
   color: var(--wb-muted-foreground);
 }
 
-/* The card shows the top of the sample page, which is a little taller than the card. */
+/* The page lays out at a desktop's width, then draws at a quarter size to fit the card. */
 .preview {
   position: relative;
   display: block;
@@ -87,15 +87,14 @@
   overflow: hidden;
 }
 
-/* The page keeps its own size and scales to the card. --fit is the card's width against the page's. */
 .page {
   position: absolute;
   inset-block-start: 0;
   inset-inline-start: 0;
   display: flex;
   flex-direction: column;
-  width: 920px;
-  height: 460px;
-  transform: scale(var(--fit, 1));
+  width: 400%;
+  height: 400%;
+  transform: scale(0.25);
   transform-origin: 0 0;
 }
