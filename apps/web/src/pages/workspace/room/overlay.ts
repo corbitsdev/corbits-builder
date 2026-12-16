@@ -1,7 +1,13 @@
+export type RoomSpaceDescriptor = {
+  key: string;
+  title: string;
+  place: "page" | "box" | "modal";
+  shows: string | null;
+};
+
 export type SpaceScreen = {
   key: string;
   shows: string | null;
-  opensOverProject?: boolean;
 };
 
 /**
@@ -68,16 +74,16 @@ export function choiceOnTab(
 }
 
 /**
- * A screen that says so opens over the project view as it starts to wait, as if from the box,
+ * A waiting full-page screen opens over the project view as it starts to wait, as if from the box,
  * unless the person is writing in the view, which it would cover, or closed this screen before.
  * Over the conversation it opens by itself already.
  */
 export function choiceOnWait(
   choice: SpaceChoice,
-  screen: { key: string; opensOverProject: boolean },
+  screen: { key: string },
   { projectOpen, writing }: { projectOpen: boolean; writing: boolean },
 ): SpaceChoice {
-  if (!screen.opensOverProject || !projectOpen || writing) return choice;
+  if (!projectOpen || writing) return choice;
   if (choice.kind === "closed" && choice.key === screen.key) return choice;
   return { kind: "opened" };
 }

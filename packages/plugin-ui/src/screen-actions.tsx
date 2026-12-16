@@ -29,7 +29,7 @@ export type ScreenRow = {
   fault: ReactNode;
 };
 
-/** A screen's decision as the host answers it: accept, or send back what is pending. */
+/** A screen's decision as the host answers it. */
 export type DecisionControls = {
   /** What accepting is called, such as "Approve". */
   accept: string;
@@ -37,9 +37,7 @@ export type DecisionControls = {
   onAccept: (() => void) | null;
   /** Why the screen cannot be accepted yet, if it says. */
   unavailable: string | undefined;
-  /** The items the screen would send back, such as "2 comments"; null while there are none. */
-  pending: string | null;
-  /** The prompt box holds words, which send it back. */
+  /** The prompt box holds words, which would be discarded by accepting. */
   drafted: boolean;
 };
 
@@ -64,10 +62,6 @@ function pressed(
   return { accepts: true, asking: "closed" };
 }
 
-/** Whether anything would be lost by accepting now. */
-const isPending = (decision: DecisionControls) =>
-  decision.pending !== null || decision.drafted;
-
 function ConfirmButtons({
   decision,
   keepRef,
@@ -77,10 +71,7 @@ function ConfirmButtons({
   keepRef: RefObject<HTMLButtonElement | null>;
   onPress: (what: "accept" | "confirm" | "keep") => void;
 }) {
-  const question =
-    decision.pending === null
-      ? decisionText.unsent(decision.accept)
-      : decisionText.discard(decision.accept, decision.pending);
+  const question = decisionText.unsent(decision.accept);
   return (
     <div
       key="confirm"
@@ -180,7 +171,7 @@ export function ScreenActions({
   const slot = useContext(ComposerBridgeContext)?.renderActions ?? null;
   const place = (buttons: ReactNode) =>
     slot === null ? buttons : slot(buttons);
-  const pending = decision !== null && isPending(decision);
+  const pending = decision !== null && decision.drafted;
   const [asking, setAsking] = useState<Asking>("closed");
   const [wasPending, setWasPending] = useState(pending);
   // Once nothing is pending there is nothing to lose, so reset confirmation state cleanly.

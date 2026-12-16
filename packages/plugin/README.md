@@ -7,7 +7,7 @@ Owns the plugin SDK contract for manifests, surfaces, directors, intents, and UI
 Exports from `src/`:
 
 - Definitions: `definePlugin`, `definePlan`, `defineSurface` (`Surface`, `isSurface`), `defineDirector` (`Director`, `isDirector`), `defineIntent` (`Intent`, `isIntent`, `bindIntents`).
-- UI contracts: `UiSlot`, `PersistenceMode`, `surfacePlacement`.
+- UI contracts: `UiSlot`, `surfacePlacement`.
 - Subpaths: `./settings`.
 
 ## Intent

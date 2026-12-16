@@ -12,24 +12,11 @@ import {
   choiceOnWait,
   coverOf,
   NO_CHOICE,
+  type RoomSpaceDescriptor,
   type SpaceChoice,
 } from "./overlay.ts";
 
-import {
-  resolveStickyCache,
-  resolveStickySide,
-  type RoomSpaceDescriptor,
-  type StickyCache,
-  type StickySideState,
-} from "./sticky-state.ts";
-
-export {
-  resolveStickyCache,
-  resolveStickySide,
-  type RoomSpaceDescriptor,
-  type StickyCache,
-  type StickySideState,
-};
+export type { RoomSpaceDescriptor };
 
 const inHistory = (node: Node) =>
   node instanceof Element &&
@@ -172,9 +159,6 @@ function useRoomOverlayFocus(args: {
 /** Tracks whether the conversation, project pane, or plugin space currently covers the room. */
 export function useRoomSpaceState(args: {
   space: RoomSpaceDescriptor | null;
-  working: boolean;
-  stickyFeedbackKey: string | null;
-  onClearStickyFeedback?: (() => void) | undefined;
   modalDismissed?: boolean | undefined;
   hasModal?: boolean | undefined;
   projectOpen: boolean;
@@ -186,9 +170,6 @@ export function useRoomSpaceState(args: {
 }) {
   const {
     space,
-    working,
-    stickyFeedbackKey,
-    onClearStickyFeedback,
     modalDismissed = false,
     hasModal = false,
     projectOpen,
@@ -198,30 +179,7 @@ export function useRoomSpaceState(args: {
     paneRef,
     chatUp,
   } = args;
-  const liveSide = space?.place === "page" ? space : null;
-  const [stickyState, setStickyState] = useState<StickySideState>(null);
-  const nextSticky = resolveStickySide({
-    current: stickyState,
-    space,
-    working,
-    stickyFeedbackKey,
-  });
-  if (nextSticky !== stickyState) {
-    setStickyState(nextSticky);
-  }
-  const stickySide = nextSticky?.side ?? null;
-  const side = liveSide ?? stickySide;
-  const stickyUpdating = liveSide === null && stickySide !== null;
-  const clearStickyFeedback = useEffectEvent(() => {
-    onClearStickyFeedback?.();
-  });
-  const stickyStillMatches =
-    stickyFeedbackKey !== null && stickySide?.key === stickyFeedbackKey;
-  useEffect(() => {
-    if (stickyFeedbackKey !== null && !stickyStillMatches) {
-      clearStickyFeedback();
-    }
-  }, [stickyFeedbackKey, stickyStillMatches]);
+  const side = space?.place === "page" ? space : null;
   const sideKey = side?.key ?? null;
   const activeSpaceKey =
     sideKey ??
@@ -259,8 +217,6 @@ export function useRoomSpaceState(args: {
     setFocusHeadingSeq((count) => count + 1);
   };
   const closeSheet = () => {
-    setStickyState(null);
-    onClearStickyFeedback?.();
     if (side !== null) setChoice({ kind: "closed", key: side.key });
     if (cover.kind === "space" && cover.over === "tab") closeProject();
     setRefocusBoxSeq((count) => count + 1);
@@ -289,7 +245,6 @@ export function useRoomSpaceState(args: {
 
   return {
     side,
-    stickyUpdating,
     cover,
     opening,
     openSpace,

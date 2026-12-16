@@ -32,7 +32,6 @@ export const text = {
 
 export default defineSurface({
   slot: "modal",
-  persistence: "turn",
   input: Input,
   output: Output,
   // Whether this publish replaces the address people open now or goes to a new one. A release that

@@ -103,7 +103,6 @@ const statusOf = ({ release, keep }: Publishing): ScreenStatus => {
 
 export default defineSurface({
   slot: "corner",
-  persistence: "pinned",
   entries: { "top-right": { status: statusOf } },
   state: publishState,
   changesAt,

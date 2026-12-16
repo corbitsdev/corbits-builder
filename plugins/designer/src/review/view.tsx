@@ -5,7 +5,7 @@ import type {
 import { useCallback, useState } from "react";
 import { Button } from "@corbits/react-ui";
 import { Download, Palette } from "lucide-react";
-import { usePlugin } from "@corbits-builder/plugin-ui/use-plugin";
+import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
 import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
 import { ScreenSettledLine } from "@corbits-builder/plugin-ui/screen-card";
 import { text as tweakText } from "../tweak/definition.ts";
@@ -41,7 +41,7 @@ function MockupReview({
     setTweaking(false);
     setHasUnsavedChanges(false);
   }, []);
-  usePlugin({
+  useComposerBridge({
     decisionBlock:
       answer === undefined && hasUnsavedChanges
         ? text.unsavedChanges

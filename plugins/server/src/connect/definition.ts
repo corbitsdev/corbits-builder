@@ -15,7 +15,6 @@ export const text = {
 
 export default defineSurface({
   slot: "modal",
-  persistence: "turn",
   input: type({ "+": "reject" }),
   output: type({ "+": "reject", saved: "true" }),
   // The form needs nothing prepared, but the host shows a screen only once it is prepared.

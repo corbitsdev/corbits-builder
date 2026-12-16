@@ -6,7 +6,6 @@ import {
   type ArtifactPaneSlots,
 } from "../pane/artifact-pane.tsx";
 import { InBox, useBoxPorts } from "../prompt/box-ports.tsx";
-import { SpaceScreen } from "../screens/plugin-screens.tsx";
 import { PluginSpace } from "../screens/plugin-space.tsx";
 import { ActionOnly } from "../screens/screen-question.tsx";
 import {
@@ -23,11 +22,9 @@ import { RoomFrame } from "./room-frame.tsx";
 import { StageView } from "./stage-view.tsx";
 import { RoomThread } from "../chat/transcript.tsx";
 import {
-  resolveStickyCache,
   useDockMetrics,
   useRoomSpaceState,
   type RoomSpaceDescriptor,
-  type StickyCache,
 } from "./room-view-hooks.ts";
 import {
   BackToChat,
@@ -66,7 +63,6 @@ function RoomOverlayLayers(args: {
   onShownChange: (tab: string | null) => void;
   sheetShown: boolean;
   side: RoomSpaceDescriptor | null;
-  stickyUpdating: boolean;
   closeSheet: () => void;
   headingRef: RefObject<HTMLHeadingElement | null>;
   spaceScreen: ReactNode;
@@ -100,21 +96,8 @@ function RoomOverlayLayers(args: {
         </div>
       ) : null}
       {args.sheetShown && args.side !== null ? (
-        <div
-          className={styles.page}
-          data-slot="room-space-sheet"
-          data-updating={args.stickyUpdating ? "" : undefined}
-        >
+        <div className={styles.page} data-slot="room-space-sheet">
           <BackToChat onClose={args.closeSheet} />
-          {args.stickyUpdating ? (
-            <div
-              className={styles.stickyBanner}
-              data-slot="sticky-updating"
-              role="status"
-            >
-              {wording.room.stickyUpdating}
-            </div>
-          ) : null}
           <PluginSpace title={args.side.title} headingRef={args.headingRef}>
             {args.spaceScreen}
           </PluginSpace>
@@ -217,9 +200,6 @@ export function RoomView(props: RoomViewProps) {
     (activeModalSpace !== null && !modalDismissed);
   const spaceState = useRoomSpaceState({
     space,
-    working: props.working ?? false,
-    stickyFeedbackKey: props.stickyFeedbackKey ?? null,
-    onClearStickyFeedback: props.onClearStickyFeedback,
     modalDismissed,
     hasModal,
     projectOpen: layout.projectOpen,
@@ -229,25 +209,6 @@ export function RoomView(props: RoomViewProps) {
     paneRef: props.paneRef,
     chatUp,
   });
-  const [stickyCached, setStickyCached] =
-    useState<StickyCache<ReactNode>>(null);
-  const stickyKey = spaceState.side?.key ?? null;
-  const nextStickyCache = resolveStickyCache({
-    current: stickyCached,
-    space,
-    node: props.pluginSpace,
-    stickyUpdating: spaceState.stickyUpdating,
-    stickyKey,
-  });
-  if (nextStickyCache !== stickyCached) {
-    setStickyCached(nextStickyCache);
-  }
-  const effectivePluginSpace =
-    spaceState.stickyUpdating &&
-    nextStickyCache !== null &&
-    nextStickyCache.key === stickyKey
-      ? nextStickyCache.node
-      : props.pluginSpace;
   const covered = spaceState.cover.kind !== "chat";
   const sheetShown = spaceState.cover.kind === "space";
   const ports = useBoxPorts();
@@ -280,7 +241,7 @@ export function RoomView(props: RoomViewProps) {
     waiting,
     space,
     side: spaceState.side,
-    pluginSpace: effectivePluginSpace,
+    pluginSpace: props.pluginSpace,
     openSpace,
     ports,
   });
@@ -302,17 +263,12 @@ export function RoomView(props: RoomViewProps) {
       menu={props.projectMenu}
     />
   );
-  const railNode =
-    props.rail ??
-    (props.railTab === undefined ? undefined : (
-      <SpaceScreen {...props.railTab.pane} />
-    ));
   return (
     <StageView aria-label={wording.conversation.of(title)}>
       <RoomFrame
         sidebar={sidebarNode}
         actions={actions}
-        rail={railNode}
+        rail={props.rail}
         modal={modalNode}
         modalTitle={activeModalSpace?.title}
         onDismissModal={dismissModal}
@@ -334,11 +290,7 @@ export function RoomView(props: RoomViewProps) {
             onShownChange={setPaneShown}
             sheetShown={sheetShown}
             side={spaceState.side}
-            stickyUpdating={spaceState.stickyUpdating}
-            closeSheet={() => {
-              setStickyCached(null);
-              spaceState.closeSheet();
-            }}
+            closeSheet={spaceState.closeSheet}
             headingRef={spaceState.headingRef}
             spaceScreen={dockContent.spaceScreen}
           />

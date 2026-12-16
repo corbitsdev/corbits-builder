@@ -28,7 +28,6 @@ type Installed = {
   host: ComponentType<ScreenHostProps>;
   listed: ComponentType<ListedHostProps>;
   placement: ReturnType<typeof surfacePlacement>;
-  dockableInRail: boolean;
 };
 
 let installed: ReadonlyMap<string, Installed> = new Map();
@@ -91,7 +90,6 @@ export function installScreens({ manifests, definitions, views }: ScreenFiles) {
               host,
               listed,
               placement,
-              dockableInRail: screen.dockableInRail === true,
             },
           ] as const,
         ];
@@ -127,7 +125,6 @@ export function pluginTabs(room: PluginScreensRoom) {
         },
       },
       entries: screen.entries,
-      dockableInRail: entry.dockableInRail,
     });
   }
   return { tabs, rereadIn };

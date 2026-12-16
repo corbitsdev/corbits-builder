@@ -11,20 +11,18 @@ import {
 const LOOK_SCREEN: SpaceScreen = {
   key: "question:q-look",
   shows: null,
-  opensOverProject: true,
 };
 
 const DESIGN_REVIEW_SCREEN: SpaceScreen = {
   key: "question:q-review",
   shows: "design",
-  opensOverProject: false,
 };
 
 describe("room overlay transitions", () => {
-  test("auto-surfaces opensOverProject screens on arrival over an open project unless writing or closed", () => {
+  test("auto-surfaces full-page screens on arrival over an open project unless writing or closed", () => {
     const opened = choiceOnWait(
       NO_CHOICE,
-      { key: LOOK_SCREEN.key, opensOverProject: true },
+      { key: LOOK_SCREEN.key },
       { projectOpen: true, writing: false },
     );
     expect(opened).toEqual({ kind: "opened" });
@@ -40,7 +38,7 @@ describe("room overlay transitions", () => {
     // Active comment drafting is never covered on arrival.
     const whileWriting = choiceOnWait(
       NO_CHOICE,
-      { key: LOOK_SCREEN.key, opensOverProject: true },
+      { key: LOOK_SCREEN.key },
       { projectOpen: true, writing: true },
     );
     expect(whileWriting).toEqual(NO_CHOICE);
@@ -58,16 +56,16 @@ describe("room overlay transitions", () => {
     expect(
       choiceOnWait(
         closed,
-        { key: LOOK_SCREEN.key, opensOverProject: true },
+        { key: LOOK_SCREEN.key },
         { projectOpen: true, writing: false },
       ),
     ).toEqual(closed);
   });
 
-  test("clicking a sidebar document tab while an opensOverProject screen waits reveals the document", () => {
+  test("clicking a sidebar document tab while a waiting screen covers the project reveals the document", () => {
     const opened = choiceOnWait(
       NO_CHOICE,
-      { key: LOOK_SCREEN.key, opensOverProject: true },
+      { key: LOOK_SCREEN.key },
       { projectOpen: true, writing: false },
     );
     const afterTabClick = choiceOnTab(opened, LOOK_SCREEN, "problem_brief");

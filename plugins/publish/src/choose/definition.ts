@@ -12,7 +12,6 @@ export const text = {
 
 export default defineSurface({
   slot: "composer",
-  persistence: "turn",
   input: Input,
   output: Output,
   // The installed publish plans, each in its own words.

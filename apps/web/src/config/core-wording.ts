@@ -418,6 +418,5 @@ export const coreWording = {
   },
   room: {
     modalFallbackTitle: "Dialog",
-    stickyUpdating: "Updating…",
   },
 } as const;

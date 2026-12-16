@@ -289,7 +289,6 @@ export function recordsNavigation(
 
 export default defineSurface({
   slot: "stage",
-  persistence: "turn",
   input: Input,
   output: Output,
   validate: (_input, project) => {

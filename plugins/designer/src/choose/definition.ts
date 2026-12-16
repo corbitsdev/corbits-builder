@@ -22,7 +22,6 @@ export const text = {
 
 export default defineSurface({
   slot: "canvas",
-  persistence: "sticky",
   reply: "Or request a different design…",
   input: Input,
   output: Output,

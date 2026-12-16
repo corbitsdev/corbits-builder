@@ -13,12 +13,7 @@ import type {
 } from "@corbits-builder/schemas/plan";
 import { SpecialistInstruction } from "@corbits-builder/schemas/activity";
 import type { Fact, Workspace } from "./manifest.ts";
-import type {
-  Decision,
-  PersistenceMode,
-  SurfaceEntry,
-  UiSlot,
-} from "./slots.ts";
+import type { Decision, SurfaceEntry, UiSlot } from "./slots.ts";
 
 // One field of an input or answer that is wrong: its problem, then what it takes.
 export type WrongField = {
@@ -129,11 +124,8 @@ export const defineIntent = <In>(intent: Intent<In>) => intent;
  */
 export type Surface<In, Out, Prepared, Resources = unknown> = {
   slot: UiSlot;
-  persistence?: PersistenceMode;
-  dockableInRail?: boolean;
   /** Artifact kind when this surface opens a clicked filed artifact (does not lock docking). */
   artifactKind?: string;
-  opensOverProject?: boolean;
   reply?: string;
   decision?: Decision<
     Type<In>["infer"],

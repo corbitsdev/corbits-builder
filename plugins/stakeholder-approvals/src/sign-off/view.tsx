@@ -1,6 +1,6 @@
 import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
-import { usePlugin } from "@corbits-builder/plugin-ui/use-plugin";
+import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
 import {
   ScreenCard,
   ScreenSettled,
@@ -32,7 +32,7 @@ export function SignOffScreen(props: Props) {
     answer,
   } = props;
   const round = answer === undefined ? openRound(data.rounds) : undefined;
-  usePlugin({
+  useComposerBridge({
     placeholder:
       answer !== undefined
         ? undefined

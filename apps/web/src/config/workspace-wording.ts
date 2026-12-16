@@ -313,9 +313,6 @@ export const workspaceWording = {
     screenUnavailable:
       "This question cannot be shown here. Answer it in your own words below.",
     screenLoading: "Loading…",
-    sendBack: (items: string) => `Send feedback · ${items}`,
-    items: (count: number, one: string, many: string) =>
-      count === 1 ? `1 ${one}` : `${String(count)} ${many}`,
   },
   designReview: {
     noOption: "Only a filed design option can be approved here.",

@@ -72,7 +72,6 @@ function takenDown(
 
 export default defineSurface({
   slot: "modal",
-  persistence: "turn",
   input: Input,
   output: Output,
   // With nothing to take down, the screen would ask for a go-ahead that removes nothing.

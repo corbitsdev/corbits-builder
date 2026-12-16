@@ -24,10 +24,6 @@ import type {
   AskedScreen,
   ShownScreen,
 } from "@corbits-builder/schemas/project";
-import {
-  useComposerBridge,
-  type PromptTake,
-} from "@corbits-builder/plugin-ui/composer-bridge";
 import type { DecisionControls } from "@corbits-builder/plugin-ui/screen-actions";
 import { wording } from "../../../config.ts";
 import { httpStatusOf } from "../../../lib/app-navigation.ts";
@@ -74,9 +70,9 @@ export type ViewResources = {
   credentials: Credentials;
 };
 
-export type DeclaredDecision<Out> = Pick<
-  Decision<never, Out, never, never>,
-  "accept" | "sendBack"
+export type DeclaredDecision = Pick<
+  Decision<never, never, never, never>,
+  "accept"
 >;
 
 export type ScreenHostProps = {
@@ -213,33 +209,8 @@ export function useSendState(
   return <Fault>{fault}</Fault>;
 }
 
-function pendingItems<Out>(
-  decision: DeclaredDecision<Out>,
-  sendBack: Out | undefined,
-): string | null {
-  if (
-    decision.sendBack === undefined ||
-    sendBack === undefined ||
-    sendBack === null
-  )
-    return null;
-  const { items, one, many } = decision.sendBack;
-  const held = sendBack[items];
-  const count = Array.isArray(held) ? held.length : 0;
-  if (count === 0) return null;
-  return text.items(count, one, many);
-}
-
-export function sentBack<Out>(
-  note: string,
-  sendBack: Out,
-  message: string | undefined,
-): Out {
-  return message === undefined ? sendBack : { ...sendBack, [note]: message };
-}
-
 export function decisionControls<Out>(
-  decision: DeclaredDecision<Out>,
+  decision: DeclaredDecision,
   offer: Offer<Out> | undefined,
   room: { drafted: boolean; accept: (output: Out) => void },
 ): DecisionControls {
@@ -253,41 +224,8 @@ export function decisionControls<Out>(
       accept !== undefined && "unavailable" in accept
         ? accept.unavailable
         : undefined,
-    pending: pendingItems(decision, offer?.sendBack),
     drafted: room.drafted,
   };
-}
-
-export function usePromptSendBack<Out>(
-  settled: boolean,
-  decision: DeclaredDecision<Out> | undefined,
-  offer: Offer<Out> | undefined,
-  answerWith: (chosen: Out) => Promise<boolean>,
-) {
-  const pending =
-    decision === undefined ? null : pendingItems(decision, offer?.sendBack);
-  const staging =
-    !settled &&
-    decision?.sendBack !== undefined &&
-    offer?.sendBack !== undefined;
-  const note = decision?.sendBack?.note;
-  const offered = offer?.sendBack;
-  const sendBack = (message: string | undefined): Promise<boolean> => {
-    if (note === undefined || offered === undefined)
-      return Promise.resolve(false);
-    return answerWith(sentBack(note, offered, message));
-  };
-  let take: PromptTake | undefined;
-  let label: string | null = null;
-  if (staging) {
-    take = (words) => {
-      if (words !== "") return sendBack(words);
-      if (pending === null) return false;
-      return sendBack(undefined);
-    };
-    if (pending !== null) label = text.sendBack(pending);
-  }
-  useComposerBridge({ send: take, sendLabel: label });
 }
 
 export function resourcesOf(

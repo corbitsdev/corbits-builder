@@ -10,7 +10,6 @@ import { wording } from "../../../config.ts";
 import { humanFaultWithCode } from "../../../lib/human-fault.ts";
 import type { AnswerOptions } from "../screens/questions-model.ts";
 import type { EnableAiDialogProps } from "../../model-setup.model.ts";
-import { useRailOpen } from "../sidebar/rail-setting.ts";
 import type { ProjectMenuHost } from "../../project-menu.model.ts";
 import { useAppPreview } from "../app/app-preview.model.ts";
 import { usePaneDocuments } from "../pane/pane-documents.model.ts";
@@ -62,10 +61,6 @@ function useRoomDocumentsAndDelivery(
     onChanged,
     closeProject: () => setProjectOpen(false),
   });
-  const [stickyFeedbackKey, setStickyFeedbackKey] = useState<string | null>(
-    null,
-  );
-  const clearStickyFeedback = () => setStickyFeedbackKey(null);
   const answerScreen = async (
     questionId: string,
     given: QuestionAnswer,
@@ -75,17 +70,12 @@ function useRoomDocumentsAndDelivery(
       conv.screenQuestion !== undefined &&
       questionId === conv.screenQuestion.questionId;
     const accepted = conv.screenDecides && isCurrent && "output" in given;
-    const isCancel = options?.cancel === true;
-    const isFeedback = "reply" in given && !isCancel;
+    const isFeedback = "reply" in given && options?.cancel !== true;
     const requestedChanges = conv.screenDecides && isCurrent && isFeedback;
     const targetTab = requestedChanges
       ? screenShowsTab(conv.screenAsks?.shows, docs.paneDocuments)
       : null;
-    if (isCurrent) {
-      setStickyFeedbackKey(isFeedback ? `screen:${questionId}` : null);
-    }
     const sent = await conv.answer(questionId, given);
-    if (!sent && isCurrent) setStickyFeedbackKey(null);
     if (sent && accepted) setProjectOpen(false);
     else if (sent && targetTab !== null) openProject(targetTab);
     return sent;
@@ -127,8 +117,6 @@ function useRoomDocumentsAndDelivery(
     docs,
     answerScreen,
     approvePendingDocument,
-    stickyFeedbackKey,
-    clearStickyFeedback,
     deliver,
     send,
     screenData,
@@ -190,10 +178,6 @@ function useRoomWorkspace(
     seen: base.docs.seen,
     hasApp: base.liveApp !== null,
   });
-  const rail = useRailOpen(props.projectId);
-  const railTab = rail.open
-    ? base.screenData.pluginScreens.tabs.find((tab) => tab.dockableInRail)
-    : undefined;
   const { sidebar, projectMenu } = useProjectSidebar(session, {
     title: props.projectTitle,
     project: props.menuProject,
@@ -207,8 +191,6 @@ function useRoomWorkspace(
     manualShown: base.userManual !== null,
     waitsOn: base.screenData.waitsOn,
     pluginTabs: base.screenData.pluginScreens.tabs,
-    railOpen: rail.open,
-    onToggleRail: rail.toggle,
   });
   return {
     ...base,
@@ -218,7 +200,6 @@ function useRoomWorkspace(
     promptBox,
     sidebar,
     projectMenu,
-    railTab,
   };
 }
 
@@ -309,10 +290,6 @@ function assembleRoomView(args: {
     sidebar: ws.sidebar,
     waiting: ws.promptBox.waiting,
     space: ws.promptBox.space,
-    working:
-      conv.phase.streaming || conv.phase.thinking || conv.composer.sending,
-    stickyFeedbackKey: ws.stickyFeedbackKey,
-    onClearStickyFeedback: ws.clearStickyFeedback,
     documentPane: buildDocumentPane({
       projectId: props.projectId,
       projectTitle: props.projectTitle,
@@ -333,7 +310,6 @@ function assembleRoomView(args: {
       plugins: ws.screenData.pluginScreens.tabs,
     }),
     topRight: buildTopRight(ws.screenData.pluginScreens.tabs, openProject),
-    railTab: ws.railTab,
   };
 }
 

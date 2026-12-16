@@ -20,8 +20,7 @@
     "./screen-actions": "./src/screen-actions.tsx",
     "./screen-card": "./src/screen-card.tsx",
     "./server-key-form": "./src/server-key-form.tsx",
-    "./sign-in-form": "./src/sign-in-form.tsx",
-    "./use-plugin": "./src/use-plugin.tsx"
+    "./sign-in-form": "./src/sign-in-form.tsx"
   },
   "dependencies": {
     "@corbits-builder/plugin": "workspace:*",

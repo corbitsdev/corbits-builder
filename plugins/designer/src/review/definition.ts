@@ -25,10 +25,7 @@ export const offerOf = ({
 
 export default defineSurface({
   slot: "canvas",
-  persistence: "sticky",
-  dockableInRail: true,
   artifactKind: "design",
-  opensOverProject: true,
   reply: "Tell me what to change, or approve…",
   decision: {
     accept: "Approve",

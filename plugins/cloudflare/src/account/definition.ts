@@ -128,7 +128,6 @@ function agreedToTakeDown(project: Readonly<Record<string, unknown>>) {
 
 export default defineSurface({
   slot: "modal",
-  persistence: "turn",
   input: type({ "+": "reject" }),
   output: Output,
   // When the person agreed to take the app down, the screen shows only that. Otherwise what they

@@ -102,7 +102,6 @@ function heldHere(project: Readonly<Record<string, unknown>>) {
 
 export default defineSurface({
   slot: "modal",
-  persistence: "turn",
   input: type({ "+": "reject" }),
   output: Output,
   // Once something costs money at DigitalOcean the size is settled and the screen only signs the

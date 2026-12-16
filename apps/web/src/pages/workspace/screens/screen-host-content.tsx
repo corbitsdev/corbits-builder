@@ -41,7 +41,6 @@ import {
   draftOf,
   resourcesOf,
   unsentScreenKeyFor,
-  usePromptSendBack,
   useScreenAction,
   useScreenProject,
   useSendState,
@@ -93,7 +92,7 @@ function OpenScreenFrame<Out>({
 }: {
   busy: boolean;
   rowFault: ReactNode;
-  decision: DeclaredDecision<Out> | undefined;
+  decision: DeclaredDecision | undefined;
   offer: Offer<Out> | undefined;
   drafted: boolean;
   promptBoxSize: "sm" | "md" | undefined;
@@ -225,7 +224,6 @@ function useScreenHostState<In, Out, Prepared>(
     if (!result.ok) throw new Error(result.text);
     return answering.send(QuestionAnswer.assert({ output: result.output }));
   };
-  usePromptSendBack(settled, config.decision, offer, answerWith);
 
   return {
     settled,

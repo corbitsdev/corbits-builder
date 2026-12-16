@@ -1,10 +1,4 @@
-import {
-  BookOpen,
-  Globe,
-  MonitorPlay,
-  PanelRight,
-  type LucideIcon,
-} from "lucide-react";
+import { BookOpen, Globe, MonitorPlay, type LucideIcon } from "lucide-react";
 import { SidebarSurface } from "../../../components/sidebar-shell/sidebar-shell.tsx";
 import { SidebarHeading } from "./sidebar-heading.tsx";
 import rowStyles from "./sidebar-row.module.css";
@@ -33,8 +27,6 @@ export type SidebarSection = {
   status?: SidebarStatusTone | undefined;
   /** Live surfaces group under the Live card; others render as standalone rows. */
   group?: "live" | "more" | undefined;
-  /** Whether the surface can dock in the wide-desktop right rail. */
-  dockable?: boolean | undefined;
   /** The section is on the page; its row is marked. */
   selected: boolean;
 };
@@ -42,10 +34,6 @@ export type SidebarSection = {
 export type SidebarSectionsProps = {
   sections: readonly SidebarSection[];
   onOpen: (id: string) => void;
-  /** Wide-desktop right rail open state, when a rail-dockable surface exists. */
-  railOpen?: boolean | undefined;
-  /** Toggles the wide-desktop right rail, persisted per project. */
-  onToggleRail?: (() => void) | undefined;
 };
 
 function SectionRow({
@@ -80,37 +68,15 @@ function SectionRow({
   );
 }
 
-export function SidebarSections({
-  sections,
-  onOpen,
-  railOpen,
-  onToggleRail,
-}: SidebarSectionsProps) {
+export function SidebarSections({ sections, onOpen }: SidebarSectionsProps) {
   const live = sections.filter((section) => section.group === "live");
   const rest = sections.filter((section) => section.group !== "live");
-  const showRailToggle =
-    onToggleRail !== undefined && live.some((section) => section.dockable);
   return (
     <>
       {live.length > 0 ? (
         <SidebarSurface>
           <div className={styles.liveHeader} data-slot="sidebar-live-header">
             <SidebarHeading>Live</SidebarHeading>
-            {showRailToggle ? (
-              <button
-                type="button"
-                className={styles.railToggle}
-                aria-pressed={railOpen === true}
-                aria-label={
-                  railOpen === true ? "Hide side rail" : "Dock side rail"
-                }
-                title={railOpen === true ? "Hide side rail" : "Dock side rail"}
-                data-slot="sidebar-rail-toggle"
-                onClick={onToggleRail}
-              >
-                <PanelRight className={styles.railIcon} aria-hidden="true" />
-              </button>
-            ) : null}
           </div>
           <div className={styles.liveList} data-slot="sidebar-live-list">
             {live.map((section) => (

@@ -11,7 +11,6 @@ export type PluginTab = {
   label: string;
   pane: Extract<SpaceScreenProps, { kind: "plugin" }>;
   entries: ShownScreen["entries"];
-  dockableInRail?: boolean | undefined;
 };
 
 /** One plugin's screen that fails to draw shows nothing, and the room around it carries on. */

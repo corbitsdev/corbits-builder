@@ -5,9 +5,9 @@ import type {
 import { useEffect, useMemo, useState } from "react";
 import { ChoiceSegments } from "@corbits-builder/plugin-ui/choice-segments";
 import {
-  usePlugin,
+  useComposerBridge,
   type PromptToken,
-} from "@corbits-builder/plugin-ui/use-plugin";
+} from "@corbits-builder/plugin-ui/composer-bridge";
 import { SettledAnswers } from "@corbits-builder/plugin-ui/screen-card";
 import type {
   InspirationCard,
@@ -197,7 +197,7 @@ function QuickDesigns(part: Part) {
   const chips: PromptToken[] = [];
   if (asking.chip !== undefined)
     chips.push({ label: asking.chip, disabled: submitting, onRemove: clear });
-  usePlugin({
+  useComposerBridge({
     ask: {
       ...text.ask,
       options: asking.options,

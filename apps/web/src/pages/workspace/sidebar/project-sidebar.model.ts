@@ -45,12 +45,8 @@ export type ProjectSidebarInput = SidebarWays & {
   manualShown: boolean;
   /** The document opened from what waits in the prompt box, while it still waits; else null. */
   waitsOn: string | null;
-  /** Active plugin tabs (such as Published or rail-dockable surfaces). */
+  /** Active plugin tabs (such as Published). */
   pluginTabs?: readonly PluginTab[] | undefined;
-  /** Wide-desktop right rail open state. */
-  railOpen?: boolean | undefined;
-  /** Toggles the wide-desktop right rail. */
-  onToggleRail?: (() => void) | undefined;
 };
 
 export function useProjectSidebar(
@@ -99,8 +95,6 @@ export function useProjectSidebar(
         shown: session.shown,
         manualShown: input.manualShown,
         pluginTabs: input.pluginTabs ?? [],
-        railOpen: input.railOpen,
-        onToggleRail: input.onToggleRail,
         open,
       }),
     },
@@ -154,18 +148,15 @@ function pluginTabStatusTone(tab: PluginTab): SidebarStatusTone {
   return "neutral";
 }
 
-/** Live surfaces (Preview, Published, and rail-dockable surfaces) plus the user manual. */
+/** Live surfaces (Preview and active plugin tabs) plus the user manual. */
 function sectionsProps(args: {
   app: OutlineAppState;
   shown: string | null;
   manualShown: boolean;
   pluginTabs: readonly PluginTab[];
-  railOpen: boolean | undefined;
-  onToggleRail: (() => void) | undefined;
   open: (tab: string) => void;
 }): SidebarSectionsProps | undefined {
-  const { app, shown, manualShown, pluginTabs, railOpen, onToggleRail, open } =
-    args;
+  const { app, shown, manualShown, pluginTabs, open } = args;
   const sections: SidebarSection[] = [];
   if (app !== "not_built") {
     sections.push({
@@ -184,7 +175,6 @@ function sectionsProps(args: {
       icon: "globe",
       status: pluginTabStatusTone(tab),
       group: "live",
-      dockable: tab.dockableInRail,
       selected: shown === tab.value,
     });
   }
@@ -201,7 +191,5 @@ function sectionsProps(args: {
   return {
     sections,
     onOpen: open,
-    railOpen,
-    onToggleRail,
   };
 }

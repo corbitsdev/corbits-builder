@@ -93,9 +93,7 @@ export type PromptBox = {
     key: string;
     title: string;
     place: "page" | "box" | "modal";
-    persistence: "turn" | "sticky" | "pinned";
     shows: string | null;
-    opensOverProject: boolean;
   } | null;
   spaceScreen: SpaceScreenProps | null;
   /** The pill's line and button. */
@@ -282,7 +280,7 @@ function resolveWaitingState(session: RoomSession, room: PromptBoxRoom) {
     first !== undefined &&
     (place === "box" || place === "modal") &&
     card?.key !== first.key;
-  return { card, decides, first, shown, installed, place, held };
+  return { card, decides, first, shown, place, held };
 }
 
 export function usePromptBox(
@@ -294,8 +292,10 @@ export function usePromptBox(
     queryFn: skipToken,
     enabled: room.hasApp,
   }).data;
-  const { card, decides, first, shown, installed, place, held } =
-    resolveWaitingState(session, room);
+  const { card, decides, first, shown, place, held } = resolveWaitingState(
+    session,
+    room,
+  );
   const [approvingPending, setApprovingPending] = useState(false);
   const approvingPendingRef = useRef(false);
   const approvePending = () => {
@@ -358,9 +358,7 @@ export function usePromptBox(
             key: first.key,
             title: first.title,
             place,
-            persistence: installed?.placement.persistence ?? "turn",
             shows: screenWords(first.plugin, first.action)?.shows ?? null,
-            opensOverProject: installed?.placement.opensOverProject === true,
           },
     spaceScreen: buildSpaceScreen({ first, held, shown, session, room }),
     status: buildStatusPill(session, facts),

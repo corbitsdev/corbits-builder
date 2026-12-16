@@ -24,7 +24,6 @@ export function chose(output: Answer) {
 
 export default defineSurface({
   slot: "stage",
-  persistence: "sticky",
   input: Input,
   output: Output,
   validate: (input, values) => {

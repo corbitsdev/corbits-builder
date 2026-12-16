@@ -20,17 +20,13 @@ describe("slots and v2 primitives", () => {
   test("surfacePlacement derives mainPane, promptBox, and entries from semantic slot", () => {
     const canvasSurface = defineSurface({
       slot: "canvas",
-      persistence: "sticky",
-      opensOverProject: true,
       reply: "Tell me what to change…",
       input: type({}),
       output: type({ ok: "boolean" }),
       describe: { summary: "s", when: "w", unless: "u", fields: {} },
     });
     const placement = surfacePlacement(canvasSurface);
-    expect(placement.persistence).toBe("sticky");
     expect(placement.mainPane).toBe(true);
-    expect(placement.opensOverProject).toBe(true);
     expect(placement.promptBox).toEqual({
       size: "sm",
       reply: "Tell me what to change…",
@@ -38,13 +34,11 @@ describe("slots and v2 primitives", () => {
 
     const modalSurface = defineSurface({
       slot: "modal",
-      persistence: "turn",
       input: type({}),
       output: type({ ok: "boolean" }),
       describe: { summary: "s", when: "w", unless: "u", fields: {} },
     });
     const modalPlacement = surfacePlacement(modalSurface);
-    expect(modalPlacement.persistence).toBe("turn");
     expect(modalPlacement.mainPane).toBe(false);
     expect(modalPlacement.promptBox).toEqual({ size: "md" });
   });
@@ -100,16 +94,12 @@ describe("slots and v2 primitives", () => {
     expect(isSurface(surface)).toBe(true);
   });
 
-  test("surfacePlacement fails closed on legacy fields, stateful decisions, and stateless entries", () => {
+  test("surfacePlacement fails closed on stateful decisions and stateless entries", () => {
     const base = {
       slot: "canvas" as const,
       input: type({}),
       output: type({ ok: "boolean" }),
     };
-
-    expect(() =>
-      surfacePlacement({ ...base, places: {} } as never, "legacy"),
-    ).toThrow(/removed v1 field "places"/);
 
     expect(() =>
       surfacePlacement(
@@ -132,10 +122,9 @@ describe("slots and v2 primitives", () => {
       ),
     ).toThrow(/entries without state/);
 
-    // Stateful rail surfaces are included in mainPane tabs so they can render and dock in rail.
+    // Stateful rail surfaces are included in mainPane tabs so they can render in the rail slot.
     const railSurface = surfacePlacement({
       slot: "rail",
-      persistence: "pinned",
       state: () => ({ ready: true }),
       input: type({}),
       output: type({}),
