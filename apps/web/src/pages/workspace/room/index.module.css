@@ -115,8 +115,10 @@
    on past the box by the dock's height so its last turn can come clear above it, and the turns
    fade and blur into the page just before the box begins rather than meeting it at a hard line. */
 .conversationPane {
-  /* How tall the fade above the box is: long enough to read as a fade, not a cut line. */
-  --veil: 64px;
+  /* The fade belongs to the box: about a line tall, whole where the box's edge begins, which stands
+     a step inside the dock, so the way down to the latest turn stays clear of it. */
+  --veil: 32px;
+  --veil-reach: calc(var(--dock-height, 0px) - var(--space-2) + var(--veil));
 }
 
 /* The log scrolls on past the fade too, so its last line can always come clear of it. */
@@ -140,7 +142,7 @@
   inset-inline: 0 var(--space-4);
   bottom: 0;
   z-index: 1;
-  height: calc(var(--dock-height, 0px) + var(--veil));
+  height: var(--veil-reach);
   pointer-events: none;
 }
 
@@ -150,24 +152,25 @@
   bottom: 0;
 }
 
+/* No band starts on crisp text: the first waits until the page's color already veils a third. */
 .veil > span:nth-child(1) {
-  top: 0;
-  backdrop-filter: blur(1px);
+  top: calc(var(--veil) * 0.3);
+  backdrop-filter: blur(0.5px);
 }
 
 .veil > span:nth-child(2) {
-  top: calc(var(--veil) * 0.25);
-  backdrop-filter: blur(2px);
+  top: calc(var(--veil) * 0.45);
+  backdrop-filter: blur(1px);
 }
 
 .veil > span:nth-child(3) {
-  top: calc(var(--veil) * 0.5);
-  backdrop-filter: blur(4px);
+  top: calc(var(--veil) * 0.6);
+  backdrop-filter: blur(2px);
 }
 
 .veil > span:nth-child(4) {
   top: calc(var(--veil) * 0.75);
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(4px);
 }
 
 /* Over the bands, the page's color rises through the fade, eased so the turns thin out gradually
@@ -177,10 +180,10 @@
   background: linear-gradient(
     to bottom,
     transparent,
-    color-mix(in oklch, var(--wb-background) 20%, transparent)
-      calc(var(--veil) * 0.375),
-    color-mix(in oklch, var(--wb-background) 65%, transparent)
-      calc(var(--veil) * 0.75),
+    color-mix(in oklch, var(--wb-background) 35%, transparent)
+      calc(var(--veil) * 0.3),
+    color-mix(in oklch, var(--wb-background) 75%, transparent)
+      calc(var(--veil) * 0.65),
     var(--wb-background) var(--veil)
   );
 }
