@@ -18,7 +18,7 @@ const meta = {
 
 export default meta;
 
-export const Reviewing: Story = {};
+export const Reviewing: Story = { tags: ["visual"] };
 
 export const CannotApprove: Story = {
   args: { approval: { unavailable: "A newer design is being drawn." } },

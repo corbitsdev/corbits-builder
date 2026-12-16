@@ -51,7 +51,7 @@ const meta = {
 
 export default meta;
 
-export const NavigationAndRecords: Story = {};
+export const NavigationAndRecords: Story = { tags: ["visual"] };
 
 export const RecordsOnly: Story = {
   args: { asked: RECORDS_ONLY },

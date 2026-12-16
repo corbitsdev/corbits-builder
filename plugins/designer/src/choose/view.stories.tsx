@@ -22,10 +22,11 @@ const meta = {
 
 export default meta;
 
-export const Comparing: Story = {};
+export const Comparing: Story = { tags: ["visual"] };
 
 export const PickedOne: Story = {
   args: { picked: "Clean and quick" },
+  tags: ["visual"],
 };
 
 export const Chosen: Story = {

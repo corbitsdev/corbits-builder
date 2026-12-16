@@ -32,6 +32,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Desktop: Story = {};
+export const Desktop: Story = { tags: ["visual"] };
 
 export const Phone: Story = { args: { initialDevice: "phone" } };
