@@ -8,8 +8,8 @@ import {
   deliveredAnswer,
   deliveredText,
   maxTurnText,
+  ConversationQuestion,
   ProjectConversation,
-  type ConversationQuestion,
 } from "./conversation.ts";
 
 const promptQuestion = (count = 1) => ({
@@ -73,13 +73,13 @@ test("AskedQuestion rejects duplicate option labels and unanswerable prompts", (
 });
 
 test("answeredWith attaches valid answers and rejects mismatched answer shapes", () => {
-  const open: ConversationQuestion = {
+  const open = ConversationQuestion.assert({
     questionId: "q-1234",
     seq: 2,
     at: "2026-01-01T00:00:00.000Z",
-    asked: AskedQuestion.assert(promptQuestion(1)),
+    asked: promptQuestion(1),
     status: "open",
-  };
+  });
   const settled = answeredWith(
     open,
     { answers: { q1: ["Option A"] } },

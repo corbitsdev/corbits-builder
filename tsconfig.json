@@ -18,5 +18,14 @@
     "lib": ["ESNext"],
     "types": ["bun"]
   },
-  "include": ["apps/server/src", "plugins/*/commands.ts", "test"]
+  "include": [
+    "apps/server/src",
+    "plugins/*/plugin.ts",
+    "plugins/*/src/**/*.ts",
+    "plugins/*/skills/**/*.ts",
+    "packages/**/*.ts",
+    "lint/**/*.ts",
+    "test"
+  ],
+  "exclude": ["packages/plugin-ui/**", "plugins/*/assets/**"]
 }

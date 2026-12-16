@@ -16,16 +16,7 @@ const initialPlugins: readonly PluginGroup[] = [
     enabledProblem: null,
     save: "saved",
     incomplete: false,
-    fields: [
-      {
-        key: "include-approaches",
-        label: "Compare implementation approaches",
-        description:
-          "Draft side-by-side options before writing the build plan.",
-        control: { kind: "toggle", on: true },
-        problem: null,
-      },
-    ],
+    fields: [],
   },
   {
     plugin: "designer",
@@ -34,15 +25,7 @@ const initialPlugins: readonly PluginGroup[] = [
     enabledProblem: null,
     save: null,
     incomplete: false,
-    fields: [
-      {
-        key: "strict-contrast",
-        label: "Require WCAG AA contrast",
-        description: "Flag any foreground/background pair below 4.5:1.",
-        control: { kind: "toggle", on: true },
-        problem: null,
-      },
-    ],
+    fields: [],
   },
   {
     plugin: "coder",
@@ -73,7 +56,7 @@ const initialPlugins: readonly PluginGroup[] = [
   },
   {
     plugin: "cloudflare",
-    label: "Cloudflare",
+    label: "Cloudflare publisher",
     enabled: true,
     enabledProblem: null,
     save: null,
@@ -82,7 +65,7 @@ const initialPlugins: readonly PluginGroup[] = [
   },
   {
     plugin: "digitalocean",
-    label: "DigitalOcean",
+    label: "DigitalOcean publisher",
     enabled: true,
     enabledProblem: null,
     save: null,
@@ -91,7 +74,7 @@ const initialPlugins: readonly PluginGroup[] = [
   },
   {
     plugin: "search",
-    label: "Exa Search",
+    label: "Search",
     description:
       "Keyless web search fallback for models without native search.",
     enabled: true,
@@ -102,7 +85,7 @@ const initialPlugins: readonly PluginGroup[] = [
   },
   {
     plugin: "server",
-    label: "Your own server",
+    label: "Server publisher",
     enabled: true,
     enabledProblem: null,
     save: null,
@@ -112,15 +95,16 @@ const initialPlugins: readonly PluginGroup[] = [
   {
     plugin: "stakeholder-approvals",
     label: "Stakeholder approvals",
-    enabled: false,
+    enabled: true,
     enabledProblem: null,
     save: null,
     incomplete: false,
     fields: [
       {
         key: "reviewers",
-        label: "Default reviewers",
-        description: "People who receive approval packages for review.",
+        label: "Saved reviewers",
+        description:
+          "Pick them in one click when you share an approval package in any project.",
         control: {
           kind: "list",
           rows: [
@@ -128,17 +112,31 @@ const initialPlugins: readonly PluginGroup[] = [
               id: "row-1",
               cells: [
                 {
-                  property: "email",
-                  label: "Email",
+                  property: "name",
+                  label: "Name",
                   optional: false,
-                  text: "lead@example.com",
+                  text: "Ada Park",
                   problem: null,
                 },
                 {
-                  property: "role",
-                  label: "Role",
+                  property: "persona",
+                  label: "Persona",
+                  optional: false,
+                  text: "Product lead",
+                  problem: null,
+                },
+                {
+                  property: "email",
+                  label: "Email",
                   optional: true,
-                  text: "Product owner",
+                  text: "ada@example.com",
+                  problem: null,
+                },
+                {
+                  property: "goal",
+                  label: "Goal",
+                  optional: true,
+                  text: "Approve scope and timeline",
                   problem: null,
                 },
               ],
@@ -150,34 +148,6 @@ const initialPlugins: readonly PluginGroup[] = [
     ],
   },
 ];
-
-function Host(args: PluginSettingsViewProps) {
-  const [plugins, setPlugins] = useState(args.plugins);
-
-  const handleToggle = (pluginId: string, key: string, on: boolean) => {
-    args.onToggle(pluginId, key, on);
-    setPlugins((current) =>
-      current === null
-        ? null
-        : current.map((group) => {
-            if (group.plugin !== pluginId) return group;
-            if (key === PLUGIN_ENABLED) return { ...group, enabled: on };
-            return {
-              ...group,
-              fields: group.fields.map((field) =>
-                field.key === key && field.control.kind === "toggle"
-                  ? { ...field, control: { kind: "toggle", on } }
-                  : field,
-              ),
-            };
-          }),
-    );
-  };
-
-  return (
-    <PluginSettingsView {...args} plugins={plugins} onToggle={handleToggle} />
-  );
-}
 
 const meta = {
   title: "Screens/Settings/Plugins",
@@ -227,3 +197,31 @@ export const ReadFailed: Story = {
     fault: "Could not read plugin settings.",
   },
 };
+
+function Host(args: PluginSettingsViewProps) {
+  const [plugins, setPlugins] = useState(args.plugins);
+
+  const handleToggle = (pluginId: string, key: string, on: boolean) => {
+    args.onToggle(pluginId, key, on);
+    setPlugins((current) =>
+      current === null
+        ? null
+        : current.map((group) => {
+            if (group.plugin !== pluginId) return group;
+            if (key === PLUGIN_ENABLED) return { ...group, enabled: on };
+            return {
+              ...group,
+              fields: group.fields.map((field) =>
+                field.key === key && field.control.kind === "toggle"
+                  ? { ...field, control: { kind: "toggle", on } }
+                  : field,
+              ),
+            };
+          }),
+    );
+  };
+
+  return (
+    <PluginSettingsView {...args} plugins={plugins} onToggle={handleToggle} />
+  );
+}

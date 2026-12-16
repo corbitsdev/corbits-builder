@@ -257,11 +257,15 @@ function addImageSlide(
   assets: Assets,
   spec: Extract<Slide, { layout: "image" }>,
 ): void {
-  const hasTitle = spec.title !== undefined && spec.title !== "";
-  const hasCaption = spec.caption !== undefined && spec.caption !== "";
-  if (hasTitle) addTitle(slide, theme, spec.title);
-  const top = hasTitle ? CONTENT_TOP : px(56);
-  const imgH = SLIDE_H - top - (hasCaption ? px(110) : px(72));
+  const title =
+    spec.title !== undefined && spec.title !== "" ? spec.title : undefined;
+  const caption =
+    spec.caption !== undefined && spec.caption !== ""
+      ? spec.caption
+      : undefined;
+  if (title !== undefined) addTitle(slide, theme, title);
+  const top = title !== undefined ? CONTENT_TOP : px(56);
+  const imgH = SLIDE_H - top - (caption !== undefined ? px(110) : px(72));
   slide.addImage({
     data: imageDataUri(assets, spec.image),
     x: MARGIN_X,
@@ -270,8 +274,8 @@ function addImageSlide(
     h: imgH,
     sizing: { type: spec.fit ?? "contain", w: FULL_W, h: imgH },
   });
-  if (hasCaption) {
-    slide.addText(spec.caption, {
+  if (caption !== undefined) {
+    slide.addText(caption, {
       x: MARGIN_X,
       y: SLIDE_H - px(96),
       w: FULL_W,

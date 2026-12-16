@@ -24,8 +24,7 @@ function fakeProject(options: {
     plan: [],
     planned: [],
     now: options.now ?? Date.parse("2026-06-01T12:00:00.000Z"),
-    app: { version: undefined },
-    coordinator: { working: false, since: undefined },
+    coordinator: { working: false },
     runs: [],
     asking: [],
     plans: () => [],
@@ -107,8 +106,11 @@ describe("stakeholder-approvals decisions", () => {
       ],
       Date.parse("2026-06-01T10:00:00.000Z"),
     );
-    const danaId = round.reviewers[0].id;
-    const samId = round.reviewers[1].id;
+    const [dana, sam] = round.reviewers;
+    if (dana === undefined || sam === undefined)
+      throw new Error("expected two reviewers");
+    const danaId = dana.id;
+    const samId = sam.id;
     const decidedAt = "2026-06-01T14:00:00.000Z";
 
     const settled = applyRoundDecisions(
@@ -234,10 +236,12 @@ describe("stakeholder-approvals sign-off", () => {
     expect(prepared?.rounds).toEqual([round]);
     expect(prepared?.workspaceReviewers).toEqual([workspaceReviewer]);
 
+    const [reviewer] = round.reviewers;
+    if (reviewer === undefined) throw new Error("expected reviewer");
     const settledRounds = applyRoundDecisions(
       [round],
       round.id,
-      [{ reviewerId: round.reviewers[0].id, choice: "approve" }],
+      [{ reviewerId: reviewer.id, choice: "approve" }],
       "2026-06-01T12:00:00.000Z",
     );
     const writeRounds = signOff.writes?.[ROUNDS_VALUE];
@@ -248,7 +252,7 @@ describe("stakeholder-approvals sign-off", () => {
         packageVersion: 1,
         reviewers: [
           {
-            reviewerId: round.reviewers[0].id,
+            reviewerId: reviewer.id,
             name: "Dana Chen",
             persona: "CEO",
             choice: "approve",

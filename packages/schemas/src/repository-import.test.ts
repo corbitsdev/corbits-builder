@@ -162,21 +162,26 @@ describe("readRepository drafts", () => {
     expect(report.warnings).toEqual([
       "product_requirements was to be approved but was not found",
     ]);
-    const byKind = Object.fromEntries(
+    const byKind = new Map(
       file.documents.map((document) => [document.kind, document]),
     );
-    expect(byKind.problem_brief.content).toBe("# Brief, revised\n\ntext\n");
-    expect(byKind.problem_brief.approved).toBe(true);
-    expect(byKind.constraints.approved).toBe(false);
-    expect(byKind.approaches.approaches?.recommended).toBe("a");
-    expect(byKind.design.title).toBe("Calm");
-    expect(byKind.design.approved).toBe(true);
+    const kindOf = (kind: string) => {
+      const doc = byKind.get(kind);
+      if (doc === undefined) throw new Error(`missing document ${kind}`);
+      return doc;
+    };
+    expect(kindOf("problem_brief").content).toBe("# Brief, revised\n\ntext\n");
+    expect(kindOf("problem_brief").approved).toBe(true);
+    expect(kindOf("constraints").approved).toBe(false);
+    expect(kindOf("approaches").approaches?.recommended).toBe("a");
+    expect(kindOf("design").title).toBe("Calm");
+    expect(kindOf("design").approved).toBe(true);
     expect(
       Object.keys(
-        DesignBundle.assert(JSON.parse(byKind.design.content)).files,
+        DesignBundle.assert(JSON.parse(kindOf("design").content)).files,
       ).sort(),
     ).toEqual(["DESIGN.md", "designs/index.html", "designs/screens/home.html"]);
-    const bundle = AppBundle.assert(JSON.parse(byKind.app.content));
+    const bundle = AppBundle.assert(JSON.parse(kindOf("app").content));
     expect(bundle.files["bun.lock"]).toBe("{}\n");
   });
 });
@@ -231,12 +236,17 @@ describe("readRepository exports and non-app folders", () => {
       design: "project.json",
       app: "build",
     });
-    const byKind = Object.fromEntries(
+    const byKind = new Map(
       file.documents.map((document) => [document.kind, document]),
     );
-    expect(byKind.problem_brief.content).toBe("brief");
+    const kindOf = (kind: string) => {
+      const doc = byKind.get(kind);
+      if (doc === undefined) throw new Error(`missing document ${kind}`);
+      return doc;
+    };
+    expect(kindOf("problem_brief").content).toBe("brief");
     expect(
-      Object.keys(AppBundle.assert(JSON.parse(byKind.app.content)).files),
+      Object.keys(AppBundle.assert(JSON.parse(kindOf("app").content)).files),
     ).toEqual(["main.go"]);
     expect(file.documents.every((document) => document.approved)).toBe(true);
 

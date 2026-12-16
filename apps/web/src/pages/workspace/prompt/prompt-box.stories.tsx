@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { wording } from "../../../config.ts";
 import { QuestionsCard } from "../screens/questions-card.tsx";
-import { ScreenCard } from "./box-cards.tsx";
+import { ApprovalCard, ScreenCard } from "./box-cards.tsx";
 import {
   composer,
   question,
@@ -13,7 +13,17 @@ import {
 import type { RoomDock } from "./prompt-box.types.ts";
 import { RoomDockView } from "./prompt-box.view.tsx";
 
-const waits = {
+type WaitingKind = "question" | "screen" | "approval";
+
+type Args = {
+  dock: RoomDock;
+  waiting?: WaitingKind;
+  width?: number;
+};
+
+const onApproveBrief = fn();
+
+const waits: Record<WaitingKind, () => ReactNode> = {
   question: () => (
     <QuestionsCard
       question={question}
@@ -22,46 +32,20 @@ const waits = {
     />
   ),
   screen: () => <ScreenCard title="Approve documents" onOpen={fn()} />,
-} satisfies Record<string, () => ReactNode>;
-
-type Args = {
-  dock: RoomDock;
-  waiting?: keyof typeof waits;
-  width?: number;
-};
-
-function Box({ dock, waiting, width = 560 }: Args) {
-  const [text, setText] = useState(dock.kind === "composer" ? dock.text : "");
-  return (
-    <div
-      style={{
-        width: `min(${String(width)}px, 100%)`,
-        margin: "0 auto",
-        paddingTop: 64,
+  approval: () => (
+    <ApprovalCard
+      approval={{
+        artifactId: "artifact-brief",
+        kind: "problem_brief",
+        title: "Problem brief",
+        version: 2,
+        gated: true,
       }}
-    >
-      <RoomDockView
-        waiting={waiting === undefined ? undefined : waits[waiting]()}
-        dock={
-          dock.kind === "composer"
-            ? {
-                ...dock,
-                text,
-                onTextChange: (next) => {
-                  setText(next);
-                  dock.onTextChange(next);
-                },
-                onSend: () => {
-                  dock.onSend();
-                  setText("");
-                },
-              }
-            : dock
-        }
-      />
-    </div>
-  );
-}
+      approving={false}
+      onApprove={onApproveBrief}
+    />
+  ),
+};
 
 const progressKey = `unsent:questions:${question.questionId}`;
 
@@ -76,6 +60,19 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const typed = "Make the summary shorter and say who it is for";
+
+const asking = {
+  dock: { ...composer, placeholder: wording.questions.composerPlaceholder },
+  waiting: "question",
+} satisfies Args;
+
+const commenting = {
+  ...composer,
+  comments: 3,
+  onSendComments: fn(),
+  onShowComments: fn(),
+  onRemoveComments: fn(),
+} satisfies ComposerDock;
 
 export const Resting: Story = {
   args: {
@@ -121,11 +118,6 @@ export const NeedsProvider: Story = {
   args: { dock: { ...composer, needsProvider: true } },
 };
 
-const asking = {
-  dock: { ...composer, placeholder: wording.questions.composerPlaceholder },
-  waiting: "question",
-} satisfies Args;
-
 export const Question: Story = { args: asking };
 
 export const QuestionOwnAnswer: Story = {
@@ -148,13 +140,20 @@ export const ScreenWaitingTyping: Story = {
   },
 };
 
-const commenting = {
-  ...composer,
-  comments: 3,
-  onSendComments: fn(),
-  onShowComments: fn(),
-  onRemoveComments: fn(),
-} satisfies ComposerDock;
+export const ApprovalWaiting: Story = {
+  args: { waiting: "approval" },
+  play: async ({ canvasElement }) => {
+    const actionsSlot = canvasElement.querySelector<HTMLElement>(
+      '[data-slot="composer-actions"]',
+    );
+    await expect(actionsSlot).not.toBeNull();
+    const approveButton = within(actionsSlot!).getByRole("button", {
+      name: "Approve Problem brief",
+    });
+    await userEvent.click(approveButton);
+    await expect(onApproveBrief).toHaveBeenCalled();
+  },
+};
 
 export const CommentsWaiting: Story = {
   args: { dock: commenting },
@@ -220,3 +219,36 @@ export const DarkWorking: Story = {
   args: { dock: working },
   globals: { mode: "dark" },
 };
+
+function Box({ dock, waiting, width = 560 }: Args) {
+  const [text, setText] = useState(dock.kind === "composer" ? dock.text : "");
+  return (
+    <div
+      style={{
+        width: `min(${String(width)}px, 100%)`,
+        margin: "0 auto",
+        paddingTop: 64,
+      }}
+    >
+      <RoomDockView
+        waiting={waiting === undefined ? undefined : waits[waiting]()}
+        dock={
+          dock.kind === "composer"
+            ? {
+                ...dock,
+                text,
+                onTextChange: (next) => {
+                  setText(next);
+                  dock.onTextChange(next);
+                },
+                onSend: () => {
+                  dock.onSend();
+                  setText("");
+                },
+              }
+            : dock
+        }
+      />
+    </div>
+  );
+}

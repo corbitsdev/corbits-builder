@@ -220,7 +220,7 @@ describe("lookCommand page validation and serveWorkspace", () => {
       "escape.html",
     ]) {
       const result = await tool.run({ url: badUrl }, call);
-      expect(result.isError).toBe(true);
+      expect(typeof result !== "string" && result.isError).toBe(true);
     }
   });
 

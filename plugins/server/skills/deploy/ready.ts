@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { cp, mkdtemp, rm } from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -101,7 +102,7 @@ async function run(label: string, command: string) {
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const probe = createServer();
-    probe.once("error", reject);
+    if (probe instanceof EventEmitter) probe.once("error", reject);
     probe.listen(0, "127.0.0.1", () => {
       const { port: free } = probe.address() as AddressInfo;
       probe.close(() => resolve(free));

@@ -51,7 +51,9 @@ const setOf = ({ id, tokens }: { id: string; tokens: unknown }) => ({
 
 const STOP: Position = 4;
 const cardAtStop = (kind: string) => {
-  const card = SLIDERS[0].cards.find(
+  const firstSlider = SLIDERS[0];
+  if (firstSlider === undefined) throw new Error("expected slider");
+  const card = firstSlider.cards.find(
     ({ stops }) => stops[0].look.kind === kind,
   );
   if (card === undefined) throw new Error(`no ${kind} card`);
@@ -144,7 +146,6 @@ function projectWith(
         assignments.set(concept.label, options.assignment(filed, concept));
         return { concept: concept.label, runId: `run-${index}` };
       }),
-    startAlone: unused,
     deploy: unused,
   };
   return { project, assignments };

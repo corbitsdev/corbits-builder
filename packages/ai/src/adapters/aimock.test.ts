@@ -12,13 +12,13 @@ import {
   bytesReader,
   createBlobsMemory,
   type PortContext,
-  type ToolDef,
+  type ToolDefinition,
   type Turn,
 } from "@corbits-experimental/core-protocol";
 import { type } from "arktype";
 import { createModelInference, type Model } from "../index.ts";
 
-const WEATHER_TOOL: ToolDef = {
+const WEATHER_TOOL: ToolDefinition = {
   name: "get_weather",
   description: "Returns the current weather for a city.",
   inputSchema: {

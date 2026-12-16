@@ -1,5 +1,5 @@
 // The slice of oxlint's JS plugin API the rules here use; oxlint does not export these types.
-export type Name = { name?: string; value?: unknown };
+export type Name = { type?: string; name?: string; value?: unknown };
 export type TemplateElement = {
   value?: { cooked?: string | null; raw?: string };
 };

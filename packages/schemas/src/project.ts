@@ -110,17 +110,10 @@ export const ScreenStatus = type({
   "tone?": "'neutral' | 'warning' | 'success'",
 });
 export type ScreenStatus = typeof ScreenStatus.infer;
-// The places of the room a screen fills. A screen shown on its own may stand at an entry place, which
-// says where it stands and opens it.
+// Where a screen shown on its own may stand, which says where it stands and opens it.
 export const ENTRY_PLACES = ["top-right"] as const;
 export const EntryPlace = type.enumerated(...ENTRY_PLACES);
 export type EntryPlace = typeof EntryPlace.infer;
-export const ScreenPlace = type.enumerated(
-  "main-pane",
-  "prompt-box",
-  ...ENTRY_PLACES,
-);
-export type ScreenPlace = typeof ScreenPlace.infer;
 export const ShownScreen = type({
   "+": "reject",
   plugin: "string > 0",
