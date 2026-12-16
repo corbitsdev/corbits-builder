@@ -24,7 +24,7 @@ type StoryArgs = {
   inRoom?: boolean;
 };
 
-type Story = { args?: Partial<StoryArgs> };
+type Story = { args?: Partial<StoryArgs>; tags?: string[] };
 
 const BOTH_ASKED: Advice = {
   navigation: { id: "sidebar", reason: "manySections" },
