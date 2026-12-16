@@ -38,9 +38,11 @@
   border-color: var(--wb-destructive);
 }
 
+/* A note in the margin, a size under the page's text, so it reads as said about the page rather
+   than as more of it; the box it is written in matches. */
 .comment {
   margin: 0;
-  font-size: var(--font-size-content);
+  font-size: var(--font-size-ui);
   line-height: 20px;
   color: var(--wb-foreground);
   overflow-wrap: anywhere;
@@ -131,7 +133,7 @@
   border: 0;
   background: none;
   resize: none;
-  font-size: var(--font-size-content);
+  font-size: var(--font-size-ui);
   line-height: 20px;
   color: var(--wb-foreground);
   overflow-wrap: anywhere;
