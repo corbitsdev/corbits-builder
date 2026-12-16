@@ -18,7 +18,7 @@
   grid-column: 1 / -1;
   padding: 0 0 6px;
   font-size: var(--font-size-ui);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 @media (max-width: 520px) {

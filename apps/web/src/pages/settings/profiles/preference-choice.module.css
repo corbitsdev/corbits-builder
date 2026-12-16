@@ -42,9 +42,9 @@
   color: var(--muted-foreground);
 }
 
+/* Picked shows in the color and the picture's ring, not a heavier caption that would shift. */
 .pictureOption[aria-checked="true"] .caption {
   color: var(--foreground);
-  font-weight: 600;
 }
 
 .radio {
