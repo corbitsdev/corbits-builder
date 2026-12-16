@@ -40,21 +40,30 @@ function needsOwnRow(textarea: HTMLTextAreaElement, text: string): boolean {
   return textWidth(textarea, text) + slack > room;
 }
 
+/** Where the words sit: beside the controls from the start, on a row of their own, or back beside them. */
+type WordsRow = "own-row" | "one-row" | undefined;
+
 /**
- * True once the words outgrow the line beside the controls, when the typing
- * row gives them a full-width row of their own above the controls.
+ * Says once the words outgrow the line beside the controls, when the typing
+ * row gives them a full-width row of their own above the controls. Coming
+ * back to one line is told apart from never having left it, so the row eases
+ * shut only when it was open.
  */
-export function useWordsOwnRow(
+export function useWordsRow(
   inputRef: RefObject<HTMLTextAreaElement | null>,
   text: string,
-): boolean {
-  const [ownRow, setOwnRow] = useState(false);
+): WordsRow {
+  const [wordsRow, setWordsRow] = useState<WordsRow>(undefined);
   useLayoutEffect(() => {
     const textarea = inputRef.current;
     const row = textarea?.closest('[data-slot="prompt-input"]');
     if (textarea === null || row === null || row === undefined) return;
     const measure = () => {
-      setOwnRow(needsOwnRow(textarea, text));
+      const ownRow = needsOwnRow(textarea, text);
+      setWordsRow((was) => {
+        if (ownRow) return "own-row";
+        return was === undefined ? undefined : "one-row";
+      });
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -63,5 +72,5 @@ export function useWordsOwnRow(
       observer.disconnect();
     };
   }, [inputRef, text]);
-  return ownRow;
+  return wordsRow;
 }
