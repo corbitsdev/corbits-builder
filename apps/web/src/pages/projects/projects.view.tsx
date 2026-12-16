@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { FileArchive, FolderOpen } from "lucide-react";
 import {
   AttachmentDropZone,
   Checkbox,
@@ -10,7 +11,7 @@ import {
   ShimmerText,
 } from "@corbits/react-ui";
 import { wording } from "../../config.ts";
-import { Banner, Button } from "../../components/primitives.tsx";
+import { Banner, Button, uiIcon } from "../../components/primitives.tsx";
 import { pastedFiles } from "../../components/composer/pasted-files.ts";
 import { Dictated } from "../../components/dictation/dictation.jsx";
 import { Composer } from "../../components/composer/composer.tsx";
@@ -49,6 +50,9 @@ function ImportActions({
         title={wording.importProject.source}
         onClick={() => importInput.current?.click()}
       >
+        {activity === "importing" ? null : (
+          <FileArchive aria-hidden="true" style={uiIcon} />
+        )}
         {wording.importProject.action}
       </Button>
       <input
@@ -70,6 +74,7 @@ function ImportActions({
         title={wording.importProject.folderSource}
         onClick={onPickFolder ?? (() => folderInput.current?.click())}
       >
+        <FolderOpen aria-hidden="true" style={uiIcon} />
         {wording.importProject.folderAction}
       </Button>
       <input
