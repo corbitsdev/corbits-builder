@@ -1,7 +1,6 @@
 import { useContext } from "react";
 import type { ScreenViewProps } from "@corbits-builder/plugin-ui/screen";
 import { Button } from "@corbits/react-ui";
-import { ArrowLeft } from "lucide-react";
 import {
   ComposerBridgeProvider,
   useComposerBridge,
@@ -13,6 +12,7 @@ import {
 } from "@corbits-builder/plugin-ui/screen-actions";
 import { SettledAnswers } from "@corbits-builder/plugin-ui/screen-card";
 import type { Recommendation } from "../choice-cards.tsx";
+import { StepBack, StepFrame, StepHeading } from "../step-frame.tsx";
 import type { Advice, Recommended } from "./advise.ts";
 import {
   chosen,
@@ -122,22 +122,6 @@ function Settled({ answer }: { answer: Answer }) {
   return <SettledAnswers answers={answers} />;
 }
 
-function BackButton({ onClick }: { onClick: () => void }) {
-  return (
-    <Button
-      type="button"
-      size="icon"
-      variant="ghost"
-      className={styles.back}
-      aria-label={text.back}
-      title={text.back}
-      onClick={onClick}
-    >
-      <ArrowLeft size={18} aria-hidden="true" />
-    </Button>
-  );
-}
-
 function DecideLayout(props: Props) {
   const {
     prepared: { data: asked },
@@ -153,6 +137,7 @@ function DecideLayout(props: Props) {
     return true;
   };
   let question = null;
+  let back = null;
   if (questionOf(asked, draft) === "navigation" && asked.navigation !== null)
     question = (
       <Ask
@@ -170,35 +155,40 @@ function DecideLayout(props: Props) {
         enlargeable={false}
       />
     );
-  else if (asked.records !== null)
-    question = (
-      <>
-        {asked.navigation !== null && (
-          <BackButton onClick={() => props.setDraft({ step: "navigation" })} />
-        )}
-        <Ask
-          key="records"
-          ask={text.records.ask}
-          options={recordsOptions(recordsNavigation(asked, draft))}
-          recommended={recommendation(asked.records)}
-          picked={shownPick(draft.records, asked.records.id)}
-          actionLabel={text.confirm}
-          submitting={submitting}
-          onPick={(records) => props.setDraft(pickedOn(draft, { records }))}
-          onRemove={() => props.setDraft({ records: REMOVED })}
-          onSend={(records, words) => send({ records }, words)}
-          enlargeable
+  else if (asked.records !== null) {
+    if (asked.navigation !== null)
+      back = (
+        <StepBack
+          label={text.back}
+          onClick={() => props.setDraft({ step: "navigation" })}
         />
-      </>
+      );
+    question = (
+      <Ask
+        key="records"
+        ask={text.records.ask}
+        options={recordsOptions(recordsNavigation(asked, draft))}
+        recommended={recommendation(asked.records)}
+        picked={shownPick(draft.records, asked.records.id)}
+        actionLabel={text.confirm}
+        submitting={submitting}
+        onPick={(records) => props.setDraft(pickedOn(draft, { records }))}
+        onRemove={() => props.setDraft({ records: REMOVED })}
+        onSend={(records, words) => send({ records }, words)}
+        enlargeable
+      />
     );
+  }
   return (
-    <section
+    <StepFrame
       className={styles.page}
+      stageClassName={styles.stage}
       data-slot="decide-layout"
       aria-label={text.title}
+      back={back}
     >
       {question}
-    </section>
+    </StepFrame>
   );
 }
 
@@ -249,11 +239,7 @@ function Ask<Id extends string>({
     );
   return (
     <>
-      <header className={styles.header}>
-        <p className={styles.eyebrow}>{text.eyebrow}</p>
-        <h2 className={styles.title}>{ask}</h2>
-        <p className={styles.intro}>{text.hint}</p>
-      </header>
+      <StepHeading eyebrow={text.eyebrow} title={ask} intro={text.hint} />
       <LayoutQuestion
         words={wordsFor(ask)}
         options={options}

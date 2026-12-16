@@ -1,66 +1,35 @@
-.page {
-  position: relative;
-  box-sizing: border-box;
+/* The bottom padding clears the prompt box, so the cards' last row can scroll above it. */
+.stage {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  align-items: center;
+  gap: var(--space-5);
+  padding-inline: var(--space-6);
+  padding-block-end: calc(var(--space-6) + var(--box-height, 0px));
+}
+
+.stage > * {
   width: 100%;
-  max-width: calc(920px + 2 * var(--space-6));
-  margin-inline: auto;
-  padding: var(--space-12) var(--space-6)
-    calc(var(--space-6) + var(--box-height, 0px));
+  max-width: 920px;
+}
+
+@media (max-width: 768px) {
+  .stage {
+    padding-inline: var(--space-4);
+  }
 }
 
 /* Hi-fi 138:2: an enlarged option fills the pane, so the question and its way back step aside. */
-.page:has([data-slot="layout-enlarged"]) {
-  max-width: none;
+.page:has([data-slot="layout-enlarged"]) .stage {
   padding-block-start: var(--space-4);
   padding-inline: var(--space-4);
 }
 
-.page:has([data-slot="layout-enlarged"]) > :is(.header, .back) {
+.page:has([data-slot="layout-enlarged"]) .stage > * {
+  max-width: none;
+}
+
+.page:has([data-slot="layout-enlarged"])
+  :is([data-slot="step-heading"], [data-step-back]) {
   display: none;
-}
-
-/* Back sits in the top padding so it stays clear of the header. It looks like the room's close button, as the look steps' Back does. */
-.back {
-  position: absolute;
-  inset-block-start: var(--space-2);
-  inset-inline-start: var(--space-6);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-control);
-  background: var(--wb-background);
-  color: var(--wb-muted-foreground);
-}
-
-.back:hover {
-  color: var(--wb-foreground);
-}
-
-.header {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  text-align: center;
-}
-
-.eyebrow {
-  margin: 0;
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  color: var(--wb-muted-foreground);
-}
-
-.title {
-  margin: 0;
-  font-size: 2rem;
-  font-weight: 600;
-  color: var(--wb-foreground);
-}
-
-.intro {
-  margin: 0;
-  font-size: 0.9375rem;
-  color: var(--wb-muted-foreground);
 }

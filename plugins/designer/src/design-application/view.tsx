@@ -22,7 +22,8 @@ import { Preview } from "./look-steps.tsx";
 import { QuickDesignCard } from "./quick-design-card.tsx";
 import { quickDesigns } from "./quick-designs.ts";
 import { CLEARED, type Input, type Output } from "./schema.ts";
-import { DesignStep, sendTo, StepBack, type Part } from "./steps.tsx";
+import { StepFrame } from "../step-frame.tsx";
+import { DesignStep, DesignStepBack, sendTo, type Part } from "./steps.tsx";
 import styles from "./view.module.css";
 
 export type Host = {
@@ -147,17 +148,17 @@ function DesignApplication(props: Props) {
   };
   const step = stepOf(active);
   return (
-    <section
-      className={styles.application}
+    <StepFrame
+      stageClassName={styles.stage}
       data-slot="design-application"
       aria-label={text.title}
+      back={
+        step !== undefined && <DesignStepBack draft={active} setDraft={set} />
+      }
     >
-      {step !== undefined && <StepBack draft={active} setDraft={set} />}
-      <div className={styles.stage}>
-        {step === undefined && <QuickDesigns {...part} />}
-        {step !== undefined && <DesignStep step={step} {...part} />}
-      </div>
-    </section>
+      {step === undefined && <QuickDesigns {...part} />}
+      {step !== undefined && <DesignStep step={step} {...part} />}
+    </StepFrame>
   );
 }
 

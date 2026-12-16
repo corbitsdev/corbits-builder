@@ -1,5 +1,3 @@
-import { Button } from "@corbits/react-ui";
-import { ArrowLeft } from "lucide-react";
 import {
   commented,
   type CommentEvent,
@@ -30,8 +28,8 @@ import {
 import { ColorStep, TypographyStep } from "./look-steps.tsx";
 import type { Output, Step } from "./schema.ts";
 import { stepBoxOf } from "./step-box.ts";
+import { StepBack, StepHeading } from "../step-frame.tsx";
 import styles from "./steps.module.css";
-import viewStyles from "./view.module.css";
 
 export type Part = {
   inspiration?: readonly InspirationCard[] | undefined;
@@ -143,42 +141,13 @@ export function DesignStep(props: Props) {
   );
 }
 
-/**
- * The way back from a step, set over the page rather than in what scrolls, so it stays in the
- * corner as the close button does.
- */
-export function StepBack({
+/** The way back from a step, kept in the page's corner by the step's frame. */
+export function DesignStepBack({
   draft,
   setDraft,
 }: Pick<Props, "draft" | "setDraft">) {
   return (
-    <Button
-      type="button"
-      size="icon"
-      variant="outline"
-      className={styles.back}
-      aria-label={text.back}
-      title={text.back}
-      onClick={() => setDraft(backFrom(draft))}
-    >
-      <ArrowLeft size={16} aria-hidden="true" />
-    </Button>
-  );
-}
-
-function Heading({
-  words,
-}: {
-  words: { eyebrow: string; title: string; intro?: string };
-}) {
-  return (
-    <header className={styles.header}>
-      <p className={styles.eyebrow}>{words.eyebrow}</p>
-      <h2 className={viewStyles.heading}>{words.title}</h2>
-      {words.intro === undefined ? null : (
-        <p className={styles.intro}>{words.intro}</p>
-      )}
-    </header>
+    <StepBack label={text.back} onClick={() => setDraft(backFrom(draft))} />
   );
 }
 
@@ -187,14 +156,22 @@ function StepBody({ inspiration, step, draft, setDraft, submitting }: Props) {
   if (step === "color")
     return (
       <>
-        <Heading words={text.steps.color} />
+        <StepHeading
+          eyebrow={text.steps.color.eyebrow}
+          title={text.steps.color.title}
+          intro={text.steps.color.intro}
+        />
         <ColorStep {...look} />
       </>
     );
   if (step === "typography")
     return (
       <>
-        <Heading words={text.steps.typography} />
+        <StepHeading
+          eyebrow={text.steps.typography.eyebrow}
+          title={text.steps.typography.title}
+          intro={text.steps.typography.intro}
+        />
         <TypographyStep {...look} />
       </>
     );
@@ -202,11 +179,9 @@ function StepBody({ inspiration, step, draft, setDraft, submitting }: Props) {
   if (step === "scorecard")
     return (
       <>
-        <Heading
-          words={{
-            eyebrow: text.steps.scorecard.eyebrow,
-            title: text.scorecardTitle,
-          }}
+        <StepHeading
+          eyebrow={text.steps.scorecard.eyebrow}
+          title={text.scorecardTitle}
         />
         <Scorecard
           sliders={sliders.values}
@@ -224,7 +199,11 @@ function StepBody({ inspiration, step, draft, setDraft, submitting }: Props) {
   const words = text.steps.sliders;
   return (
     <>
-      <Heading words={words} />
+      <StepHeading
+        eyebrow={words.eyebrow}
+        title={words.title}
+        intro={words.intro}
+      />
       <AestheticStep
         title={words.feel}
         suggestion={words.suggestion}
