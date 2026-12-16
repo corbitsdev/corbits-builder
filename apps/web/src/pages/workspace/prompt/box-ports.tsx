@@ -4,6 +4,7 @@ import {
   ComposerBridgeProvider,
   type ComposerBridge,
   type PromptAsk,
+  type PromptComments,
   type PromptOffer,
   type PromptSlot,
   type PromptToken,
@@ -34,6 +35,9 @@ export type BoxPorts = {
   /** What a screen over the page shows as chips in the typing row, its pick first, if any. */
   tokens: readonly PromptToken[] | undefined;
   setTokens: PromptSlot<readonly PromptToken[]>;
+  /** The comments a screen over the page holds, if any. */
+  comments: PromptComments | undefined;
+  setComments: PromptSlot<PromptComments>;
   /** How the answer of the screen beside the box is going, if it says. */
   screenSend: ScreenSend | undefined;
   setScreenSend: PromptSlot<ScreenSend>;
@@ -45,6 +49,7 @@ export function useBoxPorts(): BoxPorts {
   const [offer, setOffer] = useState<PromptOffer>();
   const [ask, setAsk] = useState<PromptAsk>();
   const [tokens, setTokens] = useState<readonly PromptToken[]>();
+  const [comments, setComments] = useState<PromptComments>();
   const [screenSend, setScreenSend] = useState<ScreenSend>();
   const toRow = useCallback(
     (buttons: ReactNode) =>
@@ -63,10 +68,12 @@ export function useBoxPorts(): BoxPorts {
       setAsk,
       tokens,
       setTokens,
+      comments,
+      setComments,
       screenSend,
       setScreenSend,
     }),
-    [toRow, placeholder, offer, ask, tokens, screenSend],
+    [toRow, placeholder, offer, ask, tokens, comments, screenSend],
   );
 }
 
@@ -91,6 +98,7 @@ export function InBox({
       setOffer: on ? ports.setOffer : null,
       setAsk: isSpace ? ports.setAsk : null,
       setTokens: on ? ports.setTokens : null,
+      setComments: isSpace ? ports.setComments : null,
     }),
     [on, isSpace, ports],
   );

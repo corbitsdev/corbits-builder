@@ -59,6 +59,7 @@ function renderWithBridge({
     setOffer: null,
     setAsk: null,
     setTokens: null,
+    setComments: null,
   };
 
   const setDraft = mock((change: Draft | ((current: Draft) => Draft)) => {

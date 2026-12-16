@@ -46,6 +46,16 @@ export type PromptToken = {
   onRemove: () => void;
 };
 
+/** The comments a person left on a screen, shown in the box as the one comments chip. */
+export type PromptComments = {
+  /** Saved comments only: one still being written is not yet something to send. */
+  count: number;
+  disabled: boolean;
+  /** Brings the comments into view. */
+  onShow: () => void;
+  onRemove: () => void;
+};
+
 /**
  * Single typed bridge between an active plugin surface and the host prompt composer.
  * Replaces the seven legacy prompt contexts with one typed context.
@@ -63,6 +73,8 @@ export type ComposerBridge = {
   setAsk: PromptSlot<PromptAsk> | null;
   /** Shows removable selection chips in the typing row. */
   setTokens: PromptSlot<readonly PromptToken[]> | null;
+  /** Shows the comments chip for comments left on the surface. */
+  setComments: PromptSlot<PromptComments> | null;
 };
 
 export const ComposerBridgeContext = createContext<ComposerBridge | null>(null);
@@ -107,17 +119,18 @@ export type ComposerBridgeConfig = {
   sendLabel?: string | null | undefined;
   ask?: PromptAsk | undefined;
   tokens?: readonly PromptToken[] | undefined;
+  comments?: PromptComments | undefined;
 };
 
 /**
  * Lets a plugin surface fill the shared prompt box while it is shown: the placeholder,
- * Send (with its label), a question, and removable chips.
+ * Send (with its label), a question, removable chips, and its comments.
  */
 export function useComposerBridge(
   config: ComposerBridgeConfig = {},
 ): ComposerBridge | null {
   const bridge = useContext(ComposerBridgeContext);
-  const { send, sendLabel = null, ask, tokens = [] } = config;
+  const { send, sendLabel = null, ask, tokens = [], comments } = config;
   useSlot(bridge?.setPlaceholder ?? null, config.placeholder);
 
   // The host keeps one taker, question and chip set for as long as the surface offers them and
@@ -126,12 +139,19 @@ export function useComposerBridge(
   const latestSend = useLatest(send);
   const latestAsk = useLatest(ask);
   const latestTokens = useLatest(tokens);
+  const latestComments = useLatest(comments);
   const setOffer = bridge?.setOffer ?? null;
   const setAsk = bridge?.setAsk ?? null;
   const setTokens = bridge?.setTokens ?? null;
+  const setComments = bridge?.setComments ?? null;
   const offered = send !== undefined;
   const drawnAsk = JSON.stringify(ask);
   const drawnTokens = JSON.stringify(tokens);
+  // No comments shows no chip, as no chips do.
+  const drawnComments =
+    comments === undefined || comments.count === 0
+      ? undefined
+      : JSON.stringify(comments);
 
   useEffect(() => {
     if (setOffer === null || !offered) return;
@@ -160,6 +180,22 @@ export function useComposerBridge(
     );
     return () => setTokens(undefined);
   }, [setTokens, drawnTokens, latestTokens]);
+
+  useEffect(() => {
+    const current = latestComments.current;
+    if (
+      setComments === null ||
+      drawnComments === undefined ||
+      current === undefined
+    )
+      return;
+    setComments({
+      ...current,
+      onShow: () => latestComments.current?.onShow(),
+      onRemove: () => latestComments.current?.onRemove(),
+    });
+    return () => setComments(undefined);
+  }, [setComments, drawnComments, latestComments]);
 
   return bridge;
 }

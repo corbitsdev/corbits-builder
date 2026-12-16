@@ -1,8 +1,13 @@
 import { Button } from "@corbits/react-ui";
 import { ArrowLeft } from "lucide-react";
 import {
+  commented,
+  type CommentEvent,
+} from "@corbits-builder/plugin-ui/comments";
+import {
   useComposerBridge,
   type PromptAsk,
+  type PromptComments,
   type PromptToken,
 } from "@corbits-builder/plugin-ui/composer-bridge";
 import type { InspirationCard } from "../aesthetic/schema.ts";
@@ -47,6 +52,44 @@ export function sendTo({ submit, setDraft }: Part, sent: Sent | undefined) {
   return true;
 }
 
+/** The scorecard's saved comments, for the prompt box's comments chip. */
+export function scorecardComments({
+  step,
+  draft,
+  setDraft,
+  submitting,
+  inspiration,
+}: Props): PromptComments | undefined {
+  if (step !== "scorecard") return undefined;
+  const overrides = draft.overrides ?? overridesOf(inspiration);
+  const { comments } = overrides;
+  const first = comments.comments[0];
+  if (first === undefined) return undefined;
+  // The layer hands back read-only lists; the saved value is plain arrays.
+  const change = (event: CommentEvent) => {
+    const next = commented(comments, event);
+    setDraft({
+      overrides: {
+        ...overrides,
+        comments: { comments: [...next.comments], writing: next.writing },
+      },
+    });
+  };
+  const { writing } = comments;
+  return {
+    count: comments.comments.length,
+    disabled: submitting,
+    // Opening the first comment's box scrolls it into view and focuses its field. A second open on
+    // the same pin would close it, so a box already open there stays as it is.
+    onShow: () => {
+      if (submitting) return;
+      if (writing?.kind === "open" && writing.id === first.id) return;
+      change({ kind: "open", id: first.id });
+    },
+    onRemove: () => change({ kind: "clear" }),
+  };
+}
+
 export function DesignStep(props: Props) {
   const { step, draft, setDraft, submitting } = props;
   let active = draft;
@@ -73,6 +116,7 @@ export function DesignStep(props: Props) {
   const bridge = useComposerBridge({
     ask,
     tokens: chips,
+    comments: scorecardComments(props),
     placeholder: box.placeholder,
     send: (words) => sendTo(props, sendOn(active, words)),
     sendLabel: box.label,

@@ -60,7 +60,8 @@ export type CommentEvent<Pin extends Pinned = CommentSpot> =
   | { kind: "type"; words: string }
   | { kind: "save" }
   | { kind: "cancel" }
-  | { kind: "remove"; id: string };
+  | { kind: "remove"; id: string }
+  | { kind: "clear" };
 
 export type Pin = { id: string; at: CommentPoint } & (
   | { state: "new" }
@@ -128,6 +129,12 @@ export function commented<Pin extends Pinned>(
           state.writing !== null && writingId(state.writing) === event.id
             ? null
             : state.writing,
+      };
+    case "clear":
+      // Clears what is saved. A new pin's words were never saved, so they stay where they are.
+      return {
+        comments: [],
+        writing: state.writing?.kind === "new" ? state.writing : null,
       };
   }
 }

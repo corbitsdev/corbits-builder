@@ -134,8 +134,11 @@ export function withScreenSend(
   };
 }
 
-/** The chips a message carries, inline in its words: the comments, then a screen's picks. */
-export function composerTokens({
+/**
+ * The comments the chip stands for: a document's drafts, else a screen's. They do not meet in
+ * practice, since a screen covers the page; if they did, the drafts win, as Send sends them first.
+ */
+function chippedComments({
   comments,
   commentsSending,
   onShowComments,
@@ -149,27 +152,63 @@ export function composerTokens({
   onRemoveComments: (() => void) | undefined;
   ports: BoxPorts;
   busy: boolean;
-}): ComposerEditorToken[] {
-  const tokens: ComposerEditorToken[] = [];
+}): {
+  count: number;
+  busy: boolean;
+  disabled: boolean;
+  onShow: (() => void) | undefined;
+  onRemove: (() => void) | undefined;
+} | null {
   if (comments > 0)
+    return {
+      count: comments,
+      busy: commentsSending,
+      disabled: commentsSending,
+      onShow: onShowComments,
+      onRemove: onRemoveComments,
+    };
+  const screen = ports.comments;
+  if (screen === undefined || screen.count === 0) return null;
+  return {
+    count: screen.count,
+    busy: false,
+    disabled: busy || screen.disabled,
+    onShow: screen.onShow,
+    onRemove: screen.onRemove,
+  };
+}
+
+/** The chips a message carries, inline in its words: the comments, then a screen's picks. */
+export function composerTokens(sources: {
+  comments: number;
+  commentsSending: boolean;
+  onShowComments: (() => void) | undefined;
+  onRemoveComments: (() => void) | undefined;
+  ports: BoxPorts;
+  busy: boolean;
+}): ComposerEditorToken[] {
+  const { ports, busy } = sources;
+  const tokens: ComposerEditorToken[] = [];
+  const comments = chippedComments(sources);
+  if (comments !== null)
     tokens.push({
       id: "comments",
-      onRemove: commentsSending ? undefined : onRemoveComments,
+      onRemove: comments.disabled ? undefined : comments.onRemove,
       view: (
         <BoxToken
           show={{
-            name: wording.promptBox.showComments(comments),
-            busy: commentsSending,
-            onShow: onShowComments,
+            name: wording.promptBox.showComments(comments.count),
+            busy: comments.busy,
+            onShow: comments.onShow,
           }}
           remove={{
-            name: wording.promptBox.removeComments(comments),
-            disabled: commentsSending,
-            onRemove: onRemoveComments,
+            name: wording.promptBox.removeComments(comments.count),
+            disabled: comments.disabled,
+            onRemove: comments.onRemove,
           }}
         >
           <MessageSquare style={uiIcon} aria-hidden="true" />
-          {wording.promptBox.comments(comments)}
+          {wording.promptBox.comments(comments.count)}
         </BoxToken>
       ),
     });
