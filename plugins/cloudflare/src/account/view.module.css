@@ -7,7 +7,6 @@
 .label {
   font-size: var(--font-size-ui);
   line-height: var(--line-height-ui);
-  cursor: pointer;
 }
 
 .link {

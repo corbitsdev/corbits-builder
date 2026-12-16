@@ -108,7 +108,9 @@
   /* The brand orange, read here on the root before `body` turns the library's primary blue. */
   --wb-primary: var(--primary);
   /* Focus is drawn in the action blue, the library's own included; orange is the brand's alone. */
-  --wb-ring: var(--wb-action);
+  /* Focus is drawn in a quiet gray of the words, for the keyboard alone: an aid, never a flash of
+     color on a click. */
+  --wb-ring: color-mix(in oklab, var(--wb-foreground) 28%, transparent);
   --wb-okay: var(--ok);
   --wb-destructive: var(--destructive);
   --wb-destructive-foreground: #ffffff;
@@ -369,24 +371,6 @@ body {
   padding-top: 0;
 }
 
-/* Clickable controls show a hand. UA styles leave `button` at default, and the
-   design-system Button ships no cursor either — so every primary, ghost, crumb,
-   disclosure, and role=button tile used to look inert on hover. */
-button:not(:disabled):not([aria-disabled="true"]),
-[role="button"]:not([aria-disabled="true"]),
-a[href],
-summary,
-label[for],
-select:not(:disabled),
-input[type="button"]:not(:disabled),
-input[type="submit"]:not(:disabled),
-input[type="reset"]:not(:disabled),
-input[type="checkbox"]:not(:disabled),
-input[type="radio"]:not(:disabled),
-input[type="file"]:not(:disabled) {
-  cursor: pointer;
-}
-
 /* A link in a document or a message reads as one at rest: blue and underlined, the line
    thickening under the pointer. */
 [data-slot="prose"] a[href] {
@@ -405,16 +389,8 @@ input[type="file"]:not(:disabled) {
   outline-offset: 3px;
 }
 
-/* The composer's textarea sits inside a rounded wrapper; a plain focus-visible
-   outline on the textarea itself draws a sharp rectangle inside that curve.
-   Ring the rounded wrapper instead via :focus-within, and drop the inner
-   textarea's own ring so only one outline ever shows. */
-form:has(> textarea):focus-within,
-form:has(> div > textarea):focus-within {
-  outline: 2px solid var(--wb-ring);
-  outline-offset: 2px;
-}
-
+/* The composer's caret shows where typing goes; a ring around its box would flash on every click
+   into it. */
 form:has(> textarea) textarea:focus-visible,
 form:has(> div > textarea) textarea:focus-visible {
   outline: none;
@@ -607,4 +583,20 @@ button[aria-disabled="true"] {
 /* The library sets code-like text in its mono face at its small sizes; it reads at the code size. */
 .font-mono:is(.text-xs, .text-sm) {
   font-size: var(--font-size-code);
+}
+
+/* The arrow everywhere, as in a desktop app: a control shows it can be pressed by how it looks and
+   answers hover, not by a hand. Covers links, buttons and the library's cursor-pointer. */
+:is(
+  a[href],
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="link"],
+  summary,
+  label,
+  select,
+  .cursor-pointer
+) {
+  cursor: default;
 }

@@ -256,7 +256,6 @@
   font-family: inherit;
   font-size: var(--font-size-ui);
   line-height: var(--line-height-ui);
-  cursor: pointer;
 }
 
 /* The fill eases in on hover but drops instantly when hover ends. The toggle slides out from

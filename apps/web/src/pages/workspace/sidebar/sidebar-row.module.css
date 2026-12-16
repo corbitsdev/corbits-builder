@@ -15,10 +15,6 @@
   line-height: var(--line-height-ui);
 }
 
-.row[data-opens] {
-  cursor: pointer;
-}
-
 .row[data-opens]:hover {
   background: var(--wb-muted);
 }

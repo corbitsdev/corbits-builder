@@ -158,7 +158,6 @@
   font: inherit;
   font-size: var(--font-size-ui);
   text-underline-offset: 3px;
-  cursor: pointer;
 }
 
 select.quietControl {

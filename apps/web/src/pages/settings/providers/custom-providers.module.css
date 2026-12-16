@@ -118,7 +118,6 @@
   align-items: center;
   gap: var(--space-1);
   width: fit-content;
-  cursor: pointer;
 }
 
 .fullSelect {
@@ -162,7 +161,6 @@
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--wb-muted-foreground);
-  cursor: pointer;
   transition:
     background-color 150ms var(--wb-ease-out),
     color 150ms var(--wb-ease-out);
@@ -246,7 +244,6 @@
   color: var(--wb-foreground);
   font: inherit;
   text-align: left;
-  cursor: pointer;
   transition:
     border-color 150ms var(--wb-ease-out),
     background-color 150ms var(--wb-ease-out),
@@ -425,7 +422,6 @@
   font-size: var(--font-size-ui);
   font-weight: 500;
   line-height: 1.4;
-  cursor: pointer;
   transition:
     border-color 150ms var(--wb-ease-out),
     background-color 150ms var(--wb-ease-out),

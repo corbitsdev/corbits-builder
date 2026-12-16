@@ -14,7 +14,6 @@
   border-radius: 50%;
   background: transparent;
   color: var(--wb-muted-foreground);
-  cursor: pointer;
   flex: none;
   isolation: isolate;
 }

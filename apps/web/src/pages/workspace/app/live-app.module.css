@@ -85,7 +85,6 @@
 }
 
 summary.checklistRow {
-  cursor: pointer;
   list-style: none;
 }
 
@@ -165,7 +164,6 @@ summary.checklistRow:hover {
   color: var(--wb-muted-foreground);
   font-size: var(--font-size-ui);
   text-align: center;
-  cursor: pointer;
 }
 
 .spinner {

@@ -71,7 +71,6 @@
   color: var(--wb-foreground);
   font: inherit;
   text-align: left;
-  cursor: pointer;
   transition:
     border-color 100ms ease,
     box-shadow 100ms ease;

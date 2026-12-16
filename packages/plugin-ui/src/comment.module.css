@@ -25,10 +25,6 @@
     box-shadow 150ms ease;
 }
 
-button.pin {
-  cursor: pointer;
-}
-
 .pin[data-state="new"],
 .pin[data-state="open"] {
   box-shadow:
@@ -108,7 +104,6 @@ button.pin {
   font: inherit;
   font-size: var(--font-size-ui);
   font-weight: 500;
-  cursor: pointer;
 }
 
 .remove {

@@ -23,7 +23,6 @@
   flex: none;
   place-items: center;
   aspect-ratio: 1;
-  cursor: pointer;
 }
 
 /* The mark's own rounding, which the larger button no longer clips. */
@@ -53,10 +52,6 @@
   font-size: var(--font-size-ui);
   font-weight: 600;
   line-height: var(--line-height-ui);
-}
-
-button.project {
-  cursor: pointer;
 }
 
 :is(.mark, button.project) {

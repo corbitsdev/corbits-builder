@@ -104,7 +104,6 @@
 
 .diagnosticsSummary {
   width: fit-content;
-  cursor: pointer;
   font-size: var(--font-size-ui);
   line-height: var(--line-height-ui);
   font-weight: 500;

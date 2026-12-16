@@ -157,7 +157,6 @@
   color: var(--wb-foreground);
   font: inherit;
   text-align: left;
-  cursor: pointer;
   transition:
     border-color 150ms var(--wb-ease-out),
     background-color 150ms var(--wb-ease-out),

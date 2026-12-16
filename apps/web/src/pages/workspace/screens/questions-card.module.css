@@ -132,7 +132,6 @@
   border-radius: 999px;
   background: none;
   color: var(--wb-foreground);
-  cursor: pointer;
 }
 
 .stepBack:hover {
@@ -203,7 +202,6 @@
   font-size: var(--font-size-ui);
   line-height: 1.25rem;
   color: var(--wb-foreground);
-  cursor: pointer;
   transition:
     border-color 120ms ease,
     background-color 120ms ease;

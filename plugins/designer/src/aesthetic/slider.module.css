@@ -56,7 +56,6 @@
   /* Tall enough to touch, while taking only the 20px the thumb needs, so the card keeps its spacing. */
   height: 44px;
   margin-block: -12px;
-  cursor: pointer;
   --thumb-halo:
     var(--wb-shadow),
     0 0 0 4px color-mix(in oklab, var(--wb-action) 18%, transparent);

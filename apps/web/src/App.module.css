@@ -201,7 +201,6 @@
 }
 
 .loadFailureDetails summary {
-  cursor: pointer;
   color: var(--wb-muted-foreground);
   font-size: var(--font-size-ui);
 }

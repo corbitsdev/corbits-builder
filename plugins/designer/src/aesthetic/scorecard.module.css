@@ -37,7 +37,6 @@
   font-size: var(--font-size-ui);
   font-weight: 600;
   text-align: start;
-  cursor: pointer;
 }
 
 @media (hover: hover) and (pointer: fine) {
