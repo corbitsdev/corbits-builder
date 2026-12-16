@@ -1,5 +1,8 @@
 /* A menu down the left, in the project sidebar's rows, beside the open section. */
 .page {
+  /* Its words are labels and controls rather than passages, so a drag across it selects nothing, as
+     in a native app's settings; fields and the diagnostics to copy still select. */
+  user-select: none;
   /* Named, so a row's segments become a list on a phone, where they do not fit on one line. */
   container: choices / inline-size;
   display: grid;
@@ -177,4 +180,8 @@
   color: var(--wb-destructive);
   font-size: var(--font-size-ui);
   line-height: var(--line-height-ui);
+}
+
+.page :is(textarea, input, [contenteditable="true"], pre) {
+  user-select: text;
 }
