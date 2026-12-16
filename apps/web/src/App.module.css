@@ -21,10 +21,8 @@
   grid-column: 1 / -1;
 }
 
-/* Outside a project the sidebar stands in from the window's edges as a project's room sets it,
-   and the page's surface beside it keeps its own inset as the gap. */
+/* Outside a project the sidebar stands in from the window's edges as a project's room sets it. */
 .app > [data-slot="project-sidebar"] {
-  --gap: 0px;
   --offset: var(--surface-step);
 
   margin-block: 0 var(--surface-step);
