@@ -1,9 +1,5 @@
 import type { ClipboardEvent, KeyboardEvent, ReactNode } from "react";
-import {
-  AttachmentDropZone,
-  PromptInput,
-  PromptInputTextarea,
-} from "@corbits/react-ui";
+import { PromptInput, PromptInputTextarea } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
 import { Composer } from "../../../components/composer/composer.tsx";
 import { useWordsRow } from "../../../components/composer/composer-rows.ts";
@@ -21,6 +17,7 @@ import {
   ComposerPanelContent,
   ComposerTokens,
   ComposerToolbar,
+  canAttach,
   withScreenSend,
   type RoomComposer,
 } from "./room-composer-parts.tsx";
@@ -81,7 +78,7 @@ function useComposerSubmission(props: RoomComposerViewProps, ports: BoxPorts) {
     ports.screenSend,
   );
   const accept = props.needsProvider ? null : props.attachments.accept;
-  const attaching = accept !== null && !busy;
+  const attaching = canAttach(props, ports.screenSend);
   const typed = props.text.trim() !== "" || props.attachments.files.length > 0;
   const comments = props.comments ?? 0;
   const commentsBlocked = props.commentsBlocked ?? null;
@@ -176,11 +173,7 @@ function ComposerInputArea({
   const textareaHandlers = useTextareaHandlers(props, sub);
   const wordsRow = useWordsRow(props.inputRef, props.text);
   return (
-    <AttachmentDropZone
-      onFiles={props.attachments.onAdd}
-      disabled={!sub.attaching}
-      label={wording.conversation.dropFiles}
-    >
+    <>
       <ComposerAttachmentStrip
         files={props.attachments.files}
         inputRef={props.inputRef}
@@ -238,7 +231,7 @@ function ComposerInputArea({
           </PromptInput>
         )}
       </Dictated>
-    </AttachmentDropZone>
+    </>
   );
 }
 
