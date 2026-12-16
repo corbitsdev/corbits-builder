@@ -66,6 +66,8 @@ export function ApprovalCard({
     : words.cardLooksGoodLabel(docName);
   const ask = words.cardHeading(docName, approval.version);
   const summary = approval.summary?.trim();
+  const showSummary =
+    onOpen !== undefined && summary !== undefined && summary !== "";
   const action = (
     <Button
       type="button"
@@ -87,15 +89,20 @@ export function ApprovalCard({
       data-kind="approval"
     >
       <header className={styles.head}>
-        <p className={styles.ask}>{ask}</p>
+        <p className={styles.ask}>
+          {ask}
+          {showSummary ? (
+            <span className={styles.askNote}> {words.cardSummary}</span>
+          ) : null}
+        </p>
         {onOpen === undefined ? null : (
           <SmallButton size="sm" variant="outline" onClick={onOpen}>
             <BookOpenText aria-hidden="true" />
-            {wording.promptBox.waiting.openScreen}
+            {words.cardRead}
           </SmallButton>
         )}
       </header>
-      {onOpen !== undefined && summary !== undefined && summary !== "" ? (
+      {showSummary ? (
         <div className={styles.detail} data-slot="approval-summary">
           <Markdown source={summary} />
         </div>

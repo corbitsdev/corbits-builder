@@ -18,9 +18,15 @@
   margin: 0;
   padding-inline-start: 12px;
   font-size: var(--font-size-ui);
-  font-weight: 600;
+  font-weight: 500;
   line-height: 20px;
   overflow-wrap: anywhere;
+}
+
+/* What the white box below holds, said quietly after the document's name. */
+.askNote {
+  color: var(--wb-muted-foreground);
+  font-weight: 400;
 }
 
 /* The shorthand is content, so it sits in a white box of its own, edged and rounded as the typing

@@ -229,6 +229,9 @@ export const coreWording = {
     cardLooksGoodLabel: (document: string) => `Looks good: ${document}`,
     cardHeading: (document: string, version: number) =>
       `${document} v${String(version)}`,
+    /** Beside the heading when the card shows the document's shorthand. */
+    cardSummary: "summary",
+    cardRead: "Read full document",
     failed:
       "Could not save your changes just now—your draft is still intact. Try again, or report this issue if it keeps happening.",
   },
