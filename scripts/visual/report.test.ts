@@ -599,13 +599,13 @@ test("the report carries its format version at the top and in the tab title", ()
     selection: { reasons: {}, leftOut: [] },
     pull: { number: 501, url: "https://github.com/o/r/pull/501" },
   };
-  expect(REPORT_VERSION).toBe("0.13.0");
-  expect(markdown(report)).toContain("Report format v0.13.0");
+  expect(REPORT_VERSION).toBe("0.14.0");
+  expect(markdown(report)).toContain("Report format v0.14.0");
   const page = html(report);
   expect(page).toContain(
-    "<title>Builder UI visual evidence v0.13.0 (PR #501)</title>",
+    "<title>Builder UI visual evidence v0.14.0 (PR #501)</title>",
   );
-  expect(page).toContain("Report format v0.13.0");
+  expect(page).toContain("Report format v0.14.0");
   const { version: _version, ...old } = report;
   expect(html(old)).toContain("unversioned");
 });

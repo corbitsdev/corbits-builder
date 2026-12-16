@@ -8,6 +8,17 @@ export type Graph = {
   importers: Map<string, Set<string>>;
   // Files that only re-export. A change passes through them, but they are not components.
   barrels: Set<string>;
+  // What the build could not read or place, so a quiet gap in the graph shows up in the report.
+  notes: GraphNotes;
+};
+
+export type GraphNotes = {
+  // Larger than MAX_SOURCE_BYTES, so not read.
+  oversized: string[];
+  // Bun's own scanner rejected the file; only the text-based parse covered it.
+  unscanned: string[];
+  // A relative import of a source file that matches no file in the graph.
+  unresolved: { from: string; specifier: string }[];
 };
 
 // Folders that hold source, and the package names and path aliases that point into them.
@@ -23,6 +34,9 @@ export const LAYOUT: Layout = {
 };
 
 const SOURCE = /\.(ts|tsx|css|json|svg)$/;
+// A relative import that should name a file the graph holds (not an image or a font).
+const LOCAL_SOURCE =
+  /^\.\.?\/(?:[^?#]*\/)?[^/.?#]+(?:\.(?:[cm]?[jt]sx?|css|json|svg))?$/;
 const SKIPPED = /(^|\/)(node_modules|dist|storybook-static)\//;
 // Source is untrusted (a fork's pull request), so a file larger than this is not read.
 export const MAX_SOURCE_BYTES = 512 * 1024;
@@ -113,6 +127,20 @@ export function parseSpecifiers(source: string) {
   for (const call of text.matchAll(REQUIRE))
     take(text.slice(call.index + call[0].length).match(MARKED));
   return [...found];
+}
+
+// Every specifier Bun's transpiler finds, which reads JSX text and regex literals correctly where
+// the text-based parse above can lose the rest of a line after a stray quote. It drops type-only
+// imports, so the two are combined. Undefined when the file does not transpile.
+export function scanSpecifiers(source: string) {
+  if (source.length > MAX_SOURCE_BYTES) return [];
+  try {
+    return new Bun.Transpiler({ loader: "tsx" })
+      .scanImports(source)
+      .map((found) => found.path);
+  } catch {
+    return undefined;
+  }
 }
 
 type Resolver = (from: string, specifier: string) => string | undefined;
@@ -238,21 +266,37 @@ export async function buildGraph(
   const resolve = makeResolver(files, layout, workspace);
   const importers = new Map<string, Set<string>>();
   const barrels = new Set<string>();
+  const notes: GraphNotes = { oversized: [], unscanned: [], unresolved: [] };
   await Promise.all(
     [...files].map(async (file) => {
       if (!/\.(ts|tsx)$/.test(file)) return;
       const handle = Bun.file(join(root, file));
-      if (handle.size > MAX_SOURCE_BYTES) return;
+      if (handle.size > MAX_SOURCE_BYTES) {
+        notes.oversized.push(file);
+        return;
+      }
       const source = await handle.text();
       if (isBarrel(source)) barrels.add(file);
-      for (const specifier of parseSpecifiers(source)) {
+      const scanned = scanSpecifiers(source);
+      if (scanned === undefined) notes.unscanned.push(file);
+      for (const specifier of new Set([
+        ...parseSpecifiers(source),
+        ...(scanned ?? []),
+      ])) {
         const target = resolve(file, specifier);
+        if (target === undefined && LOCAL_SOURCE.test(specifier))
+          notes.unresolved.push({ from: file, specifier });
         if (target === undefined || target === file) continue;
         importers.set(target, (importers.get(target) ?? new Set()).add(file));
       }
     }),
   );
-  return { files, importers, barrels };
+  for (const list of [notes.oversized, notes.unscanned]) list.sort();
+  notes.unresolved.sort(
+    (a, b) =>
+      a.from.localeCompare(b.from) || a.specifier.localeCompare(b.specifier),
+  );
+  return { files, importers, barrels, notes };
 }
 
 // The seeds and every file that imports one of them, directly or through other files.

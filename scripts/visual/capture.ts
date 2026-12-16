@@ -356,9 +356,20 @@ export async function run(
     );
     if (indexes.some((index) => index.v !== 5))
       throw new Error("Unsupported Storybook index version");
-    const roles = sourceRoot
+    const graph = sourceRoot ? await buildGraph(sourceRoot) : undefined;
+    const graphHealth = graph && {
+      files: graph.files.size,
+      oversized: graph.notes.oversized.length,
+      unscanned: graph.notes.unscanned.length,
+      unresolved: graph.notes.unresolved.length,
+    };
+    if (graphHealth)
+      console.log(
+        `Import graph: ${graphHealth.files} files, ${graphHealth.oversized} too large to read, ${graphHealth.unscanned} read by text only, ${graphHealth.unresolved} relative imports not found`,
+      );
+    const roles = graph
       ? rolesFor(
-          await buildGraph(sourceRoot),
+          graph,
           await loadPages(),
           Object.values(indexes[1]?.entries ?? {}).filter(
             (entry) =>
@@ -524,6 +535,7 @@ export async function run(
         because: selection.because,
         noScene: selection.noScene,
         leftOut: selection.leftOut,
+        ...(graphHealth ? { graph: graphHealth } : {}),
       },
       scenes,
       ...(pull ? { pull } : {}),

@@ -177,7 +177,7 @@ export const skipReasons: Record<Skip["reason"], string> = {
 };
 // The version of the report format. Bump it when the report's fields or layout change:
 // the minor for a visible or additive change, the major for a break in report.json.
-export const REPORT_VERSION = "0.13.0";
+export const REPORT_VERSION = "0.14.0";
 
 export type Report = {
   // Absent in reports made before versioning began.
@@ -207,6 +207,13 @@ export type Report = {
     because?: Record<string, string>;
     noScene?: { page: string; because: string }[];
     leftOut: string[];
+    // How much of the source the import graph read, for anyone checking why a scene was not picked.
+    graph?: {
+      files: number;
+      oversized: number;
+      unscanned: number;
+      unresolved: number;
+    };
   };
 };
 

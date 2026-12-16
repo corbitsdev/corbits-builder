@@ -7,6 +7,7 @@ import {
   dependents,
   isBarrel,
   parseSpecifiers,
+  scanSpecifiers,
 } from "./imports.ts";
 
 const layout = {
@@ -187,4 +188,34 @@ test("a type-only import is an edge, an unknown package subpath is not, and a ba
     "src/use.tsx",
   ]);
   expect(importersOf(graph, "src/data.json")).toEqual(["src/uses-json.ts"]);
+});
+
+test("an import after a stray quote on the same line is still found", async () => {
+  const jsx = `const A = () => <p>Don't panic</p>, B = lazy(() => import("./b.ts"));\n`;
+  const regex = `const re = /'/, C = () => import("./c.ts");\n`;
+  expect(parseSpecifiers(jsx)).toEqual([]);
+  expect(scanSpecifiers(jsx)).toContain("./b.ts");
+  expect(scanSpecifiers(regex)).toContain("./c.ts");
+  const graph = await graphOf({
+    "src/a.tsx": jsx + regex,
+    "src/b.ts": "export const b = 1;",
+    "src/c.ts": "export const c = 1;",
+  });
+  expect(importersOf(graph, "src/b.ts")).toEqual(["src/a.tsx"]);
+  expect(importersOf(graph, "src/c.ts")).toEqual(["src/a.tsx"]);
+});
+
+test("the graph says what it could not read or place", async () => {
+  const graph = await graphOf({
+    "src/big.ts": `export const x = "${"a".repeat(600_000)}";`,
+    "src/broken.ts": 'export const a = if;\nimport b from "./b.ts";\n',
+    "src/b.ts": "export const b = 1;",
+    "src/ok.ts": `import "./missing.ts";\nimport logo from "./logo.png";\nimport "react";\n`,
+  });
+  expect(graph.notes.oversized).toEqual(["src/big.ts"]);
+  expect(graph.notes.unscanned).toEqual(["src/broken.ts"]);
+  expect(graph.notes.unresolved).toEqual([
+    { from: "src/ok.ts", specifier: "./missing.ts" },
+  ]);
+  expect(importersOf(graph, "src/b.ts")).toEqual(["src/broken.ts"]);
 });
