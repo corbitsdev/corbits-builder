@@ -1,5 +1,6 @@
 import { type } from "arktype";
 import { expect, test } from "bun:test";
+import { validateInput } from "@corbits-builder/plugin";
 import { MAX_NOTES_LENGTH, type SliderValues } from "../aesthetic/schema.ts";
 import { scorecard } from "../aesthetic/traits.ts";
 import { lookAnswers } from "../look-answers.ts";
@@ -167,6 +168,39 @@ test("scorecard feedback round-trip, prepare reopen, and Looks right", () => {
   const bad = (raw: unknown) => Input({ cardOverrides: raw });
   expect(bad({ corners: { title: "x" } })).toBeInstanceOf(type.errors);
   expect(bad({ [c]: { stop: 2 } })).toBeInstanceOf(type.errors);
+});
+
+test("guided-feedback sliders reopen the scorecard unchanged", () => {
+  const sliders = { values: MOVED, notes: WORDS };
+  const sent = sendOn({ ...ON_TYPOGRAPHY, step: "scorecard", sliders }, WORDS);
+  if (sent === undefined || !("answer" in sent)) throw new Error("No answer");
+  const input = Input.assert({
+    step: "scorecard",
+    sliders: sent.answer.sliders,
+  });
+  expect(definition.prepare?.(input, {}).saved?.sliders).toEqual(sliders);
+});
+
+test("flat and wrapped sliders read the same and name the one wrong field", () => {
+  const read = (sliders: unknown) => {
+    const checked = validateInput("look", definition, { sliders }, {});
+    if (checked.ok) return checked.input.sliders;
+    return checked.refusal.wrong.map(({ problem }) => problem);
+  };
+  const { "mass-elite": _omitted, ...missing } = MOVED;
+  const stops = "must be 1, 2, 3 or 4";
+  const cases = [
+    [MOVED, { values: MOVED }],
+    [{ ...MOVED, "mass-elite": 5 }, [`values.mass-elite ${stops} (was 5)`]],
+    [{ ...MOVED, "mass-elite": "4" }, [`values.mass-elite ${stops} (was "4")`]],
+    [missing, [`values.mass-elite ${stops} (was missing)`]],
+  ];
+  for (const [values, expected] of cases) {
+    expect(read(values)).toEqual(expected);
+    expect(read({ values })).toEqual(expected);
+  }
+  expect(read("warm")).toEqual(["must be an object (was a string)"]);
+  expect(read({ values: MOVED, extra: 1 })).toEqual(["extra must be removed"]);
 });
 
 test("base64 inspiration images stay out of overrides and finished answers", () => {

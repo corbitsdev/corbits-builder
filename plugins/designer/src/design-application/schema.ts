@@ -4,7 +4,6 @@ import {
   DesignOverrides,
   DesignSliders,
   InspirationInputCards,
-  SliderValues,
 } from "../aesthetic/schema.ts";
 import { SLIDER_CARD_KEYS } from "../aesthetic/traits.ts";
 import { MAX_WORDS_LENGTH, Words } from "../decide-layout/schema.ts";
@@ -55,13 +54,19 @@ const QuickDesignId = oneOf(quickDesigns.map(({ id }) => id));
 const StepName = oneOf(PATHS.guided.steps.map(([step]) => step));
 export { MAX_WORDS_LENGTH };
 
+// Saved screens can hold the four stops without the values field. The wrap comes before the check,
+// so a wrong stop gives one error. A union gives an error for each shape.
+const SlidersInput = type("object")
+  .pipe((sliders) => ("values" in sliders ? sliders : { values: sliders }))
+  .to(DesignSliders);
+
 // The screen draws its own sample of each look; the coordinator may pass inspiration cards from
 // what the person already shared, said or objected to in the conversation.
 export const Input = type({
   "+": "reject",
   "inspiration?": InspirationInputCards,
   "step?": "'scorecard'",
-  "sliders?": SliderValues,
+  "sliders?": SlidersInput,
   "cardOverrides?": CardOverrides.narrow(
     (cards, ctx) =>
       Object.keys(cards).every((key) => SLIDER_CARD_KEYS.includes(key)) ||

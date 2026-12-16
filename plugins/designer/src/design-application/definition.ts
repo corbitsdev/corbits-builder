@@ -288,7 +288,7 @@ export default defineSurface({
         saved: {
           ...pathChange("guided"),
           step: "scorecard",
-          sliders: { ...sliders, values: input.sliders ?? sliders.values },
+          sliders: { ...sliders, ...input.sliders },
           overrides: next,
         },
         inspiration,
@@ -315,7 +315,10 @@ export default defineSurface({
           "Up to 4 cards for the guided path's inspiration row, holding what the person already shared in chat. Each card has a unique id, a title, an optional from for context the badge does not show (a filename or an earlier step), and a source: 'said' or 'objected' with its quote, or 'inspiration' with optional materialNames naming 1 or 2 uploaded images, such as ['moodboard.png']. Leave it out until something specific has come up.",
       },
       step: { about: "'scorecard' reopens after guided-feedback." },
-      sliders: { about: "Four sliders (1-4); pass guided-feedback's values." },
+      sliders: {
+        about:
+          '{ values: { "friendly-authority", "playful-serious", "young-mature", "mass-elite" }, notes? }. Each of the four values is 1, 2, 3 or 4. Start from the sliders in the guided-feedback answer.',
+      },
       cardOverrides: { about: "Word overrides ({ title?, not? }) by key." },
     },
   },
