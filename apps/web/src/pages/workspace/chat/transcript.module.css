@@ -148,10 +148,17 @@
   transition: opacity var(--duration-micro) var(--ease-out);
 }
 
+/* Under the header it picks up where the header's near-solid fill leaves off, and eases out. */
 .ends::before {
   top: 0;
-  height: var(--space-3);
-  background: linear-gradient(to bottom, var(--wb-background), transparent);
+  height: var(--space-5);
+  background: linear-gradient(
+    to bottom,
+    color-mix(in oklch, var(--wb-background) 88%, transparent),
+    color-mix(in oklch, var(--wb-background) 66%, transparent) 35%,
+    color-mix(in oklch, var(--wb-background) 30%, transparent) 70%,
+    transparent
+  );
 }
 
 .ends::after {

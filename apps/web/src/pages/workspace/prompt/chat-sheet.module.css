@@ -154,7 +154,9 @@
   flex-direction: column;
   min-height: 0;
   max-height: min(60vh, 560px);
-  overflow: hidden;
+  /* The header's controls stand a hair above its top edge, so the clip reaches out that far. */
+  overflow: clip;
+  overflow-clip-margin: 2px;
 }
 
 .history[hidden] {
@@ -189,11 +191,12 @@
 /* No heading: the messages under it are plainly the chat, so the header holds only its controls.
    It lies over the thread's own top inset, which a full page keeps for reading, so the first line
    starts right under it; lines scrolled up are hidden behind its fill rather than cut half way. */
-/* Its controls sit tucked into the sheet's rounded corner, a step from its top and right edges:
-   it rises over the sheet's top padding to get there. */
+/* Its controls sit in the sheet's rounded corner, concentric with it: the last one's round face,
+   half the corner's radius, is centered on the corner's own center, 12px in from the top and the
+   right. The header rises a hair over the history's top edge to get there. */
 .header {
   position: absolute;
-  inset: -6px 0 auto;
+  inset: -2px 0 auto;
   z-index: 1;
   display: flex;
   align-items: center;
@@ -202,28 +205,22 @@
   gap: var(--space-2);
   flex: none;
   height: var(--chat-header);
-  padding: 0 calc(var(--space-2) - 1px) 0 var(--space-4);
+  padding: 0 calc(var(--space-2) + 3px) 0 var(--space-4);
 }
 
-/* Lines scrolled up fade under the header rather than being cut at its edge: the sheet's color
-   rises through a short eased fade below it, and holds nearly, not wholly, solid behind the
-   controls, as the fade into the prompt box does. It stops short of the scroll bar, which runs on
-   beside the header untouched. */
+/* Behind the controls the sheet's color holds nearly, not wholly, solid, as the fade into the
+   prompt box ends, turning whole only at the history's top edge so lines are never seen sliced by
+   it. The thread's own fade carries on below it (transcript.module.css). It stops short of the
+   scroll bar, which runs on beside the header untouched. */
 .header::before {
-  --fade: var(--space-5);
-  --fade-color: var(--wb-background);
   content: "";
   position: absolute;
-  inset: 0 var(--chat-bar) calc(-1 * var(--fade)) 0;
+  inset: 0 var(--chat-bar) 0 0;
   z-index: -1;
   background: linear-gradient(
     to top,
-    transparent,
-    color-mix(in oklch, var(--fade-color) 30%, transparent)
-      calc(var(--fade) * 0.3),
-    color-mix(in oklch, var(--fade-color) 66%, transparent)
-      calc(var(--fade) * 0.65),
-    color-mix(in oklch, var(--fade-color) 88%, transparent) var(--fade)
+    color-mix(in oklch, var(--wb-background) 88%, transparent),
+    var(--wb-background)
   );
   pointer-events: none;
 }
