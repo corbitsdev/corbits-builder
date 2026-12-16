@@ -84,7 +84,7 @@
   }
 }
 
-/* One part of the surface, each under a hairline but the first. */
+/* One part of the surface; the parts' own headings set them apart, so no rule runs between them. */
 .surface {
   display: flex;
   flex: none;
@@ -94,7 +94,7 @@
 }
 
 .surface + .surface {
-  border-block-start: 1px solid var(--wb-divider);
+  padding-block-start: var(--space-2);
 }
 
 /* When the parts are more than the window, a part with a list that scrolls gives way to the rest. */

@@ -30,7 +30,7 @@
   overscroll-behavior: contain;
   color: var(--wb-muted-foreground);
   font-size: var(--font-size-content);
-  line-height: 20px;
+  line-height: 24px;
   overflow-wrap: anywhere;
 }
 
@@ -60,7 +60,7 @@
 }
 
 .detail [data-slot="prose"] li + li {
-  margin-top: 2px;
+  margin-top: var(--space-1);
 }
 
 .detail [data-slot="prose"] li::marker {
