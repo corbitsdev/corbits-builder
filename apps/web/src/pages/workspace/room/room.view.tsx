@@ -69,6 +69,7 @@ function RoomOverlayLayers(args: {
   onProjectFocusCapture: (event: FocusEvent<HTMLElement>) => void;
   onProjectBlurCapture: (event: FocusEvent<HTMLElement>) => void;
   sheetShown: boolean;
+  keepWaitingActions: boolean;
   side: RoomSpaceDescriptor | null;
   headingRef: RefObject<HTMLHeadingElement | null>;
   spaceScreen: ReactNode;
@@ -93,12 +94,18 @@ function RoomOverlayLayers(args: {
           />
         </div>
       ) : null}
-      {args.sheetShown && args.side !== null ? (
-        <div className={styles.page} data-slot="room-space-sheet">
-          <PluginSpace title={args.side.title} headingRef={args.headingRef}>
-            {args.spaceScreen}
-          </PluginSpace>
-        </div>
+      {args.side !== null ? (
+        args.sheetShown ? (
+          <div className={styles.page} data-slot="room-space-sheet">
+            <PluginSpace title={args.side.title} headingRef={args.headingRef}>
+              {args.spaceScreen}
+            </PluginSpace>
+          </div>
+        ) : args.keepWaitingActions ? (
+          <div hidden data-slot="room-space-actions">
+            <ActionOnly value>{args.spaceScreen}</ActionOnly>
+          </div>
+        ) : null
       ) : null}
     </>
   );
@@ -129,12 +136,12 @@ function resolveRoomDockContent(args: {
     (args.sheetShown || args.modalShown) && args.waiting?.kind === "screen"
       ? undefined
       : waitingCard(args.waiting, args.openSpace, boxSpace);
+  let spaceAs: "space" | "card" | null = null;
+  if (args.waiting?.kind === "screen")
+    spaceAs = args.sheetShown ? "space" : "card";
   const spaceScreen =
     args.side === null ? null : (
-      <InBox
-        ports={args.ports}
-        as={args.waiting?.kind === "screen" ? "space" : null}
-      >
+      <InBox ports={args.ports} as={spaceAs}>
         {args.pluginSpace}
       </InBox>
     );
@@ -341,6 +348,7 @@ export function RoomView(props: RoomViewProps) {
             onProjectFocusCapture={spaceState.onProjectFocusCapture}
             onProjectBlurCapture={spaceState.onProjectBlurCapture}
             sheetShown={sheetShown}
+            keepWaitingActions={waiting?.kind === "screen"}
             side={spaceState.side}
             headingRef={spaceState.headingRef}
             spaceScreen={

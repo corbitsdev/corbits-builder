@@ -145,7 +145,15 @@ function OpenScreenFrame<Out>({
       <ComposerBridgeProvider value={frameBridge}>
         <ScreenDecision value={activeDecision}>
           <div className={styles.screen} inert={busy}>
-            {actionOnly ? null : view}
+            {actionOnly ? (
+              decision !== undefined ? (
+                <div hidden inert>
+                  {view}
+                </div>
+              ) : null
+            ) : (
+              view
+            )}
             {decision !== undefined &&
             offer !== undefined &&
             (actionOnly || promptBoxSize === "sm") ? (
