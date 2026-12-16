@@ -6,7 +6,7 @@
   max-width: 920px;
 }
 
-/* The sample lays out at a desktop's width, then draws at half size, wide enough to read as a page and short enough to leave the options in view. */
+/* The sample is one page of a set size, twice as wide as it is tall. */
 .preview {
   position: relative;
   display: block;
@@ -22,14 +22,19 @@
   box-shadow: none;
 }
 
+/* The page keeps its own size and scales to the frame, so its text and corners keep their proportions at any width. --fit is the frame's width against the page's. */
 .page {
   position: absolute;
   inset-block-start: 0;
   inset-inline-start: 0;
   display: flex;
   flex-direction: column;
-  width: 200%;
-  height: 200%;
-  transform: scale(0.5);
+  width: 920px;
+  height: 460px;
+  transform: scale(var(--fit, 1));
   transform-origin: 0 0;
+}
+
+.fitted {
+  display: block;
 }
