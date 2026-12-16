@@ -9,7 +9,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
-  padding: var(--surface-inset);
+  padding: 0 var(--surface-inset) var(--surface-inset);
   overflow: hidden;
   background: var(--wb-background);
 }

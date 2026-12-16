@@ -27,7 +27,7 @@
   --gap: 0px;
   --offset: var(--surface-inset);
 
-  margin-block: var(--surface-inset);
+  margin-block: 0 var(--surface-inset);
 }
 
 /* ---- Canvas ---- */
@@ -74,7 +74,7 @@
   --wb-background: var(--surface-room);
   --wb-card: var(--surface-room);
 
-  margin: var(--surface-inset);
+  margin: 0 var(--surface-inset) var(--surface-inset);
   border-radius: var(--radius-lg);
   background: var(--surface-room);
   box-shadow: var(--surface-edge);

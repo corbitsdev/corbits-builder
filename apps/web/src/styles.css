@@ -34,8 +34,9 @@
   --surface-overlay: var(--neutral-0);
   --surface-fill: var(--neutral-150);
   --surface-room: var(--surface-overlay);
-  /* Those surfaces stand in from the window and from each other by this tiny inset, edged with a
-     hairline, so the page shows around them as depth. */
+  /* Those surfaces stand in from the window's sides and foot and from each other by this tiny inset,
+     edged with a hairline, so the page shows around them as depth. Their tops meet the header's
+     foot, whose items stand as far above it as below the window's top. */
   --surface-inset: 6px;
   --surface-edge: 0 0 0 0.5px var(--wb-border-strong);
 }
