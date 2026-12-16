@@ -2,13 +2,16 @@ import { useState, type ComponentProps, type ReactNode } from "react";
 import { Button as UiButton } from "@corbits/react-ui";
 import {
   Menu,
-  MenuContent,
   MenuItem,
   MenuSeparator,
   MenuTrigger,
 } from "@corbits/react-ui/ui/menu";
 import { Ellipsis } from "lucide-react";
-import { DangerMenuItem, dataFlag } from "../../components/primitives.tsx";
+import {
+  DangerMenuItem,
+  dataFlag,
+  MenuPanel,
+} from "../../components/primitives.tsx";
 import styles from "./settings-row.module.css";
 
 /** A row's left column: its name in bold, then its hint, or one line per hint in a list. */
@@ -192,7 +195,7 @@ export function SettingsRowActions({
           <Ellipsis aria-hidden="true" />
         </UiButton>
       </MenuTrigger>
-      <MenuContent align="end">
+      <MenuPanel align="end">
         {onEdit !== undefined && (
           <>
             <MenuItem disabled={busy || !editable} onSelect={onEdit}>
@@ -202,7 +205,7 @@ export function SettingsRowActions({
           </>
         )}
         {danger}
-      </MenuContent>
+      </MenuPanel>
     </Menu>
   );
 }

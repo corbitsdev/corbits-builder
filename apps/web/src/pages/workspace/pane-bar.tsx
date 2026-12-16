@@ -1,14 +1,17 @@
 import { Button } from "@corbits/react-ui";
 import {
   Menu,
-  MenuContent,
   MenuItem,
   MenuLabel,
   MenuTrigger,
 } from "@corbits/react-ui/ui/menu";
 import { Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { Fragment, useEffect, useRef, type ReactNode, type Ref } from "react";
-import { MenuItemLabel, uiIcon } from "../../components/primitives.tsx";
+import {
+  MenuItemLabel,
+  MenuPanel,
+  uiIcon,
+} from "../../components/primitives.tsx";
 import { wording } from "../../config.ts";
 import {
   useStoredPreference,
@@ -173,9 +176,9 @@ function LeafActionButton({
   return (
     <Menu>
       <MenuTrigger asChild>{button}</MenuTrigger>
-      <MenuContent align="center" side={upright ? "left" : "top"}>
+      <MenuPanel align="center" side={upright ? "left" : "top"}>
         {menu}
-      </MenuContent>
+      </MenuPanel>
     </Menu>
   );
 }

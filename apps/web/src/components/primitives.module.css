@@ -181,21 +181,36 @@ button.quietControl {
   outline-offset: 2px;
 }
 
+/* Menus read as the system's: a raised sheet of the overlay surface with the lift's shadow and a
+   hairline, tight rows at the interface's size, a soft fill for the row under the pointer and
+   separators that stop short of the edges. */
 .menuPanel {
-  min-width: 14rem;
-  padding: 6px;
-  border-radius: var(--radius-lg);
+  min-width: 12rem;
+  padding: 5px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--surface-overlay);
   box-shadow:
-    var(--wb-pane-shadow),
-    0 8px 24px rgb(0 0 0 / 0.16);
+    0 0 0 0.5px var(--wb-border-strong),
+    var(--wb-raised-shadow);
 }
 
-.menuPanel > [role="menuitem"] {
-  padding: 8px 10px;
+.menuPanel [role="menuitem"] {
+  min-height: 26px;
+  padding: 3px 10px;
+  border-radius: 5px;
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
+  transition: none;
 }
 
-.menuPanel > [role="separator"] {
-  margin: 6px 4px;
+.menuPanel [role="menuitem"][data-highlighted] {
+  background: var(--surface-fill);
+}
+
+.menuPanel [role="separator"] {
+  margin: 5px 10px;
+  background: var(--wb-divider);
 }
 
 /* ShimmerText draws its sweep from these two variables and, without motion, shows the first. */
