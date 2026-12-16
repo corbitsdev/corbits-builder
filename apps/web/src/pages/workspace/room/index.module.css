@@ -14,8 +14,8 @@
   background: var(--wb-background);
 }
 
-/* While the person is in the open chat sheet, what lies behind it dims, so the conversation reads
-   as the thing in hand; the pointer moving back out onto the page brings the page back. The dim
+/* While the person is in the open chat sheet, what lies behind it washes out toward the page's
+   color, so the conversation reads as the thing in hand; the pointer moving back out onto the page brings the page back. The dim
    lies over the page and conversation and under the dock that holds the sheet. */
 .main::after {
   position: absolute;
@@ -23,7 +23,7 @@
   z-index: 10;
   pointer-events: none;
   content: "";
-  background: color-mix(in oklch, var(--wb-foreground) 12%, transparent);
+  background: color-mix(in oklch, var(--wb-background) 55%, transparent);
   opacity: 0;
   transition: opacity var(--duration-standard) var(--ease-out);
 }
