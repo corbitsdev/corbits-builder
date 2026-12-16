@@ -15,7 +15,7 @@
 }
 
 /* While the person is in the open chat sheet, what lies behind it washes out toward the page's
-   color, so the conversation reads as the thing in hand; the pointer moving back out onto the page brings the page back. The dim
+   color, so the conversation reads as the thing in hand, from the moment it sets off opening; the pointer moving back out onto the page brings the page back. The dim
    lies over the page and conversation and under the dock that holds the sheet. */
 .main::after {
   position: absolute;
@@ -23,14 +23,14 @@
   z-index: 10;
   pointer-events: none;
   content: "";
-  background: color-mix(in oklch, var(--wb-background) 55%, transparent);
+  background: color-mix(in oklch, var(--wb-background) 65%, transparent);
   opacity: 0;
   /* Just long enough to read as a change of light rather than a cut. */
   transition: opacity calc(var(--duration-micro) / 2) var(--ease-out);
 }
 
 @media (hover: hover) {
-  .main:has([data-slot="chat-sheet"][data-state="open"]:hover)::after {
+  .main:has([data-slot="chat-sheet"][data-toward="open"]:hover)::after {
     opacity: 1;
   }
 }

@@ -213,6 +213,7 @@ export function ChatSheet(props: ChatSheetProps & { box: ReactNode }) {
       className={styles.sheet}
       data-slot="chat-sheet"
       data-state={motion.sheetState}
+      data-toward={motion.toward}
       data-held={motion.held ? "" : undefined}
     >
       <div

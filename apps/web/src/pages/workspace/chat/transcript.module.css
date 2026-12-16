@@ -176,7 +176,8 @@
 }
 
 .ends[data-above]::before,
-.ends[data-below]::after {
+.ends[data-below]::after,
+[data-slot="chat-sheet"][data-state="moving"] .ends::before {
   opacity: 1;
 }
 

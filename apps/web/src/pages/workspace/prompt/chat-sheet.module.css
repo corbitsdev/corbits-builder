@@ -167,11 +167,12 @@
 }
 
 /* Between closed and open the history is given its height a frame at a time and is pinned to the
-   box, so the newest line shows first. Whatever does not fit fades out under the top edge rather
-   than being cut by it. */
+   box, so the newest line shows first. Whatever does not fit goes out under the header's fill and
+   the thread's fade, the same as once it lands (transcript.module.css), so nothing changes as it
+   settles; the clip holds to its edge, as no control's ring needs room while it moves. */
 .sheet[data-state="moving"] .history {
   justify-content: flex-end;
-  mask-image: linear-gradient(to bottom, transparent, #000 var(--fade, 0px));
+  overflow-clip-margin: 0px;
 }
 
 .sheet[data-state="moving"] .messages {

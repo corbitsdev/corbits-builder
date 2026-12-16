@@ -255,6 +255,8 @@ export function useChatSheetMotion(args: {
       onUpChange,
     });
   const height = useRef(defaultPull ?? 0);
+  // Which way the sheet last set off, so what answers its opening can start with the motion.
+  const [toward, setToward] = useState<"open" | "closed">(state);
   const spring = useRef<number | null>(null);
   const refocus = useRef<"grip" | "handle" | null>(null);
   const pull = useRef<AbortController | null>(null);
@@ -272,7 +274,8 @@ export function useChatSheetMotion(args: {
     setMoving(false);
     setState(next);
   };
-  const glide = (to: "open" | "closed", velocity = 0) =>
+  const glide = (to: "open" | "closed", velocity = 0) => {
+    setToward(to);
     runSpringGlide({
       to,
       velocity,
@@ -284,6 +287,7 @@ export function useChatSheetMotion(args: {
       setMoving,
       stopSpring,
     });
+  };
   const go = (to: "open" | "closed", animate: boolean) => {
     refocus.current = to === "open" ? "handle" : "grip";
     if (!animate) return settle(to);
@@ -340,6 +344,7 @@ export function useChatSheetMotion(args: {
   });
   return {
     sheetState: moving ? "moving" : state,
+    toward: moving ? toward : state,
     shown,
     moving,
     held,
