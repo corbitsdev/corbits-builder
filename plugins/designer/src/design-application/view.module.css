@@ -16,8 +16,9 @@
   align-items: center;
   gap: var(--space-8);
   min-height: 0;
+  --stage-top: var(--space-8);
   position: relative;
-  padding-block-start: var(--space-8);
+  padding-block-start: var(--stage-top);
   padding-inline: var(--space-6);
   padding-block-end: max(
     12rem,
@@ -34,7 +35,8 @@
 @media (max-width: 768px) {
   .stage {
     gap: var(--space-5);
-    padding-block-start: var(--space-6);
+    --stage-top: var(--space-6);
+    padding-block-start: var(--stage-top);
     padding-inline: var(--space-4);
   }
 

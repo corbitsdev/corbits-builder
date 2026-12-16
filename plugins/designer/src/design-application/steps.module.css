@@ -23,11 +23,18 @@
   color: var(--wb-foreground);
 }
 
+/* The eyebrow's line is centred on the corner buttons, Back and close, so the three read as one
+   row across the top. */
 .header {
+  --eyebrow-line: 1rem;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-2);
+  margin-top: calc(
+    var(--room-close-top) + var(--control-height-sm) / 2 - var(--eyebrow-line) /
+      2 - var(--stage-top)
+  );
   margin-bottom: var(--space-2);
   text-align: center;
 }
@@ -36,7 +43,7 @@
   margin: 0;
   font-size: 0.75rem;
   font-weight: 600;
-  line-height: 1rem;
+  line-height: var(--eyebrow-line);
   text-transform: uppercase;
   color: var(--wb-muted-foreground);
 }
