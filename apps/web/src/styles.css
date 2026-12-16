@@ -142,6 +142,14 @@
   --font-size-code: 12px;
   --line-height-ui: calc(20 / 14);
   --line-height-content: 1.7;
+  /* The design library's own sizes read at ours, so its components sit at the same three sizes as
+     the app's: its small and extra small text is the interface's, its base text is content. Its
+     classes read these variables, and a declaration outside its layer wins. */
+  --text-xs: var(--font-size-ui);
+  --text-xs--line-height: var(--line-height-ui);
+  --text-sm: var(--font-size-ui);
+  --text-sm--line-height: var(--line-height-ui);
+  --text-base: var(--font-size-content);
   /* Each icon size sits with the text size of the same name, a step larger so a glyph reads at the
      weight of the words beside it. */
   --icon-size-ui: 16px;
@@ -594,4 +602,9 @@ button[aria-disabled="true"] {
 /* A sheet on the gray ground has a top edge of its own, so the controls line up with that. */
 [data-ground="grey"] {
   --document-controls-top: var(--document-page-inset);
+}
+
+/* The library sets code-like text in its mono face at its small sizes; it reads at the code size. */
+.font-mono:is(.text-xs, .text-sm) {
+  font-size: var(--font-size-code);
 }

@@ -58,14 +58,9 @@
   gap: 0;
 }
 
-/* The library's empty state sets its words a size class under the interface's; here they read at
-   the interface's size, the title a step above. */
+/* The empty state's title reads at the content size, a step above its description. */
 .log [data-slot="conversation-empty-state"] p:first-child {
   font-size: var(--font-size-content);
-}
-
-.log [data-slot="conversation-empty-state"] p:not(:first-child) {
-  font-size: var(--font-size-ui);
 }
 
 /* A turn arriving. The newest row rises into place. The reserve under a
