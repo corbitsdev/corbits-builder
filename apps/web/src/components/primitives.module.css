@@ -214,7 +214,13 @@ button.quietControl {
   outline: none;
 }
 
+/* The row under the pointer sits one step off the sheet: the card surface in light, the fill in
+   dark, where the sheet already lies half a step from it. */
 .menuPanel [role="menuitem"][data-highlighted] {
+  background: var(--surface-card);
+}
+
+:global(.dark) .menuPanel [role="menuitem"][data-highlighted] {
   background: var(--surface-fill);
 }
 
