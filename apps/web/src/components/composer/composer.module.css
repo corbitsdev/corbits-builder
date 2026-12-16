@@ -293,6 +293,53 @@
   margin-inline-start: auto;
 }
 
+/* The row eases open and shut rather than jumping a line, so the page around
+   the box glides with it. The words keep their place at the top while the
+   controls are uncovered beneath. It is clipped only while it moves: the
+   model list floats out of this row the rest of the time. Where a height
+   cannot ease to its natural size the row simply changes at once. */
+@supports (interpolate-size: allow-keywords) {
+  @media (prefers-reduced-motion: no-preference) {
+    .box [data-slot="prompt-input"][data-words] {
+      interpolate-size: allow-keywords;
+      animation-duration: 150ms;
+      animation-timing-function: var(--ease-out);
+    }
+
+    .box [data-slot="prompt-input"][data-words="own-row"] {
+      animation-name: words-take-row;
+    }
+
+    .box [data-slot="prompt-input"][data-words="one-row"] {
+      animation-name: words-rejoin-row;
+    }
+  }
+}
+
+/* One line of words with the row's padding is 48px, and a second row with its
+   gap adds 36px; each starts from the height the other rests at. */
+@keyframes words-take-row {
+  from {
+    height: 48px;
+    overflow: clip;
+  }
+
+  99% {
+    overflow: clip;
+  }
+}
+
+@keyframes words-rejoin-row {
+  from {
+    height: 84px;
+    overflow: clip;
+  }
+
+  99% {
+    overflow: clip;
+  }
+}
+
 @media (max-width: 520px) {
   .box [data-slot="prompt-input"] {
     flex-wrap: wrap;
