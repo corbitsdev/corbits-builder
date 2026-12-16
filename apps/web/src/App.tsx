@@ -19,6 +19,7 @@ import { ProjectLibrary } from "./pages/projects/project-library.jsx";
 import { Projects } from "./pages/projects/projects.jsx";
 import { AddProviderDialog } from "./pages/settings/providers/providers.tsx";
 import { Settings } from "./pages/settings/settings.jsx";
+import { SettingsDialog } from "./pages/settings/settings.view.tsx";
 import { StageWorkspace } from "./pages/workspace/room/index.tsx";
 import { RoomSkeleton } from "./pages/workspace/room/room-skeleton.tsx";
 
@@ -49,6 +50,10 @@ export function App() {
         {...app.view}
         page={app.page === null ? null : shellPage(app.page)}
       />
+      {/* Over the page rather than in its place, so the page beneath keeps its state. */}
+      <SettingsDialog open={app.settings.open} onClose={app.settings.onClose}>
+        <Settings {...app.settings.props} />
+      </SettingsDialog>
       {/* Outside the .app grid: its section would otherwise take the canvas's row. */}
       <Toaster theme={resolvedMode} richColors closeButton />
     </>
@@ -89,7 +94,5 @@ function shellPage(page: ShellPage) {
       return <NoProjectOpen />;
     case "projectLoadFailure":
       return <ProjectLoadFailure {...page.props} />;
-    case "settings":
-      return <Settings {...page.props} />;
   }
 }

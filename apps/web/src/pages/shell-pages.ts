@@ -2,7 +2,6 @@ import type { ComponentProps } from "react";
 import type { ModelProvider } from "@corbits-builder/schemas/models";
 import { wording } from "../config.ts";
 import { notify } from "../lib/notice.ts";
-import type { ServerUser } from "../api/auth.ts";
 import type { ProjectSummary } from "../api/types.ts";
 import { needsModelSetup } from "./model-setup.model.ts";
 import type { ProjectLibraryProps } from "./projects/project-library.model.ts";
@@ -10,15 +9,9 @@ import type {
   ProjectsProps,
   StartingProject,
 } from "./projects/projects.model.ts";
-import type { SettingsProps } from "./settings/settings.model.ts";
 import type { StageWorkspace } from "./workspace/room/index.tsx";
 import type { AppViewProps, ProjectLoadFailureProps } from "../App.view.tsx";
-import {
-  recentProjects,
-  settingsBackLabel,
-  type SettingsOrigin,
-  type View,
-} from "../lib/app-navigation.ts";
+import { recentProjects, type View } from "../lib/app-navigation.ts";
 
 /** The page on screen, with what its component takes. */
 export type ShellPage =
@@ -26,8 +19,7 @@ export type ShellPage =
   | { name: "library"; props: ProjectLibraryProps }
   | { name: "project"; props: ComponentProps<typeof StageWorkspace> }
   | { name: "noProject" }
-  | { name: "projectLoadFailure"; props: ProjectLoadFailureProps }
-  | { name: "settings"; props: SettingsProps };
+  | { name: "projectLoadFailure"; props: ProjectLoadFailureProps };
 
 export type ShellPageArgs = {
   view: View;
@@ -40,17 +32,12 @@ export type ShellPageArgs = {
   openProjectSummary: ProjectSummary | null;
   openingMessage: string | undefined;
   settledMissId: string | null;
-  activeUser: ServerUser | null;
-  settingsFrom: SettingsOrigin;
   onOpenProject: (projectId: string, openingMessage?: string) => void;
   onStarting: (start: StartingProject | null) => void;
   onCreated: (projectId: string) => void;
   onRefresh: () => void;
-  onLeaveSettings: () => void;
   onNavigate: (next: View) => void;
   onProjectError: (cause: unknown) => void;
-  onUserChanged: (user: ServerUser | null) => void;
-  onSignOut: () => Promise<void>;
   onRetryMissingProject: () => void;
 };
 
@@ -127,24 +114,6 @@ export function buildShellPage(args: ShellPageArgs): ShellPage | null {
         onChanged: args.onRefresh,
         onError: args.onProjectError,
         onNotice: notify,
-      },
-    };
-  }
-  if (args.view === "settings") {
-    return {
-      name: "settings",
-      props: {
-        onChanged: args.onRefresh,
-        user: args.activeUser,
-        onUserChanged: args.onUserChanged,
-        onSignOut: args.onSignOut,
-        back: {
-          to: settingsBackLabel(
-            args.settingsFrom,
-            args.openProjectSummary?.title,
-          ),
-          onBack: args.onLeaveSettings,
-        },
       },
     };
   }

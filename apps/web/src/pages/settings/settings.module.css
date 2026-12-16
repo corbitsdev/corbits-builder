@@ -1,57 +1,49 @@
+/* Large, unlike the app's other dialogs: Settings is a place to work in, not a question. Fixed
+   height, so the sheet keeps its size as tabs change and only the open pane scrolls. */
+.dialog[data-side="center"] {
+  width: min(1040px, calc(100vw - 64px));
+  max-width: none;
+  height: min(760px, calc(100dvh - 64px));
+  max-height: none;
+}
+
+.dialogBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .page {
   /* Named, so a row's segments become a list on a phone, where they do not fit on one line. */
   container: choices / inline-size;
-  max-width: 768px;
-  width: 100%;
+  flex: 1;
   min-width: 0;
-  margin: 0 auto;
-  /* The canvas already holds the page off the header above it. */
-  padding: 0 var(--space-6) var(--space-12);
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-}
-
-/* The title, led by the way back when there is one. */
-.header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-/* Pulled into the gutter by its own padding, so the arrow's stroke lines up with the tabs. */
-.back {
-  margin-inline-start: -10px;
-  color: var(--wb-muted-foreground);
-}
-
-.back:hover {
-  color: var(--wb-foreground);
-}
-
-.header > h1 {
-  margin: 0;
-  font-size: 21px;
-  font-weight: 600;
-  line-height: 1.5;
-  letter-spacing: -0.02em;
 }
 
 .mobileTabs {
   display: none;
-  width: 100%;
   min-width: 0;
+  padding: 16px 16px 0;
 }
 
 .tabs {
-  gap: var(--space-4);
+  flex: 1;
+  min-height: 0;
+  gap: 0;
 }
 
+/* The tabs stand still under the header; a tab's own inset lines its label up with the pane's. */
 .tabs > [role="tablist"] {
+  flex: none;
   flex-wrap: nowrap;
+  padding: 4px 4px 0;
   overflow-x: auto;
   scrollbar-width: none;
-  border-bottom-color: color-mix(in srgb, var(--border) 60%, transparent);
+  border-bottom-color: var(--wb-divider);
 }
 
 .tabs [role="tab"] {
@@ -60,16 +52,23 @@
 }
 
 .tabs > [role="tabpanel"] {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 16px;
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
   outline: none;
 }
 
-/* At phone width the canvas's own padding is the gutter. */
+/* A phone keeps a margin of the page around the sheet, but a narrow one. */
 @media (max-width: 560px) {
-  .page {
-    padding: 0 0 var(--space-12);
+  .dialog[data-side="center"] {
+    width: calc(100vw - 20px);
+    height: calc(100dvh - 20px);
   }
 }
 

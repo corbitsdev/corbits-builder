@@ -12,7 +12,7 @@ import { ProvidersSectionView } from "./providers/providers.view.tsx";
 import secrets from "./secrets.stories.tsx";
 import { SecretsSectionView } from "./secrets.view.tsx";
 import type { AccountProps, SettingsViewProps } from "./settings.types.ts";
-import { SettingsView } from "./settings.view.tsx";
+import { SettingsDialog, SettingsView } from "./settings.view.tsx";
 
 function Host(args: SettingsViewProps) {
   const [tab, setTab] = useState(args.tab);
@@ -49,7 +49,6 @@ const meta = {
     appearance: { theme: "system", onThemeChange: fn() },
     account,
     showCollaborators: true,
-    back: { to: "Bakery orders", onBack: fn() },
   },
   render: (args) => <Host {...args} />,
 } satisfies Meta<typeof SettingsView>;
@@ -59,16 +58,30 @@ type Story = StoryObj<typeof meta>;
 
 export const Models: Story = {};
 
-/** The arrow returns to where Settings came from, and so does Escape. */
-export const Back: Story = {
-  play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
+const onClose = fn();
+
+/** Open over the page as a large sheet; Escape and the close return to the page. */
+export const InDialog: Story = {
+  render: (args) => (
+    <SettingsDialog open onClose={onClose}>
+      <Host {...args} />
+    </SettingsDialog>
+  ),
+  play: async ({ canvasElement }) => {
+    onClose.mockClear();
+    // The sheet is portalled out of the story's root.
+    const body = within(canvasElement.ownerDocument.body);
+    const sheet = await body.findByRole("dialog", { name: "Settings" });
     await userEvent.click(
-      canvas.getByRole("button", { name: "Back to Bakery orders" }),
+      within(sheet).getByRole("tab", { name: "Preferences" }),
     );
-    await expect(args.back?.onBack).toHaveBeenCalledTimes(1);
+    await expect(
+      within(sheet).getByRole("tab", { name: "Preferences" }),
+    ).toHaveAttribute("aria-selected", "true");
     await userEvent.keyboard("{Escape}");
-    await expect(args.back?.onBack).toHaveBeenCalledTimes(2);
+    await expect(onClose).toHaveBeenCalledTimes(1);
+    await userEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    await expect(onClose).toHaveBeenCalledTimes(2);
   },
 };
 

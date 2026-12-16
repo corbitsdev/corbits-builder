@@ -12,7 +12,10 @@ import { ProjectLibraryView } from "./pages/projects/project-library.view.tsx";
 import projects from "./pages/projects/projects.stories.tsx";
 import { ProjectsView } from "./pages/projects/projects.view.tsx";
 import settings from "./pages/settings/settings.stories.tsx";
-import { SettingsView } from "./pages/settings/settings.view.tsx";
+import {
+  SettingsDialog,
+  SettingsView,
+} from "./pages/settings/settings.view.tsx";
 
 const meta = {
   title: "Screens/Shell/App",
@@ -47,6 +50,7 @@ const meta = {
     server: { state: "answering" },
     setupFault: null,
     page: <p>The page on screen.</p>,
+    settingsOpen: false,
   },
 } satisfies Meta<typeof AppView>;
 
@@ -124,16 +128,35 @@ export const Library: Story = {
   },
 };
 
+/** Settings opens over the page it was opened from, which stays beneath it. */
 export const Settings: Story = {
   args: {
-    current: "settings",
-    page: <SettingsView {...settings.args} />,
+    current: "library",
+    page: <ProjectLibraryView {...library.args} />,
+    settingsOpen: true,
   },
+  render: (args) => (
+    <>
+      <AppView {...args} />
+      <SettingsDialog open onClose={fn()}>
+        <SettingsView {...settings.args} />
+      </SettingsDialog>
+    </>
+  ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    // The open sheet hides the page from assistive tech, the header with it.
     await expect(
-      canvas.getByRole("button", { name: wording.shell.settings }),
+      canvas.getByRole("button", {
+        name: wording.shell.settings,
+        hidden: true,
+      }),
     ).toHaveAttribute("aria-current", "page");
+    await expect(
+      within(canvasElement.ownerDocument.body).getByRole("dialog", {
+        name: wording.settings.title,
+      }),
+    ).toBeVisible();
   },
 };
 

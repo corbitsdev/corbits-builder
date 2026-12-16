@@ -19,9 +19,10 @@ export function AppView({
   server,
   setupFault,
   page,
+  settingsOpen,
 }: AppViewProps) {
   const home = current === "newProject";
-  const bare = home || current === "library" || current === "settings";
+  const bare = home || current === "library";
   // State, not a ref, so the page draws into the selected tab's slot as soon as it is there.
   const [tabActions, setTabActions] = useState<HTMLDivElement | null>(null);
   return (
@@ -33,11 +34,11 @@ export function AppView({
       <ShellHeaderView
         {...header}
         current={
-          // The starting project's tab is the one selected, though its page is still home's.
-          home && header.startingTab === null
-            ? "home"
-            : current === "settings"
-              ? "settings"
+          settingsOpen
+            ? "settings"
+            : // The starting project's tab is the one selected, though its page is still home's.
+              home && header.startingTab === null
+              ? "home"
               : null
         }
         tabActionsRef={setTabActions}

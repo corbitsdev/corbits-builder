@@ -9,10 +9,7 @@ export type SettingsProps = {
   onChanged: () => void;
   /** Who is signed in; the Account section names them. */
   user?: ServerUser | null;
-  onUserChanged?: (user: ServerUser) => void;
   onSignOut?: () => Promise<void>;
-  /** Where Settings was opened, to return to. */
-  back?: { to: string; onBack: () => void };
 };
 
 function isSettingsTab(value: string | null): value is SettingsTab {
@@ -33,16 +30,17 @@ function tabInUrl(): SettingsTab {
   return normalizeTab(requested) ?? "providers";
 }
 
-/** Replaces rather than pushes, so switching tabs never adds a Back step. */
+/** Replaces rather than pushes, so switching tabs never adds a Back step. Only while Settings is
+ * open: once Back has left it, the page's address is no longer Settings' to write. */
 function writeSearch(edit: (search: URLSearchParams) => void): void {
   if (typeof window === "undefined") return;
   const url = new URL(window.location.href);
+  if (url.searchParams.get("view") !== "settings") return;
   edit(url.searchParams);
   window.history.replaceState(window.history.state, "", url);
 }
 
-/** Keeps the open tab in the address bar while Settings is shown, and takes
- * back on leaving only the parameters it added. */
+/** Keeps the open tab in the address bar while Settings is open; closing it takes the tab away. */
 function useTabInUrl(): [SettingsTab, (tab: SettingsTab) => void] {
   const [picked, setPicked] = useState<SettingsTab | null>(null);
   const activeTab = picked ?? tabInUrl();
@@ -53,19 +51,7 @@ function useTabInUrl(): [SettingsTab, (tab: SettingsTab) => void] {
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
   useEffect(() => {
-    const addedView =
-      typeof window !== "undefined" &&
-      new URLSearchParams(window.location.search).get("view") !== "settings";
-    return () =>
-      writeSearch((search) => {
-        search.delete("tab");
-        if (addedView && search.get("view") === "settings")
-          search.delete("view");
-      });
-  }, []);
-  useEffect(() => {
     writeSearch((search) => {
-      search.set("view", "settings");
       search.set("tab", activeTab);
     });
   }, [activeTab]);
@@ -75,7 +61,6 @@ function useTabInUrl(): [SettingsTab, (tab: SettingsTab) => void] {
 export function useSettings({
   user = null,
   onSignOut,
-  back,
 }: SettingsProps): Omit<SettingsViewProps, keyof SettingsSlots> {
   const [activeTab, setActiveTab] = useTabInUrl();
   const { mode, setMode } = useTheme();
@@ -109,7 +94,6 @@ export function useSettings({
       theme: mode,
       onThemeChange: setMode,
     },
-    ...(back !== undefined ? { back } : {}),
     account: user && {
       name: user.name,
       email: user.email,

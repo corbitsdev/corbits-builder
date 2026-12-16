@@ -10,7 +10,7 @@ export type AppViewProps = {
    * The place on screen: its sidebar row is marked, and an open project fills
    * the canvas. Null when the address names none of them.
    */
-  current: "newProject" | "library" | "project" | "settings" | null;
+  current: "newProject" | "library" | "project" | null;
   /** A project's room is on the page, and its own sidebar stands where the workspace's would. */
   roomOpen: boolean;
   /** The sidebar outside a project, all but its marked row, which the shell keeps. */
@@ -22,6 +22,8 @@ export type AppViewProps = {
   setupFault: string | null;
   /** The page on screen. */
   page: ReactNode;
+  /** Settings is open over the page; its button in the header is marked. */
+  settingsOpen: boolean;
 };
 
 export type BootViewProps = {

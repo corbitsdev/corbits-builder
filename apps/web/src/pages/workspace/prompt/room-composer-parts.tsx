@@ -7,7 +7,7 @@ import {
   type AttachmentItem,
 } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
-import { navigate } from "../../../lib/routes.ts";
+import { openSettingsUrl } from "../../../lib/routes.ts";
 import { Fault, uiIcon } from "../../../components/primitives.tsx";
 import { InBox, type BoxPorts } from "./box-ports.tsx";
 import type { ComposerAction } from "./box-submit.ts";
@@ -52,7 +52,8 @@ export type RoomComposer = {
   onStop?: () => void;
 };
 
-const SETTINGS_MODELS_PATH = "/?view=settings&tab=providers";
+// Query only, so a link opened in a new window keeps this project beneath Settings.
+const SETTINGS_MODELS_HREF = "?view=settings&tab=providers";
 const SETTINGS_FAULT_PATTERN =
   /\b(?:api[\s-]*key|unauthorized|expired|401|403|settings)\b/iu;
 
@@ -214,7 +215,7 @@ export function ComposerNotes({
             <>
               {" "}
               <a
-                href={SETTINGS_MODELS_PATH}
+                href={SETTINGS_MODELS_HREF}
                 className="underline underline-offset-2 text-muted-foreground hover:text-foreground"
                 onClick={(event) => {
                   if (
@@ -226,7 +227,7 @@ export function ComposerNotes({
                   )
                     return;
                   event.preventDefault();
-                  navigate(SETTINGS_MODELS_PATH);
+                  openSettingsUrl("providers");
                 }}
               >
                 {wording.action.openSettings}
