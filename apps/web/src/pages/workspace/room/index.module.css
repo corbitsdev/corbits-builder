@@ -25,7 +25,8 @@
   content: "";
   background: color-mix(in oklch, var(--wb-background) 55%, transparent);
   opacity: 0;
-  transition: opacity var(--duration-standard) var(--ease-out);
+  /* Just long enough to read as a change of light rather than a cut. */
+  transition: opacity calc(var(--duration-micro) / 2) var(--ease-out);
 }
 
 @media (hover: hover) {
