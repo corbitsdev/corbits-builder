@@ -182,8 +182,7 @@ button.quietControl {
 }
 
 /* Menus read as the system's: a raised sheet of the overlay surface with the lift's shadow and a
-   hairline, tight rows at the interface's size, a soft fill for the row under the pointer and
-   separators that stop short of the edges. */
+   hairline, tight rows at the interface's size, and a soft fill for the row under the pointer. */
 .menuPanel {
   min-width: 12rem;
   padding: 5px;
@@ -213,8 +212,9 @@ button.quietControl {
   background: var(--surface-fill);
 }
 
+/* Separators run the sheet's full width, through its padding. */
 .menuPanel [role="separator"] {
-  margin: 5px 10px;
+  margin: 5px -5px;
   background: var(--wb-divider);
 }
 
