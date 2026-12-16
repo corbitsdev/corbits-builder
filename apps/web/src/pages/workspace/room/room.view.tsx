@@ -6,6 +6,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { ComposerWords } from "@corbits-builder/plugin-ui/screen-actions";
 import { wording } from "../../../config.ts";
 import {
   ArtifactPane,
@@ -244,6 +245,15 @@ export function RoomView(props: RoomViewProps) {
     openSpace,
     ports,
   });
+  const composerWords =
+    dock.kind === "composer"
+      ? {
+          typed: dock.text,
+          clear: (sent: string) => {
+            if (dock.inputRef.current?.value === sent) dock.onTextChange("");
+          },
+        }
+      : null;
   const closeSheet = () => {
     setCoverEpoch((count) => count + 1);
     spaceState.closeSheet();
@@ -333,7 +343,11 @@ export function RoomView(props: RoomViewProps) {
             sheetShown={sheetShown}
             side={spaceState.side}
             headingRef={spaceState.headingRef}
-            spaceScreen={dockContent.spaceScreen}
+            spaceScreen={
+              <ComposerWords value={composerWords}>
+                {dockContent.spaceScreen}
+              </ComposerWords>
+            }
           />
           <div
             ref={dockRef}

@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { ConversationPart } from "@corbits/react-ui";
+import type { ProjectArtifact } from "../../../api/types.ts";
 import {
   sentItemId,
   turnItemId,
   visibleChatText,
   withLiveTurn,
+  withMaterialImages,
   withSteps,
   type TranscriptTurn,
 } from "./visible-chat.ts";
@@ -104,6 +106,58 @@ describe("the send the conversation pins", () => {
 
   test("nothing while every turn was loaded from the mirror", () => {
     expect(sentItemId([asked, replied], false)).toBeUndefined();
+  });
+});
+
+describe("the pictures on committed turns", () => {
+  const logo: ProjectArtifact = {
+    artifactId: "a-1",
+    kind: "material:a-1",
+    title: "logo.png",
+    version: 2,
+    sha256: "0".repeat(64),
+    filedAt: new Date(20).toISOString(),
+    materialUrl: "/materials/a-1?v=2",
+  };
+  const attached = (at: number, paths: string): TranscriptTurn => ({
+    role: "person",
+    text: `[The person attached ${paths}]\nUse this`,
+    at,
+  });
+  const urls = (turn: TranscriptTurn) =>
+    withMaterialImages([turn], [logo])[0]?.parts?.flatMap((part) =>
+      part.kind === "file" ? [part.url] : [],
+    );
+
+  test("a turn sent with the current version shows it", () => {
+    expect(urls(attached(20, "inputs/logo.png"))).toEqual([logo.materialUrl]);
+  });
+
+  test("an older version, a repeated name or another file keeps its plain tile", () => {
+    expect(urls(attached(19, "inputs/logo.png"))).toEqual([undefined]);
+    expect(urls(attached(20, "inputs/logo.png, inputs/logo.png"))).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(urls(attached(20, "inputs/notes.txt"))).toEqual([undefined]);
+  });
+
+  test("a non-material artifact sharing an image filename does not drop the material thumbnail", () => {
+    const nonMaterial: ProjectArtifact = {
+      artifactId: "a-2",
+      kind: "design_option",
+      title: logo.title,
+      version: 1,
+      sha256: logo.sha256,
+      filedAt: logo.filedAt,
+    };
+    const parts = withMaterialImages(
+      [attached(20, "inputs/logo.png")],
+      [logo, nonMaterial],
+    )[0]?.parts;
+    expect(
+      parts?.flatMap((part) => (part.kind === "file" ? [part.url] : [])),
+    ).toEqual([logo.materialUrl]);
   });
 });
 

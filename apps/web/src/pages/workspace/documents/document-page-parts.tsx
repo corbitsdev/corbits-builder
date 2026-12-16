@@ -1,4 +1,5 @@
 import { Button } from "@corbits/react-ui";
+import { Menu, MenuContent, MenuTrigger } from "@corbits/react-ui/ui/menu";
 import { ChevronRight, MessageSquare } from "lucide-react";
 import {
   useId,
@@ -306,19 +307,27 @@ function FileActions({ files }: { files: PaneBarGroup }) {
       role="group"
       aria-label={wording.documentViewer.file}
     >
-      {files.map((action) =>
-        action.note === true || action.onSelect === undefined ? (
-          <span
-            key={action.id}
-            className={styles.fileNote}
-            role="status"
-            aria-label={action.label}
-            title={action.label}
-          >
-            {action.icon}
-            {action.text === undefined ? null : <span>{action.text}</span>}
-          </span>
-        ) : (
+      {files.map((action) => {
+        const words =
+          action.text === undefined ? null : <span>{action.text}</span>;
+        if (
+          action.menu === undefined &&
+          (action.note === true || action.onSelect === undefined)
+        ) {
+          return (
+            <span
+              key={action.id}
+              className={styles.fileNote}
+              role="status"
+              aria-label={action.label}
+              title={action.label}
+            >
+              {action.icon}
+              {words}
+            </span>
+          );
+        }
+        const button = (
           <Button
             key={action.id}
             type="button"
@@ -328,7 +337,7 @@ function FileActions({ files }: { files: PaneBarGroup }) {
             title={action.label}
             aria-label={action.label}
             disabled={action.disabled}
-            onClick={action.onSelect}
+            {...(action.menu === undefined ? { onClick: action.onSelect } : {})}
             {...(action.onPrepare === undefined
               ? {}
               : {
@@ -336,11 +345,19 @@ function FileActions({ files }: { files: PaneBarGroup }) {
                   onFocus: action.onPrepare,
                 })}
           >
-            {action.icon}
-            <span>{action.text}</span>
+            {action.menu === undefined ? action.icon : words}
+            {action.menu === undefined ? words : action.icon}
           </Button>
-        ),
-      )}
+        );
+        return action.menu === undefined ? (
+          button
+        ) : (
+          <Menu key={action.id}>
+            <MenuTrigger asChild>{button}</MenuTrigger>
+            <MenuContent align="end">{action.menu}</MenuContent>
+          </Menu>
+        );
+      })}
     </div>
   );
 }

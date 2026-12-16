@@ -1,5 +1,9 @@
 import type { ProjectArtifact } from "../../../api/types.ts";
-import { isApproved, isDocumentKind } from "@corbits-builder/schemas/artifact";
+import {
+  isApproved,
+  isApprovedOnce,
+  isDocumentKind,
+} from "@corbits-builder/schemas/artifact";
 import { inShort } from "@corbits-builder/schemas/in-short";
 import { wording } from "../../../config.ts";
 import type { DeliverableState } from "./deliverable-block.tsx";
@@ -21,6 +25,7 @@ export type PaneDocument = {
   approval?: {
     approvedVersion: number | undefined;
     approvedAt: string | undefined;
+    once: boolean;
   };
 };
 
@@ -83,20 +88,23 @@ export function paneDocument(
   item: ProjectArtifact,
   seen: SeenVersions,
 ): PaneDocument {
-  const approved = isApproved(item);
+  const filed = filedArtifact(item);
+  const approved = isApproved(filed);
   const doc: PaneDocument = {
     id: item.kind,
     title: item.title,
-    status: approved
-      ? wording.documentStatus.approved(item.version)
-      : wording.documentStatus.drafted(item.version),
+    status:
+      approved && item.approvedVersion !== undefined
+        ? wording.documentStatus.approved(item.approvedVersion)
+        : wording.documentStatus.drafted(item.version),
     approved,
     unread: seen[item.artifactId] !== item.version,
   };
-  if (isDocumentKind(filedArtifact(item).kind)) {
+  if (isDocumentKind(filed.kind)) {
     doc.approval = {
       approvedVersion: item.approvedVersion,
       approvedAt: item.approvedAt,
+      once: isApprovedOnce(filed.kind),
     };
   }
   return doc;

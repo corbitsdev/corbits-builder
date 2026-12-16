@@ -146,4 +146,52 @@ describe("what the composer shows in the dock", () => {
     });
     expect(withoutRetry).not.toHaveProperty("onRetryConversation");
   });
+
+  test("a running or paused plan step enables working without marking the coordinator as thinking or streaming", () => {
+    const pausedOrRunningPlan = roomDock({
+      ...ready,
+      composer: {
+        ...ready.composer,
+        promptBox: {
+          ...ready.composer.promptBox,
+          facts: {
+            ...statusRooms.quiet,
+            plan: [
+              {
+                id: "write-brief",
+                title: "Write brief",
+                plugin: "writer",
+                action: "write",
+                input: {},
+                askFirst: false,
+                state: "running",
+                finished: false,
+                kind: "director",
+              },
+            ],
+          },
+        },
+      },
+    });
+    expect(pausedOrRunningPlan).toMatchObject({
+      working: true,
+      thinking: false,
+      streaming: false,
+      busy: false,
+    });
+
+    const coordinatorThinking = roomDock({
+      ...ready,
+      phase: {
+        ...ready.phase,
+        thinking: true,
+        streaming: true,
+      },
+    });
+    expect(coordinatorThinking).toMatchObject({
+      working: true,
+      thinking: true,
+      streaming: true,
+    });
+  });
 });

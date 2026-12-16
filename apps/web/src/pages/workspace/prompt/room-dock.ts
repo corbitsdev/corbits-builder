@@ -65,6 +65,8 @@ export function roomDock(room: DockRoom): RoomDock {
             : { onRetryConversation: room.composer.onRetryConversation }),
         }),
     working: phase.streaming || phase.thinking || planRunning,
+    thinking: phase.thinking,
+    streaming: phase.streaming,
     placeholder: composerPlaceholder({
       questionsOpen: room.composer.questionOpen,
       screenReply: room.composer.screenReply,

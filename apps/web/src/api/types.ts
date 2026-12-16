@@ -76,7 +76,10 @@ export type ProjectSummary = {
 };
 
 /** One row of the artifact list route: the current version of a project document. */
-export type ProjectArtifact = ArtifactListItem;
+export type ProjectArtifact = ArtifactListItem & {
+  /** Where an attached file's current version is served as its own bytes. */
+  materialUrl?: string;
+};
 
 /** A root tenant the person belongs to under the install root. */
 export type Workspace = Readonly<{

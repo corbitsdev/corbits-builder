@@ -48,6 +48,8 @@ export type RoomComposer = {
   commentsBlocked?: string | null;
   commentsSending?: boolean;
   working?: boolean;
+  thinking?: boolean;
+  streaming?: boolean;
   onStop?: () => void;
 };
 
@@ -309,6 +311,8 @@ export function ComposerToolbar({
   commentsReady,
   label,
   busy,
+  thinking,
+  streaming,
   stopping,
   onStop,
 }: {
@@ -320,6 +324,8 @@ export function ComposerToolbar({
   commentsReady: boolean;
   label: string | null;
   busy: boolean;
+  thinking: boolean;
+  streaming: boolean;
   stopping: boolean;
   onStop: (() => void) | undefined;
 }) {
@@ -341,7 +347,13 @@ export function ComposerToolbar({
           <div
             ref={setActionsAt}
             data-slot="composer-actions"
-            hidden={typed || (commentsReady && label !== null)}
+            hidden={
+              busy ||
+              thinking ||
+              streaming ||
+              typed ||
+              (commentsReady && label !== null)
+            }
           />
           <PromptInputSubmit
             {...(stopping && onStop !== undefined ? { onStop } : {})}

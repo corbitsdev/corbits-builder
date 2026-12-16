@@ -1,3 +1,4 @@
+import { MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import type {
   AcceptanceChecklist,
   AcceptedMaterials,
@@ -42,7 +43,23 @@ export async function listProjectArtifacts(
   failed: FailedRun[];
 }> {
   const tenantId = await workspaceTenantId();
-  return apiRequest(`${projectPath(tenantId, projectId)}/artifacts`, signal);
+  const root = projectPath(tenantId, projectId);
+  const list = await apiRequest<
+    Awaited<ReturnType<typeof listProjectArtifacts>>
+  >(`${root}/artifacts`, signal);
+  return {
+    ...list,
+    artifacts: list.artifacts.map((item) =>
+      item.kind === MATERIAL_KIND
+        ? {
+            ...item,
+            materialUrl: serverUrl(
+              `${root}/materials/${encodeURIComponent(item.artifactId)}?v=${String(item.version)}`,
+            ),
+          }
+        : item,
+    ),
+  };
 }
 
 export async function readProjectPlan(
@@ -70,24 +87,12 @@ export async function readArtifact(
   );
 }
 
-async function nullWhenMissing<T>(read: Promise<T>): Promise<T | null> {
-  try {
-    return await read;
-  } catch (cause) {
-    if (cause instanceof ProductApiError && cause.response.status === 404)
-      return null;
-    throw cause;
-  }
-}
-
 /** The live coder's acceptance checklist as it ticks items, or null until it has written one. */
 export async function readAcceptance(projectId: string, signal?: AbortSignal) {
   const tenantId = await workspaceTenantId();
-  const read = await nullWhenMissing(
-    apiRequest<AcceptanceChecklist>(
-      `${projectPath(tenantId, projectId)}/acceptance`,
-      signal,
-    ),
+  const read = await apiRequest<AcceptanceChecklist | null>(
+    `${projectPath(tenantId, projectId)}/acceptance`,
+    signal,
   );
   return read?.markdown ?? null;
 }
@@ -98,12 +103,7 @@ export async function readUserManual(
   signal?: AbortSignal,
 ): Promise<UserManual | null> {
   const tenantId = await workspaceTenantId();
-  return nullWhenMissing(
-    apiRequest<UserManual>(
-      `${projectPath(tenantId, projectId)}/manual`,
-      signal,
-    ),
-  );
+  return apiRequest(`${projectPath(tenantId, projectId)}/manual`, signal);
 }
 
 /** The project's app as the person can open it: running at its own origin, starting, or why not. */

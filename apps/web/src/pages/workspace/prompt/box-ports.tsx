@@ -91,7 +91,6 @@ export function InBox({
       setOffer: on ? ports.setOffer : null,
       setAsk: isSpace ? ports.setAsk : null,
       setTokens: isSpace ? ports.setTokens : null,
-      setDecisionBlock: null,
     }),
     [on, isSpace, ports],
   );

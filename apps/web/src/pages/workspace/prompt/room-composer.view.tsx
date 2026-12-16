@@ -10,10 +10,10 @@ import {
   ComposerAttachButton,
   ComposerAttachmentStrip,
 } from "../../../components/composer/composer-attachments.tsx";
+import { pastedFiles } from "../../../components/composer/pasted-files.ts";
 import { Dictated } from "../../../components/dictation/dictation.jsx";
 import { useBoxPorts, type BoxPorts } from "./box-ports.tsx";
 import { stops, submit, type SendTo } from "./box-submit.ts";
-import { pastedFiles } from "./pasted-files.ts";
 import { ChatSheet, type ChatSheetProps } from "./chat-sheet.tsx";
 import {
   ComposerNotes,
@@ -229,6 +229,8 @@ function ComposerInputArea({
               commentsReady={sub.commentsReady}
               label={sub.label}
               busy={sub.busy}
+              thinking={props.thinking === true}
+              streaming={props.streaming === true}
               stopping={sub.stopping}
               onStop={props.onStop}
             />

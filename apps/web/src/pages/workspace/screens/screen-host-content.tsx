@@ -3,7 +3,6 @@ import {
   createContext,
   useContext,
   useMemo,
-  useState,
   type ComponentType,
   type ReactNode,
 } from "react";
@@ -104,24 +103,13 @@ function OpenScreenFrame<Out>({
   const slot = bridge?.renderActions ?? null;
   const action = bridge?.renderPrimaryAction ?? null;
   const actionOnly = useContext(ActionOnly);
-  const [decisionBlock, setDecisionBlock] = useState<string | undefined>(
-    undefined,
-  );
-  const baseDecision =
+  const activeDecision =
     decision === undefined
       ? null
       : decisionControls(decision, offer, {
           drafted,
           accept: onAccept,
         });
-  const activeDecision =
-    baseDecision === null || decisionBlock === undefined
-      ? baseDecision
-      : {
-          ...baseDecision,
-          accept: decisionBlock,
-          onAccept: null,
-        };
   const held = (place: ((buttons: ReactNode) => ReactNode) | null) =>
     place === null
       ? null
@@ -144,7 +132,6 @@ function OpenScreenFrame<Out>({
       setOffer: bridge?.setOffer ?? null,
       setAsk: bridge?.setAsk ?? null,
       setTokens: bridge?.setTokens ?? null,
-      setDecisionBlock,
     }),
     [heldSlot, heldAction, bridge],
   );

@@ -1,10 +1,12 @@
 import { type } from "arktype";
+import type { ProjectArtifact } from "../../../api/types.ts";
 import { wording } from "../../../config.ts";
 import type { ConversationPart } from "@corbits/react-ui";
 import { attachedFiles } from "@corbits-builder/schemas/conversation";
 import { readJson } from "../../../lib/json.ts";
 
 const JsonContainer = type("object");
+const IMAGE_NAME = /\.(?:png|jpe?g|webp|gif)$/i;
 
 const INTERNAL = [
   /\b[a-z][a-z0-9]*(?:_[a-z0-9]+){1,}\b/,
@@ -344,4 +346,36 @@ export function visibleTurnParts(turn: {
     if (text.length > 0) visible.push({ kind: "text", text });
   }
   return visible;
+}
+
+/**
+ * Committed turns with their attached pictures. Attaching a name again files a new version, so a
+ * turn from before the current version was filed, or naming a file twice, keeps its plain tile.
+ */
+export function withMaterialImages(
+  turns: readonly TranscriptTurn[],
+  artifacts: readonly ProjectArtifact[],
+): TranscriptTurn[] {
+  const images = new Map(
+    artifacts
+      .filter(
+        (item) => item.materialUrl !== undefined && IMAGE_NAME.test(item.title),
+      )
+      .map((item) => [item.title, item]),
+  );
+  return turns.map((turn) => {
+    if (turn.role !== "person" || turn.parts !== undefined) return turn;
+    const { names } = attachedFiles(turn.text);
+    if (names.length === 0) return turn;
+    const parts = visibleTurnParts(turn).map((part) => {
+      if (part.kind !== "file") return part;
+      const image = images.get(part.name);
+      return image?.materialUrl !== undefined &&
+        turn.at >= Date.parse(image.filedAt) &&
+        names.indexOf(part.name) === names.lastIndexOf(part.name)
+        ? { ...part, url: image.materialUrl }
+        : part;
+    });
+    return { ...turn, parts };
+  });
 }

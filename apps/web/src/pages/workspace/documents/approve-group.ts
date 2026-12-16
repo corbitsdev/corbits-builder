@@ -9,6 +9,8 @@ import type { PaneBarGroup } from "../pane-bar.tsx";
 export type DocumentApprovalControl = {
   approvedVersion: number | undefined;
   approvedAt: string | undefined;
+  /** One approval covers every later version. */
+  once: boolean;
   approve: (version: number) => Promise<void>;
 };
 
@@ -21,12 +23,13 @@ export function useApproveGroup(
   const approvingRef = useRef(false);
   if (approval === undefined) return [];
   const words = wording.documentApproval;
-  if (approval.approvedVersion === viewing)
+  const { approvedVersion, approvedAt, once } = approval;
+  if (approvedVersion !== undefined && (once || approvedVersion === viewing))
     return [
       {
         id: "approved",
-        label: words.approvedLabel(viewing, approval.approvedAt),
-        text: words.approved(viewing),
+        label: words.approvedLabel(approvedVersion, approvedAt),
+        text: words.approved(approvedVersion),
         note: true,
       },
     ];
