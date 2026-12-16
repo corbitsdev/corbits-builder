@@ -35,7 +35,7 @@
    --ground, and what paints the page's color inside takes it too. Its ground already lies half a
    step off the white, so a row's highlight is the fill, a whole step off it. */
 .panel {
-  --ground: var(--surface-half-step);
+  --ground: var(--surface-side);
   --surface-highlight: var(--surface-fill);
   --background: var(--ground);
   --wb-background: var(--ground);
