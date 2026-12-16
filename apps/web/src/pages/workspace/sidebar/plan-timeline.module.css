@@ -186,10 +186,6 @@
   white-space: nowrap;
 }
 
-/* What waits on the person is said in the text's own color: the line, not the mark, tells them. */
-.doing[data-tone="you"] {
-  color: var(--wb-foreground);
-}
 
 .verb {
   flex: 0 1 auto;
