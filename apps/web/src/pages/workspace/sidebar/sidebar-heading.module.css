@@ -2,7 +2,8 @@
   margin: 0;
   padding: var(--space-2) var(--space-2) 0;
   color: var(--wb-muted-foreground);
-  font-size: var(--font-size-ui);
+  /* A size under the rows it heads, so it labels them rather than competing. */
+  font-size: var(--font-size-code);
   font-weight: 500;
   line-height: var(--line-height-ui);
 }
