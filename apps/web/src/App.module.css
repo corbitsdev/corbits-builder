@@ -77,7 +77,8 @@
   margin: 0 var(--surface-inset) var(--surface-inset);
   border-radius: var(--radius-lg);
   background: var(--surface-room);
-  box-shadow: var(--surface-edge);
+  outline: 0.5px solid var(--surface-edge);
+  outline-offset: -0.5px;
 }
 
 /* Everything beside the sidebar. Scrolls, except where a surface fills instead. The scroller

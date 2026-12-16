@@ -45,7 +45,8 @@
   overflow: hidden;
   border-radius: var(--radius-lg);
   background: var(--ground);
-  box-shadow: var(--surface-edge);
+  outline: 0.5px solid var(--surface-edge);
+  outline-offset: -0.5px;
   transition:
     opacity var(--speed) var(--ease-out),
     translate var(--speed) var(--ease-out),
@@ -66,9 +67,7 @@
 /* Over the page as a drawer it is lifted clear of the text beneath, as the room's floating cards
    are. */
 .sidebar[data-drawer][data-open] .panel {
-  box-shadow:
-    var(--surface-edge),
-    0 8px 24px rgb(0 0 0 / 0.16);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
 }
 
 @media (prefers-reduced-motion: reduce) {

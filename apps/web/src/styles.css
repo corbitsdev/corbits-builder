@@ -38,7 +38,9 @@
      edged with a hairline, so the page shows around them as depth. Their tops meet the header's
      foot, whose items stand as far above it as below the window's top. */
   --surface-inset: 6px;
-  --surface-edge: 0 0 0 0.5px var(--wb-border-strong);
+  /* A surface's hairline is an outline drawn just inside its edge: a shadow outside it was clipped
+     where the surface meets the header. */
+  --surface-edge: var(--wb-border-strong);
 }
 
 /* A desktop window that is pure white reads as a web page, so in the app the light page sits one
