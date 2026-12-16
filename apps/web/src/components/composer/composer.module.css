@@ -52,8 +52,9 @@
   transition: box-shadow var(--duration-standard) var(--ease-out);
 }
 
-/* With the person in it the box rises off the page. */
-.box:focus-within {
+/* While the person writes in it the box rises off the page; picking a choice or pressing a button in
+   it leaves the box where it is. */
+.box:has(:is(textarea, [contenteditable="true"]):focus) {
   box-shadow: var(--wb-raised-shadow);
 }
 
