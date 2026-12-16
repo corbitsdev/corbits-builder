@@ -460,8 +460,10 @@
   max-height: 160px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  /* Clear of the remove buttons that sit over each attachment's corner. */
-  padding: var(--space-2) var(--surface-step) var(--surface-step);
+  /* Starting where the card's title does, its words 12px in from the tray's step, and as far
+     from the title above as from the typing row below. */
+  --attachments-inset: calc(var(--surface-step) + 12px);
+  padding: var(--space-1) var(--attachments-inset) 10px;
 }
 
 /* The attachments sit on the tray's step, as the typing row and a card's white box do, a step
