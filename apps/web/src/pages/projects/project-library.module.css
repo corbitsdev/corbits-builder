@@ -136,18 +136,24 @@
   list-style: none;
 }
 
+/* A card stands one surface up from the page: the overlay surface, a hairline and the resting
+   shadow, the hairline firming while the pointer or focus is in it. */
 .card {
   position: relative;
   overflow: hidden;
-  border: 1px solid var(--wb-border);
   border-radius: var(--radius-panel);
-  background: var(--wb-card);
-  transition: border-color 120ms ease;
+  background: var(--surface-overlay);
+  box-shadow:
+    0 0 0 0.5px var(--wb-border-strong),
+    var(--wb-shadow);
+  transition: box-shadow 120ms ease;
 }
 
 .card:hover,
 .card:focus-within {
-  border-color: var(--wb-border-strong);
+  box-shadow:
+    0 0 0 1px var(--wb-border-strong),
+    var(--wb-shadow);
 }
 
 .cardOpen {
