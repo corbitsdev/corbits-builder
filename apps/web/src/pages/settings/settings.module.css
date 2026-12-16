@@ -24,7 +24,7 @@
 
 .title {
   margin: 0;
-  padding: var(--space-4) var(--space-2) var(--space-2);
+  padding: var(--space-3) var(--space-2) var(--space-1);
   font-size: var(--font-size-content);
   font-weight: 600;
   line-height: var(--line-height-ui);
@@ -56,12 +56,19 @@
   text-align: start;
 }
 
-.item:hover {
-  background: var(--wb-muted);
+/* The calm highlight menus use, not the action's blue: the open section is where you are, not a
+   choice waiting on you. */
+.item:hover,
+.item[aria-current] {
+  background: var(--surface-card);
+}
+
+:global(.dark) .item:hover,
+:global(.dark) .item[aria-current] {
+  background: var(--surface-fill);
 }
 
 .item[aria-current] {
-  background: var(--wb-selected);
   font-weight: 500;
 }
 
@@ -74,9 +81,15 @@
 .content {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  gap: var(--space-6);
   min-width: 0;
-  padding-top: var(--space-4);
+}
+
+/* Every section's heading, the library's and Builder's own groups alike, at the content size. */
+.content h2 {
+  font-size: var(--font-size-content);
+  font-weight: 600;
+  line-height: var(--line-height-ui);
 }
 
 .mobileTabs {

@@ -17,9 +17,9 @@
 }
 
 .groupHead > h2 {
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.5;
+  font-size: var(--font-size-content);
+  font-weight: 600;
+  line-height: var(--line-height-ui);
   letter-spacing: -0.01em;
 }
 
