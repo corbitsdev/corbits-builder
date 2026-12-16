@@ -4,10 +4,9 @@
   gap: var(--space-4);
   min-width: 0;
   padding: 18px 18px var(--space-5);
-  border: 1px solid var(--wb-border);
-  border-radius: 12px;
-  background: var(--wb-card);
-  box-shadow: var(--wb-shadow);
+  border-radius: var(--tray-card-radius, 12px);
+  background: var(--surface-overlay);
+  box-shadow: 0 0 0 0.5px var(--wb-border);
 }
 
 .sides {
