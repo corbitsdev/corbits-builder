@@ -214,9 +214,16 @@
   background: var(--surface-overlay);
 }
 
+/* A picked tile keeps the blue on its edge and only a light wash of it inside, so its words read as
+   plainly as an unpicked one's; the description, grey on the wash, steps up to near the words'
+   own color. */
 .choice[data-checked] {
   border-color: var(--wb-action);
-  background: var(--wb-selected);
+  background: color-mix(in oklab, var(--wb-action) 7%, var(--surface-overlay));
+}
+
+.choice[data-checked] .choiceDescription {
+  color: color-mix(in oklab, var(--wb-foreground) 78%, var(--wb-action));
 }
 
 .choice[data-checked] .choiceLabel {
