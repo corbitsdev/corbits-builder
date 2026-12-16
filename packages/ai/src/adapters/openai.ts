@@ -9,18 +9,32 @@ import {
 } from "../families/index.ts";
 import type { Model } from "../models.ts";
 
+export type OpenaiInferenceOptions = {
+  fetch?: Fetch;
+  onDelta?: OnDelta;
+};
+
+type LeadingThinkStripper = (text: string, flush: boolean) => string;
+
 const ChunkDelta = type({
   "role?": "string | null",
+  "content?": "string | null",
   "tool_calls?": "unknown",
   "reasoning_content?": "string | null",
   "reasoning?": "string | null",
   "thinking?": "string | null",
   "reasoning_text?": "string | null",
 });
-const ChunkChoice = type({ "delta?": ChunkDelta });
+const ChunkChoice = type({
+  "delta?": ChunkDelta,
+  "finish_reason?": "string | null",
+});
 const ChatChunk = type({ choices: ChunkChoice.array() });
 
 const OPENROUTER_TITLE = "Corbits Builder";
+const OPEN_THINK = "<think>";
+const CLOSE_THINK = "</think>";
+const CLOSE_THINK_RE = /<\/think>/i;
 
 /** Gateway-specific HTTP headers derived from the request endpoint URL. */
 export function gatewayHeaders(url: string): Record<string, string> {
@@ -70,14 +84,59 @@ function fallbackReasoningText(
   return nonEmptyString(delta.thinking) ?? nonEmptyString(delta.reasoning_text);
 }
 
-/**
- * Normalizes OpenAI-compatible SSE payloads from third-party gateways and self-hosted servers
- * according to the model family profile (stripping null `role`/`tool_calls` and mapping reasoning
- * fields to `reasoning_content`).
- */
-export function normalizeCompatSse(
+function createLeadingThinkStripper(): LeadingThinkStripper {
+  let phase: "start" | "inThink" | "done" = "start";
+  let trim = false;
+  let buf = "";
+
+  const done = (out: string, trimNext = false): string => {
+    buf = "";
+    phase = "done";
+    trim = trimNext;
+    return out;
+  };
+  const close = (input: string, flush: boolean): string => {
+    const i = input.search(CLOSE_THINK_RE);
+    if (i !== -1) {
+      const rest = input.slice(i + CLOSE_THINK.length).replace(/^[\r\n]+/, "");
+      return done(rest, rest === "");
+    }
+    if (flush) return done("");
+    buf = input.slice(-(CLOSE_THINK.length - 1));
+    return "";
+  };
+
+  return (text, flush) => {
+    if (phase === "done") {
+      if (!trim) return text;
+      const out = text.replace(/^[\r\n]+/, "");
+      if (out !== "") trim = false;
+      return out;
+    }
+    if (phase === "inThink") return close(buf + text, flush);
+    buf += text;
+    const lead = buf.replace(/^[ \t\r\n]+/, "");
+    if (lead === "") return flush ? done(buf) : "";
+    const low = lead.replace(/[A-Z]/g, (c) => c.toLowerCase());
+    if (low.startsWith(OPEN_THINK)) {
+      buf = "";
+      phase = "inThink";
+      return close(lead.slice(OPEN_THINK.length), flush);
+    }
+    if (low.startsWith(CLOSE_THINK)) {
+      const rest = lead.slice(CLOSE_THINK.length).replace(/^[\r\n]+/, "");
+      return done(rest, rest === "");
+    }
+    if (!flush && (OPEN_THINK.startsWith(low) || CLOSE_THINK.startsWith(low)))
+      return "";
+    return done(buf);
+  };
+}
+
+function normalizeSsePayload(
   sseData: string,
-  profile: ModelFamilyProfile = DEFAULT_FAMILY,
+  profile: ModelFamilyProfile,
+  stripLead?: LeadingThinkStripper,
 ): string {
   if (profile.normalizeSseChunk === false) return sseData;
   let parsed: unknown;
@@ -90,15 +149,34 @@ export function normalizeCompatSse(
   const chunk = parsed;
   const shouldStripNullToolCalls = profile.stripNullToolCalls ?? true;
   let changed = false;
-  const choices = chunk.choices.map((choice) => {
+  const choices = chunk.choices.map((choice, idx) => {
     const delta = choice.delta;
-    if (!delta) return choice;
+    const flush = !stripLead || typeof choice.finish_reason === "string";
+    if (!delta) {
+      const flushed =
+        idx === 0 && flush && stripLead ? stripLead("", true) : "";
+      if (flushed === "") return choice;
+      changed = true;
+      return { ...choice, delta: { content: flushed } };
+    }
     const stripRole = delta.role === null;
     const stripToolCalls =
       shouldStripNullToolCalls && delta.tool_calls === null;
     const fallbackReasoning = fallbackReasoningText(delta, profile);
-    if (!stripRole && !stripToolCalls && fallbackReasoning === undefined)
+    const raw = typeof delta.content === "string" ? delta.content : undefined;
+    const next =
+      idx === 0 && (raw !== undefined || (flush && stripLead !== undefined))
+        ? (stripLead ?? createLeadingThinkStripper())(raw ?? "", flush)
+        : raw;
+    const contentChanged = raw !== undefined ? next !== raw : Boolean(next);
+    if (
+      !stripRole &&
+      !stripToolCalls &&
+      fallbackReasoning === undefined &&
+      !contentChanged
+    ) {
       return choice;
+    }
     changed = true;
     const { role, tool_calls, ...rest } = delta;
     return {
@@ -109,6 +187,7 @@ export function normalizeCompatSse(
         ...(tool_calls !== undefined && (!stripToolCalls || tool_calls !== null)
           ? { tool_calls }
           : {}),
+        ...(contentChanged ? { content: next } : {}),
         ...(fallbackReasoning !== undefined
           ? { reasoning_content: fallbackReasoning }
           : {}),
@@ -118,12 +197,25 @@ export function normalizeCompatSse(
   return changed ? JSON.stringify({ ...chunk, choices }) : sseData;
 }
 
+/**
+ * Normalizes OpenAI-compatible SSE payloads from third-party gateways and self-hosted servers
+ * according to the model family profile (stripping null `role`/`tool_calls`, stripping leading
+ * `<think>` tags, and mapping reasoning fields to `reasoning_content`).
+ */
+export function normalizeCompatSse(
+  sseData: string,
+  profile: ModelFamilyProfile = DEFAULT_FAMILY,
+): string {
+  return normalizeSsePayload(sseData, profile);
+}
+
 function normalizeSseBody(
   body: ReadableStream<Uint8Array>,
   profile: ModelFamilyProfile,
 ): ReadableStream<Uint8Array> {
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
+  const stripLead = createLeadingThinkStripper();
   let buffer = "";
   return body.pipeThrough(
     new TransformStream<Uint8Array, Uint8Array>({
@@ -137,7 +229,7 @@ function normalizeSseBody(
             if (!trimmed.startsWith("data:")) return line;
             const payload = trimmed.slice("data:".length).trimStart();
             if (payload === "" || payload === "[DONE]") return line;
-            return `data: ${normalizeCompatSse(payload, profile)}`;
+            return `data: ${normalizeSsePayload(payload, profile, stripLead)}`;
           })
           .join("\n");
         if (out !== "" || lines.length > 0)
@@ -152,7 +244,7 @@ function normalizeSseBody(
               encoder.encode(
                 payload === "" || payload === "[DONE]"
                   ? buffer
-                  : `data: ${normalizeCompatSse(payload, profile)}`,
+                  : `data: ${normalizeSsePayload(payload, profile, stripLead)}`,
               ),
             );
           } else {
@@ -174,11 +266,6 @@ function stripReplayCitations(turns: Turn[]): Turn[] {
     content: turn.content.filter((block) => block.type !== "citation"),
   }));
 }
-
-export type OpenaiInferenceOptions = {
-  fetch?: Fetch;
-  onDelta?: OnDelta;
-};
 
 function resolveKey(model: Model): string {
   return typeof model.key === "function" ? model.key() : model.key;

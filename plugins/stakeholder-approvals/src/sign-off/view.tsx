@@ -34,11 +34,9 @@ export function SignOffScreen(props: Props) {
   const round = answer === undefined ? openRound(data.rounds) : undefined;
   useComposerBridge({
     placeholder:
-      answer !== undefined
-        ? undefined
-        : round !== undefined
-          ? text.signOff.describeChanges
-          : text.signOff.nameSomeone,
+      answer === undefined && round !== undefined
+        ? text.signOff.describeChanges
+        : undefined,
   });
   if (answer !== undefined)
     return (

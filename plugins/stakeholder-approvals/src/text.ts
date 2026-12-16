@@ -4,6 +4,17 @@ export const text = {
     ready: (name: string) => `${name}'s approval package is ready`,
     pickHeading: "Who should approve this?",
     nameSomeone: "Or add someone else…",
+    emptyPlaceholder: "Or name a reviewer in chat…",
+    emptyReviewersHint:
+      "No saved reviewers yet. Add a reviewer below, or skip approval.",
+    addAnother: "Add another reviewer",
+    addReviewer: "Add reviewer",
+    nameField: "Name",
+    namePlaceholder: "Jordan Lee",
+    personaField: "Role",
+    personaPlaceholder: "CTO, Legal, Finance…",
+    emailField: "Email (optional)",
+    emailPlaceholder: "jordan@company.com",
     answered: "Stakeholder approval",
     lead: "Mark what each person said once you hear back.",
     choices: {

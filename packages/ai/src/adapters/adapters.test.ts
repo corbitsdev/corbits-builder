@@ -425,6 +425,88 @@ describe("OpenAI-compatible Core adapter wrapper", () => {
     ).toEqual({});
     expect(gatewayHeaders("not-a-url")).toEqual({});
   });
+
+  async function streamOpenaiText(chunks: readonly string[]): Promise<string> {
+    const mockFetch: Fetch = async () =>
+      sseResponse([
+        ...chunks.map((content, idx) =>
+          JSON.stringify({
+            id: "chatcmpl-think",
+            model: "Qwen/Qwen3-235B-A22B",
+            choices: [
+              {
+                index: 0,
+                delta: { content },
+                finish_reason: idx === chunks.length - 1 ? "stop" : null,
+              },
+            ],
+          }),
+        ),
+        "[DONE]",
+      ]);
+    const model = makeModel(
+      "openai-compatible",
+      "https://api.studio.nebius.com/v1",
+      "Qwen/Qwen3-235B-A22B",
+    );
+    const result = await createOpenaiInference(model, {
+      fetch: mockFetch,
+    }).complete(
+      {
+        source: { sourceId: "default", model: model.model },
+        turns: SAMPLE_TURNS,
+        tools: [],
+      },
+      makeContext(),
+      new AbortController().signal,
+    );
+    if (!result.ok) {
+      throw new Error(`Expected ok result, got ${result.error.message}`);
+    }
+    return result.output.turn.content
+      .filter((block) => block.type === "text")
+      .map((block) => block.text)
+      .join("");
+  }
+
+  test("strips stray leading </think> and following newlines", async () => {
+    expect(await streamOpenaiText(["</think>", "\n\nHello", " world"])).toBe(
+      "Hello world",
+    );
+    const oneShot = JSON.stringify({
+      choices: [{ index: 0, delta: { content: "</think>\n\nHi" } }],
+    });
+    expect(normalizeCompatSse(oneShot)).toContain('"content":"Hi"');
+  });
+
+  test("strips chunk-split leading <think>...</think> without index drift", async () => {
+    expect(
+      await streamOpenaiText([
+        "<th",
+        "ink>İ hidden ",
+        "plan</TH",
+        "INK>\n",
+        "\nVisible",
+      ]),
+    ).toBe("Visible");
+  });
+
+  test("preserves literal <think> and </think> in markdown code fences", async () => {
+    const fenced = "Example:\n```xml\n<think>kept</think>\n```";
+    expect(
+      await streamOpenaiText([
+        "Example:\n```xml\n",
+        "<think>kept</think>\n",
+        "```",
+      ]),
+    ).toBe(fenced);
+  });
+
+  test("leaves normal streamed text untouched", async () => {
+    expect(await streamOpenaiText(["Hello ", "<div", ">world</div>"])).toBe(
+      "Hello <div>world</div>",
+    );
+  });
 });
 
 describe("Responses and Google GenAI Core adapters", () => {
