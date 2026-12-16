@@ -11,12 +11,9 @@
   "S-10": "screens-settings-models--default",
   "S-11": "screens-workspace-plantimeline--active-plan",
   "S-12": "screens-workspace-plantimeline--stopped-review-needed",
-  "S-13": "screens-workspace-liveapppreview--loading-preview",
-  "S-14": "screens-workspace-liveapppreview--installing-dependencies",
-  "S-15": "screens-workspace-liveapppreview--running-app",
-  "S-16": "screens-workspace-liveapppreview--build-failed",
-  "S-17": "screens-workspace-liveapppreview--error-with-retry",
-  "S-18": "screens-settings-preferences--default",
-  "S-19": "screens-settings-secrets--default",
-  "S-20": "screens-settings-plugins--default"
+  "S-13": "screens-workspace-liveapppreview--installing-dependencies",
+  "S-14": "screens-workspace-liveapppreview--build-failed",
+  "S-15": "screens-settings-preferences--default",
+  "S-16": "screens-settings-secrets--default",
+  "S-17": "screens-settings-plugins--default"
 }

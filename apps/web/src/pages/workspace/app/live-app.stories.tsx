@@ -45,14 +45,12 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const LoadingPreview: Story = {
-  tags: ["visual"],
   args: {
     app: { state: "loading" },
   },
 };
 
 export const ErrorWithRetry: Story = {
-  tags: ["visual"],
   args: {
     app: {
       state: "error",
@@ -63,7 +61,6 @@ export const ErrorWithRetry: Story = {
 };
 
 export const RunningApp: Story = {
-  tags: ["visual"],
   args: {
     app: {
       state: "running",
