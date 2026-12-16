@@ -231,7 +231,13 @@ function RoutingDialog({
   );
 }
 
-function ModelRoutingHeader({ onAddProvider }: { onAddProvider: () => void }) {
+function ModelRoutingHeader({
+  onAddProvider,
+  onOpenProfiles,
+}: {
+  onAddProvider: () => void;
+  onOpenProfiles: () => void;
+}) {
   return (
     <header className={styles.header}>
       <div className={styles.headerText}>
@@ -239,6 +245,9 @@ function ModelRoutingHeader({ onAddProvider }: { onAddProvider: () => void }) {
         <p className={styles.lead}>{copy.lead}</p>
       </div>
       <div className={styles.headerActions}>
+        <Button variant="outline" size="sm" onClick={onOpenProfiles}>
+          {copy.configuration}
+        </Button>
         <Button variant="outline" size="sm" onClick={onAddProvider}>
           <Plus aria-hidden="true" size={14} />
           {copy.add}
@@ -273,7 +282,10 @@ export function ProvidersSectionView({
 
   return (
     <div className={styles.root} data-slot="model-routing-section">
-      <ModelRoutingHeader onAddProvider={onAddProvider} />
+      <ModelRoutingHeader
+        onAddProvider={onAddProvider}
+        onOpenProfiles={() => onRoutingOpenChange(true)}
+      />
 
       {fault === null ? null : <Banner tone="error" title={fault} />}
 

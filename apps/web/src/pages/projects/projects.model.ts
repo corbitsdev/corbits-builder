@@ -14,6 +14,7 @@ import {
   parseRefusal,
   type ProjectSummary,
 } from "../../api/types.ts";
+import { sendMessage } from "../../api/conversation.ts";
 import { createProject } from "../../api/projects.ts";
 import { humanFault } from "../../lib/human-fault.ts";
 import { ROOM_NARROW_QUERY, useSidebar } from "../../lib/sidebar-setting.ts";
@@ -160,6 +161,8 @@ type ProjectStartParams = {
 
 function useProjectStart(params: ProjectStartParams) {
   const shownStart = useRef<symbol | null>(null);
+  // A project whose files failed to upload; the next start goes on with it.
+  const unsentProject = useRef<string | null>(null);
   useEffect(
     () => () => {
       shownStart.current = null;
@@ -168,6 +171,7 @@ function useProjectStart(params: ProjectStartParams) {
   );
   const leaveStart = () => {
     shownStart.current = null;
+    unsentProject.current = null;
     params.setIdea("");
     params.clearAttachments();
     params.setActivity("idle");
@@ -204,34 +208,31 @@ function useProjectStart(params: ProjectStartParams) {
     const hasStagedFiles = stagedFiles.length > 0;
     const firstLine = opening.split("\n")[0]?.trim() ?? "";
     const title = firstLine.length > 0 ? firstLine : opening;
-    let createdProject = false;
+    const resumed = unsentProject.current;
+    let projectId = resumed;
     try {
-      const created = await createProject(
-        hasStagedFiles
-          ? {
-              title,
-              ...(params.profile === undefined
-                ? {}
-                : { profile: params.profile }),
-            }
-          : {
-              problemStatement: opening,
-              ...(params.profile === undefined
-                ? {}
-                : { profile: params.profile }),
-            },
-      );
-      createdProject = true;
+      projectId ??= (
+        await createProject({
+          ...(hasStagedFiles ? { title } : { problemStatement: opening }),
+          ...(params.profile === undefined ? {} : { profile: params.profile }),
+        })
+      ).projectId;
       if (hasStagedFiles)
-        await attachMaterials(created.projectId, stagedFiles, opening);
-      moveUnsent(STARTING_KEY, composerKey(created.projectId));
+        await attachMaterials(projectId, stagedFiles, opening);
+      else if (resumed !== null) await sendMessage(projectId, opening);
+      moveUnsent(STARTING_KEY, composerKey(projectId));
       params.onChanged();
       if (shownStart.current !== shown) return;
+      unsentProject.current = null;
       params.setIdea("");
       params.clearAttachments();
-      params.onOpen(created.projectId, opening);
+      params.onOpen(projectId, opening);
     } catch (cause) {
-      if (createdProject) params.onChanged();
+      if (projectId !== null) params.onChanged();
+      const gone =
+        cause instanceof ProductApiError && cause.response.status === 404;
+      if (shownStart.current === shown)
+        unsentProject.current = gone ? null : projectId;
       toast.error(await failure(cause));
       if (shownStart.current !== shown)
         params.setIdea((now) => (now === "" ? opening : now));

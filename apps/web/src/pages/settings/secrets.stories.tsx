@@ -104,6 +104,7 @@ const meta = {
   title: "Screens/Settings/Secrets",
   component: SecretsSectionView,
   args: {
+    canManage: true,
     userSecrets: {
       loading: false,
       fault: null,
