@@ -8,7 +8,7 @@
 
 /* The top padding sets the heading just under the close button over the page's top corner, and
    the bottom padding clears the floating prompt dock so the last row of cards can always scroll
-   above it. Back reads the top padding to stand level with the close button. */
+   above it. The stage holds the steps' Back in its corner. */
 .stage {
   display: flex;
   flex: 1;
@@ -16,8 +16,8 @@
   align-items: center;
   gap: var(--space-8);
   min-height: 0;
-  --stage-top: var(--space-8);
-  padding-block-start: var(--stage-top);
+  position: relative;
+  padding-block-start: var(--space-8);
   padding-inline: var(--space-6);
   padding-block-end: max(
     12rem,
@@ -34,8 +34,7 @@
 @media (max-width: 768px) {
   .stage {
     gap: var(--space-5);
-    --stage-top: var(--space-6);
-    padding-block-start: var(--stage-top);
+    padding-block-start: var(--space-6);
     padding-inline: var(--space-4);
   }
 

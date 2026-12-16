@@ -1,5 +1,4 @@
 .step {
-  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
@@ -7,21 +6,20 @@
   max-width: 920px;
 }
 
-/* Figma draws no row for Back, so it stands at the top of the stage, level with the room's close
-   button: its pair in the other corner, and like it. */
+/* Figma draws no row for Back, so it stands in the stage's top corner: the room's close button's
+   pair in the other corner, as far in and drawn the same. */
 .back {
   position: absolute;
-  inset-block-start: calc(var(--room-close-top) - var(--stage-top));
-  inset-inline-start: 0;
+  inset-block-start: var(--room-close-top);
+  inset-inline-start: var(--room-actions-end);
   width: var(--control-height-sm);
   height: var(--control-height-sm);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-control);
-  background: var(--wb-background);
+  padding: 0;
   color: var(--wb-muted-foreground);
 }
 
-.back:hover {
+.back:hover,
+.back:focus-visible {
   color: var(--wb-foreground);
 }
 

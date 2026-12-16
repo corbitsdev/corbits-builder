@@ -97,7 +97,7 @@ export function DesignStep(props: Props) {
       <Button
         type="button"
         size="icon"
-        variant="ghost"
+        variant="outline"
         className={styles.back}
         aria-label={text.back}
         title={text.back}
