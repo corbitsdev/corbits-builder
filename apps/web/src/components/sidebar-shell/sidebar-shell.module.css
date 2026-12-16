@@ -29,11 +29,11 @@
   z-index: 5;
 }
 
-/* Its own small rounded surface with the page's hairline, the window's height, on the side surface,
-   set back from the white the work sits on, so the eye goes to the work. It keeps its width while the room for
+/* Its own small rounded surface with the page's hairline, the window's height, set half a step off
+   the white the work sits on, so the eye goes to the work. It keeps its width while the room for
    it opens and closes, and fades in place. Whatever masks a line on it reads its fill from
-   --ground, and what paints the page's color inside takes it too. Its ground is already a step
-   off the white, so a row's highlight is the fill, a step further. */
+   --ground, and what paints the page's color inside takes it too. Its ground already lies half a
+   step off the white, so a row's highlight is the fill, a whole step off it. */
 .panel {
   --ground: var(--surface-side);
   --surface-highlight: var(--surface-fill);

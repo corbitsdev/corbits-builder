@@ -41,10 +41,13 @@
     var(--surface-card),
     var(--surface-overlay)
   );
-  /* A side surface, such as the project sidebar, beside the white the work sits on: a step under the
-     page beneath everything, set back from the work. Between the page and white there is too
-     little room for the eye to tell it from either. */
-  --surface-side: var(--surface-card);
+  /* A side surface, such as the project sidebar, beside the white the work sits on: halfway between
+     the page beneath everything and that white, so it reads apart from both. */
+  --surface-side: color-mix(
+    in oklch,
+    var(--surface-page),
+    var(--surface-overlay)
+  );
   /* The calm highlight for what is under the pointer, where you are, and the control whose menu is
      open, in menus, nav rows and quiet buttons alike: one step off the sheet, never the action's
      blue, which is kept for an answer the person has picked. Dark below; a ground that already
