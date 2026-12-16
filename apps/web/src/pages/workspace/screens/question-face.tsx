@@ -7,8 +7,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { Check } from "lucide-react";
-import { Button } from "@corbits/react-ui";
+import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import {
   ScreenTag,
   SettledAnswers,
@@ -28,6 +27,7 @@ import {
   type FacedQuestion,
   type Question,
 } from "./questions-model.ts";
+import { Button as SmallButton } from "../../../components/primitives.tsx";
 import styles from "./questions-card.module.css";
 
 export type QuestionRule = { readonly id: string; readonly words: ReactNode };
@@ -209,16 +209,15 @@ export function QuestionFace({
           <div className={styles.headerControls}>
             {step}
             {onHide === undefined ? null : (
-              <Button
-                type="button"
+              <SmallButton
                 size="sm"
                 variant="outline"
-                disabled={disabled}
+                disabled={disabled === true}
                 onClick={onHide}
-                data-slot="skip-question"
               >
+                <ChevronDown aria-hidden="true" />
                 {text.hide}
-              </Button>
+              </SmallButton>
             )}
           </div>
         ) : null}
@@ -349,15 +348,15 @@ export function ScreenAsk({
       >
         <header className={styles.boxHeader}>
           <p className={styles.topic}>{ask.topic || ask.question}</p>
-          <Button
-            type="button"
+          <SmallButton
             size="sm"
             variant="outline"
             disabled={ask.disabled}
             onClick={() => setHiddenFor(null)}
           >
+            <ChevronUp aria-hidden="true" />
             {wording.promptBox.waiting.openScreen}
-          </Button>
+          </SmallButton>
         </header>
       </section>
     );

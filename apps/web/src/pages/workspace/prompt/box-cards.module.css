@@ -66,8 +66,3 @@
 .detail [data-slot="prose"] li::marker {
   color: var(--wb-muted-foreground);
 }
-
-/* A small outline button, as Hide is on a question; a way to the screen, not the step forward. */
-.open {
-  flex: none;
-}

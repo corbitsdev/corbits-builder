@@ -3,6 +3,8 @@ import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
 import { Markdown } from "@corbits-builder/plugin-ui/markdown";
 import { Button } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
+import { ChevronUp } from "lucide-react";
+import { Button as SmallButton } from "../../../components/primitives.tsx";
 import styles from "./box-cards.module.css";
 
 export function ScreenCard({
@@ -24,15 +26,10 @@ export function ScreenCard({
       <header className={styles.head}>
         <p className={styles.ask}>{ask}</p>
         {onOpen === undefined ? null : (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className={styles.open}
-            onClick={onOpen}
-          >
+          <SmallButton size="sm" variant="outline" onClick={onOpen}>
+            <ChevronUp aria-hidden="true" />
             {wording.promptBox.waiting.openScreen}
-          </Button>
+          </SmallButton>
         )}
       </header>
     </section>
@@ -92,15 +89,10 @@ export function ApprovalCard({
       <header className={styles.head}>
         <p className={styles.ask}>{ask}</p>
         {onOpen === undefined ? null : (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className={styles.open}
-            onClick={onOpen}
-          >
+          <SmallButton size="sm" variant="outline" onClick={onOpen}>
+            <ChevronUp aria-hidden="true" />
             {wording.promptBox.waiting.openScreen}
-          </Button>
+          </SmallButton>
         )}
       </header>
       {onOpen !== undefined && summary !== undefined && summary !== "" ? (
