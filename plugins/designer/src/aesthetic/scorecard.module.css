@@ -1,6 +1,8 @@
 .scorecard {
+  --tray-inset: var(--space-3);
+  --tray-card-radius: 18px;
   display: grid;
-  gap: calc(var(--space-12) + var(--space-1));
+  gap: var(--space-8);
   box-sizing: border-box;
   width: min(100%, 920px);
   margin: 0 auto;
@@ -63,10 +65,25 @@
   background: var(--wb-action);
 }
 
+/* Each section is a tray half a step off the page holding white cards, as the sliders are: one
+   quiet step of fill, a hairline round each card, and corners that nest. */
 .section {
   display: grid;
   gap: var(--space-1);
+  padding: var(--tray-inset);
+  border-radius: calc(var(--tray-card-radius) + var(--tray-inset));
+  background: var(--surface-half-step);
   scroll-margin-top: var(--space-6);
+}
+
+/* The heading and summary stand over the cards' words. */
+.sectionHead,
+.summary {
+  padding-inline: var(--space-3);
+}
+
+.sectionHead {
+  padding-top: var(--space-2);
 }
 
 .sectionHead {

@@ -1,8 +1,8 @@
 .card {
   min-width: 0;
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-2xl);
-  background: var(--wb-card);
+  border-radius: var(--tray-card-radius, var(--radius-2xl));
+  background: var(--surface-overlay);
+  box-shadow: 0 0 0 0.5px var(--wb-border);
 }
 
 .card[data-wide] {
