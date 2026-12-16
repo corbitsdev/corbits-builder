@@ -133,7 +133,8 @@
 
 [data-slot="chat-history"] .ends {
   position: absolute;
-  inset: var(--chat-header) var(--chat-bar) 0 0;
+  /* From the header's foot, which rises over the history's top edge (chat-sheet.module.css). */
+  inset: calc(var(--chat-header) - var(--chat-rise, 0px)) var(--chat-bar) 0 0;
   z-index: 1;
   display: block;
   pointer-events: none;

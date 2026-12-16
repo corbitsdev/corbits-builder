@@ -142,6 +142,8 @@
 .history {
   /* the band the header covers, which the scroll bar starts below; */
   --chat-header: 24px;
+  /* how far the header rises over the history's top edge, to sit concentric with the corner; */
+  --chat-rise: 2px;
   /* where the words go from either edge, level with the words in the box below: its 14px inset
      and 1px edge, and on the right the margin reached over; */
   --chat-start: calc(14px + 1px);
@@ -154,9 +156,10 @@
   flex-direction: column;
   min-height: 0;
   max-height: min(60vh, 560px);
-  /* The header's controls stand a hair above its top edge, so the clip reaches out that far. */
+  /* The header's controls stand a hair above its top edge, and their focus rings further, so the
+     clip reaches out that far. What scrolls inside clips itself. */
   overflow: clip;
-  overflow-clip-margin: 2px;
+  overflow-clip-margin: var(--space-2);
 }
 
 .history[hidden] {
@@ -196,8 +199,9 @@
    right. The header rises a hair over the history's top edge to get there. */
 .header {
   position: absolute;
-  inset: -2px 0 auto;
-  z-index: 1;
+  inset: calc(-1 * var(--chat-rise)) 0 auto;
+  /* Over the thread's own fade, so a control's focus ring is never washed by it. */
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: flex-end;
