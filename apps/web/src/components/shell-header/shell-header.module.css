@@ -113,33 +113,8 @@
   font-weight: 500;
 }
 
-/* A long title fades out instead of ending in "…", which would read as a second actions button.
-   The fade runs on the label's own scroll timeline, which exists only while the title overflows,
-   so a title that fits keeps its last letters. */
-@property --label-fade {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@keyframes label-overflows {
-  from,
-  to {
-    --label-fade: 24px;
-  }
-}
-
 .label {
   display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  mask-image: linear-gradient(
-    to right,
-    #000 calc(100% - var(--label-fade)),
-    transparent
-  );
-  animation: label-overflows linear both;
-  animation-timeline: scroll(self inline);
 }
 
 /* The tab's own buttons, its close and the selected tab's actions, one rule so they cannot drift. */

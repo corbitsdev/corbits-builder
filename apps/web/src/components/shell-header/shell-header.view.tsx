@@ -135,7 +135,9 @@ function TabItem({
         aria-controls={undefined}
         onKeyDown={closeOnKey}
       >
-        <span className={styles.label}>{tab.title}</span>
+        <span className={styles.label} data-overflow="fade">
+          {tab.title}
+        </span>
       </Tabs.Trigger>
       {/* A tablist holds only tabs, so the close is for the pointer alone; the keyboard closes a
           tab with Delete. */}
