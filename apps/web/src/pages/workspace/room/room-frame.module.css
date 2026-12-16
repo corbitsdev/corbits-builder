@@ -22,11 +22,12 @@
   min-height: 0;
 }
 
-/* Over the main pane's top right corner, level with the sidebar header card. */
+/* Over the main pane's top right corner, level with the sidebar header card. In from the edge
+   by a scrollbar's width and a little more, so the page's scrollbar runs beside it, not over it. */
 .actions {
   position: absolute;
   inset-block-start: var(--frame-edge);
-  inset-inline-end: var(--frame-edge);
+  inset-inline-end: calc(var(--frame-edge) + var(--space-5));
   z-index: 1;
   display: flex;
   align-items: center;

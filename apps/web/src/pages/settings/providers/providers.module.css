@@ -310,4 +310,8 @@
   min-height: 0;
   overflow-y: auto;
   padding-top: var(--space-3);
+  /* The scrollbar runs in the dialog's own inset, clear of the buttons at the rows' ends, which
+     keep their place. */
+  margin-inline-end: calc(-1 * var(--space-4));
+  padding-inline-end: var(--space-5);
 }
