@@ -71,12 +71,19 @@
     var(--surface-foot-radius) var(--surface-foot-radius);
 }
 
-/* A desktop window that is pure white reads as a web page, so in the app the light page sits one
-   step down and the sidebar's cards, which tint off the page in a browser, are the white lifted
-   off it. Dark keeps its steps. */
+/* A desktop window that is pure white reads as a web page, so in the app the light page sits two
+   steps down: room for the side surface halfway to the work's white, a whole step from each. The
+   sidebar's cards, which tint off the page in a browser, are the white lifted off it. Dark keeps
+   its steps. */
 :root[data-title-bar="hidden-inset"]:not(.dark) {
-  --surface-page: var(--neutral-50);
+  --surface-page: var(--neutral-100);
   --surface-tint: var(--neutral-0);
+}
+
+/* The header stands on that page, which is the card surface's own step, so its tabs and buttons
+   light a step further. */
+:root[data-title-bar="hidden-inset"]:not(.dark) [data-slot="shell-header"] {
+  --surface-highlight: var(--surface-fill);
 }
 
 :root.dark {
