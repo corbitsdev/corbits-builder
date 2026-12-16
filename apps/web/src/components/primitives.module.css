@@ -160,8 +160,17 @@
   text-underline-offset: 3px;
 }
 
+/* A quiet select is as wide as its chosen value, not its longest option, so the chevron always sits
+   one even gap after the words: the select's own 4px inset, then the chevron, then the inset again. */
 select.quietControl {
-  padding-right: 22px;
+  field-sizing: content;
+  padding-right: calc(4px + var(--icon-size-ui) + 4px);
+}
+
+.quietControl + svg {
+  right: 4px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 /* A button may carry an icon beside its words, such as a disclosure chevron. */
