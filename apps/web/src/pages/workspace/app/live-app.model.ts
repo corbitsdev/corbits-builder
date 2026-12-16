@@ -115,11 +115,10 @@ export function useLiveApp(projectId: string): LiveAppViewProps {
       : app.error instanceof Error && app.error.message.trim() !== ""
         ? app.error.message
         : text.readFailed;
-  const url = data?.state === "running" ? data.url : undefined;
   const state: AppState =
-    url === undefined
-      ? notRunning(data, unavailable, refused, requestError)
-      : { state: "running", url };
+    data?.state === "running" && data.url !== undefined
+      ? { state: "running", url: data.url, revision: data.revision }
+      : notRunning(data, unavailable, refused, requestError);
   // The app version downloadApp names, as the zip the server names after the project. The builder's
   // workspace is filed on download, so its current code downloads mid-build too.
   const files = useFileGroup(

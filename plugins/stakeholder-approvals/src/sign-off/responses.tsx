@@ -389,31 +389,35 @@ export function Responses({
     shownFault === undefined ? null : <Fault>{shownFault}</Fault>;
 
   return (
-    <ScreenCard
-      title={title}
-      hint={text.signOff.lead}
-      actions={
-        <ResponseActions
-          round={round}
-          heard={heard}
-          decisions={decisions}
-          submitting={submitting}
-          faultNote={faultNote}
-          onSave={(sent) => void save(sent)}
-          onSkip={() => void onSubmit(SKIPPED)}
-        />
-      }
-    >
-      <ReviewerList
-        round={round}
-        documents={documents}
-        packages={packages}
-        heard={heard}
-        notes={notes}
-        onHeard={(id, said) => setHeard(new Map(heard).set(id, said))}
-        onNotes={(id, words) => setNotes(new Map(notes).set(id, words))}
-        onDownload={(reviewer, version) => void download(reviewer, version)}
-      />
-    </ScreenCard>
+    <div className={styles.stage}>
+      <div className={styles.responsesCard}>
+        <ScreenCard
+          title={title}
+          hint={text.signOff.lead}
+          actions={
+            <ResponseActions
+              round={round}
+              heard={heard}
+              decisions={decisions}
+              submitting={submitting}
+              faultNote={faultNote}
+              onSave={(sent) => void save(sent)}
+              onSkip={() => void onSubmit(SKIPPED)}
+            />
+          }
+        >
+          <ReviewerList
+            round={round}
+            documents={documents}
+            packages={packages}
+            heard={heard}
+            notes={notes}
+            onHeard={(id, said) => setHeard(new Map(heard).set(id, said))}
+            onNotes={(id, words) => setNotes(new Map(notes).set(id, words))}
+            onDownload={(reviewer, version) => void download(reviewer, version)}
+          />
+        </ScreenCard>
+      </div>
+    </div>
   );
 }

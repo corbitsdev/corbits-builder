@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ReactElement,
+} from "react";
 import type { UserManual } from "@corbits-builder/schemas/artifact";
 import {
   readStoredPreference,
@@ -30,11 +36,48 @@ export type PaneSyncRefs = {
   restoredFor: string | null;
 };
 
+export type ProjectOpenState = {
+  projectId: string;
+  open: boolean;
+};
+
+type PaneSyncInput = {
+  memoryKey: string | null;
+  openTab: { value: string } | null;
+  openTabKind: "plugin" | "tab" | null;
+  restorable: string | null;
+  selectedId: string | null;
+  documentToOpen: string | null;
+  onSelect: (id: string) => void;
+};
+
 // The tabs that are not filed documents: open while what they show is there.
 export const isSideTab = (id: string) => id === LIVE_TAB || id === MANUAL_TAB;
 
 /** Where the pane keeps the tab the person was on, per project, in this browser. */
 export const paneTabKey = (projectId: string) => `sb.paneTab.${projectId}`;
+
+/** Where the room keeps whether the project pane was open, per project, in this browser. */
+export const projectOpenKey = (projectId: string) =>
+  `sb.projectOpen.${projectId}`;
+
+export function readProjectOpen(projectId: string): boolean {
+  return readStoredPreference(projectOpenKey(projectId)) === "open";
+}
+
+export function writeProjectOpen(projectId: string, open: boolean): void {
+  writeStoredPreference(projectOpenKey(projectId), open ? "open" : "closed");
+}
+
+/** Derives whether the project pane is open for the current project without render or effect latches. */
+export function resolveProjectOpen(
+  current: ProjectOpenState | null,
+  projectId: string,
+  archived: boolean,
+): boolean {
+  if (current !== null && current.projectId === projectId) return current.open;
+  return archived ? false : readProjectOpen(projectId);
+}
 
 /** What the pane shows when nothing is chosen: the live app, else the latest document, else null. */
 export function defaultTab(
@@ -80,6 +123,46 @@ export function resolveSelection(
     : { selectedId: null, documentToOpen: fallback };
 }
 
+function openTabKindOf(
+  id: string | null,
+  plugins: readonly PluginTab[],
+  documents: readonly PaneDocument[],
+): "plugin" | "tab" | null {
+  if (id === null) return null;
+  if (plugins.some((tab) => tab.value === id)) return "plugin";
+  return isSideTab(id) || documents.some((item) => item.id === id)
+    ? "tab"
+    : null;
+}
+
+function applyPaneSync(refs: PaneSyncRefs, input: PaneSyncInput): void {
+  const { memoryKey, openTab, openTabKind, restorable, selectedId } = input;
+  if (openTab !== null && openTab !== refs.lastOpenTab) {
+    if (openTabKind === "plugin") {
+      refs.lastOpenTab = openTab;
+    } else if (openTabKind === "tab") {
+      refs.lastOpenTab = openTab;
+      if (memoryKey !== null) writeStoredPreference(memoryKey, openTab.value);
+      refs.restoredFor = memoryKey;
+      if (!isSideTab(openTab.value) && openTab.value !== selectedId)
+        input.onSelect(openTab.value);
+      return;
+    }
+  }
+  if (
+    memoryKey !== null &&
+    refs.restoredFor !== memoryKey &&
+    restorable !== null
+  ) {
+    refs.restoredFor = memoryKey;
+    if (!isSideTab(restorable) && restorable !== selectedId)
+      input.onSelect(restorable);
+    return;
+  }
+  if (input.documentToOpen !== null && input.documentToOpen !== selectedId)
+    input.onSelect(input.documentToOpen);
+}
+
 /** Effect-time sync for openTab commands and reload restoration without local setState. */
 export function syncPaneSelection(
   refs: PaneSyncRefs,
@@ -88,37 +171,27 @@ export function syncPaneSelection(
 ): void {
   const memoryKey =
     args.projectId === undefined ? null : paneTabKey(args.projectId);
-  const { openTab, plugins, documents, selectedId, onSelect } = args;
-
-  if (openTab !== null && openTab !== refs.lastOpenTab) {
-    const id = openTab.value;
-    if (plugins.some((tab) => tab.value === id)) {
-      refs.lastOpenTab = openTab;
-    } else if (isSideTab(id) || documents.some((item) => item.id === id)) {
-      refs.lastOpenTab = openTab;
-      if (memoryKey !== null) writeStoredPreference(memoryKey, id);
-      refs.restoredFor = memoryKey;
-      if (!isSideTab(id) && id !== selectedId) onSelect(id);
-      return;
-    }
-  }
-
-  if (memoryKey !== null && refs.restoredFor !== memoryKey) {
-    const restorable = availableTab(readStoredPreference(memoryKey), {
-      liveApp: args.liveApp !== null,
-      manual: args.manual !== null,
-      documents,
-    });
-    if (restorable !== null) {
-      refs.restoredFor = memoryKey;
-      if (!isSideTab(restorable) && restorable !== selectedId)
-        onSelect(restorable);
-      return;
-    }
-  }
-
-  if (documentToOpen !== null && documentToOpen !== selectedId)
-    onSelect(documentToOpen);
+  const restorable =
+    memoryKey === null
+      ? null
+      : availableTab(readStoredPreference(memoryKey), {
+          liveApp: args.liveApp !== null,
+          manual: args.manual !== null,
+          documents: args.documents,
+        });
+  applyPaneSync(refs, {
+    memoryKey,
+    openTab: args.openTab,
+    openTabKind: openTabKindOf(
+      args.openTab?.value ?? null,
+      args.plugins,
+      args.documents,
+    ),
+    restorable,
+    selectedId: args.selectedId,
+    documentToOpen,
+    onSelect: args.onSelect,
+  });
 }
 
 export function usePaneSelection(args: PaneSelectionArgs) {
@@ -140,44 +213,79 @@ export function usePaneSelection(args: PaneSelectionArgs) {
       : null;
   const remembered =
     memoryKey === null ? null : readStoredPreference(memoryKey);
-  const explicitId = pickedId ?? args.openTab?.value ?? null;
+  const rawExplicitId = pickedId ?? args.openTab?.value ?? null;
   const activePlugin =
-    explicitId !== null && args.plugins.some((tab) => tab.value === explicitId)
-      ? explicitId
+    rawExplicitId !== null &&
+    args.plugins.some((tab) => tab.value === rawExplicitId)
+      ? rawExplicitId
       : null;
+  const explicitSide =
+    rawExplicitId !== null && isSideTab(rawExplicitId) ? rawExplicitId : null;
+  const explicitDocument =
+    rawExplicitId !== null &&
+    args.documents.some((item) => item.id === rawExplicitId)
+      ? rawExplicitId
+      : null;
+  const explicitId = activePlugin ?? explicitSide ?? explicitDocument;
   const restorable = availableTab(remembered, have);
   const activeSide =
-    explicitId !== null && isSideTab(explicitId)
-      ? explicitId
-      : (explicitId === null || activePlugin !== null) &&
-          restorable !== null &&
-          isSideTab(restorable)
-        ? restorable
-        : null;
+    explicitSide ??
+    ((explicitId === null || activePlugin !== null) &&
+    restorable !== null &&
+    isSideTab(restorable)
+      ? restorable
+      : null);
   const chosenId =
     activeSide === LIVE_TAB && have.liveApp
       ? LIVE_TAB
       : activeSide === MANUAL_TAB && have.manual
         ? MANUAL_TAB
-        : args.selectedId;
+        : (explicitDocument ?? args.selectedId);
   const { selectedId: tabId, documentToOpen } = resolveSelection(
     chosenId,
     have.liveApp,
     args.documents,
     explicitId === null ? remembered : null,
   );
+  const openTabKind = openTabKindOf(
+    args.openTab?.value ?? null,
+    args.plugins,
+    args.documents,
+  );
+  const onSelectEvent = useEffectEvent(args.onSelect);
 
   useEffect(() => {
-    syncPaneSelection(refs.current, args, documentToOpen);
-  }, [args, documentToOpen]);
+    applyPaneSync(refs.current, {
+      memoryKey,
+      openTab: args.openTab,
+      openTabKind,
+      restorable,
+      selectedId: args.selectedId,
+      documentToOpen,
+      onSelect: onSelectEvent,
+    });
+  }, [
+    memoryKey,
+    args.openTab,
+    openTabKind,
+    restorable,
+    args.selectedId,
+    documentToOpen,
+  ]);
 
   const choose = (id: string) => {
-    setPicked({ memoryKey, afterOpenTab: args.openTab, id });
-    if (args.plugins.some((tab) => tab.value === id)) return;
+    const isPlugin = args.plugins.some((tab) => tab.value === id);
+    if (isPlugin || isSideTab(id)) {
+      setPicked({ memoryKey, afterOpenTab: args.openTab, id });
+      if (isPlugin) return;
+      if (memoryKey !== null) writeStoredPreference(memoryKey, id);
+      refs.current.restoredFor = memoryKey;
+      return;
+    }
+    setPicked(null);
     if (memoryKey !== null) writeStoredPreference(memoryKey, id);
     refs.current.restoredFor = memoryKey;
-    if (!isSideTab(id) && args.documents.some((item) => item.id === id))
-      args.onSelect(id);
+    if (args.documents.some((item) => item.id === id)) args.onSelect(id);
   };
 
   return { tabId, openId: activePlugin ?? tabId, choose };

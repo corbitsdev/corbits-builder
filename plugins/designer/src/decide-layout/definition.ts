@@ -95,7 +95,8 @@ export const text = {
   commentLine: (title: string, words: string) =>
     `On the ${title} diagram: ${words}`,
   back: "Back",
-  placeholder: "Add more details…",
+  next: "Next",
+  confirm: "Use this layout",
   asked: "App layout",
   added: "You added",
   refused: {

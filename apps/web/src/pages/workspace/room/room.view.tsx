@@ -1,4 +1,11 @@
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  useImperativeHandle,
+  useRef,
+  useState,
+  type FocusEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { wording } from "../../../config.ts";
 import {
   ArtifactPane,
@@ -29,9 +36,8 @@ import {
 import {
   BackToChat,
   EmptyConversation,
-  openingFrom,
+  overlayCloseLabel,
   TabStatusControls,
-  type TabStatus,
 } from "./room-view-parts.tsx";
 import type { RoomContent } from "./room.types.ts";
 import styles from "./index.module.css";
@@ -55,15 +61,14 @@ function RoomOverlayLayers(args: {
   projectReady: boolean;
   projectOpen: boolean;
   documentGround: "grey" | "white";
-  closeProject: () => void;
-  topRight: readonly TabStatus[];
   documentPane: ArtifactPaneContent;
+  dockApproval: ArtifactPaneContent["dockApproval"];
   paneParts: ArtifactPaneSlots;
   paneRef: RefObject<HTMLElement | null>;
-  onShownChange: (tab: string | null) => void;
+  onProjectFocusCapture: (event: FocusEvent<HTMLElement>) => void;
+  onProjectBlurCapture: (event: FocusEvent<HTMLElement>) => void;
   sheetShown: boolean;
   side: RoomSpaceDescriptor | null;
-  closeSheet: () => void;
   headingRef: RefObject<HTMLHeadingElement | null>;
   spaceScreen: ReactNode;
 }) {
@@ -75,20 +80,12 @@ function RoomOverlayLayers(args: {
           data-slot="room-project"
           data-ground={args.documentGround}
           hidden={!args.projectOpen}
+          onFocusCapture={args.onProjectFocusCapture}
+          onBlurCapture={args.onProjectBlurCapture}
         >
-          <BackToChat onClose={args.closeProject} />
-          {args.projectOpen ? (
-            <TabStatusControls
-              tabStatus={args.topRight}
-              className={styles.pageControls}
-            />
-          ) : null}
           <ArtifactPane
             {...args.documentPane}
-            onShownChange={(tab) => {
-              args.onShownChange(tab);
-              args.documentPane.onShownChange?.(tab);
-            }}
+            dockApproval={args.dockApproval}
             {...args.paneParts}
             paneRef={args.paneRef}
             open={args.projectOpen}
@@ -97,7 +94,6 @@ function RoomOverlayLayers(args: {
       ) : null}
       {args.sheetShown && args.side !== null ? (
         <div className={styles.page} data-slot="room-space-sheet">
-          <BackToChat onClose={args.closeSheet} />
           <PluginSpace title={args.side.title} headingRef={args.headingRef}>
             {args.spaceScreen}
           </PluginSpace>
@@ -171,30 +167,9 @@ function RoomConversationPane({
 function dockForCover(
   dock: RoomContent["dock"],
   covered: boolean,
-  onCaptureSticky?: () => void,
 ): RoomContent["dock"] {
-  if (dock.kind !== "composer") return dock;
-  const base = covered ? { ...dock, suggestedReplies: [] } : dock;
-  if (onCaptureSticky === undefined) return base;
-  return {
-    ...base,
-    onSend: () => {
-      onCaptureSticky();
-      base.onSend();
-    },
-    onReply: (reply) => {
-      onCaptureSticky();
-      base.onReply(reply);
-    },
-    ...(base.onSendComments === undefined
-      ? {}
-      : {
-          onSendComments: (words) => {
-            onCaptureSticky();
-            base.onSendComments?.(words);
-          },
-        }),
-  };
+  if (dock.kind !== "composer" || !covered) return dock;
+  return { ...dock, suggestedReplies: [] };
 }
 
 export function RoomView(props: RoomViewProps) {
@@ -202,7 +177,7 @@ export function RoomView(props: RoomViewProps) {
   const mainRef = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   useDockMetrics(mainRef, dockRef);
-  const [paneShown, setPaneShown] = useState<string | null>(null);
+  const paneShown = layout.shownTab ?? props.documentPane.selectedId;
   const [chatUp, setChatUp] = useState(false);
   const [coverEpoch, setCoverEpoch] = useState(0);
   const [dismissedModalKey, setDismissedModalKey] = useState<string | null>(
@@ -231,6 +206,10 @@ export function RoomView(props: RoomViewProps) {
   });
   const covered = spaceState.cover.kind !== "chat";
   const sheetShown = spaceState.cover.kind === "space";
+  useImperativeHandle(props.spaceRef, () => ({
+    opening: spaceState.opening,
+    sheetShown,
+  }));
   const ports = useBoxPorts();
   const modalNode =
     props.modal ??
@@ -267,12 +246,10 @@ export function RoomView(props: RoomViewProps) {
   });
   const closeSheet = () => {
     setCoverEpoch((count) => count + 1);
-    setStickySnapshot(null);
     spaceState.closeSheet();
   };
   const fullScreen = () => {
     setCoverEpoch((count) => count + 1);
-    setStickySnapshot(null);
     spaceState.fullScreen();
   };
   const entriesShown =
@@ -285,14 +262,46 @@ export function RoomView(props: RoomViewProps) {
         sessionKey: `${spaceState.cover.kind}:${spaceState.side?.key ?? ""}:${String(coverEpoch)}`,
       }
     : { onUpChange: setChatUp };
-  const actions = entriesShown ? (
-    <TabStatusControls tabStatus={props.topRight} className={styles.controls} />
-  ) : undefined;
+  const showTabControls =
+    layout.projectReady && props.topRight.length > 0 && !sheetShown;
+  const closeLabel =
+    spaceState.cover.kind === "chat"
+      ? undefined
+      : overlayCloseLabel({
+          coverKind: spaceState.cover.kind,
+          sideShows: spaceState.side?.shows,
+          paneShown,
+        });
+  const closeButton =
+    spaceState.cover.kind === "space" ? (
+      <BackToChat label={closeLabel} onClose={closeSheet} />
+    ) : spaceState.cover.kind === "project" ? (
+      <BackToChat
+        label={closeLabel}
+        onClose={() => {
+          spaceState.stopWriting();
+          closeProject();
+        }}
+      />
+    ) : null;
+  const actions =
+    showTabControls || closeButton !== null ? (
+      <div
+        className={styles.topActions}
+        data-has-controls={showTabControls ? "" : undefined}
+        data-has-close={closeButton !== null ? "" : undefined}
+      >
+        {showTabControls ? (
+          <TabStatusControls
+            tabStatus={props.topRight}
+            className={styles.controls}
+          />
+        ) : null}
+        {closeButton}
+      </div>
+    ) : undefined;
   const sidebarNode = (
-    <ProjectSidebarView
-      {...openingFrom(sidebar, spaceState.opening)}
-      menu={props.projectMenu}
-    />
+    <ProjectSidebarView {...sidebar} menu={props.projectMenu} />
   );
   return (
     <StageView aria-label={wording.conversation.of(title)}>
@@ -313,15 +322,16 @@ export function RoomView(props: RoomViewProps) {
             projectReady={layout.projectReady}
             projectOpen={layout.projectOpen}
             documentGround={layout.documentGround}
-            closeProject={closeProject}
-            topRight={props.topRight}
             documentPane={props.documentPane}
+            dockApproval={
+              waiting?.kind === "approval" ? waiting.approval : null
+            }
             paneParts={props.paneParts}
             paneRef={props.paneRef}
-            onShownChange={setPaneShown}
+            onProjectFocusCapture={spaceState.onProjectFocusCapture}
+            onProjectBlurCapture={spaceState.onProjectBlurCapture}
             sheetShown={sheetShown}
             side={spaceState.side}
-            closeSheet={spaceState.closeSheet}
             headingRef={spaceState.headingRef}
             spaceScreen={dockContent.spaceScreen}
           />

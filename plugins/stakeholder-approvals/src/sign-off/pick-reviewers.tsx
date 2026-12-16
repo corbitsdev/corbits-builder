@@ -2,7 +2,7 @@ import { Button, Input } from "@corbits/react-ui";
 import type { ProjectDocuments } from "@corbits-builder/plugin-ui/screen";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
 import { ScreenCard } from "@corbits-builder/plugin-ui/screen-card";
-import { usePlugin } from "@corbits-builder/plugin-ui/use-plugin";
+import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
 import { type } from "arktype";
 import { Plus } from "lucide-react";
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -269,7 +269,7 @@ export function PickReviewers({
   );
   const [localFault, setLocalFault] = useState<string | null>(null);
   const [, setRetryCount] = useState(0);
-  usePlugin({
+  useComposerBridge({
     placeholder:
       offered.length === 0
         ? text.signOff.emptyPlaceholder

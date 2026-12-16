@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { ProjectArtifact } from "../../../api/types.ts";
@@ -67,7 +67,8 @@ export type PromptBoxRoom = {
   ) => Promise<boolean>;
   /** Durable pending document approval from GET /conversation. */
   pendingDocumentApproval: PendingDocumentApproval | null;
-  onApprovePending?: (approval: PendingDocumentApproval) => Promise<void>;
+  onApproveArtifact?: (artifactId: string, version: number) => Promise<void>;
+  approvingDocument?: boolean | undefined;
   /** A message or an answer is on its way. */
   sending: boolean;
   plan: PlanView["steps"];
@@ -307,24 +308,6 @@ export function usePromptBox(
     session,
     room,
   );
-  const [approvingPending, setApprovingPending] = useState(false);
-  const approvingPendingRef = useRef(false);
-  const approvePending = () => {
-    const target = room.pendingDocumentApproval;
-    const handler = room.onApprovePending;
-    if (target === null || handler === undefined || approvingPendingRef.current)
-      return;
-    approvingPendingRef.current = true;
-    setApprovingPending(true);
-    void (async () => {
-      try {
-        await handler(target);
-      } finally {
-        approvingPendingRef.current = false;
-        setApprovingPending(false);
-      }
-    })();
-  };
   const cardWaiting =
     card === null ? null : buildBoxWaiting(card, session, room, decides);
   const pending = room.pendingDocumentApproval;
@@ -337,16 +320,29 @@ export function usePromptBox(
     card === null &&
     !session.archived &&
     pending !== null &&
-    !pendingOpenInPane &&
-    room.onApprovePending !== undefined;
+    room.onApproveArtifact !== undefined;
   const waiting: BoxWaiting | null =
     cardWaiting ??
     (hasPendingApproval && pending !== null
       ? {
           kind: "approval",
           approval: pending,
-          approving: approvingPending,
-          onApprove: approvePending,
+          approving: room.approvingDocument ?? false,
+          onApprove: () => {
+            if (room.onApproveArtifact !== undefined) {
+              void room.onApproveArtifact(pending.artifactId, pending.version);
+            }
+          },
+          ...(pendingOpenInPane
+            ? {}
+            : {
+                onOpen: () =>
+                  session.openTab(
+                    room.documents.find(
+                      (doc) => doc.artifactId === pending.artifactId,
+                    )?.kind ?? pending.kind,
+                  ),
+              }),
         }
       : null);
   const boxDecides = decides || (cardWaiting === null && hasPendingApproval);
@@ -361,6 +357,7 @@ export function usePromptBox(
         id: item.kind,
         title: item.title,
         version: item.version,
+        approved: isApproved(item),
         seen: isApproved(item) || room.seen[item.artifactId] === item.version,
       })),
     app: room.hasApp ? (app?.state ?? null) : null,

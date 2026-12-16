@@ -1,22 +1,13 @@
 .review {
+  box-sizing: border-box;
   position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  padding-block-start: var(--room-top-clearance, 0px);
   padding-block-end: var(--box-height, 0px);
-}
-
-/* Clear of the close button over the page's top corner. */
-.header {
-  display: flex;
-  align-items: center;
-  min-height: 2.5rem;
-  padding: var(--space-2) calc(var(--space-6) + 2.5rem) var(--space-2)
-    var(--space-6);
-  border-block-end: 1px solid var(--wb-border);
-  background: var(--wb-background);
 }
 
 .note {
@@ -41,7 +32,7 @@
 /* Desktop: vertical floating pill bar docked along the right edge, with the tweak popover beside it. */
 .dock {
   position: absolute;
-  top: 3rem;
+  top: calc(var(--room-top-clearance, 0px) + var(--space-3));
   right: var(--space-4);
   bottom: calc(var(--box-height, 0px) + var(--space-4));
   left: var(--space-4);
@@ -96,13 +87,8 @@
 
 /* Mobile: horizontal floating pill docked right above the bottom prompt box. */
 @media (max-width: 768px) {
-  .header {
-    padding: var(--space-2) calc(var(--space-4) + 2.5rem) var(--space-2)
-      var(--space-4);
-  }
-
   .dock {
-    top: 3rem;
+    top: calc(var(--room-top-clearance, 0px) + var(--space-3));
     right: var(--space-3);
     bottom: calc(var(--box-height, 0px) + var(--space-3));
     left: var(--space-3);

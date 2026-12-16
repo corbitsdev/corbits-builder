@@ -24,7 +24,6 @@ import {
 } from "react";
 import type { FilesAddress } from "@corbits-builder/schemas/artifact";
 import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
-import { WorkingText } from "../../../components/primitives.tsx";
 import { wording } from "../../../config.ts";
 import { CommentCard } from "../comment-card.tsx";
 import { PaneBar, type PaneBarGroup } from "../pane-bar.tsx";
@@ -35,7 +34,7 @@ export type PreviewDevice = "desktop" | "phone";
 
 /** The running app at its own origin, a filed folder's page, or a standalone HTML document. */
 export type PreviewPage =
-  | { app: string; title: string }
+  | { app: string; title: string; revision?: number | undefined }
   | { files: FilesAddress; title: string }
   | { html: string; title: string };
 
@@ -67,14 +66,16 @@ function AppFrame({
   src,
   title,
   allow,
+  revision,
 }: {
   src: string;
   title: string;
   allow: string;
+  revision?: number | undefined;
 }) {
   return (
     <iframe
-      key={allow}
+      key={`${allow}:${String(revision ?? 0)}`}
       className={styles.frame}
       data-slot="app-frame"
       title={title}
@@ -87,7 +88,14 @@ function AppFrame({
 
 function Page({ page, allow }: { page: PreviewPage; allow: string }) {
   if ("app" in page)
-    return <AppFrame src={page.app} title={page.title} allow={allow} />;
+    return (
+      <AppFrame
+        src={page.app}
+        title={page.title}
+        allow={allow}
+        revision={page.revision}
+      />
+    );
   if ("files" in page)
     return <PageFrame files={page.files} title={page.title} />;
   return <PageFrame html={page.html} title={page.title} />;
@@ -353,7 +361,6 @@ export function DevicePreview({
   fill = false,
   stageRef,
   designComments,
-  updating = false,
 }: {
   page: PreviewPage;
   device: PreviewDevice;
@@ -371,8 +378,6 @@ export function DevicePreview({
   stageRef?: Ref<HTMLDivElement> | undefined;
   /** Optional click-anywhere comment layer for design previews. */
   designComments?: DesignCommentLayer | undefined;
-  /** Shows an in-progress banner while a submitted design change is running. */
-  updating?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
@@ -398,15 +403,6 @@ export function DevicePreview({
             device={device}
             designComments={designComments}
           />
-          {updating ? (
-            <div
-              className={styles.updatingBanner}
-              data-slot="design-updating"
-              role="status"
-            >
-              <WorkingText>{wording.preview.updating}</WorkingText>
-            </div>
-          ) : null}
         </div>
       </div>
       <PaneBar

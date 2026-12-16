@@ -52,6 +52,140 @@ describe("the pane's documents", () => {
       expect(paneDocument(item, {}).approval).toBeDefined();
     }
   });
+
+  test("pre-approval design options stay visible", () => {
+    const option: ProjectArtifact = {
+      ...filed("design_option", "editorial-opt"),
+      title: "Editorial",
+      version: 2,
+      filedAt: "2026-10-30T12:00:00.000Z",
+    };
+    const panes = paneArtifacts([option]);
+    expect(panes.map((item) => item.artifactId)).toEqual(["editorial-opt"]);
+  });
+
+  test("an approved design hides superseded design options filed at or before it", () => {
+    const option: ProjectArtifact = {
+      ...filed("design_option", "editorial-opt"),
+      title: "Editorial",
+      version: 2,
+      filedAt: "2026-10-30T12:00:00.000Z",
+    };
+    const approvedDesign: ProjectArtifact = {
+      ...filed("design", "editorial-design"),
+      title: "Editorial",
+      version: 1,
+      approvedVersion: 1,
+      filedAt: "2026-10-30T12:05:00.000Z",
+    };
+    const panes = paneArtifacts([option, approvedDesign]);
+    expect(panes.map((item) => item.artifactId)).toEqual(["editorial-design"]);
+  });
+
+  test("a newer post-approval redesign option stays visible alongside the approved design", () => {
+    const superseded: ProjectArtifact = {
+      ...filed("design_option", "editorial-opt-1"),
+      title: "Editorial",
+      version: 2,
+      filedAt: "2026-10-30T12:00:00.000Z",
+    };
+    const approvedDesign: ProjectArtifact = {
+      ...filed("design", "editorial-design"),
+      title: "Editorial",
+      version: 1,
+      approvedVersion: 1,
+      filedAt: "2026-10-30T12:05:00.000Z",
+    };
+    const redesign: ProjectArtifact = {
+      ...filed("design_option", "editorial-opt-2"),
+      title: "Editorial Redesign",
+      version: 1,
+      filedAt: "2026-10-30T12:10:00.000Z",
+    };
+    const panes = paneArtifacts([superseded, approvedDesign, redesign]);
+    expect(panes.map((item) => item.artifactId)).toEqual([
+      "editorial-design",
+      "editorial-opt-2",
+    ]);
+    expect(panes.map((item) => item.kind)).toEqual(["design", "design_option"]);
+  });
+
+  test("the latest among multiple approved designs hides an intervening design option", () => {
+    const firstDesign: ProjectArtifact = {
+      ...filed("design", "design-1"),
+      approvedVersion: 1,
+      filedAt: "2026-10-30T12:00:00.000Z",
+    };
+    const interveningOption: ProjectArtifact = {
+      ...filed("design_option", "opt-2"),
+      filedAt: "2026-10-30T12:05:00.000Z",
+    };
+    const secondDesign: ProjectArtifact = {
+      ...filed("design", "design-2"),
+      approvedVersion: 1,
+      filedAt: "2026-10-30T12:10:00.000Z",
+    };
+    const panes = paneArtifacts([firstDesign, interveningOption, secondDesign]);
+    expect(panes.map((item) => item.artifactId)).toEqual([
+      "design-1",
+      "design-2",
+    ]);
+  });
+
+  test("an approved design with an equal filedAt hides the design option", () => {
+    const timestamp = "2026-10-30T12:05:00.000Z";
+    const option: ProjectArtifact = {
+      ...filed("design_option", "editorial-opt"),
+      filedAt: timestamp,
+    };
+    const approvedDesign: ProjectArtifact = {
+      ...filed("design", "editorial-design"),
+      approvedVersion: 1,
+      filedAt: timestamp,
+    };
+    const panes = paneArtifacts([option, approvedDesign]);
+    expect(panes.map((item) => item.artifactId)).toEqual(["editorial-design"]);
+  });
+
+  test("an unapproved design does not hide design options", () => {
+    const option: ProjectArtifact = {
+      ...filed("design_option", "editorial-opt"),
+      filedAt: "2026-10-30T12:00:00.000Z",
+    };
+    const unapprovedDesign: ProjectArtifact = {
+      ...filed("design", "editorial-design"),
+      version: 2,
+      approvedVersion: 1,
+      filedAt: "2026-10-30T12:05:00.000Z",
+    };
+    const panes = paneArtifacts([option, unapprovedDesign]);
+    expect(panes.map((item) => item.artifactId)).toEqual([
+      "editorial-opt",
+      "editorial-design",
+    ]);
+  });
+
+  test("an unparseable filedAt on one approved design does not poison a valid approved design", () => {
+    const invalidDesign: ProjectArtifact = {
+      ...filed("design", "design-invalid"),
+      approvedVersion: 1,
+      filedAt: "not-a-date",
+    };
+    const validDesign: ProjectArtifact = {
+      ...filed("design", "design-valid"),
+      approvedVersion: 1,
+      filedAt: "2026-10-30T12:05:00.000Z",
+    };
+    const option: ProjectArtifact = {
+      ...filed("design_option", "editorial-opt"),
+      filedAt: "2026-10-30T12:00:00.000Z",
+    };
+    const panes = paneArtifacts([invalidDesign, validDesign, option]);
+    expect(panes.map((item) => item.artifactId)).toEqual([
+      "design-invalid",
+      "design-valid",
+    ]);
+  });
 });
 
 test("a document revised after the person approved it shows as drafted until the new version is approved", () => {

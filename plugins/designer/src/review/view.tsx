@@ -33,7 +33,7 @@ function MockupReview({
   answer,
   act,
   submitting,
-  prepared: { input, resources: host },
+  prepared: { resources: host },
 }: Props) {
   const [tweaking, setTweaking] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
@@ -61,9 +61,6 @@ function MockupReview({
       data-slot="mockup-review"
       aria-label={text.title}
     >
-      <header className={styles.header}>
-        <p className={styles.note}>{input.note ?? text.intro}</p>
-      </header>
       <div className={styles.stage}>
         <PageFrame files={files} title={text.title} />
       </div>

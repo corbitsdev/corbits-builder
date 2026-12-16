@@ -5,26 +5,6 @@ import type { RoomStatusFacts } from "./room-status.ts";
 
 type PlanChild = Exclude<PlanView["steps"][number], { steps: unknown }>;
 
-function step(
-  id: string,
-  title: string,
-  state: PlanChild["state"],
-  more: Partial<PlanChild> = {},
-): PlanChild {
-  return {
-    id,
-    title,
-    plugin: "writer",
-    action: "write",
-    input: {},
-    askFirst: false,
-    state,
-    finished: isFinished(state),
-    kind: "director",
-    ...more,
-  };
-}
-
 const fontScreen = {
   plugin: "designer",
   action: "pick-fonts",
@@ -143,8 +123,8 @@ export const statusRooms = {
     ...quietFacts,
     documents: [
       { id: "problem_brief", title: "Problem brief", version: 2, seen: false },
-      { id: "build_plan", title: "Build plan", version: 3, seen: false },
       { id: "design", title: "Design", version: 1, seen: true },
+      { id: "build_plan", title: "Build plan", version: 3, seen: false },
     ],
   },
   /** A new version, while the box asks the person to approve it and opens it from there. */
@@ -196,3 +176,23 @@ export const statusRooms = {
   /** The app is still starting, which says nothing on its own. */
   appStarting: { ...quietFacts, app: "starting" },
 } satisfies Record<string, RoomStatusFacts>;
+
+function step(
+  id: string,
+  title: string,
+  state: PlanChild["state"],
+  more: Partial<PlanChild> = {},
+): PlanChild {
+  return {
+    id,
+    title,
+    plugin: "writer",
+    action: "write",
+    input: {},
+    askFirst: false,
+    state,
+    finished: isFinished(state),
+    kind: "director",
+    ...more,
+  };
+}

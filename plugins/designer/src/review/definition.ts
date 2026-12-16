@@ -4,7 +4,6 @@ import { Input, Output } from "./schema.ts";
 
 export const text = {
   title: "Review your design",
-  intro: "Try the design. Approve it, or tell me what to change.",
   actions: "Design actions",
   download: "Download",
   unsavedChanges: "Unsaved changes",
@@ -45,13 +44,13 @@ export default defineSurface({
       chose: () => "Approved",
     },
     summary:
-      'Opens the newest design option over the whole page, where the person tries it and approves it or says what to change. Builder shows the design, so the call takes only an optional note. An approval answers { decision: "approved" }, and Builder files the option as the design. Words instead are changes to pass to designer mockup.',
+      'Opens the newest design option over the whole page, where the person tries it and approves it or says what to change. Builder shows the design, so the call takes no input. An approval answers { decision: "approved" }, and Builder files the option as the design. Words instead are changes to pass to designer mockup.',
     when: "A design option is filed and the person is to try or approve it.",
     unless: "The person only asked a question about the design.",
     fields: {
       note: {
         about:
-          "A short line on what to look at in this version, such as what changed since their last words. It is shown above the design, so your reply need not repeat it. Leave it out when there is nothing to point at.",
+          "Leave it out; the review screen does not display it. Say what changed or what to look at in your reply instead.",
       },
     },
   },

@@ -1,6 +1,7 @@
 import { FileText } from "lucide-react";
 import {
   useEffect,
+  useEffectEvent,
   useRef,
   type ReactElement,
   type ReactNode,
@@ -17,6 +18,7 @@ import {
 } from "./deliverable-block.tsx";
 import type { ReadVersion } from "../documents/version-reading.ts";
 import type { UserManual } from "@corbits-builder/schemas/artifact";
+import type { PendingDocumentApproval } from "@corbits-builder/schemas/conversation";
 import type { ProjectComments } from "../documents/document-page.model.ts";
 import { LIVE_TAB, MANUAL_TAB } from "../tab-follow.ts";
 import { documentLabel, type PaneDocument } from "./pane-documents.ts";
@@ -58,8 +60,11 @@ export type ArtifactPaneContent = {
   onRetry?: (() => void) | undefined;
   onReadVersion?: (version: number) => Promise<ReadVersion>;
   comments?: ProjectComments | undefined;
-  updating?: boolean | undefined;
   onApprove?: ((id: string, version: number) => Promise<void>) | undefined;
+  dockApproval?:
+    | Pick<PendingDocumentApproval, "artifactId" | "kind" | "version">
+    | null
+    | undefined;
   plugins?: readonly PluginTab[] | undefined;
 };
 
@@ -98,6 +103,23 @@ function manualPage(manual: UserManual): WrittenDocumentViewProps {
   };
 }
 
+function isDockPendingApproval(
+  item: PaneDocument,
+  state: DeliverableState | undefined,
+  dockApproval: ArtifactPaneContent["dockApproval"],
+): boolean {
+  if (dockApproval === null || dockApproval === undefined) return false;
+  if (
+    item.id !== dockApproval.kind &&
+    item.id !== `${dockApproval.kind}:${dockApproval.artifactId}`
+  ) {
+    return false;
+  }
+  return (
+    state?.status === "ready" && state.document.version === dockApproval.version
+  );
+}
+
 function DocumentTabPane({
   item,
   current,
@@ -106,8 +128,8 @@ function DocumentTabPane({
   onRetry,
   onReadVersion,
   comments,
-  updating,
   onApprove,
+  dockApproval,
   onViewVersion,
   writtenDocument,
 }: {
@@ -118,12 +140,13 @@ function DocumentTabPane({
   onRetry: (() => void) | undefined;
   onReadVersion: ((version: number) => Promise<ReadVersion>) | undefined;
   comments: ProjectComments | undefined;
-  updating: boolean;
   onApprove: ((id: string, version: number) => Promise<void>) | undefined;
+  dockApproval: ArtifactPaneContent["dockApproval"];
   onViewVersion: () => void;
   writtenDocument: DeliverableSlots["writtenDocument"];
 }) {
   const ids = panelTabIds(TAB_PREFIX, item.id);
+  const handledInDock = isDockPendingApproval(item, state, dockApproval);
   return (
     <PanelPane
       value={item.id}
@@ -138,9 +161,11 @@ function DocumentTabPane({
         {...(current && comments !== undefined
           ? { comments: { ...comments, document: item.id } }
           : {})}
-        updating={current && updating}
         approval={
-          current && item.approval !== undefined && onApprove !== undefined
+          current &&
+          !handledInDock &&
+          item.approval !== undefined &&
+          onApprove !== undefined
             ? {
                 approvedVersion: item.approval.approvedVersion,
                 approvedAt: item.approval.approvedAt,
@@ -163,13 +188,14 @@ function ArtifactPaneBody({
 }: ArtifactPaneBodyProps) {
   const {
     documents,
+    selectedId,
     state,
     projectTitle,
     onRetry,
     onReadVersion,
     comments,
-    updating = false,
     onApprove,
+    dockApproval,
     writtenDocument,
     liveApp = null,
     manual = null,
@@ -197,14 +223,14 @@ function ArtifactPaneBody({
         <DocumentTabPane
           key={item.id}
           item={item}
-          current={item.id === tabId}
+          current={item.id === tabId && item.id === selectedId}
           state={state}
           projectTitle={projectTitle}
           onRetry={onRetry}
           onReadVersion={onReadVersion}
           comments={comments}
-          updating={updating}
           onApprove={onApprove}
+          dockApproval={dockApproval}
           onViewVersion={() => onViewVersion(item.id)}
           writtenDocument={writtenDocument}
         />
@@ -258,18 +284,27 @@ export function ArtifactPane(props: ArtifactPaneProps) {
     plugins,
   });
   const shown =
-    !(tabId !== null && isSideTab(tabId)) && openId === tabId
-      ? documents.find((item) => item.id === selectedId)
+    tabId !== null &&
+    !isSideTab(tabId) &&
+    openId === tabId &&
+    selectedId === tabId
+      ? documents.find((item) => item.id === tabId)
       : undefined;
   const lastShown = useRef<string | null | undefined>(undefined);
+  const notifyShown = useEffectEvent((tab: string | null) => {
+    onShownChange?.(tab);
+  });
+  const notifySeen = useEffectEvent((id: string) => {
+    onSeen(id);
+  });
   useEffect(() => {
     if (lastShown.current === openId) return;
     lastShown.current = openId;
-    onShownChange?.(openId);
-  }, [openId, onShownChange]);
+    notifyShown(openId);
+  }, [openId]);
   useEffect(() => {
-    if (open && shown?.unread) onSeen(shown.id);
-  }, [open, shown?.id, shown?.unread, onSeen]);
+    if (open && shown?.unread) notifySeen(shown.id);
+  }, [open, shown?.id, shown?.unread]);
 
   return (
     <Panel

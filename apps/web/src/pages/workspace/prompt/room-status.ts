@@ -16,6 +16,7 @@ export type RoomStatusFacts = {
     title: string;
     version: number;
     seen: boolean;
+    approved?: boolean;
   }[];
   /** How the project's app stands while the project is open; null while there is none to run. */
   app: "running" | "starting" | "failed" | "stopped" | "not_built" | null;
@@ -95,6 +96,9 @@ const children = (plan: PlanView["steps"]): PlanViewChild[] =>
 const opensProject = ({ action }: RoomStatus) =>
   action?.kind === "openDocument" || action?.kind === "openApp";
 
+const isDesignOption = (id: string) =>
+  id === "design_option" || id.startsWith("design_option:");
+
 /** The rules, in the order they are checked. */
 export const rules: readonly { name: string; rule: Rule }[] = [
   {
@@ -103,7 +107,16 @@ export const rules: readonly { name: string; rule: Rule }[] = [
   },
   {
     name: "the coordinator is working",
-    rule: ({ thinking }) => (thinking ? working(text.thinking) : undefined),
+    rule: ({ thinking, projectOpen, documents, plan }) => {
+      if (!thinking) return undefined;
+      const target = projectOpen ? undefined : activeDocument(documents, plan);
+      if (target === undefined) return working(text.thinking);
+      return {
+        state: "working",
+        label: text.thinking,
+        action: { label: text.open, kind: "openDocument", id: target.id },
+      };
+    },
   },
   {
     name: "a step of the plan failed",
@@ -117,12 +130,12 @@ export const rules: readonly { name: string; rule: Rule }[] = [
   {
     name: "a version the person has not opened",
     rule: ({ documents }) => {
-      const unseen = documents.findLast((document) => !document.seen);
-      if (unseen === undefined) return undefined;
+      const latest = documents.at(-1);
+      if (latest === undefined || latest.seen) return undefined;
       return {
         state: "ready",
-        label: text.ready(unseen.title, unseen.version),
-        action: { label: text.open, kind: "openDocument", id: unseen.id },
+        label: text.ready(latest.title, latest.version),
+        action: { label: text.open, kind: "openDocument", id: latest.id },
       };
     },
   },
@@ -149,6 +162,25 @@ export const rules: readonly { name: string; rule: Rule }[] = [
         : undefined,
   },
 ];
+
+function activeDocument(
+  documents: RoomStatusFacts["documents"],
+  plan: PlanView["steps"],
+): RoomStatusFacts["documents"][number] | undefined {
+  const runningMakes = new Set(
+    children(plan)
+      .filter((step) => step.state === "running")
+      .flatMap((step) => step.makes ?? []),
+  );
+  return (
+    documents.findLast(
+      (doc) => isDesignOption(doc.id) && doc.approved !== true,
+    ) ??
+    documents.findLast(
+      (doc) => runningMakes.has(doc.id) && doc.approved !== true,
+    )
+  );
+}
 
 /** The line and its button from the first rule that fits; null while none does. */
 export function roomStatus(facts: RoomStatusFacts): RoomStatus | null {

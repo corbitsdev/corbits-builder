@@ -31,7 +31,6 @@ export type DeliverableSlots = {
 export type DeliverableBodyProps = DeliverableSlots & {
   state: DeliverableState | undefined;
   comments?: DocumentComments | undefined;
-  updating?: boolean;
   approval?: DocumentApprovalControl | undefined;
   fileName: { project: string; document: string };
   onRetry?: (() => void) | undefined;
@@ -68,7 +67,6 @@ export function DeliverableBody({
   approval,
   writtenDocument,
   comments,
-  updating = false,
 }: DeliverableBodyProps) {
   if (state === undefined)
     return <InlineNote>{wording.documentPane.nothing}</InlineNote>;
@@ -110,7 +108,6 @@ export function DeliverableBody({
       {...(onViewVersion === undefined ? {} : { onViewVersion })}
       approval={approval}
       comments={comments}
-      updating={updating}
     />
   );
 }

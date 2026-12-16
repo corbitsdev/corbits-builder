@@ -25,6 +25,7 @@ export type BoxWaiting =
       approval: PendingDocumentApproval;
       approving: boolean;
       onApprove: () => void;
+      onOpen?: (() => void) | undefined;
     };
 
 export type RoomDock =

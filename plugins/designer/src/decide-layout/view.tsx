@@ -3,8 +3,10 @@ import { Button } from "@corbits/react-ui";
 import { ArrowLeft } from "lucide-react";
 import {
   useComposerBridge,
+  type ComposerBridgeConfig,
   type PromptToken,
 } from "@corbits-builder/plugin-ui/composer-bridge";
+import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
 import { SettledAnswers } from "@corbits-builder/plugin-ui/screen-card";
 import {
   NO_COMMENTS,
@@ -42,6 +44,7 @@ type AskProps<Id extends string> = {
   options: readonly LayoutOption<Id>[];
   recommended: Recommendation<Id>;
   picked: Id | null;
+  actionLabel: string;
   submitting: boolean;
   onPick: (pick: Id) => void;
   onRemove: () => void;
@@ -97,6 +100,38 @@ function recommendation<Id extends string>({
   reason,
 }: Recommended<Id, keyof typeof text.reasons>) {
   return { id, reason: text.reasons[reason] };
+}
+
+export function layoutComposerConfig<Id extends string>({
+  options,
+  picked,
+  comments,
+  submitting,
+  onRemove,
+  onComment,
+}: {
+  options: readonly LayoutOption<Id>[];
+  picked: Id | null;
+  comments: Comments;
+  submitting: boolean;
+  onRemove: () => void;
+  onComment: (comments: Comments) => void;
+}): ComposerBridgeConfig {
+  const shown = options.find((option) => option.id === picked);
+  const tokens: PromptToken[] = [];
+  if (shown !== undefined)
+    tokens.push({
+      label: shown.title,
+      disabled: submitting,
+      onRemove,
+    });
+  if (comments.comments.length > 0)
+    tokens.push({
+      label: text.comments(comments.comments.length),
+      disabled: submitting,
+      onRemove: () => onComment(NO_COMMENTS),
+    });
+  return { tokens };
 }
 
 /** The picks, then the person's own words and comments, so the record shows nothing was lost. */
@@ -162,6 +197,7 @@ function DecideLayout(props: Props) {
         options={NAVIGATION_OPTIONS}
         recommended={recommendation(asked.navigation)}
         picked={shownPick(draft.navigation, asked.navigation.id)}
+        actionLabel={asked.records !== null ? text.next : text.confirm}
         submitting={submitting}
         onPick={(navigation) => props.setDraft(pickedOn(draft, { navigation }))}
         onRemove={() => props.setDraft({ navigation: REMOVED })}
@@ -181,6 +217,7 @@ function DecideLayout(props: Props) {
           options={recordsOptions(recordsNavigation(asked, draft))}
           recommended={recommendation(asked.records)}
           picked={shownPick(draft.records, asked.records.id)}
+          actionLabel={text.confirm}
           submitting={submitting}
           onPick={(records) => props.setDraft(pickedOn(draft, { records }))}
           onRemove={() => props.setDraft({ records: REMOVED })}
@@ -205,6 +242,7 @@ function Ask<Id extends string>({
   options,
   recommended,
   picked,
+  actionLabel,
   submitting,
   onPick,
   onRemove,
@@ -212,28 +250,35 @@ function Ask<Id extends string>({
   comments,
   onComment,
 }: AskProps<Id>) {
-  const shown = options.find((option) => option.id === picked);
-  const chips: PromptToken[] = [];
-  if (shown !== undefined)
-    chips.push({
-      label: shown.title,
-      disabled: submitting,
+  const bridge = useComposerBridge(
+    layoutComposerConfig({
+      options,
+      picked,
+      comments,
+      submitting,
       onRemove,
-    });
-  if (comments.comments.length > 0)
-    chips.push({
-      label: text.comments(comments.comments.length),
-      disabled: submitting,
-      onRemove: () => onComment(NO_COMMENTS),
-    });
-  useComposerBridge({
-    tokens: chips,
-    placeholder: text.placeholder,
-    send: (words) => {
-      if (picked === null) return false;
-      return onSend(picked, words);
-    },
-  });
+      onComment,
+    }),
+  );
+  const renderAction =
+    bridge?.renderPrimaryAction ?? bridge?.renderActions ?? null;
+  const action = (
+    <Button
+      type="button"
+      size="sm"
+      variant="primary"
+      disabled={submitting}
+      onClick={() => {
+        if (picked !== null) void onSend(picked, "");
+      }}
+    >
+      {actionLabel}
+    </Button>
+  );
+  let footer = null;
+  if (renderAction !== null)
+    footer = renderAction(picked === null ? null : action);
+  else if (picked !== null) footer = <ScreenActions>{action}</ScreenActions>;
   return (
     <>
       <header className={styles.header}>
@@ -250,6 +295,7 @@ function Ask<Id extends string>({
         comments={comments}
         onComment={onComment}
       />
+      {footer}
     </>
   );
 }

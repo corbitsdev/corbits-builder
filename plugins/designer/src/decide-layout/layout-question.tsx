@@ -134,6 +134,7 @@ function EnlargedOption({
       className={styles.enlarged}
       data-slot="layout-enlarged"
       aria-label={option.title}
+      tabIndex={-1}
       onKeyDown={(event) => {
         // A comment box marks its own Escape as used, and closes only itself.
         if (event.key !== "Escape" || event.defaultPrevented) return;

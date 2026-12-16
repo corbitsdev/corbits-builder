@@ -46,6 +46,7 @@ export function waitingCard(
           approval={waiting.approval}
           approving={waiting.approving}
           onApprove={waiting.onApprove}
+          onOpen={waiting.onOpen}
         />
       );
     default:

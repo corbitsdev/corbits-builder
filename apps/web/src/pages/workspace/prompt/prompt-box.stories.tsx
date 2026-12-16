@@ -22,6 +22,7 @@ type Args = {
 };
 
 const onApproveBrief = fn();
+const onOpenBrief = fn();
 
 const waits: Record<WaitingKind, () => ReactNode> = {
   question: () => (
@@ -40,9 +41,12 @@ const waits: Record<WaitingKind, () => ReactNode> = {
         title: "Problem brief",
         version: 2,
         gated: true,
+        summary:
+          "- **Shared order board**: replaces paper phone-order slips for counter staff and bakers.\n- **First version**: covers order intake, pickup times, and bake status.",
       }}
       approving={false}
       onApprove={onApproveBrief}
+      onOpen={onOpenBrief}
     />
   ),
 };
@@ -143,6 +147,16 @@ export const ScreenWaitingTyping: Story = {
 export const ApprovalWaiting: Story = {
   args: { waiting: "approval" },
   play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      canvas.getByText(/replaces paper phone-order slips/i),
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", {
+        name: wording.promptBox.waiting.openScreen,
+      }),
+    );
+    await expect(onOpenBrief).toHaveBeenCalled();
     const actionsSlot = canvasElement.querySelector<HTMLElement>(
       '[data-slot="composer-actions"]',
     );

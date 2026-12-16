@@ -3,12 +3,8 @@ import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { ProjectArtifact } from "../../../api/types.ts";
 import { wording } from "../../../config.ts";
-import {
-  approveDocument,
-  packageZipUrl,
-  readArtifact,
-} from "../../../api/artifacts.ts";
-import { humanFault, humanFaultWithCode } from "../../../lib/human-fault.ts";
+import { packageZipUrl, readArtifact } from "../../../api/artifacts.ts";
+import { humanFault } from "../../../lib/human-fault.ts";
 import { keys } from "../../../queries/keys.ts";
 import type { LoadedDeliverable } from "../documents/version-reading.ts";
 import type { DeliverableState } from "./deliverable-block.tsx";
@@ -26,6 +22,14 @@ import {
   shownDeliverableId,
   type DocumentChoice,
 } from "../tab-follow.ts";
+
+type PaneDocumentsArgs = {
+  projectId: string;
+  artifacts: readonly ProjectArtifact[];
+  /** What the coordinator is doing, which the pane follows to the document it names. */
+  following: { working: boolean; liveText: string };
+  approveArtifact: (artifactId: string, version: number) => Promise<void>;
+};
 
 const MATERIAL_KIND = "material";
 
@@ -75,45 +79,11 @@ async function loadDeliverable(
   };
 }
 
-async function approvePaneDeliverable(params: {
-  projectId: string;
-  item: ProjectArtifact | undefined;
-  version: number;
-  closeProject: () => void;
-  reload: () => Promise<void> | void;
-  onChanged: () => void;
-}) {
-  const { projectId, item, version, closeProject, reload, onChanged } = params;
-  if (item === undefined) return;
-  try {
-    await approveDocument(projectId, item.artifactId, version);
-    await reload();
-    closeProject();
-    onChanged();
-  } catch (cause) {
-    toast.error(
-      await humanFaultWithCode(cause, wording.documentApproval.failed),
-    );
-  }
-}
-
-type PaneDocumentsArgs = {
-  projectId: string;
-  artifacts: readonly ProjectArtifact[];
-  /** What the coordinator is doing, which the pane follows to the document it names. */
-  following: { working: boolean; liveText: string };
-  reload: () => Promise<void> | void;
-  onChanged: () => void;
-  closeProject: () => void;
-};
-
 export function usePaneDocuments({
   projectId,
   artifacts: rawArtifacts,
   following,
-  reload,
-  onChanged,
-  closeProject,
+  approveArtifact,
 }: PaneDocumentsArgs) {
   const queryClient = useQueryClient();
   const artifacts = paneArtifacts(rawArtifacts);
@@ -139,15 +109,11 @@ export function usePaneDocuments({
   const filed = useFiledVersions({ projectId, documents: artifacts });
   const chooseDocument = (id: string) =>
     setDocumentChoice({ id, filedCount: filed.length });
-  const approveRead = (id: string, version: number) =>
-    approvePaneDeliverable({
-      projectId,
-      item: artifacts.find((entry) => entry.kind === id),
-      version,
-      closeProject,
-      reload,
-      onChanged,
-    });
+  const approveRead = async (id: string, version: number) => {
+    const item = artifacts.find((entry) => entry.kind === id);
+    if (item === undefined) return;
+    await approveArtifact(item.artifactId, version);
+  };
   const markDocumentSeen = (id: string) => {
     const item = artifacts.find((entry) => entry.kind === id);
     if (item !== undefined) markSeen(seen, item.artifactId, item.version);
@@ -211,6 +177,7 @@ export function usePaneDocuments({
 
   return {
     artifacts,
+    filedCount: filed.length,
     shownDocuments,
     seen,
     paneDeliverables: artifacts,

@@ -1,5 +1,6 @@
 import type { PendingDocumentApproval } from "@corbits-builder/schemas/conversation";
 import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
+import { Markdown } from "@corbits-builder/plugin-ui/markdown";
 import { Button } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
 import styles from "./box-cards.module.css";
@@ -51,18 +52,23 @@ export function ApprovalCard({
   approval,
   approving,
   onApprove,
+  onOpen,
 }: {
   approval: PendingDocumentApproval;
   approving: boolean;
   onApprove: () => void;
+  /** Opens the document in the project pane; absent while the document is already open. */
+  onOpen?: (() => void) | undefined;
 }) {
   const bridge = useComposerBridge();
   const docName = approvalDocumentName(approval);
-  const label = approval.gated ? "Approve" : "Looks good";
+  const words = wording.documentApproval;
+  const label = approval.gated ? words.cardApprove : words.cardLooksGood;
   const accessibleLabel = approval.gated
-    ? `Approve ${docName}`
-    : `Looks good: ${docName}`;
-  const ask = `${docName} v${String(approval.version)}`;
+    ? words.cardApproveLabel(docName)
+    : words.cardLooksGoodLabel(docName);
+  const ask = words.cardHeading(docName, approval.version);
+  const summary = approval.summary?.trim();
   const action = (
     <Button
       type="button"
@@ -85,7 +91,23 @@ export function ApprovalCard({
     >
       <header className={styles.head}>
         <p className={styles.ask}>{ask}</p>
+        {onOpen === undefined ? null : (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className={styles.open}
+            onClick={onOpen}
+          >
+            {wording.promptBox.waiting.openScreen}
+          </Button>
+        )}
       </header>
+      {onOpen !== undefined && summary !== undefined && summary !== "" ? (
+        <div className={styles.detail} data-slot="approval-summary">
+          <Markdown source={summary} />
+        </div>
+      ) : null}
       {slot === null ? action : slot(action)}
     </section>
   );

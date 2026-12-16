@@ -28,6 +28,9 @@ export function useAppPreview({
     void queryClient.invalidateQueries({
       queryKey: keys.projectValues.run(projectId),
     });
+    void queryClient.invalidateQueries({
+      queryKey: keys.userManual.of(projectId),
+    });
   }, [queryClient, projectId, conversationSeq]);
   const servesApp =
     (declared.data?.[RUN_VALUE] ?? null) !== null ||

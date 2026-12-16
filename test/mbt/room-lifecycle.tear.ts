@@ -31,7 +31,6 @@ import { wakingUnhandled } from "../../apps/server/src/projects/project.ts";
 import { makeStubTarget } from "../../apps/server/src/projects/session-mbt-harness.ts";
 import { Session } from "../../apps/server/src/projects/session.ts";
 import {
-  choiceOnGone,
   choiceOnTab,
   choiceOnWait,
   coverOf,
@@ -304,7 +303,7 @@ async function askQuestion(
     app.openKind = "prompt-custom";
     app.openQuestionId = asked.id;
     app.activeSpace = null;
-    app.choice = choiceOnGone(app.choice);
+    app.choice = NO_CHOICE;
     return;
   }
   if (kind === "prompt-modal") {
@@ -328,7 +327,7 @@ async function askQuestion(
     app.openKind = "prompt-modal";
     app.openQuestionId = asked.id;
     app.activeSpace = null;
-    app.choice = choiceOnGone(app.choice);
+    app.choice = NO_CHOICE;
     return;
   }
   const actionName =
@@ -367,7 +366,7 @@ async function runAnswerOpenQuestion(app: RoomApp): Promise<void> {
   app.openKind = "none";
   app.openQuestionId = null;
   app.activeSpace = null;
-  app.choice = choiceOnGone(app.choice);
+  app.choice = NO_CHOICE;
   await waitForCoordinatorIdle(app.session);
 }
 
@@ -395,7 +394,7 @@ async function runUploadMaterials(app: RoomApp): Promise<string | null> {
     app.openKind = "none";
     app.openQuestionId = null;
     app.activeSpace = null;
-    app.choice = choiceOnGone(app.choice);
+    app.choice = NO_CHOICE;
   }
   await waitForCoordinatorIdle(app.session);
   return settledId;

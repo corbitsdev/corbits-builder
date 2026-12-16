@@ -74,13 +74,13 @@ export function choiceOnTab(
 }
 
 /**
- * A waiting full-page screen opens over the project view as it starts to wait, as if from the box,
+ * A full-page screen opens over the project view as it starts to wait, as if from the box,
  * unless the person is writing in the view, which it would cover, or closed this screen before.
  * Over the conversation it opens by itself already.
  */
 export function choiceOnWait(
   choice: SpaceChoice,
-  screen: { key: string },
+  screen: Pick<SpaceScreen, "key">,
   { projectOpen, writing }: { projectOpen: boolean; writing: boolean },
 ): SpaceChoice {
   if (!projectOpen || writing) return choice;
@@ -88,6 +88,35 @@ export function choiceOnWait(
   return { kind: "opened" };
 }
 
-/** With no screen left to show, one opened from the box is put away; a closed one stays closed. */
-export const choiceOnGone = (choice: SpaceChoice): SpaceChoice =>
-  choice.kind === "opened" ? NO_CHOICE : choice;
+/**
+ * When the person stops writing in the project view while a screen was already waiting, latch that
+ * screen as not auto-opened so blurring a comment field never makes it jump over the document.
+ */
+export function choiceOnStopWriting(
+  userChoice: { key: string | null; choice: SpaceChoice },
+  side: Pick<SpaceScreen, "key"> | null,
+  writing: boolean,
+): { key: string | null; choice: SpaceChoice } {
+  if (!writing || side === null || userChoice.key === side.key)
+    return userChoice;
+  return { key: side.key, choice: NO_CHOICE };
+}
+
+/** Resolves the project pane tab a plugin screen corresponds to, prioritizing active design options. */
+export function screenShowsTab(
+  shows: string | undefined,
+  documents: readonly { id: string }[],
+): string | null {
+  if (shows === undefined) return null;
+  if (shows === "design") {
+    const option = [...documents]
+      .reverse()
+      .find(
+        (item) =>
+          item.id === "design_option" || item.id.startsWith("design_option:"),
+      );
+    if (option !== undefined) return option.id;
+  }
+  if (documents.some((item) => item.id === shows)) return shows;
+  return null;
+}

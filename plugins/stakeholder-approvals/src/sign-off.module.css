@@ -15,6 +15,12 @@
   margin-block: auto;
 }
 
+.responsesCard {
+  width: 100%;
+  max-width: 56rem;
+  margin-block: auto;
+}
+
 .reviewers {
   display: flex;
   flex-direction: column;

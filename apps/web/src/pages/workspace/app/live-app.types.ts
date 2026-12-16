@@ -3,7 +3,7 @@ import type { PaneBarGroup } from "../pane-bar.tsx";
 /** How the project's app stands, which decides what the pane draws. */
 export type AppState =
   | { state: "loading" }
-  | { state: "running"; url: string }
+  | { state: "running"; url: string; revision?: number | undefined }
   | { state: "unavailable" }
   | { state: "refused"; reason: string }
   | { state: "error"; reason: string }

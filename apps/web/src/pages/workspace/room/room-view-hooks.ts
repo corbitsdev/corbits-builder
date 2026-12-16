@@ -4,9 +4,11 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type FocusEvent,
   type RefObject,
 } from "react";
 import {
+  choiceOnStopWriting,
   choiceOnTab,
   choiceOnWait,
   coverOf,
@@ -21,12 +23,10 @@ const inHistory = (node: Node) =>
   node instanceof Element &&
   node.closest('[data-slot="chat-history"]') !== null;
 
-/** Words being written in the project view, such as a comment, which a screen opening would cover. */
-function writingInProject() {
-  const active = document.activeElement;
-  if (!(active instanceof HTMLElement)) return false;
-  if (active.closest('[data-slot="room-project"]') === null) return false;
-  return active.isContentEditable || active.matches("input, textarea");
+/** Whether an event target is an editable field where a person may be drafting comments. */
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || target.matches("input, textarea");
 }
 
 /** Measures the floating dock and chat grip so views above keep clear of them. */
@@ -187,6 +187,7 @@ export function useRoomSpaceState(args: {
         ? null
         : space.key
       : (space?.key ?? null));
+  const [writing, setWriting] = useState(false);
   const [userChoice, setUserChoice] = useState<{
     key: string | null;
     choice: SpaceChoice;
@@ -196,18 +197,39 @@ export function useRoomSpaceState(args: {
       ? NO_CHOICE
       : userChoice.key === side.key
         ? userChoice.choice
-        : choiceOnWait(NO_CHOICE, side, {
-            projectOpen,
-            writing: writingInProject(),
-          });
+        : choiceOnWait(NO_CHOICE, side, { projectOpen, writing });
   const [focusHeadingSeq, setFocusHeadingSeq] = useState(0);
   const [refocusBoxSeq, setRefocusBoxSeq] = useState(0);
   const cover = coverOf({ projectOpen, space: side, choice, paneShown });
   const headingRef = useRef<HTMLHeadingElement>(null);
 
+  const stopWriting = () => {
+    if (!writing) return;
+    setUserChoice((prev) => choiceOnStopWriting(prev, side, writing));
+    setWriting(false);
+  };
+  const onProjectFocusCapture = (event: FocusEvent<HTMLElement>) => {
+    if (isEditableTarget(event.target)) setWriting(true);
+  };
+  const onProjectBlurCapture = (event: FocusEvent<HTMLElement>) => {
+    if (
+      event.relatedTarget instanceof Node &&
+      event.currentTarget.contains(event.relatedTarget) &&
+      isEditableTarget(event.relatedTarget)
+    ) {
+      return;
+    }
+    stopWriting();
+  };
   const opening = (tab: string) => {
     if (side === null) return;
-    setUserChoice({ key: side.key, choice: choiceOnTab(choice, side, tab) });
+    setUserChoice((prev) => {
+      const current =
+        prev.key === side.key
+          ? prev.choice
+          : choiceOnWait(NO_CHOICE, side, { projectOpen, writing });
+      return { key: side.key, choice: choiceOnTab(current, side, tab) };
+    });
   };
   const openSpace = () => {
     if (side !== null && choice.kind !== "opened") {
@@ -222,11 +244,15 @@ export function useRoomSpaceState(args: {
         choice: { kind: "closed", key: side.key },
       });
     }
-    if (cover.kind === "space" && cover.over === "tab") closeProject();
+    if (cover.kind === "space" && cover.over === "tab") {
+      stopWriting();
+      closeProject();
+    }
     setRefocusBoxSeq((count) => count + 1);
   };
   const fullScreen = () => {
     if (cover.kind === "space") closeSheet();
+    stopWriting();
     closeProject();
   };
 
@@ -243,7 +269,10 @@ export function useRoomSpaceState(args: {
     onEscape: () => {
       if (chatUp) return;
       if (cover.kind === "space") closeSheet();
-      else closeProject();
+      else {
+        stopWriting();
+        closeProject();
+      }
     },
   });
 
@@ -255,5 +284,8 @@ export function useRoomSpaceState(args: {
     closeSheet,
     headingRef,
     fullScreen,
+    stopWriting,
+    onProjectFocusCapture,
+    onProjectBlurCapture,
   };
 }

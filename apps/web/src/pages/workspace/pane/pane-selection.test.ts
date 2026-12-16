@@ -6,8 +6,12 @@ import type { PaneDocument } from "./pane-documents.ts";
 import type { PluginTab } from "../screens/plugin-screens.tsx";
 import {
   paneTabKey,
+  projectOpenKey,
+  readProjectOpen,
+  resolveProjectOpen,
   syncPaneSelection,
   usePaneSelection,
+  writeProjectOpen,
   type PaneSyncRefs,
 } from "./pane-selection.ts";
 
@@ -193,5 +197,116 @@ describe("pane-selection", () => {
     expect(selectedB).toEqual([requirements.id]);
     expect(storage.get(keyA)).toBe(brief.id);
     expect(storage.get(keyB)).toBe(requirements.id);
+  });
+
+  test("persists and restores per-project pane open state without bleeding or auto-opening archived projects", () => {
+    // Brand-new project with no stored state starts cleanly in chat.
+    expect(readProjectOpen("proj-new")).toBe(false);
+    expect(resolveProjectOpen(null, "proj-new", false)).toBe(false);
+
+    // Corrupted storage value defaults safely to closed.
+    storage.set(projectOpenKey("proj-bad"), "true");
+    expect(resolveProjectOpen(null, "proj-bad", false)).toBe(false);
+
+    // Opening a document persists open state and restores on reload.
+    writeProjectOpen("proj-open", true);
+    expect(storage.get(projectOpenKey("proj-open"))).toBe("open");
+    expect(readProjectOpen("proj-open")).toBe(true);
+    expect(resolveProjectOpen(null, "proj-open", false)).toBe(true);
+
+    // Switching projects ignores stale local state from the previous project.
+    expect(
+      resolveProjectOpen(
+        { projectId: "proj-open", open: true },
+        "proj-new",
+        false,
+      ),
+    ).toBe(false);
+    expect(
+      resolveProjectOpen(
+        { projectId: "proj-new", open: false },
+        "proj-open",
+        false,
+      ),
+    ).toBe(true);
+
+    // Closing persists closed state and stays closed on reload.
+    writeProjectOpen("proj-open", false);
+    expect(storage.get(projectOpenKey("proj-open"))).toBe("closed");
+    expect(resolveProjectOpen(null, "proj-open", false)).toBe(false);
+
+    // Archived projects never auto-open from storage on reload, though explicit local open still works.
+    writeProjectOpen("proj-archived", true);
+    expect(resolveProjectOpen(null, "proj-archived", true)).toBe(false);
+    expect(
+      resolveProjectOpen(
+        { projectId: "proj-archived", open: true },
+        "proj-archived",
+        true,
+      ),
+    ).toBe(true);
+  });
+
+  test("resolves explicit document openTab immediately without waiting for selectedId to catch up", () => {
+    const view = renderSelection({
+      projectId: "proj-doc",
+      manual: null,
+      openTab: { value: brief.id },
+      liveApp: liveElement,
+      documents: [brief, requirements],
+      selectedId: requirements.id,
+      onSelect: () => undefined,
+      plugins: [],
+    });
+    expect(view.tabId).toBe(brief.id);
+    expect(view.openId).toBe(brief.id);
+  });
+
+  test("falls back to remembered side or document tab when an explicit plugin tab is removed", () => {
+    const key = paneTabKey("proj-plugin-removed");
+    storage.set(key, LIVE_TAB);
+    const sideFallback = renderSelection({
+      projectId: "proj-plugin-removed",
+      manual: null,
+      openTab: { value: "removed-plugin:tab" },
+      liveApp: liveElement,
+      documents: [brief, requirements],
+      selectedId: requirements.id,
+      onSelect: () => undefined,
+      plugins: [],
+    });
+    expect(sideFallback.tabId).toBe(LIVE_TAB);
+    expect(sideFallback.openId).toBe(LIVE_TAB);
+
+    storage.set(key, brief.id);
+    const docFallback = renderSelection({
+      projectId: "proj-plugin-removed",
+      manual: null,
+      openTab: { value: "removed-plugin:tab" },
+      liveApp: null,
+      documents: [brief, requirements],
+      selectedId: null,
+      onSelect: () => undefined,
+      plugins: [],
+    });
+    expect(docFallback.tabId).toBeNull();
+    expect(docFallback.openId).toBeNull();
+    const selected: string[] = [];
+    const refs: PaneSyncRefs = { lastOpenTab: null, restoredFor: null };
+    syncPaneSelection(
+      refs,
+      {
+        projectId: "proj-plugin-removed",
+        manual: null,
+        openTab: { value: "removed-plugin:tab" },
+        liveApp: null,
+        documents: [brief, requirements],
+        selectedId: null,
+        onSelect: (id) => selected.push(id),
+        plugins: [],
+      },
+      brief.id,
+    );
+    expect(selected).toEqual([brief.id]);
   });
 });

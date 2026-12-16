@@ -44,7 +44,6 @@ export type ReadyDocumentProps = {
   document: LoadedDeliverable;
   approval: DocumentApprovalControl | undefined;
   comments: DocumentComments | undefined;
-  updating: boolean;
   fileName: { project: string; document: string };
   onReadVersion?: (version: number) => Promise<ReadVersion>;
   onViewVersion?: () => void;
@@ -189,7 +188,6 @@ function ReadyDocumentReading({
   barGroups,
   stageRef,
   designComments,
-  updating,
   kind,
   afterText,
   comparing,
@@ -205,7 +203,6 @@ function ReadyDocumentReading({
   barGroups: PaneBarGroup[];
   stageRef: React.RefObject<HTMLDivElement | null>;
   designComments: ReturnType<typeof useDesignComments>;
-  updating: boolean;
   kind: MediaKind;
   afterText: string | null;
   comparing: boolean;
@@ -235,7 +232,6 @@ function ReadyDocumentReading({
           trailing={barGroups}
           stageRef={stageRef}
           designComments={designComments}
-          updating={updating}
           fill={folder !== undefined}
         />
       ) : (
@@ -327,7 +323,6 @@ export function ReadyDocument(props: ReadyDocumentProps) {
         barGroups={barGroups}
         stageRef={stageRef}
         designComments={designComments}
-        updating={props.updating}
         kind={kind}
         afterText={afterText}
         comparing={comparing}

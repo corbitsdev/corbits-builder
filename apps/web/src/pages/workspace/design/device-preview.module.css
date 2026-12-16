@@ -73,26 +73,6 @@
   width: 100%;
 }
 
-.updatingBanner {
-  position: absolute;
-  top: var(--space-3);
-  left: 50%;
-  z-index: 3;
-  transform: translateX(-50%);
-  display: inline-flex;
-  align-items: center;
-  width: fit-content;
-  max-width: calc(100% - 2 * var(--space-4));
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--wb-border);
-  border-radius: 9999px;
-  background: var(--wb-background);
-  box-shadow: var(--wb-shadow);
-  font-size: var(--text-xs);
-  line-height: 16px;
-  pointer-events: none;
-}
-
 /* A page shown among a document's other parts takes most of the viewport's height. */
 .frame,
 .stage > [data-slot="page-frame"] {

@@ -28,8 +28,9 @@ export const workspaceWording = {
     enableAiFirst: "Enable AI to start the conversation",
     dropFiles: "Drop files to attach them",
     noCoordinator: "Builder is not running for this project.",
-    backToChat: "Back to chat",
-    backToChatHint: "Back to chat (Esc)",
+    closeOverlay: "Close",
+    closeDesign: "Close design",
+    closeOverlayHint: (label: string) => `${label} (Esc)`,
     tabStatus: (tab: string, status: string) => {
       if (status === tab) return tab;
       return `${tab}: ${status}`;
@@ -232,7 +233,6 @@ export const workspaceWording = {
     expandedTitle: "Preview",
     comment: "Comment on preview",
     commentHint: "Click anywhere on the preview to comment",
-    updating: "Updating design…",
     permissions: "App permissions",
     permissionsTitle: "Preview permissions",
     permissionsLead:

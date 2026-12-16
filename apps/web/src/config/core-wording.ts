@@ -223,6 +223,12 @@ export const coreWording = {
         (approvedAt) =>
           `Version ${String(version)} was approved on ${new Date(approvedAt).toLocaleString()}`,
       ),
+    cardApprove: "Approve",
+    cardLooksGood: "Looks good",
+    cardApproveLabel: (document: string) => `Approve ${document}`,
+    cardLooksGoodLabel: (document: string) => `Looks good: ${document}`,
+    cardHeading: (document: string, version: number) =>
+      `${document} v${String(version)}`,
     failed:
       "Could not save your changes just now—your draft is still intact. Try again, or report this issue if it keeps happening.",
   },
