@@ -32,25 +32,61 @@ const baseComposer: RoomComposerViewProps = {
   chat: null,
 };
 
-function composerActionsHidden(
-  overrides: Partial<RoomComposerViewProps>,
-): boolean {
+function composerRow(overrides: Partial<RoomComposerViewProps>) {
   const html = renderToStaticMarkup(
     <RoomComposerView {...baseComposer} {...overrides} />,
   );
-  const match = /<div data-slot="composer-actions"([^>]*)><\/div>/.exec(html);
-  expect(match).not.toBeNull();
-  return /\bhidden(?:=""|(?=\s|$))/.test(match?.[1] ?? "");
+  const actions = /<div data-slot="composer-actions"([^>]*)><\/div>/.exec(html);
+  const submit = /<button[^>]*data-slot="prompt-input-submit"[^>]*>/.exec(html);
+  expect(actions).not.toBeNull();
+  expect(submit).not.toBeNull();
+  return {
+    hidden: /\bhidden(?:=""|(?=\s|$))/.test(actions?.[1] ?? ""),
+    stops: submit?.[0].includes('data-status="streaming"'),
+  };
 }
 
-describe("RoomComposerView composer-actions visibility", () => {
-  test("keeps composer-actions visible while working is true from a running or paused plan step", () => {
-    expect(composerActionsHidden({ working: true })).toBe(false);
-  });
+const working = { working: true, onStop: () => {} };
 
-  test("hides composer-actions while busy, thinking, or streaming", () => {
-    expect(composerActionsHidden({ busy: true })).toBe(true);
-    expect(composerActionsHidden({ thinking: true })).toBe(true);
-    expect(composerActionsHidden({ streaming: true })).toBe(true);
+describe("the end of the composer's row", () => {
+  test.each<
+    [
+      string,
+      Partial<RoomComposerViewProps>,
+      { hidden: boolean; stops: boolean },
+    ]
+  >([
+    [
+      "work leaves a card's buttons, with Stop behind them",
+      working,
+      { hidden: false, stops: true },
+    ],
+    [
+      "a message on its way leaves a card's buttons",
+      { busy: true },
+      { hidden: false, stops: false },
+    ],
+    [
+      "a message on its way while work runs leaves a card's buttons",
+      { ...working, busy: true },
+      { hidden: false, stops: true },
+    ],
+    [
+      "words typed while work runs bring Send back",
+      { ...working, text: "Make it blue" },
+      { hidden: true, stops: false },
+    ],
+    [
+      "comments that Send names go out while work runs",
+      {
+        ...working,
+        comments: 2,
+        onSendComments: () => {},
+        sendLabel: "Make changes",
+      },
+      { hidden: true, stops: false },
+    ],
+  ])("%s", (_, overrides, row) => {
+    expect(composerRow(overrides)).toEqual(row);
   });
 });

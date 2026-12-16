@@ -124,6 +124,35 @@ export const NeedsProvider: Story = {
 
 export const Question: Story = { args: asking };
 
+export const QuestionWhileWorking: Story = {
+  args: {
+    ...asking,
+    dock: { ...working, placeholder: asking.dock.placeholder },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      canvas.getByRole("radio", { name: /Cakes for collection/ }),
+    );
+    const actionsSlot = canvasElement.querySelector<HTMLElement>(
+      '[data-slot="composer-actions"]',
+    );
+    await expect(actionsSlot).toBeVisible();
+    await expect(
+      canvasElement.querySelector('[data-slot="prompt-input-submit"]'),
+    ).not.toBeVisible();
+    await userEvent.click(
+      within(actionsSlot!).getByRole("button", {
+        name: wording.questions.next,
+      }),
+    );
+    await expect(
+      canvas.getByRole("heading", { name: "Where will people order from?" }),
+    ).toBeVisible();
+    await expect(working.onStop).not.toHaveBeenCalled();
+  },
+};
+
 export const QuestionOwnAnswer: Story = {
   args: {
     ...asking,

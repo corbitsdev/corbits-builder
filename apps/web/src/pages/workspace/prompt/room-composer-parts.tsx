@@ -10,6 +10,7 @@ import { wording } from "../../../config.ts";
 import { navigate } from "../../../lib/routes.ts";
 import { Fault } from "../../../components/primitives.tsx";
 import { InBox, type BoxPorts } from "./box-ports.tsx";
+import type { ComposerAction } from "./box-submit.ts";
 import type { ScreenSend } from "../screens/question-outcome.tsx";
 import { ScreenAsk } from "../screens/questions-card.tsx";
 import type { StatusPillContent } from "./status-pill.tsx";
@@ -48,8 +49,6 @@ export type RoomComposer = {
   commentsBlocked?: string | null;
   commentsSending?: boolean;
   working?: boolean;
-  thinking?: boolean;
-  streaming?: boolean;
   onStop?: () => void;
 };
 
@@ -303,36 +302,27 @@ export function ComposerPanelContent({
 }
 
 export function ComposerToolbar({
-  needsProvider,
+  action,
   mic,
   onEnableAi,
   setActionsAt,
-  typed,
-  commentsReady,
   label,
   busy,
-  thinking,
-  streaming,
-  stopping,
   onStop,
 }: {
-  needsProvider: boolean;
+  action: ComposerAction;
   mic: ReactNode;
   onEnableAi: () => void;
   setActionsAt: BoxPorts["setActionsAt"];
-  typed: boolean;
-  commentsReady: boolean;
   label: string | null;
   busy: boolean;
-  thinking: boolean;
-  streaming: boolean;
-  stopping: boolean;
   onStop: (() => void) | undefined;
 }) {
+  const enablesAi = action.kind === "enable_ai";
   return (
     <PromptInputToolbar>
-      {needsProvider ? null : mic}
-      {needsProvider ? (
+      {enablesAi ? null : mic}
+      {enablesAi ? (
         <UiButton
           type="button"
           size="sm"
@@ -347,16 +337,12 @@ export function ComposerToolbar({
           <div
             ref={setActionsAt}
             data-slot="composer-actions"
-            hidden={
-              busy ||
-              thinking ||
-              streaming ||
-              typed ||
-              (commentsReady && label !== null)
-            }
+            hidden={!action.showCardActions}
           />
           <PromptInputSubmit
-            {...(stopping && onStop !== undefined ? { onStop } : {})}
+            {...(action.submitMode === "stop" && onStop !== undefined
+              ? { onStop }
+              : {})}
             aria-label={label ?? undefined}
             data-label={label ?? undefined}
             aria-busy={busy || undefined}

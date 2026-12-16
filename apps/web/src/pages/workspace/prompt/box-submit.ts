@@ -15,18 +15,39 @@ export type SendTo = {
 
 export type Sent = "comments" | "screen" | "message";
 
-/**
- * Send shows as Stop only while stoppable work runs and Send has nothing to send. A pick shown as a
- * chip counts as something to send, so a click and Enter do the same.
- */
-export function stops(box: {
+export type ComposerBox = {
+  needsProvider: boolean;
+  typed: boolean;
+  commentsReady: boolean;
+  /** What Send names as its own, if anything. */
+  label: string | null;
   working: boolean;
   stoppable: boolean;
-  typed: boolean;
-  screen: SendTo["screen"];
-}): boolean {
-  if (!box.working || !box.stoppable || box.typed) return false;
-  return box.screen?.alone !== true;
+  /** A screen in the box sends something with nothing typed. */
+  screenAlone: boolean;
+};
+
+/**
+ * The one action at the end of the typing row. Only the DOM knows whether a card has put its buttons
+ * there, so the `card_or_*` kinds name what stands while it has not: the stylesheet hides Send and
+ * Stop behind a card's buttons.
+ */
+export type ComposerAction =
+  | { kind: "enable_ai"; showCardActions: false; submitMode: "none" }
+  | { kind: "comments" | "typed"; showCardActions: false; submitMode: "send" }
+  | { kind: "card_or_stop"; showCardActions: true; submitMode: "stop" }
+  | { kind: "card_or_send"; showCardActions: true; submitMode: "send" };
+
+export function composerAction(box: ComposerBox): ComposerAction {
+  if (box.needsProvider)
+    return { kind: "enable_ai", showCardActions: false, submitMode: "none" };
+  if (box.commentsReady && box.label !== null)
+    return { kind: "comments", showCardActions: false, submitMode: "send" };
+  if (box.typed)
+    return { kind: "typed", showCardActions: false, submitMode: "send" };
+  if (box.working && box.stoppable && !box.screenAlone)
+    return { kind: "card_or_stop", showCardActions: true, submitMode: "stop" };
+  return { kind: "card_or_send", showCardActions: true, submitMode: "send" };
 }
 
 export function submit(text: string, to: SendTo): Sent {
