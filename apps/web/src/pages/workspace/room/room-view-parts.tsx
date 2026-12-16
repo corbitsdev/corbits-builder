@@ -1,10 +1,10 @@
 import {
+  ChevronDown,
   CloudAlert,
   CloudCheck,
   CloudOff,
   CloudSync,
   CloudUpload,
-  X,
   type LucideIcon,
 } from "lucide-react";
 import { Button as UiButton, ConversationEmptyState } from "@corbits/react-ui";
@@ -83,7 +83,7 @@ export function BackToChat({
       title={wording.conversation.closeOverlayHint(label)}
       onClick={onClose}
     >
-      <X aria-hidden="true" />
+      <ChevronDown aria-hidden="true" />
     </UiButton>
   );
 }
