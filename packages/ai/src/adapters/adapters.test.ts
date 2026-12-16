@@ -15,6 +15,7 @@ import {
   adapterFamily,
   createAnthropicInference,
   createGoogleInference,
+  createModelInference,
   createOpenaiInference,
   createResponsesInference,
   DEFAULT_MAX_OUTPUT_TOKENS,
@@ -336,9 +337,200 @@ describe("Anthropic Core adapter wrapper", () => {
       { type: "text", text: "config.env\n\nalpha=1\nbeta=2" },
     ]);
   });
+
+  test("ignores server tool deltas and keeps each web citation once", async () => {
+    const api = "https://api.anthropic.com";
+    const claude = makeModel("anthropic", api, "claude-opus-5-5");
+    const citation = { url: api, title: "A", cited_text: "fact" };
+    const result = await createModelInference(claude, {
+      fetch: async () =>
+        sseResponse([
+          JSON.stringify({
+            type: "content_block_start",
+            index: 0,
+            content_block: { type: "server_tool_use", name: "web_search" },
+          }),
+          JSON.stringify({
+            type: "content_block_delta",
+            index: 0,
+            delta: { type: "input_json_delta", partial_json: '{"query":"x"}' },
+          }),
+          JSON.stringify({
+            type: "content_block_start",
+            index: 1,
+            content_block: { type: "text", text: "Answer" },
+          }),
+          JSON.stringify({
+            type: "content_block_delta",
+            index: 1,
+            delta: { type: "citations_delta", citation },
+          }),
+          JSON.stringify({
+            type: "content_block_delta",
+            index: 1,
+            delta: { type: "citations_delta", citation },
+          }),
+          JSON.stringify({ type: "message_stop" }),
+        ]),
+    }).complete(
+      {
+        source: { sourceId: "default", model: claude.model },
+        turns: SAMPLE_TURNS,
+        tools: [],
+      },
+      makeContext(),
+      new AbortController().signal,
+    );
+    expect(result.ok && result.output.turn.content).toEqual([
+      { type: "text", text: "Answer" },
+      { type: "citation", citedText: "fact", source: { uri: api, title: "A" } },
+    ]);
+  });
+
+  test("fails on tool input deltas outside a tool or server block", async () => {
+    const claude = makeModel(
+      "anthropic",
+      "https://api.anthropic.com",
+      "claude-opus-5-5",
+    );
+    for (const block of [{ type: "text" }, { name: "untyped_tool" }]) {
+      const result = await createModelInference(claude, {
+        fetch: async () =>
+          sseResponse([
+            JSON.stringify({
+              type: "content_block_start",
+              index: 0,
+              content_block: block,
+            }),
+            JSON.stringify({
+              type: "content_block_delta",
+              index: 0,
+              delta: {
+                type: "input_json_delta",
+                partial_json: '{"query":"x"}',
+              },
+            }),
+            JSON.stringify({ type: "message_stop" }),
+          ]),
+      }).complete(
+        {
+          source: { sourceId: "default", model: claude.model },
+          turns: SAMPLE_TURNS,
+          tools: [],
+        },
+        makeContext(),
+        new AbortController().signal,
+      );
+      expect(!result.ok && result.error.message).toBe(
+        "anthropic stream: input_json_delta for a block of another type",
+      );
+    }
+  });
+
+  test("drops unsigned thinking and the assistant turns it empties", async () => {
+    const unsigned = { type: "thinking", thinking: "plan" } as const;
+    const signed = { ...unsigned, signature: "sig" };
+    const redacted = { type: "redacted_thinking", data: "blob" } as const;
+    const turn = (...content: Turn["content"]): Turn => ({
+      role: "assistant",
+      at: "2026-01-01T00:00:00.000Z",
+      content,
+    });
+    const turns = [turn(unsigned), turn(unsigned, signed, redacted)];
+    expect(await normalizeAnthropicTurns(turns, makeContext().bytes)).toEqual([
+      turn(signed, redacted),
+    ]);
+  });
+
+  test("binds adaptive thinking on native Anthropic only, with or without web tools", async () => {
+    const api = "https://api.anthropic.com";
+    const claude = makeModel("anthropic", api, "claude-opus-5-5");
+    const beta = "thinking-binding-controls-2026-08-01";
+    const block_binding = { prefix_mismatch_behavior: "drop_block" };
+    const capabilities = { webSearch: false, webFetch: false };
+    const webTools = ["web_search", "web_fetch"];
+    for (const [model, sentBeta, expectedThinking, expectedTools] of [
+      [claude, beta, { type: "adaptive", block_binding }, webTools],
+      [
+        { ...claude, capabilities },
+        beta,
+        { type: "adaptive", block_binding },
+        undefined,
+      ],
+      [
+        { ...claude, baseURL: "https://proxy.example" },
+        null,
+        { type: "adaptive" },
+        undefined,
+      ],
+      [
+        { ...claude, model: "claude-sonnet-4-5" },
+        null,
+        { type: "enabled", budget_tokens: 24576 },
+        webTools,
+      ],
+      [
+        { ...claude, model: "claude-sonnet-4-5", capabilities },
+        null,
+        { type: "enabled", budget_tokens: 24576 },
+        undefined,
+      ],
+    ] as const) {
+      let sent = new Request(api);
+      await createModelInference(model, {
+        fetch: async (url, init) => {
+          sent = new Request(url, init);
+          return sseResponse([JSON.stringify({ type: "message_stop" })]);
+        },
+      }).complete(
+        {
+          source: { sourceId: "default", model: model.model },
+          turns: SAMPLE_TURNS,
+          tools: [],
+          options: { effort: "high" },
+        },
+        makeContext(),
+        new AbortController().signal,
+      );
+      expect(sent.headers.get("anthropic-beta")).toBe(sentBeta);
+      const { thinking, tools } = JsonObject.assert(await sent.json());
+      expect(thinking).toEqual(expectedThinking);
+      const toolNames = Array.isArray(tools)
+        ? tools.map((entry) => JsonObject.assert(entry)["name"])
+        : undefined;
+      expect(toolNames).toEqual(expectedTools);
+    }
+  });
 });
 
 describe("OpenAI-compatible Core adapter wrapper", () => {
+  test("points only native OpenAI Chat tool rejections to OpenAI Responses", async () => {
+    const wire =
+      "Function tools with reasoning_effort are not supported for gpt-6.2-sol in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.";
+    for (const [baseURL, shown] of [
+      [
+        "https://api.openai.com/v1",
+        "gpt-6.2-sol cannot use tools through OpenAI Chat Completions. In Settings, select OpenAI Responses for this provider, then try again.",
+      ],
+      ["https://gateway.example/v1", `openai 400: ${wire}`],
+    ] as const) {
+      const model = makeModel("openai-compatible", baseURL, "gpt-6.2-sol");
+      const result = await createModelInference(model, {
+        fetch: async () =>
+          Response.json({ error: { message: wire } }, { status: 400 }),
+      }).complete(
+        {
+          source: { sourceId: "default", model: model.model },
+          turns: SAMPLE_TURNS,
+          tools: [],
+          options: { effort: "high" },
+        },
+        makeContext(),
+        new AbortController().signal,
+      );
+      expect(!result.ok && result.error.message).toBe(shown);
+    }
+  });
   test("strips null role/tool_calls, maps thinking to reasoning_content, adds OpenRouter header, and streams deltas", async () => {
     let sentHeaders: Record<string, string> = {};
     const deltas: InferenceDelta[] = [];

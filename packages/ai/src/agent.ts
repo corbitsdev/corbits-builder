@@ -74,7 +74,7 @@ export type Deadline = () => number | undefined;
 const GRACE_MS = 2 * 60_000;
 const TIME_UP =
   "Your minutes are up. Stop and reply with what is done and what is left.";
-export const DEFAULT_MAX_TURNS = 100;
+export const DEFAULT_MAX_TURNS = 500;
 
 const pastDeadline = (deadline: Deadline, by = 0): boolean => {
   const at = deadline();

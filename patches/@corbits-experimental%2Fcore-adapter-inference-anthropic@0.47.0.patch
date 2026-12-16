@@ -1,0 +1,64 @@
+diff --git a/src/internal/stream.ts b/src/internal/stream.ts
+index f937aa1212e8cf3e142d87c5d532e0caaed830f8..6792e894f53ee500f48acd102ab5107fc0e8c64b 100644
+--- a/src/internal/stream.ts
++++ b/src/internal/stream.ts
+@@ -23,2 +23,3 @@ import { toolNames } from "./request.ts";
+ type Json = Record<string, unknown>;
++type CitationBlock = Extract<ContentBlock, { type: "citation" }>;
+ type Slot =
+@@ -81,2 +82,8 @@ const DELTAS = new Set([
+ 
++const SERVER_BLOCKS = new Set([
++  "server_tool_use",
++  "web_search_tool_result",
++  "web_fetch_tool_result",
++]);
++
+ export class MessageStream implements ProviderStream {
+@@ -93,2 +100,5 @@ export class MessageStream implements ProviderStream {
+   private readonly slots = new Map<number, Slot>();
++  // Server-tool blocks still stream deltas, which must not fail the turn.
++  private readonly ignored = new Set<number>();
++  private readonly citations = new Map<string, CitationBlock>();
+   private model: string;
+@@ -117,4 +127,7 @@ export class MessageStream implements ProviderStream {
+       case "content_block_start": {
+-        const slot = toSlot(asObject(event["content_block"]));
++        const block = asObject(event["content_block"]);
++        const slot = toSlot(block);
+         if (slot !== undefined) this.slots.set(index, slot);
++        else if (SERVER_BLOCKS.has(asString(block["type"])))
++          this.ignored.add(index);
+         // A call opens as soon as its id and name are known, so a display
+@@ -128,2 +141,3 @@ export class MessageStream implements ProviderStream {
+       case "content_block_delta":
++        if (this.ignored.has(index)) break;
+         this.delta(this.slots.get(index), asObject(event["delta"]));
+@@ -165,2 +179,3 @@ export class MessageStream implements ProviderStream {
+     }
++    content.push(...this.citations.values());
+     const { model } = this;
+@@ -178,2 +193,13 @@ export class MessageStream implements ProviderStream {
+ 
++  // Only web citations carry a url; one passage cited twice is kept once.
++  private cite(citation: Json): void {
++    const uri = asString(citation["url"]);
++    if (uri === "") return;
++    const title = asString(citation["title"]);
++    const citedText = asString(citation["cited_text"]) || title || uri;
++    const source = title === "" ? { uri } : { uri, title };
++    const key = JSON.stringify([uri, citedText]);
++    this.citations.set(key, { type: "citation", citedText, source });
++  }
++
+   private delta(slot: Slot | undefined, delta: Json): void {
+@@ -199,2 +225,4 @@ export class MessageStream implements ProviderStream {
+       }
++    } else if (kind === "citations_delta" && slot?.type === "text") {
++      this.cite(asObject(delta["citation"]));
+     } else if (DELTAS.has(kind)) {
+@@ -202,3 +230,3 @@ export class MessageStream implements ProviderStream {
+     }
+-    // citations_delta and delta types newer than this adapter are not kept.
++    // Delta types newer than this adapter are not kept.
+   }
