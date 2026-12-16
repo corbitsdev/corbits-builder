@@ -123,12 +123,14 @@
   bottom: calc(var(--dock-height, 0px) + var(--space-2));
 }
 
+/* The veil stops short of the scroll bar's strip, which overlays the log, so the bar stays plain
+   all the way down. */
 .conversationPane::after {
   --veil: var(--space-8);
 
   content: "";
   position: absolute;
-  inset-inline: 0;
+  inset-inline: 0 var(--space-4);
   bottom: 0;
   z-index: 1;
   height: calc(var(--dock-height, 0px) + var(--veil));
