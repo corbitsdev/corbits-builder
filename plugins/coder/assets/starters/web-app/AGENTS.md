@@ -12,6 +12,10 @@ A Bun workspace:
 - `QueryState` (`client/src/components/query-state.tsx`) renders a query's loading, error and empty states. Failed mutations already show a toast.
 - `serveClient(app)` in `server/src/index.ts` stays after every `/api` route: it serves the built client and a JSON 404 for unknown `/api` paths.
 - `createStore(name, schema, initial)` (`server/src/store.ts`) keeps a collection as validated JSON under `server/data`. Data the app ships with goes in `server/src/data/`.
+- Server routes validate inputs with `packages/shared/src/index.ts` `zod` schemas and return `{ error }` on 4xx responses.
+- Parse every route output through its shared `zod` schema, and coerce SQLite `0`/`1` integers to booleans first.
+- Write API route integration tests that prove server requirements and multi-step state invariants, such as transfers or balance updates.
+- Point tests at an isolated temp directory or `:memory:` database, and never mutate live `server/data/` files.
 
 ## The UI kit
 

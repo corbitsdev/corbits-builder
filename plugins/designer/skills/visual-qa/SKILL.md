@@ -28,4 +28,7 @@ Run this checklist on every screen before handoff.
 ## Live verification before handoff
 
 - Inspect every screen with `builder look out/index.html` (or any screen's file) at desktop (`--width 1280 --height 800`) and mobile (`--width 390 --height 540`); look serves your folder itself, so never upload a page to get an address.
+- Inspect secondary routes with `builder look out/index.html --steps '[{"action":"click","selector":"a[href=\"#/screen\"]"}]'`, not just the landing screen.
+- Verify every control stays inside its bordered box, top-bar navigation sits above `h1` (or sidebar navigation sits beside the main column), and left edges align.
+- Reject kit defaults (orange `#e98428`, Red Hat Display), unrequested purple-indigo or opaque body gradients, and unrequested emoji across every screen.
 - Check both light and dark modes where supported, and fix every visual flaw before replying.

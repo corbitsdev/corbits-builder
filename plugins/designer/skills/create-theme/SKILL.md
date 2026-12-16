@@ -15,6 +15,9 @@ The decisions every screen inherits, made before the screens: color by role, typ
 - Write `tokens.css` and `DESIGN.md` before any HTML. Give the theme one named idea and one signature detail.
 - Every generated HTML and CSS draft MUST consume the theme's CSS custom properties (`var(--background)`, `var(--foreground)`, `var(--card)`, `var(--primary)`, `var(--primary-foreground)`, `var(--border)`, `var(--radius)`, `var(--font-sans)`, `var(--space-*)`) for all primary surfaces, buttons, cards, borders, corners, and text. Never hardcode hex colors or opaque `body` gradients that override `var(--background)`, so live tweaks in `Change the look` immediately update the entire preview.
 - Avoid generic defaults unless the brand asks for them: Inter, Roboto, purple-indigo gradients on white, and uniform card grids.
+- In dark mode, lighten surfaces as they rise and soften the primary accent so it does not glow.
+- Define a small, consistent type scale and apply `tabular-nums` to figures, metrics, and table columns.
+- Prove every token on one complete screen in light and dark mode before drawing the remaining screens.
 
 ## Check it
 

@@ -531,17 +531,9 @@ a {
   color: var(--success-foreground);
 }
 .badge-warning {
-  border-color: color-mix(
-    in srgb,
-    var(--warning, var(--primary)) 40%,
-    transparent
-  );
-  background: color-mix(
-    in srgb,
-    var(--warning, var(--primary)) 12%,
-    transparent
-  );
-  color: var(--warning-foreground, var(--foreground));
+  border-color: var(--warning, var(--primary));
+  background: var(--warning, var(--primary));
+  color: var(--warning-foreground, var(--primary-foreground));
 }
 .badge-danger {
   border-color: var(--destructive);

@@ -14,7 +14,7 @@ after Builder restarts.
 
 The start command must read its port from `$PORT` and bind `127.0.0.1` or `0.0.0.0`.
 
-When the app lives in `app/`, declare how it runs and Builder starts it from there whenever
+When your workspace is the project's app, declare how it runs and Builder starts it from there whenever
 someone opens Preview, with a free port in `$PORT`:
 
 ```sh
