@@ -10,7 +10,7 @@
   min-width: 0;
   margin: 0 auto;
   /* The canvas already holds the page off the header above it. */
-  padding: 0 var(--space-6) var(--space-12);
+  padding: var(--space-8) var(--space-6) var(--space-12);
 }
 
 .menu {
@@ -24,7 +24,7 @@
 
 .title {
   margin: 0;
-  padding: var(--space-3) var(--space-2) var(--space-1);
+  padding: var(--space-3) var(--space-2) var(--space-3);
   font-size: var(--font-size-content);
   font-weight: 600;
   line-height: var(--line-height-ui);
