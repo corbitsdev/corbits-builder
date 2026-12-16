@@ -31,14 +31,24 @@ export function askingOf(draft: Draft): Asking {
     placeholder = text.addDetails;
     chip = text.use(picked.name);
   }
+  // The way taken rides in the prompt box as a chip, as a picked quick design does.
+  if (draft.path === "guided") chip = guided.chip;
+  if (draft.path === "inspiration") {
+    chip = inspiration.chip;
+    placeholder = inspiration.placeholder;
+  }
   let label: string | null = null;
   if (draft.path === "guided") label = text.guide;
   return {
     chosen: draft.path,
     options: [
       { id: "quick", label: quick.label, description },
-      { id: "guided", ...guided },
-      { id: "inspiration", ...inspiration },
+      { id: "guided", label: guided.label, description: guided.description },
+      {
+        id: "inspiration",
+        label: inspiration.label,
+        description: inspiration.description,
+      },
     ],
     placeholder,
     chip,

@@ -188,7 +188,10 @@ function QuickDesigns(part: Part) {
   );
   const picked = pickedOf(draft);
   const asking = askingOf(draft);
-  const clear = () => setDraft({ design: CLEARED });
+  // Taking the chip away takes back what it stands for: the picked quick design, or the way
+  // taken, which returns to the quick designs.
+  const clear = () =>
+    setDraft(picked === undefined ? pathChange("quick") : { design: CLEARED });
   const choose = (way: string) => {
     if (way === "quick" && picked !== undefined) return;
     if (way === "quick" || way === "guided" || way === "inspiration")

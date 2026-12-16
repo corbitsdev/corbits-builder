@@ -129,11 +129,14 @@ export const text = {
       guided: {
         label: "Help me come up with a design",
         description: "Answer a few quick questions to shape your look.",
+        chip: "Help me design",
       },
       inspiration: {
         label: "I have some inspiration",
         description:
           "Paste links, drop in screenshots or describe what you like.",
+        chip: "Use my inspiration",
+        placeholder: "Add more details about your inspiration…",
       },
     },
   },
