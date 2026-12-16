@@ -114,11 +114,24 @@
 /* The conversation runs the pane's full height behind the prompt box, expanded or not: it scrolls
    on past the box by the dock's height so its last turn can come clear above it, and the turns
    fade and blur into the page just before the box begins rather than meeting it at a hard line. */
-.conversationPane {
-  /* The fade belongs to the box: about a line tall, whole where the box's edge begins, which stands
-     a step inside the dock, so the way down to the latest turn stays clear of it. */
+.conversationPane,
+.page:has(
+  > [data-slot="artifact-pane"]
+    [data-slot="panel-pane"][data-state="active"]
+    [data-slot="document-page"]
+) {
+  /* The fade belongs to the box: about a line tall, full where the box's edge begins, which stands
+     a step inside the dock, so the way down to the latest turn stays clear of it. It veils the text
+     mostly, not wholly, so what runs on beside the box still faintly shows. */
   --veil: 32px;
   --veil-reach: calc(var(--dock-height, 0px) - var(--space-2) + var(--veil));
+  --veil-color: var(--wb-background);
+  --veil-full: color-mix(in oklch, var(--veil-color) 88%, transparent);
+}
+
+/* A written page on the gray ground ends above the box, so the fade rises in the ground's gray. */
+.page[data-ground="grey"] {
+  --veil-color: var(--wb-frame);
 }
 
 /* The log scrolls on past the fade too, so its last line can always come clear of it. */
@@ -134,11 +147,16 @@
   bottom: calc(var(--dock-height, 0px) + var(--space-2));
 }
 
-/* The veil over the turns' foot, stopping short of the scroll bar's strip, which overlays the log,
-   so the bar stays plain all the way down: the page's color rising through the fade, eased so the
-   turns thin out gradually rather than at an even ramp that reads as an edge, and whole by the
-   box. A plain gradient, as Electron drops a mask on anything that blurs what is behind it. */
-.conversationPane::after {
+/* The veil over the turns' or a written page's foot, stopping short of the scroll bar's strip,
+   which overlays them, so the bar stays plain all the way down: the page's color rising through
+   the fade, eased so the text thins out gradually rather than at an even ramp that reads as an
+   edge. A plain gradient, as Electron drops a mask on anything that blurs what is behind it. */
+.conversationPane::after,
+.page:has(
+    > [data-slot="artifact-pane"]
+      [data-slot="panel-pane"][data-state="active"]
+      [data-slot="document-page"]
+  )::after {
   position: absolute;
   inset-inline: 0 var(--space-4);
   bottom: 0;
@@ -149,11 +167,11 @@
   background: linear-gradient(
     to bottom,
     transparent,
-    color-mix(in oklch, var(--wb-background) 35%, transparent)
+    color-mix(in oklch, var(--veil-color) 30%, transparent)
       calc(var(--veil) * 0.3),
-    color-mix(in oklch, var(--wb-background) 75%, transparent)
+    color-mix(in oklch, var(--veil-color) 66%, transparent)
       calc(var(--veil) * 0.65),
-    var(--wb-background) var(--veil)
+    var(--veil-full) var(--veil)
   );
 }
 
@@ -230,30 +248,23 @@
   }
 }
 
-/* The overlay's way back to chat, aligned in the room frame's top-right action row so it never wastes a separate bar above the design or document. */
+/* The overlay's way back to chat, aligned in the room frame's top-right action row so it never wastes a separate bar above the design or document. Quiet until pressed near, as the page's Download is, and as square as its icon. */
+/* A square small button, the X alone, as the page's own Download stands beside it. */
 .close {
-  gap: var(--space-1);
-  height: 2.25rem;
-  padding-inline: var(--space-3);
-  border: 1px solid var(--wb-border);
-  border-radius: var(--radius-control);
-  background: var(--wb-background);
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  padding: 0;
   color: var(--wb-muted-foreground);
-  box-shadow: var(--wb-shadow);
-  white-space: nowrap;
 }
 
-.close:hover {
+.close:hover,
+.close:focus-visible {
   color: var(--wb-foreground);
 }
 
 @media (max-width: 560px) {
   .topActions[data-has-close] .controls {
     display: none;
-  }
-
-  .close {
-    padding-inline: var(--space-2);
   }
 }
 

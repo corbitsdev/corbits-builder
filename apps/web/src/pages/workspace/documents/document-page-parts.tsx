@@ -1,8 +1,14 @@
 import { Button } from "@corbits/react-ui";
-import { Menu, MenuContent, MenuTrigger } from "@corbits/react-ui/ui/menu";
-import { ChevronRight, MessageSquare } from "lucide-react";
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuTrigger,
+} from "@corbits/react-ui/ui/menu";
+import { ChevronRight, MessageSquare, TableOfContents } from "lucide-react";
 import {
   useId,
+  useRef,
   useState,
   type CSSProperties,
   type MouseEvent,
@@ -10,7 +16,12 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { Fault } from "../../../components/primitives.tsx";
+import {
+  Fault,
+  MenuItemLabel,
+  MenuPanel,
+  uiIcon,
+} from "../../../components/primitives.tsx";
 import { wording } from "../../../config.ts";
 import {
   DocumentContents,
@@ -134,20 +145,27 @@ export function PageSideColumn({
     <div className={styles.side}>
       <div className={styles.bar}>
         {contents.length === 0 ? null : (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            data-size="sm"
-            className={`${styles.file} ${styles.contentsToggle}`}
-            aria-label={words.contentsToggle}
-            title={words.contentsToggle}
-            aria-expanded={contentsOpen}
-            aria-controls={contentsId}
-            onClick={() => setContentsOpen(!contentsOpen)}
-          >
-            <ChevronRight aria-hidden="true" />
-          </Button>
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-size="sm"
+              className={`${styles.file} ${styles.contentsToggle}`}
+              aria-label={words.contentsToggle}
+              title={words.contentsToggle}
+              aria-expanded={contentsOpen}
+              aria-controls={contentsId}
+              onClick={() => setContentsOpen(!contentsOpen)}
+            >
+              <ChevronRight aria-hidden="true" />
+            </Button>
+            <ContentsMenu
+              contents={contents}
+              current={current}
+              onOpen={onOpen}
+            />
+          </>
         )}
         <FileActions files={files} />
       </div>
@@ -161,6 +179,73 @@ export function PageSideColumn({
         />
       )}
     </div>
+  );
+}
+
+/**
+ * Where the page leaves no room beside it for the contents, the same arrow opens them as a menu
+ * under it. Only one of this and the folding arrow shows at a width, so each names what it opens.
+ */
+function ContentsMenu({
+  contents,
+  current,
+  onOpen,
+}: {
+  contents: readonly DocumentSection[];
+  current: string | null;
+  onOpen: (id: string) => void;
+}) {
+  const words = wording.documentViewer;
+  // A picked section takes focus and the scroll as the list's does; the menu handing focus back to
+  // its button as it closes would scroll the page back up to it. Escape still returns it there.
+  const picked = useRef(false);
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-size="sm"
+          className={`${styles.file} ${styles.contentsToggle} ${styles.contentsMenu}`}
+          aria-label={words.contentsToggle}
+          title={words.contentsToggle}
+        >
+          <TableOfContents aria-hidden="true" />
+        </Button>
+      </MenuTrigger>
+      <MenuPanel
+        align="start"
+        side="bottom"
+        aria-label={words.contentsLabel}
+        onCloseAutoFocus={(event) => {
+          if (picked.current) event.preventDefault();
+          picked.current = false;
+        }}
+      >
+        {contents.map((section) => (
+          <MenuItem
+            key={section.id}
+            aria-current={section.id === current ? "location" : undefined}
+            onSelect={() => {
+              picked.current = true;
+              onOpen(section.id);
+            }}
+          >
+            <MenuItemLabel>
+              {section.title}
+              {section.commented ? (
+                <MessageSquare
+                  style={uiIcon}
+                  aria-label={words.commented}
+                  role="img"
+                />
+              ) : null}
+            </MenuItemLabel>
+          </MenuItem>
+        ))}
+      </MenuPanel>
+    </Menu>
   );
 }
 

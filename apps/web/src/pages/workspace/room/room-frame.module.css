@@ -1,7 +1,7 @@
 /* The room stands on the shell's page as surfaces of their own, the sidebar's and the page's,
    each set in from the window and from each other by the surfaces' tiny inset. */
 .frame {
-  --frame-edge: var(--space-2);
+  --frame-edge: var(--room-actions-inset);
 
   position: relative;
   display: grid;
@@ -50,12 +50,12 @@
 .actions {
   position: absolute;
   inset-block-start: var(--frame-edge);
-  inset-inline-end: var(--frame-edge);
+  inset-inline-end: var(--room-actions-end);
   z-index: 1;
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: calc(2.25rem + 2 * var(--space-1) + 2px);
+  min-height: var(--room-actions-height);
 }
 
 /* Below 90rem, the rail renders as a bottom sheet over the page's surface, anchored strictly above
@@ -162,7 +162,7 @@
     :is([data-has-controls], [data-has-close])
 ) {
   --room-top-clearance: calc(
-    var(--frame-edge) + 2.25rem + 2 * var(--space-1) + 2px + var(--space-2)
+    var(--frame-edge) + var(--room-actions-height) + var(--space-2)
   );
 }
 

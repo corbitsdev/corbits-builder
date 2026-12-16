@@ -232,16 +232,26 @@
   --space-6: 24px;
   --space-8: 32px;
   --space-12: 48px;
-  /* The written page's title, and the controls beside it, are laid from these: the 28px contents
-     toggle, Download, Share and close button are centered on the title's line. */
-  --document-page-inset: 14px;
+  /* The app's small button, a size class under the library's. */
+  --control-height-sm: 28px;
+  /* The room's actions over the page's top right corner: their row's inset from the surface's
+     edge and its height. The close button is a small button centered in that row. */
+  --room-actions-inset: var(--space-2);
+  /* From the right edge they stand clear of a scroll bar drawn there, and what mirrors them on the
+     left keeps the same inset. */
+  --room-actions-end: var(--space-5);
+  --room-actions-height: calc(2.25rem + 2 * var(--space-1) + 2px);
+  --room-close-top: calc(
+    var(--room-actions-inset) +
+      (var(--room-actions-height) - var(--control-height-sm)) / 2
+  );
+  /* The written page's controls beside it start level with the close button, so the page's top
+     reads as one row; a sheet on the gray ground starts there too. The title keeps its own drop. */
+  --document-page-inset: var(--room-close-top);
   --document-page-gutter: 64px;
   --document-title-top: 60px;
   --document-title-line: 1.875rem;
-  --document-title-centre: calc(
-    var(--document-title-top) + var(--document-title-line) / 2
-  );
-  --document-controls-top: calc(var(--document-title-centre) - 14px);
+  --document-controls-top: var(--document-page-inset);
   --target: 44px;
   --section-max: 1320px;
   /* The shell's header over every page; in the desktop app also the window's title bar, whose
@@ -694,11 +704,6 @@ button[aria-disabled="true"] {
   }
 }
 
-/* A sheet on the gray ground has a top edge of its own, so the controls line up with that. */
-[data-ground="grey"] {
-  --document-controls-top: var(--document-page-inset);
-}
-
 /* The library sets code-like text in its mono face at its small sizes; it reads at the code size. */
 .font-mono:is(.text-xs, .text-sm) {
   font-size: var(--font-size-code);
@@ -794,7 +799,7 @@ button.border-input[aria-expanded="true"] {
    what the primitive does not carry sets it itself. Without specificity, so a module can still
    shape one, such as a square icon toggle. */
 :where([data-slot="button"][data-size="sm"]) {
-  height: 28px;
+  height: var(--control-height-sm);
   gap: var(--space-1);
   padding-inline: var(--space-3);
   border-radius: var(--radius-control);

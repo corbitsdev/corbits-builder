@@ -168,4 +168,19 @@ export const Narrow: Story = {
   ],
 };
 
+/* Too narrow for the contents beside the page, the arrow beside Download opens them as a menu. */
+export const NarrowContentsMenu: Story = {
+  ...Narrow,
+  play: async ({ canvasElement }) => {
+    const toggle = within(canvasElement).getByRole("button", {
+      name: wording.documentViewer.contentsToggle,
+    });
+    await userEvent.click(toggle);
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      await within(canvasElement.ownerDocument.body).findByRole("menu"),
+    ).toBeVisible();
+  },
+};
+
 export const Dark: Story = { globals: { mode: "dark" } };

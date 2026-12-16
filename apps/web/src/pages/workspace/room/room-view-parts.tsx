@@ -11,7 +11,6 @@ import { Button as UiButton, ConversationEmptyState } from "@corbits/react-ui";
 import type { ScreenStatus } from "@corbits-builder/plugin";
 import { wording } from "../../../config.ts";
 import styles from "./index.module.css";
-import { uiIcon } from "../../../components/primitives.tsx";
 
 export type TabStatus = ScreenStatus & { tab: string; onOpen: () => void };
 
@@ -63,7 +62,8 @@ export function overlayCloseLabel(args: {
     : wording.conversation.closeOverlay;
 }
 
-/** Shuts the view over the conversation, aligned with the room's top navigation row. */
+/** Shuts the view over the conversation, aligned with the room's top navigation row. Drawn as the
+    page's own small outline buttons are, such as Download, an X named for a screen reader. */
 export function BackToChat({
   label = wording.conversation.closeOverlay,
   onClose,
@@ -75,15 +75,15 @@ export function BackToChat({
     <UiButton
       type="button"
       size="sm"
-      variant="ghost"
+      data-size="sm"
+      variant="outline"
       className={styles.close}
       data-slot="room-overlay-close"
       aria-label={label}
       title={wording.conversation.closeOverlayHint(label)}
       onClick={onClose}
     >
-      <span>{label}</span>
-      <X style={uiIcon} aria-hidden="true" />
+      <X aria-hidden="true" />
     </UiButton>
   );
 }
