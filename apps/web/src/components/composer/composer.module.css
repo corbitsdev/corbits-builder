@@ -468,6 +468,11 @@
      from the title above as from the typing row below. */
   --attachments-inset: calc(var(--surface-step) + 12px);
   padding: var(--space-1) var(--attachments-inset) 10px;
+  /* The strip scrolls, so it clips: the remove buttons stand 6px over each attachment's corner,
+     with their edge and shadow, so the top is given room for them and the strip rises by as much,
+     leaving the gap under the title as it was. */
+  padding-top: calc(var(--space-1) + var(--space-2));
+  margin-top: calc(-1 * var(--space-2));
 }
 
 /* The attachments sit on the tray's step, as the typing row and a card's white box do, a step
