@@ -81,9 +81,14 @@
 }
 
 /* The header stands on that page, which is the card surface's own step, so its tabs and buttons
-   light a step further. */
+   darken a step and a half, between the fill and the next neutral, to stand clear of the darker
+   window. */
 :root[data-title-bar="hidden-inset"]:not(.dark) [data-slot="shell-header"] {
-  --surface-highlight: var(--surface-fill);
+  --surface-highlight: color-mix(
+    in oklch,
+    var(--surface-fill),
+    var(--neutral-200)
+  );
 }
 
 :root.dark {
