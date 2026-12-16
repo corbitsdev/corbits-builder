@@ -20,6 +20,9 @@ const PRELOAD = fileURLToPath(new URL("preload.cjs", import.meta.url));
 // sidebar's cards, which stand --frame-edge (8px) in from the window's left.
 const TITLE_BAR_HEIGHT = 28;
 const TRAFFIC_LIGHT_SIZE = 14;
+// --neutral-50, the light page in the app (apps/web/src/styles.css), so a window opens on the
+// page's own color rather than a white flash.
+const PAGE_COLOR = "#fbf9f9";
 const TRAFFIC_LIGHTS = {
   x: 8,
   y: (TITLE_BAR_HEIGHT - TRAFFIC_LIGHT_SIZE) / 2,
@@ -42,6 +45,7 @@ function openWindow(url: string): void {
     title: "Builder",
     ...(process.platform === "darwin" && {
       titleBarStyle: "hiddenInset",
+      backgroundColor: PAGE_COLOR,
       trafficLightPosition: TRAFFIC_LIGHTS,
     }),
     webPreferences: {

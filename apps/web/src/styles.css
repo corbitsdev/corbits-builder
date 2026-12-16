@@ -33,6 +33,14 @@
   --surface-fill: var(--neutral-150);
 }
 
+/* A desktop window that is pure white reads as a web page, so in the app the light page sits one
+   step down and the sidebar's cards, which tint off the page in a browser, are the white lifted
+   off it. Dark keeps its steps. */
+:root[data-title-bar="hidden-inset"]:not(.dark) {
+  --surface-page: var(--neutral-50);
+  --surface-tint: var(--neutral-0);
+}
+
 :root.dark {
   --surface-page: var(--neutral-900);
   /* Halfway between the page and a card, as the light tint is. */
