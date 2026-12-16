@@ -27,7 +27,7 @@
    row below it, on the same step from the tray's edges; its words start in line with the title. */
 .detail {
   margin-top: var(--space-1);
-  padding: var(--space-2) 12px;
+  padding: 12px;
   border-radius: calc(var(--radius-xl) - var(--surface-step));
   background: var(--surface-overlay);
   box-shadow: 0 0 0 0.5px var(--wb-border);
