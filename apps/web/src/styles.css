@@ -640,8 +640,15 @@ button[aria-disabled="true"] {
   animation-timeline: scroll(self inline);
 }
 
-/* An outline button's edge is the quiet border, not a field's control border: the button is
-   a lesser action beside what the page is for, and a field's firmer edge made it loud. */
+/* An outline button is a lesser action beside what the page is for: the quiet border rather than a
+   field's firmer one, the card surface (a step off the page, and apart from the overlay a prompt
+   or menu sits on) with the fill under the pointer, and words at regular weight. */
 [data-slot="button"].border-input {
   border-color: var(--wb-border);
+  background: var(--surface-card);
+  font-weight: 400;
+}
+
+[data-slot="button"].border-input:hover:not(:disabled) {
+  background: var(--surface-fill);
 }
