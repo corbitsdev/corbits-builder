@@ -1015,6 +1015,79 @@ describe("builder set_plan command handler", () => {
   });
 });
 
+describe("ungated document approval", () => {
+  const brief = (...filedAt: string[]): ProjectData["artifacts"][number] => ({
+    artifactId: "art-brief",
+    kind: "problem_brief",
+    title: "Problem Brief",
+    versions: filedAt.map((at, index) => ({
+      version: index + 1,
+      sha256: `brief-${String(index + 1)}`,
+      filedAt: at,
+    })),
+  });
+  const pendingFor = (artifacts: ProjectData["artifacts"]) => {
+    const data: ProjectData = { ...makeProjectData({}), artifacts };
+    const steps = planFor(CATALOG, data, { open: [], answered: [] });
+    return pendingDocumentApproval(data, steps, true);
+  };
+
+  test("offers the first problem_brief for approval", () => {
+    expect(pendingFor([brief("2026-01-02T00:00:00.000Z")])).toEqual({
+      artifactId: "art-brief",
+      kind: "problem_brief",
+      title: "Problem Brief",
+      version: 1,
+      gated: false,
+    });
+  });
+
+  test("keeps a problem_brief revised after product_requirements approval out of the prompt box", () => {
+    expect(
+      pendingFor([
+        brief("2026-01-02T00:00:00.000Z", "2026-01-02T00:03:00.000Z"),
+        {
+          artifactId: "art-prd",
+          kind: "product_requirements",
+          title: "Product Requirements",
+          versions: [
+            {
+              version: 1,
+              sha256: "prd-1",
+              filedAt: "2026-01-02T00:01:00.000Z",
+            },
+          ],
+          approvedVersion: 1,
+          approvedAt: "2026-01-02T00:02:00.000Z",
+        },
+      ]),
+    ).toBeNull();
+  });
+
+  test.each(["design_option", "design", "app"])(
+    "keeps a problem_brief out of the prompt box once a %s is filed",
+    (kind) => {
+      const progress: ProjectData["artifacts"][number] = {
+        artifactId: `art-${kind}`,
+        kind,
+        title: kind,
+        versions: [
+          { version: 1, sha256: kind, filedAt: "2026-01-02T00:01:00.000Z" },
+        ],
+      };
+      expect(
+        pendingFor([brief("2026-01-02T00:00:00.000Z"), progress]),
+      ).toBeNull();
+      expect(
+        pendingFor([
+          brief("2026-01-02T00:00:00.000Z", "2026-01-02T00:02:00.000Z"),
+          progress,
+        ]),
+      ).toBeNull();
+    },
+  );
+});
+
 describe("builder agents start approval gate", () => {
   const filedDoc = (kind: string, title: string, approved = false) => ({
     artifactId: `art-${kind}`,

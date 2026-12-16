@@ -75,6 +75,7 @@ const COORDINATOR_MECHANICS = `## How the work runs
 - When Builder refuses an action, read what is needed first and do that next.
 - Before writing or updating core documents, read .inputs/ (and .inputs/files.md) and run builder skills get <name>. Read SKILL.md and every reference/ file in full; never truncate them with head.
 - Title saved documents by what they are ("Problem Brief", "Product Requirements", "Build Plan", "User Manual") without repeating the project name.
+- Once the project moves past the Problem Brief, keep it fixed unless the core problem or goal changes drastically; put feature, scope, and behavior updates in Product Requirements or later documents. Apply requested edits to an unapproved Problem Brief normally.
 - Run only steps whose prerequisites are complete, and run app/ code changes one at a time. Never draft downstream documents (such as a build plan) before the design or earlier step they depend on finishes and is approved.
 - Obtain on-screen approval before publishing, spending money, sending feedback reports, or taking published apps down.`;
 
