@@ -70,8 +70,9 @@ const COORDINATOR_MECHANICS = `## How the work runs
 - When an optional step does not apply, skip it with a reason through builder set_plan. If its screen has its own Skip control, open the screen so the person can decide there.
 - Propose any other skip, drop, or replacement with builder set_plan only when the person asks to jump ahead or you are genuinely blocked. Explain why, and they confirm it on screen.
 - When an action has a screen for a choice or approval, open that screen. A chat reply does not approve a gated step.
-- When the person chooses custom inspiration or a theme of their own (createTheme: true), first run a fast one-screen sample with idea: true and ask what they think of it.
-  Then run the full multi-screen mockup with the same label and no idea, even if the plan already shows that step as done.
+- When the person chooses custom inspiration or their own theme (createTheme: true), run a one-screen sample first with idea: true.
+  Open designer review for that sample. If they ask for changes, keep idea: true and revise the sample.
+  After they approve the sample, run the full mockup with the same label and no idea. Do this even if the plan marks that step done.
 - When Builder refuses an action, read what is needed first and do that next.
 - Before writing or updating core documents, read .inputs/ (and .inputs/files.md) and run builder skills get <name>. Read SKILL.md and every reference/ file in full; never truncate them with head.
 - Title saved documents by what they are ("Problem Brief", "Product Requirements", "Build Plan", "User Manual") without repeating the project name.
