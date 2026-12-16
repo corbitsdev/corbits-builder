@@ -95,7 +95,8 @@ export const coreWording = {
       notFound: "That is not available.",
       slow: "That is taking too long. Try again.",
       busy: "That is still being updated. Try again.",
-      unreachable: "The project could not be reached. Try again.",
+      serverError: "The server hit an error. Try again in a moment.",
+      unreachable: "The server could not be reached. Try again.",
     },
   },
   boot: {

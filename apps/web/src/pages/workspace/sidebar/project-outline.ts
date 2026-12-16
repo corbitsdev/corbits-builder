@@ -195,6 +195,10 @@ function sidebarFileName(
   return stripProjectTitlePrefix(document.title, projectTitle);
 }
 
+function normalizedFileName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 /**
  * The filed documents as Files rows, one for each pane. A row says where its file stands when the
  * person approved it, so what they decided stays in sight, or when another row has its name, so the
@@ -204,13 +208,13 @@ export function fileRows(
   documents: readonly PaneDocument[],
   projectTitle?: string,
 ): SidebarFile[] {
-  const named = documents.map((document) => ({
-    document,
-    name: sidebarFileName(document, projectTitle),
-  }));
-  return named.map(({ document, name }) => {
+  const named = documents.map((document) => {
+    const name = sidebarFileName(document, projectTitle);
+    return { document, name, key: normalizedFileName(name) };
+  });
+  return named.map(({ document, name, key }) => {
     const shared = named.some(
-      (other) => other.document !== document && other.name === name,
+      (other) => other.document !== document && other.key === key,
     );
     return {
       id: document.id,

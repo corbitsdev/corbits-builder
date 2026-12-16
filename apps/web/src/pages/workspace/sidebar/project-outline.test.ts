@@ -266,4 +266,15 @@ describe("fileRows", () => {
       "Warm Editorial",
     ]);
   });
+
+  test("case and whitespace variants share disambiguating status details", () => {
+    const rows = fileRows([
+      filedDocument("doc-1", "Product requirements", 1),
+      filedDocument("doc-2", "  Product   Requirements ", 2),
+    ]);
+    expect(rows.map((row) => row.detail)).toEqual([
+      wording.documentStatus.drafted(1),
+      wording.documentStatus.drafted(2),
+    ]);
+  });
 });

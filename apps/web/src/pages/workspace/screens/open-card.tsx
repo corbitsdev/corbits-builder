@@ -27,6 +27,22 @@ import {
 import { QuestionFace, pickRule } from "./question-face.tsx";
 import styles from "./questions-card.module.css";
 
+export type OpenCardProps = {
+  id: string;
+  ask: Asked;
+  blocked: boolean;
+  sending: boolean;
+  fault: string | undefined;
+  onSend: (answer: GivenQuestionAnswer) => void;
+  step: number;
+  answers: readonly Answer[];
+  onStep: (to: number) => void;
+  onAnswer: (at: number, answer: Answer) => void;
+  focusFollows: boolean;
+  onFocusFollows: () => void;
+  onSetAside?: (() => void) | undefined;
+};
+
 const text = wording.questions;
 
 function StepProgress({
@@ -126,22 +142,6 @@ function dispatchOpenCardIntent(params: {
     }
   }
 }
-
-export type OpenCardProps = {
-  id: string;
-  ask: Asked;
-  blocked: boolean;
-  sending: boolean;
-  fault: string | undefined;
-  onSend: (answer: GivenQuestionAnswer) => void;
-  step: number;
-  answers: readonly Answer[];
-  onStep: (to: number) => void;
-  onAnswer: (at: number, answer: Answer) => void;
-  focusFollows: boolean;
-  onFocusFollows: () => void;
-  onSetAside?: (() => void) | undefined;
-};
 
 function useOpenCardState(
   props: OpenCardProps,
@@ -288,28 +288,14 @@ export function OpenCard(props: OpenCardProps) {
       choose,
     });
   };
-  const headerControls =
-    ask.questions.length <= 1 && onSetAside === undefined ? undefined : (
-      <div className={styles.headerControls}>
-        <StepProgress
-          questions={ask.questions}
-          step={step}
-          onBack={() => st.go(step - 1)}
-        />
-        {onSetAside === undefined ? null : (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            disabled={st.disabled}
-            onClick={onSetAside}
-            data-slot="skip-question"
-          >
-            {wording.questions.hide}
-          </Button>
-        )}
-      </div>
-    );
+  const stepProgress =
+    ask.questions.length > 1 ? (
+      <StepProgress
+        questions={ask.questions}
+        step={step}
+        onBack={() => st.go(step - 1)}
+      />
+    ) : undefined;
   const nextSlot = slot?.(
     <OpenCardNextButton
       ready={st.ready}
@@ -335,8 +321,10 @@ export function OpenCard(props: OpenCardProps) {
         chosen={positionsOf(question, st.picked)}
         rule={pickRule(question, st.picked.length, `${id}-${question.id}-rule`)}
         recommends
-        step={headerControls}
+        step={stepProgress}
+        disabled={st.disabled}
         onPick={choose}
+        onHide={onSetAside}
       />
       {fault !== undefined ? (
         <div className={styles.fault}>

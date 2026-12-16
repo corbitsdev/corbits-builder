@@ -37,6 +37,12 @@
   letter-spacing: -0.02em;
 }
 
+.mobileTabs {
+  display: none;
+  width: 100%;
+  min-width: 0;
+}
+
 .tabs {
   gap: var(--space-4);
 }
@@ -64,6 +70,17 @@
 @media (max-width: 560px) {
   .page {
     padding: 0 0 var(--space-12);
+  }
+}
+
+/* At mobile widths, replace the horizontal tab strip with a full-width section select. */
+@media (max-width: 520px) {
+  .mobileTabs {
+    display: block;
+  }
+
+  .tabs > [role="tablist"] {
+    display: none;
   }
 }
 

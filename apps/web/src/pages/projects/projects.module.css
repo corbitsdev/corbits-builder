@@ -1,5 +1,6 @@
 .homePage {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   max-width: 1080px;
   width: 100%;
@@ -38,6 +39,7 @@
   gap: var(--space-4);
   width: 100%;
   max-width: 52rem;
+  min-width: 0;
   min-height: min(72vh, 640px);
   justify-content: center;
   margin: 0 auto;

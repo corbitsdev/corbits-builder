@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { wording } from "../../config.ts";
 
 type RecognitionResultEvent = {
@@ -27,9 +28,6 @@ type Recognizers = {
   webkitSpeechRecognition?: new () => Recognition;
 };
 
-const WAVE_BARS = 24;
-const flatLevels = () => Array<number>(WAVE_BARS).fill(0);
-
 function getRecognizer(): (new () => Recognition) | undefined {
   if (typeof window === "undefined") return undefined;
   const host = window as Recognizers;
@@ -50,36 +48,6 @@ export function spliceDictation(
     value: before + inserted + after,
     caret: before.length + inserted.length,
   };
-}
-
-/** Reports the microphone's level until `signal` aborts; a refused microphone only loses the waveform. */
-async function sampleLevel(
-  onLevel: (level: number) => void,
-  signal: AbortSignal,
-) {
-  let stream: MediaStream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  } catch {
-    return;
-  }
-  const context = new AudioContext();
-  const analyser = context.createAnalyser();
-  analyser.fftSize = 512;
-  context.createMediaStreamSource(stream).connect(analyser);
-  const samples = new Float32Array(analyser.fftSize);
-  const timer = setInterval(() => {
-    analyser.getFloatTimeDomainData(samples);
-    const power = samples.reduce((sum, sample) => sum + sample * sample, 0);
-    onLevel(Math.min(1, Math.sqrt(power / samples.length) * 6));
-  }, 50);
-  const close = () => {
-    clearInterval(timer);
-    stream.getTracks().forEach((track) => track.stop());
-    void context.close();
-  };
-  if (signal.aborted) close();
-  else signal.addEventListener("abort", close);
 }
 
 function detachRecognition(recognition: Recognition) {
@@ -217,22 +185,16 @@ export function useDictation({
   const wrapper = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<Recognition | null>(null);
   const sessionIdRef = useRef(0);
-  const levelRef = useRef<AbortController | null>(null);
   const caretFrameRef = useRef<number | null>(null);
   const [listening, setListening] = useState(false);
-  const [levels, setLevels] = useState(flatLevels);
-  const [refusal, setRefusal] = useState<string | null>(null);
 
   const resetSession = useCallback((mode: "stop" | "abort" | "none") => {
     const active = sessionRef.current;
     sessionRef.current = null;
     sessionIdRef.current += 1;
-    levelRef.current?.abort();
-    levelRef.current = null;
     cancelCaretFrame(caretFrameRef);
     stopRecognition(active, mode);
     setListening(false);
-    setLevels(flatLevels());
   }, []);
 
   const stop = useCallback(() => {
@@ -251,7 +213,6 @@ export function useDictation({
     if (sessionRef.current !== null) resetSession("abort");
     const sessionId = sessionIdRef.current + 1;
     sessionIdRef.current = sessionId;
-    const level = new AbortController();
     const recognition = createSessionRecognition({
       Recognizer,
       box,
@@ -261,31 +222,22 @@ export function useDictation({
       caretFrameRef,
       onValueChange,
       onStop: () => resetSession("none"),
-      onRefusal: setRefusal,
+      onRefusal: (message) => toast.error(message),
     });
     sessionRef.current = recognition;
-    levelRef.current = level;
-    setRefusal(null);
     setListening(true);
     try {
       recognition.start();
     } catch (cause) {
       resetSession("none");
-      setRefusal(startRecognitionError(cause));
-      return;
+      toast.error(startRecognitionError(cause));
     }
-    void sampleLevel(
-      (value) => setLevels((history) => [...history.slice(1), value]),
-      level.signal,
-    );
   };
 
   return {
     supported: getRecognizer() !== undefined,
     wrapper,
     listening,
-    levels,
-    refusal,
     stop,
     onToggle: listening ? () => resetSession("stop") : start,
   };
