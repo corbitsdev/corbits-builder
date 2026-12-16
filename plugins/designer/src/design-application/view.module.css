@@ -6,7 +6,8 @@
   background: var(--wb-background);
 }
 
-/* The top padding clears the close button over the page's top corner, and the bottom padding
+/* The top padding sets the heading just under the close button over the page's top corner, and
+   the bottom padding
    clears the floating prompt dock so the last row of cards can always scroll above it. */
 .stage {
   display: flex;
@@ -15,7 +16,7 @@
   align-items: center;
   gap: var(--space-8);
   min-height: 0;
-  padding-block-start: calc(var(--space-12) + var(--space-2));
+  padding-block-start: var(--space-8);
   padding-inline: var(--space-6);
   padding-block-end: max(
     12rem,

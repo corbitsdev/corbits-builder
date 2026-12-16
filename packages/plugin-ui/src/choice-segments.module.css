@@ -36,10 +36,11 @@
 }
 
 /* The picked tint alone: an edge inside the track's own would be one frame too many. */
+/* The picked segment is set apart by the controls' neutral fill alone, not a hue, and keeps its
+   weight so picking never shifts the words. */
 .segment[aria-checked="true"] {
-  background: var(--wb-selected);
+  background: var(--surface-fill);
   color: var(--foreground);
-  font-weight: 600;
 }
 
 /* Segments or a list: the swap follows the width of the nearest container named choices, such as
