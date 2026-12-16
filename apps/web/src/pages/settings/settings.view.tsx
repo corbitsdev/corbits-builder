@@ -1,12 +1,5 @@
 import { wording, type SettingsTab } from "../../config.ts";
-import {
-  Button as UiButton,
-  Section,
-  Select,
-  Tabs,
-  useCopy,
-  type ThemeMode,
-} from "@corbits/react-ui";
+import { Section, Select, useCopy, type ThemeMode } from "@corbits/react-ui";
 import { Tooltip } from "@corbits-builder/plugin-ui/tooltip";
 import { ArrowLeft, Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -82,7 +75,7 @@ export function SettingsView({
   };
   return (
     <div className={styles.page} data-slot="settings-page">
-      <header className={styles.header}>
+      <nav className={styles.menu} aria-label={wording.settings.sections}>
         {back ? (
           <Tooltip
             label={
@@ -92,43 +85,53 @@ export function SettingsView({
               />
             }
           >
-            <UiButton
+            <button
               type="button"
-              variant="ghost"
-              size="icon"
-              className={styles.back}
-              aria-label={wording.settings.backTo(back.to)}
+              className={styles.item}
               aria-keyshortcuts="Escape"
               onClick={back.onBack}
+              data-slot="settings-back"
             >
               <ArrowLeft aria-hidden="true" />
-            </UiButton>
+              {wording.settings.back}
+            </button>
           </Tooltip>
         ) : null}
-        <h1>{wording.settings.title}</h1>
-      </header>
-      <div className={styles.mobileTabs}>
-        <Select
-          aria-label={wording.settings.sections}
-          value={tab}
-          onChange={(event) => handleSelectTab(event.target.value)}
-        >
+        <h1 className={styles.title}>{wording.settings.title}</h1>
+        <ul className={styles.items}>
           {visibleTabs.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.label}
-            </option>
+            <li key={item.id}>
+              <button
+                type="button"
+                className={styles.item}
+                aria-current={item.id === tab ? "page" : undefined}
+                onClick={() => onTabChange(item.id)}
+              >
+                {item.label}
+              </button>
+            </li>
           ))}
-        </Select>
-      </div>
-      <Tabs
-        tabs={visibleTabs}
-        active={tab}
-        onChange={onTabChange}
-        label={wording.settings.sections}
-        className={styles.tabs ?? ""}
+        </ul>
+        <div className={styles.mobileTabs}>
+          <Select
+            aria-label={wording.settings.sections}
+            value={tab}
+            onChange={(event) => handleSelectTab(event.target.value)}
+          >
+            {visibleTabs.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </Select>
+        </div>
+      </nav>
+      <section
+        className={styles.content}
+        aria-label={visibleTabs.find((item) => item.id === tab)?.label}
       >
-        {renderTabContent}
-      </Tabs>
+        {renderTabContent(tab)}
+      </section>
     </div>
   );
 }

@@ -1,86 +1,107 @@
+/* A menu down the left, in the project sidebar's rows, beside the open section. */
 .page {
   /* Named, so a row's segments become a list on a phone, where they do not fit on one line. */
   container: choices / inline-size;
-  max-width: 768px;
+  display: grid;
+  grid-template-columns: 200px minmax(0, 768px);
+  justify-content: center;
+  column-gap: var(--space-12);
   width: 100%;
   min-width: 0;
   margin: 0 auto;
   /* The canvas already holds the page off the header above it. */
   padding: 0 var(--space-6) var(--space-12);
+}
+
+.menu {
+  position: sticky;
+  top: 0;
+  align-self: start;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  min-width: 0;
 }
 
-/* The title, led by the way back when there is one. */
-.header {
+.title {
+  margin: 0;
+  padding: var(--space-4) var(--space-2) var(--space-2);
+  font-size: var(--font-size-content);
+  font-weight: 600;
+  line-height: var(--line-height-ui);
+}
+
+.items {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The project sidebar's row: its height, inset, corners, hover and picked wash. */
+.item {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 6px;
+  width: 100%;
+  height: var(--sidebar-row-height, 2.25rem);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--wb-foreground);
+  font: inherit;
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
+  text-align: start;
 }
 
-/* Pulled into the gutter by its own padding, so the arrow's stroke lines up with the tabs. */
-.back {
-  margin-inline-start: -10px;
+.item:hover {
+  background: var(--wb-muted);
+}
+
+.item[aria-current] {
+  background: var(--wb-selected);
+  font-weight: 500;
+}
+
+.item > svg {
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
   color: var(--wb-muted-foreground);
 }
 
-.back:hover {
-  color: var(--wb-foreground);
-}
-
-.header > h1 {
-  margin: 0;
-  font-size: 21px;
-  font-weight: 600;
-  line-height: 1.5;
-  letter-spacing: -0.02em;
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+  padding-top: var(--space-4);
 }
 
 .mobileTabs {
   display: none;
-  width: 100%;
   min-width: 0;
 }
 
-.tabs {
-  gap: var(--space-4);
-}
-
-.tabs > [role="tablist"] {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-  border-bottom-color: color-mix(in srgb, var(--border) 60%, transparent);
-}
-
-.tabs [role="tab"] {
-  flex: none;
-  white-space: nowrap;
-}
-
-.tabs > [role="tabpanel"] {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-  outline: none;
-}
-
-/* At phone width the canvas's own padding is the gutter. */
-@media (max-width: 560px) {
+/* At phone width the menu stacks above the section and its list becomes a select. */
+@media (max-width: 720px) {
   .page {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-4);
     padding: 0 0 var(--space-12);
   }
-}
 
-/* At mobile widths, replace the horizontal tab strip with a full-width section select. */
-@media (max-width: 520px) {
-  .mobileTabs {
-    display: block;
+  .menu {
+    position: static;
   }
 
-  .tabs > [role="tablist"] {
+  .items {
     display: none;
+  }
+
+  .mobileTabs {
+    display: block;
   }
 }
 

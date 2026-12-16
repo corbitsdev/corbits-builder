@@ -270,6 +270,7 @@ export const settingsWording = {
   },
   settings: {
     title: "Settings",
+    back: "Back",
     backTo: (place: string) => `Back to ${place}`,
     backKey: "Esc",
     sections: "Settings sections",
