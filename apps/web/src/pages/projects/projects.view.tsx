@@ -13,7 +13,7 @@ import { pastedFiles } from "../../components/composer/pasted-files.ts";
 import { Dictated } from "../../components/dictation/dictation.jsx";
 import { FolderRow } from "../../components/composer/folder-row.tsx";
 import { Composer } from "../../components/composer/composer.tsx";
-import { useWordsOwnRow } from "../../components/composer/composer-rows.ts";
+import { useWordsRow } from "../../components/composer/composer-rows.ts";
 import {
   ComposerAttachButton,
   ComposerAttachmentStrip,
@@ -209,7 +209,7 @@ function IdeaComposer({
   | "onProfileChange"
 > & { busy: boolean }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const wordsOwnRow = useWordsOwnRow(textareaRef, idea);
+  const wordsRow = useWordsRow(textareaRef, idea);
   // Nothing can start in a refused folder, so the box closes with the words kept in it.
   const closed =
     busy || (projectFolder !== null && projectFolder.refusal !== null);
@@ -247,7 +247,7 @@ function IdeaComposer({
               canSubmit={ready || active}
               status="ready"
               disabled={closed}
-              data-words={wordsOwnRow ? "own-row" : undefined}
+              data-words={wordsRow}
             >
               <ComposerAttachButton onAdd={attachments.onAdd} />
               <PromptInputTextarea
