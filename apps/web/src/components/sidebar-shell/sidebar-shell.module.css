@@ -44,6 +44,9 @@
   position: absolute;
   inset-block: 0;
   inset-inline-start: var(--offset);
+  /* Its rows are controls, not passages to copy, so a drag or double-click across them selects
+     nothing, as in a native sidebar; a field in it still takes selection as its own. */
+  user-select: none;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
