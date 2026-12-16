@@ -70,25 +70,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-4);
-}
-
-.actions [data-slot="button"] {
-  font-size: var(--font-size-ui);
-  color: var(--wb-muted-foreground);
-  text-decoration-color: color-mix(
-    in srgb,
-    var(--wb-muted-foreground) 45%,
-    transparent
-  );
-  transition:
-    color 150ms var(--wb-ease-out),
-    text-decoration-color 150ms var(--wb-ease-out);
-}
-
-.actions [data-slot="button"]:hover:not(:disabled) {
-  color: var(--wb-foreground);
-  text-decoration-color: var(--wb-foreground);
+  gap: var(--space-2);
 }
 
 .actions [role="status"] {

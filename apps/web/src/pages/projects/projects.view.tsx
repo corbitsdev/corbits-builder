@@ -42,7 +42,8 @@ function ImportActions({
         <ShimmerText role="status">{wording.newProject.starting}</ShimmerText>
       ) : null}
       <Button
-        variant="link"
+        variant="outline"
+        size="sm"
         loading={activity === "importing"}
         disabled={busy}
         title={wording.importProject.source}
@@ -63,7 +64,8 @@ function ImportActions({
         }}
       />
       <Button
-        variant="link"
+        variant="outline"
+        size="sm"
         disabled={busy}
         title={wording.importProject.folderSource}
         onClick={onPickFolder ?? (() => folderInput.current?.click())}
