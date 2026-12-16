@@ -41,6 +41,13 @@ export type DecisionControls = {
   drafted: boolean;
 };
 
+/** The prompt box's unsent words, for a screen whose own action sends them with its answer. */
+export type ComposerWords = {
+  typed: string;
+  /** Empties the box, unless it no longer holds the words sent. */
+  clear: (sent: string) => void;
+};
+
 /** Where the confirmation stands: closed, open, or closed again by keep reviewing. */
 type Asking = "closed" | "open" | "kept";
 
@@ -49,6 +56,8 @@ export const ScreenRow = createContext<ScreenRow | null>(null);
 
 /** What the host puts around a screen that declares a decision. */
 export const ScreenDecision = createContext<DecisionControls | null>(null);
+
+export const ComposerWords = createContext<ComposerWords | null>(null);
 
 const decisionText = text.screenActions;
 

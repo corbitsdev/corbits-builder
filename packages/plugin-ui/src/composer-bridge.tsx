@@ -63,8 +63,6 @@ export type ComposerBridge = {
   setAsk: PromptSlot<PromptAsk> | null;
   /** Shows removable selection chips in the typing row. */
   setTokens: PromptSlot<readonly PromptToken[]> | null;
-  /** Temporarily locks the decision button with a short reason (such as "Unsaved changes"). */
-  setDecisionBlock: PromptSlot<string> | null;
 };
 
 export const ComposerBridgeContext = createContext<ComposerBridge | null>(null);
@@ -105,7 +103,6 @@ function useLatest<Value>(value: Value) {
 
 export type ComposerBridgeConfig = {
   placeholder?: string | undefined;
-  decisionBlock?: string | undefined;
   send?: PromptTake | undefined;
   sendLabel?: string | null | undefined;
   ask?: PromptAsk | undefined;
@@ -113,8 +110,8 @@ export type ComposerBridgeConfig = {
 };
 
 /**
- * Lets a plugin surface fill the shared prompt box while it is shown: the placeholder, the
- * decision lock, Send (with its label), a question, and removable chips.
+ * Lets a plugin surface fill the shared prompt box while it is shown: the placeholder,
+ * Send (with its label), a question, and removable chips.
  */
 export function useComposerBridge(
   config: ComposerBridgeConfig = {},
@@ -122,7 +119,6 @@ export function useComposerBridge(
   const bridge = useContext(ComposerBridgeContext);
   const { send, sendLabel = null, ask, tokens = [] } = config;
   useSlot(bridge?.setPlaceholder ?? null, config.placeholder);
-  useSlot(bridge?.setDecisionBlock ?? null, config.decisionBlock);
 
   // The host keeps one taker, question and chip set for as long as the surface offers them and
   // calls the surface's latest. A view rebuilds its question and chips on each render, so only

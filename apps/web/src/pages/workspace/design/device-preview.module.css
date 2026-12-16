@@ -24,53 +24,44 @@
   min-height: 0;
 }
 
-.commentOverlay {
+.pins {
   position: absolute;
   inset: 0;
   z-index: 2;
-  cursor: crosshair;
-  background: transparent;
-}
-
-.pin {
-  position: absolute;
-  z-index: 3;
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--wb-background);
-  border-radius: 9999px;
-  background: var(--wb-action);
-  box-shadow: var(--wb-shadow);
-  transform: translate(-50%, -50%);
   pointer-events: none;
 }
 
-.commentPopover {
-  position: absolute;
-  z-index: 4;
-  width: min(16rem, calc(100% - 2 * var(--space-3)));
-  max-width: calc(100% - 2 * var(--space-3));
-  max-height: calc(100% - 2 * var(--space-3));
+.pins[data-placing],
+.pins:not([data-placing]) > div > div > * {
+  pointer-events: auto;
+}
+
+.pins > div,
+.pins > div > div {
+  height: 100%;
+}
+
+.shotScroll {
+  flex: 1;
+  min-height: 0;
+  max-height: 65dvh;
   overflow-y: auto;
 }
 
-.commentDockedBottom {
-  left: var(--space-3);
-  right: var(--space-3);
-  bottom: var(--space-3);
-  width: auto;
+.preview[data-fill] .shotScroll,
+.expanded .shotScroll {
+  max-height: none;
 }
 
-.commentDockedTop {
-  left: var(--space-3);
-  right: var(--space-3);
-  top: var(--space-3);
-  width: auto;
-}
-
-.commentDockedBottom > *,
-.commentDockedTop > * {
+.shotStage {
+  position: relative;
   width: 100%;
+}
+
+.shotStage img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 /* A page shown among a document's other parts takes most of the viewport's height. */

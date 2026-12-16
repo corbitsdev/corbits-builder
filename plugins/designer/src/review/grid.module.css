@@ -1,0 +1,63 @@
+/* A lone picture takes the whole row. The padding keeps pictures clear of the floating bar. */
+.scroll {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+  gap: var(--space-4);
+  align-content: start;
+  min-height: 0;
+  padding: var(--space-4) min(64px, 8%) 64px;
+  overflow-y: auto;
+}
+
+.shotScroll {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-4) min(64px, 8%) 64px;
+  overflow-y: auto;
+}
+
+/* Non-grid relative stage so pin overlays align on the image with zero baseline-gap drift. */
+.shotStage {
+  position: relative;
+  width: 100%;
+}
+
+.shotStage img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--radius-tile);
+  background: var(--wb-background);
+  text-align: start;
+}
+
+/* Holds each picture's place before it loads, so Back returns to the same scroll position. */
+.tile img,
+.tileFallback {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+}
+
+.tileFallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--wb-muted);
+  color: var(--wb-muted-foreground);
+}
+
+.phone {
+  width: min(390px, 100%);
+  margin-inline: auto;
+}

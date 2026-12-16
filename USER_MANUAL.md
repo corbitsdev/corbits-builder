@@ -124,7 +124,7 @@ Open the plan panel beside the conversation to track every step:
 Open **Project** to browse documents, mockups, and the live app:
 
 - **Documents**: read versioned Markdown documents, compare versions, or highlight passages to leave inline comments.
-- **Design mockups**: preview desktop and phone layouts, switch light/dark themes, tweak primary colors and fonts, and pin tagged comments before approving.
+- **Design mockups**: preview desktop and phone layouts, switch light/dark themes, and pin tagged comments before approving.
 
 ### Live app preview
 

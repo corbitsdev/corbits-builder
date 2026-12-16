@@ -6,7 +6,7 @@ Owns visual design selection, layout decisions, mockup workflows, and the `guide
 
 - `design-application`: Lets the user choose a visual theme, palette, and typography.
 - `decide-layout`: Lets the user pick navigation and record list layouts.
-- `mockup` and `tweak`: Generate and refine clickable design options.
+- `mockup`: Generates and refines clickable design options.
 - `choose` and `review`: Let the user compare options and approve a design.
 
 ## Intent

@@ -97,7 +97,6 @@ export default definePlugin({
     "decide-layout": {
       reads: ["requirements.outline"],
     },
-    tweak: {},
   },
   facts: {
     "filed:design_option": "a design option is filed",
