@@ -114,8 +114,14 @@
 /* The conversation runs the pane's full height behind the prompt box, expanded or not: it scrolls
    on past the box by the dock's height so its last turn can come clear above it, and the turns
    fade and blur into the page just before the box begins rather than meeting it at a hard line. */
+.conversationPane {
+  /* How tall the fade above the box is: long enough to read as a fade, not a cut line. */
+  --veil: 64px;
+}
+
+/* The log scrolls on past the fade too, so its last line can always come clear of it. */
 .conversationPane [data-slot="conversation-content"] {
-  padding-bottom: calc(var(--space-5) + var(--dock-height, 0px));
+  padding-bottom: calc(var(--dock-height, 0px) + var(--veil) + var(--space-2));
   scroll-padding-bottom: var(--dock-height, 0px);
 }
 
@@ -126,8 +132,6 @@
 /* The veil stops short of the scroll bar's strip, which overlays the log, so the bar stays plain
    all the way down. */
 .conversationPane::after {
-  --veil: var(--space-8);
-
   content: "";
   position: absolute;
   inset-inline: 0 var(--space-4);
@@ -137,7 +141,14 @@
   pointer-events: none;
   background: var(--wb-background);
   backdrop-filter: blur(6px);
-  mask-image: linear-gradient(to bottom, transparent, #000 var(--veil));
+  /* Eased, so the turns thin out gradually rather than at an even ramp that reads as an edge. */
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    rgb(0 0 0 / 0.25) calc(var(--veil) * 0.4),
+    rgb(0 0 0 / 0.7) calc(var(--veil) * 0.75),
+    #000 var(--veil)
+  );
 }
 
 /* The prompt box, and what stands in its place, floating at the pane's foot on the box's measure in
