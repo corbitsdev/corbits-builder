@@ -75,7 +75,6 @@ export const RunningApp: Story = {
 };
 
 export const InstallingDependencies: Story = {
-  tags: ["visual"],
   args: {
     app: {
       state: "starting",
@@ -87,7 +86,6 @@ export const InstallingDependencies: Story = {
 };
 
 export const BuildFailed: Story = {
-  tags: ["visual"],
   args: {
     app: {
       state: "failed",
