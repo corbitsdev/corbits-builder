@@ -11,6 +11,11 @@ If `apps/web/dist` is missing, this builds the web interface first; after you ch
 rebuild it yourself. Then it bundles `src/main.ts` to `dist/main.js` and starts Electron (which
 downloads its binary on first run).
 
+To work on the interface, run the web dev server (`bun run --cwd apps/web dev`) and start the app
+with `bun run desktop:dev` instead. Its windows load the interface from Vite at
+`http://localhost:5173` (or `BUILDER_DESKTOP_UI_URL`), so an edit shows without a rebuild. Vite
+forwards `/api` to the server as it does in a browser.
+
 ## Server lifecycle
 
 The app never imports the server or reads its data folder. It starts `bun apps/server/src/main.ts`

@@ -6,7 +6,8 @@
   "scripts": {
     "build": "bun build src/main.ts --target=node --format=esm --external electron --outfile dist/main.js && bun build src/preload.ts --format=cjs --outfile dist/preload.cjs",
     "build:web-if-missing": "test -f ../web/dist/index.html || bun run --cwd ../web build",
-    "start": "bun run build:web-if-missing && bun run build && electron ."
+    "start": "bun run build:web-if-missing && bun run build && electron .",
+    "dev": "bun run build && BUILDER_DESKTOP_UI_URL=${BUILDER_DESKTOP_UI_URL:-http://localhost:5173} electron ."
   },
   "devDependencies": {
     "@types/node": "24.19.5",

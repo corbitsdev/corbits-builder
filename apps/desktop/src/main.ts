@@ -7,7 +7,7 @@ import {
   shell,
   type MenuItemConstructorOptions,
 } from "electron";
-import { bunExecutable } from "./environment.ts";
+import { bunExecutable, interfaceOverride } from "./environment.ts";
 import { isAppURL, opensExternally } from "./navigation.ts";
 import { startSidecar, type Sidecar } from "./sidecar.ts";
 
@@ -95,6 +95,12 @@ async function launch(): Promise<void> {
     app.quit();
     return;
   }
+  // The ready URL, local_token included, at the interface's origin when one is set.
+  const ui = interfaceOverride();
+  if (ui !== undefined) {
+    entryURL.protocol = ui.protocol;
+    entryURL.host = ui.host;
+  }
   origin = entryURL.origin;
   const windows = BrowserWindow.getAllWindows();
   if (windows.length === 0) {
@@ -143,7 +149,7 @@ function installMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-// Only the server's origin loads in an app window. Every other address, such as a plugin's OAuth
+// Only the windows' own origin loads in an app window. Every other address, such as a plugin's OAuth
 // sign-in or a published page, opens in the system browser.
 app.on("web-contents-created", (_event, contents) => {
   const allowed = (url: string) =>
