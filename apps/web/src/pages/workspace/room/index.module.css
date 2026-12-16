@@ -120,10 +120,10 @@
     [data-slot="panel-pane"][data-state="active"]
     [data-slot="document-page"]
 ) {
-  /* The fade belongs to the box: about a line tall, full where the box's edge begins, which stands
+  /* The fade belongs to the box: tight, under a line tall, full where the box's edge begins, which stands
      a step inside the dock, so the way down to the latest turn stays clear of it. It veils the text
      mostly, not wholly, so what runs on beside the box still faintly shows. */
-  --veil: 32px;
+  --veil: var(--space-5);
   --veil-reach: calc(var(--dock-height, 0px) - var(--space-2) + var(--veil));
   --veil-color: var(--wb-background);
   --veil-full: color-mix(in oklch, var(--veil-color) 88%, transparent);
