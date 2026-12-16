@@ -50,6 +50,24 @@
   max-width: 100%;
 }
 
+/* With no turns the column fills the log on its own, so the gap before the empty reserve would
+   make it scroll. */
+.log:has(
+  > [data-slot="conversation-column"] > [data-slot="conversation-empty-state"]
+) {
+  gap: 0;
+}
+
+/* The library's empty state sets its words a size class under the interface's; here they read at
+   the interface's size, the title a step above. */
+.log [data-slot="conversation-empty-state"] p:first-child {
+  font-size: var(--font-size-content);
+}
+
+.log [data-slot="conversation-empty-state"] p:not(:first-child) {
+  font-size: var(--font-size-ui);
+}
+
 /* A turn arriving. The newest row rises into place. The reserve under a
    settled turn is not a turn; animating it moves the measurement the
    reserve is computed from. A child director's row is an item too, but rises only with the turn
