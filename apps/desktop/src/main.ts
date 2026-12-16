@@ -18,10 +18,10 @@ const PRELOAD = fileURLToPath(new URL("preload.cjs", import.meta.url));
 // --neutral-50, the light page in the app (apps/web/src/styles.css), so a window opens on the
 // page's own color rather than a white flash.
 const PAGE_COLOR = "#fbf9f9";
-// On macOS the page draws the title bar, a strip as tall as --title-bar-height (44px) in
-// apps/web/src/styles.css. The 14pt traffic lights stand as far in from the window's left as from
-// its top, centred level with the corner's Settings: its 12px inset plus half its 32px height.
-const TRAFFIC_LIGHT_INSET = 12 + 32 / 2 - 14 / 2;
+// On macOS the shell's header is the title bar, --shell-header-height (44px) in
+// apps/web/src/styles.css. The 14pt traffic lights are centred in its height and stand as far in
+// from the window's left as from its top.
+const TRAFFIC_LIGHT_INSET = (44 - 14) / 2;
 const TRAFFIC_LIGHTS = { x: TRAFFIC_LIGHT_INSET, y: TRAFFIC_LIGHT_INSET };
 
 /** The server this app started, from the moment it spawns; unset for a server someone else runs. */

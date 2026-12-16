@@ -23,8 +23,8 @@ function Mode({ mode, children }: { mode: Mode; children: ReactNode }) {
   );
 }
 
-// The desktop app on macOS marks <html> and the page draws its own title strip; this shows a story
-// as it would stand there.
+// The desktop app on macOS marks <html>, and the shell's header becomes the title bar with the
+// traffic lights at its start; this shows a story as it would stand there.
 function Shell({
   desktop,
   children,
@@ -43,7 +43,7 @@ function Shell({
 const preview: Preview = {
   globalTypes: {
     shell: {
-      description: "Browser, or the macOS desktop app's title strip",
+      description: "Browser, or the macOS desktop app's title bar",
       toolbar: {
         title: "Shell",
         icon: "browser",

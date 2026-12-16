@@ -1,9 +1,10 @@
+/* The header is a row of its own across the window, so nothing under it allows for its height. */
 .app {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   /* The window is the app. Nothing scrolls but the one region meant to. */
-  height: calc(100vh - var(--title-bar-height));
+  height: 100vh;
   overflow: hidden;
   /* The page's ground, as in a project's room; the sidebar paints its own. */
   background: var(--wb-background);
@@ -14,6 +15,10 @@
    scrolling within its own panel. */
 .app > * {
   min-width: 0;
+}
+
+.app > [data-slot="shell-header"] {
+  grid-column: 1 / -1;
 }
 
 /* ---- Canvas ---- */
@@ -38,62 +43,14 @@
   grid-column: 1;
 }
 
-/* With nothing beside it, the page is centered in the window; the home page, with nothing above it
-   either, in its height too. Safe, so a window shorter than the page scrolls from its top. */
+/* With nothing beside it, the page is centered under the header; the home page in its height too.
+   Safe, so a window shorter than the page scrolls from its top. */
 .app[data-bare] .canvasBody {
   justify-content: center;
 }
 
-.app[data-bare] .canvasBody:not([data-below-corner]) {
+.app[data-bare] .canvasBody:has(> [data-slot="home-page"]) {
   align-content: safe center;
-}
-
-/* The corner of the pages without a sidebar: Settings, quiet as the room's own top row. */
-.canvas {
-  position: relative;
-  /* One inset from the window's top and its side, so the corner sits square in it. */
-  --corner-inset: var(--space-3);
-}
-
-/* Where the window has no title bar, the corner rises into the page's strip, inset from the
-   window's own edge. Fixed, so the canvas's clip doesn't cut it off; out of the strip's drag so it
-   presses. */
-:root[data-title-bar="hidden-inset"] :is(.brand, .corner) {
-  position: fixed;
-  -webkit-app-region: no-drag;
-}
-
-/* Level with the corner's buttons, across the page from them. */
-/* A ghost button, like Settings across from it. Its padding comes off the left offset, so the mark
-   doesn't move. */
-.brand {
-  position: absolute;
-  top: var(--corner-inset);
-  left: calc(var(--title-bar-inset-start) + var(--corner-inset));
-  z-index: 1;
-  gap: var(--space-2);
-  height: 2rem;
-  padding-inline: var(--space-2);
-  font-size: inherit;
-  font-weight: 600;
-}
-
-.corner {
-  position: absolute;
-  top: var(--corner-inset);
-  right: var(--corner-inset);
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.cornerLink {
-  color: var(--wb-muted-foreground);
-}
-
-.cornerLink:is(:hover, [aria-current="page"]) {
-  color: var(--wb-foreground);
 }
 
 .app[data-room] .canvasBody {
@@ -106,10 +63,6 @@
   padding-block-start: calc(
     2.25rem + 2 * var(--space-1) + 2px + 3 * var(--space-2) + 1.75rem
   );
-}
-
-.canvasBody[data-below-corner] {
-  padding-block-start: 4.5rem;
 }
 
 /* Everything beside the sidebar. Scrolls, except where a surface fills instead. The scroller
@@ -177,8 +130,7 @@
   border-radius: 0;
 }
 
-/* A project starting from the new project page fills the canvas as its room will, without the
-   page's corner links, which the room does not have. */
+/* A project starting from the new project page fills the canvas as its room will. */
 .canvasBody:has(> [data-slot="starting-room"]) {
   display: flex;
   flex-direction: column;
@@ -188,10 +140,6 @@
 
 .canvasBody:has(> [data-slot="starting-room"]) > * {
   flex: 1;
-}
-
-.canvas:has([data-slot="starting-room"]) > :is(.brand, .corner) {
-  display: none;
 }
 
 /* The home page runs edge to edge; its banner keeps the page's inset. */
@@ -211,13 +159,6 @@
 
   .canvas:has(> .canvasBody[data-fill]) {
     padding: 0;
-  }
-
-  /* The canvas's own padding already holds part of the corner's room, and the new project page
-     is too tall here to center beside the corner, so every page without a sidebar starts below
-     it. */
-  .app[data-bare] .canvasBody {
-    padding-block-start: 3.5rem;
   }
 }
 

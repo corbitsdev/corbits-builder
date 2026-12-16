@@ -1,0 +1,147 @@
+/* One row over every page, divided from it by the hairline. Its height is the token the desktop
+   app centres the traffic lights in. */
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--shell-header-height);
+  padding-inline: var(--space-2);
+  border-block-end: 1px solid var(--wb-border);
+  background: var(--wb-background);
+}
+
+/* In the desktop app the header is the title bar: the window is dragged by it, its start is the
+   traffic lights', and what is pressed in it opts out of the drag. */
+:root[data-title-bar="hidden-inset"] .header {
+  padding-inline-start: var(--traffic-lights-width);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+:root[data-title-bar="hidden-inset"] :is(.button, .tab) {
+  -webkit-app-region: no-drag;
+}
+
+.button {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  color: var(--wb-muted-foreground);
+}
+
+.button:is(:hover, [aria-current="page"]) {
+  color: var(--wb-foreground);
+}
+
+.button[aria-current="page"] {
+  background: var(--wb-muted);
+}
+
+.button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.tabs {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+/* The tabs share the row and narrow as more open; past their least width the row scrolls. */
+.list {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  flex: 0 1 12rem;
+  align-items: center;
+  min-width: 6rem;
+  height: 28px;
+  border-radius: var(--radius-control);
+  color: var(--wb-muted-foreground);
+  transition:
+    background-color 150ms var(--wb-ease-out),
+    color 150ms var(--wb-ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tab:hover {
+    background: color-mix(in oklab, var(--wb-muted) 60%, transparent);
+    color: var(--wb-foreground);
+  }
+}
+
+.tab[data-selected] {
+  background: var(--wb-muted);
+  color: var(--wb-foreground);
+}
+
+/* The whole tab presses; the close sits over its end, and the label stops short of it. */
+.trigger {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding-inline: var(--space-3) calc(var(--space-2) + 18px);
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font-size: var(--wb-text-control);
+  line-height: var(--wb-text-control--line-height);
+  text-align: start;
+  cursor: default;
+}
+
+.trigger:focus-visible {
+  outline: 2px solid var(--wb-ring);
+  outline-offset: -2px;
+}
+
+.tab[data-selected] .trigger {
+  font-weight: 500;
+}
+
+.label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Shown on the selected tab and the one under the pointer, as a browser's. */
+.close {
+  position: absolute;
+  inset-inline-end: var(--space-1);
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--wb-muted-foreground);
+  opacity: 0;
+}
+
+.close svg {
+  width: 12px;
+  height: 12px;
+}
+
+.tab:is(:hover, [data-selected]) .close {
+  opacity: 1;
+}
+
+.close:hover {
+  background: color-mix(in oklab, var(--wb-foreground) 10%, transparent);
+  color: var(--wb-foreground);
+}

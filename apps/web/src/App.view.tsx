@@ -1,82 +1,37 @@
-import { FolderOpen, Settings } from "lucide-react";
 import { toast } from "sonner";
-import { Button as UiButton, useCopy } from "@corbits/react-ui";
-import { productName, wording } from "./config.ts";
+import { useCopy } from "@corbits/react-ui";
+import { wording } from "./config.ts";
 import styles from "./App.module.css";
 import { Banner, Button, Mark } from "./components/primitives.tsx";
+import { ShellHeaderView } from "./components/shell-header/shell-header.view.tsx";
 import { WorkspaceSidebarView } from "./components/workspace-sidebar/workspace-sidebar.view.tsx";
 import type { AppViewProps, BootViewProps, ServerHealth } from "./App.types.ts";
 
 export type { AppViewProps, BootViewProps, ServerHealth } from "./App.types.ts";
 
-function CornerHeader({
-  current,
-  home,
-  sidebar,
-}: Pick<AppViewProps, "current" | "sidebar"> & { home: boolean }) {
-  return (
-    <>
-      {/* The way home from the other corner pages; the home page needs none. */}
-      {home ? null : (
-        <UiButton
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={styles.brand}
-          aria-label={wording.shell.home}
-          onClick={sidebar.onNewProject}
-        >
-          <Mark size={22} />
-          <span>{productName}</span>
-        </UiButton>
-      )}
-      <nav className={styles.corner} aria-label={wording.shell.corner}>
-        {sidebar.recent.length > 3 || current === "library" ? (
-          <UiButton
-            type="button"
-            variant="ghost"
-            size="sm"
-            className={styles.cornerLink}
-            aria-current={current === "library" ? "page" : undefined}
-            onClick={sidebar.onProjects}
-          >
-            <FolderOpen aria-hidden="true" />
-            {wording.shell.projects}
-          </UiButton>
-        ) : null}
-        <UiButton
-          type="button"
-          variant="ghost"
-          size="sm"
-          className={styles.cornerLink}
-          aria-current={current === "settings" ? "page" : undefined}
-          onClick={sidebar.onSettings}
-        >
-          <Settings aria-hidden="true" />
-          {wording.projectShell.settings}
-        </UiButton>
-      </nav>
-    </>
-  );
-}
-
 export function AppView({
   current,
   roomOpen,
   sidebar,
+  header,
   server,
   setupFault,
   page,
 }: AppViewProps) {
   const home = current === "newProject";
-  const corner = home || current === "library" || current === "settings";
+  const bare = home || current === "library" || current === "settings";
   return (
     <div
       className={styles.app}
       data-room={roomOpen ? "" : undefined}
-      data-bare={corner ? "" : undefined}
+      data-bare={bare ? "" : undefined}
     >
-      {roomOpen || corner ? null : (
+      <ShellHeaderView
+        {...header}
+        current={home ? "home" : current === "settings" ? "settings" : null}
+      />
+
+      {roomOpen || bare ? null : (
         <WorkspaceSidebarView
           {...sidebar}
           current={current === "project" ? null : current}
@@ -86,14 +41,9 @@ export function AppView({
       <main className={styles.canvas}>
         {/* Floats over the page, so it stands outside the page's own column. */}
         <ServerNotice server={server} />
-        {corner ? (
-          <CornerHeader current={current} home={home} sidebar={sidebar} />
-        ) : null}
         <div
           className={styles.canvasBody}
           data-fill={current === "project" ? "" : undefined}
-          // The home page lays itself out around the corner; any other page starts below it.
-          data-below-corner={corner && !home ? "" : undefined}
         >
           {server.state === "answering" && setupFault ? (
             <Banner tone="error" title={wording.workspace.setupIncomplete}>

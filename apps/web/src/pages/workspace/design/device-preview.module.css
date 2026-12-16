@@ -125,9 +125,14 @@
 .expanded {
   width: calc(100vw - 2rem);
   max-width: none;
-  /* Centred, so taking the title strip off its height keeps its top clear of the strip. */
-  height: calc(100dvh - 2rem - var(--title-bar-height));
+  height: calc(100dvh - 2rem);
   max-height: none;
+}
+
+/* Centred over the window, so taking the header's height off it keeps its top below the traffic
+   lights. */
+:root[data-title-bar="hidden-inset"] .expanded {
+  height: calc(100dvh - 2rem - var(--shell-header-height));
 }
 
 .expanded .bezel {

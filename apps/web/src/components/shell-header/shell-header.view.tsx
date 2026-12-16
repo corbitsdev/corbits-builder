@@ -1,0 +1,132 @@
+import type { KeyboardEvent, MouseEvent } from "react";
+import * as Tabs from "@radix-ui/react-tabs";
+import { House, Settings, X } from "lucide-react";
+import { Button } from "@corbits/react-ui";
+import { Tooltip } from "@corbits/react-ui/ui/tooltip";
+import { wording } from "../../config.ts";
+import styles from "./shell-header.module.css";
+import type { ProjectTab, ShellHeaderViewProps } from "./shell-header.types.ts";
+
+export type { ProjectTab, ShellHeaderViewProps } from "./shell-header.types.ts";
+
+/**
+ * The row over every page: home, a tab for each open project, and Settings. In the desktop app it
+ * is the window's title bar too, the traffic lights at its start and the window dragged by it.
+ */
+export function ShellHeaderView({
+  current,
+  tabs,
+  selectedTab,
+  onHome,
+  onSettings,
+  onSelectTab,
+  onCloseTab,
+}: ShellHeaderViewProps) {
+  return (
+    <header className={styles.header} data-slot="shell-header">
+      <Tooltip label={wording.shell.home} side="bottom">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className={styles.button}
+          aria-label={wording.shell.home}
+          aria-current={current === "home" ? "page" : undefined}
+          onClick={onHome}
+        >
+          <House aria-hidden="true" />
+        </Button>
+      </Tooltip>
+      {/* No panels: the page under the header is every tab's content. Manual, so moving along the
+          tabs with the arrows doesn't open a project at each step. */}
+      <Tabs.Root
+        className={styles.tabs}
+        value={selectedTab ?? ""}
+        onValueChange={onSelectTab}
+        activationMode="manual"
+      >
+        <Tabs.List
+          className={styles.list}
+          aria-label={wording.shell.openProjects}
+        >
+          {tabs.map((tab) => (
+            <TabItem
+              key={tab.id}
+              tab={tab}
+              selected={tab.id === selectedTab}
+              onClose={() => onCloseTab(tab.id)}
+            />
+          ))}
+        </Tabs.List>
+      </Tabs.Root>
+      <Tooltip label={wording.shell.settings} side="bottom">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className={styles.button}
+          aria-label={wording.shell.settings}
+          aria-current={current === "settings" ? "page" : undefined}
+          onClick={onSettings}
+        >
+          <Settings aria-hidden="true" />
+        </Button>
+      </Tooltip>
+    </header>
+  );
+}
+
+function TabItem({
+  tab,
+  selected,
+  onClose,
+}: {
+  tab: ProjectTab;
+  selected: boolean;
+  onClose: () => void;
+}) {
+  const closeOnKey = (event: KeyboardEvent) => {
+    if (event.key !== "Delete" && event.key !== "Backspace") return;
+    event.preventDefault();
+    onClose();
+  };
+  // The middle button closes, as in a browser; held down it would start autoscroll instead.
+  const holdMiddle = (event: MouseEvent) => {
+    if (event.button === 1) event.preventDefault();
+  };
+  const closeOnMiddle = (event: MouseEvent) => {
+    if (event.button === 1) onClose();
+  };
+  return (
+    <div
+      className={styles.tab}
+      data-selected={selected ? "" : undefined}
+      onMouseDown={holdMiddle}
+      onAuxClick={closeOnMiddle}
+    >
+      <Tabs.Trigger
+        value={tab.id}
+        className={styles.trigger}
+        title={tab.title}
+        // There is no panel for it to name.
+        aria-controls={undefined}
+        onKeyDown={closeOnKey}
+      >
+        <span className={styles.label}>{tab.title}</span>
+      </Tabs.Trigger>
+      {/* A tablist holds only tabs, so the close is for the pointer alone; the keyboard closes a
+          tab with Delete. */}
+      <button
+        type="button"
+        className={styles.close}
+        aria-hidden="true"
+        tabIndex={-1}
+        title={wording.shell.closeTab(tab.title)}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={onClose}
+      >
+        <X />
+      </button>
+    </div>
+  );
+}

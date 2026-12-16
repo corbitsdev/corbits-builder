@@ -1,0 +1,15 @@
+/** A project open as a tab in the shell's header. */
+export type ProjectTab = { id: string; title: string };
+
+export type ShellHeaderViewProps = {
+  /** The page on screen, when the header has a button for it, which is marked. */
+  current: "home" | "settings" | null;
+  /** The open projects, in their order. */
+  tabs: readonly ProjectTab[];
+  /** The tab of the project on screen; null on every other page. */
+  selectedTab: string | null;
+  onHome: () => void;
+  onSettings: () => void;
+  onSelectTab: (projectId: string) => void;
+  onCloseTab: (projectId: string) => void;
+};

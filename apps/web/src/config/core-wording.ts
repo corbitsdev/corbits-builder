@@ -319,8 +319,9 @@ export const coreWording = {
     recent: "Recent",
     recentProjects: "Recent projects",
     allProjects: "All projects",
-    home: `${productName} home`,
-    corner: "Workspace and account",
+    home: "Home",
+    openProjects: "Open projects",
+    closeTab: (title: string) => `Close ${title}`,
   },
   projectShell: {
     openSidebar: "Open the sidebar",

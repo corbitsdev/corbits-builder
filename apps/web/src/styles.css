@@ -171,11 +171,12 @@
   --document-controls-top: calc(var(--document-title-centre) - 14px);
   --target: 44px;
   --section-max: 1320px;
-  /* The strip the page draws over its top edge where the window has no title bar of its own; none
-     in a browser. */
-  --title-bar-height: 0px;
-  /* How far the strip's own content keeps clear of the traffic lights at its start. */
-  --title-bar-inset-start: 0px;
+  /* The shell's header over every page; in the desktop app also the window's title bar, whose
+     traffic lights apps/desktop/src/main.ts centres in this height. */
+  --shell-header-height: 44px;
+  /* The start of the header the traffic lights take in the desktop app: their own width, with as
+     much clear of them on either side as they stand from the header's top (15px). */
+  --traffic-lights-width: 84px;
   font-family: var(--wb-font-ui);
 }
 
@@ -294,29 +295,9 @@ body {
   line-height: 1.55;
 }
 
-/* The desktop app on macOS hides the window's title bar and sets this attribute, so the page draws
-   the strip the traffic lights sit in (apps/desktop/src/main.ts holds the same height): the page's
-   own ground, and the handle the window is dragged by. */
-:root[data-title-bar="hidden-inset"] {
-  --title-bar-height: 44px;
-  --title-bar-inset-start: 88px;
-}
-
-/* On the app's root rather than body, whose padding a dialog's scroll lock clears. */
-#root {
-  padding-block-start: var(--title-bar-height);
-}
-
-:root[data-title-bar="hidden-inset"] body::before {
-  content: "";
-  position: fixed;
-  inset: 0 0 auto;
-  height: var(--title-bar-height);
-  -webkit-app-region: drag;
-}
-
-/* A drag region takes presses over whatever is drawn above it, so what covers the strip opts out:
-   everything portalled beside the app, such as dialogs, menus and tooltips, and the room's modal. */
+/* A drag region takes presses over whatever is drawn above it, so what covers the shell's header
+   opts out: everything portalled beside the app, such as dialogs, menus and tooltips, and the
+   room's modal. */
 :root[data-title-bar="hidden-inset"]
   :is(body > :not(#root), [data-slot="room-modal-backdrop"]) {
   -webkit-app-region: no-drag;

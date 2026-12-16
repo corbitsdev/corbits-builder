@@ -15,6 +15,7 @@ import {
   needsModelSetup,
 } from "./pages/model-setup.model.ts";
 import { humanFault, responseCode } from "./lib/human-fault.ts";
+import { neighbourTab, useProjectTabs } from "./lib/project-tabs.ts";
 import { projectInUrl, writeProjectUrl } from "./lib/routes.ts";
 import { useSidebar } from "./lib/sidebar-setting.ts";
 import { workspacesQuery } from "./queries/workspaces.ts";
@@ -283,6 +284,7 @@ function useAppShellData() {
 function assembleShellScreen(
   data: ReturnType<typeof useAppShellData>,
   sidebar: ReturnType<typeof useSidebar>,
+  projectTabs: ReturnType<typeof useProjectTabs>,
 ): AppScreen {
   const { nav, authState, providersRead, projectsRead, workspacesRead } = data;
   const { projects, providers, selected, offline, refreshVoid } = data;
@@ -294,6 +296,19 @@ function assembleShellScreen(
     nav.setShownView("project");
     if (openingMessage !== undefined)
       data.setOpening({ projectId, text: openingMessage });
+  };
+  const goHome = () => {
+    sidebar.leave();
+    nav.navigate("projects", selected);
+  };
+  const selectedTab = nav.view === "project" ? selected : null;
+  const closeTab = (projectId: string) => {
+    const ids = projectTabs.tabs.map((tab) => tab.id);
+    projectTabs.close(projectId);
+    if (projectId !== selectedTab) return;
+    const neighbour = neighbourTab(ids, projectId);
+    if (neighbour === null) goHome();
+    else openProject(neighbour);
   };
   const shown = buildShellPage({
     view: nav.view,
@@ -346,6 +361,17 @@ function assembleShellScreen(
         onOpenSettings: (tab, focusId) =>
           nav.openSettings(selected, tab, focusId),
       }),
+      header: {
+        tabs: projectTabs.tabs,
+        selectedTab,
+        onHome: goHome,
+        onSettings: () => {
+          sidebar.leave();
+          nav.openSettings(selected);
+        },
+        onSelectTab: (projectId) => openProject(projectId),
+        onCloseTab: closeTab,
+      },
       server: { state: offline ? "notAnswering" : "answering" },
       setupFault: data.error,
     },
@@ -356,6 +382,10 @@ function assembleShellScreen(
 export function useApp(): AppScreen {
   const sidebar = useSidebar();
   const data = useAppShellData();
+  const projectTabs = useProjectTabs({
+    shown: data.nav.view === "project" ? data.selected : null,
+    projects: data.projectsRead.data?.projects ?? null,
+  });
   const early = resolveEarlyScreen({
     auth: data.authState.auth,
     setAuth: data.authState.setAuth,
@@ -371,5 +401,5 @@ export function useApp(): AppScreen {
     onRefresh: data.refreshVoid,
   });
   if (early !== null) return early;
-  return assembleShellScreen(data, sidebar);
+  return assembleShellScreen(data, sidebar, projectTabs);
 }

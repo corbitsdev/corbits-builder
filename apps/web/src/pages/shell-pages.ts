@@ -209,14 +209,6 @@ export function buildShellSidebar(args: {
       sidebar.leave();
       onOpenProject(projectId);
     },
-    onProjects: () => {
-      sidebar.leave();
-      onNavigate("library");
-    },
-    onSettings: () => {
-      sidebar.leave();
-      onOpenSettings();
-    },
     onPreferences: () => {
       sidebar.leave();
       onOpenSettings("preferences");
