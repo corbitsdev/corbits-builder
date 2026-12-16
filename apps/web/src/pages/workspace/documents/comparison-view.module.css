@@ -16,7 +16,7 @@
   border: 1px solid var(--wb-border);
   border-radius: 999px;
   color: var(--wb-muted-foreground);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
 }
 
 .chip button {

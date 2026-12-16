@@ -167,8 +167,8 @@
   justify-content: space-between;
   box-sizing: border-box;
   width: 100%;
-  font-size: var(--text-xs);
-  line-height: var(--text-xs--line-height);
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
   gap: 5px;
   overflow: hidden;
   color: var(--wb-muted-foreground);

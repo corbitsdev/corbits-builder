@@ -20,7 +20,7 @@
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
   line-height: 1rem;
   color: var(--wb-muted-foreground);
@@ -30,8 +30,8 @@
 
 .topic svg {
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
   color: var(--wb-action);
 }
 
@@ -57,7 +57,8 @@
 }
 
 .lone {
-  font-size: var(--text-sm);
+  margin: 0;
+  font-size: var(--font-size-content);
   line-height: 20px;
   letter-spacing: normal;
 }
@@ -144,8 +145,8 @@
 }
 
 .stepBack svg {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 /* While the card takes no input its choices fade back, as a screen's do. */
@@ -199,7 +200,7 @@
   border: 1px solid var(--wb-border);
   border-radius: var(--radius-lg);
   background: var(--wb-card);
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   line-height: 1.25rem;
   color: var(--wb-foreground);
   cursor: pointer;
@@ -323,7 +324,7 @@
 }
 
 .choiceDescription {
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   line-height: 1.125rem;
   color: var(--wb-muted-foreground);
 }
@@ -343,8 +344,8 @@
 /* What the person wrote back, in their bubble at the messages' size. */
 .reply {
   margin: 0;
-  font-size: var(--wb-message-size);
-  line-height: var(--wb-message-leading);
+  font-size: var(--font-size-content);
+  line-height: var(--line-height-content);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }

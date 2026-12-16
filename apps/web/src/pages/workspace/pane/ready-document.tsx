@@ -36,6 +36,7 @@ import {
 } from "../documents/pane-file.ts";
 import type { DocumentComments } from "../documents/document-page.model.ts";
 import styles from "./deliverable-block.module.css";
+import { uiIcon } from "../../../components/primitives.tsx";
 
 export type MediaKind =
   | "html"
@@ -154,7 +155,7 @@ function NonFolderContent({
     <div className={styles.download}>
       <Button asChild>
         <a href={afterText} download={title}>
-          <Download size={16} aria-hidden="true" />
+          <Download style={uiIcon} aria-hidden="true" />
           {wording.attach.open(title)}
         </a>
       </Button>
@@ -238,7 +239,7 @@ function buildReadyBarGroups(params: {
           {
             id: "download",
             label: wording.paneFile.downloadFolder,
-            icon: <Download size={16} aria-hidden="true" />,
+            icon: <Download style={uiIcon} aria-hidden="true" />,
             href: folder.download,
           },
         ];

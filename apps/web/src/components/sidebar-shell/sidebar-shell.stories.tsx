@@ -17,7 +17,7 @@ function Rows({ name, count }: { name: string; count: number }) {
             padding: "6px 8px",
             borderRadius: "var(--radius-md)",
             background: "var(--wb-muted)",
-            fontSize: "var(--text-xs)",
+            fontSize: "var(--font-size-ui)",
           }}
         >
           {`${name} ${String(index + 1)}`}
@@ -53,7 +53,7 @@ const header = (
       padding: "0 var(--space-2)",
       display: "flex",
       alignItems: "center",
-      fontSize: "var(--text-xs)",
+      fontSize: "var(--font-size-ui)",
       fontWeight: 600,
     }}
   >

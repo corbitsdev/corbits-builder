@@ -22,7 +22,7 @@
 .later p {
   margin: 0;
   color: var(--wb-muted-foreground);
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   line-height: 1.5;
 }
 

@@ -61,7 +61,7 @@ function MarginNote({ place }: { place: PassagePlace }) {
         border: "1px solid var(--wb-border)",
         borderRadius: "var(--radius-lg)",
         background: "var(--wb-background)",
-        fontSize: "0.8125rem",
+        fontSize: "var(--font-size-ui)",
       }}
     >
       {note}

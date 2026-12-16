@@ -9,7 +9,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { wording } from "../../../config.ts";
-import { Button } from "../../../components/primitives.tsx";
+import { Button, uiIcon } from "../../../components/primitives.tsx";
 import {
   DevicePreview,
   type PreviewDevice,
@@ -158,7 +158,7 @@ function buildOwnGroup(
             id: "demo-login",
             label: text.demoLogin(demoLogin.email, demoLogin.password),
             text: text.demoLogin(demoLogin.email, demoLogin.password),
-            icon: <KeyRound size={16} aria-hidden="true" />,
+            icon: <KeyRound style={uiIcon} aria-hidden="true" />,
             note: true,
           },
         ]),
@@ -168,7 +168,7 @@ function buildOwnGroup(
           {
             id: "open",
             label: text.openInNewTab,
-            icon: <ExternalLink size={16} aria-hidden="true" />,
+            icon: <ExternalLink style={uiIcon} aria-hidden="true" />,
             onSelect: () => window.open(url, "_blank", "noopener"),
           },
         ]),
@@ -194,7 +194,7 @@ export function LiveAppView({
           {
             id: "checklist",
             label: popover.open ? text.checklistHide : text.checklistShow,
-            icon: <ListChecks size={16} aria-hidden="true" />,
+            icon: <ListChecks style={uiIcon} aria-hidden="true" />,
             active: popover.open,
             ref: popover.triggerRef,
             onSelect: () => popover.setOpen((open) => !open),

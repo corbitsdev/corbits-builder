@@ -11,6 +11,7 @@ import type {
   ModelFields,
 } from "./custom-providers.types.ts";
 import styles from "./custom-providers.module.css";
+import { uiIcon } from "../../../components/primitives.tsx";
 
 const copy = wording.providers;
 const tips = copy.custom.tips;
@@ -326,7 +327,7 @@ function ModelLimitsSection({
       </div>
       {invalidLimits ? (
         <p id={TOKEN_LIMIT_ERROR_ID} role="alert" className={styles.fieldError}>
-          <CircleAlert aria-hidden="true" size={13} />
+          <CircleAlert aria-hidden="true" style={uiIcon} />
           Max output must be smaller than the context window.
         </p>
       ) : null}

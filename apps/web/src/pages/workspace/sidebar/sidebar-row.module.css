@@ -11,8 +11,8 @@
   box-sizing: border-box;
   padding: var(--row-inset) var(--space-2);
   border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  line-height: var(--text-sm--line-height);
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
 }
 
 .row[data-opens] {

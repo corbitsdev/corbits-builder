@@ -8,7 +8,7 @@ import {
 } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
 import { navigate } from "../../../lib/routes.ts";
-import { Fault } from "../../../components/primitives.tsx";
+import { Fault, uiIcon } from "../../../components/primitives.tsx";
 import { InBox, type BoxPorts } from "./box-ports.tsx";
 import type { ComposerAction } from "./box-submit.ts";
 import type { ScreenSend } from "../screens/question-outcome.tsx";
@@ -103,7 +103,7 @@ function BoxToken({
         disabled={remove.disabled}
         onClick={remove.onRemove}
       >
-        <X size={12} aria-hidden="true" />
+        <X style={uiIcon} aria-hidden="true" />
       </button>
     </span>
   );
@@ -163,7 +163,7 @@ export function ComposerTokens({
             onRemove: onRemoveComments,
           }}
         >
-          <MessageSquare size={12} aria-hidden="true" />
+          <MessageSquare style={uiIcon} aria-hidden="true" />
           {wording.promptBox.comments(comments)}
         </BoxToken>
       ) : null}
@@ -293,7 +293,7 @@ export function ComposerPanelContent({
           data-slot="comments-blocked"
           role="status"
         >
-          <MessageSquare size={14} aria-hidden="true" />
+          <MessageSquare style={uiIcon} aria-hidden="true" />
           {commentsBlocked}
         </p>
       )}
@@ -331,7 +331,7 @@ export function ComposerToolbar({
           onClick={onEnableAi}
         >
           {wording.action.enableAi}
-          <Sparkles size={14} aria-hidden="true" />
+          <Sparkles style={uiIcon} aria-hidden="true" />
         </UiButton>
       ) : (
         <>

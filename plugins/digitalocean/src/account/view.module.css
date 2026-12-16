@@ -1,8 +1,8 @@
 .heading {
   margin: 0;
-  font-size: var(--wb-text-control);
+  font-size: var(--font-size-ui);
   font-weight: 500;
-  line-height: var(--wb-text-control--line-height);
+  line-height: var(--line-height-ui);
   color: var(--wb-muted-foreground);
 }
 

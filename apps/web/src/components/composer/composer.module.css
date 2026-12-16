@@ -112,7 +112,7 @@
 
 .panel [data-gate-kind] > h3 {
   margin: 0;
-  font-size: var(--text-sm);
+  font-size: var(--font-size-ui);
   font-weight: 600;
   line-height: 20px;
 }
@@ -166,7 +166,7 @@
   height: 32px;
   padding-inline: 14px;
   border-radius: 9999px;
-  font-size: var(--text-sm);
+  font-size: var(--font-size-ui);
   transition: scale var(--duration-micro) var(--ease-out);
 }
 
@@ -199,7 +199,7 @@
 
 .box [data-slot="prompt-input"] [data-slot="prompt-input-field"] {
   align-self: center;
-  font-size: var(--text-sm);
+  font-size: var(--font-size-content);
   line-height: 20px;
 }
 
@@ -355,7 +355,7 @@
   width: auto;
   padding-inline: 14px 10px;
   border-radius: 9999px;
-  font-size: var(--text-sm);
+  font-size: var(--font-size-ui);
   font-weight: 500;
   white-space: nowrap;
 }

@@ -40,7 +40,7 @@
 
 .empty p {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-content);
   line-height: 1.6;
 }
 

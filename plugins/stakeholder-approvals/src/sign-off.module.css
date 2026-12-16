@@ -51,15 +51,15 @@
 }
 
 .name {
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
   line-height: 1.25rem;
   color: var(--wb-foreground);
 }
 
 .persona {
-  font-size: var(--wb-text-control);
-  line-height: var(--wb-text-control--line-height);
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
   color: var(--wb-muted-foreground);
 }
 
@@ -73,7 +73,7 @@
 .rowActions button,
 button.remove {
   height: 2rem;
-  font-size: var(--wb-text-control);
+  font-size: var(--font-size-ui);
   color: var(--wb-muted-foreground);
 }
 
@@ -151,9 +151,9 @@ button.slides[aria-pressed="true"] {
 }
 
 .label {
-  font-size: var(--wb-text-control);
+  font-size: var(--font-size-ui);
   font-weight: 500;
-  line-height: var(--wb-text-control--line-height);
+  line-height: var(--line-height-ui);
   color: var(--wb-muted-foreground);
 }
 
@@ -182,8 +182,8 @@ button.slides[aria-pressed="true"] {
 }
 
 .pick > span > span + span {
-  font-size: var(--wb-text-control);
-  line-height: var(--wb-text-control--line-height);
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
 }
 
 button.remove {
@@ -210,7 +210,7 @@ button.remove {
 
 .addHeading {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
   line-height: 1.25rem;
   color: var(--wb-foreground);

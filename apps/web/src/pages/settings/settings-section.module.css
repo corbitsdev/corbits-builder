@@ -29,7 +29,7 @@
 
 .groupHead > p {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-size-ui);
   line-height: 1.4;
   color: var(--muted-foreground);
 }
@@ -47,12 +47,12 @@
 }
 
 .body > p {
-  font-size: 13px;
+  font-size: var(--font-size-ui);
   color: var(--muted-foreground);
 }
 
 .subhead {
   margin: var(--space-2) 0 0;
-  font-size: 13.5px;
+  font-size: var(--font-size-ui);
   font-weight: 600;
 }

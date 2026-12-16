@@ -19,7 +19,7 @@
   border: 1px solid var(--wb-destructive);
   border-radius: var(--radius-md);
   color: var(--wb-destructive);
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   line-height: 1.4;
 }
 
@@ -40,7 +40,7 @@
 }
 
 .label {
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
   line-height: 1.4;
   color: var(--wb-foreground);
@@ -57,7 +57,7 @@
   background: var(--wb-card);
   color: var(--wb-foreground);
   font-family: inherit;
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   line-height: 1.4;
   outline: none;
   transition: border-color 150ms ease;
@@ -84,12 +84,12 @@
 
 .hint {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   line-height: 1.4;
   color: var(--wb-muted-foreground);
 }
 
 .footer {
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   color: var(--wb-muted-foreground);
 }

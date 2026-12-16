@@ -50,7 +50,7 @@
   background: transparent;
   box-shadow: none;
   color: var(--wb-muted-foreground);
-  font-size: var(--wb-text-control);
+  font-size: var(--font-size-ui);
   font-weight: 400;
 }
 
@@ -79,7 +79,7 @@
 
 .count {
   color: var(--wb-muted-foreground);
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   font-variant-numeric: tabular-nums;
 }
 
@@ -190,7 +190,7 @@
   gap: 6px;
   padding-right: var(--space-6);
   color: var(--wb-muted-foreground);
-  font-size: var(--text-xs);
+  font-size: var(--font-size-ui);
   line-height: 1rem;
 }
 
@@ -248,7 +248,7 @@
 .grid[data-view="rows"] .cardMeta {
   flex-wrap: nowrap;
   padding-right: 0;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   white-space: nowrap;
 }
 

@@ -42,7 +42,7 @@
 .lead {
   margin: 0;
   max-width: 60ch;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   line-height: 1.5;
   color: var(--wb-muted-foreground);
 }
@@ -139,7 +139,7 @@
 
 .rowName {
   overflow: hidden;
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
   line-height: 1.35;
   color: var(--wb-foreground);
@@ -149,7 +149,7 @@
 
 .rowSource {
   overflow: hidden;
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   line-height: 1.35;
   color: var(--wb-muted-foreground);
   text-overflow: ellipsis;
@@ -162,7 +162,7 @@
   gap: var(--space-1);
   flex: none;
   color: var(--wb-muted-foreground);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   line-height: 1.35;
 }
 
@@ -206,7 +206,7 @@
 
 .emptyGroupLabel {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
   line-height: 1.4;
   color: var(--wb-muted-foreground);
@@ -282,7 +282,7 @@
 }
 
 .quickTitle {
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
   line-height: 1.35;
   color: var(--wb-foreground);
@@ -291,7 +291,7 @@
 /* Hints line up under the name, past the logo square and its gap. */
 .quickHint {
   padding-left: calc(32px + var(--space-3));
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   line-height: 1.45;
   color: var(--wb-muted-foreground);
 }

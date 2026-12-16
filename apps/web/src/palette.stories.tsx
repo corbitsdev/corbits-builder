@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { Sparkles } from "lucide-react";
 
 const STEPS = [
   0, 50, 100, 150, 200, 300, 400, 500, 600, 700, 750, 800, 850, 900,
@@ -30,7 +31,7 @@ function useDeclared(names: readonly string[]): Record<string, string> {
 }
 
 const label = {
-  font: "0.75rem var(--wb-font-mono)",
+  font: "var(--font-size-code) var(--wb-font-mono)",
   color: "var(--wb-muted-foreground)",
 } as const;
 
@@ -145,6 +146,72 @@ function Surfaces() {
   );
 }
 
+// Each text size with the icon size that sits beside it.
+const TYPE_SIZES = [
+  {
+    text: "--font-size-ui",
+    icon: "--icon-size-ui",
+    font: "var(--wb-font-ui)",
+    sample: "Settings, tabs and labels",
+  },
+  {
+    text: "--font-size-content",
+    icon: "--icon-size-content",
+    font: "var(--wb-font-ui)",
+    sample: "A message or a document, read as written",
+  },
+  {
+    text: "--font-size-code",
+    icon: "--icon-size-code",
+    font: "var(--wb-font-mono)",
+    sample: "builder run --plan",
+  },
+] as const;
+
+const TYPE_SIZE_NAMES = TYPE_SIZES.flatMap((size) => [size.text, size.icon]);
+
+function TypeSizeScale() {
+  const declared = useDeclared(TYPE_SIZE_NAMES);
+  return (
+    <div style={{ display: "grid", gap: "var(--space-3)", maxWidth: 880 }}>
+      {TYPE_SIZES.map((size) => (
+        <div
+          key={size.text}
+          style={{
+            display: "grid",
+            gridTemplateColumns: "10rem 3rem 10rem 3rem 1fr",
+            alignItems: "center",
+            gap: "var(--space-3)",
+          }}
+        >
+          <span style={label}>{size.text}</span>
+          <span style={label}>{declared[size.text]}</span>
+          <span style={label}>{size.icon}</span>
+          <span style={label}>{declared[size.icon]}</span>
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "var(--space-2)",
+              font: `var(${size.text}) ${size.font}`,
+            }}
+          >
+            <Sparkles
+              aria-hidden="true"
+              style={{
+                flex: "none",
+                width: `var(${size.icon})`,
+                height: `var(${size.icon})`,
+              }}
+            />
+            {size.sample}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const meta = {
   title: "Foundations/Palette",
   component: Neutral,
@@ -162,4 +229,8 @@ export const SurfacesFromNeutral: Story = { render: () => <Surfaces /> };
 export const SurfacesDark: Story = {
   render: () => <Surfaces />,
   globals: { mode: "dark" },
+};
+
+export const TypeSizes: Story = {
+  render: () => <TypeSizeScale />,
 };

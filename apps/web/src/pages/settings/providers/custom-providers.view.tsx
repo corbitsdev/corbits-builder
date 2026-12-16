@@ -1,7 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import { wording } from "../../../config.ts";
-import { QuietButton } from "../../../components/primitives.tsx";
+import { QuietButton, uiIcon } from "../../../components/primitives.tsx";
 import {
   SettingsRow,
   SettingsRowActions,
@@ -52,7 +52,7 @@ export function CustomProviderRowView({
             onClick={() => setOpen(!open)}
           >
             {copy.custom.modelCount(modelCount)}
-            <ChevronDown aria-hidden="true" size={12} />
+            <ChevronDown aria-hidden="true" style={uiIcon} />
           </QuietButton>
           <SettingsRowActions
             label={copy.custom.options(name)}

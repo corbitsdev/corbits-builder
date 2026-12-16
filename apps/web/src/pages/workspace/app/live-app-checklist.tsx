@@ -4,6 +4,7 @@ import { Square, SquareCheck, X } from "lucide-react";
 import { DocumentView, Markdown } from "@corbits-builder/plugin-ui/markdown";
 import { wording } from "../../../config.ts";
 import styles from "./live-app.module.css";
+import { uiIcon } from "../../../components/primitives.tsx";
 
 const CHECKLIST_ITEM = /^(\s*)[-*]\s+\[([ xX])\]\s+(.*)$/;
 const CODE_FENCE = /^\s*(`{3,}|~{3,})/;
@@ -114,9 +115,9 @@ const countItems = (
 
 function ChecklistRow({ item }: { item: ChecklistItem }) {
   const mark = item.done ? (
-    <SquareCheck size={16} aria-label={text.checklistDone} />
+    <SquareCheck style={uiIcon} aria-label={text.checklistDone} />
   ) : (
-    <Square size={16} aria-label={text.checklistOpen} />
+    <Square style={uiIcon} aria-label={text.checklistOpen} />
   );
   const evidence = evidenceText(item.evidence);
   return (
@@ -183,7 +184,7 @@ export function Checklist({
           title={text.checklistHide}
           onClick={onClose}
         >
-          <X size={16} aria-hidden="true" />
+          <X style={uiIcon} aria-hidden="true" />
         </Button>
       </header>
       {total === 0 ? (

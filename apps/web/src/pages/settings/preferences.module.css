@@ -18,8 +18,8 @@
 }
 
 .tipTrigger svg {
-  width: 15px;
-  height: 15px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 .tipContent {
@@ -28,7 +28,7 @@
   padding: 12px 14px;
   border-radius: var(--radius-lg);
   box-shadow: var(--wb-raised-shadow);
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   line-height: 1.45;
 }
 

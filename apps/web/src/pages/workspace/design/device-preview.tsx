@@ -25,6 +25,7 @@ import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
 import { wording } from "../../../config.ts";
 import { PaneBar, type PaneBarGroup } from "../pane-bar.tsx";
 import styles from "./device-preview.module.css";
+import { uiIcon } from "../../../components/primitives.tsx";
 
 export type PreviewDevice = "desktop" | "phone";
 
@@ -216,7 +217,7 @@ function previewBarGroups(params: {
           {
             id: "screens",
             label: wording.preview.screens,
-            icon: <Layers size={16} aria-hidden="true" />,
+            icon: <Layers style={uiIcon} aria-hidden="true" />,
             row: [
               {
                 id: "live",
@@ -245,7 +246,7 @@ function previewBarGroups(params: {
           {
             id: "comment-preview",
             label: wording.preview.comment,
-            icon: <MessageSquarePlus size={16} aria-hidden="true" />,
+            icon: <MessageSquarePlus style={uiIcon} aria-hidden="true" />,
             active: placing,
             onSelect: onPlacing,
           },
@@ -257,7 +258,7 @@ function previewBarGroups(params: {
           {
             id: "permissions",
             label: wording.preview.permissions,
-            icon: <Shield size={16} aria-hidden="true" />,
+            icon: <Shield style={uiIcon} aria-hidden="true" />,
             active: hasGrantedPermissions,
             onSelect: onPermissions,
           },
@@ -267,14 +268,14 @@ function previewBarGroups(params: {
       {
         id: "desktop",
         label: wording.preview.desktop,
-        icon: <Monitor size={16} aria-hidden="true" />,
+        icon: <Monitor style={uiIcon} aria-hidden="true" />,
         active: device === "desktop",
         onSelect: () => onDevice("desktop"),
       },
       {
         id: "phone",
         label: wording.preview.phone,
-        icon: <Smartphone size={16} aria-hidden="true" />,
+        icon: <Smartphone style={uiIcon} aria-hidden="true" />,
         active: device === "phone",
         onSelect: () => onDevice("phone"),
       },
@@ -286,7 +287,7 @@ function previewBarGroups(params: {
       {
         id: "expand",
         label: wording.preview.expand,
-        icon: <Maximize2 size={16} aria-hidden="true" />,
+        icon: <Maximize2 style={uiIcon} aria-hidden="true" />,
         onSelect: onExpand,
       },
     ],

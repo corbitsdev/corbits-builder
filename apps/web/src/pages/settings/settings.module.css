@@ -91,7 +91,7 @@
   background: var(--wb-muted);
   color: var(--wb-foreground);
   font-family: var(--wb-font-mono);
-  font-size: var(--text-xs);
+  font-size: var(--font-size-code);
   font-variant-numeric: tabular-nums;
   line-height: var(--text-xs--line-height);
 }
@@ -105,8 +105,8 @@
 .diagnosticsSummary {
   width: fit-content;
   cursor: pointer;
-  font-size: var(--text-xs);
-  line-height: var(--text-xs--line-height);
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
   font-weight: 500;
   color: var(--wb-muted-foreground);
   user-select: none;
@@ -131,7 +131,7 @@
   background: var(--wb-muted);
   color: var(--wb-foreground);
   font-family: var(--wb-font-mono);
-  font-size: var(--text-xs);
+  font-size: var(--font-size-code);
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
@@ -140,6 +140,6 @@
 .copyError {
   margin: 0;
   color: var(--wb-destructive);
-  font-size: var(--text-xs);
-  line-height: var(--text-xs--line-height);
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
 }

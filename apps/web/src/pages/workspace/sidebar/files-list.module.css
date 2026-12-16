@@ -14,8 +14,8 @@
 
 /* A folder's arrow points down while its files show. */
 .arrow {
-  width: 12px;
-  height: 12px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
   color: var(--wb-muted-foreground);
   transition: rotate var(--duration-micro) var(--ease-out);
 }
@@ -45,8 +45,8 @@
   padding-inline-end: var(--space-2);
   border-radius: var(--radius-md);
   color: var(--wb-foreground);
-  font-size: var(--text-sm);
-  line-height: var(--text-sm--line-height);
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
   cursor: default;
 }
 
@@ -72,19 +72,19 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
   cursor: pointer;
 }
 
 .arrowBox > .arrow {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 .icon {
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
   color: var(--wb-muted-foreground);
 }

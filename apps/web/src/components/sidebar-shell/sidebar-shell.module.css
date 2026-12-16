@@ -254,8 +254,8 @@
   background: var(--wb-background);
   color: var(--wb-muted-foreground);
   font-family: inherit;
-  font-size: var(--text-xs);
-  line-height: var(--text-xs--line-height);
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
   cursor: pointer;
 }
 
@@ -282,6 +282,6 @@
 }
 
 .toggle > svg {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }

@@ -38,7 +38,7 @@
 
 .comment {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: var(--font-size-content);
   line-height: 20px;
   color: var(--wb-foreground);
   overflow-wrap: anywhere;
@@ -86,8 +86,8 @@
 
 .iconButton svg,
 .save svg {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 .writing {
@@ -129,7 +129,7 @@
   border: 0;
   background: none;
   resize: none;
-  font-size: 0.875rem;
+  font-size: var(--font-size-content);
   line-height: 20px;
   color: var(--wb-foreground);
   overflow-wrap: anywhere;

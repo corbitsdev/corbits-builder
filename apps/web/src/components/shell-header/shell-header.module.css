@@ -40,8 +40,8 @@
 }
 
 .button svg {
-  width: 16px;
-  height: 16px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 .tabs {
@@ -96,8 +96,8 @@
   border-radius: inherit;
   background: none;
   color: inherit;
-  font-size: var(--wb-text-control);
-  line-height: var(--wb-text-control--line-height);
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
   text-align: start;
   cursor: default;
 }

@@ -20,8 +20,8 @@
 }
 
 .dictate svg {
-  width: 16px;
-  height: 16px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 .dictate:hover:not(:disabled) {

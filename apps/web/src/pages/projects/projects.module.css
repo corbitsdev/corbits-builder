@@ -61,7 +61,7 @@
 
 .head p {
   margin: 0;
-  font-size: 1.0625rem;
+  font-size: var(--font-size-content);
   color: var(--wb-muted-foreground);
   text-wrap: balance;
 }
@@ -74,7 +74,7 @@
 }
 
 .actions [data-slot="button"] {
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   color: var(--wb-muted-foreground);
   text-decoration-color: color-mix(
     in srgb,
@@ -92,7 +92,7 @@
 }
 
 .actions [role="status"] {
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   color: var(--wb-muted-foreground);
 }
 
@@ -116,7 +116,7 @@
 /* The row's heading is a heading: the words' own size and color, a step heavier. */
 .recentTitle {
   margin: 0;
-  font-size: var(--text-sm);
+  font-size: var(--font-size-ui);
   font-weight: 600;
   line-height: 20px;
   color: var(--wb-foreground);
@@ -145,7 +145,7 @@
 .folderNotes {
   margin: 8px 0 0;
   padding-inline-start: 1.25em;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   color: var(--wb-muted-foreground);
 }
 

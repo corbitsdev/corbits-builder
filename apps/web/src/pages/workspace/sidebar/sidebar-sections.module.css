@@ -36,8 +36,8 @@
 
 /* At the files' icons' size and color. */
 .icon {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
   color: var(--wb-muted-foreground);
 }
 

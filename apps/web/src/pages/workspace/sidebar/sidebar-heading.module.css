@@ -2,7 +2,7 @@
   margin: 0;
   padding: var(--space-2) var(--space-2) 0;
   color: var(--wb-muted-foreground);
-  font-size: var(--text-xs);
+  font-size: var(--font-size-ui);
   font-weight: 500;
-  line-height: var(--text-xs--line-height);
+  line-height: var(--line-height-ui);
 }

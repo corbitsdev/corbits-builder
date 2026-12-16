@@ -1,6 +1,6 @@
 import { MenuItem, MenuSeparator } from "@corbits/react-ui/ui/menu";
 import { Check, ChevronDown } from "lucide-react";
-import { MenuItemLabel } from "../../../components/primitives.tsx";
+import { MenuItemLabel, uiIcon } from "../../../components/primitives.tsx";
 import { wording } from "../../../config.ts";
 import type { PaneBarGroup } from "../pane-bar.tsx";
 
@@ -29,7 +29,7 @@ export function versionGroup({
       id: "version",
       label: wording.versions.menu(viewing),
       text: `v${String(viewing)}`,
-      icon: <ChevronDown size={12} aria-hidden="true" />,
+      icon: <ChevronDown style={uiIcon} aria-hidden="true" />,
       disabled: pending,
       menu: (
         <>
@@ -38,7 +38,7 @@ export function versionGroup({
               <MenuItemLabel>
                 v{String(item.version)}
                 {item.version === viewing ? (
-                  <Check size={14} aria-label={wording.shownMark} />
+                  <Check style={uiIcon} aria-label={wording.shownMark} />
                 ) : null}
               </MenuItemLabel>
             </MenuItem>

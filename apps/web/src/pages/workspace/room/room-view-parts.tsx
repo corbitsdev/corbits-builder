@@ -11,6 +11,7 @@ import { Button as UiButton, ConversationEmptyState } from "@corbits/react-ui";
 import type { ScreenStatus } from "@corbits-builder/plugin";
 import { wording } from "../../../config.ts";
 import styles from "./index.module.css";
+import { uiIcon } from "../../../components/primitives.tsx";
 
 export type TabStatus = ScreenStatus & { tab: string; onOpen: () => void };
 
@@ -82,7 +83,7 @@ export function BackToChat({
       onClick={onClose}
     >
       <span>{label}</span>
-      <X size={16} aria-hidden="true" />
+      <X style={uiIcon} aria-hidden="true" />
     </UiButton>
   );
 }

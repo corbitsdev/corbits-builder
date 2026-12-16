@@ -93,10 +93,8 @@
   scrollbar-color: var(--wb-scrollbar) transparent;
   --wb-muted: var(--muted);
   --wb-muted-foreground: var(--muted-foreground);
-  /* The thread's one message size, and the bubble the person's turns are drawn in. Notices,
-     reports and settled answers share them, so the thread reads at one size and one shape. */
-  --wb-message-size: 0.9375rem;
-  --wb-message-leading: 1.7;
+  /* The bubble the person's turns are drawn in. Notices, reports and settled answers share it, so
+     the thread reads at one shape. */
   --wb-bubble-padding: var(--space-2) var(--space-3);
   --wb-bubble-radius: 8px;
   --wb-bubble-fill: var(--muted);
@@ -136,10 +134,19 @@
   --default-mono-font-family: var(--font-mono);
   --wb-font-ui: var(--font-sans);
   --wb-font-mono: var(--font-mono);
-  /* Controls and supporting text (DESIGN.md), between the library's
-     --text-xs and --text-sm; named the way Tailwind names those. */
-  --wb-text-control: 0.8125rem;
-  --wb-text-control--line-height: calc(18 / 13);
+  /* Every text is one of three sizes, so the app reads at a few steady sizes: ui for controls,
+     labels and metadata; content for what a person reads or writes, such as messages, documents
+     and the prompt; code for monospaced text. Headings keep their own. */
+  --font-size-ui: 14px;
+  --font-size-content: 15px;
+  --font-size-code: 12px;
+  --line-height-ui: calc(20 / 14);
+  --line-height-content: 1.7;
+  /* Each icon size sits with the text size of the same name, a step larger so a glyph reads at the
+     weight of the words beside it. */
+  --icon-size-ui: 16px;
+  --icon-size-content: 18px;
+  --icon-size-code: 14px;
   /* mock.css pins 10px / 6px. The library derives md/lg from --radius:
      0.5rem, so md is 8px and rounded-md on the composer fights the mock. */
   --radius: 6px;
@@ -291,7 +298,7 @@ body {
   margin: 0;
   background: var(--wb-background);
   color: var(--wb-foreground);
-  font-size: 0.9375rem;
+  font-size: var(--font-size-ui);
   line-height: 1.55;
 }
 

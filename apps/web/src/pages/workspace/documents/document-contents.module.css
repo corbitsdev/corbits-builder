@@ -45,7 +45,7 @@
   background: transparent;
   color: var(--wb-muted-foreground);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   line-height: 1.25rem;
   text-align: left;
   cursor: pointer;

@@ -37,7 +37,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  font-size: 13px;
+  font-size: var(--font-size-ui);
   line-height: 1.4;
   color: var(--muted-foreground);
 }

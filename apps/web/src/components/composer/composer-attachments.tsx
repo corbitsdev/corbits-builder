@@ -11,6 +11,7 @@ import {
 } from "@corbits/react-ui";
 import { wording } from "../../config.ts";
 import styles from "./composer.module.css";
+import { uiIcon } from "../primitives.tsx";
 
 export function ComposerAttachmentStrip({
   files,
@@ -70,7 +71,7 @@ export function ComposerAttachButton({
         title={wording.attach.add}
         onClick={() => fileInputRef.current?.click()}
       >
-        <Plus size={16} aria-hidden="true" />
+        <Plus style={uiIcon} aria-hidden="true" />
       </PromptInputButton>
     </>
   );

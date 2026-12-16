@@ -13,6 +13,7 @@ import {
   Button,
   QuietState,
   type Tone,
+  uiIcon,
 } from "../../../components/primitives.tsx";
 import { ProviderLogo } from "./provider-logos.tsx";
 import { RoutingMapView } from "./routing-map.view.tsx";
@@ -86,7 +87,7 @@ function ConnectedProviderRow({
         <span className={styles.rowAction}>{actionLabel}</span>
         <ChevronRight
           aria-hidden="true"
-          size={14}
+          style={uiIcon}
           className={styles.rowChevron}
         />
       </span>
@@ -124,7 +125,7 @@ function QuickConnectCard({
         </span>
         <ChevronRight
           aria-hidden="true"
-          size={14}
+          style={uiIcon}
           className={styles.rowChevron}
         />
       </span>
@@ -249,7 +250,7 @@ function ModelRoutingHeader({
           {copy.configuration}
         </Button>
         <Button variant="outline" size="sm" onClick={onAddProvider}>
-          <Plus aria-hidden="true" size={14} />
+          <Plus aria-hidden="true" style={uiIcon} />
           {copy.add}
         </Button>
       </div>

@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { Button as UiButton } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
 import styles from "./room-frame.module.css";
+import { uiIcon } from "../../../components/primitives.tsx";
 
 export function handleModalKeyDown(
   event: Pick<
@@ -111,7 +112,7 @@ export function RoomFrame({
                 title={wording.action.closeHint}
                 onClick={onDismissModal}
               >
-                <X size={18} aria-hidden="true" />
+                <X style={uiIcon} aria-hidden="true" />
               </UiButton>
             )}
             <div className={styles.modalBody}>{modal}</div>

@@ -229,7 +229,7 @@
   border: 1px solid var(--wb-border);
   background: transparent;
   color: var(--wb-muted-foreground);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
 }
 
@@ -239,8 +239,8 @@
 }
 
 .file > svg {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 .fileNote {
@@ -250,14 +250,14 @@
   height: 1.75rem;
   padding-inline: var(--space-2);
   color: var(--wb-muted-foreground);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
   white-space: nowrap;
 }
 
 .fileNote > svg {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 /* The document set on the page: the sheet sets the measure, and every block keeps the same small
@@ -265,7 +265,7 @@
 .sheet [data-slot="prose"] {
   max-width: none;
   margin-inline: 0;
-  font-size: 1rem;
+  font-size: var(--font-size-content);
   line-height: 1.625;
 }
 

@@ -50,9 +50,9 @@
   padding-inline: var(--space-2);
   font-family: inherit;
   text-align: start;
-  font-size: var(--wb-text-control);
+  font-size: var(--font-size-ui);
   font-weight: 600;
-  line-height: var(--wb-text-control--line-height);
+  line-height: var(--line-height-ui);
 }
 
 button.project {
@@ -87,8 +87,8 @@ button.project {
 /* At the row's end, as a select's arrow is. */
 .chevron {
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
   margin-inline-start: auto;
   color: var(--wb-muted-foreground);
 }

@@ -43,14 +43,14 @@
   border-radius: 999px;
   background: var(--wb-muted);
   color: var(--wb-muted-on-fill);
-  font-size: var(--text-xs);
+  font-size: var(--font-size-ui);
   line-height: 1.25rem;
 }
 
 .title {
   margin: 0;
   color: var(--wb-foreground);
-  font-size: var(--text-sm);
+  font-size: var(--font-size-ui);
   font-weight: 600;
   line-height: 1.25rem;
 }
@@ -58,6 +58,6 @@
 .not {
   margin: 0;
   color: var(--wb-muted-foreground);
-  font-size: var(--wb-text-control);
-  line-height: var(--wb-text-control--line-height);
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
 }

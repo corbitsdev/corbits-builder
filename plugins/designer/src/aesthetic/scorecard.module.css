@@ -34,7 +34,7 @@
   background: var(--wb-canvas);
   color: var(--wb-foreground);
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--font-size-ui);
   font-weight: 600;
   text-align: start;
   cursor: pointer;
@@ -95,7 +95,7 @@
 
 .other {
   color: var(--wb-muted-foreground);
-  font-size: 0.9375rem;
+  font-size: var(--font-size-ui);
   font-weight: 400;
 }
 
@@ -104,13 +104,13 @@
   align-items: center;
   gap: var(--space-2);
   color: var(--wb-muted-foreground);
-  font-size: var(--wb-text-control);
+  font-size: var(--font-size-ui);
 }
 
 .summary {
   margin: 0 0 var(--space-3);
   color: var(--wb-muted-foreground);
-  font-size: 0.9375rem;
+  font-size: var(--font-size-content);
   line-height: 1.25rem;
 }
 

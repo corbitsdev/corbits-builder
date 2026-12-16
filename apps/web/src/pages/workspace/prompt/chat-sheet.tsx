@@ -16,6 +16,7 @@ import {
   type ChatSheetState,
 } from "./chat-sheet-motion.ts";
 import styles from "./chat-sheet.module.css";
+import { uiIcon } from "../../../components/primitives.tsx";
 
 export type { ChatSheetState };
 
@@ -103,7 +104,7 @@ function ChatSheetHistory({
             title={copy.chat.fullScreen}
             onClick={onFullScreen}
           >
-            <Maximize2 size={14} aria-hidden="true" />
+            <Maximize2 style={uiIcon} aria-hidden="true" />
           </button>
         )}
         <button
@@ -113,7 +114,7 @@ function ChatSheetHistory({
           title={copy.chat.putBack}
           onClick={(event) => onPutBack(event.detail !== 0)}
         >
-          <X size={14} aria-hidden="true" />
+          <X style={uiIcon} aria-hidden="true" />
         </button>
       </header>
       <div

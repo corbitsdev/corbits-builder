@@ -14,6 +14,13 @@ import corbitsMark from "../assets/corbits-mark.svg";
 import { wording } from "../config.ts";
 import styles from "./primitives.module.css";
 
+/* lucide sets an icon's size as width and height attributes, which cannot read a CSS variable; a
+   style can, so an icon beside interface text takes the interface icon size from styles.css. */
+export const uiIcon = {
+  width: "var(--icon-size-ui)",
+  height: "var(--icon-size-ui)",
+} as const;
+
 export type Tone =
   | "success"
   | "okay"

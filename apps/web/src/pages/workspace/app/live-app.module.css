@@ -46,13 +46,13 @@
 
 .checklistHeader h3 {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
 }
 
 .checklistProgress {
   flex: 1;
   color: var(--wb-muted-foreground);
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   white-space: nowrap;
 }
 
@@ -61,7 +61,7 @@
   padding: var(--space-1) var(--space-2) var(--space-2);
   overflow: auto;
   list-style: none;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
 }
 
 .checklistRow {
@@ -114,7 +114,7 @@ summary.checklistRow:hover {
   margin: 0 0 var(--space-1);
   padding: 0 var(--space-2) 0 calc(var(--space-2) * 2 + 16px);
   color: var(--wb-muted-foreground);
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   line-height: 1.45;
 }
 
@@ -163,7 +163,7 @@ summary.checklistRow:hover {
 .output summary {
   margin-bottom: var(--space-2);
   color: var(--wb-muted-foreground);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   text-align: center;
   cursor: pointer;
 }
@@ -186,7 +186,7 @@ summary.checklistRow:hover {
   padding: var(--space-3);
   border-radius: var(--radius-panel);
   background: var(--wb-muted);
-  font-size: 0.75rem;
+  font-size: var(--font-size-code);
   white-space: pre-wrap;
 }
 
@@ -201,7 +201,7 @@ summary.checklistRow:hover {
   max-width: 32rem;
   margin: 0;
   overflow: hidden;
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

@@ -17,7 +17,7 @@
 .role > legend {
   grid-column: 1 / -1;
   padding: 0 0 6px;
-  font-size: 13px;
+  font-size: var(--font-size-ui);
   font-weight: 600;
 }
 

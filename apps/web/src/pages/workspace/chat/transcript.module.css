@@ -157,8 +157,8 @@
 .notice {
   justify-content: flex-start;
   color: var(--wb-note-foreground);
-  font-size: var(--wb-message-size);
-  line-height: var(--wb-message-leading);
+  font-size: var(--font-size-content);
+  line-height: var(--line-height-content);
   text-align: start;
 }
 
@@ -167,7 +167,7 @@
   align-self: start;
   width: fit-content;
   padding-block: var(--space-1);
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   line-height: 1.25rem;
 }
 
@@ -191,8 +191,8 @@
 }
 
 .footer [data-slot="message-action"] > svg {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }
 
 /* The copy action keeps its place and shows when the pointer is over the message or focus is in

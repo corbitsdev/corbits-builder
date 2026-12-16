@@ -9,6 +9,7 @@ import type {
 } from "./add-provider-dialog.types.ts";
 import { ProviderLogo } from "./provider-logos.tsx";
 import styles from "./custom-providers.module.css";
+import { uiIcon } from "../../../components/primitives.tsx";
 
 export type { ProviderPickerChoice };
 
@@ -107,7 +108,7 @@ function SearchField({
 }) {
   return (
     <div className={styles.searchWrap}>
-      <Search aria-hidden="true" size={14} className={styles.searchIcon} />
+      <Search aria-hidden="true" style={uiIcon} className={styles.searchIcon} />
       <Input
         type="search"
         value={value}
@@ -125,7 +126,7 @@ function SearchField({
           disabled={disabled}
           onClick={() => onChange("")}
         >
-          <X aria-hidden="true" size={13} />
+          <X aria-hidden="true" style={uiIcon} />
         </button>
       ) : null}
     </div>

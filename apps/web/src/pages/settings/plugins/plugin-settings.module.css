@@ -9,7 +9,7 @@
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: var(--font-size-ui);
 }
 
 .table thead th {
@@ -17,7 +17,7 @@
   border-bottom: 1px solid var(--wb-divider);
   background: var(--wb-canvas);
   color: var(--wb-muted-foreground);
-  font-size: 12px;
+  font-size: var(--font-size-ui);
   font-weight: 600;
   line-height: 16px;
   text-align: left;
@@ -58,7 +58,7 @@
 }
 
 .pluginName {
-  font-size: 14px;
+  font-size: var(--font-size-ui);
   font-weight: 600;
   line-height: 20px;
   color: var(--wb-foreground);
@@ -71,7 +71,7 @@
   background: none;
   color: var(--wb-foreground);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--font-size-ui);
   font-weight: 600;
   line-height: 20px;
   text-align: left;
@@ -90,13 +90,13 @@
 
 .pluginDesc {
   margin: 2px 0 0;
-  font-size: 13px;
+  font-size: var(--font-size-ui);
   line-height: 1.4;
   color: var(--wb-muted-foreground);
 }
 
 .rowStatus {
-  font-size: 12px;
+  font-size: var(--font-size-ui);
 }
 
 .rowProblem {
@@ -120,7 +120,7 @@
 }
 
 .configSummary {
-  font-size: 13px;
+  font-size: var(--font-size-ui);
   color: var(--wb-muted-foreground);
 }
 
@@ -218,7 +218,7 @@
 /* The column names read like a setting row's name. */
 .columns {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--font-size-ui);
   line-height: 20px;
 }
 
@@ -231,7 +231,7 @@
   background: none;
   color: inherit;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--font-size-ui);
   text-align: left;
   cursor: pointer;
 }
@@ -310,9 +310,9 @@
 
   .textLabel {
     display: block;
-    font-size: var(--wb-text-control);
+    font-size: var(--font-size-ui);
     font-weight: 500;
-    line-height: var(--wb-text-control--line-height);
+    line-height: var(--line-height-ui);
     color: var(--wb-muted-foreground);
   }
 

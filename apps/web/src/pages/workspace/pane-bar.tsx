@@ -8,7 +8,7 @@ import {
 } from "@corbits/react-ui/ui/menu";
 import { Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { Fragment, useEffect, useRef, type ReactNode, type Ref } from "react";
-import { MenuItemLabel } from "../../components/primitives.tsx";
+import { MenuItemLabel, uiIcon } from "../../components/primitives.tsx";
 import { wording } from "../../config.ts";
 import {
   useStoredPreference,
@@ -99,7 +99,7 @@ function uprightRowMenuAction(
     ...(action.icon === undefined
       ? {
           text: pressed?.text ?? action.label,
-          icon: <ChevronDown size={12} aria-hidden="true" />,
+          icon: <ChevronDown style={uiIcon} aria-hidden="true" />,
         }
       : { icon: action.icon }),
     menu: action.row.map((item) => (
@@ -107,7 +107,7 @@ function uprightRowMenuAction(
         <MenuItemLabel>
           {item.text ?? item.label}
           {item.active ? (
-            <Check size={14} aria-label={wording.shownMark} />
+            <Check style={uiIcon} aria-label={wording.shownMark} />
           ) : null}
         </MenuItemLabel>
       </MenuItem>
@@ -261,7 +261,7 @@ function FloatingHandle() {
       title={wording.paneBar.show}
       onClick={() => writeStoredPreference(FLOATING_KEY, "shown")}
     >
-      <ChevronLeft size={14} aria-hidden="true" />
+      <ChevronLeft style={uiIcon} aria-hidden="true" />
     </Button>
   );
 }
@@ -322,7 +322,7 @@ export function PaneBar({
               action={{
                 id: "fold",
                 label: wording.paneBar.hide,
-                icon: <ChevronRight size={16} aria-hidden="true" />,
+                icon: <ChevronRight style={uiIcon} aria-hidden="true" />,
                 onSelect: () => {
                   writeStoredPreference(FLOATING_KEY, "hidden");
                   onFold?.();

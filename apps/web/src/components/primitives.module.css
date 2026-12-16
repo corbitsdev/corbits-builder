@@ -3,7 +3,7 @@
   align-items: center;
   gap: var(--space-2);
   flex: none;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   color: var(--wb-muted-foreground);
 }
 
@@ -67,7 +67,7 @@
 }
 
 .inlineNote {
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   color: var(--wb-muted-foreground);
   margin: 0;
 }
@@ -77,7 +77,7 @@
   border: 1px solid var(--wb-border);
   border-radius: 999px;
   background: var(--wb-background);
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
 }
 
 .fault {
@@ -87,7 +87,7 @@
   gap: var(--space-2);
   margin: 0;
   color: var(--wb-foreground);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   line-height: 1.6;
 }
 
@@ -131,7 +131,7 @@
   border-radius: 0.3125rem;
   background: color-mix(in oklab, currentColor 8%, transparent);
   font: inherit;
-  font-size: 0.6875rem;
+  font-size: var(--font-size-code);
   font-weight: 500;
   line-height: 1;
 }
@@ -156,7 +156,7 @@
   box-shadow: none;
   color: var(--wb-muted-foreground);
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-ui);
   text-underline-offset: 3px;
   cursor: pointer;
 }
@@ -216,18 +216,18 @@ button.quietControl {
   animation-duration: 2.2s;
 }
 
-/* The library's small button is only a step under its regular one. Ours is a size class down, in
-   height, type and inset, so beside a heading it reads as the lesser control. */
+/* The library's small button is only a step under its regular one. Ours is a size class down in
+   height and inset, at the one UI type size, so beside a heading it reads as the lesser control. */
 button.buttonSmall {
   height: 28px;
   gap: var(--space-1);
   padding-inline: var(--space-3);
   border-radius: var(--radius-control);
-  font-size: var(--wb-text-control);
+  font-size: var(--font-size-ui);
   line-height: 1;
 }
 
 button.buttonSmall svg {
-  width: 14px;
-  height: 14px;
+  width: var(--icon-size-ui);
+  height: var(--icon-size-ui);
 }

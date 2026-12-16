@@ -43,8 +43,8 @@
    every screen's help take it. */
 .hint {
   margin: 0;
-  font-size: var(--wb-text-control);
-  line-height: var(--wb-text-control--line-height);
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
   color: var(--wb-muted-foreground);
 }
 

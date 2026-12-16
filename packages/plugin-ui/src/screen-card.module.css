@@ -4,7 +4,7 @@
   max-width: var(--wb-question-width);
   min-width: 0;
   min-height: 0;
-  font-size: 0.875rem;
+  font-size: var(--font-size-ui);
   line-height: 1.25rem;
 }
 
@@ -23,8 +23,8 @@
 .card > h3 + p {
   flex-shrink: 0;
   margin-top: var(--space-1);
-  font-size: var(--wb-text-control);
-  line-height: var(--wb-text-control--line-height);
+  font-size: var(--font-size-ui);
+  line-height: var(--line-height-ui);
   color: var(--wb-muted-foreground);
 }
 
@@ -155,7 +155,7 @@
   padding: 1px var(--space-2);
   border-radius: 999px;
   background: var(--wb-muted);
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
   line-height: 1rem;
   color: var(--wb-muted-on-fill);
@@ -232,7 +232,7 @@
   padding: 0.5rem 0.875rem;
   border-bottom: 1px solid var(--wb-border);
   background: color-mix(in oklab, var(--wb-muted) 65%, transparent);
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
   line-height: 1rem;
   color: var(--wb-muted-foreground);
@@ -255,8 +255,8 @@
 /* An outcome that reads as one sentence, at the messages' size like the answers above. */
 .settledLine {
   margin: 0;
-  font-size: var(--wb-message-size);
-  line-height: var(--wb-message-leading);
+  font-size: var(--font-size-content);
+  line-height: var(--line-height-content);
 }
 
 .answers > div {
@@ -276,7 +276,7 @@
 
 /* The question is the quiet muted label above the chosen answer. */
 .answers dt {
-  font-size: 0.75rem;
+  font-size: var(--font-size-ui);
   font-weight: 500;
   line-height: 1rem;
   color: var(--wb-muted-foreground);
@@ -285,7 +285,7 @@
 /* A person's own words keep the lines they were written in. */
 .answers dd {
   margin: 0;
-  font-size: 0.9375rem;
+  font-size: var(--font-size-content);
   font-weight: 500;
   line-height: 1.375rem;
   color: var(--wb-foreground);
