@@ -722,13 +722,13 @@ button[aria-disabled="true"] {
 /* An outline button is a lesser action beside what the page is for: the quiet border rather than a
    field's firmer one, the card surface (a step off the page, and apart from the overlay a prompt
    or menu sits on) with the fill under the pointer, and words at regular weight. */
-[data-slot="button"].border-input {
+button.border-input {
   border-color: var(--wb-border);
   background: var(--surface-card);
   font-weight: 400;
 }
 
-[data-slot="button"].border-input:hover:not(:disabled) {
+button.border-input:hover:not(:disabled) {
   background: var(--surface-fill);
 }
 

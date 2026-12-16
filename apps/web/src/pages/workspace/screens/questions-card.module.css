@@ -182,9 +182,9 @@
   gap: 6px;
 }
 
-/* Each answer is a tile of its own, so the choices read apart at a glance: a calm surface between
-   the tray's and the typing row's white, brightening under the pointer. A picked one takes the
-   action blue on its edge and a wash of it inside. */
+/* Each answer is a tile of its own, drawn by a quiet hairline on the tray's own ground, so the
+   choices read apart without another surface; under the pointer one lifts to white. A picked one
+   takes the action blue on its edge and a wash of it inside. */
 .choice {
   display: flex;
   align-items: flex-start;
@@ -192,7 +192,7 @@
   padding: 10px var(--space-3);
   border: 1px solid var(--wb-border);
   border-radius: var(--radius-lg);
-  background: color-mix(in oklch, var(--surface-card), var(--surface-overlay));
+  background: transparent;
   font-size: var(--font-size-ui);
   line-height: 1.25rem;
   color: var(--wb-foreground);

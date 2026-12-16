@@ -83,11 +83,11 @@
   display: none;
 }
 
-/* While something waits on the person, the box is a tray on the card surface holding it, and the
-   typing row sits in it as a white line of its own, so what to answer and where to write read
-   apart. */
+/* While something waits on the person, the box is a tray half a step off the page holding it, and
+   the typing row sits in it as a white line of its own, so what to answer and where to write read
+   apart without either shouting. */
 .box:has(> .panel:not([hidden])) {
-  background: var(--surface-card);
+  background: color-mix(in oklch, var(--surface-card), var(--surface-overlay));
 }
 
 .box:has(> .panel:not([hidden])) [data-slot="prompt-input"] {
