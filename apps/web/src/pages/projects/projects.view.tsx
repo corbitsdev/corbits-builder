@@ -13,6 +13,7 @@ import { wording } from "../../config.ts";
 import { Banner, Button } from "../../components/primitives.tsx";
 import { Dictated } from "../../components/dictation/dictation.jsx";
 import { Composer } from "../../components/composer/composer.tsx";
+import { useWordsOwnRow } from "../../components/composer/composer-rows.ts";
 import {
   ComposerAttachButton,
   ComposerAttachmentStrip,
@@ -172,6 +173,7 @@ function IdeaComposer({
   | "onProfileChange"
 > & { busy: boolean }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const wordsOwnRow = useWordsOwnRow(textareaRef, idea);
   return (
     <Composer variant="page">
       <AttachmentDropZone
@@ -198,6 +200,7 @@ function IdeaComposer({
               }}
               status="ready"
               disabled={busy}
+              data-words={wordsOwnRow ? "own-row" : undefined}
             >
               <ComposerAttachButton onAdd={attachments.onAdd} />
               <PromptInputTextarea

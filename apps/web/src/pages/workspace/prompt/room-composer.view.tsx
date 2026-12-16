@@ -6,6 +6,7 @@ import {
 } from "@corbits/react-ui";
 import { wording } from "../../../config.ts";
 import { Composer } from "../../../components/composer/composer.tsx";
+import { useWordsOwnRow } from "../../../components/composer/composer-rows.ts";
 import {
   ComposerAttachButton,
   ComposerAttachmentStrip,
@@ -173,6 +174,7 @@ function ComposerInputArea({
     placeholder: props.placeholder,
   });
   const textareaHandlers = useTextareaHandlers(props, sub);
+  const wordsOwnRow = useWordsOwnRow(props.inputRef, props.text);
   return (
     <AttachmentDropZone
       onFiles={props.attachments.onAdd}
@@ -202,6 +204,7 @@ function ComposerInputArea({
             canSubmit={canSubmit}
             status={sub.stopping ? "streaming" : "ready"}
             disabled={props.disabled || props.needsProvider}
+            data-words={wordsOwnRow ? "own-row" : undefined}
           >
             <ComposerAttachButton
               accept={sub.accept}
