@@ -14,12 +14,7 @@ import {
 
 export type ProjectCoreWatchEvent =
   | { readonly kind: "waking"; readonly seq: number; readonly at: string }
-  | {
-      readonly kind: "settling";
-      readonly reason: "done" | "error" | "stopped";
-      readonly seq: number;
-      readonly at: string;
-    }
+  | { readonly kind: "settling"; readonly seq: number; readonly at: string }
   | { readonly kind: "records"; readonly seq: number; readonly at: string }
   | { readonly kind: "event"; readonly seq: number; readonly at: string };
 
@@ -110,12 +105,7 @@ export function classifyCoreEvent(
 ): ProjectCoreWatchEvent | undefined {
   const { kind, seq, at } = event;
   if (kind === "builder:userTurnRecorded") return { kind: "waking", seq, at };
-  if (kind === "builder:errorRecorded")
-    return { kind: "settling", reason: "error", seq, at };
-  if (kind === "input.builder:stopTurn")
-    return { kind: "settling", reason: "stopped", seq, at };
-  if (isTurnSettlingCoreEvent(event))
-    return { kind: "settling", reason: "done", seq, at };
+  if (isTurnSettlingCoreEvent(event)) return { kind: "settling", seq, at };
   if (RECORD_INPUT_KINDS.has(kind)) return { kind: "records", seq, at };
   if (EVENT_WATCH_KINDS.has(kind)) return { kind: "event", seq, at };
   return undefined;

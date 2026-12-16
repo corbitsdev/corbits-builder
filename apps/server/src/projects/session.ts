@@ -518,33 +518,23 @@ export class Session implements SessionContext {
           this.liveIntentId = context.intentId;
           this.liveText = "";
           this.liveThinking = "";
-          this.project.live({ type: "inference.start" });
         }
         if (delta.type === "text" && delta.text !== "") {
           this.liveText += delta.text;
-          this.project.live({
-            type: "inference.text.delta",
-            data: {
-              partial: {
-                text: this.liveText,
-                ...(this.liveThinking !== ""
-                  ? { thinking: this.liveThinking }
-                  : {}),
-              },
-            },
-          });
         } else if (delta.type === "thinking" && delta.thinking !== "") {
           this.liveThinking += delta.thinking;
-          this.project.live({
-            type: "inference.text.delta",
-            data: {
-              partial: {
-                ...(this.liveText !== "" ? { text: this.liveText } : {}),
-                thinking: this.liveThinking,
-              },
-            },
-          });
+        } else {
+          return;
         }
+        this.project.live({
+          type: "message.delta",
+          delta: {
+            ...(this.liveText !== "" ? { text: this.liveText } : {}),
+            ...(this.liveThinking !== ""
+              ? { thinking: this.liveThinking }
+              : {}),
+          },
+        });
       },
     });
     const inference: Inference = {

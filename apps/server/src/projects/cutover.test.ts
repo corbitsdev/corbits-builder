@@ -95,12 +95,7 @@ function makeRouter(session: Session, record: ProjectRecord): Router {
 function waitForRunEnd(session: Session): Promise<void> {
   return new Promise((resolve) => {
     const unsubscribe = session.project.subscribe((heard) => {
-      if (
-        "run" in heard &&
-        typeof heard.run === "object" &&
-        heard.run !== null &&
-        (heard.run as { type?: unknown }).type === "message.run.ended"
-      ) {
+      if ("run" in heard && heard.run.type === "message.run.ended") {
         unsubscribe();
         resolve();
       }
@@ -127,11 +122,12 @@ describe("Core-backed project routes and conversation cutover", () => {
       close: async () => {},
     });
     inferenceSpy = spyOn(aiModule, "createModelInference").mockImplementation(
-      () => ({
-        complete: async (input) => {
+      (_model, options) => ({
+        complete: async (input, context) => {
           const last = input.turns.at(-1);
           const text = JSON.stringify(last?.content ?? "");
           inferenceCalls.push(text);
+          options?.onDelta?.({ type: "text", text: "Acknowledged." }, context);
           return {
             ok: true as const,
             output: {
@@ -557,16 +553,27 @@ describe("Core-backed project routes and conversation cutover", () => {
     const liveTurn = waitForRunEnd(session);
     await session.tell("Live after stale cursor");
     await liveTurn;
+    // The turn has ended, so closing the stream leaves every event of the turn buffered to drain.
+    controller.abort();
 
     let text = "";
-    const deadline = Date.now() + 500;
-    while (Date.now() < deadline && !text.includes("Live after stale cursor")) {
+    while (true) {
       const chunk = await reader.read();
       if (chunk.done) break;
       text += decoder.decode(chunk.value);
     }
-    controller.abort();
+    const lastFrame = text.trimEnd().split("\n\n").at(-1) ?? "";
+    expect(lastFrame).toStartWith("event: status\n");
+    expect(lastFrame).toContain('"status":"idle"');
+    expect(text.indexOf('"role":"assistant"')).toBeGreaterThan(-1);
+    expect(text.indexOf('"role":"assistant"')).toBeLessThan(
+      text.lastIndexOf("event: status\n"),
+    );
     expect(text).toContain("Live after stale cursor");
+    expect(text).toContain(
+      'event: message.delta\ndata: {"text":"Acknowledged."}\n\n',
+    );
+    expect(text).not.toContain("event: run\n");
   });
 
   test("approvalDocumentSummary preserves In short Markdown, falls back cleanly, clips safely, and runs linearly", () => {

@@ -22,6 +22,7 @@ import {
   type Change,
   type Heard,
   type Input,
+  type LiveEvent,
   type ProjectData,
   type ProjectEvent,
   type Question,
@@ -29,10 +30,26 @@ import {
   type Stamped,
 } from "./project-types.ts";
 
+type RunLifecycleChange = Extract<
+  Change,
+  { type: "run.started" | "run.paused" | "run.continued" | "run.ended" }
+>;
+
 /** The kind of a file the coordinator saves without naming one. */
 export const FILE_KIND = "file";
 
 const PROJECT_GATE_PREFIX = "project__";
+
+/** The project's folder on the host, which holds only its agents' workspaces. */
+export const projectRoot = (dataDirectory: string, id: string) =>
+  join(dataDirectory, "projects", id);
+
+const sha256 = (content: string) =>
+  new Bun.CryptoHasher("sha256").update(content).digest("hex");
+const contentKey = (artifactId: string, version: number) =>
+  `artifact:${artifactId}:${String(version)}`;
+const inputId = (prefix: string) =>
+  `${prefix}:${crypto.randomUUID().slice(0, 12)}`;
 
 /** What the coordinator was handed and has not finished with, oldest first. */
 export function unhandled(log: readonly Stamped<ProjectEvent>[]): Input[] {
@@ -108,22 +125,6 @@ export async function readArtifactContent(
   if (!bytes) return undefined;
   return { version: entry, content: new TextDecoder().decode(bytes) };
 }
-
-/** The project's folder on the host, which holds only its agents' workspaces. */
-export const projectRoot = (dataDirectory: string, id: string) =>
-  join(dataDirectory, "projects", id);
-
-const sha256 = (content: string) =>
-  new Bun.CryptoHasher("sha256").update(content).digest("hex");
-const contentKey = (artifactId: string, version: number) =>
-  `artifact:${artifactId}:${String(version)}`;
-const inputId = (prefix: string) =>
-  `${prefix}:${crypto.randomUUID().slice(0, 12)}`;
-
-type RunLifecycleChange = Extract<
-  Change,
-  { type: "run.started" | "run.paused" | "run.continued" | "run.ended" }
->;
 
 function addWorkedStretch(entry: RunRecord, at: string): number {
   const prior = entry.workedMs ?? 0;
@@ -340,11 +341,6 @@ export class Project {
               this.live({ type: "message.run.started" });
             }
           } else if (watchEvent.kind === "settling") {
-            if (watchEvent.reason === "error") {
-              this.live({ type: "inference.error" });
-            } else if (watchEvent.reason === "done") {
-              this.live({ type: "inference.done" });
-            }
             if (this.turnActive) {
               this.turnActive = false;
               this.live({ type: "message.run.ended" });
@@ -420,8 +416,8 @@ export class Project {
     return wakingUnhandled(this.events).length > 0;
   }
 
-  /** Passes a native inference event to whoever watches, without keeping it. */
-  live(event: unknown): void {
+  /** Passes a live event to whoever watches, without keeping it. */
+  live(event: LiveEvent): void {
     for (const listener of this.listeners) listener({ run: event });
   }
 

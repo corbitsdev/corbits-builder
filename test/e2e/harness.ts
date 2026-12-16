@@ -5,11 +5,6 @@ import { join, resolve } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { readEnv } from "../../apps/server/src/db/environment.ts";
 
-const REPO_ROOT = resolve(import.meta.dir, "..", "..");
-export const FAKE_MODEL_ID = "smoke-model";
-export const FAKE_DELTAS = ["Hello ", "from smoke E2E!"] as const;
-export const EXPECTED_REPLY = FAKE_DELTAS.join("");
-
 export type ServerHandle = {
   proc: Bun.Subprocess<"ignore", "pipe", "pipe">;
   baseUrl: string;
@@ -21,6 +16,11 @@ export type FakeLlmHandle = {
   baseUrl: string;
   requests: () => number;
 };
+
+const REPO_ROOT = resolve(import.meta.dir, "..", "..");
+export const FAKE_MODEL_ID = "smoke-model";
+export const FAKE_DELTAS = ["Hello ", "from smoke E2E!"] as const;
+export const EXPECTED_REPLY = FAKE_DELTAS.join("");
 
 async function timeoutAfter(ms: number): Promise<"timeout"> {
   await Bun.sleep(ms);
@@ -330,24 +330,15 @@ export async function collectDeltaText(
       const parsed = parseSseFrames(buffer);
       buffer = parsed.remainder;
       for (const frame of parsed.frames) {
-        if (frame.event === "message.delta") {
-          const payload = JSON.parse(frame.data) as { text?: string };
-          if (typeof payload.text === "string") {
-            accumulated = payload.text;
-          }
-          continue;
-        }
-        if (frame.event !== "run") continue;
-        const payload = JSON.parse(frame.data) as {
-          type?: string;
-          data?: { partial?: { text?: string } };
-        };
+        if (frame.event !== "message.delta") continue;
+        const payload: unknown = JSON.parse(frame.data);
         if (
-          payload.type === "inference.text.delta" &&
-          typeof payload.data?.partial?.text === "string"
-        ) {
-          accumulated = payload.data.partial.text;
-        }
+          typeof payload === "object" &&
+          payload !== null &&
+          "text" in payload &&
+          typeof payload.text === "string"
+        )
+          accumulated = payload.text;
       }
     }
   } finally {

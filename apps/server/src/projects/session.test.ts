@@ -20,6 +20,7 @@ import { join } from "node:path";
 import * as aiModule from "@corbits-builder/ai";
 import {
   defineBuilderDirector,
+  type Inference,
   type RunReport,
   type RunState,
 } from "@corbits-builder/ai";
@@ -46,6 +47,7 @@ import {
   stepRunStatus,
 } from "./project-routes-helpers.ts";
 import { Project, unhandled } from "./project.ts";
+import type { LiveEvent } from "./project-types.ts";
 import { Session } from "./session.ts";
 import { saveCommand } from "./session-files.ts";
 import {
@@ -619,14 +621,7 @@ describe("turn-end ordering, fast stop abort, and route status agreement", () =>
         ended = resolve;
       });
       const unsubscribe = session.project.subscribe((heard) => {
-        if (
-          !("run" in heard) ||
-          typeof heard.run !== "object" ||
-          heard.run === null
-        )
-          return;
-        if ((heard.run as { type?: unknown }).type !== "message.run.ended")
-          return;
+        if (!("run" in heard) || heard.run.type !== "message.run.ended") return;
         observed.push({
           atWork: atWork(session),
           runState: conversationStatusOf(session),
@@ -742,14 +737,8 @@ describe("turn-end ordering, fast stop abort, and route status agreement", () =>
           secondDone = resolve;
         });
         const unsubscribe = session.project.subscribe((heard) => {
-          if (
-            "run" in heard &&
-            typeof heard.run === "object" &&
-            heard.run !== null
-          ) {
-            if ((heard.run as { type?: unknown }).type === "message.run.ended")
-              secondDone();
-          }
+          if ("run" in heard && heard.run.type === "message.run.ended")
+            secondDone();
         });
         try {
           await session.tell("Now reply normally");
@@ -1046,12 +1035,7 @@ describe("Core hard cutover and failure surfacing regressions", () => {
         const waitTurnEnd = () =>
           new Promise<void>((resolve) => {
             const unsub = session.project.subscribe((heard) => {
-              if (
-                "run" in heard &&
-                typeof heard.run === "object" &&
-                heard.run !== null &&
-                (heard.run as { type?: unknown }).type === "message.run.ended"
-              ) {
+              if ("run" in heard && heard.run.type === "message.run.ended") {
                 unsub();
                 resolve();
               }
@@ -1564,7 +1548,10 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
 
     const seenModelsByProject = new Map<string, string[]>();
     let phase: "shell" | "abort" | "post-delete" = "shell";
-    const shellCalled = new Set<string>();
+    const shellContexts = new Map<
+      string,
+      Parameters<Inference["complete"]>[1]
+    >();
     let enteredAbortA = false;
     let enteredAbortB = false;
     let abortedA = false;
@@ -1593,10 +1580,17 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
         };
 
         if (phase === "shell") {
-          if (!shellCalled.has(projectId)) {
-            shellCalled.add(projectId);
+          const staleContext = shellContexts.get(projectId);
+          if (staleContext === undefined) {
+            shellContexts.set(projectId, context);
             options?.onDelta?.(
-              { type: "text", text: `delta-${tag}-1` },
+              { type: "thinking", thinking: `plan-${tag}` },
+              context,
+            );
+            options?.onDelta?.({ type: "text", text: `delta-${tag}` }, context);
+            options?.onDelta?.({ type: "text", text: "-1" }, context);
+            options?.onDelta?.(
+              { type: "thinking", thinking: "-more" },
               context,
             );
             return {
@@ -1620,6 +1614,11 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
             };
           }
           const reply = `reply-${tag}`;
+          options?.onDelta?.({ type: "text", text: "stale" }, staleContext);
+          options?.onDelta?.(
+            { type: "text", text: "foreign" },
+            { ...context, runId: "another-run" },
+          );
           options?.onDelta?.({ type: "text", text: reply }, context);
           return {
             ok: true,
@@ -1638,6 +1637,7 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
         if (phase === "abort") {
           if (projectId === "proj-shared-a") {
             enteredAbortA = true;
+            options?.onDelta?.({ type: "text", text: "before-stop" }, context);
             await new Promise<void>((resolve) => {
               if (signal.aborted) {
                 abortedA = true;
@@ -1653,6 +1653,7 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
                 { once: true },
               );
             });
+            options?.onDelta?.({ type: "text", text: "-after-stop" }, context);
             return {
               ok: false,
               error: {
@@ -1714,20 +1715,16 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
     const waitForTurnEnd = (session: Session) =>
       new Promise<void>((resolve) => {
         const unsub = session.project.subscribe((heard) => {
-          if (
-            "run" in heard &&
-            typeof heard.run === "object" &&
-            heard.run !== null &&
-            (heard.run as { type?: unknown }).type === "message.run.ended"
-          ) {
+          if ("run" in heard && heard.run.type === "message.run.ended") {
             unsub();
             resolve();
           }
         });
       });
 
-    const deltasA: string[] = [];
-    const deltasB: string[] = [];
+    type Delta = Extract<LiveEvent, { type: "message.delta" }>["delta"];
+    const deltasA: Delta[] = [];
+    const deltasB: Delta[] = [];
     let sessionA: Session | undefined;
     let sessionB: Session | undefined;
 
@@ -1763,20 +1760,10 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
       expect(sessionA.core).toBe(sessionB.core);
 
       const collectDelta =
-        (bucket: string[]): Parameters<Project["subscribe"]>[0] =>
+        (bucket: Delta[]): Parameters<Project["subscribe"]>[0] =>
         (heard) => {
-          if ("run" in heard && heard.run && typeof heard.run === "object") {
-            const run = heard.run as {
-              type?: unknown;
-              data?: { partial?: { text?: unknown } };
-            };
-            if (
-              run.type === "inference.text.delta" &&
-              typeof run.data?.partial?.text === "string"
-            ) {
-              bucket.push(run.data.partial.text);
-            }
-          }
+          if ("run" in heard && heard.run.type === "message.delta")
+            bucket.push(heard.run.delta);
         };
       const unsubA = sessionA.project.subscribe(collectDelta(deltasA));
       const unsubB = sessionB.project.subscribe(collectDelta(deltasB));
@@ -1793,12 +1780,22 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
 
         expect(commandsA).toEqual(["echo from-A"]);
         expect(commandsB).toEqual(["echo from-B"]);
-        expect(deltasA).toContain("delta-A-1");
-        expect(deltasA).toContain("reply-A");
-        expect(deltasA.some((text) => text.includes("B"))).toBe(false);
-        expect(deltasB).toContain("delta-B-1");
-        expect(deltasB).toContain("reply-B");
-        expect(deltasB.some((text) => text.includes("A"))).toBe(false);
+        // Each delta carries the whole turn so far; a new intent starts empty, and deltas from a
+        // finished intent or another run are dropped.
+        expect(deltasA).toEqual([
+          { thinking: "plan-A" },
+          { text: "delta-A", thinking: "plan-A" },
+          { text: "delta-A-1", thinking: "plan-A" },
+          { text: "delta-A-1", thinking: "plan-A-more" },
+          { text: "reply-A" },
+        ]);
+        expect(deltasB).toEqual([
+          { thinking: "plan-B" },
+          { text: "delta-B", thinking: "plan-B" },
+          { text: "delta-B-1", thinking: "plan-B" },
+          { text: "delta-B-1", thinking: "plan-B-more" },
+          { text: "reply-B" },
+        ]);
         expect(seenModelsByProject.get("proj-shared-a")).toEqual([
           "model-a",
           "model-a",
@@ -1810,6 +1807,8 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
 
         // 2. Concurrent turnAbort isolation: stopping A never aborts B.
         phase = "abort";
+        deltasA.length = 0;
+        deltasB.length = 0;
         const doneB2 = waitForTurnEnd(sessionB);
         await Promise.all([
           sessionA.tell("Slow turn A"),
@@ -1831,6 +1830,8 @@ describe("Shared server-wide LocalRuntime multi-project isolation", () => {
         releaseB();
         await doneB2;
         expect(abortedB).toBe(false);
+        expect(deltasA).toEqual([{ text: "before-stop" }]);
+        expect(deltasB).toEqual([{ text: "b-survived-stop" }]);
         expect(
           sessionB.project
             .history()

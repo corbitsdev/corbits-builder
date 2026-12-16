@@ -33,7 +33,14 @@ export type Input = Stamped<
   | { type: "message"; from: "person"; text: string }
   | { type: "note"; text: string; wakes?: boolean }
 >;
-export type Heard = { kept: Stamped<ProjectEvent> } | { run: unknown };
+/** What watchers hear as it happens and the log never keeps. */
+export type LiveEvent =
+  | { type: "records.changed" }
+  | { type: "message.run.started" }
+  | { type: "message.run.ended" }
+  // Everything the current inference has streamed so far, not just the latest chunk.
+  | { type: "message.delta"; delta: { text?: string; thinking?: string } };
+export type Heard = { kept: Stamped<ProjectEvent> } | { run: LiveEvent };
 
 const StepMarks = {
   id: "string",

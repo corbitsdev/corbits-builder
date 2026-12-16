@@ -45,7 +45,6 @@ import {
 import { isAppWorkflow, type Session } from "./session.ts";
 import {
   materialName,
-  PlainRecord,
   safeMkdirInside,
   safeReadInside,
   safeRemoveInside,
@@ -134,20 +133,6 @@ export function projectStage(
 
 export function redactGrantUrls(text: string): string {
   return text.replace(GRANT_URL, "$1[redacted]");
-}
-
-function redactRunPayload(value: unknown): unknown {
-  const record = PlainRecord(value);
-  if (record instanceof type.errors) return value;
-  let redacted = record;
-  if (typeof record["lastActivity"] === "string")
-    redacted = {
-      ...redacted,
-      lastActivity: redactGrantUrls(record["lastActivity"]),
-    };
-  if (typeof record["text"] === "string")
-    redacted = { ...redacted, text: redactGrantUrls(record["text"]) };
-  return redacted;
 }
 
 /** A file of the project's app as it stands in the app folder, else as the app was last saved. */
@@ -793,33 +778,20 @@ export function mountConversationRoutes(
             forwardEvent(send, session, heard.kept);
             return;
           }
-          const payload = redactRunPayload(heard.run);
-          const record = PlainRecord(payload);
-          if (!(record instanceof type.errors)) {
-            if (record["type"] === "records.changed") {
+          switch (heard.run.type) {
+            case "records.changed":
               send("records.changed", {
                 seq: session.project.history().at(-1)?.seq ?? 0,
               });
-              return;
-            }
-            if (record["type"] === "inference.text.delta") {
-              const data = PlainRecord(record["data"]);
-              const partial = !(data instanceof type.errors)
-                ? PlainRecord(data["partial"])
-                : undefined;
-              if (partial && !(partial instanceof type.errors)) {
-                send("message.delta", partial);
-                return;
-              }
-            }
-            if (
-              record["type"] === "message.run.started" ||
-              record["type"] === "message.run.ended"
-            ) {
+              break;
+            case "message.delta":
+              send("message.delta", heard.run.delta);
+              break;
+            case "message.run.started":
+            case "message.run.ended":
               send("status", streamStatusPayload(session));
-            }
+              break;
           }
-          send("run", payload);
         });
         const ping = setInterval(() => send("ping", {}), 15_000);
         return () => {
