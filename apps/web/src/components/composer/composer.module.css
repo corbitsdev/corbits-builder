@@ -46,7 +46,8 @@
   min-height: 0;
   border: 1px solid var(--wb-border);
   border-radius: var(--radius-xl);
-  background: var(--wb-card);
+  /* A surface up from the page, as the cards are, so the box reads as a place to write. */
+  background: var(--surface-overlay);
   box-shadow: var(--wb-shadow);
   transition: box-shadow var(--duration-standard) var(--ease-out);
 }
