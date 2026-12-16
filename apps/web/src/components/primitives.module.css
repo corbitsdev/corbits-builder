@@ -182,22 +182,28 @@ button.quietControl {
 }
 
 /* Menus read as the system's: a raised sheet of the overlay surface with the lift's shadow and a
-   hairline, tight rows at the interface's size, and a soft fill for the row under the pointer. */
+   hairline, tight rows at the interface's size, and a soft fill for the row under the pointer. All
+   spacing inside is one step: the sheet's padding, the room around a separator, and half an item's
+   side padding, with each item's corner concentric to the sheet's. */
 .menuPanel {
+  --menu-step: 4px;
+  --menu-radius: 10px;
   min-width: 12rem;
-  padding: 5px;
+  padding: var(--menu-step);
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--menu-radius);
   background: var(--surface-overlay);
   box-shadow:
     0 0 0 0.5px var(--wb-border-strong),
     var(--wb-raised-shadow);
 }
 
+.menuPanel :is([role="menuitem"], [data-slot="menu-label"]) {
+  padding: var(--menu-step) calc(2 * var(--menu-step));
+}
+
 .menuPanel [role="menuitem"] {
-  min-height: 26px;
-  padding: 3px 10px;
-  border-radius: 5px;
+  border-radius: calc(var(--menu-radius) - var(--menu-step));
   font-size: var(--font-size-ui);
   line-height: var(--line-height-ui);
   transition: none;
@@ -214,7 +220,7 @@ button.quietControl {
 
 /* Separators run the sheet's full width, through its padding. */
 .menuPanel [role="separator"] {
-  margin: 5px -5px;
+  margin: var(--menu-step) calc(-1 * var(--menu-step));
   background: var(--wb-divider);
 }
 
