@@ -12,6 +12,7 @@ import {
 import { wording } from "../../config.ts";
 import styles from "./composer.module.css";
 import { uiIcon } from "../primitives.tsx";
+import { FileIcon, fileKind } from "../file-icon.tsx";
 
 export function ComposerAttachmentStrip({
   files,
@@ -33,13 +34,31 @@ export function ComposerAttachmentStrip({
       >
         {files.map((item) => (
           <Attachment key={item.id} data={item}>
-            <AttachmentPreview />
+            <AttachmentFace name={item.name} mediaType={item.mediaType} />
             <AttachmentInfo />
             <AttachmentRemove onClick={() => onRemove(item.id)} />
           </Attachment>
         ))}
       </Attachments>
     </div>
+  );
+}
+
+/** A picture or a video shows itself; any other file shows the mark for its kind, without the
+ * extension, which its name beside it already says. */
+function AttachmentFace({
+  name,
+  mediaType,
+}: {
+  name: string;
+  mediaType: string;
+}) {
+  const kind = fileKind(name, mediaType);
+  if (kind === "image" || kind === "video") return <AttachmentPreview />;
+  return (
+    <span className={styles.attachmentIcon} aria-hidden="true">
+      <FileIcon name={name} mediaType={mediaType} style={uiIcon} />
+    </span>
   );
 }
 

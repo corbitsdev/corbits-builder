@@ -462,3 +462,40 @@
   overscroll-behavior: contain;
   padding: var(--space-3) var(--space-3) var(--space-1);
 }
+
+/* A file that is not a picture lies on its side: its kind's mark, then its name on one line, a
+   chip as tall as a small button rather than a square card. */
+.attachments [data-slot="attachment"]:not([data-pictured]) {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  width: auto;
+  max-width: 240px;
+  height: auto;
+  padding: 6px var(--space-2);
+}
+
+.attachments
+  [data-slot="attachment"]:not([data-pictured])
+  [data-slot="attachment-info"] {
+  padding-inline: 0;
+}
+
+.attachments
+  [data-slot="attachment"]:not([data-pictured])
+  [data-slot="attachment-name"] {
+  display: block;
+  overflow: hidden;
+  font-size: var(--font-size-ui);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  -webkit-line-clamp: unset;
+}
+
+.attachmentIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--wb-muted-foreground);
+}
