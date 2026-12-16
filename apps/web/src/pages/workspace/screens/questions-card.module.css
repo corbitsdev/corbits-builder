@@ -28,13 +28,6 @@
   white-space: nowrap;
 }
 
-.topic svg {
-  flex: none;
-  width: var(--icon-size-ui);
-  height: var(--icon-size-ui);
-  color: var(--wb-action);
-}
-
 .boxQuestion {
   margin: 0 0 var(--space-1);
   font-size: 1rem;
@@ -189,7 +182,8 @@
   gap: 6px;
 }
 
-/* Each answer is a tile of its own, so the choices read apart at a glance; a picked one takes the
+/* Each answer is a tile of its own, so the choices read apart at a glance: a calm surface between
+   the tray's and the typing row's white, brightening under the pointer. A picked one takes the
    action blue on its edge and a wash of it inside. */
 .choice {
   display: flex;
@@ -198,7 +192,7 @@
   padding: 10px var(--space-3);
   border: 1px solid var(--wb-border);
   border-radius: var(--radius-lg);
-  background: var(--wb-card);
+  background: color-mix(in oklch, var(--surface-card), var(--surface-overlay));
   font-size: var(--font-size-ui);
   line-height: 1.25rem;
   color: var(--wb-foreground);
@@ -209,7 +203,7 @@
 
 .choice:hover {
   border-color: var(--wb-border-strong);
-  background: color-mix(in oklab, var(--wb-foreground) 2%, var(--wb-card));
+  background: var(--surface-overlay);
 }
 
 .choice[data-checked] {

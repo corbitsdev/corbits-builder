@@ -7,7 +7,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { Check, MessageCircleQuestionMark } from "lucide-react";
+import { Check } from "lucide-react";
 import { Button } from "@corbits/react-ui";
 import {
   ScreenTag,
@@ -203,10 +203,7 @@ export function QuestionFace({
         {untitled ? (
           heading
         ) : (
-          <p className={styles.topic}>
-            <MessageCircleQuestionMark aria-hidden="true" />
-            {question.header}
-          </p>
+          <p className={styles.topic}>{question.header}</p>
         )}
         {hasControls ? (
           <div className={styles.headerControls}>
@@ -215,7 +212,7 @@ export function QuestionFace({
               <Button
                 type="button"
                 size="sm"
-                variant="ghost"
+                variant="outline"
                 disabled={disabled}
                 onClick={onHide}
                 data-slot="skip-question"
@@ -351,10 +348,7 @@ export function ScreenAsk({
         data-collapsed=""
       >
         <header className={styles.boxHeader}>
-          <p className={styles.topic}>
-            <MessageCircleQuestionMark aria-hidden="true" />
-            {ask.topic || ask.question}
-          </p>
+          <p className={styles.topic}>{ask.topic || ask.question}</p>
           <Button
             type="button"
             size="sm"

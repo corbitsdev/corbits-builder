@@ -83,6 +83,20 @@
   display: none;
 }
 
+/* While something waits on the person, the box is a tray on the card surface holding it, and the
+   typing row sits in it as a white line of its own, so what to answer and where to write read
+   apart. */
+.box:has(> .panel:not([hidden])) {
+  background: var(--surface-card);
+}
+
+.box:has(> .panel:not([hidden])) [data-slot="prompt-input"] {
+  margin: 0 6px 6px;
+  border-radius: calc(var(--radius-xl) - 6px);
+  background: var(--surface-overlay);
+  box-shadow: 0 0 0 0.5px var(--wb-border);
+}
+
 /* The box is the frame, so a question card, a plugin's screen or an approval drops its own and
    takes the box's width; it keeps its own padding. */
 .panel :is([data-gate-kind], [data-slot="tool-approval-card"]) {
