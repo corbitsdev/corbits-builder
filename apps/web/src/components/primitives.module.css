@@ -161,8 +161,13 @@
   cursor: pointer;
 }
 
+/* The chevron is 16px wide and sits 8px in from the right, so the words stop
+   4px short of it. A select is as wide as its longest option; sized to the
+   chosen one instead, the words sit the same distance from the chevron
+   whichever is picked. Where that sizing is not known the gap returns. */
 select.quietControl {
-  padding-right: 22px;
+  padding-right: 28px;
+  field-sizing: content;
 }
 
 /* A button may carry an icon beside its words, such as a disclosure chevron. */

@@ -179,10 +179,16 @@
   display: none;
 }
 
-/* The home page runs edge to edge; its banner keeps the page's inset. */
+/* The home page runs edge to edge; its banner keeps the page's inset. A column, so the page
+   reaches the window's foot however little is on it: a file can be dropped anywhere on it. */
 .canvasBody:has(> [data-slot="home-page"]) {
   padding: 0;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
+}
+
+.canvasBody:has(> [data-slot="home-page"]) > [data-slot="home-page"] {
+  flex: 1 0 auto;
 }
 
 .canvasBody:has(> [data-slot="home-page"]) > [data-slot="banner"] {

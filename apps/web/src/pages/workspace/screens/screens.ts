@@ -30,7 +30,13 @@ type Installed = {
   placement: ReturnType<typeof surfacePlacement>;
 };
 
-let installed: ReadonlyMap<string, Installed> = new Map();
+// While developing, an edit to anything this file imports re-runs it and would empty the list, and
+// the file that fills it is not run again: every screen then reads as one this interface lacks.
+// The list is carried across the update instead.
+const kept: { installed?: ReadonlyMap<string, Installed> } | undefined =
+  import.meta.hot?.data;
+
+let installed: ReadonlyMap<string, Installed> = kept?.installed ?? new Map();
 
 const key = (plugin: string, action: string) => `${plugin} ${action}`;
 
@@ -96,6 +102,7 @@ export function installScreens({ manifests, definitions, views }: ScreenFiles) {
       });
     }),
   );
+  if (kept !== undefined) kept.installed = installed;
 }
 
 /** The project view's plugin tabs, and when the clock alone next changes any shown screen. */

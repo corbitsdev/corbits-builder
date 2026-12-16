@@ -132,6 +132,19 @@ export function withScreenSend(
   };
 }
 
+/**
+ * Whether files can be attached now. The room asks too, since a file dropped
+ * anywhere in it is the prompt box's to take.
+ */
+export function canAttach(
+  composer: Pick<RoomComposer, "busy" | "needsProvider" | "attachments">,
+  screenSend: ScreenSend | undefined,
+): boolean {
+  if (composer.needsProvider || composer.attachments.accept === null)
+    return false;
+  return screenSend?.sending !== true && !composer.busy;
+}
+
 export function ComposerTokens({
   comments,
   commentsSending,

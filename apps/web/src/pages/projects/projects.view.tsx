@@ -13,6 +13,7 @@ import { wording } from "../../config.ts";
 import { Banner, Button } from "../../components/primitives.tsx";
 import { Dictated } from "../../components/dictation/dictation.jsx";
 import { Composer } from "../../components/composer/composer.tsx";
+import { useWordsRow } from "../../components/composer/composer-rows.ts";
 import {
   ComposerAttachButton,
   ComposerAttachmentStrip,
@@ -172,54 +173,50 @@ function IdeaComposer({
   | "onProfileChange"
 > & { busy: boolean }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const wordsRow = useWordsRow(textareaRef, idea);
   return (
     <Composer variant="page">
-      <AttachmentDropZone
-        onFiles={attachments.onAdd}
-        disabled={busy}
-        label={wording.conversation.dropFiles}
-      >
-        <ComposerAttachmentStrip
-          files={attachments.files}
-          inputRef={textareaRef}
-          onRemove={attachments.onRemove}
-        />
-        <Dictated onValueChange={onIdeaChange} disabled={busy}>
-          {(mic, stopDictation) => (
-            <PromptInput
-              value={idea}
-              onValueChange={(next) => {
-                stopDictation();
-                onIdeaChange(next);
-              }}
-              onSubmit={() => {
-                stopDictation();
-                onStart();
-              }}
-              status="ready"
-              disabled={busy}
-            >
-              <ComposerAttachButton onAdd={attachments.onAdd} />
-              <PromptInputTextarea
-                ref={textareaRef}
-                placeholder={wording.newProject.placeholder}
-              />
-              <PromptInputToolbar>
-                {profile === undefined ? null : (
-                  <PromptInputModelSelect
-                    label={wording.profiles.pick}
-                    models={[...profiles]}
-                    value={profile}
-                    onValueChange={onProfileChange}
-                  />
-                )}
-                {mic}
-                <PromptInputSubmit className="ms-auto" />
-              </PromptInputToolbar>
-            </PromptInput>
-          )}
-        </Dictated>
-      </AttachmentDropZone>
+      <ComposerAttachmentStrip
+        files={attachments.files}
+        inputRef={textareaRef}
+        onRemove={attachments.onRemove}
+      />
+      <Dictated onValueChange={onIdeaChange} disabled={busy}>
+        {(mic, stopDictation) => (
+          <PromptInput
+            value={idea}
+            onValueChange={(next) => {
+              stopDictation();
+              onIdeaChange(next);
+            }}
+            onSubmit={() => {
+              stopDictation();
+              onStart();
+            }}
+            status="ready"
+            disabled={busy}
+            data-words={wordsRow}
+          >
+            <ComposerAttachButton onAdd={attachments.onAdd} />
+            <PromptInputTextarea
+              ref={textareaRef}
+              placeholder={wording.newProject.placeholder}
+            />
+            <PromptInputToolbar>
+              {profile === undefined ? null : (
+                <PromptInputModelSelect
+                  label={wording.profiles.pick}
+                  models={[...profiles]}
+                  value={profile}
+                  onValueChange={onProfileChange}
+                />
+              )}
+              {mic}
+              <PromptInputSubmit className="ms-auto" />
+            </PromptInputToolbar>
+          </PromptInput>
+        )}
+      </Dictated>
     </Composer>
   );
 }
@@ -255,7 +252,13 @@ export function ProjectsView(props: ProjectsViewProps) {
     );
 
   return (
-    <div className={styles.homePage} data-slot="home-page">
+    <AttachmentDropZone
+      className={styles.homePage}
+      data-slot="home-page"
+      onFiles={props.attachments.onAdd}
+      disabled={busy}
+      label={wording.conversation.dropFiles}
+    >
       <section
         className={styles.newProject}
         aria-labelledby="new-project-title"
@@ -291,7 +294,7 @@ export function ProjectsView(props: ProjectsViewProps) {
           menu={props.menu}
         />
       </section>
-    </div>
+    </AttachmentDropZone>
   );
 }
 
