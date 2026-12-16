@@ -258,6 +258,12 @@ button.buttonSmall {
   line-height: 1;
 }
 
+/* An icon carries its own empty space, so the side it leads on takes less padding and the button
+   reads as evenly inset as its words. */
+button.buttonSmall:has(> svg:first-child) {
+  padding-inline-start: var(--space-2);
+}
+
 button.buttonSmall svg {
   width: var(--icon-size-ui);
   height: var(--icon-size-ui);
