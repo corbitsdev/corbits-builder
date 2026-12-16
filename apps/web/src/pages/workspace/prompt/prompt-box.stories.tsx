@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ReactNode } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { wording } from "../../../config.ts";
-import { QuestionsCard } from "../screens/questions-card.tsx";
+import { QuestionsCard, ScreenAsk } from "../screens/questions-card.tsx";
 import { ApprovalCard, ScreenCard } from "./box-cards.tsx";
 import {
   composer,
@@ -13,7 +13,7 @@ import {
 import type { RoomDock } from "./prompt-box.types.ts";
 import { RoomDockView } from "./prompt-box.view.tsx";
 
-type WaitingKind = "question" | "screen" | "approval";
+type WaitingKind = "question" | "ask" | "screen" | "approval";
 
 type Args = {
   dock: RoomDock;
@@ -30,6 +30,18 @@ const waits: Record<WaitingKind, () => ReactNode> = {
       question={question}
       disabled={false}
       onAnswer={fn(() => Promise.resolve(true))}
+    />
+  ),
+  ask: () => (
+    <ScreenAsk
+      ask={{
+        topic: "",
+        question: "Do these settings feel right?",
+        options: [],
+        chosen: undefined,
+        disabled: false,
+        onPick: fn(),
+      }}
     />
   ),
   screen: () => <ScreenCard title="Approve documents" onOpen={fn()} />,
@@ -159,6 +171,8 @@ export const QuestionOwnAnswer: Story = {
     dock: { ...asking.dock, text: "Mostly home bakers selling at markets" },
   },
 };
+
+export const QuestionWithoutTopic: Story = { args: { waiting: "ask" } };
 
 export const ScreenWaiting: Story = { args: { waiting: "screen" } };
 
