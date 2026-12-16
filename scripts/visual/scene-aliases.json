@@ -1,12 +1,10 @@
 {
   "S-01": ["screens-signin--sign-in"],
   "S-02": ["screens-signin--sign-up"],
-  "S-03": ["screens-signin--refused"],
-  "S-04": ["screens-newproject--no-recent-projects"],
-  "S-05": ["screens-newproject--with-idea"],
-  "S-08": ["screens-newproject--empty"],
-  "S-11": ["screens-workspace-projectsidebar-plan--step-states"],
-  "S-15": ["screens-settings-settings--preferences"],
+  "S-03": ["screens-newproject--no-recent-projects"],
+  "S-05": ["screens-newproject--empty"],
+  "S-07": ["screens-workspace-projectsidebar-plan--step-states"],
+  "S-11": ["screens-settings-settings--preferences"],
   "screens-auth--submitting": ["screens-signin--signing-in"],
   "screens-settings-models--signing-in": [
     "screens-settings-providers--signing-in"

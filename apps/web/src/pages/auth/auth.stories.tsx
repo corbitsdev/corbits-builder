@@ -67,7 +67,6 @@ export const SignUp: Story = {
 };
 
 export const SignInError: Story = {
-  tags: ["visual"],
   args: {
     mode: "sign-in",
     email: "alex@example.com",
