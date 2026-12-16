@@ -652,3 +652,9 @@ button[aria-disabled="true"] {
 [data-slot="button"].border-input:hover:not(:disabled) {
   background: var(--surface-fill);
 }
+
+/* A quiet button that opens a menu keeps its hover fill while the menu is open, so the person can
+   see what the menu belongs to until they dismiss it. */
+[data-slot="button"].hover\:bg-muted[aria-expanded="true"] {
+  background: var(--muted);
+}

@@ -202,10 +202,16 @@
   padding-right: 0;
 }
 
+/* A small square at the card's foot, as tight as the tab's own buttons, since the card's name
+   beside it is what the person reads. */
 .cardMenu {
   position: absolute;
   right: var(--space-2);
   bottom: var(--space-2);
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
 }
 
 /* As a tile the cover is shown whole, at a shape that gives a design's first page room. */
