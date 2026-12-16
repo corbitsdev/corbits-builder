@@ -63,7 +63,7 @@ const DISCOVER =
 const EXECUTE =
   "Runs a plugin action. A work action starts an agent and returns its id; a screen action opens a card for the person, and their answer comes as your next message. --step ties the action to a plan step, so the step's state follows it. --minutes sets the agent's time.";
 const SET_PLAN =
-  "Sets the project plan, the steps the person sees as next. Each step's state follows its outcome: what its action returns, or a file of its kind you save. Pass { plan: \"<handle>\" } to adopt a ready-made plan (discover lists them), or pass { steps: [...] } for a full-plan overwrite. Keep a step's id to preserve its metadata and state. Done and running steps cannot be dropped; skipping, dropping, or replacing unfinished steps on an active plan opens a confirmation card for the person.";
+  "Sets the project plan, the steps the person sees as next. Each step's state follows its outcome: what its action returns, or a file of its kind you save. Pass { plan: \"<handle>\" } to adopt a ready-made plan (discover lists them), or pass { steps: [...] } for a full-plan overwrite. Keep a step's id to preserve its metadata and state. Done and running steps cannot be dropped. Optional steps skip at once unless their screen has a Skip control; open that screen instead. Skipping a required step, dropping, or replacing unfinished steps on an active plan opens a confirmation card.";
 const SET_PLAN_INPUT_SCHEMA = {
   type: "object",
   properties: {

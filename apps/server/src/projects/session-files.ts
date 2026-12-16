@@ -19,6 +19,7 @@ import {
   isBundleKind,
   isDocumentKind,
 } from "@corbits-builder/schemas/artifact";
+import { AppRun } from "@corbits-builder/schemas/installed-workflows";
 import { type } from "arktype";
 import type { Catalog } from "../plugins/catalog.ts";
 import { forCount, missingText } from "../plugins/discover.ts";
@@ -55,6 +56,8 @@ type Saved = {
   title: string;
   version: number;
 };
+
+const RUN_VALUE = "stack.run";
 
 /**
  * Opens and reads a regular file without following a final symlink, closing the
@@ -587,7 +590,11 @@ async function saveValues(
   const blocked: string[] = [];
   const left: string[] = [];
   for (const [name, raw] of Object.entries(offered)) {
-    const value = asDeclared(session.catalog, name, raw);
+    const declared = asDeclared(session.catalog, name, raw);
+    const value =
+      name === RUN_VALUE && declared !== null ? AppRun(declared) : declared;
+    if (value instanceof type.errors)
+      return `${name} is not a run command: ${value.summary}`;
     if (isBlockedValue(session.catalog, name, value)) {
       blocked.push(name);
     } else if (!session.catalog.values.has(name)) {

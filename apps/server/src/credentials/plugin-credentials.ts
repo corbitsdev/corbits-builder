@@ -115,6 +115,8 @@ function answered(response: TokenResponse, path: string | undefined) {
 
 export class PluginCredentials {
   private readonly pending = new Map<string, Pending>();
+  // Keyed by the sealed secret being renewed, so a credential linked since never joins it.
+  private readonly refreshes = new Map<string, Promise<string | undefined>>();
   private readonly redirectUri: string;
 
   private constructor(
@@ -268,44 +270,63 @@ export class PluginCredentials {
   }
 
   private async freshAccess(held: CredentialRow): Promise<string | undefined> {
-    const access = await this.vault.secretOf(held.tenantId, held.id);
     if (
       held.expiresAt === null ||
       Date.parse(held.expiresAt) - REFRESH_SKEW_MS > Date.now()
     )
-      return access;
+      return this.vault.secretOf(held.tenantId, held.id);
+    const { sealed } = held;
+    const running = this.refreshes.get(sealed);
+    if (running) return running;
+    const refreshing = this.refreshAccess(held, sealed);
+    this.refreshes.set(sealed, refreshing);
+    try {
+      return await refreshing;
+    } finally {
+      this.refreshes.delete(sealed);
+    }
+  }
+
+  private async expireSignIn(held: CredentialRow, sealed: string) {
+    await this.vault.revoke(held.tenantId, held.name, sealed);
+    return new Refused(409, "sign_in_expired");
+  }
+
+  private async refreshAccess(held: CredentialRow, sealed: string) {
     const name = held.name.slice(credentialProvider("").length);
     const declared = this.signInOf(name);
     const clientId = this.storedClient(name);
     const refresh = await this.vault.refreshOf(held.tenantId, held.id);
-    if (!declared || clientId === undefined || refresh === undefined)
+    if (!refresh?.trim()) throw await this.expireSignIn(held, sealed);
+    if (!declared || clientId === undefined)
       throw new Error(
         `The sign-in for ${name} has expired; the person signs in again on its screen.`,
       );
-    const tokens = baseTokensFromResponse(
-      await refreshTokenRequest(
+    let response: TokenResponse;
+    try {
+      response = await refreshTokenRequest(
         this.config(declared, clientId),
         refresh,
         noRedirects,
-      ),
-      Date.now(),
-      refresh,
-    );
-    const current = this.vault.held(held.tenantId, held.name);
+      );
+    } catch (error) {
+      if (
+        error instanceof OAuthTokenEndpointError &&
+        error.status >= 400 &&
+        error.status < 500 &&
+        error.detail === "invalid_grant"
+      )
+        throw await this.expireSignIn(held, sealed);
+      throw new Refused(502, "sign_in_failed");
+    }
+    const tokens = baseTokensFromResponse(response, Date.now(), refresh);
     const catalogDisabled = this.vault.data.catalog.some(
       (row) =>
         row.tenantId === held.tenantId &&
         row.credentialId === held.id &&
         row.disabled,
     );
-    if (
-      !current ||
-      current.id !== held.id ||
-      !this.vault.isActive(held.tenantId, held.id) ||
-      catalogDisabled
-    ) {
-      return undefined;
-    }
+    if (catalogDisabled) return undefined;
     await this.vault.hold({
       tenantId: held.tenantId,
       name: held.name,
@@ -318,8 +339,11 @@ export class PluginCredentials {
           ? null
           : new Date(tokens.expiresAt).toISOString(),
       metadata: held.metadata,
+      replaces: sealed,
     });
-    return tokens.access;
+    // The renewed token, or the one linked while this refresh ran.
+    const current = this.vault.held(held.tenantId, held.name);
+    return current ? this.vault.secretOf(held.tenantId, current.id) : undefined;
   }
 
   // Only the person who started a sign-in can follow it, and only in its tenant.

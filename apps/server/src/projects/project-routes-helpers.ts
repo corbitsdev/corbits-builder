@@ -290,7 +290,7 @@ async function pendingApprovalSummary(
   }
 }
 
-/** Derives the latest reviewable written document awaiting approval from durable artifact state. */
+/** Derives the latest written document awaiting its one approval, at its current version. */
 export function pendingDocumentApproval(
   data: ProjectData,
   steps: readonly PlanViewStep[],
@@ -318,7 +318,7 @@ export function pendingDocumentApproval(
   for (const artifact of data.artifacts) {
     if (!isDocumentKind(artifact.kind) || artifact.kind === FILE_KIND) continue;
     const latest = artifact.versions.at(-1);
-    if (!latest || artifact.approvedVersion === latest.version) continue;
+    if (!latest || artifact.approvedVersion !== undefined) continue;
     const isGated = gated.has(artifact.kind);
     if (
       !isGated &&

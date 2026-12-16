@@ -3,9 +3,10 @@ import type {
   FailedRun,
   InFlightRun,
 } from "@corbits-builder/schemas/artifact";
+import { MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import { type } from "arktype";
 import { json, readJsonBody, refuse, type Router } from "../auth/router.ts";
-import { filesAddress } from "./files.ts";
+import { filedShots, filesAddress, folderKey, shotsByFolder } from "./files.ts";
 import {
   findArtifact,
   readArtifactContent,
@@ -15,16 +16,38 @@ import {
   redactGrantUrls,
   type RouteContext,
 } from "./project-routes-helpers.ts";
+import { attachment, materialBytes } from "./shared.ts";
 
 const ApprovalBody = type({
   version: "number.integer >= 1",
   "sha256?": "string > 0",
 });
+// Read from the bytes, since the stored type is whatever the uploading client claimed.
+const RASTER_IMAGES = [
+  ["image/png", /^\x89PNG\r\n/],
+  ["image/jpeg", /^\xff\xd8\xff/],
+  ["image/gif", /^GIF8[79]a/],
+  ["image/webp", /^RIFF[^]{4}WEBP/],
+] as const;
 
-function artifactList(data: ProjectData) {
+const isDesignFolder = (kind: string) =>
+  kind === "design" ||
+  kind === "design_option" ||
+  kind.startsWith("design_option:");
+
+async function artifactList(data: ProjectData) {
+  const designFolders = data.artifacts.flatMap((artifact) => {
+    const latest = artifact.versions.at(-1);
+    return latest?.files && isDesignFolder(artifact.kind) ? [latest.files] : [];
+  });
+  const shotsMap = await shotsByFolder(designFolders);
   const artifacts: ArtifactListItem[] = data.artifacts.flatMap((artifact) => {
     const latest = artifact.versions.at(-1);
     if (!latest) return [];
+    const shots =
+      latest.files && isDesignFolder(artifact.kind)
+        ? shotsMap.get(folderKey(latest.files))
+        : undefined;
     return [
       {
         artifactId: artifact.artifactId,
@@ -39,7 +62,12 @@ function artifactList(data: ProjectData) {
         ...(artifact.approvedAt ? { approvedAt: artifact.approvedAt } : {}),
         ...(latest.writtenFor ? { writtenFor: latest.writtenFor } : {}),
         ...(latest.files
-          ? { files: filesAddress(latest.files, artifact.title) }
+          ? {
+              files: {
+                ...filesAddress(latest.files, artifact.title),
+                ...(shots ? { shots } : {}),
+              },
+            }
           : {}),
         ...(Array.isArray(latest.openQuestions) &&
         latest.openQuestions.length > 0
@@ -84,7 +112,7 @@ export function mountArtifactRoutes(
     `${prefix}/artifacts`,
     ctx.withRecord(async (record, request) => {
       const { data } = await ctx.conversationSnapshot(record, request);
-      return json(artifactList(data));
+      return json(await artifactList(data));
     }),
   );
   router.get(
@@ -110,11 +138,52 @@ export function mountArtifactRoutes(
         filedAt: read.version.filedAt,
         content: read.content,
         ...(read.version.files
-          ? { files: filesAddress(read.version.files, artifact.title) }
+          ? {
+              files: {
+                ...filesAddress(read.version.files, artifact.title),
+                ...(isDesignFolder(artifact.kind)
+                  ? await filedShots(read.version.files)
+                  : {}),
+              },
+            }
           : {}),
         ...(Array.isArray(read.version.openQuestions)
           ? { openQuestions: read.version.openQuestions }
           : {}),
+      });
+    }),
+  );
+  // Every artifact id has a hyphen; the pattern leaves /materials/accepted to its own route.
+  router.get(
+    `${prefix}/materials/:artifactId{[^/]+-[^/]+}`,
+    ctx.withRecord(async (record, request, url, { artifactId = "" }) => {
+      const { data } = await ctx.conversationSnapshot(record, request);
+      const material = data.artifacts.find(
+        (artifact) =>
+          artifact.artifactId === artifactId && artifact.kind === MATERIAL_KIND,
+      );
+      const wanted = url.searchParams.get("v");
+      const read =
+        material &&
+        (await readArtifactContent(
+          material,
+          wanted === null ? undefined : Number(wanted),
+        ));
+      if (!material || !read)
+        return refuse(404, "material_not_found", "No such attached file.");
+      const bytes = Buffer.from(materialBytes(read.content));
+      const head = bytes.toString("latin1", 0, 12);
+      const image = RASTER_IMAGES.find(([, magic]) => magic.test(head))?.[0];
+      return new Response(bytes, {
+        headers: {
+          "content-type": image ?? "application/octet-stream",
+          "content-disposition": image ? "inline" : attachment(material.title),
+          "x-content-type-options": "nosniff",
+          "cache-control":
+            wanted === null
+              ? "private, no-store"
+              : "private, max-age=31536000, immutable",
+        },
       });
     }),
   );

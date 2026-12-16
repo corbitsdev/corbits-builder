@@ -738,10 +738,10 @@ const roomHost = host<RoomApp, RoomAction, { ok: true }, RoomSnapshot>({
       },
     );
     const hasUnapprovedGatedDoc = docs.some(
-      (doc) => doc.gated && doc.approvedVersion !== doc.latestVersion,
+      (doc) => doc.gated && doc.approvedVersion === null,
     );
     const hasUnapprovedUngatedDoc = docs.some(
-      (doc) => !doc.gated && doc.approvedVersion !== doc.latestVersion,
+      (doc) => !doc.gated && doc.approvedVersion === null,
     );
     const cover = coverOf({
       projectOpen: app.projectOpen,
@@ -850,6 +850,16 @@ function checkApprovalAndNoteInvariants(snap: RoomSnapshot): void {
       "gated-doc-precedence-over-ungated",
       `When both gated and ungated unapproved docs exist, pendingDocumentApproval must be gated:true, got ${JSON.stringify(snap.pendingApprovalDirect)}`,
     );
+  }
+
+  for (const doc of snap.docs) {
+    if (doc.approvedVersion !== null) {
+      assert(
+        snap.pendingApprovalDirect?.artifactId !== doc.artifactId,
+        "approved-doc-revision-never-regates",
+        `Previously approved doc ${doc.artifactId} (v${String(doc.approvedVersion)}, latest v${String(doc.latestVersion)}) re-triggered pendingDocumentApproval`,
+      );
+    }
   }
 
   for (const [key, wakes] of snap.approvalWakeEntries) {

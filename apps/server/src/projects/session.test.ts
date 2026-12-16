@@ -34,7 +34,7 @@ import { openCore } from "../core/runtime.ts";
 import * as dbModule from "../db/db.ts";
 import type { ProjectRecord } from "../db/store.ts";
 import { failRun } from "./agent-output.ts";
-import { spawn } from "./agents.ts";
+import { agentsCommand, spawn } from "./agents.ts";
 import {
   clearInputsCache,
   DESIGN_INPUTS,
@@ -53,6 +53,7 @@ import { saveCommand } from "./session-files.ts";
 import {
   assertStateMachineInvariants,
   attachRunEndInvariant,
+  expectReject,
   makeStubTarget,
   openTestSession,
   runMbtStep,
@@ -316,6 +317,117 @@ describe("single-writer app lock", () => {
         session.acquireAppWriter("agent-2", "start coder change"),
       ).toContain("agent-running-1");
     } finally {
+      await session.close();
+    }
+  });
+});
+
+describe("one run per concept", () => {
+  const startWorkbench = (session: Session) =>
+    spawn(session, {
+      workflow: "designer",
+      context: {
+        plugin: "designer",
+        action: "mockup",
+        values: "",
+        step: undefined,
+        minutes: 5,
+        kind: undefined,
+      },
+      concept: { label: "Workbench", direction: "Tables." },
+      assignment: () => {
+        throw new Error("set up");
+      },
+    });
+
+  test("refuses concurrent starts or continues on one concept and releases reservation promptly", async () => {
+    const dataDirectory = await mkdtemp(join(tmpdir(), "builder-concept-"));
+    tempDirs.push(dataDirectory);
+    const { session } = await openTestSession({
+      projectId: "proj-concept",
+      dataDirectory,
+      forwarder,
+    });
+    let releaseSandbox!: () => void;
+    const sandboxGate = new Promise<void>((resolve) => {
+      releaseSandbox = resolve;
+    });
+    const sandboxSpy = spyOn(Session.prototype, "sandbox").mockImplementation(
+      async () => {
+        await sandboxGate;
+        throw new Error("sandbox down");
+      },
+    );
+    try {
+      const [first, second] = await Promise.allSettled([
+        startWorkbench(session),
+        startWorkbench(session),
+      ]);
+      expect(first).toMatchObject({ reason: { message: "set up" } });
+      expect(second).toMatchObject({
+        reason: { message: expect.stringContaining("already working") },
+      });
+      await expectReject(startWorkbench(session), "set up");
+
+      const run = (runId: string) => ({
+        runId,
+        plugin: "designer",
+        action: "mockup",
+        workflow: "designer",
+        role: "designer",
+        concept: "Workbench",
+        assignment: "Draft.",
+      });
+      await session.project.record({
+        type: "run.started",
+        run: run("agent-paused"),
+      });
+      await session.project.record({
+        type: "run.paused",
+        runId: "agent-paused",
+        reason: "Paused.",
+      });
+      await session.project.record({
+        type: "run.started",
+        run: run("agent-active"),
+      });
+      expect(
+        (
+          await agentsCommand(session, {
+            operation: "continue",
+            id: "agent-paused",
+          })
+        ).content,
+      ).toContain("already working");
+
+      await session.project.record({
+        type: "run.ended",
+        runId: "agent-active",
+        status: "completed",
+      });
+      const pending = agentsCommand(session, {
+        operation: "continue",
+        id: "agent-paused",
+      });
+      for (
+        let i = 0;
+        i < 40 && session.run("agent-paused").status !== "running";
+        i += 1
+      )
+        await Bun.sleep(2);
+      expect(session.run("agent-paused").status).toBe("running");
+
+      await session.project.record({
+        type: "run.ended",
+        runId: "agent-paused",
+        status: "cancelled",
+      });
+      await expectReject(startWorkbench(session), "set up");
+      releaseSandbox();
+      await expectReject(pending, "sandbox down");
+    } finally {
+      releaseSandbox();
+      sandboxSpy.mockRestore();
       await session.close();
     }
   });

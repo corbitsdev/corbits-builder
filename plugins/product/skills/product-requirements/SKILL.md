@@ -33,7 +33,21 @@ Read `reference/exemplar.md` (`.skills/product-requirements/reference/exemplar.m
 
 ## Layout outline value
 
-When the product has screens, save the project value `requirements.outline` for the designer layout step. Use exact screen and field names from this document: `{ "mostlyOn": "phone" | "computer", "sections": [{ "name", "pages": [name] }], "lists": [{ "name", "fields": [name], "compared": boolean }] }`. Pass a JSON file keyed by `requirements.outline` via `builder files save … --values <file>` (or write `out/values.json` from a subagent).
+When the product has screens, save `requirements.outline` for the designer layout step. Use exact screen and field names from this document:
+
+```json
+{
+  "requirements.outline": {
+    "mostlyOn": "computer",
+    "sections": [{ "name": "Tasks", "pages": ["Board", "Archive"] }],
+    "lists": [
+      { "name": "Tasks", "fields": ["Title", "Status"], "compared": true }
+    ]
+  }
+}
+```
+
+Use `"phone"` or `"computer"` for `mostlyOn`, and add no other keys. Set `compared` to `true` when people filter or compare records, and `false` when they open one at a time. Save via `builder files save … --values <file>`, or write `out/values.json` from a subagent.
 
 ## Check before saving
 
