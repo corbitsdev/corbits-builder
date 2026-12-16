@@ -51,14 +51,15 @@
 /* The corner of the pages without a sidebar: Settings, quiet as the room's own top row. */
 .canvas {
   position: relative;
-  --corner-top: var(--space-2);
+  /* One inset from the window's top and its side, so the corner sits square in it. */
+  --corner-inset: var(--space-3);
 }
 
-/* Where the window has no title bar, the corner stands in the page's strip, level with the traffic
-   lights. Fixed, so the canvas's clip doesn't cut it off; out of the strip's drag so it presses. */
+/* Where the window has no title bar, the corner rises into the page's strip, inset from the
+   window's own edge. Fixed, so the canvas's clip doesn't cut it off; out of the strip's drag so it
+   presses. */
 :root[data-title-bar="hidden-inset"] :is(.brand, .corner) {
   position: fixed;
-  top: calc((var(--title-bar-height) - 2rem) / 2);
   -webkit-app-region: no-drag;
 }
 
@@ -67,8 +68,8 @@
    doesn't move. */
 .brand {
   position: absolute;
-  top: var(--corner-top);
-  left: calc(var(--title-bar-inset-start) + var(--space-2));
+  top: var(--corner-inset);
+  left: calc(var(--title-bar-inset-start) + var(--corner-inset));
   z-index: 1;
   gap: var(--space-2);
   height: 2rem;
@@ -79,8 +80,8 @@
 
 .corner {
   position: absolute;
-  top: var(--corner-top);
-  right: var(--space-3);
+  top: var(--corner-inset);
+  right: var(--corner-inset);
   z-index: 1;
   display: flex;
   align-items: center;

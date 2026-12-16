@@ -298,8 +298,8 @@ body {
    the strip the traffic lights sit in (apps/desktop/src/main.ts holds the same height): the page's
    own ground, and the handle the window is dragged by. */
 :root[data-title-bar="hidden-inset"] {
-  --title-bar-height: 28px;
-  --title-bar-inset-start: 72px;
+  --title-bar-height: 44px;
+  --title-bar-inset-start: 88px;
 }
 
 /* On the app's root rather than body, whose padding a dialog's scroll lock clears. */

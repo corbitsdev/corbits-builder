@@ -15,22 +15,18 @@ import { startSidecar, type Sidecar } from "./sidecar.ts";
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const PRELOAD = fileURLToPath(new URL("preload.cjs", import.meta.url));
 
-// On macOS the page draws the title bar: a strip as tall as --title-bar-height in
-// apps/web/src/styles.css, with the 14pt traffic lights centred in it and lined up with the
-// sidebar's cards, which stand --frame-edge (8px) in from the window's left.
-const TITLE_BAR_HEIGHT = 28;
-const TRAFFIC_LIGHT_SIZE = 14;
 // --neutral-50, the light page in the app (apps/web/src/styles.css), so a window opens on the
 // page's own color rather than a white flash.
 const PAGE_COLOR = "#fbf9f9";
-const TRAFFIC_LIGHTS = {
-  x: 8,
-  y: (TITLE_BAR_HEIGHT - TRAFFIC_LIGHT_SIZE) / 2,
-};
+// On macOS the page draws the title bar, a strip as tall as --title-bar-height (44px) in
+// apps/web/src/styles.css. The 14pt traffic lights stand as far in from the window's left as from
+// its top, centred level with the corner's Settings: its 12px inset plus half its 32px height.
+const TRAFFIC_LIGHT_INSET = 12 + 32 / 2 - 14 / 2;
+const TRAFFIC_LIGHTS = { x: TRAFFIC_LIGHT_INSET, y: TRAFFIC_LIGHT_INSET };
 
 /** The server this app started, from the moment it spawns; unset for a server someone else runs. */
 let sidecar: Sidecar | undefined;
-/** The server's origin, kept while it restarts so same-origin links stay in the app. */
+/** The origin the windows load, kept while the server restarts so same-origin links stay in the app. */
 let origin: string | undefined;
 let quitting = false;
 
