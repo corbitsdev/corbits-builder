@@ -238,10 +238,12 @@
   scrollbar-width: thin;
 }
 
-.box [data-slot="prompt-input"] > div:has(> textarea) {
+.box
+  [data-slot="prompt-input"]
+  > :is(div:has(> textarea), [data-slot="composer-field"]) {
   flex: 1 1 0;
   min-width: 0;
-  align-self: stretch;
+  align-self: center;
   /* Margin, not padding: the visible text is a mirror pinned to this field's
      edges under a transparent textarea. Padding here moves only the textarea,
      so the letters drift off the caret and wrap at a different width. */
@@ -276,7 +278,9 @@
     flex-wrap: wrap;
   }
 
-  .box [data-slot="prompt-input"] > div:has(> textarea) {
+  .box
+    [data-slot="prompt-input"]
+    > :is(div:has(> textarea), [data-slot="composer-field"]) {
     flex: 1 1 12rem;
     min-width: 0;
   }

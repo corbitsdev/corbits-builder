@@ -9,6 +9,7 @@ import {
 import { toast } from "sonner";
 import { wording } from "../../../config.ts";
 import { distinctlyNamed } from "../../../lib/distinct-names.ts";
+import { focusAtEnd } from "../../../components/composer/typing-field.ts";
 import { composerKey, useUnsent } from "../../../lib/unsent.ts";
 import { sendMessage } from "../../../api/conversation.ts";
 import { acceptedMaterials, attachMaterials } from "../../../api/artifacts.ts";
@@ -175,7 +176,7 @@ function useComposerAttachments(projectId: string) {
 function useOpeningFocus(
   projectId: string,
   openingMessage: string | undefined,
-  inputRef: React.RefObject<HTMLTextAreaElement | null>,
+  inputRef: React.RefObject<HTMLElement | null>,
 ) {
   useEffect(() => {
     if (openingMessage === undefined) return;
@@ -183,8 +184,7 @@ function useOpeningFocus(
     if (active !== null && active !== document.body) return;
     const box = inputRef.current;
     if (box === null) return;
-    box.focus();
-    box.setSelectionRange(box.value.length, box.value.length);
+    focusAtEnd(box);
   }, [projectId, openingMessage, inputRef]);
 }
 
@@ -346,7 +346,7 @@ export function useComposer({
     );
   };
   const att = useComposerAttachments(projectId);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const inputRef = useRef<HTMLElement>(null);
   useOpeningFocus(projectId, openingMessage, inputRef);
   const { mail, sendFiles } = useComposerActions({
     projectId,

@@ -9,6 +9,7 @@ import {
 import { wording } from "../../../config.ts";
 import { navigate } from "../../../lib/routes.ts";
 import { Button, Fault, uiIcon } from "../../../components/primitives.tsx";
+import type { ComposerEditorToken } from "../../../components/composer/composer-editor.tsx";
 import { InBox, type BoxPorts } from "./box-ports.tsx";
 import type { ComposerAction } from "./box-submit.ts";
 import type { ScreenSend } from "../screens/question-outcome.tsx";
@@ -22,7 +23,7 @@ export type RoomComposer = {
   onTextChange: (text: string) => void;
   onSend: () => void;
   placeholder: string;
-  inputRef: RefObject<HTMLTextAreaElement | null>;
+  inputRef: RefObject<HTMLElement | null>;
   busy: boolean;
   disabled: boolean;
   needsProvider: boolean;
@@ -133,7 +134,8 @@ export function withScreenSend(
   };
 }
 
-export function ComposerTokens({
+/** The chips a message carries, inline in its words: the comments, then a screen's picks. */
+export function composerTokens({
   comments,
   commentsSending,
   onShowComments,
@@ -147,10 +149,13 @@ export function ComposerTokens({
   onRemoveComments: (() => void) | undefined;
   ports: BoxPorts;
   busy: boolean;
-}) {
-  return (
-    <>
-      {comments > 0 ? (
+}): ComposerEditorToken[] {
+  const tokens: ComposerEditorToken[] = [];
+  if (comments > 0)
+    tokens.push({
+      id: "comments",
+      onRemove: commentsSending ? undefined : onRemoveComments,
+      view: (
         <BoxToken
           show={{
             name: wording.promptBox.showComments(comments),
@@ -166,22 +171,28 @@ export function ComposerTokens({
           <MessageSquare style={uiIcon} aria-hidden="true" />
           {wording.promptBox.comments(comments)}
         </BoxToken>
-      ) : null}
-      {ports.tokens?.map((token) => (
+      ),
+    });
+  for (const token of ports.tokens ?? []) {
+    const disabled = busy || token.disabled;
+    tokens.push({
+      id: `pick:${token.label}`,
+      onRemove: disabled ? undefined : token.onRemove,
+      view: (
         <BoxToken
-          key={token.label}
           show={null}
           remove={{
             name: wording.promptBox.removePick(token.label),
-            disabled: busy || token.disabled,
+            disabled,
             onRemove: token.onRemove,
           }}
         >
           {token.label}
         </BoxToken>
-      ))}
-    </>
-  );
+      ),
+    });
+  }
+  return tokens;
 }
 
 export function ComposerNotes({

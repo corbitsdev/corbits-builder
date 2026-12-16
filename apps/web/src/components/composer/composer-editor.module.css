@@ -1,0 +1,72 @@
+/* The words, set as the prompt input's textarea set them: the row's size and line, the same inset
+   above and below, growing with the words up to a cap and then scrolling. */
+.field {
+  position: relative;
+  min-width: 0;
+  font-size: var(--font-size-content);
+  line-height: 20px;
+}
+
+.editor {
+  min-height: 0;
+  max-height: min(200px, 30vh);
+  padding-block: 6px;
+  overflow: hidden auto;
+  outline: none;
+  color: var(--wb-foreground);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  caret-color: var(--wb-foreground);
+}
+
+/* The caret shows where typing goes; a ring around the field would flash on every click into it. */
+.editor:focus-visible {
+  outline: none;
+}
+
+.field[data-disabled] .editor {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.paragraph {
+  position: relative;
+  margin: 0;
+}
+
+/* A chip sits in the line as a word does. It holds the line's own height, so the first line is as
+   tall as the rest, and lets its slightly taller chip spill over that line's edges. */
+.token {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  max-width: 40%;
+  height: 20px;
+  padding-inline-end: var(--space-1);
+  vertical-align: top;
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* No words yet: the placeholder stands where they will start, at the line's start or after the
+   last chip, and takes no room, so the caret stays where the first letter will go. */
+.field[data-empty]:not([data-tokens]) .paragraph::before,
+.field[data-empty][data-tokens] .token:last-of-type::after {
+  content: var(--composer-placeholder);
+  position: absolute;
+  top: 0;
+  overflow: hidden;
+  color: var(--wb-muted-foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.field[data-empty]:not([data-tokens]) .paragraph::before {
+  inset-inline: 0;
+}
+
+.field[data-empty][data-tokens] .token:last-of-type::after {
+  left: 100%;
+}

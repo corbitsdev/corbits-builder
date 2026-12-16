@@ -91,7 +91,7 @@ function useRoomOverlayFocus(args: {
   focusHeadingSeq: number;
   refocusBoxSeq: number;
   headingRef: RefObject<HTMLHeadingElement | null>;
-  inputRef: RefObject<HTMLTextAreaElement | null> | null;
+  inputRef: RefObject<HTMLElement | null> | null;
   projectOpen: boolean;
   paneRef: RefObject<HTMLElement | null>;
   covered: boolean;
@@ -163,7 +163,7 @@ export function useRoomSpaceState(args: {
   projectOpen: boolean;
   paneShown: string | null;
   closeProject: () => void;
-  inputRef: RefObject<HTMLTextAreaElement | null> | null;
+  inputRef: RefObject<HTMLElement | null> | null;
   paneRef: RefObject<HTMLElement | null>;
   chatUp: boolean;
 }) {

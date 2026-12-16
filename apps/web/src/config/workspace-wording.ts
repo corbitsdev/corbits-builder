@@ -81,6 +81,7 @@ export const workspaceWording = {
     comments: (count: number) =>
       forCount(count, "1 comment", `${String(count)} comments`),
     commentsPlaceholder: "Add to your comments…",
+    message: "Message",
     showComments: (count: number) =>
       forCount(count, "Show the comment", `Show the ${String(count)} comments`),
     removeComments: (count: number) =>

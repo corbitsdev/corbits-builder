@@ -19,7 +19,7 @@ export function ComposerAttachmentStrip({
   onRemove,
 }: {
   files: readonly AttachmentItem[];
-  inputRef: RefObject<HTMLTextAreaElement | null>;
+  inputRef: RefObject<HTMLElement | null>;
   onRemove: (id: string) => void;
 }) {
   if (files.length === 0) return null;
