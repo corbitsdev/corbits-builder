@@ -1,14 +1,6 @@
-import {
-  buildAuthorizeUrl,
-  callbackTargetFor,
-  generatePkce,
-  generateState,
-  isTokenExpired,
-  startCallbackServer,
-  type CallbackFailure,
-} from "@corbits/oauth-core";
 import { CHATGPT_PROVIDER } from "@corbits-builder/ai/catalog";
 import { type } from "arktype";
+import { generateRandomCodeVerifier, generateRandomState } from "oauth4webapi";
 import { personOf, requireWorkspaceChange } from "../auth/auth.ts";
 import {
   json,
@@ -27,6 +19,8 @@ import {
   SealedChatGptTokens,
   type ChatGptTokens,
 } from "./chatgpt-oauth.ts";
+import { startLoopbackCallback } from "./loopback-callback.ts";
+import { authorizeUrl, failureOf } from "./oauth-client.ts";
 import {
   countPendingLogins,
   HUGGINGFACE_PROVIDER,
@@ -126,8 +120,10 @@ export class ChatGptKeys {
     tokens: ChatGptTokens,
   ): Promise<void> {
     const cacheKey = `${tenantId}:${credentialId}`;
-    const { refresh } = tokens;
-    const due = isTokenExpired(tokens, Date.now(), CHATGPT_REFRESH_SKEW_MS);
+    const { refresh, expiresAt } = tokens;
+    const due =
+      expiresAt !== undefined &&
+      expiresAt - CHATGPT_REFRESH_SKEW_MS <= Date.now();
     const fresh =
       due && refresh
         ? await refreshChatGptTokens({ ...tokens, refresh }, Date.now())
@@ -173,7 +169,7 @@ export class ChatGptKeys {
           );
         } catch (cause) {
           process.stderr.write(
-            `ChatGPT token refresh failed: ${cause instanceof Error ? cause.name : "unknown"}\n`,
+            `ChatGPT token refresh failed: ${failureOf(cause)}\n`,
           );
           // Fresh tokens that could not be saved have their own timer already.
           if (this.current.get(cacheKey) === tokens && !refreshRefused(cause))
@@ -189,24 +185,24 @@ async function startChatGptLogin(
   vault: Vault,
   input: { tenantId: string; providerId?: string; credentialName?: string },
 ): Promise<Response> {
-  const pkce = generatePkce();
-  const state = generateState();
-  const server = await startCallbackServer(state, {
-    ...callbackTargetFor(CHATGPT_OAUTH),
-    doneHtml:
-      "<!doctype html><meta charset=utf-8><title>Signed in</title><p>Signed in to ChatGPT. You can close this tab.",
-    failedHtml: (failure: CallbackFailure) =>
-      `<!doctype html><meta charset=utf-8><title>Sign-in failed</title><p>The sign-in failed (${failure.code}).`,
+  const verifier = generateRandomCodeVerifier();
+  const state = generateRandomState();
+  const redirect = new URL(CHATGPT_OAUTH.redirectUri);
+  const server = await startLoopbackCallback({
+    port: Number(redirect.port),
+    path: redirect.pathname,
+    state,
+    label: "ChatGPT",
   });
   return runLoginAttempt({
     logins,
     tenantId: input.tenantId,
     server,
-    authorizeUrl: buildAuthorizeUrl(CHATGPT_OAUTH, pkce, state),
+    authorizeUrl: await authorizeUrl(CHATGPT_OAUTH, verifier, state),
     providerLabel: "ChatGPT",
     failureMessage: "Could not complete sign-in. Try again.",
     complete: async (code) => {
-      const tokens = await exchangeChatGptCode(code, pkce.verifier, Date.now());
+      const tokens = await exchangeChatGptCode(code, verifier, Date.now());
       const credential = await vault.addCredential({
         tenantId: input.tenantId,
         providerId: input.providerId ?? CHATGPT_PROVIDER,

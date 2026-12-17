@@ -1,23 +1,23 @@
-import {
-  baseTokensFromResponse,
-  exchangeCode,
-  OAuthTokenEndpointError,
-  refreshTokenRequest,
-  type BaseTokens,
-  type OAuthClientConfig,
-  type TokenResponse,
-} from "@corbits/oauth-core";
 import { CHATGPT_ORIGINATOR } from "@corbits-builder/ai/catalog";
 import { type } from "arktype";
+import {
+  exchangeCode,
+  refreshTokens,
+  TokenEndpointError,
+  type GrantedTokens,
+  type OAuthClient,
+} from "./oauth-client.ts";
 
-export type ChatGptTokens = BaseTokens & { accountId?: string };
+export type ChatGptTokens = Omit<GrantedTokens, "answer"> & {
+  accountId?: string;
+};
 
 /** Refresh this long before a token expires, so none lapses while a request is in flight. */
 export const CHATGPT_REFRESH_SKEW_MS = 60_000;
 
 // OpenAI's public client for "Sign in with ChatGPT". It accepts only this id, loopback redirect and
 // these extra parameters together.
-export const CHATGPT_OAUTH: OAuthClientConfig = {
+export const CHATGPT_OAUTH: OAuthClient = {
   clientId: "app_EMoamEEZ73f0CkXaXp7hrann",
   authorizeUrl: "https://auth.openai.com/oauth/authorize",
   tokenUrl: "https://auth.openai.com/oauth/token",
@@ -72,18 +72,14 @@ export function accountIdFromIdToken(
   );
 }
 
-// A refresh often leaves out the refresh token and the id_token, so both are carried over from `previous`.
+// The vault stores the result, so the raw answer with its id_token is left out. A refresh often has
+// no id_token, so the account is carried over.
 function tokensFrom(
-  response: TokenResponse,
-  now: number,
-  previous?: ChatGptTokens,
+  { answer, ...tokens }: GrantedTokens,
+  previousAccountId?: string,
 ): ChatGptTokens {
-  const accountId =
-    accountIdFromIdToken(response.id_token) ?? previous?.accountId;
-  return {
-    ...baseTokensFromResponse(response, now, previous?.refresh),
-    ...(accountId !== undefined ? { accountId } : {}),
-  };
+  const accountId = accountIdFromIdToken(answer.id_token) ?? previousAccountId;
+  return { ...tokens, ...(accountId !== undefined ? { accountId } : {}) };
 }
 
 export async function exchangeChatGptCode(
@@ -91,21 +87,21 @@ export async function exchangeChatGptCode(
   verifier: string,
   now: number,
 ): Promise<ChatGptTokens> {
-  return tokensFrom(await exchangeCode(CHATGPT_OAUTH, code, verifier), now);
+  return tokensFrom(await exchangeCode(CHATGPT_OAUTH, code, verifier, now));
 }
 
 export async function refreshChatGptTokens(
   previous: ChatGptTokens & { refresh: string },
   now: number,
 ): Promise<ChatGptTokens> {
-  const response = await refreshTokenRequest(CHATGPT_OAUTH, previous.refresh);
-  return tokensFrom(response, now, previous);
+  const tokens = await refreshTokens(CHATGPT_OAUTH, previous.refresh, now);
+  return tokensFrom(tokens, previous.accountId);
 }
 
 /** Whether OpenAI refused the refresh token itself, so only a new sign-in helps. It answers 401 for a used one. */
 export function refreshRefused(cause: unknown): boolean {
   return (
-    cause instanceof OAuthTokenEndpointError &&
+    cause instanceof TokenEndpointError &&
     (cause.status === 400 || cause.status === 401)
   );
 }

@@ -1,21 +1,27 @@
 import {
-  buildAuthorizeUrl,
-  exchangeCode,
-  generatePkce,
-  generateState,
-  startCallbackServer,
-  type CallbackFailure,
-  type OAuthClientConfig,
-} from "@corbits/oauth-core";
-import {
   PROVIDER_PRESETS,
   type ProviderPreset,
 } from "@corbits-builder/ai/catalog";
 import { type } from "arktype";
+import {
+  calculatePKCECodeChallenge,
+  generateRandomCodeVerifier,
+  generateRandomState,
+} from "oauth4webapi";
 import { json, refuse } from "../auth/router.ts";
 import { env } from "../db/environment.ts";
 import type { Store } from "../db/store.ts";
 import { registerOAuthProvider } from "../settings/settings-records.ts";
+import {
+  startLoopbackCallback,
+  type LoopbackCallback,
+} from "./loopback-callback.ts";
+import {
+  authorizeUrl,
+  exchangeCode,
+  failureOf,
+  type OAuthClient,
+} from "./oauth-client.ts";
 import type { Vault } from "./vault.ts";
 
 export type LoginState =
@@ -88,8 +94,6 @@ const HF_SCOPES = ["openid", "inference-api"] as const;
 const OpenRouterKeyResponse = type({
   key: "string > 0",
 });
-
-const NonEmptyToken = type("string > 0");
 
 function presetFor(id: string): ProviderPreset {
   const found = PROVIDER_PRESETS.find((preset) => preset.id === id);
@@ -194,11 +198,6 @@ export type LoginCompletion = {
   profileId?: string;
 };
 
-type CallbackWaitServer = {
-  waitForCode: (signal: AbortSignal) => Promise<string>;
-  close: () => void;
-};
-
 /**
  * Registers a pending login, waits for the OAuth callback code in the background, records
  * completion or failure, and always closes the temporary callback server.
@@ -206,7 +205,7 @@ type CallbackWaitServer = {
 export function runLoginAttempt(params: {
   logins: Map<string, LoginEntry>;
   tenantId: string;
-  server: CallbackWaitServer;
+  server: LoopbackCallback;
   authorizeUrl: string;
   providerLabel: string;
   failureMessage: string;
@@ -251,7 +250,7 @@ export function runLoginAttempt(params: {
       });
     } catch (cause) {
       process.stderr.write(
-        `${providerLabel} sign-in failed: ${cause instanceof Error ? cause.name : "unknown"}\n`,
+        `${providerLabel} sign-in failed: ${failureOf(cause)}\n`,
       );
       logins.set(loginId, {
         tenantId,
@@ -276,19 +275,17 @@ export async function startOpenRouterLogin(
   input: LoginStartInput,
 ): Promise<Response> {
   const preset = presetFor(OPENROUTER_PROVIDER);
-  const pkce = generatePkce();
-  const state = generateState();
-  const server = await startCallbackServer(state, {
+  const verifier = generateRandomCodeVerifier();
+  const challenge = await calculatePKCECodeChallenge(verifier);
+  const state = generateRandomState();
+  const server = await startLoopbackCallback({
     port: 0,
-    host: "127.0.0.1",
     path: "/callback",
-    doneHtml:
-      "<!doctype html><meta charset=utf-8><title>Signed in</title><p>Signed in to OpenRouter. You can close this tab.",
-    failedHtml: (failure: CallbackFailure) =>
-      `<!doctype html><meta charset=utf-8><title>Sign-in failed</title><p>The OpenRouter sign-in failed (${failure.code}).`,
+    state,
+    label: "OpenRouter",
   });
   const callbackUrl = `http://127.0.0.1:${String(server.port)}/callback?state=${encodeURIComponent(state)}`;
-  const authorizeUrl = `${OPENROUTER_AUTH_URL}?callback_url=${encodeURIComponent(callbackUrl)}&code_challenge=${pkce.challenge}&code_challenge_method=S256&state=${encodeURIComponent(state)}`;
+  const authorizeUrl = `${OPENROUTER_AUTH_URL}?callback_url=${encodeURIComponent(callbackUrl)}&code_challenge=${challenge}&code_challenge_method=S256&state=${encodeURIComponent(state)}`;
   return runLoginAttempt({
     logins,
     tenantId: input.tenantId,
@@ -297,7 +294,7 @@ export async function startOpenRouterLogin(
     providerLabel: "OpenRouter",
     failureMessage: "Could not complete OpenRouter sign-in. Try again.",
     complete: async (code) => {
-      const apiKey = await exchangeOpenRouterCode(code, pkce.verifier);
+      const apiKey = await exchangeOpenRouterCode(code, verifier);
       const credential = await vault.addCredential({
         tenantId: input.tenantId,
         providerId: input.providerId ?? OPENROUTER_PROVIDER,
@@ -339,19 +336,16 @@ export async function startHuggingFaceLogin(
     );
   }
   const preset = presetFor(HUGGINGFACE_PROVIDER);
-  const pkce = generatePkce();
-  const state = generateState();
-  const server = await startCallbackServer(state, {
+  const verifier = generateRandomCodeVerifier();
+  const state = generateRandomState();
+  const server = await startLoopbackCallback({
     port: 0,
-    host: "127.0.0.1",
     path: "/callback",
-    doneHtml:
-      "<!doctype html><meta charset=utf-8><title>Signed in</title><p>Signed in to Hugging Face. You can close this tab.",
-    failedHtml: (failure: CallbackFailure) =>
-      `<!doctype html><meta charset=utf-8><title>Sign-in failed</title><p>The sign-in failed (${failure.code}).`,
+    state,
+    label: "Hugging Face",
   });
   const redirectUri = `http://127.0.0.1:${String(server.port)}/callback`;
-  const hfConfig: OAuthClientConfig = {
+  const hfConfig: OAuthClient = {
     clientId,
     authorizeUrl: HF_AUTHORIZE_URL,
     tokenUrl: HF_TOKEN_URL,
@@ -363,28 +357,22 @@ export async function startHuggingFaceLogin(
     logins,
     tenantId: input.tenantId,
     server,
-    authorizeUrl: buildAuthorizeUrl(hfConfig, pkce, state),
+    authorizeUrl: await authorizeUrl(hfConfig, verifier, state),
     providerLabel: "Hugging Face",
     failureMessage: "Could not complete Hugging Face sign-in. Try again.",
     complete: async (code) => {
-      const tokens = await exchangeCode(hfConfig, code, pkce.verifier);
-      const accessToken = NonEmptyToken(tokens.access_token);
-      if (accessToken instanceof type.errors)
-        throw new Error("Hugging Face returned an empty access token.");
-      const expiresAt =
-        tokens.expires_in !== undefined
-          ? new Date(Date.now() + tokens.expires_in * 1000).toISOString()
-          : null;
+      const tokens = await exchangeCode(hfConfig, code, verifier, Date.now());
       const credential = await vault.addCredential({
         tenantId: input.tenantId,
         providerId: input.providerId ?? HUGGINGFACE_PROVIDER,
         name: input.credentialName ?? preset.label,
         type: "oauth_token",
-        secret: accessToken,
-        ...(tokens.refresh_token !== undefined
-          ? { refresh: tokens.refresh_token }
-          : {}),
-        expiresAt,
+        secret: tokens.access,
+        ...(tokens.refresh !== undefined ? { refresh: tokens.refresh } : {}),
+        expiresAt:
+          tokens.expiresAt === undefined
+            ? null
+            : new Date(tokens.expiresAt).toISOString(),
       });
       const registered = await registerPresetProvider(vault, store, preset, {
         tenantId: input.tenantId,

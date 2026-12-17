@@ -162,13 +162,6 @@ export async function proveServerKey(
   }
 }
 
-// A request with a code, a token or a registration never follows a redirect: a redirect is a failure.
-export const noRedirects: typeof fetch = Object.assign(
-  (input: Request | string | URL, init?: RequestInit) =>
-    fetch(input, { ...init, redirect: "manual" }),
-  { preconnect: fetch.preconnect },
-);
-
 // Revokes one token at the provider; true only when the provider says so.
 export async function revokeTokenAt(
   address: string,
@@ -179,8 +172,10 @@ export async function revokeTokenAt(
 ) {
   let response: Response;
   try {
-    response = await noRedirects(address, {
+    response = await fetch(address, {
       method: "POST",
+      // The request carries tokens, so it never follows a redirect.
+      redirect: "manual",
       headers: {
         authorization: `Bearer ${access}`,
         "content-type": "application/x-www-form-urlencoded",

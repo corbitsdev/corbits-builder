@@ -7,6 +7,7 @@ import {
   spyOn,
   test,
 } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,7 +21,7 @@ import { Vault } from "./vault.ts";
 type RefreshFailure = [
   refresh: string | undefined,
   status: number,
-  error: string,
+  body: string,
   relink: boolean,
   refused: number,
   held: "active" | "revoked",
@@ -29,12 +30,14 @@ type RefreshFailure = [
 const TENANT_ID = "ws-plugin-creds-test";
 const PUBLIC_URL = new URL("http://localhost:8100");
 const REFRESH_FAILURES: RefreshFailure[] = [
-  ["refresh", 400, "invalid_grant", false, 409, "revoked"],
-  ["refresh", 400, "invalid_grant", true, 409, "active"],
-  ["refresh", 503, "invalid_grant", false, 502, "active"],
-  ["refresh", 400, "temporarily_unavailable", false, 502, "active"],
-  [undefined, 400, "invalid_grant", false, 409, "revoked"],
-  [" ", 400, "invalid_grant", false, 409, "revoked"],
+  ["refresh", 400, '{"error":"invalid_grant"}', false, 409, "revoked"],
+  ["refresh", 400, '{"error":"invalid_grant",', false, 502, "active"],
+  ["refresh", 400, '{"error":"invalid_grant"}', true, 409, "active"],
+  ["refresh", 302, '{"error":"invalid_grant"}', false, 502, "active"],
+  ["refresh", 503, '{"error":"invalid_grant"}', false, 502, "active"],
+  ["refresh", 400, '{"error":"server_error"}', false, 502, "active"],
+  [undefined, 400, "", false, 409, "revoked"],
+  [" ", 400, "", false, 409, "revoked"],
 ];
 const tempDirs: string[] = [];
 
@@ -154,7 +157,7 @@ describe("PluginCredentials sign-in refresh", () => {
     for (const [
       refresh,
       status,
-      error,
+      body,
       relink,
       refused,
       held,
@@ -166,7 +169,7 @@ describe("PluginCredentials sign-in refresh", () => {
       );
       const resolving = resolve();
       if (relink) await link("relinked", null);
-      answer.resolve(Response.json({ error }, { status }));
+      answer.resolve(new Response(body, { status }));
       const [outcome] = await Promise.allSettled([resolving]);
       let code = "sign_in_failed";
       if (refused === 409) code = "sign_in_expired";
@@ -179,6 +182,99 @@ describe("PluginCredentials sign-in refresh", () => {
       expect(row?.status).toBe(held);
       fetched.mockRestore();
     }
+  });
+});
+
+describe("PluginCredentials sign-in start and callback", () => {
+  afterEach(() => mock.restore());
+
+  async function openStart() {
+    const declared = CATALOG.credentials.find((c) => "signIn" in c && c.signIn);
+    if (!declared) throw new Error("No plugin declares a sign-in.");
+    const creds = await openCredentials("unused", "http-header");
+    spyOn(dbModule, "keepDoc").mockResolvedValue(undefined);
+    const start = () => creds["start"](TENANT_ID, "person", declared.name);
+    return { creds, declared, start };
+  }
+
+  test("registers once, proves its challenge, then stores the tokens and the account the raw answer names", async () => {
+    const { creds, declared, start } = await openStart();
+    if (!("signIn" in declared) || !declared.signIn?.account?.name)
+      throw new Error("The sign-in names no account.");
+    const account = declared.signIn.account.name
+      .split(".")
+      .reduceRight<unknown>((value, key) => ({ [key]: value }), "Team A");
+    const fetched = spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json({ client_id: "client" }, { status: 201 }),
+    );
+    await start();
+    const { url } = await start();
+    expect(fetched).toHaveBeenCalledTimes(1);
+
+    fetched.mockResolvedValueOnce(
+      Response.json({
+        access_token: "access",
+        refresh_token: "refresh",
+        expires_in: 3600,
+        ...Object(account),
+      }),
+    );
+    const callback = new URL(creds["redirectUri"]);
+    callback.searchParams.set("code", "code-1");
+    callback.searchParams.set(
+      "state",
+      new URL(url).searchParams.get("state") ?? "",
+    );
+    expect(await creds["callback"](callback, "person")).toBe(true);
+    const form = new URLSearchParams(
+      await new Response(fetched.mock.calls[1]?.[1]?.body).text(),
+    );
+    expect(new URL(url).searchParams.get("code_challenge")).toBe(
+      createHash("sha256")
+        .update(form.get("code_verifier") ?? "")
+        .digest("base64url"),
+    );
+    const held = creds["vault"].held(
+      TENANT_ID,
+      credentialProvider(declared.name),
+    );
+    expect(held?.metadata).toMatchObject({ account: "Team A" });
+    expect(await creds["vault"].refreshOf(TENANT_ID, held?.id ?? "")).toBe(
+      "refresh",
+    );
+    expect(Date.parse(held?.expiresAt ?? "")).toBeGreaterThan(Date.now());
+  });
+
+  test("two first starts at once share one registration, tried again after a failure, and leave one sign-in pending", async () => {
+    const { creds, start } = await openStart();
+    const fetched = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(async () => new Response(null, { status: 503 }), {
+        preconnect: fetch.preconnect,
+      }),
+    );
+    const refused = {
+      status: "rejected",
+      reason: { status: 502, code: "sign_in_unregistered" },
+    };
+    expect(await Promise.allSettled([start(), start()])).toMatchObject([
+      refused,
+      refused,
+    ]);
+    expect(fetched).toHaveBeenCalledTimes(1);
+
+    fetched.mockImplementation(
+      Object.assign(
+        async () => Response.json({ client_id: crypto.randomUUID() }),
+        { preconnect: fetch.preconnect },
+      ),
+    );
+    await Promise.all([start(), start()]);
+    expect(fetched).toHaveBeenCalledTimes(2);
+    expect(creds["kept"].clients).toHaveLength(1);
+    const outcomes = [...creds["pending"].values()].map(
+      ({ outcome }) => outcome.status,
+    );
+    expect(outcomes.sort()).toEqual(["failed", "pending"]);
   });
 });
 

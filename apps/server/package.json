@@ -21,12 +21,12 @@
     "@corbits-experimental/core-adapter-log-store-sqlite": "catalog:",
     "@corbits-experimental/core-local": "catalog:",
     "@corbits-experimental/core-protocol": "catalog:",
-    "@corbits/oauth-core": "0.3.4",
     "@corbits/zip": "workspace:*",
     "@hono/bun": "^1.0.1",
     "arktype": "catalog:",
     "better-auth": "1.7.14",
     "drizzle-orm": "^0.45.4",
-    "hono": "^5.0.2"
+    "hono": "^5.0.2",
+    "oauth4webapi": "^3.8.9"
   }
 }
