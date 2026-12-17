@@ -467,20 +467,61 @@ body {
   height: 28px;
 }
 
+/* The fields' scroll is named on the sheet, so the actions beside them can follow it. */
+[data-slot="dialog-content"][data-side="center"] {
+  timeline-scope: --dialog-fields;
+}
+
+/* A form between the sheet and its parts passes the sheet's column on to them. */
+[data-slot="dialog-content"] > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
 [data-slot="dialog-body"] {
+  flex: 1 1 auto;
+  min-height: 0;
   margin: 0;
   padding: 16px;
+  overflow-y: auto;
+  scroll-timeline: --dialog-fields block;
 }
 
+/* The actions sit in the header's band, mirrored: as close over a hairline as the title sits under
+   its own. The fields scroll right up to that hairline, so what runs past the end passes under it;
+   while some does, the band is raised a little over it. Fields that fit leave the scroll timeline
+   inactive, and with it the shadow, which also lifts at the end, as nothing is under it any more. */
 [data-slot="dialog-footer"] {
-  padding: 0 16px 16px;
-  border-top: 0;
-  background: none;
+  flex: none;
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  padding: 10px 16px;
+  border-top: 1px solid var(--wb-divider);
+  background: var(--surface-overlay);
+  animation: dialog-footer-raised linear both;
+  animation-timeline: --dialog-fields;
 }
 
-/* With no body, the actions keep the inset from the header's hairline. */
+@keyframes dialog-footer-raised {
+  from,
+  90% {
+    box-shadow: 0 -4px 14px -6px
+      color-mix(in srgb, var(--foreground) 20%, transparent);
+  }
+
+  to {
+    box-shadow: 0 -4px 14px -6px transparent;
+  }
+}
+
+/* With no body, the header's hairline is the only one, and the actions keep the body's inset. */
 [data-slot="dialog-header"] + [data-slot="dialog-footer"] {
   padding-top: 16px;
+  border-top: 0;
 }
 
 /* A field sits on the sheet's own white, edged by the quiet border; focus firms the edge, and its
