@@ -74,7 +74,7 @@ function searchContext(callId: string): PortContext {
 }
 
 async function callExaTool(
-  toolName: "web_search_exa" | "crawling_exa",
+  toolName: "web_search_exa" | "web_fetch_exa",
   args: Record<string, unknown>,
   label: string,
   emptyMessage: string,
@@ -207,8 +207,8 @@ function createFetchTool(
         MAX_CHARACTERS_LIMIT,
       );
       return callExaTool(
-        "crawling_exa",
-        { url: parsed.toString(), maxCharacters },
+        "web_fetch_exa",
+        { urls: [parsed.toString()], maxCharacters },
         "Web fetch",
         "Page returned no readable content.",
         options,

@@ -928,7 +928,8 @@ describe("model web capabilities and Exa MCP searchTools fallback", () => {
     expect(searchTools(qwen, { fallbackEnabled: false })).toEqual([]);
   });
 
-  test("searchTools executes Exa search through Core createToolsMcp", async () => {
+  test("searchTools executes Exa search and fetch through Core createToolsMcp", async () => {
+    const calls: unknown[] = [];
     const mockFetch: Fetch = async (_url, init) => {
       if (init?.method === "DELETE") return new Response(null, { status: 204 });
       const req = readRequestBody(init?.body);
@@ -968,6 +969,11 @@ describe("model web capabilities and Exa MCP searchTools fallback", () => {
                   description: "Search",
                   inputSchema: { type: "object" },
                 },
+                {
+                  name: "web_fetch_exa",
+                  description: "Fetch",
+                  inputSchema: { type: "object" },
+                },
               ],
             },
           }),
@@ -975,6 +981,7 @@ describe("model web capabilities and Exa MCP searchTools fallback", () => {
         );
       }
       if (req["method"] === "tools/call") {
+        calls.push(req["params"]);
         return new Response(
           JSON.stringify({
             jsonrpc: "2.0",
@@ -996,11 +1003,16 @@ describe("model web capabilities and Exa MCP searchTools fallback", () => {
       "https://api.studio.nebius.com/v1",
       "Qwen/Qwen3-235B-A22B",
     );
-    const [search] = searchTools(qwen, { fetch: mockFetch });
+    const [search, fetchPage] = searchTools(qwen, { fetch: mockFetch });
     expect(search?.name).toBe("search");
     const answer = await search!.run({ query: "corbits docs" }, { cwd: "." });
     expect(answer).toEqual({
       content: "1. Corbits Docs - https://corbits.dev",
+    });
+    await fetchPage!.run({ url: "https://corbits.dev/" }, { cwd: "." });
+    expect(calls.at(-1)).toMatchObject({
+      name: "web_fetch_exa",
+      arguments: { urls: ["https://corbits.dev/"] },
     });
   });
 });
