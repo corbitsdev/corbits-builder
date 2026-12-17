@@ -216,11 +216,14 @@ async function listingOf({
   return row ? FilesRow.assert(row).files : undefined;
 }
 
-/** Screenshots filed across design folder versions, keyed by `folderKey`, in one query. */
-export async function shotsByFolder(
+/**
+ * What the pane needs from filed folder versions' listings, keyed by `folderKey`, in one query: a
+ * design's screenshots, and the one file of a folder holding nothing else.
+ */
+export async function listedByFolder(
   folders: readonly FiledFolder[],
-): Promise<Map<string, string[]>> {
-  const map = new Map<string, string[]>();
+): Promise<Map<string, Pick<FilesAddress, "shots" | "lone">>> {
+  const map = new Map<string, Pick<FilesAddress, "shots" | "lone">>();
   if (folders.length === 0) return map;
   // One parameter keeps large lists within SQLite's bind limit.
   const pairs = JSON.stringify(folders.map(({ id, version }) => [id, version]));
@@ -236,8 +239,17 @@ export async function shotsByFolder(
       from json_each(${pairs})
     )`);
   for (const row of rows) {
-    const shots = shotsInListing(FilesRow.assert(row).files);
-    if (shots.length > 0) map.set(folderKey(row), shots);
+    const { files } = FilesRow.assert(row);
+    const shots = shotsInListing(files);
+    const paths = Object.keys(files);
+    const lone = paths.length === 1 ? paths[0] : undefined;
+    map.set(folderKey(row), {
+      ...(shots.length > 0 ? { shots } : {}),
+      // A lone index.html is a page, and a lone file in a subfolder is not at the top.
+      ...(lone !== undefined && !lone.includes("/") && lone !== "index.html"
+        ? { lone }
+        : {}),
+    });
   }
   return map;
 }

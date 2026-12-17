@@ -204,6 +204,43 @@ describe("design screenshots", () => {
     }
   });
 
+  test("names the one file of a folder holding nothing else, but not a lone page", async () => {
+    const { dir, project, request, close } = await makeFixture();
+    try {
+      const filed = async (title: string, files: Record<string, string>) => {
+        const folder = join(dir, title);
+        await writeTree(folder, files);
+        return project.file({
+          kind: "file",
+          title,
+          content: "",
+          files: await fileFolder(project.id, folder),
+        });
+      };
+      const picture = await filed("picture", { "red square.png": "png" });
+      const page = await filed("page", { "index.html": "<h1>Page</h1>" });
+      const nested = await filed("nested", { "img/a.png": "png" });
+      const two = await filed("two", { "a.png": "a", "b.png": "b" });
+
+      const { artifacts } = ArtifactList.assert(
+        await (await request("/artifacts")).json(),
+      );
+      const lone = new Map(
+        artifacts.map((item) => [item.artifactId, item.files?.lone]),
+      );
+      expect(lone.get(picture.artifactId)).toBe("red square.png");
+      for (const other of [page, nested, two])
+        expect(lone.get(other.artifactId)).toBeUndefined();
+
+      const detail = await request(`/artifacts/${picture.artifactId}`);
+      expect(ArtifactContent.assert(await detail.json()).files?.lone).toBe(
+        "red square.png",
+      );
+    } finally {
+      await close();
+    }
+  });
+
   test("excludes shots from project exports, package ZIPs, and folder edits", async () => {
     const { dir, project, request, close } = await makeFixture();
     try {
