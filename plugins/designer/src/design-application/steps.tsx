@@ -94,6 +94,8 @@ export function scorecardComments({
 export function DesignStep(props: Props) {
   const { step, draft, setDraft, submitting } = props;
   let active = draft;
+  if (step === "sliders" && draft.sliders === undefined)
+    active = { ...draft, sliders: slidersOf(draft) };
   if (step === "scorecard" && draft.overrides === undefined)
     active = { ...draft, overrides: overridesOf(props.inspiration) };
   const box = stepBoxOf(step, active);
@@ -127,6 +129,18 @@ export function DesignStep(props: Props) {
 
   return (
     <div className={styles.step} data-step={step}>
+      {step === "sliders" &&
+        renderForward?.(
+          <Button
+            type="button"
+            disabled={submitting}
+            onClick={() =>
+              setDraft({ ...active, ...openingOn(active, "scorecard") })
+            }
+          >
+            {text.steps.sliders.forward}
+          </Button>,
+        )}
       {step === "scorecard" &&
         renderForward?.(
           <Button

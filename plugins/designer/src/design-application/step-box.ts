@@ -13,8 +13,8 @@ export type StepBox = {
 
 export function stepBoxOf(step: Step, draft: Draft): StepBox {
   if (step === "sliders") {
-    const { question, send, placeholder } = text.steps.sliders;
-    return { question, label: send, placeholder, chip: undefined, clear: {} };
+    const { question, placeholder } = text.steps.sliders;
+    return { question, label: null, placeholder, chip: undefined, clear: {} };
   }
   const { placeholder } = text.steps[step];
   const box = { question: undefined, label: null, placeholder };
