@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useId,
   useRef,
@@ -14,8 +15,15 @@ import {
   SettledFrame,
 } from "@corbits-builder/plugin-ui/screen-card";
 import { ChoiceRow } from "@corbits-builder/plugin-ui/choice-row";
+import {
+  Attachment,
+  AttachmentInfo,
+  AttachmentPreview,
+  Attachments,
+} from "@corbits/react-ui";
 import type { PromptAsk } from "@corbits-builder/plugin-ui/composer-bridge";
 import type { PromptQuestion } from "@corbits-builder/schemas/conversation";
+import { AttachedFiles } from "../chat/visible-chat.ts";
 import { wording } from "../../../config.ts";
 import {
   isRecommended,
@@ -23,6 +31,7 @@ import {
   keyTarget,
   movedTo,
   refocus,
+  replyFiles,
   shownLabel,
   type Asked,
   type FacedQuestion,
@@ -68,6 +77,10 @@ export function Settled({
   );
 }
 
+/**
+ * A reply typed instead of an answer. Files sent with it show as tiles above its words, in place
+ * of the line that names them for the model.
+ */
 export function SettledReply({
   reply,
   sent,
@@ -75,6 +88,8 @@ export function SettledReply({
   reply: string;
   sent: boolean;
 }) {
+  const fileOf = useContext(AttachedFiles);
+  const { names, words } = replyFiles(reply);
   return (
     <SettledFrame
       title={text.answeredInChat}
@@ -82,7 +97,20 @@ export function SettledReply({
       ended="answered"
       focus={sent}
     >
-      <p className={styles.reply}>{reply}</p>
+      {names.length === 0 ? null : (
+        <Attachments variant="tiles" className={styles.replyFiles}>
+          {names.map((name, index) => (
+            <Attachment
+              key={`${String(index)}:${name}`}
+              data={fileOf?.(name) ?? { name, mediaType: "" }}
+            >
+              <AttachmentPreview />
+              <AttachmentInfo />
+            </Attachment>
+          ))}
+        </Attachments>
+      )}
+      {words === "" ? null : <p className={styles.reply}>{words}</p>}
     </SettledFrame>
   );
 }

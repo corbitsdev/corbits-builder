@@ -1,3 +1,4 @@
+import { createContext } from "react";
 import { type } from "arktype";
 import type { ProjectArtifact } from "../../../api/types.ts";
 import { wording } from "../../../config.ts";
@@ -388,6 +389,42 @@ export function withMaterialImages(
   turns: readonly TranscriptTurn[],
   artifacts: readonly ProjectArtifact[],
 ): TranscriptTurn[] {
+  const fileOf = materialFiles(artifacts);
+  return turns.map((turn) => {
+    if (turn.role !== "person" || turn.parts !== undefined) return turn;
+    const { names } = attachedFiles(turn.text);
+    if (names.length === 0) return turn;
+    const parts = visibleTurnParts(turn).map((part) => {
+      if (part.kind !== "file") return part;
+      const { url } = fileOf(part.name, turn.at);
+      return url !== undefined &&
+        names.indexOf(part.name) === names.lastIndexOf(part.name)
+        ? { ...part, url }
+        : part;
+    });
+    return { ...turn, parts };
+  });
+}
+
+/** An attached file as a card shows it: its name, and where its picture is served when it has one. */
+export type AttachedFile = {
+  readonly name: string;
+  readonly mediaType: string;
+  readonly url?: string;
+};
+
+/**
+ * Finds an attached file by name among the project's filed pictures. Given when it was named, a
+ * picture filed later under the same name is not the one meant, so the file keeps no picture.
+ */
+export type FileLookup = (name: string, at?: number) => AttachedFile;
+
+/** The thread's file lookup, for the answered cards deep inside it that show attached files. */
+export const AttachedFiles = createContext<FileLookup | undefined>(undefined);
+
+export function materialFiles(
+  artifacts: readonly ProjectArtifact[],
+): FileLookup {
   const images = new Map(
     artifacts
       .filter(
@@ -395,19 +432,12 @@ export function withMaterialImages(
       )
       .map((item) => [item.title, item]),
   );
-  return turns.map((turn) => {
-    if (turn.role !== "person" || turn.parts !== undefined) return turn;
-    const { names } = attachedFiles(turn.text);
-    if (names.length === 0) return turn;
-    const parts = visibleTurnParts(turn).map((part) => {
-      if (part.kind !== "file") return part;
-      const image = images.get(part.name);
-      return image?.materialUrl !== undefined &&
-        turn.at >= Date.parse(image.filedAt) &&
-        names.indexOf(part.name) === names.lastIndexOf(part.name)
-        ? { ...part, url: image.materialUrl }
-        : part;
-    });
-    return { ...turn, parts };
-  });
+  return (name, at) => {
+    const image = images.get(name);
+    // The media type is left to the name, as the chat's own file parts leave it.
+    return image?.materialUrl !== undefined &&
+      (at === undefined || at >= Date.parse(image.filedAt))
+      ? { name, mediaType: "", url: image.materialUrl }
+      : { name, mediaType: "" };
+  };
 }

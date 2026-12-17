@@ -29,9 +29,11 @@ import { toast } from "sonner";
 import styles from "./transcript.module.css";
 import type { NamedDocument } from "../collaboration.ts";
 import {
+  AttachedFiles,
   turnItemId,
   turnLabel,
   visibleTurnParts,
+  type FileLookup,
   type TranscriptTurn,
 } from "./visible-chat.ts";
 import { ClosedQuestions, QuestionsCard } from "../screens/questions-card.tsx";
@@ -97,6 +99,8 @@ export type RoomThreadContent = {
   projectValues?: ProjectValuesStore;
   screenOf?: ScreenLookup;
   screenSupplies?: HostSupplies;
+  /** Finds the files a settled answer names, for the cards that show them. */
+  fileOf?: FileLookup;
 };
 
 export type RoomThreadProps = RoomThreadContent & {
@@ -297,7 +301,15 @@ function CoordinatorSection(props: CoordinatorSectionProps) {
   );
 }
 
-export function RoomThread({
+export function RoomThread({ fileOf, ...thread }: RoomThreadProps) {
+  return (
+    <AttachedFiles value={fileOf}>
+      <Thread {...thread} />
+    </AttachedFiles>
+  );
+}
+
+function Thread({
   turns,
   sentId,
   thinking = false,
@@ -308,7 +320,7 @@ export function RoomThread({
   screenOf,
   screenSupplies,
   children,
-}: RoomThreadProps) {
+}: Omit<RoomThreadProps, "fileOf">) {
   const sections = threadSections(threadItems(turns, questions));
   const last = sections.at(-1);
   const wordsLast =
