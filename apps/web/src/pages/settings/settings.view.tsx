@@ -173,7 +173,6 @@ function Appearance({ theme, onThemeChange }: AppearanceProps) {
   return (
     <SettingsGroup title={copy.section}>
       <SettingsRow
-        layout="columns"
         label={copy.theme}
         hint={copy.themeHint}
         htmlFor="settings-theme"

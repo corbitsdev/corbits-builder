@@ -289,7 +289,7 @@ export const settingsWording = {
       feedback: "Technical feedback",
       feedbackLabel: "Diagnostics",
       feedbackHint:
-        "Say what you expected and what happened, with the versions, ids and recent errors a developer needs.",
+        "Download supplemental information for a bug report or technical feedback",
       shareFeedback: "Share technical feedback",
       openSource: "Open source",
       openSourceLabel: "Third-party notices",
@@ -323,7 +323,7 @@ export const settingsWording = {
     appearance: {
       section: "Appearance",
       theme: "Theme",
-      themeHint: `How ${productName} looks in this browser.`,
+      themeHint: `Pick a look for ${productName}.`,
       themes: { light: "Light", system: "System", dark: "Dark" },
     },
     account: {

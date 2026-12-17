@@ -24,8 +24,6 @@ export const Row: Story = {};
 
 export const Highlighted: Story = { args: { highlighted: true } };
 
-export const Columns: Story = { args: { layout: "columns" } };
-
 export const Section: Story = {
   render: () => (
     <SettingsSectionBody>

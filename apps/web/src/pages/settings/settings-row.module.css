@@ -8,17 +8,8 @@
   transition: background-color 300ms ease;
 }
 
-.row[data-layout="columns"] {
-  justify-content: flex-start;
-  gap: var(--space-6);
-}
-
-.row[data-layout="columns"] > .key {
-  flex: 0 0 300px;
-}
-
 /* Beside pictures, the name reads from the top rather than floating mid-picture. */
-.row[data-layout="columns"]:has(> [data-slot="picture-choice"]) {
+.row:has(> [data-slot="picture-choice"]) {
   align-items: flex-start;
 }
 
@@ -130,14 +121,15 @@
   width: 104px;
 }
 
-/* Stack columns when the settings pane, including beside a sidebar, is too narrow for both. */
+/* Pictures go under their name when the settings pane, including beside a sidebar, is too narrow
+   for both. */
 @container (max-width: 700px) {
-  .row[data-layout="columns"] {
+  .row:has(> [data-slot="picture-choice"]) {
     flex-wrap: wrap;
     gap: var(--space-2);
   }
 
-  .row[data-layout="columns"] > .key {
+  .row:has(> [data-slot="picture-choice"]) > .key {
     flex-basis: 100%;
   }
 }

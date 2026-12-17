@@ -73,7 +73,6 @@ export function SettingsRowValue({ children }: { children: ReactNode }) {
 export function SettingsRow({
   id,
   highlighted = false,
-  layout = "spread",
   label,
   aside,
   hint,
@@ -82,9 +81,6 @@ export function SettingsRow({
 }: {
   id?: string;
   highlighted?: boolean;
-  /** `spread` pushes the control to the far edge; `columns` starts it in a column of its own,
-   * so a group's controls line up under each other. */
-  layout?: "spread" | "columns";
   label?: ReactNode;
   /** A muted note beside the label, such as where the setting is kept. */
   aside?: ReactNode;
@@ -100,7 +96,6 @@ export function SettingsRow({
       className={styles.row}
       data-slot="settings-row"
       data-highlighted={dataFlag(highlighted)}
-      data-layout={layout}
     >
       {(label !== undefined || hint !== undefined) && (
         <SettingsRowKey
