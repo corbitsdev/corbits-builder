@@ -15,6 +15,7 @@ import {
   Banner,
   Button,
   Field,
+  FieldLine,
   QuietSelect,
   QuietState,
 } from "../../../components/primitives.tsx";
@@ -148,7 +149,9 @@ function TierFieldset({
 }) {
   return (
     <fieldset className={styles.role} disabled={saving}>
-      <legend>{copy.tier(tier.id)}</legend>
+      <legend>
+        <DialogFieldLabel>{copy.tier(tier.id)}</DialogFieldLabel>
+      </legend>
       <QuietSelect
         aria-label={copy.provider(copy.tier(tier.id))}
         value={tier.provider ?? CHOOSE}
@@ -281,7 +284,6 @@ function ProfileEditor(props: ProfileEditorProps) {
           <DialogDescription>{copy.editorLead}</DialogDescription>
         </DialogHeader>
         <form
-          className={styles.dialogForm}
           onSubmit={(event) => {
             event.preventDefault();
             onSave();
@@ -301,7 +303,7 @@ function ProfileEditor(props: ProfileEditorProps) {
               />
             ))}
             {replacing ? (
-              <Field>
+              <FieldLine>
                 <DialogFieldLabel htmlFor="profile-replace-default">
                   {copy.replaceDefault(replacing)}
                 </DialogFieldLabel>
@@ -311,7 +313,7 @@ function ProfileEditor(props: ProfileEditorProps) {
                   disabled={saving}
                   onCheckedChange={onMakeDefaultChange}
                 />
-              </Field>
+              </FieldLine>
             ) : null}
           </ProviderFormBody>
           <DialogFooter>

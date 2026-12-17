@@ -4,6 +4,7 @@ import {
   Dialog,
   DialogBody,
   DialogContent,
+  DialogFieldLabel,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -168,7 +169,9 @@ export function RenameDialogView({
         </DialogHeader>
         <DialogBody>
           <Field>
-            <label htmlFor={nameId}>{wording.renameProject.name}</label>
+            <DialogFieldLabel htmlFor={nameId}>
+              {wording.renameProject.name}
+            </DialogFieldLabel>
             <Input
               id={nameId}
               autoFocus

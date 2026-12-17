@@ -128,18 +128,17 @@
   max-width: 640px;
 }
 
-.dialogBody {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
+.dialogBody,
 .dialogFields {
   display: flex;
   flex-direction: column;
-  margin-top: var(--space-1);
-  padding-top: var(--space-1);
-  border-top: 1px solid var(--wb-divider);
+  gap: var(--space-4);
+}
+
+/* A list's label line, then its saved entries under it. */
+.listField {
+  display: grid;
+  gap: var(--space-2);
 }
 
 /* What the plugin still needs sits at the start of the actions' band; Done keeps the end. */
@@ -162,9 +161,8 @@
   flex-direction: column;
 }
 
-/* Saved entries keep a little air before the next field; none leaves the body's own inset. */
-.list:has(> .rows:not(:empty)) {
-  padding-bottom: var(--space-3);
+.list:has(> .rows:empty) {
+  display: none;
 }
 
 .rows {

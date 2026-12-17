@@ -302,6 +302,15 @@ export function Field({ children }: { children: ReactNode }) {
   );
 }
 
+/** A field's label line with one small control, a switch or an Add, held at the line's end. */
+export function FieldLine({ children }: { children: ReactNode }) {
+  return (
+    <div className={styles.fieldLine} data-slot="field-line">
+      {children}
+    </div>
+  );
+}
+
 /** A menu's panel: a raised sheet of the overlay surface. */
 export function MenuPanel(
   props: Omit<ComponentProps<typeof MenuContent>, "className">,
