@@ -120,7 +120,7 @@ button.slides[aria-pressed="true"] {
 
 .deck > a {
   padding: var(--space-2) var(--space-3);
-  font-size: var(--wb-text-control);
+  font-size: var(--font-size-ui);
   color: var(--wb-foreground);
 }
 
