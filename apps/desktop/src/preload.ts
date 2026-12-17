@@ -1,4 +1,7 @@
 /// <reference lib="dom" />
+import { contextBridge, ipcRenderer } from "electron";
+import { APP_ICON_CHANNEL } from "./app-icon.ts";
+import { COMMAND_CHANNEL } from "./commands.ts";
 import { WINDOW_RADIUS_SWITCH } from "./window-corner.ts";
 
 // The window's corner radius, which main passes as an argument on macOS alone, where the window
@@ -23,3 +26,21 @@ document.addEventListener(
   },
   { once: true },
 );
+
+// What the page may ask of the app, as calls the main process answers and checks; the page itself
+// keeps no access to Electron.
+contextBridge.exposeInMainWorld("builderDesktop", {
+  appIcon: {
+    get: (): Promise<unknown> => ipcRenderer.invoke(APP_ICON_CHANNEL.get),
+    set: (icon: string): Promise<unknown> =>
+      ipcRenderer.invoke(APP_ICON_CHANNEL.set, icon),
+  },
+  /** Calls the listener with each command the app's menu sends; returns how to stop. */
+  onCommand: (listener: (command: unknown) => void): (() => void) => {
+    const forward = (_event: unknown, command: unknown) => listener(command);
+    ipcRenderer.on(COMMAND_CHANNEL, forward);
+    return () => {
+      ipcRenderer.removeListener(COMMAND_CHANNEL, forward);
+    };
+  },
+});

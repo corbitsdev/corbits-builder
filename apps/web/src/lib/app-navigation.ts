@@ -7,7 +7,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { toast } from "sonner";
-import { wording } from "../config.ts";
+import { wording, type SettingsTab } from "../config.ts";
 import {
   clearWorkspaceTenant,
   ensureWorkspace,
@@ -163,8 +163,14 @@ export function useAppNavigation(args: { onResetErrors: () => void }) {
     setShownView(next);
   };
 
-  const openSettings = (selectedProject: string | null) => {
+  /** Opens Settings, on `tab` when given; an open Settings page picks its own tab. */
+  const openSettings = (selectedProject: string | null, tab?: SettingsTab) => {
     if (view !== "settings" && view !== "invite") setSettingsFrom(view);
+    if (tab !== undefined) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", tab);
+      window.history.replaceState(window.history.state, "", url);
+    }
     setView("settings", selectedProject);
   };
 

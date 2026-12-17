@@ -15,11 +15,12 @@ import {
   needsModelSetup,
 } from "./pages/model-setup.model.ts";
 import { humanFault, responseCode } from "./lib/human-fault.ts";
-import { neighbourTab, useProjectTabs } from "./lib/project-tabs.ts";
+import { afterClosingTab, useProjectTabs } from "./lib/project-tabs.ts";
 import { projectInUrl, writeProjectUrl } from "./lib/routes.ts";
-import { useSidebar } from "./lib/sidebar-setting.ts";
+import { useSidebar, useSidebarShortcut } from "./lib/sidebar-setting.ts";
 import { useFeedbackDialog } from "./components/feedback-dialog/feedback-dialog.model.ts";
-import type { FeedbackDialogViewProps } from "./components/feedback-dialog/feedback-dialog.types.ts";
+import type { Feedback } from "./components/feedback-dialog/feedback-dialog.types.ts";
+import { useDesktopCommand } from "./lib/desktop-bridge.ts";
 import type { AppViewProps, BootViewProps } from "./App.types.ts";
 import {
   FOLD_POLL_MS,
@@ -282,11 +283,22 @@ function useAppShellData() {
   };
 }
 
+/**
+ * Whether the page has a sidebar for the header to toggle: Home, the library and Settings have
+ * none, though a project starting from Home already stands in its room, sidebar and all.
+ */
+function hasSidebar(view: View, starting: boolean) {
+  return (
+    starting ||
+    (view !== "projects" && view !== "library" && view !== "settings")
+  );
+}
+
 function assembleShellScreen(
   data: ReturnType<typeof useAppShellData>,
   sidebar: ReturnType<typeof useSidebar>,
   projectTabs: ReturnType<typeof useProjectTabs>,
-  feedback: FeedbackDialogViewProps,
+  feedback: Feedback,
 ): AppScreen {
   const { nav, authState, providersRead, projectsRead } = data;
   const { projects, providers, selected, offline, refreshVoid } = data;
@@ -307,12 +319,14 @@ function assembleShellScreen(
   };
   const selectedTab = nav.view === "project" ? selected : null;
   const closeTab = (projectId: string) => {
-    const ids = projectTabs.tabs.map((tab) => tab.id);
+    const next = afterClosingTab(
+      projectTabs.tabs.map((tab) => tab.id),
+      projectId,
+      selectedTab,
+    );
     projectTabs.close(projectId);
-    if (projectId !== selectedTab) return;
-    const neighbour = neighbourTab(ids, projectId);
-    if (neighbour === null) goHome();
-    else openProject(neighbour);
+    if (next.show === "home") goHome();
+    else if (next.show === "project") openProject(next.id);
   };
   const shown = buildShellPage({
     view: nav.view,
@@ -331,6 +345,7 @@ function assembleShellScreen(
     settledMissId: data.settledMissId,
     activeUser: authState.activeUser,
     settingsFrom: nav.settingsFrom,
+    feedback: feedback.dialog,
     onOpenProject: openProject,
     onStarting: data.setStarting,
     onCreated: (projectId) => {
@@ -374,7 +389,9 @@ function assembleShellScreen(
         tabs: projectTabs.tabs,
         selectedTab,
         startingTab: data.starting?.title ?? null,
-        sidebarToggle: { open: sidebar.open, onToggle: sidebar.toggle },
+        sidebarToggle: hasSidebar(nav.view, data.starting !== null)
+          ? { open: sidebar.open, onToggle: sidebar.toggle }
+          : null,
         onHome: goHome,
         onSettings: () => {
           sidebar.leave();
@@ -415,6 +432,17 @@ export function useApp(): AppScreen {
     providersLoaded: data.providersRead.data !== undefined,
     providers: data.providers,
     onRefresh: data.refreshVoid,
+  });
+  useSidebarShortcut(
+    early === null && hasSidebar(data.nav.view, data.starting !== null)
+      ? sidebar.toggle
+      : null,
+  );
+  // Cmd+, in the desktop app. An open Settings page turns to Preferences itself.
+  useDesktopCommand("openPreferences", () => {
+    if (early !== null || data.nav.view === "settings") return;
+    sidebar.leave();
+    data.nav.openSettings(data.selected, "preferences");
   });
   if (early !== null) return early;
   return assembleShellScreen(data, sidebar, projectTabs, feedback);

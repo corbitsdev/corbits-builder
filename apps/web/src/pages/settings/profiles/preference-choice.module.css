@@ -10,8 +10,9 @@
   gap: 6px;
   padding: 0;
   border: 0;
+  align-items: center;
   background: transparent;
-  text-align: left;
+  text-align: center;
 }
 
 .pictureOption:disabled {
@@ -39,7 +40,7 @@
   gap: var(--space-1);
   font-size: var(--font-size-ui);
   line-height: 1.4;
-  color: var(--muted-foreground);
+  color: var(--wb-muted-foreground);
 }
 
 /* Picked shows in the color and the picture's ring, not a heavier caption that would shift. */
@@ -98,4 +99,24 @@
 
 .page[data-half] > span:first-child {
   visibility: hidden;
+}
+
+/* An app icon stands on its own, like in the Dock: no frame, and the radio alone shows the pick. */
+.pictureOption .picture:has(> .appIcon) {
+  overflow: visible;
+  border: 0;
+  box-shadow: none;
+}
+
+/* An app icon in the middle of its picture, at the size the 128px drawing stays sharp at 2x. */
+.appIcon {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.appIcon img {
+  width: 64px;
+  height: 64px;
 }

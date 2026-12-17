@@ -1,0 +1,150 @@
+{
+  "fill": {
+    "automatic-gradient": "extended-srgb:0.10500,0.43600,0.84000,1.00000"
+  },
+  "groups": [
+    {
+      "name": "Rivet",
+      "layers": [
+        {
+          "image-name": "4 Rivet.svg",
+          "name": "Rivet",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "value": "automatic"
+            },
+            {
+              "appearance": "dark",
+              "value": "none"
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.58
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.24
+      },
+      "specular": true
+    },
+    {
+      "name": "Hammer",
+      "layers": [
+        {
+          "image-name": "3 Hammer.svg",
+          "name": "Hammer",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "value": "automatic"
+            },
+            {
+              "appearance": "dark",
+              "value": "none"
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.74
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.39
+      },
+      "specular": true
+    },
+    {
+      "name": "Ice axe",
+      "layers": [
+        {
+          "image-name": "2 Ice axe.svg",
+          "name": "Ice axe",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "value": "automatic"
+            },
+            {
+              "appearance": "dark",
+              "value": "none"
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.64
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.45
+      },
+      "specular": true
+    },
+    {
+      "name": "Guides",
+      "layers": [
+        {
+          "image-name": "1 Guides.svg",
+          "name": "Guides",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": "automatic"
+            },
+            {
+              "appearance": "dark",
+              "value": "none"
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      },
+      "specular": false
+    },
+    {
+      "name": "Overhead light",
+      "layers": [
+        {
+          "image-name": "0 Light.svg",
+          "name": "Overhead light",
+          "glass": false,
+          "fill-specializations": [
+            {
+              "value": "automatic"
+            },
+            {
+              "appearance": "dark",
+              "value": "none"
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      },
+      "specular": false
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}
