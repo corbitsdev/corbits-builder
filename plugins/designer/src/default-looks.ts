@@ -12,17 +12,18 @@ const CONCEPTS =
 export function conceptsAbout(looks: readonly Look[]) {
   if (looks.length === 0) return CONCEPTS;
   return [
-    `${CONCEPTS} Once the person has chosen a look on designer design-application, the design builds on it, and a different look is chosen there again. Before that, the label is the exact label of one of these themes, picked for the product's users and their work, and the direction says in one sentence why it suits them; the person reads it beside the design. For a look of the person's own or their brand's, use another label with createTheme, and give that look in their words as the direction:`,
+    `${CONCEPTS} On designer design-application, a quick design, guided sliders with a palette and pairing, or inspiration with one chooses the look. Use the chosen design or palette name as the label without picking another theme. Describe the product's direction in one sentence. Use designer design-application again if the person asks for a different look. For inspiration without a palette, or a look of their own or their brand's, use another label with createTheme. Give that look in their words as the direction. Before the person chooses a look, pick one of these themes by exact label for the product's users and work. Say in one sentence why it suits them, because the person reads it beside the design:`,
     ...looks.map(({ label, direction }) => `- ${label}: ${direction}`),
   ].join("\n");
 }
 
 // A theme's DESIGN.md says what its look is for under Direction.
-const directionOf = (designDoc: string) =>
-  designDoc
+function directionOf(designDoc: string) {
+  return designDoc
     .split(/^## Direction\n/m)[1]
     ?.split(/^## /m)[0]
     ?.trim();
+}
 
 /**
  * The designer's looks skill: each theme it offers, with what it is for as the theme's own DESIGN.md
