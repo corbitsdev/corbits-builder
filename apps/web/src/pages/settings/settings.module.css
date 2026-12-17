@@ -16,7 +16,9 @@
 
 .menu {
   position: sticky;
-  top: 0;
+  /* Held where it starts, at the page's own top inset, so it stays put rather than riding up
+     that inset with the section before it catches. */
+  top: var(--space-8);
   align-self: start;
   display: flex;
   flex-direction: column;
