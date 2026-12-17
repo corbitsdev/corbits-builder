@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, parse } from "node:path";
 import { MATERIAL_KIND } from "@corbits-builder/schemas/artifact";
 import {
   AskedQuestion,
@@ -35,16 +35,27 @@ type RunLifecycleChange = Extract<
   { type: "run.started" | "run.paused" | "run.continued" | "run.ended" }
 >;
 
+type FiledArtifact = {
+  artifactId: string;
+  kind: string;
+  version: number;
+  sha256: string;
+};
+
+export type AttachedFile = FiledArtifact & { title: string };
+
 /** The kind of a file the coordinator saves without naming one. */
 export const FILE_KIND = "file";
 
 const PROJECT_GATE_PREFIX = "project__";
+// The longest file name macOS and Linux disks take.
+const MAX_NAME_BYTES = 255;
 
 /** The project's folder on the host, which holds only its agents' workspaces. */
 export const projectRoot = (dataDirectory: string, id: string) =>
   join(dataDirectory, "projects", id);
 
-const sha256 = (content: string) =>
+const sha256 = (content: string | Uint8Array) =>
   new Bun.CryptoHasher("sha256").update(content).digest("hex");
 const contentKey = (artifactId: string, version: number) =>
   `artifact:${artifactId}:${String(version)}`;
@@ -111,6 +122,29 @@ export function findArtifact(
   );
 }
 
+function clipBytes(text: string, bytes: number): string {
+  const { read } = new TextEncoder().encodeInto(text, new Uint8Array(bytes));
+  return text.slice(0, read);
+}
+
+/** The title an attached file's nth copy is kept under, its stem cut so the name fits on disk. */
+function copyTitle(title: string, copy: number): string {
+  const suffix = copy === 1 ? "" : `-${String(copy)}`;
+  const { name, ext } = parse(title);
+  const tail = `${suffix}${ext}`;
+  if (Buffer.byteLength(tail) >= MAX_NAME_BYTES)
+    return `${clipBytes(title, MAX_NAME_BYTES - suffix.length)}${suffix}`;
+  return `${clipBytes(name, MAX_NAME_BYTES - Buffer.byteLength(tail))}${tail}`;
+}
+
+// Names are compared without case, as on a macOS disk.
+function freeTitle(materials: readonly Artifact[], title: string): string {
+  const taken = new Set(materials.map((held) => held.title.toLowerCase()));
+  let copy = 1;
+  while (taken.has(copyTitle(title, copy).toLowerCase())) copy++;
+  return copyTitle(title, copy);
+}
+
 /** Reads one version's stored content for an artifact from the blob store. */
 export async function readArtifactContent(
   artifact: Artifact,
@@ -123,7 +157,9 @@ export async function readArtifactContent(
   if (!entry) return undefined;
   const bytes = await readBlob(contentKey(artifact.artifactId, entry.version));
   if (!bytes) return undefined;
-  return { version: entry, content: new TextDecoder().decode(bytes) };
+  // Keeps a leading byte-order mark, so an attached text file reads back as its own bytes.
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  return { version: entry, content: decoder.decode(bytes) };
 }
 
 function addWorkedStretch(entry: RunRecord, at: string): number {
@@ -555,15 +591,9 @@ export class Project {
       approaches?: unknown;
     },
     writtenFor?: { step: string },
-  ): Promise<{
-    artifactId: string;
-    kind: string;
-    version: number;
-    sha256: string;
-  }> {
+  ): Promise<FiledArtifact> {
     return this.enqueueWrite(async () => {
-      const byTitle =
-        entry.kind === "design_option" || entry.kind === MATERIAL_KIND;
+      const byTitle = entry.kind === "design_option";
       let artifact: (typeof this.data.artifacts)[number] | undefined;
       if (entry.artifactId !== undefined) {
         artifact = this.data.artifacts.find(
@@ -621,6 +651,74 @@ export class Project {
         },
       });
       return { artifactId, kind: entry.kind, version, sha256: hash };
+    });
+  }
+
+  /**
+   * Keeps a file the person attached. It never replaces another: a taken name gets a number, and the
+   * same bytes under the same name stay one file. `write` puts it in the project's folder before the
+   * artifact is published, so a failed write leaves no artifact.
+   */
+  attach(
+    file: { title: string; bytes: string | Uint8Array; content: string },
+    write: (title: string) => Promise<void>,
+  ): Promise<AttachedFile> {
+    return this.enqueueWrite(async () => {
+      const kind = MATERIAL_KIND;
+      const hash = sha256(file.bytes);
+      const materials = this.data.artifacts.filter(
+        (artifact) => artifact.kind === kind,
+      );
+      const wanted = file.title.toLowerCase();
+      const same = materials.find((held) => {
+        const latest = held.versions.at(-1);
+        const name = latest?.attachedAs ?? held.title;
+        return latest?.sha256 === hash && name.toLowerCase() === wanted;
+      });
+      const last = same?.versions.at(-1);
+      if (same && last) {
+        const { artifactId, title } = same;
+        await write(title);
+        return { artifactId, kind, title, version: last.version, sha256: hash };
+      }
+      const title = freeTitle(materials, file.title);
+      await write(title);
+      const artifactId = `a-${crypto.randomUUID().slice(0, 12)}`;
+      const version = 1;
+      await writeBlob(
+        contentKey(artifactId, version),
+        new TextEncoder().encode(file.content),
+      );
+      await this.commitChange({
+        type: "artifact.filed",
+        artifactId,
+        kind,
+        title,
+        version: {
+          version,
+          sha256: hash,
+          filedAt: new Date().toISOString(),
+          attachedAs: file.title,
+        },
+      });
+      return { artifactId, kind, title, version, sha256: hash };
+    });
+  }
+
+  /** Takes an attached file back, its copies on disk first, so its name is free only once they are gone. */
+  detach(
+    artifactId: string,
+    remove: (title: string) => Promise<void>,
+  ): Promise<Artifact | undefined> {
+    return this.enqueueWrite(async () => {
+      const material = this.data.artifacts.find(
+        (artifact) =>
+          artifact.artifactId === artifactId && artifact.kind === MATERIAL_KIND,
+      );
+      if (!material) return undefined;
+      await remove(material.title);
+      await this.commitChange({ type: "artifact.removed", artifactId });
+      return material;
     });
   }
 

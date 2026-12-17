@@ -8,6 +8,7 @@ import {
 } from "@corbits/react-ui";
 import { toast } from "sonner";
 import { wording } from "../../../config.ts";
+import { distinctlyNamed } from "../../../lib/distinct-names.ts";
 import { composerKey, useUnsent } from "../../../lib/unsent.ts";
 import { sendMessage } from "../../../api/conversation.ts";
 import { acceptedMaterials, attachMaterials } from "../../../api/artifacts.ts";
@@ -126,9 +127,10 @@ function useComposerAttachments(projectId: string) {
       : { maxFiles: limits.maxFiles, maxFileBytes: limits.maxFileBytes }),
   });
 
-  const addFiles = (picked: ArrayLike<File>) => {
+  const addFiles = async (picked: ArrayLike<File>) => {
     if (limits === undefined || picked.length === 0) return;
-    const { accepted: taken, rejected } = intake.add(picked);
+    const named = await distinctlyNamed(files, Array.from(picked));
+    const { accepted: taken, rejected } = intake.add(named);
     let total = files.reduce((sum, item) => sum + item.size, 0);
     const fitting = taken.filter((item) => {
       if (total + item.size > limits.maxTotalBytes) return false;
@@ -380,7 +382,9 @@ export function useComposer({
         files: att.files,
         accept: att.accept,
         fault: att.attachFault,
-        onAdd: att.addFiles,
+        onAdd: (picked) => {
+          void att.addFiles(picked);
+        },
         onRemove: att.removeFile,
         onClear: att.clearFiles,
       },

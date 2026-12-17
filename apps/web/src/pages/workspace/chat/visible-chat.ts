@@ -381,8 +381,8 @@ export function visibleTurnParts(turn: {
 }
 
 /**
- * Committed turns with their attached pictures. Attaching a name again files a new version, so a
- * turn from before the current version was filed, or naming a file twice, keeps its plain tile.
+ * Committed turns with their attached pictures. A removed file's name can be used again, so a turn
+ * from before the current file was filed keeps its plain tile, as does one that names a file twice.
  */
 export function withMaterialImages(
   turns: readonly TranscriptTurn[],

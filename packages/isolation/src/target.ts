@@ -115,6 +115,9 @@ const STOP_GRACE_MS = 5_000;
 const INLINE_OUTPUT_CHARS = 12_000;
 const INLINE_HEAD_CHARS = 4_000;
 const INLINE_TAIL_CHARS = INLINE_OUTPUT_CHARS - INLINE_HEAD_CHARS;
+// The sandbox runtime always lets commands write here, and every project shares it. It allows both
+// names, and while the folder is absent a deny of one does not cover the other.
+const SHARED_TMP = ["/tmp/claude", "/private/tmp/claude"];
 
 export const isErrnoCode = (cause: unknown, code: string) =>
   typeof cause === "object" &&
@@ -235,7 +238,7 @@ export function sandboxSettings(
   const socketDir = dirname(socket);
   const readable = options.readable ?? [];
   const writable = options.writable ?? [];
-  const denyRead = [...new Set(options.denyRead ?? [])];
+  const denyRead = [...new Set([...SHARED_TMP, ...(options.denyRead ?? [])])];
   const caches = options.cacheDir ? [options.cacheDir] : [];
   const filesystem: FilesystemPolicy = {
     denyRead,
@@ -251,7 +254,7 @@ export function sandboxSettings(
       ...caches,
     ],
     allowWrite: [workspace, home, ...writable, ...caches],
-    denyWrite: [bin, ...readable],
+    denyWrite: [...SHARED_TMP, bin, ...readable],
   };
   const allowLocalPorts = options.allowLocalPorts ?? [];
   const offline = options.network === "none";
@@ -401,6 +404,8 @@ export async function createTarget(options: TargetOptions): Promise<Target> {
     PATH: `${paths.bin}:${join(paths.home, ".local", "bin")}:${join(paths.home, ".bun", "bin")}:${join(paths.home, ".cargo", "bin")}:${bunDirectory}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`,
     HOME: paths.home,
     TMPDIR: paths.home,
+    // The sandbox runtime replaces TMPDIR with this.
+    CLAUDE_CODE_TMPDIR: paths.home,
     // The shell keeps PWD as the path walked, through links, which the builder command sends.
     PWD: paths.workspace,
     NO_COLOR: "1",

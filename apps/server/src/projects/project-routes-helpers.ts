@@ -5,7 +5,6 @@ import { bundleFiles } from "@corbits-builder/schemas/app-files";
 import {
   AppBundle,
   isDocumentKind,
-  MATERIAL_KIND,
   type UserManual,
 } from "@corbits-builder/schemas/artifact";
 import {
@@ -37,6 +36,7 @@ import {
   findArtifact,
   readArtifactContent,
   wakingUnhandled,
+  type AttachedFile,
   type ProjectData,
   type ProjectEvent,
   type RunRecord,
@@ -853,21 +853,22 @@ export function mountMaterialAndAnswerRoutes(
         );
         await mkdir(workspace, { recursive: true });
         const inputs = await safeMkdirInside(workspace, "inputs");
-        const saved = [];
-        const names = [];
+        const attached = new Map<string, AttachedFile>();
         for (const file of files) {
-          const name = materialName(file.name);
           const bytes = new Uint8Array(await file.arrayBuffer());
-          await safeWriteInside(inputs, name, bytes);
-          saved.push(
-            await session.project.file({
-              kind: MATERIAL_KIND,
-              title: name,
+          const kept = await session.project.attach(
+            {
+              title: materialName(file.name),
+              bytes,
               content: materialContent(bytes, file.type),
-            }),
+            },
+            (title) => safeWriteInside(inputs, title, bytes),
           );
-          names.push(`inputs/${name}`);
+          attached.set(kept.artifactId, kept);
         }
+        const names = [...attached.values()].map(
+          ({ title }) => `inputs/${title}`,
+        );
         const settled =
           settleQuestionId !== ""
             ? await session.settlePickerForMaterials(settleQuestionId, {
@@ -887,7 +888,9 @@ export function mountMaterialAndAnswerRoutes(
           );
         }
         return json({
-          materials: saved,
+          materials: [...attached.values()].map(
+            ({ title: _title, ...receipt }) => receipt,
+          ),
           ...(settled ? { settledQuestionId: settleQuestionId } : {}),
         });
       }),
@@ -899,24 +902,20 @@ export function mountMaterialAndAnswerRoutes(
     `${prefix}/materials/:artifactId`,
     ctx.changes(
       ctx.withSession(async (session, _request, _url, { artifactId = "" }) => {
-        const material = session.project.data.artifacts.find(
-          (artifact) =>
-            artifact.artifactId === artifactId &&
-            artifact.kind === MATERIAL_KIND,
-        );
-        if (!material)
-          return refuse(404, "material_not_found", "No such attached file.");
-        await session.project.record({ type: "artifact.removed", artifactId });
         const workspace = join(
           session.project.root,
           "coordinator",
           "workspace",
         );
-        await safeRemoveInside(workspace, join("inputs", material.title));
-        await safeRemoveInside(
-          workspace,
-          join(".inputs", "files", material.title),
+        const material = await session.project.detach(
+          artifactId,
+          async (title) => {
+            await safeRemoveInside(workspace, join("inputs", title));
+            await safeRemoveInside(workspace, join(".inputs", "files", title));
+          },
         );
+        if (!material)
+          return refuse(404, "material_not_found", "No such attached file.");
         await session.note(WORDING.materialRemoved(`inputs/${material.title}`));
         return json({ artifactId, title: material.title, told: true });
       }),

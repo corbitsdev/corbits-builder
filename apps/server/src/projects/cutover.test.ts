@@ -1,8 +1,9 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as aiModule from "@corbits-builder/ai";
 import type { Model } from "@corbits-builder/ai";
+import { MaterialReceipt } from "@corbits-builder/schemas/artifact";
 import { ProjectConversation } from "@corbits-builder/schemas/conversation";
 import { type } from "arktype";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
@@ -486,6 +487,89 @@ describe("Core-backed project routes and conversation cutover", () => {
     ]);
   });
 
+  test("POST /materials keeps every distinct file once when names repeat", async () => {
+    const url =
+      "http://localhost/api/tenants/ws-cutover/projects/proj-cutover/materials";
+    const inputs = join(session.coordinatorWorkspace, "inputs");
+    const upload = async (...files: File[]) => {
+      const form = new FormData();
+      for (const file of files) form.append("file", file);
+      const res = await router.handle(
+        new Request(url, { method: "POST", body: form }),
+      );
+      const { materials } = MaterialReceipt.assert(await res?.json());
+      return materials.map(({ artifactId }) => artifactId);
+    };
+    const titles = () =>
+      session.project.data.artifacts.map(({ title }) => title).sort();
+    const served = async (artifactId: string) => {
+      const res = await router.handle(new Request(`${url}/${artifactId}`));
+      if (!res) throw new Error("expected the attached file");
+      const bytes = await res.arrayBuffer();
+      return Buffer.from(bytes).toString("latin1");
+    };
+
+    const [one, two, three, ...repeats] = await upload(
+      new File(["one"], "images.jpeg"),
+      new File(["two"], "images.jpeg"),
+      new File(["three"], "IMAGES.jpeg"),
+      new File(["two"], "images.jpeg"),
+    );
+    if (!one || !two || !three) throw new Error("expected three receipts");
+    expect(repeats).toEqual([]);
+    const names = ["IMAGES-3.jpeg", "images-2.jpeg", "images.jpeg"];
+    expect(titles()).toEqual(names);
+    const onDisk = await readdir(inputs);
+    expect(onDisk.sort()).toEqual(names);
+    expect(await served(two)).toBe("two");
+
+    // The first name is free again, and the same bytes are still held under the second.
+    await router.handle(new Request(`${url}/${one}`, { method: "DELETE" }));
+    expect(await upload(new File(["two"], "images.jpeg"))).toEqual([two]);
+    expect(titles()).toEqual(["IMAGES-3.jpeg", "images-2.jpeg"]);
+
+    // The person's own numbered name is no copy, whichever file comes first.
+    const numbered = await upload(
+      new File(["same"], "page-2.txt"),
+      new File(["same"], "page.txt"),
+    );
+    expect(numbered).toHaveLength(2);
+
+    // One decoded text with two byte forms, then one binary under two media types.
+    const [plain, marked] = await upload(
+      new File(["A"], "a.txt"),
+      new File([new Uint8Array([0xef, 0xbb, 0xbf, 0x41])], "a.txt"),
+    );
+    if (!plain || !marked) throw new Error("expected two receipts");
+    expect(await served(plain)).toBe("A");
+    expect(await served(marked)).toBe("\xef\xbb\xbfA");
+    const binary = new Uint8Array([0xff, 0x00]);
+    const same = await upload(
+      new File([binary], "b.bin", { type: "image/png" }),
+      new File([binary], "b.bin", { type: "application/pdf" }),
+    );
+    expect(same).toHaveLength(1);
+
+    // A numbered name still fits on disk, and uploads at once never share one.
+    const long = `${"é".repeat(125)}.txt`;
+    await Promise.all([
+      upload(new File(["1"], long)),
+      upload(new File(["2"], long)),
+    ]);
+    const longNames = titles().filter((title) => title.startsWith("é"));
+    expect(longNames).toHaveLength(2);
+    for (const name of longNames)
+      expect(Buffer.byteLength(name)).toBeLessThanOrEqual(255);
+
+    await mkdir(join(inputs, "blocked.txt"));
+    const before = titles();
+    const blocked = await Promise.allSettled([
+      upload(new File(["x"], "blocked.txt")),
+    ]);
+    expect(blocked[0]?.status).toBe("rejected");
+    expect(titles()).toEqual(before);
+  });
+
   test("GET /materials/:artifactId shows real images inline, downloads the rest, and stays inside its project", async () => {
     const at = (path: string) =>
       router.handle(
@@ -493,14 +577,15 @@ describe("Core-backed project routes and conversation cutover", () => {
           `http://localhost/api/tenants/ws-cutover/projects/proj-cutover/materials/${path}`,
         ),
       );
-    const file = (title: string, bytes: string, kind = "material") =>
-      session.project.file({
-        kind,
-        title,
-        content: `data:image/png;base64,${Buffer.from(bytes, "latin1").toString("base64")}`,
-      });
+    const asPng = (bytes: string) =>
+      `data:image/png;base64,${Buffer.from(bytes, "latin1").toString("base64")}`;
+    const attach = (title: string, bytes: string) =>
+      session.project.attach(
+        { title, bytes: Buffer.from(bytes, "latin1"), content: asPng(bytes) },
+        async () => {},
+      );
     const png = "\x89PNG\r\n\x1a\n";
-    const image = await file("logo.png", png);
+    const image = await attach("logo.png", png);
 
     const versioned = await at(`${image.artifactId}?v=1`);
     if (!versioned) throw new Error("expected versioned material response");
@@ -521,14 +606,18 @@ describe("Core-backed project routes and conversation cutover", () => {
       ["x.svg", "<svg onload='alert(1)'/>"],
       ["x.html", "<script>alert(1)</script>"],
     ] as const) {
-      const { artifactId } = await file(title, body);
+      const { artifactId } = await attach(title, body);
       const res = await at(`${artifactId}?v=1`);
       expect(res?.headers.get("content-type")).toBe("application/octet-stream");
       expect(res?.headers.get("content-disposition")).toStartWith("attachment");
       expect(res?.headers.get("x-content-type-options")).toBe("nosniff");
     }
 
-    const document = await file("Brief", png, "problem_brief");
+    const document = await session.project.file({
+      kind: "problem_brief",
+      title: "Brief",
+      content: asPng(png),
+    });
     expect((await at(document.artifactId))?.status).toBe(404);
     expect((await at("accepted"))?.status).toBe(200);
 
@@ -537,11 +626,10 @@ describe("Core-backed project routes and conversation cutover", () => {
       dataDirectory: join(tempDir, "other"),
     });
     try {
-      const foreign = await other.project.file({
-        kind: "material",
-        title: "secret.png",
-        content: "secret",
-      });
+      const foreign = await other.project.attach(
+        { title: "secret.png", bytes: "secret", content: "secret" },
+        async () => {},
+      );
       expect((await at(foreign.artifactId))?.status).toBe(404);
     } finally {
       await other.close();

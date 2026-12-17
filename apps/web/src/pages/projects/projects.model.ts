@@ -16,6 +16,7 @@ import {
 } from "../../api/types.ts";
 import { sendMessage } from "../../api/conversation.ts";
 import { createProject } from "../../api/projects.ts";
+import { distinctlyNamed } from "../../lib/distinct-names.ts";
 import { humanFault } from "../../lib/human-fault.ts";
 import { ROOM_NARROW_QUERY, useSidebar } from "../../lib/sidebar-setting.ts";
 import { composerKey, moveUnsent, useUnsent } from "../../lib/unsent.ts";
@@ -114,9 +115,10 @@ function useStagedAttachments() {
     maxFiles: HOME_ATTACH_LIMITS.maxFiles,
     maxFileBytes: HOME_ATTACH_LIMITS.maxFileBytes,
   });
-  const addFiles = (picked: ArrayLike<File>) => {
+  const addFiles = async (picked: ArrayLike<File>) => {
     if (picked.length === 0) return;
-    const { accepted: taken, rejected } = intake.add(picked);
+    const named = await distinctlyNamed(files, Array.from(picked));
+    const { accepted: taken, rejected } = intake.add(named);
     let total = files.reduce((sum, item) => sum + item.size, 0);
     const fitting = taken.filter((item) => {
       if (total + item.size > HOME_ATTACH_LIMITS.maxTotalBytes) return false;

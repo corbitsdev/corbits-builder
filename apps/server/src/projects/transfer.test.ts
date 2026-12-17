@@ -22,8 +22,13 @@ import { Store, type ProjectRecord } from "../db/store.ts";
 import { Settings } from "../settings/settings.ts";
 import { fileFolder } from "./files.ts";
 import { Project, projectRoot } from "./project.ts";
-import { safeMkdirInside, safeReadInside, safeWriteInside } from "./shared.ts";
-import { mountTransfer } from "./transfer.ts";
+import {
+  materialBytes,
+  safeMkdirInside,
+  safeReadInside,
+  safeWriteInside,
+} from "./shared.ts";
+import { materialContent, mountTransfer } from "./transfer.ts";
 
 const TENANT_ID = "ws-transfer-test";
 const tempDirs: string[] = [];
@@ -164,6 +169,14 @@ describe("host symlink defense", () => {
       await rm(base, { recursive: true, force: true });
     }
   });
+});
+
+test("a material's stored content gives back its own bytes", () => {
+  for (const text of ["﻿A", "data:text/plain;base64,QQ==", ""]) {
+    const bytes = Buffer.from(text);
+    const content = materialContent(bytes, "text/plain");
+    expect(Buffer.from(materialBytes(content))).toEqual(bytes);
+  }
 });
 
 describe("ZIP export section filtering and ZIP bomb bounds", () => {

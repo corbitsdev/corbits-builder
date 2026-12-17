@@ -1,4 +1,4 @@
-import { mkdir, readdir, rm } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   APP_VERSION_HEADER,
@@ -43,6 +43,7 @@ import {
   isErrorCode,
   materialBytes,
   materialName,
+  safeWriteInside,
 } from "./shared.ts";
 import { WORDING } from "./wording.ts";
 
@@ -126,11 +127,17 @@ async function attached(
   }
 }
 
-/** A material's stored content: UTF-8 text when short enough, or a base64 data: URL otherwise. */
+/**
+ * A material's stored content, which materialBytes turns back into the same bytes: UTF-8 text when
+ * short enough, or a base64 data: URL otherwise, and for text that itself starts as a data: URL.
+ */
 export function materialContent(bytes: Uint8Array, mimeType: string): string {
   try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    if (DocumentContent.allows(text)) return text;
+    const text = new TextDecoder("utf-8", {
+      fatal: true,
+      ignoreBOM: true,
+    }).decode(bytes);
+    if (DocumentContent.allows(text) && !text.startsWith("data:")) return text;
   } catch (cause) {
     if (!(cause instanceof TypeError)) throw cause;
   }
@@ -353,19 +360,16 @@ async function fileImport(
     const filed = await project.file(document);
     if (approved) await project.approve(filed.artifactId, filed.version);
   }
-  const names = [];
-  for (const material of file.materials ?? []) {
-    const name = materialName(material.title);
-    await mkdir(inputs, { recursive: true });
-    await Bun.write(join(inputs, name), materialBytes(material.content));
-    await project.file({
-      kind: MATERIAL_KIND,
-      title: name,
-      content: material.content,
-    });
-    names.push(`inputs/${name}`);
+  const names = new Set<string>();
+  for (const { title, content } of file.materials ?? []) {
+    const bytes = materialBytes(content);
+    const kept = await project.attach(
+      { title: materialName(title), bytes, content },
+      (name) => safeWriteInside(inputs, name, bytes),
+    );
+    names.add(`inputs/${kept.title}`);
   }
-  return names;
+  return [...names];
 }
 
 async function exportArchiveResponse(

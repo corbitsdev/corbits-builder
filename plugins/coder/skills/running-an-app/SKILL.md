@@ -23,21 +23,18 @@ builder preview --run 'npx vite --host 127.0.0.1 --port $PORT --strictPort'
 
 A dev server whose API needs a second port names it: `--extraPorts API_PORT`.
 
-When the app runs somewhere else, start it yourself on a free port, in the background with all
-three streams redirected, or the command holds your shell:
+Static files need a server too. Add `--directory dist` when the pages are in a build folder:
 
 ```sh
-PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-mkdir -p .scratch
-nohup python3 -m http.server $PORT --bind 127.0.0.1 > .scratch/app.log 2>&1 < /dev/null &
-curl -sf http://127.0.0.1:$PORT/ > /dev/null && builder preview $PORT
+builder preview --run 'python3 -m http.server $PORT --bind 127.0.0.1'
 ```
 
-This lasts only as long as the process does.
+Always let Builder start the app. Your shell cannot bind or curl loopback ports, so a server you
+start there fails. Builder checks that the app answers.
 
 ## Check it
 
 `builder preview` with no argument says what is declared and whether it answers, and gives the
 address Preview shows. Open that address with `builder look` and look at it as the person would.
-If it fails, read the log it prints, or `.scratch/app.log`, fix it and declare again.
+If it fails, read the log it prints, fix it and declare again.
 `builder preview --stop` clears it.

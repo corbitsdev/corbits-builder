@@ -18,6 +18,10 @@ import {
 type Call = typeof CallSchema.infer;
 type CallOutput = { out?: string; err?: string; code?: number };
 type Input = Record<string, unknown>;
+type Parsed =
+  | { kind: "input"; input: Input }
+  | { kind: "help" }
+  | { kind: "error"; message: string };
 
 const CallSchema = type({
   plugin: "string",
@@ -120,27 +124,43 @@ function parseJsonObject(text: string): Input | string {
 }
 
 /**
- * The tool's input from its args: JSON as the only argument, or stdin JSON, positionals and flags.
+ * The tool's input from its args: JSON as the only argument, or stdin JSON, positionals and flags;
+ * `literals` are the args after `--`, positionals whatever they look like. A help flag counts only
+ * where a flag can stand, not as another flag's value.
  * node:util parseArgs needs every option declared up front, and dotted flags such as --input.kind
  * name fields no schema lists, so the args are read here.
  */
-function inputOf(
+function parseInput(
   tool: HostTool,
   args: readonly string[],
+  literals: readonly string[],
   stdin: string,
-): Input | string {
+): Parsed {
   const [first] = args;
-  if (args.length === 1 && first?.trim().startsWith("{"))
-    return parseJsonObject(first);
+  if (
+    args.length === 1 &&
+    literals.length === 0 &&
+    first?.trim().startsWith("{")
+  ) {
+    const given = parseJsonObject(first);
+    if (typeof given === "string") return { kind: "error", message: given };
+    return { kind: "input", input: given };
+  }
   const input = stdin.trim() === "" ? {} : parseJsonObject(stdin);
-  if (typeof input === "string") return `stdin ${input}`;
-  const lead = positionals(tool).filter((name) => input[name] === undefined);
+  if (typeof input === "string")
+    return { kind: "error", message: `stdin ${input}` };
+  const lead = positionals(tool);
+  const extra: string[] = [];
+  const place = (word: string) => {
+    const name = lead.find((field) => input[field] === undefined);
+    if (name === undefined) extra.push(word);
+    else input[name] = word;
+  };
   for (let index = 0; index < args.length; index++) {
     const arg = args[index] ?? "";
+    if (arg === "--help" || arg === "-h") return { kind: "help" };
     if (!arg.startsWith("--")) {
-      const name = lead.shift();
-      if (name !== undefined) input[name] = arg;
-      else return `does not take "${arg}" here; give fields as --name value`;
+      place(arg);
       continue;
     }
     const equals = arg.indexOf("=");
@@ -155,7 +175,14 @@ function inputOf(
       index++;
     }
   }
-  return input;
+  literals.forEach(place);
+  const [unplaced] = extra;
+  if (unplaced !== undefined)
+    return {
+      kind: "error",
+      message: `does not take "${unplaced}" here; give fields as --name value`,
+    };
+  return { kind: "input", input };
 }
 
 /** Runs one call from the isolation target against its tool, on the host. */
@@ -180,16 +207,20 @@ export async function runCall(
     };
   }
   if (isHelp(args[0])) return { out: toolHelp(tool) };
-  const json = args.includes("--json");
-  const fields = args.filter(
+  const end = args.includes("--") ? args.indexOf("--") : args.length;
+  const options = args.slice(0, end);
+  const json = options.includes("--json");
+  const fields = options.filter(
     (arg) => !OUTPUT_FLAGS.some((flag) => flag === arg),
   );
-  const input = inputOf(tool, fields, call.stdin);
-  if (typeof input === "string")
+  const parsed = parseInput(tool, fields, args.slice(end + 1), call.stdin);
+  if (parsed.kind === "help") return { out: toolHelp(tool) };
+  if (parsed.kind === "error")
     return {
-      err: `builder ${commandName(tool)} ${input}.\n\n${toolHelp(tool)}`,
+      err: `builder ${commandName(tool)} ${parsed.message}.\n\n${toolHelp(tool)}`,
       code: 2,
     };
+  const { input } = parsed;
   const arrayError = arrayFieldError(tool, input);
   if (arrayError !== undefined) return { err: arrayError, code: 2 };
   try {

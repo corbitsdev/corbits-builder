@@ -19,6 +19,7 @@ const PageTelemetrySchema = type({
   overflow: "boolean",
   scrollWidth: "number",
   innerWidth: "number",
+  widest: "string[]",
   brokenImages: "number",
 });
 
@@ -77,8 +78,39 @@ export function stepArgs(step: LookStep): readonly string[] {
 const BROWSER = "agent-browser";
 // .scratch is left out of saved code, so a default shot never lands in the person's app.
 const DEFAULT_OUT = ".scratch/look.png";
-const TELEMETRY_JS =
-  "({overflow:document.documentElement.scrollWidth>window.innerWidth,scrollWidth:document.documentElement.scrollWidth,innerWidth:window.innerWidth,brokenImages:Array.from(document.images).filter(i=>!i.complete||i.naturalWidth===0).length})";
+// A scroller holds its wide content in, except an absolute child whose offsetParent is outside it.
+const TELEMETRY_JS = `(() => {
+  const { scrollWidth } = document.documentElement;
+  const overflow = scrollWidth > window.innerWidth;
+  const right = (el) => Math.round(el.getBoundingClientRect().right + window.scrollX);
+  const widensPage = (el) => {
+    let at = el;
+    while (at && at !== document.body) {
+      const { position, overflowX } = getComputedStyle(at);
+      if (position === "fixed" || (at !== el && overflowX !== "visible")) return false;
+      at = position === "absolute" ? at.offsetParent : at.parentElement;
+    }
+    return true;
+  };
+  const name = (el) => [el.localName, ...[...el.classList].slice(0, 2)].join(".");
+  const wide = overflow
+    ? [...document.body.querySelectorAll("*")].filter((el) => right(el) > window.innerWidth && widensPage(el))
+    : [];
+  const widest = wide
+    .filter((el) => !wide.some((other) => other !== el && el.contains(other) && right(other) >= right(el)))
+    .sort((a, b) => right(b) - right(a))
+    .map((el) => {
+      const owner = name(el) === el.localName && el.parentElement.closest("[class]");
+      return (owner ? name(owner) + " " : "") + name(el) + "(right=" + right(el) + "px)";
+    });
+  return {
+    overflow,
+    scrollWidth,
+    innerWidth: window.innerWidth,
+    widest: [...new Set(widest)].slice(0, 3),
+    brokenImages: [...document.images].filter((i) => !i.complete || i.naturalWidth === 0).length,
+  };
+})()`;
 const LOOPBACK_HOSTS: readonly string[] = ["127.0.0.1", "localhost", "::1"];
 const LOOPBACK_HOST_SET: ReadonlySet<string> = new Set(LOOPBACK_HOSTS);
 const ALLOWED_BROWSER_DOMAINS = LOOPBACK_HOSTS.join(",");
@@ -158,7 +190,13 @@ async function resolveLookPage(
     resolved = await realpath(host);
   } catch (cause) {
     if (isErrnoCode(cause, "ENOENT") || isErrnoCode(cause, "ENOTDIR")) {
-      return { ok: false, error: `${raw} does not exist in your workspace.` };
+      const routeHint = path.startsWith("/")
+        ? ` For a running app route, pass the full preview URL (for example http://127.0.0.1:5173${path}).`
+        : "";
+      return {
+        ok: false,
+        error: `${raw} does not exist in your workspace.${routeHint}`,
+      };
     }
     throw cause;
   }
@@ -369,8 +407,11 @@ function formatLookResult(
   telemetry: PageTelemetry | undefined,
 ): ToolResult {
   const saved = paths.join(", ");
+  const widest = telemetry?.widest.length
+    ? `; widest: ${telemetry.widest.join(", ")}`
+    : "";
   const summary = telemetry
-    ? `Page: overflow=${telemetry.overflow ? `yes (${String(telemetry.scrollWidth)}>${String(telemetry.innerWidth)}px)` : "no"}, brokenImages=${String(telemetry.brokenImages)}`
+    ? `Page: overflow=${telemetry.overflow ? `yes (${String(telemetry.scrollWidth)}>${String(telemetry.innerWidth)}px${widest})` : "no"}, brokenImages=${String(telemetry.brokenImages)}`
     : undefined;
   const content = [
     `Saved ${saved}`,
@@ -378,7 +419,7 @@ function formatLookResult(
     ...(summary ? [summary] : []),
     `Console:\n${logged || "(nothing)"}`,
     `Errors:\n${errors || "(none)"}`,
-    `To see the ${paths.length > 1 ? "pictures" : "picture"}, pass ${paths.length > 1 ? JSON.stringify(paths) : saved} in the show input of your next shell call.`,
+    `To see the ${paths.length > 1 ? "pictures" : "picture"}, pass ${paths.length > 1 ? JSON.stringify(paths) : saved} in shell's show input, in the same or next call. No empty command is needed.`,
   ].join("\n\n");
   return {
     content,
@@ -502,7 +543,7 @@ export function lookCommand(target: () => Target): HostTool {
   return {
     name: "look",
     description:
-      "Your way to see a web page, a running preview or an HTML file you wrote: a browser cannot start inside your sandbox, so look opens the page in one on the host, saves a screenshot into your workspace and prints the page's console messages and errors. Pass the saved file in shell's show input to see the picture.",
+      "Your way to see a web page, a running preview or an HTML file you wrote: a browser cannot start inside your sandbox, so look opens the page in one on the host, saves a screenshot into your workspace and prints the page's console messages and errors. To see the picture, pass the saved file in shell's show input, in the same or next call. No empty command is needed.",
     inputSchema: {
       type: "object",
       properties: {

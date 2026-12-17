@@ -128,6 +128,45 @@ describe("isolation host CLI error steering", () => {
     );
   });
 
+  test("shows help instead of running the command when --help comes after a subcommand", async () => {
+    const result = await runCall(sampleTools, {
+      plugin: "builder",
+      argv: ["agents", "start", "--help"],
+      stdin: "",
+      cwd: "/tmp",
+    });
+
+    expect(result.out).toContain("builder agents <operation>");
+  });
+
+  test("passes a help word on as data when it is a flag's value or follows --", async () => {
+    const echo: HostTool = {
+      name: "echo",
+      description: "Answers with its input.",
+      inputSchema: {
+        type: "object",
+        properties: { text: { type: "string" }, label: { type: "string" } },
+      },
+      run: async (input) => ({ content: JSON.stringify(input) }),
+    };
+    const cases: [argv: string[], input: object][] = [
+      [["--label", "-h"], { label: "-h" }],
+      [["--label=--help"], { label: "--help" }],
+      [["--", "--help"], { text: "--help" }],
+      [["--label", "x", "--", "--json"], { label: "x", text: "--json" }],
+      [["--text", "x", "--", "y"], { text: "x", label: "y" }],
+    ];
+    for (const [argv, input] of cases) {
+      const result = await runCall([echo], {
+        plugin: "builder",
+        argv: ["echo", ...argv],
+        stdin: "",
+        cwd: "/tmp",
+      });
+      expect(JSON.parse(result.out ?? "null")).toEqual(input);
+    }
+  });
+
   test("lists closest valid commands for unknown subcommand like builder status", async () => {
     const result = await runCall(sampleTools, {
       plugin: "builder",
@@ -271,6 +310,53 @@ describe("lookCommand page validation and serveWorkspace", () => {
       expect(calls.match(/"batch","--bail"/g)).toHaveLength(1);
       expect(await Bun.file(a).bytes()).not.toEqual(await Bun.file(b).bytes());
       expect(await shot("empty-dir")).toMatchObject({ isError: true });
+    },
+    30_000,
+  );
+
+  testWithBrowser(
+    "names the element that widens the page, not one its scroller holds in",
+    async () => {
+      const scroller =
+        '<div style="overflow-x:auto"><p class="held" style="width:900px">x</p></div>';
+      const culprit =
+        '<div class="card"><span class="sr-only" style="position:absolute;left:400px;width:28px">x</span></div>';
+      const lookAt = async (body: string) => {
+        await writeFile(
+          join(workspace, "wide.html"),
+          `<!doctype html><body style="margin:0">${body}</body>`,
+        );
+        return lookCommand(() => target).run(
+          { url: "wide.html", width: 390, height: 844 },
+          { cwd: workspace },
+        );
+      };
+      expect(await lookAt(scroller + culprit)).toMatchObject({
+        content: expect.stringContaining(
+          "Page: overflow=yes (428>390px; widest: span.sr-only(right=428px)), brokenImages=0",
+        ),
+      });
+      expect(await lookAt(scroller)).toMatchObject({
+        content: expect.stringContaining("Page: overflow=no, brokenImages=0"),
+        data: { telemetry: { widest: [] } },
+      });
+      for (const { body, line } of [
+        {
+          body: '<div class="outer" style="width:900px"><p class="inner" style="width:410px">x</p></div>',
+          line: "(900>390px; widest: div.outer(right=900px), p.inner(right=410px))",
+        },
+        {
+          body: '<svg class="chart wide" style="display:block;width:420px"></svg>',
+          line: "(420>390px; widest: svg.chart.wide(right=420px))",
+        },
+        {
+          body: '<div class="hairline" style="width:391px">x</div>',
+          line: "(391>390px; widest: div.hairline(right=391px))",
+        },
+      ])
+        expect(await lookAt(body)).toMatchObject({
+          content: expect.stringContaining(`Page: overflow=yes ${line}`),
+        });
     },
     30_000,
   );

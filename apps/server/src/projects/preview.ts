@@ -65,7 +65,7 @@ async function shown(
   const state = liveState ?? (await session.preview.state());
   let how: string = state.state;
   if (state.state === "running") {
-    how = `running at ${String(state.url)}, the address the person's Preview shows; builder look can open it`;
+    how = `running at ${String(state.url)}, the address the person's Preview shows. Builder already checked that it answers. Your shell cannot curl or bind loopback ports, so open it with builder look`;
   } else if (state.state === "failed") {
     how = `failed: ${String(state.error)}${state.log?.length ? `\n${state.log.join("\n")}` : ""}`;
   }

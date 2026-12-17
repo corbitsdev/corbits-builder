@@ -22,9 +22,9 @@ export const BUNDLE_KINDS = [
 ] as const;
 const BUNDLE_KIND_SET: ReadonlySet<string> = new Set(BUNDLE_KINDS);
 export const isBundleKind = (kind: string) => BUNDLE_KIND_SET.has(kind);
-// A file the person attached to the project, filed under its filename; attaching the same name
-// again files its next version. A text file's content is its text, any other file's a base64
-// data: URL.
+// A file the person attached to the project, filed under its filename. A different file of the same
+// name is kept beside it under a numbered name; the same bytes stay one file. A text file's content
+// is its text, any other file's a base64 data: URL.
 export const MATERIAL_KIND = "material";
 // Any kind a model writes as text: a short slug, the known kinds among them. A kind the server does not
 // know is simply a document, filed, versioned, reviewed and approved like the known ones. A pattern

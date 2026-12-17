@@ -32,6 +32,12 @@ const DETAILS = "layout.details";
 // Keeps the refusal readable when a runaway outline fails at many paths at once.
 const MAX_SUMMARY_LENGTH = 600;
 
+const OUTLINE_EXAMPLE: Outline = {
+  mostlyOn: "computer",
+  sections: [{ name: "Tasks", pages: ["Board", "Archive"] }],
+  lists: [{ name: "Tasks", fields: ["Title", "Status"], compared: true }],
+};
+
 const NOTHING_ASKED = advise({ mostlyOn: "computer", sections: [], lists: [] });
 
 /** How a draft saves a pick the person removed. */
@@ -93,14 +99,12 @@ export const text = {
     noOutline: {
       problem:
         "The product requirements hold no outline of the app, so there is nothing to base the layout questions on.",
-      otherwise:
-        "Start the mockups without decide-layout, or save the product requirements again with their outline as requirements.outline.",
+      otherwise: `Start the mockups without decide-layout, or save the product requirements again with their outline as requirements.outline, in this shape: ${JSON.stringify(OUTLINE_EXAMPLE)}`,
     },
     unfit: {
       problem: (summary: string) =>
         `The outline saved with the product requirements does not fit: ${summary}`,
-      otherwise:
-        "Start the mockups without decide-layout, or save the product requirements again with an outline as requirements.outline that fits.",
+      otherwise: `Start the mockups without decide-layout, or save the product requirements again with an outline as requirements.outline in this shape: ${JSON.stringify(OUTLINE_EXAMPLE)}`,
     },
     nothingToAsk: {
       problem:

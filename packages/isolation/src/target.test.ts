@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { parseSandboxSettings } from "./sandbox-run.ts";
 import {
+  createTarget,
   hostLoopbackPorts,
   sandboxCommand,
   sandboxSettings,
@@ -95,6 +96,26 @@ describe("sandbox loopback policy", () => {
     for (const hostPort of [0, 65536])
       expect(() => proxiedSettingsFor({ hostPort })).toThrow();
   });
+});
+
+describeSandboxed("temporary files in the sandbox", () => {
+  test("stay in the target's home, never in the folder every project shares", async () => {
+    const made = await mkdtemp(join(tmpdir(), "sbx-tmp-"));
+    const root = await realpath(made);
+    const shared = `/tmp/claude/${basename(root)}`;
+    try {
+      const target = await createTarget(optionsIn(root, { commands: [] }));
+      const { output } = await target.exec("seq 1 6000");
+      const log = /\$TMPDIR\/output-\S+/.exec(output)?.[0];
+      const lines = await target.exec(`wc -l < "${String(log)}"`);
+      expect(lines.output.trim()).toBe("6000");
+      const leak = await target.exec(`mkdir -p /tmp/claude; touch ${shared}`);
+      expect(leak.code).not.toBe(0);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(shared, { force: true });
+    }
+  }, 60_000);
 });
 
 // Runs the Linux settings through the runtime's real proxy, which is the same code on both

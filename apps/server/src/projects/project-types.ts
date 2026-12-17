@@ -81,6 +81,8 @@ export const ArtifactVersion = type({
   "writtenFor?": { step: "string", version: "number", at: "string" },
   "openQuestions?": "unknown",
   "approaches?": "unknown",
+  // The name the person's file came with; its title is numbered when that name was taken.
+  "attachedAs?": "string",
   // A version saved as a folder: its files are that version of the Files folder, not the content.
   "files?": { id: "string", version: "number.integer > 0" },
 });
