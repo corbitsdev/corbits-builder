@@ -1,3 +1,4 @@
+import { dockFade } from "@corbits-builder/plugin-ui/dock-fade";
 import { useId, type ReactNode, type Ref } from "react";
 import styles from "./plugin-space.module.css";
 
@@ -21,7 +22,7 @@ export function PluginSpace({
       <h2 ref={headingRef} id={id} className={styles.title} tabIndex={-1}>
         {title}
       </h2>
-      <div className={styles.body}>{children}</div>
+      <div className={`${styles.body} ${dockFade.scroller}`}>{children}</div>
     </aside>
   );
 }

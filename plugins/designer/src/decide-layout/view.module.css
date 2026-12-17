@@ -1,11 +1,12 @@
-/* The bottom padding clears the prompt box, so the cards' last row can scroll above it. */
+/* The room at the foot clears the prompt box, so the cards' last row can scroll above it. */
 .stage {
+  --dock-fade-clearance: calc(var(--space-6) + var(--box-height, 0px));
+
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-5);
   padding-inline: var(--space-6);
-  padding-block-end: calc(var(--space-6) + var(--box-height, 0px));
 }
 
 .stage > * {

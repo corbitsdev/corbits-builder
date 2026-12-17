@@ -126,6 +126,13 @@
   /* A gentle tint of the gray: the sidebar's cards, set just off the page without reading as a
      panel. */
   --wb-canvas: var(--surface-tint);
+  /* How much of the ground a fade lays where what scrolls runs under something floating over it,
+     the prompt box or the chat's header: eased, so text thins out gradually rather than on an
+     even ramp that reads as an edge, and at its fullest still short of solid, so a little of what
+     is behind shows. */
+  --wb-fade-low: 30%;
+  --wb-fade-mid: 66%;
+  --wb-fade-full: 88%;
   --wb-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 6%, transparent);
   /* What lifts off the page while the person is in it: wide and soft, so it reads as height
      rather than as an edge; dark mode below. */

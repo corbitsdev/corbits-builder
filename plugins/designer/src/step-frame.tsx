@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 import { Button } from "@corbits/react-ui";
 import { ArrowLeft } from "lucide-react";
+import { dockFade } from "@corbits-builder/plugin-ui/dock-fade";
 import styles from "./step-frame.module.css";
 
 /**
@@ -8,7 +9,9 @@ import styles from "./step-frame.module.css";
  * scrolls. The frame carries `back`, so a `StepBack` stays in the page's top corner while the stage
  * scrolls, and the stage sets `--step-top`, its own top padding, which a `StepHeading` reads to
  * centre its eyebrow on the corner buttons. A screen lays out what scrolls with `stageClassName`,
- * minding not to set the stage's top padding.
+ * minding not to set the stage's top padding, and gives the room below it as
+ * `--dock-fade-clearance` rather than bottom padding: the stage fades into the prompt box at its
+ * foot.
  */
 export function StepFrame({
   back,
@@ -30,7 +33,9 @@ export function StepFrame({
     >
       {back}
       <div
-        className={[styles.stage, stageClassName].filter(Boolean).join(" ")}
+        className={[styles.stage, dockFade.scroller, stageClassName]
+          .filter(Boolean)
+          .join(" ")}
         data-slot="step-stage"
       >
         {children}

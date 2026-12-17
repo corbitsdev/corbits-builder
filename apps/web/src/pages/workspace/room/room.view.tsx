@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from "react";
 import { ComposerWords } from "@corbits-builder/plugin-ui/screen-actions";
+import { dockFade } from "@corbits-builder/plugin-ui/dock-fade";
 import { wording } from "../../../config.ts";
 import {
   ArtifactPane,
@@ -160,7 +161,7 @@ function RoomConversationPane({
         className={styles.conversation}
         data-entries={entriesShown ? "" : undefined}
       >
-        <RoomThread {...conversation.thread}>
+        <RoomThread {...conversation.thread} logClassName={dockFade.scroller}>
           <EmptyConversation empty={conversation.empty} />
         </RoomThread>
       </div>

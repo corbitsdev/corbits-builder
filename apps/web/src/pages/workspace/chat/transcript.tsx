@@ -100,6 +100,8 @@ export type RoomThreadContent = {
 
 export type RoomThreadProps = RoomThreadContent & {
   children?: ReactNode;
+  /** Added to the log, the thread's scroller. */
+  logClassName?: string;
 };
 
 function ThreadMessage({
@@ -307,6 +309,7 @@ export function RoomThread({
   screenOf,
   screenSupplies,
   children,
+  logClassName,
 }: RoomThreadProps) {
   const sections = threadSections(threadItems(turns, questions));
   const last = sections.at(-1);
@@ -322,7 +325,11 @@ export function RoomThread({
     >
       <ConversationContent
         aria-label={wording.conversation.label}
-        className={styles.log}
+        className={
+          logClassName === undefined
+            ? styles.log
+            : `${styles.log} ${logClassName}`
+        }
       >
         {sections.map((section, position) => {
           if (section.kind === "person") {

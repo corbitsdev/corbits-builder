@@ -9,6 +9,7 @@ import {
 } from "react";
 import { wording } from "../../../config.ts";
 import { Panel, PanelContent, PanelPane, panelTabIds } from "@corbits/react-ui";
+import { dockFade } from "@corbits-builder/plugin-ui/dock-fade";
 import styles from "./artifact-pane.module.css";
 import {
   DeliverableBody,
@@ -163,7 +164,7 @@ function DocumentTabPane({
   return (
     <PanelPane
       value={item.id}
-      {...(current && fillsPane(state) ? { className: FILL_PANE } : {})}
+      className={current && fillsPane(state) ? FILL_PANE : dockFade.scroller}
       id={ids.pane}
     >
       <DeliverableBody
@@ -262,6 +263,7 @@ function ArtifactPaneBody({
         <PanelPane
           key={tab.value}
           value={tab.value}
+          className={dockFade.scroller}
           id={panelTabIds(TAB_PREFIX, tab.value).pane}
         >
           {pluginPane(tab.pane)}

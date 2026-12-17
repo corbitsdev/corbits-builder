@@ -16,6 +16,7 @@ import {
   useComposerBridge,
   type ComposerBridgeConfig,
 } from "@corbits-builder/plugin-ui/composer-bridge";
+import { dockFade } from "@corbits-builder/plugin-ui/dock-fade";
 import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
 import { ScreenSettledLine } from "@corbits-builder/plugin-ui/screen-card";
 import { text } from "./definition.ts";
@@ -160,7 +161,7 @@ export function ShotStage({
   onError: () => void;
 }) {
   return (
-    <div className={grid.shotScroll}>
+    <div className={`${grid.shotScroll} ${dockFade.scroller}`}>
       <div className={grid.shotStage} data-slot="review-shot-stage">
         <ScreenshotPins
           target={picture}
@@ -232,7 +233,7 @@ function Gallery({
 }) {
   return (
     <div
-      className={grid.scroll}
+      className={`${grid.scroll} ${dockFade.scroller}`}
       data-slot="review-grid"
       ref={(element) => {
         if (element !== null) element.scrollTop = scrollRef.current;
@@ -334,7 +335,9 @@ function Review({
     setDevice(null);
   };
   let page = (
-    <div className={`${styles.stage} ${live === "phone" ? grid.phone : ""}`}>
+    <div
+      className={`${styles.stage} ${dockFade.clear} ${live === "phone" ? grid.phone : ""}`}
+    >
       <PageFrame
         files={{ ...files, url: files.url + effectiveHash }}
         title={text.title}

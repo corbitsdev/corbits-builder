@@ -277,7 +277,7 @@
   z-index: -1;
   background: linear-gradient(
     to top,
-    color-mix(in oklch, var(--wb-background) 88%, transparent),
+    color-mix(in oklch, var(--wb-background) var(--wb-fade-full), transparent),
     var(--wb-background)
   );
   pointer-events: none;
@@ -294,9 +294,11 @@
   height: var(--space-5);
   background: linear-gradient(
     to bottom,
-    color-mix(in oklch, var(--wb-background) 88%, transparent),
-    color-mix(in oklch, var(--wb-background) 66%, transparent) 35%,
-    color-mix(in oklch, var(--wb-background) 30%, transparent) 70%,
+    color-mix(in oklch, var(--wb-background) var(--wb-fade-full), transparent),
+    color-mix(in oklch, var(--wb-background) var(--wb-fade-mid), transparent)
+      35%,
+    color-mix(in oklch, var(--wb-background) var(--wb-fade-low), transparent)
+      70%,
     transparent
   );
   pointer-events: none;

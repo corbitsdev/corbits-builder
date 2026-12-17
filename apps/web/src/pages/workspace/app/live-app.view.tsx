@@ -8,6 +8,7 @@ import {
   LoaderCircle,
   TriangleAlert,
 } from "lucide-react";
+import { dockFade } from "@corbits-builder/plugin-ui/dock-fade";
 import { wording } from "../../../config.ts";
 import { Button, uiIcon } from "../../../components/primitives.tsx";
 import {
@@ -21,7 +22,7 @@ import styles from "./live-app.module.css";
 
 const FAILED_LOG_LINES = 12;
 const text = wording.liveApp;
-const STATE = styles.state;
+const STATE = `${styles.state} ${dockFade.scroller}`;
 
 function Log({ lines }: { lines: readonly string[] | undefined }) {
   if (!lines?.length) return null;
@@ -34,7 +35,7 @@ function FailedStandIn({
   app: Extract<AppState, { state: "failed" }>;
 }) {
   return (
-    <div className={styles.state} role="alert">
+    <div className={STATE} role="alert">
       <EmptyState
         icon={<TriangleAlert />}
         title={app.error ?? text.failed}
@@ -60,7 +61,7 @@ function StandIn({
 }) {
   if (app.state === "loading")
     return (
-      <div className={styles.state} role="status">
+      <div className={STATE} role="status">
         <EmptyState
           icon={<LoaderCircle className={styles.spinner} />}
           title={text.loading}
@@ -70,7 +71,7 @@ function StandIn({
   if (app.state === "unavailable")
     return (
       <EmptyState
-        className={STATE ?? ""}
+        className={STATE}
         icon={<AppWindow />}
         title={text.unavailableTitle}
         description={text.unavailable}
@@ -78,7 +79,7 @@ function StandIn({
     );
   if (app.state === "refused" || app.state === "error")
     return (
-      <div className={styles.state} role="alert">
+      <div className={STATE} role="alert">
         <EmptyState icon={<TriangleAlert />} title={app.reason} />
         {onRetry === undefined ? null : (
           <Button variant="outline" size="sm" onClick={onRetry}>
@@ -91,7 +92,7 @@ function StandIn({
   if (app.state === "not_built")
     return (
       <EmptyState
-        className={STATE ?? ""}
+        className={STATE}
         icon={<AppWindow />}
         title={text.notBuiltTitle}
         description={text.notBuilt}
@@ -100,14 +101,14 @@ function StandIn({
   if (app.state === "stopped")
     return (
       <EmptyState
-        className={STATE ?? ""}
+        className={STATE}
         icon={<AppWindow />}
         title={text.stopped}
         description={text.stoppedNote}
       />
     );
   return (
-    <div className={styles.state} role="status">
+    <div className={STATE} role="status">
       <EmptyState
         icon={<LoaderCircle className={styles.spinner} />}
         title={text.phase[app.phase]}

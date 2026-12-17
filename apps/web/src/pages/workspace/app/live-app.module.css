@@ -132,16 +132,17 @@ summary.checklistRow:hover {
 }
 
 /* Every state but the running app is one centered block in the empty pane, scrolling clear of the
-   prompt box floating over its foot when the pane is shorter than it. */
+   prompt box floating over its foot, and the fade into it, when the pane is shorter than it. */
 .state {
+  --dock-fade-clearance: calc(var(--space-6) + var(--box-height, 0px));
+
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-3);
   width: min(100%, 40rem);
   margin: auto;
-  padding: var(--space-6) var(--space-6)
-    calc(var(--space-6) + var(--box-height, 0px));
+  padding: var(--space-6) var(--space-6) 0;
   overflow: auto;
 }
 

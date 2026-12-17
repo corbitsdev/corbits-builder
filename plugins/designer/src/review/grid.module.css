@@ -1,10 +1,12 @@
-/* Both views scroll clear of the prompt box over their foot and the floating bar at their side. */
+/* Both views scroll clear of the prompt box over their foot, and the fade into it, and of the
+   floating bar at their side. */
 .scroll,
 .shotScroll {
+  --dock-fade-clearance: calc(var(--space-6) + var(--box-height, 0px));
+
   flex: 1;
   min-height: 0;
-  padding: var(--space-12) min(64px, 8%)
-    calc(var(--space-6) + var(--box-height, 0px));
+  padding: var(--space-12) min(64px, 8%) 0;
   overflow-y: auto;
 }
 

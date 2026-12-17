@@ -123,9 +123,10 @@
 }
 
 /* A full-bleed interactive device preview cannot scroll past the prompt box, so it stops above the
-   dock. */
+   dock, with nothing running behind the box to fade. */
 .page > [data-slot="plugin-space"]:has([data-slot="device-preview"]) {
   --box-height: 0px;
+  --dock-fade-reach: 0px;
 
   margin-bottom: var(--dock-height, 0px);
 }
@@ -138,61 +139,19 @@
   );
 }
 
-/* Whatever runs on behind the prompt box (the conversation, a written page, a plugin's screen)
-   fades into the page just before the box begins rather than meeting it at a hard line. The fade
-   is the dock's, so every view under it has it; only a view that stops above the dock, as the
-   device preview does, has nothing running behind the box to fade. */
-.conversationPane,
-.page {
-  /* The fade belongs to the box: tight, under a line tall, full where the box's edge begins, which stands
-     a step inside the dock, so the way down to the latest turn stays clear of it. It veils the text
-     mostly, not wholly, so what runs on beside the box still faintly shows. */
-  --veil: var(--space-5);
-  --veil-reach: calc(var(--dock-height, 0px) - var(--space-2) + var(--veil));
-  --veil-color: var(--wb-background);
-  --veil-full: color-mix(in oklch, var(--veil-color) 88%, transparent);
-}
-
-/* A written page on the gray ground ends above the box, so the fade rises in the ground's gray. */
-.page[data-ground="grey"] {
-  --veil-color: var(--wb-frame);
-}
-
-/* The log scrolls on past the fade too, so its last line can always come clear of it. */
 .conversationPane [data-slot="conversation-content"] {
   /* The scroll bar's room is kept whether the log overflows or not, so the prompt box growing or
      shrinking, which tips the log in and out of overflowing, never slides the turns sideways. */
   scrollbar-gutter: stable;
-  padding-bottom: calc(var(--dock-height, 0px) + var(--veil) + var(--space-2));
+  /* The log scrolls on past the fade at its foot, so its last line can always come clear of it.
+     The room is the fade's, after the log's own gap above it, not the log's bottom padding. */
+  padding-bottom: 0;
   scroll-padding-bottom: var(--dock-height, 0px);
+  --dock-fade-clearance: calc(var(--dock-height, 0px) + var(--space-3));
 }
 
 .conversationPane [data-slot="conversation-scroll-button"] {
   bottom: calc(var(--dock-height, 0px) + var(--space-2));
-}
-
-/* The veil over the turns' or a written page's foot, stopping short of the scroll bar's strip,
-   which overlays them, so the bar stays plain all the way down: the page's color rising through
-   the fade, eased so the text thins out gradually rather than at an even ramp that reads as an
-   edge. A plain gradient, as Electron drops a mask on anything that blurs what is behind it. */
-.conversationPane::after,
-.page:not(:has([data-slot="device-preview"]))::after {
-  position: absolute;
-  inset-inline: 0 var(--space-4);
-  bottom: 0;
-  z-index: 1;
-  height: var(--veil-reach);
-  pointer-events: none;
-  content: "";
-  background: linear-gradient(
-    to bottom,
-    transparent,
-    color-mix(in oklch, var(--veil-color) 30%, transparent)
-      calc(var(--veil) * 0.3),
-    color-mix(in oklch, var(--veil-color) 66%, transparent)
-      calc(var(--veil) * 0.65),
-    var(--veil-full) var(--veil)
-  );
 }
 
 /* The prompt box, and what stands in its place, floating at the pane's foot on the box's measure in

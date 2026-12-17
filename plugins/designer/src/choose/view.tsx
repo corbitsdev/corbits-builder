@@ -14,6 +14,7 @@ import { useComposerBridge } from "@corbits-builder/plugin-ui/composer-bridge";
 import { ScreenActions } from "@corbits-builder/plugin-ui/screen-actions";
 import { ScreenSettled } from "@corbits-builder/plugin-ui/screen-card";
 import { Comparison } from "@corbits-builder/plugin-ui/comparison";
+import { dockFade } from "@corbits-builder/plugin-ui/dock-fade";
 import { PageFrame } from "@corbits-builder/plugin-ui/page-frame";
 import { text } from "./definition.ts";
 import type { Comment, Input, Output } from "./schema.ts";
@@ -235,7 +236,7 @@ function Choose({
       data-slot="design-choice"
       aria-label={text.title}
     >
-      <div className={styles.stage}>
+      <div className={`${styles.stage} ${dockFade.scroller}`}>
         {input.note === undefined ? null : (
           <p className={styles.note}>{input.note}</p>
         )}

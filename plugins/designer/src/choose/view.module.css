@@ -3,19 +3,22 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  --dock-fade-color: var(--wb-frame, var(--wb-background));
+
   background: var(--wb-frame, var(--wb-background));
 }
 
 /* Scrolls the whole page, clear of the close button over its top corner and of the prompt box
    floating over its foot. */
 .stage {
+  --dock-fade-clearance: calc(var(--space-6) + var(--box-height, 0px));
+
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: var(--space-3);
   min-height: 0;
-  padding: var(--space-12) var(--space-6)
-    calc(var(--space-6) + var(--box-height, 0px));
+  padding: var(--space-12) var(--space-6) 0;
   overflow-y: auto;
 }
 

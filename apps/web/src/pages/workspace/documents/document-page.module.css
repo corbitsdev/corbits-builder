@@ -109,6 +109,8 @@
   /* On the gray ground the page is a sheet of paper raised on it. On dark the ground is black, as
      the page color is, so the sheet takes the first raised step. */
   [data-ground="grey"] .reader {
+    --dock-fade-color: var(--wb-frame);
+
     background: var(--wb-frame);
   }
 

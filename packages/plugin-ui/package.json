@@ -13,6 +13,7 @@
     "./comparison": "./src/comparison.tsx",
     "./composer-bridge": "./src/composer-bridge.tsx",
     "./credential-form": "./src/credential-form.tsx",
+    "./dock-fade": "./src/dock-fade.ts",
     "./markdown": "./src/markdown.tsx",
     "./page-frame": "./src/page-frame.tsx",
     "./password-input": "./src/password-input.tsx",

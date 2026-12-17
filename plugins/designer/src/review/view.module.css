@@ -42,7 +42,8 @@
 }
 
 /* The preview fills the stage while the floating action bar hovers over it. A live page cannot
-   scroll past the prompt box, so it ends above it. */
+   scroll past the prompt box, so it ends above it at a clean edge, with no fade over the frame's
+   own scroll bar. */
 .stage {
   position: relative;
   display: flex;
