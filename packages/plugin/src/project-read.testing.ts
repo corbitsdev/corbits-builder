@@ -2,7 +2,7 @@ import type { ProjectRead } from "./definitions.ts";
 
 /**
  * A project as a surface's state or an intent reads it, holding nothing but what a test gives: no
- * values, facts, plan, runs, artifacts or offered plans, and an idle coordinator that never settled.
+ * values, facts, plan, runs, artifacts or offered plans, and an idle coordinator.
  */
 export function fakeProjectRead(given: Partial<ProjectRead> = {}): ProjectRead {
   return {
@@ -12,7 +12,7 @@ export function fakeProjectRead(given: Partial<ProjectRead> = {}): ProjectRead {
     plan: [],
     planned: [],
     now: Date.parse("2026-01-01T00:00:00.000Z"),
-    coordinator: { working: false },
+    coordinator: { working: false, on: [] },
     runs: [],
     artifacts: [],
     asking: [],

@@ -332,6 +332,7 @@ export class Projects {
         runningRuns: session.project.data.runs.filter(
           (run) => run.status === "running",
         ),
+        handoffWorking: session.project.hasActiveHandoff(),
       };
     }
     const { state, log } = await this.core().readSnapshotByProject(
@@ -935,12 +936,25 @@ export class Projects {
             );
             if (!intent)
               return refuse(404, "action_not_found", "No such action.");
+            const epoch = session.stopEpoch;
+            const halted = () =>
+              session.isClosed ||
+              session.isStopping ||
+              session.stopEpoch !== epoch;
             const raw = await readJsonBody(request);
             const body = PluginActionBody(raw);
             if (body instanceof type.errors)
               return refuse(400, "invalid_input", body.summary);
             const checked = intent.validate(body.input ?? {});
             if (!checked.ok) return refuse(400, "invalid_input", checked.text);
+            if (session.isStopping) await session.waitStopped();
+            if (session.isClosed)
+              return refuse(
+                409,
+                "session_closed",
+                "The project session is closed.",
+              );
+            if (halted()) return json({ ok: true });
             const pluginSettings = this.settings.pluginSettings(
               session.options.tenantId,
             );
@@ -948,10 +962,16 @@ export class Projects {
               projectRead(session, session.planSteps(), pluginSettings, plugin),
               checked.input,
             );
+            const wakes = intent.definition.wakes ?? true;
+            const origins =
+              done.note !== undefined && wakes
+                ? [{ plugin, action }]
+                : undefined;
             if (done.folder !== undefined) {
               const artifact = session.project.artifact(done.folder.of);
               const read =
                 artifact && (await session.project.content(artifact));
+              if (halted()) return json({ ok: true });
               const saved = read?.version.files;
               if (!artifact || !read || !saved)
                 return refuse(
@@ -965,6 +985,7 @@ export class Projects {
                 saved,
                 done.folder.edit,
               );
+              if (halted()) return json({ ok: true });
               if (typeof files === "string")
                 return refuse(409, "edit_refused", files);
               await session.project.file({
@@ -974,16 +995,23 @@ export class Projects {
                 files,
                 artifactId: artifact.artifactId,
               });
+              if (halted()) return json({ ok: true });
             }
-            if (done.saves.length > 0)
+            if (done.saves.length > 0) {
               await session.project.record({
                 type: "values.saved",
                 values: Object.fromEntries(
                   done.saves.map(({ name, value }) => [name, value]),
                 ),
               });
-            if (done.note !== undefined)
-              await session.note(done.note, intent.definition.wakes ?? true);
+              if (halted()) return json({ ok: true });
+            }
+            if (done.note !== undefined) {
+              const note = done.note;
+              await session.withHandoff(origins, () =>
+                session.note(note, wakes, origins, epoch),
+              );
+            }
             return json({ ok: true });
           },
         ),

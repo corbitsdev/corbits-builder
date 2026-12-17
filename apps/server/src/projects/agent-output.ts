@@ -5,6 +5,7 @@ import {
   VALUES_FILE,
 } from "@corbits-builder/isolation/preview-runner";
 import { isBundleKind } from "@corbits-builder/schemas/artifact";
+import { mergeOrigins } from "../core/project-module.ts";
 import type { Change, RunRecord } from "./project.ts";
 import { AGENTS_FOLDER, isErrorCode, type SessionContext } from "./shared.ts";
 
@@ -70,11 +71,21 @@ async function recordAndNote(
   change: Change,
   expectedStatus: RunRecord["status"],
   report: string,
+  beforeNote?: () => Promise<void>,
 ) {
-  if (session.run(runId).status !== "running") return;
-  await session.project.record(change);
-  if (session.run(runId).status !== expectedStatus) return;
-  await session.note(report);
+  const epoch = session.stopEpoch;
+  if (session.isStopping) return;
+  const run = session.run(runId);
+  if (run.status !== "running") return;
+  const origins = mergeOrigins(run.origins, [
+    { plugin: run.plugin, action: run.action },
+  ]);
+  await session.withHandoff(origins, async () => {
+    await session.project.record(change);
+    if (session.run(runId).status !== expectedStatus) return;
+    if (beforeNote !== undefined) await beforeNote();
+    await session.note(report, true, origins, epoch);
+  });
 }
 
 export async function failRun(
@@ -85,17 +96,15 @@ export async function failRun(
   error: string,
   detail = "",
 ) {
-  if (session.run(runId).status !== "running") return;
-  await session.project.record({
-    type: "run.ended",
+  const summary = `${agent} failed: ${error}${detail}`;
+  await recordAndNote(
+    session,
     runId,
-    status: "failed",
-    error,
-  });
-  if (session.run(runId).status !== "failed") return;
-  await session.project.recordError(`${agent} failed: ${error}${detail}`);
-  const report = `${agent} failed: ${error}${detail}\n\nNext: ${again}, or tell the person what went wrong.`;
-  await session.note(report);
+    { type: "run.ended", runId, status: "failed", error },
+    "failed",
+    `${summary}\n\nNext: ${again}, or tell the person what went wrong.`,
+    () => session.project.recordError(summary),
+  );
 }
 
 export async function pauseRun(

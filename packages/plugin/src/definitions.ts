@@ -83,6 +83,12 @@ export type ArtifactRead = Pick<
   "artifactId" | "kind" | "version" | "filedAt" | "approvedVersion"
 >;
 
+/** One plugin action origin carried by active coordinator or specialist work. */
+export type WorkOrigin = {
+  readonly plugin: string;
+  readonly action: string;
+};
+
 export type ProjectRead = {
   value(name: string): unknown;
   setting(key: string): unknown;
@@ -96,10 +102,14 @@ export type ProjectRead = {
   now: number;
   /**
    * working: the coordinator has a waking message, from the person or a note such as a run's report,
-   * that it has not finished with. settledAt: when, as an ISO time, it last finished with all of
-   * them; absent before it ever did.
+   * that it has not finished with. on: active work origins carried by unhandled waking notes,
+   * in-flight handoffs, and running specialist agents (open questions live in `asking`, never here,
+   * so waiting never looks like working).
    */
-  coordinator: { working: boolean; settledAt?: string };
+  coordinator: {
+    working: boolean;
+    on: readonly WorkOrigin[];
+  };
   runs: readonly RunRead[];
   artifacts: readonly ArtifactRead[];
   asking: readonly { plugin: string; action: string }[];

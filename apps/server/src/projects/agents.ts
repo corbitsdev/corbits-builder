@@ -64,6 +64,8 @@ type Spawn = {
   // For an agent the coordinator starts itself: the skills it chose and the name of what it makes.
   skills?: Readonly<Record<string, Readonly<Record<string, string>>>>;
   title?: string;
+  // When set, aborts if the session stopped after the caller's epoch before launch.
+  expectedEpoch?: number;
 };
 
 // An agent's minutes when neither its action nor the coordinator gives any.
@@ -207,7 +209,7 @@ export async function spawn(
   session: SessionContext,
   spec: Spawn,
 ): Promise<{ runId: string }> {
-  const epoch = session.stopEpoch;
+  const epoch = spec.expectedEpoch ?? session.stopEpoch;
   assertSessionActive(session, epoch);
   const agent = agentOf(session, spec.workflow);
   const runId = newId("agent");

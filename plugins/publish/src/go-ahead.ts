@@ -13,8 +13,8 @@ export const PUBLISH_PLAN = "publish.plan";
 export const PUBLISH_GO_AHEAD = "publish.go-ahead";
 
 // The project value for the person's latest press in the Publish tab, to publish the app or take it
-// down, as { for, at }. The server's clock dates it. The tab shows the work under way from it until
-// the coordinator next settles, because nothing else records that the person asked.
+// down, as { for, at }. The server's clock dates it. The tab reads it to tell a publish ask origin
+// from a take-down ask origin and to recognize a fresh publish press after a recorded release.
 export const PUBLISH_ASKED = "publish.asked";
 
 export const PublishAsked = type({
