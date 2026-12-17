@@ -18,6 +18,12 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
+  /* The fields' scroll, named here so the footer beside them can follow it. */
+  timeline-scope: --provider-fields;
+}
+
+.dialogForm > [data-slot="dialog-body"] {
+  scroll-timeline: --provider-fields block;
 }
 
 .dialogFooter {
@@ -30,12 +36,26 @@
   /* The header's band, mirrored: as close over the hairline as the title sits under its own. */
   padding: 10px var(--space-4);
   border-top: 1px solid var(--wb-divider);
-  /* Raised a little over the fields scrolling under it, so the list reads as passing beneath. */
+  /* Raised a little over the fields while some run on beneath it, so the list reads as passing
+     under it. Fields that fit leave the scroll timeline inactive, and with it the shadow; at the
+     list's end the shadow lifts, as nothing is under it any more. */
   position: relative;
   z-index: 1;
   background: var(--surface-overlay);
-  box-shadow: 0 -4px 14px -6px
-    color-mix(in srgb, var(--foreground) 20%, transparent);
+  animation: raised linear both;
+  animation-timeline: --provider-fields;
+}
+
+@keyframes raised {
+  from,
+  90% {
+    box-shadow: 0 -4px 14px -6px
+      color-mix(in srgb, var(--foreground) 20%, transparent);
+  }
+
+  to {
+    box-shadow: 0 -4px 14px -6px transparent;
+  }
 }
 
 .customForm {
