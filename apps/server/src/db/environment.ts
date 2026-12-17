@@ -3,6 +3,20 @@ import { join, resolve } from "node:path";
 import { type } from "arktype";
 
 const Port = type("string.integer.parse").to("1 <= number.integer <= 65535");
+const PortRange = type(/^\d+-\d+$/).pipe((value, ctx) => {
+  const [fromText, toText] = value.split("-");
+  const from = Number(fromText);
+  const to = Number(toText);
+  if (
+    !Number.isInteger(from) ||
+    !Number.isInteger(to) ||
+    from < 1 ||
+    to > 65535 ||
+    from > to
+  )
+    return ctx.error("a port range like 4100-4119 between 1 and 65535");
+  return { from, to };
+});
 const BooleanFlag = type("'0' | '1' | 'true' | 'false'").pipe(
   (value) => value === "1" || value === "true",
 );
@@ -11,6 +25,7 @@ const ServerEnv = type({
   "HOST?": "string > 0",
   "PORT?": Port,
   "FILES_PORT?": Port,
+  "LIVE_APP_PORTS?": PortRange,
   "BUILDER_DB_PATH?": "string > 0",
   "BUILDER_DATA?": "string > 0",
   "SERVER_PUBLIC_URL?": "string.url",
@@ -32,6 +47,7 @@ const SERVER_ENV_KEYS = [
   "HOST",
   "PORT",
   "FILES_PORT",
+  "LIVE_APP_PORTS",
   "BUILDER_DB_PATH",
   "BUILDER_DATA",
   "SERVER_PUBLIC_URL",
@@ -48,7 +64,7 @@ const SERVER_ENV_KEYS = [
 // Single validated entry point for reading process environment variables in apps/server.
 const raw: Readonly<Record<string, string | undefined>> = process.env;
 
-function parseServerEnv(
+export function parseServerEnv(
   source: Record<string, string | undefined>,
 ): ServerEnvironment {
   const input: Record<string, string | undefined> = {};

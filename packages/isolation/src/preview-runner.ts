@@ -39,6 +39,7 @@ type Ended = {
   log: string[];
   at: number;
   declared: string;
+  proxyExhausted?: boolean;
 };
 type Socket = ServerWebSocket<{
   url: string;
@@ -63,6 +64,10 @@ export type PreviewOptions = {
   createTarget?: TargetFactory;
   /** How long a started preview has to bind its port before failing. Defaults to 45_000 ms. */
   startupTimeoutMs?: number;
+  /** Bind address for the preview proxy when `ports` is set; ignored without `ports` so previews stay loopback-only. */
+  hostname?: string;
+  /** Fixed port range for the preview proxy (such as Docker published ports); defaults to any free port. */
+  ports?: { from: number; to: number };
 };
 
 // An agent's skills sit beside its inputs; neither is part of the app.
@@ -97,6 +102,8 @@ const LOOPBACK_HOSTS: ReadonlySet<string> = new Set([
   "localhost",
   "[::1]",
 ]);
+const PROXY_PORTS_EXHAUSTED =
+  "No live preview port is free right now. Close another open project and try again in a minute.";
 
 function declaredRun(values: Readonly<Record<string, unknown>> | undefined) {
   const run = values?.["stack.run"];
@@ -227,8 +234,8 @@ export class Preview {
       this.options.blockedPorts,
     );
     if (address) {
-      this.proxy ??= this.serve();
-      if (!(await answers(address)))
+      if (!(await answers(address))) {
+        await this.releaseProxy();
         return this.closed
           ? { state: "stopped" }
           : {
@@ -236,7 +243,13 @@ export class Preview {
               error: `Nothing answers at ${address.href}.`,
               log: [],
             };
-      if (this.closed || !this.proxy) return { state: "stopped" };
+      }
+      if (this.closed) return { state: "stopped" };
+      const proxyError = this.ensureProxy();
+      if (proxyError !== undefined)
+        return { state: "failed", error: proxyError, log: [] };
+      if (this.closed || this.proxy?.port === undefined)
+        return { state: "stopped" };
       return {
         state: "running",
         url: `http://localhost:${String(this.proxy.port)}${address.pathname}${address.search}`,
@@ -249,7 +262,7 @@ export class Preview {
       }
       if (this.closed) return { state: "stopped" };
       if (this.app === app) {
-        if (app.answers && this.proxy) {
+        if (app.answers && this.proxy?.port !== undefined) {
           return {
             state: "running",
             url: `http://localhost:${String(this.proxy.port)}`,
@@ -286,14 +299,16 @@ export class Preview {
       clearTimeout(this.idle);
       this.idle = setTimeout(() => void this.stopLocked(), IDLE_MS);
       const values = this.options.values();
+      const address = declaredAddress(values, this.options.blockedPorts);
       const run = declaredRun(values);
       if (
-        declaredAddress(values, this.options.blockedPorts) ||
+        address !== undefined ||
         run === undefined ||
         run instanceof type.errors
-      )
+      ) {
         await this.stop();
-      else {
+        if (address === undefined) await this.releaseProxy();
+      } else {
         const declared = JSON.stringify(run);
         if (
           this.app
@@ -305,6 +320,7 @@ export class Preview {
           if (this.closed) return { state: "stopped" };
           await this.start(run);
         }
+        if (this.app === undefined) await this.releaseProxy();
       }
       if (this.closed) return { state: "stopped" };
       return this.readState();
@@ -333,8 +349,7 @@ export class Preview {
       if (socketDir !== undefined) {
         await rm(socketDir, { recursive: true, force: true });
       }
-      await this.proxy?.stop(true);
-      this.proxy = undefined;
+      await this.releaseProxy();
     });
   }
 
@@ -372,6 +387,7 @@ export class Preview {
     this.app = undefined;
     if (this.target) await this.target.stop(app.child);
     await Promise.race([app.logsDrained, Bun.sleep(LOG_DRAIN_MS)]);
+    await this.releaseProxy();
     if (this.closed) return;
     this.ended = {
       error: startupTimeoutMessage(
@@ -386,7 +402,16 @@ export class Preview {
   }
 
   private stopLocked(): Promise<void> {
-    return this.serialized(() => this.stop());
+    return this.serialized(async () => {
+      await this.stop();
+      await this.releaseProxy();
+    });
+  }
+
+  private async releaseProxy(): Promise<void> {
+    const proxy = this.proxy;
+    this.proxy = undefined;
+    await proxy?.stop(true);
   }
 
   private async changedSinceEnd(declared: string) {
@@ -394,40 +419,62 @@ export class Preview {
     if (files.length === 0) return false;
     return (
       this.ended === undefined ||
+      this.ended.proxyExhausted === true ||
       this.ended.declared !== declared ||
       files.some((file) => file.changedAt > (this.ended?.at ?? 0))
     );
   }
 
-  private async start(run: AppRun) {
+  private async start(run: AppRun): Promise<void> {
     if (this.closed) return;
     const baselineChangeAt = latestChangeAt(
       await appFiles(this.options.folder),
     );
     if (this.closed) return;
+    const declared = JSON.stringify(run);
+    const proxyError = this.ensureProxy();
+    if (proxyError !== undefined) {
+      this.ended = {
+        error: proxyError,
+        log: [],
+        at: baselineChangeAt,
+        declared,
+        proxyExhausted: true,
+      };
+      return;
+    }
     const ports: Record<string, string> = {};
-    for (const name of [run.port, ...run.extraPorts])
-      ports[name] = String(freePort());
-    const makeTarget = this.options.createTarget ?? createTarget;
-    this.target ??= await makeTarget({
-      paths: {
-        workspace: this.options.folder,
-        home: join(this.options.root, "preview", "home"),
-        bin: join(this.options.root, "preview", "bin"),
-        state: join(this.options.root, "preview", "state"),
-        socket: targetSocketPath(
-          join(tmpdir(), "bsock"),
-          `${String(Bun.hash(join(this.options.root, "preview"))).slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`,
-        ),
-      },
-      commands: [],
-      token: crypto.randomUUID(),
-      denyRead: this.options.denyRead ?? [dirname(this.options.root)],
-      allowLocalBinding: true,
-      ...(this.options.cacheDir ? { cacheDir: this.options.cacheDir } : {}),
-    });
-    if (this.closed) return;
-    const child = this.target.start(run.command, ports);
+    let child: Running["child"];
+    try {
+      for (const name of [run.port, ...run.extraPorts])
+        ports[name] = String(freePort());
+      const makeTarget = this.options.createTarget ?? createTarget;
+      this.target ??= await makeTarget({
+        paths: {
+          workspace: this.options.folder,
+          home: join(this.options.root, "preview", "home"),
+          bin: join(this.options.root, "preview", "bin"),
+          state: join(this.options.root, "preview", "state"),
+          socket: targetSocketPath(
+            join(tmpdir(), "bsock"),
+            `${String(Bun.hash(join(this.options.root, "preview"))).slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`,
+          ),
+        },
+        commands: [],
+        token: crypto.randomUUID(),
+        denyRead: this.options.denyRead ?? [dirname(this.options.root)],
+        allowLocalBinding: true,
+        ...(this.options.cacheDir ? { cacheDir: this.options.cacheDir } : {}),
+      });
+      if (this.closed) {
+        await this.releaseProxy();
+        return;
+      }
+      child = this.target.start(run.command, ports);
+    } catch (cause) {
+      await this.releaseProxy();
+      throw cause;
+    }
     const log: string[] = [];
     const logsDrained = Promise.all([
       keepLog(child.stdout, log),
@@ -438,7 +485,7 @@ export class Preview {
       port: Number(ports[run.port]),
       portName: run.port,
       command: run.command,
-      declared: JSON.stringify(run),
+      declared,
       log,
       logsDrained,
       answers: false,
@@ -460,6 +507,7 @@ export class Preview {
         app.startupTimer = undefined;
         this.app = undefined;
         await Promise.race([app.logsDrained, Bun.sleep(LOG_DRAIN_MS)]);
+        await this.releaseProxy();
         if (this.closed) return;
         this.ended = {
           error: `${run.command} exited with code ${String(code)}.`,
@@ -469,7 +517,6 @@ export class Preview {
         };
       });
     })();
-    this.proxy ??= this.serve();
   }
 
   private async stop() {
@@ -491,12 +538,34 @@ export class Preview {
     );
   }
 
-  private serve() {
+  private bindProxy(port: number) {
     return serveLoopback<Socket["data"]>({
-      port: 0,
+      ...(this.options.ports !== undefined &&
+      this.options.hostname !== undefined
+        ? { hostname: this.options.hostname }
+        : {}),
+      port,
       fetch: this.serveHandler.bind(this),
       websocket: this.websocketHandlers(),
     });
+  }
+
+  private ensureProxy(): string | undefined {
+    if (this.proxy !== undefined) return undefined;
+    const ports = this.options.ports;
+    if (ports === undefined) {
+      this.proxy = this.bindProxy(0);
+      return undefined;
+    }
+    for (let port = ports.from; port <= ports.to; port++) {
+      try {
+        this.proxy = this.bindProxy(port);
+        return undefined;
+      } catch (cause) {
+        if (!isErrnoCode(cause, "EADDRINUSE")) throw cause;
+      }
+    }
+    return PROXY_PORTS_EXHAUSTED;
   }
 
   private websocketHandlers(): NonNullable<

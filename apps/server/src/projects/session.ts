@@ -444,6 +444,14 @@ export class Session implements SessionContext {
       values: () => project.data.values,
       denyRead: projectDenyRead(options.dataDirectory, project.root),
       cacheDir: this.cacheDir,
+      // Bind previews to HOST only when LIVE_APP_PORTS is set (Docker published loopback range),
+      // so non-Docker HOST=0.0.0.0 servers never expose unfinished apps on the network.
+      ...(env.LIVE_APP_PORTS !== undefined
+        ? {
+            ports: env.LIVE_APP_PORTS,
+            ...(env.HOST !== undefined ? { hostname: env.HOST } : {}),
+          }
+        : {}),
     });
     this.previewTool = previewCommand(this);
   }

@@ -6,13 +6,18 @@ services:
     ports:
       - "${PORT:-8100}:8100"
       - "${FILES_PORT:-8101}:8101"
+      - "127.0.0.1:1455:1455"
+      # Live app previews serve each open project's app on a loopback port from this range.
+      - "127.0.0.1:${LIVE_APP_PORTS:-4100-4119}:${LIVE_APP_PORTS:-4100-4119}"
     environment:
       HOST: "0.0.0.0"
       PORT: "8100"
       FILES_PORT: "8101"
+      FILES_ORIGIN: "${FILES_ORIGIN:-http://localhost:${FILES_PORT:-8101}}"
+      LIVE_APP_PORTS: "${LIVE_APP_PORTS:-4100-4119}"
       BUILDER_DATA: "/data"
-      SERVER_PUBLIC_URL: "${SERVER_PUBLIC_URL:-http://localhost:8100}"
-      UI_PUBLIC_URL: "${UI_PUBLIC_URL:-http://localhost:8100}"
+      SERVER_PUBLIC_URL: "${SERVER_PUBLIC_URL:-http://localhost:${PORT:-8100}}"
+      UI_PUBLIC_URL: "${UI_PUBLIC_URL:-http://localhost:${PORT:-8100}}"
       # Opt-in single-user local mode; leave unset to default to Better-Auth.
       # BUILDER_SINGLE_USER: "1"
       BUILDER_ISOLATION: "${BUILDER_ISOLATION:-auto}"

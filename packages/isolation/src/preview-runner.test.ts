@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,6 +27,78 @@ function serverCommand(body: string): string {
 function pidServerCommand(): string {
   const script = `Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.PORT), fetch: () => new Response(String(process.pid)) });`;
   return `${JSON.stringify(process.execPath)} -e ${JSON.stringify(script)}`;
+}
+
+async function isReachable(url: string): Promise<boolean> {
+  try {
+    await fetch(url, { signal: AbortSignal.timeout(200) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function canBindPort(
+  port: number,
+  hostname = "0.0.0.0",
+): Promise<boolean> {
+  try {
+    const listener = Bun.serve({
+      hostname,
+      port,
+      fetch: () => new Response("probe"),
+    });
+    await listener.stop(true);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function reserveFreePort(): Promise<number> {
+  const probe = Bun.serve({
+    hostname: "0.0.0.0",
+    port: 0,
+    fetch: () => new Response("probe"),
+  });
+  const { port } = probe;
+  await probe.stop(true);
+  if (port === undefined) throw new Error("Expected a free ephemeral port");
+  return port;
+}
+
+async function reachableNonLoopbackIp(): Promise<string | undefined> {
+  const candidates = Object.values(networkInterfaces())
+    .flat()
+    .filter(
+      (iface): iface is NonNullable<typeof iface> =>
+        iface !== undefined && iface.family === "IPv4" && !iface.internal,
+    )
+    .map((iface) => iface.address);
+  if (candidates.length === 0) return undefined;
+  const probe = Bun.serve({
+    hostname: "0.0.0.0",
+    port: 0,
+    fetch: () => new Response("ok"),
+  });
+  try {
+    for (const ip of candidates) {
+      if (await isReachable(`http://${ip}:${String(probe.port)}/`)) return ip;
+    }
+    return undefined;
+  } finally {
+    await probe.stop(true);
+  }
+}
+
+async function waitForFailed(preview: Preview): Promise<LiveApp> {
+  const deadline = Date.now() + WAIT_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const current = await preview.state();
+    if (current.state === "failed") return current;
+    await Bun.sleep(POLL_INTERVAL_MS);
+  }
+  throw new Error("Timed out waiting for preview to fail.");
 }
 
 async function waitForRunning(preview: Preview): Promise<RunningPreview> {
@@ -176,40 +249,6 @@ describe("Preview", () => {
         headers: { accept: "text/html" },
       });
       expect(postHtmlResponse.status).toBe(502);
-    } finally {
-      await preview.close();
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-
-  test("returns 502 (not 503 Refresh) for HTML GET when a managed app has exited", async () => {
-    const { root, folder } = await createPreviewFixture();
-    let run = { command: serverCommand("ready"), port: "PORT", extraPorts: [] };
-    const preview = new Preview({
-      folder,
-      root,
-      values: () => ({ "stack.run": run }),
-      createTarget: unsandboxedTarget,
-    });
-    try {
-      await preview.keepAlive();
-      const running = await waitForRunning(preview);
-      const proxyUrl = running.url;
-
-      run = { command: "exit 1", port: "PORT", extraPorts: [] };
-      await preview.keepAlive();
-      const deadline = Date.now() + WAIT_TIMEOUT_MS;
-      while (Date.now() < deadline) {
-        if ((await preview.state()).state === "failed") break;
-        await Bun.sleep(POLL_INTERVAL_MS);
-      }
-      expect((await preview.state()).state).toBe("failed");
-
-      const htmlResponse = await fetch(proxyUrl, {
-        headers: { accept: "text/html,application/xhtml+xml" },
-      });
-      expect(htmlResponse.status).toBe(502);
-      expect(htmlResponse.headers.get("refresh")).toBeNull();
     } finally {
       await preview.close();
       await rm(root, { recursive: true, force: true });
@@ -398,6 +437,281 @@ describe("Preview", () => {
       await appA.stop(true);
       await appB.stop(true);
       await rm(base, { recursive: true, force: true });
+    }
+  });
+
+  test("scopes ports and hostname only when ports are set, persists exhaustion in state, and keeps fault copy plain", async () => {
+    const { root: runRoot, folder: runFolder } = await createPreviewFixture();
+    const base = await mkdtemp(join(tmpdir(), "preview-range-"));
+    const lanIp = await reachableNonLoopbackIp();
+    const upstream = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => new Response("ok"),
+    });
+    const probeA = Bun.serve({
+      hostname: "0.0.0.0",
+      port: 0,
+      fetch: () => new Response("taken-a"),
+    });
+    const probeB = Bun.serve({
+      hostname: "0.0.0.0",
+      port: 0,
+      fetch: () => new Response("taken-b"),
+    });
+    const portA = probeA.port;
+    const portB = probeB.port;
+    if (portA === undefined || portB === undefined)
+      throw new Error("expected probe ports");
+    const [taken, spare] = portA < portB ? [probeA, probeB] : [probeB, probeA];
+    const takenPort = Math.min(portA, portB);
+    const sparePort = Math.max(portA, portB);
+    await spare.stop(true);
+
+    let values: Record<string, unknown> = { "app.preview": upstream.url.href };
+    const preview = new Preview({
+      folder: join(base, "app"),
+      root: base,
+      values: () => values,
+      hostname: "0.0.0.0",
+      ports: { from: takenPort, to: sparePort },
+    });
+    const loopbackOnly = new Preview({
+      folder: join(base, "app-loopback"),
+      root: base,
+      values: () => ({ "app.preview": upstream.url.href }),
+      hostname: "0.0.0.0",
+    });
+    const blocker = new Preview({
+      folder: join(base, "blocker"),
+      root: join(base, "blocker-root"),
+      values: () => ({ "app.preview": upstream.url.href }),
+      hostname: "0.0.0.0",
+      ports: { from: takenPort, to: takenPort },
+    });
+    const exhaustedAddress = new Preview({
+      folder: join(base, "app-exhausted"),
+      root: base,
+      values: () => ({ "app.preview": upstream.url.href }),
+      hostname: "0.0.0.0",
+      ports: { from: takenPort, to: takenPort },
+    });
+    const exhaustedRun = new Preview({
+      folder: runFolder,
+      root: runRoot,
+      values: () => ({
+        "stack.run": {
+          command: serverCommand("recovered"),
+          port: "PORT",
+          extraPorts: [],
+        },
+      }),
+      hostname: "0.0.0.0",
+      ports: { from: takenPort, to: takenPort },
+      createTarget: unsandboxedTarget,
+    });
+    try {
+      const running = await preview.state();
+      expect(running.state).toBe("running");
+      if (!running.url) throw new Error("expected preview url");
+      const parsed = new URL(running.url);
+      expect(parsed.protocol).toBe("http:");
+      expect(parsed.hostname).toBe("localhost");
+      const boundPort = Number(parsed.port);
+      expect(boundPort).toBeGreaterThan(takenPort);
+      expect(boundPort).toBeLessThanOrEqual(sparePort);
+      expect(await canBindPort(boundPort)).toBe(false);
+
+      // Without ports configured, hostname is ignored so previews stay loopback-only.
+      const localRunning = await loopbackOnly.state();
+      expect(localRunning.state).toBe("running");
+      if (!localRunning.url) throw new Error("expected loopback preview url");
+      const localPort = Number(new URL(localRunning.url).port);
+
+      const reachableUrls = [
+        `http://127.0.0.1:${String(boundPort)}/`,
+        `http://127.0.0.1:${String(localPort)}/`,
+      ];
+      const unreachableUrls: string[] = [];
+      if (lanIp !== undefined) {
+        reachableUrls.push(`http://${lanIp}:${String(boundPort)}/`);
+        unreachableUrls.push(`http://${lanIp}:${String(localPort)}/`);
+      }
+      if (HAS_IPV6_LOOPBACK) {
+        reachableUrls.push(`http://[::1]:${String(localPort)}/`);
+        unreachableUrls.push(`http://[::1]:${String(boundPort)}/`);
+      }
+      for (const url of reachableUrls) {
+        expect(await (await fetch(url)).text()).toBe("ok");
+      }
+      for (const url of unreachableUrls) {
+        expect(await isReachable(url)).toBe(false);
+      }
+
+      // Free takenPort from the probe and let blocker own it so closing blocker frees a port for exhaustedRun.
+      await taken.stop(true);
+      expect((await blocker.state()).state).toBe("running");
+
+      // Exhausted ports fail cleanly without leaking internal env names, and state() stays failed after keepAlive().
+      const addrFailed = await exhaustedAddress.state();
+      expect(addrFailed).toMatchObject({ state: "failed", log: [] });
+      expect(addrFailed.error).toBeTruthy();
+      expect(addrFailed.error).not.toContain("LIVE_APP_PORTS");
+
+      const runFailed = await exhaustedRun.keepAlive();
+      expect(runFailed).toMatchObject({ state: "failed", log: [] });
+      expect(runFailed.error).toBeTruthy();
+      expect(runFailed.error).not.toContain("LIVE_APP_PORTS");
+      expect(await exhaustedRun.state()).toEqual(runFailed);
+      expect(await exhaustedRun.keepAlive()).toEqual(runFailed);
+
+      // Closing the blocking project lets the next keepAlive() recover without editing app files.
+      await blocker.close();
+      await exhaustedRun.keepAlive();
+      const recovered = await waitForRunning(exhaustedRun);
+      expect(await (await fetch(recovered.url)).text()).toBe("recovered");
+
+      // Clearing the preview releases the proxy listener so the port can be reused.
+      values = {};
+      await preview.keepAlive();
+      expect(await canBindPort(boundPort)).toBe(true);
+    } finally {
+      await preview.close();
+      await loopbackOnly.close();
+      await blocker.close();
+      await exhaustedAddress.close();
+      await exhaustedRun.close();
+      await taken.stop(true);
+      await upstream.stop(true);
+      await rm(base, { recursive: true, force: true });
+      await rm(runRoot, { recursive: true, force: true });
+    }
+  });
+
+  test("never pre-binds dead app.preview and releases proxy ports on !answers, timeout, and crash across keepAlive polls", async () => {
+    const { root, folder } = await createPreviewFixture();
+    const deadUrl = `http://127.0.0.1:${String(await reserveFreePort())}/`;
+
+    const liveProbe = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => new Response("live"),
+    });
+    const port = await reserveFreePort();
+
+    let address = deadUrl;
+    const addrPreview = new Preview({
+      folder: join(root, "addr"),
+      root: join(root, "addr-root"),
+      values: () => ({ "app.preview": address }),
+      hostname: "0.0.0.0",
+      ports: { from: port, to: port },
+    });
+
+    const timeoutPreview = new Preview({
+      folder,
+      root,
+      values: () => ({
+        "stack.run": { command: "sleep 30", port: "PORT", extraPorts: [] },
+      }),
+      hostname: "0.0.0.0",
+      ports: { from: port, to: port },
+      startupTimeoutMs: 60,
+      createTarget: unsandboxedTarget,
+    });
+
+    let crashRun = {
+      command: serverCommand("ready"),
+      port: "PORT",
+      extraPorts: [],
+    };
+    const crashPreview = new Preview({
+      folder,
+      root: join(root, "crash-root"),
+      values: () => ({ "stack.run": crashRun }),
+      hostname: "0.0.0.0",
+      ports: { from: port, to: port },
+      startupTimeoutMs: 5_000,
+      createTarget: unsandboxedTarget,
+    });
+    try {
+      // Dead app.preview does not pre-bind a scarce proxy port on state() or keepAlive().
+      expect((await addrPreview.state()).state).toBe("failed");
+      expect(await canBindPort(port)).toBe(true);
+      expect((await addrPreview.keepAlive()).state).toBe("failed");
+      expect(await canBindPort(port)).toBe(true);
+
+      // Once app.preview answers it binds the port, and releases it if the target stops answering.
+      address = liveProbe.url.href;
+      expect((await addrPreview.keepAlive()).state).toBe("running");
+      expect(await canBindPort(port)).toBe(false);
+      await liveProbe.stop(true);
+      expect((await addrPreview.keepAlive()).state).toBe("failed");
+      expect(await canBindPort(port)).toBe(true);
+
+      // Startup timeout releases the proxy port and keeps it free across subsequent keepAlive() polls.
+      expect((await timeoutPreview.keepAlive()).state).toBe("starting");
+      expect((await waitForFailed(timeoutPreview)).state).toBe("failed");
+      expect(await canBindPort(port)).toBe(true);
+      expect((await timeoutPreview.keepAlive()).state).toBe("failed");
+      expect(await canBindPort(port)).toBe(true);
+      await timeoutPreview.close();
+
+      // A running preview releases its proxy port when the app process crashes and stays free across polls.
+      await crashPreview.keepAlive();
+      await waitForRunning(crashPreview);
+      expect(await canBindPort(port)).toBe(false);
+
+      crashRun = { command: "exit 1", port: "PORT", extraPorts: [] };
+      await crashPreview.keepAlive();
+      expect((await waitForFailed(crashPreview)).state).toBe("failed");
+      expect(await canBindPort(port)).toBe(true);
+      expect((await crashPreview.keepAlive()).state).toBe("failed");
+      expect(await canBindPort(port)).toBe(true);
+    } finally {
+      await addrPreview.close();
+      await timeoutPreview.close();
+      await crashPreview.close();
+      await liveProbe.stop(true);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  test("releases the proxy port when target creation or process start throws", async () => {
+    const { root, folder } = await createPreviewFixture();
+    const port = await reserveFreePort();
+    let failMode: "create" | "start" = "create";
+    const preview = new Preview({
+      folder,
+      root,
+      values: () => ({
+        "stack.run": { command: "sleep 30", port: "PORT", extraPorts: [] },
+      }),
+      hostname: "0.0.0.0",
+      ports: { from: port, to: port },
+      createTarget: async (options) => {
+        if (failMode === "create") throw new Error("sandbox setup failed");
+        const target = await unsandboxedTarget(options);
+        return {
+          ...target,
+          start: () => {
+            throw new Error("spawn failed");
+          },
+        };
+      },
+    });
+    try {
+      await assert.rejects(preview.keepAlive(), {
+        message: "sandbox setup failed",
+      });
+      expect(await canBindPort(port)).toBe(true);
+
+      failMode = "start";
+      await assert.rejects(preview.keepAlive(), { message: "spawn failed" });
+      expect(await canBindPort(port)).toBe(true);
+    } finally {
+      await preview.close();
+      await rm(root, { recursive: true, force: true });
     }
   });
 });
