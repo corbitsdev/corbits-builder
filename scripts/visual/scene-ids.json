@@ -1,0 +1,16 @@
+{
+  "S-01": "screens-auth--sign-in",
+  "S-02": "screens-auth--sign-up",
+  "S-03": "screens-projects-home--empty-no-recent-projects",
+  "S-04": "screens-projects-home--importing-folder-review",
+  "S-05": "screens-projects-home--with-recent-projects",
+  "S-06": "screens-settings-models--default",
+  "S-07": "screens-settings-preferences--default",
+  "S-08": "screens-workspace-documentpage--filed",
+  "S-09": "plugins-designer-choose-the-look-steps--aesthetic-sliders",
+  "S-10": "plugins-designer-choose-the-look-steps--inspiration-scorecard",
+  "S-11": "plugins-designer-choose-the-look-steps--font-choices",
+  "S-12": "plugins-designer-choose-the-look--picked-one",
+  "S-13": "plugins-designer-decide-layout--navigation-and-records",
+  "S-14": "plugins-designer-review-the-design--reviewing"
+}

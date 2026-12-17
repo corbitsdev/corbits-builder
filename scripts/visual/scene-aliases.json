@@ -1,0 +1,102 @@
+{
+  "S-01": ["screens-signin--sign-in"],
+  "S-02": ["screens-signin--sign-up"],
+  "S-03": ["screens-newproject--no-recent-projects"],
+  "S-05": ["screens-newproject--empty"],
+  "S-07": ["screens-settings-settings--preferences"],
+  "screens-auth--sign-in-error": ["screens-signin--refused"],
+  "screens-auth--submitting": ["screens-signin--signing-in"],
+  "screens-settings-models--signing-in": [
+    "screens-settings-providers--signing-in"
+  ],
+  "screens-settings-plugins--loading": [
+    "screens-settings-pluginsettings--loading"
+  ],
+  "screens-settings-plugins--read-failed": [
+    "screens-settings-pluginsettings--unreadable"
+  ],
+  "screens-settings-preferences--saving": [
+    "screens-settings-workingpreferences--saving"
+  ],
+  "S-04": ["screens-newproject--folder-read"],
+  "S-09": ["screens-plugins-designerflow-designapplication--guided-sliders"],
+  "S-10": ["screens-plugins-designerflow-designapplication--guided-scorecard"],
+  "S-11": ["screens-plugins-designerflow-designapplication--guided-typography"],
+  "S-13": ["screens-plugins-designerflow-decidelayout--navigation"],
+  "S-14": ["screens-plugins-mockupreview--open"],
+  "screens-shell-app--server-not-answering": [
+    "screens-shell-app--hub-not-answering"
+  ],
+  "screens-shell-app--waiting-for-server": [
+    "screens-shell-app--waiting-for-hub"
+  ],
+  "screens-workspace-liveapppreview--build-failed": [
+    "screens-workspace-liveapp--failed"
+  ],
+  "screens-workspace-liveapppreview--installing-dependencies": [
+    "screens-workspace-liveapp--installing"
+  ],
+  "screens-workspace-liveapppreview--loading-preview": [
+    "screens-workspace-liveapp--loading"
+  ],
+  "screens-workspace-liveapppreview--running-app": [
+    "screens-workspace-liveapp--running"
+  ],
+  "screens-projects-home--with-draft-idea": ["screens-newproject--with-idea"],
+  "screens-workspace-plantimeline--active-plan": [
+    "screens-workspace-projectsidebar-plan--step-states"
+  ],
+  "screens-settings-models--none-connected": [
+    "screens-settings-providers--nothing-connected"
+  ],
+  "screens-settings-models--read-failed": [
+    "screens-settings-providers--catalog-failed"
+  ],
+  "screens-settings-plugins--default": [
+    "screens-settings-pluginsettings--loaded"
+  ],
+  "screens-settings-preferences--loading": [
+    "screens-settings-settings--preferences-loading"
+  ],
+  "screens-settings-preferences--read-failed": [
+    "screens-settings-settings--preferences-read-failed"
+  ],
+  "screens-settings-settings--models": ["screens-settings-settings--providers"],
+  "screens-workspace-conversation--builder-note": [
+    "screens-workspace-conversation--specialist-ended"
+  ],
+  "screens-projects-library--rows": ["screens-projects-library--list"],
+  "screens-workspace-room--director-working": [
+    "screens-workspace-room--specialist-working"
+  ],
+  "screens-workspace-room--question-open": [
+    "screens-workspace-room--questions-open"
+  ],
+  "screens-workspace-documentpane--html-page": [
+    "screens-workspace-documentpane--html-design"
+  ],
+  "screens-workspace-projectsidebar--default": [
+    "screens-workspace-projectsidebar--planning"
+  ],
+  "components-workspace-devicepreview--desktop": [
+    "components-workspace-devicepreview--mockup"
+  ],
+  "plugins-designer-choose-the-look--comparing": [
+    "screens-plugins-conceptchoice--open"
+  ],
+  "plugins-designer-choose-the-look--chosen": [
+    "screens-plugins-conceptchoice--chosen"
+  ],
+  "plugins-designer-review-the-design--approved": [
+    "screens-plugins-mockupreview--approved"
+  ],
+  "plugins-designer-decide-layout--sending": [
+    "screens-plugins-designerflow-decidelayout--sending"
+  ],
+  "plugins-designer-choose-the-look-steps--color-choices": [
+    "screens-plugins-designerflow-designapplication--guided-color"
+  ],
+  "plugins-designer-choose-the-look-steps--quick-designs": [
+    "screens-plugins-designerflow-designapplication--open"
+  ]
+}

@@ -140,9 +140,10 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const WithRecentProjects: Story = {};
+export const WithRecentProjects: Story = { tags: ["visual"] };
 
 export const EmptyNoRecentProjects: Story = {
+  tags: ["visual"],
   args: {
     recent: [],
     onOpenLibrary: undefined,
@@ -184,6 +185,7 @@ export const WithStagedAttachments: Story = {
 };
 
 export const ImportingFolderReview: Story = {
+  tags: ["visual"],
   args: {
     recent: [],
     onOpenLibrary: undefined,

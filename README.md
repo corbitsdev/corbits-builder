@@ -32,6 +32,20 @@ docker compose -f deploy/compose.yaml up --build
 | `bun run --cwd apps/web build`           | Build the production web bundle.                                            |
 | `bun run --cwd apps/web build-storybook` | Build Storybook 11 static docs for `apps/web`.                              |
 
+## Visual evidence
+
+A **story** is a small example file (`*.stories.tsx`) that shows one screen or component in one fixed state. The visual evidence pipeline photographs stories, not the running app, so a screen that has no story is never checked, even though it still exists.
+
+To compare your branch with a base locally:
+
+```sh
+bun run visual:local origin/main --variants=desktop-light --workers=4
+```
+
+The base is the merge base of your branch and the ref you pass, and it defaults to `origin/main`. If your branch was cut from another branch (a long-lived feature branch, say), pass that branch, or the report will show everything that branch changed as part of your change. Output goes to `test-results/visual/`; open `index.html` there. Staged and uncommitted changes are included: they are photographed, they choose which stories are captured, and the removed-story check reads them, except a component moved with a plain `mv` and not yet staged (git reports a delete plus an untracked file, so it reads as missing; `git add` it first). The report warns when that happens and labels the run with `HEAD`, so it matches no commit. CI always compares two commits.
+
+Which scenes a run photographs: a fixed set of standing scenes (tagged `visual`), plus the scenes your change reaches. The picker reads the imports of the source as text and follows every changed file up through the files that import it. For each changed component it adds that component's story, the story of its immediate parent component, and one scene of each page it ends up in. A page is a route-level component listed in `scripts/visual/pages.json` with the story that renders the whole page; a story of one panel of a page does not stand in for the page. A changed story file also adds its own stories. At most 25 extra scenes are added. Each kind is guaranteed a few (5 pages, 8 components, 5 changed story files, 2 parents) when the change has them, and a kind with fewer than that gives the rest back; the remaining slots go to pages first, then changed components, then changed story files, then parents. The report says why each scene is there and names any page a change reaches that has no whole-page story. When you add a page to the shell, add it to `pages.json`; a test fails until you do.
+
 ## Repository layout
 
 | Path           | Role                                                                                                                                                                           |

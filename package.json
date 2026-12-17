@@ -37,17 +37,23 @@
     "test:mbt": "bunx tear test test/mbt/*.tear.ts --runs 50",
     "test:e2e": "bun test test/e2e",
     "knip": "knip --no-progress",
+    "visual:local": "bun scripts/visual/local.ts",
+    "test:visual": "bun test ./scripts/visual/report.test.ts ./scripts/visual/capture.test.ts ./scripts/visual/select.test.ts ./scripts/visual/scenes.test.ts ./scripts/visual/strategy.test.ts ./scripts/visual/screens.test.ts ./scripts/visual/worktree.test.ts ./scripts/visual/pages.test.ts ./scripts/visual/imports.test.ts ./scripts/visual/roles.test.ts && python3 -B -m unittest discover -s scripts/visual -p \"*_test.py\"",
     "check": "s=0; bun run typecheck || s=1; bun run lint || s=1; bun run boundaries || s=1; exit $s"
   },
   "devDependencies": {
     "@anomaly/tear": "^0.3.1",
+    "@playwright/test": "1.64.1",
     "@swc/core": "1.16.30",
     "@types/bun": "^1.4.5",
+    "@types/pngjs": "6.0.5",
     "dependency-cruiser": "18.9.1",
     "eslint-plugin-storybook": "^11.0.5",
     "knip": "6.56.0",
     "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
+    "pixelmatch": "7.1.0",
+    "pngjs": "7.0.0",
     "typescript": "^7.0.2"
   },
   "patchedDependencies": {

@@ -98,7 +98,7 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Filed: Story = {};
+export const Filed: Story = { tags: ["visual"] };
 
 export const PassageSelected: Story = { args: { passages: SELECTED } };
 
