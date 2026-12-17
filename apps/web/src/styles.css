@@ -439,7 +439,8 @@ body {
   padding: 0;
   border: 0;
   border-radius: 12px;
-  background: var(--surface-overlay);
+  /* Half a step off white, gentle rather than bare, so the white fields on it read as fields. */
+  background: var(--surface-half-step);
   box-shadow:
     0 0 0 0.5px var(--wb-border-strong),
     var(--wb-raised-shadow);
@@ -490,11 +491,10 @@ body {
   scroll-timeline: --dialog-fields block;
 }
 
-/* The actions sit on a gentle band of their own, as deep as the header's: the tint alone sets it off
-   from the fields, with no hairline. The fields scroll right up to it, so what runs past the end
-   passes under it; while some does, the band is raised a little over it. Fields that fit leave the
-   scroll timeline inactive, and with it the shadow, which also lifts at the end, as nothing is
-   under it any more. */
+/* The actions sit in a band as deep as the header's, on the sheet's own surface and with no
+   hairline. The fields scroll right up to it, so what runs past the end passes under it; while some
+   does, the band is raised a little over it. Fields that fit leave the scroll timeline inactive,
+   and with it the shadow, which also lifts at the end, as nothing is under it any more. */
 [data-slot="dialog-footer"] {
   flex: none;
   position: relative;
