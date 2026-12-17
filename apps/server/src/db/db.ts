@@ -215,20 +215,6 @@ export async function readBlob(
   return row ? new Uint8Array(row.bytes) : undefined;
 }
 
-export async function getBlobs(
-  keys: readonly string[],
-): Promise<Map<string, Uint8Array<ArrayBuffer>>> {
-  const unique = [...new Set(keys)];
-  if (unique.length === 0) return new Map();
-  const rows = await drizzleDb
-    .select({ key: blobs.key, bytes: blobs.bytes })
-    .from(blobs)
-    .where(inArray(blobs.key, unique));
-  const result = new Map<string, Uint8Array<ArrayBuffer>>();
-  for (const row of rows) result.set(row.key, new Uint8Array(row.bytes));
-  return result;
-}
-
 export async function writeBlob(key: string, bytes: Uint8Array) {
   const buf = toBuffer(bytes);
   await drizzleDb

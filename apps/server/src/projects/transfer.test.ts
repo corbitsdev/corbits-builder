@@ -293,7 +293,7 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
       const v1Dir = join(dataDirectory, "v1-invalid");
       await mkdir(v1Dir, { recursive: true });
       await writeFile(join(v1Dir, "notes.md"), "# Legacy markdown only\n");
-      const v1Files = await fileFolder(projectId, v1Dir);
+      const v1Files = await fileFolder(core, projectId, v1Dir);
       const v1 = await project.file({
         kind: "approval_package",
         title: "Deck",
@@ -323,7 +323,7 @@ describe("ZIP export section filtering and ZIP bomb bounds", () => {
         }),
       );
       await writeFile(join(v2Dir, "index.html"), "<h1>Slides</h1>");
-      const v2Files = await fileFolder(projectId, v2Dir, v1Files.id);
+      const v2Files = await fileFolder(core, projectId, v2Dir, v1Files.id);
       await project.file({
         artifactId: v1.artifactId,
         kind: "approval_package",

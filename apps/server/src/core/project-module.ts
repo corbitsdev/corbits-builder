@@ -11,7 +11,7 @@ import {
   Rule,
   type Artifact,
 } from "../projects/project-types.ts";
-import { Attachment } from "./attachment.ts";
+import { Attachment, BlobDescriptor } from "./attachment.ts";
 
 export type PendingNote = {
   readonly seq: number;
@@ -138,6 +138,7 @@ export const builderInputs = {
     at: "string",
   }),
   childSaved: type({ child: ChildMetaShape }),
+  folderFiled: type({ files: BlobDescriptor.array() }),
   stopTurn: type({ "reason?": "string", at: "string" }),
   errorReported: type({ text: "string", at: "string" }),
 } as const;
@@ -289,6 +290,7 @@ export function reduceBuilderModuleState(
     }
     case "stopTurn":
       return { ...state, stoppedAtSeq: kernel.head };
+    case "folderFiled":
     case "openQuestion":
     case "shellRecorded":
     case "errorReported":

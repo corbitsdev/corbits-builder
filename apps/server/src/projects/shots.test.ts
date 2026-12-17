@@ -108,6 +108,7 @@ async function makeFixture() {
   mountTransfer(router, store, settings, dir, core);
   return {
     dir,
+    core,
     project,
     request: (path: string) =>
       router.fetch(
@@ -143,14 +144,14 @@ afterAll(async () => {
 
 describe("design screenshots", () => {
   test("lists the latest design shots and reads shots from the requested version", async () => {
-    const { dir, project, request, close } = await makeFixture();
+    const { dir, core, project, request, close } = await makeFixture();
     try {
       const optionDir = join(dir, "option");
       await writeTree(optionDir, {
         "index.html": "<h1>Option</h1>",
         ".shots/home.png": "home",
       });
-      const first = await fileFolder(project.id, optionDir);
+      const first = await fileFolder(core, project.id, optionDir);
       const option = {
         kind: "design_option",
         title: "Option",
@@ -163,7 +164,7 @@ describe("design screenshots", () => {
         ".shots/items/detail.png": "detail",
         ".shots/settings.png": "settings",
       });
-      const latest = await fileFolder(project.id, optionDir, first.id);
+      const latest = await fileFolder(core, project.id, optionDir, first.id);
       await project.file({ ...option, files: latest });
 
       const legacyDir = join(dir, "legacy");
@@ -172,7 +173,7 @@ describe("design screenshots", () => {
         kind: "design",
         title: "Legacy",
         content: "# Legacy",
-        files: await fileFolder(project.id, legacyDir),
+        files: await fileFolder(core, project.id, legacyDir),
       });
       const other = await project.file({
         kind: "file",
@@ -207,7 +208,7 @@ describe("design screenshots", () => {
   });
 
   test("excludes shots from project exports, package ZIPs, and folder edits", async () => {
-    const { dir, project, request, close } = await makeFixture();
+    const { dir, core, project, request, close } = await makeFixture();
     try {
       const designDir = join(dir, "design");
       await writeTree(designDir, {
@@ -215,7 +216,7 @@ describe("design screenshots", () => {
         "tokens.css": ":root{}",
         ".shots/home.png": "design shot",
       });
-      const filed = await fileFolder(project.id, designDir);
+      const filed = await fileFolder(core, project.id, designDir);
       const design = await project.file({
         kind: "design",
         title: "Design",
@@ -238,7 +239,7 @@ describe("design screenshots", () => {
         kind: "approval_package",
         title: "Package",
         content: "",
-        files: await fileFolder(project.id, pkgDir),
+        files: await fileFolder(core, project.id, pkgDir),
       });
 
       const exported = await request("/export/archive?sections=design");
@@ -253,11 +254,11 @@ describe("design screenshots", () => {
       expect(paths).toContain("index.html");
       expect(paths.some((path) => path.includes(".shots/"))).toBe(false);
 
-      const edited = await editFolder(project.id, filed, {
+      const edited = await editFolder(core, project.id, filed, {
         "tokens.css": () => ":root{--ok:1}",
       });
       if (typeof edited === "string") throw new Error(edited);
-      expect(Object.keys(await readFiled(edited)).sort()).toEqual([
+      expect(Object.keys(await readFiled(core, edited)).sort()).toEqual([
         "index.html",
         "tokens.css",
       ]);

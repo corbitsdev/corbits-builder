@@ -34,7 +34,6 @@ process.once("exit", () => {
 const { createServerAuth } = await import("../auth/better-auth.ts");
 const { Vault } = await import("../credentials/vault.ts");
 const {
-  getBlobs,
   keepDoc,
   migrate,
   migrateDatabase,
@@ -177,9 +176,6 @@ describe("SQLite builder.db and core.db setup", () => {
     await writeBlob(`blob-${suffix}`, payload);
     await writeBlobIfMissing(`blob-${suffix}`, new Uint8Array([9, 9]));
     expect(await readBlob(`blob-${suffix}`)).toEqual(payload);
-    const map = await getBlobs([`blob-${suffix}`, "missing-blob"]);
-    expect(map.size).toBe(1);
-    expect(map.get(`blob-${suffix}`)).toEqual(payload);
   });
 
   test("Better Auth runs sign-up and session lookup on SQLite", async () => {
