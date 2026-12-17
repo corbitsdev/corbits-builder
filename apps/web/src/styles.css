@@ -490,18 +490,19 @@ body {
   scroll-timeline: --dialog-fields block;
 }
 
-/* The actions sit in the header's band, mirrored: as close over a hairline as the title sits under
-   its own. The fields scroll right up to that hairline, so what runs past the end passes under it;
-   while some does, the band is raised a little over it. Fields that fit leave the scroll timeline
-   inactive, and with it the shadow, which also lifts at the end, as nothing is under it any more. */
+/* The actions sit on a gentle band of their own, as deep as the header's: the tint alone sets it off
+   from the fields, with no hairline. The fields scroll right up to it, so what runs past the end
+   passes under it; while some does, the band is raised a little over it. Fields that fit leave the
+   scroll timeline inactive, and with it the shadow, which also lifts at the end, as nothing is
+   under it any more. */
 [data-slot="dialog-footer"] {
   flex: none;
   position: relative;
   z-index: 1;
   margin: 0;
   padding: 10px 16px;
-  border-top: 1px solid var(--wb-divider);
-  background: var(--surface-overlay);
+  border-top: 0;
+  background: var(--surface-half-step);
   animation: dialog-footer-raised linear both;
   animation-timeline: --dialog-fields;
 }
@@ -518,10 +519,9 @@ body {
   }
 }
 
-/* With no body, the header's hairline is the only one, and the actions keep the body's inset. */
+/* With no body, the actions keep the body's inset under the header's hairline. */
 [data-slot="dialog-header"] + [data-slot="dialog-footer"] {
   padding-top: 16px;
-  border-top: 0;
 }
 
 /* A field sits on the sheet's own white, edged by the quiet border; focus firms the edge, and its
