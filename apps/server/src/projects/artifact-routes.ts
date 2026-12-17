@@ -15,6 +15,7 @@ import {
 } from "./files.ts";
 import type { Core } from "../core/runtime.ts";
 import {
+  artifactReader,
   findArtifact,
   rasterImageMediaType,
   readArtifactContent,
@@ -115,7 +116,7 @@ async function readContent(
   version?: number,
 ) {
   if (artifact.kind !== MATERIAL_KIND)
-    return readArtifactContent(artifact, version);
+    return readArtifactContent(core, projectId, artifact, version);
   const entry = versionOf(artifact, version);
   const blob = entry?.blob;
   const bytes = blob && (await readProjectBytes(core, projectId, blob));
@@ -164,6 +165,7 @@ export function mountArtifactRoutes(
       let pictures: UserManual["pictures"] | undefined;
       if (artifact.kind === "user_manual" && filed === undefined) {
         const resolved = await manualPictures(
+          artifactReader(ctx.core(), record.projectId),
           ctx.projectRoot(record.projectId),
           data,
           read.content,

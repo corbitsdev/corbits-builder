@@ -29,12 +29,13 @@ import type { ProjectRecord, Store } from "../db/store.ts";
 import type { Settings } from "../settings/settings.ts";
 import { readFiled } from "./files.ts";
 import {
+  artifactReader,
   findArtifact,
   Project,
   projectRoot,
-  readArtifactContent,
   readExistingProjectData,
   type Artifact,
+  type ArtifactReader,
   type ArtifactVersion,
   type ProjectData,
 } from "./project.ts";
@@ -101,13 +102,17 @@ const isContained = (path: string) =>
   !path.includes("\\") &&
   !path.split("/").includes("..");
 
-async function current(artifact: Artifact, version?: number) {
-  const read = await readArtifactContent(artifact, version);
-  if (!read)
+async function current(
+  read: ArtifactReader,
+  artifact: Artifact,
+  version?: number,
+) {
+  const saved = await read(artifact, version);
+  if (!saved)
     throw new Error(
       `${artifact.kind} ${artifact.artifactId} has no stored content${version === undefined ? "" : ` at version ${String(version)}`}`,
     );
-  return read;
+  return saved;
 }
 
 /** The person's attached files by name, or none when nothing was attached. */
@@ -146,6 +151,7 @@ export function materialContent(bytes: Uint8Array, mimeType: string): string {
 
 /** The project as project.json: filed documents and materials in the chosen sections. */
 async function projectFile(
+  read: ArtifactReader,
   record: ProjectRecord,
   data: ProjectData,
   dataDirectory: string,
@@ -159,16 +165,17 @@ async function projectFile(
       continue;
     const section = exportSection(artifact.kind);
     if (!sections.includes(section)) continue;
-    const read = await current(
+    const saved = await current(
+      read,
       artifact,
       section === "build" ? appVersion : undefined,
     );
-    if (read.content === "") continue;
+    if (saved.content === "") continue;
     documents.push({
       kind: artifact.kind,
       title: artifact.title,
-      content: read.content,
-      approved: artifact.approvedVersion === read.version.version,
+      content: saved.content,
+      approved: artifact.approvedVersion === saved.version.version,
     });
   }
   const materials = sections.includes("planning")
@@ -195,17 +202,26 @@ async function projectFile(
 
 /** Project zip archive: project.json, then planning/, design/ and build/ as the sections ask. */
 export async function projectArchive(
+  core: Core,
   record: ProjectRecord,
   data: ProjectData,
   dataDirectory: string,
   sections: readonly ExportSection[],
   appVersion: number | undefined,
 ): Promise<Map<string, string | Uint8Array<ArrayBuffer>>> {
+  const read = artifactReader(core, record.projectId);
   const files = new Map<string, string | Uint8Array<ArrayBuffer>>([
     [
       "project.json",
       JSON.stringify(
-        await projectFile(record, data, dataDirectory, sections, appVersion),
+        await projectFile(
+          read,
+          record,
+          data,
+          dataDirectory,
+          sections,
+          appVersion,
+        ),
         null,
         2,
       ),
@@ -228,17 +244,17 @@ export async function projectArchive(
     if (!sections.includes(section) || artifact.kind === MATERIAL_KIND)
       continue;
     if (section === "build") {
-      const read = await current(artifact, appVersion);
-      add("build", bundleFiles(AppBundle.assert(JSON.parse(read.content))));
+      const saved = await current(read, artifact, appVersion);
+      add("build", bundleFiles(AppBundle.assert(JSON.parse(saved.content))));
       continue;
     }
-    const read = await current(artifact);
+    const saved = await current(read, artifact);
     if (section === "planning")
-      files.set(`planning/${artifact.kind}.md`, read.content);
+      files.set(`planning/${artifact.kind}.md`, saved.content);
     else {
-      const bundle: Record<string, string | Uint8Array> = read.version.files
-        ? await readFiled(read.version.files, { excludeShots: true })
-        : { "DESIGN.md": read.content };
+      const bundle: Record<string, string | Uint8Array> = saved.version.files
+        ? await readFiled(saved.version.files, { excludeShots: true })
+        : { "DESIGN.md": saved.content };
       if (artifact.kind === "design") add("design", bundle);
       else add(`design/options/${uniqueName(artifact.title, options)}`, bundle);
     }
@@ -254,8 +270,7 @@ export async function projectArchive(
 
 /** One approval package version as a zip archive, or why its folder cannot be packed. */
 async function packageArchive(
-  data: ProjectData,
-  projectTitle: string,
+  project: { read: ArtifactReader; data: ProjectData; title: string },
   packageTitle: string,
   saved: ArtifactVersion,
   folder: Record<string, Uint8Array<ArrayBuffer>>,
@@ -267,6 +282,7 @@ async function packageArchive(
     }
   | string
 > {
+  const { read, data, title: projectTitle } = project;
   const written = folder["manifest.json"];
   if (!written) return "The package folder has no manifest.json.";
   const manifest = validateApprovalPackageManifest(
@@ -280,11 +296,10 @@ async function packageArchive(
     const artifact = data.artifacts.find(
       (each) => each.artifactId === source.artifactId,
     );
-    const read =
-      artifact && (await readArtifactContent(artifact, source.version));
-    if (!read)
+    const doc = artifact && (await read(artifact, source.version));
+    if (!doc)
       return `The ${source.kind} v${String(source.version)} its manifest names is not saved.`;
-    documents.push({ path: `documents/${source.kind}.md`, data: read.content });
+    documents.push({ path: `documents/${source.kind}.md`, data: doc.content });
   }
   const own = Object.entries(folder)
     .filter(([path]) => path !== "manifest.json")
@@ -409,6 +424,7 @@ async function exportArchiveResponse(
     );
   const name = `${downloadName(record.title)}.zip`;
   const files = await projectArchive(
+    core,
     record,
     data,
     dataDirectory,
@@ -443,7 +459,8 @@ async function appArchiveResponse(
     );
   const data = await readExistingProjectData(record.projectId, core);
   const app = findArtifact(data, "app");
-  const read = app && (await readArtifactContent(app, version));
+  const read =
+    app && (await artifactReader(core, record.projectId)(app, version));
   if (!read)
     return refuse(
       404,
@@ -501,8 +518,7 @@ async function packageZipResponse(
       ? undefined
       : { name, persona: url.searchParams.get("persona")?.trim() ?? "" };
   const built = await packageArchive(
-    data,
-    record.title,
+    { read: artifactReader(core, record.projectId), data, title: record.title },
     saved.title,
     filed,
     await readFiled(filed.files, { excludeShots: true }),
@@ -687,6 +703,7 @@ export function mountTransfer(
       return refuse(400, "invalid_export_sections", sections.summary);
     return json(
       await projectFile(
+        artifactReader(core, record.projectId),
         record,
         await readExistingProjectData(record.projectId, core),
         dataDirectory,
