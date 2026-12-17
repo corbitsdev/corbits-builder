@@ -81,7 +81,7 @@ const ADAPTER_CASES: readonly AdapterCase[] = [
     ],
   },
   {
-    label: "Google GenAI (google.ts)",
+    label: "Google GenAI (google-genai.ts)",
     expectedPath:
       "/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
     authHeader: "x-goog-api-key",
@@ -361,32 +361,38 @@ describe("aimock HTTP/SSE wire-protocol integration", () => {
         expect(result.error.retryable).toBe(true);
       });
 
-      test("fails cleanly when SSE stream is truncated mid-response", async () => {
-        mock.onMessage(
-          "trigger-truncate",
-          {
-            content:
-              "This response will be cut off before the terminal SSE frame arrives.",
-          },
-          { chunkSize: 5, truncateAfterChunks: 1, interruptWith: "reset" },
-        );
+      test.each<"reset" | "close">(["reset", "close"])(
+        "fails when the SSE connection ends with %s before the terminal frame",
+        async (interruptWith) => {
+          mock.onMessage(
+            "trigger-truncate",
+            {
+              content:
+                "This response will be cut off before the terminal SSE frame arrives.",
+            },
+            { chunkSize: 5, truncateAfterChunks: 3, interruptWith },
+          );
 
-        const model = adapterCase.makeModel(serverUrl);
-        const inference = createModelInference(model);
+          const model = adapterCase.makeModel(serverUrl);
+          const inference = createModelInference(model);
 
-        const result = await inference.complete(
-          {
-            source: { sourceId: "default", model: model.model },
-            turns: userTurn("trigger-truncate"),
-            tools: [],
-          },
-          makeContext(),
-          new AbortController().signal,
-        );
+          const result = await inference.complete(
+            {
+              source: { sourceId: "default", model: model.model },
+              turns: userTurn("trigger-truncate"),
+              tools: [],
+            },
+            makeContext(),
+            new AbortController().signal,
+          );
 
-        expect(mock.getRequests().length).toBe(1);
-        expect(result.ok).toBe(false);
-      });
+          expect(mock.getRequests().length).toBe(1);
+          expect(result).toMatchObject({
+            ok: false,
+            error: { code: "provider-error", retryable: true },
+          });
+        },
+      );
 
       test("fails cleanly without hanging when request is aborted", async () => {
         mock.onMessage(

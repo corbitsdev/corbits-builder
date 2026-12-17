@@ -16,11 +16,11 @@ import {
   type AnthropicInferenceOptions,
 } from "./anthropic.ts";
 import {
-  buildGoogleBody,
   createGoogleInference,
   googleApi,
-  type GoogleInferenceOptions,
-} from "./google.ts";
+  joinSignedText,
+  supportsCombinedHostedTools,
+} from "./google-genai.ts";
 import {
   createOpenaiInference,
   gatewayHeaders,
@@ -37,23 +37,20 @@ import {
 
 export {
   anthropicApi,
-  buildGoogleBody,
   buildResponsesBody,
   callTool,
   createAnthropicInference,
-  createGoogleInference,
   createInferenceScripted,
   createOpenaiInference,
   createResponsesInference,
   gatewayHeaders,
-  googleApi,
+  joinSignedText,
   normalizeAnthropicTurns,
   normalizeCompatSse,
   openaiApi,
   say,
   xaiApi,
   type AnthropicInferenceOptions,
-  type GoogleInferenceOptions,
   type OpenaiInferenceOptions,
   type ResponsesInferenceOptions,
 };
@@ -95,6 +92,9 @@ export function adapterFamily(model: Model): AdapterFamily | undefined {
 function effectiveWebProfile(model: Model) {
   const native = adapterFamily(model);
   if (native === undefined) return undefined;
+  // Builder's shell tool needs a function declaration.
+  if (native === "google" && !supportsCombinedHostedTools(model.model))
+    return undefined;
   const profile = resolveModelFamily(model.model);
   if (profile.id === "default") return getModelFamily(native);
   return profile;

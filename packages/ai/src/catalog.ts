@@ -97,7 +97,9 @@ export const MODEL_PROVIDERS: readonly ShippedProvider[] = [
     baseURL: "https://generativelanguage.googleapis.com",
     contextWindow: 1_048_576,
     models: [
-      { id: "gemini-4-argon", label: "Gemini 4 Argon" },
+      { id: "gemini-4-neon", label: "Gemini 4 Neon" },
+      { id: "gemini-4-carbon", label: "Gemini 4 Carbon" },
+      { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen" },
       { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash" },
       { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite" },
     ],
@@ -176,11 +178,11 @@ export const PROFILES: readonly Profile[] = [
     high: ["gpt-6.2-sol", "medium"],
     max: ["gpt-6.2-astra", "high"],
   }),
-  shipped("google", "google", "Google", "Argon does the work.", {
-    low: ["gemini-3.5-flash-lite", "medium"],
-    medium: ["gemini-3.8-flash", "medium"],
-    high: ["gemini-4-argon", "medium"],
-    max: ["gemini-4-argon", "max"],
+  shipped("google", "google", "Google", "Neon does the work.", {
+    low: ["gemini-4-hydrogen", "medium"],
+    medium: ["gemini-4-carbon", "medium"],
+    high: ["gemini-4-neon", "medium"],
+    max: ["gemini-4-neon", "high"],
   }),
 ];
 
@@ -411,15 +413,6 @@ export const MODEL_PRESETS: readonly ModelPreset[] = [
     api: "openai-responses",
     contextWindow: 1_000_000,
     maxOutputTokens: 128_000,
-    efforts: ["low", "medium", "high", "max"],
-  },
-  {
-    id: "gemini-4-argon",
-    label: "Gemini 4 Argon",
-    family: "Google",
-    api: "openai-compatible",
-    contextWindow: 1_048_576,
-    maxOutputTokens: 65_536,
     efforts: ["low", "medium", "high", "max"],
   },
   {

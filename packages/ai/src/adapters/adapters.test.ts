@@ -15,7 +15,6 @@ import { type } from "arktype";
 import {
   adapterFamily,
   createAnthropicInference,
-  createGoogleInference,
   createModelInference,
   createOpenaiInference,
   createResponsesInference,
@@ -72,7 +71,7 @@ const NATIVE_CASES: readonly [
     makeModel(
       "google-genai",
       "https://generativelanguage.googleapis.com",
-      "gemini-4-argon",
+      "gemini-4-carbon",
     ),
     "google",
   ],
@@ -715,7 +714,7 @@ describe("OpenAI-compatible Core adapter wrapper", () => {
   });
 });
 
-describe("Responses and Google GenAI Core adapters", () => {
+describe("Responses Core adapter", () => {
   test("createResponsesInference handles xAI spanless citations, webSearch toggle, and deltas", async () => {
     let sentBody: Record<string, unknown> = {};
     const deltas: InferenceDelta[] = [];
@@ -897,88 +896,6 @@ describe("Responses and Google GenAI Core adapters", () => {
         strict: false,
       },
       { type: "web_search" },
-    ]);
-  });
-
-  test("createGoogleInference injects web tools, normalizes omitted startIndex=0 grounding, and streams deltas", async () => {
-    let sentBody: Record<string, unknown> = {};
-    const deltas: InferenceDelta[] = [];
-    const mockFetch: Fetch = async (_url, init) => {
-      sentBody = readRequestBody(init?.body);
-      return sseResponse([
-        JSON.stringify({
-          modelVersion: "gemini-4-argon",
-          candidates: [
-            {
-              content: {
-                parts: [
-                  { thought: true, text: "plan" },
-                  { text: "Hello Gemini" },
-                ],
-              },
-              groundingMetadata: {
-                groundingChunks: [
-                  { web: { uri: "https://example.org", title: "Example Org" } },
-                ],
-                groundingSupports: [
-                  {
-                    segment: { endIndex: 12, text: "Hello Gemini" },
-                    groundingChunkIndices: [0],
-                  },
-                ],
-              },
-              finishReason: "STOP",
-            },
-          ],
-          usageMetadata: {
-            promptTokenCount: 20,
-            cachedContentTokenCount: 5,
-            candidatesTokenCount: 8,
-            thoughtsTokenCount: 2,
-          },
-        }),
-      ]);
-    };
-
-    const model = makeModel(
-      "google-genai",
-      "https://generativelanguage.googleapis.com",
-      "gemini-4-argon",
-    );
-    const inference = createGoogleInference(model, {
-      fetch: mockFetch,
-      onDelta: (delta) => deltas.push(delta),
-    });
-
-    const result = await complete(inference, model);
-
-    if (!result.ok) {
-      throw new Error(`Expected ok result, got ${result.error.message}`);
-    }
-    expect(deltas).toEqual([
-      { type: "thinking", thinking: "plan" },
-      { type: "text", text: "Hello Gemini" },
-    ]);
-    expect(sentBody["tools"]).toEqual([
-      { googleSearch: {} },
-      { urlContext: {} },
-    ]);
-    expect(result.output.usage).toEqual({
-      input: 15,
-      output: 10,
-      cacheRead: 5,
-      cacheWrite: 0,
-      thinking: 2,
-    });
-    expect(result.output.turn.content).toEqual([
-      { type: "thinking", thinking: "plan" },
-      { type: "text", text: "Hello Gemini" },
-      {
-        type: "citation",
-        citedText: "Hello Gemini",
-        source: { uri: "https://example.org", title: "Example Org" },
-        textOffset: { start: 0, end: 12 },
-      },
     ]);
   });
 });

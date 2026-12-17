@@ -2,7 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Tool } from "@corbits-builder/ai";
+import {
+  createModelInference,
+  createRoutedShellTool,
+  defineBuilderDirector,
+  type Model,
+  type Tool,
+} from "@corbits-builder/ai";
 import { defineAgent } from "@corbits-experimental/core";
 import { createCryptoWebcrypto } from "@corbits-experimental/core-adapter-crypto-webcrypto";
 import {
@@ -45,6 +51,12 @@ const { openCore } = await import("./runtime.ts");
 const { createVaultSecrets } = await import("./secrets.ts");
 
 const tempDirs: string[] = [];
+const GEMINI: Model = {
+  provider: "google-genai",
+  baseURL: "https://generativelanguage.googleapis.com",
+  model: "gemini-4-carbon",
+  key: "test-key",
+};
 
 function makeTempDir(): string {
   const dir = mkdtempSync(join(tmpdir(), "builder-core-test-"));
@@ -646,4 +658,40 @@ describe("Core LocalRuntime SQLite restart persistence", () => {
       await second.close();
     }
   });
+});
+
+test("the coordinator records a blocked Gemini prompt with no text or candidates", async () => {
+  const core = openCore({ dbPath: join(makeTempDir(), "core.db") });
+  try {
+    const blocked = { promptFeedback: { blockReason: "SAFETY" } };
+    core.registerProject("proj-refusal", {
+      coordinatorDirector: defineBuilderDirector({
+        id: "coordinator",
+        systemPrompt: "You reply concisely.",
+        model: GEMINI,
+      }),
+      shellTool: createRoutedShellTool(() => undefined),
+      inference: createModelInference(GEMINI, {
+        fetch: async () => new Response(`data: ${JSON.stringify(blocked)}\n\n`),
+      }),
+    });
+    const runId = await core.ensureProjectRun("proj-refusal", {
+      tenantId: "tenant-1",
+      workspaceId: "workspace-1",
+      principal: undefined,
+    });
+    await core.pushMessage(runId, "Reply to this prompt");
+    await core.waitIdle(runId);
+
+    const { log } = await core.readSnapshot(runId);
+    expect(
+      log.filter(
+        (entry) => entry.type === "message" && entry.from === "builder",
+      ),
+    ).toEqual([
+      expect.objectContaining({ text: "Google blocked the prompt: SAFETY" }),
+    ]);
+  } finally {
+    await core.close();
+  }
 });

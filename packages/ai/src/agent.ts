@@ -20,6 +20,7 @@ import {
 import {
   bytes,
   imageBlock,
+  textOf,
   type CancelRequest,
   type ContentBlock,
   type Director,
@@ -33,6 +34,7 @@ import {
 } from "@corbits-experimental/core-protocol";
 import {
   createModelInference,
+  joinSignedText,
   type ModelInferenceOptions,
 } from "./adapters/index.ts";
 import { compactAtTokens, keepRecent } from "./compaction.ts";
@@ -598,19 +600,17 @@ export function createBuilderAgent(options: BuilderAgentOptions): BuilderAgent {
         conversation.length >= priorConversationLength
           ? conversation.slice(priorConversationLength)
           : conversation.filter((entry) => entry.seq > priorLastSeq);
-      const hasNewAssistantText = newEntries.some(
-        (entry) =>
-          entry.turn.role === "assistant" &&
-          entry.turn.content.some(
-            (block) => block.type === "text" && block.text.trim() !== "",
-          ),
+      const lastReply = newEntries.findLast(
+        (entry) => entry.turn.role === "assistant",
       );
-      const reply =
+      let reply = "";
+      if (
         report.status !== "cancelled" &&
         report.status !== "failed" &&
-        hasNewAssistantText
-          ? (report.reply ?? "")
-          : "";
+        lastReply !== undefined
+      ) {
+        reply = textOf(joinSignedText(lastReply.turn.content));
+      }
       const pauseGates = report.gates.filter(
         (gate) =>
           gate.runId === report.runId &&

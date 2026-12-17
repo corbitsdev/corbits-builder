@@ -84,7 +84,7 @@ const MATCHER_CASES: readonly [
     "google",
     GOOGLE_FAMILY,
     [
-      "gemini-4-argon",
+      "gemini-4-carbon",
       "google/gemini-2.5-pro",
       "gemma-3-27b",
       "google/gemma-3-12b",

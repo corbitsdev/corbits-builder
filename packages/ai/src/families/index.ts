@@ -24,7 +24,6 @@ export type ModelFamilyProfile = Readonly<{
   reasoningField?: ReasoningField;
   normalizeSseChunk?: boolean;
   stripNullToolCalls?: boolean;
-  stripReplayCitations?: boolean;
 }>;
 
 /** Shared defaults for OpenAI-compatible gateways and self-hosted endpoints. */
@@ -33,7 +32,6 @@ export const COMPAT_SSE_DEFAULTS = {
   nativeWebFetch: false,
   normalizeSseChunk: true,
   stripNullToolCalls: true,
-  stripReplayCitations: true,
 } as const;
 
 /** Shared defaults for providers with native web search and fetch on first-party endpoints. */
@@ -42,7 +40,6 @@ export const NATIVE_WEB_DEFAULTS = {
   nativeWebFetch: true,
   normalizeSseChunk: true,
   stripNullToolCalls: true,
-  stripReplayCitations: true,
 } as const;
 
 export const QWEN_FAMILY: ModelFamilyProfile = {
