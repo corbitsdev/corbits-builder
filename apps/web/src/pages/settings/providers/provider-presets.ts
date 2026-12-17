@@ -55,6 +55,18 @@ export const OAUTH_GATEWAY_PRESETS: readonly OAuthGatewayPreset[] = [
 
 export const GATEWAY_PRESETS: readonly GatewayPreset[] = [
   {
+    id: "xai",
+    label: "xAI",
+    hint: "Grok models with an xAI API key",
+    prefill: {
+      name: "xAI",
+      api: "openai-responses",
+      baseUrl: "https://api.x.ai/v1",
+      keyless: false,
+      model: { id: "grok-4.7", contextWindow: "500000" },
+    },
+  },
+  {
     id: "fireworks",
     label: "Fireworks AI",
     hint: "Fast serverless inference for open-weight models",
