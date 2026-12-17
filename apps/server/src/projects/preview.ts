@@ -142,7 +142,7 @@ export function previewCommand(session: SessionContext): HostTool {
   return {
     name: "preview",
     description:
-      "Shows the project's app in the person's Preview in Builder; use it once the app runs, so they can try it there. " +
+      "Shows the project's app in the person's Preview once it runs: --run \"<command>\" for an app in app/, or a port or address already running.\n" +
       'With --run "<command>" Builder starts the app itself from app/ whenever someone opens the preview, giving the command a free port in $PORT (or the variable --port names, and one each in --extraPorts); use that for an app that lives in app/, so it opens without you. ' +
       "With a port or address alone it shows an app already running there. No argument shows what is declared and whether it answers; --stop clears it.",
     inputSchema: {

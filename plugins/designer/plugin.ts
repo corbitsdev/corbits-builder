@@ -33,11 +33,11 @@ export const GUIDED_DESIGN_STEPS = [
 export const guidedDesignPlan = definePlan({
   handle: "guided-design",
   description:
-    "A ready-made plan for a design on its own, from a new look to a redesign: choose the look, decide the layout, craft the design as a clickable design draft, then review it.",
+    "A ready-made plan for a design on its own, from a new look to a redesign: choose the look, decide the layout, craft the design, then review it.",
   when: "The person wants a look or design on its own: a new look, a few design ideas or directions to pick from, or a redesign.",
   guidance: `# Design a look
 
-The person ends with a design they approved: a clickable design draft in the look they chose, which a later build follows. The cheap choices come first so they steer before the slow part: the look on the quick designs, then the layout (skip decide-layout when requirements.outline is absent), then the full design draft, then review. When the person supplies inspiration without picking a palette and pairing, pass their inspiration in lookIdeas and set createTheme: true when starting designer mockup. When they ask to see a few ideas or directions, ideas pick the look in place of Choose the look: designer mockup ideas, shown side by side on designer choose, and the picked idea goes on through the layout to its full design draft.`,
+The person ends with a design they approved: every screen in the look they chose, which a later build follows. The cheap choices come first so they steer before the slow part: the look on the quick designs, then the layout (skip decide-layout when requirements.outline is absent), then the full design draft, then review. When the person supplies inspiration without picking a palette and pairing, pass their inspiration in lookIdeas and set createTheme: true when starting designer mockup. When they ask to see a few ideas or directions, ideas pick the look in place of Choose the look: designer mockup ideas, shown side by side on designer choose, and the picked idea goes on through the layout to its full design draft.`,
   steps: GUIDED_DESIGN_STEPS,
 });
 
@@ -45,7 +45,7 @@ export default definePlugin({
   handle: "designer",
   label: "Designer",
   description:
-    "Designs how an interface could look, such as a web app, a phone app, a dashboard or a marketing page, as clickable design drafts the person tries, compares and approves, and lets the person choose its look, layout, fonts and colors.",
+    "Designs how an interface could look, such as a web app, a phone app, a dashboard or a marketing page, for the person to review, compare and approve, and lets them choose its look, layout, fonts and colors.",
   when: "The person wants to see how something could look, try or approve a design, or choose its look, fonts or colors.",
   agents: {
     designer: {
