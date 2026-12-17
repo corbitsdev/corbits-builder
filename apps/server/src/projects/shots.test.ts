@@ -10,7 +10,7 @@ import { unzip } from "@corbits/zip";
 import { SINGLE_USER } from "../auth/local-session.ts";
 import { Router } from "../auth/router.ts";
 import { openCore } from "../core/runtime.ts";
-import { CodexKeys } from "../credentials/logins.ts";
+import { ChatGptKeys } from "../credentials/logins.ts";
 import { PluginCredentials } from "../credentials/plugin-credentials.ts";
 import { Vault } from "../credentials/vault.ts";
 import * as dbModule from "../db/db.ts";
@@ -70,7 +70,7 @@ async function makeFixture() {
     settings = new Settings(
       store,
       vault,
-      new CodexKeys(vault),
+      new ChatGptKeys(vault),
       await PluginCredentials.open(vault, new URL("http://127.0.0.1:8100")),
     );
   } finally {

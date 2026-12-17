@@ -16,7 +16,7 @@ import { ProvidersSectionView } from "./providers.view.tsx";
 
 const providers: readonly ProviderItem[] = [
   {
-    id: "codex",
+    id: "chatgpt",
     label: "ChatGPT",
     hint: "Use your ChatGPT Plus or Pro subscription",
     kind: "login",
@@ -85,13 +85,13 @@ const ROUTES_BY_PROFILE: Readonly<Record<string, readonly RoutingTierItem[]>> =
         providerLabel: "Google",
       },
     ],
-    "codex-default": [
+    "chatgpt-default": [
       {
         id: "high",
         tierLabel: "Strong",
         roles: ["Coordinator"],
         effort: "High",
-        providerId: "codex",
+        providerId: "chatgpt",
         providerLabel: "ChatGPT",
       },
       {
@@ -99,7 +99,7 @@ const ROUTES_BY_PROFILE: Readonly<Record<string, readonly RoutingTierItem[]>> =
         tierLabel: "Balanced",
         roles: ["Builder"],
         effort: "Medium",
-        providerId: "codex",
+        providerId: "chatgpt",
         providerLabel: "ChatGPT",
       },
       {
@@ -133,7 +133,7 @@ const ROUTES_BY_PROFILE: Readonly<Record<string, readonly RoutingTierItem[]>> =
 
 const PICKER_CHOICES: readonly ProviderPickerChoice[] = [
   {
-    id: "codex",
+    id: "chatgpt",
     label: "ChatGPT",
     hint: "Use your ChatGPT Plus or Pro subscription",
     group: "login",
@@ -338,7 +338,7 @@ function StoryAddDialog({
         chosenId,
         chosenLabel: chosenChoice?.label,
         chosenKind:
-          chosenId === "codex" || isOAuthGateway ? "login" : "api_key",
+          chosenId === "chatgpt" || isOAuthGateway ? "login" : "api_key",
         oauthFallback: isOAuthGateway
           ? {
               hint:
@@ -358,7 +358,7 @@ function StoryAddDialog({
       endpoint.baseUrl.trim().length > 0 &&
       (endpoint.keyless || endpoint.apiKey.trim().length > 0) &&
       firstModel.id.trim().length > 0
-    : chosenId === "codex" || isOAuthGateway || apiKey.trim().length > 0;
+    : chosenId === "chatgpt" || isOAuthGateway || apiKey.trim().length > 0;
 
   return (
     <AddProviderDialogView
@@ -433,7 +433,7 @@ const meta = {
       activeHint: "Used for new projects and coordinator replies",
       options: [
         { id: "anthropic-balanced", label: "Claude Sonnet (Anthropic)" },
-        { id: "codex-default", label: "GPT-5 (ChatGPT)" },
+        { id: "chatgpt-default", label: "GPT-5 (ChatGPT)" },
         { id: "google-fast", label: "Gemini Flash (Google)" },
       ],
       routes: ROUTES_BY_PROFILE["anthropic-balanced"] ?? [],
@@ -468,7 +468,7 @@ export const NoneConnected: Story = {
 
 export const SigningIn: Story = {
   args: {
-    signingIn: "codex",
+    signingIn: "chatgpt",
   },
 };
 

@@ -57,8 +57,8 @@ const NATIVE_CASES: readonly [
     "openai",
   ],
   [
-    "native ChatGPT Codex",
-    makeModel("codex", "https://chatgpt.com/backend-api", "gpt-6.2-sol"),
+    "native ChatGPT",
+    makeModel("chatgpt", "https://chatgpt.com/backend-api", "gpt-6.2-sol"),
     "openai",
   ],
   [
@@ -812,8 +812,8 @@ describe("Responses Core adapter", () => {
       },
     };
     const chatGptModel = {
-      ...makeModel("codex", "https://chatgpt.com/backend-api", "gpt-6.2-sol"),
-      quirks: { chatgptAccountId: "acct_123" },
+      ...makeModel("chatgpt", "https://chatgpt.com/backend-api", "gpt-6.2-sol"),
+      quirks: { accountId: "acct_123" },
     };
     const chatGpt = createResponsesInference(chatGptModel, {
       fetch: mockFetch,

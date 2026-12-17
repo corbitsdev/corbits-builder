@@ -159,9 +159,9 @@ const ModelLoginStart = type({
 });
 const CreatedId = type({ "+": "delete", id: "string" });
 
-// CODEX_BASE_URL and XAI_OAUTH_PROXY_BASE_URL: the only endpoints these logins' tokens work on.
+// The only endpoints these logins' tokens work on.
 const LOGIN_BASE_URLS: Record<ModelLoginPlugin, string> = {
-  codex: "https://chatgpt.com/backend-api",
+  chatgpt: "https://chatgpt.com/backend-api",
   xai: "https://cli-chat-proxy.grok.com/v1",
   openrouter: "https://openrouter.ai/api/v1",
   huggingface: "https://router.huggingface.co/v1",

@@ -54,6 +54,12 @@ export type ProviderPreset = Readonly<{
   models: readonly ProviderPresetModel[];
 }>;
 
+export const CHATGPT_PROVIDER = "chatgpt";
+// The only endpoint a ChatGPT sign-in's token works on.
+export const CHATGPT_BASE_URL = "https://chatgpt.com/backend-api";
+// OpenAI's own client name, which its sign-in and the ChatGPT endpoint accept only as written.
+export const CHATGPT_ORIGINATOR = "codex_cli_rs";
+
 // The providers a person can connect, as Builder offers them.
 export const MODEL_PROVIDERS: readonly ShippedProvider[] = [
   {
@@ -105,12 +111,12 @@ export const MODEL_PROVIDERS: readonly ShippedProvider[] = [
     ],
   },
   {
-    id: "codex",
-    plugin: "codex",
+    id: CHATGPT_PROVIDER,
+    plugin: CHATGPT_PROVIDER,
     kind: "login",
     label: "ChatGPT",
     hint: "Your ChatGPT subscription, signed in through OpenAI.",
-    baseURL: "https://chatgpt.com/backend-api",
+    baseURL: CHATGPT_BASE_URL,
     contextWindow: 1_000_000,
     models: [
       { id: "gpt-6.2-astra", label: "gpt-6.2-astra" },
@@ -172,12 +178,18 @@ export const PROFILES: readonly Profile[] = [
     high: ["gpt-6.2-sol", "medium"],
     max: ["gpt-6.2-astra", "high"],
   }),
-  shipped("codex", "codex", "ChatGPT", "GPT-6.2 Sol does the work.", {
-    low: ["gpt-6-luna", "medium"],
-    medium: ["gpt-6.2-sol", "medium"],
-    high: ["gpt-6.2-sol", "medium"],
-    max: ["gpt-6.2-astra", "high"],
-  }),
+  shipped(
+    CHATGPT_PROVIDER,
+    CHATGPT_PROVIDER,
+    "ChatGPT",
+    "GPT-6.2 Sol does the work.",
+    {
+      low: ["gpt-6-luna", "medium"],
+      medium: ["gpt-6.2-sol", "medium"],
+      high: ["gpt-6.2-sol", "medium"],
+      max: ["gpt-6.2-astra", "high"],
+    },
+  ),
   shipped("google", "google", "Google", "Neon does the work.", {
     low: ["gemini-4-hydrogen", "medium"],
     medium: ["gemini-4-carbon", "medium"],

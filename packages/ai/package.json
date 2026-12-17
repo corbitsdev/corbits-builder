@@ -23,7 +23,6 @@
     "@corbits-experimental/core-adapter-tools-mcp": "catalog:",
     "@corbits-experimental/core-local": "catalog:",
     "@corbits-experimental/core-protocol": "catalog:",
-    "@corbits/codex-provider": "0.1.5",
     "arktype": "catalog:"
   },
   "devDependencies": {

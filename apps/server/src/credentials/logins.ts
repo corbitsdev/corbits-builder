@@ -1,12 +1,4 @@
 import {
-  CODEX_PROVIDER,
-  CODEX_REFRESH_SKEW_MS,
-  codexOAuthConfig,
-  exchangeCodexCode,
-  refreshCodexTokens,
-  type CodexTokens,
-} from "@corbits/codex-provider";
-import {
   buildAuthorizeUrl,
   callbackTargetFor,
   generatePkce,
@@ -15,6 +7,7 @@ import {
   startCallbackServer,
   type CallbackFailure,
 } from "@corbits/oauth-core";
+import { CHATGPT_PROVIDER } from "@corbits-builder/ai/catalog";
 import { type } from "arktype";
 import { personOf, requireWorkspaceChange } from "../auth/auth.ts";
 import {
@@ -25,6 +18,15 @@ import {
   type Router,
 } from "../auth/router.ts";
 import type { Store } from "../db/store.ts";
+import {
+  CHATGPT_OAUTH,
+  CHATGPT_REFRESH_SKEW_MS,
+  exchangeChatGptCode,
+  refreshChatGptTokens,
+  refreshRefused,
+  SealedChatGptTokens,
+  type ChatGptTokens,
+} from "./chatgpt-oauth.ts";
 import {
   countPendingLogins,
   HUGGINGFACE_PROVIDER,
@@ -40,12 +42,7 @@ import type { Vault } from "./vault.ts";
 
 const TENANT_BASE = "/api/tenants/:tenantId";
 
-const CodexTokensSchema = type("string.json.parse").to({
-  access: "string",
-  "refresh?": "string",
-  "expiresAt?": "number",
-  "accountId?": "string",
-});
+const REFRESH_RETRY_MS = 60_000;
 
 const OAuthLoginBody = type({
   provider: "string > 0",
@@ -54,17 +51,12 @@ const OAuthLoginBody = type({
 });
 
 /** The current access token of each ChatGPT login, refreshed before it expires. */
-export class CodexKeys {
-  private readonly current = new Map<string, CodexTokens>();
+export class ChatGptKeys {
+  private readonly current = new Map<string, ChatGptTokens>();
+  // A refresh token may work only once, so callers that arrive during a load or a refresh wait for it.
+  private readonly loading = new Map<string, Promise<void>>();
 
   constructor(private readonly vault: Vault) {}
-
-  /** Drops cached tokens for a credential so revoked or deleted sign-ins stop immediately. */
-  evict(credentialId: string): void {
-    for (const key of this.current.keys()) {
-      if (key.endsWith(`:${credentialId}`)) this.current.delete(key);
-    }
-  }
 
   /** A reader of the login's access token that stays current while the server runs. */
   async keyFor(
@@ -78,15 +70,9 @@ export class CodexKeys {
         "The ChatGPT sign-in is gone; sign in again in Settings.",
       );
     }
-    if (!this.current.has(cacheKey)) {
-      const sealed = await this.vault.secretOf(tenantId, credentialId);
-      if (sealed === undefined)
-        throw new Error(
-          "The ChatGPT sign-in is gone; sign in again in Settings.",
-        );
-      this.current.set(cacheKey, CodexTokensSchema.assert(sealed));
-      await this.renew(tenantId, credentialId);
-    }
+    if (!this.current.has(cacheKey))
+      await (this.loading.get(cacheKey) ??
+        this.exclusively(cacheKey, () => this.load(tenantId, credentialId)));
     const tokens = this.current.get(cacheKey);
     return {
       key: () => {
@@ -107,55 +93,98 @@ export class CodexKeys {
     };
   }
 
-  private async renew(tenantId: string, credentialId: string): Promise<void> {
+  private async exclusively(
+    cacheKey: string,
+    work: () => Promise<void>,
+  ): Promise<void> {
+    const running = work();
+    this.loading.set(cacheKey, running);
+    try {
+      await running;
+    } finally {
+      this.loading.delete(cacheKey);
+    }
+  }
+
+  private async load(tenantId: string, credentialId: string): Promise<void> {
+    const sealed = await this.vault.secretOf(tenantId, credentialId);
+    if (sealed === undefined)
+      throw new Error(
+        "The ChatGPT sign-in is gone; sign in again in Settings.",
+      );
+    await this.renew(
+      tenantId,
+      credentialId,
+      SealedChatGptTokens.assert(sealed),
+    );
+  }
+
+  /** Caches the login's tokens, refreshed first when they are about to expire, so a failed refresh caches nothing. */
+  private async renew(
+    tenantId: string,
+    credentialId: string,
+    tokens: ChatGptTokens,
+  ): Promise<void> {
     const cacheKey = `${tenantId}:${credentialId}`;
+    const { refresh } = tokens;
+    const due = isTokenExpired(tokens, Date.now(), CHATGPT_REFRESH_SKEW_MS);
+    const fresh =
+      due && refresh
+        ? await refreshChatGptTokens({ ...tokens, refresh }, Date.now())
+        : tokens;
     if (!this.vault.isActive(tenantId, credentialId)) {
       this.current.delete(cacheKey);
       return;
     }
-    const tokens = this.current.get(cacheKey);
-    if (!tokens) return;
-    if (
-      isTokenExpired(tokens, Date.now(), CODEX_REFRESH_SKEW_MS) &&
-      tokens.refresh
-    ) {
-      const fresh = await refreshCodexTokens(
-        tokens.refresh,
-        Date.now(),
-        tokens,
+    this.current.set(cacheKey, fresh);
+    if (fresh.expiresAt !== undefined)
+      this.renewIn(
+        Math.max(fresh.expiresAt - CHATGPT_REFRESH_SKEW_MS - Date.now(), 1_000),
+        tenantId,
+        credentialId,
+        fresh,
       );
-      if (!this.vault.isActive(tenantId, credentialId)) {
-        this.current.delete(cacheKey);
-        return;
-      }
-      this.current.set(cacheKey, fresh);
+    if (fresh !== tokens)
       await this.vault.replaceSecret(
         tenantId,
         credentialId,
         JSON.stringify(fresh),
       );
-    }
-    const expiresAt = this.current.get(cacheKey)?.expiresAt;
-    if (expiresAt === undefined) return;
-    const wait = Math.max(
-      expiresAt - CODEX_REFRESH_SKEW_MS - Date.now(),
-      1_000,
-    );
+  }
+
+  /** Renews `tokens` after `wait`, unless others were loaded by then, which have a timer of their own. */
+  private renewIn(
+    wait: number,
+    tenantId: string,
+    credentialId: string,
+    tokens: ChatGptTokens,
+  ): void {
+    const cacheKey = `${tenantId}:${credentialId}`;
     setTimeout(() => {
       void (async () => {
+        if (this.current.get(cacheKey) !== tokens) return;
+        if (!this.vault.isActive(tenantId, credentialId)) {
+          this.current.delete(cacheKey);
+          return;
+        }
         try {
-          await this.renew(tenantId, credentialId);
+          await this.exclusively(cacheKey, () =>
+            this.renew(tenantId, credentialId, tokens),
+          );
         } catch (cause) {
           process.stderr.write(
             `ChatGPT token refresh failed: ${cause instanceof Error ? cause.name : "unknown"}\n`,
           );
+          // Fresh tokens that could not be saved have their own timer already.
+          if (this.current.get(cacheKey) === tokens && !refreshRefused(cause))
+            this.renewIn(REFRESH_RETRY_MS, tenantId, credentialId, tokens);
         }
       })();
     }, wait).unref();
   }
 }
 
-async function startCodexLogin(
+async function startChatGptLogin(
   logins: Map<string, LoginEntry>,
   vault: Vault,
   input: { tenantId: string; providerId?: string; credentialName?: string },
@@ -163,7 +192,7 @@ async function startCodexLogin(
   const pkce = generatePkce();
   const state = generateState();
   const server = await startCallbackServer(state, {
-    ...callbackTargetFor(codexOAuthConfig),
+    ...callbackTargetFor(CHATGPT_OAUTH),
     doneHtml:
       "<!doctype html><meta charset=utf-8><title>Signed in</title><p>Signed in to ChatGPT. You can close this tab.",
     failedHtml: (failure: CallbackFailure) =>
@@ -173,14 +202,14 @@ async function startCodexLogin(
     logins,
     tenantId: input.tenantId,
     server,
-    authorizeUrl: buildAuthorizeUrl(codexOAuthConfig, pkce, state),
+    authorizeUrl: buildAuthorizeUrl(CHATGPT_OAUTH, pkce, state),
     providerLabel: "ChatGPT",
     failureMessage: "Could not complete sign-in. Try again.",
     complete: async (code) => {
-      const tokens = await exchangeCodexCode(code, pkce.verifier, Date.now());
+      const tokens = await exchangeChatGptCode(code, pkce.verifier, Date.now());
       const credential = await vault.addCredential({
         tenantId: input.tenantId,
-        providerId: input.providerId ?? CODEX_PROVIDER,
+        providerId: input.providerId ?? CHATGPT_PROVIDER,
         name: input.credentialName ?? "ChatGPT",
         type: "oauth_token",
         secret: JSON.stringify(tokens),
@@ -226,8 +255,8 @@ export function mountLogins(
         ? { credentialName: body.credentialName }
         : {}),
     };
-    if (body.provider === CODEX_PROVIDER)
-      return startCodexLogin(logins, vault, baseInput);
+    if (body.provider === CHATGPT_PROVIDER)
+      return startChatGptLogin(logins, vault, baseInput);
     if (body.provider === OPENROUTER_PROVIDER)
       return startOpenRouterLogin(logins, vault, store, baseInput);
     if (body.provider === HUGGINGFACE_PROVIDER)

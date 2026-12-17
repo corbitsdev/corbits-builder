@@ -1,3 +1,8 @@
+import {
+  currentProfile,
+  StoredModelChoice,
+} from "@corbits-builder/schemas/models";
+import { type } from "arktype";
 import { readDoc, writeDoc } from "./db.ts";
 import { createSerialQueue } from "./serial-queue.ts";
 
@@ -51,6 +56,8 @@ export type State = {
 };
 
 const KEY = "server";
+
+const ScopeWithModels = type({ models: { value: StoredModelChoice } });
 
 /** The person's roles in a workspace; none when they are not a member. */
 export function rolesIn(
@@ -110,6 +117,14 @@ export class Store {
 
   static async open(): Promise<Store> {
     const saved = await readDoc<Partial<State>>(KEY);
+    for (const project of saved?.projects ?? [])
+      if (project.profile !== null)
+        project.profile = currentProfile(project.profile);
+    for (const scopes of Object.values(saved?.settings ?? {}))
+      for (const [name, scope] of Object.entries(scopes)) {
+        const migrated = ScopeWithModels(scope);
+        if (!(migrated instanceof type.errors)) scopes[name] = migrated;
+      }
     return new Store({
       workspaces: saved?.workspaces ?? [],
       members: saved?.members ?? [],

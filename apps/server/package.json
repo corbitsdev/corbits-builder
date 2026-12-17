@@ -21,7 +21,6 @@
     "@corbits-experimental/core-adapter-log-store-sqlite": "catalog:",
     "@corbits-experimental/core-local": "catalog:",
     "@corbits-experimental/core-protocol": "catalog:",
-    "@corbits/codex-provider": "0.1.5",
     "@corbits/oauth-core": "0.3.4",
     "@corbits/zip": "workspace:*",
     "@hono/bun": "^1.0.1",

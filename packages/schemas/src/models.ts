@@ -52,7 +52,7 @@ export type CustomModel = typeof CustomModel.infer;
 
 // The providers a person signs in to through the server instead of pasting a key.
 export const ModelLoginPlugin = type(
-  "'codex' | 'xai' | 'openrouter' | 'huggingface'",
+  "'chatgpt' | 'xai' | 'openrouter' | 'huggingface'",
 );
 export type ModelLoginPlugin = typeof ModelLoginPlugin.infer;
 
@@ -204,9 +204,16 @@ const LegacyChoice = type({
 });
 const SHIPPED_LEGACY_ID = /^(?:([a-z][a-z0-9]*)_)?(?:low|medium|high|max)$/;
 
+// The ChatGPT provider and its profile were saved as "codex" and "codex_default" before the provider was renamed.
+export const currentProvider = (saved: string): string =>
+  saved === "codex" ? "chatgpt" : saved;
+export const currentProfile = (saved: string): string =>
+  saved === "codex_default" ? "chatgpt_default" : saved;
+
 export const StoredModelChoice = type("Record<string, unknown>").pipe(
   migrated,
   ModelChoice,
+  withCurrentNames,
 );
 
 export const ModelPreset = type({
@@ -285,15 +292,39 @@ function migrated(raw: Record<string, unknown>): unknown {
   const shipped = SHIPPED_LEGACY_ID.exec(profile);
   let id = profile;
   if (shipped?.[1] && !made.some((entry) => entry.id === profile)) {
-    id = `${shipped[1]}_default`;
+    id = `${currentProvider(shipped[1])}_default`;
   }
   if (LEGACY_SETTINGS.every((setting) => overrides[setting])) {
-    const label = made.find((entry) => entry.id === id)?.label ?? id;
+    const frozenId = id.endsWith("_default") ? `${id}_frozen` : id;
+    const label = made.find((entry) => entry.id === profile)?.label ?? frozenId;
     return {
-      profile: id,
-      custom: [{ id, label, tiers: legacyTiers(overrides) }],
+      profile: frozenId,
+      custom: [{ id: frozenId, label, tiers: legacyTiers(overrides) }],
     };
   }
   if (made.length > 0) return { profile: id, custom: made };
   return { profile: id };
+}
+
+function withCurrentNames({ profile, custom }: ModelChoice): ModelChoice {
+  const bound = (binding: RoleBinding): RoleBinding => ({
+    ...binding,
+    provider: currentProvider(binding.provider),
+  });
+  return {
+    ...(profile !== undefined ? { profile: currentProfile(profile) } : {}),
+    ...(custom !== undefined
+      ? {
+          custom: custom.map((entry) => ({
+            ...entry,
+            tiers: {
+              low: bound(entry.tiers.low),
+              medium: bound(entry.tiers.medium),
+              high: bound(entry.tiers.high),
+              max: bound(entry.tiers.max),
+            },
+          })),
+        }
+      : {}),
+  };
 }

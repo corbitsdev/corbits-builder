@@ -186,12 +186,12 @@ describe("adapters integration with resolveModelFamily", () => {
       webFetch: true,
     });
 
-    const codexLogin = makeModel(
-      "codex",
+    const chatGptLogin = makeModel(
+      "chatgpt",
       "https://chatgpt.com/backend-api",
       "gpt-6.2-sol",
     );
-    expect(modelWebCapabilities(codexLogin)).toEqual({
+    expect(modelWebCapabilities(chatGptLogin)).toEqual({
       webSearch: true,
       webFetch: true,
     });

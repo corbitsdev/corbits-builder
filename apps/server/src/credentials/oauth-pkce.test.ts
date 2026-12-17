@@ -21,7 +21,7 @@ import * as dbModule from "../db/db.ts";
 import { env } from "../db/environment.ts";
 import { Store } from "../db/store.ts";
 import { Settings } from "../settings/settings.ts";
-import { CodexKeys, mountLogins } from "./logins.ts";
+import { ChatGptKeys, mountLogins } from "./logins.ts";
 import { PluginCredentials } from "./plugin-credentials.ts";
 import { Vault } from "./vault.ts";
 
@@ -73,7 +73,7 @@ async function makeIsolatedEnv(): Promise<{
     const settings = new Settings(
       store,
       vault,
-      new CodexKeys(vault),
+      new ChatGptKeys(vault),
       pluginCredentials,
     );
     mountLogins(router, vault, store);
