@@ -201,6 +201,8 @@ export function ListControl(props: ListControlProps) {
       {props.headerRow(
         <Button
           ref={add}
+          variant="outline"
+          size="sm"
           aria-label={copy.addTo(props.fieldLabel)}
           onClick={() =>
             setEditing(props.onAddRow(props.plugin, props.fieldKey))
