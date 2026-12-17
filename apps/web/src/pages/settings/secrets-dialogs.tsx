@@ -22,7 +22,7 @@ import {
 import { ProviderFormBody } from "./providers/provider-form.tsx";
 import { SettingsRow, SettingsRowValue } from "./settings-row.tsx";
 import type { NewUserSecret, SavedSecret } from "./secrets.types.ts";
-import styles from "./secrets.module.css";
+import band from "../../components/dialog-band.module.css";
 
 const copy = wording.secrets;
 
@@ -207,7 +207,7 @@ export function AddSecretDialog({
   );
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className={styles.dialogContent}>
+      <DialogContent className={band.content}>
         <DialogHeader>
           <DialogTitle>Add secret</DialogTitle>
           <DialogDescription>
@@ -215,7 +215,7 @@ export function AddSecretDialog({
             approved live apps.
           </DialogDescription>
         </DialogHeader>
-        <form className={styles.dialogForm} onSubmit={submit}>
+        <form className={band.scroll} onSubmit={submit}>
           <ProviderFormBody>
             {error === null ? null : <Banner tone="error" title={error} />}
             {DIALOG_TEXT_FIELDS.slice(0, 2).map(renderField)}
@@ -227,7 +227,7 @@ export function AddSecretDialog({
             />
             {DIALOG_TEXT_FIELDS.slice(2).map(renderField)}
           </ProviderFormBody>
-          <DialogFooter className={styles.dialogFooter}>
+          <DialogFooter className={band.footer}>
             <Button variant="ghost" disabled={adding} onClick={onClose}>
               {copy.cancel}
             </Button>

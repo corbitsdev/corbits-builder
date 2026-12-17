@@ -27,6 +27,7 @@ import type {
   ModelFields,
   SaveState,
 } from "./custom-providers.types.ts";
+import band from "../../../components/dialog-band.module.css";
 import styles from "./custom-providers.module.css";
 
 export { ProviderPicker };
@@ -85,7 +86,7 @@ export function ProviderDialog(props: {
   return (
     <Dialog open={props.open} onOpenChange={onOpenChange}>
       <DialogContent
-        className={clsx(styles.dialogContent, props.wide && styles.dialogWide)}
+        className={clsx(band.content, props.wide && styles.dialogWide)}
         {...(props.description === undefined
           ? { "aria-describedby": undefined }
           : {})}
@@ -105,7 +106,7 @@ export function ProviderDialog(props: {
           )}
         </DialogHeader>
         <form
-          className={styles.dialogForm}
+          className={band.scroll}
           onSubmit={(event) => {
             event.preventDefault();
             props.onSubmit();
@@ -114,7 +115,7 @@ export function ProviderDialog(props: {
           <ProviderFormBody rows={props.rows ?? false}>
             {props.children}
           </ProviderFormBody>
-          <DialogFooter className={styles.dialogFooter}>
+          <DialogFooter className={band.footer}>
             <Button
               variant="ghost"
               disabled={busy && !props.canCancelWhileBusy}

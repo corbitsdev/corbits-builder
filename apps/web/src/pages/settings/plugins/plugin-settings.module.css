@@ -132,8 +132,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  max-height: 65vh;
-  overflow-y: auto;
 }
 
 .dialogFields {
@@ -144,14 +142,9 @@
   border-top: 1px solid var(--wb-divider);
 }
 
-.dialogFooter {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
+/* What the plugin still needs sits at the start of the actions' band; Done keeps the end. */
 .dialogStatus {
+  margin-inline-end: auto;
   display: inline-flex;
   align-items: center;
   min-height: 20px;
@@ -167,6 +160,10 @@
   container-type: inline-size;
   display: flex;
   flex-direction: column;
+}
+
+/* Saved entries keep a little air before the next field; none leaves the body's own inset. */
+.list:has(> .rows:not(:empty)) {
   padding-bottom: var(--space-3);
 }
 

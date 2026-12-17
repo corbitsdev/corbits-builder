@@ -1,0 +1,60 @@
+/* A dialog whose fields scroll under its actions: the header's band, mirrored at the foot.
+
+   `content` caps the sheet's height, `scroll` holds the fields' body and the footer, and the body
+   scrolls right up to the footer's hairline, so what runs past the end passes under it rather than
+   stopping short of it at a bare edge. */
+.content {
+  display: flex;
+  flex-direction: column;
+  max-height: 85vh;
+  overflow: hidden;
+}
+
+.scroll {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  /* The fields' scroll, named here so the footer beside them can follow it. */
+  timeline-scope: --dialog-fields;
+}
+
+.scroll > [data-slot="dialog-body"] {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scroll-timeline: --dialog-fields block;
+}
+
+.footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin: 0;
+  /* As close over the hairline as the title sits under its own. */
+  padding: 10px var(--space-4);
+  border-top: 1px solid var(--wb-divider);
+  /* Raised a little over the fields while some run on beneath it. Fields that fit leave the scroll
+     timeline inactive, and with it the shadow; at the end the shadow lifts, as nothing is under
+     it any more. */
+  position: relative;
+  z-index: 1;
+  background: var(--surface-overlay);
+  animation: raised linear both;
+  animation-timeline: --dialog-fields;
+}
+
+@keyframes raised {
+  from,
+  90% {
+    box-shadow: 0 -4px 14px -6px
+      color-mix(in srgb, var(--foreground) 20%, transparent);
+  }
+
+  to {
+    box-shadow: 0 -4px 14px -6px transparent;
+  }
+}

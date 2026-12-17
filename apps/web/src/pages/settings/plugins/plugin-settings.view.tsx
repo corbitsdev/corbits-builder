@@ -31,6 +31,8 @@ import type {
   PluginSave,
   PluginSettingsViewProps,
 } from "./plugin-settings.types.ts";
+import { clsx } from "clsx";
+import band from "../../../components/dialog-band.module.css";
 import styles from "./plugin-settings.module.css";
 
 export type { PluginListRow };
@@ -270,55 +272,57 @@ function PluginConfigDialog({
   const enabledId = `plugin-dialog-${group.plugin}-${PLUGIN_ENABLED}`;
   return (
     <Dialog open onOpenChange={(open) => (!open ? onClose() : undefined)}>
-      <DialogContent className={styles.dialogContent}>
+      <DialogContent className={clsx(band.content, styles.dialogContent)}>
         <DialogHeader>
           <DialogTitle>{group.label}</DialogTitle>
           <DialogDescription>
             Configure settings for this plugin. Changes save automatically.
           </DialogDescription>
         </DialogHeader>
-        <DialogBody className={styles.dialogBody}>
-          <FieldRow
-            id={enabledId}
-            field={{
-              label: copy.enabled,
-              description: null,
-              problem: group.enabledProblem,
-            }}
-            htmlFor={enabledId}
-          >
-            <SettingSwitch
+        <div className={band.scroll}>
+          <DialogBody className={styles.dialogBody}>
+            <FieldRow
               id={enabledId}
-              name={copy.switchName(group.label, copy.enabled)}
-              on={group.enabled}
-              problem={group.enabledProblem}
-              onChange={(on) =>
-                handlers.onToggle(group.plugin, PLUGIN_ENABLED, on)
-              }
-            />
-          </FieldRow>
-          {group.fields.length > 0 && (
-            <div className={styles.dialogFields}>
-              {group.fields.map((field) => (
-                <FieldView
-                  key={field.key}
-                  plugin={group.plugin}
-                  pluginLabel={group.label}
-                  field={field}
-                  {...handlers}
-                />
-              ))}
-            </div>
-          )}
-        </DialogBody>
-        <DialogFooter className={styles.dialogFooter}>
-          <span role="status" className={styles.dialogStatus}>
-            {groupLead(group)}
-          </span>
-          <Button variant="primary" onClick={onClose}>
-            Done
-          </Button>
-        </DialogFooter>
+              field={{
+                label: copy.enabled,
+                description: null,
+                problem: group.enabledProblem,
+              }}
+              htmlFor={enabledId}
+            >
+              <SettingSwitch
+                id={enabledId}
+                name={copy.switchName(group.label, copy.enabled)}
+                on={group.enabled}
+                problem={group.enabledProblem}
+                onChange={(on) =>
+                  handlers.onToggle(group.plugin, PLUGIN_ENABLED, on)
+                }
+              />
+            </FieldRow>
+            {group.fields.length > 0 && (
+              <div className={styles.dialogFields}>
+                {group.fields.map((field) => (
+                  <FieldView
+                    key={field.key}
+                    plugin={group.plugin}
+                    pluginLabel={group.label}
+                    field={field}
+                    {...handlers}
+                  />
+                ))}
+              </div>
+            )}
+          </DialogBody>
+          <DialogFooter className={band.footer}>
+            <span role="status" className={styles.dialogStatus}>
+              {groupLead(group)}
+            </span>
+            <Button variant="primary" onClick={onClose}>
+              Done
+            </Button>
+          </DialogFooter>
+        </div>
       </DialogContent>
     </Dialog>
   );
