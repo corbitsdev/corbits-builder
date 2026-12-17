@@ -21,6 +21,7 @@ import type {
   SidebarSectionsProps,
   SidebarStatusTone,
 } from "./sidebar-sections.tsx";
+import { statusTone } from "../screens/surface-status.ts";
 import { LIVE_TAB, MANUAL_TAB } from "../tab-follow.ts";
 
 const words = wording.projectShell;
@@ -135,15 +136,6 @@ function appStatusTone(app: OutlineAppState): SidebarStatusTone {
   }
 }
 
-function pluginTabStatusTone(tab: PluginTab): SidebarStatusTone {
-  const status = tab.entries[0]?.status;
-  if (status === undefined) return "neutral";
-  if (status.mark === "failed") return "destructive";
-  if (status.tone !== undefined) return status.tone;
-  if (status.mark === "needs_you") return "needs_you";
-  return "neutral";
-}
-
 /** Live surfaces (Preview and active plugin tabs) plus the user manual. */
 function sectionsProps(args: {
   app: OutlineAppState;
@@ -158,27 +150,31 @@ function sectionsProps(args: {
     sections.push({
       id: LIVE_TAB,
       label: words.preview,
-      icon: "monitor-play",
+      icon: { sidebar: "monitor-play" },
       status: appStatusTone(app),
       group: "live",
       selected: shown === LIVE_TAB,
     });
   }
-  for (const tab of pluginTabs) {
+  // Every plugin tab has its row here, the same for every plugin: where it stands when its surface
+  // says, otherwise its name, drawn as the top right draws it.
+  for (const { value, label, status } of pluginTabs) {
+    const said = status?.label ?? label;
     sections.push({
-      id: tab.value,
-      label: tab.label,
-      icon: "globe",
-      status: pluginTabStatusTone(tab),
+      id: value,
+      label: said,
+      ariaLabel: wording.conversation.tabStatus(label, said),
+      icon: { status: status?.icon },
+      status: statusTone(status),
       group: "live",
-      selected: shown === tab.value,
+      selected: shown === value,
     });
   }
   if (app !== "not_built" && manualShown) {
     sections.push({
       id: MANUAL_TAB,
       label: words.userManual,
-      icon: "book-open",
+      icon: { sidebar: "book-open" },
       group: "more",
       selected: shown === MANUAL_TAB,
     });

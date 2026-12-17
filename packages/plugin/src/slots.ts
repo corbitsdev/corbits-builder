@@ -1,9 +1,5 @@
 import { type, type Type } from "arktype";
-import {
-  ENTRY_PLACES,
-  type EntryPlace,
-  type ScreenStatus,
-} from "@corbits-builder/schemas/project";
+import type { SurfaceStatus } from "@corbits-builder/schemas/project";
 
 /** Seven semantic UI slots that plugins target instead of pixel coordinates. */
 export const UiSlot = type(
@@ -27,17 +23,6 @@ export type Offer<Output> = {
   accept: { output: Output } | { unavailable: string };
 };
 
-/** Status line shown in an entry place (sidebar or corner) that opens a stateful surface. */
-export type SurfaceEntry<Prepared> = {
-  status: (state: Prepared) => ScreenStatus | undefined;
-};
-
-/** One entry place that shows where a surface stands and opens it. */
-type PlacedEntry<Prepared> = {
-  place: EntryPlace;
-  status: SurfaceEntry<Prepared>["status"];
-};
-
 /** What a surface puts in the prompt composer, when it uses it. */
 type PromptBoxPlacement<In, Out, Prepared, Resources> = {
   size: "sm" | "md";
@@ -49,8 +34,12 @@ type PromptBoxPlacement<In, Out, Prepared, Resources> = {
 type SurfacePlacement<In, Out, Prepared, Resources> = {
   slot: UiSlot;
   mainPane: boolean;
+  /**
+   * The room also lists the surface at its top right, by its status or else its name, as a button
+   * that opens it: a corner surface, besides its row in the project sidebar.
+   */
+  topRight: boolean;
   promptBox: PromptBoxPlacement<In, Out, Prepared, Resources> | null;
-  entries: readonly PlacedEntry<Prepared>[];
 };
 
 type SlottedSurface<In, Out, Prepared, Resources> = {
@@ -62,7 +51,7 @@ type SlottedSurface<In, Out, Prepared, Resources> = {
     Prepared,
     Resources
   >;
-  entries?: Partial<Record<EntryPlace, SurfaceEntry<Prepared>>>;
+  status?: (state: Prepared) => SurfaceStatus | undefined;
   state?: (...args: never[]) => Prepared | undefined;
   input: Type<In>;
   output: Type<Out>;
@@ -75,6 +64,41 @@ const PANE_SLOTS: ReadonlySet<UiSlot> = new Set([
   "rail",
 ]);
 
+/**
+ * Refuses a slot the host does not know, and a status or decision the surface's state or slot rules
+ * out: a status shows only where the room lists a stateful surface, which is the main pane.
+ */
+export function checkSurfacePlacement<In, Out, Prepared, Resources>(
+  surface: SlottedSurface<In, Out, Prepared, Resources>,
+  name = "surface",
+): void {
+  if (!UiSlot.allows(surface.slot)) {
+    throw new Error(`${name} must declare a valid v2 slot`);
+  }
+  const hasState = surface.state !== undefined;
+  if (hasState && surface.decision !== undefined) {
+    throw new Error(
+      `${name} declares both state and decision; stateful surfaces cannot declare a question decision`,
+    );
+  }
+  if (surface.status !== undefined && !hasState) {
+    throw new Error(
+      `${name} declares a status without state; only a stateful surface has a status`,
+    );
+  }
+  if (surface.status !== undefined && !PANE_SLOTS.has(surface.slot)) {
+    throw new Error(
+      `${name} declares a status in the ${surface.slot} slot; only a main-pane surface (${[...PANE_SLOTS].join(", ")}) shows one`,
+    );
+  }
+  if (
+    surface.decision !== undefined &&
+    typeof surface.decision.offer !== "function"
+  ) {
+    throw new Error(`${name} decision.offer must be a function`);
+  }
+}
+
 /** Validates a surface's semantic slot and derives its room placement. */
 export function surfacePlacement<In, Out, Prepared, Resources>(
   surface: SlottedSurface<In, Out, Prepared, Resources>,
@@ -85,42 +109,16 @@ export function surfacePlacement<In, Out, Prepared, Resources>(
   Prepared,
   Resources
 > {
-  if (!UiSlot.allows(surface.slot)) {
-    throw new Error(`${name} must declare a valid v2 slot`);
-  }
-  const slot = surface.slot;
-  const hasState = surface.state !== undefined;
+  checkSurfacePlacement(surface, name);
+  const { slot } = surface;
   const mainPane = PANE_SLOTS.has(slot);
-  const entries = ENTRY_PLACES.flatMap((place) => {
-    const status = surface.entries?.[place]?.status;
-    return status === undefined ? [] : [{ place, status }];
-  });
-
-  if (hasState && surface.decision !== undefined) {
-    throw new Error(
-      `${name} declares both state and decision; stateful surfaces cannot declare a question decision`,
-    );
-  }
-  if (!hasState && entries.length > 0) {
-    throw new Error(
-      `${name} declares entries without state; only stateful surfaces can populate entry places`,
-    );
-  }
-
-  if (
-    surface.decision !== undefined &&
-    typeof surface.decision.offer !== "function"
-  ) {
-    throw new Error(`${name} decision.offer must be a function`);
-  }
-
   const promptBox: PromptBoxPlacement<
     Type<In>["infer"],
     Type<Out>["infer"],
     Prepared,
     Resources
   > | null =
-    hasState ||
+    surface.state !== undefined ||
     (mainPane && surface.reply === undefined && surface.decision === undefined)
       ? null
       : {
@@ -134,7 +132,7 @@ export function surfacePlacement<In, Out, Prepared, Resources>(
   return {
     slot,
     mainPane,
+    topRight: slot === "corner",
     promptBox,
-    entries,
   };
 }

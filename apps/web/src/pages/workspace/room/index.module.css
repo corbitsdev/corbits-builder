@@ -69,9 +69,9 @@
 }
 
 /* A regular secondary button, which opens the tab: the plugin's icon, its word, and at the end one
-   dot, in the plugin's tone or, for a status that needs the person, the action's color. One that
-   failed reads red. The tones are the theme's own status colors, since the library's dot draws
-   success and warning alike. */
+   dot in the status's tone, as the project sidebar's row draws it. One that failed reads red. The
+   tones are the theme's own status colors, since the library's dot draws success and warning
+   alike. */
 .dot {
   flex: none;
   width: 6px;
@@ -95,9 +95,13 @@
   background: var(--wb-action);
 }
 
+.dot[data-tone="destructive"] {
+  background: var(--wb-destructive);
+}
+
 /* Over the app's own color for an enabled secondary button, which is set with more weight than a
    class alone. */
-.controls > button.control[data-mark="failed"]:not(:disabled) {
+.controls > button.control[data-tone="destructive"]:not(:disabled) {
   color: var(--wb-destructive);
 }
 
@@ -109,9 +113,9 @@
   position: relative;
 }
 
-/* With entries over the room's top right corner, the turns start below them: the frame's edge, the
-   entries' row and a gap. */
-.conversation[data-entries] [data-slot="conversation-content"] {
+/* With statuses over the room's top right corner, the turns start below them: the frame's edge, the
+   statuses' row and a gap. */
+.conversation[data-top-right] [data-slot="conversation-content"] {
   padding-top: calc(var(--frame-edge) + 2.25rem + var(--space-5));
 }
 

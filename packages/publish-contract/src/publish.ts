@@ -5,8 +5,12 @@ import { parsed } from "@corbits-builder/plugin";
 // where the app is published reads one name without naming a plugin.
 export const PUBLISH_RELEASE = "publish.release";
 
-// A release as a target records it. url is the address people open, version is the saved app's
-// version that was published, as a check reads it, and at is when it went out, as an ISO time.
+// The kind of the saved app's artifact, whose version a release records.
+export const APP_KIND = "app";
+
+// A release as a target records it. url is the address people open, version is the version of the
+// saved app artifact (of APP_KIND) that was published, so it compares with the artifact's own, and
+// at is when it went out, as an ISO time.
 //
 // replaceable is false when the next publish to the same target cannot update this release, as
 // when it went to an account the person does not hold yet. That publish makes a new app at a new
@@ -18,7 +22,7 @@ export const PublishRelease = type({
   "+": "reject",
   target: "string > 0",
   url: type("string.url").and(/^https?:\/\//),
-  version: "string > 0",
+  version: "number.integer > 0",
   at: "string.date.iso",
   "replaceable?": "false",
 });

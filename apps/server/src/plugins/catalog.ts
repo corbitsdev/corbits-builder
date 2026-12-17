@@ -1,11 +1,11 @@
 import { join } from "node:path";
 import {
+  checkSurfacePlacement,
   guidanceText,
   inputText,
   isActionStep,
   isIncludeStep,
   ReadyPlanBuilder,
-  surfacePlacement,
   validateActionInput,
   validateInput,
   validateOutput,
@@ -21,16 +21,13 @@ import {
   type ReadyPlanStepBuilder,
   type Refused,
   type Removes,
-  type ScreenStatus,
   type Shown,
   type Starter,
   type SurfaceActionBuilder,
+  type SurfaceStatus,
   type ValueDeclaration,
 } from "@corbits-builder/plugin";
-import type {
-  EntryPlace,
-  ReadyPlanOffer,
-} from "@corbits-builder/schemas/project";
+import type { ReadyPlanOffer } from "@corbits-builder/schemas/project";
 import { type } from "arktype";
 import {
   checkFacts,
@@ -89,10 +86,7 @@ export type SurfaceAction = ActionBase & {
   builder: SurfaceActionBuilder;
   state?: (project: ProjectRead) => unknown;
   changesAt?: (project: ProjectRead) => number | undefined;
-  entries: readonly {
-    place: EntryPlace;
-    status: (state: unknown) => ScreenStatus | undefined;
-  }[];
+  status?: (state: unknown) => SurfaceStatus | undefined;
   fromProject?: (input: unknown, project: ProjectRead) => unknown;
   refusal: (input: unknown, project: ProjectValues) => string | undefined;
   answer: (output: unknown) =>
@@ -261,6 +255,7 @@ function validateSurfaceDefinition(
     );
   for (const part of [
     "state",
+    "status",
     "changesAt",
     "fromProject",
     "settles",
@@ -294,14 +289,13 @@ function installSurface(
     installing,
   );
   for (const [value] of writes) installing.protects.add(value);
-  const { entries } = surfacePlacement(screen, name);
+  checkSurfacePlacement(screen, name);
   const installed: SurfaceAction = {
     kind: "surface",
     plugin: handle,
     action,
     name,
     builder,
-    entries,
     when: screen.describe.when,
     unless: screen.describe.unless,
     description: screen.describe.summary,
@@ -332,6 +326,7 @@ function installSurface(
     canDecline: screen.declines !== undefined,
   };
   if (screen.state) installed.state = screen.state;
+  if (screen.status) installed.status = screen.status;
   if (screen.changesAt) installed.changesAt = screen.changesAt;
   if (screen.settlesOnMaterials)
     installed.settlesOnMaterials = screen.settlesOnMaterials;

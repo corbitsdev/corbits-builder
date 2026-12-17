@@ -1,7 +1,7 @@
 export type {
   ReadyPlanOffer,
   Removes,
-  ScreenStatus,
+  SurfaceStatus,
 } from "@corbits-builder/schemas/project";
 export * from "./credentials.ts";
 export * from "./definitions.ts";

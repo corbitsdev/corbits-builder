@@ -1,25 +1,18 @@
-import {
-  ChevronDown,
-  CloudAlert,
-  CloudCheck,
-  CloudOff,
-  CloudSync,
-  CloudUpload,
-  type LucideIcon,
-} from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { Button as UiButton, ConversationEmptyState } from "@corbits/react-ui";
-import type { ScreenStatus } from "@corbits-builder/plugin";
+import type { SurfaceStatusIcon } from "@corbits-builder/schemas/project";
 import { wording } from "../../../config.ts";
+import { StatusIcon } from "../screens/status-icon.tsx";
+import type { StatusTone } from "../screens/surface-status.ts";
 import styles from "./index.module.css";
 
-export type TabStatus = ScreenStatus & { tab: string; onOpen: () => void };
-
-const STATUS_ICONS: Record<NonNullable<TabStatus["icon"]>, LucideIcon> = {
-  "cloud-upload": CloudUpload,
-  "cloud-sync": CloudSync,
-  "cloud-check": CloudCheck,
-  "cloud-alert": CloudAlert,
-  "cloud-off": CloudOff,
+/** A plugin tab as the top right lists it: where it stands, or else its name, and the way to open it. */
+export type TabStatus = {
+  tab: string;
+  label: string;
+  icon: SurfaceStatusIcon | undefined;
+  tone: StatusTone;
+  onOpen: () => void;
 };
 
 const isDesignTab = (tab: string | null | undefined) =>
@@ -99,25 +92,21 @@ export function TabStatusControls({
   if (tabStatus.length === 0) return null;
   return (
     <div className={className}>
-      {tabStatus.map(({ tab, label, mark, icon, tone, onOpen }) => {
-        const Icon = icon === undefined ? null : STATUS_ICONS[icon];
-        const dot = tone ?? (mark === "needs_you" ? "needs_you" : undefined);
+      {tabStatus.map(({ tab, label, icon, tone, onOpen }) => {
         return (
           <UiButton
             key={tab}
             type="button"
             variant="secondary"
             className={styles.control}
-            data-mark={mark}
+            data-tone={tone}
             aria-label={wording.conversation.tabStatus(tab, label)}
             title={wording.conversation.openTab(tab)}
             onClick={() => onOpen()}
           >
-            {Icon === null ? null : <Icon aria-hidden="true" />}
+            <StatusIcon icon={icon} />
             {label}
-            {dot === undefined ? null : (
-              <span className={styles.dot} data-tone={dot} aria-hidden="true" />
-            )}
+            <span className={styles.dot} data-tone={tone} aria-hidden="true" />
           </UiButton>
         );
       })}

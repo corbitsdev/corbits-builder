@@ -1,3 +1,5 @@
+import { type } from "arktype";
+
 export const PUBLISH_GROUP = "publish";
 
 // The project value holding the handle of the ready-made publish plan the person chose, when more
@@ -9,3 +11,15 @@ export const PUBLISH_PLAN = "publish.plan";
 // take-down screen clears it once they agree to take the app down. The server lets a target publish
 // while no release was recorded after `at`.
 export const PUBLISH_GO_AHEAD = "publish.go-ahead";
+
+// The project value for the person's latest press in the Publish tab, to publish the app or take it
+// down, as { for, at }. The server's clock dates it. The tab shows the work under way from it until
+// the coordinator next settles, because nothing else records that the person asked.
+export const PUBLISH_ASKED = "publish.asked";
+
+export const PublishAsked = type({
+  "+": "reject",
+  for: "'publish' | 'takeDown'",
+  at: "string.date.iso",
+});
+export type PublishAsked = typeof PublishAsked.infer;

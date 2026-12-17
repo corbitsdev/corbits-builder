@@ -6,6 +6,7 @@ import thread, { Thinking } from "../chat/transcript.stories.tsx";
 import type { PaneDocument } from "../pane/pane-documents.ts";
 import { composer, question, working } from "../prompt/prompt-box.fixtures.ts";
 import planTimeline from "../sidebar/plan-timeline.stories.tsx";
+import type { SidebarSection } from "../sidebar/sidebar-sections.tsx";
 import { RoomView, type RoomViewProps } from "./room.view.tsx";
 
 const brief: PaneDocument = {
@@ -218,6 +219,62 @@ export const ProjectOpenFailed: Story = {
       },
       onRetry: fn(),
     },
+  },
+};
+
+// A plugin surface's status as the room shows it: its row in the sidebar's Live group, for every
+// plugin surface, whatever its slot.
+const previewRow = {
+  id: "app",
+  label: "Preview",
+  icon: { sidebar: "monitor-play" },
+  status: "success",
+  group: "live",
+  selected: false,
+} as const;
+
+const withLiveRows = (...rows: readonly SidebarSection[]) => ({
+  ...withBrief,
+  sidebar: {
+    ...withBrief.sidebar,
+    sections: { sections: [previewRow, ...rows], onOpen: fn() },
+  },
+});
+
+/** A stage surface, such as the Publish tab: its status shows in the sidebar only. */
+export const PluginStatusInSidebar: Story = {
+  args: withLiveRows({
+    id: "plugin-publish-published",
+    label: "Publish changes",
+    ariaLabel: "Publish: Publish changes",
+    icon: { status: "cloud-upload" },
+    status: "warning",
+    group: "live",
+    selected: false,
+  }),
+};
+
+/** A corner surface: its status shows in the sidebar and, as a button, at the room's top right. */
+export const CornerSurfaceStatus: Story = {
+  args: {
+    ...withLiveRows({
+      id: "plugin-sync-status",
+      label: "Synced",
+      ariaLabel: "Sync: Synced",
+      icon: { status: "cloud-sync" },
+      status: "neutral",
+      group: "live",
+      selected: false,
+    }),
+    topRight: [
+      {
+        tab: "Sync",
+        label: "Synced",
+        icon: "cloud-sync",
+        tone: "neutral",
+        onOpen: fn(),
+      },
+    ],
   },
 };
 

@@ -148,10 +148,10 @@ function resolveRoomDockContent(args: {
 
 function RoomConversationPane({
   conversation,
-  entriesShown,
+  topRightShown,
 }: {
   conversation: RoomContent["conversation"];
-  entriesShown: boolean;
+  topRightShown: boolean;
 }) {
   return (
     <section
@@ -160,7 +160,7 @@ function RoomConversationPane({
     >
       <div
         className={styles.conversation}
-        data-entries={entriesShown ? "" : undefined}
+        data-top-right={topRightShown ? "" : undefined}
       >
         <RoomThread {...conversation.thread} logClassName={dockFade.scroller}>
           <EmptyConversation empty={conversation.empty} />
@@ -268,7 +268,7 @@ export function RoomView(props: RoomViewProps) {
     setCoverEpoch((count) => count + 1);
     spaceState.fullScreen();
   };
-  const entriesShown =
+  const topRightShown =
     layout.projectReady && !covered && props.topRight.length > 0;
   const chatStart = covered
     ? {
@@ -330,7 +330,7 @@ export function RoomView(props: RoomViewProps) {
         <div ref={mainRef} className={styles.main} data-slot="room-main">
           <RoomConversationPane
             conversation={conversation}
-            entriesShown={entriesShown}
+            topRightShown={topRightShown}
           />
           <RoomOverlayLayers
             projectReady={layout.projectReady}

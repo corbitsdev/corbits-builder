@@ -452,6 +452,14 @@ export class Project {
     return wakingUnhandled(this.events).length > 0;
   }
 
+  /**
+   * When the coordinator last finished with all its waking messages; undefined before it ever did.
+   * Each settling turn marks every message it took up handled at once, so the latest mark is it.
+   */
+  settledAt(): string | undefined {
+    return this.events.findLast((event) => event.type === "handled")?.at;
+  }
+
   /** Passes a live event to whoever watches, without keeping it. */
   live(event: LiveEvent): void {
     for (const listener of this.listeners) listener({ run: event });

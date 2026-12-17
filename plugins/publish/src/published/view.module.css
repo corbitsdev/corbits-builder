@@ -1,3 +1,4 @@
+/* One centered state in the tab, like the live preview's states. */
 .state {
   display: flex;
   flex-direction: column;
@@ -55,6 +56,15 @@
   flex: none;
 }
 
+/* A button with the menu of what else to do there, side by side. An equal space on the other side
+   keeps the button centered under the title, as a fact with its menu is. */
+.withMenu {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline-start: calc(2.25rem + var(--space-2));
+}
+
 /* The address is what the person came for, so it reads first after the title, set apart from the
    lead above it and close to when it went out below it. */
 .lines > [data-slot="publish-address"] {
@@ -67,8 +77,9 @@
   margin-top: var(--space-2);
 }
 
-/* The keep link sits above where the app is, at its width. The tab around them scrolls, so nothing
-   here has its own scroller that could hide a button. */
+/* The keep link sits above whatever state shows, at the state's width, with the take-down below
+   the state. The tab around them scrolls, so nothing here has its own scroller that could hide a
+   button. */
 .stack {
   display: flex;
   flex: 1;
@@ -112,13 +123,23 @@
   font-size: 0.8125rem;
 }
 
-/* A click that did not go through, at the foot of the tab. */
+/* A click that did not go through, under the button it most likely came from. */
 .fault {
   margin: 0;
-  padding: 0 var(--space-6) var(--space-6);
   color: var(--wb-destructive);
   font-size: 0.8125rem;
-  text-align: center;
+}
+
+/* Set apart from the state's own button, so nobody asks to take the app down by mistake. */
+.takeDown {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: min(100%, 40rem);
+  margin: 0 auto;
+  padding: 0 var(--space-6) var(--space-6);
 }
 
 /* The notice reads in three parts: what it is and how long is left, why, and what to do. The time
@@ -156,6 +177,19 @@
   margin-top: var(--space-2);
 }
 
+/* Publishing again is a different thing to do from answering, so it has a line of its own, ruled
+   off: why it gives a new address, with its button at the line's end. */
+.keepFoot[data-again] {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--wb-divider);
+}
+
+.keepFoot[data-again] > :last-child {
+  flex: none;
+}
+
 .already {
   display: flex;
   align-items: center;
@@ -168,4 +202,20 @@
   display: grid;
   flex-basis: 100%;
   gap: var(--space-1);
+}
+
+.spinner {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
 }

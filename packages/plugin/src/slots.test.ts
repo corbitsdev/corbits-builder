@@ -17,7 +17,7 @@ describe("slots and v2 primitives", () => {
     expect(UiSlot.allows("prompt-box")).toBe(false);
   });
 
-  test("surfacePlacement derives mainPane, promptBox, and entries from semantic slot", () => {
+  test("surfacePlacement derives mainPane and promptBox from semantic slot", () => {
     const canvasSurface = defineSurface({
       slot: "canvas",
       reply: "Tell me what to change…",
@@ -94,7 +94,7 @@ describe("slots and v2 primitives", () => {
     expect(isSurface(surface)).toBe(true);
   });
 
-  test("surfacePlacement fails closed on stateful decisions and stateless entries", () => {
+  test("surfacePlacement fails closed on stateful decisions and a status where none shows", () => {
     const base = {
       slot: "canvas" as const,
       input: type({}),
@@ -116,11 +116,23 @@ describe("slots and v2 primitives", () => {
       surfacePlacement(
         {
           ...base,
-          entries: { "top-right": { status: () => undefined } },
+          status: () => undefined,
         },
-        "stateless-entries",
+        "stateless-status",
       ),
-    ).toThrow(/entries without state/);
+    ).toThrow(/status without state/);
+
+    expect(() =>
+      surfacePlacement(
+        {
+          ...base,
+          slot: "modal",
+          state: () => ({ ok: true }),
+          status: () => undefined,
+        },
+        "modal-status",
+      ),
+    ).toThrow(/status in the modal slot/);
 
     // Stateful rail surfaces are included in mainPane tabs so they can render in the rail slot.
     const railSurface = surfacePlacement({
@@ -131,5 +143,18 @@ describe("slots and v2 primitives", () => {
     });
     expect(railSurface.mainPane).toBe(true);
     expect(railSurface.promptBox).toBeNull();
+  });
+
+  test("only a corner surface is listed at the room's top right", () => {
+    const placed = (slot: UiSlot) =>
+      surfacePlacement({
+        slot,
+        state: () => ({ ready: true }),
+        input: type({}),
+        output: type({}),
+      }).topRight;
+    expect(placed("corner")).toBe(true);
+    expect(placed("stage")).toBe(false);
+    expect(placed("rail")).toBe(false);
   });
 });
