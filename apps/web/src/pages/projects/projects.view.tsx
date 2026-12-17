@@ -201,18 +201,22 @@ function IdeaComposer({
           inputRef={textareaRef}
           onRemove={attachments.onRemove}
         />
-        <Dictated onValueChange={onIdeaChange} disabled={busy}>
-          {(mic, stopDictation) => (
+        <Dictated
+          onValueChange={onIdeaChange}
+          onSubmit={() => {
+            if (idea.trim() !== "") onStart();
+          }}
+          disabled={busy}
+        >
+          {({ mic, stop, submit, active, submitting }) => (
             <PromptInput
               value={idea}
               onValueChange={(next) => {
-                stopDictation();
+                stop();
                 onIdeaChange(next);
               }}
-              onSubmit={() => {
-                stopDictation();
-                onStart();
-              }}
+              onSubmit={submit}
+              canSubmit={idea.trim() !== "" || active}
               status="ready"
               disabled={busy}
             >
@@ -237,7 +241,10 @@ function IdeaComposer({
                   />
                 )}
                 {mic}
-                <PromptInputSubmit className="ms-auto" />
+                <PromptInputSubmit
+                  className="ms-auto"
+                  aria-busy={submitting || undefined}
+                />
               </PromptInputToolbar>
             </PromptInput>
           )}

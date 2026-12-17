@@ -91,6 +91,8 @@ module.exports = {
           "^apps/server/src/main\\.ts$",
           // The script Electron runs in each desktop window before the page.
           "^apps/desktop/src/preload\\.ts$",
+          // Static browser scripts (such as AudioWorklet processors) loaded by URL rather than import.
+          "^apps/web/public/",
           "^packages/isolation/src/(shim|sandbox-run)\\.ts$",
           "^plugins/[^/]+/skills/",
           "^plugins/[^/]+/src/links\\.ts$",
