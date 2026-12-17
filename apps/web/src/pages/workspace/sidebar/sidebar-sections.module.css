@@ -6,6 +6,9 @@
 }
 
 .liveList {
+  /* The files' row height, so the two lists read as one sidebar. */
+  --sidebar-row-height: 1.75rem;
+
   display: flex;
   flex-direction: column;
   gap: var(--row-gap);

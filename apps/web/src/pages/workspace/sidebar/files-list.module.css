@@ -1,4 +1,7 @@
 .files {
+  /* Closer than the app's own rows: a project's files read as one short list under the plan. */
+  --sidebar-row-height: 1.75rem;
+
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
