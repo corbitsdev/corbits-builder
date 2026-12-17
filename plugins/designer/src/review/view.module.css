@@ -10,6 +10,17 @@
   color: var(--wb-muted-foreground);
 }
 
+.footNote {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  border-radius: 999px;
+  background: var(--surface-overlay);
+  box-shadow: var(--wb-floating-shadow);
+  font-size: var(--font-size-ui);
+  color: var(--wb-muted-foreground);
+  text-align: center;
+}
+
 /* The live page fills the frame the page gives it. */
 .stage {
   display: flex;
@@ -19,6 +30,13 @@
 
 .stage > [data-slot="page-frame"] {
   flex: 1;
+}
+
+.asideGroup {
+  display: flex;
+  flex-direction: inherit;
+  align-items: inherit;
+  gap: var(--space-2);
 }
 
 /* A floating pill of the page's actions, laid out along the page's aside: down its side, or across
@@ -38,6 +56,12 @@
 .toolButton {
   border-radius: 999px;
   color: var(--wb-muted-foreground);
+}
+
+.commentButton {
+  gap: var(--space-2);
+  padding-inline: var(--space-2) var(--space-3);
+  font-size: var(--font-size-ui);
 }
 
 .toolButton:hover {

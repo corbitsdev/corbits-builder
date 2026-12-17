@@ -1,5 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
+import { isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Button } from "@corbits/react-ui";
 import { type } from "arktype";
 import {
   NO_COMMENTS,
@@ -7,6 +9,7 @@ import {
   type Comment,
   type Comments,
 } from "@corbits-builder/plugin-ui/comments";
+import { PageLayersProvider } from "@corbits-builder/plugin-ui/page";
 import reviewDefinition, { parseFeedback, text } from "./definition.ts";
 import { Output } from "./schema.ts";
 import MockupReview, {
@@ -15,6 +18,20 @@ import MockupReview, {
   feedbackMessage,
   reviewComposerConfig,
 } from "./view.tsx";
+
+type ToolButton = {
+  label: string | undefined;
+  variant: string | undefined;
+  pressed: boolean | undefined;
+};
+
+type ButtonElementProps = {
+  "aria-label"?: string;
+  "aria-pressed"?: boolean;
+  asChild?: boolean;
+  children?: ReactNode;
+  variant?: string;
+};
 
 const CHANGES: typeof Output.infer = {
   decision: "changes",
@@ -38,18 +55,44 @@ const PIN_DETAIL: Comment = {
   text: "Larger price",
 };
 
+const wordsIn = (html: string) =>
+  [...html.matchAll(/>([^<]+)</g)].map(([, words]) => words);
+
+function toolButtonsIn(node: ReactNode): ToolButton[] {
+  const buttons: ToolButton[] = [];
+  const walk = (child: ReactNode) => {
+    if (Array.isArray(child)) {
+      for (const item of child) walk(item);
+      return;
+    }
+    if (!isValidElement<ButtonElementProps>(child)) return;
+    if (child.type === Button && child.props.asChild !== true) {
+      buttons.push({
+        label: child.props["aria-label"],
+        variant: child.props.variant,
+        pressed: child.props["aria-pressed"],
+      });
+    }
+    walk(child.props.children);
+  };
+  walk(node);
+  return buttons;
+}
+
 function renderReview({
   shots,
   answer,
   version = 1,
   approval = { option: "opt-1" },
+  onAside,
 }: {
   shots?: string[];
   answer?: typeof Output.infer;
   version?: number;
   approval?: { option: string } | { unavailable: string };
+  onAside?: (node: ReactNode) => void;
 }): string {
-  return renderToStaticMarkup(
+  const screen = (
     <MockupReview
       prepared={{
         input: {},
@@ -73,12 +116,35 @@ function renderReview({
       submitting={false}
       answer={answer}
       fault={undefined}
-    />,
+    />
+  );
+  if (onAside === undefined) return renderToStaticMarkup(screen);
+  return renderToStaticMarkup(
+    <PageLayersProvider
+      value={{
+        render: (layer, node) => {
+          if (layer === "aside") onAside(node);
+          return node;
+        },
+        scroll: null,
+        setGround: () => {},
+      }}
+    >
+      {screen}
+    </PageLayersProvider>,
   );
 }
 
-const wordsIn = (html: string) =>
-  [...html.matchAll(/>([^<]+)</g)].map(([, words]) => words);
+function renderWithToolbar(options: Parameters<typeof renderReview>[0]) {
+  let aside: ReactNode = null;
+  const html = renderReview({
+    ...options,
+    onAside: (node) => {
+      aside = node;
+    },
+  });
+  return { html, buttons: toolButtonsIn(aside) };
+}
 
 describe("designer review screen", () => {
   test("keeps multi-paragraph pin comments inside their pin with and without trailing words", () => {
@@ -172,20 +238,29 @@ describe("designer review screen", () => {
     );
   });
 
-  test("renders the review grid when shots are present, the live page for legacy designs, and the words once answered", () => {
-    const withShots = renderReview({
+  test("renders the review grid with Download only when shots are present, the live page without Comment for legacy designs, and the words once answered", () => {
+    const withShots = renderWithToolbar({
       shots: [".shots/home.png", ".shots/items/detail.png"],
     });
-    expect(withShots).toContain('data-slot="review-grid"');
-    expect(withShots).toContain(
+    expect(withShots.html).toContain('data-slot="review-grid"');
+    expect(withShots.html).toContain(
       'src="http://127.0.0.1:8101/opt/1/.shots/home.png"',
     );
+    expect(withShots.html).toContain(`aria-label="${text.download}"`);
+    expect(withShots.html).not.toContain(text.commentDesktopOnly);
+    expect(withShots.buttons).toEqual([]);
 
-    const legacy = renderReview({});
-    expect(legacy).not.toContain('data-slot="review-grid"');
-    expect(legacy).toContain('data-slot="page-frame"');
-    expect(legacy).not.toContain("<img");
-    expect(legacy).not.toContain("</h2>");
+    const legacy = renderWithToolbar({});
+    expect(legacy.html).not.toContain('data-slot="review-grid"');
+    expect(legacy.html).toContain('data-slot="page-frame"');
+    expect(legacy.html).not.toContain("<img");
+    expect(legacy.html).not.toContain("</h2>");
+    expect(legacy.html).not.toContain(text.commentDesktopOnly);
+    expect(legacy.html).toContain(`aria-label="${text.download}"`);
+    expect(legacy.buttons).toEqual([
+      { label: text.desktop, variant: "secondary", pressed: true },
+      { label: text.phone, variant: "ghost", pressed: false },
+    ]);
 
     expect(renderReview({ answer: CHANGES })).toContain("Darker header");
   });
@@ -215,17 +290,25 @@ describe("designer review screen", () => {
     ]);
   });
 
-  test("a lone screenshot opens at once, named, with no gallery and no way back to one", () => {
-    for (const [shot, name] of [
-      [".shots/threads.png", "Threads"],
-      [".shots/threads/default.png", "Threads"],
-      [".shots/threads/settings-error.png", "Threads — Settings error"],
+  test("a lone screenshot opens live on desktop at its route with no gallery, no Back, and a Comment toggle", () => {
+    for (const [shot, route] of [
+      [".shots/threads.png", "#/threads"],
+      [".shots/threads/default.png", "#/threads/default"],
+      [".shots/threads/settings-error.png", "#/threads/settings-error"],
     ] as const) {
-      const html = renderReview({ shots: [shot] });
-      expect(html).toContain('data-slot="review-shot-stage"');
+      const { html, buttons } = renderWithToolbar({ shots: [shot] });
+      expect(html).toContain('data-slot="page-frame"');
+      expect(html).toContain(`src="http://127.0.0.1:8101/opt/1/${route}"`);
+      expect(html).not.toContain('data-slot="review-shot-stage"');
       expect(html).not.toContain('data-slot="review-grid"');
-      expect(html).toContain(`>${name}</h2>`);
+      expect(html).toContain(`>${text.title}</h2>`);
       expect(html).not.toContain(text.back);
+      expect(html).not.toContain(text.commentDesktopOnly);
+      expect(buttons).toEqual([
+        { label: text.commentTitle, variant: "ghost", pressed: false },
+        { label: text.desktop, variant: "secondary", pressed: true },
+        { label: text.phone, variant: "ghost", pressed: false },
+      ]);
     }
   });
 
@@ -272,7 +355,7 @@ describe("designer review screen", () => {
     expect(html).toContain("top:19%");
   });
 
-  test("composer bridge stays untouched with no comments and shows the saved ones as the comments chip", () => {
+  test("composer bridge stays untouched with no comments, hints while commenting, and shows the saved ones as the comments chip", () => {
     const onShow = mock(() => {});
     const onClear = mock(() => {});
     const onSend = mock(() => true);
@@ -285,6 +368,16 @@ describe("designer review screen", () => {
         onSend,
       }),
     ).toEqual({});
+    expect(
+      reviewComposerConfig({
+        comments: NO_COMMENTS,
+        submitting: false,
+        commenting: true,
+        onShow,
+        onClear,
+        onSend,
+      }),
+    ).toEqual({ placeholder: text.commentHint });
 
     const { text: words, ...pin } = PIN_DETAIL;
     const comments: Comments = {

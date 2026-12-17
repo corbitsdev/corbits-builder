@@ -103,12 +103,20 @@
   color: var(--wb-foreground);
 }
 
-/* The opened picture scrolls in the page's frame when it is taller than the frame. */
+/* The opened picture scrolls in the page's frame when it is taller than the frame, leaving extra
+   end clearance on wide pages so the floating Comment pill never covers right-edge pins. */
 .shotScroll {
   flex: 1;
   min-height: 0;
   container-type: size;
+  padding-inline-end: 10rem;
   overflow-y: auto;
+}
+
+@container (width <= 48rem) {
+  .shotScroll {
+    padding-inline-end: min(64px, 8%);
+  }
 }
 
 /* Pins are placed by percent of this box, so it takes the picture's exact size. */

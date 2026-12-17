@@ -9,7 +9,7 @@ import {
   Attachments,
   Button,
 } from "@corbits/react-ui";
-import { Download, Monitor, Smartphone } from "lucide-react";
+import { Download, MessageSquarePlus, Monitor, Smartphone } from "lucide-react";
 import { ScreenshotPins } from "@corbits-builder/plugin-ui/comment-layer";
 import {
   commented,
@@ -26,6 +26,7 @@ import {
   PageAside,
   PageBack,
   PageBounded,
+  PageFoot,
   PageTop,
   usePageScroll,
 } from "@corbits-builder/plugin-ui/page";
@@ -55,12 +56,18 @@ type PinStyle = CSSProperties & {
   "--pin-y": string;
 };
 
+type ReviewView = "desktop" | "phone" | "comment";
+
 const DEVICES = [
   { id: "desktop", icon: <Monitor size={16} aria-hidden="true" /> },
   { id: "phone", icon: <Smartphone size={16} aria-hidden="true" /> },
 ] as const;
 
-const TOOL = { size: "icon", className: styles.toolButton } as const;
+const TOOL = {
+  type: "button",
+  size: "icon",
+  className: styles.toolButton,
+} as const;
 const EMPTY_FAILED: ReadonlySet<string> = new Set();
 
 const routeOf = (shot: string) => shot.slice(".shots/".length, -".png".length);
@@ -105,17 +112,21 @@ export function feedbackMessage(
 export function reviewComposerConfig({
   comments,
   submitting,
+  commenting = false,
   onShow,
   onClear,
   onSend,
 }: {
   comments: Comments;
   submitting: boolean;
+  commenting?: boolean;
   onShow: () => void;
   onClear: () => void;
   onSend: (words: string) => boolean | Promise<boolean>;
 }): ComposerBridgeConfig {
-  if (withWriting(comments).length === 0) return {};
+  if (withWriting(comments).length === 0) {
+    return commenting ? { placeholder: text.commentHint } : {};
+  }
   return {
     placeholder: text.commentsPlaceholder,
     sendLabel: text.sendChanges,
@@ -364,7 +375,7 @@ function Gallery({
   );
 }
 
-/** Each screen as a picture that opens larger, then live; without pictures, the live page alone. */
+/** Each screen opens live on desktop, with a toggle to pin comments on its picture; without pictures, the live page alone. */
 function Review({
   design,
   comments,
@@ -380,7 +391,7 @@ function Review({
 }) {
   const { files, version } = design;
   const [hash, setHash] = useState("");
-  const [device, setDevice] = useState<"desktop" | "phone" | null>(null);
+  const [view, setView] = useState<ReviewView>("desktop");
   const [failed, setFailed] = useState<ReadonlySet<string>>(EMPTY_FAILED);
   const scrollRef = useRef(0);
   const pins = withWriting(comments);
@@ -407,17 +418,24 @@ function Review({
   const opened = listed?.find((shot) => hashOf(shot) === effectiveHash);
   const picture =
     opened === undefined || failed.has(opened) ? undefined : opened;
-  const live = device ?? (picture === undefined ? "desktop" : null);
+  const inGrid = shots !== undefined && effectiveHash === "";
+  const commenting = view === "comment" && picture !== undefined;
+  const canComment = view !== "phone" && picture !== undefined;
   const open = (next: string) => {
     setHash(next);
-    setDevice(null);
+    setView("desktop");
   };
   // Showing the comments opens the first one's picture and its box, which scrolls into view. A second
   // open on the same pin would close it, so a box already open there stays as it is.
   const showComments = () => {
     const first = comments.comments[0];
     if (submitting || first === undefined) return;
-    open(hashOf(first.target));
+    setHash(hashOf(first.target));
+    setView(
+      shots?.includes(first.target) && !failed.has(first.target)
+        ? "comment"
+        : "desktop",
+    );
     const { writing } = comments;
     if (writing?.kind === "open" && writing.id === first.id) return;
     onComment(commented(comments, { kind: "open", id: first.id }));
@@ -426,12 +444,12 @@ function Review({
     reviewComposerConfig({
       comments,
       submitting,
+      commenting,
       onShow: showComments,
       onClear: () => onComment(NO_COMMENTS),
       onSend: sendPins,
     }),
   );
-  const inGrid = shots !== undefined && effectiveHash === "";
   // The gallery is a page that scrolls; an opened screen, a picture or the live page, stands
   // between the top row and the prompt box, and scrolls itself.
   const page = inGrid ? (
@@ -445,18 +463,23 @@ function Review({
     />
   ) : (
     <PageBounded>
-      {picture !== undefined && live === null ? (
+      {commenting && picture !== undefined ? (
         <ShotStage
           fileUrl={files.url}
           picture={picture}
           comments={comments}
           submitting={submitting}
           onComment={onComment}
-          onError={() => markFailed(picture)}
+          onError={() => {
+            markFailed(picture);
+            setView("desktop");
+          }}
         />
       ) : (
         <div
-          className={`${styles.stage} ${live === "phone" ? grid.phone : ""}`}
+          className={
+            view === "phone" ? `${styles.stage} ${grid.phone}` : styles.stage
+          }
         >
           <PageFrame
             files={{ ...files, url: files.url + effectiveHash }}
@@ -471,49 +494,75 @@ function Review({
       {opened === undefined ? null : (
         <EnlargedHeader
           shot={opened}
-          live={live !== null}
+          live={!commenting}
           onBack={
             shots !== undefined && shots.length > 1 ? () => open("") : undefined
           }
         />
       )}
       {page}
+      {view === "phone" && picture !== undefined && (
+        <PageFoot>
+          <p className={styles.footNote} role="status">
+            {text.commentDesktopOnly}
+          </p>
+        </PageFoot>
+      )}
       <PageAside>
         <div
-          className={styles.toolbar}
+          className={styles.asideGroup}
           data-slot="review-toolbar"
           role="toolbar"
           aria-label={text.actions}
         >
-          {!inGrid &&
-            DEVICES.map(({ id, icon }) => (
+          {canComment && (
+            <div className={styles.toolbar}>
               <Button
-                key={id}
-                {...TOOL}
-                variant={live === id ? "secondary" : "ghost"}
-                aria-label={text[id]}
-                title={text[id]}
-                aria-pressed={live === id}
-                onClick={() => setDevice(live === id ? null : id)}
+                type="button"
+                variant={commenting ? "secondary" : "ghost"}
+                size="md"
+                className={`${styles.toolButton} ${styles.commentButton}`}
+                aria-label={text.commentTitle}
+                title={text.commentTitle}
+                aria-pressed={commenting}
+                onClick={() => setView(commenting ? "desktop" : "comment")}
               >
-                {icon}
+                <MessageSquarePlus size={16} aria-hidden="true" />
+                <span>{text.comment}</span>
               </Button>
-            ))}
-          <Button
-            asChild
-            variant="ghost"
-            size="icon"
-            className={styles.toolButton}
-          >
-            <a
-              href={files.download}
-              download
-              aria-label={text.download}
-              title={text.download}
+            </div>
+          )}
+          <div className={styles.toolbar}>
+            {!inGrid &&
+              DEVICES.map(({ id, icon }) => (
+                <Button
+                  key={id}
+                  {...TOOL}
+                  variant={view === id ? "secondary" : "ghost"}
+                  aria-label={text[id]}
+                  title={text[id]}
+                  aria-pressed={view === id}
+                  onClick={() => setView(id)}
+                >
+                  {icon}
+                </Button>
+              ))}
+            <Button
+              asChild
+              variant="ghost"
+              size="icon"
+              className={styles.toolButton}
             >
-              <Download size={16} aria-hidden="true" />
-            </a>
-          </Button>
+              <a
+                href={files.download}
+                download
+                aria-label={text.download}
+                title={text.download}
+              >
+                <Download size={16} aria-hidden="true" />
+              </a>
+            </Button>
+          </div>
         </div>
       </PageAside>
     </section>
