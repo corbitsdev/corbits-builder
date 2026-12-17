@@ -81,6 +81,7 @@ const FILED = {
 };
 
 const SHOT = /^\.shots\/[\w-]+(?:\/[\w-]+)?\.png$/;
+const IMAGE_FILE = /\.(?:png|jpe?g|webp|gif|avif|svg)$/i;
 
 function isRootShot(path: string) {
   return path.startsWith(".shots/");
@@ -410,19 +411,24 @@ function contentType(path: string) {
     : type;
 }
 
-// A folder with no index.html opens on the list of its files.
+// A folder with no index.html opens on its files: pictures inline, everything else as a link.
 function listPage(listing: Record<string, string>) {
   const items = Object.keys(listing)
     .sort()
-    .map(
-      (path) =>
-        `<li><a href="${Bun.escapeHTML(path.split("/").map(encodeURIComponent).join("/"))}">${Bun.escapeHTML(path)}</a></li>`,
-    )
+    .map((path) => {
+      const href = Bun.escapeHTML(
+        path.split("/").map(encodeURIComponent).join("/"),
+      );
+      const label = Bun.escapeHTML(path);
+      return IMAGE_FILE.test(path)
+        ? `<li><img src="${href}" alt="${label}" loading="lazy" style="max-width:100%"></li>`
+        : `<li><a href="${href}">${label}</a></li>`;
+    })
     .join("");
   return new Response(
-    `<!doctype html><meta charset="utf-8"><ul>${items}</ul>`,
+    `<!doctype html><meta charset="utf-8"><style>body{margin:16px;font:14px/1.5 system-ui,sans-serif}ul{list-style:none;margin:0;padding:0;display:grid;gap:12px}</style><ul>${items}</ul>`,
     {
-      headers: { ...FILED, "content-type": "text/html;charset=utf-8" },
+      headers: { ...HEADERS, "content-type": "text/html;charset=utf-8" },
     },
   );
 }

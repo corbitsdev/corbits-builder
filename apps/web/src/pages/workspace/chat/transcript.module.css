@@ -175,6 +175,40 @@
   text-align: start;
 }
 
+/* Files sent with a settled answer sit above its card, on the same trailing edge. */
+.cardFiles {
+  justify-self: end;
+  width: fit-content;
+  max-width: min(100%, 52ch);
+}
+
+.cardFiles [data-slot="attachments"] {
+  justify-content: flex-end;
+}
+
+/* Uploaded pictures match the review pin preview scale and shrink smoothly on narrow panes. */
+.cardFiles [data-slot="attachment"][data-pictured="true"] {
+  width: 20rem;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 2;
+}
+
+.cardFiles
+  [data-slot="attachment"][data-pictured="true"]
+  > [data-slot="attachment-preview"] {
+  width: 100%;
+  height: 100%;
+}
+
+.cardFiles [data-slot="attachment"][data-pictured="true"] img {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  object-fit: cover;
+}
+
 .thinking {
   display: inline-flex;
   align-self: start;

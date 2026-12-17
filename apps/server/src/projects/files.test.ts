@@ -51,3 +51,28 @@ test("excludes shots from the Files ZIP", async () => {
   const entries = await unzip(new Uint8Array(await zip.arrayBuffer()));
   expect(entries.map(({ path }) => path)).toEqual(["index.html"]);
 });
+
+test("renders image files inline and keeps links for zips in folder list pages without immutable cache", async () => {
+  if (!server) throw new Error("Files server did not start");
+  const folder = await mkdtemp(join(tmpdir(), "files-list-test-"));
+  try {
+    await writeFile(join(folder, "red square.png"), "png");
+    await writeFile(join(folder, "bundle.zip"), "zip");
+    const listed = await fileFolder(PROJECT_ID, folder);
+    const response = await fetch(
+      `${server.url.origin}/${listed.id}/${String(listed.version)}/`,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-security-policy")).toContain(
+      "allow-downloads",
+    );
+    expect(response.headers.get("cache-control")).toBeNull();
+    const html = await response.text();
+    expect(html).toContain(
+      '<img src="red%20square.png" alt="red square.png" loading="lazy" style="max-width:100%">',
+    );
+    expect(html).toContain('<a href="bundle.zip">bundle.zip</a>');
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});

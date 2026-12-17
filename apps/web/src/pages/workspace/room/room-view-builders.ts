@@ -2,7 +2,7 @@ import type { ProjectArtifact } from "../../../api/types.ts";
 import { packageZipUrl, readArtifact } from "../../../api/artifacts.ts";
 import { wording } from "../../../config.ts";
 import type { RoomThreadContent } from "../chat/transcript.tsx";
-import { withMaterialImages } from "../chat/visible-chat.ts";
+import { materialFiles, withMaterialImages } from "../chat/visible-chat.ts";
 import type { ArtifactPaneContent } from "../pane/artifact-pane.tsx";
 import type { PaneDocument } from "../pane/pane-documents.ts";
 import { statusTone } from "../screens/surface-status.ts";
@@ -55,6 +55,7 @@ export function buildRoomThread(args: {
     projectValues,
     screenOf,
     screenSupplies,
+    fileOf: materialFiles(paneDeliverables),
   };
 }
 
