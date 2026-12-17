@@ -126,12 +126,14 @@ function editorField(element: HTMLElement, editor: LexicalEditor): TypingField {
   };
 }
 
-/** The field the person types in somewhere inside `within`: a textarea, or a composer editor. */
+const FIELD = "textarea, [data-slot='composer-editor']";
+
+/** The field the person types in, `within` itself or inside it: a textarea, or a composer editor. */
 export function typingField(within: Element | null): TypingField | null {
   const element =
-    within?.querySelector<HTMLElement>(
-      "textarea, [data-slot='composer-editor']",
-    ) ?? null;
+    within instanceof HTMLElement && within.matches(FIELD)
+      ? within
+      : (within?.querySelector<HTMLElement>(FIELD) ?? null);
   if (element === null) return null;
   if (element instanceof HTMLTextAreaElement) return element;
   const editor = getNearestEditorFromDOMNode(element);

@@ -9,6 +9,7 @@ import {
 import { ComposerWords } from "@corbits-builder/plugin-ui/screen-actions";
 import { dockFade } from "@corbits-builder/plugin-ui/dock-fade";
 import { wording } from "../../../config.ts";
+import { typingField } from "../../../components/composer/typing-field.ts";
 import {
   ArtifactPane,
   type ArtifactPaneContent,
@@ -254,7 +255,8 @@ export function RoomView(props: RoomViewProps) {
       ? {
           typed: dock.text,
           clear: (sent: string) => {
-            if (dock.inputRef.current?.value === sent) dock.onTextChange("");
+            if (typingField(dock.inputRef.current)?.value === sent)
+              dock.onTextChange("");
           },
         }
       : null;
