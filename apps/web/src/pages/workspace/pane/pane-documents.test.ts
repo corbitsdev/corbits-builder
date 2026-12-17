@@ -229,6 +229,7 @@ test("a written document revised after its approval stays approved, and the new 
       id: "approved",
       label: wording.documentApproval.approvedLabel(1, undefined),
       text: wording.documentApproval.approved(1),
+      icon: expect.anything(),
       note: true,
     },
   ]);
@@ -254,6 +255,7 @@ test("a plain file is approved version by version", () => {
       id: "approved",
       label: wording.documentApproval.approvedLabel(1, undefined),
       text: wording.documentApproval.approved(1),
+      icon: expect.anything(),
       note: true,
     },
   ]);
